@@ -4,6 +4,7 @@
 //! watches (phase 6). Structures only — no registry lives here.
 
 mod instruction;
+mod runtime;
 
 pub use instruction::CrashReason;
 pub use instruction::DEFAULT_STOP_TIMEOUT;
@@ -12,3 +13,7 @@ pub use instruction::PresetName;
 pub use instruction::ProcessInstruction;
 pub use instruction::ProcessName;
 pub use instruction::State;
+pub use runtime::OutputChunk;
+pub use runtime::ProcessHandle;
+pub use runtime::ProcessMetadata;
+pub use runtime::WatchEvent;

@@ -1,0 +1,379 @@
+//! The runtime structures (§6): the catalog entry that survives handle drops
+//! ([`ProcessMetadata`]) and the on-demand entity whose drop IS death
+//! ([`ProcessHandle`]). The state & selection `tokio::sync::watch` channels
+//! live here; [`WatchEvent`] names what travels the handle's kill channel —
+//! the watcher thread that *consumes* it rises in phase 9
+//! (`supervisor/watcher.rs`), so nothing receives from that channel yet.
+//! Structures only — the registry (`Grimoire`/`PinnedRoot`) is phase 10.
+
+use std::collections::HashMap;
+use std::sync::Arc;
+use std::sync::mpsc;
+use std::thread::JoinHandle;
+
+use parking_lot::Mutex;
+use portable_pty::Child;
+use portable_pty::ExitStatus;
+use portable_pty::MasterPty;
+use tokio::sync::broadcast;
+use tokio::sync::watch;
+
+use crate::entity::instruction::PresetName;
+use crate::entity::instruction::ProcessInstruction;
+use crate::entity::instruction::ProcessName;
+use crate::entity::instruction::State;
+
+/// Default terminal geometry for the authoritative screen (§5: 24+1000×80 ≈
+/// 1–2 MB per process, bounded by construction). A config knob arrives with
+/// the server section; these constants are the single tuning spot until then.
+const DEFAULT_ROWS: std::num::NonZeroU16 = std::num::NonZeroU16::new(24).unwrap();
+const DEFAULT_COLS: std::num::NonZeroU16 = std::num::NonZeroU16::new(80).unwrap();
+const DEFAULT_SCROLLBACK: usize = 1000;
+
+/// tokio broadcast capacity of one process's output fanout (§16): a slow SSE
+/// client hits `RecvError::Lagged`, resyncs from a fresh screen snapshot, and
+/// daemon memory stays bounded.
+const OUTPUT_CAPACITY: usize = 1024;
+
+/// Raw PTY bytes as pumped from a live attempt (§4) — the payload of a
+/// process's output broadcast. Base64 encoding is the wire layer's concern
+/// (phase 8); this carries bytes, verbatim, forever.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OutputChunk(Vec<u8>);
+
+impl OutputChunk {
+    pub fn as_slice(&self) -> &[u8] {
+        &self.0
+    }
+}
+
+impl From<Vec<u8>> for OutputChunk {
+    fn from(bytes: Vec<u8>) -> Self {
+        Self(bytes)
+    }
+}
+
+impl From<OutputChunk> for Vec<u8> {
+    fn from(chunk: OutputChunk) -> Self {
+        chunk.0
+    }
+}
+
+/// The catalog entry for one configured process — present for EVERY process
+/// in the grimoire, regardless of run state, and `Arc`-shared with pump &
+/// watcher threads and SSE handlers. Owns everything that must survive
+/// handle drops (§6 persistence rule): the authoritative screen (never
+/// reset across restarts) and the output fanout channel (constant for the
+/// daemon's lifetime — a restart never touches subscribers).
+pub struct ProcessMetadata {
+    /// Watchable state lives HERE (§7) — one channel per process, birth to
+    /// banishment.
+    pub state: watch::Sender<State>,
+    /// The chosen preset's instruction — `None` while unselected
+    /// (`Idle`-but-selected is valid; `None` means unselected, not
+    /// not-running). Retained through `Crashed` (the restart target).
+    pub selection: watch::Sender<Option<ProcessInstruction>>,
+    /// Full preset catalog (TUI dropdown, preset swap).
+    pub presets: HashMap<PresetName, ProcessInstruction>,
+    /// Post-resolution: explicit or first-in-list (§6 presets).
+    pub default_pin_preset: PresetName,
+    /// Preset used when the process is raised as a dependency.
+    pub default_dep_preset: PresetName,
+    /// The authoritative terminal — the pump thread is its SOLE writer;
+    /// snapshots (`contents_formatted()`) seed SSE and dumps.
+    pub screen: Arc<Mutex<vt100::Parser>>,
+    /// SSE fanout to clients.
+    pub output_tx: broadcast::Sender<OutputChunk>,
+}
+
+impl ProcessMetadata {
+    /// Birth state invariants (§7/§6): `Idle`, unselected, fresh empty
+    /// screen, fanout channel open from the start (subscribers may exist
+    /// before the first spawn).
+    pub fn new(
+        presets: HashMap<PresetName, ProcessInstruction>,
+        default_pin_preset: PresetName,
+        default_dep_preset: PresetName,
+    ) -> Self {
+        Self {
+            state: watch::channel(State::Idle).0,
+            selection: watch::channel(None).0,
+            presets,
+            default_pin_preset,
+            default_dep_preset,
+            screen: Arc::new(Mutex::new(vt100::Parser::new(
+                DEFAULT_ROWS,
+                DEFAULT_COLS,
+                DEFAULT_SCROLLBACK,
+            ))),
+            output_tx: broadcast::channel(OUTPUT_CAPACITY).0,
+        }
+    }
+}
+
+/// What travels a handle's kill channel into its watcher thread (§6) — the
+/// events serialize every death; `Adopt` swaps in a fresh attempt on a
+/// restart. Definition lives here, beside [`ProcessHandle::kill_tx`] (the
+/// bottom layer must never import `supervisor` upward); the consuming
+/// thread is phase 9's `supervisor/watcher.rs`.
+pub enum WatchEvent {
+    /// Per attempt, from the spawner: the watcher takes ownership of the new
+    /// child + the pump thread (joined at teardown). Restart = Kill the old
+    /// attempt → Adopt the new one on the SAME watcher.
+    Adopt {
+        child: Box<dyn Child + Send>,
+        pump: JoinHandle<()>,
+    },
+    /// Fed by the blocking `child.wait()` helper: the process died on its
+    /// own. Ignored while `Dying` (a kill/cleanup is already in flight).
+    SelfExited(ExitStatus),
+    /// From `Drop` on a LIVE handle: SIGTERM → grace → SIGKILL → reap →
+    /// close master → join pump → `Banished` → prune deps.
+    Kill { deps: Vec<Arc<ProcessHandle>> },
+    /// From `Drop` when the state check saw `Crashed`: teardown without the
+    /// signal phase (nothing alive to signal).
+    Cleanup { deps: Vec<Arc<ProcessHandle>> },
+}
+
+/// The runtime handle — the `Arc`'d entity whose drop = death. Created ON
+/// DEMAND at the first spawn attempt (`Idle`/`Banished` are metadata-only:
+/// no handle, no threads). Lives across restarts until a kill completes
+/// (`Banished`). The last strong `Arc` dropped fires [`Drop`].
+pub struct ProcessHandle {
+    /// For logging & watcher wiring.
+    pub name: ProcessName,
+    /// CLONE of the metadata channel — one shared state broadcast, many
+    /// writers, atomic claims (§7).
+    pub state: watch::Sender<State>,
+    /// Resize (API) + master close at teardown; restart swaps in a fresh
+    /// PTY per attempt via `std::mem::replace`. NOT `RefCell` — `!Sync` in a
+    /// multithreaded daemon. Never held across `.await`.
+    pub master: Mutex<Box<dyn MasterPty + Send>>,
+    /// Drop/actions → watcher (SYNC send on an unbounded channel —
+    /// Drop-safe).
+    pub kill_tx: mpsc::Sender<WatchEvent>,
+    /// Kill/death thread — ONE per handle, for its whole life; parks only
+    /// while `Crashed` (awaiting user action).
+    pub watcher: JoinHandle<()>,
+    /// Strong refs to DIRECT dependencies — the forest's keep-alive: while
+    /// any pinned dependent holds these, the dep stays alive even unpinned
+    /// (§8 unpin latch).
+    pub deps: Vec<Arc<ProcessHandle>>,
+    /// Serializes action claims — sync section ONLY, never across `.await`.
+    pub state_lock: Mutex<()>,
+}
+
+impl Drop for ProcessHandle {
+    fn drop(&mut self) {
+        // The dead-check and the `Dying` claim are ONE atomic step under the
+        // watch's internal lock: other writers (the watcher's `SelfExited`)
+        // block for the duration and readers see either the old state or
+        // `Dying` — nothing slips between check and claim (§6).
+        let mut was_dead = false;
+        self.state.send_modify(|state| {
+            was_dead = matches!(*state, State::Crashed(_));
+            *state = State::Dying;
+        });
+        // Prune AFTER teardown: the deps leave only once the claim is made,
+        // so cascading drops see `Dying`, not a half-state.
+        let deps = std::mem::take(&mut self.deps);
+        let event = if was_dead {
+            WatchEvent::Cleanup { deps } // already dead: NO signals
+        } else {
+            WatchEvent::Kill { deps }
+        };
+        // SYNC send — Drop-safe. An `Err` would mean the watcher is already
+        // gone (it cannot outlive the handle that owns its JoinHandle); a
+        // Drop must never panic, so the result is deliberately dropped.
+        let _ = self.kill_tx.send(event);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use portable_pty::PtySize;
+
+    use super::OutputChunk;
+    use super::ProcessHandle;
+    use super::ProcessMetadata;
+    use super::WatchEvent;
+    use crate::entity::instruction::CrashReason;
+    use crate::entity::instruction::EnvLayers;
+    use crate::entity::instruction::PresetName;
+    use crate::entity::instruction::ProcessInstruction;
+    use crate::entity::instruction::ProcessName;
+    use crate::entity::instruction::State;
+    use parking_lot::Mutex;
+    use portable_pty::MasterPty;
+    use std::collections::HashMap;
+    use std::sync::Arc;
+    use std::sync::mpsc;
+    use std::thread;
+    use tokio::sync::watch;
+
+    /// A real PTY master for the `master` field — a cheap, real effect (no
+    /// seams); the full PTY dance is phase 9's integration territory.
+    fn test_master() -> Box<dyn MasterPty + Send> {
+        portable_pty::native_pty_system()
+            .openpty(PtySize {
+                rows: 24,
+                cols: 80,
+                pixel_width: 0,
+                pixel_height: 0,
+            })
+            .expect("openpty in unit test")
+            .master
+    }
+
+    /// A handle in the given state, plus the two receivers a test asserts
+    /// against: the kill channel (Drop's verdict) and the state watch.
+    fn test_handle(
+        name: &str,
+        state: State,
+        deps: Vec<Arc<ProcessHandle>>,
+    ) -> (
+        ProcessHandle,
+        mpsc::Receiver<WatchEvent>,
+        watch::Receiver<State>,
+    ) {
+        let (kill_tx, kill_rx) = mpsc::channel();
+        let (state_tx, state_rx) = watch::channel(State::Idle);
+        state_tx.send_replace(state);
+        let handle = ProcessHandle {
+            name: ProcessName::new(name),
+            state: state_tx,
+            master: Mutex::new(test_master()),
+            kill_tx,
+            // A completed thread is a valid JoinHandle; the REAL watcher
+            // thread is phase 9 machinery.
+            watcher: thread::spawn(|| {}),
+            deps,
+            state_lock: Mutex::new(()),
+        };
+        (handle, kill_rx, state_rx)
+    }
+
+    fn sample_instruction(process: &str, preset: &str) -> ProcessInstruction {
+        ProcessInstruction {
+            process: ProcessName::new(process),
+            preset: PresetName::new(preset),
+            cmd: "/bin/true".to_string(),
+            args: Vec::new(),
+            cwd: None,
+            env: EnvLayers {
+                process_env_file: None,
+                process_env: HashMap::new().into_iter().collect(),
+                preset_env_file: None,
+                preset_env: HashMap::new().into_iter().collect(),
+            },
+            depends_on: Vec::new(),
+            stop_timeout: crate::entity::DEFAULT_STOP_TIMEOUT,
+        }
+    }
+
+    #[test]
+    fn metadata_starts_idle_unselected_with_open_fanout() {
+        let mut presets = HashMap::new();
+        presets.insert(PresetName::new("prod"), sample_instruction("api", "prod"));
+        let metadata =
+            ProcessMetadata::new(presets, PresetName::new("prod"), PresetName::new("prod"));
+
+        assert_eq!(*metadata.state.borrow(), State::Idle);
+        assert!(metadata.selection.borrow().is_none());
+        assert!(metadata.screen.lock().screen().contents().is_empty());
+
+        // The fanout channel is open from birth: subscribe before the first
+        // spawn ever happens (§6 — subscribers may exist pre-spawn).
+        let mut rx = metadata.output_tx.subscribe();
+        metadata
+            .output_tx
+            .send(OutputChunk::from(b"haunt".to_vec()))
+            .expect("one subscriber, capacity far from full");
+        assert_eq!(rx.try_recv().expect("just sent").as_slice(), b"haunt");
+    }
+
+    #[test]
+    fn selection_watch_carries_the_instruction_through_swaps() {
+        let metadata = ProcessMetadata::new(
+            HashMap::new(),
+            PresetName::new("prod"),
+            PresetName::new("prod"),
+        );
+        let first = sample_instruction("api", "prod");
+        let second = sample_instruction("api", "debug");
+
+        // Populated strictly before any spawning begins; a node can be
+        // state-Idle while already selected.
+        metadata.selection.send_replace(Some(first.clone()));
+        assert_eq!(metadata.selection.borrow().as_ref(), Some(&first));
+
+        // Preset swap: send_replace, in place.
+        metadata.selection.send_replace(Some(second.clone()));
+        assert_eq!(metadata.selection.borrow().as_ref(), Some(&second));
+
+        // Intentional death clears it (the watcher does this at `Banished`).
+        metadata.selection.send_replace(None);
+        assert!(metadata.selection.borrow().is_none());
+    }
+
+    #[test]
+    fn dropping_a_live_handle_claims_dying_and_sends_kill() {
+        let (handle, kill_rx, state_rx) = test_handle("api", State::Alive, Vec::new());
+        let name = handle.name.clone();
+        drop(handle);
+
+        assert_eq!(*state_rx.borrow(), State::Dying, "the claim is atomic");
+        assert_eq!(name.as_str(), "api");
+        assert!(
+            matches!(kill_rx.recv(), Ok(WatchEvent::Kill { deps }) if deps.is_empty()),
+            "a live drop kills"
+        );
+    }
+
+    #[test]
+    fn dropping_a_crashed_handle_sends_cleanup_without_signals() {
+        let (handle, kill_rx, state_rx) = test_handle(
+            "api",
+            State::Crashed(CrashReason::Exited(Some(1))),
+            Vec::new(),
+        );
+        drop(handle);
+
+        assert_eq!(*state_rx.borrow(), State::Dying);
+        assert!(
+            matches!(kill_rx.recv(), Ok(WatchEvent::Cleanup { deps }) if deps.is_empty()),
+            "an already-dead drop skips the signal phase"
+        );
+    }
+
+    #[test]
+    fn deps_leave_with_the_watcher_event_not_before() {
+        // A pinned dependent keeps its dep alive via the deps vec (§8 latch):
+        // the dep Arc must travel INSIDE the event, proving the take happens
+        // after the claim and the dep is not dropped alongside the parent.
+        let (_, dep_kill_rx, dep_state_rx) = test_handle("postgres", State::Alive, Vec::new());
+        let dep = Arc::new({
+            let (handle, _, _) = test_handle("postgres", State::Alive, Vec::new());
+            handle
+        });
+        drop(dep_kill_rx);
+        drop(dep_state_rx);
+
+        let (handle, kill_rx, _) = test_handle("api", State::Alive, vec![dep]);
+        drop(handle);
+
+        match kill_rx.recv() {
+            Ok(WatchEvent::Kill { deps }) => {
+                assert_eq!(deps.len(), 1);
+                assert_eq!(deps[0].name.as_str(), "postgres");
+                assert_eq!(
+                    *deps[0].state.borrow(),
+                    State::Alive,
+                    "the dep was NOT dropped"
+                );
+            }
+            Ok(_) => panic!("expected Kill, got a Cleanup variant"),
+            Err(err) => panic!("kill channel closed before the event: {err}"),
+        }
+    }
+}
