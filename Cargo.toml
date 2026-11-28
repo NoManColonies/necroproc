@@ -21,6 +21,10 @@ clap = { version = "4.5", features = ["derive"] }
 dirs = "6"
 envy = "0.4"
 futures-core = "0.3"
+# ISO-8601 timestamps (§4 separators) + epoch math — jiff owns the calendar
+# math and formatting; necroproc writes no date logic of its own (phase 9
+# amendment: replaces the hand-rolled civil-from-days formatter).
+jiff = "0.2"
 # BroadcastStream: the canonical broadcast→Stream adapter (tokio's Receiver
 # exposes no polling API to hand-roll one). `sync` gates it.
 tokio-stream = { version = "0.1", features = ["sync"] }
@@ -39,6 +43,10 @@ dotenvy = "0.15.7"
 # poltergeist (§14): always-on signal receipts + TIOCGWINSZ winsize report.
 signal-hook = "0.3"
 libc = "0.2"
+# Opaque source carrier only: portable-pty's fallible APIs return
+# `anyhow::Error` and do not re-export it, so snafu variants embed it to
+# preserve the cause chain (§9). necroproc's own errors stay snafu-only.
+anyhow = "1"
 # rt-multi-thread + net + signal serve the daemon's axum listener; io-util
 # drives the UDS client in tests; macros drives #[tokio::test]. tokio 1.54.1
 # pinned since phase 6 (sync only).

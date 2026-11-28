@@ -15,6 +15,8 @@ use snafu::prelude::*;
 use tracing_appender::non_blocking::WorkerGuard;
 
 use crate::config::EffectiveServer;
+use crate::entity::ProcessHandle;
+use crate::entity::ProcessName;
 use crate::error::daemon::AlreadyRunningSnafu;
 use crate::error::daemon::ConfigSnafu;
 use crate::error::daemon::DaemonError;
@@ -23,6 +25,7 @@ use crate::error::daemon::SocketBindSnafu;
 use crate::error::daemon::SocketParentSnafu;
 use crate::server;
 use crate::supervisor::Grimoire;
+use crate::supervisor::RaiseReason;
 use crate::util::logging;
 use crate::util::logging::LogFormat;
 use crate::util::paths;
@@ -132,9 +135,22 @@ pub async fn serve(
 
     let listener = bind_socket(&socket)?;
     // State-watch → lifecycle-hub relays: from here on, any state change
-    // (phase 9's supervisor, tests' direct sends) flows to /sse/events.
+    // (the supervisor's summon path, tests' direct sends) flows to
+    // /sse/events.
     prepared.grimoire.relay_state_changes();
     tracing::info!(socket = %socket.display(), "the circle opens — listening");
+
+    // DEV-ONLY auto-summon (§15 phase 9's temporary manual-poke trigger —
+    // the real pin arrives with phase 10): `NECROPROC_DEV_SUMMON=a,b`
+    // raises the named processes on their default pin presets right after
+    // boot. The returned Arcs are held for the daemon's lifetime — a
+    // stand-in pin, since nothing else holds strong handle refs yet.
+    let _dev_pins = std::env::var("NECROPROC_DEV_SUMMON").ok().map(|list| {
+        tracing::warn!(
+            "DEV-ONLY auto-summon active (NECROPROC_DEV_SUMMON) — the real pin lands at phase 10"
+        );
+        summon_dev_roots(&prepared.grimoire, &list)
+    });
 
     let outcome = axum::serve(listener, server::router(prepared.grimoire.clone()))
         .with_graceful_shutdown(shutdown)
@@ -145,6 +161,33 @@ pub async fn serve(
     })?;
     tracing::info!("the necromancer returns to the crypt");
     Ok(())
+}
+
+/// The dev trigger's per-name work: resolve the default-pin instruction
+/// off the catalog and summon. Failures are logged, never fatal — poking
+/// must not take the daemon down. The returned Arcs keep the horde alive.
+fn summon_dev_roots(grimoire: &Arc<Grimoire>, list: &str) -> Vec<Arc<ProcessHandle>> {
+    let mut keepers = Vec::new();
+    for raw in list
+        .split(',')
+        .map(str::trim)
+        .filter(|name| !name.is_empty())
+    {
+        let name = ProcessName::new(raw);
+        let Some(meta) = grimoire.metadata(&name) else {
+            tracing::warn!(%name, "dev summon: no such process");
+            continue;
+        };
+        let default = meta.default_pin_preset.clone();
+        let Some(instruction) = meta.presets.get(&default).cloned() else {
+            continue;
+        };
+        match grimoire.summon(&name, instruction, RaiseReason::Spawn) {
+            Ok(summoned) => keepers.push(summoned.handle),
+            Err(err) => tracing::warn!(%name, error = %err, "dev summon refused"),
+        }
+    }
+    keepers
 }
 
 /// The whole `necroproc daemon` role: sync prepare, runtime build, serve

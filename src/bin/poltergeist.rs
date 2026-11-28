@@ -91,8 +91,11 @@ fn main() {
     }
 
     if args.read_stdin {
-        // The daemon wires stdin to /dev/null: this must hit instant EOF,
-        // never block — a hang here means the wiring is wrong.
+        // stdin is the pty slave (the daemon never wires /dev/null —
+        // portable-pty has no stdin override — amended §4). With the
+        // master writer never taken, NO input can ever arrive: the read
+        // here must BLOCK forever, never EOF, never error. A supervisor
+        // kill is the only way out.
         let mut buf = Vec::new();
         let outcome = io::stdin().lock().read_to_end(&mut buf);
         println!(

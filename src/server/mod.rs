@@ -38,10 +38,14 @@ use serde_json::json;
 use tokio::sync::broadcast;
 use tokio_stream::wrappers::BroadcastStream;
 use tokio_stream::wrappers::errors::BroadcastStreamRecvError;
+use vt100::Screen;
+use vt100::capture::BasicFormattedCaptureRange;
+use vt100::capture::BasicFormattedCaptureState;
 
 use crate::entity::OutputChunk;
 use crate::entity::ProcessMetadata;
 use crate::entity::ProcessName;
+use crate::entity::State as EntityState;
 use crate::supervisor::Grimoire;
 use crate::wire::ApiError;
 use crate::wire::LifecycleEvent;
@@ -77,25 +81,41 @@ async fn processes(State(grimoire): State<Shared>) -> Json<ProcessesSnapshot> {
         .iter()
         .map(|(name, meta)| {
             let selection = meta.selection.borrow().clone();
-            // Deps that matter right now: the selected instruction's, else
-            // the default-pin preset's — what a pin would gate on.
-            let depends_on = match selection.as_ref() {
-                Some(instruction) => instruction.depends_on.clone(),
-                None => {
-                    let default_preset = meta
-                        .presets
-                        .get(&meta.default_pin_preset)
-                        .expect("the default-pin preset always exists (normalize guarantees)");
-                    default_preset.depends_on.clone()
-                }
+            // What a pin WOULD run with: the selected instruction's, else
+            // the default-pin preset's.
+            let relevant = match selection.as_ref() {
+                Some(instruction) => instruction,
+                None => meta
+                    .presets
+                    .get(&meta.default_pin_preset)
+                    .expect("the default-pin preset always exists (normalize guarantees)"),
             };
+            let depends_on = relevant.depends_on.clone();
+            let cwd = relevant.cwd.clone();
+            // Live-attempt facts: real since phase 9, gated on `Alive` (a
+            // crashed attempt's stale pid/uptime are not reported).
+            let handle = grimoire
+                .handle(name)
+                .filter(|_| *meta.state.borrow() == EntityState::Alive);
+            let pid = handle
+                .as_ref()
+                .map(|handle| handle.pid.load(std::sync::atomic::Ordering::Acquire))
+                .filter(|pid| *pid > 0);
+            let uptime_ms = pid.map(|_| {
+                let spawned_at = handle
+                    .as_ref()
+                    .expect("pid implies handle")
+                    .spawned_at_ms
+                    .load(std::sync::atomic::Ordering::Acquire);
+                crate::util::time::epoch_ms(jiff::Timestamp::now())
+                    .unwrap_or(0)
+                    .saturating_sub(spawned_at)
+            });
             ProcessSummary {
                 name: name.clone(),
                 state: *meta.state.borrow(),
-                // Live-attempt facts arrive with the supervisor (phase 9);
-                // the pin registry turns `pinned` real (phase 10).
-                pid: None,
-                uptime_ms: None,
+                pid,
+                uptime_ms,
                 restarts: meta.restarts.load(std::sync::atomic::Ordering::Relaxed),
                 pinned: grimoire.is_pinned(name),
                 active_preset: selection.map(|instruction| instruction.preset),
@@ -107,6 +127,7 @@ async fn processes(State(grimoire): State<Shared>) -> Json<ProcessesSnapshot> {
                     names
                 },
                 depends_on,
+                cwd,
             }
         })
         .collect();
@@ -121,7 +142,7 @@ async fn output(
     Path(name): Path<String>,
 ) -> Result<Response, ApiError> {
     let meta = lookup(&grimoire, &name)?;
-    let text = meta.screen.lock().screen().contents_formatted();
+    let text = screen_dump(meta.screen.lock().screen());
     Ok(([(CONTENT_TYPE, "text/plain; charset=utf-8")], text).into_response())
 }
 
@@ -167,16 +188,40 @@ impl IntoResponse for ApiError {
     }
 }
 
+/// The whole-screen dump (§11): scrollback + viewport in ONE replay-safe
+/// byte stream. vt100's "basic formatted" capture with the `Full` range
+/// emits SGR runs and newlines only — no clears, no absolute cursor moves
+/// — so a client parser replays it like ordinary program output: history
+/// lands in the client's scrollback, the viewport ends up live. A
+/// trailing cursor-position restores exactly where the daemon's parser
+/// sits, so the live byte stream that follows continues seamlessly.
+/// (This replaced `contents_formatted`, whose leading home + clear-below
+/// would erase the just-replayed history in the client — a
+/// viewport-only seed besides.)
+fn screen_dump(screen: &Screen) -> String {
+    let mut out = String::new();
+    let mut state = BasicFormattedCaptureState::new();
+    screen
+        .write_contents_formatted_basic(&mut out, BasicFormattedCaptureRange::Full(&mut state))
+        .expect("a String writer never fails");
+    let (row, col) = screen.cursor_position();
+    // ANSI cursor addressing is 1-based; the capture leaves the cursor
+    // wherever the last row's content ended, not where the child sits.
+    out.push_str(&format!("\x1b[{};{}H", row + 1, col + 1));
+    out
+}
+
 /// The §4 no-gaps subscription, extracted so its ordering is directly
 /// testable: take the screen lock (a feeding pump blocks), subscribe,
-/// render the snapshot, drain the buffer — every buffered chunk was
-/// broadcast before the snapshot rendered (its bytes are already in it),
-/// so dropping it cannot lose data. Requires the pump's one-acquisition
-/// contract: feed+send under a single lock hold (amended §4).
+/// render the whole-content seed, drain the buffer — every buffered chunk
+/// was broadcast before the snapshot rendered (its bytes are already in
+/// it), so dropping it cannot lose data. Requires the pump's
+/// one-acquisition contract: feed+send under a single lock hold (amended
+/// §4).
 fn subscribe_and_snapshot(meta: &ProcessMetadata) -> (broadcast::Receiver<OutputChunk>, String) {
     let screen = meta.screen.lock();
     let mut rx = meta.output_tx.subscribe();
-    let snapshot = screen.screen().contents_formatted();
+    let snapshot = screen_dump(screen.screen());
     while rx.try_recv().is_ok() {}
     (rx, snapshot)
 }
@@ -263,6 +308,8 @@ impl Stream for LifecycleSseStream {
 #[cfg(test)]
 mod tests {
     use std::collections::HashMap;
+
+    use parking_lot::RwLock;
     use std::num::NonZeroU16;
     use std::path::PathBuf;
     use std::sync::Arc;
@@ -303,6 +350,7 @@ mod tests {
         metadata.insert(ProcessName::new("api"), meta.clone());
         let grimoire = Arc::new(Grimoire {
             metadata,
+            handles: RwLock::new(HashMap::new()),
             events: broadcast::channel(1024).0,
         });
         (grimoire, meta)
@@ -312,7 +360,7 @@ mod tests {
         ProcessInstruction {
             process: ProcessName::new(process),
             preset: PresetName::new(preset),
-            cmd: "/bin/true".to_string(),
+            cmd: "/usr/bin/true".to_string(),
             args: Vec::new(),
             cwd: None,
             env: EnvLayers {
@@ -470,6 +518,66 @@ mod tests {
                 .as_slice(),
             b"late"
         );
+    }
+
+    /// §11, amended: the initial SSE payload seeds the WHOLE content —
+    /// scrollback + viewport. 30 lines over a 24-row viewport scroll the
+    /// first lines into history; the snapshot must carry a scrolled-off
+    /// line AND the live tail, ending at the daemon's cursor position.
+    #[tokio::test]
+    async fn the_sse_snapshot_seeds_scrollback_with_the_viewport() {
+        let (grimoire, meta) = shared();
+        let path = spawn_server(grimoire).await;
+
+        // Drive the metadata like a pump: line 1 leaves the 24-row
+        // viewport long before line 30 lands.
+        for i in 1..=30 {
+            let line = format!("history line {i}\r\n");
+            meta.screen.lock().process(line.as_bytes());
+            let _ = meta.output_tx.send(OutputChunk::from(line.into_bytes()));
+        }
+
+        let mut stream = get_stream(&path, "/sse/output/api").await;
+        read_http_head(&mut stream).await;
+        let frame = read_sse_frame(&mut stream).await;
+        assert!(frame.contains("event: snapshot"), "{frame}");
+        let seed = String::from_utf8_lossy(&decode_base64(sse_data(&frame))).into_owned();
+        assert!(
+            seed.contains("history line 1"),
+            "the scrolled-off head must be seeded: {seed}"
+        );
+        assert!(seed.contains("history line 30"), "the live tail: {seed}");
+        // The seed hands back the cursor: it ends on a 1-based position
+        // sequence so the live stream continues where the daemon sits.
+        let tail = &seed[seed.rfind('\x1b').expect("a final escape sequence")..];
+        assert!(
+            tail.ends_with('H') && tail.contains(';'),
+            "cursor seed: {tail:?}"
+        );
+    }
+
+    /// Base64 decode for SSE payloads — the same standard-alphabet wire
+    /// encoding the daemon emits; a tiny local table keeps the test
+    /// crate-free.
+    fn decode_base64(encoded: &str) -> Vec<u8> {
+        const TABLE: &[u8; 64] =
+            b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+        let mut out = Vec::new();
+        let mut bits = 0u32;
+        let mut acc = 0u32;
+        for ch in encoded.bytes() {
+            if ch == b'=' {
+                break;
+            }
+            let value = TABLE.iter().position(|t| *t == ch).expect("base64 char") as u32;
+            acc = (acc << 6) | value;
+            bits += 6;
+            if bits >= 8 {
+                bits -= 8;
+                out.push((acc >> bits) as u8);
+            }
+        }
+        out
     }
 
     #[tokio::test]

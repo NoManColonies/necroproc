@@ -1,0 +1,521 @@
+//! The kill/death watcher thread (§6): ONE per handle, for the handle's
+//! whole life. It serializes every death over the handle's sync channel,
+//! owns the current attempt's child outright (sole signer and reaper — the
+//! signal guard is exact: `try_wait` on a child WE own sees our zombie, so
+//! a reaped pid can never be signaled), and exits after `Banished`.
+//!
+//! Death detection is the watcher's own poll: while a child is unreaped it
+//! waits on the command channel with a timeout and `try_wait`s on expiry.
+//! This replaces the plan's blocking-`wait()` helper — std threads cannot
+//! select over a blocking wait and a command channel, and owning the child
+//! (not lending it to a helper) is what makes the signal guard airtight.
+//! Poll latency (≤ [`POLL`]) is invisible at supervisor timescales.
+//!
+//! Signals go to the process GROUP (`kill(-pid)`): the child is a session
+//! leader (setsid in portable-pty's pre_exec), so pgid == child pid. That
+//! reaps the whole tree — which is ALSO the wedged-pump breaker: trailing
+//! output can only keep a pump alive while some grandchild holds the slave
+//! open. (A grandchild that daemonized into a NEW session escapes the
+//! group; the bounded pump join absorbs that corner instead of stalling
+//! the cascade behind a `JoinHandle::join` with no timeout.)
+//!
+//! Phase 9's event set covers the spawn paths (`Adopt`, death, `Kill`,
+//! `Cleanup`). Phase 10's restart verb adds its attempt-scoped teardown —
+//! "kill the old attempt, then `Adopt` on the SAME watcher" — which must
+//! NOT route through the banishing [`WatchEvent::Kill`].
+
+use std::sync::Arc;
+use std::sync::mpsc::Receiver;
+use std::sync::mpsc::RecvTimeoutError;
+use std::time::Duration;
+use std::time::Instant;
+
+use portable_pty::Child;
+use portable_pty::ExitStatus;
+
+use crate::util::signal::signal_group;
+
+use crate::entity::AttemptPump;
+use crate::entity::CrashReason;
+use crate::entity::ProcessHandle;
+use crate::entity::ProcessMetadata;
+use crate::entity::ProcessName;
+use crate::entity::State;
+use crate::entity::WatchEvent;
+
+/// Death-poll interval while a child is unreaped.
+const POLL: Duration = Duration::from_millis(150);
+
+/// Extra window granted to the pump AFTER the child group is confirmed
+/// dead — drain time for in-flight pty bytes before a bounded join gives
+/// up on a wedged (grandchild-held) feed.
+const PUMP_DRAIN: Duration = Duration::from_secs(2);
+
+/// How far past SIGKILL the watcher waits for the final reap before
+/// giving up (SIGKILL cannot be caught; this bounds only a pathological
+/// kernel-stuck exit).
+const REAP_LIMIT: Duration = Duration::from_secs(5);
+
+/// How the teardown phase signals — `Kill` runs the ladder, `Cleanup`
+/// trusts the `Crashed` verdict and never signals.
+#[derive(Clone, Copy)]
+enum Teardown {
+    Signals,
+    Quiet,
+}
+
+/// Run the watcher until its handle is banished (or dropped pre-adoption).
+/// The `Arc<ProcessMetadata>` is the only strong ref the thread holds —
+/// never the handle itself (§6: no strong handle refs outside pins and
+/// dependents' deps vecs, or `Drop` could never fire).
+pub fn run(name: ProcessName, meta: Arc<ProcessMetadata>, kill_rx: Receiver<WatchEvent>) {
+    let mut child: Option<Box<dyn Child + Send>> = None;
+    let mut pump: Option<AttemptPump> = None;
+
+    loop {
+        let event = if child.is_some() {
+            // A live (unreaped) attempt: multiplex commands with the death
+            // poll. A command arriving early just resets the wait — events
+            // are rare and the poll resumes.
+            match kill_rx.recv_timeout(POLL) {
+                Ok(event) => event,
+                Err(RecvTimeoutError::Timeout) => {
+                    detect_death(&name, &meta, &mut child);
+                    continue;
+                }
+                Err(RecvTimeoutError::Disconnected) => return,
+            }
+        } else {
+            // Parked (§6): no unreaped child — `Crashed` awaits user
+            // action, or the handle was never adopted. Block until a
+            // command or the final drop.
+            match kill_rx.recv() {
+                Ok(event) => event,
+                Err(std::sync::mpsc::RecvError) => return,
+            }
+        };
+
+        match event {
+            WatchEvent::Adopt {
+                child: new_child,
+                pump: new_pump,
+            } => {
+                child = Some(new_child);
+                pump = Some(new_pump);
+            }
+            WatchEvent::Kill { deps } => {
+                teardown(&meta, &mut child, &mut pump, Teardown::Signals);
+                banish(&name, &meta, deps);
+                return;
+            }
+            WatchEvent::Cleanup { deps } => {
+                // Already dead (reaped by the death poll): no signal phase.
+                teardown(&meta, &mut child, &mut pump, Teardown::Quiet);
+                banish(&name, &meta, deps);
+                return;
+            }
+        }
+    }
+}
+
+/// The watcher's own death detection: reap an exited child and mark the
+/// wreckage. `Dying` must never be overwritten back to `Crashed` — a kill
+/// is in flight and owns the ending (the counterpart of Drop's atomic
+/// claim, §6).
+fn detect_death(
+    name: &ProcessName,
+    meta: &Arc<ProcessMetadata>,
+    child: &mut Option<Box<dyn Child + Send>>,
+) {
+    let Some(slot) = child.as_mut() else {
+        return;
+    };
+    let Some(status) = slot.try_wait().expect("try_wait on our own child") else {
+        return; // still alive
+    };
+    // Reaped: the attempt is over. The pump may still be draining trailing
+    // bytes; it ends on its own and is joined at teardown. Clearing the
+    // slot also ends the poll — never signal a reaped pid.
+    *child = None;
+    let reason = crash_reason(&status);
+    let mut dying = false;
+    meta.state.send_modify(|state| {
+        if matches!(state, State::Dying) {
+            dying = true;
+        } else {
+            *state = State::Crashed(reason);
+        }
+    });
+    if dying {
+        tracing::debug!(%name, "self-exit observed while dying — the kill owns the ending");
+    } else {
+        tracing::warn!(%name, reason = ?reason, "the spirit fled on its own");
+    }
+}
+
+/// Map the portable-pty status onto §8's `CrashReason`: a signal death has
+/// no exit code (the `None` arm); a clean exit carries its code.
+fn crash_reason(status: &ExitStatus) -> CrashReason {
+    if status.signal().is_some() {
+        CrashReason::Exited(None)
+    } else {
+        CrashReason::Exited(Some(status.exit_code() as i32))
+    }
+}
+
+/// Kill's ladder or Cleanup's quiet pass, then the caller's epilogue.
+/// Order per §6: signals (Kill only) → reap → join pump; the selection
+/// clear and `Banished` happen in [`banish`].
+fn teardown(
+    meta: &Arc<ProcessMetadata>,
+    child: &mut Option<Box<dyn Child + Send>>,
+    pump: &mut Option<AttemptPump>,
+    mode: Teardown,
+) {
+    if let (Teardown::Signals, Some(child)) = (mode, child.as_mut()) {
+        signal_ladder(meta, child.as_mut());
+    }
+    // Reap whatever remains (no-op when the death poll got there first).
+    if let Some(child) = child.as_mut() {
+        let _ = child.try_wait();
+    }
+    *child = None;
+
+    if let Some(pump) = pump.take() {
+        pump.join_bounded(PUMP_DRAIN);
+    }
+    // Intentional death clears the restart target (§6).
+    meta.selection.send_replace(None);
+}
+
+/// SIGTERM → grace (`stop_timeout` from the CURRENT selection) → SIGKILL,
+/// each aimed at the process group and only while our child is still
+/// unreaped (§6's guard — a kill racing a self-exit resolves safely: the
+/// group is already gone, and the reap confirms nothing is left to signal).
+fn signal_ladder(meta: &Arc<ProcessMetadata>, child: &mut (dyn Child + Send)) {
+    let Some(pid) = child.process_id() else {
+        return;
+    };
+    let grace = meta
+        .selection
+        .borrow()
+        .as_ref()
+        .map(|instruction| instruction.stop_timeout)
+        .unwrap_or(crate::entity::DEFAULT_STOP_TIMEOUT);
+
+    let reaped =
+        |child: &mut (dyn Child + Send)| child.try_wait().is_ok_and(|status| status.is_some());
+    if reaped(child) {
+        return;
+    }
+    signal_group(pid, libc::SIGTERM);
+    let deadline = Instant::now() + grace;
+    while Instant::now() < deadline {
+        if reaped(child) {
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    if !reaped(child) {
+        signal_group(pid, libc::SIGKILL);
+        // SIGKILL cannot be caught; the bound covers a pathological
+        // kernel-stuck exit only.
+        let deadline = Instant::now() + REAP_LIMIT;
+        while Instant::now() < deadline && !reaped(child) {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+}
+
+/// The shared epilogue: `Banished` on the shared watch, then the deps go —
+/// those `Arc` drops fire each dep's `Drop` → `Kill` into its own watcher
+/// (the prune cascade, across threads, no recursion).
+fn banish(name: &ProcessName, meta: &Arc<ProcessMetadata>, deps: Vec<Arc<ProcessHandle>>) {
+    meta.state.send_replace(State::Banished);
+    tracing::info!(%name, deps = deps.len(), "laid to rest");
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::HashMap;
+    use std::sync::Arc;
+    use std::sync::mpsc;
+    use std::sync::mpsc::Sender;
+    use std::time::Duration;
+    use std::time::Instant;
+
+    use portable_pty::CommandBuilder;
+    use portable_pty::PtySize;
+    use portable_pty::native_pty_system;
+
+    use super::run;
+    use crate::entity::EnvLayers;
+    use crate::entity::PresetName;
+    use crate::entity::ProcessInstruction;
+    use crate::entity::ProcessMetadata;
+    use crate::entity::ProcessName;
+    use crate::entity::State;
+    use crate::entity::WatchEvent;
+
+    const NAME: &str = "testling";
+
+    fn env_layers() -> EnvLayers {
+        EnvLayers {
+            process_env_file: None,
+            process_env: Default::default(),
+            preset_env_file: None,
+            preset_env: Default::default(),
+        }
+    }
+
+    /// The watcher's metadata: grace window short enough for fast tests.
+    fn metadata() -> Arc<ProcessMetadata> {
+        let mut presets = HashMap::new();
+        presets.insert(
+            PresetName::new("default"),
+            ProcessInstruction {
+                process: ProcessName::new(NAME),
+                preset: PresetName::new("default"),
+                cmd: "/usr/bin/true".to_string(),
+                args: Vec::new(),
+                cwd: None,
+                env: env_layers(),
+                depends_on: Vec::new(),
+                stop_timeout: Duration::from_millis(300),
+            },
+        );
+        Arc::new(ProcessMetadata::new(
+            presets,
+            PresetName::new("default"),
+            PresetName::new("default"),
+            std::num::NonZeroU16::new(24).unwrap(),
+            std::num::NonZeroU16::new(80).unwrap(),
+            1000,
+        ))
+    }
+
+    /// Start the real watcher thread over a real channel.
+    fn watcher(meta: &Arc<ProcessMetadata>) -> Sender<WatchEvent> {
+        let (tx, rx) = mpsc::channel();
+        let name = ProcessName::new(NAME);
+        let meta = Arc::clone(meta);
+        std::thread::spawn(move || run(name, meta, rx));
+        tx
+    }
+
+    /// An `Adopt` payload the way the spawner builds it: a real child on a
+    /// real pty with a real pump ticket.
+    fn adoptable(meta: &Arc<ProcessMetadata>, script: &str) -> WatchEvent {
+        let pair = native_pty_system()
+            .openpty(PtySize {
+                rows: 24,
+                cols: 80,
+                pixel_width: 0,
+                pixel_height: 0,
+            })
+            .expect("openpty");
+        let mut cmd = CommandBuilder::new("/bin/sh");
+        cmd.args(["-c", script]);
+        let child = pair.slave.spawn_command(cmd).expect("spawn the child");
+        let reader = pair.master.try_clone_reader().expect("clone the reader");
+        let pump =
+            crate::supervisor::pump::start(&ProcessName::new(NAME), reader, Arc::clone(meta));
+        WatchEvent::Adopt { child, pump }
+    }
+
+    /// Mirror `ProcessHandle::drop`'s verdict: a `Crashed` state sends
+    /// `Cleanup`, anything else sends `Kill` — with the atomic `Dying`
+    /// claim in between.
+    fn drop_as_handle_would(tx: &Sender<WatchEvent>, meta: &Arc<ProcessMetadata>) {
+        let was_dead = matches!(*meta.state.borrow(), State::Crashed(_));
+        meta.state.send_replace(State::Dying);
+        let event = if was_dead {
+            WatchEvent::Cleanup { deps: Vec::new() }
+        } else {
+            WatchEvent::Kill { deps: Vec::new() }
+        };
+        tx.send(event).expect("watcher alive");
+    }
+
+    fn wait_for(mut predicate: impl FnMut() -> bool) {
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while Instant::now() < deadline {
+            if predicate() {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        panic!("predicate never held within 3s");
+    }
+
+    #[test]
+    fn a_clean_self_exit_lands_crashed_with_the_exit_code() {
+        let meta = metadata();
+        let tx = watcher(&meta);
+        tx.send(adoptable(&meta, "exit 7")).expect("watcher alive");
+
+        wait_for(|| matches!(*meta.state.borrow(), State::Crashed(_)));
+        assert_eq!(
+            *meta.state.borrow(),
+            State::Crashed(crate::entity::CrashReason::Exited(Some(7))),
+            "a clean exit carries its code"
+        );
+    }
+
+    #[test]
+    fn a_signal_death_is_crashed_without_a_code() {
+        let meta = metadata();
+        let tx = watcher(&meta);
+        // The child kills ITSELF with SIGKILL — the status reports the
+        // signal, not a code.
+        tx.send(adoptable(&meta, "kill -9 $$"))
+            .expect("watcher alive");
+
+        wait_for(|| matches!(*meta.state.borrow(), State::Crashed(_)));
+        assert_eq!(
+            *meta.state.borrow(),
+            State::Crashed(crate::entity::CrashReason::Exited(None)),
+            "signal deaths have no exit code"
+        );
+    }
+
+    #[test]
+    fn kill_runs_the_ladder_and_banishes() {
+        let meta = metadata();
+        let tx = watcher(&meta);
+        // Adopt first (channel FIFO — the watcher processes it before the
+        // Kill), a child that would outlive the test un-killed.
+        tx.send(adoptable(&meta, "sleep 30"))
+            .expect("watcher alive");
+        std::thread::sleep(Duration::from_millis(200));
+
+        meta.state.send_replace(State::Alive);
+        drop_as_handle_would(&tx, &meta);
+
+        wait_for(|| matches!(*meta.state.borrow(), State::Banished));
+    }
+
+    #[test]
+    fn cleanup_from_crashed_skips_the_signal_phase() {
+        let meta = metadata();
+        let tx = watcher(&meta);
+        tx.send(adoptable(&meta, "exit 3")).expect("watcher alive");
+        wait_for(|| matches!(*meta.state.borrow(), State::Crashed(_)));
+
+        drop_as_handle_would(&tx, &meta);
+        wait_for(|| matches!(*meta.state.borrow(), State::Banished));
+    }
+
+    #[test]
+    fn an_intentional_death_clears_the_selection() {
+        let meta = metadata();
+        meta.selection.send_replace(Some(ProcessInstruction {
+            process: ProcessName::new(NAME),
+            preset: PresetName::new("default"),
+            cmd: "/usr/bin/true".to_string(),
+            args: Vec::new(),
+            cwd: None,
+            env: env_layers(),
+            depends_on: Vec::new(),
+            stop_timeout: Duration::from_secs(5),
+        }));
+        let tx = watcher(&meta);
+        tx.send(adoptable(&meta, "sleep 30"))
+            .expect("watcher alive");
+        std::thread::sleep(Duration::from_millis(200));
+
+        meta.state.send_replace(State::Alive);
+        drop_as_handle_would(&tx, &meta);
+        wait_for(|| matches!(*meta.state.borrow(), State::Banished));
+        assert!(
+            meta.selection.borrow().is_none(),
+            "Banished clears the target"
+        );
+    }
+
+    #[test]
+    fn a_dying_state_is_never_overwritten_back_to_crashed() {
+        // Death racing a claim: the child dies while `Dying` — the kill
+        // owns the ending; the wreckage must not resurrect as `Crashed`.
+        let meta = metadata();
+        let tx = watcher(&meta);
+        tx.send(adoptable(&meta, "sleep 0.4"))
+            .expect("watcher alive");
+        std::thread::sleep(Duration::from_millis(200)); // adopted, alive
+
+        meta.state.send_replace(State::Dying);
+        // Wait out the child's natural death AND the poll that reaps it
+        // (POLL = 150ms) — then the Cleanup teardown finds no child.
+        std::thread::sleep(Duration::from_millis(800));
+        tx.send(WatchEvent::Cleanup { deps: Vec::new() })
+            .expect("watcher alive");
+
+        wait_for(|| matches!(*meta.state.borrow(), State::Banished));
+        assert_eq!(
+            *meta.state.borrow(),
+            State::Banished,
+            "no Crashed resurrection after the Dying claim"
+        );
+    }
+
+    #[test]
+    fn the_grace_ladder_escalates_to_sigkill() {
+        // The group leader ignores SIGTERM and has no children that would
+        // die on its behalf — only the SIGKILL escalation ends it.
+        let meta = metadata();
+        // The ladder reads the grace from the CURRENT selection (as the
+        // summon path always guarantees one by kill time).
+        meta.selection.send_replace(Some(ProcessInstruction {
+            process: ProcessName::new(NAME),
+            preset: PresetName::new("default"),
+            cmd: "/bin/true".to_string(),
+            args: Vec::new(),
+            cwd: None,
+            env: env_layers(),
+            depends_on: Vec::new(),
+            stop_timeout: Duration::from_millis(300),
+        }));
+        let tx = watcher(&meta);
+        tx.send(adoptable(&meta, "trap '' TERM; while :; do :; done"))
+            .expect("watcher alive");
+        std::thread::sleep(Duration::from_millis(200));
+
+        meta.state.send_replace(State::Alive);
+        let started = Instant::now();
+        drop_as_handle_would(&tx, &meta);
+
+        wait_for(|| matches!(*meta.state.borrow(), State::Banished));
+        let elapsed = started.elapsed();
+        assert!(
+            elapsed >= Duration::from_millis(300),
+            "the grace window was honored before the SIGKILL: {elapsed:?}"
+        );
+        assert!(
+            elapsed < Duration::from_secs(2),
+            "escalation must not drag past the ladder: {elapsed:?}"
+        );
+    }
+
+    #[test]
+    fn the_watcher_thread_exits_after_banishing() {
+        let meta = metadata();
+        let (tx, rx) = mpsc::channel();
+        let name = ProcessName::new(NAME);
+        let thread_meta = Arc::clone(&meta);
+        let handle = std::thread::spawn(move || run(name, thread_meta, rx));
+
+        tx.send(adoptable(&meta, "sleep 30"))
+            .expect("watcher alive");
+        std::thread::sleep(Duration::from_millis(200));
+        meta.state.send_replace(State::Alive);
+        meta.state.send_replace(State::Dying);
+        tx.send(WatchEvent::Kill { deps: Vec::new() })
+            .expect("watcher alive");
+        drop(tx);
+
+        wait_for(|| matches!(*meta.state.borrow(), State::Banished));
+        handle
+            .join()
+            .expect("the watcher exits after its work is done");
+    }
+}

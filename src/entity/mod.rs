@@ -13,6 +13,7 @@ pub use instruction::PresetName;
 pub use instruction::ProcessInstruction;
 pub use instruction::ProcessName;
 pub use instruction::State;
+pub use runtime::AttemptPump;
 pub use runtime::OutputChunk;
 pub use runtime::ProcessHandle;
 pub use runtime::ProcessMetadata;

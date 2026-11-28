@@ -15,6 +15,7 @@ pub mod sse;
 
 use serde::Deserialize;
 use serde::Serialize;
+use std::path::PathBuf;
 
 use crate::entity::PresetName;
 use crate::entity::ProcessName;
@@ -28,9 +29,8 @@ pub struct ProcessesSnapshot {
 }
 
 /// One configured process, as the read surface reports it. Fields that
-/// belong to a live attempt (`pid`, `uptime_ms`) are `None` until the
-/// supervisor can observe one (phase 9); `pinned` turns real with the pin
-/// registry (phase 10).
+/// belong to a live attempt (`pid`, `uptime_ms`) are `None` unless
+/// `Alive`; `pinned` turns real with the pin registry (phase 10).
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct ProcessSummary {
     pub name: ProcessName,
@@ -56,6 +56,12 @@ pub struct ProcessSummary {
     /// instruction's if selected, else the default-pin preset's (what a
     /// pin would gate on).
     pub depends_on: Vec<ProcessName>,
+    /// The working directory that matters right now, under the same rule
+    /// as [`ProcessSummary::depends_on`]: the selected instruction's if
+    /// selected, else the default-pin preset's. Absolute (anchored at the
+    /// config dir at load); `None` when the process spawns in the daemon's
+    /// cwd.
+    pub cwd: Option<PathBuf>,
 }
 
 /// An API error: non-2xx status + this body. `rpc` (phase 11) decodes it;

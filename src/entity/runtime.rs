@@ -2,19 +2,22 @@
 //! ([`ProcessMetadata`]) and the on-demand entity whose drop IS death
 //! ([`ProcessHandle`]). The state & selection `tokio::sync::watch` channels
 //! live here; [`WatchEvent`] names what travels the handle's kill channel —
-//! the watcher thread that *consumes* it rises in phase 9
-//! (`supervisor/watcher.rs`), so nothing receives from that channel yet.
-//! Structures only — the registry (`Grimoire`/`PinnedRoot`) is phase 10.
+//! the watcher thread that *consumes* it is `supervisor/watcher.rs` (phase
+//! 9). Structures only — the registry (`Grimoire`/`PinnedRoot`) is phase 10.
 
 use std::collections::HashMap;
 use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
 use std::sync::atomic::AtomicU32;
+use std::sync::atomic::AtomicU64;
+use std::sync::atomic::Ordering;
 use std::sync::mpsc;
 use std::thread::JoinHandle;
+use std::time::Duration;
+use std::time::Instant;
 
 use parking_lot::Mutex;
 use portable_pty::Child;
-use portable_pty::ExitStatus;
 use portable_pty::MasterPty;
 use tokio::sync::broadcast;
 use tokio::sync::watch;
@@ -111,22 +114,56 @@ impl ProcessMetadata {
     }
 }
 
-/// What travels a handle's kill channel into its watcher thread (§6) — the
-/// events serialize every death; `Adopt` swaps in a fresh attempt on a
+/// Termination ticket for one attempt's pump thread. The thread flips
+/// [`AttemptPump::done`] as its very last act, which lets the watcher
+/// BOUND its wait: a child that daemonized (double-forked into a new
+/// session) can hold the pty slave open forever, wedging the pump's read —
+/// the watcher detaches such a pump rather than stalling the whole
+/// teardown cascade behind a `JoinHandle::join` that std gives no timeout
+/// for. Entity-owned so [`WatchEvent::Adopt`] can carry it (supervisor
+/// constructs it; this layer never imports upward).
+pub struct AttemptPump {
+    pub handle: JoinHandle<()>,
+    done: Arc<AtomicBool>,
+}
+
+impl AttemptPump {
+    pub fn new(handle: JoinHandle<()>, done: Arc<AtomicBool>) -> Self {
+        Self { handle, done }
+    }
+
+    /// Whether the feed has ended (the thread may not be fully reaped yet).
+    pub fn finished(&self) -> bool {
+        self.done.load(Ordering::Acquire)
+    }
+
+    /// Wait up to `limit` for the feed to end, then drop the ticket:
+    /// joining a finished thread reaps it; a wedged one detaches.
+    pub fn join_bounded(self, limit: Duration) {
+        let deadline = Instant::now() + limit;
+        while !self.finished() && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+}
+
+/// What travels a handle's kill channel into its watcher thread (§6) —
+/// the events serialize every death; `Adopt` swaps in a fresh attempt on a
 /// restart. Definition lives here, beside [`ProcessHandle::kill_tx`] (the
 /// bottom layer must never import `supervisor` upward); the consuming
-/// thread is phase 9's `supervisor/watcher.rs`.
+/// thread is `supervisor/watcher.rs` (phase 9).
 pub enum WatchEvent {
     /// Per attempt, from the spawner: the watcher takes ownership of the new
     /// child + the pump thread (joined at teardown). Restart = Kill the old
-    /// attempt → Adopt the new one on the SAME watcher.
+    /// attempt → Adopt the new one on the SAME watcher. Death itself is NOT
+    /// an event: the watcher polls `try_wait` between commands (§6 — std
+    /// threads cannot select over a blocking `wait` and a command channel,
+    /// so the watcher owns the child outright and never signals a reaped
+    /// pid).
     Adopt {
         child: Box<dyn Child + Send>,
-        pump: JoinHandle<()>,
+        pump: AttemptPump,
     },
-    /// Fed by the blocking `child.wait()` helper: the process died on its
-    /// own. Ignored while `Dying` (a kill/cleanup is already in flight).
-    SelfExited(ExitStatus),
     /// From `Drop` on a LIVE handle: SIGTERM → grace → SIGKILL → reap →
     /// close master → join pump → `Banished` → prune deps.
     Kill { deps: Vec<Arc<ProcessHandle>> },
@@ -145,10 +182,21 @@ pub struct ProcessHandle {
     /// CLONE of the metadata channel — one shared state broadcast, many
     /// writers, atomic claims (§7).
     pub state: watch::Sender<State>,
+    /// Child pid of the CURRENT attempt (§11); `0` = no live attempt. Set
+    /// by the spawner right after the exec succeeds; overwritten by the
+    /// next attempt. Never cleared on death — readers gate on `Alive`.
+    pub pid: AtomicU32,
+    /// Epoch millis of the current attempt's spawn instant (§11's
+    /// `uptime_ms`); `0` = none. Same lifecycle as [`ProcessHandle::pid`].
+    pub spawned_at_ms: AtomicU64,
     /// Resize (API) + master close at teardown; restart swaps in a fresh
-    /// PTY per attempt via `std::mem::replace`. NOT `RefCell` — `!Sync` in a
+    /// PTY per attempt via `std::mem::replace`. The writer is NEVER taken:
+    /// portable-pty's `UnixMasterWriter::drop` injects `\n` + VEOF into
+    /// the tty, so §1's no-input holds by construction. `None` for an
+    /// attempt that failed before the pty was allocated (`SpawnFailed`
+    /// corpse — there is nothing to resize). NOT `RefCell` — `!Sync` in a
     /// multithreaded daemon. Never held across `.await`.
-    pub master: Mutex<Box<dyn MasterPty + Send>>,
+    pub master: Mutex<Option<Box<dyn MasterPty + Send>>>,
     /// Drop/actions → watcher (SYNC send on an unbounded channel —
     /// Drop-safe).
     pub kill_tx: mpsc::Sender<WatchEvent>,
@@ -207,6 +255,8 @@ mod tests {
     use portable_pty::MasterPty;
     use std::collections::HashMap;
     use std::sync::Arc;
+    use std::sync::atomic::AtomicU32;
+    use std::sync::atomic::AtomicU64;
     use std::sync::mpsc;
     use std::thread;
     use tokio::sync::watch;
@@ -242,10 +292,12 @@ mod tests {
         let handle = ProcessHandle {
             name: ProcessName::new(name),
             state: state_tx,
-            master: Mutex::new(test_master()),
+            pid: AtomicU32::new(0),
+            spawned_at_ms: AtomicU64::new(0),
+            master: Mutex::new(Some(test_master())),
             kill_tx,
             // A completed thread is a valid JoinHandle; the REAL watcher
-            // thread is phase 9 machinery.
+            // thread is supervisor machinery (phase 9 tests it there).
             watcher: thread::spawn(|| {}),
             deps,
             state_lock: Mutex::new(()),
