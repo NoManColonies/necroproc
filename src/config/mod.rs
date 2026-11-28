@@ -1,8 +1,19 @@
 //! Raw `necroproc.yaml` DTOs (§10) — serde + schemars derives. The doc
-//! comments below become schema descriptions in the emitted JSON Schema, so
-//! they are written for config authors, not for this codebase. YAML parsing
-//! lands in phase 3 (yaml-serde); validation + normalization
-//! (`TryFrom` → `entity::ProcessInstruction`) in phase 4.
+//! comments on the DTOs become schema descriptions in the emitted JSON
+//! Schema, so they are written for config authors, not for this codebase.
+//! Submodules: `env` (process env resolution, §10) and `normalize`
+//! (validation + mapping → `entity::ProcessInstruction`, §15 phase 4).
+
+mod env;
+mod normalize;
+
+pub use env::ParsedEnvLayers;
+pub use env::parse_env_file;
+pub use env::read_env_file;
+pub use env::resolve_env;
+pub use normalize::ResolvedConfig;
+pub use normalize::ResolvedProcess;
+pub use normalize::normalize;
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -32,16 +43,34 @@ pub fn resolve_path(explicit: Option<&Path>) -> PathBuf {
     paths::config_path()
 }
 
+/// A parsed config plus the absolute directory it was loaded from — the
+/// anchor every relative path resolves against during normalization (§10).
+#[derive(Debug)]
+pub struct Loaded {
+    pub config: Config,
+    pub dir: PathBuf,
+}
+
 /// Read and parse a config file into the raw DTO — as written, with no
-/// normalization: tilde expansion, env-file path resolution, and preset
-/// defaults all happen later (phase 4).
-pub fn load(path: &Path) -> Result<Config, ConfigError> {
+/// normalization: tilde expansion, env-file anchoring, and preset defaults
+/// all happen in [`normalize`] (phase 4).
+pub fn load(path: &Path) -> Result<Loaded, ConfigError> {
     let text = std::fs::read_to_string(path).context(ReadSnafu {
         path: path.to_path_buf(),
     })?;
-    yaml_serde::from_str(&text).context(ParseSnafu {
+    let config = yaml_serde::from_str(&text).context(ParseSnafu {
         path: path.to_path_buf(),
-    })
+    })?;
+    // Lexical absolutization (no fs access): the dir must exist — we just
+    // read a file in it. Empty parent (bare `./necroproc.yaml`) means `.`.
+    let parent = path
+        .parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    let dir = std::path::absolute(parent).context(ReadSnafu {
+        path: path.to_path_buf(),
+    })?;
+    Ok(Loaded { config, dir })
 }
 
 /// Emit the JSON Schema for `necroproc.yaml` (§10), pretty-printed with a
@@ -274,8 +303,9 @@ processes:
         let path =
             std::env::temp_dir().join(format!("necroproc-config-{}.yaml", std::process::id()));
         std::fs::write(&path, EXAMPLE).expect("write the temp config");
-        let config = load(&path).expect("load the temp config");
-        assert_eq!(config.processes.len(), 2);
+        let loaded = load(&path).expect("load the temp config");
+        assert_eq!(loaded.config.processes.len(), 2);
+        assert_eq!(loaded.dir, path.parent().expect("temp file has a parent"));
         std::fs::remove_file(&path).ok();
     }
 }

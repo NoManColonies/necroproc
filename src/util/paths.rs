@@ -55,7 +55,10 @@ pub fn ensure_data_dir() -> std::io::Result<PathBuf> {
     Ok(data_dir())
 }
 
-fn home_dir() -> PathBuf {
+/// The user's home directory — the anchor for `~` in config paths. Panics
+/// only when HOME is unset: necroproc cannot place any of its paths without
+/// it.
+pub fn home_dir() -> PathBuf {
     dirs::home_dir().expect("cannot determine the home directory (is HOME set?)")
 }
 

@@ -1,0 +1,888 @@
+//! Validation + normalization (§10, §15 phase 4): the DTO conversion IS the
+//! validation. [`normalize`] turns a parsed [`Loaded`] into a validated
+//! [`ResolvedConfig`] — one [`ProcessInstruction`] per (process, preset),
+//! preset defaults resolved (explicit or first-in-declaration-order, §6),
+//! paths anchored absolute, env_files existence-checked at load (fail fast
+//! on typos).
+//!
+//! Cycle rejection (§6): the EXACT check runs over the resolved closure at
+//! pin time (phase 10, `forest.rs`); here a sanity pass runs over the
+//! default-resolution graph — each process's edges are the union of its
+//! `default_pin_preset` and `default_dep_preset` `depends_on`.
+//!
+//! Structure (§14 conventions): pure helpers, values in → values out; the
+//! only disk access is the env_file check, at the [`normalize`] edge.
+
+use std::collections::BTreeMap;
+use std::collections::HashMap;
+use std::collections::HashSet;
+use std::path::Path;
+use std::path::PathBuf;
+use std::time::Duration;
+
+use serde::Serialize;
+use snafu::prelude::*;
+
+use super::Loaded;
+use super::Preset;
+use super::Process;
+use super::Server;
+use super::env;
+use crate::entity::DEFAULT_STOP_TIMEOUT;
+use crate::entity::EnvLayers;
+use crate::entity::PresetName;
+use crate::entity::ProcessInstruction;
+use crate::entity::ProcessName;
+use crate::error::config::ConfigError;
+use crate::error::config::CycleSnafu;
+use crate::error::config::DuplicatePresetSnafu;
+use crate::error::config::DuplicateProcessSnafu;
+use crate::error::config::EnvFileSnafu;
+use crate::error::config::NoSpawnInstructionSnafu;
+use crate::error::config::ShorthandConflictSnafu;
+use crate::error::config::UnknownDefaultPresetSnafu;
+use crate::error::config::UnknownDependencySnafu;
+
+/// The preset name the process-level launcher shorthand expands to (§6).
+const IMPLICIT_PRESET: &str = "default";
+
+/// The validated, normalized grimoire: what the daemon (phase 7) registers
+/// and the supervisor serves. Raw config DTOs never cross this line (§7's
+/// DTO rule: they exist for human friendliness only).
+#[derive(Debug, Serialize)]
+pub struct ResolvedConfig {
+    /// Flat daemon settings, passed through — envy env-var layering and the
+    /// socket's tilde expansion happen at boot (phase 7).
+    pub server: Option<Server>,
+    /// One entry per declared process, keyed by name (unique — checked).
+    pub processes: BTreeMap<ProcessName, ResolvedProcess>,
+}
+
+/// One process's resolved node: defaults plus the full preset catalog (§5's
+/// `presets: HashMap` shape, ordered by name here — declaration order's only
+/// remaining effect is the first-in-list default, resolved below).
+#[derive(Debug, Serialize)]
+pub struct ResolvedProcess {
+    /// Preset used when this process is pinned as a root.
+    pub default_pin_preset: PresetName,
+    /// Preset used when this process is spawned as a dependency.
+    pub default_dep_preset: PresetName,
+    /// The full catalog: one instruction per declared preset (TUI dropdown,
+    /// preset swap).
+    pub presets: BTreeMap<PresetName, ProcessInstruction>,
+}
+
+/// Validate + map a parsed config: unique names, preset references valid,
+/// dependency targets exist, cycle sanity over the default-resolution graph
+/// (§10). Every failure names the offending process; cycles name the chain.
+pub fn normalize(loaded: Loaded, home: &Path) -> Result<ResolvedConfig, ConfigError> {
+    let Loaded { config, dir } = loaded;
+    check_unique_names(&config.processes)?;
+
+    let mut processes = BTreeMap::new();
+    for process in &config.processes {
+        let normalized = normalize_process(process, &dir, home)?;
+        processes.insert(ProcessName::new(process.name.clone()), normalized);
+    }
+
+    check_dependencies(&processes)?;
+    check_cycles(&processes)?;
+
+    Ok(ResolvedConfig {
+        server: config.server,
+        processes,
+    })
+}
+
+/// Unique process names (§10) — identity would otherwise be ambiguous for
+/// pins, tails, and every graph edge.
+fn check_unique_names(processes: &[Process]) -> Result<(), ConfigError> {
+    let mut seen = HashSet::new();
+    for process in processes {
+        if !seen.insert(process.name.as_str()) {
+            return DuplicateProcessSnafu {
+                name: ProcessName::new(process.name.clone()),
+            }
+            .fail();
+        }
+    }
+    Ok(())
+}
+
+/// Validate one process and map it to its resolved node.
+fn normalize_process(
+    process: &Process,
+    config_dir: &Path,
+    home: &Path,
+) -> Result<ResolvedProcess, ConfigError> {
+    let name = ProcessName::new(process.name.clone());
+
+    // Preset names must be unique within the process.
+    let mut seen = HashSet::new();
+    for preset in &process.presets {
+        if !seen.insert(preset.name.as_str()) {
+            return DuplicatePresetSnafu {
+                process: name.clone(),
+                preset: PresetName::new(preset.name.clone()),
+            }
+            .fail();
+        }
+    }
+
+    // The launcher shorthand only applies without explicit presets; the env
+    // layers are exempt — they sit in `EnvLayers` alongside every preset.
+    if !process.presets.is_empty() {
+        for (field, present) in [
+            ("cmd", process.cmd.is_some()),
+            ("args", !process.args.is_empty()),
+            ("cwd", process.cwd.is_some()),
+            ("depends_on", !process.depends_on.is_empty()),
+            ("stop_timeout", process.stop_timeout.is_some()),
+        ] {
+            if present {
+                return ShorthandConflictSnafu {
+                    process: name.clone(),
+                    field,
+                }
+                .fail();
+            }
+        }
+    } else if process.cmd.is_none() {
+        // Shorthand with no cmd: the implicit preset would have nothing to run.
+        return NoSpawnInstructionSnafu {
+            process: name.clone(),
+        }
+        .fail();
+    }
+
+    let expanded = expand_presets(process);
+
+    let default_pin_preset = resolve_default(
+        &name,
+        "default_pin_preset",
+        process.default_pin_preset.as_ref(),
+        &expanded,
+    )?;
+    let default_dep_preset = resolve_default(
+        &name,
+        "default_dep_preset",
+        process.default_dep_preset.as_ref(),
+        &expanded,
+    )?;
+
+    let presets = expanded
+        .iter()
+        .map(|preset| {
+            Ok((
+                PresetName::new(preset.name.clone()),
+                build_instruction(process, preset, config_dir, home)?,
+            ))
+        })
+        .collect::<Result<BTreeMap<_, _>, ConfigError>>()?;
+
+    Ok(ResolvedProcess {
+        default_pin_preset,
+        default_dep_preset,
+        presets,
+    })
+}
+
+/// The process's presets, with the implicit `default` synthesized from the
+/// launcher shorthand when no explicit presets are declared (§6). Always
+/// yields at least one preset.
+fn expand_presets(process: &Process) -> Vec<Preset> {
+    if process.presets.is_empty() {
+        vec![Preset {
+            name: IMPLICIT_PRESET.to_string(),
+            cmd: process
+                .cmd
+                .clone()
+                .expect("shorthand cmd is checked before expansion"),
+            args: process.args.clone(),
+            cwd: process.cwd.clone(),
+            env_file: process.env_file.clone(),
+            env: process.env.clone(),
+            depends_on: process.depends_on.clone(),
+            stop_timeout: process.stop_timeout,
+        }]
+    } else {
+        process.presets.clone()
+    }
+}
+
+/// Preset-default resolution (§6): an explicit reference must name a
+/// declared preset (the implicit `default` included); unset falls back to
+/// the first preset in declaration order.
+fn resolve_default(
+    process: &ProcessName,
+    field: &'static str,
+    explicit: Option<&String>,
+    expanded: &[Preset],
+) -> Result<PresetName, ConfigError> {
+    if let Some(chosen) = explicit {
+        if expanded.iter().any(|preset| preset.name == *chosen) {
+            return Ok(PresetName::new(chosen.clone()));
+        }
+        return UnknownDefaultPresetSnafu {
+            process: process.clone(),
+            field,
+            preset: PresetName::new(chosen.clone()),
+        }
+        .fail();
+    }
+    let first = expanded
+        .first()
+        .map(|preset| PresetName::new(preset.name.clone()))
+        .expect("expand_presets always yields at least one preset");
+    Ok(first)
+}
+
+/// Map one (process, preset) pair to its instruction — paths anchored,
+/// env_files checked, edges typed, the grace window defaulted.
+fn build_instruction(
+    process: &Process,
+    preset: &Preset,
+    config_dir: &Path,
+    home: &Path,
+) -> Result<ProcessInstruction, ConfigError> {
+    let process_env_file = resolve_env_file(process.env_file.as_deref(), config_dir, home)?;
+    let preset_env_file = resolve_env_file(preset.env_file.as_deref(), config_dir, home)?;
+
+    Ok(ProcessInstruction {
+        process: ProcessName::new(process.name.clone()),
+        preset: PresetName::new(preset.name.clone()),
+        cmd: preset.cmd.clone(),
+        args: preset.args.clone(),
+        cwd: preset
+            .cwd
+            .as_deref()
+            .map(|cwd| resolve_path(cwd, config_dir, home)),
+        env: EnvLayers {
+            process_env_file,
+            process_env: process.env.clone(),
+            preset_env_file,
+            preset_env: preset.env.clone(),
+        },
+        depends_on: preset
+            .depends_on
+            .iter()
+            .map(|dep| ProcessName::new(dep.clone()))
+            .collect(),
+        stop_timeout: preset
+            .stop_timeout
+            .map(Duration::from_secs)
+            .unwrap_or(DEFAULT_STOP_TIMEOUT),
+    })
+}
+
+/// §10: env_file paths resolve against the config dir at load time (stored
+/// absolute) and are existence-checked then too — a typo fails the daemon
+/// start, not every later spawn attempt.
+fn resolve_env_file(
+    path: Option<&Path>,
+    config_dir: &Path,
+    home: &Path,
+) -> Result<Option<PathBuf>, ConfigError> {
+    let Some(path) = path else {
+        return Ok(None);
+    };
+    let absolute = resolve_path(path, config_dir, home);
+    env::read_env_file(&absolute).context(EnvFileSnafu {
+        path: absolute.clone(),
+    })?;
+    Ok(Some(absolute))
+}
+
+/// Tilde-expand, then anchor relative paths against the config dir (§10).
+/// Already-absolute paths pass through untouched. `.` components are
+/// dropped so an anchored `./common.env` reads `/cfg/common.env`.
+fn resolve_path(path: &Path, config_dir: &Path, home: &Path) -> PathBuf {
+    let expanded = expand_tilde(path, home);
+    if expanded.is_absolute() {
+        return expanded;
+    }
+    config_dir.join(expanded).components().collect()
+}
+
+/// Expand a leading `~` / `~/…` against the given home dir; `~user` is left
+/// untouched (other users' homes are out of scope). Config paths are YAML
+/// strings, so the lossy text conversion loses nothing in practice.
+fn expand_tilde(path: &Path, home: &Path) -> PathBuf {
+    let text = path.to_string_lossy();
+    if text == "~" {
+        return home.to_path_buf();
+    }
+    if let Some(rest) = text.strip_prefix("~/") {
+        return home.join(rest);
+    }
+    path.to_path_buf()
+}
+
+/// Every `depends_on` edge must name a declared process (§10) — across ALL
+/// presets, since any preset can become live through a pin or dep role.
+fn check_dependencies(
+    processes: &BTreeMap<ProcessName, ResolvedProcess>,
+) -> Result<(), ConfigError> {
+    for (name, node) in processes {
+        for instruction in node.presets.values() {
+            for dep in &instruction.depends_on {
+                if !processes.contains_key(dep) {
+                    return UnknownDependencySnafu {
+                        process: name.clone(),
+                        dep: dep.clone(),
+                    }
+                    .fail();
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Cycle sanity pass over the default-resolution graph (§6): DFS with
+/// three-color marking; the first back-edge reports the full chain
+/// (`A → B → C → A`). Deterministic — processes iterate in name order.
+fn check_cycles(processes: &BTreeMap<ProcessName, ResolvedProcess>) -> Result<(), ConfigError> {
+    #[derive(Clone, Copy, PartialEq)]
+    enum Mark {
+        Unvisited,
+        InProgress,
+        Done,
+    }
+
+    fn visit<'a>(
+        name: &'a ProcessName,
+        processes: &'a BTreeMap<ProcessName, ResolvedProcess>,
+        marks: &mut HashMap<&'a ProcessName, Mark>,
+        stack: &mut Vec<&'a ProcessName>,
+    ) -> Result<(), ConfigError> {
+        match marks.get(name).copied().unwrap_or(Mark::Unvisited) {
+            Mark::Done => return Ok(()),
+            Mark::InProgress => {
+                let start = stack
+                    .iter()
+                    .position(|on_stack| *on_stack == name)
+                    .expect("an in-progress node is always on the current stack");
+                let mut chain: Vec<ProcessName> = stack[start..]
+                    .iter()
+                    .map(|on_stack| (*on_stack).clone())
+                    .collect();
+                chain.push(name.clone());
+                return CycleSnafu { chain }.fail();
+            }
+            Mark::Unvisited => {}
+        }
+
+        marks.insert(name, Mark::InProgress);
+        stack.push(name);
+        let node = &processes[name];
+        for dep in default_edges(node) {
+            visit(dep, processes, marks, stack)?;
+        }
+        stack.pop();
+        marks.insert(name, Mark::Done);
+        Ok(())
+    }
+
+    let mut marks: HashMap<&ProcessName, Mark> = processes
+        .keys()
+        .map(|name| (name, Mark::Unvisited))
+        .collect();
+    let mut stack = Vec::new();
+    for name in processes.keys() {
+        visit(name, processes, &mut marks, &mut stack)?;
+    }
+    Ok(())
+}
+
+/// A process's edges for the sanity graph: the union of its default pin
+/// preset's and default dep preset's `depends_on` — both roles a node can
+/// take at pin time (§6; the exact per-closure check is phase 10's).
+fn default_edges(node: &ResolvedProcess) -> impl Iterator<Item = &ProcessName> {
+    let pin = &node.presets[&node.default_pin_preset];
+    let dep = &node.presets[&node.default_dep_preset];
+    pin.depends_on.iter().chain(dep.depends_on.iter())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::config::Config;
+
+    const CFG_DIR: &str = "/cfg";
+    const HOME: &str = "/home/tester";
+
+    /// A shorthand process: launcher fields only, implicit `default` preset.
+    fn shorthand(name: &str, cmd: &str) -> Process {
+        Process {
+            name: name.to_string(),
+            cmd: Some(cmd.to_string()),
+            ..Process::default()
+        }
+    }
+
+    fn preset(name: &str, cmd: &str) -> Preset {
+        Preset {
+            name: name.to_string(),
+            cmd: cmd.to_string(),
+            ..Preset::default()
+        }
+    }
+
+    fn normalize_of(config: Config) -> Result<ResolvedConfig, ConfigError> {
+        normalize(
+            Loaded {
+                config,
+                dir: PathBuf::from(CFG_DIR),
+            },
+            Path::new(HOME),
+        )
+    }
+
+    #[test]
+    fn an_empty_config_normalizes_to_an_empty_grimoire() {
+        let resolved = normalize_of(Config::default()).expect("empty config is valid");
+        assert!(resolved.processes.is_empty());
+        assert!(resolved.server.is_none());
+    }
+
+    #[test]
+    fn shorthand_expands_to_the_implicit_default_preset() {
+        let config = Config {
+            processes: vec![Process {
+                name: "redis".to_string(),
+                cmd: Some("redis-server".to_string()),
+                args: vec!["--save".to_string(), "60".to_string()],
+                env: BTreeMap::from([("REDIS_ARGS".to_string(), "--save 60".to_string())]),
+                stop_timeout: Some(9),
+                ..Process::default()
+            }],
+            ..Config::default()
+        };
+
+        let resolved = normalize_of(config).expect("valid shorthand");
+        let node = &resolved.processes[&ProcessName::new("redis")];
+        assert_eq!(node.default_pin_preset, PresetName::new("default"));
+        assert_eq!(node.default_dep_preset, PresetName::new("default"));
+
+        let values: Vec<_> = node.presets.values().collect();
+        let [instruction] = values.as_slice() else {
+            panic!("shorthand yields exactly one preset");
+        };
+        assert_eq!(instruction.preset, PresetName::new("default"));
+        assert_eq!(instruction.cmd, "redis-server");
+        assert_eq!(instruction.args, ["--save", "60"]);
+        assert_eq!(
+            instruction
+                .env
+                .process_env
+                .get("REDIS_ARGS")
+                .map(String::as_str),
+            Some("--save 60")
+        );
+        assert_eq!(instruction.stop_timeout, Duration::from_secs(9));
+    }
+
+    #[test]
+    fn an_unset_stop_timeout_takes_the_default() {
+        let config = Config {
+            processes: vec![shorthand("redis", "redis-server")],
+            ..Config::default()
+        };
+        let resolved = normalize_of(config).expect("valid shorthand");
+        let node = &resolved.processes[&ProcessName::new("redis")];
+        assert_eq!(
+            node.presets[&PresetName::new("default")].stop_timeout,
+            DEFAULT_STOP_TIMEOUT
+        );
+    }
+
+    #[test]
+    fn defaults_resolve_explicit_first_then_first_in_declaration_order() {
+        let mut process = Process {
+            name: "api".to_string(),
+            presets: vec![preset("production", "node"), preset("debug", "node")],
+            ..Process::default()
+        };
+
+        // Both unset ⇒ first in declaration order.
+        let resolved = normalize_of(Config {
+            processes: vec![process.clone()],
+            ..Config::default()
+        })
+        .expect("valid presets");
+        let node = &resolved.processes[&ProcessName::new("api")];
+        assert_eq!(node.default_pin_preset, PresetName::new("production"));
+        assert_eq!(node.default_dep_preset, PresetName::new("production"));
+
+        // Explicit references win.
+        process.default_pin_preset = Some("debug".to_string());
+        process.default_dep_preset = Some("debug".to_string());
+        let resolved = normalize_of(Config {
+            processes: vec![process],
+            ..Config::default()
+        })
+        .expect("valid presets");
+        let node = &resolved.processes[&ProcessName::new("api")];
+        assert_eq!(node.default_pin_preset, PresetName::new("debug"));
+        assert_eq!(node.default_dep_preset, PresetName::new("debug"));
+    }
+
+    #[test]
+    fn an_unknown_default_preset_reference_is_an_error() {
+        let config = Config {
+            processes: vec![Process {
+                name: "api".to_string(),
+                default_pin_preset: Some("production".to_string()),
+                presets: vec![preset("debug", "node")],
+                ..Process::default()
+            }],
+            ..Config::default()
+        };
+        let err = normalize_of(config).expect_err("references an undeclared preset");
+        assert!(
+            matches!(err, ConfigError::UnknownDefaultPreset { .. }),
+            "{err:?}"
+        );
+        assert!(err.to_string().contains("default_pin_preset"), "{err}");
+    }
+
+    #[test]
+    fn duplicate_process_names_are_an_error() {
+        let config = Config {
+            processes: vec![
+                shorthand("redis", "redis-server"),
+                shorthand("redis", "redis-cli"),
+            ],
+            ..Config::default()
+        };
+        let err = normalize_of(config).expect_err("duplicate identity");
+        assert!(
+            matches!(err, ConfigError::DuplicateProcess { .. }),
+            "{err:?}"
+        );
+    }
+
+    #[test]
+    fn duplicate_preset_names_are_an_error() {
+        let config = Config {
+            processes: vec![Process {
+                name: "api".to_string(),
+                presets: vec![preset("same", "node"), preset("same", "node")],
+                ..Process::default()
+            }],
+            ..Config::default()
+        };
+        let err = normalize_of(config).expect_err("duplicate preset name");
+        assert!(
+            matches!(err, ConfigError::DuplicatePreset { .. }),
+            "{err:?}"
+        );
+    }
+
+    #[test]
+    fn launcher_shorthand_conflicts_with_explicit_presets() {
+        let config = Config {
+            processes: vec![Process {
+                name: "api".to_string(),
+                cmd: Some("node".to_string()),
+                presets: vec![preset("only", "node")],
+                ..Process::default()
+            }],
+            ..Config::default()
+        };
+        let err = normalize_of(config).expect_err("cmd alongside presets");
+        assert!(
+            matches!(err, ConfigError::ShorthandConflict { .. }),
+            "{err:?}"
+        );
+        assert!(err.to_string().contains("`cmd`"), "{err}");
+    }
+
+    #[test]
+    fn env_layers_are_exempt_from_the_shorthand_conflict() {
+        // env/env_file apply across every preset (§7's EnvLayers).
+        let config = Config {
+            processes: vec![Process {
+                name: "api".to_string(),
+                env: BTreeMap::from([("SHARED".to_string(), "1".to_string())]),
+                presets: vec![preset("only", "node")],
+                ..Process::default()
+            }],
+            ..Config::default()
+        };
+        let resolved = normalize_of(config).expect("env layers are allowed alongside presets");
+        let instruction =
+            &resolved.processes[&ProcessName::new("api")].presets[&PresetName::new("only")];
+        assert_eq!(
+            instruction
+                .env
+                .process_env
+                .get("SHARED")
+                .map(String::as_str),
+            Some("1")
+        );
+    }
+
+    #[test]
+    fn a_process_without_any_spawn_instruction_is_an_error() {
+        let config = Config {
+            processes: vec![Process {
+                name: "ghost".to_string(),
+                ..Process::default()
+            }],
+            ..Config::default()
+        };
+        let err = normalize_of(config).expect_err("nothing to raise");
+        assert!(
+            matches!(err, ConfigError::NoSpawnInstruction { .. }),
+            "{err:?}"
+        );
+    }
+
+    #[test]
+    fn an_unknown_dependency_target_is_an_error() {
+        let mut process = shorthand("api", "node");
+        process.depends_on = vec!["postgres".to_string()];
+        let config = Config {
+            processes: vec![process],
+            ..Config::default()
+        };
+        let err = normalize_of(config).expect_err("postgres is not declared");
+        assert!(
+            matches!(err, ConfigError::UnknownDependency { .. }),
+            "{err:?}"
+        );
+        assert!(err.to_string().contains("postgres"), "{err}");
+    }
+
+    #[test]
+    fn a_cycle_reports_the_full_chain() {
+        let mut a = shorthand("a", "cmd-a");
+        let mut b = shorthand("b", "cmd-b");
+        let mut c = shorthand("c", "cmd-c");
+        a.depends_on = vec!["b".to_string()];
+        b.depends_on = vec!["c".to_string()];
+        c.depends_on = vec!["a".to_string()];
+        let config = Config {
+            processes: vec![a, b, c],
+            ..Config::default()
+        };
+
+        let err = normalize_of(config).expect_err("a → b → c → a");
+        assert!(matches!(err, ConfigError::Cycle { .. }), "{err:?}");
+        assert!(err.to_string().contains("a → b → c → a"), "{err}");
+    }
+
+    #[test]
+    fn a_self_dependency_is_a_cycle() {
+        let mut a = shorthand("a", "cmd-a");
+        a.depends_on = vec!["a".to_string()];
+        let config = Config {
+            processes: vec![a],
+            ..Config::default()
+        };
+        let err = normalize_of(config).expect_err("a → a");
+        assert!(err.to_string().contains("a → a"), "{err}");
+    }
+
+    #[test]
+    fn acyclic_edges_pass_the_sanity_pass() {
+        let mut a = shorthand("a", "cmd-a");
+        let b = shorthand("b", "cmd-b");
+        a.depends_on = vec!["b".to_string()];
+        let config = Config {
+            processes: vec![a, b],
+            ..Config::default()
+        };
+        assert!(normalize_of(config).is_ok(), "a → b is not a cycle");
+    }
+
+    #[test]
+    fn preset_specific_edges_participate_through_their_defaults() {
+        // §6: edges are preset-dependent. `debug` breaks the loop, but the
+        // default dep preset is `production`, whose edge closes it.
+        let mut a = shorthand("a", "cmd-a");
+        let b = Process {
+            name: "b".to_string(),
+            default_dep_preset: Some("production".to_string()),
+            presets: vec![
+                Preset {
+                    name: "production".to_string(),
+                    cmd: "cmd-b".to_string(),
+                    depends_on: vec!["a".to_string()],
+                    ..Preset::default()
+                },
+                Preset {
+                    name: "debug".to_string(),
+                    cmd: "cmd-b".to_string(),
+                    depends_on: vec![],
+                    ..Preset::default()
+                },
+            ],
+            ..Process::default()
+        };
+        a.depends_on = vec!["b".to_string()];
+        let config = Config {
+            processes: vec![a, b],
+            ..Config::default()
+        };
+
+        let err = normalize_of(config).expect_err("the default edges still close the loop");
+        assert!(err.to_string().contains("a → b → a"), "{err}");
+    }
+
+    #[test]
+    fn tilde_and_relative_paths_resolve_against_home_and_config_dir() {
+        let config = Config {
+            processes: vec![Process {
+                name: "api".to_string(),
+                presets: vec![
+                    Preset {
+                        name: "home".to_string(),
+                        cmd: "node".to_string(),
+                        cwd: Some(PathBuf::from("~/work/api")),
+                        ..Preset::default()
+                    },
+                    Preset {
+                        name: "rel".to_string(),
+                        cmd: "node".to_string(),
+                        cwd: Some(PathBuf::from("./apps/./api")),
+                        ..Preset::default()
+                    },
+                    Preset {
+                        name: "abs".to_string(),
+                        cmd: "node".to_string(),
+                        cwd: Some(PathBuf::from("/usr/share")),
+                        ..Preset::default()
+                    },
+                ],
+                ..Process::default()
+            }],
+            ..Config::default()
+        };
+
+        let resolved = normalize_of(config).expect("valid paths");
+        let node = &resolved.processes[&ProcessName::new("api")];
+        assert_eq!(
+            node.presets[&PresetName::new("home")].cwd,
+            Some(PathBuf::from("/home/tester/work/api")),
+            "~ expands against the given home"
+        );
+        assert_eq!(
+            node.presets[&PresetName::new("rel")].cwd,
+            Some(PathBuf::from("/cfg/apps/api")),
+            "relative paths anchor against the config dir"
+        );
+        assert_eq!(
+            node.presets[&PresetName::new("abs")].cwd,
+            Some(PathBuf::from("/usr/share")),
+            "absolute paths pass through"
+        );
+    }
+
+    #[test]
+    fn env_files_resolve_absolute_and_are_checked_at_load() {
+        // The one IO-tolerated unit test family (§14): the env_file check is
+        // real disk at the normalize edge, no seams.
+        let dir = std::env::temp_dir().join(format!("necroproc-normalize-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("create the fake config dir");
+        std::fs::write(dir.join("common.env"), "SHARED=1\n").expect("write the env file");
+
+        let config = Config {
+            processes: vec![Process {
+                name: "redis".to_string(),
+                cmd: Some("redis-server".to_string()),
+                env_file: Some(PathBuf::from("./common.env")),
+                ..Process::default()
+            }],
+            ..Config::default()
+        };
+        let resolved = normalize(
+            Loaded {
+                config,
+                dir: dir.clone(),
+            },
+            Path::new(HOME),
+        )
+        .expect("common.env exists");
+        let instruction =
+            &resolved.processes[&ProcessName::new("redis")].presets[&PresetName::new("default")];
+        assert_eq!(
+            instruction.env.process_env_file.as_deref(),
+            Some(dir.join("common.env").as_path()),
+            "stored absolute, anchored at the config dir"
+        );
+
+        let mut missing = shorthand("api", "node");
+        missing.env_file = Some(PathBuf::from("./ghosts.env"));
+        let config = Config {
+            processes: vec![missing],
+            ..Config::default()
+        };
+        let err = normalize(
+            Loaded {
+                config,
+                dir: dir.clone(),
+            },
+            Path::new(HOME),
+        )
+        .expect_err("ghosts.env does not exist");
+        assert!(matches!(err, ConfigError::EnvFile { .. }), "{err:?}");
+
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn the_whole_grimoire_normalizes_end_to_end() {
+        // The plan's §6 graph: postgres and redis shorthand, api with presets
+        // and defaults — no env_files, so the pass stays pure.
+        let config = Config {
+            server: Some(Server {
+                rows: Some(24),
+                ..Server::default()
+            }),
+            processes: vec![
+                shorthand("postgres", "postgres"),
+                shorthand("redis", "redis-server"),
+                Process {
+                    name: "api".to_string(),
+                    default_pin_preset: Some("production".to_string()),
+                    default_dep_preset: Some("debug".to_string()),
+                    presets: vec![
+                        Preset {
+                            name: "production".to_string(),
+                            cmd: "node".to_string(),
+                            args: vec!["server.js".to_string()],
+                            env: BTreeMap::from([("PORT".to_string(), "6666".to_string())]),
+                            depends_on: vec!["postgres".to_string(), "redis".to_string()],
+                            stop_timeout: Some(5),
+                            ..Preset::default()
+                        },
+                        preset("debug", "node"),
+                    ],
+                    ..Process::default()
+                },
+            ],
+        };
+
+        let resolved = normalize_of(config).expect("the plan's graph is valid");
+        assert_eq!(resolved.processes.len(), 3);
+        assert_eq!(resolved.server.as_ref().and_then(|s| s.rows), Some(24));
+
+        let api = &resolved.processes[&ProcessName::new("api")];
+        assert_eq!(api.default_pin_preset, PresetName::new("production"));
+        assert_eq!(api.default_dep_preset, PresetName::new("debug"));
+
+        let production = &api.presets[&PresetName::new("production")];
+        assert_eq!(
+            production.depends_on,
+            [ProcessName::new("postgres"), ProcessName::new("redis")]
+        );
+        assert_eq!(production.stop_timeout, Duration::from_secs(5));
+        assert_eq!(
+            production.env.preset_env.get("PORT").map(String::as_str),
+            Some("6666")
+        );
+    }
+}

@@ -1,12 +1,16 @@
-//! Config errors: YAML parse + file read (this phase), validation failures
-//! (unique names, `depends_on` targets, cycles, preset references — phase 4's
-//! `TryFrom` normalization).
+//! Config errors: YAML parse + file read, then phase 4's validation
+//! failures — all of them raised by the `TryFrom`-shaped DTO conversion
+//! (`config::normalize`), per §10's rule that validation is part of the
+//! conversion itself.
 
 use std::path::PathBuf;
 
 use snafu::Snafu;
 
-/// Everything that can go wrong while loading `necroproc.yaml`.
+use crate::entity::PresetName;
+use crate::entity::ProcessName;
+
+/// Everything that can go wrong while loading + validating `necroproc.yaml`.
 #[derive(Debug, Snafu)]
 #[snafu(visibility(pub))]
 pub enum ConfigError {
@@ -24,6 +28,81 @@ pub enum ConfigError {
     Parse {
         path: PathBuf,
         source: yaml_serde::Error,
+        backtrace: snafu::Backtrace,
+    },
+
+    /// Two process definitions share a name — identity would be ambiguous.
+    #[snafu(display("process `{name}` is declared more than once"))]
+    DuplicateProcess {
+        name: ProcessName,
+        backtrace: snafu::Backtrace,
+    },
+
+    /// Two presets within one process share a name.
+    #[snafu(display("process `{process}`: preset `{preset}` is declared more than once"))]
+    DuplicatePreset {
+        process: ProcessName,
+        preset: PresetName,
+        backtrace: snafu::Backtrace,
+    },
+
+    /// A process-level launcher field collides with explicit presets — the
+    /// shorthand only applies when no presets are declared (env/env_file are
+    /// exempt: they layer across every preset).
+    #[snafu(display(
+        "process `{process}`: `{field}` is set alongside explicit `presets` — \
+         the launcher shorthand only applies without presets"
+    ))]
+    ShorthandConflict {
+        process: ProcessName,
+        field: &'static str,
+        backtrace: snafu::Backtrace,
+    },
+
+    /// A process has neither launcher fields nor presets — nothing to raise.
+    #[snafu(display("process `{process}` has no `cmd` and no `presets` — nothing to raise"))]
+    NoSpawnInstruction {
+        process: ProcessName,
+        backtrace: snafu::Backtrace,
+    },
+
+    /// `default_pin_preset` / `default_dep_preset` names a preset that is not
+    /// declared (implicit `default` included).
+    #[snafu(display(
+        "process `{process}`: `{field}` names preset `{preset}`, which is not declared"
+    ))]
+    UnknownDefaultPreset {
+        process: ProcessName,
+        field: &'static str,
+        preset: PresetName,
+        backtrace: snafu::Backtrace,
+    },
+
+    /// A `depends_on` edge names a process that is not declared.
+    #[snafu(display("process `{process}` depends on `{dep}`, which is not declared"))]
+    UnknownDependency {
+        process: ProcessName,
+        dep: ProcessName,
+        backtrace: snafu::Backtrace,
+    },
+
+    /// A dependency cycle in the default-resolution graph (§6's parse-time
+    /// sanity pass); the chain ends with the repeated process.
+    #[snafu(display(
+        "dependency cycle detected: {}",
+        chain.iter().map(ProcessName::as_str).collect::<Vec<_>>().join(" → "),
+    ))]
+    Cycle {
+        chain: Vec<ProcessName>,
+        backtrace: snafu::Backtrace,
+    },
+
+    /// An env_file is missing, unreadable, or unparsable — §10 fails fast on
+    /// typos at load instead of failing every later spawn attempt.
+    #[snafu(display("could not load env file {}: {source}", path.display()))]
+    EnvFile {
+        path: PathBuf,
+        source: dotenvy::Error,
         backtrace: snafu::Backtrace,
     },
 }

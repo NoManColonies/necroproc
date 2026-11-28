@@ -150,18 +150,22 @@ fn main() -> ExitCode {
             config,
             env_file: _,
         } => {
-            // Temporary phase-3 behavior: resolve the grimoire, parse it,
-            // print it, exit. The real daemon rises in phase 7 — at which
-            // point env layering (log_format, env_file) and this stdout
-            // print are replaced by actual boot.
+            // Temporary phase-4 behavior: resolve the grimoire, parse it,
+            // validate + normalize it, print the result, exit. The real
+            // daemon rises in phase 7 — at which point env layering
+            // (log_format, env_file) and this stdout print are replaced by
+            // actual boot.
             let path = necroproc::config::resolve_path(config.as_deref());
-            match necroproc::config::load(&path) {
-                Ok(config) => {
-                    println!("📜 grimoire found at {}", path.display());
+            let outcome = necroproc::config::load(&path).and_then(|loaded| {
+                necroproc::config::normalize(loaded, &necroproc::util::paths::home_dir())
+            });
+            match outcome {
+                Ok(resolved) => {
+                    println!("📜 grimoire validated at {}", path.display());
                     println!(
                         "{}",
-                        serde_json::to_string_pretty(&config)
-                            .expect("config serialization cannot fail")
+                        serde_json::to_string_pretty(&resolved)
+                            .expect("resolved config serialization cannot fail")
                     );
                     ExitCode::SUCCESS
                 }

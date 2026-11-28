@@ -1,6 +1,6 @@
 # The §10 example grimoire — parse it with:
 #   cargo run -- daemon --config examples/necroproc.yaml
-# yaml-language-server: $schema=~/.config/necroproc/necroproc.schema.json
+# yaml-language-server: $schema=../necroproc.schema.json
 server:
   socket: ~/.necroproc/daemon.sock
   rows: 24
@@ -8,6 +8,11 @@ server:
   scrollback: 1000
 
 processes:
+  # From §6's example — api depends on it (§10's excerpt omits the declaration).
+  - name: postgres
+    cmd: postgres
+    args: [-D, /data/pg]
+
   # Shorthand: no explicit presets => implicit "default" preset.
   - name: redis
     cmd: redis-server
