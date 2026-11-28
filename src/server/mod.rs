@@ -1,8 +1,8 @@
 //! Axum server: router, REST handlers, SSE streams (§14). The read surface
-//! lands in phase 8: `GET /processes`, the output dump, and both SSE
-//! streams over the grimoire's catalog + lifecycle hub. The write endpoints
-//! (`POST /pin`, unpin, restart) arrive in phase 10 with the logic they
-//! serve.
+//! landed in phase 8 (`GET /processes`, the output dump, both SSE
+//! streams); phase 10 added the write verbs — `POST /pin` (the
+//! preset-selection verb), `POST /unpin`, `POST /processes/{name}/restart`
+//! — with §11's frozen statuses (404 unknown names, 409 refused rites).
 //!
 //! The two SSE invariants the whole design leans on (§4):
 //! - **No gaps**: a subscriber is attached BEFORE the snapshot renders, and
@@ -33,6 +33,7 @@ use axum::response::sse::KeepAlive;
 use axum::response::sse::KeepAliveStream;
 use axum::response::sse::Sse;
 use axum::routing::get;
+use axum::routing::post;
 use futures_core::Stream;
 use serde_json::json;
 use tokio::sync::broadcast;
@@ -46,11 +47,20 @@ use crate::entity::OutputChunk;
 use crate::entity::ProcessMetadata;
 use crate::entity::ProcessName;
 use crate::entity::State as EntityState;
+use crate::error::forest::ForestError;
+use crate::error::forest::UnknownSnafu as ForestUnknownSnafu;
+use crate::supervisor::GATE_TIMEOUT;
 use crate::supervisor::Grimoire;
 use crate::wire::ApiError;
 use crate::wire::LifecycleEvent;
+use crate::wire::PinOutcome;
+use crate::wire::PinRequest;
+use crate::wire::PinResponse;
 use crate::wire::ProcessSummary;
 use crate::wire::ProcessesSnapshot;
+use crate::wire::RestartResponse;
+use crate::wire::UnpinRequest;
+use crate::wire::UnpinResponse;
 use crate::wire::sse;
 
 /// The state every handler sees: the grimoire (catalog + lifecycle hub).
@@ -58,12 +68,16 @@ use crate::wire::sse;
 /// shape.
 pub type Shared = Arc<Grimoire>;
 
-/// The read-surface router (§11, phase-8 subset).
+/// The read-surface router (§11, phase-8 subset) plus phase 10's write
+/// verbs: pin / unpin / restart.
 pub fn router(shared: Shared) -> Router {
     Router::new()
         .route("/health", get(health))
         .route("/processes", get(processes))
         .route("/processes/{name}/output", get(output))
+        .route("/processes/{name}/restart", post(restart))
+        .route("/pin", post(pin))
+        .route("/unpin", post(unpin))
         .route("/sse/output/{name}", get(sse_output))
         .route("/sse/events", get(sse_events))
         .with_state(shared)
@@ -116,7 +130,10 @@ async fn processes(State(grimoire): State<Shared>) -> Json<ProcessesSnapshot> {
                 state: *meta.state.borrow(),
                 pid,
                 uptime_ms,
-                restarts: meta.restarts.load(std::sync::atomic::Ordering::Relaxed),
+                restarts: meta
+                    .attempts
+                    .load(std::sync::atomic::Ordering::Relaxed)
+                    .saturating_sub(1),
                 pinned: grimoire.is_pinned(name),
                 active_preset: selection.map(|instruction| instruction.preset),
                 default_pin_preset: meta.default_pin_preset.clone(),
@@ -179,13 +196,89 @@ fn lookup(grimoire: &Grimoire, name: &str) -> Result<Arc<ProcessMetadata>, ApiEr
 }
 
 /// Render `ApiError` on the wire: the status rides the response; the body
-/// is the JSON the `rpc` layer decodes back into the struct. Phase 8's only
-/// error case is unknown-process (404); write-endpoint statuses (409 for
-/// state-refusals, phase 10) extend this when they exist.
+/// is the JSON the `rpc` layer decodes back into the struct. The read
+/// surface's only error case is unknown-process (404); the write endpoints
+/// carry their own [`Failure`] wrapper (§11: 409 for refused actions).
 impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
         (StatusCode::NOT_FOUND, Json(self)).into_response()
     }
+}
+
+/// The write endpoints' error: an [`ApiError`] body with the status the
+/// supervisor action maps to ([`ForestError::status`]). Kept separate from
+/// `ApiError`'s own `IntoResponse` so the read surface's 404 convention
+/// stays undisturbed.
+struct Failure(ApiError, StatusCode);
+
+impl From<ForestError> for Failure {
+    fn from(err: ForestError) -> Self {
+        // §11's frozen convention: 404 for unknown names, 409 for every
+        // refused or failed supervisor action. (The mapping lives here so
+        // the supervisor layer stays free of HTTP types.)
+        let status = match &err {
+            ForestError::Unknown { .. } => StatusCode::NOT_FOUND,
+            _ => StatusCode::CONFLICT,
+        };
+        Failure(ApiError::new(err.to_string()), status)
+    }
+}
+
+impl IntoResponse for Failure {
+    fn into_response(self) -> Response {
+        (self.1, Json(self.0)).into_response()
+    }
+}
+
+/// `POST /pin` — THE preset-selection verb (§11): pin each named process
+/// and auto-start its transitive closure. Names are validated before the
+/// first mutation, then processed in request order and fail fast: a
+/// refused name aborts the rest (earlier names stay pinned — closures are
+/// independent).
+async fn pin(
+    State(grimoire): State<Shared>,
+    Json(request): Json<PinRequest>,
+) -> Result<Json<PinResponse>, Failure> {
+    // Pre-validate every name before touching the first pin, so a typo
+    // fails the whole request instead of half-applying it.
+    for name in &request.names {
+        if grimoire.metadata(name).is_none() {
+            return Err(ForestUnknownSnafu { name: name.clone() }.build().into());
+        }
+    }
+    let mut pinned = Vec::new();
+    for name in request.names {
+        let preset = grimoire
+            .pin(&name, request.preset.as_ref(), GATE_TIMEOUT)
+            .await?;
+        pinned.push(PinOutcome { name, preset });
+    }
+    Ok(Json(PinResponse { pinned }))
+}
+
+/// `POST /unpin` — release each named process's pin (§8 latch: the
+/// process stops only when nothing else holds it).
+async fn unpin(
+    State(grimoire): State<Shared>,
+    Json(request): Json<UnpinRequest>,
+) -> Result<Json<UnpinResponse>, Failure> {
+    let mut unpinned = Vec::new();
+    for name in request.names {
+        grimoire.unpin(&name)?;
+        unpinned.push(name);
+    }
+    Ok(Json(UnpinResponse { unpinned }))
+}
+
+/// `POST /processes/{name}/restart` — the corrective rite: revive a
+/// `Crashed` process or bounce an `Alive` one, in place (§8).
+async fn restart(
+    State(grimoire): State<Shared>,
+    Path(name): Path<String>,
+) -> Result<Json<RestartResponse>, Failure> {
+    let name = ProcessName::new(name);
+    let attempt = grimoire.restart(&name, GATE_TIMEOUT).await?;
+    Ok(Json(RestartResponse { name, attempt }))
 }
 
 /// The whole-screen dump (§11): scrollback + viewport in ONE replay-safe
@@ -351,6 +444,7 @@ mod tests {
         let grimoire = Arc::new(Grimoire {
             metadata,
             handles: RwLock::new(HashMap::new()),
+            pins: RwLock::new(Vec::new()),
             events: broadcast::channel(1024).0,
         });
         (grimoire, meta)

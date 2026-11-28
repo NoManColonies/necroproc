@@ -33,8 +33,6 @@ use std::time::Instant;
 use portable_pty::Child;
 use portable_pty::ExitStatus;
 
-use crate::util::signal::signal_group;
-
 use crate::entity::AttemptPump;
 use crate::entity::CrashReason;
 use crate::entity::ProcessHandle;
@@ -42,6 +40,9 @@ use crate::entity::ProcessMetadata;
 use crate::entity::ProcessName;
 use crate::entity::State;
 use crate::entity::WatchEvent;
+use crate::supervisor::grimoire::Grimoire;
+use crate::util::signal::signal_group;
+use crate::wire::LifecycleEvent;
 
 /// Death-poll interval while a child is unreaped.
 const POLL: Duration = Duration::from_millis(150);
@@ -65,10 +66,19 @@ enum Teardown {
 }
 
 /// Run the watcher until its handle is banished (or dropped pre-adoption).
-/// The `Arc<ProcessMetadata>` is the only strong ref the thread holds —
-/// never the handle itself (§6: no strong handle refs outside pins and
-/// dependents' deps vecs, or `Drop` could never fire).
-pub fn run(name: ProcessName, meta: Arc<ProcessMetadata>, kill_rx: Receiver<WatchEvent>) {
+/// The `Arc<ProcessMetadata>` and the REGISTRY are the only strong refs
+/// the thread holds — never the handle itself (§6: no strong handle refs
+/// outside pins and dependents' deps vecs, or `Drop` could never fire;
+/// the registry strongly holds only pinned handles, which must stay
+/// alive anyway). The registry is what makes prune attribution a
+/// structural query ([`Grimoire::solely_held`]) instead of a ref-count
+/// read.
+pub fn run(
+    name: ProcessName,
+    meta: Arc<ProcessMetadata>,
+    kill_rx: Receiver<WatchEvent>,
+    grimoire: Arc<Grimoire>,
+) {
     let mut child: Option<Box<dyn Child + Send>> = None;
     let mut pump: Option<AttemptPump> = None;
 
@@ -103,15 +113,25 @@ pub fn run(name: ProcessName, meta: Arc<ProcessMetadata>, kill_rx: Receiver<Watc
                 child = Some(new_child);
                 pump = Some(new_pump);
             }
+            WatchEvent::Retire { reply } => {
+                // Attempt-scoped teardown (phase 10): the ladder runs, the
+                // pump joins — but the watcher STAYS: no banish, no
+                // selection clear, no deps release. The grimoire adopts a
+                // fresh attempt right after the reply (§8 manual-restart
+                // semantics; the handle identity is preserved).
+                teardown(&meta, &mut child, &mut pump, Teardown::Signals);
+                tracing::info!(%name, "the old attempt retires — the same shell will rise again");
+                let _ = reply.send(());
+            }
             WatchEvent::Kill { deps } => {
                 teardown(&meta, &mut child, &mut pump, Teardown::Signals);
-                banish(&name, &meta, deps);
+                banish(&name, &meta, &deps, &grimoire);
                 return;
             }
             WatchEvent::Cleanup { deps } => {
                 // Already dead (reaped by the death poll): no signal phase.
                 teardown(&meta, &mut child, &mut pump, Teardown::Quiet);
-                banish(&name, &meta, deps);
+                banish(&name, &meta, &deps, &grimoire);
                 return;
             }
         }
@@ -164,8 +184,9 @@ fn crash_reason(status: &ExitStatus) -> CrashReason {
 }
 
 /// Kill's ladder or Cleanup's quiet pass, then the caller's epilogue.
-/// Order per §6: signals (Kill only) → reap → join pump; the selection
-/// clear and `Banished` happen in [`banish`].
+/// Order per §6: signals (Kill only) → reap → join pump. The selection
+/// clear and `Banished` belong to [`banish`] — a `Retire` shares this
+/// teardown but keeps both the watcher and the restart target alive.
 fn teardown(
     meta: &Arc<ProcessMetadata>,
     child: &mut Option<Box<dyn Child + Send>>,
@@ -184,8 +205,6 @@ fn teardown(
     if let Some(pump) = pump.take() {
         pump.join_bounded(PUMP_DRAIN);
     }
-    // Intentional death clears the restart target (§6).
-    meta.selection.send_replace(None);
 }
 
 /// SIGTERM → grace (`stop_timeout` from the CURRENT selection) → SIGKILL,
@@ -229,8 +248,26 @@ fn signal_ladder(meta: &Arc<ProcessMetadata>, child: &mut (dyn Child + Send)) {
 
 /// The shared epilogue: `Banished` on the shared watch, then the deps go —
 /// those `Arc` drops fire each dep's `Drop` → `Kill` into its own watcher
-/// (the prune cascade, across threads, no recursion).
-fn banish(name: &ProcessName, meta: &Arc<ProcessMetadata>, deps: Vec<Arc<ProcessHandle>>) {
+/// (the prune cascade, across threads, no recursion). An intentional death
+/// clears the restart target (§6). A dep this banish is about to release
+/// — the STRUCTURAL holder query runs before the release, asking the
+/// registry the §6 way: no pin holds it and no other live deps vec holds
+/// it — gets a `Pruned` event: it was auto-raised and the cascade is
+/// taking it down.
+fn banish(
+    name: &ProcessName,
+    meta: &Arc<ProcessMetadata>,
+    deps: &[Arc<ProcessHandle>],
+    grimoire: &Arc<Grimoire>,
+) {
+    for dep in deps {
+        if grimoire.solely_held(&dep.name, name) {
+            let _ = grimoire.events.send(LifecycleEvent::Pruned {
+                name: dep.name.clone(),
+            });
+        }
+    }
+    meta.selection.send_replace(None);
     meta.state.send_replace(State::Banished);
     tracing::info!(%name, deps = deps.len(), "laid to rest");
 }
@@ -244,20 +281,40 @@ mod tests {
     use std::time::Duration;
     use std::time::Instant;
 
+    use parking_lot::RwLock;
     use portable_pty::CommandBuilder;
     use portable_pty::PtySize;
     use portable_pty::native_pty_system;
+    use tokio::sync::broadcast;
 
     use super::run;
     use crate::entity::EnvLayers;
     use crate::entity::PresetName;
+    use crate::entity::ProcessHandle;
     use crate::entity::ProcessInstruction;
     use crate::entity::ProcessMetadata;
     use crate::entity::ProcessName;
     use crate::entity::State;
     use crate::entity::WatchEvent;
+    use crate::supervisor::grimoire::Grimoire;
+    use crate::wire::LifecycleEvent;
 
     const NAME: &str = "testling";
+
+    /// A real registry housing `meta` — the watcher consults it for prune
+    /// attribution (the structural holder query), so the fixture IS part
+    /// of the test's meaning, not ceremony. Returned bare so a test can
+    /// register extra processes before wrapping it for the thread.
+    fn grimoire(meta: Arc<ProcessMetadata>) -> Grimoire {
+        let mut grimoire = Grimoire {
+            metadata: HashMap::new(),
+            handles: RwLock::new(HashMap::new()),
+            pins: RwLock::new(Vec::new()),
+            events: broadcast::channel(64).0,
+        };
+        grimoire.metadata.insert(ProcessName::new(NAME), meta);
+        grimoire
+    }
 
     fn env_layers() -> EnvLayers {
         EnvLayers {
@@ -299,7 +356,8 @@ mod tests {
         let (tx, rx) = mpsc::channel();
         let name = ProcessName::new(NAME);
         let meta = Arc::clone(meta);
-        std::thread::spawn(move || run(name, meta, rx));
+        let grimoire = Arc::new(grimoire(Arc::clone(&meta)));
+        std::thread::spawn(move || run(name, meta, rx, grimoire));
         tx
     }
 
@@ -502,7 +560,8 @@ mod tests {
         let (tx, rx) = mpsc::channel();
         let name = ProcessName::new(NAME);
         let thread_meta = Arc::clone(&meta);
-        let handle = std::thread::spawn(move || run(name, thread_meta, rx));
+        let grimoire = Arc::new(grimoire(Arc::clone(&meta)));
+        let handle = std::thread::spawn(move || run(name, thread_meta, rx, grimoire));
 
         tx.send(adoptable(&meta, "sleep 30"))
             .expect("watcher alive");
@@ -517,5 +576,121 @@ mod tests {
         handle
             .join()
             .expect("the watcher exits after its work is done");
+    }
+
+    #[test]
+    fn a_retire_tears_down_the_attempt_but_keeps_the_watcher_parked() {
+        // Phase 10's restart rite: the attempt-scoped teardown replies and
+        // RETURNS TO PARKED — no `Banished`, no selection clear — so the
+        // same watcher can adopt the fresh attempt.
+        let meta = metadata();
+        let tx = watcher(&meta);
+        tx.send(adoptable(&meta, "sleep 30"))
+            .expect("watcher alive");
+        std::thread::sleep(Duration::from_millis(200));
+        meta.state.send_replace(State::Alive);
+
+        let (reply_tx, reply_rx) = tokio::sync::oneshot::channel();
+        tx.send(WatchEvent::Retire { reply: reply_tx })
+            .expect("watcher alive");
+        std::thread::spawn(move || {
+            let _ = tokio::runtime::Builder::new_current_thread()
+                .build()
+                .expect("runtime for the reply await")
+                .block_on(reply_rx);
+        })
+        .join()
+        .expect("the retire reply arrived — the ladder already ran");
+
+        assert_ne!(
+            *meta.state.borrow(),
+            State::Banished,
+            "a retire never banishes"
+        );
+
+        // The same watcher adopts a fresh attempt and keeps working.
+        tx.send(adoptable(&meta, "exit 5")).expect("watcher alive");
+        wait_for(|| matches!(*meta.state.borrow(), State::Crashed(_)));
+        assert_eq!(
+            *meta.state.borrow(),
+            State::Crashed(crate::entity::CrashReason::Exited(Some(5))),
+            "death detection continues across the retire"
+        );
+    }
+
+    #[test]
+    fn a_pruned_sole_held_dep_is_attributed_on_the_hub() {
+        // The cascade's victim: at banish, a dep the STRUCTURAL query says
+        // is sole-held (no pin, no other live deps vec) gets a Pruned
+        // event; a dep another registered process holds does not. The
+        // second holder must be visible to the GRAPH — a bare extra Arc in
+        // the test would be invisible to it, which is exactly the
+        // strong-count-blindness this query buys.
+        fn bare_handle(name: &str) -> Arc<ProcessHandle> {
+            Arc::new(ProcessHandle {
+                name: ProcessName::new(name),
+                state: tokio::sync::watch::channel(State::Alive).0,
+                pid: std::sync::atomic::AtomicU32::new(0),
+                spawned_at_ms: std::sync::atomic::AtomicU64::new(0),
+                master: parking_lot::Mutex::new(None),
+                kill_tx: mpsc::channel().0,
+                watcher: std::thread::spawn(|| {}),
+                deps: parking_lot::Mutex::new(Vec::new()),
+                state_lock: parking_lot::Mutex::new(()),
+            })
+        }
+
+        let meta = metadata();
+        let mut grimoire = grimoire(Arc::clone(&meta));
+        let mut hub_rx = grimoire.events.subscribe();
+        // `sole` travels into the event as the registry's only known
+        // holder; `shared` is ALSO held by a registered second process's
+        // deps vec (its live handle stays in the map).
+        let sole = bare_handle("sole");
+        let shared = bare_handle("shared");
+        let other = bare_handle("other");
+        *other.deps.lock() = vec![Arc::clone(&shared)];
+        grimoire.metadata.insert(
+            ProcessName::new("other"),
+            Arc::new(ProcessMetadata::new(
+                HashMap::new(),
+                PresetName::new("default"),
+                PresetName::new("default"),
+                std::num::NonZeroU16::new(24).unwrap(),
+                std::num::NonZeroU16::new(80).unwrap(),
+                1000,
+            )),
+        );
+        grimoire
+            .handles
+            .write()
+            .insert(ProcessName::new("other"), Arc::downgrade(&other));
+        let grimoire = Arc::new(grimoire);
+
+        let (tx, rx) = mpsc::channel();
+        let name = ProcessName::new(NAME);
+        let thread_meta = Arc::clone(&meta);
+        let thread_grimoire = Arc::clone(&grimoire);
+        std::thread::spawn(move || run(name, thread_meta, rx, thread_grimoire));
+
+        meta.state.send_replace(State::Dying);
+        tx.send(WatchEvent::Kill {
+            deps: vec![sole, shared],
+        })
+        .expect("watcher alive");
+
+        wait_for(|| {
+            hub_rx.try_recv().is_ok_and(|event| {
+                matches!(event, LifecycleEvent::Pruned { ref name } if name.as_str() == "sole")
+            })
+        });
+        std::thread::sleep(Duration::from_millis(100));
+        assert!(
+            !hub_rx
+                .try_recv()
+                .is_ok_and(|event| matches!(event, LifecycleEvent::Pruned { ref name } if name.as_str() == "shared")),
+            "a dep with another STRUCTURAL holder is not pruned"
+        );
+        let _ = other;
     }
 }

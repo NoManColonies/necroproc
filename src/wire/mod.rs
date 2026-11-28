@@ -30,7 +30,7 @@ pub struct ProcessesSnapshot {
 
 /// One configured process, as the read surface reports it. Fields that
 /// belong to a live attempt (`pid`, `uptime_ms`) are `None` unless
-/// `Alive`; `pinned` turns real with the pin registry (phase 10).
+/// `Alive`; `pinned` is real since phase 10 (the forest root set).
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct ProcessSummary {
     pub name: ProcessName,
@@ -77,6 +77,51 @@ impl ApiError {
             error: message.into(),
         }
     }
+}
+
+/// `POST /pin` — pin each named process (the preset-selection verb, §11):
+/// `preset` applies to every name; `None` selects each root's
+/// `default_pin_preset`.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct PinRequest {
+    pub names: Vec<ProcessName>,
+    pub preset: Option<PresetName>,
+}
+
+/// One pinned root and the preset the pin RESOLVED to (explicit or the
+/// default-pin preset).
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct PinOutcome {
+    pub name: ProcessName,
+    pub preset: PresetName,
+}
+
+/// `POST /pin` success. Names are processed in request order and fail
+/// fast: a refused name aborts the rest (earlier names stay pinned).
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct PinResponse {
+    pub pinned: Vec<PinOutcome>,
+}
+
+/// `POST /unpin` — release each named process's pin ref; the process
+/// stops only when nothing else holds it (§8 latch).
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct UnpinRequest {
+    pub names: Vec<ProcessName>,
+}
+
+/// `POST /unpin` success.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct UnpinResponse {
+    pub unpinned: Vec<ProcessName>,
+}
+
+/// `POST /processes/{name}/restart` success — the attempt number that
+/// just started (§11's `restarts` + 1).
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct RestartResponse {
+    pub name: ProcessName,
+    pub attempt: u32,
 }
 
 /// `GET /sse/events` — daemon-wide lifecycle events (§11), JSON-encoded as

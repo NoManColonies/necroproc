@@ -83,10 +83,11 @@ pub struct ProcessMetadata {
     pub screen: Arc<Mutex<vt100::Parser>>,
     /// SSE fanout to clients.
     pub output_tx: broadcast::Sender<OutputChunk>,
-    /// Completed spawn attempts beyond the first (§11's `restarts`). Touched
-    /// by the spawner (phase 9) via the atomic — metadata is `Arc`-shared,
+    /// Completed spawn attempts, INCLUDING the first (§11's `restarts` is
+    /// this minus one — attempts beyond the first — derived on the wire).
+    /// Touched by the spawner via the atomic — metadata is `Arc`-shared,
     /// no lock needed for a counter.
-    pub restarts: AtomicU32,
+    pub attempts: AtomicU32,
 }
 
 impl ProcessMetadata {
@@ -109,7 +110,7 @@ impl ProcessMetadata {
             default_dep_preset,
             screen: Arc::new(Mutex::new(vt100::Parser::new(rows, cols, scrollback))),
             output_tx: broadcast::channel(OUTPUT_CAPACITY).0,
-            restarts: AtomicU32::new(0),
+            attempts: AtomicU32::new(0),
         }
     }
 }
@@ -170,6 +171,15 @@ pub enum WatchEvent {
     /// From `Drop` when the state check saw `Crashed`: teardown without the
     /// signal phase (nothing alive to signal).
     Cleanup { deps: Vec<Arc<ProcessHandle>> },
+    /// Phase 10 — the attempt-scoped teardown (§6/§8): run the signal
+    /// ladder + reap + join the pump, then resolve the reply and return to
+    /// parked-awaiting-`Adopt`. This is NOT the banishing `Kill`: no
+    /// `Banished`, no selection clear, no deps release — the handle (and
+    /// its dependents' Arc refs) stay intact while the grimoire swaps the
+    /// attempt underneath them. Restart and preset swap both ride it.
+    Retire {
+        reply: tokio::sync::oneshot::Sender<()>,
+    },
 }
 
 /// The runtime handle — the `Arc`'d entity whose drop = death. Created ON
@@ -205,8 +215,11 @@ pub struct ProcessHandle {
     pub watcher: JoinHandle<()>,
     /// Strong refs to DIRECT dependencies — the forest's keep-alive: while
     /// any pinned dependent holds these, the dep stays alive even unpinned
-    /// (§8 unpin latch).
-    pub deps: Vec<Arc<ProcessHandle>>,
+    /// (§8 unpin latch). Mutex because the preset swap rewires a LIVE
+    /// handle's edges (a plain `Vec` is unassignable through the shared
+    /// `Arc`); brief sync holds only — populated at construction, replaced
+    /// only by a swap, drained by `Drop`.
+    pub deps: Mutex<Vec<Arc<ProcessHandle>>>,
     /// Serializes action claims — sync section ONLY, never across `.await`.
     pub state_lock: Mutex<()>,
 }
@@ -224,7 +237,7 @@ impl Drop for ProcessHandle {
         });
         // Prune AFTER teardown: the deps leave only once the claim is made,
         // so cascading drops see `Dying`, not a half-state.
-        let deps = std::mem::take(&mut self.deps);
+        let deps = std::mem::take(&mut *self.deps.lock());
         let event = if was_dead {
             WatchEvent::Cleanup { deps } // already dead: NO signals
         } else {
@@ -299,7 +312,7 @@ mod tests {
             // A completed thread is a valid JoinHandle; the REAL watcher
             // thread is supervisor machinery (phase 9 tests it there).
             watcher: thread::spawn(|| {}),
-            deps,
+            deps: Mutex::new(deps),
             state_lock: Mutex::new(()),
         };
         (handle, kill_rx, state_rx)
@@ -354,9 +367,9 @@ mod tests {
         assert!(metadata.selection.borrow().is_none());
         assert!(metadata.screen.lock().screen().contents().is_empty());
         assert_eq!(
-            metadata.restarts.load(std::sync::atomic::Ordering::Relaxed),
+            metadata.attempts.load(std::sync::atomic::Ordering::Relaxed),
             0,
-            "no restarts at birth"
+            "no attempts at birth"
         );
 
         // The fanout channel is open from birth: subscribe before the first

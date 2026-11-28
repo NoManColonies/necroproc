@@ -1,16 +1,20 @@
-//! Black-box seeds (§14 conventions): the real daemon binary against a
+//! Black-box suite (§14 conventions): the real daemon binary against a
 //! scrubbed env (`env_clear` + minimal PATH/HOME/TMPDIR), probed with raw
 //! HTTP over its Unix socket. Phase 7 pinned the barebone boot + the
-//! `NECROPROC_*` env layering; phase 8 added the read surface; phase 9
-//! runs the whole supervisor through the dev-only auto-summon trigger —
-//! real PTY child, live wire facts, real pump bytes on the SSE stream,
-//! the death watcher's verdict on the wire, and the §1 no-input guarantee
-//! (a stdin-reading child blocks — no master writer is ever taken). The
-//! full suite (processes + curl) begins at phase 10.
+//! `NECROPROC_*` env layering; phase 8 the read surface; phase 9 the
+//! supervisor under the temporary dev trigger; phase 10 runs the REAL
+//! verb surface: `POST /pin` walks the dependency closure (gated topo
+//! spawn), unpin latches and cascades, preset swaps respawn the root and
+//! prune abandoned deps, restart revives, a killed dep heralds
+//! `LostDependency` — all through the wire, with poltergeist children on
+//! real PTYs and the §1 no-input guarantee re-proved. The daemon under
+//! test gets its own process group, so the harness can lay it to rest
+//! gracefully (SIGINT — children pruned) with a SIGKILL fallback.
 
 use std::io::Read;
 use std::io::Write;
 use std::os::unix::net::UnixStream;
+use std::os::unix::process::CommandExt;
 use std::path::Path;
 use std::path::PathBuf;
 use std::process::Command;
@@ -18,8 +22,12 @@ use std::process::Stdio;
 use std::time::Duration;
 use std::time::Instant;
 
-/// Spawn `necroproc daemon` with a temp config and a scrubbed env.
-fn spawn_daemon(config_path: &Path, env_overrides: &[(&str, &str)]) -> (Command, PathBuf) {
+use serde_json::Value;
+
+/// Spawn `necroproc daemon` with a temp config and a scrubbed env, in its
+/// own process group (the harness's graceful SIGINT needs a group
+/// leader; see [`Daemon`]'s drop).
+fn spawn_daemon(config_path: &Path, env_overrides: &[(&str, &str)]) -> Command {
     let dir = config_path
         .parent()
         .expect("config lives in a temp dir")
@@ -36,22 +44,55 @@ fn spawn_daemon(config_path: &Path, env_overrides: &[(&str, &str)]) -> (Command,
         .env("HOME", &dir)
         .env("PATH", "/usr/bin:/bin")
         .env("TMPDIR", &dir)
+        .process_group(0)
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
     for (key, value) in env_overrides {
         command.env(key, value);
     }
-    (command, dir)
+    command
 }
 
-/// A running daemon that is laid to rest (SIGKILL + reap) on drop — no
-/// zombies or strays when an assertion fires mid-test.
+/// A running daemon, laid to rest on drop: SIGINT first (the ctrl-c path —
+/// the daemon's graceful shutdown prunes children and unlinks the
+/// socket), then a SIGKILL fallback if it never exits. No zombies, no
+/// orphaned children, no stale sockets when an assertion fires mid-test.
 struct Daemon(std::process::Child);
+
+impl Daemon {
+    fn spawn(command: &mut Command) -> Daemon {
+        Daemon(command.spawn().expect("spawn the daemon"))
+    }
+
+    /// The daemon's pid — a group leader by construction
+    /// ([`spawn_daemon`] uses `process_group(0)`).
+    fn pid(&self) -> u32 {
+        self.0.id()
+    }
+}
 
 impl Drop for Daemon {
     fn drop(&mut self) {
-        let _ = self.0.kill();
-        let _ = self.0.wait();
+        // Graceful first: SIGINT to the daemon's group. The lib's
+        // signal_group wrapper targets a pgid — the daemon is one by
+        // construction, so the signal lands.
+        necroproc::util::signal::signal_group(self.pid(), libc::SIGINT);
+        let deadline = Instant::now() + Duration::from_secs(10);
+        let mut exited = false;
+        while Instant::now() < deadline {
+            match self.0.try_wait() {
+                Ok(Some(_)) => {
+                    exited = true;
+                    break;
+                }
+                Ok(None) => std::thread::sleep(Duration::from_millis(50)),
+                Err(_) => break,
+            }
+        }
+        if !exited {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
     }
 }
 
@@ -99,83 +140,6 @@ fn get_health(socket: &Path) -> Vec<u8> {
     response
 }
 
-#[test]
-fn the_daemon_serves_health_over_the_configured_socket() {
-    let dir = std::env::temp_dir().join(format!("necroproc-e2e-health-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("create the temp dir");
-    let socket = dir.join("daemon.sock");
-    let config = write_config(&dir, &socket);
-
-    let (mut command, dir) = spawn_daemon(&config, &[]);
-    let mut daemon = Daemon(command.spawn().expect("spawn the daemon"));
-
-    assert!(
-        wait_for_socket(&socket),
-        "the daemon never bound its socket"
-    );
-    let response = get_health(&socket);
-    let text = String::from_utf8_lossy(&response);
-    assert!(
-        text.starts_with("HTTP/1.1 200"),
-        "expected 200, got: {text}"
-    );
-    assert!(
-        text.contains("\"status\":\"ok\""),
-        "expected the health body, got: {text}"
-    );
-
-    daemon.0.kill().expect("lay the daemon to rest");
-    daemon.0.wait().expect("reap the daemon");
-    std::fs::remove_dir_all(&dir).ok();
-}
-
-#[test]
-fn the_env_layer_overrides_the_yaml_socket() {
-    let dir = std::env::temp_dir().join(format!("necroproc-e2e-env-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("create the temp dir");
-    let yaml_socket = dir.join("from-yaml.sock");
-    let env_socket = dir.join("from-env.sock");
-    let config = write_config(&dir, &yaml_socket);
-
-    let (mut command, dir) = spawn_daemon(
-        &config,
-        &[(
-            "NECROPROC_SOCKET",
-            env_socket.to_str().expect("utf8 temp path"),
-        )],
-    );
-    let mut daemon = Daemon(command.spawn().expect("spawn the daemon"));
-
-    assert!(
-        wait_for_socket(&env_socket),
-        "the env override never took effect"
-    );
-    assert!(
-        !yaml_socket.exists(),
-        "the yaml socket must stay unbound when the env layer wins"
-    );
-    let response = get_health(&env_socket);
-    assert!(String::from_utf8_lossy(&response).contains("\"status\":\"ok\""));
-
-    daemon.0.kill().expect("lay the daemon to rest");
-    daemon.0.wait().expect("reap the daemon");
-    std::fs::remove_dir_all(&dir).ok();
-}
-
-/// A config with two processes so `GET /processes` has a horde to report.
-fn write_two_process_config(dir: &Path, socket: &Path) -> PathBuf {
-    let path = dir.join("necroproc.yaml");
-    std::fs::write(
-        &path,
-        format!(
-            "server:\n  socket: {}\n\nprocesses:\n  - name: postgres\n    cmd: postgres\n  - name: api\n    presets:\n      - name: production\n        cmd: node\n        depends_on: [postgres]\n      - name: debug\n        cmd: node\n",
-            socket.display()
-        ),
-    )
-    .expect("write the temp config");
-    path
-}
-
 /// A full GET that closes the connection; returns (status line, body).
 fn get(socket: &Path, route: &str) -> (String, String) {
     let mut stream = UnixStream::connect(socket).expect("connect to the daemon socket");
@@ -197,10 +161,84 @@ fn get(socket: &Path, route: &str) -> (String, String) {
     (head.to_string(), body.to_string())
 }
 
+/// A full POST with a JSON body; returns (status line, body).
+fn post_json(socket: &Path, route: &str, body: &str) -> (String, String) {
+    let mut stream = UnixStream::connect(socket).expect("connect to the daemon socket");
+    let request = format!(
+        "POST {route} HTTP/1.1\r\nHost: necroproc\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        body.len()
+    );
+    stream
+        .write_all(request.as_bytes())
+        .expect("write the request");
+    let mut raw = Vec::new();
+    stream
+        .set_read_timeout(Some(Duration::from_secs(15)))
+        .expect("set a read timeout");
+    stream.read_to_end(&mut raw).expect("read the response");
+    let text = String::from_utf8_lossy(&raw).into_owned();
+    let (head, body) = text
+        .split_once("\r\n\r\n")
+        .expect("HTTP response has a header/body split");
+    (head.to_string(), body.to_string())
+}
+
+/// `GET /processes`, parsed — the assertions work on the real shapes.
+fn processes(socket: &Path) -> Value {
+    let (_, body) = get(socket, "/processes");
+    serde_json::from_str(&body).expect("the snapshot parses")
+}
+
+/// One process's summary object out of the snapshot.
+fn summary<'a>(snapshot: &'a Value, name: &str) -> &'a Value {
+    summary_opt(snapshot, name).unwrap_or_else(|| panic!("{name} is in the snapshot"))
+}
+
+/// The fallible variant — a process may legitimately be missing while the
+/// harness is still waiting for it.
+fn summary_opt<'a>(snapshot: &'a Value, name: &str) -> Option<&'a Value> {
+    snapshot["processes"]
+        .as_array()
+        .expect("processes array")
+        .iter()
+        .find(|process| process["name"] == name)
+}
+
+/// Poll until `predicate` holds for the named process's summary, or
+/// panic. Boot/spawn/death are fast but not instant. Returns the last
+/// body text (for raw-string assertions).
+fn wait_for_process(socket: &Path, name: &str, predicate: impl Fn(&Value) -> bool) {
+    let deadline = Instant::now() + Duration::from_secs(8);
+    let mut last = Value::Null;
+    while Instant::now() < deadline {
+        let snapshot = processes(socket);
+        last = snapshot.clone();
+        if summary_opt(&snapshot, name).is_some_and(&predicate) {
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    panic!("{name} never satisfied the predicate; last snapshot: {last}");
+}
+
+/// Poll the output dump until it contains the marker (the first bytes
+/// land ~100ms after spawn — a single GET races them).
+fn wait_for_dump(socket: &Path, name: &str, marker: &str) -> String {
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let mut dump = String::new();
+    while Instant::now() < deadline {
+        let (_, fresh) = get(socket, &format!("/processes/{name}/output"));
+        dump = fresh;
+        if dump.contains(marker) {
+            return dump;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    panic!("{name}'s dump never contained {marker:?}; last: {dump}");
+}
+
 /// Open an SSE route and keep the stream open: consumes the HTTP head
-/// (headers are `\r\n`), then reads one bare-`\n` SSE frame. The head must
-/// land first — it proves the handler ran, i.e. the broadcast subscriber
-/// is registered — before any frame content is judged.
+/// (headers are `\r\n`), then reads one bare-`\n` SSE frame.
 fn open_sse_and_read_frame(socket: &Path, route: &str) -> (UnixStream, String, String) {
     let mut stream = UnixStream::connect(socket).expect("connect for SSE");
     stream
@@ -239,140 +277,17 @@ fn sse_data(frame: &str) -> &str {
     &rest[..end]
 }
 
-/// Poll `GET /processes` until the named process's JSON body satisfies
-/// `predicate`, or panic. Boot/spawn/death are fast but not instant.
-fn wait_for_process(socket: &Path, name: &str, predicate: impl Fn(&str) -> bool) -> String {
-    let deadline = Instant::now() + Duration::from_secs(5);
-    let mut body = String::new();
-    while Instant::now() < deadline {
-        let (_, fresh) = get(socket, "/processes");
-        body = fresh;
-        if predicate(&body) {
-            return body;
-        }
-        std::thread::sleep(Duration::from_millis(50));
-    }
-    panic!("{name} never satisfied the predicate; last body: {body}");
-}
-
-/// The §15 phase-9 dev trigger, end to end over the real binary:
-/// `NECROPROC_DEV_SUMMON` raises a poltergeist through a real PTY, the
-/// read surface reports live-attempt facts (pid, uptime, cwd), the SSE
-/// output stream carries the pump's REAL bytes (snapshot → live chunks in
-/// order — the phase-8 note finally provable), and the death watcher lands
-/// the crash on the wire.
-#[test]
-fn the_dev_summon_raises_and_buries_a_process_end_to_end() {
-    let dir = std::env::temp_dir().join(format!("necroproc-e2e-summon-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("create the temp dir");
-    let socket = dir.join("daemon.sock");
-    let poltergeist = env!("CARGO_BIN_EXE_poltergeist");
-    let config_path = dir.join("necroproc.yaml");
-    std::fs::write(
-        &config_path,
-        format!(
-            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: haunt\n    cmd: {}\n    args: [--stdout-text, boo, --stdout-every, 100, --stdout-count, 60, --exit-after, 3]\n    cwd: {}\n",
-            socket.display(),
-            poltergeist,
-            dir.display()
-        ),
-    )
-    .expect("write the temp config");
-
-    let (mut command, dir) = spawn_daemon(&config_path, &[("NECROPROC_DEV_SUMMON", "haunt")]);
-    let mut daemon = Daemon(command.spawn().expect("spawn the daemon"));
-
-    assert!(
-        wait_for_socket(&socket),
-        "the daemon never bound its socket"
-    );
-
-    // The summon lands Alive with live-attempt facts on the wire.
-    let body = wait_for_process(&socket, "haunt", |body| {
-        body.contains("\"state\":\"alive\"")
-    });
-    assert!(body.contains("\"name\":\"haunt\""), "{body}");
-    assert!(
-        !body.contains("\"pid\":null"),
-        "a live attempt reports its pid: {body}"
-    );
-    assert!(
-        !body.contains("\"uptime_ms\":null"),
-        "a live attempt reports uptime: {body}"
-    );
-    assert!(
-        body.contains(&format!("\"cwd\":\"{}\"", dir.display())),
-        "the configured cwd is on the wire: {body}"
-    );
-    assert!(body.contains("\"restarts\":0"), "first attempt: {body}");
-    assert!(body.contains("\"pinned\":false"), "the pin stub: {body}");
-    assert!(
-        body.contains("\"active_preset\":\"default\""),
-        "the dev trigger selects the default-pin preset: {body}"
-    );
-
-    // The output dump carries the §4 separator AND the child's stream.
-    // The output dump carries the §4 separator AND the child's stream —
-    // polled, not assumed: the first boo lands ~100ms after spawn, so a
-    // single GET races it (and lost once, under scheduler jitter).
-    let deadline = Instant::now() + Duration::from_secs(3);
-    let mut dump = String::new();
-    while Instant::now() < deadline {
-        let (_, fresh) = get(&socket, "/processes/haunt/output");
-        dump = fresh;
-        if dump.contains("boo") {
-            break;
-        }
-        std::thread::sleep(Duration::from_millis(50));
-    }
-    assert!(
-        dump.contains("spawn #1 (spawn)"),
-        "the separator marks the attempt: {dump}"
-    );
-    assert!(
-        dump.contains("boo"),
-        "poltergeist's stream reached the screen: {dump}"
-    );
-
-    // The SSE output stream: snapshot FIRST (separator included), then a
-    // live chunk with REAL pump bytes, in that order — the §4 no-gaps rule
-    // with actual data flowing (phase 8 could only fake this).
-    let (mut stream, head, snapshot) = open_sse_and_read_frame(&socket, "/sse/output/haunt");
-    assert!(head.contains("text/event-stream"), "{head}");
-    assert!(snapshot.contains("event: snapshot"), "{snapshot}");
-    let snapshot_bytes = crate_decode(sse_data(&snapshot));
-    let snapshot_text = String::from_utf8_lossy(&snapshot_bytes);
-    assert!(
-        snapshot_text.contains("spawn #1"),
-        "the snapshot seeds with the separator: {snapshot_text}"
-    );
-    // A live `boo` chunk AFTER the snapshot: real pump ordering.
-    let deadline = Instant::now() + Duration::from_secs(3);
-    let mut saw_live_boo = false;
-    while Instant::now() < deadline {
-        let frame = read_one_sse_frame(&mut stream);
-        if frame.contains("event: output")
-            && crate_decode(sse_data(&frame))
-                .windows(3)
-                .any(|w| w == b"boo")
-        {
-            saw_live_boo = true;
-            break;
+/// Read one more SSE frame from an open stream (bare-`\n` framing).
+fn read_one_sse_frame(stream: &mut UnixStream) -> String {
+    let mut frame = Vec::new();
+    let mut byte = [0u8; 1];
+    loop {
+        stream.read_exact(&mut byte).expect("frame byte");
+        frame.push(byte[0]);
+        if frame.ends_with(b"\n\n") {
+            return String::from_utf8_lossy(&frame).into_owned();
         }
     }
-    assert!(saw_live_boo, "a live output chunk carried real bytes");
-
-    // The death watcher, end to end: --exit-after 3 lands
-    // Crashed(Exited(0)) on the wire without any action from us.
-    let body = wait_for_process(&socket, "haunt", |body| body.contains("\"crashed\""));
-    assert!(
-        body.contains("\"exited\":0"),
-        "a clean exit carries its code: {body}"
-    );
-
-    daemon.0.kill().expect("lay the daemon to rest");
-    daemon.0.wait().expect("reap the daemon");
-    std::fs::remove_dir_all(&dir).ok();
 }
 
 /// Base64 decode for SSE payloads — the same standard-alphabet wire
@@ -398,17 +313,192 @@ fn crate_decode(encoded: &str) -> Vec<u8> {
     out
 }
 
-/// Read one more SSE frame from an open stream (bare-`\n` framing).
-fn read_one_sse_frame(stream: &mut UnixStream) -> String {
-    let mut frame = Vec::new();
-    let mut byte = [0u8; 1];
-    loop {
-        stream.read_exact(&mut byte).expect("frame byte");
-        frame.push(byte[0]);
-        if frame.ends_with(b"\n\n") {
-            return String::from_utf8_lossy(&frame).into_owned();
+#[test]
+fn the_daemon_serves_health_over_the_configured_socket() {
+    let dir = std::env::temp_dir().join(format!("necroproc-e2e-health-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let socket = dir.join("daemon.sock");
+    let config = write_config(&dir, &socket);
+
+    let mut command = spawn_daemon(&config, &[]);
+    let _daemon = Daemon::spawn(&mut command);
+
+    assert!(
+        wait_for_socket(&socket),
+        "the daemon never bound its socket"
+    );
+    let response = get_health(&socket);
+    let text = String::from_utf8_lossy(&response);
+    assert!(
+        text.starts_with("HTTP/1.1 200"),
+        "expected 200, got: {text}"
+    );
+    assert!(
+        text.contains("\"status\":\"ok\""),
+        "expected the health body, got: {text}"
+    );
+
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+#[test]
+fn the_env_layer_overrides_the_yaml_socket() {
+    let dir = std::env::temp_dir().join(format!("necroproc-e2e-env-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let yaml_socket = dir.join("from-yaml.sock");
+    let env_socket = dir.join("from-env.sock");
+    let config = write_config(&dir, &yaml_socket);
+
+    let mut command = spawn_daemon(
+        &config,
+        &[(
+            "NECROPROC_SOCKET",
+            env_socket.to_str().expect("utf8 temp path"),
+        )],
+    );
+    let _daemon = Daemon::spawn(&mut command);
+
+    assert!(
+        wait_for_socket(&env_socket),
+        "the env override never took effect"
+    );
+    assert!(
+        !yaml_socket.exists(),
+        "the yaml socket must stay unbound when the env layer wins"
+    );
+    let response = get_health(&env_socket);
+    assert!(String::from_utf8_lossy(&response).contains("\"status\":\"ok\""));
+
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+/// The pin verb, end to end over the real binary: `POST /pin` raises a
+/// poltergeist through a real PTY, the read surface reports live-attempt
+/// facts (pid, uptime, cwd) and the pin itself, the SSE output stream
+/// carries the pump's REAL bytes (snapshot → live chunks in order), the
+/// death watcher lands the crash on the wire, and unpin lays the corpse
+/// to rest through the cascade.
+#[test]
+fn pin_raises_a_process_and_the_lifecycle_runs_end_to_end() {
+    let dir = std::env::temp_dir().join(format!("necroproc-e2e-pin-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let socket = dir.join("daemon.sock");
+    let config_path = dir.join("necroproc.yaml");
+    std::fs::write(
+        &config_path,
+        format!(
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: haunt\n    cmd: {}\n    args: [--stdout-text, boo, --stdout-every, 100, --exit-after, 3]\n    cwd: {}\n",
+            socket.display(),
+            env!("CARGO_BIN_EXE_poltergeist"),
+            dir.display()
+        ),
+    )
+    .expect("write the temp config");
+
+    let mut command = spawn_daemon(&config_path, &[]);
+    let _daemon = Daemon::spawn(&mut command);
+
+    assert!(
+        wait_for_socket(&socket),
+        "the daemon never bound its socket"
+    );
+
+    // Idle at birth.
+    let snapshot = processes(&socket);
+    let haunt = summary(&snapshot, "haunt");
+    assert_eq!(haunt["state"], "idle", "born idle: {haunt}");
+    assert_eq!(haunt["pinned"], false, "unpinned at birth");
+
+    // THE verb: the pin raises the process on its default-pin preset.
+    let (head, body) = post_json(&socket, "/pin", r#"{"names":["haunt"]}"#);
+    assert!(head.starts_with("HTTP/1.1 200"), "{head}");
+    assert!(
+        body.contains("\"preset\":\"default\""),
+        "the resolved preset is echoed: {body}"
+    );
+
+    wait_for_process(&socket, "haunt", |haunt| haunt["state"] == "alive");
+    let snapshot = processes(&socket);
+    let haunt = summary(&snapshot, "haunt");
+    assert!(
+        haunt["pid"].is_u64(),
+        "a live attempt reports its pid: {haunt}"
+    );
+    assert!(
+        haunt["uptime_ms"].is_u64(),
+        "a live attempt reports uptime: {haunt}"
+    );
+    assert_eq!(
+        haunt["cwd"],
+        Value::String(dir.display().to_string()),
+        "the configured cwd is on the wire: {haunt}"
+    );
+    assert_eq!(haunt["restarts"], 0, "first attempt: {haunt}");
+    assert_eq!(haunt["pinned"], true, "the pin is on the wire: {haunt}");
+    assert_eq!(haunt["active_preset"], "default", "{haunt}");
+
+    // The output dump carries the §4 separator AND the child's stream
+    // (polled — the first boo lands ~100ms after spawn).
+    let dump = wait_for_dump(&socket, "haunt", "boo");
+    assert!(
+        dump.contains("spawn #1 (spawn)"),
+        "the separator marks the attempt: {dump}"
+    );
+
+    // The SSE output stream: snapshot FIRST (separator included), then a
+    // live chunk with REAL pump bytes, in that order — the §4 no-gaps
+    // rule with actual data flowing.
+    let (mut stream, head, snapshot_frame) = open_sse_and_read_frame(&socket, "/sse/output/haunt");
+    assert!(head.contains("text/event-stream"), "{head}");
+    assert!(
+        snapshot_frame.contains("event: snapshot"),
+        "{snapshot_frame}"
+    );
+    let snapshot_bytes = crate_decode(sse_data(&snapshot_frame));
+    let snapshot_text = String::from_utf8_lossy(&snapshot_bytes);
+    assert!(
+        snapshot_text.contains("spawn #1"),
+        "the snapshot seeds with the separator: {snapshot_text}"
+    );
+    // A live `boo` chunk AFTER the snapshot: real pump ordering.
+    let deadline = Instant::now() + Duration::from_secs(3);
+    let mut saw_live_boo = false;
+    while Instant::now() < deadline {
+        let frame = read_one_sse_frame(&mut stream);
+        if frame.contains("event: output")
+            && crate_decode(sse_data(&frame))
+                .windows(3)
+                .any(|w| w == b"boo")
+        {
+            saw_live_boo = true;
+            break;
         }
     }
+    assert!(saw_live_boo, "a live output chunk carried real bytes");
+    drop(stream);
+
+    // The death watcher, end to end: --exit-after 3 lands
+    // Crashed(Exited(0)) on the wire without any action from us.
+    wait_for_process(&socket, "haunt", |haunt| {
+        haunt["state"]["crashed"]["exited"] == 0
+    });
+    let snapshot = processes(&socket);
+    let haunt = summary(&snapshot, "haunt");
+    assert_eq!(
+        haunt["state"]["crashed"]["exited"], 0,
+        "a clean exit carries its code: {haunt}"
+    );
+    assert_eq!(
+        haunt["pinned"], true,
+        "the pin survives the crash — the corpse is kept: {haunt}"
+    );
+
+    // Unpin: the corpse releases — Drop saw Crashed → Cleanup (no
+    // signals) → Banished.
+    let (head, _) = post_json(&socket, "/unpin", r#"{"names":["haunt"]}"#);
+    assert!(head.starts_with("HTTP/1.1 200"), "{head}");
+    wait_for_process(&socket, "haunt", |haunt| haunt["state"] == "banished");
+    assert_eq!(summary(&processes(&socket), "haunt")["pinned"], false);
 }
 
 /// §1, end to end: the child's stdin is the pty slave and the daemon
@@ -422,77 +512,72 @@ fn a_child_reading_stdin_blocks_with_no_writer_ever_taken() {
     let dir = std::env::temp_dir().join(format!("necroproc-e2e-stdin-{}", std::process::id()));
     std::fs::create_dir_all(&dir).expect("create the temp dir");
     let socket = dir.join("daemon.sock");
-    let poltergeist = env!("CARGO_BIN_EXE_poltergeist");
     let config_path = dir.join("necroproc.yaml");
     std::fs::write(
         &config_path,
         format!(
             "server:\n  socket: {}\n\nprocesses:\n  - name: haunt\n    cmd: {}\n    args: [--read-stdin]\n    cwd: {}\n",
             socket.display(),
-            poltergeist,
+            env!("CARGO_BIN_EXE_poltergeist"),
             dir.display()
         ),
     )
     .expect("write the temp config");
 
-    let (mut command, dir) = spawn_daemon(&config_path, &[("NECROPROC_DEV_SUMMON", "haunt")]);
-    let mut daemon = Daemon(command.spawn().expect("spawn the daemon"));
+    let mut command = spawn_daemon(&config_path, &[]);
+    let _daemon = Daemon::spawn(&mut command);
 
     assert!(
         wait_for_socket(&socket),
         "the daemon never bound its socket"
     );
-    wait_for_process(&socket, "haunt", |body| {
-        body.contains("\"state\":\"alive\"")
-    });
+    let (head, _) = post_json(&socket, "/pin", r#"{"names":["haunt"]}"#);
+    assert!(head.starts_with("HTTP/1.1 200"), "{head}");
+    wait_for_process(&socket, "haunt", |haunt| haunt["state"] == "alive");
 
     // A completed stdin read prints `stdin: …` and exits — the process
     // must show neither: no completion marker, still alive.
     std::thread::sleep(Duration::from_millis(1500));
-    let (_, body) = get(&socket, "/processes");
-    assert!(
-        body.contains("\"state\":\"alive\""),
-        "the stdin reader finished early: {body}"
+    let snapshot = processes(&socket);
+    assert_eq!(
+        summary(&snapshot, "haunt")["state"],
+        "alive",
+        "the stdin reader finished early: {snapshot}"
     );
     let (_, dump) = get(&socket, "/processes/haunt/output");
     assert!(
         !dump.contains("stdin:"),
         "poltergeist completed its stdin read: {dump}"
     );
-
-    daemon.0.kill().expect("lay the daemon to rest");
-    daemon.0.wait().expect("reap the daemon");
-    std::fs::remove_dir_all(&dir).ok();
 }
 
-/// A name that is not in the grimoire must not take the daemon down — the
-/// dev trigger logs the refusal and keeps serving (phase 10's pin will
-/// validate names up front instead).
+/// A name that is not in the grimoire is a 404 — the daemon keeps
+/// serving, nothing was raised (the phase-9 dev trigger's logged-refusal
+/// behavior, now a proper status code).
 #[test]
-fn a_bogus_dev_summon_is_logged_and_the_daemon_still_serves() {
-    let dir = std::env::temp_dir().join(format!("necroproc-e2e-dev-bogus-{}", std::process::id()));
+fn the_pin_refuses_an_unknown_process_and_the_daemon_still_serves() {
+    let dir = std::env::temp_dir().join(format!("necroproc-e2e-bogus-{}", std::process::id()));
     std::fs::create_dir_all(&dir).expect("create the temp dir");
     let socket = dir.join("daemon.sock");
     let config = write_config(&dir, &socket);
 
-    let (mut command, dir) = spawn_daemon(&config, &[("NECROPROC_DEV_SUMMON", "ghost")]);
-    let mut daemon = Daemon(command.spawn().expect("spawn the daemon"));
+    let mut command = spawn_daemon(&config, &[]);
+    let _daemon = Daemon::spawn(&mut command);
 
     assert!(
         wait_for_socket(&socket),
         "the daemon never bound its socket"
     );
+    let (head, body) = post_json(&socket, "/pin", r#"{"names":["ghost"]}"#);
+    assert!(head.starts_with("HTTP/1.1 404"), "{head}");
+    assert!(body.contains("no such process: ghost"), "{body}");
     let (head, _) = get(&socket, "/health");
     assert!(head.starts_with("HTTP/1.1 200"), "{head}");
-    let (_, body) = get(&socket, "/processes");
+    let snapshot = processes(&socket);
     assert!(
-        body.contains("\"processes\":[]"),
-        "no process was raised: {body}"
+        snapshot["processes"].as_array().expect("array").is_empty(),
+        "no process was raised: {snapshot}"
     );
-
-    daemon.0.kill().expect("lay the daemon to rest");
-    daemon.0.wait().expect("reap the daemon");
-    std::fs::remove_dir_all(&dir).ok();
 }
 
 #[test]
@@ -500,10 +585,18 @@ fn the_read_surface_reports_the_grimoire_over_the_socket() {
     let dir = std::env::temp_dir().join(format!("necroproc-e2e-read-{}", std::process::id()));
     std::fs::create_dir_all(&dir).expect("create the temp dir");
     let socket = dir.join("daemon.sock");
-    let config = write_two_process_config(&dir, &socket);
+    let config_path = dir.join("necroproc.yaml");
+    std::fs::write(
+        &config_path,
+        format!(
+            "server:\n  socket: {}\n\nprocesses:\n  - name: postgres\n    cmd: postgres\n  - name: api\n    presets:\n      - name: production\n        cmd: node\n        depends_on: [postgres]\n      - name: debug\n        cmd: node\n",
+            socket.display()
+        ),
+    )
+    .expect("write the temp config");
 
-    let (mut command, dir) = spawn_daemon(&config, &[]);
-    let mut daemon = Daemon(command.spawn().expect("spawn the daemon"));
+    let mut command = spawn_daemon(&config_path, &[]);
+    let _daemon = Daemon::spawn(&mut command);
 
     assert!(
         wait_for_socket(&socket),
@@ -564,8 +657,325 @@ fn the_read_surface_reports_the_grimoire_over_the_socket() {
     let frame = String::from_utf8_lossy(&buf);
     assert!(frame.contains("event: snapshot"), "{frame}");
     assert!(frame.contains("data: "), "{frame}");
+}
 
-    daemon.0.kill().expect("lay the daemon to rest");
-    daemon.0.wait().expect("reap the daemon");
-    std::fs::remove_dir_all(&dir).ok();
+/// A config where api's production preset depends on postgres (both
+/// poltergeist streamers — real PTY children with identifiable output).
+fn write_forest_config(dir: &Path, socket: &Path) -> PathBuf {
+    let poltergeist = env!("CARGO_BIN_EXE_poltergeist");
+    let path = dir.join("necroproc.yaml");
+    std::fs::write(
+        &path,
+        format!(
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: postgres\n    cmd: {poltergeist}\n    args: [--stdout-text, wal-flush, --stdout-every, 200]\n  - name: redis\n    cmd: {poltergeist}\n    args: [--stdout-text, cache-warm, --stdout-every, 200]\n  - name: api\n    presets:\n      - name: production\n        cmd: {poltergeist}\n        args: [--stdout-text, server-up, --stdout-every, 200]\n        depends_on: [postgres]\n      - name: debug\n        cmd: {poltergeist}\n        args: [--stdout-text, debug-verse, --stdout-every, 200]\n        depends_on: [redis]\n",
+            socket.display()
+        ),
+    )
+    .expect("write the temp config");
+    path
+}
+
+/// The gated topological spawn, black-box: ONE pin of the root raises the
+/// whole closure — postgres first (the gate), api after — with only the
+/// root pinned.
+#[test]
+fn pin_walks_the_dependency_closure_gated() {
+    let dir = std::env::temp_dir().join(format!("necroproc-e2e-forest-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let socket = dir.join("daemon.sock");
+    let config = write_forest_config(&dir, &socket);
+
+    let mut command = spawn_daemon(&config, &[]);
+    let _daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket));
+
+    let (head, body) = post_json(&socket, "/pin", r#"{"names":["api"]}"#);
+    assert!(head.starts_with("HTTP/1.1 200"), "{head}");
+    assert!(
+        body.contains("\"name\":\"api\"") && body.contains("\"preset\":\"production\""),
+        "{body}"
+    );
+
+    wait_for_process(&socket, "postgres", |p| p["state"] == "alive");
+    wait_for_process(&socket, "api", |p| p["state"] == "alive");
+
+    let snapshot = processes(&socket);
+    let api = summary(&snapshot, "api");
+    assert_eq!(api["pinned"], true, "the root is pinned: {api}");
+    assert_eq!(
+        api["active_preset"], "production",
+        "the default-pin preset: {api}"
+    );
+    let postgres = summary(&snapshot, "postgres");
+    assert_eq!(
+        postgres["pinned"], false,
+        "the auto-raised dep is NOT pinned: {postgres}"
+    );
+    assert_eq!(postgres["state"], "alive");
+    assert_eq!(postgres["active_preset"], "default", "{postgres}");
+
+    // The gate honored the order: postgres's stream started before api's
+    // (its uptime is at least as long).
+    let postgres_uptime = summary(&processes(&socket), "postgres")["uptime_ms"]
+        .as_u64()
+        .expect("alive uptime");
+    let api_uptime = summary(&processes(&socket), "api")["uptime_ms"]
+        .as_u64()
+        .expect("alive uptime");
+    assert!(
+        postgres_uptime >= api_uptime.saturating_sub(200),
+        "postgres rose first (uptime {postgres_uptime} vs api {api_uptime})"
+    );
+
+    // Both streams flowed through real PTYs.
+    wait_for_dump(&socket, "postgres", "wal-flush");
+    wait_for_dump(&socket, "api", "server-up");
+}
+
+/// The §8 unpin latch, black-box: unpinning a depended-on process keeps
+/// it Alive (the dependent's deps vec holds it); unpinning the dependent
+/// cascades both.
+#[test]
+fn the_unpin_latch_and_cascade_over_the_wire() {
+    let dir = std::env::temp_dir().join(format!("necroproc-e2e-latch-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let socket = dir.join("daemon.sock");
+    let config = write_forest_config(&dir, &socket);
+
+    let mut command = spawn_daemon(&config, &[]);
+    let _daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket));
+
+    post_json(&socket, "/pin", r#"{"names":["api"]}"#);
+    wait_for_process(&socket, "api", |p| p["state"] == "alive");
+    let (head, _) = post_json(&socket, "/pin", r#"{"names":["postgres"]}"#);
+    assert!(
+        head.starts_with("HTTP/1.1 200"),
+        "the dep promotion: {head}"
+    );
+    wait_for_process(&socket, "postgres", |p| p["state"] == "alive");
+
+    // Unpin postgres: it must STAY Alive — api's deps vec latches it.
+    let (head, _) = post_json(&socket, "/unpin", r#"{"names":["postgres"]}"#);
+    assert!(head.starts_with("HTTP/1.1 200"), "{head}");
+    std::thread::sleep(Duration::from_millis(600));
+    assert_eq!(
+        summary(&processes(&socket), "postgres")["state"],
+        "alive",
+        "the latch holds: a dependent keeps it alive"
+    );
+
+    // Unpin api: the last ref chain releases — the cascade takes the
+    // auto-raised... this postgres is now held ONLY by api (its own pin
+    // is gone) — both die, and the SIGTERM trail lands in the dumps.
+    let (head, _) = post_json(&socket, "/unpin", r#"{"names":["api"]}"#);
+    assert!(head.starts_with("HTTP/1.1 200"), "{head}");
+    wait_for_process(&socket, "api", |p| p["state"] == "banished");
+    wait_for_process(&socket, "postgres", |p| p["state"] == "banished");
+
+    // The forensic trail: poltergeist reported SIGTERM before dying.
+    let dump = wait_for_dump(&socket, "postgres", "received SIGTERM (15)");
+    assert!(dump.contains("wal-flush"), "its own stream: {dump}");
+    let dump = wait_for_dump(&socket, "api", "received SIGTERM (15)");
+    assert!(dump.contains("server-up"), "its own stream: {dump}");
+}
+
+/// The §6 preset-swap recipe, black-box: `pin api --preset debug` on a
+/// live production root retires the old attempt on the SAME handle,
+/// swaps postgres for redis, and marks the screen `preset-swap`.
+#[test]
+fn a_preset_swap_respawns_the_root_and_prunes_the_abandoned_dep() {
+    let dir = std::env::temp_dir().join(format!("necroproc-e2e-swap-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let socket = dir.join("daemon.sock");
+    let config = write_forest_config(&dir, &socket);
+
+    let mut command = spawn_daemon(&config, &[]);
+    let _daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket));
+
+    post_json(&socket, "/pin", r#"{"names":["api"]}"#);
+    wait_for_process(&socket, "api", |p| p["state"] == "alive");
+    wait_for_process(&socket, "postgres", |p| p["state"] == "alive");
+    // Let the first attempt actually produce history before swapping.
+    std::thread::sleep(Duration::from_millis(800));
+    let old_api_pid = summary(&processes(&socket), "api")["pid"]
+        .as_u64()
+        .expect("alive pid");
+
+    // The swap.
+    let (head, body) = post_json(&socket, "/pin", r#"{"names":["api"],"preset":"debug"}"#);
+    assert!(head.starts_with("HTTP/1.1 200"), "{head}");
+    assert!(body.contains("\"preset\":\"debug\""), "{body}");
+
+    wait_for_process(&socket, "redis", |p| p["state"] == "alive");
+    wait_for_process(&socket, "api", |p| p["state"] == "alive");
+    wait_for_process(&socket, "postgres", |p| p["state"] == "banished");
+
+    let snapshot = processes(&socket);
+    let api = summary(&snapshot, "api");
+    let new_api_pid = api["pid"].as_u64().expect("alive pid");
+    assert_ne!(
+        old_api_pid, new_api_pid,
+        "a fresh attempt on the SAME handle: {api}"
+    );
+    assert_eq!(api["active_preset"], "debug");
+    assert_eq!(api["restarts"], 1, "the swap was the second attempt: {api}");
+
+    // The screen tells the story: the preset-swap separator + the new
+    // verse. The old verse stays (screens are never reset).
+    let dump = wait_for_dump(&socket, "api", "preset-swap");
+    assert!(
+        dump.contains("debug-verse"),
+        "the new attempt's stream: {dump}"
+    );
+    assert!(dump.contains("server-up"), "history persists: {dump}");
+    wait_for_dump(&socket, "redis", "cache-warm");
+}
+
+/// The corrective rite over the wire: the child crashes on its own →
+/// `POST /processes/{name}/restart` revives it in place — new pid,
+/// restarts bumped, `revive` separator, the pin intact.
+#[test]
+fn restart_revives_a_crashed_child_on_the_wire() {
+    let dir = std::env::temp_dir().join(format!("necroproc-e2e-restart-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let socket = dir.join("daemon.sock");
+    let config_path = dir.join("necroproc.yaml");
+    std::fs::write(
+        &config_path,
+        format!(
+            "server:\n  socket: {}\n\nprocesses:\n  - name: doomed\n    cmd: {}\n    args: [--stdout-text, short-life, --stdout-every, 100, --exit-after, 1]\n",
+            socket.display(),
+            env!("CARGO_BIN_EXE_poltergeist")
+        ),
+    )
+    .expect("write the temp config");
+
+    let mut command = spawn_daemon(&config_path, &[]);
+    let _daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket));
+
+    post_json(&socket, "/pin", r#"{"names":["doomed"]}"#);
+    wait_for_process(&socket, "doomed", |p| p["state"].is_object());
+    let corpse_pid = summary(&processes(&socket), "doomed")["pid"].clone();
+
+    // The rite.
+    let (head, body) = post_json(&socket, "/processes/doomed/restart", "");
+    assert!(head.starts_with("HTTP/1.1 200"), "{head}");
+    assert!(
+        body.contains("\"attempt\":2"),
+        "the response names the attempt: {body}"
+    );
+
+    wait_for_process(&socket, "doomed", |p| p["state"] == "alive");
+    let snapshot = processes(&socket);
+    let doomed = summary(&snapshot, "doomed");
+    assert_ne!(
+        doomed["pid"], corpse_pid,
+        "a fresh child on the same slot: {doomed}"
+    );
+    assert_eq!(doomed["restarts"], 1, "{doomed}");
+    assert_eq!(
+        doomed["pinned"], true,
+        "the pin survives the rite: {doomed}"
+    );
+
+    let dump = wait_for_dump(&socket, "doomed", "(revive)");
+    assert!(
+        dump.contains("short-life"),
+        "the new attempt streams: {dump}"
+    );
+    assert!(dump.contains("spawn #1"), "history persists: {dump}");
+}
+
+/// §8's failure semantics over the wire: a killed dep marks its ALIVE
+/// direct dependent `Crashed(LostDependency)` — and restarting the
+/// dependent over a still-dead dep refuses and stays
+/// `Crashed(RestartFailed)`.
+#[test]
+fn a_killed_dependency_heralds_lost_dependency_and_gates_the_restart() {
+    let dir = std::env::temp_dir().join(format!("necroproc-e2e-lost-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let socket = dir.join("daemon.sock");
+    let config = write_forest_config(&dir, &socket);
+
+    let mut command = spawn_daemon(&config, &[]);
+    let _daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket));
+
+    post_json(&socket, "/pin", r#"{"names":["api"]}"#);
+    wait_for_process(&socket, "api", |p| p["state"] == "alive");
+    let postgres_pid = summary(&processes(&socket), "postgres")["pid"]
+        .as_u64()
+        .expect("alive pid");
+
+    // External SIGKILL to postgres's group (it is a session leader —
+    // pgid == pid): the watcher reaps, the herald fires.
+    necroproc::util::signal::signal_group(postgres_pid as u32, libc::SIGKILL);
+    wait_for_process(&socket, "postgres", |p| {
+        p["state"].is_object() && p["state"]["crashed"]["exited"].is_null()
+    });
+    wait_for_process(&socket, "api", |p| {
+        p["state"].is_object() && p["state"]["crashed"] == "lost_dependency"
+    });
+
+    // The dependent's restart gates on the dead dep: refused, and the
+    // corpse keeps its verdict.
+    let (head, _) = post_json(&socket, "/processes/api/restart", "");
+    assert!(head.starts_with("HTTP/1.1 409"), "{head}");
+    wait_for_process(&socket, "api", |p| {
+        p["state"].is_object() && p["state"]["crashed"] == "restart_failed"
+    });
+}
+
+/// The frozen status convention (§11): 404 unknown names, 409 refused
+/// rites — and refusals never disturb the daemon.
+#[test]
+fn the_write_endpoints_refuse_with_the_frozen_statuses() {
+    let dir = std::env::temp_dir().join(format!("necroproc-e2e-refuse-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let socket = dir.join("daemon.sock");
+    let config = write_forest_config(&dir, &socket);
+
+    let mut command = spawn_daemon(&config, &[]);
+    let _daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket));
+
+    // Unknown name → 404 (pin AND unpin).
+    let (head, body) = post_json(&socket, "/pin", r#"{"names":["ghost"]}"#);
+    assert!(head.starts_with("HTTP/1.1 404"), "{head}");
+    assert!(body.contains("no such process: ghost"), "{body}");
+    let (head, _) = post_json(&socket, "/unpin", r#"{"names":["ghost"]}"#);
+    assert!(head.starts_with("HTTP/1.1 404"), "{head}");
+
+    // Restart on a never-summoned slot → 409.
+    let (head, body) = post_json(&socket, "/processes/api/restart", "");
+    assert!(head.starts_with("HTTP/1.1 409"), "{head}");
+    assert!(body.contains("never been summoned"), "{body}");
+
+    // Pin + unpin + unpin again → the second unpin is 409.
+    post_json(&socket, "/pin", r#"{"names":["postgres"]}"#);
+    wait_for_process(&socket, "postgres", |p| p["state"] == "alive");
+    let (head, _) = post_json(&socket, "/unpin", r#"{"names":["postgres"]}"#);
+    assert!(head.starts_with("HTTP/1.1 200"), "{head}");
+    wait_for_process(&socket, "postgres", |p| p["state"] == "banished");
+    let (head, body) = post_json(&socket, "/unpin", r#"{"names":["postgres"]}"#);
+    assert!(head.starts_with("HTTP/1.1 409"), "{head}");
+    assert!(body.contains("not pinned"), "{body}");
+
+    // A pin over a BANISHED process re-summons it (fresh attempt #2).
+    let (head, body) = post_json(&socket, "/pin", r#"{"names":["postgres"]}"#);
+    assert!(head.starts_with("HTTP/1.1 200"), "{head}");
+    assert!(body.contains("\"preset\":\"default\""), "{body}");
+    wait_for_process(&socket, "postgres", |p| p["state"] == "alive");
+    assert_eq!(
+        summary(&processes(&socket), "postgres")["restarts"],
+        1,
+        "the re-pin was the second attempt"
+    );
+
+    // The daemon never wobbled.
+    let (head, _) = get(&socket, "/health");
+    assert!(head.starts_with("HTTP/1.1 200"), "{head}");
 }

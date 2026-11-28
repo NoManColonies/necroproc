@@ -4,10 +4,12 @@
 //!
 //! - `config` — YAML parse, validation (unique names, dep targets, cycles): phase 4
 //! - `spawn` — PTY open, env-file reads, `SpawnFailed`: phase 9
+//! - `forest` — pin closure validation, gate/action refusals: phase 10
 //! - `daemon` — UDS bind, config load, shutdown: phase 7
 //! - `client` — connect, HTTP/SSE protocol errors: phase 11
 
 pub mod client;
 pub mod config;
 pub mod daemon;
+pub mod forest;
 pub mod spawn;
