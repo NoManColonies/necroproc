@@ -1,0 +1,229 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Config",
+  "description": "The grimoire: daemon settings and process definitions.",
+  "type": "object",
+  "properties": {
+    "processes": {
+      "description": "The processes the daemon can raise.",
+      "type": "array",
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/Process"
+      }
+    },
+    "server": {
+      "description": "Flat daemon settings. Overridable via `NECROPROC_*` env vars; CLI flags win last.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Server"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    }
+  },
+  "additionalProperties": false,
+  "$defs": {
+    "Preset": {
+      "description": "One named way to raise a process: the full spawn instruction, including its\nown dependencies.",
+      "type": "object",
+      "properties": {
+        "args": {
+          "description": "Arguments passed to the program.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          }
+        },
+        "cmd": {
+          "description": "Program to execute (no shell involved).",
+          "type": "string"
+        },
+        "cwd": {
+          "description": "Working directory for the spawn; relative paths resolve against the config file's\ndirectory.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "depends_on": {
+          "description": "Process names that must be alive before this preset's spawn; edges change with\npreset choice.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          }
+        },
+        "env": {
+          "description": "Hardcoded env vars — highest precedence of all env layers.",
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "default": {}
+        },
+        "env_file": {
+          "description": "KEY=VALUE env file layered beneath the `env` map; resolved relative to the config\nfile's directory and re-read fresh at every spawn attempt.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "name": {
+          "description": "Preset name — selectable via `necroproc pin --preset` and the `default_*_preset` keys.",
+          "type": "string"
+        },
+        "stop_timeout": {
+          "description": "Grace window in seconds between SIGTERM and SIGKILL.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "cmd"
+      ]
+    },
+    "Process": {
+      "description": "One process definition. Launcher fields directly on the process (`cmd`,\n`args`, `env`, …) are the implicit `default` preset shorthand; without any\nexplicit `presets`, they are its only spawn variant.",
+      "type": "object",
+      "properties": {
+        "args": {
+          "description": "Arguments passed to the program. Part of the implicit `default` preset.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          }
+        },
+        "cmd": {
+          "description": "Program to execute (no shell involved). Part of the implicit `default` preset.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "cwd": {
+          "description": "Working directory for the spawn; relative paths resolve against the config file's\ndirectory. Part of the implicit `default` preset.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "default_dep_preset": {
+          "description": "Preset used when this process is spawned as someone's dependency; unset means the\nfirst preset in declaration order.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "default_pin_preset": {
+          "description": "Preset used when this process is pinned as a root; unset means the first preset in\ndeclaration order.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "depends_on": {
+          "description": "Process names that must be alive before this process spawns. Part of the implicit\n`default` preset; presets carry their own `depends_on` — edges change with preset choice.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          }
+        },
+        "env": {
+          "description": "Hardcoded env vars — highest process-level precedence. Part of the implicit\n`default` preset.",
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "default": {}
+        },
+        "env_file": {
+          "description": "KEY=VALUE env file layered beneath the `env` map; resolved relative to the config\nfile's directory and re-read fresh at every spawn attempt. Part of the implicit\n`default` preset.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "name": {
+          "description": "Unique process identity — clients pin, tail, and dump by it.",
+          "type": "string"
+        },
+        "presets": {
+          "description": "Named spawn variants. Without any, the process's own launcher fields form the\nimplicit `default` preset.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/Preset"
+          }
+        },
+        "stop_timeout": {
+          "description": "Grace window in seconds between SIGTERM and SIGKILL. Part of the implicit `default`\npreset.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "name"
+      ]
+    },
+    "Server": {
+      "description": "Flat daemon settings (the `[server]` section).",
+      "type": "object",
+      "properties": {
+        "cols": {
+          "description": "PTY columns for every process screen. Defaults to 80.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0
+        },
+        "rows": {
+          "description": "PTY rows for every process screen. Defaults to 24.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0
+        },
+        "scrollback": {
+          "description": "Scrollback lines kept per process screen. Defaults to 1000.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0
+        },
+        "socket": {
+          "description": "Unix socket path the daemon binds (`~` expands). Defaults to `~/.necroproc/daemon.sock`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "additionalProperties": false
+    }
+  }
+}

@@ -134,7 +134,16 @@ fn main() -> ExitCode {
         Command::Tail { .. } => stub("tail", "12"),
         Command::Dump { .. } => stub("dump", "12"),
         Command::Attach { .. } => stub("attach", "12"),
-        Command::Schema => stub("schema", "2"),
+        Command::Schema => match necroproc::config::write_schema() {
+            Ok(path) => {
+                println!("📜 schema inscribed at {}", path.display());
+                ExitCode::SUCCESS
+            }
+            Err(err) => {
+                eprintln!("💀 could not inscribe the schema: {err}");
+                ExitCode::FAILURE
+            }
+        },
         Command::Shutdown => stub("shutdown", "12"),
         Command::Daemon { .. } => stub("daemon", "7"),
         Command::Tui => stub("tui", "14–21"),
