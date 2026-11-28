@@ -1951,3 +1951,65 @@ fn shutdown_lays_the_whole_crypt_to_rest() {
     }
     assert!(exited, "the daemon process itself must exit");
 }
+
+/// The follower-hang regression, end to end: `tail` follows a live
+/// stream while the daemon shuts down — the follower must END (the
+/// daemon's goodbye ends its SSE bodies, so the graceful shutdown
+/// completes and the client sees EOF), never hang for a manual kill.
+#[test]
+fn a_follower_ends_when_the_daemon_shuts_down() {
+    let dir = std::env::temp_dir().join(format!("necroproc-cli-follow-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let socket = dir.join(".necroproc").join("daemon.sock");
+    std::fs::create_dir_all(socket.parent().expect("parent exists")).expect("create runtime dir");
+    let config = write_monk_config(&dir, &socket);
+
+    let mut command = spawn_daemon(&config, &[]);
+    let mut daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket));
+
+    // Herald chants forever: a stream that stays genuinely live.
+    post_json(&socket, "/pin", r#"{"names":["herald"]}"#);
+    wait_for_process(&socket, "herald", |p| p["state"] == "alive");
+
+    let mut follower = spawn_cli(&dir, &["tail", "herald"], &[]);
+    let mut child = follower.spawn().expect("spawn the tail follower");
+    let pipe = Pipe::take(&mut child);
+    wait_pipe(&pipe, "herald-verse", 5);
+
+    // The goodbye, while the follower is attached.
+    let output = run_cli(&dir, &["shutdown"]);
+    assert!(output.status.success(), "{:?}", output.status);
+
+    // The follower terminates ON ITS OWN — the old behavior hung here
+    // until a manual SIGTERM (the daemon's graceful shutdown waited
+    // forever on a body that never completed, so the client never saw
+    // EOF).
+    let status = wait_exit(&mut child, 10);
+    assert_eq!(status.code(), Some(1), "the dark is reported, not silent");
+    let mut stderr = Vec::new();
+    child
+        .stderr
+        .take()
+        .expect("piped stderr")
+        .read_to_end(&mut stderr)
+        .expect("read the follower's stderr");
+    let stderr = String::from_utf8_lossy(&stderr).into_owned();
+    assert!(stderr.contains("went dark"), "{stderr}");
+
+    // The daemon-side half: the graceful exit COMPLETED despite the
+    // attached stream — socket unlinked, process reaped.
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let mut gone = false;
+    while Instant::now() < deadline {
+        if !socket.exists() && daemon.0.try_wait().expect("poll the daemon").is_some() {
+            gone = true;
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    assert!(
+        gone,
+        "the daemon must complete its exit with a follower attached"
+    );
+}

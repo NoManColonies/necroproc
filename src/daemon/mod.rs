@@ -158,18 +158,24 @@ pub async fn serve(prepared: Prepared) -> Result<(), DaemonError> {
     prepared.grimoire.relay_state_changes();
     tracing::info!(socket = %socket.display(), "the circle opens — listening");
 
-    let (farewell, mut farewell_rx) = watch::channel(());
-    let state = server::ApiState::new(prepared.grimoire.clone(), farewell);
+    let (farewell, going_down) = watch::channel(false);
+    let state = server::ApiState::new(prepared.grimoire.clone(), farewell.clone(), going_down);
+    let mut herald = farewell.subscribe();
     let outcome = axum::serve(listener, server::router(state))
         .with_graceful_shutdown(async move {
             // Either signal closes the crypt: ctrl-c resolves on the
             // signal (or on a handler-registration failure — equally the
             // shutdown it was trying to be), the farewell on the
-            // endpoint's send. Whichever lands first ends the select.
+            // endpoint's send. Whichever lands first ends the select —
+            // and BOTH must mark the watch: the SSE bodies end
+            // themselves on it, which is what lets the graceful
+            // shutdown's wait for in-flight connections actually finish
+            // when followers are attached.
             tokio::select! {
                 _ = tokio::signal::ctrl_c() => {}
-                _ = farewell_rx.changed() => {}
+                _ = herald.changed() => {}
             }
+            let _ = farewell.send(true);
         })
         .await;
     let _ = std::fs::remove_file(&socket);

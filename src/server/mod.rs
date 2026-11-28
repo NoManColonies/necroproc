@@ -43,6 +43,7 @@ use serde_json::json;
 use tokio::sync::broadcast;
 use tokio::sync::watch;
 use tokio_stream::wrappers::BroadcastStream;
+use tokio_stream::wrappers::WatchStream;
 use tokio_stream::wrappers::errors::BroadcastStreamRecvError;
 use vt100::Screen;
 use vt100::capture::BasicFormattedCaptureRange;
@@ -75,28 +76,42 @@ use crate::wire::sse;
 pub type Shared = Arc<Grimoire>;
 
 /// The daemon's goodbye trigger — the `/shutdown` endpoint's other half.
-/// The endpoint fires it once the cascade has settled; `daemon::serve`
-/// selects it against ctrl-c as the graceful-shutdown signal. A plain
-/// watch channel: the endpoint sends, the serve loop observes the change.
-pub type Farewell = watch::Sender<()>;
+/// The endpoint fires it (`true`) once the cascade has settled;
+/// `daemon::serve` selects the receiver's change against ctrl-c and
+/// re-marks the watch either way, so every SSE stream can watch the
+/// SAME signal and end itself — without that, axum's graceful shutdown
+/// waits forever on a body that never completes (a follower is exactly
+/// such a body), and the daemon — and every client attached to it —
+/// hangs until a manual kill.
+pub type Farewell = watch::Sender<bool>;
 
-/// The router's whole state: the grimoire plus the goodbye trigger,
-/// derived apart per handler — each handler declares the part it wants
-/// (`State<Shared>` for the surface, `State<Farewell>` for the goodbye)
-/// and keeps a single-type signature. ([`FromRef`] impls below are
-/// hand-written: the derive lives behind axum's `macros` feature, and
-/// two two-line impls don't justify the feature.)
+/// The goodbye as the SSE streams see it: `true` = the daemon is going
+/// down, end the body now.
+pub type GoingDown = watch::Receiver<bool>;
+
+/// The router's whole state: the grimoire, the goodbye trigger, and the
+/// streams' view of the goodbye — derived apart per handler — each
+/// handler declares the part it wants (`State<Shared>` for the surface,
+/// `State<Farewell>` for the goodbye, `State<GoingDown>` for the SSE
+/// bodies) and keeps a single-type signature. ([`FromRef`] impls below
+/// are hand-written: the derive lives behind axum's `macros` feature,
+/// and three two-line impls don't justify the feature.)
 #[derive(Clone)]
 pub struct ApiState {
     grimoire: Shared,
     farewell: Farewell,
+    going_down: GoingDown,
 }
 
 impl ApiState {
-    /// The daemon's assembly: the grimoire to serve and the trigger the
-    /// goodbye endpoint fires.
-    pub fn new(grimoire: Shared, farewell: Farewell) -> Self {
-        Self { grimoire, farewell }
+    /// The daemon's assembly: one watch channel as both halves — the
+    /// senders fire the goodbye, the receivers end the streams.
+    pub fn new(grimoire: Shared, farewell: Farewell, going_down: GoingDown) -> Self {
+        Self {
+            grimoire,
+            farewell,
+            going_down,
+        }
     }
 }
 
@@ -109,6 +124,12 @@ impl axum::extract::FromRef<ApiState> for Shared {
 impl axum::extract::FromRef<ApiState> for Farewell {
     fn from_ref(state: &ApiState) -> Self {
         state.farewell.clone()
+    }
+}
+
+impl axum::extract::FromRef<ApiState> for GoingDown {
+    fn from_ref(state: &ApiState) -> Self {
+        state.going_down.clone()
     }
 }
 
@@ -211,9 +232,11 @@ async fn output(
 
 /// `GET /sse/output/{name}` — snapshot, then live PTY bytes, base64
 /// (§11). Immune to restarts: the channel is the metadata's, not the
-/// attempt's.
+/// attempt's. Ends when the daemon's goodbye fires — see
+/// [`OutputSseStream::going_down`].
 async fn sse_output(
     State(grimoire): State<Shared>,
+    State(going_down): State<GoingDown>,
     Path(name): Path<String>,
 ) -> Result<Sse<KeepAliveStream<OutputSseStream>>, ApiError> {
     let meta = lookup(&grimoire, &name)?;
@@ -221,14 +244,20 @@ async fn sse_output(
     Ok(Sse::new(OutputSseStream {
         inner: BroadcastStream::new(rx),
         snapshot: Some(snapshot),
+        going_down: WatchStream::new(going_down),
     })
     .keep_alive(KeepAlive::default()))
 }
 
-/// `GET /sse/events` — the daemon-wide lifecycle stream (§11).
-async fn sse_events(State(grimoire): State<Shared>) -> Sse<KeepAliveStream<LifecycleSseStream>> {
+/// `GET /sse/events` — the daemon-wide lifecycle stream (§11). Ends with
+/// the daemon's goodbye, like every SSE body.
+async fn sse_events(
+    State(grimoire): State<Shared>,
+    State(going_down): State<GoingDown>,
+) -> Sse<KeepAliveStream<LifecycleSseStream>> {
     Sse::new(LifecycleSseStream {
         inner: BroadcastStream::new(grimoire.events.subscribe()),
+        going_down: WatchStream::new(going_down),
     })
     .keep_alive(KeepAlive::default())
 }
@@ -340,7 +369,9 @@ async fn shutdown_endpoint(
 ) -> Json<ShutdownResponse> {
     let unpinned = lay_to_rest(&grimoire);
     await_settled(&grimoire).await;
-    let _ = farewell.send(());
+    // The goodbye: every SSE body ends itself on this watch (a body that
+    // never completes would hold the graceful shutdown open forever).
+    let _ = farewell.send(true);
     Json(ShutdownResponse { unpinned })
 }
 
@@ -426,12 +457,17 @@ fn subscribe_and_snapshot(meta: &ProcessMetadata) -> (broadcast::Receiver<Output
 /// SSE stream for one process's output: the snapshot event first, then
 /// live broadcast chunks. Never terminates while the daemon lives — a
 /// closed sender cannot happen (the channel lives in the metadata, which
-/// outlives every attempt).
+/// outlives every attempt). On the daemon's goodbye it ends ITSELF: a
+/// body that never completes would hold axum's graceful shutdown open
+/// forever, hanging the daemon and every attached client.
 pub struct OutputSseStream {
     inner: BroadcastStream<OutputChunk>,
     /// `Some` until the first poll yields it (snapshot-before-subscribe,
     /// rendered under the lock by [`subscribe_and_snapshot`]).
     snapshot: Option<String>,
+    /// The goodbye watch: `true` ends the body (clean EOF for the
+    /// client — its `StreamEnded` path reports the dark).
+    going_down: WatchStream<bool>,
 }
 
 impl Stream for OutputSseStream {
@@ -446,6 +482,16 @@ impl Stream for OutputSseStream {
                 .data(data))));
         }
         loop {
+            // The goodbye outranks the broadcast: poll it first, so a
+            // shutdown never dribbles trailing frames into a dying
+            // connection — the body ends, the connection completes, and
+            // the daemon's exit is unblocked.
+            match Pin::new(&mut this.going_down).poll_next(cx) {
+                Poll::Ready(Some(true)) => return Poll::Ready(None),
+                Poll::Ready(Some(false)) => {} // the watch's initial value
+                Poll::Ready(None) => return Poll::Ready(None), // senders gone: down
+                Poll::Pending => {}
+            }
             match Pin::new(&mut this.inner).poll_next(cx) {
                 Poll::Ready(Some(Ok(chunk))) => {
                     let data = sse::encode_output(&chunk);
@@ -467,9 +513,12 @@ impl Stream for OutputSseStream {
     }
 }
 
-/// SSE stream over the daemon-wide lifecycle hub.
+/// SSE stream over the daemon-wide lifecycle hub. Ends on the goodbye,
+/// like every SSE body.
 pub struct LifecycleSseStream {
     inner: BroadcastStream<LifecycleEvent>,
+    /// See [`OutputSseStream::going_down`].
+    going_down: WatchStream<bool>,
 }
 
 impl Stream for LifecycleSseStream {
@@ -478,6 +527,12 @@ impl Stream for LifecycleSseStream {
     fn poll_next(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {
         let this = self.get_mut();
         loop {
+            match Pin::new(&mut this.going_down).poll_next(cx) {
+                Poll::Ready(Some(true)) => return Poll::Ready(None),
+                Poll::Ready(Some(false)) => {}
+                Poll::Ready(None) => return Poll::Ready(None),
+                Poll::Pending => {}
+            }
             match Pin::new(&mut this.inner).poll_next(cx) {
                 Poll::Ready(Some(Ok(event))) => {
                     let data = serde_json::to_string(&event)
@@ -581,8 +636,8 @@ mod tests {
     }
 
     /// The same, with the goodbye receiver surfaced — the shutdown
-    /// endpoint's testmate.
-    async fn spawn_server_farewell(grimoire: Arc<Grimoire>) -> (PathBuf, watch::Receiver<()>) {
+    /// endpoint's and the streams' testmate (`true` = going down).
+    async fn spawn_server_farewell(grimoire: Arc<Grimoire>) -> (PathBuf, watch::Receiver<bool>) {
         static SERVER_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
         let seq = SERVER_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let path = std::env::temp_dir().join(format!(
@@ -590,12 +645,12 @@ mod tests {
             std::process::id()
         ));
         let listener = tokio::net::UnixListener::bind(&path).expect("bind the test socket");
-        let (farewell, farewell_rx) = watch::channel(());
-        let state = super::ApiState::new(grimoire, farewell);
+        let (farewell, going_down) = watch::channel(false);
+        let state = super::ApiState::new(grimoire, farewell, going_down.clone());
         tokio::spawn(async move {
             let _ = axum::serve(listener, super::router(state)).await;
         });
-        (path, farewell_rx)
+        (path, going_down)
     }
 
     async fn connect(path: &std::path::Path) -> UnixStream {
@@ -920,22 +975,67 @@ mod tests {
 
     /// The goodbye (phase 12.2): an idle grimoire is already at rest, so
     /// `POST /shutdown` releases nothing, answers the frozen shape, and
-    /// fires the farewell — the signal `daemon::serve` selects as its
-    /// graceful shutdown. (The cascade-with-children story is the daemon
-    /// E2E's: real poltergeists dying + reaping through the whole wire.)
+    /// fires the farewell (`true` — going down) — the signal the serve
+    /// loop selects and the SSE bodies end themselves on. (The
+    /// cascade-with-children story is the daemon E2E's: real poltergeists
+    /// dying + reaping through the whole wire.)
     #[tokio::test]
     async fn the_shutdown_endpoint_fires_the_farewell() {
         let (grimoire, _meta) = shared();
-        let (path, mut farewell_rx) = spawn_server_farewell(grimoire).await;
+        let (path, mut going_down) = spawn_server_farewell(grimoire).await;
 
         let (head, body) = post(&path, "/shutdown", "").await;
         assert!(head.starts_with("HTTP/1.1 200"), "{head}");
         assert_eq!(body, r#"{"unpinned":0}"#, "the frozen shape");
 
-        // The trigger resolved: the serve loop's changed() fires.
-        farewell_rx
+        // The trigger resolved with the going-down verdict.
+        going_down
             .changed()
             .await
             .expect("the farewell fired before the reply");
+        assert!(*going_down.borrow(), "the verdict is: going down");
+    }
+
+    /// THE follower hang, pinned at the stream level: an SSE body must
+    /// END when the goodbye fires. A body that never completes holds
+    /// axum's graceful shutdown open forever — the daemon (and every
+    /// attached client) would hang until a manual kill. Both SSE routes
+    /// ride the same watch; `/sse/events` stands in for the pair. The
+    /// goodbye goes through the real endpoint.
+    #[tokio::test]
+    async fn an_sse_body_ends_itself_when_the_goodbye_fires() {
+        let (grimoire, _meta) = shared();
+        let (path, _going_down) = spawn_server_farewell(grimoire.clone()).await;
+        let hub = grimoire.events.clone();
+
+        // Attach with Connection: close, so the body's end is the
+        // socket's EOF — readable as read_to_end.
+        let mut stream = connect(&path).await;
+        stream
+            .write_all(b"GET /sse/events HTTP/1.1\r\nHost: necroproc\r\nConnection: close\r\n\r\n")
+            .await
+            .expect("write the request");
+        read_http_head(&mut stream).await;
+
+        // Prove the stream is LIVE before the goodbye: a lifecycle event
+        // flows through.
+        hub.send(LifecycleEvent::State {
+            name: ProcessName::new("api"),
+            state: State::Alive,
+        })
+        .expect("one subscriber");
+        let frame = read_sse_frame(&mut stream).await;
+        assert!(frame.contains("event: lifecycle"), "{frame}");
+
+        // The goodbye, through the real endpoint. The body must end —
+        // and the read must NOT hang: the timeout is the assertion.
+        let (head, body) = post(&path, "/shutdown", "").await;
+        assert!(head.starts_with("HTTP/1.1 200"), "{head}");
+        assert_eq!(body, r#"{"unpinned":0}"#);
+        let mut remainder = Vec::new();
+        tokio::time::timeout(Duration::from_secs(3), stream.read_to_end(&mut remainder))
+            .await
+            .expect("the SSE body ended when the goodbye fired (no graceful-shutdown hang)")
+            .expect("read the body's end");
     }
 }
