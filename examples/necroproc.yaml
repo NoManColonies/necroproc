@@ -4,9 +4,11 @@
 #   cargo build                               # the spirit must exist
 #   cargo run -- daemon --config examples/necroproc.yaml
 #
-# (The phase-4 daemon stub only validates + prints; real raising starts with
-# the supervisor, phase 9+, at which point this file is the manual-poke target
-# for pin cascades, Crashed, the kill ladder, and env layering.)
+# (Phase 7: the daemon boots this file — validates it, layers `NECROPROC_*`
+# env vars over `[server]`, binds the socket, answers `GET /health`.
+# Real raising starts with the supervisor, phase 9+, at which point this file
+# becomes the manual-poke target for pin cascades, Crashed, the kill ladder,
+# and env layering.)
 #
 # Spawn convention: portable-pty resolves a `./`-prefixed cmd against the
 # CHILD's cwd, so every process anchors `cwd: ..` (the repo root, resolved

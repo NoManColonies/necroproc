@@ -296,7 +296,9 @@ fn resolve_env_file(
 /// Tilde-expand, then anchor relative paths against the config dir (§10).
 /// Already-absolute paths pass through untouched. `.` components are
 /// dropped so an anchored `./common.env` reads `/cfg/common.env`.
-fn resolve_path(path: &Path, config_dir: &Path, home: &Path) -> PathBuf {
+/// `pub(crate)`: the `[server]` env-layer resolution (`server_env`) anchors
+/// socket paths with the same §10 convention.
+pub(crate) fn resolve_path(path: &Path, config_dir: &Path, home: &Path) -> PathBuf {
     let expanded = expand_tilde(path, home);
     if expanded.is_absolute() {
         return expanded;
@@ -307,7 +309,8 @@ fn resolve_path(path: &Path, config_dir: &Path, home: &Path) -> PathBuf {
 /// Expand a leading `~` / `~/…` against the given home dir; `~user` is left
 /// untouched (other users' homes are out of scope). Config paths are YAML
 /// strings, so the lossy text conversion loses nothing in practice.
-fn expand_tilde(path: &Path, home: &Path) -> PathBuf {
+/// `pub(crate)`: shared with `server_env`'s socket resolution.
+pub(crate) fn expand_tilde(path: &Path, home: &Path) -> PathBuf {
     let text = path.to_string_lossy();
     if text == "~" {
         return home.to_path_buf();

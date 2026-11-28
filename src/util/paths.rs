@@ -26,9 +26,16 @@ pub fn data_dir() -> PathBuf {
     home_dir().join(".necroproc")
 }
 
+/// The daemon's Unix domain socket: `~/.necroproc/daemon.sock`, anchored
+/// under the given home dir (the pure core of [`socket_path`], so config
+/// layering can compute defaults for an arbitrary `~`).
+pub fn socket_path_under(home: &std::path::Path) -> std::path::PathBuf {
+    home.join(".necroproc").join("daemon.sock")
+}
+
 /// The daemon's Unix domain socket: `~/.necroproc/daemon.sock`.
 pub fn socket_path() -> PathBuf {
-    data_dir().join("daemon.sock")
+    socket_path_under(&home_dir())
 }
 
 /// The daemon's pid file: `~/.necroproc/daemon.pid`.

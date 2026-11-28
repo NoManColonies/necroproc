@@ -93,8 +93,8 @@ enum Command {
         /// tracing output format
         #[arg(long, value_enum, default_value_t = LogFormatArg::Pretty)]
         log_format: LogFormatArg,
-        /// Config file path. Default resolution (phase 7): `--config` →
-        /// `./necroproc.yaml` → the XDG config dir's `necroproc.yaml`
+        /// Config file path. Search order: `--config` → `./necroproc.yaml`
+        /// → the XDG config dir's `necroproc.yaml`
         #[arg(long, value_name = "PATH")]
         config: Option<PathBuf>,
         /// Env file seeded beneath the envy layer (dotenvy; repeatable)
@@ -146,29 +146,15 @@ fn main() -> ExitCode {
         },
         Command::Shutdown => stub("shutdown", "12"),
         Command::Daemon {
-            log_format: _,
+            log_format,
             config,
-            env_file: _,
+            env_file,
         } => {
-            // Temporary phase-4 behavior: resolve the grimoire, parse it,
-            // validate + normalize it, print the result, exit. The real
-            // daemon rises in phase 7 — at which point env layering
-            // (log_format, env_file) and this stdout print are replaced by
-            // actual boot.
-            let path = necroproc::config::resolve_path(config.as_deref());
-            let outcome = necroproc::config::load(&path).and_then(|loaded| {
-                necroproc::config::normalize(loaded, &necroproc::util::paths::home_dir())
-            });
-            match outcome {
-                Ok(resolved) => {
-                    println!("📜 grimoire validated at {}", path.display());
-                    println!(
-                        "{}",
-                        serde_json::to_string_pretty(&resolved)
-                            .expect("resolved config serialization cannot fail")
-                    );
-                    ExitCode::SUCCESS
-                }
+            // Phase 7: the daemon actually rises. The sync boot (env
+            // seeding, grimoire validation, envy layering) runs first, then
+            // the async serve loop owns the process until ctrl-c.
+            match necroproc::daemon::run(log_format.into(), config.as_deref(), &env_file) {
+                Ok(()) => ExitCode::SUCCESS,
                 Err(err) => {
                     eprintln!("💀 {err}");
                     ExitCode::FAILURE

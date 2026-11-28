@@ -1,0 +1,348 @@
+//! Daemon-setting env layering (§1): `YAML < env vars < CLI flags`.
+//!
+//! Two steps, in this order, both driven by the daemon boot (phase 7):
+//!
+//! 1. **Seed** — each `--env-file` is parsed with dotenvy and its vars are
+//!    placed into the process env **only where nothing already stands**
+//!    (real env wins over every file; among files, the first mention wins).
+//!    Must run before threads exist (edition 2024 forbids racing
+//!    `set_var`), which is why the boot applies it in `main`'s sync context.
+//!    Seeding first also means a seed file may carry `RUST_LOG` for tracing.
+//! 2. **Overlay** — `envy` reads every `NECROPROC_*` var into
+//!    [`ServerEnv`] and [`resolve_server`] layers it over the YAML
+//!    `[server]` section, applying defaults, `~` expansion, and config-dir
+//!    anchoring for relative socket paths (same §10 convention as
+//!    `cwd`/`env_file`).
+
+use std::num::NonZeroU16;
+use std::path::Path;
+use std::path::PathBuf;
+
+use serde::Deserialize;
+use snafu::prelude::*;
+
+use crate::error::config::ConfigError;
+use crate::error::config::EnvFileSnafu;
+use crate::error::config::EnvOverrideSnafu;
+use crate::error::config::InvalidServerValueSnafu;
+use crate::util::paths;
+
+use super::Server;
+use super::normalize::resolve_path;
+
+/// The env-layer mirror of `[server]`: field `rows` reads the var
+/// `NECROPROC_ROWS`, and so on. Every field optional — only what is set
+/// overrides lower layers.
+#[derive(Debug, Default, Deserialize)]
+struct ServerEnv {
+    socket: Option<PathBuf>,
+    rows: Option<u16>,
+    cols: Option<u16>,
+    scrollback: Option<u32>,
+}
+
+/// The daemon's effective `[server]` settings after all layering: YAML
+/// defaults filled in, socket absolute. `rows`/`cols` are non-zero by
+/// construction — `vt100::Parser` demands it, so the guarantee is made at
+/// parse time instead of re-checked at every spawn (phase 9).
+#[derive(Clone, Debug)]
+pub struct EffectiveServer {
+    /// Absolute socket path the daemon binds.
+    pub socket: PathBuf,
+    /// PTY rows for every process screen.
+    pub rows: NonZeroU16,
+    /// PTY columns for every process screen.
+    pub cols: NonZeroU16,
+    /// Scrollback lines kept per process screen.
+    pub scrollback: u32,
+}
+
+/// Layer the YAML `[server]` section beneath the `NECROPROC_*` env vars and
+/// resolve the result: defaults, `~` expansion, config-dir anchoring,
+/// zero-value rejection. Pure given its inputs — the envy read is the only
+/// edge, and it sits right here.
+pub fn resolve_server(
+    yaml: Option<&Server>,
+    config_dir: &Path,
+    home: &Path,
+) -> Result<EffectiveServer, ConfigError> {
+    let env: ServerEnv = envy::prefixed("NECROPROC_")
+        .from_env()
+        .context(EnvOverrideSnafu)?;
+    merge_layer(yaml, &env, config_dir, home)
+}
+
+/// The pure layering core (unit-testable without touching the process env):
+/// env wins over YAML, YAML wins over defaults.
+fn merge_layer(
+    yaml: Option<&Server>,
+    env: &ServerEnv,
+    config_dir: &Path,
+    home: &Path,
+) -> Result<EffectiveServer, ConfigError> {
+    let socket = env
+        .socket
+        .to_owned()
+        .or_else(|| yaml.and_then(|server| server.socket.clone()))
+        .unwrap_or_else(|| paths::socket_path_under(home));
+    let socket = resolve_path(&socket, config_dir, home);
+
+    let rows = resolve_setting("rows", env.rows, yaml.and_then(|server| server.rows), 24)?;
+    let cols = resolve_setting("cols", env.cols, yaml.and_then(|server| server.cols), 80)?;
+    let scrollback = env
+        .scrollback
+        .or(yaml.and_then(|server| server.scrollback))
+        .unwrap_or(1000);
+
+    Ok(EffectiveServer {
+        socket,
+        rows,
+        cols,
+        scrollback,
+    })
+}
+
+/// Pick one numeric setting through the layers and enforce non-zero (the
+/// PTY geometry feeds `vt100::Parser`, which requires `NonZero<u16>`).
+/// Zero is rejected wherever it appears — an explicit 0 must not silently
+/// fall through to the default.
+fn resolve_setting(
+    field: &'static str,
+    env: Option<u16>,
+    yaml: Option<u16>,
+    default: u16,
+) -> Result<NonZeroU16, ConfigError> {
+    let value = env.or(yaml).unwrap_or(default);
+    NonZeroU16::new(value).context(InvalidServerValueSnafu {
+        field,
+        value: u64::from(value),
+    })
+}
+
+/// Read the `--env-file` seeds and compute what they would add to the
+/// process env: vars absent from the real env, first file winning for
+/// duplicates. Pure with respect to the env (read-only) — the mutation is
+/// confined to [`apply_env_seed`], which the boot calls once, before any
+/// thread exists.
+pub fn plan_env_seed(files: &[PathBuf]) -> Result<Vec<(String, String)>, ConfigError> {
+    let mut plan = Vec::new();
+    for path in files {
+        let file = std::fs::File::open(path)
+            .map_err(dotenvy::Error::Io)
+            .context(EnvFileSnafu { path: path.clone() })?;
+        for entry in dotenvy::Iter::new(std::io::BufReader::new(file)) {
+            let (key, value) = entry.context(EnvFileSnafu { path: path.clone() })?;
+            // Real env wins over every seed; first seed file wins over the
+            // rest — "seeded beneath the envy layer", §1.
+            if std::env::var_os(&key).is_none() && !plan.iter().any(|(planned, _)| planned == &key)
+            {
+                plan.push((key, value));
+            }
+        }
+    }
+    Ok(plan)
+}
+
+/// Place the planned seed vars into the process env.
+///
+/// # Safety
+/// `set_var` is only sound while no other thread reads or writes the env.
+/// The daemon boot calls this exactly once from `main`'s sync context,
+/// before the tokio runtime (and any other thread) exists.
+#[allow(unsafe_code)] // documented above; scoped to this one operation
+pub fn apply_env_seed(plan: &[(String, String)]) {
+    for (key, value) in plan {
+        // Safety: single-threaded boot context — see the fn doc.
+        unsafe { std::env::set_var(key, value) };
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+    use std::path::PathBuf;
+
+    use super::Server;
+    use super::ServerEnv;
+    use super::merge_layer;
+    use super::plan_env_seed;
+    use crate::error::config::ConfigError;
+
+    fn temp_dir(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "necroproc-server-env-{}-{name}",
+            std::process::id()
+        ));
+        std::fs::create_dir_all(&dir).expect("create the temp dir");
+        dir
+    }
+
+    fn write_env_file(dir: &Path, name: &str, text: &str) -> PathBuf {
+        let path = dir.join(name);
+        std::fs::write(&path, text).expect("write the temp env file");
+        path
+    }
+
+    fn server(rows: u16, socket: &str) -> Option<Server> {
+        Some(Server {
+            socket: Some(socket.into()),
+            rows: Some(rows),
+            cols: Some(80),
+            scrollback: Some(1000),
+        })
+    }
+
+    fn env_layer(socket: Option<&str>, rows: Option<u16>) -> ServerEnv {
+        ServerEnv {
+            socket: socket.map(PathBuf::from),
+            rows,
+            cols: None,
+            scrollback: None,
+        }
+    }
+
+    #[test]
+    fn defaults_apply_without_any_layer() {
+        let home = Path::new("/home/user");
+        let resolved = merge_layer(None, &ServerEnv::default(), Path::new("/cfg"), home)
+            .expect("defaults resolve");
+        assert_eq!(
+            resolved.socket,
+            Path::new("/home/user/.necroproc/daemon.sock")
+        );
+        assert_eq!(resolved.rows.get(), 24);
+        assert_eq!(resolved.cols.get(), 80);
+        assert_eq!(resolved.scrollback, 1000);
+    }
+
+    #[test]
+    fn env_overrides_yaml_but_not_the_other_way() {
+        let home = Path::new("/home/user");
+        let resolved = merge_layer(
+            server(48, "~/.local/sock").as_ref(),
+            &env_layer(Some("/tmp/env.sock"), Some(12)),
+            Path::new("/cfg"),
+            home,
+        )
+        .expect("layered resolution");
+        assert_eq!(resolved.socket, Path::new("/tmp/env.sock"));
+        assert_eq!(resolved.rows.get(), 12);
+        // Unset env fields fall through to YAML.
+        assert_eq!(resolved.cols.get(), 80);
+    }
+
+    #[test]
+    fn yaml_overrides_defaults_and_expands_tilde() {
+        let home = Path::new("/home/user");
+        let resolved = merge_layer(
+            server(48, "~/.local/sock").as_ref(),
+            &ServerEnv::default(),
+            Path::new("/cfg"),
+            home,
+        )
+        .expect("yaml resolution");
+        assert_eq!(resolved.socket, Path::new("/home/user/.local/sock"));
+        assert_eq!(resolved.rows.get(), 48);
+    }
+
+    #[test]
+    fn a_relative_socket_anchors_against_the_config_dir() {
+        let home = Path::new("/home/user");
+        let resolved = merge_layer(
+            server(24, "run/daemon.sock").as_ref(),
+            &env_layer(Some("./socks/d.sock"), None),
+            Path::new("/cfg"),
+            home,
+        )
+        .expect("anchored resolution");
+        assert_eq!(resolved.socket, Path::new("/cfg/socks/d.sock"));
+    }
+
+    #[test]
+    fn a_zero_geometry_is_rejected_wherever_it_lies() {
+        let home = Path::new("/home/user");
+        let from_yaml = merge_layer(
+            server(0, "/tmp/s").as_ref(),
+            &ServerEnv::default(),
+            Path::new("/cfg"),
+            home,
+        )
+        .expect_err("zero rows in yaml");
+        assert!(matches!(
+            from_yaml,
+            ConfigError::InvalidServerValue {
+                field: "rows",
+                value: 0,
+                ..
+            }
+        ));
+
+        let from_env = merge_layer(
+            server(24, "/tmp/s").as_ref(),
+            &env_layer(None, Some(0)),
+            Path::new("/cfg"),
+            home,
+        )
+        .expect_err("zero rows in env");
+        assert!(matches!(
+            from_env,
+            ConfigError::InvalidServerValue {
+                field: "rows",
+                value: 0,
+                ..
+            }
+        ));
+    }
+
+    #[test]
+    fn seeding_plans_only_absent_vars_and_prefers_the_first_file() {
+        let dir = temp_dir("seed");
+        let first = write_env_file(&dir, "one.env", "NECROPROC_ROWS=12\nSHARED=from-first\n");
+        let second = write_env_file(&dir, "two.env", "NECROPROC_COLS=99\nSHARED=from-second\n");
+
+        // NECROPROC_SOCKET stands in the real env — the seed must skip it.
+        // (Read-only: this test never writes to the process env.)
+        let _guard = VarGuard::set("NECROPROC_SOCKET", "/tmp/real.sock");
+
+        let plan = plan_env_seed(&[first, second]).expect("plan the seed");
+
+        assert_eq!(
+            plan,
+            vec![
+                ("NECROPROC_ROWS".to_string(), "12".to_string()),
+                ("SHARED".to_string(), "from-first".to_string()),
+                ("NECROPROC_COLS".to_string(), "99".to_string()),
+            ],
+            "real-env vars skipped, first file wins for duplicates"
+        );
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    /// Sets a var for the test body and removes it on drop, so sibling
+    /// tests never observe it.
+    struct VarGuard(&'static str);
+
+    impl VarGuard {
+        #[allow(unsafe_code)] // see the struct doc: scope-confined cleanup
+        fn set(key: &'static str, value: &str) -> Self {
+            // Safety: this test does not spawn threads that read the env.
+            unsafe { std::env::set_var(key, value) };
+            Self(key)
+        }
+    }
+
+    impl Drop for VarGuard {
+        #[allow(unsafe_code)] // see the struct doc: scope-confined cleanup
+        fn drop(&mut self) {
+            // Safety: same single-test context.
+            unsafe { std::env::remove_var(self.0) };
+        }
+    }
+
+    #[test]
+    fn a_missing_seed_file_is_an_env_file_error() {
+        let err =
+            plan_env_seed(&[PathBuf::from("/nonexistent/seed.env")]).expect_err("missing file");
+        assert!(matches!(err, ConfigError::EnvFile { .. }));
+    }
+}

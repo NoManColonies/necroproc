@@ -105,4 +105,21 @@ pub enum ConfigError {
         source: dotenvy::Error,
         backtrace: snafu::Backtrace,
     },
+
+    /// A `NECROPROC_*` env override could not be read or parsed (envy layer,
+    /// phase 7): a numeric field holds something non-numeric, for instance.
+    #[snafu(display("bad NECROPROC_* env override: {source}"))]
+    EnvOverride {
+        source: envy::Error,
+        backtrace: snafu::Backtrace,
+    },
+
+    /// A `[server]` numeric setting is zero where the consumer needs at least
+    /// one (PTY rows/cols feed `vt100::Parser`, which demands non-zero).
+    #[snafu(display("`server.{field}` must be at least 1, got {value}"))]
+    InvalidServerValue {
+        field: &'static str,
+        value: u64,
+        backtrace: snafu::Backtrace,
+    },
 }

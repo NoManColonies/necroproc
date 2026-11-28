@@ -1,3 +1,208 @@
-//! Daemon boot: config load, UDS bind, auto-summon re-exec (detached,
-//! stdout → `~/.necroproc/daemon.log`), signal handling, graceful shutdown.
-//! Wires `server` + `supervisor` together. Filled in phase 7.
+//! Daemon boot (§14): env seeding → config load + validation → server
+//! resolution (envy layer) → UDS bind → axum serve. The daemon runs in the
+//! foreground (tracing straight to the terminal, §12) and exits cleanly on
+//! ctrl-c, unlinking its socket; auto-summon re-exec, the pid file, and
+//! full graceful-shutdown propagation arrive with the CLI (phase 11) and
+//! polish (phase 22).
+
+use std::os::unix::fs::FileTypeExt;
+use std::path::Path;
+use std::path::PathBuf;
+
+use snafu::IntoError;
+use snafu::prelude::*;
+use tracing_appender::non_blocking::WorkerGuard;
+
+use crate::config::EffectiveServer;
+use crate::error::daemon::AlreadyRunningSnafu;
+use crate::error::daemon::ConfigSnafu;
+use crate::error::daemon::DaemonError;
+use crate::error::daemon::RuntimeSnafu;
+use crate::error::daemon::SocketBindSnafu;
+use crate::error::daemon::SocketParentSnafu;
+use crate::server;
+use crate::util::logging;
+use crate::util::logging::LogFormat;
+use crate::util::paths;
+
+/// Everything the async half needs, resolved by the sync [`prepare`] pass.
+/// Holds the tracing `WorkerGuard` for the daemon's whole life: dropping it
+/// flushes the non-blocking writer at exit.
+pub struct Prepared {
+    server: EffectiveServer,
+    _log_guard: WorkerGuard,
+}
+
+/// The sync boot pipeline (§15 phase 7). Order matters twice: the seed
+/// lands before the envy read (it feeds it), and both precede tracing init
+/// (a seed file may carry `RUST_LOG`). Runs in `main`'s single-threaded
+/// context — `apply_env_seed` mutates the process env, which must not race
+/// any other thread.
+fn prepare(
+    log_format: LogFormat,
+    config: Option<&Path>,
+    env_files: &[PathBuf],
+) -> Result<Prepared, DaemonError> {
+    let home = paths::home_dir();
+
+    let seed = crate::config::plan_env_seed(env_files).context(ConfigSnafu)?;
+    crate::config::apply_env_seed(&seed);
+
+    let log_guard = logging::init_daemon(log_format);
+
+    let path = crate::config::resolve_path(config);
+    let loaded = crate::config::load(&path).context(ConfigSnafu)?;
+    let config_dir = loaded.dir.clone();
+    let resolved = crate::config::normalize(loaded, &home).context(ConfigSnafu)?;
+    let server = crate::config::resolve_server(resolved.server.as_ref(), &config_dir, &home)
+        .context(ConfigSnafu)?;
+
+    tracing::info!(
+        config = %path.display(),
+        socket = %server.socket.display(),
+        rows = server.rows.get(),
+        cols = server.cols.get(),
+        scrollback = server.scrollback,
+        processes = resolved.processes.len(),
+        "the necromancer rises"
+    );
+    Ok(Prepared {
+        server,
+        _log_guard: log_guard,
+    })
+}
+
+/// Bind the daemon's UDS listener, recovering from stale sockets (a
+/// SIGKILLed daemon leaves the file behind): a live daemon on the path is
+/// [`DaemonError::AlreadyRunning`], a dead socket is unlinked and rebound,
+/// and anything that is not a socket is refused — never deleted.
+fn bind_socket(path: &Path) -> Result<tokio::net::UnixListener, DaemonError> {
+    if let Ok(meta) = std::fs::symlink_metadata(path) {
+        if !meta.file_type().is_socket() {
+            let problem = std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                "exists and is not a socket",
+            );
+            return Err(SocketBindSnafu {
+                path: path.to_path_buf(),
+            }
+            .into_error(problem));
+        }
+        // Something answers ⇒ a living daemon; nothing does ⇒ stale corpse.
+        if std::os::unix::net::UnixStream::connect(path).is_ok() {
+            return AlreadyRunningSnafu {
+                path: path.to_path_buf(),
+            }
+            .fail();
+        }
+        std::fs::remove_file(path).context(SocketBindSnafu {
+            path: path.to_path_buf(),
+        })?;
+    }
+    tokio::net::UnixListener::bind(path).context(SocketBindSnafu {
+        path: path.to_path_buf(),
+    })
+}
+
+/// The async half: ensure the socket's parent exists, bind, and serve the
+/// axum router until `shutdown` resolves (ctrl-c for now). The socket file
+/// is unlinked on the way out — cleanly or after a serve error — so a
+/// graceful exit leaves no corpse for the next boot to clean.
+pub async fn serve(
+    prepared: Prepared,
+    shutdown: impl std::future::Future<Output = ()> + Send + 'static,
+) -> Result<(), DaemonError> {
+    let socket = prepared.server.socket;
+    let parent = socket
+        .parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    std::fs::create_dir_all(parent).context(SocketParentSnafu {
+        path: parent.to_path_buf(),
+    })?;
+
+    let listener = bind_socket(&socket)?;
+    tracing::info!(socket = %socket.display(), "the circle opens — listening");
+
+    let outcome = axum::serve(listener, server::router())
+        .with_graceful_shutdown(shutdown)
+        .await;
+    let _ = std::fs::remove_file(&socket);
+    outcome.context(SocketBindSnafu {
+        path: socket.clone(),
+    })?;
+    tracing::info!("the necromancer returns to the crypt");
+    Ok(())
+}
+
+/// The whole `necroproc daemon` role: sync prepare, runtime build, serve
+/// until ctrl-c. Blocks for the daemon's lifetime.
+pub fn run(
+    log_format: LogFormat,
+    config: Option<&Path>,
+    env_files: &[PathBuf],
+) -> Result<(), DaemonError> {
+    let prepared = prepare(log_format, config, env_files)?;
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()
+        .context(RuntimeSnafu)?;
+    // ctrl-c resolves to an io::Result: a handler-registration failure is
+    // not survivable in any interesting way, so treat it as the shutdown
+    // signal it was trying to be.
+    let shutdown = async {
+        let _ = tokio::signal::ctrl_c().await;
+    };
+    runtime.block_on(serve(prepared, shutdown))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::PathBuf;
+
+    use super::DaemonError;
+    use super::bind_socket;
+
+    fn temp_dir(name: &str) -> PathBuf {
+        let dir =
+            std::env::temp_dir().join(format!("necroproc-daemon-{}-{name}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("create the temp dir");
+        dir
+    }
+
+    #[tokio::test]
+    async fn a_stale_socket_file_is_replaced_a_live_one_is_refused() {
+        let dir = temp_dir("bind");
+        let path = dir.join("probe.sock");
+
+        // First bind wins.
+        let first = bind_socket(&path).expect("bind a fresh socket");
+        // A second bind while the first listens ⇒ already running.
+        assert!(
+            matches!(bind_socket(&path), Err(DaemonError::AlreadyRunning { .. })),
+            "a live socket must be refused, not deleted"
+        );
+
+        // Drop (which does NOT unlink) ⇒ the file remains as a corpse; the
+        // next boot must recover by unlinking and rebinding.
+        drop(first);
+        assert!(path.exists(), "dropping a listener leaves the socket file");
+        let second = bind_socket(&path).expect("rebind over a stale socket");
+        drop(second);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[tokio::test]
+    async fn a_non_socket_file_at_the_path_is_refused_and_preserved() {
+        let dir = temp_dir("not-socket");
+        let path = dir.join("occupied.sock");
+        std::fs::write(&path, b"someone's mundane file").expect("write a plain file");
+
+        assert!(
+            matches!(bind_socket(&path), Err(DaemonError::SocketBind { .. })),
+            "never delete a path that is not ours"
+        );
+        assert!(path.exists(), "the plain file must survive the refusal");
+        std::fs::remove_dir_all(&dir).ok();
+    }
+}

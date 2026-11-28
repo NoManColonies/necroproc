@@ -6,6 +6,7 @@
 
 mod env;
 mod normalize;
+mod server_env;
 
 pub use env::ParsedEnvLayers;
 pub use env::parse_env_file;
@@ -14,6 +15,10 @@ pub use env::resolve_env;
 pub use normalize::ResolvedConfig;
 pub use normalize::ResolvedProcess;
 pub use normalize::normalize;
+pub use server_env::EffectiveServer;
+pub use server_env::apply_env_seed;
+pub use server_env::plan_env_seed;
+pub use server_env::resolve_server;
 
 use std::collections::BTreeMap;
 use std::path::Path;
