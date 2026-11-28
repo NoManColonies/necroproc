@@ -8,6 +8,7 @@
 use std::os::unix::fs::FileTypeExt;
 use std::path::Path;
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use snafu::IntoError;
 use snafu::prelude::*;
@@ -21,15 +22,18 @@ use crate::error::daemon::RuntimeSnafu;
 use crate::error::daemon::SocketBindSnafu;
 use crate::error::daemon::SocketParentSnafu;
 use crate::server;
+use crate::supervisor::Grimoire;
 use crate::util::logging;
 use crate::util::logging::LogFormat;
 use crate::util::paths;
 
 /// Everything the async half needs, resolved by the sync [`prepare`] pass.
-/// Holds the tracing `WorkerGuard` for the daemon's whole life: dropping it
-/// flushes the non-blocking writer at exit.
+/// Holds the catalog (eager screens per §5) and the tracing `WorkerGuard`
+/// for the daemon's whole life: dropping it flushes the non-blocking
+/// writer at exit.
 pub struct Prepared {
     server: EffectiveServer,
+    grimoire: Arc<Grimoire>,
     _log_guard: WorkerGuard,
 }
 
@@ -57,6 +61,10 @@ fn prepare(
     let server = crate::config::resolve_server(resolved.server.as_ref(), &config_dir, &home)
         .context(ConfigSnafu)?;
 
+    // The catalog rises with the daemon (§5: eager screens — subscriptions
+    // and snapshots are valid from t=0, long before the first spawn).
+    let grimoire = Arc::new(Grimoire::from_resolved(&resolved, &server));
+
     tracing::info!(
         config = %path.display(),
         socket = %server.socket.display(),
@@ -68,6 +76,7 @@ fn prepare(
     );
     Ok(Prepared {
         server,
+        grimoire,
         _log_guard: log_guard,
     })
 }
@@ -122,9 +131,12 @@ pub async fn serve(
     })?;
 
     let listener = bind_socket(&socket)?;
+    // State-watch → lifecycle-hub relays: from here on, any state change
+    // (phase 9's supervisor, tests' direct sends) flows to /sse/events.
+    prepared.grimoire.relay_state_changes();
     tracing::info!(socket = %socket.display(), "the circle opens — listening");
 
-    let outcome = axum::serve(listener, server::router())
+    let outcome = axum::serve(listener, server::router(prepared.grimoire.clone()))
         .with_graceful_shutdown(shutdown)
         .await;
     let _ = std::fs::remove_file(&socket);

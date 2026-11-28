@@ -8,6 +8,7 @@ use std::fmt;
 use std::path::PathBuf;
 use std::time::Duration;
 
+use serde::Deserialize;
 use serde::Serialize;
 
 /// The grace window between SIGTERM and SIGKILL when a preset leaves
@@ -15,12 +16,13 @@ use serde::Serialize;
 /// example's explicit value. Tune here, one place.
 pub const DEFAULT_STOP_TIMEOUT: Duration = Duration::from_secs(5);
 
-/// A process's unique identity, as declared in `necroproc.yaml`.
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
+/// A process's unique identity, as declared in `necroproc.yaml`. serde
+/// serializes the newtype transparently as its inner string (wire).
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub struct ProcessName(String);
 
 /// A preset's name within one process.
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub struct PresetName(String);
 
 impl ProcessName {
@@ -59,7 +61,11 @@ impl fmt::Display for PresetName {
 /// Crashed(reason), Banished, Dying`. (`Perished` dropped; `Restless` deferred
 /// with auto-restart, §17.) Born in phase 4 as the mapping target; the state
 /// `watch` that stores it arrives with the runtime structures (phase 6).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// serde (phase 8): unit variants serialize as snake_case strings
+/// (`"alive"`); `Crashed` as `{"crashed": <reason>}` — the wire `State`
+/// IS this enum, not a mirror (§14: wire sits just above entity).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum State {
     /// Registered, configured, not yet spawned — metadata-only graph slot.
     Idle,
@@ -77,8 +83,9 @@ pub enum State {
     Dying,
 }
 
-/// Why a process is `Crashed` (§8).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// Why a process is `Crashed` (§8). serde mirrors `State`'s conventions.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum CrashReason {
     /// A direct dependency died (transitive dependents stay `Alive`).
     LostDependency,

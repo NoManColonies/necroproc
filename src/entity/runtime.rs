@@ -8,6 +8,7 @@
 
 use std::collections::HashMap;
 use std::sync::Arc;
+use std::sync::atomic::AtomicU32;
 use std::sync::mpsc;
 use std::thread::JoinHandle;
 
@@ -22,13 +23,6 @@ use crate::entity::instruction::PresetName;
 use crate::entity::instruction::ProcessInstruction;
 use crate::entity::instruction::ProcessName;
 use crate::entity::instruction::State;
-
-/// Default terminal geometry for the authoritative screen (§5: 24+1000×80 ≈
-/// 1–2 MB per process, bounded by construction). A config knob arrives with
-/// the server section; these constants are the single tuning spot until then.
-const DEFAULT_ROWS: std::num::NonZeroU16 = std::num::NonZeroU16::new(24).unwrap();
-const DEFAULT_COLS: std::num::NonZeroU16 = std::num::NonZeroU16::new(80).unwrap();
-const DEFAULT_SCROLLBACK: usize = 1000;
 
 /// tokio broadcast capacity of one process's output fanout (§16): a slow SSE
 /// client hits `RecvError::Lagged`, resyncs from a fresh screen snapshot, and
@@ -80,20 +74,29 @@ pub struct ProcessMetadata {
     /// Preset used when the process is raised as a dependency.
     pub default_dep_preset: PresetName,
     /// The authoritative terminal — the pump thread is its SOLE writer;
-    /// snapshots (`contents_formatted()`) seed SSE and dumps.
+    /// snapshots (`contents_formatted()`) seed SSE and dumps. Geometry comes
+    /// from the layered `[server]` settings (§5: allocated eagerly at config
+    /// load, so subscriptions work from t=0).
     pub screen: Arc<Mutex<vt100::Parser>>,
     /// SSE fanout to clients.
     pub output_tx: broadcast::Sender<OutputChunk>,
+    /// Completed spawn attempts beyond the first (§11's `restarts`). Touched
+    /// by the spawner (phase 9) via the atomic — metadata is `Arc`-shared,
+    /// no lock needed for a counter.
+    pub restarts: AtomicU32,
 }
 
 impl ProcessMetadata {
     /// Birth state invariants (§7/§6): `Idle`, unselected, fresh empty
     /// screen, fanout channel open from the start (subscribers may exist
-    /// before the first spawn).
+    /// before the first spawn), zero restarts.
     pub fn new(
         presets: HashMap<PresetName, ProcessInstruction>,
         default_pin_preset: PresetName,
         default_dep_preset: PresetName,
+        rows: std::num::NonZeroU16,
+        cols: std::num::NonZeroU16,
+        scrollback: usize,
     ) -> Self {
         Self {
             state: watch::channel(State::Idle).0,
@@ -101,12 +104,9 @@ impl ProcessMetadata {
             presets,
             default_pin_preset,
             default_dep_preset,
-            screen: Arc::new(Mutex::new(vt100::Parser::new(
-                DEFAULT_ROWS,
-                DEFAULT_COLS,
-                DEFAULT_SCROLLBACK,
-            ))),
+            screen: Arc::new(Mutex::new(vt100::Parser::new(rows, cols, scrollback))),
             output_tx: broadcast::channel(OUTPUT_CAPACITY).0,
+            restarts: AtomicU32::new(0),
         }
     }
 }
@@ -271,16 +271,41 @@ mod tests {
         }
     }
 
-    #[test]
-    fn metadata_starts_idle_unselected_with_open_fanout() {
+    /// Default test geometry — 24×80×1000, the §5 defaults.
+    fn test_geometry() -> (std::num::NonZeroU16, std::num::NonZeroU16, usize) {
+        (
+            std::num::NonZeroU16::new(24).unwrap(),
+            std::num::NonZeroU16::new(80).unwrap(),
+            1000,
+        )
+    }
+
+    fn sample_metadata() -> ProcessMetadata {
         let mut presets = HashMap::new();
         presets.insert(PresetName::new("prod"), sample_instruction("api", "prod"));
-        let metadata =
-            ProcessMetadata::new(presets, PresetName::new("prod"), PresetName::new("prod"));
+        let (rows, cols, scrollback) = test_geometry();
+        ProcessMetadata::new(
+            presets,
+            PresetName::new("prod"),
+            PresetName::new("prod"),
+            rows,
+            cols,
+            scrollback,
+        )
+    }
+
+    #[test]
+    fn metadata_starts_idle_unselected_with_open_fanout() {
+        let metadata = sample_metadata();
 
         assert_eq!(*metadata.state.borrow(), State::Idle);
         assert!(metadata.selection.borrow().is_none());
         assert!(metadata.screen.lock().screen().contents().is_empty());
+        assert_eq!(
+            metadata.restarts.load(std::sync::atomic::Ordering::Relaxed),
+            0,
+            "no restarts at birth"
+        );
 
         // The fanout channel is open from birth: subscribe before the first
         // spawn ever happens (§6 — subscribers may exist pre-spawn).
@@ -294,11 +319,7 @@ mod tests {
 
     #[test]
     fn selection_watch_carries_the_instruction_through_swaps() {
-        let metadata = ProcessMetadata::new(
-            HashMap::new(),
-            PresetName::new("prod"),
-            PresetName::new("prod"),
-        );
+        let metadata = sample_metadata();
         let first = sample_instruction("api", "prod");
         let second = sample_instruction("api", "debug");
 
