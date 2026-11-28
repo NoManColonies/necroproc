@@ -164,6 +164,23 @@ impl Client {
         Ok(SseStream::new(route.to_owned(), response.bytes_stream()))
     }
 
+    /// GET a route's body as raw bytes — the read surface's one non-JSON
+    /// reply (`GET /processes/{name}/output` is the ANSI dump, `dump`'s
+    /// payload). Non-2xx still maps through the [`ApiError`] body; success
+    /// is handed over undecoded.
+    pub async fn get_bytes(&self, route: &str) -> Result<bytes::Bytes, ClientError> {
+        let request = self.http.get(format!("{BASE}{route}"));
+        let response = self.send(route, request, CALL_TIMEOUT).await?;
+        let status = response.status();
+        let body = response.bytes().await.context(RequestSnafu {
+            route: route.to_owned(),
+        })?;
+        if !status.is_success() {
+            return Err(api_error(route, status, &body));
+        }
+        Ok(body)
+    }
+
     /// Send a prepared request under a deadline — the transport failure
     /// and the timeout surface as distinct errors
     /// ([`ClientError::Request`] / [`ClientError::CallTimeout`]).

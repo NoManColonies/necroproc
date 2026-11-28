@@ -1,2 +1,191 @@
-//! Commands + themed output (§12). Verb handlers land in phase 12;
-//! `progress.rs` (indicatif throbbers, stderr-only) in phase 13.
+//! Client verbs (§12): connect (auto-summoning on first use), then the
+//! read-only surface of phase 12.1 — `status`, `tail [--history]`,
+//! `dump`, `attach` — thin rides over the rpc client with themed output.
+//! The destructive verbs (pin/unpin/restart/shutdown) join in 12.2;
+//! throbbers (`progress.rs`, indicatif on stderr) in phase 13 — until
+//! then every verb renders plain themed lines.
+//!
+//! Verbs are async and return [`cli::Error`]; `main` owns the runtime and
+//! maps the result onto the exit code (§14: main stays a dispatcher).
+//! Streams write straight to stdout — raw PTY bytes, ANSI intact (§12:
+//! all necroproc output is colored) — and never buffer a whole follow.
+//! The one input rule holds everywhere (§1/§17): nothing here reads
+//! stdin; ctrl-c on a follower is the user ending their own view.
+
+pub mod status;
+
+use std::io::Write;
+use std::io::stdout;
+use std::path::Path;
+
+use crossterm::execute;
+use crossterm::terminal::EnterAlternateScreen;
+use crossterm::terminal::LeaveAlternateScreen;
+use snafu::IntoError;
+use snafu::prelude::*;
+use tokio_stream::StreamExt;
+
+use crate::config;
+use crate::entity::OutputChunk;
+use crate::error::cli::Error;
+use crate::error::cli::FrameSnafu;
+use crate::error::cli::IoSnafu;
+use crate::error::client::StreamEndedSnafu;
+use crate::error::client::SummonSnafu;
+use crate::rpc;
+use crate::rpc::Client;
+use crate::rpc::ConnectOptions;
+use crate::rpc::SummonSpec;
+use crate::wire::ProcessesSnapshot;
+use crate::wire::sse::OUTPUT_EVENT;
+use crate::wire::sse::SNAPSHOT_EVENT;
+use crate::wire::sse::decode_output;
+
+/// Connect to the daemon, raising it on first use (§12): every CLI verb
+/// auto-summons. The socket is DISCOVERED, not assumed — the client
+/// resolves the config file with the same §10 search the daemon boots
+/// by, reads only its `server.socket` field, and layers it through the
+/// same env > YAML > default chain (`config::client`), so a custom
+/// socket never strands the client (or summons a rival daemon). An
+/// explicit `--config` pins the whole story (daemon parity): that file
+/// is both the discovery answer and the summon's boot file — and like
+/// `daemon --config`, a file that cannot be read fails the verb.
+/// Clients never parse the catalog themselves.
+pub async fn connect(config: Option<&Path>) -> Result<Client, Error> {
+    let target = config::resolve_client_target(config)?;
+    let exe = std::env::current_exe().context(SummonSnafu)?;
+    let options = ConnectOptions {
+        summon: Some(SummonSpec {
+            exe,
+            config: target.config,
+            env_files: Vec::new(),
+        }),
+        ..ConnectOptions::default()
+    };
+    Ok(rpc::connect(&target.socket, &options).await?)
+}
+
+/// `status` — fetch the snapshot, render the forest tree, print it.
+pub async fn status(config: Option<&Path>) -> Result<(), Error> {
+    let client = connect(config).await?;
+    let snapshot: ProcessesSnapshot = client.get_json("/processes").await?;
+    let tree = status::render(&snapshot);
+    emit(&mut stdout(), tree.as_bytes())
+}
+
+/// `tail <name> [--history]` — follow a process's PTY output (§12,
+/// docker-logs-follow style). The stream always opens with the snapshot;
+/// `--history` prints it (screen + scrollback, replayable ANSI — history
+/// lands in the terminal's scrollback, the viewport ends live), without
+/// it only live bytes from subscribe time on. Follows until interrupted
+/// or the daemon goes dark.
+pub async fn tail(name: String, history: bool, config: Option<&Path>) -> Result<(), Error> {
+    let client = connect(config).await?;
+    let route = format!("/sse/output/{name}");
+    let mut stream = client.sse(&route).await?;
+    let mut out = stdout();
+    follow(&mut stream, &route, &mut out, history).await
+}
+
+/// `dump <name>` — fetch the stored screen (screen + scrollback,
+/// ANSI-colored) and print it. One reply, one write; the stream's
+/// trailing cursor restore is part of the render, not an error.
+pub async fn dump(name: String, config: Option<&Path>) -> Result<(), Error> {
+    let client = connect(config).await?;
+    let bytes = client
+        .get_bytes(&format!("/processes/{name}/output"))
+        .await?;
+    emit(&mut stdout(), &bytes)
+}
+
+/// `attach <name>` — the minimal viewer (§12): the raw render on the
+/// alternate screen. The terminal itself is the client — the snapshot's
+/// replayable ANSI paints history + live viewport, the trailing cursor
+/// restore seats the cursor where the child sits, and every subsequent
+/// chunk continues seamlessly. Read-only by nature (§17: no stdin
+/// forwarding, ever) — ctrl-c ends the viewer, restoring the shell's
+/// view first. No raw mode, no alt-screen resize handshake: that is the
+/// TUI's craft (§13); the daemon's server-side screen size is v1 truth
+/// until the resize verb lands (phase 22).
+pub async fn attach(name: String, config: Option<&Path>) -> Result<(), Error> {
+    let client = connect(config).await?;
+    let route = format!("/sse/output/{name}");
+    let mut stream = client.sse(&route).await?;
+    let mut out = stdout();
+    // Subscribe BEFORE entering the alternate screen: a 404 for an
+    // unknown name must fail on the ordinary terminal, with the ordinary
+    // 💀 line.
+    execute!(&mut out, EnterAlternateScreen).context(IoSnafu)?;
+
+    let outcome = tokio::select! {
+        followed = follow(&mut stream, &route, &mut out, true) => Some(followed),
+        _ = tokio::signal::ctrl_c() => None,
+    };
+    // The shell gets its view back no matter how the vision ended; after
+    // a broken pipe even the restore fails — best effort from here on.
+    let _ = execute!(&mut out, LeaveAlternateScreen);
+    let _ = out.flush();
+    match outcome {
+        Some(Ok(())) => Ok(()),
+        Some(Err(err)) => Err(err),
+        None => {
+            eprintln!("🕳️ the vision fades — you turn from the glass");
+            Ok(())
+        }
+    }
+}
+
+/// The shared output-stream loop (tail + attach): decode each frame and
+/// write it raw. The snapshot prints only under `history`; live chunks
+/// always. A clean end-of-body is the daemon closing its side —
+/// [`ClientError::StreamEnded`]; a broken stdout pipe is the consumer
+/// ending the follow on purpose, and quits quietly.
+async fn follow(
+    stream: &mut rpc::sse::SseStream,
+    route: &str,
+    out: &mut impl Write,
+    history: bool,
+) -> Result<(), Error> {
+    loop {
+        let Some(event) = stream.next().await else {
+            return Err(StreamEndedSnafu {
+                route: route.to_owned(),
+            }
+            .build()
+            .into());
+        };
+        let event = event?;
+        let payload = match event.name.as_str() {
+            SNAPSHOT_EVENT => {
+                if history {
+                    Some(decode(&event.data)?)
+                } else {
+                    None
+                }
+            }
+            OUTPUT_EVENT => Some(decode(&event.data)?),
+            _ => None, // unknown names ride for forward compatibility
+        };
+        if let Some(bytes) = payload {
+            emit(out, bytes.as_slice())?;
+        }
+    }
+}
+
+/// A frame's base64 payload → the raw output bytes. Failing here means a
+/// decoded frame lied about the wire (§11) — a version mismatch, fail
+/// loud.
+fn decode(data: &str) -> Result<OutputChunk, Error> {
+    decode_output(data).context(FrameSnafu)
+}
+
+/// Write + flush a chunk. `BrokenPipe` is the consumer's polite
+/// good-bye (`… | head -1`) — an Ok end, not an error.
+fn emit(out: &mut impl Write, bytes: &[u8]) -> Result<(), Error> {
+    let written = out.write_all(bytes).and_then(|()| out.flush());
+    match written {
+        Ok(()) => Ok(()),
+        Err(err) if err.kind() == std::io::ErrorKind::BrokenPipe => Ok(()),
+        Err(err) => Err(IoSnafu.into_error(err)),
+    }
+}

@@ -11,9 +11,13 @@
 //! REAL client (`rpc::Client`): JSON round-trips + `ApiError` mapping,
 //! the lifecycle SSE stream parsed into wire events, the connect
 //! ritual's retry window, and auto-summon raising a daemon from nothing
-//! (cleaned up via the pid file it publishes). The daemon under test
-//! gets its own process group, so the harness can lay it to rest
-//! gracefully (SIGINT — children pruned) with a SIGKILL fallback.
+//! (cleaned up via the pid file it publishes). Phase 12.1 drives the
+//! REAL CLI verbs (`status`/`tail`/`dump`/`attach`) as child processes
+//! with scrubbed HOME — the same path resolution a user hits — asserting
+//! rendered trees, streamed bytes, alt-screen discipline, and the
+//! summon-from-nothing chain through the XDG fallback config. The daemon
+//! under test gets its own process group, so the harness can lay it to
+//! rest gracefully (SIGINT — children pruned) with a SIGKILL fallback.
 
 use std::io::Read;
 use std::io::Write;
@@ -23,6 +27,8 @@ use std::path::Path;
 use std::path::PathBuf;
 use std::process::Command;
 use std::process::Stdio;
+use std::sync::Arc;
+use std::sync::Mutex;
 use std::time::Duration;
 use std::time::Instant;
 
@@ -1228,4 +1234,492 @@ fn the_connect_ritual_summons_the_daemon_and_the_pid_file_tells_the_tale() {
         std::thread::sleep(Duration::from_millis(50));
     }
     assert!(!socket.exists(), "the socket was unlinked on exit");
+}
+
+// === Phase 12.1: the read-only CLI verbs — the REAL binary as a child
+// === process (scrubbed HOME, own group), against the REAL daemon.
+
+/// A CLI child: scrubbed env (same skeleton as [`spawn_daemon`] — the
+/// HOME anchor is what points the client's config discovery at the
+/// test's config file), its own process group so tests can signal it
+/// like a user's ctrl-c.
+fn spawn_cli(home: &Path, args: &[&str], env_overrides: &[(&str, &str)]) -> Command {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_necroproc"));
+    command
+        .args(args)
+        .env_clear()
+        .env("HOME", home)
+        .env("PATH", "/usr/bin:/bin")
+        .env("TMPDIR", home)
+        .process_group(0)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    for (key, value) in env_overrides {
+        command.env(key, value);
+    }
+    command
+}
+
+/// Run a short-lived verb to completion.
+fn run_cli(home: &Path, args: &[&str]) -> std::process::Output {
+    spawn_cli(home, args, &[])
+        .output()
+        .expect("run the CLI verb")
+}
+
+/// Incrementally-readable piped stdout: a reader thread drains the pipe
+/// into a shared buffer, so assertions can poll while the verb streams.
+struct Pipe(Arc<Mutex<String>>);
+
+impl Pipe {
+    fn take(child: &mut std::process::Child) -> Pipe {
+        let mut stdout = child.stdout.take().expect("piped stdout");
+        let buffer = Arc::new(Mutex::new(String::new()));
+        let shared = Arc::clone(&buffer);
+        std::thread::spawn(move || {
+            let mut chunk = [0u8; 4096];
+            loop {
+                match stdout.read(&mut chunk) {
+                    Ok(0) | Err(_) => break,
+                    Ok(n) => {
+                        let mut buffer = shared.lock().expect("pipe lock");
+                        buffer.push_str(&String::from_utf8_lossy(&chunk[..n]));
+                    }
+                }
+            }
+        });
+        Pipe(buffer)
+    }
+
+    fn text(&self) -> String {
+        self.0.lock().expect("pipe lock").clone()
+    }
+
+    fn contains(&self, needle: &str) -> bool {
+        self.0.lock().expect("pipe lock").contains(needle)
+    }
+}
+
+/// Poll the pipe until `needle` arrives — or panic with what did.
+fn wait_pipe(pipe: &Pipe, needle: &str, secs: u64) {
+    let deadline = Instant::now() + Duration::from_secs(secs);
+    while Instant::now() < deadline {
+        if pipe.contains(needle) {
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    panic!("{needle} never arrived; got: {}", pipe.text());
+}
+
+/// Poll a CLI child to exit within `secs` — a follower only ends when
+/// signaled, so a hang here is the test's own bug.
+fn wait_exit(child: &mut std::process::Child, secs: u64) -> std::process::ExitStatus {
+    let deadline = Instant::now() + Duration::from_secs(secs);
+    while Instant::now() < deadline {
+        if let Ok(Some(status)) = child.try_wait() {
+            return status;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    panic!("the CLI child never exited");
+}
+
+/// The tail/dump/attach testbed: monk chants three lines then goes
+/// silent (settled screen for history assertions); herald chants forever
+/// but rises only when pinned (live-subscribe ordering).
+fn write_monk_config(dir: &Path, socket: &Path) -> PathBuf {
+    let poltergeist = env!("CARGO_BIN_EXE_poltergeist");
+    let path = dir.join("necroproc.yaml");
+    std::fs::write(
+        &path,
+        format!(
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: monk\n    cmd: {poltergeist}\n    args: [--stdout-text, monk-rune, --stdout-every, 100, --stdout-count, 3]\n  - name: herald\n    cmd: {poltergeist}\n    args: [--stdout-text, herald-verse, --stdout-every, 200]\n",
+            socket.display()
+        ),
+    )
+    .expect("write the temp config");
+    path
+}
+
+/// Pin monk and wait for its three lines to reach the server screen.
+fn settle_monk(socket: &Path) {
+    post_json(socket, "/pin", r#"{"names":["monk"]}"#);
+    wait_for_process(socket, "monk", |p| p["state"] == "alive");
+    wait_for_dump(socket, "monk", "monk-rune");
+    // The dump contains the FIRST line; the remaining two land within a
+    // couple of --stdout-every ticks. Wait them out so "silent" is true
+    // silence, not mid-chant.
+    std::thread::sleep(Duration::from_millis(400));
+}
+
+#[test]
+fn status_renders_the_forest_tree() {
+    let dir = std::env::temp_dir().join(format!("necroproc-e2e-cli-status-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    // The CLI never reads the config: it probes the home-anchored
+    // default socket, so the daemon must bind exactly there (§3).
+    let socket = dir.join(".necroproc").join("daemon.sock");
+    std::fs::create_dir_all(socket.parent().expect("parent exists")).expect("create runtime dir");
+    let config = write_forest_config(&dir, &socket);
+
+    let mut command = spawn_daemon(&config, &[]);
+    let _daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket));
+
+    // Pin the api root: the production closure raises postgres; redis
+    // and the debug preset stay out of the story.
+    post_json(&socket, "/pin", r#"{"names":["api"]}"#);
+    wait_for_process(&socket, "api", |p| p["state"] == "alive");
+    wait_for_process(&socket, "postgres", |p| p["state"] == "alive");
+
+    let output = run_cli(&dir, &["status"]);
+    assert!(output.status.success(), "{:?}", output.status);
+    let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
+    assert!(stdout.contains("The grimoire holds 3 spirits"), "{stdout}");
+    // The pinned root, its preset, and the nested dep — postgres drawn
+    // exactly once (inside the tree, never as a stray root).
+    assert!(stdout.contains("📌 🪦 api · alive"), "{stdout}");
+    assert!(stdout.contains("· production"), "{stdout}");
+    assert!(stdout.contains("└─ 🪦 postgres · alive"), "{stdout}");
+    assert_eq!(stdout.matches("postgres").count(), 1, "{stdout}");
+    // The unpinned stray, with what a pin would choose; the unselected
+    // preset is invisible (the server owns the catalog).
+    assert!(stdout.contains("🕯️ redis · idle"), "{stdout}");
+    assert!(stdout.contains("a pin would choose default"), "{stdout}");
+    assert!(!stdout.contains("debug"), "{stdout}");
+}
+
+#[test]
+fn tail_follows_history_and_live_bytes() {
+    let dir = std::env::temp_dir().join(format!("necroproc-e2e-cli-tail-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let socket = dir.join(".necroproc").join("daemon.sock");
+    std::fs::create_dir_all(socket.parent().expect("parent exists")).expect("create runtime dir");
+    let config = write_monk_config(&dir, &socket);
+
+    let mut command = spawn_daemon(&config, &[]);
+    let _daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket));
+    settle_monk(&socket);
+
+    // --history: the snapshot (screen + scrollback, replayable ANSI)
+    // prints before the follow settles in.
+    let mut tail = spawn_cli(&dir, &["tail", "monk", "--history"], &[])
+        .spawn()
+        .expect("spawn tail --history");
+    let pipe = Pipe::take(&mut tail);
+    wait_pipe(&pipe, "monk-rune", 3);
+    necroproc::util::signal::signal_group(tail.id(), libc::SIGINT);
+    let status = wait_exit(&mut tail, 5);
+    assert!(!status.success(), "SIGINT ends a handler-less follower");
+
+    // Without --history on a settled, silent process: no snapshot may
+    // leak, and there are no live bytes — the pipe stays empty.
+    let mut quiet = spawn_cli(&dir, &["tail", "monk"], &[])
+        .spawn()
+        .expect("spawn tail");
+    let pipe = Pipe::take(&mut quiet);
+    std::thread::sleep(Duration::from_millis(900));
+    assert!(
+        !pipe.contains("monk-rune"),
+        "the snapshot leaked without --history: {}",
+        pipe.text()
+    );
+    necroproc::util::signal::signal_group(quiet.id(), libc::SIGINT);
+    let _ = wait_exit(&mut quiet, 5);
+
+    // Live-only ordering: subscribe BEFORE the herald ever rises — its
+    // first verse rides the stream once the pin summons it.
+    let mut herald_tail = spawn_cli(&dir, &["tail", "herald"], &[])
+        .spawn()
+        .expect("spawn tail");
+    let pipe = Pipe::take(&mut herald_tail);
+    post_json(&socket, "/pin", r#"{"names":["herald"]}"#);
+    wait_pipe(&pipe, "herald-verse", 5);
+    necroproc::util::signal::signal_group(herald_tail.id(), libc::SIGINT);
+    let _ = wait_exit(&mut herald_tail, 5);
+}
+
+#[test]
+fn dump_prints_the_screen_and_names_unknown_spirits() {
+    let dir = std::env::temp_dir().join(format!("necroproc-e2e-cli-dump-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let socket = dir.join(".necroproc").join("daemon.sock");
+    std::fs::create_dir_all(socket.parent().expect("parent exists")).expect("create runtime dir");
+    let config = write_monk_config(&dir, &socket);
+
+    let mut command = spawn_daemon(&config, &[]);
+    let _daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket));
+    settle_monk(&socket);
+
+    let output = run_cli(&dir, &["dump", "monk"]);
+    assert!(output.status.success(), "{:?}", output.status);
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("monk-rune"), "{stdout}");
+
+    // The read surface's only refusal, named by the ApiError body.
+    let output = run_cli(&dir, &["dump", "ghost"]);
+    assert_eq!(output.status.code(), Some(1));
+    assert!(output.stdout.is_empty());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("no such process: ghost"), "{stderr}");
+}
+
+#[test]
+fn attach_paints_the_alt_screen_and_restores_on_ctrl_c() {
+    let dir = std::env::temp_dir().join(format!("necroproc-e2e-cli-attach-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let socket = dir.join(".necroproc").join("daemon.sock");
+    std::fs::create_dir_all(socket.parent().expect("parent exists")).expect("create runtime dir");
+    let config = write_monk_config(&dir, &socket);
+
+    let mut command = spawn_daemon(&config, &[]);
+    let _daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket));
+    settle_monk(&socket);
+
+    let mut attach = spawn_cli(&dir, &["attach", "monk"], &[])
+        .spawn()
+        .expect("spawn attach");
+    let pipe = Pipe::take(&mut attach);
+    wait_pipe(&pipe, "\x1b[?1049h", 3);
+    wait_pipe(&pipe, "monk-rune", 3);
+    necroproc::util::signal::signal_group(attach.id(), libc::SIGINT);
+    let status = wait_exit(&mut attach, 5);
+    assert_eq!(status.code(), Some(0), "ctrl-c is a deliberate quit");
+    let text = pipe.text();
+    let entered = text.find("\x1b[?1049h").expect("alt screen entered");
+    let painted = text.find("monk-rune").expect("snapshot painted");
+    let restored = text.rfind("\x1b[?1049l").expect("alt screen restored");
+    assert!(
+        entered < painted && painted < restored,
+        "the vision ran enter → render → restore: {text:?}"
+    );
+}
+
+#[test]
+fn status_summons_the_daemon_when_none_answers() {
+    let dir = std::env::temp_dir().join(format!("necroproc-e2e-cli-summon-{}", std::process::id()));
+    // The XDG fallback config is where a summoned server looks when no
+    // flags and no ./necroproc.yaml exist — the CLIENT never reads it
+    // (§12); it exists purely so the raised daemon has a grimoire.
+    let config_dir = dir.join(".config").join("necroproc");
+    std::fs::create_dir_all(&config_dir).expect("create the xdg config dir");
+    // The socket the config names must be the one the client probes —
+    // the home-anchored default, both sides agreeing without a flag.
+    let socket = dir.join(".necroproc").join("daemon.sock");
+    std::fs::write(
+        config_dir.join("necroproc.yaml"),
+        format!(
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses: []\n",
+            socket.display()
+        ),
+    )
+    .expect("write the xdg config");
+
+    // No daemon: the verb must summon one, connect, and render the
+    // empty grimoire — the whole chain from a single read command.
+    let output = run_cli(&dir, &["status"]);
+    assert!(output.status.success(), "{:?}", output.status);
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("The crypt lies empty"), "{stdout}");
+
+    // The raised daemon is its own group leader; the CLI that summoned
+    // it is long gone. Its published corpses tell the cleanup story:
+    // pid file → SIGINT → socket unlinked.
+    let pid_path = dir.join(".necroproc").join("daemon.pid");
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while Instant::now() < deadline && !pid_path.exists() {
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let pid: u32 = std::fs::read_to_string(&pid_path)
+        .expect("the pid file exists")
+        .trim()
+        .parse()
+        .expect("the pid file holds a pid");
+    assert!(
+        socket.exists(),
+        "the daemon bound before publishing the pid"
+    );
+    necroproc::util::signal::signal_group(pid, libc::SIGINT);
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while Instant::now() < deadline && socket.exists() {
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    assert!(!socket.exists(), "the summoned daemon unlinked its socket");
+}
+
+#[test]
+fn the_client_finds_a_daemon_on_a_custom_socket() {
+    let dir = std::env::temp_dir().join(format!("necroproc-e2e-cli-custom-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    // The drift scenario: the daemon's config binds a CUSTOM socket, far
+    // from the home-anchored default. The client reads ONLY the socket
+    // section of the same file (the catalog stays server-owned) — and
+    // finds the daemon instead of summoning a rival on the default.
+    let config_dir = dir.join(".config").join("necroproc");
+    std::fs::create_dir_all(&config_dir).expect("create the xdg config dir");
+    let socket = dir.join("graveyard").join("custom.sock");
+    std::fs::create_dir_all(socket.parent().expect("parent exists")).expect("create socket dir");
+    let config = config_dir.join("necroproc.yaml");
+    std::fs::write(
+        &config,
+        format!(
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses: []\n",
+            socket.display()
+        ),
+    )
+    .expect("write the xdg config");
+
+    let mut command = spawn_daemon(&config, &[]);
+    let _daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket));
+
+    let output = run_cli(&dir, &["status"]);
+    assert!(output.status.success(), "{:?}", output.status);
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("The crypt lies empty"), "{stdout}");
+
+    // No rival daemon rose on the default socket: the client talked to
+    // the one that was already listening.
+    assert!(
+        !dir.join(".necroproc").join("daemon.sock").exists(),
+        "the client must never fall back to the default socket"
+    );
+}
+
+#[test]
+fn the_env_socket_layer_moves_the_client_too() {
+    let dir =
+        std::env::temp_dir().join(format!("necroproc-e2e-cli-envsock-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    // The env layer sits ABOVE the yaml for the daemon boot; the client
+    // shares `layer_socket`, so NECROPROC_SOCKET moves BOTH sides — the
+    // config's socket is never even created.
+    let config_dir = dir.join(".config").join("necroproc");
+    std::fs::create_dir_all(&config_dir).expect("create the xdg config dir");
+    let yaml_socket = dir.join("yaml-said.sock");
+    let env_socket = dir.join("env-said.sock");
+    let config = config_dir.join("necroproc.yaml");
+    std::fs::write(
+        &config,
+        format!(
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses: []\n",
+            yaml_socket.display()
+        ),
+    )
+    .expect("write the xdg config");
+
+    let overrides = [(
+        "NECROPROC_SOCKET",
+        env_socket.to_str().expect("utf-8 socket"),
+    )];
+    let mut command = spawn_daemon(&config, &overrides);
+    let _daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&env_socket));
+
+    let output = spawn_cli(&dir, &["status"], &overrides)
+        .output()
+        .expect("run the CLI verb");
+    assert!(output.status.success(), "{:?}", output.status);
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("The crypt lies empty"), "{stdout}");
+
+    assert!(
+        !yaml_socket.exists(),
+        "the yaml layer lost to the env layer"
+    );
+    assert!(
+        !dir.join(".necroproc").join("daemon.sock").exists(),
+        "no default-socket summon happened either"
+    );
+}
+
+#[test]
+fn the_config_flag_pins_the_whole_story() {
+    let dir = std::env::temp_dir().join(format!("necroproc-e2e-cli-flag-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    // Two configs, two sockets: the XDG fallback names one socket, the
+    // flag names another. The flag must win BOTH sides of the story —
+    // discovery (the client probes its socket) and the summon (a raised
+    // daemon boots from the flagged file) — never the XDG search.
+    let xdg_dir = dir.join(".config").join("necroproc");
+    std::fs::create_dir_all(&xdg_dir).expect("create the xdg config dir");
+    let xdg_socket = dir.join("xdg-said.sock");
+    std::fs::write(
+        xdg_dir.join("necroproc.yaml"),
+        format!(
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses: []\n",
+            xdg_socket.display()
+        ),
+    )
+    .expect("write the xdg config");
+
+    let flag_dir = dir.join("elsewhere");
+    std::fs::create_dir_all(&flag_dir).expect("create the flag config dir");
+    let flag_socket = dir.join("flag-said.sock");
+    let flag_config = flag_dir.join("necroproc.yaml");
+    std::fs::write(
+        &flag_config,
+        format!(
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses: []\n",
+            flag_socket.display()
+        ),
+    )
+    .expect("write the flagged config");
+
+    // The daemon boots from the FLAGGED file, binding the flagged socket.
+    let mut command = spawn_daemon(&flag_config, &[]);
+    let _daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&flag_socket));
+
+    let output = run_cli(
+        &dir,
+        &["status", "--config", flag_config.to_str().expect("utf-8")],
+    );
+    assert!(output.status.success(), "{:?}", output.status);
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("The crypt lies empty"), "{stdout}");
+
+    // The flag beat the XDG search: the xdg socket never appeared, and
+    // no summon ran on the home-anchored default either.
+    assert!(!xdg_socket.exists(), "the flag must bypass the xdg search");
+    assert!(
+        !dir.join(".necroproc").join("daemon.sock").exists(),
+        "no default-socket summon happened"
+    );
+}
+
+#[test]
+fn a_missing_explicit_config_fails_fast_like_the_daemon() {
+    let dir =
+        std::env::temp_dir().join(format!("necroproc-e2e-cli-flagbad-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let missing = dir.join("nope.yaml");
+
+    let started = Instant::now();
+    let output = run_cli(
+        &dir,
+        &["status", "--config", missing.to_str().expect("utf-8")],
+    );
+    assert_eq!(output.status.code(), Some(1));
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("could not read config"), "{stderr}");
+    assert!(
+        stderr.contains(missing.to_str().expect("utf-8")),
+        "the error names the flagged path: {stderr}"
+    );
+    // Daemon parity means failing at boot time, not after a summon
+    // window: the refusal precedes any connect ritual.
+    assert!(
+        started.elapsed() < Duration::from_secs(3),
+        "the flag failed fast: {:?}",
+        started.elapsed()
+    );
+    assert!(
+        !dir.join(".necroproc").join("daemon.sock").exists(),
+        "no daemon was summoned on the default socket"
+    );
 }

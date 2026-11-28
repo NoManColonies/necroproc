@@ -27,15 +27,11 @@ pub fn data_dir() -> PathBuf {
 }
 
 /// The daemon's Unix domain socket: `~/.necroproc/daemon.sock`, anchored
-/// under the given home dir (the pure core of [`socket_path`], so config
-/// layering can compute defaults for an arbitrary `~`).
+/// under the given home dir (the pure core of the DEFAULT layer — the
+/// last fallback under env and YAML; daemon boot and client discovery
+/// share [`config::server_env`]'s layering, so they never drift).
 pub fn socket_path_under(home: &std::path::Path) -> std::path::PathBuf {
     home.join(".necroproc").join("daemon.sock")
-}
-
-/// The daemon's Unix domain socket: `~/.necroproc/daemon.sock`.
-pub fn socket_path() -> PathBuf {
-    socket_path_under(&home_dir())
 }
 
 /// The daemon's pid file: `~/.necroproc/daemon.pid`.
@@ -76,10 +72,15 @@ mod tests {
     #[test]
     fn runtime_paths_live_under_the_data_dir() {
         let dir = data_dir();
-        for path in [socket_path(), pid_path(), log_path()] {
+        for path in [pid_path(), log_path()] {
             assert!(path.starts_with(&dir), "{path:?} escapes {dir:?}");
             assert_eq!(path.parent(), Some(dir.as_path()));
         }
+        // The socket's DEFAULT is the layering tail's job (config::
+        // server_env::layer_socket); paths owns only the anchored form.
+        let socket = socket_path_under(&home_dir());
+        assert!(socket.starts_with(&dir), "{socket:?} escapes {dir:?}");
+        assert_eq!(socket.parent(), Some(dir.as_path()));
     }
 
     #[test]

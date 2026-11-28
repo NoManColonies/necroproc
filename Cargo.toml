@@ -61,3 +61,7 @@ portable-pty = "0.9.0"
 reqwest = { version = "0.13", default-features = false, features = ["stream"] }
 # The type `bytes_stream` yields — named by the SSE re-assembly buffer.
 bytes = "1"
+# `attach` (phase 12): alternate-screen enter/leave around the raw render —
+# the minimal viewer stays input-free (§1: no stdin path, ever), so the
+# events machinery stays off until the TUI (phases 14–21) needs it.
+crossterm = { version = "0.29", default-features = false }

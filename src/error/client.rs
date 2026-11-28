@@ -101,6 +101,17 @@ pub enum ClientError {
         backtrace: snafu::Backtrace,
     },
 
+    /// The SSE stream ENDED — the body finished cleanly. The server's
+    /// streams never end on purpose, so a clean EOF is the daemon closing
+    /// its side: shutdown, crash, or a socket ripped away under a live
+    /// connection. Distinct from [`ClientError::Stream`] (the transport
+    /// died mid-frame); both mean the same thing to a follower.
+    #[snafu(display("the stream for {route} ended — the daemon went dark"))]
+    StreamEnded {
+        route: String,
+        backtrace: snafu::Backtrace,
+    },
+
     /// The auto-summon's detached re-exec of `necroproc daemon` failed to
     /// spawn at all (missing binary, fork limits).
     #[snafu(display("could not summon the daemon: {source}"))]

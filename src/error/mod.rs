@@ -7,7 +7,9 @@
 //! - `forest` — pin closure validation, gate/action refusals: phase 10
 //! - `daemon` — UDS bind, config load, shutdown: phase 7
 //! - `client` — connect, HTTP/SSE protocol errors: phase 11
+//! - `cli` — the verbs' terminal-side failures (transport rides through): phase 12
 
+pub mod cli;
 pub mod client;
 pub mod config;
 pub mod daemon;

@@ -2,13 +2,16 @@
 //! domain modules as the phases land them (§14: main stays a dispatcher;
 //! clap structs move to `cli/args.rs` only if they outgrow parsing + dispatch).
 
+use std::future::Future;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
+use clap::Args;
 use clap::Parser;
 use clap::Subcommand;
 use clap::ValueEnum;
 
+use necroproc::cli;
 use necroproc::util::logging::LogFormat;
 
 // §14: `#[global_allocator]` is set per bin root, not in lib.
@@ -34,6 +37,8 @@ enum Command {
         /// Pin with this preset instead of each process's first declared one
         #[arg(long, value_name = "PRESET")]
         preset: Option<String>,
+        #[command(flatten)]
+        client: ClientArgs,
     },
     /// Break a pin: a pinned process swaps to unselected; unregistered names
     /// become free top-level roots
@@ -41,27 +46,38 @@ enum Command {
         /// Process names to unpin
         #[arg(value_name = "NAME")]
         names: Vec<String>,
+        #[command(flatten)]
+        client: ClientArgs,
     },
     /// Raise pinned processes that have not risen yet
     Start {
         /// Process names to raise (default: all pending in dependency order)
         #[arg(value_name = "NAME")]
         names: Vec<String>,
+        #[command(flatten)]
+        client: ClientArgs,
     },
     /// Lay a process to rest: SIGTERM, grace window, then SIGKILL
     Stop {
         /// Process names to banish
         #[arg(value_name = "NAME")]
         names: Vec<String>,
+        #[command(flatten)]
+        client: ClientArgs,
     },
     /// Restart a process in place: kill, then raise again with a fresh attempt
     Restart {
         /// Process names to revive
         #[arg(value_name = "NAME")]
         names: Vec<String>,
+        #[command(flatten)]
+        client: ClientArgs,
     },
     /// Print the dependency forest (pin tree + states)
-    Status,
+    Status {
+        #[command(flatten)]
+        client: ClientArgs,
+    },
     /// Follow a process's live PTY output (docker-logs-follow style)
     Tail {
         /// Process to follow
@@ -70,23 +86,32 @@ enum Command {
         /// Prepend the stored screen + scrollback before going live
         #[arg(long)]
         history: bool,
+        #[command(flatten)]
+        client: ClientArgs,
     },
     /// Dump a process's whole stored screen (screen + scrollback, ANSI-colored)
     Dump {
         /// Process to dump
         #[arg(value_name = "NAME")]
         name: String,
+        #[command(flatten)]
+        client: ClientArgs,
     },
     /// Raw full-screen render of a process's live output
     Attach {
         /// Process to attach to
         #[arg(value_name = "NAME")]
         name: String,
+        #[command(flatten)]
+        client: ClientArgs,
     },
     /// Emit the config JSON Schema (for the YAML LSP mapping)
     Schema,
     /// Politely lay the daemon itself to rest
-    Shutdown,
+    Shutdown {
+        #[command(flatten)]
+        client: ClientArgs,
+    },
     /// Run the daemon in the foreground (debugging mode: tracing to the terminal;
     /// auto-summon re-execs this same subcommand detached)
     Daemon {
@@ -102,7 +127,21 @@ enum Command {
         env_file: Vec<PathBuf>,
     },
     /// Summon the TUI scrying glass
-    Tui,
+    Tui {
+        #[command(flatten)]
+        client: ClientArgs,
+    },
+}
+
+/// The flag every client verb shares (daemon parity): where the daemon's
+/// config lives. Its `server.socket` is where the verb looks for the
+/// daemon, and an auto-summon raises the daemon from this very file.
+#[derive(Debug, Args)]
+struct ClientArgs {
+    /// Config file path. Search order when absent: `./necroproc.yaml`
+    /// → the XDG config dir's `necroproc.yaml`
+    #[arg(long, value_name = "PATH")]
+    config: Option<PathBuf>,
 }
 
 /// CLI mirror of `util::logging::LogFormat` — keeps the bottom layer free of
@@ -123,17 +162,23 @@ impl From<LogFormatArg> for LogFormat {
 }
 
 fn main() -> ExitCode {
-    let cli = Cli::parse();
-    match cli.command {
+    let parsed = Cli::parse();
+    match parsed.command {
         Command::Pin { .. } => stub("pin", "12"),
         Command::Unpin { .. } => stub("unpin", "12"),
         Command::Start { .. } => stub("start", "12"),
         Command::Stop { .. } => stub("stop", "12"),
         Command::Restart { .. } => stub("restart", "12"),
-        Command::Status => stub("status", "12"),
-        Command::Tail { .. } => stub("tail", "12"),
-        Command::Dump { .. } => stub("dump", "12"),
-        Command::Attach { .. } => stub("attach", "12"),
+        Command::Status { client } => client_verb(cli::status(client.config.as_deref())),
+        Command::Tail {
+            name,
+            history,
+            client,
+        } => client_verb(cli::tail(name, history, client.config.as_deref())),
+        Command::Dump { name, client } => client_verb(cli::dump(name, client.config.as_deref())),
+        Command::Attach { name, client } => {
+            client_verb(cli::attach(name, client.config.as_deref()))
+        }
         Command::Schema => match necroproc::config::write_schema() {
             Ok(path) => {
                 println!("📜 schema inscribed at {}", path.display());
@@ -144,7 +189,7 @@ fn main() -> ExitCode {
                 ExitCode::FAILURE
             }
         },
-        Command::Shutdown => stub("shutdown", "12"),
+        Command::Shutdown { .. } => stub("shutdown", "12"),
         Command::Daemon {
             log_format,
             config,
@@ -161,7 +206,7 @@ fn main() -> ExitCode {
                 }
             }
         }
-        Command::Tui => stub("tui", "14–21"),
+        Command::Tui { .. } => stub("tui", "14–21"),
     }
 }
 
@@ -169,4 +214,22 @@ fn main() -> ExitCode {
 fn stub(role: &str, phases: &str) -> ExitCode {
     eprintln!("💀 {role} is still sealed in the crypt — arrives in phase {phases}.");
     ExitCode::FAILURE
+}
+
+/// Run one client verb: a private current-thread runtime (the verbs are
+/// async over the rpc client; the TUI gets the multi-threaded one in
+/// phase 15), then the shared exit mapping — Ok is quiet success, any
+/// [`cli::Error`] is one 💀 line on stderr and a failure code.
+fn client_verb(future: impl Future<Output = Result<(), necroproc::error::cli::Error>>) -> ExitCode {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .expect("the client runtime builds");
+    match runtime.block_on(future) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(err) => {
+            eprintln!("💀 {err}");
+            ExitCode::FAILURE
+        }
+    }
 }

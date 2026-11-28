@@ -1,0 +1,236 @@
+//! The client's narrow config read (§12): discovery of the daemon's
+//! socket, and nothing more. The plan's ownership rule ("clients never
+//! read the YAML") is about the CATALOG — names, presets, geometry stay
+//! server-owned so hot-reload remains a pure server concern — but the
+//! socket is the connection bootstrap: if only the daemon knows where it
+//! listens, a custom `server.socket` makes the daemon invisible and
+//! auto-summon raises a second daemon. So the client resolves the config
+//! FILE with the same §10 search order as the boot, reads ONLY the
+//! `server.socket` field from it, and layers it through the same
+//! [`layer_socket`] tail the daemon boots with (env > YAML > default) —
+//! one resolution, two consumers, no drift.
+//!
+//! What the client does NOT read: processes, presets, geometry — a
+//! config that parses but declares nothing usable for discovery still
+//! yields a socket; a config that fails to PARSE fails the client too
+//! (the daemon it is looking for cannot have booted from garbage).
+
+use std::path::Path;
+use std::path::PathBuf;
+
+use serde::Deserialize;
+use snafu::prelude::*;
+
+use crate::error::config::ConfigError;
+use crate::error::config::ParseSnafu;
+use crate::error::config::ReadSnafu;
+use crate::util::paths;
+
+use super::config_anchor;
+use super::resolve_path;
+use super::server_env::layer_socket;
+
+/// Where a client verb connects, and which config file owns that answer.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ClientTarget {
+    /// The socket to probe — layered exactly as the daemon binds it.
+    pub socket: PathBuf,
+    /// The config file the answer came from (`None` when no file exists
+    /// anywhere in the §10 search and everything is defaults). Handed to
+    /// any auto-summon so the raised daemon reads the very same file.
+    pub config: Option<PathBuf>,
+}
+
+/// Resolve where the daemon listens. `explicit` is a client verb's
+/// `--config` flag: when set, it IS the config (daemon parity) — the
+/// socket comes from that file alone, the found file rides every
+/// summon, and an unreadable file fails the verb exactly as
+/// `daemon --config` fails the boot. When absent, the §10 search runs
+/// (`./necroproc.yaml` → XDG).
+pub fn resolve_client_target(explicit: Option<&Path>) -> Result<ClientTarget, ConfigError> {
+    let path = resolve_path(explicit);
+    let home = paths::home_dir();
+    // The env layer, read exactly as envy reads it for the boot: one
+    // var, one meaning — where the daemon listens.
+    let env_socket = std::env::var_os("NECROPROC_SOCKET").map(PathBuf::from);
+    let found = path.exists();
+    let yaml_socket = if found || explicit.is_some() {
+        read_socket(&path)?
+    } else {
+        None
+    };
+    let anchor = config_anchor(&path)?;
+    Ok(target_from(
+        env_socket,
+        yaml_socket,
+        &anchor,
+        &home,
+        found.then_some(path),
+    ))
+}
+
+/// The pure core (unit-testable without the process env or the fs): the
+/// shared socket layering over whatever the file search produced.
+fn target_from(
+    env_socket: Option<PathBuf>,
+    yaml_socket: Option<PathBuf>,
+    anchor: &Path,
+    home: &Path,
+    config: Option<PathBuf>,
+) -> ClientTarget {
+    ClientTarget {
+        socket: layer_socket(env_socket, yaml_socket, anchor, home),
+        config,
+    }
+}
+
+/// The `server.socket` field and nothing else — the client's entire
+/// config readership. Deliberately NOT `deny_unknown_fields`: a rich,
+/// valid config must be peekable without the client learning its catalog.
+#[derive(Debug, Deserialize)]
+struct SocketPeek {
+    server: Option<ServerPeek>,
+}
+
+#[derive(Debug, Deserialize)]
+struct ServerPeek {
+    socket: Option<PathBuf>,
+}
+
+fn read_socket(path: &Path) -> Result<Option<PathBuf>, ConfigError> {
+    let text = std::fs::read_to_string(path).context(ReadSnafu {
+        path: path.to_path_buf(),
+    })?;
+    let peek: SocketPeek = yaml_serde::from_str(&text).context(ParseSnafu {
+        path: path.to_path_buf(),
+    })?;
+    Ok(peek.server.and_then(|server| server.socket))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::read_socket;
+    use super::target_from;
+    use std::path::Path;
+    use std::path::PathBuf;
+
+    fn target(
+        env: Option<&str>,
+        yaml: Option<&str>,
+        anchor: &Path,
+        config: bool,
+    ) -> super::ClientTarget {
+        target_from(
+            env.map(PathBuf::from),
+            yaml.map(PathBuf::from),
+            anchor,
+            Path::new("/home/user"),
+            config.then(|| PathBuf::from("/cfg/necroproc.yaml")),
+        )
+    }
+
+    #[test]
+    fn no_layers_land_on_the_home_anchored_default() {
+        let resolved = target(None, None, Path::new("/cfg"), false);
+        assert_eq!(
+            resolved.socket,
+            Path::new("/home/user/.necroproc/daemon.sock")
+        );
+        assert_eq!(resolved.config, None, "no file, nothing to summon with");
+    }
+
+    #[test]
+    fn env_beats_yaml_beats_default() {
+        let anchored = target(
+            Some("/tmp/env.sock"),
+            Some("run/yaml.sock"),
+            Path::new("/cfg"),
+            true,
+        );
+        assert_eq!(anchored.socket, Path::new("/tmp/env.sock"));
+        assert_eq!(
+            anchored.config,
+            Some(PathBuf::from("/cfg/necroproc.yaml")),
+            "the found file rides to the summon"
+        );
+
+        let from_yaml = target(None, Some("run/yaml.sock"), Path::new("/cfg"), true);
+        assert_eq!(
+            from_yaml.socket,
+            Path::new("/cfg/run/yaml.sock"),
+            "relative sockets anchor at the config dir"
+        );
+    }
+
+    #[test]
+    fn an_explicit_config_is_the_whole_search() {
+        let dir = std::env::temp_dir().join(format!("necroproc-explicit-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("create the temp dir");
+        let path = dir.join("pinned.yaml");
+        std::fs::write(
+            &path,
+            "server:\n  socket: /tmp/flagged.sock\n\nprocesses: []\n",
+        )
+        .expect("write the config");
+
+        let resolved = super::resolve_client_target(Some(&path)).expect("explicit config resolves");
+        assert_eq!(resolved.socket, Path::new("/tmp/flagged.sock"));
+        assert_eq!(
+            resolved.config,
+            Some(path),
+            "the flagged file rides to the summon"
+        );
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn an_unreadable_explicit_config_fails_like_the_daemon_boot() {
+        let missing =
+            std::env::temp_dir().join(format!("necroproc-missing-{}.yaml", std::process::id()));
+        let err =
+            super::resolve_client_target(Some(&missing)).expect_err("missing explicit config");
+        assert!(
+            matches!(err, crate::error::config::ConfigError::Read { .. }),
+            "{err:?}"
+        );
+    }
+
+    #[test]
+    fn the_socket_peek_reads_one_field_of_a_rich_config() {
+        let dir = std::env::temp_dir().join(format!("necroproc-peek-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("create the temp dir");
+        let path = dir.join("necroproc.yaml");
+        std::fs::write(
+            &path,
+            "server:\n  socket: /tmp/peeked.sock\n  rows: 48\n\nprocesses:\n  - name: web\n    cmd: /bin/true\n",
+        )
+        .expect("write the config");
+        let socket = read_socket(&path).expect("peek a valid config");
+        assert_eq!(socket, Some(PathBuf::from("/tmp/peeked.sock")));
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn a_config_without_a_socket_section_peeks_to_none() {
+        let dir = std::env::temp_dir().join(format!("necroproc-peek-empty-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("create the temp dir");
+        let path = dir.join("necroproc.yaml");
+        std::fs::write(&path, "processes: []\n").expect("write the config");
+        let socket = read_socket(&path).expect("peek a valid config");
+        assert_eq!(socket, None);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn garbage_fails_the_peek() {
+        let dir = std::env::temp_dir().join(format!("necroproc-peek-bad-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("create the temp dir");
+        let path = dir.join("necroproc.yaml");
+        std::fs::write(&path, "\tserver: [unclosed").expect("write the garbage");
+        assert!(
+            read_socket(&path).is_err(),
+            "unparsable yaml fails the client"
+        );
+        std::fs::remove_dir_all(&dir).ok();
+    }
+}

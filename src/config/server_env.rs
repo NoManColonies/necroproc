@@ -72,6 +72,24 @@ pub fn resolve_server(
     merge_layer(yaml, &env, config_dir, home)
 }
 
+/// The socket through the layers (THE shared tail — §12): env wins over
+/// YAML, YAML over the home-anchored default, then `~` expansion and
+/// config-dir anchoring. Both consumers call THIS function — the daemon
+/// boot ([`merge_layer`]) and the client's discovery
+/// ([`resolve_client_target`]) — so the two sides cannot disagree about
+/// where the daemon listens.
+pub(crate) fn layer_socket(
+    env: Option<PathBuf>,
+    yaml: Option<PathBuf>,
+    config_dir: &Path,
+    home: &Path,
+) -> PathBuf {
+    let socket = env
+        .or(yaml)
+        .unwrap_or_else(|| paths::socket_path_under(home));
+    resolve_path(&socket, config_dir, home)
+}
+
 /// The pure layering core (unit-testable without touching the process env):
 /// env wins over YAML, YAML wins over defaults.
 fn merge_layer(
@@ -80,12 +98,12 @@ fn merge_layer(
     config_dir: &Path,
     home: &Path,
 ) -> Result<EffectiveServer, ConfigError> {
-    let socket = env
-        .socket
-        .to_owned()
-        .or_else(|| yaml.and_then(|server| server.socket.clone()))
-        .unwrap_or_else(|| paths::socket_path_under(home));
-    let socket = resolve_path(&socket, config_dir, home);
+    let socket = layer_socket(
+        env.socket.to_owned(),
+        yaml.and_then(|server| server.socket.clone()),
+        config_dir,
+        home,
+    );
 
     let rows = resolve_setting("rows", env.rows, yaml.and_then(|server| server.rows), 24)?;
     let cols = resolve_setting("cols", env.cols, yaml.and_then(|server| server.cols), 80)?;

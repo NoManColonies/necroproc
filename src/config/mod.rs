@@ -56,6 +56,26 @@ pub struct Loaded {
     pub dir: PathBuf,
 }
 
+pub mod client;
+
+pub use client::ClientTarget;
+pub use client::resolve_client_target;
+
+/// The absolute directory a config path resolves against (§10): the
+/// file's parent — `.` when the path is bare — lexically absolutized.
+/// The anchor for every relative path in the config (`socket`, `cwd`,
+/// `env_file`) AND for the client's socket layering, so both sides
+/// anchor identically.
+pub(crate) fn config_anchor(path: &Path) -> Result<PathBuf, ConfigError> {
+    let parent = path
+        .parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    std::path::absolute(parent).context(ReadSnafu {
+        path: path.to_path_buf(),
+    })
+}
+
 /// Read and parse a config file into the raw DTO — as written, with no
 /// normalization: tilde expansion, env-file anchoring, and preset defaults
 /// all happen in [`normalize`] (phase 4).
@@ -67,14 +87,8 @@ pub fn load(path: &Path) -> Result<Loaded, ConfigError> {
         path: path.to_path_buf(),
     })?;
     // Lexical absolutization (no fs access): the dir must exist — we just
-    // read a file in it. Empty parent (bare `./necroproc.yaml`) means `.`.
-    let parent = path
-        .parent()
-        .filter(|parent| !parent.as_os_str().is_empty())
-        .unwrap_or(Path::new("."));
-    let dir = std::path::absolute(parent).context(ReadSnafu {
-        path: path.to_path_buf(),
-    })?;
+    // read a file in it.
+    let dir = config_anchor(path)?;
     Ok(Loaded { config, dir })
 }
 
