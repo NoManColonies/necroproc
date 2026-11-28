@@ -2,7 +2,9 @@
 //! landed in phase 8 (`GET /processes`, the output dump, both SSE
 //! streams); phase 10 added the write verbs — `POST /pin` (the
 //! preset-selection verb), `POST /unpin`, `POST /processes/{name}/restart`
-//! — with §11's frozen statuses (404 unknown names, 409 refused rites).
+//! — with §11's frozen statuses (404 unknown names, 409 refused rites);
+//! phase 12.2 the daemon's own goodbye, `POST /shutdown` (unpin all →
+//! cascade → exit).
 //!
 //! The two SSE invariants the whole design leans on (§4):
 //! - **No gaps**: a subscriber is attached BEFORE the snapshot renders, and
@@ -19,6 +21,8 @@ use std::pin::Pin;
 use std::sync::Arc;
 use std::task::Context;
 use std::task::Poll;
+use std::time::Duration;
+use std::time::Instant;
 
 use axum::Json;
 use axum::Router;
@@ -37,6 +41,7 @@ use axum::routing::post;
 use futures_core::Stream;
 use serde_json::json;
 use tokio::sync::broadcast;
+use tokio::sync::watch;
 use tokio_stream::wrappers::BroadcastStream;
 use tokio_stream::wrappers::errors::BroadcastStreamRecvError;
 use vt100::Screen;
@@ -59,6 +64,7 @@ use crate::wire::PinResponse;
 use crate::wire::ProcessSummary;
 use crate::wire::ProcessesSnapshot;
 use crate::wire::RestartResponse;
+use crate::wire::ShutdownResponse;
 use crate::wire::UnpinRequest;
 use crate::wire::UnpinResponse;
 use crate::wire::sse;
@@ -68,9 +74,48 @@ use crate::wire::sse;
 /// shape.
 pub type Shared = Arc<Grimoire>;
 
-/// The read-surface router (§11, phase-8 subset) plus phase 10's write
-/// verbs: pin / unpin / restart.
-pub fn router(shared: Shared) -> Router {
+/// The daemon's goodbye trigger — the `/shutdown` endpoint's other half.
+/// The endpoint fires it once the cascade has settled; `daemon::serve`
+/// selects it against ctrl-c as the graceful-shutdown signal. A plain
+/// watch channel: the endpoint sends, the serve loop observes the change.
+pub type Farewell = watch::Sender<()>;
+
+/// The router's whole state: the grimoire plus the goodbye trigger,
+/// derived apart per handler — each handler declares the part it wants
+/// (`State<Shared>` for the surface, `State<Farewell>` for the goodbye)
+/// and keeps a single-type signature. ([`FromRef`] impls below are
+/// hand-written: the derive lives behind axum's `macros` feature, and
+/// two two-line impls don't justify the feature.)
+#[derive(Clone)]
+pub struct ApiState {
+    grimoire: Shared,
+    farewell: Farewell,
+}
+
+impl ApiState {
+    /// The daemon's assembly: the grimoire to serve and the trigger the
+    /// goodbye endpoint fires.
+    pub fn new(grimoire: Shared, farewell: Farewell) -> Self {
+        Self { grimoire, farewell }
+    }
+}
+
+impl axum::extract::FromRef<ApiState> for Shared {
+    fn from_ref(state: &ApiState) -> Self {
+        state.grimoire.clone()
+    }
+}
+
+impl axum::extract::FromRef<ApiState> for Farewell {
+    fn from_ref(state: &ApiState) -> Self {
+        state.farewell.clone()
+    }
+}
+
+/// The read-surface router (§11, phase-8 subset) plus the write verbs:
+/// pin / unpin / restart (phase 10) and the daemon's own goodbye,
+/// `POST /shutdown` (phase 12.2).
+pub fn router(state: ApiState) -> Router {
     Router::new()
         .route("/health", get(health))
         .route("/processes", get(processes))
@@ -78,9 +123,10 @@ pub fn router(shared: Shared) -> Router {
         .route("/processes/{name}/restart", post(restart))
         .route("/pin", post(pin))
         .route("/unpin", post(unpin))
+        .route("/shutdown", post(shutdown_endpoint))
         .route("/sse/output/{name}", get(sse_output))
         .route("/sse/events", get(sse_events))
-        .with_state(shared)
+        .with_state(state)
 }
 
 /// `GET /health` — liveness probe; the auto-summon poll's target (phase 11).
@@ -281,6 +327,64 @@ async fn restart(
     Ok(Json(RestartResponse { name, attempt }))
 }
 
+/// `POST /shutdown` — lay the whole crypt to rest (§12): release every
+/// pin (the structural latches — the last release of each chain fires
+/// Drop → kill → the prune cascade), wait for the grimoire to settle,
+/// then fire the daemon's [`Farewell`]. The reply leaves only after the
+/// children are actually dead and reaped, so the client's finish line is
+/// true the moment it prints. Unpinning every root with nothing running
+/// is a valid goodbye — the count is simply 0.
+async fn shutdown_endpoint(
+    State(grimoire): State<Shared>,
+    State(farewell): State<Farewell>,
+) -> Json<ShutdownResponse> {
+    let unpinned = lay_to_rest(&grimoire);
+    await_settled(&grimoire).await;
+    let _ = farewell.send(());
+    Json(ShutdownResponse { unpinned })
+}
+
+/// Release every pin, in pin order. The names come from the pins vec
+/// itself, so `unpin` cannot refuse its own inventory — a `NotPinned`
+/// here would mean a racing goodbye, warned and skipped. Each release
+/// may cascade: solely-held handles die via their watcher threads.
+fn lay_to_rest(grimoire: &Grimoire) -> usize {
+    let names: Vec<ProcessName> = grimoire
+        .pins
+        .read()
+        .iter()
+        .map(|pin| pin.name.clone())
+        .collect();
+    for name in &names {
+        if let Err(err) = grimoire.unpin(name) {
+            tracing::warn!(name = %name.as_str(), error = %err, "pin vanished mid-shutdown");
+        }
+    }
+    names.len()
+}
+
+/// The cascade's settle window. Kill ladders run in watcher threads
+/// (signals → `stop_timeout` grace → SIGKILL → reap), one rung per
+/// cascade link — [`GATE_TIMEOUT`] is the established generous bound for
+/// a full rite. The deadline is a safety valve, not a policy: the daemon
+/// is committed to exiting either way, and a child that outlives even
+/// this is wedged past SIGKILL's reach.
+const REPOSE: Duration = Duration::from_secs(30);
+const REPOSE_POLL: Duration = Duration::from_millis(100);
+
+/// Poll [`Grimoire::at_rest`] until the cascade has settled. Async sleep
+/// — this runs on a serve-loop worker, never a blocking hold.
+async fn await_settled(grimoire: &Grimoire) {
+    let deadline = Instant::now() + REPOSE;
+    while !grimoire.at_rest() {
+        if Instant::now() >= deadline {
+            tracing::warn!("the shutdown cascade did not settle in 30s; exiting anyway");
+            return;
+        }
+        tokio::time::sleep(REPOSE_POLL).await;
+    }
+}
+
 /// The whole-screen dump (§11): scrollback + viewport in ONE replay-safe
 /// byte stream. vt100's "basic formatted" capture with the `Full` range
 /// emits SGR runs and newlines only — no clears, no absolute cursor moves
@@ -412,6 +516,7 @@ mod tests {
     use tokio::io::AsyncWriteExt;
     use tokio::net::UnixStream;
     use tokio::sync::broadcast;
+    use tokio::sync::watch;
 
     use super::subscribe_and_snapshot;
     use crate::entity::EnvLayers;
@@ -472,6 +577,12 @@ mod tests {
     /// name carries a global counter — wall-clock suffixes can collide on
     /// coarse clocks when tests spawn servers concurrently.
     async fn spawn_server(grimoire: Arc<Grimoire>) -> PathBuf {
+        spawn_server_farewell(grimoire).await.0
+    }
+
+    /// The same, with the goodbye receiver surfaced — the shutdown
+    /// endpoint's testmate.
+    async fn spawn_server_farewell(grimoire: Arc<Grimoire>) -> (PathBuf, watch::Receiver<()>) {
         static SERVER_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
         let seq = SERVER_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let path = std::env::temp_dir().join(format!(
@@ -479,10 +590,12 @@ mod tests {
             std::process::id()
         ));
         let listener = tokio::net::UnixListener::bind(&path).expect("bind the test socket");
+        let (farewell, farewell_rx) = watch::channel(());
+        let state = super::ApiState::new(grimoire, farewell);
         tokio::spawn(async move {
-            let _ = axum::serve(listener, super::router(grimoire)).await;
+            let _ = axum::serve(listener, super::router(state)).await;
         });
-        path
+        (path, farewell_rx)
     }
 
     async fn connect(path: &std::path::Path) -> UnixStream {
@@ -578,6 +691,27 @@ mod tests {
         let rest = &frame[start..];
         let end = rest.find('\n').expect("data line ends");
         &rest[..end]
+    }
+
+    /// A full POST with a JSON body that closes the connection; returns
+    /// (status, body).
+    async fn post(path: &std::path::Path, route: &str, body: &str) -> (String, String) {
+        let mut stream = connect(path).await;
+        let request = format!(
+            "POST {route} HTTP/1.1\r\nHost: necroproc\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+            body.len()
+        );
+        stream
+            .write_all(request.as_bytes())
+            .await
+            .expect("write request");
+        let mut raw = Vec::new();
+        stream.read_to_end(&mut raw).await.expect("read response");
+        let text = String::from_utf8_lossy(&raw).into_owned();
+        let (head, body) = text
+            .split_once("\r\n\r\n")
+            .expect("HTTP response has a header/body split");
+        (head.to_string(), body.to_string())
     }
 
     #[test]
@@ -782,5 +916,26 @@ mod tests {
             json.contains("\"type\":\"state\"") && json.contains("\"crashed\":{\"exited\":1}"),
             "the tagged event renders with its reason: {json}"
         );
+    }
+
+    /// The goodbye (phase 12.2): an idle grimoire is already at rest, so
+    /// `POST /shutdown` releases nothing, answers the frozen shape, and
+    /// fires the farewell — the signal `daemon::serve` selects as its
+    /// graceful shutdown. (The cascade-with-children story is the daemon
+    /// E2E's: real poltergeists dying + reaping through the whole wire.)
+    #[tokio::test]
+    async fn the_shutdown_endpoint_fires_the_farewell() {
+        let (grimoire, _meta) = shared();
+        let (path, mut farewell_rx) = spawn_server_farewell(grimoire).await;
+
+        let (head, body) = post(&path, "/shutdown", "").await;
+        assert!(head.starts_with("HTTP/1.1 200"), "{head}");
+        assert_eq!(body, r#"{"unpinned":0}"#, "the frozen shape");
+
+        // The trigger resolved: the serve loop's changed() fires.
+        farewell_rx
+            .changed()
+            .await
+            .expect("the farewell fired before the reply");
     }
 }

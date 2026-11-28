@@ -49,22 +49,6 @@ enum Command {
         #[command(flatten)]
         client: ClientArgs,
     },
-    /// Raise pinned processes that have not risen yet
-    Start {
-        /// Process names to raise (default: all pending in dependency order)
-        #[arg(value_name = "NAME")]
-        names: Vec<String>,
-        #[command(flatten)]
-        client: ClientArgs,
-    },
-    /// Lay a process to rest: SIGTERM, grace window, then SIGKILL
-    Stop {
-        /// Process names to banish
-        #[arg(value_name = "NAME")]
-        names: Vec<String>,
-        #[command(flatten)]
-        client: ClientArgs,
-    },
     /// Restart a process in place: kill, then raise again with a fresh attempt
     Restart {
         /// Process names to revive
@@ -164,11 +148,17 @@ impl From<LogFormatArg> for LogFormat {
 fn main() -> ExitCode {
     let parsed = Cli::parse();
     match parsed.command {
-        Command::Pin { .. } => stub("pin", "12"),
-        Command::Unpin { .. } => stub("unpin", "12"),
-        Command::Start { .. } => stub("start", "12"),
-        Command::Stop { .. } => stub("stop", "12"),
-        Command::Restart { .. } => stub("restart", "12"),
+        Command::Pin {
+            names,
+            preset,
+            client,
+        } => client_verb(cli::pin(names, preset, client.config.as_deref())),
+        Command::Unpin { names, client } => {
+            client_verb(cli::unpin(names, client.config.as_deref()))
+        }
+        Command::Restart { names, client } => {
+            client_verb(cli::restart(names, client.config.as_deref()))
+        }
         Command::Status { client } => client_verb(cli::status(client.config.as_deref())),
         Command::Tail {
             name,
@@ -189,7 +179,7 @@ fn main() -> ExitCode {
                 ExitCode::FAILURE
             }
         },
-        Command::Shutdown { .. } => stub("shutdown", "12"),
+        Command::Shutdown { client } => client_verb(cli::shutdown(client.config.as_deref())),
         Command::Daemon {
             log_format,
             config,

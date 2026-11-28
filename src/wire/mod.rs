@@ -124,6 +124,15 @@ pub struct RestartResponse {
     pub attempt: u32,
 }
 
+/// `POST /shutdown` success — the pins were released, the cascade has
+/// settled (every child dead and reaped), and the daemon is on its way
+/// out. `unpinned` counts the pins the goodbye released, so a client can
+/// say what the closing cost.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct ShutdownResponse {
+    pub unpinned: usize,
+}
+
 /// `GET /sse/events` — daemon-wide lifecycle events (§11), JSON-encoded as
 /// one SSE `data:` per event. No `Recovered` event (v1): the state sequence
 /// tells the story, and `Crashed` rides inside [`State`] with its reason —

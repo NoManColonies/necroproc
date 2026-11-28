@@ -13,6 +13,7 @@ use std::sync::Arc;
 
 use snafu::IntoError;
 use snafu::prelude::*;
+use tokio::sync::watch;
 use tracing_appender::non_blocking::WorkerGuard;
 
 use crate::config::EffectiveServer;
@@ -131,14 +132,14 @@ fn write_pid_file() -> Result<PathBuf, DaemonError> {
 }
 
 /// The async half: ensure the socket's parent exists, bind, publish the
-/// pid file, and serve the axum router until `shutdown` resolves (ctrl-c
-/// for now). The socket and pid files are unlinked on the way out —
+/// pid file, and serve the axum router until shutdown resolves. Two
+/// signals resolve it (§12): the terminal's ctrl-c, and `POST
+/// /shutdown`'s [`server::Farewell`] — the endpoint fires it only after
+/// its cascade has settled, so serve's epilogue never races live
+/// children. The socket and pid files are unlinked on the way out —
 /// cleanly or after a serve error — so a graceful exit leaves no corpse
 /// for the next boot to clean.
-pub async fn serve(
-    prepared: Prepared,
-    shutdown: impl std::future::Future<Output = ()> + Send + 'static,
-) -> Result<(), DaemonError> {
+pub async fn serve(prepared: Prepared) -> Result<(), DaemonError> {
     let socket = prepared.server.socket;
     let parent = socket
         .parent()
@@ -157,8 +158,19 @@ pub async fn serve(
     prepared.grimoire.relay_state_changes();
     tracing::info!(socket = %socket.display(), "the circle opens — listening");
 
-    let outcome = axum::serve(listener, server::router(prepared.grimoire.clone()))
-        .with_graceful_shutdown(shutdown)
+    let (farewell, mut farewell_rx) = watch::channel(());
+    let state = server::ApiState::new(prepared.grimoire.clone(), farewell);
+    let outcome = axum::serve(listener, server::router(state))
+        .with_graceful_shutdown(async move {
+            // Either signal closes the crypt: ctrl-c resolves on the
+            // signal (or on a handler-registration failure — equally the
+            // shutdown it was trying to be), the farewell on the
+            // endpoint's send. Whichever lands first ends the select.
+            tokio::select! {
+                _ = tokio::signal::ctrl_c() => {}
+                _ = farewell_rx.changed() => {}
+            }
+        })
         .await;
     let _ = std::fs::remove_file(&socket);
     let _ = std::fs::remove_file(&pid_path);
@@ -170,7 +182,7 @@ pub async fn serve(
 }
 
 /// The whole `necroproc daemon` role: sync prepare, runtime build, serve
-/// until ctrl-c. Blocks for the daemon's lifetime.
+/// until ctrl-c or `POST /shutdown`. Blocks for the daemon's lifetime.
 pub fn run(
     log_format: LogFormat,
     config: Option<&Path>,
@@ -181,13 +193,7 @@ pub fn run(
         .enable_all()
         .build()
         .context(RuntimeSnafu)?;
-    // ctrl-c resolves to an io::Result: a handler-registration failure is
-    // not survivable in any interesting way, so treat it as the shutdown
-    // signal it was trying to be.
-    let shutdown = async {
-        let _ = tokio::signal::ctrl_c().await;
-    };
-    runtime.block_on(serve(prepared, shutdown))
+    runtime.block_on(serve(prepared))
 }
 
 #[cfg(test)]

@@ -156,6 +156,20 @@ impl Grimoire {
         })
     }
 
+    /// Whether every process sits in a terminal state — nothing
+    /// `Summoning`, `Rising`, `Alive`, or `Dying` anywhere. The
+    /// `/shutdown` endpoint's settle-verdict: pins released, kill ladders
+    /// walked to their end, children reaped. `Crashed` counts as rest
+    /// (a corpse needs no teardown; its watcher only parks).
+    pub fn at_rest(&self) -> bool {
+        self.metadata.values().all(|meta| {
+            !matches!(
+                *meta.state.borrow(),
+                State::Summoning | State::Rising | State::Alive | State::Dying
+            )
+        })
+    }
+
     /// The live instantiation of a process, if one exists — the §6 weak-ref
     /// upgrade. `None` ⇒ `Idle`/`Banished`: metadata-only, no threads.
     pub fn handle(&self, name: &ProcessName) -> Option<Arc<ProcessHandle>> {
@@ -1851,5 +1865,30 @@ processes:
             Ok(_) => panic!("an Idle slot has nothing to restart"),
         };
         assert!(matches!(err, ForestError::NotSummoned { .. }), "{err:?}");
+    }
+
+    /// The shutdown endpoint's settle-verdict (phase 12.2): terminal
+    /// states rest, live states don't — one live process anywhere spoils
+    /// the whole grimoire's rest.
+    #[test]
+    fn at_rest_demands_terminal_states_everywhere() {
+        let grimoire = grimoire_from_yaml(TWO_PROCESSES);
+        assert!(grimoire.at_rest(), "an untouched grimoire is at rest");
+
+        let meta = grimoire
+            .metadata
+            .get(&ProcessName::new("postgres"))
+            .expect("the catalog entry")
+            .clone();
+        meta.state.send_replace(State::Alive);
+        assert!(!grimoire.at_rest(), "one live process spoils the rest");
+        meta.state.send_replace(State::Dying);
+        assert!(!grimoire.at_rest(), "mid-teardown is not rest");
+
+        meta.state.send_replace(State::Banished);
+        assert!(grimoire.at_rest(), "banished is terminal");
+        meta.state
+            .send_replace(State::Crashed(CrashReason::LostDependency));
+        assert!(grimoire.at_rest(), "a corpse needs no teardown");
     }
 }

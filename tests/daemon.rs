@@ -1723,3 +1723,231 @@ fn a_missing_explicit_config_fails_fast_like_the_daemon() {
         "no daemon was summoned on the default socket"
     );
 }
+
+/// Poll until the pid is no longer signalable — dead AND reaped (a
+/// zombie still answers `kill(pid, 0)`, and the point of the shutdown
+/// story is that nothing of the cascade lingers).
+fn wait_pid_gone(pid: u32) {
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while Instant::now() < deadline {
+        // Safety: kill(2) with signal 0 is the existence probe.
+        if unsafe { libc::kill(pid as i32, 0) } != 0 {
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    panic!("{pid} still lives");
+}
+
+#[test]
+fn the_cli_pin_walks_the_closure() {
+    // Short dir prefix on purpose: these tests bind the HOME-anchored
+    // default socket, and a UDS path fits 103 bytes — the macOS temp
+    // base is 48 of them, so the longest name here leaves margin
+    // (the `-e2e` prefixes of older tests run one byte from the cliff).
+    let dir = std::env::temp_dir().join(format!("necroproc-cli-pin-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let socket = dir.join(".necroproc").join("daemon.sock");
+    std::fs::create_dir_all(socket.parent().expect("parent exists")).expect("create runtime dir");
+    let config = write_forest_config(&dir, &socket);
+
+    let mut command = spawn_daemon(&config, &[]);
+    let _daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket));
+
+    // One plain line per pinned root — the preset the pin RESOLVED to —
+    // and the finish line. The POST awaited the whole gated raise, so
+    // when the lines print, the closure is already standing.
+    let output = run_cli(&dir, &["pin", "api"]);
+    assert!(output.status.success(), "{:?}", output.status);
+    let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
+    assert!(stdout.contains("📌 api pinned (production)"), "{stdout}");
+    assert!(
+        stdout.contains("⚓ 1 spirit bound in the circle"),
+        "{stdout}"
+    );
+    wait_for_process(&socket, "postgres", |p| p["state"] == "alive");
+    wait_for_process(&socket, "api", |p| p["state"] == "alive");
+    let snapshot = processes(&socket);
+    let api = summary(&snapshot, "api");
+    assert_eq!(api["pinned"], true, "{api}");
+
+    // The explicit preset beats the default: a swap onto the live root
+    // (respawn + the abandoned dep cascades away).
+    let output = run_cli(&dir, &["pin", "api", "--preset", "debug"]);
+    assert!(output.status.success(), "{:?}", output.status);
+    let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
+    assert!(stdout.contains("📌 api pinned (debug)"), "{stdout}");
+    wait_for_process(&socket, "api", |p| p["state"] == "alive");
+    assert_eq!(
+        summary(&processes(&socket), "api")["active_preset"],
+        "debug",
+        "the swap took"
+    );
+    wait_for_process(&socket, "postgres", |p| p["state"] == "banished");
+}
+
+#[test]
+fn the_cli_unpin_severs_pins_and_the_closure_cascades() {
+    let dir = std::env::temp_dir().join(format!("necroproc-cli-unpin-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let socket = dir.join(".necroproc").join("daemon.sock");
+    std::fs::create_dir_all(socket.parent().expect("parent exists")).expect("create runtime dir");
+    let config = write_forest_config(&dir, &socket);
+
+    let mut command = spawn_daemon(&config, &[]);
+    let _daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket));
+
+    let output = run_cli(&dir, &["pin", "api"]);
+    assert!(output.status.success(), "{:?}", output.status);
+    wait_for_process(&socket, "api", |p| p["state"] == "alive");
+
+    // The sever: one plain line per released pin + the finish line, and
+    // the §8 cascade takes the closure — root and solely-held dep fall.
+    let output = run_cli(&dir, &["unpin", "api"]);
+    assert!(output.status.success(), "{:?}", output.status);
+    let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
+    assert!(stdout.contains("⛏ api unpinned"), "{stdout}");
+    assert!(stdout.contains("⚓ 1 pin severed"), "{stdout}");
+    wait_for_process(&socket, "api", |p| p["state"] == "banished");
+    wait_for_process(&socket, "postgres", |p| p["state"] == "banished");
+
+    // Unpinning an unpinned name is a refusal: 💀 line, exit 1.
+    let output = run_cli(&dir, &["unpin", "api"]);
+    assert_eq!(output.status.code(), Some(1));
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("api is not pinned"), "{stderr}");
+}
+
+#[test]
+fn the_cli_restart_walks_again() {
+    let dir = std::env::temp_dir().join(format!("necroproc-cli-restart-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let socket = dir.join(".necroproc").join("daemon.sock");
+    std::fs::create_dir_all(socket.parent().expect("parent exists")).expect("create runtime dir");
+    let poltergeist = env!("CARGO_BIN_EXE_poltergeist");
+    let config = dir.join("necroproc.yaml");
+    std::fs::write(
+        &config,
+        format!(
+            "server:\n  socket: {}\n\nprocesses:\n  - name: doomed\n    cmd: {poltergeist}\n    args: [--stdout-text, short-life, --stdout-every, 100, --exit-after, 1]\n  - name: lonely\n    cmd: {poltergeist}\n    args: [--stdout-text, lonely-rune, --stdout-every, 500]\n",
+            socket.display()
+        ),
+    )
+    .expect("write the temp config");
+
+    let mut command = spawn_daemon(&config, &[]);
+    let _daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket));
+
+    let output = run_cli(&dir, &["pin", "doomed"]);
+    assert!(output.status.success(), "{:?}", output.status);
+    wait_for_process(&socket, "doomed", |p| p["state"].is_object());
+    // The corpse's pid: the server hides a crashed attempt's stale pid
+    // (pid ⇒ Alive), so this is often `null` — and `null` never equals a
+    // fresh attempt's pid, which is the point of the assertion.
+    let corpse_pid = summary(&processes(&socket), "doomed")["pid"].clone();
+
+    // The rite through the CLI: the flavor line names the fresh attempt.
+    let output = run_cli(&dir, &["restart", "doomed"]);
+    assert!(output.status.success(), "{:?}", output.status);
+    let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
+    assert!(
+        stdout.contains("⚡ doomed walks again (attempt 2)"),
+        "{stdout}"
+    );
+
+    wait_for_process(&socket, "doomed", |p| p["state"] == "alive");
+    let snapshot = processes(&socket);
+    let doomed = summary(&snapshot, "doomed");
+    assert_ne!(doomed["pid"], corpse_pid, "a fresh child on the same slot");
+    assert_eq!(doomed["restarts"], 1, "{doomed}");
+
+    // Refusals keep the frozen conventions (§11): an unknown name is a
+    // 404; a cataloged-but-never-summoned name is the 409 — both one 💀
+    // line and exit 1.
+    let output = run_cli(&dir, &["restart", "ghost"]);
+    assert_eq!(output.status.code(), Some(1));
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("no such process: ghost"), "{stderr}");
+
+    let output = run_cli(&dir, &["restart", "lonely"]);
+    assert_eq!(output.status.code(), Some(1));
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.contains("lonely has never been summoned"),
+        "{stderr}"
+    );
+}
+
+/// The goodbye end-to-end (phase 12.2): `necroproc shutdown` releases
+/// the pins, the cascade runs to its end, and the reply only arrives
+/// once nothing lingers — children dead and reaped, then the daemon's
+/// socket, pid file, and process itself gone.
+#[test]
+fn shutdown_lays_the_whole_crypt_to_rest() {
+    let dir = std::env::temp_dir().join(format!("necroproc-cli-shutdown-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let socket = dir.join(".necroproc").join("daemon.sock");
+    std::fs::create_dir_all(socket.parent().expect("parent exists")).expect("create runtime dir");
+    let config = write_forest_config(&dir, &socket);
+
+    let mut command = spawn_daemon(&config, &[]);
+    let mut daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket));
+
+    let output = run_cli(&dir, &["pin", "api"]);
+    assert!(output.status.success(), "{:?}", output.status);
+    wait_for_process(&socket, "api", |p| p["state"] == "alive");
+    wait_for_process(&socket, "postgres", |p| p["state"] == "alive");
+    let pids: Vec<u32> = ["api", "postgres"]
+        .iter()
+        .map(|name| {
+            summary(&processes(&socket), name)["pid"]
+                .as_u64()
+                .expect("alive pid") as u32
+        })
+        .collect();
+
+    // The goodbye. One pin (api — postgres was auto-raised, never
+    // pinned), and the finish line is the daemon's own farewell.
+    let output = run_cli(&dir, &["shutdown"]);
+    assert!(output.status.success(), "{:?}", output.status);
+    let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
+    assert!(
+        stdout.contains("⚰️ 1 pin severed — the necromancer returns to the crypt"),
+        "{stdout}"
+    );
+
+    // The endpoint waits for the settle BEFORE replying, so by the time
+    // the CLI printed its line, the children were already dead and
+    // reaped — no orphans, no lingerers.
+    for pid in pids {
+        wait_pid_gone(pid);
+    }
+
+    // The daemon exits right after the reply: socket + pid file
+    // unlinked, process reaped.
+    let pid_path = dir.join(".necroproc").join("daemon.pid");
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let mut gone = false;
+    while Instant::now() < deadline {
+        if !socket.exists() && !pid_path.exists() {
+            gone = true;
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    assert!(gone, "the socket and pid file must not outlive the goodbye");
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let mut exited = false;
+    while Instant::now() < deadline {
+        if daemon.0.try_wait().expect("poll the daemon").is_some() {
+            exited = true;
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    assert!(exited, "the daemon process itself must exit");
+}

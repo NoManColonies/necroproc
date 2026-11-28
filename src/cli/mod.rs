@@ -1,9 +1,9 @@
-//! Client verbs (§12): connect (auto-summoning on first use), then the
+//! Client verbs (§12): connect (auto-summoning on first use), the
 //! read-only surface of phase 12.1 — `status`, `tail [--history]`,
-//! `dump`, `attach` — thin rides over the rpc client with themed output.
-//! The destructive verbs (pin/unpin/restart/shutdown) join in 12.2;
-//! throbbers (`progress.rs`, indicatif on stderr) in phase 13 — until
-//! then every verb renders plain themed lines.
+//! `dump`, `attach` — and phase 12.2's control verbs — `pin`, `unpin`,
+//! `restart`, `shutdown` — thin rides over the rpc client with themed
+//! output. Throbbers (`progress.rs`, indicatif on stderr) land in phase
+//! 13 — until then every verb renders plain themed lines.
 //!
 //! Verbs are async and return [`cli::Error`]; `main` owns the runtime and
 //! maps the result onto the exit code (§14: main stays a dispatcher).
@@ -27,6 +27,8 @@ use tokio_stream::StreamExt;
 
 use crate::config;
 use crate::entity::OutputChunk;
+use crate::entity::PresetName;
+use crate::entity::ProcessName;
 use crate::error::cli::Error;
 use crate::error::cli::FrameSnafu;
 use crate::error::cli::IoSnafu;
@@ -36,7 +38,13 @@ use crate::rpc;
 use crate::rpc::Client;
 use crate::rpc::ConnectOptions;
 use crate::rpc::SummonSpec;
+use crate::wire::PinRequest;
+use crate::wire::PinResponse;
 use crate::wire::ProcessesSnapshot;
+use crate::wire::RestartResponse;
+use crate::wire::ShutdownResponse;
+use crate::wire::UnpinRequest;
+use crate::wire::UnpinResponse;
 use crate::wire::sse::OUTPUT_EVENT;
 use crate::wire::sse::SNAPSHOT_EVENT;
 use crate::wire::sse::decode_output;
@@ -71,6 +79,108 @@ pub async fn status(config: Option<&Path>) -> Result<(), Error> {
     let snapshot: ProcessesSnapshot = client.get_json("/processes").await?;
     let tree = status::render(&snapshot);
     emit(&mut stdout(), tree.as_bytes())
+}
+
+/// `pin <names…> [--preset]` — the preset-selection verb (§12): pin each
+/// root, and the daemon walks the whole gated topological raise before
+/// the reply arrives. When the lines print, the circle is already
+/// standing — hence the plain per-root lines and one finish line; the
+/// per-node throbber view of the walk is phase 13's craft.
+pub async fn pin(
+    names: Vec<String>,
+    preset: Option<String>,
+    config: Option<&Path>,
+) -> Result<(), Error> {
+    let client = connect(config).await?;
+    let request = PinRequest {
+        names: names.into_iter().map(ProcessName::new).collect(),
+        preset: preset.map(PresetName::new),
+    };
+    let reply: PinResponse = client.post_json("/pin", &request).await?;
+    let mut out = stdout();
+    for pinned in &reply.pinned {
+        emit(
+            &mut out,
+            format!(
+                "📌 {} pinned ({})\n",
+                pinned.name.as_str(),
+                pinned.preset.as_str()
+            )
+            .as_bytes(),
+        )?;
+    }
+    let count = reply.pinned.len();
+    emit(
+        &mut out,
+        format!("⚓ {count} spirit{} bound in the circle\n", plural(count)).as_bytes(),
+    )
+}
+
+/// `unpin <names…>` — release each pin (§8 latch: the process stops only
+/// when nothing else holds it, so a name may live on unpinned).
+pub async fn unpin(names: Vec<String>, config: Option<&Path>) -> Result<(), Error> {
+    let client = connect(config).await?;
+    let request = UnpinRequest {
+        names: names.into_iter().map(ProcessName::new).collect(),
+    };
+    let reply: UnpinResponse = client.post_json("/unpin", &request).await?;
+    let mut out = stdout();
+    for name in &reply.unpinned {
+        emit(
+            &mut out,
+            format!("⛏ {} unpinned\n", name.as_str()).as_bytes(),
+        )?;
+    }
+    let count = reply.unpinned.len();
+    emit(
+        &mut out,
+        format!("⚓ {count} pin{} severed\n", plural(count)).as_bytes(),
+    )
+}
+
+/// `restart <names…>` — the corrective rite per name (§8): kill, then
+/// raise again with a fresh attempt on the same slot. Names run in
+/// order and fail fast: a refused name ends the walk, earlier revivals
+/// stand.
+pub async fn restart(names: Vec<String>, config: Option<&Path>) -> Result<(), Error> {
+    let client = connect(config).await?;
+    let mut out = stdout();
+    for name in names {
+        let route = format!("/processes/{name}/restart");
+        let reply: RestartResponse = client.post_json(&route, &()).await?;
+        emit(
+            &mut out,
+            format!(
+                "⚡ {} walks again (attempt {})\n",
+                reply.name.as_str(),
+                reply.attempt
+            )
+            .as_bytes(),
+        )?;
+    }
+    Ok(())
+}
+
+/// `shutdown` — the polite goodbye (§12): the daemon releases every pin,
+/// lets the cascade run to its end (every child dead and reaped), then
+/// exits. The reply's arrival IS the settle — the finish line is true
+/// the moment it prints.
+pub async fn shutdown(config: Option<&Path>) -> Result<(), Error> {
+    let client = connect(config).await?;
+    let reply: ShutdownResponse = client.post_json("/shutdown", &()).await?;
+    let line = match reply.unpinned {
+        0 => String::from("⚰️ the necromancer returns to the crypt\n"),
+        count => format!(
+            "⚰️ {count} pin{} severed — the necromancer returns to the crypt\n",
+            plural(count)
+        ),
+    };
+    emit(&mut stdout(), line.as_bytes())
+}
+
+/// The one/many suffix for a finish-line count.
+fn plural(count: usize) -> &'static str {
+    if count == 1 { "" } else { "s" }
 }
 
 /// `tail <name> [--history]` — follow a process's PTY output (§12,
