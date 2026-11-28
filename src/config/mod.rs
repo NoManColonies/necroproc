@@ -5,14 +5,44 @@
 //! (`TryFrom` → `entity::ProcessInstruction`) in phase 4.
 
 use std::collections::BTreeMap;
+use std::path::Path;
 use std::path::PathBuf;
 
 use schemars::JsonSchema;
 use schemars::schema_for;
 use serde::Deserialize;
 use serde::Serialize;
+use snafu::prelude::*;
 
+use crate::error::config::ConfigError;
+use crate::error::config::ParseSnafu;
+use crate::error::config::ReadSnafu;
 use crate::util::paths;
+
+/// Resolve the config file location per the §10 search order: explicit
+/// `--config` path → `./necroproc.yaml` → the XDG fallback.
+pub fn resolve_path(explicit: Option<&Path>) -> PathBuf {
+    if let Some(path) = explicit {
+        return path.to_path_buf();
+    }
+    let local = PathBuf::from("necroproc.yaml");
+    if local.exists() {
+        return local;
+    }
+    paths::config_path()
+}
+
+/// Read and parse a config file into the raw DTO — as written, with no
+/// normalization: tilde expansion, env-file path resolution, and preset
+/// defaults all happen later (phase 4).
+pub fn load(path: &Path) -> Result<Config, ConfigError> {
+    let text = std::fs::read_to_string(path).context(ReadSnafu {
+        path: path.to_path_buf(),
+    })?;
+    yaml_serde::from_str(&text).context(ParseSnafu {
+        path: path.to_path_buf(),
+    })
+}
 
 /// Emit the JSON Schema for `necroproc.yaml` (§10), pretty-printed with a
 /// trailing newline.
@@ -127,4 +157,125 @@ pub struct Preset {
     pub depends_on: Vec<String>,
     /// Grace window in seconds between SIGTERM and SIGKILL.
     pub stop_timeout: Option<u64>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// §10's example, essentially verbatim.
+    const EXAMPLE: &str = r#"
+server:
+  socket: ~/.necroproc/daemon.sock
+  rows: 24
+  cols: 80
+  scrollback: 1000
+
+processes:
+  # Shorthand: no explicit presets => implicit "default" preset.
+  - name: redis
+    cmd: redis-server
+    env_file: ./common.env
+    env: { REDIS_ARGS: "--save 60 1000" }
+
+  - name: api
+    default_pin_preset: production
+    default_dep_preset: debug
+    env_file: ./api.env
+    presets:
+      - name: production
+        cmd: node
+        args: [server.js]
+        cwd: ./apps/api
+        env_file: ./apps/api/prod.env
+        env: { PORT: "6666" }
+        depends_on: [postgres, redis]
+        stop_timeout: 5
+      - name: debug
+        cmd: node
+        args: [server.js, --verbose]
+        depends_on: [postgres, redis]
+"#;
+
+    #[test]
+    fn parses_the_shape_from_the_plan() {
+        let config: Config = yaml_serde::from_str(EXAMPLE).expect("the plan's example must parse");
+
+        let server = config.server.expect("a [server] section");
+        assert_eq!(
+            server.socket.as_deref(),
+            Some(Path::new("~/.necroproc/daemon.sock"))
+        );
+        assert_eq!(server.rows, Some(24));
+        assert_eq!(server.cols, Some(80));
+        assert_eq!(server.scrollback, Some(1000));
+
+        let [redis, api] = config.processes.as_slice() else {
+            panic!("expected exactly two processes");
+        };
+        assert_eq!(redis.name, "redis");
+        assert_eq!(redis.cmd.as_deref(), Some("redis-server"));
+        assert_eq!(
+            redis.env.get("REDIS_ARGS").map(String::as_str),
+            Some("--save 60 1000")
+        );
+
+        assert_eq!(api.name, "api");
+        assert_eq!(api.default_pin_preset.as_deref(), Some("production"));
+        assert_eq!(api.default_dep_preset.as_deref(), Some("debug"));
+        assert_eq!(api.cmd, None, "api uses explicit presets, no shorthand");
+
+        let [production, debug] = api.presets.as_slice() else {
+            panic!("expected exactly two presets");
+        };
+        assert_eq!(production.cwd.as_deref(), Some(Path::new("./apps/api")));
+        assert_eq!(production.env.get("PORT").map(String::as_str), Some("6666"));
+        assert_eq!(production.depends_on, ["postgres", "redis"]);
+        assert_eq!(production.stop_timeout, Some(5));
+        assert_eq!(debug.args, ["server.js", "--verbose"]);
+        assert_eq!(debug.stop_timeout, None, "unset stop_timeout stays unset");
+    }
+
+    #[test]
+    fn rejects_unknown_fields() {
+        let result = yaml_serde::from_str::<Config>("proceses: []");
+        assert!(result.is_err(), "typo'd keys must not parse silently");
+    }
+
+    #[test]
+    fn rejects_a_process_without_a_name() {
+        let result = yaml_serde::from_str::<Config>("processes:\n  - cmd: top\n");
+        assert!(result.is_err(), "name is the process identity");
+    }
+
+    #[test]
+    fn rejects_a_preset_without_a_cmd() {
+        let result = yaml_serde::from_str::<Config>(
+            "processes:\n  - name: api\n    presets:\n      - name: only\n",
+        );
+        assert!(result.is_err(), "a preset owns its spawn instruction");
+    }
+
+    #[test]
+    fn an_empty_config_is_valid() {
+        let config: Config = yaml_serde::from_str("{}").expect("an empty config parses");
+        assert!(config.server.is_none());
+        assert!(config.processes.is_empty());
+    }
+
+    #[test]
+    fn load_reports_a_missing_file_as_a_read_error() {
+        let err = load(Path::new("/nonexistent/necroproc.yaml")).unwrap_err();
+        assert!(matches!(err, ConfigError::Read { .. }));
+    }
+
+    #[test]
+    fn load_round_trips_a_file() {
+        let path =
+            std::env::temp_dir().join(format!("necroproc-config-{}.yaml", std::process::id()));
+        std::fs::write(&path, EXAMPLE).expect("write the temp config");
+        let config = load(&path).expect("load the temp config");
+        assert_eq!(config.processes.len(), 2);
+        std::fs::remove_file(&path).ok();
+    }
 }

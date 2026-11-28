@@ -145,7 +145,32 @@ fn main() -> ExitCode {
             }
         },
         Command::Shutdown => stub("shutdown", "12"),
-        Command::Daemon { .. } => stub("daemon", "7"),
+        Command::Daemon {
+            log_format: _,
+            config,
+            env_file: _,
+        } => {
+            // Temporary phase-3 behavior: resolve the grimoire, parse it,
+            // print it, exit. The real daemon rises in phase 7 — at which
+            // point env layering (log_format, env_file) and this stdout
+            // print are replaced by actual boot.
+            let path = necroproc::config::resolve_path(config.as_deref());
+            match necroproc::config::load(&path) {
+                Ok(config) => {
+                    println!("📜 grimoire found at {}", path.display());
+                    println!(
+                        "{}",
+                        serde_json::to_string_pretty(&config)
+                            .expect("config serialization cannot fail")
+                    );
+                    ExitCode::SUCCESS
+                }
+                Err(err) => {
+                    eprintln!("💀 {err}");
+                    ExitCode::FAILURE
+                }
+            }
+        }
         Command::Tui => stub("tui", "14–21"),
     }
 }

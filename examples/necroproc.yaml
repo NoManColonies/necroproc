@@ -1,0 +1,33 @@
+# The §10 example grimoire — parse it with:
+#   cargo run -- daemon --config examples/necroproc.yaml
+# yaml-language-server: $schema=~/.config/necroproc/necroproc.schema.json
+server:
+  socket: ~/.necroproc/daemon.sock
+  rows: 24
+  cols: 80
+  scrollback: 1000
+
+processes:
+  # Shorthand: no explicit presets => implicit "default" preset.
+  - name: redis
+    cmd: redis-server
+    env_file: ./common.env            # process-level file
+    env: { REDIS_ARGS: "--save 60 1000" }   # process-level hardcoded
+
+  - name: api
+    default_pin_preset: production     # either default omitted ⇒ first preset in list
+    default_dep_preset: debug
+    env_file: ./api.env               # process-level file
+    presets:
+      - name: production
+        cmd: node
+        args: [server.js]
+        cwd: ./apps/api
+        env_file: ./apps/api/prod.env   # preset-level file
+        env: { PORT: "6666" }           # preset-level hardcoded — wins over all below
+        depends_on: [postgres, redis]
+        stop_timeout: 5
+      - name: debug
+        cmd: node
+        args: [server.js, --verbose]
+        depends_on: [postgres, redis]
