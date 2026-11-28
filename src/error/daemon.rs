@@ -1,6 +1,7 @@
 //! Daemon errors: the boot pipeline (env seeding, config load, server
-//! resolution) and the UDS listener lifecycle, per §15 phase 7. Auto-summon
-//! re-exec failures join later (phase 11).
+//! resolution), the UDS listener lifecycle (§15 phase 7), and the pid
+//! file (phase 11). The CLI's auto-summon re-exec failures live in
+//! `error::client` — they are the client's ritual, not the daemon's boot.
 
 use std::path::PathBuf;
 
@@ -57,6 +58,17 @@ pub enum DaemonError {
     /// The async runtime could not be built.
     #[snafu(display("could not start the async runtime: {source}"))]
     Runtime {
+        source: std::io::Error,
+        backtrace: snafu::Backtrace,
+    },
+
+    /// The pid file (`~/.necroproc/daemon.pid`, §3) could not be written
+    /// after the socket bound. Fatal: clients and operators read it to
+    /// find the daemon; a daemon that cannot publish its pid is a daemon
+    /// that cannot be found.
+    #[snafu(display("could not write the pid file {}: {source}", path.display()))]
+    PidFile {
+        path: PathBuf,
         source: std::io::Error,
         backtrace: snafu::Backtrace,
     },

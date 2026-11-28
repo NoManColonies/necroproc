@@ -1,9 +1,10 @@
 //! Daemon boot (§14): env seeding → config load + validation → server
-//! resolution (envy layer) → UDS bind → axum serve. The daemon runs in the
-//! foreground (tracing straight to the terminal, §12) and exits cleanly on
-//! ctrl-c, unlinking its socket; auto-summon re-exec, the pid file, and
-//! full graceful-shutdown propagation arrive with the CLI (phase 11) and
-//! polish (phase 22).
+//! resolution (envy layer) → UDS bind → pid file → axum serve. The daemon
+//! runs in the foreground (tracing straight to the terminal, §12) and
+//! exits cleanly on ctrl-c, unlinking its socket and pid file; the CLI's
+//! auto-summon re-execs this module's `daemon` subcommand detached
+//! (phase 11, `rpc::summon`) and full graceful-shutdown propagation is
+//! phase 22 polish.
 
 use std::os::unix::fs::FileTypeExt;
 use std::path::Path;
@@ -18,6 +19,7 @@ use crate::config::EffectiveServer;
 use crate::error::daemon::AlreadyRunningSnafu;
 use crate::error::daemon::ConfigSnafu;
 use crate::error::daemon::DaemonError;
+use crate::error::daemon::PidFileSnafu;
 use crate::error::daemon::RuntimeSnafu;
 use crate::error::daemon::SocketBindSnafu;
 use crate::error::daemon::SocketParentSnafu;
@@ -113,10 +115,26 @@ fn bind_socket(path: &Path) -> Result<tokio::net::UnixListener, DaemonError> {
     })
 }
 
-/// The async half: ensure the socket's parent exists, bind, and serve the
-/// axum router until `shutdown` resolves (ctrl-c for now). The socket file
-/// is unlinked on the way out — cleanly or after a serve error — so a
-/// graceful exit leaves no corpse for the next boot to clean.
+/// Publish the daemon's pid to `~/.necroproc/daemon.pid` (§3): the
+/// operator's and clients' handle on a detached daemon. Written only
+/// AFTER a successful bind — a second daemon refused at
+/// [`bind_socket`] must never overwrite the winner's pid. v1 assumes one
+/// daemon per home: two daemons on different sockets share this one path.
+fn write_pid_file() -> Result<PathBuf, DaemonError> {
+    let path = paths::pid_path();
+    paths::ensure_data_dir().context(SocketParentSnafu {
+        path: paths::data_dir(),
+    })?;
+    std::fs::write(&path, format!("{}\n", std::process::id()))
+        .context(PidFileSnafu { path: path.clone() })?;
+    Ok(path)
+}
+
+/// The async half: ensure the socket's parent exists, bind, publish the
+/// pid file, and serve the axum router until `shutdown` resolves (ctrl-c
+/// for now). The socket and pid files are unlinked on the way out —
+/// cleanly or after a serve error — so a graceful exit leaves no corpse
+/// for the next boot to clean.
 pub async fn serve(
     prepared: Prepared,
     shutdown: impl std::future::Future<Output = ()> + Send + 'static,
@@ -131,6 +149,7 @@ pub async fn serve(
     })?;
 
     let listener = bind_socket(&socket)?;
+    let pid_path = write_pid_file()?;
     // State-watch → lifecycle-hub relays: from here on, any state change
     // (the supervisor's summon path, tests' direct sends) flows to
     // /sse/events, and a crash heralds LostDependency to direct
@@ -142,6 +161,7 @@ pub async fn serve(
         .with_graceful_shutdown(shutdown)
         .await;
     let _ = std::fs::remove_file(&socket);
+    let _ = std::fs::remove_file(&pid_path);
     outcome.context(SocketBindSnafu {
         path: socket.clone(),
     })?;

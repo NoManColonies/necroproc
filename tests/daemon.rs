@@ -7,8 +7,12 @@
 //! spawn), unpin latches and cascades, preset swaps respawn the root and
 //! prune abandoned deps, restart revives, a killed dep heralds
 //! `LostDependency` — all through the wire, with poltergeist children on
-//! real PTYs and the §1 no-input guarantee re-proved. The daemon under
-//! test gets its own process group, so the harness can lay it to rest
+//! real PTYs and the §1 no-input guarantee re-proved. Phase 11 brings the
+//! REAL client (`rpc::Client`): JSON round-trips + `ApiError` mapping,
+//! the lifecycle SSE stream parsed into wire events, the connect
+//! ritual's retry window, and auto-summon raising a daemon from nothing
+//! (cleaned up via the pid file it publishes). The daemon under test
+//! gets its own process group, so the harness can lay it to rest
 //! gracefully (SIGINT — children pruned) with a SIGKILL fallback.
 
 use std::io::Read;
@@ -22,7 +26,17 @@ use std::process::Stdio;
 use std::time::Duration;
 use std::time::Instant;
 
+use necroproc::entity::PresetName;
+use necroproc::entity::ProcessName;
+use necroproc::entity::State;
+use necroproc::error::client::ClientError;
+use necroproc::rpc::Client;
+use necroproc::rpc::ConnectOptions;
+use necroproc::rpc::SummonSpec;
+use necroproc::rpc::connect;
+use necroproc::wire::LifecycleEvent;
 use serde_json::Value;
+use tokio_stream::StreamExt;
 
 /// Spawn `necroproc daemon` with a temp config and a scrubbed env, in its
 /// own process group (the harness's graceful SIGINT needs a group
@@ -978,4 +992,240 @@ fn the_write_endpoints_refuse_with_the_frozen_statuses() {
     // The daemon never wobbled.
     let (head, _) = get(&socket, "/health");
     assert!(head.starts_with("HTTP/1.1 200"), "{head}");
+}
+
+// === Phase 11: the rpc client — JSON round-trips, SSE parsing, the
+// === connect ritual (retry/backoff), and auto-summon.
+
+/// Drive the async rpc client from the sync harness bodies: a private
+/// current-thread runtime per call, torn down when the future completes.
+fn block_on<F: std::future::Future>(future: F) -> F::Output {
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .expect("build the test runtime")
+        .block_on(future)
+}
+
+#[test]
+fn the_rpc_client_round_trips_json_and_maps_api_errors() {
+    let dir = std::env::temp_dir().join(format!("necroproc-e2e-rpc-json-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let socket = dir.join("daemon.sock");
+    let config = write_config(&dir, &socket);
+
+    let mut command = spawn_daemon(&config, &[]);
+    let _daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket));
+
+    let client = Client::bind(&socket).expect("bind the client");
+    block_on(client.health()).expect("health answers");
+    let snapshot: Value = block_on(client.get_json("/processes")).expect("snapshot decodes");
+    assert!(
+        snapshot["processes"]
+            .as_array()
+            .expect("processes array")
+            .is_empty(),
+        "the empty grimoire: {snapshot}"
+    );
+
+    // The read surface's only error is 404, carrying the ApiError body.
+    let err = block_on(client.get_json::<Value>("/processes/ghost/output"))
+        .expect_err("ghost is refused");
+    match err {
+        ClientError::Api {
+            status, message, ..
+        } => {
+            assert_eq!(status, 404);
+            assert!(
+                message.contains("ghost"),
+                "the body names the cause: {message}"
+            );
+        }
+        other => panic!("expected Api, got {other:?}"),
+    }
+}
+
+#[test]
+fn the_rpc_client_parses_the_lifecycle_stream_into_wire_events() {
+    let dir = std::env::temp_dir().join(format!("necroproc-e2e-rpc-sse-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let socket = dir.join("daemon.sock");
+    let config = write_forest_config(&dir, &socket);
+
+    let mut command = spawn_daemon(&config, &[]);
+    let _daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket));
+
+    let client = Client::bind(&socket).expect("bind the client");
+    block_on(async {
+        // Subscribe FIRST, then pin: the events that the ritual emits
+        // must flow through the client's parser, decoded into the wire
+        // enum (no exact-order assertions — the lifecycle stream is a
+        // latest-value notification channel, §11; clients resync via
+        // GET /processes).
+        let mut stream = client.sse("/sse/events").await.expect("subscribe");
+        let reply: Value = client
+            .post_json("/pin", &serde_json::json!({"names": ["api"]}))
+            .await
+            .expect("the pin answers");
+        assert_eq!(reply["pinned"][0]["name"], "api", "{reply}");
+
+        let deadline = Instant::now() + Duration::from_secs(8);
+        let (mut saw_pin, mut saw_alive) = (false, false);
+        while Instant::now() < deadline && !(saw_pin && saw_alive) {
+            let event = match tokio::time::timeout(Duration::from_secs(3), stream.next()).await {
+                Ok(Some(Ok(event))) => event,
+                Ok(other) => panic!("the stream ended early: {other:?}"),
+                Err(_elapsed) => continue, // a quiet gap — keep waiting
+            };
+            assert_eq!(
+                event.name,
+                necroproc::wire::sse::LIFECYCLE_EVENT,
+                "every lifecycle frame is named"
+            );
+            let decoded: LifecycleEvent =
+                serde_json::from_str(&event.data).expect("the data decodes to the wire enum");
+            match decoded {
+                LifecycleEvent::Pinned { name, preset } if name == ProcessName::new("api") => {
+                    assert_eq!(preset, PresetName::new("production"));
+                    saw_pin = true;
+                }
+                LifecycleEvent::State { name, state } if name == ProcessName::new("api") => {
+                    assert_eq!(state, State::Alive, "api ends alive");
+                    saw_alive = true;
+                }
+                _ => {}
+            }
+        }
+        assert!(
+            saw_pin && saw_alive,
+            "the pin's events flowed through the client parser (pin: {saw_pin}, alive: {saw_alive})"
+        );
+    });
+
+    wait_for_process(&socket, "api", |p| p["state"] == "alive");
+}
+
+#[test]
+fn the_connect_ritual_waits_out_a_late_daemon_without_a_summon() {
+    let dir = std::env::temp_dir().join(format!("necroproc-e2e-rpc-late-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let socket = dir.join("daemon.sock");
+    let config = write_config(&dir, &socket);
+
+    // The daemon rises late; the ritual must still be probing.
+    let (sender, receiver) = std::sync::mpsc::channel();
+    let late_config = config.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(600));
+        let mut command = spawn_daemon(&late_config, &[]);
+        let _ = sender.send(Daemon::spawn(&mut command));
+    });
+
+    let started = Instant::now();
+    let client = block_on(connect(
+        &socket,
+        &ConnectOptions {
+            window: Duration::from_secs(6),
+            summon: None,
+        },
+    ))
+    .expect("the ritual waits out the late boot");
+    assert!(
+        started.elapsed() >= Duration::from_millis(500),
+        "the retry loop actually waited: {:?}",
+        started.elapsed()
+    );
+    block_on(client.health()).expect("the daemon is alive");
+
+    // Hold the guard to the end so the daemon is laid to rest cleanly.
+    let daemon = receiver.recv().expect("the thread raised the daemon");
+    drop(daemon);
+}
+
+#[test]
+fn the_connect_ritual_gives_up_when_the_window_closes() {
+    let dir = std::env::temp_dir().join(format!("necroproc-e2e-rpc-dead-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let socket = dir.join("daemon.sock");
+
+    // No daemon, no summon: the window closes and the ritual reports
+    // Connect — without ever creating the socket file itself.
+    let err = block_on(connect(
+        &socket,
+        &ConnectOptions {
+            window: Duration::from_millis(300),
+            summon: None,
+        },
+    ))
+    .expect_err("nothing answers");
+    assert!(matches!(err, ClientError::Connect { .. }), "{err:?}");
+    assert!(!socket.exists(), "the ritual never creates the socket");
+}
+
+#[test]
+fn the_connect_ritual_summons_the_daemon_and_the_pid_file_tells_the_tale() {
+    let dir = std::env::temp_dir().join(format!("necroproc-e2e-rpc-summon-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let socket = dir.join("daemon.sock");
+    let config = write_config(&dir, &socket);
+
+    // NOTE: the summoned daemon inherits THIS process's env (re-exec
+    // semantics, §12), so its pid file lands in the real `~/.necroproc`
+    // and its log appends to the real `daemon.log`. If a personal daemon
+    // is running, its pid file is transiently clobbered — dev-machine
+    // hygiene, not a wire contract.
+    let spec = SummonSpec {
+        exe: PathBuf::from(env!("CARGO_BIN_EXE_necroproc")),
+        config: Some(config.clone()),
+        env_files: Vec::new(),
+    };
+    let client = block_on(connect(
+        &socket,
+        &ConnectOptions {
+            window: Duration::from_secs(10),
+            summon: Some(spec),
+        },
+    ))
+    .expect("the summoned daemon answered");
+
+    // The pid file is the operator's handle (§3) — published BEFORE the
+    // first /health answers (bind → pid → serve).
+    let pid_path = necroproc::util::paths::pid_path();
+    let pid: u32 = std::fs::read_to_string(&pid_path)
+        .expect("the pid file exists")
+        .trim()
+        .parse()
+        .expect("the pid file holds a pid");
+    assert!(
+        necroproc::util::signal::pid_alive(pid),
+        "the published pid is live"
+    );
+
+    let snapshot: Value = block_on(client.get_json("/processes")).expect("snapshot");
+    assert!(
+        snapshot["processes"]
+            .as_array()
+            .expect("processes array")
+            .is_empty(),
+        "the empty grimoire over the summoned daemon"
+    );
+
+    // Lay the summoned daemon to rest via the pid file's handle. It is
+    // its own group leader (summon uses process_group(0)), so the signal
+    // lands like the harness's SIGINT. The child is deliberately
+    // unwaited — a zombie of this test process — so liveness polls lie;
+    // the GRACEFUL exit is proven by the corpses being unlinked.
+    necroproc::util::signal::signal_group(pid, libc::SIGINT);
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while Instant::now() < deadline && pid_path.exists() {
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    assert!(!pid_path.exists(), "the pid file was unlinked on exit");
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while Instant::now() < deadline && socket.exists() {
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    assert!(!socket.exists(), "the socket was unlinked on exit");
 }

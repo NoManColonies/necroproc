@@ -12,8 +12,8 @@ default-run = "necroproc"
 [workspace]
 resolver = "3"
 
-# Phase-scoped: only what the current phases touch. reqwest/ratatui & co.
-# join with phases 11–16 (§14 crate list is the full inventory).
+# Phase-scoped: only what the current phases touch. ratatui & co. join
+# with phases 14–16 (§14 crate list is the full inventory).
 [dependencies]
 axum = "0.8"
 base64 = "0.22"
@@ -48,9 +48,16 @@ libc = "0.2"
 # preserve the cause chain (§9). necroproc's own errors stay snafu-only.
 anyhow = "1"
 # rt-multi-thread + net + signal serve the daemon's axum listener; io-util
-# drives the UDS client in tests; macros drives #[tokio::test]. tokio 1.54.1
+# drives the UDS client in tests; macros drives #[tokio::test]; time is
+# the rpc client's per-call timeouts and backoff sleeps. tokio 1.54.1
 # pinned since phase 6 (sync only).
-tokio = { version = "1.54.1", features = ["sync", "rt-multi-thread", "net", "signal", "macros", "io-util"] }
+tokio = { version = "1.54.1", features = ["sync", "rt-multi-thread", "net", "signal", "macros", "io-util", "time"] }
 parking_lot = "0.13.0"
 vt100 = "0.18.1"
 portable-pty = "0.9.0"
+# Client transport (§14, phase 11): UDS via `unix_socket`, SSE via
+# `bytes_stream`. TLS/json/charset machinery is dead weight on a socket —
+# bodies are (de)serialized with the workspace's own serde_json.
+reqwest = { version = "0.13", default-features = false, features = ["stream"] }
+# The type `bytes_stream` yields — named by the SSE re-assembly buffer.
+bytes = "1"

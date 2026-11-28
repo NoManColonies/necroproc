@@ -1,3 +1,407 @@
-//! Client transport (§14): reqwest `ClientBuilder::unix_socket` for JSON
-//! calls, manual SSE parsing from `bytes_stream()`, connect retry/backoff
-//! (+ jitter). Filled in phase 11.
+//! Client transport (§14, phase 11): reqwest over the daemon's UDS
+//! (`ClientBuilder::unix_socket` — the request's host is ignored by the
+//! socket connector, so the base URL is a fixed nominal `http://necroproc`),
+//! JSON calls via the workspace's serde types, and manual SSE parsing
+//! ([`sse`]).
+//!
+//! The connect ritual ([`connect`]) is what CLI verbs and the TUI open
+//! with: probe `/health` on a doubling, jittered backoff; if a
+//! [`SummonSpec`] is configured and the first probe finds nothing, raise
+//! the daemon by re-execing the same binary's `daemon` subcommand
+//! detached (§12 — the server then owns `--config`/`--env-file`; clients
+//! never read the YAML themselves). Every transport failure inside the
+//! window is retried — a daemon mid-boot is indistinguishable from an
+//! absent one, and both fix themselves. A daemon that ANSWERS with an
+//! error status is up but sick: no retry fixes that, so it surfaces
+//! immediately as [`ClientError::Api`].
+
+pub mod sse;
+
+use std::os::unix::process::CommandExt;
+use std::path::Path;
+use std::path::PathBuf;
+use std::process::Stdio;
+use std::time::Duration;
+use std::time::Instant;
+use std::time::SystemTime;
+use std::time::UNIX_EPOCH;
+
+use serde::Serialize;
+use serde::de::DeserializeOwned;
+use snafu::IntoError;
+use snafu::prelude::*;
+use sse::SseStream;
+
+use crate::error::client::ApiSnafu;
+use crate::error::client::BuildSnafu;
+use crate::error::client::CallTimeoutSnafu;
+use crate::error::client::ClientError;
+use crate::error::client::ConnectSnafu;
+use crate::error::client::DecodeSnafu;
+use crate::error::client::EncodeSnafu;
+use crate::error::client::ProbeFailure;
+use crate::error::client::RequestSnafu;
+use crate::error::client::SummonSnafu;
+use crate::util::paths;
+use crate::wire::ApiError;
+
+/// The nominal base URL. The UDS connector never looks at the host (no
+/// DNS on a socket path), so any authority would do; a fixed name keeps
+/// error messages honest about what was actually contacted.
+const BASE: &str = "http://necroproc";
+
+/// How long [`connect`] keeps probing before giving up. Comfortably over
+/// a cold boot (config load + grimoire build + bind are sub-second in
+/// practice; the E2E suite pins the observed behavior).
+const CONNECT_WINDOW: Duration = Duration::from_secs(10);
+
+/// Per-probe request cap inside the retry loop: a hung daemon must not
+/// wedge the ritual past its window.
+const PROBE_TIMEOUT: Duration = Duration::from_secs(1);
+
+/// Cap on any single JSON call once connected. The worst blocking server
+/// call is a `POST /pin` gating a cold closure (`GATE_TIMEOUT` is 30s, §6)
+/// — the client waits past that with margin instead of guessing per-route.
+const CALL_TIMEOUT: Duration = Duration::from_secs(45);
+
+/// Backoff schedule: doubling from 50ms, capped at 500ms, scaled by
+/// `[0.8, 1.2)` jitter so concurrent clients de-synchronize.
+const BACKOFF_BASE: Duration = Duration::from_millis(50);
+const BACKOFF_CAP: Duration = Duration::from_millis(500);
+
+/// A live connection to the daemon. Cheap to clone (the TUI holds
+/// several streams off one); the socket path rides along for reconnection
+/// and error context.
+#[derive(Clone, Debug)]
+pub struct Client {
+    http: reqwest::Client,
+    socket: PathBuf,
+}
+
+impl Client {
+    /// Bind a client to the daemon's socket — no I/O happens here; the
+    /// first call (or [`connect`]'s probe) does.
+    pub fn bind(socket: &Path) -> Result<Self, ClientError> {
+        let http = reqwest::Client::builder()
+            .unix_socket(socket)
+            .build()
+            .context(BuildSnafu {
+                socket: socket.to_path_buf(),
+            })?;
+        Ok(Self {
+            http,
+            socket: socket.to_path_buf(),
+        })
+    }
+
+    /// The socket this client is bound to.
+    pub fn socket(&self) -> &Path {
+        &self.socket
+    }
+
+    /// `GET /health` — the cheapest liveness probe. The connect ritual
+    /// caps this per attempt; a direct caller rides without a timeout.
+    pub async fn health(&self) -> Result<(), ClientError> {
+        let route = "/health";
+        let response = self
+            .http
+            .get(format!("{BASE}{route}"))
+            .send()
+            .await
+            .context(RequestSnafu {
+                route: route.to_owned(),
+            })?;
+        let status = response.status();
+        let body = response.bytes().await.context(RequestSnafu {
+            route: route.to_owned(),
+        })?;
+        if !status.is_success() {
+            return Err(api_error(route, status, &body));
+        }
+        Ok(())
+    }
+
+    /// `GET` a route and decode its JSON body.
+    pub async fn get_json<T: DeserializeOwned>(&self, route: &str) -> Result<T, ClientError> {
+        let request = self.http.get(format!("{BASE}{route}"));
+        let response = self.send(route, request, CALL_TIMEOUT).await?;
+        self.finish_json(route, response).await
+    }
+
+    /// `POST` a JSON body and decode the JSON reply.
+    pub async fn post_json<B: Serialize, T: DeserializeOwned>(
+        &self,
+        route: &str,
+        body: &B,
+    ) -> Result<T, ClientError> {
+        let payload = serde_json::to_vec(body).context(EncodeSnafu {
+            route: route.to_owned(),
+        })?;
+        let request = self
+            .http
+            .post(format!("{BASE}{route}"))
+            .header(reqwest::header::CONTENT_TYPE, "application/json")
+            .body(payload);
+        let response = self.send(route, request, CALL_TIMEOUT).await?;
+        self.finish_json(route, response).await
+    }
+
+    /// Open an SSE subscription: headers must arrive promptly, then the
+    /// stream stays open for the daemon's lifetime (output streams are
+    /// immune to restarts, §11) until the consumer drops it. Only a
+    /// non-2xx handshake drains the body (error replies are plain JSON);
+    /// a success response flows straight into the parser.
+    pub async fn sse(&self, route: &str) -> Result<SseStream, ClientError> {
+        let request = self.http.get(format!("{BASE}{route}"));
+        let response = self.send(route, request, PROBE_TIMEOUT).await?;
+        let status = response.status();
+        if !status.is_success() {
+            let body = response.bytes().await.context(RequestSnafu {
+                route: route.to_owned(),
+            })?;
+            return Err(api_error(route, status, &body));
+        }
+        Ok(SseStream::new(route.to_owned(), response.bytes_stream()))
+    }
+
+    /// Send a prepared request under a deadline — the transport failure
+    /// and the timeout surface as distinct errors
+    /// ([`ClientError::Request`] / [`ClientError::CallTimeout`]).
+    async fn send(
+        &self,
+        route: &str,
+        request: reqwest::RequestBuilder,
+        limit: Duration,
+    ) -> Result<reqwest::Response, ClientError> {
+        match tokio::time::timeout(limit, request.send()).await {
+            Ok(sent) => sent.context(RequestSnafu {
+                route: route.to_owned(),
+            }),
+            Err(_elapsed) => Err(CallTimeoutSnafu {
+                route: route.to_owned(),
+                limit_secs: limit.as_secs(),
+            }
+            .build()),
+        }
+    }
+
+    /// The shared tail of every JSON call: refuse non-2xx with the
+    /// `ApiError` body's message, else decode the payload.
+    async fn finish_json<T: DeserializeOwned>(
+        &self,
+        route: &str,
+        response: reqwest::Response,
+    ) -> Result<T, ClientError> {
+        let status = response.status();
+        let body = response.bytes().await.context(RequestSnafu {
+            route: route.to_owned(),
+        })?;
+        if !status.is_success() {
+            return Err(api_error(route, status, &body));
+        }
+        serde_json::from_slice(&body).context(DecodeSnafu {
+            route: route.to_owned(),
+        })
+    }
+}
+
+/// The [`ClientError::Api`] for a non-2xx reply: the frozen `ApiError
+/// { error }` body (§11) carries the message; a body that does not parse
+/// degrades to its raw text.
+fn api_error(route: &str, status: reqwest::StatusCode, body: &[u8]) -> ClientError {
+    let message = serde_json::from_slice::<ApiError>(body)
+        .map(|api| api.error)
+        .unwrap_or_else(|_| String::from_utf8_lossy(body).into_owned());
+    ApiSnafu {
+        status: status.as_u16(),
+        route: route.to_owned(),
+        message,
+    }
+    .build()
+}
+
+/// The connect ritual's configuration.
+pub struct ConnectOptions {
+    /// Total probing window ([`CONNECT_WINDOW`] by default).
+    pub window: Duration,
+    /// Raise the daemon on the first failed probe ([`SummonSpec`]).
+    pub summon: Option<SummonSpec>,
+}
+
+impl Default for ConnectOptions {
+    fn default() -> Self {
+        Self {
+            window: CONNECT_WINDOW,
+            summon: None,
+        }
+    }
+}
+
+/// How to raise a fresh daemon: the binary to re-exec (the CLI passes its
+/// own `current_exe`; the E2E suite passes the built binary), plus the
+/// server-owning flags that only matter at summon time (§12).
+#[derive(Clone, Debug)]
+pub struct SummonSpec {
+    pub exe: PathBuf,
+    pub config: Option<PathBuf>,
+    pub env_files: Vec<PathBuf>,
+}
+
+/// Probe `/health`: success, an answered-but-sick daemon (surfaced as
+/// [`ClientError::Api`] — never retried), or a retryable transport
+/// failure.
+async fn probe(client: &Client) -> Result<Result<(), ClientError>, ProbeFailure> {
+    let attempt = async {
+        let response = client.http.get(format!("{BASE}/health")).send().await?;
+        let status = response.status();
+        let body = response.bytes().await?;
+        Ok((status, body)) as reqwest::Result<(reqwest::StatusCode, bytes::Bytes)>
+    };
+    match tokio::time::timeout(PROBE_TIMEOUT, attempt).await {
+        // The per-probe cap firing is just another "not yet".
+        Err(_elapsed) => Err(ProbeFailure::Timeout),
+        Ok(Err(err)) => Err(ProbeFailure::Transport { source: err }),
+        Ok(Ok((status, body))) => Ok(if status.is_success() {
+            Ok(())
+        } else {
+            Err(api_error("/health", status, &body))
+        }),
+    }
+}
+
+/// Open a connection, retrying on the backoff schedule until the daemon
+/// answers or the window closes. With a [`SummonSpec`], the first failed
+/// probe raises the daemon (detached — it outlives this process) and the
+/// loop keeps probing while it boots.
+pub async fn connect(socket: &Path, options: &ConnectOptions) -> Result<Client, ClientError> {
+    let client = Client::bind(socket)?;
+    let deadline = Instant::now() + options.window;
+    let mut summoned = false;
+    let mut attempt = 0u32;
+    loop {
+        match probe(&client).await {
+            Ok(Ok(())) => return Ok(client),
+            // Up but sick — no retry fixes a 500.
+            Ok(Err(sick)) => return Err(sick),
+            Err(retryable) => {
+                // Give up BEFORE summoning: no work is spawned once the
+                // window has closed.
+                if Instant::now() >= deadline {
+                    return Err(ConnectSnafu {
+                        socket: socket.to_path_buf(),
+                        window_secs: options.window.as_secs(),
+                    }
+                    .into_error(retryable));
+                }
+                if let (false, Some(spec)) = (summoned, options.summon.as_ref()) {
+                    summoned = true;
+                    summon(spec)?;
+                }
+                tokio::time::sleep(backoff(attempt, entropy())).await;
+                attempt += 1;
+            }
+        }
+    }
+}
+
+/// Raise the daemon detached: re-exec `exe daemon` with stdout/stderr
+/// appended to `~/.necroproc/daemon.log` (the compact format suits a
+/// file), stdin closed, own process group (a ctrl-c on the caller's
+/// terminal must not reach it). The child is intentionally never waited —
+/// it is the daemon's whole life now; init reaps it. Two clients racing a
+/// summon are harmless: the loser's boot refuses at the bind
+/// ([`crate::error::daemon::DaemonError::AlreadyRunning`]) and exits,
+/// while both clients connect to the winner.
+///
+/// Returns the spawned pid — the caller's only handle on the new daemon
+/// until it writes its pid file.
+pub fn summon(spec: &SummonSpec) -> Result<u32, ClientError> {
+    paths::ensure_data_dir().context(SummonSnafu)?;
+    let log = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(paths::log_path())
+        .context(SummonSnafu)?;
+
+    let mut command = std::process::Command::new(&spec.exe);
+    command.arg("daemon").arg("--log-format").arg("compact");
+    if let Some(config) = &spec.config {
+        command.arg("--config").arg(config);
+    }
+    for env_file in &spec.env_files {
+        command.arg("--env-file").arg(env_file);
+    }
+    command
+        .stdin(Stdio::null())
+        .stdout(log.try_clone().context(SummonSnafu)?)
+        .stderr(log)
+        .process_group(0);
+    let child = command.spawn().context(SummonSnafu)?;
+    Ok(child.id())
+}
+
+/// The delay before retry `attempt` (0-based): exponential from
+/// [`BACKOFF_BASE`], capped at [`BACKOFF_CAP`], scaled by `entropy`-derived
+/// jitter in `[0.8, 1.2)`. Pure in `(attempt, entropy)` so tests pin the
+/// schedule; the runtime feeds wall-clock nanos.
+fn backoff(attempt: u32, entropy: u64) -> Duration {
+    let exp = attempt.min(16);
+    let base = BACKOFF_BASE.saturating_mul(1u32 << exp).min(BACKOFF_CAP);
+    // xorshift for a cheap, dependency-free jitter source; the `| 1`
+    // keeps the all-zero state from collapsing the sequence.
+    let mut state = entropy | 1;
+    state ^= state << 13;
+    state ^= state >> 7;
+    state ^= state << 17;
+    let jitter = 0.8 + (state % 400) as f64 / 1000.0;
+    Duration::from_secs_f64(base.as_secs_f64() * jitter)
+}
+
+/// Jitter entropy: wall-clock sub-second nanos — plenty for
+/// de-synchronizing concurrent clients.
+fn entropy() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|now| now.subsec_nanos() as u64)
+        .unwrap_or(0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::backoff;
+    use std::time::Duration;
+
+    #[test]
+    fn the_schedule_grows_and_caps_with_jitter_inside_bounds() {
+        let base = Duration::from_millis(50);
+        let cap = Duration::from_millis(500);
+        let mut previous = Duration::ZERO;
+        for attempt in 0..12u32 {
+            let delay = backoff(attempt, 0xC0FFEE);
+            let unjittered = base.saturating_mul(1u32 << attempt.min(16)).min(cap);
+            assert!(delay >= unjittered.mul_f64(0.8), "{attempt}: {delay:?}");
+            assert!(delay < unjittered.mul_f64(1.2), "{attempt}: {delay:?}");
+            // Monotone while the cap's jitter band is not yet reached.
+            if previous < cap.mul_f64(0.8) {
+                assert!(
+                    delay > previous,
+                    "{attempt}: {delay:?} not past {previous:?}"
+                );
+            }
+            previous = delay;
+        }
+        // Deep attempts sit in the cap's jitter band forever.
+        for attempt in [20u32, 30, 31] {
+            let delay = backoff(attempt, 7);
+            assert!(delay >= cap.mul_f64(0.8) && delay < cap.mul_f64(1.2));
+        }
+    }
+
+    #[test]
+    fn entropy_zero_still_jitters_the_xorshift_way() {
+        // The all-zero state is degenerate for xorshift; the `| 1` seed
+        // guard must keep the sequence alive.
+        assert_ne!(backoff(0, 0), Duration::ZERO);
+        assert_ne!(backoff(0, 0), backoff(1, 0));
+    }
+}
