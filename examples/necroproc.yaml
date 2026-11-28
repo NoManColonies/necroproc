@@ -1,5 +1,16 @@
-# The §10 example grimoire — parse it with:
+# The §10 example grimoire, aimed at OUR OWN test spirit (§14 `poltergeist`)
+# so every process actually spawns on a dev box — no postgres/node required.
+#
+#   cargo build                               # the spirit must exist
 #   cargo run -- daemon --config examples/necroproc.yaml
+#
+# (The phase-4 daemon stub only validates + prints; real raising starts with
+# the supervisor, phase 9+, at which point this file is the manual-poke target
+# for pin cascades, Crashed, the kill ladder, and env layering.)
+#
+# Spawn convention: portable-pty resolves a `./`-prefixed cmd against the
+# CHILD's cwd, so every process anchors `cwd: ..` (the repo root, resolved
+# vs this file's dir at load) and invokes `./target/debug/poltergeist`.
 # yaml-language-server: $schema=../necroproc.schema.json
 server:
   socket: ~/.necroproc/daemon.sock
@@ -8,31 +19,96 @@ server:
   scrollback: 1000
 
 processes:
-  # From §6's example — api depends on it (§10's excerpt omits the declaration).
+  # Steady dependency: streams forever, never dies — pin `api` and watch it
+  # auto-raise this through the gate.
   - name: postgres
-    cmd: postgres
-    args: [-D, /data/pg]
+    cmd: ./target/debug/poltergeist
+    cwd: ..
+    args: [--stdout-text, "wal flush ok", --stdout-every, "2000"]
 
   # Shorthand: no explicit presets => implicit "default" preset.
+  # `--print-env` proves the env layering (COMMON_THREADS/LOG_STYLE from the
+  # file, REDIS_ARGS hardcoded wins); `--read-stdin` must hit instant EOF
+  # (/dev/null wiring).
   - name: redis
-    cmd: redis-server
+    cmd: ./target/debug/poltergeist
+    cwd: ..
+    args:
+      - --print-env
+      - --read-stdin
+      - --stdout-text
+      - "PING ok"
+      - --stdout-every
+      - "3000"
     env_file: ./common.env            # process-level file
     env: { REDIS_ARGS: "--save 60 1000" }   # process-level hardcoded
 
+  # The star of the show: two streams, color through the PTY, preset swap.
+  # `production` is chatty + colored; `debug` prints ITS env layers instead —
+  # pin with `--preset debug` to compare against redis's printout.
   - name: api
     default_pin_preset: production     # either default omitted ⇒ first preset in list
     default_dep_preset: debug
     env_file: ./api.env               # process-level file
     presets:
       - name: production
-        cmd: node
-        args: [server.js]
-        cwd: ./apps/api
+        cmd: ./target/debug/poltergeist
+        cwd: ..
+        args:
+          - --color
+          - --stdout-text
+          - "GET /v1/wraiths 200"
+          - --stdout-every
+          - "900"
+          - --stderr-text
+          - "slow query: 2400ms"
+          - --stderr-every
+          - "2700"
         env_file: ./apps/api/prod.env   # preset-level file
         env: { PORT: "6666" }           # preset-level hardcoded — wins over all below
         depends_on: [postgres, redis]
         stop_timeout: 5
       - name: debug
-        cmd: node
-        args: [server.js, --verbose]
+        cmd: ./target/debug/poltergeist
+        cwd: ..
+        args:
+          - --print-env
+          - --stdout-text
+          - "DEBUG hit"
+          - --stdout-every
+          - "500"
         depends_on: [postgres, redis]
+
+  # Dies on its own after 30s with code 1 → `Crashed(Exited(Some(1)))`; the
+  # first Crashed corpse to practice `restart` on.
+  - name: crasher
+    cmd: ./target/debug/poltergeist
+    cwd: ..
+    args:
+      - --stdout-text
+      - "feeling faint"
+      - --stdout-every
+      - "1000"
+      - --crash-after
+      - "30"
+
+  # Reports SIGTERM receipts but ignores them — only SIGKILL completes the
+  # kill, making the SIGTERM → grace → SIGKILL ladder visible in `dump`.
+  - name: haunted
+    cmd: ./target/debug/poltergeist
+    cwd: ..
+    args:
+      - --stdout-text
+      - "you cannot banish me"
+      - --stdout-every
+      - "3000"
+      - --ignore-term
+
+  # Exits CLEANLY (code 0) after 45s — in v1 any exit is `Crashed`, so this
+  # shows the difference between `Exited(Some(0))` and a signal-style death.
+  - name: leaver
+    cmd: ./target/debug/poltergeist
+    cwd: ..
+    args:
+      - --exit-after
+      - "45"
