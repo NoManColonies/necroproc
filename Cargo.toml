@@ -1,0 +1,24 @@
+[package]
+name = "necroproc"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+description = "Necromantic process manager — raise, pin, and banish processes from one grimoire."
+publish = false
+
+# Single crate, no workspace; edition 2024 already implies resolver v3,
+# spelled out here so the root is also an explicit workspace boundary.
+[workspace]
+resolver = "3"
+
+# Phase-scoped: only what the current phases touch. axum/reqwest/portable-pty/
+# vt100 & co. join with phases 7–11 (§14 crate list is the full inventory).
+[dependencies]
+clap = { version = "4.5", features = ["derive"] }
+dirs = "6"
+tracing = "0.1"
+tracing-appender = "0.2"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+# jemalloc for the daemon bin (main.rs) — long-lived + bursty allocations
+# (§14). poltergeist keeps the system allocator.
+tikv-jemallocator = "0.6"

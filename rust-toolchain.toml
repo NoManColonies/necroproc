@@ -1,0 +1,3 @@
+# Pinned per §14; rustup fetches it on first cargo command.
+[toolchain]
+channel = "1.100"

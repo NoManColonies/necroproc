@@ -1,0 +1,4 @@
+# `imports_granularity` is nightly-only: stable `cargo fmt` warns and skips it.
+# Canonical formatting: `cargo +nightly fmt` (per-item imports, §14).
+unstable_features = true
+imports_granularity = "Item"
