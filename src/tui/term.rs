@@ -106,7 +106,7 @@ impl<'a> ScreenTrait for PaneScreen<'a> {
 }
 
 /// The pane's first visible-grid row — the anchor law in ONE place,
-/// shared by the renderer ([`PaneScreen`]) and the copy dump (phase
+/// shared by the renderer ([`PaneScreen`]) and the freeze dump (phase
 /// 17), so a pane and its hardcopy can never disagree. `cell()`
 /// speaks scrolled coordinates, so this is the window's seat on the
 /// (possibly scrolled) grid: live, it rides the cursor — bottom on the

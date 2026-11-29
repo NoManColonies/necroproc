@@ -1,4 +1,4 @@
-//! The copy mode (§13, phase 17): the window's hardcopy. You cannot
+//! The freeze (§13's copy mode, phase 17): the window's hardcopy. You cannot
 //! select text on the alternate screen, so `c` leaves it — raw mode
 //! off, the main screen back, the mouse handed to the terminal — and
 //! prints THIS page: the chosen process's pane exactly as the pane
@@ -18,8 +18,8 @@
 //! speaks whole visible screens, and the page must speak the
 //! operator's window.
 //!
-//! The key mechanics live in the window loop ([`super`]): every
-//! keypress re-enters the coven (alt screen, raw mode, mouse), and SSE
+//! The key mechanics live in the window loop ([`super`]): `z` enters,
+//! every keypress re-enters the coven (alt screen, raw mode, mouse), and SSE
 //! consumption never pauses — the parsers keep eating bytes while the
 //! page is out, so the redraw on re-entry is current. V1 hardcopies
 //! the pane only; a full-scrollback dump stays backlogged.

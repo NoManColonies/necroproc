@@ -37,7 +37,7 @@ use ratatui::text::Span;
 use tokio_stream::StreamExt;
 use vt100::Parser;
 
-use super::copy;
+use super::freeze;
 use crate::cli::status;
 use crate::entity::ProcessName;
 use crate::entity::State;
@@ -157,7 +157,7 @@ impl Monitor {
         }
     }
 
-    /// The copy-mode page (phase 17): the chosen process's pane,
+    /// The freeze page (phase 17): the chosen process's pane,
     /// windowed by the same anchor law the renderer uses
     /// ([`super::term::window_start`]), framed and hinted.
     /// `body_rows` × `body_cols` is the caller's truth — the window
@@ -165,13 +165,13 @@ impl Monitor {
     /// so the hardcopy is exactly the window the operator was looking
     /// at. The parser lock is held only for the render; SSE keeps
     /// feeding (and the parsers keep changing) while the page is on
-    /// the real screen. `None` with an empty catalog — `c` is unmapped
-    /// when there is nothing to dump.
-    pub fn copy_page(&self, body_rows: u16, body_cols: u16) -> Option<String> {
+    /// the real screen. `None` with an empty catalog — `z` is unmapped
+    /// when there is nothing to freeze.
+    pub fn freeze_page(&self, body_rows: u16, body_cols: u16) -> Option<String> {
         let parser = self.chosen_screen()?;
         let summary = self.chosen_summary()?;
         let guard = parser.lock();
-        Some(copy::page(&guard, summary, body_rows, body_cols))
+        Some(freeze::page(&guard, summary, body_rows, body_cols))
     }
 
     /// Re-read `/processes`: the state strip's truth. Rides every

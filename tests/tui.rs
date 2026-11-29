@@ -114,7 +114,7 @@ fn spawn_tui(dir: &Path, extra_args: &[&str], env_overrides: &[(&str, &str)]) ->
 /// ratatui's diff emits cursor jumps between words, so prose assertions
 /// must read the rendered cells, never the byte stream. There used to
 /// be a cut before the closing `?1049l` here, back when that byte run
-/// only ever meant `q` — copy mode (17) makes the alternate screen a
+/// only ever meant `q` — the freeze (17) makes the alternate screen a
 /// switchable state (`c` out, any key back), so the decode shows
 /// whatever screen is CURRENT: the panes, the page, the panes again.
 /// A window that actually exited paints the empty main screen, and the
@@ -136,7 +136,7 @@ fn screen_text(captured: &Arc<Mutex<Vec<u8>>>) -> String {
 /// window has exited (`q` restore and all): the capture cut before the
 /// final `?1049l` — the restore only ever means the exit, so cutting it
 /// leaves the pane the operator last saw instead of the shell's empty
-/// main screen. Mid-run decodes (the copy page lives here now) must use
+/// main screen. Mid-run decodes (the freeze page lives here now) must use
 /// [`screen_text`], the current screen.
 fn screen_text_before_exit(captured: &Arc<Mutex<Vec<u8>>>) -> String {
     let guard = captured
@@ -1190,7 +1190,7 @@ fn a_reopened_window_replays_the_history_row_aligned() {
     std::fs::remove_dir_all(&dir).expect("clean the temp dir");
 }
 
-/// Phase 17, copy mode: `c` leaves the coven — alternate screen,
+/// Phase 17, the freeze: `z` leaves the coven — alternate screen,
 /// raw mode, mouse capture all handed back — and hardcopies the chosen
 /// process's pane onto the real screen, framed by the separator and
 /// closed with the re-entry hint. The proof has two halves: the page
@@ -1201,8 +1201,8 @@ fn a_reopened_window_replays_the_history_row_aligned() {
 /// screen) redraws the CURRENT tail, not the empty pane that was
 /// dumped.
 #[test]
-fn the_copy_page_hardcopies_the_pane_and_any_key_reenters() {
-    let dir = temp_dir("copy");
+fn the_freeze_hardcopies_the_pane_and_any_key_reenters() {
+    let dir = temp_dir("freeze");
     let socket = dir.join("daemon.sock");
     let config = write_config(&dir, &socket);
     extend_with_monk(&config, &socket);
@@ -1229,7 +1229,7 @@ fn the_copy_page_hardcopies_the_pane_and_any_key_reenters() {
     // it, and the alternate screen's chrome is GONE (the decoded main
     // screen holds the page, not the window).
     let mut writer = master.take_writer().expect("take the pty writer");
-    writer.write_all(b"c").expect("type c into the window");
+    writer.write_all(b"z").expect("type z into the window");
     wait_until(
         &captured,
         &[
@@ -1273,7 +1273,7 @@ fn the_copy_page_hardcopies_the_pane_and_any_key_reenters() {
     writer
         .write_all(b"x\n")
         .expect("type a key into the window");
-    wait_until(&captured, &["monk · alive", "c copy", "verse 39"]);
+    wait_until(&captured, &["monk · alive", "z freeze", "verse 39"]);
     assert!(
         !screen_text(&captured).contains("press any key"),
         "the page is gone: {:?}",
@@ -1298,8 +1298,8 @@ fn the_copy_page_hardcopies_the_pane_and_any_key_reenters() {
 /// page hardcopies the same anchor law the renderer draws, never the
 /// newest rows behind the operator's back.
 #[test]
-fn the_copy_page_hardcopies_the_scrolled_seat() {
-    let dir = temp_dir("copyseat");
+fn the_freeze_hardcopies_the_scrolled_seat() {
+    let dir = temp_dir("freezeseat");
     let socket = dir.join("daemon.sock");
     let config = write_config(&dir, &socket);
     extend_with_monk(&config, &socket);
@@ -1340,7 +1340,7 @@ fn the_copy_page_hardcopies_the_scrolled_seat() {
 
     // The live dump: the seat is the tail, and the tail is what lands
     // on the real screen.
-    writer.write_all(b"c").expect("type c into the window");
+    writer.write_all(b"z").expect("type z into the window");
     wait_until(&captured, &["scrollback 0/1000"]);
     let live_page = screen_text(&captured);
     assert!(
@@ -1357,13 +1357,13 @@ fn the_copy_page_hardcopies_the_scrolled_seat() {
     writer
         .write_all(b"x\n")
         .expect("type a key into the window");
-    wait_until(&captured, &["monk · alive", "c copy"]);
+    wait_until(&captured, &["monk · alive", "z freeze"]);
     wheel(&mut writer, 1, true);
     wait_until(&captured, &["verse 14"]);
 
     // The scrolled dump: the seat names itself, and the seat is what
     // lands — the live tail stayed below, out of the page.
-    writer.write_all(b"c").expect("type c into the window");
+    writer.write_all(b"z").expect("type z into the window");
     wait_until(&captured, &["scrollback 3/1000", "verse 14"]);
     let scrolled_page = screen_text(&captured);
     assert!(
@@ -1379,7 +1379,7 @@ fn the_copy_page_hardcopies_the_scrolled_seat() {
     writer
         .write_all(b"x\n")
         .expect("type a key into the window");
-    wait_until(&captured, &["monk · alive", "c copy"]);
+    wait_until(&captured, &["monk · alive", "z freeze"]);
 
     writer.write_all(b"q").expect("type q into the window");
     wait_for_exit(&mut child, &captured);

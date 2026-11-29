@@ -4,7 +4,7 @@
 //! alternate screen so a failed ritual fails on the ordinary terminal),
 //! the read-only monitor (16 — one chosen process's screen and live
 //! state, subscriptions fanned out to every process at startup), and
-//! copy mode (17 — `c` leaves the alternate screen and hardcopies the
+//! the freeze (17 — `z` freezes the view onto a hardcopy page of the
 //! pane, any key re-enters). Next: controls (18–20), and styling (21).
 //!
 //! Screen law (§13): everything happens on the **alternate screen**
@@ -79,7 +79,7 @@ use crate::util::logging::LogLine;
 use crate::util::logging::RingTee;
 use tokio::sync::watch;
 
-mod copy;
+mod freeze;
 mod monitor;
 mod term;
 
@@ -228,11 +228,11 @@ async fn window(
         action: "draw the first frame",
     })?;
     let mut beat_at = beat_deadline(&monitor.summaries);
-    // Copy mode (phase 17): true while the §13 hardcopy is on the
-    // real screen. The loop keeps consuming every trigger — SSE bytes,
-    // ring lines, the beat, lifecycle transitions — but paints
+    // The freeze (phase 17): true while the §13 hardcopy page is on
+    // the real screen. The loop keeps consuming every trigger — SSE
+    // bytes, ring lines, the beat, lifecycle transitions — but paints
     // nothing; the panes live on the alt screen we have left.
-    let mut copying = false;
+    let mut frozen = false;
 
     loop {
         // Rebuilt each pass armed with the SAME absolute deadline, so
@@ -259,7 +259,7 @@ async fn window(
                     // than spin on an exhausted stream.
                     None => break,
                     Some(Event::Key(key)) if key.kind == KeyEventKind::Press => {
-                        // While the copy page is out, EVERY keypress
+                        // While the freeze page is out, EVERY keypress
                         // re-enters the coven — including `q`, whose
                         // quit meaning resumes only once the panes
                         // are back. (The page lives on the cooked
@@ -267,7 +267,7 @@ async fn window(
                         // input: crossterm speaks in whole lines
                         // there, and the re-entering keypress rides
                         // an Enter.)
-                        if copying {
+                        if frozen {
                             enable_raw_mode().context(tui::IoSnafu {
                                 action: "re-enter raw mode",
                             })?;
@@ -292,9 +292,9 @@ async fn window(
                             // a raw pty.
                             terminal = Terminal::new(CrosstermBackend::new(std::io::stdout()))
                                 .context(tui::IoSnafu {
-                                    action: "repaint after the copy page",
+                                    action: "repaint after the freeze page",
                                 })?;
-                            copying = false;
+                            frozen = false;
                         } else {
                             match key.code {
                                 crossterm::event::KeyCode::Char('q') => break,
@@ -305,8 +305,9 @@ async fn window(
                                 {
                                     break
                                 }
-                                // Copy mode (phase 17): the §13
-                                // hardcopy. The pane's size at THIS
+                                // The freeze (phase 17): §13's copy
+                                // mode under its operator's name —
+                                // the hardcopy. The pane's size at THIS
                                 // instant is the layout minus its
                                 // chrome; the page frames exactly
                                 // the window the operator was
@@ -316,12 +317,12 @@ async fn window(
                                 // raw mode off, main screen, the
                                 // mouse handed back — and only the
                                 // painting pauses (the gate below).
-                                crossterm::event::KeyCode::Char('c') => {
+                                crossterm::event::KeyCode::Char('z') => {
                                     let (cols, rows) = size().unwrap_or((0, 0));
                                     let body_rows = rows.saturating_sub(CHROME_ROWS);
-                                    if let Some(page) = monitor.copy_page(body_rows, cols) {
+                                    if let Some(page) = monitor.freeze_page(body_rows, cols) {
                                         disable_raw_mode().context(tui::IoSnafu {
-                                            action: "leave raw mode for the copy page",
+                                            action: "leave raw mode for the freeze page",
                                         })?;
                                         execute!(
                                             std::io::stdout(),
@@ -330,14 +331,14 @@ async fn window(
                                             Show
                                         )
                                         .context(tui::IoSnafu {
-                                            action: "leave the alternate screen for the copy page",
+                                            action: "leave the alternate screen for the freeze page",
                                         })?;
                                         print!("{page}");
                                         std::io::Write::flush(&mut std::io::stdout())
                                             .context(tui::IoSnafu {
-                                                action: "print the copy page",
+                                                action: "print the freeze page",
                                             })?;
-                                        copying = true;
+                                        frozen = true;
                                     }
                                 }
                                 _ => {}
@@ -406,9 +407,9 @@ async fn window(
                 }
             }
         }
-        // While the copy page is out, the world keeps spinning but
+        // While the freeze page is out, the world keeps spinning but
         // the painting pauses — there is no alt screen to paint on.
-        if !copying {
+        if !frozen {
             draw(&mut terminal, tee, &monitor).context(tui::IoSnafu {
                 action: "draw the panes",
             })?;
@@ -560,8 +561,8 @@ fn draw(
             // The monitor pane: the strip rides the top border, the
             // child's screen fills the body (bottom-anchored window —
             // `term::PaneScreen`). Top/bottom borders ONLY (§13): no
-            // side junk on rendered output, which copy mode (17) will
-            // dump verbatim.
+            // side junk on rendered output, which the freeze (17)
+            // hardcopies verbatim.
             let block = Block::default()
                 .borders(Borders::TOP | Borders::BOTTOM)
                 .title(monitor.title());
@@ -588,7 +589,7 @@ fn draw(
 
             // The footer: the window's mapped controls, one row.
             frame.render_widget(
-                Paragraph::new(Line::from(" q quit · c copy · wheel scroll ")),
+                Paragraph::new(Line::from(" q quit · z freeze · wheel scroll ")),
                 footer_area,
             );
         })
