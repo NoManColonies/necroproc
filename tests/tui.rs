@@ -723,14 +723,16 @@ fn the_monitor_names_the_chosen_process_and_follows_it_alive() {
 
 /// 21.3's remap, the picker: `space` opens the preset picker and its
 /// second press closes it (the modal law), the footer advertises the
-/// remapped map and never a retired key (`S pin`/`u unpin` are gone),
-/// and `p` — the pin/unpin verb now — is SWALLOWED while the modal is
-/// up: it neither closes the picker nor leaks a pin. The swallow rides
-/// a composite proof: after the swallowed `p`, the next `space` must
-/// CLOSE and the one after that must RE-OPEN — so the reopen gate
-/// below only passes if `p` left the modal exactly as it found it. A
-/// `p` that still closed (the old toggle wiring) or one that pinned
-/// through starves it, and a leaked pin fails the absence.
+/// adaptive map — the idle process's verbs only: `p pin` names the
+/// toggle's current action and `r restart` hides (the daemon would 409
+/// a never-summoned process) — never a retired key (`S pin`/`u unpin`
+/// are gone), and `p` — the pin/unpin verb now — is SWALLOWED while the
+/// modal is up: it neither closes the picker nor leaks a pin. The
+/// swallow rides a composite proof: after the swallowed `p`, the next
+/// `space` must CLOSE and the one after that must RE-OPEN — so the
+/// reopen gate below only passes if `p` left the modal exactly as it
+/// found it. A `p` that still closed (the old toggle wiring) or one
+/// that pinned through starves it, and a leaked pin fails the absence.
 #[test]
 fn the_space_key_toggles_the_preset_picker_and_p_waits_behind_it() {
     let dir = temp_dir("space-toggle");
@@ -749,13 +751,15 @@ fn the_space_key_toggles_the_preset_picker_and_p_waits_behind_it() {
     } = spawn_tui(&dir, &[], &[]);
 
     // Startup: the chosen strip idle — and the footer speaking the
-    // remapped map: `space` for the picker, `p` for the pin, and no
-    // retired key advertised anywhere.
+    // adaptive map: the idle process's verbs only, `p pin` naming the
+    // toggle's current action, `r restart` hidden (the daemon would
+    // refuse it), and no retired key advertised anywhere.
     wait_until(&captured, &["api · idle", "q quit"]);
     let screen = screen_text(&captured);
-    assert!(
-        screen.contains("space presets · p pin/unpin"),
-        "the footer advertises the remap: {screen:?}"
+    let footer = screen.lines().last().unwrap_or_default().trim().to_owned();
+    assert_eq!(
+        footer, "q quit · tab procs · space presets · p pin · z freeze",
+        "the idle footer offers the pin and hides the restart: {footer:?}"
     );
     assert!(
         !screen.contains("S pin") && !screen.contains("u unpin"),
@@ -800,9 +804,13 @@ fn the_space_key_toggles_the_preset_picker_and_p_waits_behind_it() {
 /// child rides the subscription that predates it), pinned unpins (the
 /// pin-ref releases, the daemon's stop lands, the strip reads
 /// `stopped` and the §4-family death banner rides the pane). The
-/// retired keys stay dead at BOTH states: `S` never pins an unpinned
-/// process, `u` never unpins — pinned or unpinned — and never speaks
-/// the old refusal note.
+/// footer rides the daemon through BOTH transitions (21.4): the idle
+/// unpinned line offers `p pin` and hides `r restart`, the pinned
+/// alive line names `p unpin` and offers the restart, and the stopped
+/// line is back to `p pin` — the verb would refuse a process whose
+/// handle went with its pin. The retired keys stay dead at BOTH
+/// states: `S` never pins an unpinned process, `u` never unpins —
+/// pinned or unpinned — and never speaks the old refusal note.
 #[test]
 fn the_p_key_toggles_the_pin_state_adaptively_and_the_retired_keys_stay_dead() {
     let dir = temp_dir("pin-toggle");
@@ -839,18 +847,33 @@ fn the_p_key_toggles_the_pin_state_adaptively_and_the_retired_keys_stay_dead() {
 
     // `u` on the unpinned process: dead — and quiet about it. The old
     // wiring refused into a footer note that REPLACED the controls
-    // line; the controls line still standing is the proof.
+    // line; the adaptive controls line standing intact is the proof.
     writer.write_all(b"u").expect("type the retired u");
     std::thread::sleep(Duration::from_millis(500));
     let screen = screen_text(&captured);
+    let footer = screen.lines().last().unwrap_or_default().trim().to_owned();
+    assert_eq!(
+        footer, "q quit · tab procs · space presets · p pin · z freeze",
+        "the retired `u` never refused nor unpinned — controls standing: {footer:?}"
+    );
     assert!(
-        screen.contains("space presets · p pin/unpin") && screen.contains("api · idle"),
-        "the retired `u` never refused nor unpinned: {screen:?}"
+        screen.contains("api · idle"),
+        "the strip still idles: {screen:?}"
     );
 
     // `p` on the unpinned process: the pin leg, through the daemon.
     writer.write_all(b"p").expect("type p into the window");
     wait_until(&captured, &["api · alive", "· preset default", "api-ready"]);
+
+    // The footer follows the daemon: pinned names `p unpin`, and the
+    // live process's restart hint lands with the pin (the verb works
+    // on the alive process it just summoned).
+    let screen = screen_text(&captured);
+    let footer = screen.lines().last().unwrap_or_default().trim().to_owned();
+    assert_eq!(
+        footer, "q quit · tab procs · space presets · p unpin · r restart · z freeze",
+        "the pinned alive footer offers the unpin and the restart: {footer:?}"
+    );
 
     // `u` on the PINNED process: dead. The uptime's one-second beat
     // gates real frames — `up 5s` leaves the wired-`u` window (the
@@ -879,6 +902,15 @@ fn the_p_key_toggles_the_pin_state_adaptively_and_the_retired_keys_stay_dead() {
     assert!(
         !screen.contains("· preset default"),
         "the unpin dropped the strip's preset fact: {screen:?}"
+    );
+
+    // The footer follows the daemon down too: the stopped process's
+    // handle went with its pin, so the restart hint hides again and
+    // the toggle names the pin it would apply now.
+    let footer = screen.lines().last().unwrap_or_default().trim().to_owned();
+    assert_eq!(
+        footer, "q quit · tab procs · space presets · p pin · z freeze",
+        "the stopped footer is back to the pin offer: {footer:?}"
     );
 
     writer.write_all(b"q").expect("type q into the window");

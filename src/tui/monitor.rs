@@ -322,8 +322,9 @@ impl Monitor {
         }
     }
 
-    /// The chosen process's summary, for the strip.
-    fn chosen_summary(&self) -> Option<&ProcessSummary> {
+    /// The chosen process's summary — the strip's and the footer's
+    /// truth (21.4's adaptive hints read it whole: presets, pin, state).
+    pub(super) fn chosen_summary(&self) -> Option<&ProcessSummary> {
         let chosen = self.chosen.as_ref()?;
         self.summaries
             .iter()

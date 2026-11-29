@@ -74,6 +74,7 @@ use crate::cli;
 use crate::cli::glyphs::Glyphs;
 use crate::cli::status;
 use crate::config;
+use crate::entity::State;
 use crate::error::client::ClientError;
 use crate::error::tui;
 use crate::rpc::sse::SseEvent;
@@ -81,6 +82,7 @@ use crate::util::logging;
 use crate::util::logging::DEFAULT_RING_CAPACITY;
 use crate::util::logging::LogLine;
 use crate::util::logging::RingTee;
+use crate::wire::ProcessSummary;
 use tokio::sync::watch;
 
 mod freeze;
@@ -764,6 +766,36 @@ const LOG_PANE_ROWS: u16 = 10;
 const FOOTER_ROWS: u16 = 1;
 pub const CHROME_ROWS: u16 = LOG_PANE_ROWS + FOOTER_ROWS + 2; // + top/bottom borders
 
+/// The keybinding footer (21.4): state-adaptive — §13's law that hints
+/// appear only when the verb can work. The always set is `q quit · tab
+/// procs · z freeze`; `space presets` joins only when the chosen
+/// process has a preset catalog to pick from; `p pin`/`p unpin` names
+/// the toggle's CURRENT action (21.3's state-adaptive verb); and `r
+/// restart` joins only where the daemon's restart gate would take the
+/// call — an `Alive` process bounces, a `Crashed` corpse revives, but
+/// an `Idle` process was never summoned and a `Banished` one lost its
+/// pin's handle, so either way the verb would 409 (`NotSummoned`). The
+/// transitional states (`Summoning`/`Rising`) hide it too — no restart
+/// inside a restart. A refused verb still speaks via the footer note
+/// (§13); this line merely stops advertising what cannot work. Pure —
+/// the draw feeds it the chosen summary, the unit tests pin every
+/// state's exact line. One space of air each side, as the row has
+/// always worn.
+fn footer_line(summary: Option<&ProcessSummary>) -> String {
+    let mut legs = vec!["q quit", "tab procs"];
+    if let Some(summary) = summary {
+        if !summary.presets.is_empty() {
+            legs.push("space presets");
+        }
+        legs.push(if summary.pinned { "p unpin" } else { "p pin" });
+        if matches!(summary.state, State::Alive | State::Crashed(_)) {
+            legs.push("r restart");
+        }
+    }
+    legs.push("z freeze");
+    format!(" {} ", legs.join(" · "))
+}
+
 /// One frame (§13's v1 layout): the monitor pane on top — composed
 /// `-== <information> ==-` rules (21.2), the live-state strip riding
 /// the top one and the scroll state the bottom, the chosen process's
@@ -777,8 +809,11 @@ pub const CHROME_ROWS: u16 = LOG_PANE_ROWS + FOOTER_ROWS + 2; // + top/bottom bo
 /// the humanize-boundary beat, and every wake paints both panes
 /// fresh. The wheel scrolls the pane through the child's history —
 /// the bottom rule naming the position (`live tail` / `history ↑ N`);
-/// `q` quits, `z` freezes, Tab and `p` toggle the modals, `S`/`u` pin
-/// and unpin, `r` restarts.
+/// `q` quits, `z` freezes, Tab toggles the process dropdown, `space`
+/// the preset picker, `p` pins and unpins (the state-adaptive verb),
+/// `r` restarts. The footer itself is state-adaptive (21.4): the
+/// keybinding hints appear only where the verb can work, per
+/// [`footer_line`].
 fn draw(
     terminal: &mut Terminal<CrosstermBackend<Stdout>>,
     tee: &RingTee,
@@ -857,13 +892,11 @@ fn draw(
             // keypress.
             let footer = match note {
                 Some(note) => {
-                    let (text, _) = note
-                        .unicode_truncate(footer_area.width.saturating_sub(2) as usize);
+                    let (text, _) =
+                        note.unicode_truncate(footer_area.width.saturating_sub(2) as usize);
                     Line::styled(text.to_owned(), Style::new().fg(Color::Red))
                 }
-                None => Line::from(
-                    " q quit · tab processes · space presets · p pin/unpin · z freeze · wheel scroll ",
-                ),
+                None => Line::from(footer_line(monitor.chosen_summary())),
             };
             frame.render_widget(Paragraph::new(footer), footer_area);
 
@@ -886,14 +919,20 @@ mod tests {
     use ratatui::style::Style;
 
     use super::WHEEL_STEP;
+    use super::footer_line;
     use super::parse_capacity;
     use super::pick;
     use super::severity_style;
     use super::tail_rows;
     use super::wheel_delta;
     use super::wrap_chunks;
+    use crate::entity::CrashReason;
+    use crate::entity::PresetName;
+    use crate::entity::ProcessName;
+    use crate::entity::State;
     use crate::util::logging::DEFAULT_RING_CAPACITY;
     use crate::util::logging::LogLine;
+    use crate::wire::ProcessSummary;
     use tracing::Level;
 
     fn log(text: &str) -> LogLine {
@@ -901,6 +940,75 @@ mod tests {
             level: Level::INFO,
             text: text.to_owned(),
         }
+    }
+
+    fn summary(name: &str, state: State) -> ProcessSummary {
+        ProcessSummary {
+            name: ProcessName::new(name),
+            state,
+            pid: None,
+            uptime_ms: None,
+            restarts: 0,
+            pinned: false,
+            active_preset: None,
+            default_pin_preset: PresetName::new("default"),
+            default_dep_preset: PresetName::new("default"),
+            presets: vec![PresetName::new("default")],
+            depends_on: Vec::new(),
+            cwd: None,
+        }
+    }
+
+    #[test]
+    fn the_footer_without_a_chosen_process_speaks_only_the_always_set() {
+        assert_eq!(footer_line(None), " q quit · tab procs · z freeze ");
+    }
+
+    #[test]
+    fn the_footer_names_the_toggle_action_and_offers_the_restart_when_it_can_work() {
+        let mut alive = summary("api", State::Alive);
+        assert_eq!(
+            footer_line(Some(&alive)),
+            " q quit · tab procs · space presets · p pin · r restart · z freeze ",
+        );
+        alive.pinned = true;
+        assert_eq!(
+            footer_line(Some(&alive)),
+            " q quit · tab procs · space presets · p unpin · r restart · z freeze ",
+        );
+    }
+
+    #[test]
+    fn the_footer_hides_the_restart_where_the_daemon_would_refuse_it() {
+        for state in [
+            State::Idle,
+            State::Summoning,
+            State::Rising,
+            State::Banished,
+        ] {
+            let quiet = summary("api", state);
+            assert_eq!(
+                footer_line(Some(&quiet)),
+                " q quit · tab procs · space presets · p pin · z freeze ",
+                "no restart hint at {state:?} — the verb would 409"
+            );
+        }
+        let corpse = summary("api", State::Crashed(CrashReason::LostDependency));
+        assert_eq!(
+            footer_line(Some(&corpse)),
+            " q quit · tab procs · space presets · p pin · r restart · z freeze ",
+            "the corpse revive is the restart's own case"
+        );
+    }
+
+    #[test]
+    fn the_footer_hides_the_picker_hint_when_the_catalog_is_empty() {
+        let mut bare = summary("api", State::Idle);
+        bare.presets.clear();
+        assert_eq!(
+            footer_line(Some(&bare)),
+            " q quit · tab procs · p pin · z freeze "
+        );
     }
 
     #[test]
