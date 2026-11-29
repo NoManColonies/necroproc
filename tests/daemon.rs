@@ -132,10 +132,14 @@ fn write_config(dir: &Path, socket: &Path) -> PathBuf {
 }
 
 /// Poll for the socket file with a deadline — boot is fast but not instant.
+/// Wait until the daemon ACCEPTS on the socket. The file's existence is
+/// not the contract — a bound-but-not-yet-listening socket refuses
+/// connections (seen as flaky `ConnectionRefused` under load) — so the
+/// gate is a successful connect, retried to a deadline.
 fn wait_for_socket(path: &Path) -> bool {
     let deadline = Instant::now() + Duration::from_secs(10);
     while Instant::now() < deadline {
-        if path.exists() {
+        if UnixStream::connect(path).is_ok() {
             return true;
         }
         std::thread::sleep(Duration::from_millis(20));

@@ -64,7 +64,14 @@ bytes = "1"
 # `attach` (phase 12): alternate-screen enter/leave around the raw render —
 # the minimal viewer stays input-free (§1: no stdin path, ever), so the
 # events machinery stays off until the TUI (phases 14–21) needs it.
-crossterm = { version = "0.29", default-features = false }
+# `event-stream` joins at 14: the TUI's loop is tokio-select over
+# crossterm's EventStream (futures-core already rides the tree).
+crossterm = { version = "0.29", default-features = false, features = ["event-stream"] }
+# The TUI renderer (phase 14): the logging pane now; the monitor panes at
+# 15–16; styling flourishes at 21. `crossterm_0_29` retargets ratatui's
+# backend onto the crossterm version the tree already carries — one copy,
+# so raw mode and the event state are shared, never duplicated.
+ratatui = { version = "0.30", features = ["crossterm_0_29"] }
 # 13.4 styled chrome: anstyle names the semantic roles (`cli/style.rs`);
 # anstream's AutoStream adapts the chrome writes to the terminal's color
 # conventions (TTY, NO_COLOR, CLICOLOR, TERM=dumb) and strips the codes

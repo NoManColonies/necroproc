@@ -87,10 +87,10 @@ fn target_from(
     }
 }
 
-/// The `server.socket` and `ui.glyphs` fields and nothing else — the
-/// client's entire config readership. Deliberately NOT
-/// `deny_unknown_fields`: a rich, valid config must be peekable without
-/// the client learning its catalog.
+/// The `server.socket`, `ui.glyphs`, and `ui.ring_capacity` fields and
+/// nothing else — the client's entire config readership. Deliberately
+/// NOT `deny_unknown_fields`: a rich, valid config must be peekable
+/// without the client learning its catalog.
 #[derive(Debug, Deserialize)]
 struct ClientPeek {
     server: Option<ServerPeek>,
@@ -105,6 +105,7 @@ struct ServerPeek {
 #[derive(Debug, Deserialize)]
 struct UiPeek {
     glyphs: Option<GlyphTheme>,
+    ring_capacity: Option<usize>,
 }
 
 fn peek(path: &Path) -> Result<ClientPeek, ConfigError> {
@@ -127,6 +128,13 @@ fn read_socket(path: &Path) -> Result<Option<PathBuf>, ConfigError> {
 /// failing a verb over.
 pub fn read_ui_glyphs(path: &Path) -> Result<Option<GlyphTheme>, ConfigError> {
     Ok(peek(path)?.ui.and_then(|ui| ui.glyphs))
+}
+
+/// The `ui.ring_capacity` field — the TUI logging window's knob (phase
+/// 14 amendment). Same parse rules, same "peek error is layer absent"
+/// leniency as the glyphs field above.
+pub fn read_ui_ring_capacity(path: &Path) -> Result<Option<usize>, ConfigError> {
+    Ok(peek(path)?.ui.and_then(|ui| ui.ring_capacity))
 }
 
 #[cfg(test)]
@@ -266,6 +274,38 @@ mod tests {
         // daemon validates, so config and clients never drift.
         std::fs::write(&path, "ui:\n  glyphs: emoji\n").expect("write the config");
         assert!(super::read_ui_glyphs(&path).is_err(), "invalid value");
+
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn the_ui_ring_capacity_peek_reads_the_window_knob() {
+        let dir = std::env::temp_dir().join(format!("necroproc-peek-ring-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("create the temp dir");
+        let path = dir.join("necroproc.yaml");
+        std::fs::write(
+            &path,
+            "server:\n  socket: /tmp/peeked.sock\nui:\n  ring_capacity: 2000\n\nprocesses: []\n",
+        )
+        .expect("write the config");
+        assert_eq!(
+            super::read_ui_ring_capacity(&path).expect("peek a valid config"),
+            Some(2000)
+        );
+
+        // No ui section: the layer is simply absent.
+        std::fs::write(&path, "processes: []\n").expect("write the config");
+        assert_eq!(super::read_ui_ring_capacity(&path).expect("peek"), None);
+
+        // A non-numeric value fails the parse — the range check is NOT
+        // the peek's business: `0` parses fine here and the TUI's
+        // resolution drops it as a layer (the daemon's own validation
+        // enforces the catalog, not the client's cosmetics).
+        std::fs::write(&path, "ui:\n  ring_capacity: later\n").expect("write the config");
+        assert!(
+            super::read_ui_ring_capacity(&path).is_err(),
+            "invalid value"
+        );
 
         std::fs::remove_dir_all(&dir).ok();
     }

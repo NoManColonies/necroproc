@@ -119,6 +119,12 @@ enum Command {
     },
     /// Run the terminal UI
     Tui {
+        /// How many recent log lines the logging window keeps before the
+        /// oldest fall off the far end (default 1000). Wins over the
+        /// `NECROPROC_RING_CAPACITY` env var and the config's
+        /// `ui.ring_capacity`; a value outside 1–1,000,000 skips the layer
+        #[arg(long, value_name = "N")]
+        ring_capacity: Option<usize>,
         #[command(flatten)]
         client: ClientArgs,
     },
@@ -247,36 +253,28 @@ fn main() -> ExitCode {
                 }
             }
         }
-        Command::Tui { client } => stub(
-            glyphs::resolve_theme(client.nerd_font, client.config.as_deref()),
-            "tui",
-            "14–21",
-        ),
+        Command::Tui {
+            ring_capacity,
+            client,
+        } => {
+            let glyphs = glyphs::resolve_theme(client.nerd_font, client.config.as_deref());
+            let capacity =
+                necroproc::tui::resolve_capacity(ring_capacity, client.config.as_deref());
+            client_verb(glyphs, necroproc::tui::run(capacity))
+        }
     }
 }
 
-/// A command whose phase has not landed yet: name it, fail cleanly.
-fn stub(glyphs: &'static Glyphs, role: &str, phases: &str) -> ExitCode {
-    anstream::eprintln!(
-        "{}",
-        Styles::STYLED.error_line(
-            glyphs,
-            format_args!("{role} is not implemented yet (planned for phase {phases})")
-        )
-    );
-    ExitCode::FAILURE
-}
-
-/// Run one client verb: a private current-thread runtime (the verbs are
-/// async over the rpc client; the TUI gets the multi-threaded one in
-/// phase 15), then the shared exit mapping — Ok is quiet success, any
-/// [`cli::Error`] is one glyph-prefixed error line on stderr and a
-/// failure code. The theme resolved ONCE in the dispatch arm rides both
-/// the verb's chrome and this error line, so a run always agrees with
-/// itself.
-fn client_verb(
+/// Run one client role (verb or the TUI — §14: per-area error enums,
+/// one shared exit mapping): a private current-thread runtime (the verbs
+/// are async over the rpc client; the TUI gets the multi-threaded one
+/// in phase 15), then Ok is quiet success and any error is one
+/// glyph-prefixed error line on stderr and a failure code. The theme
+/// resolved ONCE in the dispatch arm rides both the role's chrome and
+/// this error line, so a run always agrees with itself.
+fn client_verb<E: std::fmt::Display>(
     glyphs: &'static Glyphs,
-    future: impl Future<Output = Result<(), necroproc::error::cli::Error>>,
+    future: impl Future<Output = Result<(), E>>,
 ) -> ExitCode {
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()

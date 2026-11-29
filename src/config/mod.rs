@@ -60,6 +60,7 @@ pub mod client;
 
 pub use client::ClientTarget;
 pub use client::read_ui_glyphs;
+pub use client::read_ui_ring_capacity;
 pub use client::resolve_client_target;
 
 /// The absolute directory a config path resolves against (§10): the
@@ -147,6 +148,13 @@ pub struct Ui {
     /// `nerd-font`. The `NECROPROC_GLYPHS` env var and the `--nerd-font`
     /// flag both override this.
     pub glyphs: Option<GlyphTheme>,
+    /// How many recent log lines the TUI's logging window keeps before
+    /// the oldest fall off the far end. Defaults to 1000. Valid range is
+    /// 1–1,000,000; out-of-range or unparsable values in this or the
+    /// `NECROPROC_RING_CAPACITY` env var skip the layer (a cosmetic
+    /// preference never fails a client) — the `--ring-capacity` flag
+    /// wins over both.
+    pub ring_capacity: Option<usize>,
 }
 
 /// Flat daemon settings (the `[server]` section).

@@ -265,6 +265,15 @@
               "type": "null"
             }
           ]
+        },
+        "ring_capacity": {
+          "description": "How many recent log lines the TUI's logging window keeps before\nthe oldest fall off the far end. Defaults to 1000. Valid range is\n1–1,000,000; out-of-range or unparsable values in this or the\n`NECROPROC_RING_CAPACITY` env var skip the layer (a cosmetic\npreference never fails a client) — the `--ring-capacity` flag\nwins over both.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint",
+          "minimum": 0
         }
       },
       "additionalProperties": false
