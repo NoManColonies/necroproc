@@ -1389,3 +1389,289 @@ fn the_freeze_hardcopies_the_scrolled_seat() {
     drop(daemon);
     std::fs::remove_dir_all(&dir).expect("clean the temp dir");
 }
+
+/// The dir's config, extended with the picker's testbed: one process,
+/// `choir`, with TWO presets — `chant` and `hum` — each echoing its own
+/// opening line and sleeping. Two presets so the cursor has somewhere
+/// to go; distinct openings so the chosen preset's SPAWN is provable
+/// from the pane. `server.*` preserved — the harness lesson.
+fn extend_with_choir(config: &Path, socket: &Path) {
+    std::fs::write(
+        config,
+        format!(
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\n\
+             processes:\n\
+             \x20 - name: choir\n\
+             \x20   presets:\n\
+             \x20     - name: chant\n\
+             \x20       cmd: /bin/sh\n\
+             \x20       args: [-c, \"echo chant-begin; sleep 60\"]\n\
+             \x20     - name: hum\n\
+             \x20       cmd: /bin/sh\n\
+             \x20       args: [-c, \"echo hum-begin; sleep 60\"]\n",
+            socket.display()
+        ),
+    )
+    .expect("extend the config with the choir");
+}
+
+/// Phase 18, the §13 dropdown (Tab — the `o` alias retired): a centered modal
+/// over the horde vocabulary — the theme's state icon, the pin glyph,
+/// the active preset — whose Enter switches the monitored process. The switch is LOCAL
+/// (§13's fan-out law): web's parser has been warm since boot, so the
+/// pane re-points with no new subscription, and the OUTPUT the old
+/// pane carried leaves the screen in the same breath. The cursor opens
+/// on the monitored process; Esc closes; `q` (which a modal swallows)
+/// works again after — that is the close's proof.
+#[test]
+fn the_tab_dropdown_toggles_and_switches_the_monitored_process() {
+    let dir = temp_dir("dropdown");
+    let socket = dir.join("daemon.sock");
+    let config = write_config(&dir, &socket);
+    extend_with_catalog(&config, &socket);
+    let mut command = spawn_daemon(&config, &[]);
+    let daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket), "the daemon boots for the window");
+
+    let Window {
+        mut child,
+        captured,
+        master,
+        reader_thread,
+    } = spawn_tui(&dir, &[], &[]);
+
+    // Startup: the fan-out names BOTH processes (both parsers warm from
+    // t=0), the default strip on api (the list order's first).
+    wait_until(
+        &captured,
+        &["subscribed to api", "subscribed to web", "api · idle"],
+    );
+
+    // The operator summons api from OUTSIDE the window — its opening
+    // line rides the warm subscription into the pane.
+    let pin = std::process::Command::new(env!("CARGO_BIN_EXE_necroproc"))
+        .args(["pin", "api"])
+        .current_dir(&dir)
+        .env_clear()
+        .env("HOME", &dir)
+        .env("PATH", "/usr/bin:/bin")
+        .output()
+        .expect("run the pin verb");
+    assert!(
+        pin.status.success(),
+        "the pin verb succeeds: {}",
+        String::from_utf8_lossy(&pin.stderr)
+    );
+    wait_until(&captured, &["api · alive", "api-ready"]);
+
+    let mut writer = master.take_writer().expect("take the pty writer");
+
+    // The retired `o` alias maps to NOTHING: a modal must not open
+    // (the negative gates the Tab proof below — an `o` that still
+    // worked would make this a pass even if Tab were broken).
+    writer
+        .write_all(b"o")
+        .expect("type the retired o into the window");
+    std::thread::sleep(Duration::from_millis(100));
+    let retired = screen_text(&captured);
+    assert!(
+        !retired.contains("processes · api"),
+        "the o alias is retired — no modal may open: {retired:?}"
+    );
+
+    // Tab opens the dropdown: the server-sorted list, the cursor on the
+    // monitored api — the horde vocabulary in the ASCII glyph column
+    // (`+` alive, `*` pin, `.` idle; NO emoji — 13.3's table speaks
+    // every pictogram), api's pin marker and preset fact riding.
+    writer.write_all(b"\t").expect("Tab opens the dropdown");
+    wait_until(
+        &captured,
+        &["processes · api", "> + api * · preset default", ". web"],
+    );
+
+    // Down to web, Enter: the strip flips and the pane RE-POINTS — the
+    // api output is gone in the same breath (a switch is a re-render
+    // from another warm parser, not a re-subscribe; the monitor E2E
+    // already proved the fan-out's one-subscription law).
+    writer.write_all(b"\x1b[B").expect("arrow down to web");
+    writer.write_all(b"\r").expect("Enter on web");
+    wait_until(&captured, &["web · idle"]);
+
+    // The negative is the point: the pane no longer carries api's
+    // output. (The strip needle above gates the frame; this decode
+    // reads the CURRENT glass.)
+    let switched = screen_text(&captured);
+    assert!(
+        !switched.contains("api-ready"),
+        "the pane must re-point away from api: {switched:?}"
+    );
+
+    // Switch back — the dropdown opens ON the monitored web this time,
+    // and the arrows are a CAROUSEL: one Down (past the last row)
+    // WRAPS to api, Enter lands there. api's screen is STILL there,
+    // output and all, straight from the parser that never stopped
+    // eating.
+    writer.write_all(b"\t").expect("Tab opens the dropdown");
+    wait_until(&captured, &["processes · web"]);
+    writer
+        .write_all(b"\x1b[B")
+        .expect("arrow Down wraps to api");
+    writer.write_all(b"\r").expect("Enter on api");
+    wait_until(&captured, &["api · alive", "api-ready"]);
+
+    // Tab opens, Tab TOGGLES it closed — the same key both ways — and
+    // `q` (swallowed while a modal is up) closes the WINDOW only after
+    // the close, which is the close's proof. The write before `q` must
+    // be consumed ALONE: a `q` racing the previous byte lands in the
+    // same read buffer and merges (the modal's catch-all then swallows
+    // the pair — the same line-riding lesson the freeze page taught
+    // the harness).
+    writer.write_all(b"\t").expect("Tab opens the dropdown");
+    wait_until(&captured, &["processes · api"]);
+    writer.write_all(b"\t").expect("Tab closes the dropdown");
+    std::thread::sleep(Duration::from_millis(100));
+    let closed = screen_text(&captured);
+    assert!(
+        !closed.contains("processes · api"),
+        "Tab closed the dropdown: {closed:?}"
+    );
+    writer.write_all(b"q").expect("type q into the window");
+    wait_for_exit(&mut child, &captured);
+    reader_thread
+        .join()
+        .expect("the reader thread survives the run");
+
+    // The glyph THEME rides the same §10 chain the CLI speaks (flag >
+    // env > config > ASCII): a second window under
+    // `NECROPROC_GLYPHS=nerd-font` opens the same dropdown in the Nerd
+    // column — the thumbtack pin, the heart_pulse alive icon — proof
+    // the modal's pictograms come from the theme, not literals.
+    let Window {
+        child: mut nerd_child,
+        captured: nerd_captured,
+        master: nerd_master,
+        reader_thread: nerd_reader,
+    } = spawn_tui(&dir, &[], &[("NECROPROC_GLYPHS", "nerd-font")]);
+    // api is still pinned from the first half — the strip speaks alive.
+    wait_until(&nerd_captured, &["subscribed to api", "api · alive"]);
+    let mut nerd_writer = nerd_master.take_writer().expect("take the pty writer");
+    nerd_writer
+        .write_all(b"\t")
+        .expect("Tab opens the dropdown");
+    // The heart_pulse glyph carries TWO trailing blanks (13.3's
+    // double-width law), so the needle stops at the glyph itself.
+    wait_until(&nerd_captured, &["processes · api", "> \u{f21e}"]);
+    nerd_writer
+        .write_all(b"\t")
+        .expect("Tab closes the dropdown");
+    nerd_writer.write_all(b"q").expect("type q into the window");
+    wait_for_exit(&mut nerd_child, &nerd_captured);
+    nerd_reader
+        .join()
+        .expect("the reader thread survives the run");
+
+    drop(daemon);
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}
+
+/// Phase 18, the §13 picker (`p`, a toggle) and the direct pin/unpin
+/// keys (`S`/`u`): choosing a preset issues `POST /pin {names, preset}` —
+/// the pin API IS the preset-selection API (§11) — so the monitored
+/// process summons with THE chosen preset's instruction; `u` releases
+/// the pin (the §8 latch: nothing else holds it, so it stops); `S`
+/// pins the default-pin preset again. A refusal — `u` on an unpinned
+/// process — speaks in the footer (§13: themed error) until the next
+/// keypress acknowledges it.
+#[test]
+fn the_picker_pins_the_chosen_preset_and_the_keys_pin_and_unpin() {
+    let dir = temp_dir("picker");
+    let socket = dir.join("daemon.sock");
+    let config = write_config(&dir, &socket);
+    extend_with_choir(&config, &socket);
+    let mut command = spawn_daemon(&config, &[]);
+    let daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket), "the daemon boots for the window");
+
+    let Window {
+        mut child,
+        captured,
+        master,
+        reader_thread,
+    } = spawn_tui(&dir, &[], &[]);
+
+    wait_until(&captured, &["subscribed to choir", "choir · idle"]);
+
+    let mut writer = master.take_writer().expect("take the pty writer");
+
+    // `u` on the unpinned choir: the daemon refuses (§8 — nothing to
+    // release) and the refusal SPEAKS in the footer, in red. The strip
+    // is untouched. The footer-specific proof matters: the ring's WARN
+    // line below carries the same words forever, so the needle alone
+    // could pass on the ring's copy — the decode's LAST row is the
+    // footer's.
+    writer.write_all(b"u").expect("type u into the window");
+    wait_until(&captured, &["choir is not pinned", "choir · idle"]);
+    let refused = screen_text(&captured);
+    let footer = refused.lines().last().unwrap_or_default().trim_end();
+    assert_eq!(
+        footer, "the daemon refused /unpin (409): choir is not pinned",
+        "the refusal speaks in the footer's row, the whole verdict: {refused:?}"
+    );
+
+    // `p` opens the picker — and the keypress acknowledges the note
+    // (the controls are back in the footer). No active preset yet (the
+    // choir is unselected), so the cursor opens on the first, `chant`.
+    writer.write_all(b"p").expect("type p into the window");
+    wait_until(&captured, &["presets · choir", "q quit"]);
+    let modal = screen_text(&captured);
+    // The acknowledgement is a footer fact: the ring's WARN copy keeps
+    // the refusal's words forever (that is its job), so the last row —
+    // the footer's — is where the controls must be back.
+    let footer = modal.lines().last().unwrap_or_default().trim();
+    assert!(
+        footer.starts_with("q quit"),
+        "the keypress acknowledged the refusal — controls in the footer: {modal:?}"
+    );
+    assert!(
+        modal.contains("chant") && modal.contains("hum"),
+        "the catalog lists both presets: {modal:?}"
+    );
+
+    // `p` TOGGLES: the second press closes its own modal (the footer's
+    // controls are back, the list is gone); the third reopens it for
+    // the actual choosing.
+    writer.write_all(b"p").expect("second p closes the picker");
+    std::thread::sleep(Duration::from_millis(100));
+    let closed = screen_text(&captured);
+    assert!(
+        !closed.contains("presets · choir"),
+        "the second p closed the picker: {closed:?}"
+    );
+    writer.write_all(b"p").expect("third p reopens the picker");
+    wait_until(&captured, &["presets · choir"]);
+
+    // Down to `hum`, Enter: the pin RESOLVES to the chosen preset —
+    // the choir summons with hum's instruction, and its opening line
+    // rides the warm subscription into the pane.
+    writer.write_all(b"\x1b[B").expect("arrow down to hum");
+    writer.write_all(b"\r").expect("Enter on hum");
+    wait_until(&captured, &["choir · alive", "preset hum", "hum-begin"]);
+
+    // `u` releases the pin; nothing else holds the choir, so the §8
+    // latch lets it die — the strip speaks the banishment.
+    writer.write_all(b"u").expect("type u into the window");
+    wait_until(&captured, &["choir · stopped"]);
+
+    // `S` pins again — no modal, the default-pin preset (first in the
+    // list, `chant`): a fresh summon speaks chant's opening line.
+    writer.write_all(b"S").expect("type S into the window");
+    wait_until(&captured, &["choir · alive", "preset chant", "chant-begin"]);
+
+    writer.write_all(b"q").expect("type q into the window");
+    wait_for_exit(&mut child, &captured);
+    reader_thread
+        .join()
+        .expect("the reader thread survives the run");
+    drop(daemon);
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}

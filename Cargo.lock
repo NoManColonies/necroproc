@@ -1300,6 +1300,7 @@ dependencies = [
  "tracing-subscriber",
  "tui-term",
  "unicode-truncate",
+ "unicode-width",
  "vt100",
  "yaml_serde",
 ]

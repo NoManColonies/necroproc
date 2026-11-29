@@ -31,6 +31,7 @@
 //! ANSI-free text by construction — so nothing here rides anstream, and
 //! nothing the TUI prints can ever be mistaken for PTY passthrough.
 
+use std::future::Future;
 use std::io::Stdout;
 use std::path::Path;
 use std::pin::Pin;
@@ -68,6 +69,7 @@ use tui_term::widget::PseudoTerminal;
 use unicode_truncate::UnicodeTruncateStr;
 
 use crate::cli;
+use crate::cli::glyphs::Glyphs;
 use crate::cli::status;
 use crate::config;
 use crate::error::client::ClientError;
@@ -80,10 +82,14 @@ use crate::util::logging::RingTee;
 use tokio::sync::watch;
 
 mod freeze;
+mod modal;
 mod monitor;
 mod term;
 
+use self::modal::Kind;
+use self::modal::Payload;
 use self::monitor::Monitor;
+use self::monitor::Settled;
 use self::monitor::beat_deadline;
 use self::term::PaneScreen;
 
@@ -159,6 +165,7 @@ pub async fn run(
     capacity: usize,
     explicit_config: Option<&Path>,
     process: Option<String>,
+    glyphs: &'static Glyphs,
 ) -> Result<(), tui::Error> {
     let tee = logging::init_tui(capacity);
     let client = cli::connect(explicit_config).await?;
@@ -169,7 +176,7 @@ pub async fn run(
     // bytes — wakes the loop from the start instead of waiting on a
     // tick that no longer exists.
     let redraw = tee.redraw();
-    let monitor = Monitor::raise(&client, process.as_deref(), &tee).await?;
+    let monitor = Monitor::raise(&client, process.as_deref(), &tee, glyphs).await?;
 
     enable_raw_mode().context(tui::IoSnafu {
         action: "enter raw mode",
@@ -222,17 +229,47 @@ async fn window(
             .expect("the monitor raises with its lifecycle stream"),
     );
 
-    // The first frame rides the setup: a quiet world — an empty
-    // catalog, an idle daemon — has no wake coming to paint it.
-    draw(&mut terminal, tee, &monitor).context(tui::IoSnafu {
-        action: "draw the first frame",
-    })?;
     let mut beat_at = beat_deadline(&monitor.summaries);
     // The freeze (phase 17): true while the §13 hardcopy page is on
     // the real screen. The loop keeps consuming every trigger — SSE
     // bytes, ring lines, the beat, lifecycle transitions — but paints
     // nothing; the panes live on the alt screen we have left.
     let mut frozen = false;
+    // The modals (phase 18): the §13 dropdown (Tab) and the preset
+    // picker (`p`) as centered snapshots, each TOGGLING — the opening
+    // key's second press closes its own modal; Esc closes either.
+    // While one is up it owns every keypress but ctrl-c — arrows move
+    // (wrapping around the ends), Enter acts; `q`
+    // waits behind the close, because a stray quit from inside a list being
+    // browsed is how windows lose work.
+    let mut modal: Option<Kind> = None;
+    // The last refused verb's footer line (§13: the themed error in the
+    // footer). Set when a control call settles wrong; cleared by the
+    // NEXT keypress — acknowledgement, not a timer (the
+    // deferred-render law has no clock for it).
+    let mut note: Option<String> = None;
+    // One control verb in flight (phase 18): the pin/unpin future the
+    // key arm installed, polled by its own select arm. The daemon's
+    // health gate can outlast a keystroke's patience — awaiting the
+    // call IN the key arm would freeze every trigger for up to the
+    // gate's window — so the call runs OUTSIDE the arms and the loop
+    // keeps living until it settles. Idle between verbs: a future that
+    // never completes (the lifecycle arm's own retirement idiom).
+    let mut control: Pin<Box<dyn Future<Output = Result<Settled, ClientError>> + Send>> =
+        Box::pin(std::future::pending());
+
+    // The first frame rides the setup: a quiet world — an empty
+    // catalog, an idle daemon — has no wake coming to paint it.
+    draw(
+        &mut terminal,
+        tee,
+        &monitor,
+        modal.as_ref(),
+        note.as_deref(),
+    )
+    .context(tui::IoSnafu {
+        action: "draw the first frame",
+    })?;
 
     loop {
         // Rebuilt each pass armed with the SAME absolute deadline, so
@@ -296,28 +333,86 @@ async fn window(
                                 })?;
                             frozen = false;
                         } else {
-                            match key.code {
-                                crossterm::event::KeyCode::Char('q') => break,
-                                // Raw mode swallows the terminal's own SIGINT;
-                                // ctrl-c stays the reflex exit.
+                            // A fresh keypress acknowledges the last
+                            // refusal (the footer note is a flag, not
+                            // a timer).
+                            note = None;
+                            // Ctrl-c stays the reflex exit everywhere —
+                            // raw mode swallows the terminal's own
+                            // SIGINT, and a modal up is no reason to
+                            // trap a panicking operator.
+                            if matches!(
+                                key.code,
                                 crossterm::event::KeyCode::Char('c')
-                                    if key.modifiers.contains(KeyModifiers::CONTROL) =>
-                                {
-                                    break
-                                }
-                                // The freeze (phase 17): §13's copy
-                                // mode under its operator's name —
-                                // the hardcopy. The pane's size at THIS
-                                // instant is the layout minus its
-                                // chrome; the page frames exactly
-                                // the window the operator was
-                                // looking at, live tail or scrolled
-                                // seat alike. The world keeps
-                                // spinning while the page is out —
-                                // raw mode off, main screen, the
-                                // mouse handed back — and only the
-                                // painting pauses (the gate below).
-                                crossterm::event::KeyCode::Char('z') => {
+                                    if key.modifiers.contains(KeyModifiers::CONTROL)
+                            ) {
+                                break;
+                            }
+                            match modal.as_mut() {
+                                // A modal up: it owns every keypress
+                                // but the ctrl-c above. Esc closes;
+                                // arrows walk the snapshot; Enter acts
+                                // on it — a switch is LOCAL (the parser
+                                // is warm), a pin hands the request to
+                                // the control future and closes the
+                                // modal at once (the strip speaks the
+                                // outcome as the lifecycle events
+                                // land).
+                                Some(kind) => match key.code {
+                                    crossterm::event::KeyCode::Esc => modal = None,
+                                    // The toggles: each modal closes on
+                                    // its own key's second press — Tab
+                                    // for the dropdown, `p` for the
+                                    // picker. The OTHER toggle key is
+                                    // swallowed while a modal is up (a
+                                    // modal owns the keyboard).
+                                    crossterm::event::KeyCode::Tab if kind.is_processes() => {
+                                        modal = None
+                                    }
+                                    crossterm::event::KeyCode::Char('p')
+                                        if !kind.is_processes() =>
+                                    {
+                                        modal = None
+                                    }
+                                    crossterm::event::KeyCode::Up => kind.up(),
+                                    crossterm::event::KeyCode::Down => kind.down(),
+                                    crossterm::event::KeyCode::Enter => {
+                                        match kind.selected() {
+                                            Some(Payload::Process(name)) => {
+                                                monitor.switch_to(name);
+                                                modal = None;
+                                            }
+                                            Some(Payload::Preset(preset)) => {
+                                                if let Some(pinning) =
+                                                    monitor.pin_chosen(Some(preset.clone()))
+                                                {
+                                                    control = Box::pin(async move {
+                                                        pinning.await.map(Settled::Pinned)
+                                                    });
+                                                }
+                                                modal = None;
+                                            }
+                                            // An empty modal cannot open.
+                                            None => modal = None,
+                                        }
+                                    }
+                                    _ => {}
+                                },
+                                None => match key.code {
+                                    crossterm::event::KeyCode::Char('q') => break,
+                                    // The freeze (phase 17): §13's copy
+                                    // mode under its operator's name —
+                                    // the hardcopy. The pane's size at THIS
+                                    // instant is the layout minus its
+                                    // chrome; the page frames exactly
+                                    // the window the operator was
+                                    // looking at, live tail or scrolled
+                                    // seat alike. The world keeps
+                                    // spinning while the page is out —
+                                    // raw mode off, main screen, the
+                                    // mouse handed back — and only the
+                                    // painting pauses (the gate below).
+                                    crossterm::event::KeyCode::Char('z') => {
                                     let (cols, rows) = size().unwrap_or((0, 0));
                                     let body_rows = rows.saturating_sub(CHROME_ROWS);
                                     if let Some(page) = monitor.freeze_page(body_rows, cols) {
@@ -341,7 +436,59 @@ async fn window(
                                         frozen = true;
                                     }
                                 }
-                                _ => {}
+                                    // The §13 dropdown (Tab — the `o`
+                                    // alias retired): the horde table as
+                                    // a centered modal — the theme's
+                                    // state icon, the pin glyph, the
+                                    // active preset. An empty catalog
+                                    // never opens one. Tab TOGGLES: the
+                                    // second press closes.
+                                    crossterm::event::KeyCode::Tab => {
+                                        if let Some(kind) = Kind::processes(
+                                            &monitor.summaries,
+                                            monitor.chosen.as_ref(),
+                                            monitor.glyphs,
+                                        ) {
+                                            modal = Some(kind);
+                                        }
+                                    }
+                                    // The §13 picker: the monitored
+                                    // process's presets; Enter pins the
+                                    // chosen one (§11 — the pin API IS
+                                    // the preset-selection API).
+                                    crossterm::event::KeyCode::Char('p') => {
+                                        if let Some((presets, active)) = monitor.chosen_presets()
+                                            && let Some(kind) =
+                                                Kind::presets(presets, active, monitor.chosen.as_ref())
+                                        {
+                                            modal = Some(kind);
+                                        }
+                                    }
+                                    // §13's pin: the default-pin preset,
+                                    // no modal. The future settles in its
+                                    // own select arm; the strip speaks
+                                    // the outcome as the state flips.
+                                    crossterm::event::KeyCode::Char('S') => {
+                                        if let Some(pinning) = monitor.pin_chosen(None) {
+                                            control = Box::pin(async move {
+                                                pinning.await.map(Settled::Pinned)
+                                            });
+                                        }
+                                    }
+                                    // §13's unpin: release the pin-ref;
+                                    // the process stops only when nothing
+                                    // else holds it (§8 latch). Refusing
+                                    // on an unpinned process is the
+                                    // footer note's bread and butter.
+                                    crossterm::event::KeyCode::Char('u') => {
+                                        if let Some(unpinning) = monitor.unpin_chosen() {
+                                            control = Box::pin(async move {
+                                                unpinning.await.map(Settled::Unpinned)
+                                            });
+                                        }
+                                    }
+                                    _ => {}
+                                },
                             }
                         }
                     }
@@ -370,6 +517,37 @@ async fn window(
             _ = beat => {
                 monitor.sync().await;
                 beat_at = beat_deadline(&monitor.summaries);
+            }
+            // A control verb settled (phase 18): the footer note speaks
+            // the refusals, the ring keeps the permanent line, and the
+            // successes ride the lifecycle stream's own sync (a pin
+            // flips the state; an unpin fires the Unpinned event). One
+            // exception the strip cannot speak: the idempotent re-pin —
+            // same root, same resolved preset — where the daemon has
+            // nothing to say and correctly no event fires; the ring
+            // line is that keypress's only feedback.
+            settled = &mut control => {
+                match settled {
+                    Ok(Settled::Pinned(reply)) => {
+                        for outcome in &reply.pinned {
+                            tracing::info!(
+                                "{} pinned (preset {})",
+                                outcome.name,
+                                outcome.preset
+                            );
+                        }
+                    }
+                    Ok(Settled::Unpinned(reply)) => {
+                        for name in &reply.unpinned {
+                            tracing::info!("{name} unpinned");
+                        }
+                    }
+                    Err(err) => {
+                        tracing::warn!("the control verb failed: {err}");
+                        note = Some(err.to_string());
+                    }
+                }
+                control = Box::pin(std::future::pending());
             }
             event = lifecycle.next() => {
                 match event {
@@ -410,7 +588,14 @@ async fn window(
         // While the freeze page is out, the world keeps spinning but
         // the painting pauses — there is no alt screen to paint on.
         if !frozen {
-            draw(&mut terminal, tee, &monitor).context(tui::IoSnafu {
+            draw(
+                &mut terminal,
+                tee,
+                &monitor,
+                modal.as_ref(),
+                note.as_deref(),
+            )
+            .context(tui::IoSnafu {
                 action: "draw the panes",
             })?;
         }
@@ -419,7 +604,14 @@ async fn window(
     // severity-styling canary: it only reaches the ring under
     // `RUST_LOG=debug`, and it renders dim.
     tracing::debug!("the logging window closes");
-    draw(&mut terminal, tee, &monitor).context(tui::IoSnafu {
+    draw(
+        &mut terminal,
+        tee,
+        &monitor,
+        modal.as_ref(),
+        note.as_deref(),
+    )
+    .context(tui::IoSnafu {
         action: "draw the farewell frame",
     })?;
     Ok(())
@@ -537,16 +729,21 @@ pub const CHROME_ROWS: u16 = LOG_PANE_ROWS + FOOTER_ROWS + 2; // + top/bottom bo
 /// One frame (§13's v1 layout): the monitor pane on top — top/bottom
 /// borders only, the live-state strip as the inline title, the chosen
 /// process's screen rendered by tui-term — the logging pane beneath it,
-/// and the keybinding footer as the bottom-most row. The monitor follows
-/// its child by construction: the parsers fill from the fan-out tasks,
-/// the strip re-syncs on lifecycle events and the humanize-boundary
-/// beat, and every wake paints both panes fresh. The wheel scrolls the
-/// pane through the child's history (the phase-16 amendment); the
-/// window quits with `q` and nothing else is mapped.
+/// and the keybinding footer as the bottom-most row. A refused control
+/// verb speaks in the footer's place (§13: the themed error in the
+/// footer) until the next keypress acknowledges it; an open modal
+/// floats last, over everything, as a centered overlay. The monitor
+/// follows its child by construction: the parsers fill from the fan-out
+/// tasks, the strip re-syncs on lifecycle events and the
+/// humanize-boundary beat, and every wake paints both panes fresh. The
+/// wheel scrolls the pane through the child's history; `q` quits, `z`
+/// freezes, Tab and `p` toggle the modals, `S`/`u` pin and unpin.
 fn draw(
     terminal: &mut Terminal<CrosstermBackend<Stdout>>,
     tee: &RingTee,
     monitor: &Monitor,
+    modal: Option<&Kind>,
+    note: Option<&str>,
 ) -> std::io::Result<()> {
     terminal
         .draw(|frame| {
@@ -587,11 +784,28 @@ fn draw(
             );
             frame.render_widget(pane, log_area);
 
-            // The footer: the window's mapped controls, one row.
-            frame.render_widget(
-                Paragraph::new(Line::from(" q quit · z freeze · wheel scroll ")),
-                footer_area,
-            );
+            // The footer: the window's mapped controls, one row — or
+            // the last refusal's line, red, truncated to fit (a 409's
+            // prose has no manners). Controls return on the next
+            // keypress.
+            let footer = match note {
+                Some(note) => {
+                    let (text, _) = note
+                        .unicode_truncate(footer_area.width.saturating_sub(2) as usize);
+                    Line::styled(text.to_owned(), Style::new().fg(Color::Red))
+                }
+                None => Line::from(
+                    " q quit · tab processes · p presets · S pin · u unpin · z freeze · wheel scroll ",
+                ),
+            };
+            frame.render_widget(Paragraph::new(footer), footer_area);
+
+            // The modal floats LAST, over everything (§13: a centered
+            // modal list overlay) — the loop's own arms keep the world
+            // spinning underneath it.
+            if let Some(kind) = modal {
+                kind.render(frame, area);
+            }
         })
         .map(|_| ())
 }

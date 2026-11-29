@@ -1,5 +1,5 @@
 //! The freeze (§13's copy mode, phase 17): the window's hardcopy. You cannot
-//! select text on the alternate screen, so `c` leaves it — raw mode
+//! select text on the alternate screen, so `z` leaves it — raw mode
 //! off, the main screen back, the mouse handed to the terminal — and
 //! prints THIS page: the chosen process's pane exactly as the pane
 //! renders it ([`super::term::window_start`]'s anchor law), framed by

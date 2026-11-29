@@ -2,8 +2,10 @@
 //! its screen (a client-side `vt100::Parser` fed by `/sse/output`,
 //! rendered by tui-term through [`super::term::PaneScreen`]) and its
 //! live state (the `/sse/events` lifecycle + the humanize-boundary
-//! `/processes` beat, spoken through the status vocabulary). No
-//! controls, no switching — that is phase 17/18's craft.
+//! `/processes` beat, spoken through the status vocabulary). Phase 18
+//! adds the controls' aim: switching (§13's instant re-render from a
+//! warm parser) and the pin/unpin verbs as ready futures the loop
+//! runs outside its arms.
 //!
 //! The §13 law this module exists for: at startup the TUI subscribes to
 //! EVERY configured process at once, started or not, one stream each,
@@ -13,8 +15,8 @@
 //! allocation), so every subscription is valid immediately.
 //!
 //! The chosen process is the first of the server's list (§11 sorts by
-//! name) — deterministic, explainable, and replaced by the picker in
-//! phase 18. The geometry comes from `GET /screen` (§6: the daemon owns
+//! name) unless `--process` named one or the dropdown switched. The
+//! geometry comes from `GET /screen` (§6: the daemon owns
 //! the numbers; the wire is how clients learn them) because a snapshot
 //! replay is only faithful into an equal-sized parser.
 //!
@@ -25,6 +27,8 @@
 //! truth.
 
 use std::collections::HashMap;
+use std::future::Future;
+use std::pin::Pin;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -38,30 +42,61 @@ use tokio_stream::StreamExt;
 use vt100::Parser;
 
 use super::freeze;
+use crate::cli::glyphs::Glyphs;
 use crate::cli::status;
+use crate::entity::PresetName;
 use crate::entity::ProcessName;
 use crate::entity::State;
+use crate::error::client::ClientError;
 use crate::error::tui;
 use crate::rpc::Client;
 use crate::rpc::sse::SseStream;
 use crate::util::logging::RingTee;
+use crate::wire::PinRequest;
+use crate::wire::PinResponse;
 use crate::wire::ProcessSummary;
 use crate::wire::ProcessesSnapshot;
 use crate::wire::ScreenGeometry;
+use crate::wire::UnpinRequest;
+use crate::wire::UnpinResponse;
 use crate::wire::sse::OUTPUT_EVENT;
 use crate::wire::sse::SNAPSHOT_EVENT;
 use crate::wire::sse::decode_output;
+
+/// A control verb as a READY future (phase 18): the call packed so the
+/// window loop can hand it to its own select arm and keep living while
+/// the daemon's gate runs.
+pub(crate) type ReadyCall = Pin<Box<dyn Future<Output = Result<PinResponse, ClientError>> + Send>>;
+
+/// The unpin call's own alias — the reply type differs from the pin's,
+/// so [`ReadyCall`] can't carry both.
+pub(crate) type UnpinCall =
+    Pin<Box<dyn Future<Output = Result<UnpinResponse, ClientError>> + Send>>;
+
+/// What a settled control verb reports (phase 18): the pin's outcomes
+/// (name + the preset the pin RESOLVED to — explicit or the
+/// default-pin preset) or the unpin's released names. The strip speaks
+/// the successes (the lifecycle stream re-syncs it as the state
+/// flips); the footer note speaks the refusals.
+pub(crate) enum Settled {
+    Pinned(PinResponse),
+    Unpinned(UnpinResponse),
+}
 
 /// The monitor's whole world: one parser per configured process, the
 /// geometry they were sized by, the summaries that name the states, and
 /// the lifecycle stream the loop drains for transitions.
 pub struct Monitor {
     client: Client,
+    /// The glyph theme (13.3), resolved once in `main` and carried so
+    /// the modals speak the same pictograms as the status tree. A
+    /// `&'static` table — copying is a reference.
+    pub glyphs: &'static Glyphs,
     /// Server-sorted summaries — `/processes`'s own order, so the
     /// chosen process is simply the first.
     pub summaries: Vec<ProcessSummary>,
-    /// The process the pane shows (phase 16: fixed at the first name;
-    /// phase 18's picker rewrites this).
+    /// The process the pane shows (the first name, `--process`'s aim, or
+    /// the dropdown's switch — `switch_to`).
     pub chosen: Option<ProcessName>,
     /// The chosen parser lives here too — every parser stays warm
     /// (§13's fan-out), only one renders.
@@ -79,8 +114,8 @@ impl Monitor {
     /// process fails on the ordinary terminal (the 15 attach rule, one
     /// name deeper).
     ///
-    /// `chosen_flag` is `tui --process`: the picker is phase 18, so the
-    /// flag is how an operator aims the pane until then. `None` keeps
+    /// `chosen_flag` is `tui --process`: an operator's pre-aimed pane
+    /// (the dropdown switches at runtime). `None` keeps
     /// the default: the first of the server's sorted list. `tee` is the
     /// ring handle whose redraw wake the subscription tasks bump — new
     /// output bytes are one of the loop's four render triggers.
@@ -88,6 +123,7 @@ impl Monitor {
         client: &Client,
         chosen_flag: Option<&str>,
         tee: &RingTee,
+        glyphs: &'static Glyphs,
     ) -> Result<Self, tui::Error> {
         let geometry: ScreenGeometry = client.get_json("/screen").await?;
         // The receipt is worth a ring line: the window's whole story —
@@ -131,6 +167,7 @@ impl Monitor {
 
         Ok(Self {
             client: client.clone(),
+            glyphs,
             chosen,
             summaries,
             parsers,
@@ -143,6 +180,67 @@ impl Monitor {
     pub fn chosen_screen(&self) -> Option<Arc<Mutex<Parser>>> {
         let chosen = self.chosen.as_ref()?;
         self.parsers.get(chosen).cloned()
+    }
+
+    /// §13's instant switch (phase 18): point the pane at another
+    /// process. LOCAL — the parser is already warm (every configured
+    /// process has been subscribed since the raise), so the next draw
+    /// re-renders a screen that has been eating bytes all along: no new
+    /// connection, no snapshot wait. The name comes from the dropdown's
+    /// snapshot; a name the catalog no longer holds is ignored (the
+    /// modal answered from an older truth — the live catalog is fixed
+    /// in v1 anyway, no hot reload).
+    pub fn switch_to(&mut self, name: &ProcessName) {
+        if self.parsers.contains_key(name) {
+            self.chosen = Some(name.clone());
+        }
+    }
+
+    /// The chosen process's preset catalog and the currently active
+    /// preset — the picker's snapshot material (§13). `None` with no
+    /// chosen process.
+    pub fn chosen_presets(&self) -> Option<(&[PresetName], Option<&PresetName>)> {
+        let summary = self.chosen_summary()?;
+        Some((&summary.presets, summary.active_preset.as_ref()))
+    }
+
+    /// The chosen process's pin as a READY future (§13's `S`, and the
+    /// picker's Enter): `POST /pin` — THE preset-selection verb (§11).
+    /// `preset` is the picker's choice; `None` is the default-pin
+    /// preset. The future runs OUTSIDE the loop — the daemon's health
+    /// gate can outlast a keystroke's patience, and the window keeps
+    /// every trigger (SSE bytes, ring lines, the beat) alive while it
+    /// settles; the outcome surfaces when it does. `None` with no
+    /// chosen process (an empty catalog — the key is unmapped, like
+    /// `z`).
+    pub fn pin_chosen(&self, preset: Option<PresetName>) -> Option<ReadyCall> {
+        let name = self.chosen.clone()?;
+        let client = self.client.clone();
+        Some(Box::pin(async move {
+            client
+                .post_json(
+                    "/pin",
+                    &PinRequest {
+                        names: vec![name],
+                        preset,
+                    },
+                )
+                .await
+        }))
+    }
+
+    /// The chosen process's unpin as a READY future (§13's `u`):
+    /// `POST /unpin` releases the pin-ref; the process stops only when
+    /// nothing else holds it (§8 latch). An unpinned process refuses —
+    /// that refusal is the footer note's bread and butter.
+    pub fn unpin_chosen(&self) -> Option<UnpinCall> {
+        let name = self.chosen.clone()?;
+        let client = self.client.clone();
+        Some(Box::pin(async move {
+            client
+                .post_json("/unpin", &UnpinRequest { names: vec![name] })
+                .await
+        }))
     }
 
     /// Wheel the chosen pane's view: positive `lines` toward older
@@ -267,8 +365,10 @@ fn strip(summary: &ProcessSummary) -> Vec<Span<'static>> {
 /// The state's color (§13): alive speaks green, the summoning/rising
 /// transits speak cyan, a crash speaks amber (the warning-yellow — the
 /// process needs a human), the quiet and dying states recede grey.
-/// Roles, not surfaces; phase 21's theming revisits.
-fn state_style(state: State) -> Style {
+/// Roles, not surfaces; phase 21's theming revisits. Shared with the
+/// modals ([`super::modal`]): the dropdown's state dot is the strip's
+/// palette.
+pub(super) fn state_style(state: State) -> Style {
     match state {
         State::Alive => Style::new().fg(Color::Green),
         State::Summoning | State::Rising => Style::new().fg(Color::Cyan),

@@ -290,7 +290,7 @@ fn main() -> ExitCode {
                 necroproc::tui::resolve_capacity(ring_capacity, client.config.as_deref());
             tui_window(
                 glyphs,
-                necroproc::tui::run(capacity, client.config.as_deref(), process),
+                necroproc::tui::run(capacity, client.config.as_deref(), process, glyphs),
             )
         }
     }

@@ -79,6 +79,7 @@ ratatui = { version = "0.30", features = ["crossterm_0_29"] }
 # tail-follow math never predicts — and this crate is the grapheme/width
 # primitive ratatui-core already pins (same version, no new code).
 unicode-truncate = "2"
+unicode-width = "0.2"
 # The monitor pane (phase 16) renders `&vt100::Screen` through
 # tui-term's PseudoTerminal. The default `vt100` feature pins vt100
 # 0.16 — but the daemon's screens (and our parser) are vt100 0.18, and
