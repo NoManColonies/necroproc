@@ -41,6 +41,11 @@ use necroproc::rpc::ConnectOptions;
 use necroproc::rpc::SummonSpec;
 use necroproc::rpc::connect;
 use necroproc::wire::LifecycleEvent;
+use portable_pty::Child;
+use portable_pty::CommandBuilder;
+use portable_pty::MasterPty;
+use portable_pty::PtySize;
+use portable_pty::native_pty_system;
 use serde_json::Value;
 use tokio_stream::StreamExt;
 
@@ -1551,6 +1556,186 @@ fn tail_follows_history_and_live_bytes() {
     wait_pipe(&pipe, "herald-verse", 5);
     necroproc::util::signal::signal_group(herald_tail.id(), libc::SIGINT);
     let _ = wait_exit(&mut herald_tail, 5);
+}
+
+/// A CLI verb under a REAL pty of explicit geometry — the
+/// cursor-addressing assertions need a terminal, not a pipe: bytes are
+/// read back raw and decoded through the same vt100 parser the
+/// daemon's screens speak (§13), so assertions read RENDERED cells. A
+/// pty master read can answer transiently (empty buffer, interrupt);
+/// those retry with a breath — only a true zero-byte read ends the
+/// thread.
+struct PtyRun {
+    child: Box<dyn Child + Send + Sync>,
+    captured: Arc<Mutex<Vec<u8>>>,
+    master: Box<dyn MasterPty + Send>,
+    reader_thread: std::thread::JoinHandle<()>,
+}
+
+fn spawn_cli_pty(home: &Path, args: &[&str], rows: u16, cols: u16) -> PtyRun {
+    let pair = native_pty_system()
+        .openpty(PtySize {
+            rows,
+            cols,
+            pixel_width: 0,
+            pixel_height: 0,
+        })
+        .expect("open the pty pair");
+    let mut command = CommandBuilder::new(env!("CARGO_BIN_EXE_necroproc"));
+    for arg in args {
+        command.arg(arg);
+    }
+    command.cwd(home);
+    command.env_clear();
+    command.env("HOME", home);
+    command.env("PATH", "/usr/bin:/bin");
+    command.env("TMPDIR", home);
+    let child = pair
+        .slave
+        .spawn_command(command)
+        .expect("spawn the cli on the pty");
+    drop(pair.slave);
+    let reader = pair
+        .master
+        .try_clone_reader()
+        .expect("clone the pty reader");
+    let captured = Arc::new(Mutex::new(Vec::new()));
+    let sink = Arc::clone(&captured);
+    let reader_thread = std::thread::spawn(move || {
+        let mut reader = reader;
+        let mut chunk = [0u8; 4096];
+        loop {
+            match reader.read(&mut chunk) {
+                Ok(0) => break,
+                Ok(n) => sink
+                    .lock()
+                    .expect("the capture lock cannot be poisoned")
+                    .extend_from_slice(&chunk[..n]),
+                Err(err) if err.kind() == std::io::ErrorKind::WouldBlock => {
+                    std::thread::sleep(Duration::from_millis(2));
+                }
+                Err(err) if err.kind() == std::io::ErrorKind::Interrupted => {}
+                Err(err) => panic!("reading the pty failed: {err}"),
+            }
+        }
+    });
+    PtyRun {
+        child,
+        captured,
+        master: pair.master,
+        reader_thread,
+    }
+}
+
+/// The pty's screen as the terminal would show it: the raw capture
+/// decoded through a vt100 parser of the SAME geometry, so the
+/// assertion reads cells, not bytes.
+fn pty_text(captured: &Arc<Mutex<Vec<u8>>>, rows: u16, cols: u16) -> String {
+    let guard = captured
+        .lock()
+        .expect("the capture lock cannot be poisoned");
+    let mut parser = vt100::Parser::new(
+        rows.try_into().expect("the rows fit"),
+        cols.try_into().expect("the cols fit"),
+        0,
+    );
+    parser.process(&guard[..]);
+    parser.screen().contents()
+}
+
+/// Poll the rendered pty screen until every needle shows — the
+/// frame-after-frame poll is the human eyeball, machine-paced.
+fn wait_pty(captured: &Arc<Mutex<Vec<u8>>>, rows: u16, cols: u16, needles: &[&str]) {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        let screen = pty_text(captured, rows, cols);
+        if needles.iter().all(|needle| screen.contains(needle)) {
+            return;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "the screen never rendered {needles:?} — so far: {screen:?}"
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+/// The tail --history cursor contract, on a REAL terminal of the WRONG
+/// height: a 30-line history dumped into a 40-row pty — TALLER than
+/// the daemon's 24-row viewport — and a LATE live line arriving after
+/// the replay. The dump's cursor restore is RELATIVE (the capture ends
+/// on the viewport's bottom row; CUU up to the child's row, then CHA),
+/// so the cursor lands where the CONTENT says and the late line
+/// APPENDS below the history. The previous absolute CUP counted 24
+/// from the screen top — inside the printed block — so the late line
+/// REPLACED a history row (the §4 spawn separator shifts the layout by
+/// one: the victim was `wal flush ok 22`, garbled to `wal late
+/// line22`). Both facts are read off the rendered cells.
+#[test]
+fn tail_history_replay_appends_live_bytes_below_the_history() {
+    let dir = std::env::temp_dir().join(format!(
+        "necroproc-e2e-cli-tail-cursor-{}",
+        std::process::id()
+    ));
+    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    // Bound at the dir's root: the macOS UDS path cap (~103 bytes)
+    // rules out the nested .necroproc spelling for a tag this long.
+    // The follow discovers it through the cwd's ./necroproc.yaml (the
+    // pty spawn carries the cwd — §10's search order).
+    let socket = dir.join("daemon.sock");
+    // 30 flushes in a burst, one breath (the window in which the
+    // follow subscribes and replays), then the LATE line, then silence
+    // for the assertion window. The shell child keeps the batch and
+    // the pause in one command — the poltergeist flags cannot pause
+    // mid-chant.
+    let config = dir.join("necroproc.yaml");
+    std::fs::write(
+        &config,
+        format!(
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: wal\n    cmd: /bin/sh\n    args: ['-c', 'i=0; while [ $i -lt 30 ]; do echo \"wal flush ok $i\"; i=$((i+1)); done; sleep 2; echo \"wal late line\"; sleep 60']\n",
+            socket.display()
+        ),
+    )
+    .expect("write the config");
+
+    let mut command = spawn_daemon(&config, &[]);
+    let _daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket));
+    post_json(&socket, "/pin", r#"{"names":["wal"]}"#);
+    wait_for_process(&socket, "wal", |p| p["state"] == "alive");
+    wait_for_dump(&socket, "wal", "wal flush ok 29");
+
+    let PtyRun {
+        mut child,
+        captured,
+        master,
+        reader_thread,
+    } = spawn_cli_pty(&dir, &["tail", "wal", "--history"], 40, 80);
+    wait_pty(&captured, 40, 80, &["wal late line"]);
+
+    // The late line appended BELOW the history — and every history
+    // row the absolute CUP would have overwritten is still standing.
+    // `wal flush ok 22` is the exact victim: the §4 spawn separator
+    // rides the screen's first row, so the dump's 24;1H address lands
+    // one row shy of where the naive count puts it — the rendered
+    // cells, not arithmetic, are the judge.
+    let screen = pty_text(&captured, 40, 80);
+    for intact in [
+        "wal flush ok 0",
+        "wal flush ok 22",
+        "wal flush ok 29",
+        "wal late line",
+    ] {
+        assert!(screen.contains(intact), "{intact} must survive: {screen:?}");
+    }
+
+    let _ = child.kill();
+    let _ = child.wait();
+    reader_thread
+        .join()
+        .expect("the reader thread survives the run");
+    drop(master);
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
 }
 
 #[test]

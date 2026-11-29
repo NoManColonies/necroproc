@@ -449,17 +449,36 @@ async fn await_settled(grimoire: &Grimoire) {
 /// raw `0x0A`, so every LF in the capture is a row separator. Wrapped
 /// (soft-continued) rows emit no separator at all — their continuation
 /// must flow on the same line, and none is invented here.
+///
+/// The cursor restore is RELATIVE to where the capture leaves the
+/// consumer — and the capture leaves it somewhere exact: each row's
+/// separator walks the cursor into that row's line, empty rows
+/// included, so the capture always ends on the VIEWPORT'S BOTTOM ROW
+/// (column 0 if that row is empty, else its trimmed end; the CHA below
+/// fixes the column either way). From that anchor, `bottom - cursor_row`
+/// CUUs plus one CHA seat the daemon's exact cursor in ANY consumer:
+/// an equal-geometry parser (the TUI's replay) AND a real terminal
+/// (`tail --history`, `dump`, `attach`), whose height and scroll
+/// offset are the consumer's own business. The previous ABSOLUTE
+/// `ESC r;c H` addressed a row counted from the SCREEN TOP — correct
+/// only for the parser — so a terminal taller than the viewport (or
+/// scrolled past the dump's start) saw the cursor jump UP into the
+/// printed block, and live bytes began REPLACING history lines
+/// instead of appending after them (the tail --history report).
 fn screen_dump(screen: &Screen) -> String {
     let mut out = String::new();
     let mut state = BasicFormattedCaptureState::new();
     screen
         .write_contents_formatted_basic(&mut out, BasicFormattedCaptureRange::Full(&mut state))
         .expect("a String writer never fails");
-    let dump = out.replace('\n', "\r\n");
+    let mut dump = out.replace('\n', "\r\n");
     let (row, col) = screen.cursor_position();
-    // ANSI cursor addressing is 1-based; the capture leaves the cursor
-    // wherever the last row's content ended, not where the child sits.
-    format!("{dump}\x1b[{};{}H", row + 1, col + 1)
+    let bottom = screen.size().0.get() - 1;
+    if row < bottom {
+        dump.push_str(&format!("\x1b[{}A", bottom - row));
+    }
+    dump.push_str(&format!("\x1b[{}G", col + 1));
+    dump
 }
 
 /// The §4 no-gaps subscription, extracted so its ordering is directly
@@ -860,12 +879,15 @@ mod tests {
             "the scrolled-off head must be seeded: {seed}"
         );
         assert!(seed.contains("history line 30"), "the live tail: {seed}");
-        // The seed hands back the cursor: it ends on a 1-based position
-        // sequence so the live stream continues where the daemon sits.
+        // The seed hands back the cursor: its final escape is a CHA
+        // (column restore). The row restore rides above it as a
+        // RELATIVE CUU — never an absolute CUP, whose row counts from
+        // the consumer's SCREEN TOP and mis-seats any terminal that is
+        // not the viewport's exact height (the tail --history report).
         let tail = &seed[seed.rfind('\x1b').expect("a final escape sequence")..];
         assert!(
-            tail.ends_with('H') && tail.contains(';'),
-            "cursor seed: {tail:?}"
+            tail.ends_with('G'),
+            "cursor seed must end on the CHA restore: {tail:?}"
         );
     }
 
@@ -964,11 +986,24 @@ mod tests {
     /// after the first would stair right by its predecessor's width),
     /// and the fresh screen must equal the daemon's own. Every LF in
     /// the dump is CR-preceded — there are no bare LFs left.
+    ///
+    /// The cursor contract (the tail --history fix): the restore is
+    /// RELATIVE (CUU up to the child's row, then CHA), never an
+    /// absolute CUP — an absolute row counts from the consumer's
+    /// SCREEN TOP, which only matches an equal-geometry parser, so a
+    /// taller terminal saw the cursor jump up into the printed block
+    /// and live bytes replaced history. Proven three ways: the
+    /// equal-geometry replay seats the daemon's exact cursor; a
+    /// TALLER consumer (40 rows — tail's terminal) lands it at the
+    /// same content position the daemon's scrollback implies; and no
+    /// escape in the dump addresses a row;col pair at all.
     #[tokio::test]
     async fn the_dump_replays_into_a_fresh_parser_row_aligned() {
         let (_grimoire, meta) = shared();
         // Enough lines to fill the viewport and spill into scrollback —
-        // a resume's shape, not a fresh spawn's.
+        // a resume's shape, not a fresh spawn's. 30 CRLF lines on a
+        // 24-row screen: scrollback holds lines 0..6, the viewport
+        // lines 7..29 on rows 0..22, row 23 empty, cursor (23, 0).
         {
             let mut screen = meta.screen.lock();
             let mut fed = String::new();
@@ -978,6 +1013,8 @@ mod tests {
             screen.process(fed.as_bytes());
         }
         let original = meta.screen.lock().screen().contents();
+        let (cursor_row, cursor_col) = meta.screen.lock().screen().cursor_position();
+        assert_eq!((cursor_row, cursor_col), (23, 0), "the fed shape");
         let dump = screen_dump(meta.screen.lock().screen());
 
         for window in dump.as_bytes().windows(2) {
@@ -990,7 +1027,26 @@ mod tests {
                 );
             }
         }
+        // No absolute CUP anywhere: the only escapes a basic capture
+        // carries are SGR runs, and the restore contributes CUU (`A`)
+        // and CHA (`G`) alone. An `H` here is the tail bug's signature.
+        let escapes: Vec<String> = dump
+            .match_indices("\x1b[")
+            .map(|(start, _)| {
+                let rest = &dump[start + 2..];
+                let end = rest
+                    .find(|c: char| c.is_ascii_alphabetic())
+                    .map(|at| at + 1)
+                    .unwrap_or(rest.len());
+                rest[..end].to_owned()
+            })
+            .collect();
+        assert!(
+            escapes.iter().all(|esc| !esc.ends_with('H')),
+            "an absolute CUP survived the dump: {escapes:?}"
+        );
 
+        // Equal geometry (the TUI): rows AND cursor match the daemon.
         let mut client = vt100::Parser::new(
             24.try_into().expect("the replay rows fit"),
             80.try_into().expect("the replay cols fit"),
@@ -1001,6 +1057,28 @@ mod tests {
             client.screen().contents(),
             original,
             "the replayed screen must equal the daemon's, row-aligned"
+        );
+        assert_eq!(
+            client.screen().cursor_position(),
+            (cursor_row, cursor_col),
+            "the replay must seat the daemon's exact cursor"
+        );
+
+        // A taller consumer (tail --history's terminal, 40 rows): the
+        // capture scrolls nothing, so the daemon's cursor sits at its
+        // absolute grid place — scrollback rows (7) + viewport row
+        // (23) — and the relative restore must land exactly there. An
+        // absolute CUP would have counted 24 from the top: (23, 0).
+        let mut taller = vt100::Parser::new(
+            40.try_into().expect("the tall rows fit"),
+            80.try_into().expect("the replay cols fit"),
+            1000,
+        );
+        taller.process(dump.as_bytes());
+        assert_eq!(
+            taller.screen().cursor_position(),
+            (30, 0),
+            "the relative restore lands the cursor where the content says, whatever the height"
         );
     }
 
