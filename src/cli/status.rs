@@ -3,7 +3,12 @@
 //! renderer is pure — snapshot in, themed text out — so the tree's shape
 //! laws are unit-tested here and the verb stays a fetch + print.
 //!
-//! Shape laws (§6/§8 forest semantics):
+//! Shape laws (§6/§8 forest semantics + 13.1's health digest):
+//! - the header is ONE line: the count and the health digest —
+//!   `3 processes — 2 healthy · 1 down` — over the four classes
+//!   (healthy = `Alive`; down = `Crashed`; not running = `Idle`+
+//!   `Banished`; in transit = `Summoning`+`Rising`+`Dying`), non-zero
+//!   classes only, in that order;
 //! - every PINNED process is a top-level root (📌), drawn in snapshot
 //!   (config) order, exactly once;
 //! - a root's `depends_on` closure nests beneath it; unpinned deps that
@@ -12,9 +17,12 @@
 //! - an edge into an ALREADY-drawn process (a pinned root, a shared dep,
 //!   or — defensively — a cycle validation would never allow) renders as
 //!   a `↪` reference: one instantiation per name, never duplicated;
-//! - unpinned strays nobody references stand alone with what a pin would
-//!   choose (their `default_pin_preset`), their deps left unexpanded —
-//!   until pinned they are hypothetical, not real edges.
+//! - unpinned strays stand as full roots too — their `depends_on`
+//!   closure (what a pin WOULD raise) nests beneath them — with the
+//!   explicit `unpinned` word and what a pin would choose (their
+//!   `default_pin_preset`). A stray that another stray's closure already
+//!   drew nests there instead of re-rooting; `status` itself stays
+//!   exit-0 whatever the digest says.
 
 use std::collections::HashMap;
 use std::collections::HashSet;
@@ -38,8 +46,9 @@ pub fn render(snapshot: &ProcessesSnapshot) -> String {
     }
     let count = processes.len();
     let mut out = format!(
-        "The grimoire holds {count} spirit{}.\n\n",
-        if count == 1 { "" } else { "s" }
+        "{count} process{} — {}\n\n",
+        if count == 1 { "" } else { "es" },
+        health_digest(processes),
     );
 
     let index: Index<'_> = processes.iter().map(|p| (&p.name, p)).collect();
@@ -63,13 +72,68 @@ pub fn render(snapshot: &ProcessesSnapshot) -> String {
             &mut Vec::new(),
         );
     }
-    for process in processes.iter().filter(|p| !drawn.contains(&p.name)) {
+    // Strays are roots too (13.1): a pin-less forest still reads as a
+    // tree. Each draws its would-be closure (the default-pin preset's
+    // edges — the summary already carries them); the drawn set makes a
+    // stray that another stray's closure reached nest there instead of
+    // re-rooting, and edges into anything drawn degrade to references.
+    // The candidate list collects eagerly (the filter's borrow of
+    // `drawn` can't span the mutation below); the re-check restores the
+    // per-visit semantics — a stray drawn since collection is skipped.
+    let strays: Vec<&ProcessSummary> = processes
+        .iter()
+        .filter(|p| !drawn.contains(&p.name))
+        .collect();
+    for process in strays {
+        if drawn.contains(&process.name) {
+            continue;
+        }
         out.push_str(&describe(process));
-        out.push_str(" · a pin would choose ");
+        out.push_str(" · unpinned · a pin would choose ");
         out.push_str(process.default_pin_preset.as_str());
         out.push('\n');
+        draw_deps(
+            &mut out,
+            &process.depends_on,
+            &index,
+            &mut drawn,
+            &mut Vec::new(),
+        );
     }
     out
+}
+
+/// The health digest (13.1): the four classes tallied over `State`, the
+/// non-zero ones joined in class order — `2 healthy · 1 down`. Counts
+/// only; the trees below name WHICH process is in each class.
+fn health_digest(processes: &[ProcessSummary]) -> String {
+    let mut healthy = 0usize;
+    let mut down = 0usize;
+    let mut not_running = 0usize;
+    let mut in_transit = 0usize;
+    for process in processes {
+        match process.state {
+            State::Alive => healthy += 1,
+            State::Crashed(_) => down += 1,
+            State::Idle | State::Banished => not_running += 1,
+            State::Summoning | State::Rising | State::Dying => in_transit += 1,
+        }
+    }
+    let mut digest = String::new();
+    for (count, class) in [
+        (healthy, "healthy"),
+        (down, "down"),
+        (not_running, "not running"),
+        (in_transit, "in transit"),
+    ] {
+        if count > 0 {
+            if !digest.is_empty() {
+                digest.push_str(" · ");
+            }
+            digest.push_str(&format!("{count} {class}"));
+        }
+    }
+    digest
 }
 
 /// The dependency edges under a drawn node: full subtrees for not-yet-
@@ -247,11 +311,11 @@ mod tests {
         let tree = render(&snapshot(vec![api, postgres, redis]));
         assert_eq!(
             tree,
-            "The grimoire holds 3 spirits.\n\
+            "3 processes — 2 healthy · 1 not running\n\
              \n\
              📌 🪦 api · alive · pid 4211 · up 5m · attempt #3 · production\n\
              └─ 🪦 postgres · alive · pid 99 · up 4m\n\
-             🕯️ redis · idle · a pin would choose default\n"
+             🕯️ redis · idle · unpinned · a pin would choose default\n"
         );
     }
 
@@ -268,7 +332,7 @@ mod tests {
         let tree = render(&snapshot(vec![api, postgres]));
         assert_eq!(
             tree,
-            "The grimoire holds 2 spirits.\n\
+            "2 processes — 2 healthy\n\
              \n\
              📌 🪦 api · alive\n\
              └─ ↪ postgres (pinned root)\n\
@@ -289,7 +353,7 @@ mod tests {
         let tree = render(&snapshot(vec![first, second, cache]));
         assert_eq!(
             tree,
-            "The grimoire holds 3 spirits.\n\
+            "3 processes — 3 healthy\n\
              \n\
              📌 🪦 first · alive\n\
              └─ 🪦 cache · alive\n\
@@ -309,7 +373,7 @@ mod tests {
         let tree = render(&snapshot(vec![alpha, beta]));
         assert_eq!(
             tree,
-            "The grimoire holds 2 spirits.\n\
+            "2 processes — 2 not running\n\
              \n\
              📌 🕯️ alpha · idle\n\
              └─ 🕯️ beta · idle\n\
@@ -333,11 +397,106 @@ mod tests {
         let tree = render(&snapshot(vec![ghost, anchor, resting]));
         assert_eq!(
             tree,
-            "The grimoire holds 3 spirits.\n\
+            "3 processes — 2 down · 1 not running\n\
              \n\
-             💀 ghost · crashed — departed on its own (exit 7) · attempt #2 · a pin would choose default\n\
-             💀 anchor · crashed — lost its anchor — a dependency died · a pin would choose default\n\
-             ⚰️ resting · banished · a pin would choose default\n"
+             💀 ghost · crashed — departed on its own (exit 7) · attempt #2 · unpinned · a pin would choose default\n\
+             💀 anchor · crashed — lost its anchor — a dependency died · unpinned · a pin would choose default\n\
+             ⚰️ resting · banished · unpinned · a pin would choose default\n"
+        );
+    }
+
+    #[test]
+    fn a_stray_grows_its_dependency_tree() {
+        // Zero pins, still a tree: the stray root's would-be closure (the
+        // default-pin preset's edges) nests beneath it.
+        let mut api = summary("api", State::Alive);
+        api.depends_on = vec![ProcessName::new("postgres")];
+        let postgres = summary("postgres", State::Idle);
+
+        let tree = render(&snapshot(vec![api, postgres]));
+        assert_eq!(
+            tree,
+            "2 processes — 1 healthy · 1 not running\n\
+             \n\
+             🪦 api · alive · unpinned · a pin would choose default\n\
+             └─ 🕯️ postgres · idle\n"
+        );
+    }
+
+    #[test]
+    fn a_stray_edge_into_a_pinned_root_is_a_reference() {
+        let mut web = summary("web", State::Alive);
+        web.pinned = true;
+        web.depends_on = vec![ProcessName::new("cache")];
+        let mut api = summary("api", State::Alive);
+        api.depends_on = vec![ProcessName::new("cache")];
+        let cache = summary("cache", State::Alive);
+
+        let tree = render(&snapshot(vec![web, api, cache]));
+        assert_eq!(
+            tree,
+            "3 processes — 3 healthy\n\
+             \n\
+             📌 🪦 web · alive\n\
+             └─ 🪦 cache · alive\n\
+             🪦 api · alive · unpinned · a pin would choose default\n\
+             └─ ↪ cache (already drawn)\n"
+        );
+    }
+
+    #[test]
+    fn a_stray_nested_in_a_stray_is_not_re_rooted() {
+        // api's closure draws postgres, whose closure draws redis; api's
+        // second edge meets redis already drawn and degrades to a
+        // reference — one instantiation per name.
+        let mut api = summary("api", State::Alive);
+        api.depends_on = vec![ProcessName::new("postgres"), ProcessName::new("redis")];
+        let mut postgres = summary("postgres", State::Idle);
+        postgres.depends_on = vec![ProcessName::new("redis")];
+        let redis = summary("redis", State::Idle);
+
+        let tree = render(&snapshot(vec![api, postgres, redis]));
+        assert_eq!(
+            tree,
+            "3 processes — 1 healthy · 2 not running\n\
+             \n\
+             🪦 api · alive · unpinned · a pin would choose default\n\
+             ├─ 🕯️ postgres · idle\n\
+             │  └─ 🕯️ redis · idle\n\
+             └─ ↪ redis (already drawn)\n"
+        );
+    }
+
+    #[test]
+    fn the_digest_counts_every_health_class() {
+        let up = summary("up", State::Alive);
+        let ghost = summary(
+            "ghost",
+            State::Crashed(crate::entity::CrashReason::Exited(Some(7))),
+        );
+        let resting = summary("resting", State::Banished);
+        let pending = summary("pending", State::Summoning);
+
+        let tree = render(&snapshot(vec![up, ghost, resting, pending]));
+        assert_eq!(
+            tree,
+            "4 processes — 1 healthy · 1 down · 1 not running · 1 in transit\n\
+             \n\
+             🪦 up · alive · unpinned · a pin would choose default\n\
+             💀 ghost · crashed — departed on its own (exit 7) · unpinned · a pin would choose default\n\
+             ⚰️ resting · banished · unpinned · a pin would choose default\n\
+             🧙 pending · summoning · unpinned · a pin would choose default\n"
+        );
+    }
+
+    #[test]
+    fn one_process_reads_singular() {
+        let tree = render(&snapshot(vec![summary("lone", State::Alive)]));
+        assert_eq!(
+            tree,
+            "1 process — 1 healthy\n\
+             \n\
+             🪦 lone · alive · unpinned · a pin would choose default\n"
         );
     }
 

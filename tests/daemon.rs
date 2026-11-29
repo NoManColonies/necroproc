@@ -1376,18 +1376,70 @@ fn status_renders_the_forest_tree() {
     let output = run_cli(&dir, &["status"]);
     assert!(output.status.success(), "{:?}", output.status);
     let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
-    assert!(stdout.contains("The grimoire holds 3 spirits"), "{stdout}");
+    // The one-line header carries the health digest (13.1): api and
+    // postgres alive, redis idle.
+    assert!(
+        stdout.contains("3 processes — 2 healthy · 1 not running"),
+        "{stdout}"
+    );
     // The pinned root, its preset, and the nested dep — postgres drawn
     // exactly once (inside the tree, never as a stray root).
     assert!(stdout.contains("📌 🪦 api · alive"), "{stdout}");
     assert!(stdout.contains("· production"), "{stdout}");
     assert!(stdout.contains("└─ 🪦 postgres · alive"), "{stdout}");
     assert_eq!(stdout.matches("postgres").count(), 1, "{stdout}");
-    // The unpinned stray, with what a pin would choose; the unselected
-    // preset is invisible (the server owns the catalog).
-    assert!(stdout.contains("🕯️ redis · idle"), "{stdout}");
+    // The unpinned stray, with the explicit word and what a pin would
+    // choose; the unselected preset is invisible (the server owns the
+    // catalog).
+    assert!(stdout.contains("🕯️ redis · idle · unpinned"), "{stdout}");
     assert!(stdout.contains("a pin would choose default"), "{stdout}");
     assert!(!stdout.contains("debug"), "{stdout}");
+}
+
+/// The pin-less half of 13.1: strays are full roots — a pin-less forest
+/// still renders as a tree, with the would-be closure nested beneath
+/// each stray and the digest in the header.
+#[test]
+fn status_expands_a_pin_less_forest() {
+    let dir = std::env::temp_dir().join(format!("necroproc-e2e-cli-strays-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    // The CLI never reads the config: it probes the home-anchored
+    // default socket, so the daemon must bind exactly there (§3).
+    let socket = dir.join(".necroproc").join("daemon.sock");
+    std::fs::create_dir_all(socket.parent().expect("parent exists")).expect("create runtime dir");
+    // api FIRST in config order, so its dep nests beneath it as a real
+    // subtree instead of referencing an earlier stray root.
+    let poltergeist = env!("CARGO_BIN_EXE_poltergeist");
+    let config = dir.join("necroproc.yaml");
+    std::fs::write(
+        &config,
+        format!(
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: api\n    presets:\n      - name: production\n        cmd: {poltergeist}\n        args: [--stdout-text, server-up, --stdout-every, 200]\n        depends_on: [postgres]\n  - name: postgres\n    cmd: {poltergeist}\n    args: [--stdout-text, wal-flush, --stdout-every, 200]\n",
+            socket.display()
+        ),
+    )
+    .expect("write the temp config");
+
+    let mut command = spawn_daemon(&config, &[]);
+    let _daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket));
+
+    // NO pins: every root is a stray. The summary still carries the
+    // default-pin preset's edges, so api's would-be closure renders.
+    let output = run_cli(&dir, &["status"]);
+    assert!(output.status.success(), "{:?}", output.status);
+    let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
+    // Both idle: the digest names the class.
+    assert!(stdout.contains("2 processes — 2 not running"), "{stdout}");
+    // The stray root, with its explicit unpinned word…
+    assert!(
+        stdout.contains("api · idle · unpinned · a pin would choose production"),
+        "{stdout}"
+    );
+    // …and the would-be closure nested beneath it as a real subtree —
+    // postgres drawn exactly once, never re-rooted.
+    assert!(stdout.contains("└─ 🕯️ postgres · idle"), "{stdout}");
+    assert_eq!(stdout.matches("postgres").count(), 1, "{stdout}");
 }
 
 #[test]
