@@ -1,9 +1,12 @@
 //! Client verbs (§12): connect (auto-summoning on first use), the
 //! read-only surface of phase 12.1 — `status`, `tail [--history]`,
 //! `dump`, `attach` — and phase 12.2's control verbs — `pin`, `unpin`,
-//! `restart`, `shutdown` — thin rides over the rpc client with themed
-//! output. Throbbers (`progress.rs`, indicatif on stderr) land in phase
-//! 13 — until then every verb renders plain themed lines.
+//! `restart`, `shutdown` — thin rides over the rpc client. Since 13.2
+//! every line is plain English; since 13.3 the only decoration is the
+//! glyph palette (`glyphs.rs`: ASCII by default, `--nerd-font` opt-in)
+//! on state icons, pin markers, per-name verb lines, and the error
+//! prefix — headers and tallies stay glyph-less. Throbbers are
+//! backlogged (§17): verbs are too fast to need one.
 //!
 //! Verbs are async and return [`cli::Error`]; `main` owns the runtime and
 //! maps the result onto the exit code (§14: main stays a dispatcher).
@@ -12,6 +15,7 @@
 //! The one input rule holds everywhere (§1/§17): nothing here reads
 //! stdin; ctrl-c on a follower is the user ending their own view.
 
+pub mod glyphs;
 pub mod status;
 
 use std::io::Write;
@@ -25,6 +29,7 @@ use snafu::IntoError;
 use snafu::prelude::*;
 use tokio_stream::StreamExt;
 
+use crate::cli::glyphs::Glyphs;
 use crate::config;
 use crate::entity::OutputChunk;
 use crate::entity::PresetName;
@@ -74,10 +79,10 @@ pub async fn connect(config: Option<&Path>) -> Result<Client, Error> {
 }
 
 /// `status` — fetch the snapshot, render the forest tree, print it.
-pub async fn status(config: Option<&Path>) -> Result<(), Error> {
+pub async fn status(glyphs: &'static Glyphs, config: Option<&Path>) -> Result<(), Error> {
     let client = connect(config).await?;
     let snapshot: ProcessesSnapshot = client.get_json("/processes").await?;
-    let tree = status::render(&snapshot);
+    let tree = status::render(&snapshot, glyphs);
     emit(&mut stdout(), tree.as_bytes())
 }
 
@@ -89,6 +94,7 @@ pub async fn status(config: Option<&Path>) -> Result<(), Error> {
 pub async fn pin(
     names: Vec<String>,
     preset: Option<String>,
+    glyphs: &'static Glyphs,
     config: Option<&Path>,
 ) -> Result<(), Error> {
     let client = connect(config).await?;
@@ -102,7 +108,8 @@ pub async fn pin(
         emit(
             &mut out,
             format!(
-                "📌 {} pinned ({})\n",
+                "{} {} pinned ({})\n",
+                glyphs.pin,
                 pinned.name.as_str(),
                 pinned.preset.as_str()
             )
@@ -113,7 +120,7 @@ pub async fn pin(
     emit(
         &mut out,
         format!(
-            "⚓ {count} process{} pinned\n",
+            "{count} process{} pinned\n",
             if count == 1 { "" } else { "es" }
         )
         .as_bytes(),
@@ -122,7 +129,11 @@ pub async fn pin(
 
 /// `unpin <names…>` — release each pin (§8 latch: the process stops only
 /// when nothing else holds it, so a name may live on unpinned).
-pub async fn unpin(names: Vec<String>, config: Option<&Path>) -> Result<(), Error> {
+pub async fn unpin(
+    names: Vec<String>,
+    glyphs: &'static Glyphs,
+    config: Option<&Path>,
+) -> Result<(), Error> {
     let client = connect(config).await?;
     let request = UnpinRequest {
         names: names.into_iter().map(ProcessName::new).collect(),
@@ -132,13 +143,13 @@ pub async fn unpin(names: Vec<String>, config: Option<&Path>) -> Result<(), Erro
     for name in &reply.unpinned {
         emit(
             &mut out,
-            format!("⛏ {} unpinned\n", name.as_str()).as_bytes(),
+            format!("{} {} unpinned\n", glyphs.pin, name.as_str()).as_bytes(),
         )?;
     }
     let count = reply.unpinned.len();
     emit(
         &mut out,
-        format!("⚓ {count} pin{} released\n", plural(count)).as_bytes(),
+        format!("{count} pin{} released\n", plural(count)).as_bytes(),
     )
 }
 
@@ -146,7 +157,11 @@ pub async fn unpin(names: Vec<String>, config: Option<&Path>) -> Result<(), Erro
 /// raise again with a fresh attempt on the same slot. Names run in
 /// order and fail fast: a refused name ends the walk, earlier revivals
 /// stand.
-pub async fn restart(names: Vec<String>, config: Option<&Path>) -> Result<(), Error> {
+pub async fn restart(
+    names: Vec<String>,
+    glyphs: &'static Glyphs,
+    config: Option<&Path>,
+) -> Result<(), Error> {
     let client = connect(config).await?;
     let mut out = stdout();
     for name in names {
@@ -155,7 +170,8 @@ pub async fn restart(names: Vec<String>, config: Option<&Path>) -> Result<(), Er
         emit(
             &mut out,
             format!(
-                "⚡ {} restarted (attempt {})\n",
+                "{} {} restarted (attempt {})\n",
+                glyphs.rising,
                 reply.name.as_str(),
                 reply.attempt
             )
@@ -173,11 +189,8 @@ pub async fn shutdown(config: Option<&Path>) -> Result<(), Error> {
     let client = connect(config).await?;
     let reply: ShutdownResponse = client.post_json("/shutdown", &()).await?;
     let line = match reply.unpinned {
-        0 => String::from("⚰️ daemon shut down\n"),
-        count => format!(
-            "⚰️ {count} pin{} released — daemon shut down\n",
-            plural(count)
-        ),
+        0 => String::from("daemon shut down\n"),
+        count => format!("{count} pin{} released — daemon shut down\n", plural(count)),
     };
     emit(&mut stdout(), line.as_bytes())
 }
@@ -228,7 +241,7 @@ pub async fn attach(name: String, config: Option<&Path>) -> Result<(), Error> {
     let mut out = stdout();
     // Subscribe BEFORE entering the alternate screen: a 404 for an
     // unknown name must fail on the ordinary terminal, with the ordinary
-    // 💀 line.
+    // error line.
     execute!(&mut out, EnterAlternateScreen).context(IoSnafu)?;
 
     let outcome = tokio::select! {
@@ -243,7 +256,7 @@ pub async fn attach(name: String, config: Option<&Path>) -> Result<(), Error> {
         Some(Ok(())) => Ok(()),
         Some(Err(err)) => Err(err),
         None => {
-            eprintln!("🕳️ detached");
+            eprintln!("detached");
             Ok(())
         }
     }

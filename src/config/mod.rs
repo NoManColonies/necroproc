@@ -59,6 +59,7 @@ pub struct Loaded {
 pub mod client;
 
 pub use client::ClientTarget;
+pub use client::read_ui_glyphs;
 pub use client::resolve_client_target;
 
 /// The absolute directory a config path resolves against (§10): the
@@ -119,6 +120,33 @@ pub struct Config {
     /// The processes the daemon can raise.
     #[serde(default)]
     pub processes: Vec<Process>,
+    /// Client presentation preferences. The daemon validates this section but
+    /// never renders with it — CLI clients read it.
+    pub ui: Option<Ui>,
+}
+
+/// Which glyph set CLI clients decorate their lines with (13.3). A
+/// client-only presentation vocabulary: the daemon validates the value but
+/// never renders with it. Clients layer it per the crate's chain —
+/// `--nerd-font` flag > `NECROPROC_GLYPHS` env > this setting > `ascii`.
+#[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, JsonSchema, PartialEq, Eq)]
+#[serde(rename_all = "kebab-case")]
+pub enum GlyphTheme {
+    /// ASCII characters — stable width in any terminal.
+    #[default]
+    Ascii,
+    /// Nerd Font glyphs — single-width only in a Nerd Font terminal.
+    NerdFont,
+}
+
+/// Client presentation preferences (the `[ui]` section).
+#[derive(Clone, Debug, Default, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Ui {
+    /// Glyph set for CLI client lines: `ascii` (the default) or
+    /// `nerd-font`. The `NECROPROC_GLYPHS` env var and the `--nerd-font`
+    /// flag both override this.
+    pub glyphs: Option<GlyphTheme>,
 }
 
 /// Flat daemon settings (the `[server]` section).

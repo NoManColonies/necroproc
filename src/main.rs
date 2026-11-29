@@ -12,6 +12,8 @@ use clap::Subcommand;
 use clap::ValueEnum;
 
 use necroproc::cli;
+use necroproc::cli::glyphs;
+use necroproc::cli::glyphs::Glyphs;
 use necroproc::util::logging::LogFormat;
 
 // §14: `#[global_allocator]` is set per bin root, not in lib.
@@ -90,7 +92,10 @@ enum Command {
         client: ClientArgs,
     },
     /// Emit the config JSON Schema (for the YAML LSP mapping)
-    Schema,
+    Schema {
+        #[command(flatten)]
+        client: ClientArgs,
+    },
     /// Shut the daemon down: release every pin, let the children exit,
     /// then exit
     Shutdown {
@@ -118,15 +123,20 @@ enum Command {
     },
 }
 
-/// The flag every client verb shares (daemon parity): where the daemon's
-/// config lives. Its `server.socket` is where the verb looks for the
-/// daemon, and an auto-summon raises the daemon from this very file.
+/// The flags every client verb shares (daemon parity): where the
+/// daemon's config lives — its `server.socket` is where the verb looks
+/// for the daemon, and an auto-summon raises the daemon from this very
+/// file — and which glyph theme prints (13.3).
 #[derive(Debug, Args)]
 struct ClientArgs {
     /// Config file path. Search order when absent: `./necroproc.yaml`
     /// → the XDG config dir's `necroproc.yaml`
     #[arg(long, value_name = "PATH")]
     config: Option<PathBuf>,
+    /// Use Nerd Font glyphs instead of ASCII characters. Wins over the
+    /// `NECROPROC_GLYPHS` env var and the config's `ui.glyphs`
+    #[arg(long)]
+    nerd_font: bool,
 }
 
 /// CLI mirror of `util::logging::LogFormat` — keeps the bottom layer free of
@@ -153,34 +163,61 @@ fn main() -> ExitCode {
             names,
             preset,
             client,
-        } => client_verb(cli::pin(names, preset, client.config.as_deref())),
+        } => {
+            let glyphs = glyphs::resolve_theme(client.nerd_font, client.config.as_deref());
+            client_verb(
+                glyphs,
+                cli::pin(names, preset, glyphs, client.config.as_deref()),
+            )
+        }
         Command::Unpin { names, client } => {
-            client_verb(cli::unpin(names, client.config.as_deref()))
+            let glyphs = glyphs::resolve_theme(client.nerd_font, client.config.as_deref());
+            client_verb(glyphs, cli::unpin(names, glyphs, client.config.as_deref()))
         }
         Command::Restart { names, client } => {
-            client_verb(cli::restart(names, client.config.as_deref()))
+            let glyphs = glyphs::resolve_theme(client.nerd_font, client.config.as_deref());
+            client_verb(
+                glyphs,
+                cli::restart(names, glyphs, client.config.as_deref()),
+            )
         }
-        Command::Status { client } => client_verb(cli::status(client.config.as_deref())),
+        Command::Status { client } => {
+            let glyphs = glyphs::resolve_theme(client.nerd_font, client.config.as_deref());
+            client_verb(glyphs, cli::status(glyphs, client.config.as_deref()))
+        }
         Command::Tail {
             name,
             history,
             client,
-        } => client_verb(cli::tail(name, history, client.config.as_deref())),
-        Command::Dump { name, client } => client_verb(cli::dump(name, client.config.as_deref())),
-        Command::Attach { name, client } => {
-            client_verb(cli::attach(name, client.config.as_deref()))
+        } => {
+            let glyphs = glyphs::resolve_theme(client.nerd_font, client.config.as_deref());
+            client_verb(glyphs, cli::tail(name, history, client.config.as_deref()))
         }
-        Command::Schema => match necroproc::config::write_schema() {
-            Ok(path) => {
-                println!("📜 schema written to {}", path.display());
-                ExitCode::SUCCESS
+        Command::Dump { name, client } => {
+            let glyphs = glyphs::resolve_theme(client.nerd_font, client.config.as_deref());
+            client_verb(glyphs, cli::dump(name, client.config.as_deref()))
+        }
+        Command::Attach { name, client } => {
+            let glyphs = glyphs::resolve_theme(client.nerd_font, client.config.as_deref());
+            client_verb(glyphs, cli::attach(name, client.config.as_deref()))
+        }
+        Command::Schema { client } => {
+            let glyphs = glyphs::resolve_theme(client.nerd_font, client.config.as_deref());
+            match necroproc::config::write_schema() {
+                Ok(path) => {
+                    println!("schema written to {}", path.display());
+                    ExitCode::SUCCESS
+                }
+                Err(err) => {
+                    eprintln!("{} could not write the schema: {err}", glyphs.error());
+                    ExitCode::FAILURE
+                }
             }
-            Err(err) => {
-                eprintln!("💀 could not write the schema: {err}");
-                ExitCode::FAILURE
-            }
-        },
-        Command::Shutdown { client } => client_verb(cli::shutdown(client.config.as_deref())),
+        }
+        Command::Shutdown { client } => {
+            let glyphs = glyphs::resolve_theme(client.nerd_font, client.config.as_deref());
+            client_verb(glyphs, cli::shutdown(client.config.as_deref()))
+        }
         Command::Daemon {
             log_format,
             config,
@@ -192,26 +229,42 @@ fn main() -> ExitCode {
             match necroproc::daemon::run(log_format.into(), config.as_deref(), &env_file) {
                 Ok(()) => ExitCode::SUCCESS,
                 Err(err) => {
-                    eprintln!("💀 {err}");
+                    // The daemon is excluded from the glyph layers (§12/13.3
+                    // — it speaks tracing, not chrome lines), so its boot
+                    // failure is plain.
+                    eprintln!("error: {err}");
                     ExitCode::FAILURE
                 }
             }
         }
-        Command::Tui { .. } => stub("tui", "14–21"),
+        Command::Tui { client } => stub(
+            glyphs::resolve_theme(client.nerd_font, client.config.as_deref()),
+            "tui",
+            "14–21",
+        ),
     }
 }
 
 /// A command whose phase has not landed yet: name it, fail cleanly.
-fn stub(role: &str, phases: &str) -> ExitCode {
-    eprintln!("💀 {role} is not implemented yet (planned for phase {phases})");
+fn stub(glyphs: &'static Glyphs, role: &str, phases: &str) -> ExitCode {
+    eprintln!(
+        "{} {role} is not implemented yet (planned for phase {phases})",
+        glyphs.error()
+    );
     ExitCode::FAILURE
 }
 
 /// Run one client verb: a private current-thread runtime (the verbs are
 /// async over the rpc client; the TUI gets the multi-threaded one in
 /// phase 15), then the shared exit mapping — Ok is quiet success, any
-/// [`cli::Error`] is one 💀 line on stderr and a failure code.
-fn client_verb(future: impl Future<Output = Result<(), necroproc::error::cli::Error>>) -> ExitCode {
+/// [`cli::Error`] is one glyph-prefixed error line on stderr and a
+/// failure code. The theme resolved ONCE in the dispatch arm rides both
+/// the verb's chrome and this error line, so a run always agrees with
+/// itself.
+fn client_verb(
+    glyphs: &'static Glyphs,
+    future: impl Future<Output = Result<(), necroproc::error::cli::Error>>,
+) -> ExitCode {
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -219,7 +272,7 @@ fn client_verb(future: impl Future<Output = Result<(), necroproc::error::cli::Er
     match runtime.block_on(future) {
         Ok(()) => ExitCode::SUCCESS,
         Err(err) => {
-            eprintln!("💀 {err}");
+            eprintln!("{} {err}", glyphs.error());
             ExitCode::FAILURE
         }
     }

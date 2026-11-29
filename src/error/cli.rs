@@ -14,7 +14,7 @@ use crate::error::config::ConfigError;
 #[snafu(visibility(pub))]
 pub enum Error {
     /// The transport refused, mid-call or at connect — the message is the
-    /// [`ClientError`]'s own (§12: one 💀 line, then exit).
+    /// [`ClientError`]'s own (§12: one error line, then exit).
     #[snafu(transparent)]
     Client { source: ClientError },
 

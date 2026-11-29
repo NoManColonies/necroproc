@@ -20,6 +20,9 @@ server:
   cols: 80
   scrollback: 1000
 
+ui: 
+  glyphs: nerd-font
+
 processes:
   # Steady dependency: streams forever, never dies — pin `api` and watch it
   # auto-raise this through the gate.

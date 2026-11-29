@@ -867,6 +867,7 @@ mod tests {
                     ..Process::default()
                 },
             ],
+            ui: None,
         };
 
         let resolved = normalize_of(config).expect("the plan's graph is valid");

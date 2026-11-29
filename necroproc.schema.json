@@ -22,10 +22,36 @@
           "type": "null"
         }
       ]
+    },
+    "ui": {
+      "description": "Client presentation preferences. The daemon validates this section but\nnever renders with it — CLI clients read it.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Ui"
+        },
+        {
+          "type": "null"
+        }
+      ]
     }
   },
   "additionalProperties": false,
   "$defs": {
+    "GlyphTheme": {
+      "description": "Which glyph set CLI clients decorate their lines with (13.3). A\nclient-only presentation vocabulary: the daemon validates the value but\nnever renders with it. Clients layer it per the crate's chain —\n`--nerd-font` flag > `NECROPROC_GLYPHS` env > this setting > `ascii`.",
+      "oneOf": [
+        {
+          "description": "ASCII characters — stable width in any terminal.",
+          "type": "string",
+          "const": "ascii"
+        },
+        {
+          "description": "Nerd Font glyphs — single-width only in a Nerd Font terminal.",
+          "type": "string",
+          "const": "nerd-font"
+        }
+      ]
+    },
     "Preset": {
       "description": "One named way to raise a process: the full spawn instruction, including its\nown dependencies.",
       "type": "object",
@@ -220,6 +246,24 @@
           "type": [
             "string",
             "null"
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "Ui": {
+      "description": "Client presentation preferences (the `[ui]` section).",
+      "type": "object",
+      "properties": {
+        "glyphs": {
+          "description": "Glyph set for CLI client lines: `ascii` (the default) or\n`nerd-font`. The `NECROPROC_GLYPHS` env var and the `--nerd-font`\nflag both override this.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/GlyphTheme"
+            },
+            {
+              "type": "null"
+            }
           ]
         }
       },

@@ -1373,7 +1373,9 @@ fn status_renders_the_forest_tree() {
     wait_for_process(&socket, "api", |p| p["state"] == "alive");
     wait_for_process(&socket, "postgres", |p| p["state"] == "alive");
 
-    let output = run_cli(&dir, &["status"]);
+    // The nerd-font run: `--nerd-font` opts the palette up (ASCII is the
+    // default), and the Nerd glyphs ride through the real binary.
+    let output = run_cli(&dir, &["status", "--nerd-font"]);
     assert!(output.status.success(), "{:?}", output.status);
     let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
     // The one-line header carries the health digest (13.1): api and
@@ -1384,14 +1386,17 @@ fn status_renders_the_forest_tree() {
     );
     // The pinned root, its preset, and the nested dep — postgres drawn
     // exactly once (inside the tree, never as a stray root).
-    assert!(stdout.contains("📌 🪦 api · alive"), "{stdout}");
+    assert!(stdout.contains("\u{f08d} \u{f21e} api · alive"), "{stdout}");
     assert!(stdout.contains("· production"), "{stdout}");
-    assert!(stdout.contains("└─ 🪦 postgres · alive"), "{stdout}");
+    assert!(stdout.contains("└─ \u{f21e} postgres · alive"), "{stdout}");
     assert_eq!(stdout.matches("postgres").count(), 1, "{stdout}");
     // The unpinned stray, with the explicit word and what a pin would
     // choose; the unselected preset is invisible (the server owns the
     // catalog).
-    assert!(stdout.contains("🕯️ redis · idle · unpinned"), "{stdout}");
+    assert!(
+        stdout.contains("\u{f186} redis · idle · unpinned"),
+        "{stdout}"
+    );
     assert!(
         stdout.contains("pin would use preset \"default\""),
         "{stdout}"
@@ -1441,8 +1446,70 @@ fn status_expands_a_pin_less_forest() {
     );
     // …and the would-be closure nested beneath it as a real subtree —
     // postgres drawn exactly once, never re-rooted.
-    assert!(stdout.contains("└─ 🕯️ postgres · idle"), "{stdout}");
+    assert!(stdout.contains("└─ . postgres · idle"), "{stdout}");
     assert_eq!(stdout.matches("postgres").count(), 1, "{stdout}");
+}
+
+/// The glyph theme layers, black-box (13.3): config's `ui.glyphs`, the
+/// `NECROPROC_GLYPHS` env var, and the `--nerd-font` flag stack per the
+/// crate's chain — flag > env > YAML > ascii, the same law as the
+/// socket.
+#[test]
+fn glyphs_layer_flag_over_env_over_config() {
+    let dir = std::env::temp_dir().join(format!("necroproc-e2e-glyphs-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let socket = dir.join(".necroproc").join("daemon.sock");
+    std::fs::create_dir_all(socket.parent().expect("parent exists")).expect("create runtime dir");
+    // A pin-less stray pair with the CONFIG layer set to nerd-font. The
+    // file sits in the XDG slot under the CLI's HOME — the §10 search
+    // must FIND it for the config layer to reach the client (the daemon
+    // is pointed at the very same file explicitly).
+    let poltergeist = env!("CARGO_BIN_EXE_poltergeist");
+    let config_dir = dir.join(".config").join("necroproc");
+    std::fs::create_dir_all(&config_dir).expect("create the config dir");
+    let config = config_dir.join("necroproc.yaml");
+    std::fs::write(
+        &config,
+        format!(
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\nui:\n  glyphs: nerd-font\n\nprocesses:\n  - name: api\n    presets:\n      - name: production\n        cmd: {poltergeist}\n        args: [--stdout-text, server-up, --stdout-every, 200]\n        depends_on: [postgres]\n  - name: postgres\n    cmd: {poltergeist}\n    args: [--stdout-text, wal-flush, --stdout-every, 200]\n",
+            socket.display()
+        ),
+    )
+    .expect("write the temp config");
+
+    let mut command = spawn_daemon(&config, &[]);
+    let _daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket));
+
+    let stdout = |args: &[&str], env: &[(&str, &str)]| {
+        let output = spawn_cli(&dir, args, env)
+            .output()
+            .expect("run the CLI verb");
+        assert!(output.status.success(), "{:?}", output.status);
+        String::from_utf8_lossy(&output.stdout).into_owned()
+    };
+
+    // YAML layer alone: the config says nerd-font, so the nerd moon
+    // renders with no flag and no env.
+    let out = stdout(&["status"], &[]);
+    assert!(out.contains("└─ \u{f186} postgres · idle"), "{out}");
+
+    // Env beats YAML: NECROPROC_GLYPHS=ascii pulls it back down.
+    let out = stdout(&["status"], &[("NECROPROC_GLYPHS", "ascii")]);
+    assert!(out.contains("└─ . postgres · idle"), "{out}");
+
+    // The env var alone carries nerd-font (and the alias parses).
+    let out = stdout(&["status"], &[("NECROPROC_GLYPHS", "nerd")]);
+    assert!(out.contains("└─ \u{f186} postgres · idle"), "{out}");
+
+    // The flag beats everything: env says ascii, the flag still opts up.
+    let out = stdout(&["status", "--nerd-font"], &[("NECROPROC_GLYPHS", "ascii")]);
+    assert!(out.contains("└─ \u{f186} postgres · idle"), "{out}");
+
+    // An invalid env value ignores the layer: the config's nerd-font
+    // applies — a typo never fails a verb.
+    let out = stdout(&["status"], &[("NECROPROC_GLYPHS", "nerdfont")]);
+    assert!(out.contains("└─ \u{f186} postgres · idle"), "{out}");
 }
 
 #[test]
@@ -1816,8 +1883,8 @@ fn the_cli_pin_walks_the_closure() {
     let output = run_cli(&dir, &["pin", "api"]);
     assert!(output.status.success(), "{:?}", output.status);
     let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
-    assert!(stdout.contains("📌 api pinned (production)"), "{stdout}");
-    assert!(stdout.contains("⚓ 1 process pinned"), "{stdout}");
+    assert!(stdout.contains("* api pinned (production)"), "{stdout}");
+    assert!(stdout.contains("1 process pinned"), "{stdout}");
     wait_for_process(&socket, "postgres", |p| p["state"] == "alive");
     wait_for_process(&socket, "api", |p| p["state"] == "alive");
     let snapshot = processes(&socket);
@@ -1829,7 +1896,7 @@ fn the_cli_pin_walks_the_closure() {
     let output = run_cli(&dir, &["pin", "api", "--preset", "debug"]);
     assert!(output.status.success(), "{:?}", output.status);
     let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
-    assert!(stdout.contains("📌 api pinned (debug)"), "{stdout}");
+    assert!(stdout.contains("* api pinned (debug)"), "{stdout}");
     wait_for_process(&socket, "api", |p| p["state"] == "alive");
     assert_eq!(
         summary(&processes(&socket), "api")["active_preset"],
@@ -1860,12 +1927,12 @@ fn the_cli_unpin_severs_pins_and_the_closure_cascades() {
     let output = run_cli(&dir, &["unpin", "api"]);
     assert!(output.status.success(), "{:?}", output.status);
     let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
-    assert!(stdout.contains("⛏ api unpinned"), "{stdout}");
-    assert!(stdout.contains("⚓ 1 pin released"), "{stdout}");
+    assert!(stdout.contains("* api unpinned"), "{stdout}");
+    assert!(stdout.contains("1 pin released"), "{stdout}");
     wait_for_process(&socket, "api", |p| p["state"] == "banished");
     wait_for_process(&socket, "postgres", |p| p["state"] == "banished");
 
-    // Unpinning an unpinned name is a refusal: 💀 line, exit 1.
+    // Unpinning an unpinned name is a refusal: error line, exit 1.
     let output = run_cli(&dir, &["unpin", "api"]);
     assert_eq!(output.status.code(), Some(1));
     let stderr = String::from_utf8_lossy(&output.stderr);
@@ -1906,7 +1973,7 @@ fn the_cli_restart_walks_again() {
     assert!(output.status.success(), "{:?}", output.status);
     let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
     assert!(
-        stdout.contains("⚡ doomed restarted (attempt 2)"),
+        stdout.contains("^ doomed restarted (attempt 2)"),
         "{stdout}"
     );
 
@@ -1917,7 +1984,7 @@ fn the_cli_restart_walks_again() {
     assert_eq!(doomed["restarts"], 1, "{doomed}");
 
     // Refusals keep the frozen conventions (§11): an unknown name is a
-    // 404; a cataloged-but-never-summoned name is the 409 — both one 💀
+    // 404; a cataloged-but-never-started name is the 409 — both one error
     // line and exit 1.
     let output = run_cli(&dir, &["restart", "ghost"]);
     assert_eq!(output.status.code(), Some(1));
@@ -1965,7 +2032,7 @@ fn shutdown_lays_the_whole_crypt_to_rest() {
     assert!(output.status.success(), "{:?}", output.status);
     let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
     assert!(
-        stdout.contains("⚰️ 1 pin released — daemon shut down"),
+        stdout.contains("1 pin released — daemon shut down"),
         "{stdout}"
     );
 

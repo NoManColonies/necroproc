@@ -1,14 +1,16 @@
 //! The client's narrow config read (§12): discovery of the daemon's
-//! socket, and nothing more. The plan's ownership rule ("clients never
-//! read the YAML") is about the CATALOG — names, presets, geometry stay
+//! socket, and the client's own presentation preference (13.3's glyph
+//! theme) — nothing more. The plan's ownership rule ("clients never read
+//! the YAML") is about the CATALOG — names, presets, geometry stay
 //! server-owned so hot-reload remains a pure server concern — but the
 //! socket is the connection bootstrap: if only the daemon knows where it
 //! listens, a custom `server.socket` makes the daemon invisible and
 //! auto-summon raises a second daemon. So the client resolves the config
 //! FILE with the same §10 search order as the boot, reads ONLY the
-//! `server.socket` field from it, and layers it through the same
-//! [`layer_socket`] tail the daemon boots with (env > YAML > default) —
-//! one resolution, two consumers, no drift.
+//! `server.socket` field (discovery, strict — an unparsable file fails
+//! the verb) and the `ui.glyphs` field (presentation, the client's own
+//! look), and layers each through the crate's env > YAML > default chain
+//! — one resolution law, two narrow readers, no drift.
 //!
 //! What the client does NOT read: processes, presets, geometry — a
 //! config that parses but declares nothing usable for discovery still
@@ -21,6 +23,7 @@ use std::path::PathBuf;
 use serde::Deserialize;
 use snafu::prelude::*;
 
+use crate::config::GlyphTheme;
 use crate::error::config::ConfigError;
 use crate::error::config::ParseSnafu;
 use crate::error::config::ReadSnafu;
@@ -84,12 +87,14 @@ fn target_from(
     }
 }
 
-/// The `server.socket` field and nothing else — the client's entire
-/// config readership. Deliberately NOT `deny_unknown_fields`: a rich,
-/// valid config must be peekable without the client learning its catalog.
+/// The `server.socket` and `ui.glyphs` fields and nothing else — the
+/// client's entire config readership. Deliberately NOT
+/// `deny_unknown_fields`: a rich, valid config must be peekable without
+/// the client learning its catalog.
 #[derive(Debug, Deserialize)]
-struct SocketPeek {
+struct ClientPeek {
     server: Option<ServerPeek>,
+    ui: Option<UiPeek>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -97,14 +102,31 @@ struct ServerPeek {
     socket: Option<PathBuf>,
 }
 
-fn read_socket(path: &Path) -> Result<Option<PathBuf>, ConfigError> {
+#[derive(Debug, Deserialize)]
+struct UiPeek {
+    glyphs: Option<GlyphTheme>,
+}
+
+fn peek(path: &Path) -> Result<ClientPeek, ConfigError> {
     let text = std::fs::read_to_string(path).context(ReadSnafu {
         path: path.to_path_buf(),
     })?;
-    let peek: SocketPeek = yaml_serde::from_str(&text).context(ParseSnafu {
+    yaml_serde::from_str(&text).context(ParseSnafu {
         path: path.to_path_buf(),
-    })?;
-    Ok(peek.server.and_then(|server| server.socket))
+    })
+}
+
+/// The `server.socket` field — the discovery half of the readership.
+fn read_socket(path: &Path) -> Result<Option<PathBuf>, ConfigError> {
+    Ok(peek(path)?.server.and_then(|server| server.socket))
+}
+
+/// The `ui.glyphs` field — the presentation half (13.3). The same parse
+/// rules as the daemon's DTO (no value drift); the theme resolver treats
+/// a peek error as "layer absent" — cosmetic preference, never worth
+/// failing a verb over.
+pub fn read_ui_glyphs(path: &Path) -> Result<Option<GlyphTheme>, ConfigError> {
+    Ok(peek(path)?.ui.and_then(|ui| ui.glyphs))
 }
 
 #[cfg(test)]
@@ -218,6 +240,33 @@ mod tests {
         std::fs::write(&path, "processes: []\n").expect("write the config");
         let socket = read_socket(&path).expect("peek a valid config");
         assert_eq!(socket, None);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn the_ui_glyphs_peek_reads_the_presentation_field() {
+        let dir = std::env::temp_dir().join(format!("necroproc-peek-ui-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("create the temp dir");
+        let path = dir.join("necroproc.yaml");
+        std::fs::write(
+            &path,
+            "server:\n  socket: /tmp/peeked.sock\nui:\n  glyphs: nerd-font\n\nprocesses: []\n",
+        )
+        .expect("write the config");
+        assert_eq!(
+            super::read_ui_glyphs(&path).expect("peek a valid config"),
+            Some(crate::config::GlyphTheme::NerdFont)
+        );
+
+        // No ui section: the layer is simply absent.
+        std::fs::write(&path, "processes: []\n").expect("write the config");
+        assert_eq!(super::read_ui_glyphs(&path).expect("peek"), None);
+
+        // An invalid value fails the parse — the same vocabulary the
+        // daemon validates, so config and clients never drift.
+        std::fs::write(&path, "ui:\n  glyphs: emoji\n").expect("write the config");
+        assert!(super::read_ui_glyphs(&path).is_err(), "invalid value");
+
         std::fs::remove_dir_all(&dir).ok();
     }
 
