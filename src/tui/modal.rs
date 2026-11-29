@@ -1,7 +1,8 @@
 //! The modals (§13, phase 18, as ruled): the process dropdown (Tab —
-//! the `o` alias retired) and the preset picker (`p`) as centered
-//! list overlays, each TOGGLING — the opening key's second press
-//! closes its own modal; Esc closes either. The dropdown is the horde table as a modal —
+//! the `o` alias retired) and the preset picker (`space`, 21.3's
+//! remap) as centered list overlays, each TOGGLING — the opening
+//! key's second press closes its own modal; Esc closes either. The
+//! dropdown is the horde table as a modal —
 //! the state icon from the glyph theme (13.3; no emoji anywhere in the
 //! crate), colored by the strip's own state palette, the pin glyph
 //! (blue, the status tree's pin role) when pinned, the active preset —
@@ -11,17 +12,24 @@
 //! picker lists the monitored process's presets from the `/processes`
 //! snapshot; choosing one issues `POST /pin` — the pin API IS the
 //! preset-selection API (§11), so the choice pins as a root (or swaps,
-//! phase 20's craft) by plain pin semantics.
+//! phase 20's craft) by plain pin semantics. 21.5 joins the logging
+//! dialog (`d` — the letter's `L` retired unshipped): the ring's tail
+//! as a NEAR-FULL centered overlay, LIVE — the phase-14 fixed pane
+//! retired and this modal is the ring's only render site now.
 //!
 //! The arrows are a carousel: Up past the first row wraps to the last,
-//! Down past the last to the first — a direction, not a wall.
+//! Down past the last to the first — a direction, not a wall. The log
+//! modal has no cursor: up/down/enter no-op while it is up.
 //!
 //! A modal is a SNAPSHOT taken at open: the names, the rows already
 //! built from them, and the cursor. The list cannot shift under the
 //! cursor — summaries re-sync behind the glass while the modal is up,
 //! and the modal answers from what it opened with. Enter indexes this
 //! snapshot, never the live truth; the daemon's state changes still
-//! reach the operator through the strip once the modal closes.
+//! reach the operator through the strip once the modal closes. The log
+//! modal is the one LIVE modal — it holds the ring itself and repaints
+//! from it every frame (no cursor to protect, and a frozen diary
+//! would not be a tail).
 //!
 //! The key mechanics live in the window loop ([`super`]): a modal owns
 //! every keypress but ctrl-c — arrows move, Enter acts, Esc closes —
@@ -39,14 +47,17 @@ use ratatui::widgets::Borders;
 use ratatui::widgets::Clear;
 use ratatui::widgets::List;
 use ratatui::widgets::ListState;
+use ratatui::widgets::Paragraph;
 use unicode_width::UnicodeWidthStr;
 
 use ratatui::style::Color;
 
 use super::monitor::state_style;
+use super::tail_rows;
 use crate::cli::glyphs::Glyphs;
 use crate::entity::PresetName;
 use crate::entity::ProcessName;
+use crate::util::logging::RingTee;
 use crate::wire::ProcessSummary;
 
 /// What Enter acts on, index-aligned with the modal's rows: switch the
@@ -58,12 +69,19 @@ pub(super) enum Payload {
 }
 
 /// A modal on the glass: its title (built at open), the actions its
-/// rows carry, the rows themselves, and the cursor.
+/// rows carry, the rows themselves, and the cursor — except the log
+/// modal (21.5), which is LIVE: it holds the ring itself and renders
+/// from it every frame, no cursor, no snapshot. The chooser modals
+/// are snapshots (§13's law: the list cannot shift under the cursor);
+/// the log modal has no cursor to protect and its whole point is the
+/// tail that keeps moving.
 pub(super) struct Kind {
     title: String,
     payloads: Vec<Payload>,
     rows: Vec<Line<'static>>,
     cursor: usize,
+    /// The log modal's live source. `None` on the chooser modals.
+    ring: Option<RingTee>,
 }
 
 impl Kind {
@@ -95,6 +113,7 @@ impl Kind {
                 .collect(),
             rows: process_rows(summaries, glyphs),
             cursor,
+            ring: None,
         })
     }
 
@@ -128,7 +147,26 @@ impl Kind {
                 .collect(),
             rows: preset_rows(presets, active),
             cursor,
+            ring: None,
         })
+    }
+
+    /// The §13 logging dialog (21.5 — the letter's `L` under its
+    /// operator's key `d`): the ring's tail as a NEAR-FULL centered
+    /// overlay, LIVE — the ring has recorded from TUI start and the
+    /// modal repaints from it every frame (the redraw trigger rides
+    /// unchanged), so lines that land while it is up appear without
+    /// a reopen; only the phase-14 pane's render site moved here.
+    /// No payloads, no cursor: up/down/enter no-op while it is up.
+    pub(super) fn logs(ring: RingTee) -> Self {
+        let capacity = ring.capacity();
+        Self {
+            title: format!(" logging (capacity {capacity}) "),
+            payloads: Vec::new(),
+            rows: Vec::new(),
+            cursor: 0,
+            ring: Some(ring),
+        }
     }
 
     /// What Enter would act on at the cursor: `None` only past the end
@@ -138,10 +176,23 @@ impl Kind {
     }
 
     /// Which modal this is — the toggle keys consult it: Tab toggles
-    /// the dropdown, `p` toggles the picker (each key's second press
-    /// closes its own modal).
+    /// the dropdown, `space` the picker, `d` the log modal (each key's
+    /// second press closes its own modal; the OTHER toggle keys are
+    /// swallowed while one is up).
     pub(super) fn is_processes(&self) -> bool {
         matches!(self.payloads.first(), Some(Payload::Process(_)))
+    }
+
+    /// The picker's own toggle test — `space` closes only the picker.
+    pub(super) fn is_presets(&self) -> bool {
+        matches!(self.payloads.first(), Some(Payload::Preset(_)))
+    }
+
+    /// The log modal's own toggle test — `d` closes only the log
+    /// modal, and the chooser keys (arrows, Enter, `space`, `Tab`)
+    /// no-op while it is up: the diary is not a chooser.
+    pub(super) fn is_logs(&self) -> bool {
+        self.ring.is_some()
     }
 
     /// One row toward the top, wrapping past the first to the last.
@@ -164,14 +215,26 @@ impl Kind {
         self.cursor = (self.cursor + 1) % len;
     }
 
-    /// Paint the modal onto the frame: a Clear wipes the centered
-    /// rectangle (the overlay owns its glass, not a composite), then
-    /// the bordered list with the cursor marked by a yellow `>` in the
-    /// gutter (the rows' own styles untouched). The box
-    /// fits whichever is wider: the rows (highlight gutter + borders)
-    /// or the title (which draws inside the top border and clips
-    /// otherwise).
+    /// Paint the modal onto the frame. The choosers: a Clear wipes
+    /// the centered rectangle (the overlay owns its glass, not a
+    /// composite), then the bordered list with the cursor marked by a
+    /// yellow `>` in the gutter (the rows' own styles untouched). The
+    /// box fits whichever is wider: the rows (highlight gutter +
+    /// borders) or the title (which draws inside the top border and
+    /// clips otherwise). The log modal: a NEAR-FULL centered glass
+    /// (21.5's ~90% ruling — the diary deserves the room a chooser
+    /// never needed), the ring's tail as today's pane rendered it,
+    /// newest at the bottom, live.
     pub(super) fn render(&self, frame: &mut Frame, area: Rect) {
+        match &self.ring {
+            Some(ring) => self.render_logs(ring, frame, area),
+            None => self.render_list(frame, area),
+        }
+    }
+
+    /// The choosers' glass: content-fit, centered, the yellow `>`
+    /// cursor riding the gutter.
+    fn render_list(&self, frame: &mut Frame, area: Rect) {
         let rows_width = self.rows.iter().map(|row| row.width()).max().unwrap_or(0) as u16;
         let width = (rows_width + 4) // highlight gutter + borders
             .max(self.title.width() as u16 + 2)
@@ -202,6 +265,36 @@ impl Kind {
                 Span::raw(" "),
             ]));
         frame.render_stateful_widget(list, glass, &mut state);
+    }
+
+    /// The log modal's glass: ~90% of the window, centered (21.5's
+    /// ruling) — the same Clear-then-block overlay discipline, the
+    /// same title the phase-14 pane wore, the ring's tail exactly as
+    /// `tail_rows` has always wrapped it (newest at the bottom,
+    /// severity styled at render). LIVE: `ring.lines()` is the
+    /// frame's own read, so the diary moves under the glass the way
+    /// it moved under the pane.
+    fn render_logs(&self, ring: &RingTee, frame: &mut Frame, area: Rect) {
+        let width = area.width * 9 / 10;
+        let height = area.height * 9 / 10;
+        let glass = Rect {
+            x: area.x + (area.width.saturating_sub(width)) / 2,
+            y: area.y + (area.height.saturating_sub(height)) / 2,
+            width,
+            height,
+        };
+
+        frame.render_widget(Clear, glass);
+        let lines = ring.lines();
+        let view = glass.height.saturating_sub(2) as usize;
+        let width = glass.width.saturating_sub(2);
+        let body = tail_rows(&lines, view, width);
+        let pane = Paragraph::new(body).block(
+            Block::default()
+                .borders(Borders::ALL)
+                .title(self.title.as_str()),
+        );
+        frame.render_widget(pane, glass);
     }
 }
 
@@ -284,6 +377,7 @@ mod tests {
     use crate::entity::PresetName;
     use crate::entity::ProcessName;
     use crate::entity::State;
+    use crate::util::logging::RingTee;
     use crate::wire::ProcessSummary;
 
     /// The cursor's mark (the operator's ruling): a yellow `>` in the
@@ -503,5 +597,53 @@ mod tests {
         kind.down();
         kind.up();
         assert_eq!(kind.cursor, 0);
+    }
+
+    /// The log modal's kind facts (21.5): it is ITS OWN toggle target
+    /// (`d`), and no chooser — no cursor for Enter to act on, no
+    /// dropdown/picker identity for the other toggle keys to close.
+    #[test]
+    fn the_log_modal_is_a_kind_without_a_cursor() {
+        let kind = Kind::logs(RingTee::new(8));
+        assert!(kind.is_logs());
+        assert!(!kind.is_processes());
+        assert!(!kind.is_presets());
+        assert!(kind.selected().is_none());
+        // The carousel arms must no-op, not panic, on a cursorless kind.
+        let mut kind = kind;
+        kind.up();
+        kind.down();
+    }
+
+    /// The log modal's glass (21.5's ruling): NEAR-FULL CENTERED —
+    /// ~90% of the window (72×21 of 80×24 at integer math), the
+    /// ` logging (capacity N) ` title the phase-14 pane wore riding
+    /// the top border, and the world outside the glass untouched (the
+    /// strip row still shows above it).
+    #[test]
+    fn the_log_modal_glass_is_nearly_the_whole_window_and_centered() {
+        let kind = Kind::logs(RingTee::new(8));
+        let mut terminal = Terminal::new(TestBackend::new(80, 24)).expect("the test terminal");
+        let frame = terminal
+            .draw(|frame| kind.render(frame, frame.area()))
+            .expect("the modal renders");
+        let screen = frame.buffer;
+
+        // The title rides the top border row — the glass top is
+        // (24 − 21) / 2 = 1 row down, the glass left (80 − 72) / 2 =
+        // 4 columns in.
+        assert_eq!(screen[(4, 1)].symbol(), "┌");
+        assert_eq!(screen[(75, 1)].symbol(), "┐");
+        let title: String = (5..75)
+            .map(|x| screen[(x, 1)].symbol())
+            .collect::<Vec<_>>()
+            .join("");
+        assert!(
+            title.contains(" logging (capacity 8) "),
+            "the pane's old title rides the modal: {title:?}"
+        );
+        // The world above the glass survives: the strip row is clear
+        // of the overlay (nothing rendered there in this bare test).
+        assert_eq!(screen[(40, 0)].symbol(), " ");
     }
 }

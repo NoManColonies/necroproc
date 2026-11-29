@@ -1,12 +1,15 @@
 //! The TUI scrying glass (ratatui + tui-term), phases 14–21. Landed: the
-//! logging window (14), the daemon connection (15 — the §12 story
+//! logging window (14 — and 21.5 moved its render site: the fixed pane
+//! retired, `d` summons the ring as a near-full live overlay), the
+//! daemon connection (15 — the §12 story
 //! reused whole: discovery, retry/backoff, auto-summon, before the
 //! alternate screen so a failed ritual fails on the ordinary terminal),
 //! the read-only monitor (16 — one chosen process's screen and live
-//! state, subscriptions fanned out to every process at startup), and
-//! the freeze (17 — `z` freezes the view onto a hardcopy page of the
+//! state, subscriptions fanned out to every process at startup), the
+//! freeze (17 — `z` freezes the view onto a hardcopy page of the
 //! pane, any key re-enters), the restart (19 — `r` bounces the alive,
-//! revives the crashed). Next: styling (21).
+//! revives the crashed), the modals (18 + 21.3) and the adaptive
+//! footer (21.4).
 //!
 //! Screen law (§13): everything happens on the **alternate screen**
 //! under raw mode, restored on every exit path — quit, key, or error —
@@ -61,8 +64,6 @@ use ratatui::style::Color;
 use ratatui::style::Modifier;
 use ratatui::style::Style;
 use ratatui::text::Line;
-use ratatui::widgets::Block;
-use ratatui::widgets::Borders;
 use ratatui::widgets::Paragraph;
 use snafu::ResultExt;
 use tokio_stream::StreamExt;
@@ -241,15 +242,17 @@ async fn window(
     // bytes, ring lines, the beat, lifecycle transitions — but paints
     // nothing; the panes live on the alt screen we have left.
     let mut frozen = false;
-    // The modals (phase 18): the §13 dropdown (Tab) and the preset
-    // picker (`space`, 21.3's remap) as centered snapshots, each
-    // TOGGLING — the opening key's second press closes its own modal;
-    // Esc closes either. While one is up it owns every keypress but
-    // ctrl-c — arrows move (wrapping around the ends), Enter acts; the
-    // OTHER toggle key is swallowed, and so is every verb key — `p`
-    // inside a modal is swallowed, never a pin. `q` waits behind the
-    // close, because a stray quit from inside a list being browsed is
-    // how windows lose work.
+    // The modals (phase 18, 21.3's remap, 21.5's diary): the §13
+    // dropdown (Tab), the preset picker (`space`) as centered
+    // snapshots, and the log modal (`d`) as a NEAR-FULL LIVE overlay —
+    // each TOGGLING: the opening key's second press closes its own
+    // modal; Esc closes any. While one is up it owns every keypress
+    // but ctrl-c — arrows move (wrapping around the ends), Enter acts
+    // on the choosers and no-ops on the diary; the OTHER toggle keys
+    // are swallowed, and so is every verb key — `p` inside a modal is
+    // swallowed, never a pin. `q` waits behind the close, because a
+    // stray quit from inside a list being browsed is how windows lose
+    // work.
     let mut modal: Option<Kind> = None;
     // The last refused verb's footer line (§13: the themed error in the
     // footer). Set when a control call settles wrong; cleared by the
@@ -268,14 +271,7 @@ async fn window(
 
     // The first frame rides the setup: a quiet world — an empty
     // catalog, an idle daemon — has no wake coming to paint it.
-    draw(
-        &mut terminal,
-        tee,
-        &monitor,
-        modal.as_ref(),
-        note.as_deref(),
-    )
-    .context(tui::IoSnafu {
+    draw(&mut terminal, &monitor, modal.as_ref(), note.as_deref()).context(tui::IoSnafu {
         action: "draw the first frame",
     })?;
 
@@ -371,8 +367,9 @@ async fn window(
                                     // The toggles: each modal closes on
                                     // its own key's second press — Tab
                                     // for the dropdown, `space` for the
-                                    // picker (21.3's remap). The OTHER
-                                    // toggle key is swallowed while a
+                                    // picker (21.3's remap), `d` for the
+                                    // log modal (21.5). The OTHER
+                                    // toggle keys are swallowed while a
                                     // modal is up (a modal owns the
                                     // keyboard) — and so is every verb
                                     // key: `p` inside a modal is
@@ -381,13 +378,20 @@ async fn window(
                                         modal = None
                                     }
                                     crossterm::event::KeyCode::Char(' ')
-                                        if !kind.is_processes() =>
+                                        if kind.is_presets() =>
                                     {
+                                        modal = None
+                                    }
+                                    crossterm::event::KeyCode::Char('d') if kind.is_logs() => {
                                         modal = None
                                     }
                                     crossterm::event::KeyCode::Up => kind.up(),
                                     crossterm::event::KeyCode::Down => kind.down(),
-                                    crossterm::event::KeyCode::Enter => {
+                                    // Enter acts only where a cursor
+                                    // acts: the log modal has none, so
+                                    // Enter no-ops there (21.5 — the
+                                    // diary is not a chooser).
+                                    crossterm::event::KeyCode::Enter if !kind.is_logs() => {
                                         match kind.selected() {
                                             Some(Payload::Process(name)) => {
                                                 monitor.switch_to(name);
@@ -507,8 +511,7 @@ async fn window(
                                         }
                                     }
                                     // §13's restart: the corrective rite
-                                    // (§8) — a bounce when alive, a revive
-                                    // when crashed. The future settles in
+                                    // (§8) — a bounce when alive, a revive when crashed. The future settles in
                                     // its own select arm; the strip speaks
                                     // the attempt number as the lifecycle
                                     // lands, the pane opens on the fresh
@@ -519,6 +522,20 @@ async fn window(
                                                 restarting.await.map(Settled::Restarted)
                                             });
                                         }
+                                    }
+                                    // §13's logging dialog (21.5 — the
+                                    // letter's `L` under its
+                                    // operator's key): the ring's tail
+                                    // as a NEAR-FULL centered overlay,
+                                    // LIVE — the ring has recorded
+                                    // from TUI start and the modal
+                                    // repaints from it every frame;
+                                    // only the phase-14 pane's render
+                                    // site moved into it. `d`
+                                    // TOGGLES: the second press
+                                    // closes.
+                                    crossterm::event::KeyCode::Char('d') => {
+                                        modal = Some(Kind::logs(tee.clone()));
                                     }
                                     _ => {}
                                 },
@@ -628,30 +645,22 @@ async fn window(
         // While the freeze page is out, the world keeps spinning but
         // the painting pauses — there is no alt screen to paint on.
         if !frozen {
-            draw(
-                &mut terminal,
-                tee,
-                &monitor,
-                modal.as_ref(),
-                note.as_deref(),
-            )
-            .context(tui::IoSnafu {
-                action: "draw the panes",
-            })?;
+            draw(&mut terminal, &monitor, modal.as_ref(), note.as_deref()).context(
+                tui::IoSnafu {
+                    action: "draw the panes",
+                },
+            )?;
         }
     }
     // The farewell rides one last frame — and at DEBUG it doubles as the
     // severity-styling canary: it only reaches the ring under
-    // `RUST_LOG=debug`, and it renders dim.
+    // `RUST_LOG=debug`, and it renders dim — through the log modal,
+    // whose glass still stands when ctrl-c breaks the loop (21.5: the
+    // modal is the ring's only render site, so the canary needs the
+    // modal up at the farewell; `q` closes its modal first, ctrl-c
+    // does not).
     tracing::debug!("the logging window closes");
-    draw(
-        &mut terminal,
-        tee,
-        &monitor,
-        modal.as_ref(),
-        note.as_deref(),
-    )
-    .context(tui::IoSnafu {
+    draw(&mut terminal, &monitor, modal.as_ref(), note.as_deref()).context(tui::IoSnafu {
         action: "draw the farewell frame",
     })?;
     Ok(())
@@ -721,14 +730,16 @@ fn wrap_chunks(text: &str, width: u16) -> Vec<&str> {
     }
 }
 
-/// The pane's body: the ring's tail as pre-wrapped rows, newest at the
+/// The diary's body: the ring's tail as pre-wrapped rows, newest at the
 /// bottom. The view is a contiguous suffix of the ring — older lines
 /// drop whole rather than break the story — with one concession: a
-/// newest line longer than the pane shows its LAST rows, the way a
+/// newest line longer than the glass shows its LAST rows, the way a
 /// terminal at the bottom does, so the event being watched is never
 /// fully hidden. Wrapping means one log line can occupy several rows;
-/// accounting rides [`wrap_chunks`], never a prediction.
-fn tail_rows<'a>(lines: &'a [LogLine], view: usize, width: u16) -> Vec<Line<'a>> {
+/// accounting rides [`wrap_chunks`], never a prediction. Shared by the
+/// log modal's glass (21.5 — the render site the phase-14 pane
+/// retired into).
+pub(super) fn tail_rows<'a>(lines: &'a [LogLine], view: usize, width: u16) -> Vec<Line<'a>> {
     if view == 0 {
         return Vec::new();
     }
@@ -754,33 +765,35 @@ fn tail_rows<'a>(lines: &'a [LogLine], view: usize, width: u16) -> Vec<Line<'a>>
     rows
 }
 
-/// The window's fixed chrome, in rows: the logging pane sits under the
-/// monitor pane, the footer under that, and the monitor pane spends a
-/// row on each of its borders. The auto-exec'er (`rpc::summon`)
+/// The window's fixed chrome, in rows: the monitor pane spends a row
+/// on each of its borders and the footer takes the bottom row. The
+/// phase-14 logging pane retired in 21.5 — the ring's only render
+/// site is the `d` modal now, so chrome is borders + footer alone.
+/// The auto-exec'er (`rpc::summon`)
 /// subtracts [`CHROME_ROWS`] from ITS terminal height before passing
 /// `--default-parser-row` to the daemon, so a same-sized window shows a
 /// child's screen border-to-border — no instant scrollback, no clipped
 /// tail. The sum is compile-checked against the layout below; change
 /// the layout here or the launcher's default geometry lies.
-const LOG_PANE_ROWS: u16 = 10;
 const FOOTER_ROWS: u16 = 1;
-pub const CHROME_ROWS: u16 = LOG_PANE_ROWS + FOOTER_ROWS + 2; // + top/bottom borders
+pub const CHROME_ROWS: u16 = FOOTER_ROWS + 2; // + top/bottom borders
 
 /// The keybinding footer (21.4): state-adaptive — §13's law that hints
 /// appear only when the verb can work. The always set is `q quit · tab
-/// procs · z freeze`; `space presets` joins only when the chosen
-/// process has a preset catalog to pick from; `p pin`/`p unpin` names
-/// the toggle's CURRENT action (21.3's state-adaptive verb); and `r
-/// restart` joins only where the daemon's restart gate would take the
-/// call — an `Alive` process bounces, a `Crashed` corpse revives, but
-/// an `Idle` process was never summoned and a `Banished` one lost its
-/// pin's handle, so either way the verb would 409 (`NotSummoned`). The
-/// transitional states (`Summoning`/`Rising`) hide it too — no restart
-/// inside a restart. A refused verb still speaks via the footer note
-/// (§13); this line merely stops advertising what cannot work. Pure —
-/// the draw feeds it the chosen summary, the unit tests pin every
-/// state's exact line. One space of air each side, as the row has
-/// always worn.
+/// procs · z freeze`, `d logs` riding with it from 21.5 (the diary is
+/// one key away in every state); `space presets` joins only when the
+/// chosen process has a preset catalog to pick from; `p pin`/`p
+/// unpin` names the toggle's CURRENT action (21.3's state-adaptive
+/// verb); and `r restart` joins only where the daemon's restart gate
+/// would take the call — an `Alive` process bounces, a `Crashed`
+/// corpse revives, but an `Idle` process was never summoned and a
+/// `Banished` one lost its pin's handle, so either way the verb would
+/// 409 (`NotSummoned`). The transitional states (`Summoning`/`Rising`)
+/// hide it too — no restart inside a restart. A refused verb still
+/// speaks via the footer note (§13); this line merely stops
+/// advertising what cannot work. Pure — the draw feeds it the chosen
+/// summary, the unit tests pin every state's exact line. One space of
+/// air each side, as the row has always worn.
 fn footer_line(summary: Option<&ProcessSummary>) -> String {
     let mut legs = vec!["q quit", "tab procs"];
     if let Some(summary) = summary {
@@ -792,31 +805,33 @@ fn footer_line(summary: Option<&ProcessSummary>) -> String {
             legs.push("r restart");
         }
     }
+    legs.push("d logs");
     legs.push("z freeze");
     format!(" {} ", legs.join(" · "))
 }
 
-/// One frame (§13's v1 layout): the monitor pane on top — composed
-/// `-== <information> ==-` rules (21.2), the live-state strip riding
-/// the top one and the scroll state the bottom, the chosen process's
-/// screen rendered by tui-term between them — the logging pane
-/// beneath it, and the keybinding footer as the bottom-most row. A
-/// refused control verb speaks in the footer's place (§13: the themed
-/// error in the footer) until the next keypress acknowledges it; an
-/// open modal floats last, over everything, as a centered overlay.
-/// The monitor follows its child by construction: the parsers fill
-/// from the fan-out tasks, the strip re-syncs on lifecycle events and
-/// the humanize-boundary beat, and every wake paints both panes
-/// fresh. The wheel scrolls the pane through the child's history —
-/// the bottom rule naming the position (`live tail` / `history ↑ N`);
-/// `q` quits, `z` freezes, Tab toggles the process dropdown, `space`
-/// the preset picker, `p` pins and unpins (the state-adaptive verb),
-/// `r` restarts. The footer itself is state-adaptive (21.4): the
-/// keybinding hints appear only where the verb can work, per
-/// [`footer_line`].
+/// One frame (§13's layout, 21.5's geometry): the monitor pane fills
+/// everything above the footer — composed `-== <information> ==-`
+/// rules (21.2), the live-state strip riding the top one and the
+/// scroll state the bottom, the chosen process's screen rendered by
+/// tui-term between them — and the keybinding footer as the
+/// bottom-most row. The phase-14 logging pane retired in 21.5: the
+/// ring's only render site is the `d` modal, which floats over this
+/// frame when it is up. A refused control verb speaks in the footer's
+/// place (§13: the themed error in the footer) until the next
+/// keypress acknowledges it; an open modal floats last, over
+/// everything. The monitor follows its child by construction: the
+/// parsers fill from the fan-out tasks, the strip re-syncs on
+/// lifecycle events and the humanize-boundary beat, and every wake
+/// paints the pane fresh. The wheel scrolls the pane through the
+/// child's history — the bottom rule naming the position (`live
+/// tail` / `history ↑ N`); `q` quits, `z` freezes, Tab toggles the
+/// process dropdown, `space` the preset picker, `d` the log modal,
+/// `p` pins and unpins (the state-adaptive verb), `r` restarts. The
+/// footer itself is state-adaptive (21.4): the keybinding hints
+/// appear only where the verb can work, per [`footer_line`].
 fn draw(
     terminal: &mut Terminal<CrosstermBackend<Stdout>>,
-    tee: &RingTee,
     monitor: &Monitor,
     modal: Option<&Kind>,
     note: Option<&str>,
@@ -824,12 +839,8 @@ fn draw(
     terminal
         .draw(|frame| {
             let area = frame.area();
-            let [monitor_area, log_area, footer_area] = Layout::vertical([
-                Constraint::Min(0),
-                Constraint::Length(LOG_PANE_ROWS),
-                Constraint::Length(FOOTER_ROWS),
-            ])
-            .areas(area);
+            let [monitor_area, footer_area] =
+                Layout::vertical([Constraint::Min(0), Constraint::Length(FOOTER_ROWS)]).areas(area);
 
             // The monitor pane: composed rules (21.2) — the live-state
             // strip rides the top rule, the scroll state the bottom
@@ -872,19 +883,6 @@ fn draw(
                     },
                 );
             }
-
-            // The logging pane: the ring's tail as pre-wrapped rows,
-            // newest at the bottom (the phase-14 pane, unchanged).
-            let lines = tee.lines();
-            let view = log_area.height.saturating_sub(2) as usize;
-            let width = log_area.width.saturating_sub(2);
-            let body = tail_rows(&lines, view, width);
-            let pane = Paragraph::new(body).block(
-                Block::default()
-                    .borders(Borders::ALL)
-                    .title(format!(" logging (capacity {}) ", tee.capacity())),
-            );
-            frame.render_widget(pane, log_area);
 
             // The footer: the window's mapped controls, one row — or
             // the last refusal's line, red, truncated to fit (a 409's
@@ -961,7 +959,10 @@ mod tests {
 
     #[test]
     fn the_footer_without_a_chosen_process_speaks_only_the_always_set() {
-        assert_eq!(footer_line(None), " q quit · tab procs · z freeze ");
+        assert_eq!(
+            footer_line(None),
+            " q quit · tab procs · d logs · z freeze ",
+        );
     }
 
     #[test]
@@ -969,12 +970,12 @@ mod tests {
         let mut alive = summary("api", State::Alive);
         assert_eq!(
             footer_line(Some(&alive)),
-            " q quit · tab procs · space presets · p pin · r restart · z freeze ",
+            " q quit · tab procs · space presets · p pin · r restart · d logs · z freeze ",
         );
         alive.pinned = true;
         assert_eq!(
             footer_line(Some(&alive)),
-            " q quit · tab procs · space presets · p unpin · r restart · z freeze ",
+            " q quit · tab procs · space presets · p unpin · r restart · d logs · z freeze ",
         );
     }
 
@@ -989,14 +990,14 @@ mod tests {
             let quiet = summary("api", state);
             assert_eq!(
                 footer_line(Some(&quiet)),
-                " q quit · tab procs · space presets · p pin · z freeze ",
+                " q quit · tab procs · space presets · p pin · d logs · z freeze ",
                 "no restart hint at {state:?} — the verb would 409"
             );
         }
         let corpse = summary("api", State::Crashed(CrashReason::LostDependency));
         assert_eq!(
             footer_line(Some(&corpse)),
-            " q quit · tab procs · space presets · p pin · r restart · z freeze ",
+            " q quit · tab procs · space presets · p pin · r restart · d logs · z freeze ",
             "the corpse revive is the restart's own case"
         );
     }
@@ -1007,7 +1008,7 @@ mod tests {
         bare.presets.clear();
         assert_eq!(
             footer_line(Some(&bare)),
-            " q quit · tab procs · p pin · z freeze "
+            " q quit · tab procs · p pin · d logs · z freeze "
         );
     }
 

@@ -2439,9 +2439,10 @@ fn the_launchers_flags_fill_the_unconfigured_ladder() {
 /// The tty amendment's second half — the auto-exec'er chain: the
 /// client verb (`status`, auto-summoning on first use §12) runs under a
 /// REAL 30×100 pty with no daemon up. The summoner scans ITS OWN
-/// terminal, subtracts the window's 13-row chrome, and execs the daemon
-/// with the flags; the daemon — whose fds are all redirected to the
-/// log — never probes a thing, and serves 17×100.
+/// terminal, subtracts the window's 3-row chrome (21.5: borders +
+/// footer — the fixed pane retired), and execs the daemon with the
+/// flags; the daemon — whose fds are all redirected to the log — never
+/// probes a thing, and serves 27×100.
 #[test]
 fn the_auto_execer_scans_its_terminal_into_the_flags() {
     let dir = std::env::temp_dir().join(format!("necroproc-autoexec-scan-{}", std::process::id()));
@@ -2477,8 +2478,8 @@ fn the_auto_execer_scans_its_terminal_into_the_flags() {
     let (_, body) = get(&socket, "/screen");
     let geometry: ScreenGeometry = serde_json::from_str(&body).expect("parse the geometry");
     assert_eq!(
-        geometry.rows, 17,
-        "30 client rows minus the 13-row window chrome"
+        geometry.rows, 27,
+        "30 client rows minus the 3-row window chrome"
     );
     assert_eq!(geometry.cols, 100, "the client's width, as-is");
 
