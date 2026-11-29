@@ -793,10 +793,30 @@ fn the_wheel_scrolls_the_pane_back_through_the_history() {
     // Startup: the fan-out in the ring, the chosen strip idle — the
     // monk has not been summoned yet. The `24×80` is the /screen
     // receipt: the window logs the daemon's resolved geometry the
-    // moment the answer lands.
+    // moment the answer lands. The strip rides the composed top rule
+    // (21.2) and the bottom rule speaks the live tail.
     wait_until(
         &captured,
-        &["subscribed to monk", "monk · idle", "q quit", "24×80"],
+        &[
+            "subscribed to monk",
+            "monk · idle",
+            "q quit",
+            "24×80",
+            "live tail",
+        ],
+    );
+    let screen = screen_text(&captured);
+    let rows = screen.lines().collect::<Vec<_>>();
+    assert_eq!(rows.len(), 24, "the decode is the full screen");
+    assert!(
+        rows[0].starts_with("─══ monk · idle"),
+        "the strip hugs the top rule's LEFT edge: {:?}",
+        rows[0]
+    );
+    assert!(
+        rows[12].trim_end().ends_with("══ live tail ══─"),
+        "the scroll state hugs the bottom rule's RIGHT edge: {:?}",
+        rows[12]
     );
 
     // The operator summons from outside the window (the monitor test's
@@ -830,11 +850,11 @@ fn the_wheel_scrolls_the_pane_back_through_the_history() {
     );
 
     // Two up-notches, six rows — a PARTIAL scroll, no clamp: the pane
-    // tops on `verse 11` and the tail has left it. One pty writer is
-    // taken for the whole run (the master yields exactly one).
+    // tops on `verse 11` and the tail has left it, and the bottom rule
+    // names the walk (21.2: the scroll state IS the bottom rule).
     let mut writer = master.take_writer().expect("take the pty writer");
     wheel(&mut writer, 2, true);
-    wait_until(&captured, &["verse 11", "verse 21"]);
+    wait_until(&captured, &["verse 11", "verse 21", "history ↑ 6"]);
     assert!(
         !screen_text(&captured).contains("verse 39"),
         "the tail left the pane while scrolled back: {:?}",
@@ -843,15 +863,15 @@ fn the_wheel_scrolls_the_pane_back_through_the_history() {
 
     // Two more demand the full eight and clamp there: the pane now
     // opens on the §4 spawn separator — the very top of the child's
-    // story — with `verse 10` right below it.
+    // story — with `verse 10` right below it. The rule names the clamp.
     wheel(&mut writer, 2, true);
-    wait_until(&captured, &["spawn #1", "verse 10"]);
+    wait_until(&captured, &["spawn #1", "verse 10", "history ↑ 8"]);
 
     // Three down-notches travel nine the other way: past the clamp,
     // back to the live tail — the history leaves, the newest verses
-    // return.
+    // return, and the rule returns to its rest.
     wheel(&mut writer, 3, false);
-    wait_until(&captured, &["verse 30", "verse 39"]);
+    wait_until(&captured, &["verse 30", "verse 39", "live tail"]);
     assert!(
         !screen_text(&captured).contains("verse 10"),
         "the history left the pane at the tail: {:?}",

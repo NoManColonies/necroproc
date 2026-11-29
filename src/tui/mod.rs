@@ -56,6 +56,7 @@ use ratatui::Terminal;
 use ratatui::backend::CrosstermBackend;
 use ratatui::layout::Constraint;
 use ratatui::layout::Layout;
+use ratatui::layout::Rect;
 use ratatui::style::Color;
 use ratatui::style::Modifier;
 use ratatui::style::Style;
@@ -92,6 +93,8 @@ use self::modal::Payload;
 use self::monitor::Monitor;
 use self::monitor::Settled;
 use self::monitor::beat_deadline;
+use self::monitor::bottom_border;
+use self::monitor::top_border;
 use self::term::PaneScreen;
 
 /// The ceiling of the valid capacity range: a fat-fingered knob must not
@@ -748,19 +751,21 @@ const LOG_PANE_ROWS: u16 = 10;
 const FOOTER_ROWS: u16 = 1;
 pub const CHROME_ROWS: u16 = LOG_PANE_ROWS + FOOTER_ROWS + 2; // + top/bottom borders
 
-/// One frame (§13's v1 layout): the monitor pane on top — top/bottom
-/// borders only, the live-state strip as the inline title, the chosen
-/// process's screen rendered by tui-term — the logging pane beneath it,
-/// and the keybinding footer as the bottom-most row. A refused control
-/// verb speaks in the footer's place (§13: the themed error in the
-/// footer) until the next keypress acknowledges it; an open modal
-/// floats last, over everything, as a centered overlay. The monitor
-/// follows its child by construction: the parsers fill from the fan-out
-/// tasks, the strip re-syncs on lifecycle events and the
-/// humanize-boundary beat, and every wake paints both panes fresh. The
-/// wheel scrolls the pane through the child's history; `q` quits, `z`
-/// freezes, Tab and `p` toggle the modals, `S`/`u` pin and unpin,
-/// `r` restarts.
+/// One frame (§13's v1 layout): the monitor pane on top — composed
+/// `-== <information> ==-` rules (21.2), the live-state strip riding
+/// the top one and the scroll state the bottom, the chosen process's
+/// screen rendered by tui-term between them — the logging pane
+/// beneath it, and the keybinding footer as the bottom-most row. A
+/// refused control verb speaks in the footer's place (§13: the themed
+/// error in the footer) until the next keypress acknowledges it; an
+/// open modal floats last, over everything, as a centered overlay.
+/// The monitor follows its child by construction: the parsers fill
+/// from the fan-out tasks, the strip re-syncs on lifecycle events and
+/// the humanize-boundary beat, and every wake paints both panes
+/// fresh. The wheel scrolls the pane through the child's history —
+/// the bottom rule naming the position (`live tail` / `history ↑ N`);
+/// `q` quits, `z` freezes, Tab and `p` toggle the modals, `S`/`u` pin
+/// and unpin, `r` restarts.
 fn draw(
     terminal: &mut Terminal<CrosstermBackend<Stdout>>,
     tee: &RingTee,
@@ -778,20 +783,46 @@ fn draw(
             ])
             .areas(area);
 
-            // The monitor pane: the strip rides the top border, the
-            // child's screen fills the body (bottom-anchored window —
-            // `term::PaneScreen`). Top/bottom borders ONLY (§13): no
-            // side junk on rendered output, which the freeze (17)
-            // hardcopies verbatim.
-            let block = Block::default()
-                .borders(Borders::TOP | Borders::BOTTOM)
-                .title(monitor.title());
-            let body = block.inner(monitor_area);
-            frame.render_widget(block, monitor_area);
+            // The monitor pane: composed rules (21.2) — the live-state
+            // strip rides the top rule, the scroll state the bottom
+            // (§13): caps and `=` fill dim, the information keeping its
+            // own styles, no side junk — which the freeze (17)
+            // hardcopies verbatim. No `Block`: the body is the span
+            // between the two rule rows, drawn by hand.
+            let body = Rect {
+                x: monitor_area.x,
+                y: monitor_area.y + 1,
+                width: monitor_area.width,
+                height: monitor_area.height.saturating_sub(2),
+            };
+            let top = top_border(Some(&monitor.info_spans()), monitor_area.width);
+            frame.render_widget(Paragraph::new(top), monitor_area);
             if let Some(parser) = monitor.chosen_screen() {
                 let guard = parser.lock();
+                // The scroll state reads under THIS lock — the ruling:
+                // the bottom rule names exactly the window the body
+                // renders, one consistent snapshot.
+                let bottom = bottom_border(guard.screen().scrollback(), monitor_area.width);
                 let pane = PaneScreen::new(guard.screen(), body.height, body.width);
                 frame.render_widget(PseudoTerminal::new(&pane), body);
+                frame.render_widget(
+                    Paragraph::new(bottom),
+                    Rect {
+                        y: monitor_area.y + monitor_area.height.saturating_sub(1),
+                        height: 1,
+                        ..monitor_area
+                    },
+                );
+            } else {
+                let bottom = bottom_border(0, monitor_area.width);
+                frame.render_widget(
+                    Paragraph::new(bottom),
+                    Rect {
+                        y: monitor_area.y + monitor_area.height.saturating_sub(1),
+                        height: 1,
+                        ..monitor_area
+                    },
+                );
             }
 
             // The logging pane: the ring's tail as pre-wrapped rows,

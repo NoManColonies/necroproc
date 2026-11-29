@@ -45,6 +45,7 @@ use ratatui::style::Style;
 use ratatui::text::Line;
 use ratatui::text::Span;
 use tokio_stream::StreamExt;
+use unicode_truncate::UnicodeTruncateStr;
 use vt100::Parser;
 
 use super::freeze;
@@ -318,19 +319,144 @@ impl Monitor {
             .find(|summary| &summary.name == chosen)
     }
 
-    /// The live-state strip as the pane's title (§13): the name bold,
-    /// the state colored, then the live-attempt facts — pid, uptime,
-    /// attempt number, active preset — dim, exactly the status tree's
-    /// field order. An empty catalog names the emptiness instead.
-    pub fn title(&self) -> Line<'static> {
+    /// The top rule's information spans (21.2): the live-state strip
+    /// exactly as it was — the name bold, the state colored, the
+    /// live-attempt facts dim — carried into the `-== … ==-` rule by
+    /// [`top_border`], which owns the chrome around them. An empty
+    /// catalog names the emptiness instead.
+    pub fn info_spans(&self) -> Vec<Span<'static>> {
         match self.chosen_summary() {
-            Some(summary) => Line::from(strip(summary)),
-            None => Line::styled(
+            Some(summary) => strip(summary),
+            None => vec![Span::styled(
                 "no processes configured",
                 Style::new().add_modifier(Modifier::DIM),
-            ),
+            )],
         }
     }
+}
+
+/// The chrome style of a rule (21.2): the `─` caps and the `═` body
+/// recede dim; only the information between them keeps its own styles.
+fn rule_style() -> Style {
+    Style::new().add_modifier(Modifier::DIM)
+}
+
+/// Which edge the information hugs (21.2, the ruling): the top rule
+/// carries the strip at the LEFT, the bottom rule carries the scroll
+/// state at the RIGHT — the fill takes the rest of the row either way.
+#[derive(Clone, Copy)]
+enum Anchor {
+    Left,
+    Right,
+}
+
+/// One rule row, anchored: `─══ <information> ═════════════─` with
+/// the information hugging its edge behind a `══`, one space of air
+/// each side, and the `═` body running the rest of the way to the far
+/// cap (which always keeps at least `══` before it). The vocabulary
+/// is §13's box-drawing pair: the caps are the SINGLE-line bar `─` —
+/// the same light stroke as the logging pane's box below — and the
+/// body is the DOUBLE-line bar `═`, the heavier chrome marking the
+/// monitor's rules. Composed — no `Block`, no side junk (§13). Caps
+/// and body speak [`rule_style`]; the info spans ride in with their
+/// own styles untouched. A narrow row truncates the information first
+/// (`unicode_truncate` — the cut never splits a glyph; the freed cells
+/// go back to the body), and below the rule's minimum shape
+/// (`─══  ══─`, 8 cols) the mid zone retires and the body runs bare
+/// between the caps. Pure — the draw hands it the words and the
+/// pane's width; the tests own the arithmetic.
+fn rule(info: Option<&[Span<'static>]>, width: u16, anchor: Anchor) -> Line<'static> {
+    let mut spans = vec![Span::styled("─", rule_style())];
+    if width < 8 {
+        if width >= 2 {
+            spans.push(Span::styled("═".repeat(width as usize - 2), rule_style()));
+            spans.push(Span::styled("─", rule_style()));
+        }
+        return Line::from(spans);
+    }
+    let info = info
+        .map(|spans| truncate_spans(spans, width - 8))
+        .unwrap_or_default();
+    let body = Span::styled(
+        "═".repeat(width as usize - 6 - spans_width(&info)),
+        rule_style(),
+    );
+    match anchor {
+        Anchor::Left => {
+            spans.push(Span::styled("══", rule_style()));
+            spans.push(Span::styled(" ", rule_style()));
+            spans.extend(info);
+            spans.push(Span::styled(" ", rule_style()));
+            spans.push(body);
+        }
+        Anchor::Right => {
+            spans.push(body);
+            spans.push(Span::styled(" ", rule_style()));
+            spans.extend(info);
+            spans.push(Span::styled(" ", rule_style()));
+            spans.push(Span::styled("══", rule_style()));
+        }
+    }
+    spans.push(Span::styled("─", rule_style()));
+    Line::from(spans)
+}
+
+/// The top rule (21.2): the live-state strip hugs the LEFT edge —
+/// `─══ api · alive ═════════──` — the `═` body running to the right
+/// cap. The draw hands it [`Monitor::info_spans`] and the pane's
+/// width.
+pub(super) fn top_border(info: Option<&[Span<'static>]>, width: u16) -> Line<'static> {
+    rule(info, width, Anchor::Left)
+}
+
+/// The bottom rule (21.2): the ruling gives it a job — the SCROLL
+/// STATE — and it hugs the RIGHT edge, the mirror of [`top_border`]:
+/// `─═══════════ live tail ══─`. `live tail` while the pane sits at
+/// the parser's present (scrollback 0), `history ↑ N` once the wheel
+/// has walked it back N rows. The draw reads the scrollback under its
+/// own parser lock, so the rule names exactly the window the body
+/// above it renders — never a beat stale. The state is chrome-speak:
+/// dim, like the fill it interrupts.
+pub(super) fn bottom_border(scrollback: usize, width: u16) -> Line<'static> {
+    let text = if scrollback == 0 {
+        "live tail".to_owned()
+    } else {
+        format!("history ↑ {scrollback}")
+    };
+    rule(
+        Some(&[Span::styled(text, rule_style())]),
+        width,
+        Anchor::Right,
+    )
+}
+
+/// The information's fit for the budget: whole spans while they fit,
+/// then one `unicode_truncate` cut — the crate keeps whole glyphs, so
+/// a wide `↑` or a CJK name never splits mid-character. The styles
+/// ride along untouched.
+fn truncate_spans(spans: &[Span<'static>], budget: u16) -> Vec<Span<'static>> {
+    let mut left = budget as usize;
+    let mut out = Vec::new();
+    for span in spans {
+        if left == 0 {
+            break;
+        }
+        if span.width() <= left {
+            left -= span.width();
+            out.push(span.clone());
+        } else {
+            let (text, _) = span.content.unicode_truncate(left);
+            out.push(Span::styled(text.to_owned(), span.style));
+            break;
+        }
+    }
+    out
+}
+
+/// The spans' display width in cells — the rule's arithmetic is
+/// cell-exact, not char-counted.
+fn spans_width(spans: &[Span<'static>]) -> usize {
+    spans.iter().map(Span::width).sum()
 }
 
 /// The wheel's arithmetic: the current scrollback position moved by
@@ -520,11 +646,14 @@ async fn subscription(name: ProcessName, client: Client, parser: Arc<Mutex<Parse
 #[cfg(test)]
 mod tests {
     use super::beat_after;
+    use super::bottom_border;
     use super::pick_chosen;
     use super::scroll_parser;
     use super::scrolled;
     use super::state_style;
     use super::strip;
+    use super::top_border;
+    use super::truncate_spans;
     use crate::entity::CrashReason;
     use crate::entity::PresetName;
     use crate::entity::ProcessName;
@@ -532,6 +661,8 @@ mod tests {
     use parking_lot::Mutex;
     use ratatui::style::Color;
     use ratatui::style::Modifier;
+    use ratatui::style::Style;
+    use ratatui::text::Line;
     use ratatui::text::Span;
     use std::time::Duration;
     use vt100::Parser;
@@ -611,6 +742,135 @@ mod tests {
         let spans = strip(&summary("api", State::Alive));
         assert!(spans[0].style.add_modifier.contains(Modifier::BOLD));
         assert_eq!(spans[2].style, state_style(State::Alive));
+    }
+
+    /// The rule as plain text — the glyphs are what the tests name.
+    fn glyphs(line: &Line<'static>) -> String {
+        line.spans
+            .iter()
+            .map(|span| span.content.to_string())
+            .collect()
+    }
+
+    /// The information the rules carve out — three styled spans, the
+    /// strip's own shape.
+    fn info() -> Vec<Span<'static>> {
+        vec![
+            Span::styled("api", Style::new().add_modifier(Modifier::BOLD)),
+            Span::raw(" · "),
+            Span::styled("alive", Style::new().fg(Color::Green)),
+        ]
+    }
+
+    #[test]
+    fn the_top_rule_hugs_the_strip_to_the_left_edge() {
+        let line = top_border(Some(&info()), 80);
+        // The ruling's shape: the strip hugs the left behind `==`, one
+        // space of air each side, the fill running the rest of the way
+        // to the right cap — 63 `=` for 11 cells of strip.
+        assert_eq!(
+            glyphs(&line),
+            format!("─══ api · alive {}─", "═".repeat(63))
+        );
+        // The chrome recedes dim; the info spans keep the strip styles.
+        let spans = &line.spans;
+        assert_eq!(spans.len(), 9);
+        for (at, what) in [
+            (0, "cap"),
+            (1, "left anchor"),
+            (6, "right space"),
+            (7, "fill"),
+            (8, "cap"),
+        ] {
+            assert!(
+                spans[at].style.add_modifier.contains(Modifier::DIM),
+                "the {what} recedes dim"
+            );
+        }
+        assert_eq!(spans[3].content, "api");
+        assert!(spans[3].style.add_modifier.contains(Modifier::BOLD));
+        assert_eq!(spans[4].content, " · ");
+        assert_eq!(spans[4].style, Style::new(), "raw spans ride raw");
+        assert_eq!(spans[5].style, Style::new().fg(Color::Green));
+    }
+
+    #[test]
+    fn the_bottom_rule_speaks_the_scroll_state_at_the_right_edge() {
+        // At the present: the live tail. Walked back N rows: the arrow
+        // names the walk. Both hug the right — the fill runs from the
+        // left cap, `==` closes before the right one.
+        assert_eq!(
+            glyphs(&bottom_border(0, 80)),
+            format!("─{} live tail ══─", "═".repeat(65))
+        );
+        assert_eq!(
+            glyphs(&bottom_border(6, 80)),
+            format!("─{} history ↑ 6 ══─", "═".repeat(63))
+        );
+        // The state is chrome-speak: dim like the fill it interrupts.
+        let line = bottom_border(3, 80);
+        let mid = line
+            .spans
+            .iter()
+            .find(|span| span.content.contains("history"))
+            .expect("the rule names the walk");
+        assert!(mid.style.add_modifier.contains(Modifier::DIM));
+    }
+
+    #[test]
+    fn narrow_widths_degrade_without_panic() {
+        // At the rule's minimum shape the budget is spent: an 8-wide
+        // pane keeps the `─══  ══─` skeleton and loses the words.
+        let line = top_border(Some(&[Span::raw("api")]), 8);
+        assert_eq!(glyphs(&line), "─══  ══─");
+        // One col more buys one cell of words.
+        assert_eq!(
+            glyphs(&top_border(Some(&[Span::raw("api")]), 9)),
+            "─══ a ══─"
+        );
+        // Below the shape the mid zone retires: bare body between the
+        // caps, still honest, still dim.
+        assert_eq!(glyphs(&top_border(None, 5)), "─═══─");
+        assert_eq!(glyphs(&bottom_border(3, 5)), "─═══─");
+        assert_eq!(glyphs(&top_border(None, 2)), "──");
+        assert_eq!(glyphs(&top_border(None, 1)), "─");
+    }
+
+    #[test]
+    fn the_cut_never_splits_a_glyph() {
+        // The budget boundary can fall inside a multi-byte or wide
+        // glyph: `unicode_truncate` keeps whole glyphs only, so the
+        // rule's cells are exact and the pane never shows a broken
+        // character.
+        let line = top_border(Some(&[Span::raw("中中")]), 11);
+        // Budget 3 fits one wide glyph (2 cells); the freed cell goes
+        // back to the body — the rule stays cell-exact at 11.
+        assert_eq!(glyphs(&line), "─══ 中 ═══─");
+        let line = top_border(Some(&[Span::raw("history ↑ 12")]), 13);
+        assert_eq!(glyphs(&line), "─══ histo ══─");
+        // The mirror cuts the same way with the body on the left: the
+        // scroll words are the bottom rule's narrow-pane victims.
+        let line = bottom_border(3, 11);
+        assert_eq!(glyphs(&line), "─══ his ══─");
+    }
+
+    #[test]
+    fn the_span_truncation_keeps_whole_spans_then_cuts_one() {
+        let info = info(); // "api" · " · " · "alive" — widths 3, 3, 5
+        // A budget that swallows the first two spans whole and cuts
+        // the third.
+        let cut = truncate_spans(&info, 7);
+        assert_eq!(
+            cut.iter()
+                .map(|s| s.content.to_string())
+                .collect::<String>(),
+            "api · a"
+        );
+        assert!(cut[0].style.add_modifier.contains(Modifier::BOLD));
+        assert_eq!(cut[2].style, Style::new().fg(Color::Green));
+        // An ample budget keeps everything; an empty one keeps nothing.
+        assert_eq!(truncate_spans(&info, 80).len(), 3);
+        assert!(truncate_spans(&info, 0).is_empty());
     }
 
     #[test]
