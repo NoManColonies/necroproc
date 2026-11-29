@@ -1,7 +1,9 @@
 //! `status` — the forest tree view (§12): the pin tree with states, from
 //! the `GET /processes` snapshot alone (clients never read the YAML). The
-//! renderer is pure — snapshot in, themed text out — so the tree's shape
-//! laws are unit-tested here and the verb stays a fetch + print.
+//! renderer is pure — snapshot in, themed+styled text out (`glyphs` for
+//! the icons, `styles` for the roles; the plain table renders zero codes,
+//! so plain-mode output is 13.3's verbatim) — so the tree's shape laws
+//! are unit-tested here and the verb stays a fetch + print.
 //!
 //! Shape laws (§6/§8 forest semantics + 13.1's health digest):
 //! - the header is ONE line: the count and the health digest —
@@ -28,6 +30,8 @@ use std::collections::HashMap;
 use std::collections::HashSet;
 
 use crate::cli::glyphs::Glyphs;
+use crate::cli::style::Styles;
+use crate::cli::style::styled;
 use crate::entity::CrashReason;
 use crate::entity::ProcessName;
 use crate::entity::State;
@@ -38,20 +42,23 @@ use crate::wire::ProcessesSnapshot;
 type Index<'a> = HashMap<&'a ProcessName, &'a ProcessSummary>;
 
 /// Render the snapshot as the forest tree (plain language, 13.2; glyphs
-/// from the 13.3 palette). Ends with a newline; never panics on shapes
-/// validation would reject (unknown or cyclic deps degrade to `↪`
-/// references).
-pub fn render(snapshot: &ProcessesSnapshot, glyphs: &Glyphs) -> String {
+/// from the 13.3 palette, styles from the 13.4 role table). Ends with a
+/// newline; never panics on shapes validation would reject (unknown or
+/// cyclic deps degrade to `↪` references).
+pub fn render(snapshot: &ProcessesSnapshot, glyphs: &Glyphs, styles: &Styles) -> String {
     let processes = &snapshot.processes;
     if processes.is_empty() {
         return String::from("No processes configured.\n");
     }
     let count = processes.len();
-    let mut out = format!(
-        "{count} process{} — {}\n\n",
-        if count == 1 { "" } else { "es" },
-        health_digest(processes),
-    );
+    let mut out = String::new();
+    styled(&mut out, styles.header_count, &count.to_string());
+    out.push_str(&format!(
+        " process{} — ",
+        if count == 1 { "" } else { "es" }
+    ));
+    health_digest(&mut out, processes, styles);
+    out.push_str("\n\n");
 
     let index: Index<'_> = processes.iter().map(|p| (&p.name, p)).collect();
     // Pinned names are marked BEFORE any drawing: every pin lands at root
@@ -63,9 +70,8 @@ pub fn render(snapshot: &ProcessesSnapshot, glyphs: &Glyphs) -> String {
         .map(|p| &p.name)
         .collect();
     for process in processes.iter().filter(|p| p.pinned) {
-        out.push_str(glyphs.pin);
-        out.push(' ');
-        out.push_str(&describe(process, glyphs));
+        styled(&mut out, styles.pin, glyphs.pin);
+        describe(&mut out, process, glyphs, styles);
         out.push('\n');
         draw_deps(
             &mut out,
@@ -74,6 +80,7 @@ pub fn render(snapshot: &ProcessesSnapshot, glyphs: &Glyphs) -> String {
             &mut drawn,
             &mut Vec::new(),
             glyphs,
+            styles,
         );
     }
     // Strays are roots too (13.1): a pin-less forest still reads as a
@@ -92,10 +99,16 @@ pub fn render(snapshot: &ProcessesSnapshot, glyphs: &Glyphs) -> String {
         if drawn.contains(&process.name) {
             continue;
         }
-        out.push_str(&describe(process, glyphs));
-        out.push_str(" · unpinned · pin would use preset \"");
-        out.push_str(process.default_pin_preset.as_str());
-        out.push('"');
+        describe(&mut out, process, glyphs, styles);
+        // The hypothetical tail is one dim annotation; the preset name
+        // inside keeps its own italic role.
+        styled(
+            &mut out,
+            styles.tree,
+            " · unpinned · pin would use preset \"",
+        );
+        styled(&mut out, styles.preset, process.default_pin_preset.as_str());
+        styled(&mut out, styles.tree, "\"");
         out.push('\n');
         draw_deps(
             &mut out,
@@ -104,6 +117,7 @@ pub fn render(snapshot: &ProcessesSnapshot, glyphs: &Glyphs) -> String {
             &mut drawn,
             &mut Vec::new(),
             glyphs,
+            styles,
         );
     }
     out
@@ -111,8 +125,9 @@ pub fn render(snapshot: &ProcessesSnapshot, glyphs: &Glyphs) -> String {
 
 /// The health digest (13.1): the four classes tallied over `State`, the
 /// non-zero ones joined in class order — `2 healthy · 1 down`. Counts
-/// only; the trees below name WHICH process is in each class.
-fn health_digest(processes: &[ProcessSummary]) -> String {
+/// only; the trees below name WHICH process is in each class. The count
+/// stays plain; the class word takes its class's style.
+fn health_digest(out: &mut String, processes: &[ProcessSummary], styles: &Styles) {
     let mut healthy = 0usize;
     let mut down = 0usize;
     let mut not_running = 0usize;
@@ -125,26 +140,30 @@ fn health_digest(processes: &[ProcessSummary]) -> String {
             State::Summoning | State::Rising | State::Dying => in_transit += 1,
         }
     }
-    let mut digest = String::new();
-    for (count, class) in [
-        (healthy, "healthy"),
-        (down, "down"),
-        (not_running, "not running"),
-        (in_transit, "in transit"),
+    let mut first = true;
+    for (count, class, style) in [
+        (healthy, "healthy", styles.alive),
+        (down, "down", styles.down),
+        (not_running, "not running", styles.idle),
+        (in_transit, "in transit", styles.transit),
     ] {
         if count > 0 {
-            if !digest.is_empty() {
-                digest.push_str(" · ");
+            if !first {
+                out.push_str(" · ");
             }
-            digest.push_str(&format!("{count} {class}"));
+            first = false;
+            out.push_str(&count.to_string());
+            out.push(' ');
+            styled(out, style, class);
         }
     }
-    digest
 }
 
 /// The dependency edges under a drawn node: full subtrees for not-yet-
 /// drawn deps, `↪` references for the rest. `prefixes` carries one
-/// `is_last` bit per ancestor level for the continuation glyphs.
+/// `is_last` bit per ancestor level for the continuation glyphs. The
+/// box-drawing glyphs and the reference annotations are dim tree
+/// glyphs; the referenced name stays a name (bold).
 fn draw_deps<'a>(
     out: &mut String,
     deps: &'a [ProcessName],
@@ -152,21 +171,36 @@ fn draw_deps<'a>(
     drawn: &mut HashSet<&'a ProcessName>,
     prefixes: &mut Vec<bool>,
     glyphs: &Glyphs,
+    styles: &Styles,
 ) {
     for (position, dep) in deps.iter().enumerate() {
         let is_last = position + 1 == deps.len();
         for ancestor_last in prefixes.iter() {
-            out.push_str(if *ancestor_last { "   " } else { "│  " });
+            if *ancestor_last {
+                out.push_str("   ");
+            } else {
+                styled(out, styles.tree, "│");
+                out.push_str("  ");
+            }
         }
-        out.push_str(if is_last { "└─ " } else { "├─ " });
+        styled(out, styles.tree, if is_last { "└─" } else { "├─" });
+        out.push(' ');
         let dep_process = index.get(dep);
         match dep_process {
             Some(dep_process) if !drawn.contains(dep) => {
-                out.push_str(&describe(dep_process, glyphs));
+                describe(out, dep_process, glyphs, styles);
                 out.push('\n');
                 drawn.insert(dep);
                 prefixes.push(is_last);
-                draw_deps(out, &dep_process.depends_on, index, drawn, prefixes, glyphs);
+                draw_deps(
+                    out,
+                    &dep_process.depends_on,
+                    index,
+                    drawn,
+                    prefixes,
+                    glyphs,
+                    styles,
+                );
                 prefixes.pop();
             }
             Some(dep_process) => {
@@ -175,38 +209,67 @@ fn draw_deps<'a>(
                 } else {
                     "already drawn"
                 };
-                out.push_str(&format!("↪ {} ({why})\n", dep.as_str()));
+                styled(out, styles.tree, "↪");
+                out.push(' ');
+                styled(out, styles.name, dep.as_str());
+                styled(out, styles.tree, &format!(" ({why})"));
+                out.push('\n');
             }
-            None => out.push_str(&format!("↪ {} (unknown process)\n", dep.as_str())),
+            None => {
+                styled(out, styles.tree, "↪");
+                out.push(' ');
+                styled(out, styles.name, dep.as_str());
+                styled(out, styles.tree, " (unknown process)");
+                out.push('\n');
+            }
         }
     }
 }
 
 /// One process's story line: glyph, name, state, and the live facts that
 /// apply (`pid`/`up` only while alive, the attempt counter once restarts
-/// happened, the selected preset when one is).
-fn describe(process: &ProcessSummary, glyphs: &Glyphs) -> String {
-    let mut line = String::new();
-    line.push_str(glyphs.for_state(process.state));
-    line.push(' ');
-    line.push_str(process.name.as_str());
-    line.push_str(" · ");
-    line.push_str(&state_text(process.state));
+/// happened, the selected preset when one is). The ICON takes its own
+/// pictogram color (`for_icon`: heart red, skull dim, moon purple);
+/// the WORD keeps the message color (`for_state`: green success,
+/// yellow warning, red failure); names bold, facts dim, presets
+/// italic; separators plain.
+fn describe(out: &mut String, process: &ProcessSummary, glyphs: &Glyphs, styles: &Styles) {
+    // The glyph string carries its own trailing spacing (ASCII: one
+    // blank; Nerd: two on the double-width heart_pulse / skull /
+    // sleep, one on the rest), so the icon's styled span covers glyph
+    // and blanks in one write.
+    styled(
+        out,
+        styles.for_icon(process.state),
+        glyphs.for_state(process.state),
+    );
+    styled(out, styles.name, process.name.as_str());
+    out.push_str(" · ");
+    styled(
+        out,
+        styles.for_state(process.state),
+        &state_text(process.state),
+    );
     if let Some(pid) = process.pid {
-        line.push_str(&format!(" · pid {pid}"));
+        out.push_str(" · ");
+        styled(out, styles.fact, &format!("pid {pid}"));
     }
     if let Some(ms) = process.uptime_ms {
-        line.push_str(" · up ");
-        line.push_str(&humanize_uptime(ms));
+        out.push_str(" · ");
+        styled(out, styles.fact, &format!("up {}", humanize_uptime(ms)));
     }
     if process.restarts > 0 {
-        line.push_str(&format!(" · attempt #{}", process.restarts + 1));
+        out.push_str(" · ");
+        styled(
+            out,
+            styles.fact,
+            &format!("attempt #{}", process.restarts + 1),
+        );
     }
     if let Some(preset) = &process.active_preset {
-        line.push_str(" · ");
-        line.push_str(preset.as_str());
+        out.push_str(" · ");
+        styled(out, styles.preset, preset.as_str());
     }
-    line
 }
 
 /// The state's words; a crash names its cause (§7's `CrashReason`).
@@ -257,6 +320,7 @@ mod tests {
     use super::render;
 
     use crate::cli::glyphs::Glyphs;
+    use crate::cli::style::Styles;
     use crate::entity::PresetName;
     use crate::entity::ProcessName;
     use crate::entity::State;
@@ -303,14 +367,18 @@ mod tests {
 
         let redis = summary("redis", State::Idle);
 
-        let tree = render(&snapshot(vec![api, postgres, redis]), &Glyphs::NERD);
+        let tree = render(
+            &snapshot(vec![api, postgres, redis]),
+            &Glyphs::NERD,
+            &Styles::PLAIN,
+        );
         assert_eq!(
             tree,
             "3 processes — 2 healthy · 1 not running\n\
              \n\
-             \u{f08d} \u{f21e} api · alive · pid 4211 · up 5m · attempt #3 · production\n\
-             └─ \u{f21e} postgres · alive · pid 99 · up 4m\n\
-             \u{f186} redis · idle · unpinned · pin would use preset \"default\"\n"
+             \u{f08d} \u{f21e}  api · alive · pid 4211 · up 5m · attempt #3 · production\n\
+             └─ \u{f21e}  postgres · alive · pid 99 · up 4m\n\
+             \u{f0613} redis · idle · unpinned · pin would use preset \"default\"\n"
         );
     }
 
@@ -337,6 +405,7 @@ mod tests {
                 api, postgres, ghost, pending, stopping, resting, rising,
             ]),
             &Glyphs::ASCII,
+            &Styles::PLAIN,
         );
         assert_eq!(
             tree,
@@ -362,14 +431,18 @@ mod tests {
 
         // Snapshot order api-first: api's edge references the root that
         // the second pass draws — one instantiation, two roots.
-        let tree = render(&snapshot(vec![api, postgres]), &Glyphs::NERD);
+        let tree = render(
+            &snapshot(vec![api, postgres]),
+            &Glyphs::NERD,
+            &Styles::PLAIN,
+        );
         assert_eq!(
             tree,
             "2 processes — 2 healthy\n\
              \n\
-             \u{f08d} \u{f21e} api · alive\n\
+             \u{f08d} \u{f21e}  api · alive\n\
              └─ ↪ postgres (pinned root)\n\
-             \u{f08d} \u{f21e} postgres · alive\n"
+             \u{f08d} \u{f21e}  postgres · alive\n"
         );
     }
 
@@ -383,14 +456,18 @@ mod tests {
         second.depends_on = vec![ProcessName::new("cache")];
         let cache = summary("cache", State::Alive);
 
-        let tree = render(&snapshot(vec![first, second, cache]), &Glyphs::NERD);
+        let tree = render(
+            &snapshot(vec![first, second, cache]),
+            &Glyphs::NERD,
+            &Styles::PLAIN,
+        );
         assert_eq!(
             tree,
             "3 processes — 3 healthy\n\
              \n\
-             \u{f08d} \u{f21e} first · alive\n\
-             └─ \u{f21e} cache · alive\n\
-             \u{f08d} \u{f21e} second · alive\n\
+             \u{f08d} \u{f21e}  first · alive\n\
+             └─ \u{f21e}  cache · alive\n\
+             \u{f08d} \u{f21e}  second · alive\n\
              └─ ↪ cache (already drawn)\n"
         );
     }
@@ -403,13 +480,13 @@ mod tests {
         let mut beta = summary("beta", State::Idle);
         beta.depends_on = vec![ProcessName::new("alpha")];
 
-        let tree = render(&snapshot(vec![alpha, beta]), &Glyphs::NERD);
+        let tree = render(&snapshot(vec![alpha, beta]), &Glyphs::NERD, &Styles::PLAIN);
         assert_eq!(
             tree,
             "2 processes — 2 not running\n\
              \n\
-             \u{f08d} \u{f186} alpha · idle\n\
-             └─ \u{f186} beta · idle\n\
+             \u{f08d} \u{f0613} alpha · idle\n\
+             └─ \u{f0613} beta · idle\n\
              \u{20}\u{20}\u{20}└─ ↪ alpha (pinned root)\n"
         );
     }
@@ -427,14 +504,18 @@ mod tests {
         );
         let resting = summary("resting", State::Banished);
 
-        let tree = render(&snapshot(vec![ghost, anchor, resting]), &Glyphs::NERD);
+        let tree = render(
+            &snapshot(vec![ghost, anchor, resting]),
+            &Glyphs::NERD,
+            &Styles::PLAIN,
+        );
         assert_eq!(
             tree,
             "3 processes — 2 down · 1 not running\n\
              \n\
-             \u{ef0e} ghost · crashed — exited (code 7) · attempt #2 · unpinned · pin would use preset \"default\"\n\
-             \u{ef0e} anchor · crashed — dependency died · unpinned · pin would use preset \"default\"\n\
-             \u{f187} resting · stopped · unpinned · pin would use preset \"default\"\n"
+             \u{ef0e}  ghost · crashed — exited (code 7) · attempt #2 · unpinned · pin would use preset \"default\"\n\
+             \u{ef0e}  anchor · crashed — dependency died · unpinned · pin would use preset \"default\"\n\
+             \u{f04b2}  resting · stopped · unpinned · pin would use preset \"default\"\n"
         );
     }
 
@@ -446,13 +527,17 @@ mod tests {
         api.depends_on = vec![ProcessName::new("postgres")];
         let postgres = summary("postgres", State::Idle);
 
-        let tree = render(&snapshot(vec![api, postgres]), &Glyphs::NERD);
+        let tree = render(
+            &snapshot(vec![api, postgres]),
+            &Glyphs::NERD,
+            &Styles::PLAIN,
+        );
         assert_eq!(
             tree,
             "2 processes — 1 healthy · 1 not running\n\
              \n\
-             \u{f21e} api · alive · unpinned · pin would use preset \"default\"\n\
-             └─ \u{f186} postgres · idle\n"
+             \u{f21e}  api · alive · unpinned · pin would use preset \"default\"\n\
+             └─ \u{f0613} postgres · idle\n"
         );
     }
 
@@ -465,14 +550,18 @@ mod tests {
         api.depends_on = vec![ProcessName::new("cache")];
         let cache = summary("cache", State::Alive);
 
-        let tree = render(&snapshot(vec![web, api, cache]), &Glyphs::NERD);
+        let tree = render(
+            &snapshot(vec![web, api, cache]),
+            &Glyphs::NERD,
+            &Styles::PLAIN,
+        );
         assert_eq!(
             tree,
             "3 processes — 3 healthy\n\
              \n\
-             \u{f08d} \u{f21e} web · alive\n\
-             └─ \u{f21e} cache · alive\n\
-             \u{f21e} api · alive · unpinned · pin would use preset \"default\"\n\
+             \u{f08d} \u{f21e}  web · alive\n\
+             └─ \u{f21e}  cache · alive\n\
+             \u{f21e}  api · alive · unpinned · pin would use preset \"default\"\n\
              └─ ↪ cache (already drawn)\n"
         );
     }
@@ -488,14 +577,18 @@ mod tests {
         postgres.depends_on = vec![ProcessName::new("redis")];
         let redis = summary("redis", State::Idle);
 
-        let tree = render(&snapshot(vec![api, postgres, redis]), &Glyphs::NERD);
+        let tree = render(
+            &snapshot(vec![api, postgres, redis]),
+            &Glyphs::NERD,
+            &Styles::PLAIN,
+        );
         assert_eq!(
             tree,
             "3 processes — 1 healthy · 2 not running\n\
              \n\
-             \u{f21e} api · alive · unpinned · pin would use preset \"default\"\n\
-             ├─ \u{f186} postgres · idle\n\
-             │  └─ \u{f186} redis · idle\n\
+             \u{f21e}  api · alive · unpinned · pin would use preset \"default\"\n\
+             ├─ \u{f0613} postgres · idle\n\
+             │  └─ \u{f0613} redis · idle\n\
              └─ ↪ redis (already drawn)\n"
         );
     }
@@ -510,14 +603,18 @@ mod tests {
         let resting = summary("resting", State::Banished);
         let pending = summary("pending", State::Summoning);
 
-        let tree = render(&snapshot(vec![up, ghost, resting, pending]), &Glyphs::NERD);
+        let tree = render(
+            &snapshot(vec![up, ghost, resting, pending]),
+            &Glyphs::NERD,
+            &Styles::PLAIN,
+        );
         assert_eq!(
             tree,
             "4 processes — 1 healthy · 1 down · 1 not running · 1 in transit\n\
              \n\
-             \u{f21e} up · alive · unpinned · pin would use preset \"default\"\n\
-             \u{ef0e} ghost · crashed — exited (code 7) · unpinned · pin would use preset \"default\"\n\
-             \u{f187} resting · stopped · unpinned · pin would use preset \"default\"\n\
+             \u{f21e}  up · alive · unpinned · pin would use preset \"default\"\n\
+             \u{ef0e}  ghost · crashed — exited (code 7) · unpinned · pin would use preset \"default\"\n\
+             \u{f04b2}  resting · stopped · unpinned · pin would use preset \"default\"\n\
              \u{f0d0} pending · summoning · unpinned · pin would use preset \"default\"\n"
         );
     }
@@ -527,18 +624,19 @@ mod tests {
         let tree = render(
             &snapshot(vec![summary("lone", State::Alive)]),
             &Glyphs::NERD,
+            &Styles::PLAIN,
         );
         assert_eq!(
             tree,
             "1 process — 1 healthy\n\
              \n\
-             \u{f21e} lone · alive · unpinned · pin would use preset \"default\"\n"
+             \u{f21e}  lone · alive · unpinned · pin would use preset \"default\"\n"
         );
     }
 
     #[test]
     fn the_empty_grimoire_is_one_line() {
-        let tree = render(&snapshot(Vec::new()), &Glyphs::NERD);
+        let tree = render(&snapshot(Vec::new()), &Glyphs::NERD, &Styles::PLAIN);
         assert_eq!(tree, "No processes configured.\n");
     }
 
@@ -548,7 +646,7 @@ mod tests {
         lone.pinned = true;
         lone.depends_on = vec![ProcessName::new("phantom")];
 
-        let tree = render(&snapshot(vec![lone]), &Glyphs::NERD);
+        let tree = render(&snapshot(vec![lone]), &Glyphs::NERD, &Styles::PLAIN);
         assert!(tree.contains("↪ phantom (unknown process)"), "{tree}");
     }
 
@@ -562,5 +660,71 @@ mod tests {
         assert_eq!(humanize_uptime(3_600_000 * 3 + 720_000), "3h 12m");
         assert_eq!(humanize_uptime(86_400_000), "1d 0h");
         assert_eq!(humanize_uptime(86_400_000 * 2 + 86_400_000 / 2), "2d 12h");
+    }
+
+    #[test]
+    fn the_styled_tree_carries_the_role_codes() {
+        // The styled table's composition, in exact bytes: header count
+        // bold with class-colored digest words, bold names, state words
+        // in their class's color (green success / dim idle / red
+        // failure), the icons in their own pictogram colors (heart red,
+        // moon purple, skull dim — detached from the words), dim facts,
+        // italic presets, dim tree glyphs and hypothetical tails (the
+        // preset name inside keeps its italic role).
+        let mut api = summary("api", State::Alive);
+        api.pinned = true;
+        api.pid = Some(4211);
+        api.uptime_ms = Some(302_000);
+        api.restarts = 2;
+        api.active_preset = Some(PresetName::new("production"));
+        api.depends_on = vec![ProcessName::new("postgres")];
+        let postgres = summary("postgres", State::Idle);
+        let ghost = summary(
+            "ghost",
+            State::Crashed(crate::entity::CrashReason::Exited(Some(7))),
+        );
+
+        let tree = render(
+            &snapshot(vec![api, postgres, ghost]),
+            &Glyphs::ASCII,
+            &Styles::STYLED,
+        );
+        assert_eq!(
+            tree,
+            "\u{1b}[1m3\u{1b}[0m processes — 1 \u{1b}[32mhealthy\u{1b}[0m · 1 \u{1b}[31mdown\u{1b}[0m · 1 \u{1b}[2mnot running\u{1b}[0m\n\
+             \n\
+             \u{1b}[34m* \u{1b}[0m\u{1b}[31m+ \u{1b}[0m\u{1b}[1mapi\u{1b}[0m · \u{1b}[32malive\u{1b}[0m · \u{1b}[2mpid 4211\u{1b}[0m · \u{1b}[2mup 5m\u{1b}[0m · \u{1b}[2mattempt #3\u{1b}[0m · \u{1b}[3mproduction\u{1b}[0m\n\
+             \u{1b}[2m└─\u{1b}[0m \u{1b}[2m. \u{1b}[0m\u{1b}[1mpostgres\u{1b}[0m · \u{1b}[2midle\u{1b}[0m\n\
+             \u{1b}[2mx \u{1b}[0m\u{1b}[1mghost\u{1b}[0m · \u{1b}[31mcrashed — exited (code 7)\u{1b}[0m\u{1b}[2m · unpinned · pin would use preset \"\u{1b}[0m\u{1b}[3mdefault\u{1b}[0m\u{1b}[2m\"\u{1b}[0m\n"
+        );
+    }
+
+    #[test]
+    fn references_take_the_tree_and_name_roles() {
+        // A reference line: the ↪ glyph and its annotation dim, the
+        // referenced name still bold — one instantiation per name, now
+        // with codes.
+        let mut web = summary("web", State::Alive);
+        web.pinned = true;
+        web.depends_on = vec![ProcessName::new("cache")];
+        let mut api = summary("api", State::Alive);
+        api.pinned = true;
+        api.depends_on = vec![ProcessName::new("cache")];
+        let cache = summary("cache", State::Alive);
+
+        let tree = render(
+            &snapshot(vec![web, api, cache]),
+            &Glyphs::ASCII,
+            &Styles::STYLED,
+        );
+        assert_eq!(
+            tree,
+            "\u{1b}[1m3\u{1b}[0m processes — 3 \u{1b}[32mhealthy\u{1b}[0m\n\
+             \n\
+             \u{1b}[34m* \u{1b}[0m\u{1b}[31m+ \u{1b}[0m\u{1b}[1mweb\u{1b}[0m · \u{1b}[32malive\u{1b}[0m\n\
+             \u{1b}[2m└─\u{1b}[0m \u{1b}[31m+ \u{1b}[0m\u{1b}[1mcache\u{1b}[0m · \u{1b}[32malive\u{1b}[0m\n\
+             \u{1b}[34m* \u{1b}[0m\u{1b}[31m+ \u{1b}[0m\u{1b}[1mapi\u{1b}[0m · \u{1b}[32malive\u{1b}[0m\n\
+             \u{1b}[2m└─\u{1b}[0m \u{1b}[2m↪\u{1b}[0m \u{1b}[1mcache\u{1b}[0m\u{1b}[2m (already drawn)\u{1b}[0m\n"
+        );
     }
 }

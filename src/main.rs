@@ -14,6 +14,7 @@ use clap::ValueEnum;
 use necroproc::cli;
 use necroproc::cli::glyphs;
 use necroproc::cli::glyphs::Glyphs;
+use necroproc::cli::style::Styles;
 use necroproc::util::logging::LogFormat;
 
 // §14: `#[global_allocator]` is set per bin root, not in lib.
@@ -209,7 +210,13 @@ fn main() -> ExitCode {
                     ExitCode::SUCCESS
                 }
                 Err(err) => {
-                    eprintln!("{} could not write the schema: {err}", glyphs.error());
+                    // The styled prefix carries its own trailing space
+                    // (an icon's span must cover the blank it can
+                    // overflow into), so the format adds none.
+                    anstream::eprintln!(
+                        "{}could not write the schema: {err}",
+                        Styles::STYLED.error_prefix(glyphs)
+                    );
                     ExitCode::FAILURE
                 }
             }
@@ -247,9 +254,9 @@ fn main() -> ExitCode {
 
 /// A command whose phase has not landed yet: name it, fail cleanly.
 fn stub(glyphs: &'static Glyphs, role: &str, phases: &str) -> ExitCode {
-    eprintln!(
-        "{} {role} is not implemented yet (planned for phase {phases})",
-        glyphs.error()
+    anstream::eprintln!(
+        "{}{role} is not implemented yet (planned for phase {phases})",
+        Styles::STYLED.error_prefix(glyphs)
     );
     ExitCode::FAILURE
 }
@@ -272,7 +279,11 @@ fn client_verb(
     match runtime.block_on(future) {
         Ok(()) => ExitCode::SUCCESS,
         Err(err) => {
-            eprintln!("{} {err}", glyphs.error());
+            // The error prefix is chrome: red+bold on a canvas, codes
+            // stripped when stderr is a pipe or file (anstream). The
+            // styled prefix carries its own trailing space — an icon's
+            // span must cover the blank it can overflow into.
+            anstream::eprintln!("{}{err}", Styles::STYLED.error_prefix(glyphs));
             ExitCode::FAILURE
         }
     }

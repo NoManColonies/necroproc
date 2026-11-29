@@ -10,9 +10,22 @@
 //! ASCII is the default: in a terminal without a Nerd Font the PUA
 //! codepoints render as tofu, and terminals do not advertise Nerd Font
 //! capability — guesswork would be worse than a flag, so `--nerd-font`
-//! opts in. The Nerd codepoints are from the FA set of v3.5.1's
+//! opts in. The Nerd codepoints are from the FA and MD sets of v3.5.1's
 //! `glyphnames.json`, verified at implementation; they render
-//! single-width in a Nerd Font terminal.
+//! single-width in a Nerd Font terminal. (13.4 amended the two
+//! not-running icons: idle is the hidden file — configured, nothing to
+//! see yet — and stopped is sleep: laid to rest, can wake again.)
+//!
+//! EVERY glyph string carries its own trailing spacing, judged per
+//! glyph on a real Nerd Font: the ASCII column keeps ONE blank (its
+//! characters are tight and need the separator); the Nerd column keeps
+//! TWO on the double-width glyphs — heart_pulse, skull_crossbones and
+//! sleep, whose cell overflow eats the first blank and whose breathing
+//! room is the second — and ONE on the others, without which the
+//! message renders right against the icon. The blanks ride inside the
+//! icon's styled span (`style.rs`), so overflow pixels can never
+//! inherit a foreign
+//! attribute.
 //!
 //! The theme layers over three sources, per the crate's own chain (the
 //! same law that layers the socket): the `--nerd-font` flag, then the
@@ -31,7 +44,11 @@ use crate::config::read_ui_glyphs;
 use crate::config::resolve_path;
 use crate::entity::State;
 
-/// One theme's glyph column.
+/// One theme's glyph column. Each string is the glyph plus its own
+/// trailing spacing — per glyph, not per column (ASCII: one blank
+/// everywhere; Nerd: two on the double-width heart_pulse / skull /
+/// sleep, one on the rest — see [`Glyphs::NERD`]) — so writers emit
+/// the string as-is and the icon's separator travels with it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Glyphs {
     /// `Idle` — registered, nothing has happened yet.
@@ -74,29 +91,35 @@ impl Glyphs {
         self.crashed
     }
 
-    /// Nerd Font glyphs — the `--nerd-font` opt-in (FA set, v3.5.1
-    /// codepoints).
+    /// Nerd Font glyphs — the `--nerd-font` opt-in (FA + MD sets,
+    /// v3.5.1 codepoints). Trailing spacing is PER GLYPH, judged on a
+    /// real Nerd Font: heart_pulse, skull_crossbones and sleep render
+    /// double-width and keep TWO blanks (the first absorbs the cell
+    /// overflow, the second is breathing room); every other glyph
+    /// carries ONE — without it the message renders right against the
+    /// icon.
     pub const NERD: Glyphs = Glyphs {
-        idle: "\u{f186}",      // fa-moon
-        summoning: "\u{f0d0}", // fa-wand_magic
-        rising: "\u{f0e7}",    // fa-bolt
-        alive: "\u{f21e}",     // fa-heart_pulse
-        crashed: "\u{ef0e}",   // fa-skull_crossbones
-        stopped: "\u{f187}",   // fa-box_archive
-        stopping: "\u{f252}",  // fa-hourglass_half
-        pin: "\u{f08d}",       // fa-thumbtack
+        idle: "\u{f0613} ",     // md-file_hidden
+        summoning: "\u{f0d0} ", // fa-wand_magic
+        rising: "\u{f0e7} ",    // fa-bolt
+        alive: "\u{f21e}  ",    // fa-heart_pulse — wide
+        crashed: "\u{ef0e}  ",  // fa-skull_crossbones — wide
+        stopped: "\u{f04b2}  ", // md-sleep — wide
+        stopping: "\u{f252} ",  // fa-hourglass_half
+        pin: "\u{f08d} ",       // fa-thumbtack
     };
 
-    /// ASCII glyphs — the default: stable width in any terminal.
+    /// ASCII glyphs — the default: stable width in any terminal. One
+    /// trailing blank each, the icon separator.
     pub const ASCII: Glyphs = Glyphs {
-        idle: ".",
-        summoning: "~",
-        rising: "^",
-        alive: "+",
-        crashed: "x",
-        stopped: "#",
-        stopping: "-",
-        pin: "*",
+        idle: ". ",
+        summoning: "~ ",
+        rising: "^ ",
+        alive: "+ ",
+        crashed: "x ",
+        stopped: "# ",
+        stopping: "- ",
+        pin: "* ",
     };
 }
 

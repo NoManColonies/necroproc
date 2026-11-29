@@ -845,6 +845,8 @@ dependencies = [
 name = "necroproc"
 version = "0.1.0"
 dependencies = [
+ "anstream",
+ "anstyle",
  "anyhow",
  "axum",
  "base64 0.22.1",

@@ -1386,15 +1386,18 @@ fn status_renders_the_forest_tree() {
     );
     // The pinned root, its preset, and the nested dep — postgres drawn
     // exactly once (inside the tree, never as a stray root).
-    assert!(stdout.contains("\u{f08d} \u{f21e} api · alive"), "{stdout}");
+    assert!(
+        stdout.contains("\u{f08d} \u{f21e}  api · alive"),
+        "{stdout}"
+    );
     assert!(stdout.contains("· production"), "{stdout}");
-    assert!(stdout.contains("└─ \u{f21e} postgres · alive"), "{stdout}");
+    assert!(stdout.contains("└─ \u{f21e}  postgres · alive"), "{stdout}");
     assert_eq!(stdout.matches("postgres").count(), 1, "{stdout}");
     // The unpinned stray, with the explicit word and what a pin would
     // choose; the unselected preset is invisible (the server owns the
     // catalog).
     assert!(
-        stdout.contains("\u{f186} redis · idle · unpinned"),
+        stdout.contains("\u{f0613} redis · idle · unpinned"),
         "{stdout}"
     );
     assert!(
@@ -1492,7 +1495,7 @@ fn glyphs_layer_flag_over_env_over_config() {
     // YAML layer alone: the config says nerd-font, so the nerd moon
     // renders with no flag and no env.
     let out = stdout(&["status"], &[]);
-    assert!(out.contains("└─ \u{f186} postgres · idle"), "{out}");
+    assert!(out.contains("└─ \u{f0613} postgres · idle"), "{out}");
 
     // Env beats YAML: NECROPROC_GLYPHS=ascii pulls it back down.
     let out = stdout(&["status"], &[("NECROPROC_GLYPHS", "ascii")]);
@@ -1500,16 +1503,85 @@ fn glyphs_layer_flag_over_env_over_config() {
 
     // The env var alone carries nerd-font (and the alias parses).
     let out = stdout(&["status"], &[("NECROPROC_GLYPHS", "nerd")]);
-    assert!(out.contains("└─ \u{f186} postgres · idle"), "{out}");
+    assert!(out.contains("└─ \u{f0613} postgres · idle"), "{out}");
 
     // The flag beats everything: env says ascii, the flag still opts up.
     let out = stdout(&["status", "--nerd-font"], &[("NECROPROC_GLYPHS", "ascii")]);
-    assert!(out.contains("└─ \u{f186} postgres · idle"), "{out}");
+    assert!(out.contains("└─ \u{f0613} postgres · idle"), "{out}");
 
     // An invalid env value ignores the layer: the config's nerd-font
     // applies — a typo never fails a verb.
     let out = stdout(&["status"], &[("NECROPROC_GLYPHS", "nerdfont")]);
-    assert!(out.contains("└─ \u{f186} postgres · idle"), "{out}");
+    assert!(out.contains("└─ \u{f0613} postgres · idle"), "{out}");
+}
+
+/// The styled chrome follows the terminal's conventions, black-box
+/// (13.4): a piped run gets NO codes — `anstream::AutoStream` adapts
+/// (NO_COLOR / CLICOLOR / TERM / TTY all fold into the same decision),
+/// which is exactly what every piped grep in this file relies on —
+/// while `CLICOLOR_FORCE=1` keeps the codes, on the status tree and the
+/// stderr error prefix alike.
+#[test]
+fn styled_chrome_follows_the_term_conventions() {
+    let dir = std::env::temp_dir().join(format!("necroproc-e2e-style-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let socket = dir.join(".necroproc").join("daemon.sock");
+    std::fs::create_dir_all(socket.parent().expect("parent exists")).expect("create runtime dir");
+    // One never-started process: the tree names it, nothing more needed.
+    let config = dir.join("necroproc.yaml");
+    std::fs::write(
+        &config,
+        format!(
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: postgres\n    cmd: /usr/bin/true\n",
+            socket.display()
+        ),
+    )
+    .expect("write the temp config");
+    let config_arg = config.to_str().expect("utf-8 temp dir");
+
+    let mut command = spawn_daemon(&config, &[]);
+    let _daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket));
+
+    // Default piped run: the codes are stripped — plain bytes only.
+    let output = run_cli(&dir, &["status", "--config", config_arg]);
+    assert!(output.status.success(), "{:?}", output.status);
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(!stdout.contains('\u{1b}'), "{stdout}");
+    assert!(stdout.contains("postgres"), "{stdout}");
+
+    // CLICOLOR_FORCE=1: the convention forces the codes through the
+    // pipe; the words underneath are unchanged.
+    let output = spawn_cli(
+        &dir,
+        &["status", "--config", config_arg],
+        &[("CLICOLOR_FORCE", "1")],
+    )
+    .output()
+    .expect("run the CLI verb");
+    assert!(output.status.success(), "{:?}", output.status);
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains('\u{1b}'), "{stdout}");
+    assert!(stdout.contains("postgres"), "{stdout}");
+
+    // The error prefix obeys the same conventions on stderr: plain by
+    // default, codes under force. `tail` of a never-started name fails
+    // against the live daemon without summoning anything new.
+    let output = run_cli(&dir, &["tail", "ghost", "--config", config_arg]);
+    assert!(!output.status.success(), "{:?}", output.status);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(!stderr.contains('\u{1b}'), "{stderr}");
+    assert!(!stderr.is_empty(), "the error line prints");
+    let output = spawn_cli(
+        &dir,
+        &["tail", "ghost", "--config", config_arg],
+        &[("CLICOLOR_FORCE", "1")],
+    )
+    .output()
+    .expect("run the CLI verb");
+    assert!(!output.status.success(), "{:?}", output.status);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains('\u{1b}'), "{stderr}");
 }
 
 #[test]

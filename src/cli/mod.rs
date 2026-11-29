@@ -5,18 +5,27 @@
 //! every line is plain English; since 13.3 the only decoration is the
 //! glyph palette (`glyphs.rs`: ASCII by default, `--nerd-font` opt-in)
 //! on state icons, pin markers, per-name verb lines, and the error
-//! prefix — headers and tallies stay glyph-less. Throbbers are
-//! backlogged (§17): verbs are too fast to need one.
+//! prefix — headers and tallies stay glyph-less. Since 13.4 the status
+//! tree, the control verbs' per-name lines, and the error prefix also
+//! carry the role styles (`style.rs`), written through an
+//! `anstream::AutoStream` that adapts to the terminal's conventions and
+//! strips the codes when the destination is a pipe or file. Throbbers
+//! are backlogged (§17): verbs are too fast to need one.
 //!
 //! Verbs are async and return [`cli::Error`]; `main` owns the runtime and
 //! maps the result onto the exit code (§14: main stays a dispatcher).
 //! Streams write straight to stdout — raw PTY bytes, ANSI intact (§12:
 //! all necroproc output is colored) — and never buffer a whole follow.
-//! The one input rule holds everywhere (§1/§17): nothing here reads
-//! stdin; ctrl-c on a follower is the user ending their own view.
+//! THE 13.4 BOUNDARY: the styled stream wraps ONLY chrome (the status
+//! tree); the passthrough verbs (`tail`/`dump`/`attach`) keep writing
+//! raw bytes to std stdout, because AutoStream would strip the CHILD's
+//! ANSI when stdout is a pipe — `dump | cat` must keep the child's
+//! colors. The one input rule holds everywhere (§1/§17): nothing here
+//! reads stdin; ctrl-c on a follower is the user ending their own view.
 
 pub mod glyphs;
 pub mod status;
+pub mod style;
 
 use std::io::Write;
 use std::io::stdout;
@@ -30,6 +39,7 @@ use snafu::prelude::*;
 use tokio_stream::StreamExt;
 
 use crate::cli::glyphs::Glyphs;
+use crate::cli::style::Styles;
 use crate::config;
 use crate::entity::OutputChunk;
 use crate::entity::PresetName;
@@ -79,18 +89,24 @@ pub async fn connect(config: Option<&Path>) -> Result<Client, Error> {
 }
 
 /// `status` — fetch the snapshot, render the forest tree, print it.
+/// The styled table renders the roles in; the anstream stdout decides
+/// whether the codes ship (a TTY keeps them, a pipe strips them — the
+/// goldens and greps all see plain bytes).
 pub async fn status(glyphs: &'static Glyphs, config: Option<&Path>) -> Result<(), Error> {
     let client = connect(config).await?;
     let snapshot: ProcessesSnapshot = client.get_json("/processes").await?;
-    let tree = status::render(&snapshot, glyphs);
-    emit(&mut stdout(), tree.as_bytes())
+    let tree = status::render(&snapshot, glyphs, &Styles::STYLED);
+    let mut out = anstream::stdout();
+    emit(&mut out, tree.as_bytes())
 }
 
 /// `pin <names…> [--preset]` — the preset-selection verb (§12): pin each
 /// root, and the daemon walks the whole gated topological raise before
 /// the reply arrives. When the lines print, the circle is already
 /// standing — hence the plain per-root lines and one finish line; the
-/// per-node throbber view of the walk is phase 13's craft.
+/// per-node throbber view of the walk is phase 13's craft. The lines
+/// ride the styled stream (names bold, resolved presets italic); the
+/// tally has no roles and stays plain.
 pub async fn pin(
     names: Vec<String>,
     preset: Option<String>,
@@ -103,17 +119,14 @@ pub async fn pin(
         preset: preset.map(PresetName::new),
     };
     let reply: PinResponse = client.post_json("/pin", &request).await?;
-    let mut out = stdout();
+    let styles = Styles::STYLED;
+    let mut out = anstream::stdout();
     for pinned in &reply.pinned {
         emit(
             &mut out,
-            format!(
-                "{} {} pinned ({})\n",
-                glyphs.pin,
-                pinned.name.as_str(),
-                pinned.preset.as_str()
-            )
-            .as_bytes(),
+            styles
+                .pinned_line(glyphs, &pinned.name, &pinned.preset)
+                .as_bytes(),
         )?;
     }
     let count = reply.pinned.len();
@@ -128,7 +141,8 @@ pub async fn pin(
 }
 
 /// `unpin <names…>` — release each pin (§8 latch: the process stops only
-/// when nothing else holds it, so a name may live on unpinned).
+/// when nothing else holds it, so a name may live on unpinned). The
+/// lines ride the styled stream (names bold); the tally stays plain.
 pub async fn unpin(
     names: Vec<String>,
     glyphs: &'static Glyphs,
@@ -139,12 +153,10 @@ pub async fn unpin(
         names: names.into_iter().map(ProcessName::new).collect(),
     };
     let reply: UnpinResponse = client.post_json("/unpin", &request).await?;
-    let mut out = stdout();
+    let styles = Styles::STYLED;
+    let mut out = anstream::stdout();
     for name in &reply.unpinned {
-        emit(
-            &mut out,
-            format!("{} {} unpinned\n", glyphs.pin, name.as_str()).as_bytes(),
-        )?;
+        emit(&mut out, styles.unpinned_line(glyphs, name).as_bytes())?;
     }
     let count = reply.unpinned.len();
     emit(
@@ -156,26 +168,24 @@ pub async fn unpin(
 /// `restart <names…>` — the corrective rite per name (§8): kill, then
 /// raise again with a fresh attempt on the same slot. Names run in
 /// order and fail fast: a refused name ends the walk, earlier revivals
-/// stand.
+/// stand. The lines ride the styled stream (names bold, the attempt
+/// parenthetical dim as a fact annotation).
 pub async fn restart(
     names: Vec<String>,
     glyphs: &'static Glyphs,
     config: Option<&Path>,
 ) -> Result<(), Error> {
     let client = connect(config).await?;
-    let mut out = stdout();
+    let styles = Styles::STYLED;
+    let mut out = anstream::stdout();
     for name in names {
         let route = format!("/processes/{name}/restart");
         let reply: RestartResponse = client.post_json(&route, &()).await?;
         emit(
             &mut out,
-            format!(
-                "{} {} restarted (attempt {})\n",
-                glyphs.rising,
-                reply.name.as_str(),
-                reply.attempt
-            )
-            .as_bytes(),
+            styles
+                .restarted_line(glyphs, &reply.name, reply.attempt)
+                .as_bytes(),
         )?;
     }
     Ok(())
