@@ -240,12 +240,14 @@ async fn window(
     // nothing; the panes live on the alt screen we have left.
     let mut frozen = false;
     // The modals (phase 18): the §13 dropdown (Tab) and the preset
-    // picker (`p`) as centered snapshots, each TOGGLING — the opening
-    // key's second press closes its own modal; Esc closes either.
-    // While one is up it owns every keypress but ctrl-c — arrows move
-    // (wrapping around the ends), Enter acts; `q`
-    // waits behind the close, because a stray quit from inside a list being
-    // browsed is how windows lose work.
+    // picker (`space`, 21.3's remap) as centered snapshots, each
+    // TOGGLING — the opening key's second press closes its own modal;
+    // Esc closes either. While one is up it owns every keypress but
+    // ctrl-c — arrows move (wrapping around the ends), Enter acts; the
+    // OTHER toggle key is swallowed, and so is every verb key — `p`
+    // inside a modal is swallowed, never a pin. `q` waits behind the
+    // close, because a stray quit from inside a list being browsed is
+    // how windows lose work.
     let mut modal: Option<Kind> = None;
     // The last refused verb's footer line (§13: the themed error in the
     // footer). Set when a control call settles wrong; cleared by the
@@ -366,14 +368,17 @@ async fn window(
                                     crossterm::event::KeyCode::Esc => modal = None,
                                     // The toggles: each modal closes on
                                     // its own key's second press — Tab
-                                    // for the dropdown, `p` for the
-                                    // picker. The OTHER toggle key is
-                                    // swallowed while a modal is up (a
-                                    // modal owns the keyboard).
+                                    // for the dropdown, `space` for the
+                                    // picker (21.3's remap). The OTHER
+                                    // toggle key is swallowed while a
+                                    // modal is up (a modal owns the
+                                    // keyboard) — and so is every verb
+                                    // key: `p` inside a modal is
+                                    // swallowed, never a pin.
                                     crossterm::event::KeyCode::Tab if kind.is_processes() => {
                                         modal = None
                                     }
-                                    crossterm::event::KeyCode::Char('p')
+                                    crossterm::event::KeyCode::Char(' ')
                                         if !kind.is_processes() =>
                                     {
                                         modal = None
@@ -456,11 +461,15 @@ async fn window(
                                             modal = Some(kind);
                                         }
                                     }
-                                    // The §13 picker: the monitored
-                                    // process's presets; Enter pins the
-                                    // chosen one (§11 — the pin API IS
-                                    // the preset-selection API).
-                                    crossterm::event::KeyCode::Char('p') => {
+                                    // The §13 picker (21.3's remap —
+                                    // `space` took the toggle; the
+                                    // verb key took the letter): the
+                                    // monitored process's presets;
+                                    // Enter pins the chosen one (§11 —
+                                    // the pin API IS the
+                                    // preset-selection API). `space`
+                                    // TOGGLES: the second press closes.
+                                    crossterm::event::KeyCode::Char(' ') => {
                                         if let Some((presets, active)) = monitor.chosen_presets()
                                             && let Some(kind) =
                                                 Kind::presets(presets, active, monitor.chosen.as_ref())
@@ -468,26 +477,30 @@ async fn window(
                                             modal = Some(kind);
                                         }
                                     }
-                                    // §13's pin: the default-pin preset,
-                                    // no modal. The future settles in its
-                                    // own select arm; the strip speaks
-                                    // the outcome as the state flips.
-                                    crossterm::event::KeyCode::Char('S') => {
-                                        if let Some(pinning) = monitor.pin_chosen(None) {
+                                    // §13's pin and unpin under ONE
+                                    // state-adaptive key (21.3 — the
+                                    // letter's `S`/`u` retire; one
+                                    // verb, one key): unpinned pins the
+                                    // default-pin preset (no modal),
+                                    // pinned unpins. The future
+                                    // settles in its own select arm
+                                    // either way; the strip speaks the
+                                    // outcome as the lifecycle events
+                                    // land (the `preset …` fact grows,
+                                    // then drops; a running child's
+                                    // unpin rides its §21.1 death
+                                    // banner into the pane).
+                                    crossterm::event::KeyCode::Char('p') => {
+                                        if monitor.chosen_is_pinned() {
+                                            if let Some(unpinning) = monitor.unpin_chosen() {
+                                                control = Box::pin(async move {
+                                                    unpinning.await.map(Settled::Unpinned)
+                                                });
+                                            }
+                                        } else if let Some(pinning) = monitor.pin_chosen(None)
+                                        {
                                             control = Box::pin(async move {
                                                 pinning.await.map(Settled::Pinned)
-                                            });
-                                        }
-                                    }
-                                    // §13's unpin: release the pin-ref;
-                                    // the process stops only when nothing
-                                    // else holds it (§8 latch). Refusing
-                                    // on an unpinned process is the
-                                    // footer note's bread and butter.
-                                    crossterm::event::KeyCode::Char('u') => {
-                                        if let Some(unpinning) = monitor.unpin_chosen() {
-                                            control = Box::pin(async move {
-                                                unpinning.await.map(Settled::Unpinned)
                                             });
                                         }
                                     }
@@ -849,7 +862,7 @@ fn draw(
                     Line::styled(text.to_owned(), Style::new().fg(Color::Red))
                 }
                 None => Line::from(
-                    " q quit · tab processes · p presets · S pin · u unpin · z freeze · wheel scroll ",
+                    " q quit · tab processes · space presets · p pin/unpin · z freeze · wheel scroll ",
                 ),
             };
             frame.render_widget(Paragraph::new(footer), footer_area);

@@ -210,8 +210,17 @@ impl Monitor {
         Some((&summary.presets, summary.active_preset.as_ref()))
     }
 
-    /// The chosen process's pin as a READY future (§13's `S`, and the
-    /// picker's Enter): `POST /pin` — THE preset-selection verb (§11).
+    /// Whether the chosen process sits under a pin right now (21.3):
+    /// the state-adaptive `p` reads this to pick its verb — unpinned
+    /// pins, pinned unpins. `false` with no chosen process (the key is
+    /// unmapped, like `z`).
+    pub fn chosen_is_pinned(&self) -> bool {
+        self.chosen_summary().is_some_and(|summary| summary.pinned)
+    }
+
+    /// The chosen process's pin as a READY future (21.3's
+    /// state-adaptive `p` on an unpinned process, and the picker's
+    /// Enter): `POST /pin` — THE preset-selection verb (§11).
     /// `preset` is the picker's choice; `None` is the default-pin
     /// preset. The future runs OUTSIDE the loop — the daemon's health
     /// gate can outlast a keystroke's patience, and the window keeps
@@ -235,10 +244,12 @@ impl Monitor {
         }))
     }
 
-    /// The chosen process's unpin as a READY future (§13's `u`):
-    /// `POST /unpin` releases the pin-ref; the process stops only when
-    /// nothing else holds it (§8 latch). An unpinned process refuses —
-    /// that refusal is the footer note's bread and butter.
+    /// The chosen process's unpin as a READY future (21.3's
+    /// state-adaptive `p` on a pinned process): `POST /unpin` releases
+    /// the pin-ref; the process stops only when nothing else holds it
+    /// (§8 latch). An unpinned process refuses — the verb key never
+    /// asks for that refusal (the toggle checks the pin state first),
+    /// but the server's law stands.
     pub fn unpin_chosen(&self) -> Option<UnpinCall> {
         let name = self.chosen.clone()?;
         let client = self.client.clone();

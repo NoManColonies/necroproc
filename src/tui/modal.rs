@@ -166,7 +166,8 @@ impl Kind {
 
     /// Paint the modal onto the frame: a Clear wipes the centered
     /// rectangle (the overlay owns its glass, not a composite), then
-    /// the bordered list with the cursor highlighted as a bar. The box
+    /// the bordered list with the cursor marked by a yellow `>` in the
+    /// gutter (the rows' own styles untouched). The box
     /// fits whichever is wider: the rows (highlight gutter + borders)
     /// or the title (which draws inside the top border and clips
     /// otherwise).
@@ -191,8 +192,15 @@ impl Kind {
                     .borders(Borders::ALL)
                     .title(self.title.as_str()),
             )
-            .highlight_symbol("> ")
-            .highlight_style(Style::new().add_modifier(Modifier::REVERSED));
+            // The cursor's mark (the operator's ruling): a yellow `>`
+            // in the gutter — the rows' own styles stand untouched, no
+            // inverted bar. The symbol is a styled Line, so the color
+            // rides the prefix alone; the space beside it stays bare
+            // alignment.
+            .highlight_symbol(Line::from(vec![
+                Span::styled(">", Style::new().fg(Color::Yellow)),
+                Span::raw(" "),
+            ]));
         frame.render_stateful_widget(list, glass, &mut state);
     }
 }
@@ -262,6 +270,10 @@ fn preset_rows(presets: &[PresetName], active: Option<&PresetName>) -> Vec<Line<
 
 #[cfg(test)]
 mod tests {
+    use ratatui::Terminal;
+    use ratatui::backend::TestBackend;
+    use ratatui::style::Color;
+    use ratatui::style::Modifier;
     use ratatui::text::Line;
 
     use super::Kind;
@@ -273,6 +285,55 @@ mod tests {
     use crate::entity::ProcessName;
     use crate::entity::State;
     use crate::wire::ProcessSummary;
+
+    /// The cursor's mark (the operator's ruling): a yellow `>` in the
+    /// gutter, the rows' own styles untouched — and no cell of the
+    /// modal inverts foreground/background.
+    #[test]
+    fn the_cursor_is_a_yellow_arrow_and_nothing_inverts() {
+        let kind = Kind::presets(
+            &[PresetName::new("chant"), PresetName::new("hum")],
+            None,
+            Some(&ProcessName::new("choir")),
+        )
+        .expect("the catalog opens");
+        let mut terminal = Terminal::new(TestBackend::new(40, 8)).expect("the test terminal");
+        let frame = terminal
+            .draw(|frame| kind.render(frame, frame.area()))
+            .expect("the modal renders");
+        let screen = frame.buffer;
+
+        // Exactly one cursor arrow, and it speaks yellow, bare of any
+        // modifier.
+        let arrows: Vec<(u16, u16)> = (0..screen.area.height)
+            .flat_map(|y| (0..screen.area.width).map(move |x| (x, y)))
+            .filter(|&(x, y)| screen[(x, y)].symbol() == ">")
+            .collect();
+        assert_eq!(arrows.len(), 1, "one cursor arrow: {arrows:?}");
+        let (x, y) = arrows[0];
+        let arrow = screen[(x, y)].style();
+        assert_eq!(arrow.fg, Some(Color::Yellow));
+        assert_eq!(arrow.add_modifier, Modifier::empty());
+
+        // The rows keep their own styles: the cursor row's name wears
+        // exactly what the sibling row's name wears (the gutter is two
+        // cells, so the names open two cells past the arrow).
+        let name_at = |row: u16| screen[(x + 2, row)].style();
+        assert_eq!(name_at(y), name_at(y + 1));
+
+        // Nothing anywhere inverts.
+        for row in 0..screen.area.height {
+            for col in 0..screen.area.width {
+                assert!(
+                    !screen[(col, row)]
+                        .style()
+                        .add_modifier
+                        .contains(Modifier::REVERSED),
+                    "no cell inverts at ({col}, {row})"
+                );
+            }
+        }
+    }
 
     fn summary(name: &str, state: State) -> ProcessSummary {
         ProcessSummary {

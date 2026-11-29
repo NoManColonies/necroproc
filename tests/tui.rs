@@ -721,6 +721,175 @@ fn the_monitor_names_the_chosen_process_and_follows_it_alive() {
     std::fs::remove_dir_all(&dir).expect("clean the temp dir");
 }
 
+/// 21.3's remap, the picker: `space` opens the preset picker and its
+/// second press closes it (the modal law), the footer advertises the
+/// remapped map and never a retired key (`S pin`/`u unpin` are gone),
+/// and `p` — the pin/unpin verb now — is SWALLOWED while the modal is
+/// up: it neither closes the picker nor leaks a pin. The swallow rides
+/// a composite proof: after the swallowed `p`, the next `space` must
+/// CLOSE and the one after that must RE-OPEN — so the reopen gate
+/// below only passes if `p` left the modal exactly as it found it. A
+/// `p` that still closed (the old toggle wiring) or one that pinned
+/// through starves it, and a leaked pin fails the absence.
+#[test]
+fn the_space_key_toggles_the_preset_picker_and_p_waits_behind_it() {
+    let dir = temp_dir("space-toggle");
+    let socket = dir.join("daemon.sock");
+    let config = write_config(&dir, &socket);
+    extend_with_catalog(&config, &socket);
+    let mut command = spawn_daemon(&config, &[]);
+    let daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket), "the daemon boots for the window");
+
+    let Window {
+        mut child,
+        captured,
+        master,
+        reader_thread,
+    } = spawn_tui(&dir, &[], &[]);
+
+    // Startup: the chosen strip idle — and the footer speaking the
+    // remapped map: `space` for the picker, `p` for the pin, and no
+    // retired key advertised anywhere.
+    wait_until(&captured, &["api · idle", "q quit"]);
+    let screen = screen_text(&captured);
+    assert!(
+        screen.contains("space presets · p pin/unpin"),
+        "the footer advertises the remap: {screen:?}"
+    );
+    assert!(
+        !screen.contains("S pin") && !screen.contains("u unpin"),
+        "the footer never advertises a dead key: {screen:?}"
+    );
+
+    let mut writer = master.take_writer().expect("take the pty writer");
+
+    // `space` opens the picker over the idle window; the title names
+    // the chosen process.
+    writer.write_all(b" ").expect("type space into the window");
+    wait_until(&captured, &["presets · api"]);
+
+    // The swallowed `p`, then the toggle law's composite: close,
+    // re-open — the gate only passes if the modal survived the `p`.
+    writer.write_all(b"p").expect("type p into the modal");
+    writer.write_all(b" ").expect("type space to close");
+    writer.write_all(b" ").expect("type space to re-open");
+    wait_until(&captured, &["presets · api"]);
+    let screen = screen_text(&captured);
+    assert!(
+        // The separator-names the STRIP fact — the log pane's own
+        // history line (`api pinned (preset default)`) must not count.
+        !screen.contains("· preset default"),
+        "the swallowed `p` never leaked a pin: {screen:?}"
+    );
+
+    // The toggle closes its own modal; `q` behind it quits.
+    writer.write_all(b" ").expect("type space to close");
+    writer.write_all(b"q").expect("type q into the window");
+    wait_for_exit(&mut child, &captured);
+    reader_thread
+        .join()
+        .expect("the reader thread survives the run");
+    drop(daemon);
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}
+
+/// 21.3's remap, the verb: `p` is ONE state-adaptive pin/unpin toggle
+/// through the real daemon — unpinned pins (the default-pin preset:
+/// the daemon summons, the strip grows the `preset default` fact, the
+/// child rides the subscription that predates it), pinned unpins (the
+/// pin-ref releases, the daemon's stop lands, the strip reads
+/// `stopped` and the §4-family death banner rides the pane). The
+/// retired keys stay dead at BOTH states: `S` never pins an unpinned
+/// process, `u` never unpins — pinned or unpinned — and never speaks
+/// the old refusal note.
+#[test]
+fn the_p_key_toggles_the_pin_state_adaptively_and_the_retired_keys_stay_dead() {
+    let dir = temp_dir("pin-toggle");
+    let socket = dir.join("daemon.sock");
+    let config = write_config(&dir, &socket);
+    extend_with_catalog(&config, &socket);
+    let mut command = spawn_daemon(&config, &[]);
+    let daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket), "the daemon boots for the window");
+
+    let Window {
+        mut child,
+        captured,
+        master,
+        reader_thread,
+    } = spawn_tui(&dir, &[], &[]);
+
+    // Startup: the chosen strip idle. No frames flow while idle (the
+    // beat has no uptime to tick), so each retired-key proof below
+    // takes its half-second window — a wired key acts within one
+    // daemon round-trip, far inside it — and the positive `p` legs
+    // that follow prove the daemon was answering throughout.
+    wait_until(&captured, &["api · idle", "q quit"]);
+    let mut writer = master.take_writer().expect("take the pty writer");
+
+    // `S` on the unpinned process: dead.
+    writer.write_all(b"S").expect("type the retired S");
+    std::thread::sleep(Duration::from_millis(500));
+    let screen = screen_text(&captured);
+    assert!(
+        screen.contains("api · idle") && !screen.contains("· preset default"),
+        "the retired `S` never pinned: {screen:?}"
+    );
+
+    // `u` on the unpinned process: dead — and quiet about it. The old
+    // wiring refused into a footer note that REPLACED the controls
+    // line; the controls line still standing is the proof.
+    writer.write_all(b"u").expect("type the retired u");
+    std::thread::sleep(Duration::from_millis(500));
+    let screen = screen_text(&captured);
+    assert!(
+        screen.contains("space presets · p pin/unpin") && screen.contains("api · idle"),
+        "the retired `u` never refused nor unpinned: {screen:?}"
+    );
+
+    // `p` on the unpinned process: the pin leg, through the daemon.
+    writer.write_all(b"p").expect("type p into the window");
+    wait_until(&captured, &["api · alive", "· preset default", "api-ready"]);
+
+    // `u` on the PINNED process: dead. The uptime's one-second beat
+    // gates real frames — `up 5s` leaves the wired-`u` window (the
+    // unpin would have landed and stopped the child seconds before)
+    // riding in the same decode the absence reads.
+    writer.write_all(b"u").expect("type the retired u");
+    wait_until(&captured, &["up 5s"]);
+    let screen = screen_text(&captured);
+    assert!(
+        screen.contains("api · alive") && screen.contains("· preset default"),
+        "the retired `u` never unpinned a pinned process: {screen:?}"
+    );
+    assert!(
+        !screen.contains("stopped"),
+        "the child still lives under its pin: {screen:?}"
+    );
+
+    // `p` on the pinned process: the unpin leg. The pin-ref releases,
+    // nothing else holds it, the daemon's stop lands — the strip reads
+    // `stopped`, the death banner rides the pane, and the strip's
+    // preset fact drops (the separator-names needle — the log pane's
+    // own `api pinned (preset default)` line stays and must not count).
+    writer.write_all(b"p").expect("type p into the window");
+    wait_until(&captured, &["api · stopped", "stopped #1 (unpin)"]);
+    let screen = screen_text(&captured);
+    assert!(
+        !screen.contains("· preset default"),
+        "the unpin dropped the strip's preset fact: {screen:?}"
+    );
+
+    writer.write_all(b"q").expect("type q into the window");
+    wait_for_exit(&mut child, &captured);
+    reader_thread
+        .join()
+        .expect("the reader thread survives the run");
+    drop(daemon);
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}
+
 /// The dir's config, extended with the wheel testbed: one process,
 /// `monk`, whose default preset chants THIRTY numbered verses
 /// (`verse 10`..`verse 39`, two digits so no needle prefixes another)
@@ -1594,14 +1763,16 @@ fn the_tab_dropdown_toggles_and_switches_the_monitored_process() {
     std::fs::remove_dir_all(&dir).expect("clean the temp dir");
 }
 
-/// Phase 18, the §13 picker (`p`, a toggle) and the direct pin/unpin
-/// keys (`S`/`u`): choosing a preset issues `POST /pin {names, preset}` —
-/// the pin API IS the preset-selection API (§11) — so the monitored
-/// process summons with THE chosen preset's instruction; `u` releases
-/// the pin (the §8 latch: nothing else holds it, so it stops); `S`
-/// pins the default-pin preset again. A refusal — `u` on an unpinned
-/// process — speaks in the footer (§13: themed error) until the next
-/// keypress acknowledges it.
+/// 21.3's remap, whole: the §13 picker (`space`, a toggle) and the
+/// state-adaptive `p` (pin when unpinned, unpin when pinned). Choosing
+/// a preset in the picker issues `POST /pin {names, preset}` — the pin
+/// API IS the preset-selection API (§11) — so the monitored process
+/// summons with THE chosen preset's instruction; `p` on the pinned
+/// process releases the pin (the §8 latch: nothing else holds it, so
+/// it stops); `p` on the unpinned process pins the default-pin preset
+/// again. A refusal — `r` on a never-summoned process, the map's one
+/// reachable refusal — speaks in the footer (§13: themed error) until
+/// the next keypress acknowledges it.
 #[test]
 fn the_picker_pins_the_chosen_preset_and_the_keys_pin_and_unpin() {
     let dir = temp_dir("picker");
@@ -1623,25 +1794,30 @@ fn the_picker_pins_the_chosen_preset_and_the_keys_pin_and_unpin() {
 
     let mut writer = master.take_writer().expect("take the pty writer");
 
-    // `u` on the unpinned choir: the daemon refuses (§8 — nothing to
-    // release) and the refusal SPEAKS in the footer, in red. The strip
-    // is untouched. The footer-specific proof matters: the ring's WARN
-    // line below carries the same words forever, so the needle alone
-    // could pass on the ring's copy — the decode's LAST row is the
-    // footer's.
-    writer.write_all(b"u").expect("type u into the window");
-    wait_until(&captured, &["choir is not pinned", "choir · idle"]);
+    // `r` on the never-summoned choir: the daemon refuses (§11's
+    // frozen statuses — no handle, nothing to restart) and the refusal
+    // SPEAKS in the footer, in red. The strip is untouched. The
+    // footer-specific proof matters: the ring's WARN line below
+    // carries the same words forever, so the needle alone could pass
+    // on the ring's copy — the decode's LAST row is the footer's. The
+    // row is one cell-row wide, so the verdict is CLAMPED to it: the
+    // needle is the head that fits, not the whole prose (the ring
+    // keeps the tail).
+    writer.write_all(b"r").expect("type r into the window");
+    wait_until(&captured, &["has never been started", "choir · idle"]);
     let refused = screen_text(&captured);
     let footer = refused.lines().last().unwrap_or_default().trim_end();
-    assert_eq!(
-        footer, "the daemon refused /unpin (409): choir is not pinned",
-        "the refusal speaks in the footer's row, the whole verdict: {refused:?}"
+    assert!(
+        footer
+            .starts_with("the daemon refused /processes/choir/restart (409): choir has never been"),
+        "the refusal speaks in the footer's row, clamped to it: {refused:?}"
     );
 
-    // `p` opens the picker — and the keypress acknowledges the note
-    // (the controls are back in the footer). No active preset yet (the
-    // choir is unselected), so the cursor opens on the first, `chant`.
-    writer.write_all(b"p").expect("type p into the window");
+    // `space` opens the picker — and the keypress acknowledges the
+    // note (the controls are back in the footer). No active preset yet
+    // (the choir is unselected), so the cursor opens on the first,
+    // `chant`.
+    writer.write_all(b" ").expect("type space into the window");
     wait_until(&captured, &["presets · choir", "q quit"]);
     let modal = screen_text(&captured);
     // The acknowledgement is a footer fact: the ring's WARN copy keeps
@@ -1657,17 +1833,21 @@ fn the_picker_pins_the_chosen_preset_and_the_keys_pin_and_unpin() {
         "the catalog lists both presets: {modal:?}"
     );
 
-    // `p` TOGGLES: the second press closes its own modal (the footer's
-    // controls are back, the list is gone); the third reopens it for
-    // the actual choosing.
-    writer.write_all(b"p").expect("second p closes the picker");
+    // `space` TOGGLES: the second press closes its own modal (the
+    // footer's controls are back, the list is gone); the third reopens
+    // it for the actual choosing.
+    writer
+        .write_all(b" ")
+        .expect("second space closes the picker");
     std::thread::sleep(Duration::from_millis(100));
     let closed = screen_text(&captured);
     assert!(
         !closed.contains("presets · choir"),
-        "the second p closed the picker: {closed:?}"
+        "the second space closed the picker: {closed:?}"
     );
-    writer.write_all(b"p").expect("third p reopens the picker");
+    writer
+        .write_all(b" ")
+        .expect("third space reopens the picker");
     wait_until(&captured, &["presets · choir"]);
 
     // Down to `hum`, Enter: the pin RESOLVES to the chosen preset —
@@ -1675,15 +1855,15 @@ fn the_picker_pins_the_chosen_preset_and_the_keys_pin_and_unpin() {
     // rides the warm subscription into the pane.
     writer.write_all(b"\x1b[B").expect("arrow down to hum");
     writer.write_all(b"\r").expect("Enter on hum");
-    wait_until(&captured, &["choir · alive", "preset hum", "hum-begin"]);
+    wait_until(&captured, &["choir · alive", "· preset hum", "hum-begin"]);
 
-    // `u` releases the pin; nothing else holds the choir, so the §8
-    // latch lets it die — the strip speaks the banishment.
-    writer.write_all(b"u").expect("type u into the window");
+    // `p` on the pinned choir: the unpin leg. Nothing else holds the
+    // choir, so the §8 latch lets it die — the strip speaks the
+    // banishment. 21.1: the kill owned the ending, and its banner
+    // lands in the pane below the hum attempt's own stream — the
+    // daemon speaks the death edge even for the banishment.
+    writer.write_all(b"p").expect("type p into the window");
     wait_until(&captured, &["choir · stopped"]);
-    // 21.1: the kill owned the ending, and its banner lands in the pane
-    // below the hum attempt's own stream — the daemon speaks the death
-    // edge even for the banishment.
     wait_until(&captured, &["stopped #1 (unpin)"]);
     let stopped = screen_text(&captured);
     match (
@@ -1697,10 +1877,14 @@ fn the_picker_pins_the_chosen_preset_and_the_keys_pin_and_unpin() {
         _ => panic!("the pane lost its story: {stopped:?}"),
     }
 
-    // `S` pins again — no modal, the default-pin preset (first in the
-    // list, `chant`): a fresh summon speaks chant's opening line.
-    writer.write_all(b"S").expect("type S into the window");
-    wait_until(&captured, &["choir · alive", "preset chant", "chant-begin"]);
+    // `p` on the now-unpinned choir: the pin leg — the default-pin
+    // preset (first in the list, `chant`, no modal): a fresh summon
+    // speaks chant's opening line.
+    writer.write_all(b"p").expect("type p into the window");
+    wait_until(
+        &captured,
+        &["choir · alive", "· preset chant", "chant-begin"],
+    );
 
     writer.write_all(b"q").expect("type q into the window");
     wait_for_exit(&mut child, &captured);
