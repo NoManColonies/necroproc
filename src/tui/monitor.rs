@@ -19,9 +19,10 @@
 //! replay is only faithful into an equal-sized parser.
 //!
 //! Tasks hold [`Client`] clones and never hold a parser lock across an
-//! await — bytes are fed under a per-event lock, the draw takes the
-//! same lock per frame. Stream ends speak the §12 lore line into the
-//! ring: the daemon went dark, and the pane keeps the last truth.
+//! await — bytes are fed under a per-event lock, the draw and the wheel
+//! take the same lock per frame. Stream ends speak the §12 lore line
+//! into the ring: the daemon went dark, and the pane keeps the last
+//! truth.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -134,6 +135,18 @@ impl Monitor {
         self.parsers.get(chosen).cloned()
     }
 
+    /// Wheel the chosen pane's view: positive `lines` toward older
+    /// output (into the history), negative toward newer (back to the
+    /// live tail). One parser lock, the draw's own; the target clamps at
+    /// zero here and at the history's depth inside vt100
+    /// ([`Parser::screen`]`().set_scrollback`). A catalog-less monitor
+    /// has nothing to scroll.
+    pub fn scroll_chosen(&self, lines: isize) {
+        if let Some(parser) = self.chosen_screen() {
+            scroll_parser(&parser, lines);
+        }
+    }
+
     /// Re-read `/processes`: the state strip's truth. Rides every
     /// lifecycle event and the humanize-boundary beat (the uptime
     /// ticks), so the title never shows yesterday's pid.
@@ -169,6 +182,24 @@ impl Monitor {
             ),
         }
     }
+}
+
+/// The wheel's arithmetic: the current scrollback position moved by
+/// `delta` notches' worth of rows, never below zero. The upper clamp is
+/// vt100's own — `set_scrollback` clamps to the history's depth — so
+/// this stays one pure, honest saturating step.
+fn scrolled(current: usize, delta: isize) -> usize {
+    current.saturating_add_signed(delta)
+}
+
+/// Wheel one parser's view ([`Monitor::scroll_chosen`]'s engine, free
+/// so the tests can drive a bare parser). One lock; the read of the
+/// current position and the write of the new one share it, so a
+/// subscription task's feed interleaves whole, never between.
+fn scroll_parser(parser: &Mutex<Parser>, lines: isize) {
+    let mut parser = parser.lock();
+    let current = parser.screen().scrollback();
+    parser.screen_mut().set_scrollback(scrolled(current, lines));
 }
 
 /// The strip's spans for one summary — pure, so the words stay
@@ -321,16 +352,20 @@ async fn subscription(name: ProcessName, client: Client, parser: Arc<Mutex<Parse
 mod tests {
     use super::beat_after;
     use super::pick_chosen;
+    use super::scroll_parser;
+    use super::scrolled;
     use super::state_style;
     use super::strip;
     use crate::entity::CrashReason;
     use crate::entity::PresetName;
     use crate::entity::ProcessName;
     use crate::entity::State;
+    use parking_lot::Mutex;
     use ratatui::style::Color;
     use ratatui::style::Modifier;
     use ratatui::text::Span;
     use std::time::Duration;
+    use vt100::Parser;
 
     fn summary(name: &str, state: State) -> crate::wire::ProcessSummary {
         crate::wire::ProcessSummary {
@@ -499,5 +534,120 @@ mod tests {
         // to change.
         let bare = summary("bare", State::Alive);
         assert_eq!(beat_after(&[bare]), None);
+    }
+
+    /// A 6-row parser with 50 rows of scrollback, fed `lines` numbered
+    /// verses — the wheel's testbed. The cursor rests on the last line's
+    /// end.
+    fn history(lines: usize) -> Parser {
+        let mut parser = Parser::new(
+            6.try_into().expect("test rows fit"),
+            20.try_into().expect("test cols fit"),
+            50,
+        );
+        let fed: Vec<String> = (1..=lines).map(|i| format!("line {i:02}")).collect();
+        parser.process(fed.join("\r\n").as_bytes());
+        parser
+    }
+
+    fn top_left(parser: &Parser) -> String {
+        parser
+            .screen()
+            .cell(0, 0)
+            .map(|cell| cell.contents().to_owned())
+            .expect("the window's top-left holds a cell")
+    }
+
+    #[test]
+    fn the_wheel_scrolls_into_the_history_and_back_to_the_tail() {
+        // 20 lines over a 6-row screen spill 14 into scrollback; the
+        // live window opens on `line 15`. Three rows up, the window
+        // opens on `line 12` — history that had left the screen. All
+        // the way down again, the live tail is exactly where it was.
+        let parser = history(20);
+        assert_eq!(parser.screen().scrollback_len(), 14);
+        assert_eq!(top_left(&parser), "l", "line 15 tops the live window");
+        assert_eq!(
+            parser.screen().cell(0, 6).expect("the cell").contents(),
+            "5",
+            "…which is `line 15`"
+        );
+
+        let parser = Mutex::new(parser);
+        scroll_parser(&parser, 3);
+        let screen = parser.lock().screen().clone();
+        assert_eq!(screen.scrollback(), 3);
+        assert_eq!(
+            screen.cell(0, 6).expect("the cell").contents(),
+            "2",
+            "three rows up, the window opens on `line 12`"
+        );
+
+        scroll_parser(&parser, -50);
+        let screen = parser.lock().screen().clone();
+        assert_eq!(screen.scrollback(), 0, "the wheel returns to the tail");
+        assert_eq!(
+            screen.cell(0, 6).expect("the cell").contents(),
+            "5",
+            "and the live window opens on `line 15` again"
+        );
+    }
+
+    #[test]
+    fn the_wheel_clamps_at_both_ends_of_the_history() {
+        let parser = Mutex::new(history(20));
+        scroll_parser(&parser, 1_000);
+        let screen = parser.lock().screen().clone();
+        assert_eq!(
+            screen.scrollback(),
+            screen.scrollback_len(),
+            "far past the top, the window rests on the oldest row"
+        );
+        scroll_parser(&parser, -1_000);
+        assert_eq!(
+            parser.lock().screen().scrollback(),
+            0,
+            "far past the bottom, the live tail"
+        );
+        // The pure step underneath: saturating at zero, nothing fancy.
+        assert_eq!(scrolled(5, -10), 0);
+        assert_eq!(scrolled(5, 3), 8);
+    }
+
+    #[test]
+    fn scrolling_stays_pinned_while_the_child_prints() {
+        // THE UX LAW the whole wheel rides on, straight from vt100's
+        // grid: while the user sits scrolled back, new output grows the
+        // scrollback OFFSET by the same count instead of dragging the
+        // view down — the window stays glued to the content it shows.
+        // (At offset 0 the view follows the tail, as a tail should.)
+        let parser = Mutex::new(history(20));
+        scroll_parser(&parser, 5);
+        {
+            let screen = parser.lock().screen().clone();
+            assert_eq!(screen.scrollback(), 5);
+            assert_eq!(
+                screen.cell(0, 6).expect("the cell").contents(),
+                "0",
+                "the window opens on `line 10`"
+            );
+        }
+        // Three more lines arrive while scrolled: the window must not
+        // move — same content, offset grown by the same three.
+        {
+            let mut parser = parser.lock();
+            parser.process(b"line 21\r\nline 22\r\nline 23\r\n");
+        }
+        let screen = parser.lock().screen().clone();
+        assert_eq!(
+            screen.scrollback(),
+            8,
+            "the offset grew with the scroll so the view stays pinned"
+        );
+        assert_eq!(
+            screen.cell(0, 6).expect("the cell").contents(),
+            "0",
+            "still `line 10` at the top: nothing the child printed moved the view"
+        );
     }
 }

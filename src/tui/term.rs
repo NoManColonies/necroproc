@@ -11,8 +11,13 @@
 //! the child's cursor — its bottom rides the line being written, the
 //! way a follow-tail viewer does — and clamps into the viewport when
 //! the child has barely printed, so a young process's first lines are
-//! visible before any scrolling has ever happened. Phase 17's scroll
-//! keys will adjust this anchor; nothing else needs to know it exists.
+//! visible before any scrolling has ever happened. Scrolling (the
+//! phase-16 wheel amendment) adjusts vt100's OWN scrollback offset —
+//! `Screen::cell` speaks already-scrolled coordinates — so the window
+//! math is untouched; only the cursor needs care, because
+//! `Screen::cursor_position` is the LIVE row and knows nothing of the
+//! offset: its window coordinate is the live row RAISED by the offset,
+//! hidden once that lands outside the pane.
 //!
 //! Mechanically the window is a per-frame grid of cell REFERENCES —
 //! [`PaneScreen`] resolves pane coordinates to child-screen cells once,
@@ -51,28 +56,53 @@ impl<'a> PaneScreen<'a> {
         let (rows, _) = screen.size();
         let rows = rows.get();
         let (cursor_row, cursor_col) = screen.cursor_position();
-        // The window's bottom is the cursor's row; shift the window up
-        // just enough to keep it inside the viewport.
-        let offset = cursor_row
-            .saturating_sub(height.saturating_sub(1))
-            .min(rows.saturating_sub(height));
+        // The window's seat on the (possibly scrolled) grid: live, it
+        // rides the cursor — bottom on the line being written, shifted
+        // up just enough to keep it inside the viewport, so a young
+        // process's first lines are visible before any scrolling has
+        // ever happened. Scrolled, the cursor is BELOW the window and
+        // riding it would pin the pane to the newest rows forever — so
+        // the pane seats at the window's TOP instead: the pane shows
+        // the history the user actually scrolled to, and the deepest
+        // wheel-up reaches the oldest line regardless of pane height.
+        // (Crossing from offset 1 back to the live tail re-seats the
+        // pane from window-top to cursor — the one seam in the law, the
+        // price of a pane smaller than the viewport.)
+        let offset = if screen.scrollback() > 0 {
+            // The pane seats at the window's TOP — the content the
+            // user scrolled to.
+            0
+        } else {
+            cursor_row
+                .saturating_sub(height.saturating_sub(1))
+                .min(rows.saturating_sub(height))
+        };
         let mut cells = Vec::with_capacity(usize::from(height) * usize::from(width));
         for row in 0..height {
             for col in 0..width {
                 cells.push(screen.cell(row + offset, col).map(PaneCell));
             }
         }
-        // The cursor is inside the window by construction today (the
-        // anchor IS the cursor); the check keeps it honest once phase
-        // 17's scrolling decouples the two.
+        // The cursor's coordinate INSIDE the scrolled window: `cell()`
+        // speaks scrolled coordinates (vt100's docs — `cell(0, 0)` is the
+        // window's top-left AFTER the offset), but `cursor_position()`
+        // answers the LIVE row, so the cursor's window position is the
+        // live row raised by however many history rows sit above the
+        // window top (`scrollback()`). Live (`scrollback() == 0`) this
+        // is today's mapping unchanged; scrolled past the pane it hides.
+        let raised = u32::from(cursor_row) + u32::try_from(screen.scrollback()).unwrap_or(u32::MAX);
         let window_end = u32::from(offset) + u32::from(height);
-        let hide_cursor = !(u32::from(offset)..window_end).contains(&u32::from(cursor_row))
-            || screen.hide_cursor();
+        let hide_cursor =
+            !(u32::from(offset)..window_end).contains(&raised) || screen.hide_cursor();
+        let cursor_row_in_pane = raised.saturating_sub(u32::from(offset));
         Self {
             cells,
             height,
             width,
-            cursor: (cursor_row.saturating_sub(offset), cursor_col),
+            cursor: (
+                u16::try_from(cursor_row_in_pane).unwrap_or(u16::MAX),
+                cursor_col,
+            ),
             hide_cursor,
         }
     }
@@ -178,6 +208,19 @@ mod tests {
         parser
     }
 
+    /// The same shape with scrollback ENABLED — the wheel's world. Ten
+    /// rows of history is more than the 6-row screen spills in the tests
+    /// below, so clamping never interferes with the assertions.
+    fn scrolled_screen(lines: &[&str]) -> Parser {
+        let mut parser = Parser::new(
+            6.try_into().expect("test rows fit"),
+            20.try_into().expect("test cols fit"),
+            10,
+        );
+        parser.process(lines.join("\r\n").as_bytes());
+        parser
+    }
+
     #[test]
     fn a_fresh_child_shows_its_first_lines_not_a_blank_tail() {
         // Two lines printed, cursor at row 2: the window anchors at the
@@ -241,5 +284,108 @@ mod tests {
         parser.process(b"\x1b[?25l");
         let pane = PaneScreen::new(parser.screen(), 4, 20);
         assert!(pane.hide_cursor(), "the child hid its cursor");
+    }
+
+    #[test]
+    fn a_scrolled_window_shows_the_history_above() {
+        // Eight lines over a 6-row screen push `one` and `two` into
+        // scrollback. Wheel the window back to the very top: the pane
+        // (tall as the viewport) now opens on `one` — content that had
+        // left the screen — and the lines below follow in order.
+        let mut parser = scrolled_screen(&[
+            "one", "two", "three", "four", "five", "six", "seven", "eight",
+        ]);
+        assert_eq!(
+            parser.screen().scrollback_len(),
+            2,
+            "the spill: {:#?}",
+            parser.screen().contents()
+        );
+        parser.screen_mut().set_scrollback(2);
+        let pane = PaneScreen::new(parser.screen(), 6, 20);
+        assert_eq!(
+            pane.cell(0, 0).expect("window top").contents_text(),
+            "o",
+            "the scrolled pane opens on history"
+        );
+        assert_eq!(
+            pane.cell(1, 0).expect("second history row").contents_text(),
+            "t",
+            "two"
+        );
+        assert_eq!(
+            pane.cell(2, 0)
+                .expect("the live screen's first row")
+                .contents_text(),
+            "t",
+            "three"
+        );
+    }
+
+    #[test]
+    fn the_cursor_hides_once_scrolled_off_a_short_pane() {
+        // The 4-row pane rides the window's BOTTOM: scrolled back, the
+        // cursor's line (`eight`, the live bottom) sits below the pane's
+        // window — hidden, and no phantom cursor may render on the
+        // history that took its place.
+        let mut parser = scrolled_screen(&[
+            "one", "two", "three", "four", "five", "six", "seven", "eight",
+        ]);
+        parser.screen_mut().set_scrollback(2);
+        let pane = PaneScreen::new(parser.screen(), 4, 20);
+        assert!(pane.hide_cursor(), "the cursor is below the scrolled pane");
+        // And live again, the same pane rides the cursor as always.
+        parser.screen_mut().set_scrollback(0);
+        let pane = PaneScreen::new(parser.screen(), 4, 20);
+        assert!(!pane.hide_cursor(), "back at the bottom, the cursor shows");
+    }
+
+    #[test]
+    fn the_cursor_rides_its_true_line_when_the_pane_spans_the_window() {
+        // A pane taller than the scrolled window shows every row the
+        // window holds — so the cursor's line (`eight`, live row 5,
+        // raised by the 2-row offset to window row 7) IS in the pane,
+        // sitting on its own content. The mapping must use the raised
+        // row: the live row alone would paint a phantom cursor on
+        // `seven`.
+        let mut parser = scrolled_screen(&[
+            "one", "two", "three", "four", "five", "six", "seven", "eight",
+        ]);
+        parser.screen_mut().set_scrollback(2);
+        let pane = PaneScreen::new(parser.screen(), 10, 20);
+        assert!(!pane.hide_cursor(), "the pane spans the whole window");
+        let (row, _) = pane.cursor_position();
+        assert_eq!(row, 7, "the cursor sits on `eight`'s window row");
+    }
+
+    #[test]
+    fn a_scrolled_short_pane_shows_the_history_not_its_bottom() {
+        // THE distinguishing fact of the scrolled anchor: a pane
+        // shorter than the viewport, cursor riding the bottom, window
+        // scrolled back two. The old cursor-riding anchor would seat
+        // the pane at the window's BOTTOM rows (`three`..`seven`) —
+        // wheeling up could never reach the oldest line. The scrolled
+        // pane seats at the window's TOP instead: `one` — the history
+        // the user asked for. Back at offset 0, the same pane rides the
+        // cursor again and `three` tops it.
+        let mut parser = scrolled_screen(&[
+            "one", "two", "three", "four", "five", "six", "seven", "eight",
+        ]);
+        parser.screen_mut().set_scrollback(2);
+        let pane = PaneScreen::new(parser.screen(), 4, 20);
+        assert_eq!(
+            pane.cell(0, 0).expect("window top").contents_text(),
+            "o",
+            "the scrolled pane tops on `one` — the deepest history"
+        );
+        assert!(pane.hide_cursor(), "the cursor is below the scrolled pane");
+
+        parser.screen_mut().set_scrollback(0);
+        let pane = PaneScreen::new(parser.screen(), 4, 20);
+        assert_eq!(
+            pane.cell(0, 0).expect("window top").contents_text(),
+            "f",
+            "live again, the pane rides the cursor and `five` tops it"
+        );
     }
 }

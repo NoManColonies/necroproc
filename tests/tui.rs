@@ -699,6 +699,147 @@ fn the_monitor_names_the_chosen_process_and_follows_it_alive() {
     std::fs::remove_dir_all(&dir).expect("clean the temp dir");
 }
 
+/// The dir's config, extended with the wheel testbed: one process,
+/// `monk`, whose default preset chants THIRTY numbered verses
+/// (`verse 10`..`verse 39`, two digits so no needle prefixes another)
+/// and then sleeps. `server.*` preserved — the harness lesson.
+fn extend_with_monk(config: &Path, socket: &Path) {
+    std::fs::write(
+        config,
+        format!(
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\n\
+             processes:\n\
+             \x20 - name: monk\n\
+             \x20   presets:\n\
+             \x20     - name: default\n\
+             \x20       cmd: /bin/sh\n\
+             \x20       args: [-c, \"for i in $(seq 10 39); do echo verse $i; done; sleep 60\"]\n",
+            socket.display()
+        ),
+    )
+    .expect("extend the config with the monk");
+}
+
+/// Type `notches` of wheel motion into the window: real SGR mouse
+/// sequences (`ESC[<64;…M` up, `ESC[<65;…M` down), the bytes a terminal
+/// sends once the window has taken the wheel over. Each notch is one
+/// input event — three rows (the `WHEEL_STEP`).
+fn wheel(writer: &mut impl std::io::Write, notches: usize, up: bool) {
+    let byte: &[u8] = if up {
+        b"\x1b[<64;40;10M"
+    } else {
+        b"\x1b[<65;40;10M"
+    };
+    for _ in 0..notches {
+        writer
+            .write_all(byte)
+            .expect("wheel a notch into the window");
+    }
+}
+
+/// Phase 16, the wheel amendment: the mouse wheel is the monitor pane's
+/// scrollback control. The monk chants thirty verses — more than the
+/// daemon's 24-row viewport holds — and sleeps, so the parser holds
+/// history the pane cannot show. Up-notches walk the pane back through
+/// it (part-way first, then to the §4 spawn separator at the very
+/// top), and down-notches return the live tail; the raw `?1000h`
+/// proves the window took the wheel over from the terminal for its
+/// lifetime.
+///
+/// The arithmetic this test rides: the separator plus thirty CRLF
+/// verses is 31 content rows plus the cursor's empty resting row — 32
+/// on a 24-row viewport — so eight rows of history sit above the live
+/// window (separator + verses 10..16) and the 11-row pane, anchored at
+/// the cursor's bottom, opens on verses 30..39.
+#[test]
+fn the_wheel_scrolls_the_pane_back_through_the_history() {
+    let dir = temp_dir("wheel");
+    let socket = dir.join("daemon.sock");
+    let config = write_config(&dir, &socket);
+    extend_with_monk(&config, &socket);
+    let mut command = spawn_daemon(&config, &[]);
+    let daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket), "the daemon boots for the window");
+
+    let Window {
+        mut child,
+        captured,
+        master,
+        reader_thread,
+    } = spawn_tui(&dir, &[], &[]);
+
+    // Startup: the fan-out in the ring, the chosen strip idle — the
+    // monk has not been summoned yet.
+    wait_until(&captured, &["subscribed to monk", "monk · idle", "q quit"]);
+
+    // The operator summons from outside the window (the monitor test's
+    // pin): thirty verses ride the already-warm subscription into the
+    // parser, and the pane opens on the live tail — verses 30..39 with
+    // the cursor's empty resting row at its bottom.
+    let pin = std::process::Command::new(env!("CARGO_BIN_EXE_necroproc"))
+        .args(["pin", "monk"])
+        .current_dir(&dir)
+        .env_clear()
+        .env("HOME", &dir)
+        .env("PATH", "/usr/bin:/bin")
+        .output()
+        .expect("run the pin verb");
+    assert!(
+        pin.status.success(),
+        "the pin verb succeeds: {}",
+        String::from_utf8_lossy(&pin.stderr)
+    );
+    wait_until(&captured, &["monk · alive", "verse 30", "verse 39"]);
+
+    // The wheel capture is a raw-byte fact, not a screen cell.
+    assert!(
+        String::from_utf8_lossy(
+            &captured
+                .lock()
+                .expect("the capture lock cannot be poisoned")
+        )
+        .contains("\u{1b}[?1000h"),
+        "the window must take over the mouse wheel"
+    );
+
+    // Two up-notches, six rows — a PARTIAL scroll, no clamp: the pane
+    // tops on `verse 11` and the tail has left it. One pty writer is
+    // taken for the whole run (the master yields exactly one).
+    let mut writer = master.take_writer().expect("take the pty writer");
+    wheel(&mut writer, 2, true);
+    wait_until(&captured, &["verse 11", "verse 21"]);
+    assert!(
+        !screen_text(&captured).contains("verse 39"),
+        "the tail left the pane while scrolled back: {:?}",
+        screen_text(&captured)
+    );
+
+    // Two more demand the full eight and clamp there: the pane now
+    // opens on the §4 spawn separator — the very top of the child's
+    // story — with `verse 10` right below it.
+    wheel(&mut writer, 2, true);
+    wait_until(&captured, &["spawn #1", "verse 10"]);
+
+    // Three down-notches travel nine the other way: past the clamp,
+    // back to the live tail — the history leaves, the newest verses
+    // return.
+    wheel(&mut writer, 3, false);
+    wait_until(&captured, &["verse 30", "verse 39"]);
+    assert!(
+        !screen_text(&captured).contains("verse 10"),
+        "the history left the pane at the tail: {:?}",
+        screen_text(&captured)
+    );
+
+    writer.write_all(b"q").expect("type q into the window");
+    wait_for_exit(&mut child, &captured);
+    reader_thread
+        .join()
+        .expect("the reader thread survives the run");
+    drop(daemon);
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}
+
 /// The deferred beat (phase 16 amendment): a child that says NOTHING
 /// still ticks the strip's uptime forward — `up 0s` through `up 3s` is
 /// three consecutive humanize-boundary wakes with no output bytes, no

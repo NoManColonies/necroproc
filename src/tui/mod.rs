@@ -8,17 +8,21 @@
 //!
 //! Screen law (§13): everything happens on the **alternate screen**
 //! under raw mode, restored on every exit path — quit, key, or error —
-//! so a failed vision never strands the shell. The loop is a tokio
-//! select with NO constant tick — deferred rendering, phase 16
+//! so a failed vision never strands the shell. Mouse capture rides with
+//! it (the phase-16 wheel amendment): the wheel is the pane's
+//! scrollback control, so the terminal's own wheel-scroll is taken over
+//! for the window's life and handed back on every exit. The loop is a
+//! tokio select with NO constant tick — deferred rendering, phase 16
 //! amendment: an iteration runs only when content can have changed.
-//! The four triggers: a key or resize (crossterm's [`EventStream`]),
-//! new bytes in a parser or a fresh line in the ring (both bump the
-//! ring's redraw `watch` — one channel, one arm, bursts coalesce), a
-//! lifecycle transition (the daemon's `/sse/events`), and the uptime
-//! beat, which sleeps to the exact instant a humanized form next
-//! changes (`up 15s` → `up 16s`, `up 1m` → `up 2m`) instead of
-//! ticking every second. A quiet world draws nothing. Every iteration
-//! redraws, which makes resize handling free.
+//! The four triggers: an input event — key, resize, or wheel tick
+//! (crossterm's [`EventStream`]) —, new bytes in a parser or a fresh
+//! line in the ring (both bump the ring's redraw `watch` — one
+//! channel, one arm, bursts coalesce), a lifecycle transition (the
+//! daemon's `/sse/events`), and the uptime beat, which sleeps to the
+//! exact instant a humanized form next changes (`up 15s` → `up 16s`,
+//! `up 1m` → `up 2m`) instead of ticking every second. A quiet world
+//! draws nothing. Every iteration redraws, which makes resize handling
+//! free.
 //!
 //! Boundary (§12/13.4): the styled chrome stream wraps ONLY the CLI's
 //! line writes. The TUI owns its screen — ratatui renders cells
@@ -30,10 +34,13 @@ use std::io::Stdout;
 use std::path::Path;
 use std::pin::Pin;
 
+use crossterm::event::DisableMouseCapture;
+use crossterm::event::EnableMouseCapture;
 use crossterm::event::Event;
 use crossterm::event::EventStream;
 use crossterm::event::KeyEventKind;
 use crossterm::event::KeyModifiers;
+use crossterm::event::MouseEventKind;
 use crossterm::execute;
 use crossterm::terminal::EnterAlternateScreen;
 use crossterm::terminal::LeaveAlternateScreen;
@@ -166,13 +173,17 @@ pub async fn run(
     execute!(std::io::stdout(), EnterAlternateScreen).context(tui::IoSnafu {
         action: "enter the alternate screen",
     })?;
+    execute!(std::io::stdout(), EnableMouseCapture).context(tui::IoSnafu {
+        action: "take over the mouse wheel",
+    })?;
 
     let outcome = window(&tee, redraw, monitor).await;
 
     // The shell gets its view back no matter how the window ended; after
     // a vanished terminal even the restore fails — best effort from here
-    // on, exactly like `attach`.
-    let _ = execute!(std::io::stdout(), LeaveAlternateScreen);
+    // on, exactly like `attach`. The wheel goes with the screen: the
+    // terminal's own scroll-back resumes where the window took it over.
+    let _ = execute!(std::io::stdout(), LeaveAlternateScreen, DisableMouseCapture);
     let _ = disable_raw_mode();
     let _ = std::io::Write::flush(&mut std::io::stdout());
     outcome
@@ -249,6 +260,16 @@ async fn window(
                         }
                         _ => {}
                     },
+                    // The wheel (the phase-16 amendment): scroll the
+                    // chosen pane through its history — up toward older
+                    // output, down toward the live tail. Everything else
+                    // a mouse can do (clicks, drags, motion) is
+                    // unmapped; the arm falls through to the redraw.
+                    Some(Event::Mouse(mouse)) => {
+                        if let Some(lines) = wheel_delta(mouse.kind) {
+                            monitor.scroll_chosen(lines);
+                        }
+                    }
                     // Resizes and every other event redraw below.
                     _ => {}
                 }
@@ -313,6 +334,21 @@ async fn window(
         action: "draw the farewell frame",
     })?;
     Ok(())
+}
+
+/// Rows one wheel notch travels — the terminal convention of a few
+/// lines per tick, not one row per agonizing scroll.
+const WHEEL_STEP: isize = 3;
+
+/// The wheel's meaning: up toward older output, down toward newer, and
+/// every other mouse gesture (clicks, drags, motion) unmapped. Pure, so
+/// the mapping is unit-tested without a terminal.
+fn wheel_delta(kind: MouseEventKind) -> Option<isize> {
+    match kind {
+        MouseEventKind::ScrollUp => Some(WHEEL_STEP),
+        MouseEventKind::ScrollDown => Some(-WHEEL_STEP),
+        _ => None,
+    }
 }
 
 /// The severity palette: the 13.4 role semantics, spoken in ratatui
@@ -403,9 +439,9 @@ fn tail_rows<'a>(lines: &'a [LogLine], view: usize, width: u16) -> Vec<Line<'a>>
 /// and the keybinding footer as the bottom-most row. The monitor follows
 /// its child by construction: the parsers fill from the fan-out tasks,
 /// the strip re-syncs on lifecycle events and the humanize-boundary
-/// beat, and every wake paints both panes fresh. No scrolling yet:
-/// that is phase 17's territory; the window quits with `q` and nothing
-/// else is mapped.
+/// beat, and every wake paints both panes fresh. The wheel scrolls the
+/// pane through the child's history (the phase-16 amendment); the
+/// window quits with `q` and nothing else is mapped.
 fn draw(
     terminal: &mut Terminal<CrosstermBackend<Stdout>>,
     tee: &RingTee,
@@ -450,22 +486,29 @@ fn draw(
             );
             frame.render_widget(pane, log_area);
 
-            // The footer: the window's mapped keys, one row.
-            frame.render_widget(Paragraph::new(Line::from(" q quit ")), footer_area);
+            // The footer: the window's mapped controls, one row.
+            frame.render_widget(
+                Paragraph::new(Line::from(" q quit · wheel scroll ")),
+                footer_area,
+            );
         })
         .map(|_| ())
 }
 
 #[cfg(test)]
 mod tests {
+    use crossterm::event::MouseButton;
+    use crossterm::event::MouseEventKind;
     use ratatui::style::Color;
     use ratatui::style::Modifier;
     use ratatui::style::Style;
 
+    use super::WHEEL_STEP;
     use super::parse_capacity;
     use super::pick;
     use super::severity_style;
     use super::tail_rows;
+    use super::wheel_delta;
     use super::wrap_chunks;
     use crate::util::logging::DEFAULT_RING_CAPACITY;
     use crate::util::logging::LogLine;
@@ -617,5 +660,25 @@ mod tests {
         );
         assert_eq!(parse_capacity("forty-two"), None);
         assert_eq!(parse_capacity("-1"), None, "usize rejects the sign");
+    }
+
+    #[test]
+    fn the_wheel_means_up_for_older_and_down_for_newer() {
+        // Up scrolls INTO the history, down returns toward the live
+        // tail, and no other gesture is mapped — clicks, drags, and
+        // motion fall through.
+        assert_eq!(wheel_delta(MouseEventKind::ScrollUp), Some(WHEEL_STEP));
+        assert_eq!(wheel_delta(MouseEventKind::ScrollDown), Some(-WHEEL_STEP));
+        assert_eq!(WHEEL_STEP, 3, "a few rows per notch, the terminal way");
+        for gesture in [
+            MouseEventKind::Down(MouseButton::Left),
+            MouseEventKind::Up(MouseButton::Right),
+            MouseEventKind::Drag(MouseButton::Left),
+            MouseEventKind::Moved,
+            MouseEventKind::ScrollLeft,
+            MouseEventKind::ScrollRight,
+        ] {
+            assert_eq!(wheel_delta(gesture), None, "{gesture:?} is unmapped");
+        }
     }
 }
