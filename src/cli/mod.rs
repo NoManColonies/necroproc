@@ -49,6 +49,7 @@ use crate::error::cli::FrameSnafu;
 use crate::error::cli::IoSnafu;
 use crate::error::client::StreamEndedSnafu;
 use crate::error::client::SummonSnafu;
+use crate::error::connect::ConnectError;
 use crate::rpc;
 use crate::rpc::Client;
 use crate::rpc::ConnectOptions;
@@ -64,17 +65,22 @@ use crate::wire::sse::OUTPUT_EVENT;
 use crate::wire::sse::SNAPSHOT_EVENT;
 use crate::wire::sse::decode_output;
 
-/// Connect to the daemon, raising it on first use (§12): every CLI verb
-/// auto-summons. The socket is DISCOVERED, not assumed — the client
-/// resolves the config file with the same §10 search the daemon boots
-/// by, reads only its `server.socket` field, and layers it through the
-/// same env > YAML > default chain (`config::client`), so a custom
+/// Connect to the daemon, raising it on first use (§12): every client
+/// surface auto-summons. The socket is DISCOVERED, not assumed — the
+/// client resolves the config file with the same §10 search the daemon
+/// boots by, reads only its `server.socket` field, and layers it through
+/// the same env > YAML > default chain (`config::client`), so a custom
 /// socket never strands the client (or summons a rival daemon). An
 /// explicit `--config` pins the whole story (daemon parity): that file
 /// is both the discovery answer and the summon's boot file — and like
-/// `daemon --config`, a file that cannot be read fails the verb.
+/// `daemon --config`, a file that cannot be read fails the surface.
 /// Clients never parse the catalog themselves.
-pub async fn connect(config: Option<&Path>) -> Result<Client, Error> {
+///
+/// The error is the shared [`ConnectError`] pair — the verbs' `?` maps it
+/// through the `From` beside `cli::Error`, and the TUI (phase 15) rides
+/// the same bare `?` onto its own enum: one story, two voices, no
+/// per-surface drift.
+pub async fn connect(config: Option<&Path>) -> Result<Client, ConnectError> {
     let target = config::resolve_client_target(config)?;
     let exe = std::env::current_exe().context(SummonSnafu)?;
     let options = ConnectOptions {

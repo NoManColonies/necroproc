@@ -44,108 +44,11 @@ use necroproc::wire::LifecycleEvent;
 use serde_json::Value;
 use tokio_stream::StreamExt;
 
-/// Spawn `necroproc daemon` with a temp config and a scrubbed env, in its
-/// own process group (the harness's graceful SIGINT needs a group
-/// leader; see [`Daemon`]'s drop).
-fn spawn_daemon(config_path: &Path, env_overrides: &[(&str, &str)]) -> Command {
-    let dir = config_path
-        .parent()
-        .expect("config lives in a temp dir")
-        .to_path_buf();
-    let mut command = Command::new(env!("CARGO_BIN_EXE_necroproc"));
-    command
-        .args(["daemon", "--config"])
-        .arg(config_path)
-        .arg("--log-format")
-        .arg("compact")
-        .env_clear()
-        // §14: the scrubbed env keeps a minimal skeleton — HOME for path
-        // resolution, PATH/TMPDIR for any child the daemon may ever raise.
-        .env("HOME", &dir)
-        .env("PATH", "/usr/bin:/bin")
-        .env("TMPDIR", &dir)
-        .process_group(0)
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
-    for (key, value) in env_overrides {
-        command.env(key, value);
-    }
-    command
-}
-
-/// A running daemon, laid to rest on drop: SIGINT first (the ctrl-c path —
-/// the daemon's graceful shutdown prunes children and unlinks the
-/// socket), then a SIGKILL fallback if it never exits. No zombies, no
-/// orphaned children, no stale sockets when an assertion fires mid-test.
-struct Daemon(std::process::Child);
-
-impl Daemon {
-    fn spawn(command: &mut Command) -> Daemon {
-        Daemon(command.spawn().expect("spawn the daemon"))
-    }
-
-    /// The daemon's pid — a group leader by construction
-    /// ([`spawn_daemon`] uses `process_group(0)`).
-    fn pid(&self) -> u32 {
-        self.0.id()
-    }
-}
-
-impl Drop for Daemon {
-    fn drop(&mut self) {
-        // Graceful first: SIGINT to the daemon's group. The lib's
-        // signal_group wrapper targets a pgid — the daemon is one by
-        // construction, so the signal lands.
-        necroproc::util::signal::signal_group(self.pid(), libc::SIGINT);
-        let deadline = Instant::now() + Duration::from_secs(10);
-        let mut exited = false;
-        while Instant::now() < deadline {
-            match self.0.try_wait() {
-                Ok(Some(_)) => {
-                    exited = true;
-                    break;
-                }
-                Ok(None) => std::thread::sleep(Duration::from_millis(50)),
-                Err(_) => break,
-            }
-        }
-        if !exited {
-            let _ = self.0.kill();
-            let _ = self.0.wait();
-        }
-    }
-}
-
-/// A config that points the socket at a temp path — nothing else, so boot
-/// exercises the defaults + layering without env files or processes.
-fn write_config(dir: &Path, socket: &Path) -> PathBuf {
-    let path = dir.join("necroproc.yaml");
-    std::fs::write(
-        &path,
-        format!(
-            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses: []\n",
-            socket.display()
-        ),
-    )
-    .expect("write the temp config");
-    path
-}
-
-/// Poll for the socket file with a deadline — boot is fast but not instant.
-/// Wait until the daemon ACCEPTS on the socket. The file's existence is
-/// not the contract — a bound-but-not-yet-listening socket refuses
-/// connections (seen as flaky `ConnectionRefused` under load) — so the
-/// gate is a successful connect, retried to a deadline.
-fn wait_for_socket(path: &Path) -> bool {
-    let deadline = Instant::now() + Duration::from_secs(10);
-    while Instant::now() < deadline {
-        if UnixStream::connect(path).is_ok() {
-            return true;
-        }
-        std::thread::sleep(Duration::from_millis(20));
-    }
-    false
-}
+mod common;
+use common::Daemon;
+use common::spawn_daemon;
+use common::wait_for_socket;
+use common::write_config;
 
 /// Raw `GET /health` over the UDS — no HTTP client crate yet (phase 11
 /// brings reqwest). Returns the full response bytes.
@@ -2146,7 +2049,7 @@ fn shutdown_lays_the_whole_crypt_to_rest() {
     let deadline = Instant::now() + Duration::from_secs(5);
     let mut exited = false;
     while Instant::now() < deadline {
-        if daemon.0.try_wait().expect("poll the daemon").is_some() {
+        if daemon.exited() {
             exited = true;
             break;
         }
@@ -2209,7 +2112,7 @@ fn a_follower_ends_when_the_daemon_shuts_down() {
     let deadline = Instant::now() + Duration::from_secs(5);
     let mut gone = false;
     while Instant::now() < deadline {
-        if !socket.exists() && daemon.0.try_wait().expect("poll the daemon").is_some() {
+        if !socket.exists() && daemon.exited() {
             gone = true;
             break;
         }

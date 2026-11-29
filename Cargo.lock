@@ -1298,6 +1298,7 @@ dependencies = [
  "tracing",
  "tracing-appender",
  "tracing-subscriber",
+ "unicode-truncate",
  "vt100",
  "yaml_serde",
 ]

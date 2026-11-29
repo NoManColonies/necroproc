@@ -1,16 +1,21 @@
-//! Phase 14 E2E: the logging window under a REAL pty. §14's testing
-//! philosophy — real effects, no seams — means the TUI runs as the actual
-//! binary attached to an actual terminal pair: keys are typed into the
-//! master side, the pane's bytes are read back raw, and the assertions
-//! ride the ANSI discipline itself (alt-screen enter/leave) plus the
-//! rendered chrome (title, footer, and the startup event the ring tee
-//! must have carried into the pane). No config file exists in the temp
-//! dir: at 14 the TUI peeks nothing (§6 — the catalog stays the
-//! daemon's), so a bare dir proves the lenient fallback.
+//! Phase 14–15 E2E: the logging window under a REAL pty, opened the way
+//! a user opens it — on a live daemon connection. §14's testing
+//! philosophy — real effects, no seams — means the TUI runs as the
+//! actual binary attached to an actual terminal pair: keys are typed
+//! into the master side, the pane's bytes are read back raw, and the
+//! assertions ride the ANSI discipline itself (alt-screen enter/leave)
+//! plus the rendered chrome (title, footer, and the events the ring tee
+//! must have carried into the pane). Since 15 the window opens only on
+//! a connection (the §12 story: discovery, retry/backoff, auto-summon),
+//! so every window test raises its own daemon first (`common`) — a test
+//! that leaned on the TUI's auto-summon would orphan a daemon behind
+//! its assertions; the summon path gets its own test with its own
+//! cleanup.
 
 use std::io::Read;
 use std::io::Write as _;
 use std::path::Path;
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::Mutex;
 use std::time::Duration;
@@ -21,6 +26,12 @@ use portable_pty::CommandBuilder;
 use portable_pty::MasterPty;
 use portable_pty::PtySize;
 use portable_pty::native_pty_system;
+
+mod common;
+use common::Daemon;
+use common::spawn_daemon;
+use common::wait_for_socket;
+use common::write_config;
 
 /// One live window under test: the child, the screen bytes it has
 /// emitted so far, the pty master for typing keys, and the capture
@@ -175,9 +186,23 @@ fn temp_dir(tag: &str) -> std::path::PathBuf {
     dir
 }
 
+/// A live daemon bound to the socket the dir's config names: the
+/// pre-raised world every window test runs against. The config carries
+/// only `server.*` — no `ui` section — so capacity and glyph peeks still
+/// see their layers as absent.
+fn raise_daemon(dir: &Path) -> (Daemon, PathBuf) {
+    let socket = dir.join("daemon.sock");
+    let config = write_config(dir, &socket);
+    let mut command = spawn_daemon(&config, &[]);
+    let daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket), "the daemon boots for the window");
+    (daemon, config)
+}
+
 #[test]
 fn the_logging_window_opens_on_the_alt_screen_and_q_closes_it() {
     let dir = temp_dir("q");
+    let (_daemon, _config) = raise_daemon(&dir);
     let Window {
         mut child,
         captured,
@@ -239,6 +264,7 @@ fn the_logging_window_opens_on_the_alt_screen_and_q_closes_it() {
 #[test]
 fn the_pane_styles_severity_and_the_filter_gates_it() {
     let dir = temp_dir("severity");
+    let (_daemon, _config) = raise_daemon(&dir);
     let Window {
         mut child,
         captured,
@@ -283,9 +309,14 @@ fn the_pane_styles_severity_and_the_filter_gates_it() {
 #[test]
 fn the_ring_capacity_layers_stack_flag_over_env_over_config() {
     let dir = temp_dir("ring-capacity");
-    let config = dir.join("necroproc.yaml");
-    std::fs::write(&config, "processes: []\n\nui:\n  ring_capacity: 9\n")
-        .expect("write the config");
+    // The pre-raised daemon keeps every window on a live connection —
+    // its config (written by `raise_daemon`) is then EXTENDED with the
+    // ui knob, never overwritten: the `server.socket` the daemon bound
+    // must stay exactly what discovery reads back.
+    let (_daemon, config) = raise_daemon(&dir);
+    let mut text = std::fs::read_to_string(&config).expect("read the raised config");
+    text.push_str("\nui:\n  ring_capacity: 9\n");
+    std::fs::write(&config, text).expect("extend the raised config");
     let config_arg = config.to_str().expect("utf-8 temp dir");
 
     // One cycle: spawn, wait for the pane, type q, join the capture,
@@ -337,10 +368,12 @@ fn the_ring_capacity_layers_stack_flag_over_env_over_config() {
     );
     // No flag, no env: the config's ui.ring_capacity.
     assert_eq!(capacity_for(&dir, &["--config", config_arg], &[]), "9");
-    // Nothing anywhere: the default bound. A separate bare dir — the
-    // first dir still holds the test's `./necroproc.yaml`, and the §10
-    // search (cwd next after `--config`) would rightly find it.
+    // Nothing anywhere: the default bound. A separate dir — the first
+    // dir still holds the test's own richer config — whose config names
+    // ONLY the socket (no `ui` section), so the capacity chain ends at
+    // the default while the pre-raised daemon answers discovery.
     let bare = temp_dir("ring-default");
+    let (_bare_daemon, _bare_config) = raise_daemon(&bare);
     assert_eq!(capacity_for(&bare, &[], &[]), "1000");
 
     std::fs::remove_dir_all(&dir).expect("clean the temp dir");
@@ -350,6 +383,7 @@ fn the_ring_capacity_layers_stack_flag_over_env_over_config() {
 #[test]
 fn ctrl_c_stays_the_reflex_exit() {
     let dir = temp_dir("ctrl-c");
+    let (_daemon, _config) = raise_daemon(&dir);
     let Window {
         mut child,
         captured,
@@ -377,6 +411,186 @@ fn ctrl_c_stays_the_reflex_exit() {
     assert!(
         screen.contains("\u{1b}[?1049l"),
         "the window must restore the shell's view: {screen:?}"
+    );
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}
+
+/// Wait for the child to exit with a FAILURE status — the mirror of
+/// [`wait_for_exit`] for the rituals that must fail before any window.
+fn wait_for_failure(child: &mut Box<dyn Child + Send + Sync>) {
+    let start = Instant::now();
+    loop {
+        match child.try_wait() {
+            Ok(Some(status)) => {
+                assert!(
+                    !status.success(),
+                    "the ritual must fail loudly, not exit clean: {:?}",
+                    status.exit_code()
+                );
+                return;
+            }
+            Ok(None) => {}
+            Err(err) => panic!("waiting on the window failed: {err}"),
+        }
+        if start.elapsed() > Duration::from_secs(5) {
+            let _ = child.kill();
+            panic!("the ritual never reported its failure");
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+/// Phase 15: the window connects through the SHARED story and says so.
+/// A daemon on a custom socket (the dir's config names it), the TUI
+/// spawned bare — discovery answers `./necroproc.yaml`, the first probe
+/// succeeds (no summon, no retry), and the pane carries the proof: the
+/// answers line names the socket the connection came up on. The temp
+/// path is longer than the pane, so the line WRAPS — and the path's
+/// tail riding its own wrapped row is the amendment's proof (the old
+/// renderer clipped it away). The needle is the tail FRAGMENT `.sock`:
+/// the exact chunk boundary shifts with the temp path's pid digits, but
+/// the last row always carries the socket name's ending.
+#[test]
+fn the_window_connects_through_the_shared_story_and_names_the_socket() {
+    let dir = temp_dir("connect");
+    let (_daemon, _config) = raise_daemon(&dir);
+    let Window {
+        mut child,
+        captured,
+        master,
+        reader_thread,
+    } = spawn_tui(&dir, &[], &[]);
+
+    wait_until(&captured, &["logging", "the daemon answers on", ".sock"]);
+
+    master
+        .take_writer()
+        .expect("take the pty writer")
+        .write_all(b"q")
+        .expect("type q into the window");
+    wait_for_exit(&mut child, &captured);
+    reader_thread
+        .join()
+        .expect("the reader thread survives the run");
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}
+
+/// The rpc story, reused whole (phase 15): no daemon anywhere — the
+/// window's first probe finds nothing, the ritual raises the daemon by
+/// re-execing this very binary detached, and the retries wait out its
+/// boot. The daemon boots from the §10 fallback answer — this dir seeds
+/// the XDG config (minimal, no server section: the socket lands on the
+/// home-anchored default, where discovery looks too; phase 7's boot
+/// treats a missing file everywhere as a failed boot, so a seed is what
+/// "raising from nothing" means). Its scrubbed HOME puts socket + pid
+/// under the temp dir. The pane's answers line is the proof the
+/// connection came up; bind → pid → serve means the pid file already
+/// stands when it renders. The window quits; the SUMMONED daemon
+/// outlives it by design — the harness plays operator, lays it to rest
+/// via its pid (§3's handle), and the graceful exit unlinks both
+/// artifacts.
+#[test]
+fn the_window_summons_the_daemon_when_none_answers() {
+    let dir = temp_dir("summon");
+    let xdg = dir.join(".config/necroproc");
+    std::fs::create_dir_all(&xdg).expect("create the xdg config dir");
+    std::fs::write(xdg.join("necroproc.yaml"), "processes: []\n")
+        .expect("seed the fallback config");
+    let runtime_dir = dir.join(".necroproc");
+    let socket = runtime_dir.join("daemon.sock");
+    let pid_path = runtime_dir.join("daemon.pid");
+    let Window {
+        mut child,
+        captured,
+        master,
+        reader_thread,
+    } = spawn_tui(&dir, &[], &[]);
+
+    wait_until(&captured, &["logging", "the daemon answers on"]);
+    assert!(
+        pid_path.exists(),
+        "the summoned daemon published its pid before the pane could name the socket"
+    );
+    assert!(
+        socket.exists(),
+        "the summoned daemon bound the default socket"
+    );
+
+    master
+        .take_writer()
+        .expect("take the pty writer")
+        .write_all(b"q")
+        .expect("type q into the window");
+    wait_for_exit(&mut child, &captured);
+    reader_thread
+        .join()
+        .expect("the reader thread survives the run");
+
+    // Graceful rest via the operator's handle. The daemon is its own
+    // group leader (summon uses process_group(0)), so the SIGINT lands
+    // like a user's ctrl-c; the corpse-pid liveness polls lie (the child
+    // is unwaited), so the UNLINKED artifacts are the exit's proof.
+    let pid: u32 = std::fs::read_to_string(&pid_path)
+        .expect("the pid file still stands")
+        .trim()
+        .parse()
+        .expect("the pid file holds a pid");
+    necroproc::util::signal::signal_group(pid, libc::SIGINT);
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while Instant::now() < deadline && pid_path.exists() {
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    assert!(!pid_path.exists(), "the pid file was unlinked on exit");
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while Instant::now() < deadline && socket.exists() {
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    assert!(!socket.exists(), "the socket was unlinked on exit");
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}
+
+/// The attach rule, now the window's: the connect runs BEFORE the
+/// alternate screen, so a ritual that cannot answer fails on the
+/// ordinary terminal — `main`'s styled error line, no alt-screen bytes
+/// ever emitted, a failure exit code. An explicit `--config` at garbage
+/// is the cheapest way to stop discovery (§12: an unparsable config
+/// fails the surface — no daemon the client could find is really
+/// listening on garbage, so summoning would be a lie).
+#[test]
+fn a_failed_ritual_fails_on_the_ordinary_terminal() {
+    let dir = temp_dir("bad-config");
+    let config = dir.join("necroproc.yaml");
+    std::fs::write(&config, "\tserver: [unclosed").expect("write the garbage");
+    let config_arg = config.to_str().expect("utf-8 temp dir");
+    let Window {
+        mut child,
+        captured,
+        master: _master,
+        reader_thread,
+    } = spawn_tui(&dir, &["--config", config_arg], &[]);
+
+    wait_for_failure(&mut child);
+    reader_thread
+        .join()
+        .expect("the reader thread survives the run");
+
+    // No window ever: the prose rode the same pty (stderr is the child's
+    // terminal — a canvas, so the styled line keeps its codes and the
+    // vt100 decode reads the words back). Decode FIRST — the raw-capture
+    // guard below must never be held across `screen_text` (the capture
+    // mutex is not reentrant; the q-path test documents the law).
+    let decoded = screen_text(&captured);
+    assert!(
+        decoded.contains("could not parse config"),
+        "the discovery failure renders on the ordinary terminal: {decoded:?}"
+    );
+    let guard = captured
+        .lock()
+        .expect("the capture lock cannot be poisoned");
+    let raw = String::from_utf8_lossy(&guard);
+    assert!(
+        !raw.contains("\u{1b}[?1049h"),
+        "the window must never open on a failed ritual: {raw:?}"
     );
     std::fs::remove_dir_all(&dir).expect("clean the temp dir");
 }

@@ -1,7 +1,9 @@
-//! The TUI scrying glass (ratatui + tui-term), phases 14–21. Phase 14 is
-//! the logging window: the ring tee (§14 `util::logging`) rendered as
-//! the pane — connection (15), the read-only monitor (16), copy mode
-//! (17), controls (18–20), and styling (21) land after.
+//! The TUI scrying glass (ratatui + tui-term), phases 14–21. Landed: the
+//! logging window (14) and the daemon connection (15 — the §12 story
+//! reused whole: discovery, retry/backoff, auto-summon, before the
+//! alternate screen so a failed ritual fails on the ordinary terminal).
+//! Next: the read-only monitor (16), copy mode (17), controls (18–20),
+//! and styling (21).
 //!
 //! Screen law (§13): everything happens on the **alternate screen**
 //! under raw mode, restored on every exit path — quit, key, or error —
@@ -42,11 +44,14 @@ use ratatui::widgets::Paragraph;
 use snafu::ResultExt;
 use tokio_stream::StreamExt;
 use tracing::Level;
+use unicode_truncate::UnicodeTruncateStr;
 
+use crate::cli;
 use crate::config;
 use crate::error::tui;
 use crate::util::logging;
 use crate::util::logging::DEFAULT_RING_CAPACITY;
+use crate::util::logging::LogLine;
 use crate::util::logging::RingTee;
 
 /// The redraw cadence: fresh log lines arrive from tracing calls in this
@@ -108,14 +113,22 @@ fn read_config_capacity(explicit_config: Option<&Path>) -> Option<usize> {
     config::read_ui_ring_capacity(&path).unwrap_or(None)
 }
 
-/// The logging window (phase 14): install the ring tee at the resolved
-/// capacity, run the event loop until `q` or ctrl-c, and restore the
-/// shell no matter how the vision ends. Errors leave first — `main`'s
-/// error line needs the user's terminal back to be readable. The pane
-/// title names the bound it installed (§10's chain: the knob's winner
-/// is always on screen).
-pub async fn run(capacity: usize) -> Result<(), tui::Error> {
+/// The logging window (phases 14–15): connect to the daemon on the §12
+/// story's terms, install the ring tee at the resolved capacity, run the
+/// event loop until `q` or ctrl-c, and restore the shell no matter how
+/// the vision ends. The order is load-bearing: the ring installs FIRST
+/// (everything this process does from here — the connect ritual
+/// included — is the window's own story and belongs in the pane), the
+/// connect runs BEFORE the alternate screen (the `attach` rule: a failed
+/// ritual — no daemon, an unparsable config — fails on the ordinary
+/// terminal, where `main`'s styled error line is readable), and errors
+/// leave with the screen already restored. The pane title names the
+/// bound it installed (§10's chain: the knob's winner is always on
+/// screen), and the body names the socket it found.
+pub async fn run(capacity: usize, explicit_config: Option<&Path>) -> Result<(), tui::Error> {
     let tee = logging::init_tui(capacity);
+    let client = cli::connect(explicit_config).await?;
+    tracing::info!("the daemon answers on {}", client.socket().display());
     tracing::info!("the logging window opens");
 
     enable_raw_mode().context(tui::IoSnafu {
@@ -206,24 +219,89 @@ fn severity_style(level: Level) -> Style {
     }
 }
 
+/// Split `text` into rows of at most `width` display cells, grapheme- and
+/// width-aware. THE WRAP IS THE ACCOUNTING: every chunk renders as
+/// exactly one row, so the tail-follow math below never predicts what
+/// ratatui would do — we own the wrap outright (hard, terminal-style,
+/// like every other surface this project renders through, from the CLI's
+/// passthrough to phase 16's vt100 monitor). Ring text is ANSI-free by
+/// construction (the 13.4 boundary), so cell widths are trustworthy.
+fn wrap_chunks<'a>(text: &'a str, width: u16) -> Vec<&'a str> {
+    if width == 0 {
+        return vec![text];
+    }
+    let mut chunks = Vec::new();
+    let mut rest = text;
+    loop {
+        let (chunk, _) = rest.unicode_truncate(width as usize);
+        if chunk.is_empty() && !rest.is_empty() {
+            // A lone grapheme wider than the whole pane: give it its own
+            // row and force-advance — the renderer clips the spill.
+            let boundary = rest
+                .char_indices()
+                .nth(1)
+                .map(|(index, _)| index)
+                .unwrap_or(rest.len());
+            chunks.push(&rest[..boundary]);
+            rest = &rest[boundary..];
+        } else {
+            chunks.push(chunk);
+            rest = &rest[chunk.len()..];
+        }
+        if rest.is_empty() {
+            return chunks;
+        }
+    }
+}
+
+/// The pane's body: the ring's tail as pre-wrapped rows, newest at the
+/// bottom. The view is a contiguous suffix of the ring — older lines
+/// drop whole rather than break the story — with one concession: a
+/// newest line longer than the pane shows its LAST rows, the way a
+/// terminal at the bottom does, so the event being watched is never
+/// fully hidden. Wrapping means one log line can occupy several rows;
+/// accounting rides [`wrap_chunks`], never a prediction.
+fn tail_rows<'a>(lines: &'a [LogLine], view: usize, width: u16) -> Vec<Line<'a>> {
+    if view == 0 {
+        return Vec::new();
+    }
+    let mut rows: Vec<Line<'a>> = Vec::with_capacity(view);
+    for line in lines.iter().rev() {
+        let mut chunks = wrap_chunks(&line.text, width);
+        if rows.len() + chunks.len() > view {
+            if rows.is_empty() {
+                chunks.drain(..chunks.len() - view);
+            } else {
+                break;
+            }
+        }
+        let style = severity_style(line.level);
+        rows.extend(
+            chunks
+                .into_iter()
+                .rev()
+                .map(|chunk| Line::styled(chunk, style)),
+        );
+    }
+    rows.reverse();
+    rows
+}
+
 /// One frame: the ring's tail as the pane body, newest at the bottom,
-/// each line styled by its severity. The pane follows the tail by
-/// construction — the body is the last `height - borders` lines, so the
-/// view shows what just happened even once the ring holds more than a
-/// screenful. No scrolling yet: that is the monitor's `f`/PgUp/PgDn
-/// territory (§13, phase 16+); the window quits with `q` and nothing
-/// else is mapped.
+/// each line styled by its severity and wrapped into the pane's width —
+/// nothing clips. The pane follows the tail by construction — the body
+/// is the last rows that fit — so the view shows what just happened even
+/// once the ring holds more than a screenful. No scrolling yet: that is
+/// the monitor's `f`/PgUp/PgDn territory (§13, phase 16+); the window
+/// quits with `q` and nothing else is mapped.
 fn draw(terminal: &mut Terminal<CrosstermBackend<Stdout>>, tee: &RingTee) -> std::io::Result<()> {
     terminal
         .draw(|frame| {
             let area = frame.area();
             let lines = tee.lines();
             let view = area.height.saturating_sub(2) as usize;
-            let skip = lines.len().saturating_sub(view);
-            let body: Vec<Line> = lines[skip.min(lines.len())..]
-                .iter()
-                .map(|line| Line::styled(line.text.as_str(), severity_style(line.level)))
-                .collect();
+            let width = area.width.saturating_sub(2);
+            let body = tail_rows(&lines, view, width);
             let pane = Paragraph::new(body).block(
                 Block::default()
                     .borders(Borders::ALL)
@@ -244,8 +322,101 @@ mod tests {
     use super::parse_capacity;
     use super::pick;
     use super::severity_style;
+    use super::tail_rows;
+    use super::wrap_chunks;
     use crate::util::logging::DEFAULT_RING_CAPACITY;
+    use crate::util::logging::LogLine;
     use tracing::Level;
+
+    fn log(text: &str) -> LogLine {
+        LogLine {
+            level: Level::INFO,
+            text: text.to_owned(),
+        }
+    }
+
+    #[test]
+    fn a_short_line_is_one_row() {
+        assert_eq!(wrap_chunks("hello", 78), vec!["hello"]);
+        assert_eq!(
+            wrap_chunks("", 78),
+            vec![""],
+            "an empty line still renders one row"
+        );
+    }
+
+    #[test]
+    fn a_long_line_splits_at_the_cell_width_without_loss() {
+        let text = "x".repeat(200);
+        let chunks = wrap_chunks(&text, 78);
+        assert_eq!(chunks.len(), 3, "78 + 78 + 44");
+        assert_eq!(chunks[0].len(), 78);
+        assert_eq!(chunks[1].len(), 78);
+        assert_eq!(chunks[2].len(), 44);
+        assert_eq!(chunks.concat(), text, "the wrap loses nothing");
+    }
+
+    #[test]
+    fn wide_graphemes_count_two_cells_and_never_split() {
+        // 你 is two cells wide: a width-3 pane fits one per row.
+        assert_eq!(wrap_chunks("你好", 4), vec!["你好"]);
+        assert_eq!(wrap_chunks("你好", 3), vec!["你", "好"]);
+        // A grapheme wider than the whole pane still advances — one
+        // row of its own, never an infinite loop.
+        assert_eq!(wrap_chunks("你", 1), vec!["你"]);
+    }
+
+    #[test]
+    fn the_tail_shows_the_newest_whole_lines_in_order() {
+        let lines = vec![log("one"), log("two"), log("three")];
+        let rows = tail_rows(&lines, 2, 78);
+        let text: Vec<_> = rows.iter().map(|row| row.to_string()).collect();
+        assert_eq!(
+            text,
+            vec!["two", "three"],
+            "a contiguous suffix, newest last"
+        );
+    }
+
+    #[test]
+    fn a_line_that_cannot_fit_whole_is_dropped_not_split() {
+        // The middle line needs three rows; two are free after the
+        // newest — the whole line steps aside (older content would
+        // misorder the story), the newest stays.
+        let lines = vec![log("old"), log("a b c d e f g h i j"), log("new")];
+        let rows = tail_rows(&lines, 3, 6);
+        let text: Vec<_> = rows.iter().map(|row| row.to_string()).collect();
+        assert_eq!(text, vec!["new"]);
+    }
+
+    #[test]
+    fn a_newest_line_longer_than_the_pane_shows_its_last_rows() {
+        // A terminal at the bottom: the event being watched keeps its
+        // tail visible even when it alone overflows the pane.
+        let lines = vec![log("0123456789")];
+        let rows = tail_rows(&lines, 3, 3);
+        let text: Vec<_> = rows.iter().map(|row| row.to_string()).collect();
+        assert_eq!(text, vec!["345", "678", "9"]);
+    }
+
+    #[test]
+    fn the_severity_style_rides_every_wrapped_row() {
+        let lines = vec![LogLine {
+            level: Level::ERROR,
+            text: "loud loud loud loud loud loud".to_owned(),
+        }];
+        let rows = tail_rows(&lines, 10, 10);
+        assert!(rows.len() > 1, "the line wrapped: {:?}", rows.len());
+        for row in &rows {
+            assert_eq!(row.style, severity_style(Level::ERROR));
+        }
+    }
+
+    #[test]
+    fn an_empty_viewport_renders_nothing() {
+        let lines = vec![log("one")];
+        assert!(tail_rows(&lines, 0, 78).is_empty());
+    }
 
     #[test]
     fn the_severity_palette_names_its_meanings() {

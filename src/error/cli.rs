@@ -41,3 +41,15 @@ pub enum Error {
         backtrace: snafu::Backtrace,
     },
 }
+
+/// The shared connect story (§12) speaks through this enum's own Config
+/// and Client variants — a bare `?` at the one call site, no per-surface
+/// wording drift.
+impl From<crate::error::connect::ConnectError> for Error {
+    fn from(source: crate::error::connect::ConnectError) -> Self {
+        match source {
+            crate::error::connect::ConnectError::Config { source } => Self::Config { source },
+            crate::error::connect::ConnectError::Client { source } => Self::Client { source },
+        }
+    }
+}

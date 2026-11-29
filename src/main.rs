@@ -260,18 +260,23 @@ fn main() -> ExitCode {
             let glyphs = glyphs::resolve_theme(client.nerd_font, client.config.as_deref());
             let capacity =
                 necroproc::tui::resolve_capacity(ring_capacity, client.config.as_deref());
-            client_verb(glyphs, necroproc::tui::run(capacity))
+            tui_window(
+                glyphs,
+                necroproc::tui::run(capacity, client.config.as_deref()),
+            )
         }
     }
 }
 
-/// Run one client role (verb or the TUI — §14: per-area error enums,
-/// one shared exit mapping): a private current-thread runtime (the verbs
-/// are async over the rpc client; the TUI gets the multi-threaded one
-/// in phase 15), then Ok is quiet success and any error is one
-/// glyph-prefixed error line on stderr and a failure code. The theme
-/// resolved ONCE in the dispatch arm rides both the role's chrome and
-/// this error line, so a run always agrees with itself.
+/// Run one client role (§14: per-area error enums, one shared exit
+/// mapping): Ok is quiet success and any error is one glyph-prefixed
+/// error line on stderr and a failure code. The theme resolved ONCE in
+/// the dispatch arm rides both the role's chrome and this error line, so
+/// a run always agrees with itself. Only the runtime differs per role:
+/// the verbs are one request/response each and stay on the current-thread
+/// one; the TUI's window (phase 15) takes the multi-threaded runtime its
+/// doc always promised — the connect ritual, the event loop, and from
+/// phase 16 the live subscriptions share one worker pool.
 fn client_verb<E: std::fmt::Display>(
     glyphs: &'static Glyphs,
     future: impl Future<Output = Result<(), E>>,
@@ -280,6 +285,28 @@ fn client_verb<E: std::fmt::Display>(
         .enable_all()
         .build()
         .expect("the client runtime builds");
+    role_exit(glyphs, runtime, future)
+}
+
+/// The TUI's role: [`client_verb`]'s exit mapping over the multi-threaded
+/// runtime the window rides.
+fn tui_window<E: std::fmt::Display>(
+    glyphs: &'static Glyphs,
+    future: impl Future<Output = Result<(), E>>,
+) -> ExitCode {
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()
+        .expect("the client runtime builds");
+    role_exit(glyphs, runtime, future)
+}
+
+/// The shared tail of both roles: block on the future, map the outcome.
+fn role_exit<E: std::fmt::Display>(
+    glyphs: &'static Glyphs,
+    runtime: tokio::runtime::Runtime,
+    future: impl Future<Output = Result<(), E>>,
+) -> ExitCode {
     match runtime.block_on(future) {
         Ok(()) => ExitCode::SUCCESS,
         Err(err) => {

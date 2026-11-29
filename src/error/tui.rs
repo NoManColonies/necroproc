@@ -1,15 +1,32 @@
-//! TUI-layer failures (§14): phase 14 is terminal plumbing only — raw
-//! mode, the alternate screen, the draw cycle, the event stream — so the
-//! enum is io-with-an-action for now. Connection and rpc failures join
-//! in phase 15 (the transport rides [`ClientError`] through, as it does
-//! for the verbs).
+//! TUI-layer failures (§14): the window's terminal plumbing — raw mode,
+//! the alternate screen, the draw cycle, the event stream — is
+//! io-with-an-action, and since phase 15 the connection rides through:
+//! the window opens only on a live daemon, so the connect story's
+//! failures (discovery, the transport ritual) surface here worded as the
+//! transport's own, exactly as they do for the verbs.
 
 use snafu::Snafu;
+
+use crate::error::client::ClientError;
+use crate::error::config::ConfigError;
+use crate::error::connect::ConnectError;
 
 /// Everything the TUI can raise against `main`'s dispatcher.
 #[derive(Debug, Snafu)]
 #[snafu(visibility(pub))]
 pub enum Error {
+    /// The transport refused, mid-call or at connect — the window opens
+    /// only on a live daemon, so the ritual's failures arrive here
+    /// (§12: one error line, then exit).
+    #[snafu(transparent)]
+    Client { source: ClientError },
+
+    /// A config file exists but does not parse — discovery cannot
+    /// answer, and no daemon the client could find is really listening
+    /// on garbage.
+    #[snafu(transparent)]
+    Config { source: ConfigError },
+
     /// The terminal itself refused a step of the vision — raw mode, the
     /// alternate screen, a draw, a poll of the event stream. The action
     /// names the step (one error line after the screen is restored).
@@ -19,4 +36,16 @@ pub enum Error {
         source: std::io::Error,
         backtrace: snafu::Backtrace,
     },
+}
+
+/// The shared connect story (§12) speaks through this enum's own Client
+/// and Config variants — the TUI rides `cli::connect` bare and the `?`
+/// words the line.
+impl From<ConnectError> for Error {
+    fn from(source: ConnectError) -> Self {
+        match source {
+            ConnectError::Config { source } => Self::Config { source },
+            ConnectError::Client { source } => Self::Client { source },
+        }
+    }
 }
