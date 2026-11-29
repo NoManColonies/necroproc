@@ -15,6 +15,7 @@ use std::io;
 use std::sync::Arc;
 
 use parking_lot::Mutex;
+use tokio::sync::watch;
 use tracing::Level;
 use tracing_appender::non_blocking::WorkerGuard;
 use tracing_subscriber::EnvFilter;
@@ -39,6 +40,14 @@ pub const DEFAULT_RING_CAPACITY: usize = 1000;
 /// Lines carry NO ANSI codes: the subscriber is built with `with_ansi`
 /// off, because these bytes feed a ratatui cell buffer, not a terminal
 /// — embedded escapes would garble the pane.
+///
+/// The ring also carries the pane's wake signal (phase 16's deferred
+/// render): every completed line bumps a `watch` channel the window
+/// loop subscribes to, so fresh log lines render the moment they land
+/// instead of riding a constant redraw tick. Producers outside the
+/// ring — the monitor's parser feed tasks — bump the same channel
+/// through [`RingTee::bump`]; one signal, one select arm, and a burst
+/// of lines coalesces into a single wake.
 #[derive(Clone)]
 pub struct RingTee {
     inner: Arc<Ring>,
@@ -47,6 +56,11 @@ pub struct RingTee {
 struct Ring {
     lines: Mutex<VecDeque<LogLine>>,
     capacity: usize,
+    /// The deferred-render wake: bumped per completed line. The paired
+    /// receiver is dropped at construction — the loop subscribes its
+    /// own via [`RingTee::redraw`], and `send_modify` works with zero
+    /// receivers.
+    redraw: watch::Sender<u64>,
 }
 
 /// One captured log line: the formatted text as the pane shows it, plus
@@ -78,10 +92,12 @@ fn level_of(line: &str) -> Level {
 impl RingTee {
     /// A ring holding the `capacity` most recent lines.
     pub fn new(capacity: usize) -> Self {
+        let (redraw, _unused) = watch::channel(0);
         Self {
             inner: Arc::new(Ring {
                 lines: Mutex::new(VecDeque::with_capacity(capacity.min(4096))),
                 capacity,
+                redraw,
             }),
         }
     }
@@ -96,6 +112,20 @@ impl RingTee {
     /// The ring's bound — how many lines it holds before eviction.
     pub fn capacity(&self) -> usize {
         self.inner.capacity
+    }
+
+    /// A fresh watcher for the redraw wake: the loop's select arm waits
+    /// on it. A new watcher starts with the current state marked seen —
+    /// only lines (or bumps) from now on wake it.
+    pub(crate) fn redraw(&self) -> watch::Receiver<u64> {
+        self.inner.redraw.subscribe()
+    }
+
+    /// The redraw wake for producers outside the ring — the monitor's
+    /// parser feeds call this when new output bytes land in a parser.
+    /// Bursts coalesce: the watcher resolves once per batch.
+    pub(crate) fn bump(&self) {
+        self.inner.redraw.send_modify(|generation| *generation += 1);
     }
 }
 
@@ -154,6 +184,10 @@ impl RingWriter {
         while lines.len() > self.ring.capacity {
             lines.pop_front();
         }
+        drop(lines);
+        // The line is in: wake the pane. (Unconditional while the
+        // logging pane is always open; the future toggle gates it.)
+        self.ring.redraw.send_modify(|generation| *generation += 1);
     }
 }
 
@@ -357,5 +391,30 @@ mod tests {
         let clone = tee.clone();
         assert_eq!(clone.lines(), tee.lines());
         assert_eq!(clone.capacity(), 10);
+    }
+
+    /// The deferred-render contract: a completed line wakes the watcher,
+    /// the watcher a fresh loop subscribes starts seen (the lines already
+    /// in the ring belong to the frame it will draw anyway), and the
+    /// explicit bump — the monitor's parser-feed path — wakes it too.
+    #[test]
+    fn a_fresh_line_signals_the_redraw_wake() {
+        let tee = RingTee::new(10);
+        captured(&tee, "info", || tracing::info!("before the watcher"));
+        let redraw = tee.redraw();
+        assert!(
+            !redraw.has_changed().expect("the watch never fails"),
+            "a fresh watcher starts seen — history renders with the first frame"
+        );
+        captured(&tee, "info", || tracing::info!("after the watcher"));
+        assert!(
+            redraw.has_changed().expect("the watch never fails"),
+            "the completed line wakes the renderer"
+        );
+        tee.bump();
+        assert!(
+            redraw.has_changed().expect("the watch never fails"),
+            "the explicit bump wakes the renderer too"
+        );
     }
 }

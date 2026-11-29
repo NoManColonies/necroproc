@@ -1,9 +1,9 @@
 //! The monitor (phase 16): the read-only view of one chosen process —
 //! its screen (a client-side `vt100::Parser` fed by `/sse/output`,
 //! rendered by tui-term through [`super::term::PaneScreen`]) and its
-//! live state (the `/sse/events` lifecycle + periodic `/processes`
-//! syncs, spoken through the status vocabulary). No controls, no
-//! switching — that is phase 17/18's craft.
+//! live state (the `/sse/events` lifecycle + the humanize-boundary
+//! `/processes` beat, spoken through the status vocabulary). No
+//! controls, no switching — that is phase 17/18's craft.
 //!
 //! The §13 law this module exists for: at startup the TUI subscribes to
 //! EVERY configured process at once, started or not, one stream each,
@@ -25,6 +25,7 @@
 
 use std::collections::HashMap;
 use std::sync::Arc;
+use std::time::Duration;
 
 use parking_lot::Mutex;
 use ratatui::style::Color;
@@ -41,6 +42,7 @@ use crate::entity::State;
 use crate::error::tui;
 use crate::rpc::Client;
 use crate::rpc::sse::SseStream;
+use crate::util::logging::RingTee;
 use crate::wire::ProcessSummary;
 use crate::wire::ProcessesSnapshot;
 use crate::wire::ScreenGeometry;
@@ -77,8 +79,14 @@ impl Monitor {
     ///
     /// `chosen_flag` is `tui --process`: the picker is phase 18, so the
     /// flag is how an operator aims the pane until then. `None` keeps
-    /// the default: the first of the server's sorted list.
-    pub async fn raise(client: &Client, chosen_flag: Option<&str>) -> Result<Self, tui::Error> {
+    /// the default: the first of the server's sorted list. `tee` is the
+    /// ring handle whose redraw wake the subscription tasks bump — new
+    /// output bytes are one of the loop's four render triggers.
+    pub async fn raise(
+        client: &Client,
+        chosen_flag: Option<&str>,
+        tee: &RingTee,
+    ) -> Result<Self, tui::Error> {
         let geometry: ScreenGeometry = client.get_json("/screen").await?;
         let snapshot: ProcessesSnapshot = client.get_json("/processes").await?;
         let summaries = snapshot.processes;
@@ -100,7 +108,12 @@ impl Monitor {
             parsers.insert(name.clone(), Arc::new(Mutex::new(parser)));
         }
         for name in parsers.keys() {
-            let task = subscription(name.clone(), client.clone(), Arc::clone(&parsers[name]));
+            let task = subscription(
+                name.clone(),
+                client.clone(),
+                Arc::clone(&parsers[name]),
+                tee.clone(),
+            );
             tokio::spawn(task);
         }
         let lifecycle = Some(client.sse("/sse/events").await?);
@@ -122,8 +135,8 @@ impl Monitor {
     }
 
     /// Re-read `/processes`: the state strip's truth. Rides every
-    /// lifecycle event and a steady beat (the uptime ticks), so the
-    /// title never shows yesterday's pid.
+    /// lifecycle event and the humanize-boundary beat (the uptime
+    /// ticks), so the title never shows yesterday's pid.
     pub async fn sync(&mut self) {
         match self
             .client
@@ -231,11 +244,38 @@ fn pick_chosen(
     }
 }
 
+/// How long the loop may sleep before any rendered fact can differ:
+/// the nearest [`status::next_uptime_step_ms`] boundary among the ALIVE
+/// processes. Uptime is the one strip fact that drifts without an
+/// event — pid, preset, and state all arrive on the lifecycle stream —
+/// so the beat is exactly the wait until a humanized form next changes
+/// (`up 15s` → `up 16s`, `up 1m` → `up 2m`). `None` when nothing is
+/// alive: an idle world has nothing to re-read and the beat goes
+/// silent entirely — no timer wakeups, no transport chatter.
+pub(crate) fn beat_after(summaries: &[ProcessSummary]) -> Option<Duration> {
+    summaries
+        .iter()
+        .filter(|summary| summary.state == State::Alive)
+        .filter_map(|summary| summary.uptime_ms)
+        .map(|ms| Duration::from_millis(status::next_uptime_step_ms(ms)))
+        .min()
+}
+
+/// The beat's absolute deadline — [`beat_after`] measured from now.
+/// The loop sleeps to a fixed `Instant` re-armed only when the beat
+/// fires or an event re-syncs, so wakeups from other arms never
+/// restart the countdown.
+pub(crate) fn beat_deadline(summaries: &[ProcessSummary]) -> Option<tokio::time::Instant> {
+    beat_after(summaries).map(|delay| tokio::time::Instant::now() + delay)
+}
+
 /// One subscription: the SSE stream for `name`, fed into its parser
 /// until the daemon goes dark. The opening snapshot seeds the parser
 /// (subscribe-before-snapshot ordering is the server's §4 contract),
-/// live bytes follow. Ends speak the §12 lore line into the ring.
-async fn subscription(name: ProcessName, client: Client, parser: Arc<Mutex<Parser>>) {
+/// live bytes follow — each fed frame bumps the tee's redraw wake, one
+/// of the loop's four render triggers. Ends speak the §12 lore line
+/// into the ring.
+async fn subscription(name: ProcessName, client: Client, parser: Arc<Mutex<Parser>>, tee: RingTee) {
     let route = format!("/sse/output/{name}");
     let mut stream = match client.sse(&route).await {
         Ok(stream) => stream,
@@ -268,14 +308,18 @@ async fn subscription(name: ProcessName, client: Client, parser: Arc<Mutex<Parse
             _ => continue,
         };
         // The lock spans the feed only — never an await (§16: the draw
-        // takes the same lock per frame).
+        // takes the same lock per frame). The bump after the feed is
+        // the wake: without it the loop would sleep until the next
+        // boundary while the pane's bytes already changed.
         parser.lock().process(payload.as_slice());
+        tee.bump();
     }
     tracing::warn!("stream to {route} ended — the daemon shut down");
 }
 
 #[cfg(test)]
 mod tests {
+    use super::beat_after;
     use super::pick_chosen;
     use super::state_style;
     use super::strip;
@@ -286,6 +330,7 @@ mod tests {
     use ratatui::style::Color;
     use ratatui::style::Modifier;
     use ratatui::text::Span;
+    use std::time::Duration;
 
     fn summary(name: &str, state: State) -> crate::wire::ProcessSummary {
         crate::wire::ProcessSummary {
@@ -400,5 +445,59 @@ mod tests {
     #[test]
     fn an_empty_catalog_aims_at_nothing_honestly() {
         assert_eq!(pick_chosen(None, &[]).expect("no flag, no error"), None);
+    }
+
+    #[test]
+    fn an_idle_world_schedules_no_beat() {
+        // Uptime drifts only while alive; idle and crashed strips are
+        // frozen facts, so the beat has nothing to tick — None means
+        // the loop's timer arm sleeps forever.
+        let mut api = summary("api", State::Idle);
+        api.uptime_ms = Some(15_400);
+        let mut ghost = summary("ghost", State::Crashed(CrashReason::Exited(Some(1))));
+        ghost.uptime_ms = Some(95_000);
+        assert_eq!(
+            beat_after(&[api, ghost]),
+            None,
+            "nothing alive, nothing to tick"
+        );
+    }
+
+    #[test]
+    fn the_beat_sleeps_to_the_next_humanize_boundary() {
+        // The exact waits the strip's own words imply: `up 15s` turns
+        // `up 16s` in 600ms; `up 1m` turns `up 2m` at the minute wall.
+        let mut api = summary("api", State::Alive);
+        api.uptime_ms = Some(15_400);
+        assert_eq!(
+            beat_after(&[api]),
+            Some(Duration::from_millis(600)),
+            "second granularity below the minute"
+        );
+        let mut api = summary("api", State::Alive);
+        api.uptime_ms = Some(95_000);
+        assert_eq!(
+            beat_after(&[api]),
+            Some(Duration::from_millis(25_000)),
+            "minute granularity above it"
+        );
+    }
+
+    #[test]
+    fn the_beat_takes_the_nearest_alive_boundary() {
+        let mut api = summary("api", State::Alive);
+        api.uptime_ms = Some(15_400);
+        let mut web = summary("web", State::Alive);
+        web.uptime_ms = Some(95_000);
+        assert_eq!(
+            beat_after(&[api, web]),
+            Some(Duration::from_millis(600)),
+            "the nearest boundary wins"
+        );
+        // An alive process whose uptime has not landed yet (a spawn in
+        // flight) schedules nothing — the strip shows no uptime for it
+        // to change.
+        let bare = summary("bare", State::Alive);
+        assert_eq!(beat_after(&[bare]), None);
     }
 }

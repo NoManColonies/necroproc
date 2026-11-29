@@ -9,10 +9,16 @@
 //! Screen law (§13): everything happens on the **alternate screen**
 //! under raw mode, restored on every exit path — quit, key, or error —
 //! so a failed vision never strands the shell. The loop is a tokio
-//! select: crossterm's [`EventStream`] for keys and resizes, a tick for
-//! redraws that only fresh log lines need (the ring grows without
-//! events of its own). Every iteration redraws, which makes resize
-//! handling free.
+//! select with NO constant tick — deferred rendering, phase 16
+//! amendment: an iteration runs only when content can have changed.
+//! The four triggers: a key or resize (crossterm's [`EventStream`]),
+//! new bytes in a parser or a fresh line in the ring (both bump the
+//! ring's redraw `watch` — one channel, one arm, bursts coalesce), a
+//! lifecycle transition (the daemon's `/sse/events`), and the uptime
+//! beat, which sleeps to the exact instant a humanized form next
+//! changes (`up 15s` → `up 16s`, `up 1m` → `up 2m`) instead of
+//! ticking every second. A quiet world draws nothing. Every iteration
+//! redraws, which makes resize handling free.
 //!
 //! Boundary (§12/13.4): the styled chrome stream wraps ONLY the CLI's
 //! line writes. The TUI owns its screen — ratatui renders cells
@@ -23,7 +29,6 @@
 use std::io::Stdout;
 use std::path::Path;
 use std::pin::Pin;
-use std::time::Duration;
 
 use crossterm::event::Event;
 use crossterm::event::EventStream;
@@ -55,7 +60,6 @@ use unicode_truncate::UnicodeTruncateStr;
 use crate::cli;
 use crate::cli::status;
 use crate::config;
-use crate::entity::State;
 use crate::error::client::ClientError;
 use crate::error::tui;
 use crate::rpc::sse::SseEvent;
@@ -63,23 +67,14 @@ use crate::util::logging;
 use crate::util::logging::DEFAULT_RING_CAPACITY;
 use crate::util::logging::LogLine;
 use crate::util::logging::RingTee;
+use tokio::sync::watch;
 
 mod monitor;
 mod term;
 
 use self::monitor::Monitor;
+use self::monitor::beat_deadline;
 use self::term::PaneScreen;
-
-/// The redraw cadence: fresh log lines arrive from tracing calls in this
-/// process, and the monitor's parsers fill from its subscription tasks —
-/// a quarter-second pane refresh is instantaneous at human pace and
-/// costs one string clone per tick (bounded by the ring).
-const TICK: Duration = Duration::from_millis(250);
-
-/// The live-state beat: `/processes` re-syncs ride lifecycle events as
-/// they happen, and this slower pulse ticks the uptime forward and
-/// repairs any drift between events (§13's periodic sync).
-const BEAT: Duration = Duration::from_secs(1);
 
 /// The ceiling of the valid capacity range: a fat-fingered knob must not
 /// eat the machine. Above it every layer falls through to the default.
@@ -158,7 +153,12 @@ pub async fn run(
     let client = cli::connect(explicit_config).await?;
     tracing::info!("the daemon answers on {}", client.socket().display());
     tracing::info!("the logging window opens");
-    let monitor = Monitor::raise(&client, process.as_deref()).await?;
+    // The redraw watcher arms BEFORE the monitor raises, so every bump
+    // from here on — the fan-out's "subscribed" lines, the snapshot
+    // bytes — wakes the loop from the start instead of waiting on a
+    // tick that no longer exists.
+    let redraw = tee.redraw();
+    let monitor = Monitor::raise(&client, process.as_deref(), &tee).await?;
 
     enable_raw_mode().context(tui::IoSnafu {
         action: "enter raw mode",
@@ -167,7 +167,7 @@ pub async fn run(
         action: "enter the alternate screen",
     })?;
 
-    let outcome = window(&tee, monitor).await;
+    let outcome = window(&tee, redraw, monitor).await;
 
     // The shell gets its view back no matter how the window ended; after
     // a vanished terminal even the restore fails — best effort from here
@@ -180,18 +180,23 @@ pub async fn run(
 
 /// The window proper: one terminal, one select loop. Kept separate from
 /// [`run`] so the restore sequencing lives in exactly one place. The
-/// arms: keys and resizes, the redraw tick, the live-state beat, and
-/// the daemon's lifecycle stream — retired into a pending future once
-/// it ends, so a dark daemon quiets the arm without ending the window
-/// (the ring carries the news; `q` remains the exit).
-async fn window(tee: &RingTee, mut monitor: Monitor) -> Result<(), tui::Error> {
+/// arms — all of them content triggers, none of them a constant tick
+/// (the deferred-render law): keys and resizes, the ring's redraw wake
+/// (fresh log lines and fresh parser bytes arrive through it), the
+/// uptime beat (sleeping to the humanize boundary), and the daemon's
+/// lifecycle stream — retired into a pending future once it ends, so a
+/// dark daemon quiets the arm without ending the window (the ring
+/// carries the news; `q` remains the exit).
+async fn window(
+    tee: &RingTee,
+    mut redraw: watch::Receiver<u64>,
+    mut monitor: Monitor,
+) -> Result<(), tui::Error> {
     let backend = CrosstermBackend::new(std::io::stdout());
     let mut terminal = Terminal::new(backend).context(tui::IoSnafu {
         action: "start the renderer",
     })?;
     let mut events = EventStream::new();
-    let mut tick = tokio::time::interval(TICK);
-    let mut beat = tokio::time::interval(BEAT);
     // The lifecycle stream as a trait object so it can retire into a
     // pending future once it ends — a dark daemon quiets the arm without
     // a select guard (and without borrowing `monitor` while polling).
@@ -202,7 +207,23 @@ async fn window(tee: &RingTee, mut monitor: Monitor) -> Result<(), tui::Error> {
             .expect("the monitor raises with its lifecycle stream"),
     );
 
+    // The first frame rides the setup: a quiet world — an empty
+    // catalog, an idle daemon — has no wake coming to paint it.
+    draw(&mut terminal, tee, &monitor).context(tui::IoSnafu {
+        action: "draw the first frame",
+    })?;
+    let mut beat_at = beat_deadline(&monitor.summaries);
+
     loop {
+        // Rebuilt each pass armed with the SAME absolute deadline, so
+        // wakeups from other arms never restart the countdown; `None`
+        // (an idle world) is a future that never completes.
+        let beat = async move {
+            match beat_at {
+                Some(at) => tokio::time::sleep_until(at).await,
+                None => std::future::pending::<()>().await,
+            }
+        };
         tokio::select! {
             // The stream never ends — a None here would mean the event
             // thread died; treat it as the quiet quit rather than spin.
@@ -232,16 +253,17 @@ async fn window(tee: &RingTee, mut monitor: Monitor) -> Result<(), tui::Error> {
                     _ => {}
                 }
             }
-            _ = tick.tick() => {}
-            // The live-state beat re-syncs only while something is
-            // Alive — uptime is the one fact that drifts without an
-            // event. An idle world has nothing to re-read, and staying
-            // quiet keeps the ring's diary ours (a 1s HTTP poll would
-            // bury it in the transport's own DEBUG chatter).
-            _ = beat.tick() => {
-                if monitor.summaries.iter().any(|summary| summary.state == State::Alive) {
-                    monitor.sync().await;
-                }
+            // Fresh content: a completed log line or fed parser bytes
+            // bumped the tee's channel. A burst coalesces into one
+            // wake — the sender can never drop (the tee outlives the
+            // loop), so the arm's error case never fires.
+            _ = redraw.changed() => {}
+            // The uptime beat: exactly when a humanized form next
+            // changes. The sync refreshes the strip's other facts too
+            // (drift repair, §13), then re-arms from the fresh truth.
+            _ = beat => {
+                monitor.sync().await;
+                beat_at = beat_deadline(&monitor.summaries);
             }
             event = lifecycle.next() => {
                 match event {
@@ -261,6 +283,10 @@ async fn window(tee: &RingTee, mut monitor: Monitor) -> Result<(), tui::Error> {
                             }
                         }
                         monitor.sync().await;
+                        // A transition re-arms the beat: a spawn makes
+                        // the uptime start ticking (the deadline was
+                        // None), a death retires it.
+                        beat_at = beat_deadline(&monitor.summaries);
                     }
                     // The transport died mid-stream — same retirement,
                     // a different line in the diary.
@@ -376,9 +402,10 @@ fn tail_rows<'a>(lines: &'a [LogLine], view: usize, width: u16) -> Vec<Line<'a>>
 /// process's screen rendered by tui-term — the logging pane beneath it,
 /// and the keybinding footer as the bottom-most row. The monitor follows
 /// its child by construction: the parsers fill from the fan-out tasks,
-/// the strip re-syncs on lifecycle events, and the redraw tick paints
-/// both panes fresh. No scrolling yet: that is phase 17's territory; the
-/// window quits with `q` and nothing else is mapped.
+/// the strip re-syncs on lifecycle events and the humanize-boundary
+/// beat, and every wake paints both panes fresh. No scrolling yet:
+/// that is phase 17's territory; the window quits with `q` and nothing
+/// else is mapped.
 fn draw(
     terminal: &mut Terminal<CrosstermBackend<Stdout>>,
     tee: &RingTee,

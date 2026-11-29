@@ -699,6 +699,112 @@ fn the_monitor_names_the_chosen_process_and_follows_it_alive() {
     std::fs::remove_dir_all(&dir).expect("clean the temp dir");
 }
 
+/// The deferred beat (phase 16 amendment): a child that says NOTHING
+/// still ticks the strip's uptime forward — `up 0s` through `up 3s` is
+/// three consecutive humanize-boundary wakes with no output bytes, no
+/// lifecycle events, and no keys between. The deferred-render law says
+/// nothing else can advance the strip here: the only trigger left is
+/// the beat itself, so a broken boundary computation (or a beat that
+/// never arms) freezes the strip and this test names the freeze.
+#[test]
+fn the_uptime_keeps_ticking_while_the_child_says_nothing() {
+    let dir = temp_dir("uptime");
+    let socket = dir.join("daemon.sock");
+    let config = write_config(&dir, &socket);
+    extend_with_catalog(&config, &socket);
+    let mut command = spawn_daemon(&config, &[]);
+    let daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket), "the daemon boots for the window");
+
+    let Window {
+        mut child,
+        captured,
+        master,
+        reader_thread,
+    } = spawn_tui(&dir, &[], &[]);
+
+    // The chosen process rises from OUTSIDE the window (the monitor
+    // test's pin), its opening `echo` lands once, and then: silence —
+    // the child is just `/bin/sleep 30` from here on.
+    let pin = std::process::Command::new(env!("CARGO_BIN_EXE_necroproc"))
+        .args(["pin", "api"])
+        .current_dir(&dir)
+        .env_clear()
+        .env("HOME", &dir)
+        .env("PATH", "/usr/bin:/bin")
+        .output()
+        .expect("run the pin verb");
+    assert!(
+        pin.status.success(),
+        "the pin verb succeeds: {}",
+        String::from_utf8_lossy(&pin.stderr)
+    );
+    wait_until(&captured, &["api · alive", "up 0s"]);
+
+    // Three boundary crossings, each one a wake → sync → draw round
+    // trip with nothing else happening in the world.
+    wait_until(&captured, &["up 2s"]);
+    wait_until(&captured, &["up 3s"]);
+
+    master
+        .take_writer()
+        .expect("take the pty writer")
+        .write_all(b"q")
+        .expect("type q into the window");
+    wait_for_exit(&mut child, &captured);
+    reader_thread
+        .join()
+        .expect("the reader thread survives the run");
+    drop(daemon);
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}
+
+/// A dark daemon mid-window (phase 15's retirement law, now under the
+/// deferred render): the lifecycle arm retires into its pending future
+/// and the window does NOT end — no spurious exit, the diary names
+/// every stream's end (lifecycle and both subscriptions), and `q`
+/// still closes cleanly afterwards. An idle world has no beat armed,
+/// so nothing here redraws but the wakes themselves.
+#[test]
+fn a_dark_daemon_quiets_the_window_without_ending_it() {
+    let dir = temp_dir("dark");
+    let socket = dir.join("daemon.sock");
+    let config = write_config(&dir, &socket);
+    extend_with_catalog(&config, &socket);
+    let mut command = spawn_daemon(&config, &[]);
+    let daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket), "the daemon boots for the window");
+
+    let Window {
+        mut child,
+        captured,
+        master,
+        reader_thread,
+    } = spawn_tui(&dir, &[], &[]);
+    wait_until(&captured, &["logging", "subscribed to api", "q quit"]);
+
+    // The operator rests the daemon under the window. The retirement's
+    // diary lines are the proof: every stream named as ended, the
+    // window alive beneath them. The needles are tail fragments (the
+    // needle law): the 78-column pane wraps the compact lines mid-path
+    // — `stream to /sse/outp` / `ut/api ended` — so the whole route
+    // never sits on one row.
+    drop(daemon);
+    wait_until(&captured, &["the daemon shut down", "ut/api ended"]);
+
+    // The window survived the dark daemon — `q` still closes it.
+    master
+        .take_writer()
+        .expect("take the pty writer")
+        .write_all(b"q")
+        .expect("type q into the window");
+    wait_for_exit(&mut child, &captured);
+    reader_thread
+        .join()
+        .expect("the reader thread survives the run");
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}
+
 /// `tui --process` aims the pane before the picker exists (phase 18):
 /// the named process's strip renders — the LIST ORDER does not decide —
 /// while the fan-out still subscribes to every configured process (the

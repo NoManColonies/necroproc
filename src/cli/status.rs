@@ -317,9 +317,28 @@ pub(crate) fn humanize_uptime(ms: u64) -> String {
     format!("{}d {}h", secs / 86_400, hours % 24)
 }
 
+/// The wake hint the humanized form implies: the smallest delay after
+/// which `humanize_uptime(ms)` is guaranteed to spell differently. The
+/// format's own granularity decides — every second below the minute,
+/// every minute below the day (the hour form carries a minute
+/// remainder: `3h 12m` ticks per minute, not per hour), and every hour
+/// beyond it (`2d 4h`). Shared vocabulary with the monitor's deferred
+/// beat (phase 16): the strip sleeps to this boundary instead of a
+/// constant tick, because a string that cannot change needs no render.
+pub(crate) fn next_uptime_step_ms(ms: u64) -> u64 {
+    if ms < 60_000 {
+        1000 - ms % 1000
+    } else if ms < 86_400_000 {
+        60_000 - ms % 60_000
+    } else {
+        3_600_000 - ms % 3_600_000
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::humanize_uptime;
+    use super::next_uptime_step_ms;
     use super::render;
 
     use crate::cli::glyphs::Glyphs;
@@ -663,6 +682,46 @@ mod tests {
         assert_eq!(humanize_uptime(3_600_000 * 3 + 720_000), "3h 12m");
         assert_eq!(humanize_uptime(86_400_000), "1d 0h");
         assert_eq!(humanize_uptime(86_400_000 * 2 + 86_400_000 / 2), "2d 12h");
+    }
+
+    /// The deferred beat's law, at the unit level: the step lands
+    /// EXACTLY on the next spelling change — `humanize` differs at
+    /// `ms + step` and at no moment between. Sampled across every
+    /// regime and every regime boundary (second → minute → hour → day).
+    #[test]
+    fn the_uptime_step_is_exactly_the_next_humanize_change() {
+        let samples = [
+            0,
+            999,
+            15_400,
+            59_999,
+            60_000,
+            95_000,
+            119_999,
+            3_599_999,
+            3_600_000,
+            3_600_000 * 3 + 720_000,
+            86_399_999,
+            86_400_000,
+            86_400_000 + 1,
+            86_400_000 * 2 + 1_800_000,
+        ];
+        for ms in samples {
+            let step = next_uptime_step_ms(ms);
+            assert!(step >= 1, "the step never lands on its own instant: {ms}");
+            assert_ne!(
+                humanize_uptime(ms + step),
+                humanize_uptime(ms),
+                "the step must cross the change: {ms}"
+            );
+            for skip in 1..step {
+                assert_eq!(
+                    humanize_uptime(ms + skip),
+                    humanize_uptime(ms),
+                    "nothing may change before the step: {ms}+{skip}"
+                );
+            }
+        }
     }
 
     #[test]
