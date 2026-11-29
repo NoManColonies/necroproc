@@ -125,6 +125,12 @@ enum Command {
         /// `ui.ring_capacity`; a value outside 1–1,000,000 skips the layer
         #[arg(long, value_name = "N")]
         ring_capacity: Option<usize>,
+        /// Which process the monitor pane shows. Defaults to the first
+        /// configured one; a name that is not in the daemon's catalog
+        /// fails before any window opens. (Switching without restarting
+        /// arrives with the process picker, phase 18.)
+        #[arg(long, value_name = "NAME")]
+        process: Option<String>,
         #[command(flatten)]
         client: ClientArgs,
     },
@@ -255,6 +261,7 @@ fn main() -> ExitCode {
         }
         Command::Tui {
             ring_capacity,
+            process,
             client,
         } => {
             let glyphs = glyphs::resolve_theme(client.nerd_font, client.config.as_deref());
@@ -262,7 +269,7 @@ fn main() -> ExitCode {
                 necroproc::tui::resolve_capacity(ring_capacity, client.config.as_deref());
             tui_window(
                 glyphs,
-                necroproc::tui::run(capacity, client.config.as_deref()),
+                necroproc::tui::run(capacity, client.config.as_deref(), process),
             )
         }
     }

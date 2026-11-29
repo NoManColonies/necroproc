@@ -36,6 +36,12 @@ pub enum Error {
         source: std::io::Error,
         backtrace: snafu::Backtrace,
     },
+
+    /// `--process` named a process the daemon's catalog does not hold.
+    /// The window opens only on a real target, and it fails on the
+    /// ordinary terminal — the attach rule, one name deeper.
+    #[snafu(display("no process named {name} is configured"))]
+    UnknownProcess { name: String },
 }
 
 /// The shared connect story (§12) speaks through this enum's own Client

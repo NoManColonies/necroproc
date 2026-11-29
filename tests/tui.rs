@@ -265,12 +265,16 @@ fn the_logging_window_opens_on_the_alt_screen_and_q_closes_it() {
 fn the_pane_styles_severity_and_the_filter_gates_it() {
     let dir = temp_dir("severity");
     let (_daemon, _config) = raise_daemon(&dir);
+    // The filter names OUR crate: the test's subject is the window's
+    // own DEBUG lines rendering dim — not the HTTP stack's connection
+    // diary, which at a bare `debug` would out-shout them (the monitor
+    // rides the same transport the verbs do).
     let Window {
         mut child,
         captured,
         master,
         reader_thread,
-    } = spawn_tui(&dir, &[], &[("RUST_LOG", "debug")]);
+    } = spawn_tui(&dir, &[], &[("RUST_LOG", "necroproc=debug")]);
     wait_until(&captured, &["logging", "the logging window opens"]);
 
     master
@@ -592,5 +596,322 @@ fn a_failed_ritual_fails_on_the_ordinary_terminal() {
         !raw.contains("\u{1b}[?1049h"),
         "the window must never open on a failed ritual: {raw:?}"
     );
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}
+
+/// The dir's config, extended with the two-process catalog (`api` then
+/// `web`, none started): the SAME server section preserved — the
+/// harness lesson, never drop it — plus ABSOLUTE cmds (the §10 cwd
+/// law). `api` sorts first, so it is the one the default choice picks.
+fn extend_with_catalog(config: &Path, socket: &Path) {
+    std::fs::write(
+        config,
+        format!(
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\n\
+             processes:\n\
+             \x20 - name: api\n\
+             \x20   presets:\n\
+             \x20     - name: default\n\
+             \x20       cmd: /bin/sh\n\
+             \x20       args: [-c, \"echo api-ready; sleep 30\"]\n\
+             \x20 - name: web\n\
+             \x20   presets:\n\
+             \x20     - name: default\n\
+             \x20       cmd: /bin/sleep\n\
+             \x20       args: [30]\n",
+            socket.display()
+        ),
+    )
+    .expect("extend the config with the catalog");
+}
+
+/// Phase 16: the read-only monitor. A daemon with two configured
+/// processes, none started — the window opens on the chosen process's
+/// idle strip (first of the server's sorted list) with the §13 fan-out
+/// proven by the ring: ONE subscription per configured process, opened
+/// before the alt screen. Then the harness plays operator and pins the
+/// chosen process from OUTSIDE the window — and the strip flips alive,
+/// the pid lands, and the child's output rides the already-warm
+/// subscription into the pane. No reconnect, no re-subscribe: that is
+/// the whole point of fanning out at startup. `q` closes; the daemon's
+/// own rest reaps the child.
+#[test]
+fn the_monitor_names_the_chosen_process_and_follows_it_alive() {
+    let dir = temp_dir("monitor");
+    let socket = dir.join("daemon.sock");
+    let config = write_config(&dir, &socket);
+    extend_with_catalog(&config, &socket);
+    let mut command = spawn_daemon(&config, &[]);
+    let daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket), "the daemon boots for the window");
+
+    let Window {
+        mut child,
+        captured,
+        master,
+        reader_thread,
+    } = spawn_tui(&dir, &[], &[]);
+
+    // Startup: the fan-out in the ring, the chosen strip idle, the
+    // footer's one mapped key.
+    wait_until(
+        &captured,
+        &[
+            "logging",
+            "subscribed to api",
+            "subscribed to web",
+            "api · idle",
+            "q quit",
+        ],
+    );
+
+    // The operator pins from outside the window — the CLI rides the
+    // same discovery story (cwd's ./necroproc.yaml).
+    let pin = std::process::Command::new(env!("CARGO_BIN_EXE_necroproc"))
+        .args(["pin", "api"])
+        .current_dir(&dir)
+        .env_clear()
+        .env("HOME", &dir)
+        .env("PATH", "/usr/bin:/bin")
+        .output()
+        .expect("run the pin verb");
+    assert!(
+        pin.status.success(),
+        "the pin verb succeeds: {}",
+        String::from_utf8_lossy(&pin.stderr)
+    );
+
+    // The strip flips alive (the lifecycle stream + re-sync), the pid
+    // lands, and the child's opening output reaches the pane through
+    // the subscription that predates its existence.
+    wait_until(&captured, &["api · alive", "pid ", "api-ready"]);
+
+    master
+        .take_writer()
+        .expect("take the pty writer")
+        .write_all(b"q")
+        .expect("type q into the window");
+    wait_for_exit(&mut child, &captured);
+    reader_thread
+        .join()
+        .expect("the reader thread survives the run");
+    drop(daemon);
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}
+
+/// `tui --process` aims the pane before the picker exists (phase 18):
+/// the named process's strip renders — the LIST ORDER does not decide —
+/// while the fan-out still subscribes to every configured process (the
+/// ring names both). The un-chosen strip never reaches the screen.
+#[test]
+fn the_process_flag_aims_the_pane_at_the_named_process() {
+    let dir = temp_dir("flag");
+    let socket = dir.join("daemon.sock");
+    let config = write_config(&dir, &socket);
+    extend_with_catalog(&config, &socket);
+    let mut command = spawn_daemon(&config, &[]);
+    let daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket), "the daemon boots for the window");
+
+    let Window {
+        mut child,
+        captured,
+        master,
+        reader_thread,
+    } = spawn_tui(&dir, &["--process", "web"], &[]);
+
+    wait_until(
+        &captured,
+        &[
+            "logging",
+            "subscribed to api",
+            "subscribed to web",
+            "web · idle",
+        ],
+    );
+
+    master
+        .take_writer()
+        .expect("take the pty writer")
+        .write_all(b"q")
+        .expect("type q into the window");
+    wait_for_exit(&mut child, &captured);
+    reader_thread
+        .join()
+        .expect("the reader thread survives the run");
+
+    // The negative is the point: `web` rode the flag, so the strip the
+    // list order would have picked never renders.
+    let decoded = screen_text(&captured);
+    assert!(
+        !decoded.contains("api · idle"),
+        "the default strip must not render under --process web: {decoded:?}"
+    );
+    drop(daemon);
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}
+
+/// A `--process` name the catalog does not hold fails the ritual —
+/// before any window: a failure exit, no alt screen ever entered, and
+/// the error line naming the missing process on the ordinary terminal
+/// (the attach rule, one name deeper).
+#[test]
+fn a_process_flag_the_catalog_does_not_hold_fails_before_any_window() {
+    let dir = temp_dir("ghost-flag");
+    let socket = dir.join("daemon.sock");
+    let config = write_config(&dir, &socket);
+    extend_with_catalog(&config, &socket);
+    let mut command = spawn_daemon(&config, &[]);
+    let daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket), "the daemon boots for the window");
+
+    let Window {
+        mut child,
+        captured,
+        master,
+        reader_thread,
+    } = spawn_tui(&dir, &["--process", "ghost"], &[]);
+
+    wait_for_failure(&mut child);
+    reader_thread
+        .join()
+        .expect("the reader thread survives the run");
+
+    let guard = captured
+        .lock()
+        .expect("the capture lock cannot be poisoned");
+    let raw = String::from_utf8_lossy(&guard);
+    assert!(
+        !raw.contains("\u{1b}[?1049h"),
+        "the window must never open on a failed ritual: {raw:?}"
+    );
+    assert!(
+        raw.contains("no process named ghost is configured"),
+        "the error line names the missing process: {raw:?}"
+    );
+    drop(master);
+    drop(daemon);
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}
+
+/// The resume render (the reported mangling): a child fills its screen
+/// with history, the window closes and RE-OPENS — the second session
+/// replays the whole stored screen as its snapshot, and the replay must
+/// be ROW-ALIGNED. The capture's bare-LF separators would stair every
+/// row right by its predecessor's width inside a vt100 parser (a
+/// processing terminal hides the bug behind ONLCR; the TUI's client
+/// parser has none), so the server's dump carries CRLF — and this test
+/// reads the rendered cells: many pane rows must START with the child's
+/// line. Under the stair bug not one would.
+#[test]
+fn a_reopened_window_replays_the_history_row_aligned() {
+    let dir = temp_dir("resume");
+    let socket = dir.join("daemon.sock");
+    let config = write_config(&dir, &socket);
+    // One process: 30 flushes, then silence. YAML single-quoted scalars
+    // carry the shell's quotes and dollars verbatim; after `wal flush
+    // ok 29` the child never writes again, so the resumed pane is a
+    // PURE snapshot replay — exactly the reported failure's shape.
+    std::fs::write(
+        &config,
+        format!(
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\n\
+             processes:\n\
+             \x20 - name: wal\n\
+             \x20   presets:\n\
+             \x20     - name: default\n\
+             \x20       cmd: /bin/sh\n\
+             \x20       args: ['-c', 'i=0; while [ $i -lt 30 ]; do echo \"wal flush ok $i\"; i=$((i+1)); done; sleep 30']\n",
+            socket.display()
+        ),
+    )
+    .expect("write the config");
+    let mut command = spawn_daemon(&config, &[]);
+    let daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket), "the daemon boots for the window");
+
+    // The operator pins, then waits for the child to finish its batch —
+    // the dump carries the last line only once the screen holds it.
+    let pin = std::process::Command::new(env!("CARGO_BIN_EXE_necroproc"))
+        .args(["pin", "wal"])
+        .current_dir(&dir)
+        .env_clear()
+        .env("HOME", &dir)
+        .env("PATH", "/usr/bin:/bin")
+        .output()
+        .expect("run the pin verb");
+    assert!(
+        pin.status.success(),
+        "the pin verb succeeds: {}",
+        String::from_utf8_lossy(&pin.stderr)
+    );
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        let dump = std::process::Command::new(env!("CARGO_BIN_EXE_necroproc"))
+            .args(["dump", "wal"])
+            .current_dir(&dir)
+            .env_clear()
+            .env("HOME", &dir)
+            .env("PATH", "/usr/bin:/bin")
+            .output()
+            .expect("run the dump verb");
+        if String::from_utf8_lossy(&dump.stdout).contains("wal flush ok 29") {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "the child never finished its 30 flushes"
+        );
+        std::thread::sleep(Duration::from_millis(100));
+    }
+
+    // Session one: open on the live history, close. Nothing it saw
+    // matters — the point is the close/re-open cycle.
+    let Window {
+        mut child,
+        captured,
+        master,
+        reader_thread,
+    } = spawn_tui(&dir, &[], &[]);
+    wait_until(&captured, &["wal · alive"]);
+    master
+        .take_writer()
+        .expect("take the pty writer")
+        .write_all(b"q")
+        .expect("type q into the window");
+    wait_for_exit(&mut child, &captured);
+    reader_thread
+        .join()
+        .expect("the reader thread survives the run");
+
+    // Session two: the resumed window replays the whole stored screen —
+    // the rows must land at column 0.
+    let Window {
+        mut child,
+        captured,
+        master,
+        reader_thread,
+    } = spawn_tui(&dir, &[], &[]);
+    wait_until(&captured, &["wal · alive"]);
+    let decoded = screen_text(&captured);
+    let aligned = decoded
+        .lines()
+        .filter(|line| line.starts_with("wal flush ok"))
+        .count();
+    assert!(
+        aligned >= 5,
+        "the resumed pane must show row-aligned history, got {aligned} aligned rows: {decoded:?}"
+    );
+
+    master
+        .take_writer()
+        .expect("take the pty writer")
+        .write_all(b"q")
+        .expect("type q into the window");
+    wait_for_exit(&mut child, &captured);
+    reader_thread
+        .join()
+        .expect("the reader thread survives the run");
+    drop(daemon);
     std::fs::remove_dir_all(&dir).expect("clean the temp dir");
 }

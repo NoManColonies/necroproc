@@ -48,6 +48,7 @@ use crate::supervisor::forest;
 use crate::supervisor::spawn::RaiseReason;
 use crate::supervisor::watcher;
 use crate::wire::LifecycleEvent;
+use crate::wire::ScreenGeometry;
 
 /// tokio broadcast capacity of the daemon-wide lifecycle stream (§16's
 /// bounded-memory rule, same spirit as the per-process output capacity).
@@ -94,6 +95,10 @@ pub struct Grimoire {
     /// Daemon-lifetime constant — like a process's output channel, it never
     /// resets.
     pub events: broadcast::Sender<LifecycleEvent>,
+    /// The `[server]` geometry every screen was built with (phase 16) —
+    /// `GET /screen`'s whole reply. Stored once here so the route exists
+    /// even for an empty catalog (no metadata to read it from).
+    pub geometry: ScreenGeometry,
 }
 
 impl Grimoire {
@@ -120,6 +125,11 @@ impl Grimoire {
             handles: RwLock::new(HashMap::new()),
             pins: RwLock::new(Vec::new()),
             events: broadcast::channel(EVENT_CAPACITY).0,
+            geometry: ScreenGeometry {
+                rows: server.rows.get(),
+                cols: server.cols.get(),
+                scrollback: server.scrollback,
+            },
         }
     }
 

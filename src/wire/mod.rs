@@ -133,6 +133,21 @@ pub struct ShutdownResponse {
     pub unpinned: usize,
 }
 
+/// `GET /screen` — the geometry every process screen shares (phase 16):
+/// the layered `[server]` rows/cols/scrollback as the daemon itself
+/// built them. The TUI's client-side `vt100::Parser`s MUST match these
+/// numbers exactly — the snapshot replay (`/sse/output`'s opening
+/// frame) is only faithful into an equal-sized parser, and the
+/// client-side scrollback should hold the same history the server
+/// keeps. This is a wire fact, not a config peek: §6 keeps the client's
+/// readership at zero, the daemon remains the sole config owner.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct ScreenGeometry {
+    pub rows: u16,
+    pub cols: u16,
+    pub scrollback: u32,
+}
+
 /// `GET /sse/events` — daemon-wide lifecycle events (§11), JSON-encoded as
 /// one SSE `data:` per event. No `Recovered` event (v1): the state sequence
 /// tells the story, and `Crashed` rides inside [`State`] with its reason —

@@ -273,7 +273,9 @@ fn describe(out: &mut String, process: &ProcessSummary, glyphs: &Glyphs, styles:
 }
 
 /// The state's words; a crash names its cause (§7's `CrashReason`).
-fn state_text(state: State) -> String {
+/// Shared vocabulary — the monitor's live-state strip (phase 16) speaks
+/// the same words as the status tree, never its own dialect.
+pub(crate) fn state_text(state: State) -> String {
     match state {
         State::Idle => String::from("idle"),
         State::Summoning => String::from("summoning"),
@@ -297,8 +299,9 @@ fn crash_text(reason: CrashReason) -> String {
 
 /// Uptime, compactly: the largest unit that fits, plus a remainder once
 /// the hours are big enough to matter (`59s`, `5m`, `3h 12m`, `2d 4h`).
-/// Duration formatting only — the calendar math stays in jiff.
-fn humanize_uptime(ms: u64) -> String {
+/// Duration formatting only — the calendar math stays in jiff. Shared
+/// vocabulary with the monitor's live-state strip (phase 16).
+pub(crate) fn humanize_uptime(ms: u64) -> String {
     let secs = ms / 1000;
     if secs < 60 {
         return format!("{secs}s");

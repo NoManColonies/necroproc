@@ -65,6 +65,7 @@ use crate::wire::PinResponse;
 use crate::wire::ProcessSummary;
 use crate::wire::ProcessesSnapshot;
 use crate::wire::RestartResponse;
+use crate::wire::ScreenGeometry;
 use crate::wire::ShutdownResponse;
 use crate::wire::UnpinRequest;
 use crate::wire::UnpinResponse;
@@ -140,6 +141,7 @@ pub fn router(state: ApiState) -> Router {
     Router::new()
         .route("/health", get(health))
         .route("/processes", get(processes))
+        .route("/screen", get(screen))
         .route("/processes/{name}/output", get(output))
         .route("/processes/{name}/restart", post(restart))
         .route("/pin", post(pin))
@@ -217,6 +219,14 @@ async fn processes(State(grimoire): State<Shared>) -> Json<ProcessesSnapshot> {
         .collect();
     rows.sort_by(|a, b| a.name.as_str().cmp(b.name.as_str()));
     Json(ProcessesSnapshot { processes: rows })
+}
+
+/// `GET /screen` — the geometry every process screen was built with
+/// (phase 16): rows/cols/scrollback as the layered `[server]` section
+/// resolved them at boot. The TUI sizes its client-side parsers from
+/// this, never from config (§6: the daemon owns the numbers).
+async fn screen(State(grimoire): State<Shared>) -> Json<ScreenGeometry> {
+    Json(grimoire.geometry.clone())
 }
 
 /// `GET /processes/{name}/output` — the ANSI-colored dump of screen +
@@ -426,17 +436,30 @@ async fn await_settled(grimoire: &Grimoire) {
 /// (This replaced `contents_formatted`, whose leading home + clear-below
 /// would erase the just-replayed history in the client — a
 /// viewport-only seed besides.)
+///
+/// vt100 joins rows with a BARE LF — faithful only into a terminal with
+/// output processing, where ONLCR turns it into CRLF. A vt100 parser
+/// (the TUI's client side, phase 16) honors LF as linefeed WITHOUT
+/// carriage return, so every row after the first stairs right by its
+/// predecessor's width — the mangled resume render. The separators are
+/// rewritten to CRLF, which replays correctly into BOTH: parsers honor
+/// the CR, and a processing terminal turns `\r\n` into `\r\r\n`
+/// (visually identical). The rewrite is byte-exact by construction:
+/// cell contents are single graphemes and SGR/CSI escapes never carry a
+/// raw `0x0A`, so every LF in the capture is a row separator. Wrapped
+/// (soft-continued) rows emit no separator at all — their continuation
+/// must flow on the same line, and none is invented here.
 fn screen_dump(screen: &Screen) -> String {
     let mut out = String::new();
     let mut state = BasicFormattedCaptureState::new();
     screen
         .write_contents_formatted_basic(&mut out, BasicFormattedCaptureRange::Full(&mut state))
         .expect("a String writer never fails");
+    let dump = out.replace('\n', "\r\n");
     let (row, col) = screen.cursor_position();
     // ANSI cursor addressing is 1-based; the capture leaves the cursor
     // wherever the last row's content ended, not where the child sits.
-    out.push_str(&format!("\x1b[{};{}H", row + 1, col + 1));
-    out
+    format!("{dump}\x1b[{};{}H", row + 1, col + 1)
 }
 
 /// The §4 no-gaps subscription, extracted so its ordering is directly
@@ -573,6 +596,7 @@ mod tests {
     use tokio::sync::broadcast;
     use tokio::sync::watch;
 
+    use super::screen_dump;
     use super::subscribe_and_snapshot;
     use crate::entity::EnvLayers;
     use crate::entity::OutputChunk;
@@ -584,6 +608,7 @@ mod tests {
     use crate::supervisor::Grimoire;
     use crate::wire::LifecycleEvent;
     use crate::wire::ProcessesSnapshot;
+    use crate::wire::ScreenGeometry;
 
     /// One-process grimoire, built directly (the prod path is
     /// `from_resolved`, covered in the grimoire tests) so tests can reach
@@ -606,6 +631,11 @@ mod tests {
             handles: RwLock::new(HashMap::new()),
             pins: RwLock::new(Vec::new()),
             events: broadcast::channel(1024).0,
+            geometry: crate::wire::ScreenGeometry {
+                rows: 24,
+                cols: 80,
+                scrollback: 1000,
+            },
         });
         (grimoire, meta)
     }
@@ -863,6 +893,26 @@ mod tests {
         out
     }
 
+    /// `GET /screen` speaks the layered `[server]` geometry (phase 16)
+    /// — the wire truth the TUI's client parsers size themselves by.
+    #[tokio::test]
+    async fn screen_reports_the_layered_geometry() {
+        let (grimoire, _meta) = shared();
+        let path = spawn_server(grimoire).await;
+        let (head, body) = get(&path, "/screen").await;
+        assert!(head.starts_with("HTTP/1.1 200"), "{head}");
+        let geometry: ScreenGeometry = serde_json::from_str(&body).expect("parse the geometry");
+        assert_eq!(
+            geometry,
+            ScreenGeometry {
+                rows: 24,
+                cols: 80,
+                scrollback: 1000
+            },
+            "the geometry is the server's own, verbatim"
+        );
+    }
+
     #[tokio::test]
     async fn processes_reports_every_configured_process() {
         let (grimoire, _meta) = shared();
@@ -904,6 +954,54 @@ mod tests {
         assert!(head.starts_with("HTTP/1.1 200"), "{head}");
         assert!(head.contains("text/plain"), "{head}");
         assert!(body.contains("dumped bytes"), "{body}");
+    }
+
+    /// The replay-safety contract, proved the way phase 16 broke it: a
+    /// screen full of history, dumped, fed into a FRESH vt100 parser —
+    /// the TUI's resume path. The rows must land at column 0: the
+    /// capture's bare-LF separators are rewritten to CRLF (a parser
+    /// honors LF as linefeed WITHOUT carriage return, so every row
+    /// after the first would stair right by its predecessor's width),
+    /// and the fresh screen must equal the daemon's own. Every LF in
+    /// the dump is CR-preceded — there are no bare LFs left.
+    #[tokio::test]
+    async fn the_dump_replays_into_a_fresh_parser_row_aligned() {
+        let (_grimoire, meta) = shared();
+        // Enough lines to fill the viewport and spill into scrollback —
+        // a resume's shape, not a fresh spawn's.
+        {
+            let mut screen = meta.screen.lock();
+            let mut fed = String::new();
+            for i in 0..30 {
+                fed.push_str(&format!("wal flush ok {i}\r\n"));
+            }
+            screen.process(fed.as_bytes());
+        }
+        let original = meta.screen.lock().screen().contents();
+        let dump = screen_dump(meta.screen.lock().screen());
+
+        for window in dump.as_bytes().windows(2) {
+            if window[1] == b'\n' {
+                assert_eq!(
+                    window[0],
+                    b'\r',
+                    "a bare LF survived the dump: {}",
+                    String::from_utf8_lossy(window)
+                );
+            }
+        }
+
+        let mut client = vt100::Parser::new(
+            24.try_into().expect("the replay rows fit"),
+            80.try_into().expect("the replay cols fit"),
+            1000,
+        );
+        client.process(dump.as_bytes());
+        assert_eq!(
+            client.screen().contents(),
+            original,
+            "the replayed screen must equal the daemon's, row-aligned"
+        );
     }
 
     #[tokio::test]

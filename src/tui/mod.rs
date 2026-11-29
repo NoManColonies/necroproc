@@ -1,9 +1,10 @@
 //! The TUI scrying glass (ratatui + tui-term), phases 14–21. Landed: the
-//! logging window (14) and the daemon connection (15 — the §12 story
+//! logging window (14), the daemon connection (15 — the §12 story
 //! reused whole: discovery, retry/backoff, auto-summon, before the
-//! alternate screen so a failed ritual fails on the ordinary terminal).
-//! Next: the read-only monitor (16), copy mode (17), controls (18–20),
-//! and styling (21).
+//! alternate screen so a failed ritual fails on the ordinary terminal),
+//! and the read-only monitor (16 — one chosen process's screen and live
+//! state, subscriptions fanned out to every process at startup). Next:
+//! copy mode (17), controls (18–20), and styling (21).
 //!
 //! Screen law (§13): everything happens on the **alternate screen**
 //! under raw mode, restored on every exit path — quit, key, or error —
@@ -21,6 +22,7 @@
 
 use std::io::Stdout;
 use std::path::Path;
+use std::pin::Pin;
 use std::time::Duration;
 
 use crossterm::event::Event;
@@ -32,8 +34,11 @@ use crossterm::terminal::EnterAlternateScreen;
 use crossterm::terminal::LeaveAlternateScreen;
 use crossterm::terminal::disable_raw_mode;
 use crossterm::terminal::enable_raw_mode;
+use futures_core::Stream;
 use ratatui::Terminal;
 use ratatui::backend::CrosstermBackend;
+use ratatui::layout::Constraint;
+use ratatui::layout::Layout;
 use ratatui::style::Color;
 use ratatui::style::Modifier;
 use ratatui::style::Style;
@@ -44,20 +49,37 @@ use ratatui::widgets::Paragraph;
 use snafu::ResultExt;
 use tokio_stream::StreamExt;
 use tracing::Level;
+use tui_term::widget::PseudoTerminal;
 use unicode_truncate::UnicodeTruncateStr;
 
 use crate::cli;
+use crate::cli::status;
 use crate::config;
+use crate::entity::State;
+use crate::error::client::ClientError;
 use crate::error::tui;
+use crate::rpc::sse::SseEvent;
 use crate::util::logging;
 use crate::util::logging::DEFAULT_RING_CAPACITY;
 use crate::util::logging::LogLine;
 use crate::util::logging::RingTee;
 
+mod monitor;
+mod term;
+
+use self::monitor::Monitor;
+use self::term::PaneScreen;
+
 /// The redraw cadence: fresh log lines arrive from tracing calls in this
-/// process, so a quarter-second pane refresh is instantaneous at human
-/// pace and costs one string clone per tick (bounded by the ring).
+/// process, and the monitor's parsers fill from its subscription tasks —
+/// a quarter-second pane refresh is instantaneous at human pace and
+/// costs one string clone per tick (bounded by the ring).
 const TICK: Duration = Duration::from_millis(250);
+
+/// The live-state beat: `/processes` re-syncs ride lifecycle events as
+/// they happen, and this slower pulse ticks the uptime forward and
+/// repairs any drift between events (§13's periodic sync).
+const BEAT: Duration = Duration::from_secs(1);
 
 /// The ceiling of the valid capacity range: a fat-fingered knob must not
 /// eat the machine. Above it every layer falls through to the default.
@@ -113,23 +135,30 @@ fn read_config_capacity(explicit_config: Option<&Path>) -> Option<usize> {
     config::read_ui_ring_capacity(&path).unwrap_or(None)
 }
 
-/// The logging window (phases 14–15): connect to the daemon on the §12
-/// story's terms, install the ring tee at the resolved capacity, run the
-/// event loop until `q` or ctrl-c, and restore the shell no matter how
-/// the vision ends. The order is load-bearing: the ring installs FIRST
-/// (everything this process does from here — the connect ritual
-/// included — is the window's own story and belongs in the pane), the
-/// connect runs BEFORE the alternate screen (the `attach` rule: a failed
-/// ritual — no daemon, an unparsable config — fails on the ordinary
-/// terminal, where `main`'s styled error line is readable), and errors
-/// leave with the screen already restored. The pane title names the
-/// bound it installed (§10's chain: the knob's winner is always on
-/// screen), and the body names the socket it found.
-pub async fn run(capacity: usize, explicit_config: Option<&Path>) -> Result<(), tui::Error> {
+/// The window (phases 14–16): connect to the daemon on the §12 story's
+/// terms, install the ring tee at the resolved capacity, raise the
+/// monitor (the §13 fan-out subscriptions — also before the alternate
+/// screen, same attach rule), run the event loop until `q` or ctrl-c,
+/// and restore the shell no matter how the vision ends. The order is
+/// load-bearing: the ring installs FIRST (everything this process does
+/// from here is the window's own story and belongs in the pane), the
+/// connect + monitor raise run BEFORE the alternate screen (the
+/// `attach` rule: a failed ritual — no daemon, an unparsable config,
+/// a vanished daemon, a `--process` name the catalog does not hold —
+/// fails on the ordinary terminal, where `main`'s styled error line is
+/// readable), and errors leave with the screen already restored. The
+/// pane title names the bound it installed (§10's chain: the knob's
+/// winner is always on screen), and the body names the socket it found.
+pub async fn run(
+    capacity: usize,
+    explicit_config: Option<&Path>,
+    process: Option<String>,
+) -> Result<(), tui::Error> {
     let tee = logging::init_tui(capacity);
     let client = cli::connect(explicit_config).await?;
     tracing::info!("the daemon answers on {}", client.socket().display());
     tracing::info!("the logging window opens");
+    let monitor = Monitor::raise(&client, process.as_deref()).await?;
 
     enable_raw_mode().context(tui::IoSnafu {
         action: "enter raw mode",
@@ -138,7 +167,7 @@ pub async fn run(capacity: usize, explicit_config: Option<&Path>) -> Result<(), 
         action: "enter the alternate screen",
     })?;
 
-    let outcome = window(&tee).await;
+    let outcome = window(&tee, monitor).await;
 
     // The shell gets its view back no matter how the window ended; after
     // a vanished terminal even the restore fails — best effort from here
@@ -150,14 +179,28 @@ pub async fn run(capacity: usize, explicit_config: Option<&Path>) -> Result<(), 
 }
 
 /// The window proper: one terminal, one select loop. Kept separate from
-/// [`run`] so the restore sequencing lives in exactly one place.
-async fn window(tee: &RingTee) -> Result<(), tui::Error> {
+/// [`run`] so the restore sequencing lives in exactly one place. The
+/// arms: keys and resizes, the redraw tick, the live-state beat, and
+/// the daemon's lifecycle stream — retired into a pending future once
+/// it ends, so a dark daemon quiets the arm without ending the window
+/// (the ring carries the news; `q` remains the exit).
+async fn window(tee: &RingTee, mut monitor: Monitor) -> Result<(), tui::Error> {
     let backend = CrosstermBackend::new(std::io::stdout());
     let mut terminal = Terminal::new(backend).context(tui::IoSnafu {
         action: "start the renderer",
     })?;
     let mut events = EventStream::new();
     let mut tick = tokio::time::interval(TICK);
+    let mut beat = tokio::time::interval(BEAT);
+    // The lifecycle stream as a trait object so it can retire into a
+    // pending future once it ends — a dark daemon quiets the arm without
+    // a select guard (and without borrowing `monitor` while polling).
+    let mut lifecycle: Pin<Box<dyn Stream<Item = Result<SseEvent, ClientError>> + Send>> = Box::pin(
+        monitor
+            .lifecycle
+            .take()
+            .expect("the monitor raises with its lifecycle stream"),
+    );
 
     loop {
         tokio::select! {
@@ -190,16 +233,57 @@ async fn window(tee: &RingTee) -> Result<(), tui::Error> {
                 }
             }
             _ = tick.tick() => {}
+            // The live-state beat re-syncs only while something is
+            // Alive — uptime is the one fact that drifts without an
+            // event. An idle world has nothing to re-read, and staying
+            // quiet keeps the ring's diary ours (a 1s HTTP poll would
+            // bury it in the transport's own DEBUG chatter).
+            _ = beat.tick() => {
+                if monitor.summaries.iter().any(|summary| summary.state == State::Alive) {
+                    monitor.sync().await;
+                }
+            }
+            event = lifecycle.next() => {
+                match event {
+                    // A transition landed — decode the JSON payload,
+                    // name the state in the diary, and re-sync so the
+                    // strip speaks the daemon's current truth.
+                    Some(Ok(event)) => {
+                        match serde_json::from_str::<crate::wire::LifecycleEvent>(&event.data) {
+                            Ok(crate::wire::LifecycleEvent::State { name, state }) => {
+                                tracing::debug!("{name} turned {}", status::state_text(state));
+                            }
+                            // Pin/selection/prune events: the sync
+                            // below carries them to the strip.
+                            Ok(_) => {}
+                            Err(err) => {
+                                tracing::warn!("a lifecycle frame lied about the wire: {err}");
+                            }
+                        }
+                        monitor.sync().await;
+                    }
+                    // The transport died mid-stream — same retirement,
+                    // a different line in the diary.
+                    Some(Err(err)) => {
+                        tracing::warn!("the lifecycle stream failed: {err}");
+                        lifecycle = Box::pin(tokio_stream::pending());
+                    }
+                    None => {
+                        tracing::warn!("stream to /sse/events ended — the daemon shut down");
+                        lifecycle = Box::pin(tokio_stream::pending());
+                    }
+                }
+            }
         }
-        draw(&mut terminal, tee).context(tui::IoSnafu {
-            action: "draw the pane",
+        draw(&mut terminal, tee, &monitor).context(tui::IoSnafu {
+            action: "draw the panes",
         })?;
     }
     // The farewell rides one last frame — and at DEBUG it doubles as the
     // severity-styling canary: it only reaches the ring under
     // `RUST_LOG=debug`, and it renders dim.
     tracing::debug!("the logging window closes");
-    draw(&mut terminal, tee).context(tui::IoSnafu {
+    draw(&mut terminal, tee, &monitor).context(tui::IoSnafu {
         action: "draw the farewell frame",
     })?;
     Ok(())
@@ -226,7 +310,7 @@ fn severity_style(level: Level) -> Style {
 /// like every other surface this project renders through, from the CLI's
 /// passthrough to phase 16's vt100 monitor). Ring text is ANSI-free by
 /// construction (the 13.4 boundary), so cell widths are trustworthy.
-fn wrap_chunks<'a>(text: &'a str, width: u16) -> Vec<&'a str> {
+fn wrap_chunks(text: &str, width: u16) -> Vec<&str> {
     if width == 0 {
         return vec![text];
     }
@@ -287,28 +371,60 @@ fn tail_rows<'a>(lines: &'a [LogLine], view: usize, width: u16) -> Vec<Line<'a>>
     rows
 }
 
-/// One frame: the ring's tail as the pane body, newest at the bottom,
-/// each line styled by its severity and wrapped into the pane's width —
-/// nothing clips. The pane follows the tail by construction — the body
-/// is the last rows that fit — so the view shows what just happened even
-/// once the ring holds more than a screenful. No scrolling yet: that is
-/// the monitor's `f`/PgUp/PgDn territory (§13, phase 16+); the window
-/// quits with `q` and nothing else is mapped.
-fn draw(terminal: &mut Terminal<CrosstermBackend<Stdout>>, tee: &RingTee) -> std::io::Result<()> {
+/// One frame (§13's v1 layout): the monitor pane on top — top/bottom
+/// borders only, the live-state strip as the inline title, the chosen
+/// process's screen rendered by tui-term — the logging pane beneath it,
+/// and the keybinding footer as the bottom-most row. The monitor follows
+/// its child by construction: the parsers fill from the fan-out tasks,
+/// the strip re-syncs on lifecycle events, and the redraw tick paints
+/// both panes fresh. No scrolling yet: that is phase 17's territory; the
+/// window quits with `q` and nothing else is mapped.
+fn draw(
+    terminal: &mut Terminal<CrosstermBackend<Stdout>>,
+    tee: &RingTee,
+    monitor: &Monitor,
+) -> std::io::Result<()> {
     terminal
         .draw(|frame| {
             let area = frame.area();
+            let [monitor_area, log_area, footer_area] = Layout::vertical([
+                Constraint::Min(0),
+                Constraint::Length(10),
+                Constraint::Length(1),
+            ])
+            .areas(area);
+
+            // The monitor pane: the strip rides the top border, the
+            // child's screen fills the body (bottom-anchored window —
+            // `term::PaneScreen`). Top/bottom borders ONLY (§13): no
+            // side junk on rendered output, which copy mode (17) will
+            // dump verbatim.
+            let block = Block::default()
+                .borders(Borders::TOP | Borders::BOTTOM)
+                .title(monitor.title());
+            let body = block.inner(monitor_area);
+            frame.render_widget(block, monitor_area);
+            if let Some(parser) = monitor.chosen_screen() {
+                let guard = parser.lock();
+                let pane = PaneScreen::new(guard.screen(), body.height, body.width);
+                frame.render_widget(PseudoTerminal::new(&pane), body);
+            }
+
+            // The logging pane: the ring's tail as pre-wrapped rows,
+            // newest at the bottom (the phase-14 pane, unchanged).
             let lines = tee.lines();
-            let view = area.height.saturating_sub(2) as usize;
-            let width = area.width.saturating_sub(2);
+            let view = log_area.height.saturating_sub(2) as usize;
+            let width = log_area.width.saturating_sub(2);
             let body = tail_rows(&lines, view, width);
             let pane = Paragraph::new(body).block(
                 Block::default()
                     .borders(Borders::ALL)
-                    .title(format!(" logging (capacity {}) ", tee.capacity()))
-                    .title_bottom(Line::from(" q quit ").right_aligned()),
+                    .title(format!(" logging (capacity {}) ", tee.capacity())),
             );
-            frame.render_widget(pane, area);
+            frame.render_widget(pane, log_area);
+
+            // The footer: the window's mapped keys, one row.
+            frame.render_widget(Paragraph::new(Line::from(" q quit ")), footer_area);
         })
         .map(|_| ())
 }
@@ -424,10 +540,10 @@ mod tests {
         // warnings the message-yellow, INFO uncolored, the quiet tail
         // dim.
         let error = severity_style(Level::ERROR);
-        assert_eq!(error.fg, Some(Color::Red.into()));
+        assert_eq!(error.fg, Some(Color::Red));
         assert!(error.add_modifier.contains(Modifier::BOLD));
 
-        assert_eq!(severity_style(Level::WARN).fg, Some(Color::Yellow.into()));
+        assert_eq!(severity_style(Level::WARN).fg, Some(Color::Yellow));
 
         assert_eq!(
             severity_style(Level::INFO),
