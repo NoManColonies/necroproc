@@ -5,7 +5,8 @@
 //! the read-only monitor (16 — one chosen process's screen and live
 //! state, subscriptions fanned out to every process at startup), and
 //! the freeze (17 — `z` freezes the view onto a hardcopy page of the
-//! pane, any key re-enters). Next: controls (18–20), and styling (21).
+//! pane, any key re-enters), the restart (19 — `r` bounces the alive,
+//! revives the crashed). Next: styling (21).
 //!
 //! Screen law (§13): everything happens on the **alternate screen**
 //! under raw mode, restored on every exit path — quit, key, or error —
@@ -487,6 +488,20 @@ async fn window(
                                             });
                                         }
                                     }
+                                    // §13's restart: the corrective rite
+                                    // (§8) — a bounce when alive, a revive
+                                    // when crashed. The future settles in
+                                    // its own select arm; the strip speaks
+                                    // the attempt number as the lifecycle
+                                    // lands, the pane opens on the fresh
+                                    // attempt's §4 separator.
+                                    crossterm::event::KeyCode::Char('r') => {
+                                        if let Some(restarting) = monitor.restart_chosen() {
+                                            control = Box::pin(async move {
+                                                restarting.await.map(Settled::Restarted)
+                                            });
+                                        }
+                                    }
                                     _ => {}
                                 },
                             }
@@ -541,6 +556,13 @@ async fn window(
                         for name in &reply.unpinned {
                             tracing::info!("{name} unpinned");
                         }
+                    }
+                    Ok(Settled::Restarted(reply)) => {
+                        tracing::info!(
+                            "{} restarted (attempt {})",
+                            reply.name,
+                            reply.attempt
+                        );
                     }
                     Err(err) => {
                         tracing::warn!("the control verb failed: {err}");
@@ -737,7 +759,8 @@ pub const CHROME_ROWS: u16 = LOG_PANE_ROWS + FOOTER_ROWS + 2; // + top/bottom bo
 /// tasks, the strip re-syncs on lifecycle events and the
 /// humanize-boundary beat, and every wake paints both panes fresh. The
 /// wheel scrolls the pane through the child's history; `q` quits, `z`
-/// freezes, Tab and `p` toggle the modals, `S`/`u` pin and unpin.
+/// freezes, Tab and `p` toggle the modals, `S`/`u` pin and unpin,
+/// `r` restarts.
 fn draw(
     terminal: &mut Terminal<CrosstermBackend<Stdout>>,
     tee: &RingTee,

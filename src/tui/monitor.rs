@@ -5,7 +5,13 @@
 //! `/processes` beat, spoken through the status vocabulary). Phase 18
 //! adds the controls' aim: switching (§13's instant re-render from a
 //! warm parser) and the pin/unpin verbs as ready futures the loop
-//! runs outside its arms.
+//! runs outside its arms. Phase 19 adds the restart verb (§13's `r`)
+//! — and honors the persistence rule on the pane: the daemon's screen
+//! is NEVER reset across attempts (§4's separators mark the
+//! boundaries in a continuous history), so the client parser mirrors
+//! it — a client that wiped its grid at every separator would desync
+//! from the snapshot replays and the same-history scrollback the
+//! server holds.
 //!
 //! The §13 law this module exists for: at startup the TUI subscribes to
 //! EVERY configured process at once, started or not, one stream each,
@@ -56,6 +62,7 @@ use crate::wire::PinRequest;
 use crate::wire::PinResponse;
 use crate::wire::ProcessSummary;
 use crate::wire::ProcessesSnapshot;
+use crate::wire::RestartResponse;
 use crate::wire::ScreenGeometry;
 use crate::wire::UnpinRequest;
 use crate::wire::UnpinResponse;
@@ -73,14 +80,23 @@ pub(crate) type ReadyCall = Pin<Box<dyn Future<Output = Result<PinResponse, Clie
 pub(crate) type UnpinCall =
     Pin<Box<dyn Future<Output = Result<UnpinResponse, ClientError>> + Send>>;
 
-/// What a settled control verb reports (phase 18): the pin's outcomes
-/// (name + the preset the pin RESOLVED to — explicit or the
-/// default-pin preset) or the unpin's released names. The strip speaks
-/// the successes (the lifecycle stream re-syncs it as the state
-/// flips); the footer note speaks the refusals.
+/// The restart call's own alias (phase 19) — a third reply type, a
+/// third alias; the loop's control slot speaks [`Settled`], not the
+/// wire.
+pub(crate) type RestartCall =
+    Pin<Box<dyn Future<Output = Result<RestartResponse, ClientError>> + Send>>;
+
+/// What a settled control verb reports (phases 18–19): the pin's
+/// outcomes (name + the preset the pin RESOLVED to — explicit or the
+/// default-pin preset), the unpin's released names, or the restart's
+/// fresh attempt number. The strip speaks the successes (the
+/// lifecycle stream re-syncs it as the state flips; a restart's new
+/// attempt rides the §4 separator into the pane); the footer note
+/// speaks the refusals.
 pub(crate) enum Settled {
     Pinned(PinResponse),
     Unpinned(UnpinResponse),
+    Restarted(RestartResponse),
 }
 
 /// The monitor's whole world: one parser per configured process, the
@@ -141,18 +157,7 @@ impl Monitor {
 
         let mut parsers = HashMap::new();
         for name in summaries.iter().map(|summary| &summary.name) {
-            let parser = Parser::new(
-                geometry
-                    .rows
-                    .try_into()
-                    .expect("the daemon's geometry is non-zero"),
-                geometry
-                    .cols
-                    .try_into()
-                    .expect("the daemon's geometry is non-zero"),
-                geometry.scrollback as usize,
-            );
-            parsers.insert(name.clone(), Arc::new(Mutex::new(parser)));
+            parsers.insert(name.clone(), Arc::new(Mutex::new(fresh_parser(&geometry))));
         }
         for name in parsers.keys() {
             let task = subscription(
@@ -243,6 +248,25 @@ impl Monitor {
         }))
     }
 
+    /// The chosen process's in-place restart as a READY future (§13's
+    /// `r`): `POST /processes/{name}/restart` — the corrective rite
+    /// (§8), a bounce when alive, a revive when crashed. Like the pin's
+    /// and the unpin's, the future runs OUTSIDE the loop — the daemon's
+    /// dep gate can outlast a keystroke's patience — and the outcome
+    /// surfaces when it does: the strip re-speaks the attempt number as
+    /// the lifecycle lands, the pane opens on the fresh attempt's §4
+    /// separator (the subscription retires the stale screen). `None`
+    /// with no chosen process (an empty catalog — the key is unmapped).
+    pub fn restart_chosen(&self) -> Option<RestartCall> {
+        let name = self.chosen.clone()?;
+        let client = self.client.clone();
+        Some(Box::pin(async move {
+            client
+                .post_json(&format!("/processes/{name}/restart"), &())
+                .await
+        }))
+    }
+
     /// Wheel the chosen pane's view: positive `lines` toward older
     /// output (into the history), negative toward newer (back to the
     /// live tail). One parser lock, the draw's own; the target clamps at
@@ -315,6 +339,24 @@ impl Monitor {
 /// this stays one pure, honest saturating step.
 fn scrolled(current: usize, delta: isize) -> usize {
     current.saturating_add_signed(delta)
+}
+
+/// A parser shaped by the daemon's geometry (§6) — the raise's grids
+/// and any future re-seed's are the same shape, so a client screen is
+/// indistinguishable from the server's: same rows, same cols, same
+/// scrollback depth.
+fn fresh_parser(geometry: &ScreenGeometry) -> Parser {
+    Parser::new(
+        geometry
+            .rows
+            .try_into()
+            .expect("the daemon's geometry is non-zero"),
+        geometry
+            .cols
+            .try_into()
+            .expect("the daemon's geometry is non-zero"),
+        geometry.scrollback as usize,
+    )
 }
 
 /// Wheel one parser's view ([`Monitor::scroll_chosen`]'s engine, free
@@ -431,8 +473,12 @@ pub(crate) fn beat_deadline(summaries: &[ProcessSummary]) -> Option<tokio::time:
 /// until the daemon goes dark. The opening snapshot seeds the parser
 /// (subscribe-before-snapshot ordering is the server's §4 contract),
 /// live bytes follow — each fed frame bumps the tee's redraw wake, one
-/// of the loop's four render triggers. Ends speak the §12 lore line
-/// into the ring.
+/// of the loop's four render triggers. The parser is a faithful MIRROR
+/// of the daemon's screen (§11's persistence rule: the screen is never
+/// reset across attempts — the §4 separators mark the boundaries in a
+/// continuous history, and the mirror keeps snapshot replays,
+/// attach-time screens, and scrollback depth honest). Ends speak the
+/// §12 lore line into the ring.
 async fn subscription(name: ProcessName, client: Client, parser: Arc<Mutex<Parser>>, tee: RingTee) {
     let route = format!("/sse/output/{name}");
     let mut stream = match client.sse(&route).await {
@@ -465,10 +511,6 @@ async fn subscription(name: ProcessName, client: Client, parser: Arc<Mutex<Parse
             // Unknown names ride for forward compatibility.
             _ => continue,
         };
-        // The lock spans the feed only — never an await (§16: the draw
-        // takes the same lock per frame). The bump after the feed is
-        // the wake: without it the loop would sleep until the next
-        // boundary while the pane's bytes already changed.
         parser.lock().process(payload.as_slice());
         tee.bump();
     }

@@ -1675,3 +1675,219 @@ fn the_picker_pins_the_chosen_preset_and_the_keys_pin_and_unpin() {
     drop(daemon);
     std::fs::remove_dir_all(&dir).expect("clean the temp dir");
 }
+
+/// Phase 19, §13's `r`: the corrective rite (§8) — the in-place bounce.
+/// The alive attempt retires, a fresh one rises in the same handle. The
+/// pane is the SERVER screen's mirror (§11's persistence rule: the
+/// screen is never reset across attempts — the §4 separators mark the
+/// boundaries IN a continuous history), so the fresh banner lands BELOW
+/// the old attempt's words, never instead of them: a client that wiped
+/// its grid at the separator would desync from the snapshot replays
+/// and the same-history scrollback the daemon holds. The strip speaks
+/// the attempt number; the pane speaks the whole story. A modal
+/// swallows the key.
+#[test]
+fn the_r_key_bounces_the_chosen_process() {
+    let dir = temp_dir("restart");
+    let socket = dir.join("daemon.sock");
+    let config = write_config(&dir, &socket);
+    extend_with_catalog(&config, &socket);
+    let mut command = spawn_daemon(&config, &[]);
+    let daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket), "the daemon boots for the window");
+
+    let Window {
+        mut child,
+        captured,
+        master,
+        reader_thread,
+    } = spawn_tui(&dir, &[], &[]);
+
+    wait_until(&captured, &["subscribed to api", "api · idle"]);
+
+    // The operator summons api from OUTSIDE the window: the FIRST
+    // attempt's separator rides the warm subscription — this is also
+    // the baseline the bounce must retire.
+    let pin = std::process::Command::new(env!("CARGO_BIN_EXE_necroproc"))
+        .args(["pin", "api"])
+        .current_dir(&dir)
+        .env_clear()
+        .env("HOME", &dir)
+        .env("PATH", "/usr/bin:/bin")
+        .output()
+        .expect("run the pin verb");
+    assert!(
+        pin.status.success(),
+        "the pin verb succeeds: {}",
+        String::from_utf8_lossy(&pin.stderr)
+    );
+    wait_until(&captured, &["api · alive", "spawn #1 (spawn)", "api-ready"]);
+
+    let mut writer = master.take_writer().expect("take the pty writer");
+
+    // A modal owns the keyboard: `r` inside the dropdown does NOTHING
+    // — the modal stays up, the daemon is never asked, the strip keeps
+    // its attempt-less alive facts.
+    writer.write_all(b"\t").expect("Tab opens the dropdown");
+    wait_until(&captured, &["processes · api"]);
+    writer.write_all(b"r").expect("type r into the modal");
+    std::thread::sleep(Duration::from_millis(150));
+    let swallowed = screen_text(&captured);
+    assert!(
+        swallowed.contains("processes · api"),
+        "the modal swallows r — it stays up: {swallowed:?}"
+    );
+    assert!(
+        swallowed.contains("api · alive") && !swallowed.contains("attempt #"),
+        "no restart slipped past the modal: {swallowed:?}"
+    );
+    writer.write_all(b"\t").expect("Tab closes the dropdown");
+    std::thread::sleep(Duration::from_millis(150));
+    let closed = screen_text(&captured);
+    assert!(
+        !closed.contains("processes · api"),
+        "the toggle closed the dropdown: {closed:?}"
+    );
+
+    // THE BOUNCE: `r` on the alive api. The old attempt retires, the
+    // fresh one rises in the same handle — the strip counts the
+    // attempt, the pane opens on the new separator, and the FIRST
+    // attempt's words are gone in the same breath.
+    writer.write_all(b"r").expect("type r into the window");
+    wait_until(
+        &captured,
+        &[
+            "api · alive",
+            "attempt #2",
+            "spawn #2 (manual-restart)",
+            "api-ready",
+        ],
+    );
+    let bounced = screen_text(&captured);
+    assert!(
+        bounced.contains("spawn #1 (spawn)"),
+        "the pane mirrors the server screen — attempt 1's words persist: {bounced:?}"
+    );
+    assert_eq!(
+        bounced.matches("api-ready").count(),
+        2,
+        "both attempts speak in one continuous history: {bounced:?}"
+    );
+
+    // The key is repeatable, not a one-shot: the second bounce climbs
+    // the counter and retires attempt 2's screen the same way.
+    writer.write_all(b"r").expect("type r again");
+    wait_until(&captured, &["attempt #3", "spawn #3 (manual-restart)"]);
+    let twice = screen_text(&captured);
+    assert!(
+        twice.contains("spawn #1 (spawn)") && twice.contains("spawn #2 (manual-restart)"),
+        "three attempts, one continuous pane — nothing ever wiped: {twice:?}"
+    );
+    assert_eq!(
+        twice.matches("api-ready").count(),
+        3,
+        "every attempt's opening line still stands: {twice:?}"
+    );
+
+    writer.write_all(b"q").expect("type q into the window");
+    wait_for_exit(&mut child, &captured);
+    reader_thread
+        .join()
+        .expect("the reader thread survives the run");
+    drop(daemon);
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}
+
+/// Phase 19's other half: the §8 revive. The operator kills the child
+/// OUTSIDE the window (the pid read off the strip — §6's wire-carried
+/// facts at work), the daemon lands the corpse in Crashed, and `r`
+/// revives it IN PLACE — `spawn #2 (revive)` lands in the SAME
+/// continuous history, the corpse's screen intact above it: the
+/// persistence rule (§11) keeps the pane the server screen's mirror.
+#[test]
+fn the_r_key_revives_a_crashed_process() {
+    let dir = temp_dir("revive");
+    let socket = dir.join("daemon.sock");
+    let config = write_config(&dir, &socket);
+    extend_with_catalog(&config, &socket);
+    let mut command = spawn_daemon(&config, &[]);
+    let daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket), "the daemon boots for the window");
+
+    let Window {
+        mut child,
+        captured,
+        master,
+        reader_thread,
+    } = spawn_tui(&dir, &[], &[]);
+
+    wait_until(&captured, &["subscribed to api", "api · idle"]);
+
+    let pin = std::process::Command::new(env!("CARGO_BIN_EXE_necroproc"))
+        .args(["pin", "api"])
+        .current_dir(&dir)
+        .env_clear()
+        .env("HOME", &dir)
+        .env("PATH", "/usr/bin:/bin")
+        .output()
+        .expect("run the pin verb");
+    assert!(
+        pin.status.success(),
+        "the pin verb succeeds: {}",
+        String::from_utf8_lossy(&pin.stderr)
+    );
+    wait_until(&captured, &["api · alive", "spawn #1 (spawn)", "api-ready"]);
+
+    // The pid comes off the strip — the client's own truth, carried by
+    // the wire (§6), is the handle the kill needs.
+    let screen = screen_text(&captured);
+    let strip = screen
+        .lines()
+        .find(|line| line.contains("api · alive"))
+        .expect("the alive strip names the process");
+    let pid: String = strip
+        .split("pid ")
+        .nth(1)
+        .expect("the alive strip carries the pid")
+        .chars()
+        .take_while(|c| c.is_ascii_digit())
+        .collect();
+    assert!(!pid.is_empty(), "a pid to kill: {strip:?}");
+    std::process::Command::new("kill")
+        .args(["-TERM", &pid])
+        .output()
+        .expect("signal the child");
+    wait_until(&captured, &["api · crashed"]);
+
+    // `r` on the corpse: the §8 revive — same handle, fresh attempt,
+    // and the corpse's screen retired before the new banner lands.
+    let mut writer = master.take_writer().expect("take the pty writer");
+    writer.write_all(b"r").expect("type r into the window");
+    wait_until(
+        &captured,
+        &[
+            "api · alive",
+            "attempt #2",
+            "spawn #2 (revive)",
+            "api-ready",
+        ],
+    );
+    let revived = screen_text(&captured);
+    assert!(
+        revived.contains("spawn #1 (spawn)"),
+        "the corpse's screen persists — the mirror never wipes: {revived:?}"
+    );
+    assert_eq!(
+        revived.matches("api-ready").count(),
+        2,
+        "corpse and revival speak in one history: {revived:?}"
+    );
+
+    writer.write_all(b"q").expect("type q into the window");
+    wait_for_exit(&mut child, &captured);
+    reader_thread
+        .join()
+        .expect("the reader thread survives the run");
+    drop(daemon);
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}
