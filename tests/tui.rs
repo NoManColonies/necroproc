@@ -769,8 +769,13 @@ fn the_wheel_scrolls_the_pane_back_through_the_history() {
     } = spawn_tui(&dir, &[], &[]);
 
     // Startup: the fan-out in the ring, the chosen strip idle — the
-    // monk has not been summoned yet.
-    wait_until(&captured, &["subscribed to monk", "monk · idle", "q quit"]);
+    // monk has not been summoned yet. The `24×80` is the /screen
+    // receipt: the window logs the daemon's resolved geometry the
+    // moment the answer lands.
+    wait_until(
+        &captured,
+        &["subscribed to monk", "monk · idle", "q quit", "24×80"],
+    );
 
     // The operator summons from outside the window (the monitor test's
     // pin): thirty verses ride the already-warm subscription into the

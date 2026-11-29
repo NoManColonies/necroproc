@@ -213,7 +213,7 @@
       "type": "object",
       "properties": {
         "cols": {
-          "description": "PTY columns for every process screen. Defaults to 80.",
+          "description": "PTY columns for every process screen. Unconfigured, it falls to\nthe launcher's `--default-parser-col` (the auto-summon passes its\nterminal's width) — or 80 with neither.",
           "type": [
             "integer",
             "null"
@@ -223,7 +223,7 @@
           "minimum": 0
         },
         "rows": {
-          "description": "PTY rows for every process screen. Defaults to 24.",
+          "description": "PTY rows for every process screen. Unconfigured, it falls to the\nlauncher's `--default-parser-row` (the auto-summon passes its own\nterminal's height minus the window chrome) — or 24 with neither.",
           "type": [
             "integer",
             "null"

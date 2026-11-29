@@ -41,6 +41,7 @@ use necroproc::rpc::ConnectOptions;
 use necroproc::rpc::SummonSpec;
 use necroproc::rpc::connect;
 use necroproc::wire::LifecycleEvent;
+use necroproc::wire::ScreenGeometry;
 use portable_pty::Child;
 use portable_pty::CommandBuilder;
 use portable_pty::MasterPty;
@@ -2307,4 +2308,188 @@ fn a_follower_ends_when_the_daemon_shuts_down() {
         gone,
         "the daemon must complete its exit with a follower attached"
     );
+}
+
+/// The tty amendment, first half — the flags are the ladder's default
+/// rung. Boot A: a bare config (no rows/cols) plus the launcher's flags
+/// serves 17×100. Boot B: a config pinning `rows: 24` beats the flag ON
+/// THAT FIELD ONLY — the columns still fall through to the flag's 100.
+/// `env < YAML < --default-parser-* < 24×80`, per field.
+#[test]
+fn the_launchers_flags_fill_the_unconfigured_ladder() {
+    let dir = std::env::temp_dir().join(format!("necroproc-parser-flags-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("create the temp dir");
+
+    // Boot A: nothing configured — the flags speak.
+    let socket_a = dir.join("daemon-a.sock");
+    let bare = dir.join("bare.yaml");
+    std::fs::write(
+        &bare,
+        format!(
+            "server:\n  socket: {}\n  scrollback: 1000\n\nprocesses: []\n",
+            socket_a.display()
+        ),
+    )
+    .expect("write the bare config");
+    let mut command_a = spawn_daemon(&bare, &[]);
+    command_a.args(["--default-parser-row", "17", "--default-parser-col", "100"]);
+    let daemon_a = Daemon::spawn(&mut command_a);
+    assert!(wait_for_socket(&socket_a), "the flagged daemon boots");
+
+    let (_, body) = get(&socket_a, "/screen");
+    let geometry: ScreenGeometry = serde_json::from_str(&body).expect("parse the geometry");
+    assert_eq!(geometry.rows, 17, "the launcher's row default");
+    assert_eq!(geometry.cols, 100, "the launcher's col default");
+    drop(daemon_a);
+
+    // Boot B: `rows: 24` in the YAML outranks the flag on its own
+    // field; the unclaimed columns still take the flag's 100.
+    let socket_b = dir.join("daemon-b.sock");
+    let half = dir.join("half.yaml");
+    std::fs::write(
+        &half,
+        format!(
+            "server:\n  socket: {}\n  rows: 24\n  scrollback: 1000\n\nprocesses: []\n",
+            socket_b.display()
+        ),
+    )
+    .expect("write the half-pinned config");
+    let mut command_b = spawn_daemon(&half, &[]);
+    command_b.args(["--default-parser-row", "17", "--default-parser-col", "100"]);
+    let daemon_b = Daemon::spawn(&mut command_b);
+    assert!(wait_for_socket(&socket_b), "the second daemon boots");
+
+    let (_, body) = get(&socket_b, "/screen");
+    let geometry: ScreenGeometry = serde_json::from_str(&body).expect("parse the geometry");
+    assert_eq!(geometry.rows, 24, "the config's rows outrank the flag");
+    assert_eq!(geometry.cols, 100, "unclaimed cols still take the flag");
+    drop(daemon_b);
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}
+
+/// The tty amendment's second half — the auto-exec'er chain: the
+/// client verb (`status`, auto-summoning on first use §12) runs under a
+/// REAL 30×100 pty with no daemon up. The summoner scans ITS OWN
+/// terminal, subtracts the window's 13-row chrome, and execs the daemon
+/// with the flags; the daemon — whose fds are all redirected to the
+/// log — never probes a thing, and serves 17×100.
+#[test]
+fn the_auto_execer_scans_its_terminal_into_the_flags() {
+    let dir = std::env::temp_dir().join(format!("necroproc-autoexec-scan-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let socket = dir.join("daemon.sock");
+    let config = dir.join("necroproc.yaml");
+    std::fs::write(
+        &config,
+        format!(
+            "server:\n  socket: {}\n  scrollback: 1000\n\nprocesses: []\n",
+            socket.display()
+        ),
+    )
+    .expect("write the bare config");
+
+    let PtyRun {
+        mut child,
+        master,
+        reader_thread,
+        ..
+    } = spawn_cli_pty(
+        &dir,
+        &[
+            "status",
+            "--config",
+            config.to_str().expect("utf-8 config path"),
+        ],
+        30,
+        100,
+    );
+    assert!(wait_for_socket(&socket), "the verb summons the daemon");
+
+    let (_, body) = get(&socket, "/screen");
+    let geometry: ScreenGeometry = serde_json::from_str(&body).expect("parse the geometry");
+    assert_eq!(
+        geometry.rows, 17,
+        "30 client rows minus the 13-row window chrome"
+    );
+    assert_eq!(geometry.cols, 100, "the client's width, as-is");
+
+    // The summoned daemon is its own group leader (summon uses
+    // process_group(0)) and its pid file lives under ITS home — the
+    // test dir, not this process's real home.
+    let pid_path = dir.join(".necroproc").join("daemon.pid");
+    let pid: u32 = std::fs::read_to_string(&pid_path)
+        .expect("the summoned daemon published its pid")
+        .trim()
+        .parse()
+        .expect("the pid file holds a pid");
+    necroproc::util::signal::signal_group(pid, libc::SIGINT);
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while socket.exists() && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    assert!(!socket.exists(), "the summoned daemon exited cleanly");
+
+    child.wait().expect("reap the verb");
+    reader_thread
+        .join()
+        .expect("the reader thread survives the run");
+    drop(master);
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}
+
+/// The simplification guard: the daemon NO LONGER probes terminals.
+/// Under a real 30×100 pty with no flags and no config, it serves the
+/// hard 24×80 — a geometry rising from its own fds would mean the fd
+/// jiggle crept back in; the scan is the auto-exec'er's job alone.
+#[test]
+fn a_bare_daemon_ignores_its_own_terminal() {
+    let dir = std::env::temp_dir().join(format!("necroproc-bare-tty-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let socket = dir.join("daemon.sock");
+    let config = dir.join("necroproc.yaml");
+    std::fs::write(
+        &config,
+        format!(
+            "server:\n  socket: {}\n  scrollback: 1000\n\nprocesses: []\n",
+            socket.display()
+        ),
+    )
+    .expect("write the bare config");
+
+    let PtyRun {
+        mut child,
+        captured,
+        master,
+        reader_thread,
+    } = spawn_cli_pty(
+        &dir,
+        &[
+            "daemon",
+            "--config",
+            config.to_str().expect("utf-8 config path"),
+        ],
+        30,
+        100,
+    );
+    assert!(
+        wait_for_socket(&socket),
+        "the bare daemon boots under the pty"
+    );
+    // The boot line states the FINAL resolved size — here the hard
+    // floor, since no flag and no config spoke.
+    wait_pty(&captured, 30, 100, &["24×80"]);
+
+    let (_, body) = get(&socket, "/screen");
+    let geometry: ScreenGeometry = serde_json::from_str(&body).expect("parse the geometry");
+    assert_eq!(geometry.rows, 24, "the hard floor, NOT the pty's 30");
+    assert_eq!(geometry.cols, 80, "the hard floor, NOT the pty's 100");
+
+    let (status, _) = post_json(&socket, "/shutdown", "");
+    assert!(status.contains("200"), "the daemon shuts down: {status}");
+    child.wait().expect("reap the daemon");
+    reader_thread
+        .join()
+        .expect("the reader thread survives the run");
+    drop(master);
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
 }

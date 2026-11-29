@@ -13,6 +13,15 @@
 //!    `[server]` section, applying defaults, `~` expansion, and config-dir
 //!    anchoring for relative socket paths (same §10 convention as
 //!    `cwd`/`env_file`).
+//!
+//! The geometry (`rows`/`cols`) has one more rung at the bottom of the
+//! ladder. A setting no layer claims falls to the auto-exec'er's
+//! `--default-parser-row/-col` flags — the launcher's scanned winsize,
+//! already offset by the window's chrome — and 24×80 when the flags are
+//! absent too (a foreground daemon booted bare). The full ladder:
+//! `env < YAML < --default-parser-* < 24×80`, per field. THIS module
+//! never probes terminals: the scan lives in the launcher
+//! (`rpc::summon`, via `util::term`).
 
 use std::num::NonZeroU16;
 use std::path::Path;
@@ -29,6 +38,12 @@ use crate::util::paths;
 
 use super::Server;
 use super::normalize::resolve_path;
+
+/// The hard floor of the geometry ladder: when no layer — env, YAML, nor
+/// the launcher's parser-default flags — offers a size, the classic
+/// 24×80 stands.
+const DEFAULT_ROWS: u16 = 24;
+const DEFAULT_COLS: u16 = 80;
 
 /// The env-layer mirror of `[server]`: field `rows` reads the var
 /// `NECROPROC_ROWS`, and so on. Every field optional — only what is set
@@ -60,16 +75,18 @@ pub struct EffectiveServer {
 /// Layer the YAML `[server]` section beneath the `NECROPROC_*` env vars and
 /// resolve the result: defaults, `~` expansion, config-dir anchoring,
 /// zero-value rejection. Pure given its inputs — the envy read is the only
-/// edge, and it sits right here.
+/// edge, and it sits right here; the launcher's parser defaults arrive as
+/// plain data.
 pub fn resolve_server(
     yaml: Option<&Server>,
     config_dir: &Path,
     home: &Path,
+    parser_defaults: (Option<u16>, Option<u16>),
 ) -> Result<EffectiveServer, ConfigError> {
     let env: ServerEnv = envy::prefixed("NECROPROC_")
         .from_env()
         .context(EnvOverrideSnafu)?;
-    merge_layer(yaml, &env, config_dir, home)
+    merge_layer(yaml, &env, parser_defaults, config_dir, home)
 }
 
 /// The socket through the layers (THE shared tail — §12): env wins over
@@ -91,10 +108,12 @@ pub(crate) fn layer_socket(
 }
 
 /// The pure layering core (unit-testable without touching the process env):
-/// env wins over YAML, YAML wins over defaults.
+/// env wins over YAML, YAML over the launcher's parser defaults, the
+/// flags over the hard 24×80.
 fn merge_layer(
     yaml: Option<&Server>,
     env: &ServerEnv,
+    parser_defaults: (Option<u16>, Option<u16>),
     config_dir: &Path,
     home: &Path,
 ) -> Result<EffectiveServer, ConfigError> {
@@ -105,8 +124,23 @@ fn merge_layer(
         home,
     );
 
-    let rows = resolve_setting("rows", env.rows, yaml.and_then(|server| server.rows), 24)?;
-    let cols = resolve_setting("cols", env.cols, yaml.and_then(|server| server.cols), 80)?;
+    // The geometry's bottom rung: the auto-exec'er's scanned values —
+    // already offset by the window's chrome — clamped to the NonZero
+    // floor (a nonsense 0 from a stray hand still yields a legal
+    // screen), and the hard 24×80 when the flags are absent.
+    let (flag_rows, flag_cols) = parser_defaults;
+    let rows = resolve_setting(
+        "rows",
+        env.rows,
+        yaml.and_then(|server| server.rows),
+        flag_rows.map(|value| value.max(1)).unwrap_or(DEFAULT_ROWS),
+    )?;
+    let cols = resolve_setting(
+        "cols",
+        env.cols,
+        yaml.and_then(|server| server.cols),
+        flag_cols.map(|value| value.max(1)).unwrap_or(DEFAULT_COLS),
+    )?;
     let scrollback = env
         .scrollback
         .or(yaml.and_then(|server| server.scrollback))
@@ -222,8 +256,14 @@ mod tests {
     #[test]
     fn defaults_apply_without_any_layer() {
         let home = Path::new("/home/user");
-        let resolved = merge_layer(None, &ServerEnv::default(), Path::new("/cfg"), home)
-            .expect("defaults resolve");
+        let resolved = merge_layer(
+            None,
+            &ServerEnv::default(),
+            (None, None),
+            Path::new("/cfg"),
+            home,
+        )
+        .expect("defaults resolve");
         assert_eq!(
             resolved.socket,
             Path::new("/home/user/.necroproc/daemon.sock")
@@ -234,11 +274,75 @@ mod tests {
     }
 
     #[test]
+    fn unconfigured_geometry_falls_to_the_launchers_defaults() {
+        // The auto-exec'er scanned a 30×100 terminal and passed the
+        // chrome-offset values as flags: the screens come out 17×100 —
+        // a same-sized window then shows a child border-to-border.
+        let home = Path::new("/home/user");
+        let resolved = merge_layer(
+            None,
+            &ServerEnv::default(),
+            (Some(17), Some(100)),
+            Path::new("/cfg"),
+            home,
+        )
+        .expect("launcher-derived geometry");
+        assert_eq!(resolved.rows.get(), 17);
+        assert_eq!(resolved.cols.get(), 100);
+    }
+
+    #[test]
+    fn config_and_env_still_beat_the_launcher_flags_per_field() {
+        // The whole ladder in one resolution: env rows beats the YAML
+        // rows, the YAML rows beats the flags — and the YAML's UNSET
+        // cols falls past it to the flag's width.
+        let home = Path::new("/home/user");
+        let yaml = Server {
+            socket: Some("/tmp/s".into()),
+            rows: Some(48),
+            cols: None,
+            scrollback: None,
+        };
+        let resolved = merge_layer(
+            Some(&yaml),
+            &env_layer(None, Some(12)),
+            (Some(17), Some(100)),
+            Path::new("/cfg"),
+            home,
+        )
+        .expect("laddered resolution");
+        assert_eq!(resolved.rows.get(), 12, "env over yaml over the flags");
+        assert_eq!(
+            resolved.cols.get(),
+            100,
+            "unset yaml cols falls to the flag"
+        );
+    }
+
+    #[test]
+    fn a_zero_flag_value_still_yields_a_legal_screen() {
+        // A stray hand passing `--default-parser-row 0` clamps to the
+        // NonZero floor rather than failing the boot.
+        let home = Path::new("/home/user");
+        let resolved = merge_layer(
+            None,
+            &ServerEnv::default(),
+            (Some(0), Some(40)),
+            Path::new("/cfg"),
+            home,
+        )
+        .expect("clamped geometry");
+        assert_eq!(resolved.rows.get(), 1);
+        assert_eq!(resolved.cols.get(), 40);
+    }
+
+    #[test]
     fn env_overrides_yaml_but_not_the_other_way() {
         let home = Path::new("/home/user");
         let resolved = merge_layer(
             server(48, "~/.local/sock").as_ref(),
             &env_layer(Some("/tmp/env.sock"), Some(12)),
+            (None, None),
             Path::new("/cfg"),
             home,
         )
@@ -255,6 +359,7 @@ mod tests {
         let resolved = merge_layer(
             server(48, "~/.local/sock").as_ref(),
             &ServerEnv::default(),
+            (None, None),
             Path::new("/cfg"),
             home,
         )
@@ -269,6 +374,7 @@ mod tests {
         let resolved = merge_layer(
             server(24, "run/daemon.sock").as_ref(),
             &env_layer(Some("./socks/d.sock"), None),
+            (None, None),
             Path::new("/cfg"),
             home,
         )
@@ -282,6 +388,7 @@ mod tests {
         let from_yaml = merge_layer(
             server(0, "/tmp/s").as_ref(),
             &ServerEnv::default(),
+            (None, None),
             Path::new("/cfg"),
             home,
         )
@@ -298,6 +405,7 @@ mod tests {
         let from_env = merge_layer(
             server(24, "/tmp/s").as_ref(),
             &env_layer(None, Some(0)),
+            (None, None),
             Path::new("/cfg"),
             home,
         )

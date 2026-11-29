@@ -16,8 +16,8 @@
 # yaml-language-server: $schema=../necroproc.schema.json
 server:
   socket: ~/.necroproc/daemon.sock
-  rows: 24
-  cols: 80
+  rows: 36
+  cols: 98
   scrollback: 1000
 
 ui: 

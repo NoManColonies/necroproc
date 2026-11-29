@@ -20,6 +20,7 @@ use std::thread;
 use std::time::Duration;
 
 use clap::Parser;
+use necroproc::util::term::winsize_on;
 use signal_hook::consts::SIGHUP;
 use signal_hook::consts::SIGINT;
 use signal_hook::consts::SIGTERM;
@@ -137,7 +138,7 @@ fn main() {
         let _ = io::stdout().flush();
         match sig {
             SIGWINCH => {
-                match terminal_winsize(libc::STDOUT_FILENO) {
+                match winsize_on(libc::STDOUT_FILENO) {
                     Some((rows, cols)) => println!("winsize {rows}x{cols}"),
                     None => println!("winsize unavailable"),
                 }
@@ -228,22 +229,6 @@ fn signal_name(sig: i32) -> &'static str {
         SIGWINCH => "SIGWINCH",
         _ => "unknown",
     }
-}
-
-/// Read the terminal size behind `fd` (the PTY slave when daemon-spawned),
-/// reported alongside SIGWINCH receipts. `None` when the ioctl fails or the
-/// size is unset (0x0).
-fn terminal_winsize(fd: i32) -> Option<(u16, u16)> {
-    let mut ws = libc::winsize {
-        ws_row: 0,
-        ws_col: 0,
-        ws_xpixel: 0,
-        ws_ypixel: 0,
-    };
-    // SAFETY: plain TIOCGWINSZ ioctl — `fd` is owned by the process and `ws`
-    // is a valid, correctly-sized out-parameter.
-    let rc = unsafe { libc::ioctl(fd, libc::TIOCGWINSZ, &mut ws) };
-    (rc == 0 && ws.ws_row != 0 && ws.ws_col != 0).then_some((ws.ws_row, ws.ws_col))
 }
 
 #[cfg(test)]

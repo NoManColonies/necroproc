@@ -342,6 +342,25 @@ pub fn summon(spec: &SummonSpec) -> Result<u32, ClientError> {
 
     let mut command = std::process::Command::new(&spec.exe);
     command.arg("daemon").arg("--log-format").arg("compact");
+    // The auto-exec'er owns the winsize scan (§12): the daemon it execs
+    // never jiggles fds — it takes its geometry defaults as flags, at
+    // the ladder's default rung (explicit config still outranks them).
+    // THIS process is the one holding the operator's terminal, so THIS
+    // probe answers: the width as-is, the height minus the window's
+    // chrome (`tui::CHROME_ROWS`) so a same-sized window shows a child's
+    // screen border-to-border. No terminal ⇒ no flags ⇒ the daemon's
+    // hard 24×80 floor.
+    if let Some((rows, cols)) = crate::util::term::terminal_size() {
+        command
+            .arg("--default-parser-row")
+            .arg(
+                rows.saturating_sub(crate::tui::CHROME_ROWS)
+                    .max(1)
+                    .to_string(),
+            )
+            .arg("--default-parser-col")
+            .arg(cols.max(1).to_string());
+    }
     if let Some(config) = &spec.config {
         command.arg("--config").arg(config);
     }

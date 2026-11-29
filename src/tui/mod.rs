@@ -433,6 +433,18 @@ fn tail_rows<'a>(lines: &'a [LogLine], view: usize, width: u16) -> Vec<Line<'a>>
     rows
 }
 
+/// The window's fixed chrome, in rows: the logging pane sits under the
+/// monitor pane, the footer under that, and the monitor pane spends a
+/// row on each of its borders. The auto-exec'er (`rpc::summon`)
+/// subtracts [`CHROME_ROWS`] from ITS terminal height before passing
+/// `--default-parser-row` to the daemon, so a same-sized window shows a
+/// child's screen border-to-border — no instant scrollback, no clipped
+/// tail. The sum is compile-checked against the layout below; change
+/// the layout here or the launcher's default geometry lies.
+const LOG_PANE_ROWS: u16 = 10;
+const FOOTER_ROWS: u16 = 1;
+pub const CHROME_ROWS: u16 = LOG_PANE_ROWS + FOOTER_ROWS + 2; // + top/bottom borders
+
 /// One frame (§13's v1 layout): the monitor pane on top — top/bottom
 /// borders only, the live-state strip as the inline title, the chosen
 /// process's screen rendered by tui-term — the logging pane beneath it,
@@ -452,8 +464,8 @@ fn draw(
             let area = frame.area();
             let [monitor_area, log_area, footer_area] = Layout::vertical([
                 Constraint::Min(0),
-                Constraint::Length(10),
-                Constraint::Length(1),
+                Constraint::Length(LOG_PANE_ROWS),
+                Constraint::Length(FOOTER_ROWS),
             ])
             .areas(area);
 

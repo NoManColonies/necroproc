@@ -116,6 +116,18 @@ enum Command {
         /// Env file seeded beneath the envy layer (dotenvy; repeatable)
         #[arg(long, value_name = "PATH")]
         env_file: Vec<PathBuf>,
+        /// Default PTY rows for every process screen — used only where
+        /// neither `NECROPROC_ROWS` nor the config sets one. The
+        /// auto-exec'er (the client's auto-summon) passes its own
+        /// terminal's height minus the window chrome; without this flag
+        /// the hard 24-row floor stands
+        #[arg(long, value_name = "N")]
+        default_parser_row: Option<u16>,
+        /// Default PTY columns for every process screen — the same
+        /// default rung as `--default-parser-row`, sourced from the
+        /// auto-exec'er's terminal width
+        #[arg(long, value_name = "N")]
+        default_parser_col: Option<u16>,
     },
     /// Run the terminal UI
     Tui {
@@ -244,11 +256,20 @@ fn main() -> ExitCode {
             log_format,
             config,
             env_file,
+            default_parser_row,
+            default_parser_col,
         } => {
             // Phase 7: the daemon actually rises. The sync boot (env
             // seeding, grimoire validation, envy layering) runs first, then
-            // the async serve loop owns the process until ctrl-c.
-            match necroproc::daemon::run(log_format.into(), config.as_deref(), &env_file) {
+            // the async serve loop owns the process until ctrl-c. The
+            // parser defaults are the auto-exec'er's scanned winsize —
+            // this process never probes terminals itself.
+            match necroproc::daemon::run(
+                log_format.into(),
+                config.as_deref(),
+                &env_file,
+                (default_parser_row, default_parser_col),
+            ) {
                 Ok(()) => ExitCode::SUCCESS,
                 Err(err) => {
                     // The daemon is excluded from the glyph layers (§12/13.3

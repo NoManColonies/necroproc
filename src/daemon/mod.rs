@@ -44,11 +44,14 @@ pub struct Prepared {
 /// lands before the envy read (it feeds it), and both precede tracing init
 /// (a seed file may carry `RUST_LOG`). Runs in `main`'s single-threaded
 /// context — `apply_env_seed` mutates the process env, which must not race
-/// any other thread.
+/// any other thread. `parser_defaults` is the auto-exec'er's scanned
+/// winsize (already chrome-offset), the geometry ladder's second-to-last
+/// rung — this boot never probes terminals itself.
 fn prepare(
     log_format: LogFormat,
     config: Option<&Path>,
     env_files: &[PathBuf],
+    parser_defaults: (Option<u16>, Option<u16>),
 ) -> Result<Prepared, DaemonError> {
     let home = paths::home_dir();
 
@@ -61,8 +64,13 @@ fn prepare(
     let loaded = crate::config::load(&path).context(ConfigSnafu)?;
     let config_dir = loaded.dir.clone();
     let resolved = crate::config::normalize(loaded, &home).context(ConfigSnafu)?;
-    let server = crate::config::resolve_server(resolved.server.as_ref(), &config_dir, &home)
-        .context(ConfigSnafu)?;
+    let server = crate::config::resolve_server(
+        resolved.server.as_ref(),
+        &config_dir,
+        &home,
+        parser_defaults,
+    )
+    .context(ConfigSnafu)?;
 
     // The catalog rises with the daemon (§5: eager screens — subscriptions
     // and snapshots are valid from t=0, long before the first spawn).
@@ -71,8 +79,7 @@ fn prepare(
     tracing::info!(
         config = %path.display(),
         socket = %server.socket.display(),
-        rows = server.rows.get(),
-        cols = server.cols.get(),
+        screen = format!("{}×{}", server.rows.get(), server.cols.get()),
         scrollback = server.scrollback,
         processes = resolved.processes.len(),
         "daemon starting"
@@ -189,12 +196,16 @@ pub async fn serve(prepared: Prepared) -> Result<(), DaemonError> {
 
 /// The whole `necroproc daemon` role: sync prepare, runtime build, serve
 /// until ctrl-c or `POST /shutdown`. Blocks for the daemon's lifetime.
+/// `parser_defaults` — the `--default-parser-row/-col` flags, i.e. the
+/// auto-exec'er's scanned winsize minus the window chrome; the geometry
+/// ladder's default rung, never an override.
 pub fn run(
     log_format: LogFormat,
     config: Option<&Path>,
     env_files: &[PathBuf],
+    parser_defaults: (Option<u16>, Option<u16>),
 ) -> Result<(), DaemonError> {
-    let prepared = prepare(log_format, config, env_files)?;
+    let prepared = prepare(log_format, config, env_files, parser_defaults)?;
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()

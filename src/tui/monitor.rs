@@ -89,6 +89,15 @@ impl Monitor {
         tee: &RingTee,
     ) -> Result<Self, tui::Error> {
         let geometry: ScreenGeometry = client.get_json("/screen").await?;
+        // The receipt is worth a ring line: the window's whole story —
+        // parser geometry, replay fidelity, scrollback depth — rides on
+        // these numbers, and the operator should see them at open.
+        tracing::info!(
+            scrollback = geometry.scrollback,
+            "screen {}×{}",
+            geometry.rows,
+            geometry.cols
+        );
         let snapshot: ProcessesSnapshot = client.get_json("/processes").await?;
         let summaries = snapshot.processes;
         let chosen = pick_chosen(chosen_flag, &summaries)?;

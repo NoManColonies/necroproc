@@ -163,9 +163,13 @@ pub struct Ui {
 pub struct Server {
     /// Unix socket path the daemon binds (`~` expands). Defaults to `~/.necroproc/daemon.sock`.
     pub socket: Option<PathBuf>,
-    /// PTY rows for every process screen. Defaults to 24.
+    /// PTY rows for every process screen. Unconfigured, it falls to the
+    /// launcher's `--default-parser-row` (the auto-summon passes its own
+    /// terminal's height minus the window chrome) — or 24 with neither.
     pub rows: Option<u16>,
-    /// PTY columns for every process screen. Defaults to 80.
+    /// PTY columns for every process screen. Unconfigured, it falls to
+    /// the launcher's `--default-parser-col` (the auto-summon passes its
+    /// terminal's width) — or 80 with neither.
     pub cols: Option<u16>,
     /// Scrollback lines kept per process screen. Defaults to 1000.
     pub scrollback: Option<u32>,
