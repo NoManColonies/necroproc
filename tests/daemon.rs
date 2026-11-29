@@ -972,7 +972,7 @@ fn the_write_endpoints_refuse_with_the_frozen_statuses() {
     // Restart on a never-summoned slot → 409.
     let (head, body) = post_json(&socket, "/processes/api/restart", "");
     assert!(head.starts_with("HTTP/1.1 409"), "{head}");
-    assert!(body.contains("never been summoned"), "{body}");
+    assert!(body.contains("never been started"), "{body}");
 
     // Pin + unpin + unpin again → the second unpin is 409.
     post_json(&socket, "/pin", r#"{"names":["postgres"]}"#);
@@ -1392,7 +1392,10 @@ fn status_renders_the_forest_tree() {
     // choose; the unselected preset is invisible (the server owns the
     // catalog).
     assert!(stdout.contains("🕯️ redis · idle · unpinned"), "{stdout}");
-    assert!(stdout.contains("a pin would choose default"), "{stdout}");
+    assert!(
+        stdout.contains("pin would use preset \"default\""),
+        "{stdout}"
+    );
     assert!(!stdout.contains("debug"), "{stdout}");
 }
 
@@ -1433,7 +1436,7 @@ fn status_expands_a_pin_less_forest() {
     assert!(stdout.contains("2 processes — 2 not running"), "{stdout}");
     // The stray root, with its explicit unpinned word…
     assert!(
-        stdout.contains("api · idle · unpinned · a pin would choose production"),
+        stdout.contains("api · idle · unpinned · pin would use preset \"production\""),
         "{stdout}"
     );
     // …and the would-be closure nested beneath it as a real subtree —
@@ -1576,7 +1579,7 @@ fn status_summons_the_daemon_when_none_answers() {
     let output = run_cli(&dir, &["status"]);
     assert!(output.status.success(), "{:?}", output.status);
     let stdout = String::from_utf8_lossy(&output.stdout);
-    assert!(stdout.contains("The crypt lies empty"), "{stdout}");
+    assert!(stdout.contains("No processes configured"), "{stdout}");
 
     // The raised daemon is its own group leader; the CLI that summoned
     // it is long gone. Its published corpses tell the cleanup story:
@@ -1632,7 +1635,7 @@ fn the_client_finds_a_daemon_on_a_custom_socket() {
     let output = run_cli(&dir, &["status"]);
     assert!(output.status.success(), "{:?}", output.status);
     let stdout = String::from_utf8_lossy(&output.stdout);
-    assert!(stdout.contains("The crypt lies empty"), "{stdout}");
+    assert!(stdout.contains("No processes configured"), "{stdout}");
 
     // No rival daemon rose on the default socket: the client talked to
     // the one that was already listening.
@@ -1677,7 +1680,7 @@ fn the_env_socket_layer_moves_the_client_too() {
         .expect("run the CLI verb");
     assert!(output.status.success(), "{:?}", output.status);
     let stdout = String::from_utf8_lossy(&output.stdout);
-    assert!(stdout.contains("The crypt lies empty"), "{stdout}");
+    assert!(stdout.contains("No processes configured"), "{stdout}");
 
     assert!(
         !yaml_socket.exists(),
@@ -1733,7 +1736,7 @@ fn the_config_flag_pins_the_whole_story() {
     );
     assert!(output.status.success(), "{:?}", output.status);
     let stdout = String::from_utf8_lossy(&output.stdout);
-    assert!(stdout.contains("The crypt lies empty"), "{stdout}");
+    assert!(stdout.contains("No processes configured"), "{stdout}");
 
     // The flag beat the XDG search: the xdg socket never appeared, and
     // no summon ran on the home-anchored default either.
@@ -1814,10 +1817,7 @@ fn the_cli_pin_walks_the_closure() {
     assert!(output.status.success(), "{:?}", output.status);
     let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
     assert!(stdout.contains("📌 api pinned (production)"), "{stdout}");
-    assert!(
-        stdout.contains("⚓ 1 spirit bound in the circle"),
-        "{stdout}"
-    );
+    assert!(stdout.contains("⚓ 1 process pinned"), "{stdout}");
     wait_for_process(&socket, "postgres", |p| p["state"] == "alive");
     wait_for_process(&socket, "api", |p| p["state"] == "alive");
     let snapshot = processes(&socket);
@@ -1861,7 +1861,7 @@ fn the_cli_unpin_severs_pins_and_the_closure_cascades() {
     assert!(output.status.success(), "{:?}", output.status);
     let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
     assert!(stdout.contains("⛏ api unpinned"), "{stdout}");
-    assert!(stdout.contains("⚓ 1 pin severed"), "{stdout}");
+    assert!(stdout.contains("⚓ 1 pin released"), "{stdout}");
     wait_for_process(&socket, "api", |p| p["state"] == "banished");
     wait_for_process(&socket, "postgres", |p| p["state"] == "banished");
 
@@ -1901,12 +1901,12 @@ fn the_cli_restart_walks_again() {
     // fresh attempt's pid, which is the point of the assertion.
     let corpse_pid = summary(&processes(&socket), "doomed")["pid"].clone();
 
-    // The rite through the CLI: the flavor line names the fresh attempt.
+    // The restart through the CLI: the line names the fresh attempt.
     let output = run_cli(&dir, &["restart", "doomed"]);
     assert!(output.status.success(), "{:?}", output.status);
     let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
     assert!(
-        stdout.contains("⚡ doomed walks again (attempt 2)"),
+        stdout.contains("⚡ doomed restarted (attempt 2)"),
         "{stdout}"
     );
 
@@ -1927,10 +1927,7 @@ fn the_cli_restart_walks_again() {
     let output = run_cli(&dir, &["restart", "lonely"]);
     assert_eq!(output.status.code(), Some(1));
     let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(
-        stderr.contains("lonely has never been summoned"),
-        "{stderr}"
-    );
+    assert!(stderr.contains("lonely has never been started"), "{stderr}");
 }
 
 /// The goodbye end-to-end (phase 12.2): `necroproc shutdown` releases
@@ -1968,7 +1965,7 @@ fn shutdown_lays_the_whole_crypt_to_rest() {
     assert!(output.status.success(), "{:?}", output.status);
     let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
     assert!(
-        stdout.contains("⚰️ 1 pin severed — the necromancer returns to the crypt"),
+        stdout.contains("⚰️ 1 pin released — daemon shut down"),
         "{stdout}"
     );
 
@@ -2038,7 +2035,11 @@ fn a_follower_ends_when_the_daemon_shuts_down() {
     // forever on a body that never completed, so the client never saw
     // EOF).
     let status = wait_exit(&mut child, 10);
-    assert_eq!(status.code(), Some(1), "the dark is reported, not silent");
+    assert_eq!(
+        status.code(),
+        Some(1),
+        "the shutdown is reported, not silent"
+    );
     let mut stderr = Vec::new();
     child
         .stderr
@@ -2047,7 +2048,7 @@ fn a_follower_ends_when_the_daemon_shuts_down() {
         .read_to_end(&mut stderr)
         .expect("read the follower's stderr");
     let stderr = String::from_utf8_lossy(&stderr).into_owned();
-    assert!(stderr.contains("went dark"), "{stderr}");
+    assert!(stderr.contains("shut down"), "{stderr}");
 
     // The daemon-side half: the graceful exit COMPLETED despite the
     // attached stream — socket unlinked, process reaped.

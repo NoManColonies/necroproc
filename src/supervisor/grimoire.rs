@@ -780,7 +780,7 @@ impl Grimoire {
                 tracing::warn!(
                     name = %dependent_name,
                     lost = %lost,
-                    "lost its offerings — the dependency died"
+                    "crashed — the dependency died"
                 );
             }
         }
@@ -913,7 +913,7 @@ fn raise_attempt(
                 pump: raised.pump,
             });
             meta.state.send_replace(State::Alive);
-            tracing::info!(%name, pid = raised.pid, attempt, "the spirit rises");
+            tracing::info!(%name, pid = raised.pid, attempt, "{} started", name);
             Ok(attempt)
         }
         Err(err) => {
@@ -921,7 +921,7 @@ fn raise_attempt(
             // record — exactly what a revive needs; the caller keeps the
             // strong ref.
             meta.state.send_replace(State::Crashed(fail_reason));
-            tracing::warn!(%name, error = %err, "the summoning failed");
+            tracing::warn!(%name, error = %err, "spawn failed");
             Err(err)
         }
     }

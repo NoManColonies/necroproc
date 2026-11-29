@@ -60,7 +60,7 @@ pub enum ConfigError {
     },
 
     /// A process has neither launcher fields nor presets — nothing to raise.
-    #[snafu(display("process `{process}` has no `cmd` and no `presets` — nothing to raise"))]
+    #[snafu(display("process `{process}` has no `cmd` and no `presets` — nothing to start"))]
     NoSpawnInstruction {
         process: ProcessName,
         backtrace: snafu::Backtrace,

@@ -112,7 +112,11 @@ pub async fn pin(
     let count = reply.pinned.len();
     emit(
         &mut out,
-        format!("⚓ {count} spirit{} bound in the circle\n", plural(count)).as_bytes(),
+        format!(
+            "⚓ {count} process{} pinned\n",
+            if count == 1 { "" } else { "es" }
+        )
+        .as_bytes(),
     )
 }
 
@@ -134,7 +138,7 @@ pub async fn unpin(names: Vec<String>, config: Option<&Path>) -> Result<(), Erro
     let count = reply.unpinned.len();
     emit(
         &mut out,
-        format!("⚓ {count} pin{} severed\n", plural(count)).as_bytes(),
+        format!("⚓ {count} pin{} released\n", plural(count)).as_bytes(),
     )
 }
 
@@ -151,7 +155,7 @@ pub async fn restart(names: Vec<String>, config: Option<&Path>) -> Result<(), Er
         emit(
             &mut out,
             format!(
-                "⚡ {} walks again (attempt {})\n",
+                "⚡ {} restarted (attempt {})\n",
                 reply.name.as_str(),
                 reply.attempt
             )
@@ -169,9 +173,9 @@ pub async fn shutdown(config: Option<&Path>) -> Result<(), Error> {
     let client = connect(config).await?;
     let reply: ShutdownResponse = client.post_json("/shutdown", &()).await?;
     let line = match reply.unpinned {
-        0 => String::from("⚰️ the necromancer returns to the crypt\n"),
+        0 => String::from("⚰️ daemon shut down\n"),
         count => format!(
-            "⚰️ {count} pin{} severed — the necromancer returns to the crypt\n",
+            "⚰️ {count} pin{} released — daemon shut down\n",
             plural(count)
         ),
     };
@@ -239,7 +243,7 @@ pub async fn attach(name: String, config: Option<&Path>) -> Result<(), Error> {
         Some(Ok(())) => Ok(()),
         Some(Err(err)) => Err(err),
         None => {
-            eprintln!("🕳️ the vision fades — you turn from the glass");
+            eprintln!("🕳️ detached");
             Ok(())
         }
     }

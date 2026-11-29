@@ -19,7 +19,7 @@ pub enum DaemonError {
     /// The source is boxed: `ConfigError` is the fat enum of the codebase
     /// and nesting it kept every `Result<_, DaemonError>` over clippy's
     /// large-err threshold.
-    #[snafu(display("the grimoire could not be loaded: {source}"))]
+    #[snafu(display("could not load the config: {source}"))]
     Config {
         #[snafu(source(from(ConfigError, Box::new)))]
         source: Box<ConfigError>,
@@ -47,7 +47,7 @@ pub enum DaemonError {
     /// The socket path answers connections — another daemon is already
     /// serving there.
     #[snafu(display(
-        "a daemon is already listening on {} — lay it to rest first (`necroproc shutdown`)",
+        "a daemon is already listening on {} — shut it down first (`necroproc shutdown`)",
         path.display()
     ))]
     AlreadyRunning {

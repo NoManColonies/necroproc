@@ -64,9 +64,9 @@ pub enum ForestError {
         backtrace: snafu::Backtrace,
     },
 
-    /// Restart on a slot that was never summoned (no handle — nothing to
+    /// Restart on a slot that was never started (no handle — nothing to
     /// restart); pin first.
-    #[snafu(display("{name} has never been summoned — pin it first"))]
+    #[snafu(display("{name} has never been started — pin it first"))]
     NotSummoned {
         name: ProcessName,
         backtrace: snafu::Backtrace,

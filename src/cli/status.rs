@@ -18,9 +18,9 @@
 //!   or — defensively — a cycle validation would never allow) renders as
 //!   a `↪` reference: one instantiation per name, never duplicated;
 //! - unpinned strays stand as full roots too — their `depends_on`
-//!   closure (what a pin WOULD raise) nests beneath them — with the
-//!   explicit `unpinned` word and what a pin would choose (their
-//!   `default_pin_preset`). A stray that another stray's closure already
+//!   closure (what a pin WOULD start) nests beneath them — with the
+//!   explicit `unpinned` word and the chosen-preset tail (`pin would use
+//!   preset "…"`). A stray that another stray's closure already
 //!   drew nests there instead of re-rooting; `status` itself stays
 //!   exit-0 whatever the digest says.
 
@@ -36,13 +36,13 @@ use crate::wire::ProcessesSnapshot;
 /// Snapshot index for the tree walk.
 type Index<'a> = HashMap<&'a ProcessName, &'a ProcessSummary>;
 
-/// Render the snapshot as the forest tree (§12 flavor). Ends with a
-/// newline; never panics on shapes validation would reject (unknown or
-/// cyclic deps degrade to `↪` references).
+/// Render the snapshot as the forest tree (plain language, 13.2). Ends
+/// with a newline; never panics on shapes validation would reject
+/// (unknown or cyclic deps degrade to `↪` references).
 pub fn render(snapshot: &ProcessesSnapshot) -> String {
     let processes = &snapshot.processes;
     if processes.is_empty() {
-        return String::from("The crypt lies empty — no spirits inscribed.\n");
+        return String::from("No processes configured.\n");
     }
     let count = processes.len();
     let mut out = format!(
@@ -89,8 +89,9 @@ pub fn render(snapshot: &ProcessesSnapshot) -> String {
             continue;
         }
         out.push_str(&describe(process));
-        out.push_str(" · unpinned · a pin would choose ");
+        out.push_str(" · unpinned · pin would use preset \"");
         out.push_str(process.default_pin_preset.as_str());
+        out.push('"');
         out.push('\n');
         draw_deps(
             &mut out,
@@ -170,7 +171,7 @@ fn draw_deps<'a>(
                 };
                 out.push_str(&format!("↪ {} ({why})\n", dep.as_str()));
             }
-            None => out.push_str(&format!("↪ {} (not in the grimoire?)\n", dep.as_str())),
+            None => out.push_str(&format!("↪ {} (unknown process)\n", dep.as_str())),
         }
     }
 }
@@ -223,18 +224,18 @@ fn state_text(state: State) -> String {
         State::Rising => String::from("rising"),
         State::Alive => String::from("alive"),
         State::Crashed(reason) => format!("crashed — {}", crash_text(reason)),
-        State::Banished => String::from("banished"),
-        State::Dying => String::from("laying to rest"),
+        State::Banished => String::from("stopped"),
+        State::Dying => String::from("stopping"),
     }
 }
 
 fn crash_text(reason: CrashReason) -> String {
     match reason {
-        CrashReason::LostDependency => String::from("lost its anchor — a dependency died"),
-        CrashReason::RestartFailed => String::from("its revival failed"),
-        CrashReason::SpawnFailed => String::from("the summoning failed"),
-        CrashReason::Exited(Some(code)) => format!("departed on its own (exit {code})"),
-        CrashReason::Exited(None) => String::from("departed on its own (slain by a signal)"),
+        CrashReason::LostDependency => String::from("dependency died"),
+        CrashReason::RestartFailed => String::from("restart failed"),
+        CrashReason::SpawnFailed => String::from("spawn failed"),
+        CrashReason::Exited(Some(code)) => format!("exited (code {code})"),
+        CrashReason::Exited(None) => String::from("killed by signal"),
     }
 }
 
@@ -315,7 +316,7 @@ mod tests {
              \n\
              📌 🪦 api · alive · pid 4211 · up 5m · attempt #3 · production\n\
              └─ 🪦 postgres · alive · pid 99 · up 4m\n\
-             🕯️ redis · idle · unpinned · a pin would choose default\n"
+             🕯️ redis · idle · unpinned · pin would use preset \"default\"\n"
         );
     }
 
@@ -399,9 +400,9 @@ mod tests {
             tree,
             "3 processes — 2 down · 1 not running\n\
              \n\
-             💀 ghost · crashed — departed on its own (exit 7) · attempt #2 · unpinned · a pin would choose default\n\
-             💀 anchor · crashed — lost its anchor — a dependency died · unpinned · a pin would choose default\n\
-             ⚰️ resting · banished · unpinned · a pin would choose default\n"
+             💀 ghost · crashed — exited (code 7) · attempt #2 · unpinned · pin would use preset \"default\"\n\
+             💀 anchor · crashed — dependency died · unpinned · pin would use preset \"default\"\n\
+             ⚰️ resting · stopped · unpinned · pin would use preset \"default\"\n"
         );
     }
 
@@ -418,7 +419,7 @@ mod tests {
             tree,
             "2 processes — 1 healthy · 1 not running\n\
              \n\
-             🪦 api · alive · unpinned · a pin would choose default\n\
+             🪦 api · alive · unpinned · pin would use preset \"default\"\n\
              └─ 🕯️ postgres · idle\n"
         );
     }
@@ -439,7 +440,7 @@ mod tests {
              \n\
              📌 🪦 web · alive\n\
              └─ 🪦 cache · alive\n\
-             🪦 api · alive · unpinned · a pin would choose default\n\
+             🪦 api · alive · unpinned · pin would use preset \"default\"\n\
              └─ ↪ cache (already drawn)\n"
         );
     }
@@ -460,7 +461,7 @@ mod tests {
             tree,
             "3 processes — 1 healthy · 2 not running\n\
              \n\
-             🪦 api · alive · unpinned · a pin would choose default\n\
+             🪦 api · alive · unpinned · pin would use preset \"default\"\n\
              ├─ 🕯️ postgres · idle\n\
              │  └─ 🕯️ redis · idle\n\
              └─ ↪ redis (already drawn)\n"
@@ -482,10 +483,10 @@ mod tests {
             tree,
             "4 processes — 1 healthy · 1 down · 1 not running · 1 in transit\n\
              \n\
-             🪦 up · alive · unpinned · a pin would choose default\n\
-             💀 ghost · crashed — departed on its own (exit 7) · unpinned · a pin would choose default\n\
-             ⚰️ resting · banished · unpinned · a pin would choose default\n\
-             🧙 pending · summoning · unpinned · a pin would choose default\n"
+             🪦 up · alive · unpinned · pin would use preset \"default\"\n\
+             💀 ghost · crashed — exited (code 7) · unpinned · pin would use preset \"default\"\n\
+             ⚰️ resting · stopped · unpinned · pin would use preset \"default\"\n\
+             🧙 pending · summoning · unpinned · pin would use preset \"default\"\n"
         );
     }
 
@@ -496,14 +497,14 @@ mod tests {
             tree,
             "1 process — 1 healthy\n\
              \n\
-             🪦 lone · alive · unpinned · a pin would choose default\n"
+             🪦 lone · alive · unpinned · pin would use preset \"default\"\n"
         );
     }
 
     #[test]
     fn the_empty_grimoire_is_one_line() {
         let tree = render(&snapshot(Vec::new()));
-        assert_eq!(tree, "The crypt lies empty — no spirits inscribed.\n");
+        assert_eq!(tree, "No processes configured.\n");
     }
 
     #[test]
@@ -513,7 +514,7 @@ mod tests {
         lone.depends_on = vec![ProcessName::new("phantom")];
 
         let tree = render(&snapshot(vec![lone]));
-        assert!(tree.contains("↪ phantom (not in the grimoire?)"), "{tree}");
+        assert!(tree.contains("↪ phantom (unknown process)"), "{tree}");
     }
 
     #[test]

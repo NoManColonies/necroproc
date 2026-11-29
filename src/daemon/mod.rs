@@ -75,7 +75,7 @@ fn prepare(
         cols = server.cols.get(),
         scrollback = server.scrollback,
         processes = resolved.processes.len(),
-        "the necromancer rises"
+        "daemon starting"
     );
     Ok(Prepared {
         server,
@@ -156,7 +156,7 @@ pub async fn serve(prepared: Prepared) -> Result<(), DaemonError> {
     // /sse/events, and a crash heralds LostDependency to direct
     // dependents (§8). Processes rise when the first `POST /pin` arrives.
     prepared.grimoire.relay_state_changes();
-    tracing::info!(socket = %socket.display(), "the circle opens — listening");
+    tracing::info!("listening on {}", socket.display());
 
     let (farewell, going_down) = watch::channel(false);
     let state = server::ApiState::new(prepared.grimoire.clone(), farewell.clone(), going_down);
@@ -183,7 +183,7 @@ pub async fn serve(prepared: Prepared) -> Result<(), DaemonError> {
     outcome.context(SocketBindSnafu {
         path: socket.clone(),
     })?;
-    tracing::info!("the necromancer returns to the crypt");
+    tracing::info!("shutting down");
     Ok(())
 }
 

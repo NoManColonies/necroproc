@@ -18,7 +18,7 @@ use necroproc::util::logging::LogFormat;
 #[global_allocator]
 static GLOBAL: tikv_jemallocator::Jemalloc = tikv_jemallocator::Jemalloc;
 
-/// Raise, pin, and banish processes — one grimoire, one socket.
+/// Spawn, pin, and stop processes — one config, one socket.
 #[derive(Debug, Parser)]
 #[command(name = "necroproc", version, about)]
 struct Cli {
@@ -28,8 +28,8 @@ struct Cli {
 
 #[derive(Debug, Subcommand)]
 enum Command {
-    /// Pin processes into the circle: select presets (two-phase: selection
-    /// first, then gated topological raising)
+    /// Pin processes: select their presets (two-phase: selection first,
+    /// then a gated topological start of the dependency closure)
     Pin {
         /// Process names to pin
         #[arg(value_name = "NAME")]
@@ -49,9 +49,9 @@ enum Command {
         #[command(flatten)]
         client: ClientArgs,
     },
-    /// Restart a process in place: kill, then raise again with a fresh attempt
+    /// Restart a process in place: kill, then start again with a fresh attempt
     Restart {
-        /// Process names to revive
+        /// Process names to restart
         #[arg(value_name = "NAME")]
         names: Vec<String>,
         #[command(flatten)]
@@ -91,13 +91,14 @@ enum Command {
     },
     /// Emit the config JSON Schema (for the YAML LSP mapping)
     Schema,
-    /// Politely lay the daemon itself to rest
+    /// Shut the daemon down: release every pin, let the children exit,
+    /// then exit
     Shutdown {
         #[command(flatten)]
         client: ClientArgs,
     },
     /// Run the daemon in the foreground (debugging mode: tracing to the terminal;
-    /// auto-summon re-execs this same subcommand detached)
+    /// a client's auto-start re-execs this same subcommand detached)
     Daemon {
         /// tracing output format
         #[arg(long, value_enum, default_value_t = LogFormatArg::Pretty)]
@@ -110,7 +111,7 @@ enum Command {
         #[arg(long, value_name = "PATH")]
         env_file: Vec<PathBuf>,
     },
-    /// Summon the TUI scrying glass
+    /// Run the terminal UI
     Tui {
         #[command(flatten)]
         client: ClientArgs,
@@ -171,11 +172,11 @@ fn main() -> ExitCode {
         }
         Command::Schema => match necroproc::config::write_schema() {
             Ok(path) => {
-                println!("📜 schema inscribed at {}", path.display());
+                println!("📜 schema written to {}", path.display());
                 ExitCode::SUCCESS
             }
             Err(err) => {
-                eprintln!("💀 could not inscribe the schema: {err}");
+                eprintln!("💀 could not write the schema: {err}");
                 ExitCode::FAILURE
             }
         },
@@ -200,9 +201,9 @@ fn main() -> ExitCode {
     }
 }
 
-/// A command whose phase has not landed yet: name the crypt, fail cleanly.
+/// A command whose phase has not landed yet: name it, fail cleanly.
 fn stub(role: &str, phases: &str) -> ExitCode {
-    eprintln!("💀 {role} is still sealed in the crypt — arrives in phase {phases}.");
+    eprintln!("💀 {role} is not implemented yet (planned for phase {phases})");
     ExitCode::FAILURE
 }
 

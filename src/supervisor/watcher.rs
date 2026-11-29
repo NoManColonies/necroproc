@@ -120,7 +120,7 @@ pub fn run(
                 // fresh attempt right after the reply (§8 manual-restart
                 // semantics; the handle identity is preserved).
                 teardown(&meta, &mut child, &mut pump, Teardown::Signals);
-                tracing::info!(%name, "the old attempt retires — the same shell will rise again");
+                tracing::info!(%name, "old attempt exited — restarting");
                 let _ = reply.send(());
             }
             WatchEvent::Kill { deps } => {
@@ -169,7 +169,7 @@ fn detect_death(
     if dying {
         tracing::debug!(%name, "self-exit observed while dying — the kill owns the ending");
     } else {
-        tracing::warn!(%name, reason = ?reason, "the spirit fled on its own");
+        tracing::warn!(%name, reason = ?reason, "child exited on its own");
     }
 }
 
