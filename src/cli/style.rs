@@ -1,8 +1,8 @@
 //! The styled chrome (13.4): semantic roles → [`anstyle::Style`], one
 //! table consulted by the status tree, the control verbs' per-name
-//! lines, and the error prefix. Roles, not surfaces — "alive green"
-//! names a meaning, and the renderer asks for a role rather than a
-//! color, so a re-theme is one table edit.
+//! lines, and the stderr error line. Roles, not surfaces — "alive
+//! green" names a meaning, and the renderer asks for a role rather
+//! than a color, so a re-theme is one table edit.
 //!
 //! Two tables ship. [`Styles::STYLED`] rides the binary: its output is
 //! written through an `anstream::AutoStream`, which adapts to the
@@ -20,6 +20,8 @@
 //! level badges). Explicit `--color <auto|always|never>` stays parked
 //! in §17 — the conventions above are exactly the behavior that flag
 //! would override.
+
+use std::fmt;
 
 use anstyle::AnsiColor;
 use anstyle::Color;
@@ -43,7 +45,8 @@ use crate::entity::State;
 /// - `tree` — the tree glyphs (`└─ ├─ │ ↪`) and the annotations
 ///   (`(pinned root)`, `(already drawn)`, `(unknown process)`, a
 ///   stray's hypothetical tail): dim;
-/// - `error` — the stderr error prefix: red + bold;
+/// - `error` — the stderr error line, glyph + message in one span:
+///   red + bold;
 /// - `header_count` — the header's process count: bold;
 /// - `pin` — the pin marker (thumbtack, on tree roots and the
 ///   pin/unpin lines): blue;
@@ -175,15 +178,21 @@ impl Styles {
         }
     }
 
-    /// The styled error prefix for a stderr line: the theme's error
-    /// glyph — red+bold, its own trailing spacing riding inside the
-    /// span (the glyph string carries it). The message after it stays
-    /// plain — the prefix marks, the words speak. (Written through
-    /// `anstream::eprintln!`, which strips the codes when stderr isn't
-    /// a canvas.)
-    pub fn error_prefix(self, glyphs: &Glyphs) -> String {
+    /// The styled error line for stderr: the theme's error glyph — with
+    /// its trailing spacing riding inside the span — and the message,
+    /// in ONE span of the error role (red+bold): the color runs through
+    /// the whole diagnostic, icon to last word (13.4 amended on review
+    /// — a plain message after a red icon read as two severities). One
+    /// span also keeps the glyph's cell overflow inside the alarm's
+    /// attributes. (Written through `anstream::eprintln!`, which
+    /// strips the codes when stderr isn't a canvas.)
+    pub fn error_line(self, glyphs: &Glyphs, message: impl fmt::Display) -> String {
         let mut out = String::new();
-        styled(&mut out, self.error, glyphs.error());
+        styled(
+            &mut out,
+            self.error,
+            &format!("{}{message}", glyphs.error()),
+        );
         out
     }
 
@@ -309,15 +318,19 @@ mod tests {
         assert_eq!(out, "alive");
     }
 
-    /// The error prefix is the glyph plus its trailing blank when
-    /// plain — today's exact bytes — and codes around both when styled
-    /// (the span covers the blank the glyph can overflow into).
+    /// The error line is glyph + trailing blank + message in ONE role:
+    /// plain bytes are today's exact diagnostic ("x " then the words),
+    /// styled bytes wrap the whole line in red+bold — the color runs
+    /// through the message, not just the icon.
     #[test]
-    fn the_error_prefix_carries_the_glyph_in_its_role() {
-        assert_eq!(Styles::PLAIN.error_prefix(&Glyphs::ASCII), "x ");
+    fn the_error_line_carries_the_message_in_its_role() {
         assert_eq!(
-            Styles::STYLED.error_prefix(&Glyphs::ASCII),
-            "\u{1b}[1m\u{1b}[31mx \u{1b}[0m"
+            Styles::PLAIN.error_line(&Glyphs::ASCII, "no such process: ghost"),
+            "x no such process: ghost"
+        );
+        assert_eq!(
+            Styles::STYLED.error_line(&Glyphs::ASCII, "no such process: ghost"),
+            "\u{1b}[1m\u{1b}[31mx no such process: ghost\u{1b}[0m"
         );
     }
 

@@ -210,12 +210,15 @@ fn main() -> ExitCode {
                     ExitCode::SUCCESS
                 }
                 Err(err) => {
-                    // The styled prefix carries its own trailing space
-                    // (an icon's span must cover the blank it can
-                    // overflow into), so the format adds none.
+                    // The error line is one span: glyph, spacing and
+                    // message all ride the error role (the blank
+                    // coverage for a Nerd glyph's cell overflow comes
+                    // free), and anstream strips it when stderr isn't
+                    // a canvas.
                     anstream::eprintln!(
-                        "{}could not write the schema: {err}",
-                        Styles::STYLED.error_prefix(glyphs)
+                        "{}",
+                        Styles::STYLED
+                            .error_line(glyphs, format_args!("could not write the schema: {err}"))
                     );
                     ExitCode::FAILURE
                 }
@@ -255,8 +258,11 @@ fn main() -> ExitCode {
 /// A command whose phase has not landed yet: name it, fail cleanly.
 fn stub(glyphs: &'static Glyphs, role: &str, phases: &str) -> ExitCode {
     anstream::eprintln!(
-        "{}{role} is not implemented yet (planned for phase {phases})",
-        Styles::STYLED.error_prefix(glyphs)
+        "{}",
+        Styles::STYLED.error_line(
+            glyphs,
+            format_args!("{role} is not implemented yet (planned for phase {phases})")
+        )
     );
     ExitCode::FAILURE
 }
@@ -279,11 +285,11 @@ fn client_verb(
     match runtime.block_on(future) {
         Ok(()) => ExitCode::SUCCESS,
         Err(err) => {
-            // The error prefix is chrome: red+bold on a canvas, codes
-            // stripped when stderr is a pipe or file (anstream). The
-            // styled prefix carries its own trailing space — an icon's
-            // span must cover the blank it can overflow into.
-            anstream::eprintln!("{}{err}", Styles::STYLED.error_prefix(glyphs));
+            // The error line is chrome: glyph + message in one red+bold
+            // span on a canvas, codes stripped when stderr is a pipe or
+            // file (anstream). The theme resolved ONCE in the dispatch
+            // arm rides both the verb's chrome and this line.
+            anstream::eprintln!("{}", Styles::STYLED.error_line(glyphs, &err));
             ExitCode::FAILURE
         }
     }

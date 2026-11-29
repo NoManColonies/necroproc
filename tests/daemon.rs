@@ -1519,8 +1519,8 @@ fn glyphs_layer_flag_over_env_over_config() {
 /// (13.4): a piped run gets NO codes — `anstream::AutoStream` adapts
 /// (NO_COLOR / CLICOLOR / TERM / TTY all fold into the same decision),
 /// which is exactly what every piped grep in this file relies on —
-/// while `CLICOLOR_FORCE=1` keeps the codes, on the status tree and the
-/// stderr error prefix alike.
+/// while `CLICOLOR_FORCE=1` keeps the codes, on the status tree and
+/// the stderr error lines alike.
 #[test]
 fn styled_chrome_follows_the_term_conventions() {
     let dir = std::env::temp_dir().join(format!("necroproc-e2e-style-{}", std::process::id()));
@@ -1564,14 +1564,20 @@ fn styled_chrome_follows_the_term_conventions() {
     assert!(stdout.contains('\u{1b}'), "{stdout}");
     assert!(stdout.contains("postgres"), "{stdout}");
 
-    // The error prefix obeys the same conventions on stderr: plain by
-    // default, codes under force. `tail` of a never-started name fails
-    // against the live daemon without summoning anything new.
+    // The error line obeys the same conventions on stderr: plain by
+    // default, codes under force — and under force the color runs
+    // through the WHOLE diagnostic (glyph, spacing, message: one
+    // red+bold span), not just the icon. `tail` of a never-started
+    // name fails against the live daemon without summoning anything
+    // new.
     let output = run_cli(&dir, &["tail", "ghost", "--config", config_arg]);
     assert!(!output.status.success(), "{:?}", output.status);
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(!stderr.contains('\u{1b}'), "{stderr}");
-    assert!(!stderr.is_empty(), "the error line prints");
+    assert!(
+        stderr.contains("x the daemon refused /sse/output/ghost (404): no such process: ghost"),
+        "the plain line keeps today's exact bytes: {stderr}"
+    );
     let output = spawn_cli(
         &dir,
         &["tail", "ghost", "--config", config_arg],
@@ -1582,6 +1588,11 @@ fn styled_chrome_follows_the_term_conventions() {
     assert!(!output.status.success(), "{:?}", output.status);
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(stderr.contains('\u{1b}'), "{stderr}");
+    assert!(
+        stderr
+            .contains("\u{1b}[1m\u{1b}[31mx the daemon refused /sse/output/ghost (404): no such process: ghost\u{1b}[0m"),
+        "the whole diagnostic — wrapped chain included — rides inside the alarm's span: {stderr}"
+    );
 }
 
 #[test]
