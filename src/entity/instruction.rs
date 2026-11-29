@@ -98,6 +98,22 @@ pub enum CrashReason {
     Exited(Option<i32>),
 }
 
+impl CrashReason {
+    /// The crash's words — the SHARED vocabulary (§16's one-vocabulary
+    /// law): the status tree and the monitor strip have always spoken
+    /// these, and 21.1's §4 death banner joins them, so a corpse says
+    /// the same thing on every surface. Never a fourth dialect.
+    pub fn as_text(&self) -> String {
+        match self {
+            Self::LostDependency => String::from("dependency died"),
+            Self::RestartFailed => String::from("restart failed"),
+            Self::SpawnFailed => String::from("spawn failed"),
+            Self::Exited(Some(code)) => format!("exited (code {code})"),
+            Self::Exited(None) => String::from("killed by signal"),
+        }
+    }
+}
+
 /// The RAW env layers an instruction carries (§7) — file paths stay
 /// unresolved-on-purpose so every spawn attempt re-reads them fresh (§10);
 /// [`crate::config::env::resolve_env`] merges them at spawn time.

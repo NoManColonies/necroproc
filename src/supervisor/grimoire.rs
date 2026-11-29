@@ -1201,6 +1201,25 @@ processes:
         // only once the watcher's reap removed the zombie (macOS has no
         // /proc to probe).
         wait_for(|| !crate::util::signal::pid_alive(pid));
+
+        // 21.1: the kill owned the ending, and the death banner speaks it
+        // BELOW the attempt's raise banner — one continuous history.
+        wait_for(|| {
+            let text = grimoire
+                .metadata(&name)
+                .expect("cataloged")
+                .screen
+                .lock()
+                .screen()
+                .contents();
+            match (
+                text.find("spawn #1 (spawn)"),
+                text.find("stopped #1 (unpin)"),
+            ) {
+                (Some(raise), Some(stopped)) => raise < stopped,
+                _ => false,
+            }
+        });
     }
 
     #[tokio::test]
@@ -1665,6 +1684,25 @@ processes:
                 .contents()
                 .contains("(manual-restart)")
         });
+        // 21.1's retire ruling: the raise banner IS the boundary — the
+        // retire writes NO death banner, so the two attempts' banners are
+        // the only daemon lines in the history.
+        let text = grimoire
+            .metadata(&ProcessName::new("api"))
+            .expect("cataloged")
+            .screen
+            .lock()
+            .screen()
+            .contents();
+        assert!(
+            !text.contains("stopped #") && !text.contains("crashed #"),
+            "the retire writes no death banner: {text:?}"
+        );
+        assert_eq!(
+            text.matches("· necroproc ·").count(),
+            2,
+            "two attempts, two raise banners, nothing between: {text:?}"
+        );
     }
 
     #[tokio::test]
@@ -1682,6 +1720,17 @@ processes:
         let pid = pid_of(&grimoire, "doomed");
         crate::util::signal::signal_group(pid, libc::SIGKILL);
         wait_for(|| matches!(state_of(&grimoire, "doomed"), State::Crashed(_)));
+        // 21.1: the death poll speaks the ending.
+        wait_for(|| {
+            grimoire
+                .metadata(&name)
+                .expect("cataloged")
+                .screen
+                .lock()
+                .screen()
+                .contents()
+                .contains("crashed #1 (killed by signal)")
+        });
 
         let attempt = grimoire.restart(&name, GATE).await.expect("the revive");
         assert_eq!(attempt, 2);
@@ -1697,6 +1746,27 @@ processes:
                 .contents()
                 .contains("(revive)")
         });
+        // One continuous history, daemon-spoken at both edges of attempt
+        // #1 and the raise edge of #2 — in that order, nothing wiped.
+        let text = grimoire
+            .metadata(&name)
+            .expect("cataloged")
+            .screen
+            .lock()
+            .screen()
+            .contents();
+        let ordered = |needle: &str| text.find(needle);
+        match (
+            ordered("spawn #1 (spawn)"),
+            ordered("crashed #1 (killed by signal)"),
+            ordered("(revive)"),
+        ) {
+            (Some(a), Some(b), Some(c)) => assert!(
+                a < b && b < c,
+                "raise, death, revive — in history order: {text:?}"
+            ),
+            (a, b, c) => panic!("a daemon line is missing: {a:?} {b:?} {c:?} — {text:?}"),
+        }
     }
 
     #[tokio::test]

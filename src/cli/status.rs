@@ -32,7 +32,6 @@ use std::collections::HashSet;
 use crate::cli::glyphs::Glyphs;
 use crate::cli::style::Styles;
 use crate::cli::style::styled;
-use crate::entity::CrashReason;
 use crate::entity::ProcessName;
 use crate::entity::State;
 use crate::wire::ProcessSummary;
@@ -274,26 +273,18 @@ fn describe(out: &mut String, process: &ProcessSummary, glyphs: &Glyphs, styles:
 
 /// The state's words; a crash names its cause (§7's `CrashReason`).
 /// Shared vocabulary — the monitor's live-state strip (phase 16) speaks
-/// the same words as the status tree, never its own dialect.
+/// the same words as the status tree, never its own dialect. The crash's
+/// words themselves live ON [`crate::entity::CrashReason`] (`as_text`)
+/// so the §4 death banner (21.1) speaks them too.
 pub(crate) fn state_text(state: State) -> String {
     match state {
         State::Idle => String::from("idle"),
         State::Summoning => String::from("summoning"),
         State::Rising => String::from("rising"),
         State::Alive => String::from("alive"),
-        State::Crashed(reason) => format!("crashed — {}", crash_text(reason)),
+        State::Crashed(reason) => format!("crashed — {}", reason.as_text()),
         State::Banished => String::from("stopped"),
         State::Dying => String::from("stopping"),
-    }
-}
-
-fn crash_text(reason: CrashReason) -> String {
-    match reason {
-        CrashReason::LostDependency => String::from("dependency died"),
-        CrashReason::RestartFailed => String::from("restart failed"),
-        CrashReason::SpawnFailed => String::from("spawn failed"),
-        CrashReason::Exited(Some(code)) => format!("exited (code {code})"),
-        CrashReason::Exited(None) => String::from("killed by signal"),
     }
 }
 

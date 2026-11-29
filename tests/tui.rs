@@ -1661,6 +1661,21 @@ fn the_picker_pins_the_chosen_preset_and_the_keys_pin_and_unpin() {
     // latch lets it die — the strip speaks the banishment.
     writer.write_all(b"u").expect("type u into the window");
     wait_until(&captured, &["choir · stopped"]);
+    // 21.1: the kill owned the ending, and its banner lands in the pane
+    // below the hum attempt's own stream — the daemon speaks the death
+    // edge even for the banishment.
+    wait_until(&captured, &["stopped #1 (unpin)"]);
+    let stopped = screen_text(&captured);
+    match (
+        stopped.find("hum-begin"),
+        stopped.find("stopped #1 (unpin)"),
+    ) {
+        (Some(out), Some(banner)) => assert!(
+            out < banner,
+            "the death banner lands below the child's stream: {stopped:?}"
+        ),
+        _ => panic!("the pane lost its story: {stopped:?}"),
+    }
 
     // `S` pins again — no modal, the default-pin preset (first in the
     // list, `chant`): a fresh summon speaks chant's opening line.
@@ -1858,9 +1873,12 @@ fn the_r_key_revives_a_crashed_process() {
         .output()
         .expect("signal the child");
     wait_until(&captured, &["api · crashed"]);
+    // 21.1: the death poll speaks the ending into the same pane — the
+    // state event lands a beat before the banner (state first, then the
+    // pump drains and the banner feeds), so the banner waits its own gate.
+    wait_until(&captured, &["crashed #1 (killed by signal)"]);
 
-    // `r` on the corpse: the §8 revive — same handle, fresh attempt,
-    // and the corpse's screen retired before the new banner lands.
+    // `r` on the corpse: the §8 revive — same handle, fresh attempt.
     let mut writer = master.take_writer().expect("take the pty writer");
     writer.write_all(b"r").expect("type r into the window");
     wait_until(
@@ -1869,6 +1887,7 @@ fn the_r_key_revives_a_crashed_process() {
             "api · alive",
             "attempt #2",
             "spawn #2 (revive)",
+            "crashed #1 (killed by signal)",
             "api-ready",
         ],
     );
@@ -1882,6 +1901,19 @@ fn the_r_key_revives_a_crashed_process() {
         2,
         "corpse and revival speak in one history: {revived:?}"
     );
+    // The daemon speaks BOTH edges of attempt #1 and the raise edge of
+    // #2 — one continuous history, in that order.
+    match (
+        revived.find("spawn #1 (spawn)"),
+        revived.find("crashed #1 (killed by signal)"),
+        revived.find("spawn #2 (revive)"),
+    ) {
+        (Some(a), Some(b), Some(c)) => assert!(
+            a < b && b < c,
+            "raise, death, revive — the daemon speaks both edges, in order: {revived:?}"
+        ),
+        _ => panic!("the pane lost a daemon line: {revived:?}"),
+    }
 
     writer.write_all(b"q").expect("type q into the window");
     wait_for_exit(&mut child, &captured);

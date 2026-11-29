@@ -23,6 +23,15 @@
 //! `Cleanup`). Phase 10's restart verb adds its attempt-scoped teardown —
 //! "kill the old attempt, then `Adopt` on the SAME watcher" — which must
 //! NOT route through the banishing [`WatchEvent::Kill`].
+//!
+//! Phase 21.1: the daemon also SPEAKS each ending it witnesses — the §4
+//! death banner (`crashed #N (detail)` / `stopped #N (unpin)`) lands
+//! AFTER the pump drains, so it sits below the last child byte in the
+//! continuous history. Exactly one banner per death: `detect_death`
+//! speaks the self-exits (only when the state lands `Crashed` — under
+//! `Dying` the kill owns the ending), the `Kill` arm speaks the
+//! kill-owned endings, and `Retire`/`Cleanup` stay silent (the fresh
+//! raise banner / the death poll's own banner already spoke).
 
 use std::sync::Arc;
 use std::sync::mpsc::Receiver;
@@ -41,6 +50,8 @@ use crate::entity::ProcessName;
 use crate::entity::State;
 use crate::entity::WatchEvent;
 use crate::supervisor::grimoire::Grimoire;
+use crate::supervisor::spawn::DeathReason;
+use crate::supervisor::spawn::write_death_banner;
 use crate::util::signal::signal_group;
 use crate::wire::LifecycleEvent;
 
@@ -90,7 +101,7 @@ pub fn run(
             match kill_rx.recv_timeout(POLL) {
                 Ok(event) => event,
                 Err(RecvTimeoutError::Timeout) => {
-                    detect_death(&name, &meta, &mut child);
+                    detect_death(&name, &meta, &mut child, &mut pump);
                     continue;
                 }
                 Err(RecvTimeoutError::Disconnected) => return,
@@ -118,18 +129,34 @@ pub fn run(
                 // pump joins — but the watcher STAYS: no banish, no
                 // selection clear, no deps release. The grimoire adopts a
                 // fresh attempt right after the reply (§8 manual-restart
-                // semantics; the handle identity is preserved).
+                // semantics; the handle identity is preserved). No death
+                // banner (21.1): the fresh attempt's raise banner IS the
+                // boundary — two daemon lines back-to-back is noise.
                 teardown(&meta, &mut child, &mut pump, Teardown::Signals);
                 tracing::info!(%name, "old attempt exited — restarting");
                 let _ = reply.send(());
             }
             WatchEvent::Kill { deps } => {
                 teardown(&meta, &mut child, &mut pump, Teardown::Signals);
+                // 21.1: the kill owns the ending, so its banner speaks
+                // even when the child self-exited mid-kill (the poll
+                // reaped under `Dying` and wrote nothing). The teardown's
+                // pump join guarantees the banner lands after the last
+                // child byte. One token for the whole §8 unpin family —
+                // the last holder's drop and the prune cascade's released
+                // deps arrive here identically.
+                write_death_banner(
+                    &meta,
+                    meta.attempts.load(std::sync::atomic::Ordering::Relaxed),
+                    DeathReason::Unpin,
+                );
                 banish(&name, &meta, &deps, &grimoire);
                 return;
             }
             WatchEvent::Cleanup { deps } => {
                 // Already dead (reaped by the death poll): no signal phase.
+                // No death banner (21.1): the poll's `crashed #N` banner
+                // already spoke this ending — exactly one banner per death.
                 teardown(&meta, &mut child, &mut pump, Teardown::Quiet);
                 banish(&name, &meta, &deps, &grimoire);
                 return;
@@ -141,11 +168,17 @@ pub fn run(
 /// The watcher's own death detection: reap an exited child and mark the
 /// wreckage. `Dying` must never be overwritten back to `Crashed` — a kill
 /// is in flight and owns the ending (the counterpart of Drop's atomic
-/// claim, §6).
+/// claim, §6). When the state lands `Crashed`, the daemon speaks the §4
+/// death banner (21.1) — but only after the pump DRAINS: the poll can
+/// reap while trailing bytes are still in flight (the pump ends on the
+/// pty's EOF on its own), so the join here is what puts the banner
+/// strictly below the last child byte in the continuous history. The
+/// pump is taken, so the kill path's later join becomes a no-op.
 fn detect_death(
     name: &ProcessName,
     meta: &Arc<ProcessMetadata>,
     child: &mut Option<Box<dyn Child + Send>>,
+    pump: &mut Option<AttemptPump>,
 ) {
     let Some(slot) = child.as_mut() else {
         return;
@@ -168,8 +201,21 @@ fn detect_death(
     });
     if dying {
         tracing::debug!(%name, "self-exit observed while dying — the kill owns the ending");
+        // No banner here (21.1): the kill's `stopped #N (unpin)` speaks
+        // for this attempt. The pump is left for the kill path's
+        // teardown join, which keeps the banner below the last byte.
     } else {
         tracing::warn!(%name, reason = ?reason, "child exited on its own");
+        // The ending is ours to speak: drain the pump, then the §4
+        // death banner (21.1).
+        if let Some(pump) = pump.take() {
+            pump.join_bounded(PUMP_DRAIN);
+        }
+        write_death_banner(
+            meta,
+            meta.attempts.load(std::sync::atomic::Ordering::Relaxed),
+            DeathReason::Crashed(reason),
+        );
     }
 }
 
@@ -386,6 +432,18 @@ mod tests {
         WatchEvent::Adopt { child, pump }
     }
 
+    /// The plain text of the attempt's screen — what the wire would carry.
+    fn screen_text(meta: &Arc<ProcessMetadata>) -> String {
+        meta.screen.lock().screen().contents()
+    }
+
+    /// Fake the raise's counter bump: the fixture's [`adoptable`] skips
+    /// the spawner, so death banners would otherwise read `#0` — the
+    /// tests pin attempt #1 to speak the daemon's dialect.
+    fn fake_attempt(meta: &Arc<ProcessMetadata>) {
+        meta.attempts.store(1, std::sync::atomic::Ordering::Relaxed);
+    }
+
     /// Mirror `ProcessHandle::drop`'s verdict: a `Crashed` state sends
     /// `Cleanup`, anything else sends `Kill` — with the atomic `Dying`
     /// claim in between.
@@ -414,8 +472,10 @@ mod tests {
     #[test]
     fn a_clean_self_exit_lands_crashed_with_the_exit_code() {
         let meta = metadata();
+        fake_attempt(&meta);
         let tx = watcher(&meta);
-        tx.send(adoptable(&meta, "exit 7")).expect("watcher alive");
+        tx.send(adoptable(&meta, "echo doomed-out; exit 7"))
+            .expect("watcher alive");
 
         wait_for(|| matches!(*meta.state.borrow(), State::Crashed(_)));
         assert_eq!(
@@ -423,11 +483,25 @@ mod tests {
             State::Crashed(crate::entity::CrashReason::Exited(Some(7))),
             "a clean exit carries its code"
         );
+
+        // 21.1: the death banner speaks the ending, BELOW the last child
+        // byte — the pump drain before the banner is the ordering.
+        wait_for(|| {
+            let text = screen_text(&meta);
+            match (
+                text.find("doomed-out"),
+                text.find("crashed #1 (exited (code 7))"),
+            ) {
+                (Some(out), Some(banner)) => out < banner,
+                _ => false,
+            }
+        });
     }
 
     #[test]
     fn a_signal_death_is_crashed_without_a_code() {
         let meta = metadata();
+        fake_attempt(&meta);
         let tx = watcher(&meta);
         // The child kills ITSELF with SIGKILL — the status reports the
         // signal, not a code.
@@ -440,11 +514,13 @@ mod tests {
             State::Crashed(crate::entity::CrashReason::Exited(None)),
             "signal deaths have no exit code"
         );
+        wait_for(|| screen_text(&meta).contains("crashed #1 (killed by signal)"));
     }
 
     #[test]
     fn kill_runs_the_ladder_and_banishes() {
         let meta = metadata();
+        fake_attempt(&meta);
         let tx = watcher(&meta);
         // Adopt first (channel FIFO — the watcher processes it before the
         // Kill), a child that would outlive the test un-killed.
@@ -456,17 +532,61 @@ mod tests {
         drop_as_handle_would(&tx, &meta);
 
         wait_for(|| matches!(*meta.state.borrow(), State::Banished));
+        // 21.1: the kill owns the ending and its banner speaks it — one
+        // token for the whole §8 unpin family.
+        wait_for(|| screen_text(&meta).contains("stopped #1 (unpin)"));
     }
 
     #[test]
     fn cleanup_from_crashed_skips_the_signal_phase() {
         let meta = metadata();
+        fake_attempt(&meta);
         let tx = watcher(&meta);
         tx.send(adoptable(&meta, "exit 3")).expect("watcher alive");
         wait_for(|| matches!(*meta.state.borrow(), State::Crashed(_)));
+        // The poll spoke the ending.
+        wait_for(|| screen_text(&meta).contains("crashed #1 (exited (code 3))"));
 
         drop_as_handle_would(&tx, &meta);
         wait_for(|| matches!(*meta.state.borrow(), State::Banished));
+        // Exactly ONE banner per death (21.1): the cleanup stays silent —
+        // the corpse's ending was already spoken by the death poll.
+        let text = screen_text(&meta);
+        assert!(
+            !text.contains("stopped #"),
+            "the cleanup adds no second banner: {text:?}"
+        );
+        assert_eq!(
+            text.matches("· necroproc ·").count(),
+            1,
+            "one banner, the poll's: {text:?}"
+        );
+    }
+
+    #[test]
+    fn a_self_exit_while_dying_leaves_the_ending_to_the_kill() {
+        let meta = metadata();
+        fake_attempt(&meta);
+        let tx = watcher(&meta);
+        // The `Dying` claim lands BEFORE the adopt: when the child self-
+        // exits mid-kill, the poll reaps under `Dying` and must write
+        // NOTHING — the kill owns the ending and speaks it alone.
+        meta.state.send_replace(State::Dying);
+        tx.send(adoptable(&meta, "sleep 0.3"))
+            .expect("watcher alive");
+        std::thread::sleep(Duration::from_millis(600));
+
+        drop_as_handle_would(&tx, &meta);
+        wait_for(|| matches!(*meta.state.borrow(), State::Banished));
+        let text = screen_text(&meta);
+        assert!(
+            text.contains("stopped #1 (unpin)"),
+            "the kill's banner speaks the ending: {text:?}"
+        );
+        assert!(
+            !text.contains("crashed #"),
+            "the poll stayed silent under `Dying` — one banner per death: {text:?}"
+        );
     }
 
     #[test]

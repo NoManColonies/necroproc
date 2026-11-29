@@ -426,6 +426,18 @@ fn pin_raises_a_process_and_the_lifecycle_runs_end_to_end() {
         "the pin survives the crash — the corpse is kept: {haunt}"
     );
 
+    // 21.1: the death poll speaks the ending on the wire — the banner
+    // lands BELOW the attempt's last `boo` byte in the same continuous
+    // dump (the pump drains before the banner feeds).
+    let dump = wait_for_dump(&socket, "haunt", "crashed #1 (exited (code 0))");
+    match (dump.find("boo"), dump.find("crashed #1 (exited (code 0))")) {
+        (Some(boo), Some(banner)) => assert!(
+            boo < banner,
+            "the death banner lands below the last child byte: {dump:?}"
+        ),
+        _ => panic!("the dump lost its story: {dump:?}"),
+    }
+
     // Unpin: the corpse releases — Drop saw Crashed → Cleanup (no
     // signals) → Banished.
     let (head, _) = post_json(&socket, "/unpin", r#"{"names":["haunt"]}"#);
@@ -711,6 +723,21 @@ fn the_unpin_latch_and_cascade_over_the_wire() {
     assert!(dump.contains("wal-flush"), "its own stream: {dump}");
     let dump = wait_for_dump(&socket, "api", "received SIGTERM (15)");
     assert!(dump.contains("server-up"), "its own stream: {dump}");
+
+    // 21.1: every kill-owned ending speaks — api's own unpin AND
+    // postgres's prune (the released dep arrives as the same `Kill`
+    // event, one token for the family), each banner below its attempt's
+    // own stream.
+    for (name, stream) in [("postgres", "wal-flush"), ("api", "server-up")] {
+        let dump = wait_for_dump(&socket, name, "stopped #1 (unpin)");
+        match (dump.find(stream), dump.find("stopped #1 (unpin)")) {
+            (Some(out), Some(banner)) => assert!(
+                out < banner,
+                "{name}'s death banner lands below its stream: {dump:?}"
+            ),
+            _ => panic!("{name}'s dump lost its story: {dump:?}"),
+        }
+    }
 }
 
 /// The §6 preset-swap recipe, black-box: `pin api --preset debug` on a
@@ -763,7 +790,25 @@ fn a_preset_swap_respawns_the_root_and_prunes_the_abandoned_dep() {
         "the new attempt's stream: {dump}"
     );
     assert!(dump.contains("server-up"), "history persists: {dump}");
+    // 21.1's retire ruling: the swap's retire writes NO death banner —
+    // the fresh attempt's raise banner is the boundary.
+    assert!(
+        !dump.contains("stopped #") && !dump.contains("crashed #"),
+        "the retire adds no death line: {dump:?}"
+    );
+    // 21.1: the abandoned dep's prune speaks — the same §8 unpin family
+    // (the released dep arrives as the same `Kill` event), the banner
+    // below the dep's own stream. Redis is RAISED by the swap (a plain
+    // raise banner), postgres is the one taken down.
     wait_for_dump(&socket, "redis", "cache-warm");
+    let dump = wait_for_dump(&socket, "postgres", "stopped #1 (unpin)");
+    match (dump.find("wal-flush"), dump.find("stopped #1 (unpin)")) {
+        (Some(out), Some(banner)) => assert!(
+            out < banner,
+            "postgres's death banner lands below its stream: {dump:?}"
+        ),
+        _ => panic!("postgres's dump lost its story: {dump:?}"),
+    }
 }
 
 /// The corrective rite over the wire: the child crashes on its own →
@@ -820,6 +865,19 @@ fn restart_revives_a_crashed_child_on_the_wire() {
         "the new attempt streams: {dump}"
     );
     assert!(dump.contains("spawn #1"), "history persists: {dump}");
+    // 21.1: the crash spoke first — the death banner sits between the
+    // first attempt's history and the revive banner.
+    match (
+        dump.find("spawn #1"),
+        dump.find("crashed #1 (exited (code 0))"),
+        dump.find("(revive)"),
+    ) {
+        (Some(a), Some(b), Some(c)) => assert!(
+            a < b && b < c,
+            "raise, death, revive — in history order: {dump:?}"
+        ),
+        _ => panic!("the dump lost a daemon line: {dump:?}"),
+    }
 }
 
 /// §8's failure semantics over the wire: a killed dep marks its ALIVE
@@ -852,6 +910,17 @@ fn a_killed_dependency_heralds_lost_dependency_and_gates_the_restart() {
     wait_for_process(&socket, "api", |p| {
         p["state"].is_object() && p["state"]["crashed"] == "lost_dependency"
     });
+
+    // 21.1: the daemon speaks postgres's ending; api is only MARKED by
+    // the herald (§8 — dependents keep running), so its screen carries
+    // no death banner at all. The state speaks that story; the screen
+    // is the child's alone.
+    wait_for_dump(&socket, "postgres", "crashed #1 (killed by signal)");
+    let api_dump = wait_for_dump(&socket, "api", "server-up");
+    assert!(
+        !api_dump.contains("stopped #") && !api_dump.contains("crashed #"),
+        "the herald marks the state, never the screen: {api_dump:?}"
+    );
 
     // The dependent's restart gates on the dead dep: refused, and the
     // corpse keeps its verdict.

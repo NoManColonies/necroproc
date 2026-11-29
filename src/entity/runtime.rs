@@ -166,17 +166,24 @@ pub enum WatchEvent {
         pump: AttemptPump,
     },
     /// From `Drop` on a LIVE handle: SIGTERM → grace → SIGKILL → reap →
-    /// close master → join pump → `Banished` → prune deps.
+    /// close master → join pump → the §4 death banner `stopped #N
+    /// (unpin)` (21.1 — the kill owns the ending and speaks it; one token
+    /// for the whole unpin family, the prune cascade's released deps
+    /// included) → `Banished` → prune deps.
     Kill { deps: Vec<Arc<ProcessHandle>> },
     /// From `Drop` when the state check saw `Crashed`: teardown without the
-    /// signal phase (nothing alive to signal).
+    /// signal phase (nothing alive to signal). Silent (21.1): the death
+    /// poll's `crashed #N` banner already spoke this ending — exactly one
+    /// banner per death.
     Cleanup { deps: Vec<Arc<ProcessHandle>> },
     /// Phase 10 — the attempt-scoped teardown (§6/§8): run the signal
     /// ladder + reap + join the pump, then resolve the reply and return to
     /// parked-awaiting-`Adopt`. This is NOT the banishing `Kill`: no
     /// `Banished`, no selection clear, no deps release — the handle (and
     /// its dependents' Arc refs) stay intact while the grimoire swaps the
-    /// attempt underneath them. Restart and preset swap both ride it.
+    /// attempt underneath them. Restart and preset swap both ride it, and
+    /// write NO death banner (21.1): the fresh attempt's raise banner is
+    /// the boundary.
     Retire {
         reply: tokio::sync::oneshot::Sender<()>,
     },

@@ -1,9 +1,11 @@
 //! The spawner (§4): one call = one attempt. Resolves the env layers fresh
 //! (§10 — files re-read every attempt), builds the `CommandBuilder` (cwd,
 //! clean-room env, TERM default), opens the pty at the screen's geometry,
-//! writes the §4 spawn separator (the screen is never reset), and hands the
-//! watcher its `Adopt` payload. The caller — the grimoire's summon path —
-//! owns state claims; this module is mechanics only.
+//! speaks the §4 daemon banners — the RAISE edge before exec, and (21.1)
+//! the DEATH edge for the endings the watcher witnesses, through
+//! [`write_death_banner`] (the screen itself is never reset) — and hands
+//! the watcher its `Adopt` payload. The caller — the grimoire's summon
+//! path — owns state claims; this module is mechanics only.
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -19,6 +21,7 @@ use crate::config::ParsedEnvLayers;
 use crate::config::read_env_file;
 use crate::config::resolve_env;
 use crate::entity::AttemptPump;
+use crate::entity::CrashReason;
 use crate::entity::ProcessInstruction;
 use crate::entity::ProcessMetadata;
 use crate::entity::ProcessName;
@@ -57,6 +60,33 @@ impl RaiseReason {
             Self::ManualRestart => "manual-restart",
             Self::PresetSwap => "preset-swap",
             Self::Revive => "revive",
+        }
+    }
+}
+
+/// Why this attempt ENDED — the §4 death banner's closing edge (21.1).
+/// The daemon witnesses every ending and speaks the FAMILY, not the
+/// syscall: a self-exit carries its crash verdict in the shared
+/// [`CrashReason`] vocabulary (the same words the status tree and the
+/// monitor strip speak); a kill-owned ending is the §8 unpin family —
+/// the last holder's drop AND the prune cascade's released deps arrive
+/// at the watcher as the same `Kill` event, so one token speaks for
+/// both (an unpin is what took the closure down either way).
+pub(super) enum DeathReason {
+    /// The watcher's death poll reaped a self-exit.
+    Crashed(CrashReason),
+    /// The kill ladder owned the ending (unpin drop / pruned dep).
+    Unpin,
+}
+
+impl DeathReason {
+    /// The banner body — `crashed #N (exited (code 7))` /
+    /// `stopped #N (unpin)`. Pure, so the vocabulary stays unit-tested
+    /// beside [`RaiseReason::as_str`]'s.
+    fn body(&self, attempt: u32) -> String {
+        match self {
+            Self::Crashed(reason) => format!("crashed #{attempt} ({})", reason.as_text()),
+            Self::Unpin => format!("stopped #{attempt} (unpin)"),
         }
     }
 }
@@ -190,15 +220,37 @@ fn read_env_file_opt(path: Option<&Path>) -> Result<BTreeMap<String, String>, Sp
     })
 }
 
-/// The §4 separator: a dimmed boundary line fed through the NORMAL parser
-/// path under one lock hold (feed + broadcast — the pump's contract), so
-/// every SSE client receives it with zero protocol changes and the no-gaps
-/// rule holds for separators too. The screen itself is never reset.
+/// The §4 spawn separator (the RAISE edge): a dimmed boundary line fed
+/// through the NORMAL parser path under one lock hold (feed + broadcast
+/// — the pump's contract), so every SSE client receives it with zero
+/// protocol changes and the no-gaps rule holds for banners too. The
+/// screen itself is never reset. The DEATH edge (21.1) is
+/// [`write_death_banner`] — the daemon talks at both ends of an attempt,
+/// never inside one.
 fn write_separator(meta: &Arc<ProcessMetadata>, attempt: u32, reason: RaiseReason) {
+    write_banner(meta, &format!("spawn #{attempt} ({})", reason.as_str()));
+}
+
+/// The §4 death banner (21.1): the daemon's closing edge for an attempt
+/// it WITNESSED ending. Same dim line, same feed path, same lock hold —
+/// `attach` and the TUI see it with zero protocol change. The caller
+/// owns the ordering — the pump is JOINED first, so the banner lands
+/// after the last child byte — and the two sites partition every death
+/// ([`crate::supervisor::watcher`]'s `detect_death` speaks the
+/// self-exits, its `Kill` arm the kill-owned endings), so exactly ONE
+/// banner lands per death. A `Retire` (restart/preset-swap) writes
+/// NOTHING here: the fresh attempt's raise banner is the boundary, and
+/// two daemon lines back-to-back is noise.
+pub(super) fn write_death_banner(meta: &Arc<ProcessMetadata>, attempt: u32, reason: DeathReason) {
+    write_banner(meta, &reason.body(attempt));
+}
+
+/// The daemon's banner voice: the dim boundary line at the edges of an
+/// attempt, spoken through the screen + fanout under one lock hold.
+fn write_banner(meta: &Arc<ProcessMetadata>, body: &str) {
     let line = format!(
-        "\x1b[2m─── {} · necroproc · spawn #{attempt} ({}) ───\x1b[0m\r\n",
+        "\x1b[2m─── {} · necroproc · {body} ───\x1b[0m\r\n",
         iso8601_utc(Timestamp::now()),
-        reason.as_str(),
     );
     let mut screen = meta.screen.lock();
     screen.process(line.as_bytes());
@@ -215,8 +267,10 @@ mod tests {
     use std::time::Duration;
     use std::time::Instant;
 
+    use super::DeathReason;
     use super::RaiseReason;
     use super::raise;
+    use crate::entity::CrashReason;
     use crate::entity::EnvLayers;
     use crate::entity::PresetName;
     use crate::entity::ProcessInstruction;
@@ -381,6 +435,25 @@ mod tests {
         assert_eq!(RaiseReason::ManualRestart.as_str(), "manual-restart");
         assert_eq!(RaiseReason::PresetSwap.as_str(), "preset-swap");
         assert_eq!(RaiseReason::Revive.as_str(), "revive");
+    }
+
+    #[test]
+    fn death_banners_speak_the_ending_in_the_shared_vocabulary() {
+        // The self-exit's verdict is the SAME words the status tree and
+        // the strip speak (`CrashReason::as_text`) — one vocabulary,
+        // three surfaces now.
+        assert_eq!(
+            DeathReason::Crashed(CrashReason::Exited(Some(7))).body(3),
+            "crashed #3 (exited (code 7))"
+        );
+        assert_eq!(
+            DeathReason::Crashed(CrashReason::Exited(None)).body(2),
+            "crashed #2 (killed by signal)"
+        );
+        // The kill-owned ending is one token for the whole §8 unpin
+        // family — the last holder's drop and the prune cascade's
+        // released deps arrive as the same `Kill` event.
+        assert_eq!(DeathReason::Unpin.body(1), "stopped #1 (unpin)");
     }
 
     #[test]
