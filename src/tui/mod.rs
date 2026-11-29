@@ -2,9 +2,10 @@
 //! logging window (14), the daemon connection (15 — the §12 story
 //! reused whole: discovery, retry/backoff, auto-summon, before the
 //! alternate screen so a failed ritual fails on the ordinary terminal),
-//! and the read-only monitor (16 — one chosen process's screen and live
-//! state, subscriptions fanned out to every process at startup). Next:
-//! copy mode (17), controls (18–20), and styling (21).
+//! the read-only monitor (16 — one chosen process's screen and live
+//! state, subscriptions fanned out to every process at startup), and
+//! copy mode (17 — `c` leaves the alternate screen and hardcopies the
+//! pane, any key re-enters). Next: controls (18–20), and styling (21).
 //!
 //! Screen law (§13): everything happens on the **alternate screen**
 //! under raw mode, restored on every exit path — quit, key, or error —
@@ -34,6 +35,7 @@ use std::io::Stdout;
 use std::path::Path;
 use std::pin::Pin;
 
+use crossterm::cursor::Show;
 use crossterm::event::DisableMouseCapture;
 use crossterm::event::EnableMouseCapture;
 use crossterm::event::Event;
@@ -46,6 +48,7 @@ use crossterm::terminal::EnterAlternateScreen;
 use crossterm::terminal::LeaveAlternateScreen;
 use crossterm::terminal::disable_raw_mode;
 use crossterm::terminal::enable_raw_mode;
+use crossterm::terminal::size;
 use futures_core::Stream;
 use ratatui::Terminal;
 use ratatui::backend::CrosstermBackend;
@@ -76,6 +79,7 @@ use crate::util::logging::LogLine;
 use crate::util::logging::RingTee;
 use tokio::sync::watch;
 
+mod copy;
 mod monitor;
 mod term;
 
@@ -224,6 +228,11 @@ async fn window(
         action: "draw the first frame",
     })?;
     let mut beat_at = beat_deadline(&monitor.summaries);
+    // Copy mode (phase 17): true while the §13 hardcopy is on the
+    // real screen. The loop keeps consuming every trigger — SSE bytes,
+    // ring lines, the beat, lifecycle transitions — but paints
+    // nothing; the panes live on the alt screen we have left.
+    let mut copying = false;
 
     loop {
         // Rebuilt each pass armed with the SAME absolute deadline, so
@@ -249,17 +258,92 @@ async fn window(
                     // a None means the event thread died; quit rather
                     // than spin on an exhausted stream.
                     None => break,
-                    Some(Event::Key(key)) if key.kind == KeyEventKind::Press => match key.code {
-                        crossterm::event::KeyCode::Char('q') => break,
-                        // Raw mode swallows the terminal's own SIGINT;
-                        // ctrl-c stays the reflex exit.
-                        crossterm::event::KeyCode::Char('c')
-                            if key.modifiers.contains(KeyModifiers::CONTROL) =>
-                        {
-                            break
+                    Some(Event::Key(key)) if key.kind == KeyEventKind::Press => {
+                        // While the copy page is out, EVERY keypress
+                        // re-enters the coven — including `q`, whose
+                        // quit meaning resumes only once the panes
+                        // are back. (The page lives on the cooked
+                        // main screen, so the terminal line-buffers
+                        // input: crossterm speaks in whole lines
+                        // there, and the re-entering keypress rides
+                        // an Enter.)
+                        if copying {
+                            enable_raw_mode().context(tui::IoSnafu {
+                                action: "re-enter raw mode",
+                            })?;
+                            execute!(
+                                std::io::stdout(),
+                                EnterAlternateScreen,
+                                EnableMouseCapture
+                            )
+                            .context(tui::IoSnafu {
+                                action: "re-enter the alternate screen",
+                            })?;
+                            // The alt screen kept its last frame while
+                            // we were away, but the renderer's diff
+                            // does not know that — a fresh Terminal
+                            // starts with an empty back buffer, so the
+                            // next draw repaints EVERYTHING: re-entry
+                            // is the CURRENT truth (the parsers never
+                            // stopped eating bytes). ratatui's own
+                            // `clear` is no good here: it asks the
+                            // terminal where its cursor is, a
+                            // round-trip (`CSI 6n`) nothing answers on
+                            // a raw pty.
+                            terminal = Terminal::new(CrosstermBackend::new(std::io::stdout()))
+                                .context(tui::IoSnafu {
+                                    action: "repaint after the copy page",
+                                })?;
+                            copying = false;
+                        } else {
+                            match key.code {
+                                crossterm::event::KeyCode::Char('q') => break,
+                                // Raw mode swallows the terminal's own SIGINT;
+                                // ctrl-c stays the reflex exit.
+                                crossterm::event::KeyCode::Char('c')
+                                    if key.modifiers.contains(KeyModifiers::CONTROL) =>
+                                {
+                                    break
+                                }
+                                // Copy mode (phase 17): the §13
+                                // hardcopy. The pane's size at THIS
+                                // instant is the layout minus its
+                                // chrome; the page frames exactly
+                                // the window the operator was
+                                // looking at, live tail or scrolled
+                                // seat alike. The world keeps
+                                // spinning while the page is out —
+                                // raw mode off, main screen, the
+                                // mouse handed back — and only the
+                                // painting pauses (the gate below).
+                                crossterm::event::KeyCode::Char('c') => {
+                                    let (cols, rows) = size().unwrap_or((0, 0));
+                                    let body_rows = rows.saturating_sub(CHROME_ROWS);
+                                    if let Some(page) = monitor.copy_page(body_rows, cols) {
+                                        disable_raw_mode().context(tui::IoSnafu {
+                                            action: "leave raw mode for the copy page",
+                                        })?;
+                                        execute!(
+                                            std::io::stdout(),
+                                            LeaveAlternateScreen,
+                                            DisableMouseCapture,
+                                            Show
+                                        )
+                                        .context(tui::IoSnafu {
+                                            action: "leave the alternate screen for the copy page",
+                                        })?;
+                                        print!("{page}");
+                                        std::io::Write::flush(&mut std::io::stdout())
+                                            .context(tui::IoSnafu {
+                                                action: "print the copy page",
+                                            })?;
+                                        copying = true;
+                                    }
+                                }
+                                _ => {}
+                            }
                         }
-                        _ => {}
-                    },
+                    }
                     // The wheel (the phase-16 amendment): scroll the
                     // chosen pane through its history — up toward older
                     // output, down toward the live tail. Everything else
@@ -322,9 +406,13 @@ async fn window(
                 }
             }
         }
-        draw(&mut terminal, tee, &monitor).context(tui::IoSnafu {
-            action: "draw the panes",
-        })?;
+        // While the copy page is out, the world keeps spinning but
+        // the painting pauses — there is no alt screen to paint on.
+        if !copying {
+            draw(&mut terminal, tee, &monitor).context(tui::IoSnafu {
+                action: "draw the panes",
+            })?;
+        }
     }
     // The farewell rides one last frame — and at DEBUG it doubles as the
     // severity-styling canary: it only reaches the ring under
@@ -500,7 +588,7 @@ fn draw(
 
             // The footer: the window's mapped controls, one row.
             frame.render_widget(
-                Paragraph::new(Line::from(" q quit · wheel scroll ")),
+                Paragraph::new(Line::from(" q quit · c copy · wheel scroll ")),
                 footer_area,
             );
         })

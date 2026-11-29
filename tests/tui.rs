@@ -110,13 +110,35 @@ fn spawn_tui(dir: &Path, extra_args: &[&str], env_overrides: &[(&str, &str)]) ->
 }
 
 /// The screen as the terminal would show it: the raw capture decoded
-/// through the same vt100 parser the monitor will use (§13). ratatui's
-/// diff emits cursor jumps between words, so prose assertions must read
-/// the rendered cells, never the byte stream. The window's whole life
-/// is on the alt screen — once the capture includes the closing
-/// `?1049l`, the parser sits back on the shell's (empty) main screen —
-/// so the decode cuts before the last exit to keep the pane visible.
+/// through the same vt100 parser the monitor will use (§13), ALL of it.
+/// ratatui's diff emits cursor jumps between words, so prose assertions
+/// must read the rendered cells, never the byte stream. There used to
+/// be a cut before the closing `?1049l` here, back when that byte run
+/// only ever meant `q` — copy mode (17) makes the alternate screen a
+/// switchable state (`c` out, any key back), so the decode shows
+/// whatever screen is CURRENT: the panes, the page, the panes again.
+/// A window that actually exited paints the empty main screen, and the
+/// only decode after an exit is a panic about a window that would not.
 fn screen_text(captured: &Arc<Mutex<Vec<u8>>>) -> String {
+    let guard = captured
+        .lock()
+        .expect("the capture lock cannot be poisoned");
+    let mut parser = vt100::Parser::new(
+        24.try_into().expect("the probe rows fit"),
+        80.try_into().expect("the probe cols fit"),
+        0,
+    );
+    parser.process(&guard[..]);
+    parser.screen().contents()
+}
+
+/// The LAST ALTERNATE-SCREEN FRAME, for decodes that run after the
+/// window has exited (`q` restore and all): the capture cut before the
+/// final `?1049l` — the restore only ever means the exit, so cutting it
+/// leaves the pane the operator last saw instead of the shell's empty
+/// main screen. Mid-run decodes (the copy page lives here now) must use
+/// [`screen_text`], the current screen.
+fn screen_text_before_exit(captured: &Arc<Mutex<Vec<u8>>>) -> String {
     let guard = captured
         .lock()
         .expect("the capture lock cannot be poisoned");
@@ -172,7 +194,7 @@ fn wait_for_exit(child: &mut Box<dyn Child + Send + Sync>, captured: &Arc<Mutex<
         }
         if start.elapsed() > Duration::from_secs(5) {
             let _ = child.kill();
-            let screen = screen_text(captured);
+            let screen = screen_text_before_exit(captured);
             panic!("the window never answered the key — screen so far: {screen:?}");
         }
         std::thread::sleep(Duration::from_millis(20));
@@ -241,7 +263,7 @@ fn the_logging_window_opens_on_the_alt_screen_and_q_closes_it() {
     // The shell got its view back: alt screen left after the quit. The
     // DEBUG farewell stays uncaptured under the default filter — below
     // it, the pane never learns the window closed.
-    let decoded = screen_text(&captured);
+    let decoded = screen_text_before_exit(&captured);
     assert!(
         !decoded.contains("the logging window closes"),
         "the default filter gates the farewell: {decoded:?}"
@@ -289,7 +311,7 @@ fn the_pane_styles_severity_and_the_filter_gates_it() {
 
     // The farewell rendered — and its dim styling rode the cells as
     // real SGR, ratatui-emitted, not ring-embedded.
-    let decoded = screen_text(&captured);
+    let decoded = screen_text_before_exit(&captured);
     assert!(
         decoded.contains("the logging window closes"),
         "the farewell frame renders: {decoded:?}"
@@ -342,7 +364,7 @@ fn the_ring_capacity_layers_stack_flag_over_env_over_config() {
         reader_thread
             .join()
             .expect("the reader thread survives the run");
-        let screen = screen_text(&captured);
+        let screen = screen_text_before_exit(&captured);
         let bound = screen
             .find("capacity ")
             .unwrap_or_else(|| panic!("the title names the bound — screen: {screen:?}"));
@@ -994,7 +1016,7 @@ fn the_process_flag_aims_the_pane_at_the_named_process() {
 
     // The negative is the point: `web` rode the flag, so the strip the
     // list order would have picked never renders.
-    let decoded = screen_text(&captured);
+    let decoded = screen_text_before_exit(&captured);
     assert!(
         !decoded.contains("api · idle"),
         "the default strip must not render under --process web: {decoded:?}"
@@ -1160,6 +1182,206 @@ fn a_reopened_window_replays_the_history_row_aligned() {
         .expect("take the pty writer")
         .write_all(b"q")
         .expect("type q into the window");
+    wait_for_exit(&mut child, &captured);
+    reader_thread
+        .join()
+        .expect("the reader thread survives the run");
+    drop(daemon);
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}
+
+/// Phase 17, copy mode: `c` leaves the coven — alternate screen,
+/// raw mode, mouse capture all handed back — and hardcopies the chosen
+/// process's pane onto the real screen, framed by the separator and
+/// closed with the re-entry hint. The proof has two halves: the page
+/// is THERE (the alt chrome is gone from the decoded screen), and SSE
+/// consumption never pauses — the monk is summoned WHILE the page is
+/// out, thirty verses flow into the parser with nothing painted, and
+/// the re-entering keypress (any key, riding an Enter on the cooked
+/// screen) redraws the CURRENT tail, not the empty pane that was
+/// dumped.
+#[test]
+fn the_copy_page_hardcopies_the_pane_and_any_key_reenters() {
+    let dir = temp_dir("copy");
+    let socket = dir.join("daemon.sock");
+    let config = write_config(&dir, &socket);
+    extend_with_monk(&config, &socket);
+    let mut command = spawn_daemon(&config, &[]);
+    let daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket), "the daemon boots for the window");
+
+    let Window {
+        mut child,
+        captured,
+        master,
+        reader_thread,
+    } = spawn_tui(&dir, &[], &[]);
+
+    // Startup: the fan-out in the ring, the chosen strip idle — the
+    // monk has not been summoned yet.
+    wait_until(
+        &captured,
+        &["subscribed to monk", "monk · idle", "q quit", "24×80"],
+    );
+
+    // `c` before the monk ever spoke: the page frames an empty pane —
+    // the separator names the monk and the live seat, the hint closes
+    // it, and the alternate screen's chrome is GONE (the decoded main
+    // screen holds the page, not the window).
+    let mut writer = master.take_writer().expect("take the pty writer");
+    writer.write_all(b"c").expect("type c into the window");
+    wait_until(
+        &captured,
+        &[
+            "─── monk",
+            "scrollback 0/1000",
+            "press any key to re-enter the coven",
+        ],
+    );
+    let page = screen_text(&captured);
+    assert!(
+        !page.contains("logging (capacity"),
+        "the alt screen was left: {page:?}"
+    );
+    assert!(
+        !page.contains("q quit"),
+        "the window's chrome is not on the real screen: {page:?}"
+    );
+
+    // The operator summons from OUTSIDE while the page is out: thirty
+    // verses ride the warm subscription into the parser, unpainted —
+    // the deferred-render gate skips every draw while the page is on
+    // the real screen.
+    let pin = std::process::Command::new(env!("CARGO_BIN_EXE_necroproc"))
+        .args(["pin", "monk"])
+        .current_dir(&dir)
+        .env_clear()
+        .env("HOME", &dir)
+        .env("PATH", "/usr/bin:/bin")
+        .output()
+        .expect("run the pin verb");
+    assert!(
+        pin.status.success(),
+        "the pin verb succeeds: {}",
+        String::from_utf8_lossy(&pin.stderr)
+    );
+
+    // Any key re-enters — on the cooked main screen the terminal
+    // line-buffers, so the keypress rides an Enter — and the redraw is
+    // the CURRENT truth: verses that arrived during the dump now fill
+    // the pane, and the window's chrome is back.
+    writer
+        .write_all(b"x\n")
+        .expect("type a key into the window");
+    wait_until(&captured, &["monk · alive", "c copy", "verse 39"]);
+    assert!(
+        !screen_text(&captured).contains("press any key"),
+        "the page is gone: {:?}",
+        screen_text(&captured)
+    );
+
+    writer.write_all(b"q").expect("type q into the window");
+    wait_for_exit(&mut child, &captured);
+    reader_thread
+        .join()
+        .expect("the reader thread survives the run");
+    drop(daemon);
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}
+
+/// The scroll seam, hardcopy edition (the wheel test's arithmetic):
+/// thirty verses spill the daemon's 24-row viewport by eight rows of
+/// history, and the 11-row pane rides the cursor's bottom — verses
+/// 29..39. A live dump names `scrollback 0/1000` and holds that tail;
+/// one wheel notch (three rows) seats the pane at the window's TOP —
+/// verses 14..25 — and the SECOND dump holds that seat instead: the
+/// page hardcopies the same anchor law the renderer draws, never the
+/// newest rows behind the operator's back.
+#[test]
+fn the_copy_page_hardcopies_the_scrolled_seat() {
+    let dir = temp_dir("copyseat");
+    let socket = dir.join("daemon.sock");
+    let config = write_config(&dir, &socket);
+    extend_with_monk(&config, &socket);
+    let mut command = spawn_daemon(&config, &[]);
+    let daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket), "the daemon boots for the window");
+
+    let Window {
+        mut child,
+        captured,
+        master,
+        reader_thread,
+    } = spawn_tui(&dir, &[], &[]);
+
+    wait_until(
+        &captured,
+        &["subscribed to monk", "monk · idle", "q quit", "24×80"],
+    );
+
+    // The chant, summoned from outside the window (the monitor test's
+    // pin); the pane opens on the live tail.
+    let pin = std::process::Command::new(env!("CARGO_BIN_EXE_necroproc"))
+        .args(["pin", "monk"])
+        .current_dir(&dir)
+        .env_clear()
+        .env("HOME", &dir)
+        .env("PATH", "/usr/bin:/bin")
+        .output()
+        .expect("run the pin verb");
+    assert!(
+        pin.status.success(),
+        "the pin verb succeeds: {}",
+        String::from_utf8_lossy(&pin.stderr)
+    );
+    wait_until(&captured, &["monk · alive", "verse 30", "verse 39"]);
+
+    let mut writer = master.take_writer().expect("take the pty writer");
+
+    // The live dump: the seat is the tail, and the tail is what lands
+    // on the real screen.
+    writer.write_all(b"c").expect("type c into the window");
+    wait_until(&captured, &["scrollback 0/1000"]);
+    let live_page = screen_text(&captured);
+    assert!(
+        live_page.contains("verse 39"),
+        "the tail is the page's body: {live_page:?}"
+    );
+    assert!(
+        !live_page.contains("verse 14"),
+        "the history sat above the pane's window: {live_page:?}"
+    );
+
+    // Back into the coven, then one wheel notch: the pane re-seats at
+    // the window's top — verses 14..25 (the wheel test's arithmetic).
+    writer
+        .write_all(b"x\n")
+        .expect("type a key into the window");
+    wait_until(&captured, &["monk · alive", "c copy"]);
+    wheel(&mut writer, 1, true);
+    wait_until(&captured, &["verse 14"]);
+
+    // The scrolled dump: the seat names itself, and the seat is what
+    // lands — the live tail stayed below, out of the page.
+    writer.write_all(b"c").expect("type c into the window");
+    wait_until(&captured, &["scrollback 3/1000", "verse 14"]);
+    let scrolled_page = screen_text(&captured);
+    assert!(
+        !scrolled_page.contains("verse 39"),
+        "the tail is below the seat: {scrolled_page:?}"
+    );
+    assert!(
+        !scrolled_page.contains("logging (capacity"),
+        "still off the alt screen: {scrolled_page:?}"
+    );
+
+    // Any key re-enters a second time; the window keeps living.
+    writer
+        .write_all(b"x\n")
+        .expect("type a key into the window");
+    wait_until(&captured, &["monk · alive", "c copy"]);
+
+    writer.write_all(b"q").expect("type q into the window");
     wait_for_exit(&mut child, &captured);
     reader_thread
         .join()

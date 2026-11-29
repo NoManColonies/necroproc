@@ -53,31 +53,9 @@ impl<'a> PaneScreen<'a> {
     /// cursor. A zero-sized pane anchors anywhere (the renderer's loops
     /// run zero times) but stays in bounds.
     pub fn new(screen: &'a VtScreen, height: u16, width: u16) -> Self {
-        let (rows, _) = screen.size();
-        let rows = rows.get();
-        let (cursor_row, cursor_col) = screen.cursor_position();
-        // The window's seat on the (possibly scrolled) grid: live, it
-        // rides the cursor — bottom on the line being written, shifted
-        // up just enough to keep it inside the viewport, so a young
-        // process's first lines are visible before any scrolling has
-        // ever happened. Scrolled, the cursor is BELOW the window and
-        // riding it would pin the pane to the newest rows forever — so
-        // the pane seats at the window's TOP instead: the pane shows
-        // the history the user actually scrolled to, and the deepest
-        // wheel-up reaches the oldest line regardless of pane height.
-        // (Crossing from offset 1 back to the live tail re-seats the
-        // pane from window-top to cursor — the one seam in the law, the
-        // price of a pane smaller than the viewport.)
-        let offset = if screen.scrollback() > 0 {
-            // The pane seats at the window's TOP — the content the
-            // user scrolled to.
-            0
-        } else {
-            cursor_row
-                .saturating_sub(height.saturating_sub(1))
-                .min(rows.saturating_sub(height))
-        };
+        let offset = window_start(screen, height);
         let mut cells = Vec::with_capacity(usize::from(height) * usize::from(width));
+        let (cursor_row, cursor_col) = screen.cursor_position();
         for row in 0..height {
             for col in 0..width {
                 cells.push(screen.cell(row + offset, col).map(PaneCell));
@@ -124,6 +102,33 @@ impl<'a> ScreenTrait for PaneScreen<'a> {
 
     fn cursor_position(&self) -> (u16, u16) {
         self.cursor
+    }
+}
+
+/// The pane's first visible-grid row — the anchor law in ONE place,
+/// shared by the renderer ([`PaneScreen`]) and the copy dump (phase
+/// 17), so a pane and its hardcopy can never disagree. `cell()`
+/// speaks scrolled coordinates, so this is the window's seat on the
+/// (possibly scrolled) grid: live, it rides the cursor — bottom on the
+/// line being written, shifted up just enough to keep it inside the
+/// viewport, so a young process's first lines are visible before any
+/// scrolling has ever happened. Scrolled, the cursor is BELOW the
+/// window and riding it would pin the pane to the newest rows forever
+/// — so the pane seats at the window's TOP instead: the pane shows the
+/// history the user actually scrolled to, and the deepest wheel-up
+/// reaches the oldest line regardless of pane height. (Crossing from
+/// offset 1 back to the live tail re-seats the pane from window-top to
+/// cursor — the one seam in the law, the price of a pane smaller than
+/// the viewport.)
+pub(crate) fn window_start(screen: &VtScreen, height: u16) -> u16 {
+    if screen.scrollback() > 0 {
+        0
+    } else {
+        let (rows, _) = screen.size();
+        let (cursor_row, _) = screen.cursor_position();
+        cursor_row
+            .saturating_sub(height.saturating_sub(1))
+            .min(rows.get().saturating_sub(height))
     }
 }
 
