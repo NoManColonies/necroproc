@@ -74,8 +74,10 @@ One `ProcessMetadata` per configured process. It holds:
   vocabulary — the twin record of the death banner (a revive does not erase
   it; the history is the point).
 - The banner voice: `write_banner` speaks the dim separator line through
-  screen + fan-out under one lock hold; `resize_screen` takes the new grid
-  and speaks the resize boundary.
+  screen + fan-out under one lock hold — the line's middle token names the
+  attempt's preset, read from the same selection watchable every other
+  consumer sees (the default-pin preset when nothing is selected);
+  `resize_screen` takes the new grid and speaks the resize boundary.
 
 `ProcessHandle` is the live side: the child pid, its PTY master, the kill
 channel, the pump's done-ticket. Its `Drop` enqueues the teardown — kill is

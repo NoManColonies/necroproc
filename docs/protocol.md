@@ -97,8 +97,17 @@ The daemon talks at the edges of an attempt, never inside one. Each banner
 is one dim (SGR 2) line written through the screen and the fan-out:
 
 ```
-─── 2026-11-30T12:52:01Z · necroproc · <body> ───\r\n
+─── 2026-11-30T12:52:01Z · development · <body> ───\r\n
 ```
+
+The middle token is the attempt's PRESET — the same selection the summary
+row carries, so the line cannot disagree with it. The raise separator
+speaks the preset the attempt was raised under (after a preset swap, the
+NEW one — selection strictly precedes the separator). A death banner
+speaks the preset the dying attempt ran under (a swap's retire writes no
+banner, so an old preset's name never leaks onto a new attempt's edge).
+An unselected edge — a resize boundary on an idle process — speaks the
+default-pin preset.
 
 Bodies, all in the one vocabulary:
 
