@@ -3,6 +3,38 @@
 *necro*mancer + *proc*ess. A necromantic process manager: raise, pin, and
 banish processes from one grimoire.
 
+> **AI-built:** every line here was written by an AI coding agent under
+> human direction, and every change was reviewed and committed by hand —
+> [the full story](#ai-disclosure) is at the bottom of this file.
+
+## What it's for
+
+A wrapper that organizes the processes of local development. Declare each
+one — the command, its required environment, the directory to spawn from —
+and, where it makes sense, **presets**: named variants of the same process,
+like `npm run dev` while working locally versus `kubectl port-forward` while
+pointed at staging. Declare what depends on what (`api` needs `postgres` and
+`redis`; the dev server needs `nginx`), and pinning bootstraps the closure:
+`necroproc pin api` raises postgres, redis, and `api` in order, each gated
+on its dependencies actually being up.
+
+From there the daemon keeps the horde honest:
+
+- **Crashes are witnessed, not lost.** The corpse holds its place until you
+  revive it — one key in the UI, one verb on the CLI, or a batch rite for
+  every corpse at once.
+- **Context switches are preset swaps, not edits.** Re-pin onto another
+  variant and the process respawns with it.
+- **Restarts are in-place** — same screen, same scrollback, a fresh attempt
+  number — and **unpinning releases** a process only when nothing else
+  still needs it.
+
+No more terminal-tab archaeology or a hand-rolled bootstrap script: one
+daemon holds the whole horde, and every window you open sees the same
+truth.
+
+## How it works
+
 A **daemon** owns your processes — it summons each one into its own
 pseudo-terminal, keeps the child's full screen and scrollback, restarts it,
 kills it through a stop ladder, and broadcasts every byte and every lifecycle
@@ -124,3 +156,23 @@ their attempts, and the geometry rules. The deeper story:
 - [`docs/laws.md`](docs/laws.md) — the invariants the code is built around.
 - [`docs/development.md`](docs/development.md) — toolchain, gates, testing
   conventions, and how to work on the horde.
+
+## AI disclosure
+
+This repository is the product of an AI-assisted development process, and
+it says so here in full:
+
+- **Who wrote what.** Every line of code, test, config example, and document
+  — including this README — was written by an AI coding agent (OpenCode,
+  running GLM) working in a terminal on the author's machine. The design was
+  directed by a human, feature by feature, with rulings made mid-flight.
+- **Who committed.** The agent never runs `git commit`. Every change was
+  reviewed as a diff, run through the gates, and committed by hand.
+- **How quality held.** Every change passed the same ritual: nightly rustfmt
+  canonical, clippy at zero warnings, the full test suite green three times
+  back-to-back — and the tests earn trust through experiments (disable the
+  fix, watch the test starve, restore).
+- **What that means for you.** Read the docs and comments as the agent's
+  voice, checked by human review; run the suite yourself before you trust
+  it; treat nothing as vetted beyond what the gates and your own eyes
+  cover.
