@@ -78,6 +78,7 @@ use crate::cli;
 use crate::cli::glyphs::Glyphs;
 use crate::cli::status;
 use crate::config;
+use crate::entity::ProcessName;
 use crate::entity::State;
 use crate::error::client::ClientError;
 use crate::error::tui;
@@ -101,47 +102,80 @@ use tokio::sync::watch;
 pub(crate) type SeatToken = Arc<parking_lot::Mutex<Option<String>>>;
 
 /// The resize-seat claim ritual, shared by the TUI window and
-/// the CLI's `tail` — any live viewport may drive the world. Claims
-/// `GET /sse/resize-seat`: granted, the token lands in the cell (when
-/// the caller keeps one) and the holder's CURRENT geometry posts at
-/// once — the takeover reconciliation, `chrome_rows` subtracted (the
-/// TUI's window furniture; tail's raw passthrough has none) — then
-/// the task parks on the stream: its drop IS the release. Refused (a
-/// window holds the seat; the world stays theirs): a debug line, and
-/// the task ends — the freed broadcast re-arms the holder's loop, and
-/// tail simply follows without the seat. No terminal, no claim: the
-/// seat exists for windows.
+/// the CLI's `tail` — any live viewport may drive the world. The
+/// conversation names its process: the claim goes out for the AIMED
+/// process (`aim` — the TUI's monitor publishes every dropdown
+/// switch; tail's aim never moves), and when the aim moves the lease
+/// drops — the release — and the next lap claims under the new name.
+/// Claims `GET /sse/resize-seat?process={name}`: granted, the token
+/// lands in the cell (when the caller keeps one) and the holder's
+/// CURRENT geometry posts at once — the takeover reconciliation,
+/// `chrome_rows` subtracted (the TUI's window furniture; tail's raw
+/// passthrough has none) — then the task parks on the stream: its
+/// drop IS the release. Refused (a window holds the seat; the world
+/// stays theirs): a debug line, and the task parks on the lifecycle
+/// hub — the freed broadcast re-arms the holder's loop, an aim move
+/// re-claims at once, and tail simply follows without the seat. No
+/// terminal, no claim; no aimed process, no claim — the seat
+/// exists for a process's window.
 pub(crate) async fn hold_resize_seat(
     client: Client,
+    aim: watch::Receiver<Option<ProcessName>>,
     chrome_rows: u16,
     seat_token: Option<SeatToken>,
 ) {
     if crate::util::term::terminal_size().is_none() {
         return;
     }
+    let mut aim = aim;
     loop {
-        let Ok(mut stream) = client.sse("/sse/resize-seat").await else {
+        // The lap's aim: no aimed process, no seat. Wait for one (the
+        // monitor publishes every switch); the sender dying means the
+        // window is ending — the ritual quiets.
+        let Some(name) = aim.borrow_and_update().clone() else {
+            if aim.changed().await.is_err() {
+                return;
+            }
+            continue;
+        };
+        let Ok(mut stream) = client
+            .sse(&format!("/sse/resize-seat?process={name}"))
+            .await
+        else {
             // Held: park on the lifecycle hub until the holder lets go —
             // the freed event re-arms the claim instantly (the lock
             // queue of depth one, no polling anywhere — and this is
-            // EVERY client's pickup, not just a lifecycle stream's).
-            // The events stream ends with the daemon's goodbye; that
-            // ends the ritual too (a dark daemon quiets the seat).
+            // EVERY client's pickup, not just a lifecycle stream's) —
+            // or until the aim moves, which re-claims under the new
+            // name at once. The events stream ends with the daemon's
+            // goodbye; that ends the ritual too (a dark daemon quiets
+            // the seat).
             let Ok(mut events) = client.sse("/sse/events").await else {
                 return;
             };
-            let mut rearm = false;
-            while let Some(outcome) = events.next().await {
-                let Ok(event) = outcome else { break };
-                if let Ok(crate::wire::LifecycleEvent::ResizeSeatFreed) =
-                    serde_json::from_str::<crate::wire::LifecycleEvent>(&event.data)
-                {
-                    rearm = true;
-                    break;
+            // When the aim's sender dies (tail's never moves; the
+            // window's means it is ending) the freed wait carries on
+            // alone — the branch retires, nothing busy-polls.
+            let mut aim_alive = true;
+            loop {
+                tokio::select! {
+                    outcome = events.next() => match outcome {
+                        Some(Ok(event)) => {
+                            if let Ok(crate::wire::LifecycleEvent::ResizeSeatFreed { .. }) =
+                                serde_json::from_str::<crate::wire::LifecycleEvent>(&event.data)
+                            {
+                                break;
+                            }
+                        }
+                        _ => return,
+                    },
+                    changed = aim.changed(), if aim_alive => {
+                        match changed {
+                            Ok(_) => break,
+                            Err(_) => aim_alive = false,
+                        }
+                    }
                 }
-            }
-            if !rearm {
-                return;
             }
             continue;
         };
@@ -160,10 +194,11 @@ pub(crate) async fn hold_resize_seat(
             *cell.lock() = Some(grant.token.clone());
         }
         // The takeover reconciliation: the holder's window speaks at
-        // once. `terminal_size()` reads (rows, cols) — the TIOCGWINSZ
-        // order.
+        // once, under the aimed process's name. `terminal_size()` reads
+        // (rows, cols) — the TIOCGWINSZ order.
         if let Some((rows, cols)) = crate::util::term::terminal_size() {
             let request = ResizeRequest {
+                process: name.clone(),
                 rows: (rows.saturating_sub(chrome_rows)).max(1),
                 cols: cols.max(1),
                 token: grant.token,
@@ -175,14 +210,32 @@ pub(crate) async fn hold_resize_seat(
                 tracing::warn!("the takeover resize refused: {err}");
             }
         }
-        // Park: the lease lives exactly as long as this connection. The
-        // goodbye (or the holder's end) closes it — the daemon reads the
-        // drop as the release, the cell clears, and the walk re-arms
-        // (a live daemon answers the next claim; a dark one ends it).
-        while let Some(outcome) = stream.next().await {
-            if let Err(err) = outcome {
-                tracing::warn!("the resize-seat stream failed: {err}");
-                break;
+        // Park: the lease lives exactly as long as this connection —
+        // or until the aim moves, which drops the stream (the drop IS
+        // the release under the old name) and the next lap claims under
+        // the new one. When the aim's sender dies the connection's own
+        // end stays the release — the branch retires, the park carries
+        // on. The goodbye (or the holder's end) closes the stream the
+        // same way: the daemon reads the drop as the release, the cell
+        // clears, and the walk re-arms (a live daemon answers the next
+        // claim; a dark one ends it).
+        let mut aim_alive = true;
+        loop {
+            tokio::select! {
+                outcome = stream.next() => match outcome {
+                    Some(Ok(_)) => {}
+                    Some(Err(err)) => {
+                        tracing::warn!("the resize-seat stream failed: {err}");
+                        break;
+                    }
+                    None => break,
+                },
+                changed = aim.changed(), if aim_alive => {
+                    match changed {
+                        Ok(_) => break,
+                        Err(_) => aim_alive = false,
+                    }
+                }
             }
         }
         if let Some(cell) = &seat_token {
@@ -310,6 +363,7 @@ pub async fn run(
     let seat_token = Arc::new(parking_lot::Mutex::new(None));
     tokio::spawn(hold_resize_seat(
         client.clone(),
+        monitor.aim(),
         CHROME_ROWS,
         Some(Arc::clone(&seat_token)),
     ));
@@ -770,8 +824,15 @@ async fn window(
                     // truth (window minus chrome) fire-and-forget.
                     Some(Event::Resize(found_cols, found_rows)) => {
                         cols = found_cols;
-                        if let Some(token) = seat_token.lock().clone() {
+                        // The holder speaks under its AIMED process's
+                        // name — the seat conversation names its
+                        // process; the resize still lands on the whole
+                        // world.
+                        if let Some(token) = seat_token.lock().clone()
+                            && let Some(name) = monitor.chosen.clone()
+                        {
                             let request = ResizeRequest {
+                                process: name,
                                 rows: found_rows.saturating_sub(CHROME_ROWS).max(1),
                                 cols: found_cols.max(1),
                                 token,
@@ -901,7 +962,11 @@ async fn window(
                             // The daemon's geometry moved: every
                             // window mirrors its parsers from the wire —
                             // holder or not — so the panes stay faithful.
-                            Ok(crate::wire::LifecycleEvent::Resized { rows, cols }) => {
+                            Ok(crate::wire::LifecycleEvent::Resized {
+                                process: _,
+                                rows,
+                                cols,
+                            }) => {
                                 match (
                                     std::num::NonZeroU16::new(rows),
                                     std::num::NonZeroU16::new(cols),

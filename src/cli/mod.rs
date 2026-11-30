@@ -256,9 +256,15 @@ fn plural(count: usize) -> &'static str {
 /// vanish harmlessly — nothing can corrupt the followed stream.
 pub async fn tail(name: String, history: bool, config: Option<&Path>) -> Result<(), Error> {
     let client = connect(config).await?;
+    // The seat conversation names its process: tail follows exactly
+    // one, so the aim is born seeded and never moves (the channel's
+    // sender drops at once — the ritual parks on the connection alone).
+    let (aim_tx, aim_rx) = tokio::sync::watch::channel(Some(ProcessName::new(name.clone())));
+    drop(aim_tx);
     let seat_token: crate::tui::SeatToken = Arc::new(parking_lot::Mutex::new(None));
     tokio::spawn(crate::tui::hold_resize_seat(
         client.clone(),
+        aim_rx,
         0,
         Some(Arc::clone(&seat_token)),
     ));
@@ -285,6 +291,7 @@ pub async fn tail(name: String, history: bool, config: Option<&Path>) -> Result<
                     && let Some((rows, cols)) = crate::util::term::terminal_size()
                 {
                     let request = ResizeRequest {
+                        process: ProcessName::new(name.clone()),
                         rows: rows.max(1),
                         cols: cols.max(1),
                         token,

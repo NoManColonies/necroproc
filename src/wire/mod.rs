@@ -193,20 +193,31 @@ pub enum LifecycleEvent {
     /// The holder's window resized the world: every screen's
     /// parser now stands at this child-sized geometry — every window
     /// (holder or not) mirrors its parsers, so panes stay faithful.
-    Resized { rows: u16, cols: u16 },
+    /// `process` names the holder's aimed process — whose truth spoke —
+    /// while the resize itself stays world-wide (the seat names the
+    /// conversation; the geometry is the world's).
+    Resized {
+        process: ProcessName,
+        rows: u16,
+        cols: u16,
+    },
     /// The resize seat's holder went away: the stream dropped —
-    /// clean quit or crash alike. Every window that wants the seat
-    /// re-attempts the claim at once; the registry grants exactly one.
-    ResizeSeatFreed,
+    /// clean quit or crash alike — and `process` names the lease that
+    /// died. Every window that wants the seat re-attempts the claim at
+    /// once; the registry grants exactly one.
+    ResizeSeatFreed { process: ProcessName },
 }
 
 /// `POST /resize`: the resize-seat holder's window speaking its
 /// truth. `rows`/`cols` are CHILD-sized — the window minus the client
 /// chrome (the TUI subtracts `CHROME_ROWS`; the daemon stores what it
 /// receives verbatim). `token` is the grant's echo — the wrong or
-/// missing one refuses 409.
+/// missing one refuses 409. `process` names the aimed process the
+/// resize speaks for — every seat message names its process; the
+/// resize still applies to the whole world.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct ResizeRequest {
+    pub process: ProcessName,
     pub rows: u16,
     pub cols: u16,
     pub token: String,
@@ -214,15 +225,18 @@ pub struct ResizeRequest {
 
 /// `POST /resize`'s receipt: the names whose live PTYs were re-winsized
 /// (screens without a live attempt take the new geometry silently —
-/// their next summon inherits it).
+/// their next summon inherits it). World-wide regardless of whose
+/// process the request named — the receipt is the truth, not the
+/// conversation.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct ResizeResponse {
     pub resized: Vec<ProcessName>,
 }
 
-/// The `granted` event's payload — the seat's token, delivered
-/// once, to the holder only.
+/// The `granted` event's payload — the seat's token and the process
+/// the claim named, delivered once, to the holder only.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct ResizeSeatGrant {
+    pub process: ProcessName,
     pub token: String,
 }

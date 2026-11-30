@@ -46,6 +46,7 @@ use ratatui::style::Modifier;
 use ratatui::style::Style;
 use ratatui::text::Line;
 use ratatui::text::Span;
+use tokio::sync::watch;
 use tokio_stream::StreamExt;
 use unicode_truncate::UnicodeTruncateStr;
 use vt100::Parser;
@@ -131,6 +132,11 @@ pub struct Monitor {
     /// The daemon-wide lifecycle stream, drained by the window loop.
     /// `None` once it ends — the daemon went dark and the arm retires.
     pub lifecycle: Option<SseStream>,
+    /// The aim, published: the seat conversation names its process, so
+    /// the resize-seat claim ritual follows the pane —
+    /// [`Monitor::switch_to`] sends, the claim task re-claims under
+    /// the new name. Seeded with the boot aim (`chosen`).
+    aim: watch::Sender<Option<ProcessName>>,
 }
 
 impl Monitor {
@@ -180,6 +186,7 @@ impl Monitor {
             tokio::spawn(task);
         }
         let lifecycle = Some(client.sse("/sse/events").await?);
+        let aim = watch::channel(chosen.clone()).0;
 
         Ok(Self {
             client: client.clone(),
@@ -188,7 +195,15 @@ impl Monitor {
             summaries,
             parsers,
             lifecycle,
+            aim,
         })
+    }
+
+    /// The aim as the claim ritual reads it: a receiver seeded with
+    /// the boot aim and following every [`Monitor::switch_to`] — the
+    /// resize seat's conversation names its process.
+    pub fn aim(&self) -> watch::Receiver<Option<ProcessName>> {
+        self.aim.subscribe()
     }
 
     /// The daemon's truth moved (`Resized` on the lifecycle hub) —
@@ -219,6 +234,9 @@ impl Monitor {
     pub fn switch_to(&mut self, name: &ProcessName) {
         if self.parsers.contains_key(name) {
             self.chosen = Some(name.clone());
+            // The aim moves with the pane: the seat conversation
+            // re-claims under the new name (the claim task watches).
+            self.aim.send_replace(self.chosen.clone());
         }
     }
 

@@ -156,8 +156,15 @@ impl Grimoire {
     /// Returns the names whose live PTYs were resized (the receipt).
     /// Broadcasts `Resized` on the lifecycle hub — every window mirrors
     /// its client-side parsers from the wire (the wire law: the daemon's
-    /// fact, not a client guess), holder or not.
-    pub fn resize_world(&self, rows: NonZeroU16, cols: NonZeroU16) -> Vec<ProcessName> {
+    /// fact, not a client guess), holder or not. `speaker` names the
+    /// holder's aimed process — whose truth spoke; the event says
+    /// whose, while the resize itself stays world-wide.
+    pub fn resize_world(
+        &self,
+        rows: NonZeroU16,
+        cols: NonZeroU16,
+        speaker: &ProcessName,
+    ) -> Vec<ProcessName> {
         // The summon-time default moves first: `GET /screen`'s reply and
         // the geometry any FUTURE grimoire read would speak.
         {
@@ -215,6 +222,7 @@ impl Grimoire {
             }
         }
         let _ = self.events.send(LifecycleEvent::Resized {
+            process: speaker.clone(),
             rows: rows.get(),
             cols: cols.get(),
         });
@@ -1267,8 +1275,11 @@ processes:
         let grimoire = grimoire_from_yaml(TWO_PROCESSES);
         let mut events = grimoire.events.subscribe();
 
-        let resized =
-            grimoire.resize_world(NonZeroU16::new(30).unwrap(), NonZeroU16::new(100).unwrap());
+        let resized = grimoire.resize_world(
+            NonZeroU16::new(30).unwrap(),
+            NonZeroU16::new(100).unwrap(),
+            &ProcessName::new("api"),
+        );
         assert!(
             resized.is_empty(),
             "no live attempt, no PTY resized: {resized:?}"
@@ -1295,11 +1306,12 @@ processes:
             matches!(
                 events.try_recv(),
                 Ok(LifecycleEvent::Resized {
+                    process,
                     rows: 30,
                     cols: 100
-                })
+                }) if process == ProcessName::new("api")
             ),
-            "the hub carries the new truth"
+            "the hub carries the new truth — and names whose truth spoke"
         );
     }
 

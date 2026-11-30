@@ -2883,9 +2883,11 @@ fn the_resize_seat_drives_the_children_and_a_new_summon_inherits() {
     let mut daemon = Daemon::spawn(&mut command);
     assert!(wait_for_socket(&socket), "the daemon boots");
 
-    // THE CLAIM: connecting IS acquiring; the first frame carries the
-    // grant — the only delivery of the token anywhere on the wire.
-    let (holder, head, frame) = open_sse_and_read_frame(&socket, "/sse/resize-seat");
+    // THE CLAIM: connecting IS acquiring — and the claim NAMES its
+    // process (the conversation's subject). The first frame carries the
+    // grant — the only delivery of the token anywhere on the wire —
+    // echoing the claimed name back.
+    let (holder, head, frame) = open_sse_and_read_frame(&socket, "/sse/resize-seat?process=monk");
     assert!(
         head.contains("200"),
         "the claim opens as an SSE stream: {head}"
@@ -2897,14 +2899,36 @@ fn the_resize_seat_drives_the_children_and_a_new_summon_inherits() {
         .expect("the grant names a token")
         .to_owned();
     assert!(!token.is_empty(), "the token is real prose: {token:?}");
+    assert_eq!(
+        grant["process"].as_str(),
+        Some("monk"),
+        "the grant echoes the claimed process: {grant}"
+    );
 
     // A SECOND claimant is refused at once — one window drives the
-    // geometry — with the 409 grammar's prose.
-    let (status, body) = get(&socket, "/sse/resize-seat");
+    // geometry — and the refusal NAMES BOTH PROCESSES: the holder's
+    // and the claimant's.
+    let (status, body) = get(&socket, "/sse/resize-seat?process=hermit");
     assert!(status.contains("409"), "a held seat refuses: {status}");
     assert!(
-        body.contains("the resize seat is held"),
-        "the refusal names the seat: {body}"
+        body.contains("the resize seat is held by monk"),
+        "the refusal names the holder: {body}"
+    );
+    assert!(
+        body.contains("hermit"),
+        "the refusal names the claimant too: {body}"
+    );
+
+    // A claim naming an unknown process is the frozen 404 grammar —
+    // the seat exists to serve a real process's geometry.
+    let (status, body) = get(&socket, "/sse/resize-seat?process=ghost");
+    assert!(
+        status.contains("404"),
+        "an unknown process refuses: {status}"
+    );
+    assert!(
+        body.contains("no such process: ghost"),
+        "the refusal is the unknown-name grammar: {body}"
     );
 
     // The token echo gates the resize: a forgery refuses 409 and the
@@ -2912,7 +2936,7 @@ fn the_resize_seat_drives_the_children_and_a_new_summon_inherits() {
     let (status, body) = post_json(
         &socket,
         "/resize",
-        r#"{"rows":30,"cols":100,"token":"a-forged-token"}"#,
+        r#"{"process":"monk","rows":30,"cols":100,"token":"a-forged-token"}"#,
     );
     assert!(status.contains("409"), "a forged token refuses: {status}");
     assert!(
@@ -2943,11 +2967,49 @@ fn the_resize_seat_drives_the_children_and_a_new_summon_inherits() {
     wait_for_dump(&socket, "monk", "monk-rune");
     std::thread::sleep(Duration::from_millis(500));
 
+    // The shape and the catalog gate behind the token: with the RIGHT
+    // token, a resize whose shape lacks the process refuses (every seat
+    // message names its process — the old process-less shape is
+    // retired), and a resize naming an unknown process is the frozen
+    // 404. Neither moves the world.
     let (status, body) = post_json(
         &socket,
         "/resize",
         &format!(
             r#"{{"rows":30,"cols":100,"token":{}}}"#,
+            serde_json::to_string(&token).unwrap()
+        ),
+    );
+    assert!(
+        !status.contains("200") && !status.contains("409"),
+        "a process-less resize refuses: {status} {body}"
+    );
+    let (_, body) = get(&socket, "/screen");
+    let geometry: ScreenGeometry = serde_json::from_str(&body).expect("parse");
+    assert_eq!(geometry.rows, 24, "no resize without the name");
+
+    let (status, body) = post_json(
+        &socket,
+        "/resize",
+        &format!(
+            r#"{{"process":"ghost","rows":30,"cols":100,"token":{}}}"#,
+            serde_json::to_string(&token).unwrap()
+        ),
+    );
+    assert!(
+        status.contains("404"),
+        "an unknown process refuses: {status}"
+    );
+    assert!(
+        body.contains("no such process: ghost"),
+        "the refusal is the unknown-name grammar: {body}"
+    );
+
+    let (status, body) = post_json(
+        &socket,
+        "/resize",
+        &format!(
+            r#"{{"process":"monk","rows":30,"cols":100,"token":{}}}"#,
             serde_json::to_string(&token).unwrap()
         ),
     );
@@ -3038,16 +3100,22 @@ fn the_resize_seat_drives_the_children_and_a_new_summon_inherits() {
         }
     }
     drop(holder);
-    // The freed must arrive on the open pipe.
-    loop {
-        events_text.push_str(&read_one_sse_frame(&mut events_stream));
-        if events_text.contains("resize_seat_freed") {
-            break;
+    // The freed must arrive on the open pipe — and it NAMES the dead
+    // lease's process.
+    let freed = loop {
+        let frame = read_one_sse_frame(&mut events_stream);
+        if frame.contains("resize_seat_freed") {
+            break frame;
         }
-    }
+        events_text.push_str(&frame);
+    };
+    assert!(
+        freed.contains("monk"),
+        "the freed event names whose lease died: {freed}"
+    );
 
     // The seat is loose: the next claim wins instantly.
-    let (holder2, _, frame2) = open_sse_and_read_frame(&socket, "/sse/resize-seat");
+    let (holder2, _, frame2) = open_sse_and_read_frame(&socket, "/sse/resize-seat?process=monk");
     assert!(
         frame2.contains("granted"),
         "the freed seat re-grants: {frame2}"
