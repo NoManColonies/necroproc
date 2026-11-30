@@ -194,6 +194,32 @@ fn wait_until_gone(captured: &Arc<Mutex<Vec<u8>>>, needle: &str) {
     }
 }
 
+/// The footer-row poll (22.4): the carousel walks a WIDE note, so a
+/// fragment is only ever up at SOME phase — the TEST-DETERMINISM LAW
+/// says never an exact scroll offset. Poll the decode's LAST row (the
+/// footer's; the ring's permanent copy stays behind `d`) until the
+/// fragment surfaces, or starve at the usual budget. The needle must
+/// be chosen phase-robust: visible across a run of steps, not one
+/// instant of the walk.
+fn wait_footer(captured: &Arc<Mutex<Vec<u8>>>, needle: &str) {
+    let start = Instant::now();
+    loop {
+        let footer = screen_text(captured)
+            .lines()
+            .last()
+            .unwrap_or_default()
+            .to_owned();
+        if footer.contains(needle) {
+            return;
+        }
+        assert!(
+            start.elapsed() < Duration::from_secs(10),
+            "the footer never surfaced {needle:?} — last row so far: {footer:?}"
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
 /// Wait for the child to exit, asserting a clean success; a hung window
 /// is killed after a grace period so the failure names the screen, not a
 /// silent timeout.
@@ -2181,23 +2207,19 @@ fn the_picker_pins_the_chosen_preset_and_the_keys_pin_and_unpin() {
     // SPEAKS in the footer, in red. The strip is untouched. The
     // footer-specific proof matters: the ring's WARN line below
     // carries the same words forever, so the needle alone could pass
-    // on the ring's copy — the decode's LAST row is the footer's. The
-    // row is one cell-row wide, so the verdict is CLAMPED to it: the
-    // needle is the head that fits, not the whole prose (the ring
-    // keeps the tail).
+    // on the ring's copy — `wait_footer` reads only the decode's LAST
+    // row. Since 22.4 the note is a carousel: the prose is 94 cells
+    // against a 78-cell window, so it WALKS — the mid fragment rides
+    // the whole first cycle (phase-robust, never an exact offset),
+    // and the TAIL — clamped away in the old static world — surfaces
+    // when the walk reaches the end.
     writer.write_all(b"r").expect("type r into the window");
-    // The wait needle is the head that provably fits the clamped row:
-    // the note is 79 cells and the footer keeps 78, so even `started`
-    // loses its last letter — the full verdict lives in the ring's
-    // copy, behind `d`.
-    wait_until(&captured, &["has never been", "choir · idle"]);
-    let refused = screen_text(&captured);
-    let footer = refused.lines().last().unwrap_or_default().trim_end();
-    assert!(
-        footer
-            .starts_with("the daemon refused /processes/choir/restart (409): choir has never been"),
-        "the refusal speaks in the footer's row, clamped to it: {refused:?}"
+    wait_footer(
+        &captured,
+        "/processes/choir/restart (409): choir has never been",
     );
+    // The walk's proof: the tail the row once lost now has its day.
+    wait_footer(&captured, "pin it first");
 
     // `space` opens the picker — and the keypress acknowledges the
     // note (the controls are back in the footer). No active preset yet
@@ -2603,18 +2625,24 @@ fn the_r_key_walks_an_unchosen_corpse_and_the_refusal_speaks() {
     );
 
     // `R` fires anyway (mapped, just unadvertised): the daemon refuses
-    // and the footer note speaks the refusal verbatim.
+    // and the footer note speaks the refusal verbatim. Since 22.4 the
+    // note is a carousel — the prose is 89 cells against a 78-cell
+    // window, so it WALKS: the mid fragment rides the whole first
+    // cycle (phase-robust, never an exact offset), and the tail the
+    // old static clamp never showed surfaces at the walk's end.
     let mut writer = master.take_writer().expect("take the pty writer");
     writer.write_all(b"R").expect("type R into the window");
-    wait_until(&captured, &["nothing is crashed"]);
-    let refused = screen_text(&captured);
-    assert!(
-        refused.contains("the daemon refused /processes/restart-crashed (409): nothing is crashed"),
-        "the refusal rides the footer: {refused:?}"
+    wait_footer(
+        &captured,
+        "/processes/restart-crashed (409): nothing is crashed",
     );
-    // A keypress acknowledges the note away (§13's law).
+    wait_footer(&captured, "no walk to kick");
+    // A keypress acknowledges the note away (§13's law) — the
+    // whole-cycle needle leaves with it: the walk may already have
+    // scrolled the head off, so only a fragment visible at EVERY
+    // phase proves the note is gone rather than merely out of seat.
     writer.write_all(b"\x1b").expect("tap escape");
-    wait_until_gone(&captured, "the daemon refused");
+    wait_until_gone(&captured, "nothing is crashed");
 
     // The corpse: web pinned from OUTSIDE the window, then killed by
     // signal. The strip cannot vouch for web — it is not the chosen

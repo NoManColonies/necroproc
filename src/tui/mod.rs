@@ -40,6 +40,7 @@ use std::future::Future;
 use std::io::Stdout;
 use std::path::Path;
 use std::pin::Pin;
+use std::time::Duration;
 
 use crossterm::cursor::Show;
 use crossterm::event::DisableMouseCapture;
@@ -259,11 +260,26 @@ async fn window(
     // stray quit from inside a list being browsed is how windows lose
     // work.
     let mut modal: Option<Kind> = None;
-    // The last refused verb's footer line (§13: the themed error in the
-    // footer). Set when a control call settles wrong; cleared by the
-    // NEXT keypress — acknowledgement, not a timer (the
-    // deferred-render law has no clock for it).
-    let mut note: Option<String> = None;
+    // The last refused verb's footer note (§13: the themed error in
+    // the footer). Set when a control call settles wrong; cleared by
+    // the NEXT keypress — acknowledgement, not a timer (the
+    // deferred-render law has no clock for it). Since 22.4 the note
+    // carries the carousel: a WIDE note breathes at the head, walks
+    // its window one char per [`CAROUSEL_STEP`], breathes at the
+    // tail, restarts — LATEST-WINS.
+    let mut note: Option<Note> = None;
+    // The carousel's stored wake (22.4): an ABSOLUTE instant,
+    // re-derived only at the mutation moments (arrival,
+    // acknowledgement, an advance step, a resize) — the
+    // `beat_deadline` discipline — so wakeups from other arms never
+    // restart the countdown. `None` is the ADVANCE GATE: note-free or
+    // a static-width note owes no wake, and the loop falls back to
+    // the ordinary idle tick.
+    let mut advance_at: Option<tokio::time::Instant> = None;
+    // The window's live width, for the gate's printable-space
+    // arithmetic. Seeded once here and kept fresh by the resize arm —
+    // the only thing that can move it.
+    let mut cols: u16 = size().map_or(80, |(found, _)| found);
     // One control verb in flight (phase 18): the pin/unpin future the
     // key arm installed, polled by its own select arm. The daemon's
     // health gate can outlast a keystroke's patience — awaiting the
@@ -276,7 +292,7 @@ async fn window(
 
     // The first frame rides the setup: a quiet world — an empty
     // catalog, an idle daemon — has no wake coming to paint it.
-    draw(&mut terminal, &monitor, modal.as_mut(), note.as_deref()).context(tui::IoSnafu {
+    draw(&mut terminal, &monitor, modal.as_mut(), note.as_ref()).context(tui::IoSnafu {
         action: "draw the first frame",
     })?;
 
@@ -286,6 +302,16 @@ async fn window(
         // (an idle world) is a future that never completes.
         let beat = async move {
             match beat_at {
+                Some(at) => tokio::time::sleep_until(at).await,
+                None => std::future::pending::<()>().await,
+            }
+        };
+        // The carousel's wake (22.4): the same stored-deadline
+        // discipline; `None` — note-free or a static-width note — is
+        // a future that never completes, the ADVANCE GATE handing the
+        // loop back to the ordinary idle tick.
+        let advance = async move {
+            match advance_at {
                 Some(at) => tokio::time::sleep_until(at).await,
                 None => std::future::pending::<()>().await,
             }
@@ -344,8 +370,12 @@ async fn window(
                         } else {
                             // A fresh keypress acknowledges the last
                             // refusal (the footer note is a flag, not
-                            // a timer).
+                            // a timer) — and the carousel's wake goes
+                            // with it: the ADVANCE GATE disarms, the
+                            // loop falls back to the ordinary idle
+                            // tick.
                             note = None;
+                            advance_at = None;
                             // Ctrl-c stays the reflex exit everywhere —
                             // raw mode swallows the terminal's own
                             // SIGINT, and a modal up is no reason to
@@ -606,7 +636,17 @@ async fn window(
                             }
                         }
                     }
-                    // Resizes and every other event redraw below.
+                    // A resize moves the gate's printable space: a
+                    // static note can start walking on a shrink, a
+                    // walker go static on a grow — re-derive the
+                    // stored deadline from the fresh truth. The redraw
+                    // rides below, with every other event.
+                    Some(Event::Resize(found, _)) => {
+                        cols = found;
+                        advance_at = note.as_ref().and_then(|walk| {
+                            walk.next_wake(cols.saturating_sub(2) as usize)
+                        });
+                    }
                     _ => {}
                 }
             }
@@ -621,6 +661,20 @@ async fn window(
             _ = beat => {
                 monitor.sync().await;
                 beat_at = beat_deadline(&monitor.summaries);
+            }
+            // The carousel's step (22.4): one char per
+            // [`CAROUSEL_STEP`] while a WIDE note walks; the holds'
+            // boundaries — head and tail, the walk's two breaths —
+            // fire the walk's start and the restart. The stored
+            // deadline is re-derived HERE — nowhere else fires this
+            // arm, so unrelated wakeups never restart the cadence.
+            _ = advance => {
+                if let Some(walk) = &mut note {
+                    walk.advance(cols.saturating_sub(2) as usize, tokio::time::Instant::now());
+                }
+                advance_at = note
+                    .as_ref()
+                    .and_then(|walk| walk.next_wake(cols.saturating_sub(2) as usize));
             }
             // A control verb settled (phase 18): the footer note speaks
             // the refusals, the ring keeps the permanent line, and the
@@ -671,7 +725,20 @@ async fn window(
                     }
                     Err(err) => {
                         tracing::warn!("the control verb failed: {err}");
-                        note = Some(err.to_string());
+                        // LATEST-WINS (22.4): the freshest refusal
+                        // resets the walk — and the ADVANCE GATE
+                        // re-arms only if the new prose overruns the
+                        // row (a short refusal stays static, owing no
+                        // wake). Arrival needs no gate beyond this:
+                        // the settled verb already woke and redraws
+                        // the loop.
+                        note = Some(Note::new(
+                            err.to_string(),
+                            tokio::time::Instant::now(),
+                        ));
+                        advance_at = note.as_ref().and_then(|walk| {
+                            walk.next_wake(cols.saturating_sub(2) as usize)
+                        });
                     }
                 }
                 control = Box::pin(std::future::pending());
@@ -715,11 +782,9 @@ async fn window(
         // While the freeze page is out, the world keeps spinning but
         // the painting pauses — there is no alt screen to paint on.
         if !frozen {
-            draw(&mut terminal, &monitor, modal.as_mut(), note.as_deref()).context(
-                tui::IoSnafu {
-                    action: "draw the panes",
-                },
-            )?;
+            draw(&mut terminal, &monitor, modal.as_mut(), note.as_ref()).context(tui::IoSnafu {
+                action: "draw the panes",
+            })?;
         }
     }
     // The farewell rides one last frame — and at DEBUG it doubles as the
@@ -730,7 +795,7 @@ async fn window(
     // modal up at the farewell; `q` closes its modal first, ctrl-c
     // does not).
     tracing::debug!("the logging window closes");
-    draw(&mut terminal, &monitor, modal.as_mut(), note.as_deref()).context(tui::IoSnafu {
+    draw(&mut terminal, &monitor, modal.as_mut(), note.as_ref()).context(tui::IoSnafu {
         action: "draw the farewell frame",
     })?;
     Ok(())
@@ -870,6 +935,152 @@ pub(super) fn diary_rows<'a>(lines: &'a [LogLine], width: u16) -> Vec<Line<'a>> 
 const FOOTER_ROWS: u16 = 1;
 pub const CHROME_ROWS: u16 = FOOTER_ROWS + 3; // + horde row + top/bottom rules
 
+/// The footer carousel's cadence (22.4): one char per step while a
+/// WIDE note walks its window.
+const CAROUSEL_STEP: Duration = Duration::from_millis(300);
+/// The breath at each end (22.4, the user's addendum): the head seat
+/// before the walk begins, the tail seat before the walk restarts —
+/// the prose sits still long enough to be read at both ends.
+const CAROUSEL_HOLD: Duration = Duration::from_millis(1500);
+
+/// The footer note's carousel state (22.4): the last refusal's prose,
+/// LATEST-WINS — a fresh note resets the walk. A note WIDER than the
+/// printable space (width−2) breathes at the head ([`CAROUSEL_HOLD`],
+/// so the opening can be read), walks one char per [`CAROUSEL_STEP`]
+/// through that window, breathes at the tail once it is fully up,
+/// then restarts from the head — where it breathes again — forever
+/// (no TTL: the note persists until the next keypress acknowledges
+/// it, exactly as the old flag did). A shorter note renders static
+/// and owes no wake at all — the ADVANCE GATE: the loop's next-wake
+/// computation falls back to the ordinary idle tick, and the carousel
+/// neither mutates its state nor forces a redraw (the ordinary tick
+/// is NOT lowered for the carousel's sake; a note's ARRIVAL needs no
+/// gate either — it rides the refusal event that already wakes and
+/// redraws the loop). The wake itself is an ABSOLUTE instant,
+/// re-derived only at the mutation moments — arrival, acknowledgement,
+/// an advance step, a resize — the `beat_deadline` discipline:
+/// wakeups from other arms never restart the countdown, so the walk
+/// keeps its cadence under event traffic.
+struct Note {
+    text: String,
+    scroll: usize,
+    phase: Phase,
+}
+
+/// Which end a hold is parked at — the two breaths behave differently
+/// when their wake fires: the head's starts the walk, the tail's
+/// restarts it (back at the head, which breathes first).
+enum Seat {
+    Head,
+    Tail,
+}
+
+enum Phase {
+    /// Walking: the next [`CAROUSEL_STEP`] advances one char.
+    Scrolling,
+    /// Parked at one end until `until` — the head seat lets the
+    /// opening be read before the walk starts, the tail seat lets the
+    /// close be read before the walk restarts.
+    Holding {
+        seat: Seat,
+        until: tokio::time::Instant,
+    },
+}
+
+/// The ADVANCE GATE's predicate: only a note WIDER than the window
+/// walks — measured in cells (what the operator sees), not chars.
+fn walks(text: &str, window: usize) -> bool {
+    text.width() > window
+}
+
+impl Note {
+    fn new(text: String, now: tokio::time::Instant) -> Self {
+        Self {
+            text,
+            scroll: 0,
+            // The cycle opens on the head breath: the prose sits
+            // still long enough to be read before the walk begins.
+            phase: Phase::Holding {
+                seat: Seat::Head,
+                until: now + CAROUSEL_HOLD,
+            },
+        }
+    }
+
+    /// One step at a fired wake. The gate holds defensively here too —
+    /// the loop never arms the wake for a static note, but a resize
+    /// between arming and firing can shrink the world under the walk.
+    fn advance(&mut self, window: usize, now: tokio::time::Instant) {
+        if !walks(&self.text, window) {
+            return;
+        }
+        match self.phase {
+            Phase::Scrolling => {
+                self.scroll += 1;
+                // The end: the tail from here fits the window — hold
+                // it a breath, then the next wake restarts the walk.
+                if self.tail_width() <= window {
+                    self.phase = Phase::Holding {
+                        seat: Seat::Tail,
+                        until: now + CAROUSEL_HOLD,
+                    };
+                }
+            }
+            Phase::Holding {
+                seat: Seat::Head, ..
+            } => {
+                // The opening has had its breath: the walk begins.
+                self.phase = Phase::Scrolling;
+            }
+            Phase::Holding {
+                seat: Seat::Tail, ..
+            } => {
+                // The close has had its breath: back to the head —
+                // which breathes again before the walk resumes.
+                self.scroll = 0;
+                self.phase = Phase::Holding {
+                    seat: Seat::Head,
+                    until: now + CAROUSEL_HOLD,
+                };
+            }
+        }
+    }
+
+    /// The next wake the carousel owes — `None` when it owes nothing
+    /// (note-free or a static-width note): the ADVANCE GATE hands the
+    /// loop back to the ordinary idle tick.
+    fn next_wake(&self, window: usize) -> Option<tokio::time::Instant> {
+        if !walks(&self.text, window) {
+            return None;
+        }
+        match self.phase {
+            // The absolute boundary — evaluated at the derivation
+            // moment (arrival, an advance step, a resize), stored by
+            // the loop so unrelated firings never restart it.
+            Phase::Scrolling => Some(tokio::time::Instant::now() + CAROUSEL_STEP),
+            Phase::Holding { until, .. } => Some(until),
+        }
+    }
+
+    /// The window's cells: chars from `scroll` on, clamped to the
+    /// printable space — one char of walk per [`CAROUSEL_STEP`].
+    fn visible(&self, window: usize) -> String {
+        let rest = self.tail();
+        let (chunk, _) = rest.unicode_truncate(window);
+        chunk.to_owned()
+    }
+
+    /// The chars from `scroll` on.
+    fn tail(&self) -> String {
+        self.text.chars().skip(self.scroll).collect()
+    }
+
+    /// The tail's width in cells.
+    fn tail_width(&self) -> usize {
+        self.tail().width()
+    }
+}
+
 /// The keybinding footer (21.4): state-adaptive — §13's law that hints
 /// appear only when the verb can work. The always set is `q quit · tab
 /// procs · z freeze`, `d logs` riding with it from 21.5 (the diary is
@@ -927,7 +1138,8 @@ fn footer_line(summary: Option<&ProcessSummary>, crashed: usize, width: u16) -> 
 /// pane retired in 21.5: the ring's only render site is the `d`
 /// modal, which floats over this frame when it is up. A refused control verb speaks in the footer's
 /// place (§13: the themed error in the footer) until the next
-/// keypress acknowledges it; an open modal floats last, over
+/// keypress acknowledges it — walking its window when the prose is
+/// wide (22.4's carousel), static when it fits; an open modal floats last, over
 /// everything. The monitor follows its child by construction: the
 /// parsers fill from the fan-out tasks, the strip re-syncs on
 /// lifecycle events and the humanize-boundary beat, and every wake
@@ -945,7 +1157,7 @@ fn draw(
     terminal: &mut Terminal<CrosstermBackend<Stdout>>,
     monitor: &Monitor,
     mut modal: Option<&mut Kind>,
-    note: Option<&str>,
+    note: Option<&Note>,
 ) -> std::io::Result<()> {
     terminal
         .draw(|frame| {
@@ -1011,14 +1223,16 @@ fn draw(
             }
 
             // The footer: the window's mapped controls, one row — or
-            // the last refusal's line, red, truncated to fit (a 409's
-            // prose has no manners). Controls return on the next
-            // keypress.
+            // the last refusal's line, red (a 409's prose has no
+            // manners). Since 22.4 the note is a carousel: a WIDE
+            // prose walks its printable window (the loop advances it
+            // on the stored deadline; this render only reads the
+            // current seat), a short one sits static. Controls return
+            // on the next keypress.
             let footer = match note {
                 Some(note) => {
-                    let (text, _) =
-                        note.unicode_truncate(footer_area.width.saturating_sub(2) as usize);
-                    Line::styled(text.to_owned(), Style::new().fg(Color::Red))
+                    let text = note.visible(footer_area.width.saturating_sub(2) as usize);
+                    Line::styled(text, Style::new().fg(Color::Red))
                 }
                 None => Line::from(footer_line(
                     monitor.chosen_summary(),
@@ -1046,12 +1260,20 @@ mod tests {
     use ratatui::style::Modifier;
     use ratatui::style::Style;
 
+    use unicode_truncate::UnicodeTruncateStr;
+    use unicode_width::UnicodeWidthStr;
+
+    use super::CAROUSEL_HOLD;
+    use super::Note;
+    use super::Phase;
+    use super::Seat;
     use super::WHEEL_STEP;
     use super::footer_line;
     use super::parse_capacity;
     use super::pick;
     use super::severity_style;
     use super::tail_rows;
+    use super::walks;
     use super::wheel_delta;
     use super::wrap_chunks;
     use crate::entity::CrashReason;
@@ -1349,5 +1571,166 @@ mod tests {
         ] {
             assert_eq!(wheel_delta(gesture), None, "{gesture:?} is unmapped");
         }
+    }
+
+    /// A refusal prose of `chars` one-cell letters — the carousel's
+    /// fixture.
+    fn prose(chars: usize) -> String {
+        "x".repeat(chars)
+    }
+
+    #[test]
+    fn a_wide_note_breathes_at_both_ends_walks_and_restarts() {
+        // 100 cells of prose against a 78-cell window: it walks. The
+        // cycle OPENS on the head breath — the seat sits still until
+        // the breath's wake, the walk then runs one char per step
+        // until the tail fits, the tail breathes, and the restart
+        // re-seats the head for its own breath before walking again.
+        let now = tokio::time::Instant::now();
+        let mut note = Note::new(prose(100), now);
+        assert!(walks(&note.text, 78), "100 > 78: the note walks");
+        let Phase::Holding {
+            seat: Seat::Head,
+            until: head_breath,
+        } = note.phase
+        else {
+            panic!("the cycle opens on the head breath");
+        };
+        assert_eq!(head_breath, now + CAROUSEL_HOLD, "the breath is the HOLD");
+        assert_eq!(
+            note.next_wake(78),
+            Some(head_breath),
+            "the wake is the breath's end"
+        );
+
+        // The head's wake fires the walk's start (the seat unchanged).
+        note.advance(78, head_breath);
+        assert!(matches!(note.phase, Phase::Scrolling));
+        assert_eq!(note.scroll, 0);
+        assert!(
+            note.visible(78).width() == 78,
+            "the window is always full while walking"
+        );
+
+        // The walk: 100 − 78 = 22 chars until the tail fits. Step 21
+        // still walks; step 22 reaches the end and holds the tail.
+        for _ in 0..21 {
+            note.advance(78, head_breath);
+            assert!(matches!(note.phase, Phase::Scrolling));
+        }
+        assert_eq!(note.scroll, 21, "one char per step, nothing else");
+        let tail = prose(100);
+        let (expect, _) = tail.unicode_truncate(78);
+        assert_eq!(note.visible(78), expect, "the seat reads the tail");
+        note.advance(78, head_breath);
+        let Phase::Holding {
+            seat: Seat::Tail,
+            until: tail_breath,
+        } = note.phase
+        else {
+            panic!("the tail now fits: hold");
+        };
+        assert!(
+            tail_breath >= head_breath + CAROUSEL_HOLD,
+            "the tail breathes the whole HOLD"
+        );
+        assert_eq!(
+            note.next_wake(78),
+            Some(tail_breath),
+            "the wake is the breath's end"
+        );
+
+        // The tail's wake fires the restart — back at the head seat,
+        // which breathes again before the walk resumes.
+        note.advance(78, tail_breath);
+        assert_eq!(note.scroll, 0, "the walk restarts from the head");
+        let Phase::Holding {
+            seat: Seat::Head,
+            until: second_breath,
+        } = note.phase
+        else {
+            panic!("the restart re-seats the head breath");
+        };
+        assert!(second_breath >= tail_breath + CAROUSEL_HOLD);
+        assert_eq!(note.next_wake(78), Some(second_breath));
+        note.advance(78, second_breath);
+        assert!(matches!(note.phase, Phase::Scrolling), "the walk resumes");
+    }
+
+    #[test]
+    fn a_static_note_owes_no_wake_and_never_moves() {
+        // The ADVANCE GATE's law: a note that fits the printable
+        // space is static — no wake owed (the loop keeps the ordinary
+        // idle tick), and an advance step (defensively fired, or a
+        // resize shrinking the world under it — the gate re-checks)
+        // neither moves the seat nor flips the phase. Exactly
+        // window-wide fits: only WIDER walks.
+        let now = tokio::time::Instant::now();
+        let mut note = Note::new(prose(78), now);
+        assert!(
+            !walks(&note.text, 78),
+            "exactly the window's width fits — static"
+        );
+        assert_eq!(note.next_wake(78), None, "static: no wake owed");
+        let seat = note.visible(78);
+        note.advance(78, now);
+        assert_eq!(note.visible(78), seat, "the seat never moves");
+        assert!(
+            matches!(
+                note.phase,
+                Phase::Holding {
+                    seat: Seat::Head,
+                    ..
+                }
+            ),
+            "the gate holds the phase wherever it stands"
+        );
+
+        // The same prose in a narrower window walks — the gate is the
+        // geometry's, not the text's. Its first wake is the head
+        // breath's end, set at the arrival.
+        assert!(walks(&note.text, 77));
+        assert_eq!(
+            note.next_wake(77),
+            Some(now + CAROUSEL_HOLD),
+            "a walker's first wake is its opening breath"
+        );
+    }
+
+    #[test]
+    fn the_freshest_refusal_resets_the_walk() {
+        // LATEST-WINS (22.4): the arrival arm REPLACES a standing note
+        // whole — the exact assignment `note = Some(Note::new(..))` —
+        // so the freshest refusal speaks from the head (on a fresh
+        // breath); the old walk's position never bleeds into the new
+        // prose (a constructor that carried a seat across arrivals
+        // starves here).
+        let now = tokio::time::Instant::now();
+        let mut note = Note::new(prose(100), now);
+        note.advance(78, now); // the head breath spent
+        note.advance(78, now);
+        note.advance(78, now);
+        assert_eq!(note.scroll, 2);
+
+        // The arrival: the assignment the loop performs on a fresh
+        // refusal.
+        note = Note::new(prose(90), now);
+        assert_eq!(note.scroll, 0, "the walk starts from the head");
+        assert!(
+            matches!(
+                note.phase,
+                Phase::Holding {
+                    seat: Seat::Head,
+                    ..
+                }
+            ),
+            "the fresh prose breathes before walking"
+        );
+        assert_eq!(note.visible(78).width(), 78, "the new prose fills the row");
+        assert_eq!(
+            note.next_wake(78),
+            Some(now + CAROUSEL_HOLD),
+            "the fresh walk's first wake is its breath"
+        );
     }
 }
