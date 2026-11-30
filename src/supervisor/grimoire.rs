@@ -165,12 +165,14 @@ impl Grimoire {
             geometry.cols = cols.get();
         }
 
-        // The screens: parser geometry is the summon default AND the
-        // replay-fidelity grid (§11) — every one of them, live or not.
-        // vt100 0.18 keeps its scrollback through set_size; only the
-        // grid moves.
+        // The screens: OWNED by each metadata (22.5's split) — the
+        // parser resizes AND the resize separator writes, per process.
+        // The parser geometry is the summon default AND the
+        // replay-fidelity grid (§11); every one of them, live or not,
+        // takes the new grid and the boundary line (vt100 0.18 keeps
+        // its scrollback through set_size; only the grid moves).
         for meta in self.metadata.values() {
-            meta.screen.lock().set_size(rows, cols);
+            meta.resize_screen(rows, cols);
         }
 
         // The live children: only a live attempt has a master to resize

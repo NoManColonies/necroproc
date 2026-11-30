@@ -2897,6 +2897,10 @@ fn the_resize_seat_drives_the_children_and_a_new_summon_inherits() {
     assert_eq!(geometry.cols, 100);
     let dump = wait_for_dump(&socket, "monk", "winsize 30x100");
     assert!(
+        dump.contains("resized to 30×100"),
+        "the resize boundary rides the dump: {dump}"
+    );
+    assert!(
         dump.contains("monk-rune"),
         "the child streamed along its old life too: {dump}"
     );
@@ -3035,6 +3039,10 @@ fn tail_claims_the_seat_and_its_window_drives_the_children() {
     assert_eq!(geometry.rows, 30, "tail's window is the truth, verbatim");
     assert_eq!(geometry.cols, 100);
     let dump = wait_for_dump(&socket, "monk", "winsize 30x100");
+    assert!(
+        dump.contains("resized to 30×100"),
+        "the resize speaks its boundary (the §4 grammar, boot-line order): {dump}"
+    );
 
     // A SIGWINCH on tail's window re-speaks while following.
     tail.master
@@ -3046,6 +3054,11 @@ fn tail_claims_the_seat_and_its_window_drives_the_children() {
         })
         .expect("resize tail's window");
     wait_for_dump(&socket, "monk", "winsize 34x120");
+    let dump = wait_for_dump(&socket, "monk", "resized to 34×120");
+    assert!(
+        dump.contains("winsize 34x120"),
+        "the SIGWINCH receipt still rides beside the boundary: {dump}"
+    );
     wait_for_screen(&socket, 34, 120);
     drop(dump);
 

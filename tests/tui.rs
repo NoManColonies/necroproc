@@ -2839,6 +2839,10 @@ fn the_holder_window_drives_the_children_and_the_survivor_takes_over() {
     // writes 100-col frames now, and the fixed 24×80 decoder would
     // replay them as garbage.
     wait_screen_at(&captured, 30, 100, "winsize 26x100");
+    // The boundary rode the fan-out into the PANE (the subscriber feed):
+    // the dim §4 line, in the boot line's rows×cols order, at the
+    // CHILD-sized truth.
+    wait_screen_at(&captured, 30, 100, "resized to 26×100");
     let mut writer = master.take_writer().expect("take the pty writer");
 
     // The window SPEAKS the applied truth (22.5): `d` opens the ring

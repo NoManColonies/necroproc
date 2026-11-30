@@ -31,8 +31,6 @@ use crate::error::spawn::ExecSnafu;
 use crate::error::spawn::PtyOpenSnafu;
 use crate::error::spawn::SpawnError;
 use crate::error::spawn::WorkingDirSnafu;
-use crate::util::time::iso8601_utc;
-use jiff::Timestamp;
 
 /// Why this attempt exists — the §4 separator's action reason. v1 summons
 /// are always [`RaiseReason::Spawn`]; the rest arrive with the pin verbs
@@ -200,9 +198,11 @@ fn read_env_file_opt(path: Option<&Path>) -> Result<BTreeMap<String, String>, Sp
 /// protocol changes and the no-gaps rule holds for banners too. The
 /// screen itself is never reset. The DEATH edge (21.1) is
 /// [`write_death_banner`] — the daemon talks at both ends of an attempt,
-/// never inside one.
+/// never inside one. The voice itself is [`ProcessMetadata::write_banner`]
+/// (22.5 lifted it: the screen is the metadata's, and so is the speech
+/// onto it — the resize edge speaks through the same mouth).
 fn write_separator(meta: &Arc<ProcessMetadata>, attempt: u32, reason: RaiseReason) {
-    write_banner(meta, &format!("spawn #{attempt} ({})", reason.as_str()));
+    meta.write_banner(&format!("spawn #{attempt} ({})", reason.as_str()));
 }
 
 /// The §4 death banner (21.1): the daemon's closing edge for an attempt
@@ -220,21 +220,7 @@ fn write_separator(meta: &Arc<ProcessMetadata>, attempt: u32, reason: RaiseReaso
 /// operator saw, never a rival telling.
 pub(super) fn write_death_banner(meta: &Arc<ProcessMetadata>, attempt: u32, reason: DeathReason) {
     *meta.last_death.lock() = Some(LastDeath { attempt, reason });
-    write_banner(meta, &reason.body(attempt));
-}
-
-/// The daemon's banner voice: the dim boundary line at the edges of an
-/// attempt, spoken through the screen + fanout under one lock hold.
-fn write_banner(meta: &Arc<ProcessMetadata>, body: &str) {
-    let line = format!(
-        "\x1b[2m─── {} · necroproc · {body} ───\x1b[0m\r\n",
-        iso8601_utc(Timestamp::now()),
-    );
-    let mut screen = meta.screen.lock();
-    screen.process(line.as_bytes());
-    let _ = meta
-        .output_tx
-        .send(crate::entity::OutputChunk::from(line.into_bytes()));
+    meta.write_banner(&reason.body(attempt));
 }
 
 #[cfg(test)]

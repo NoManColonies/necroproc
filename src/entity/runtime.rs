@@ -178,6 +178,34 @@ impl ProcessMetadata {
             last_death: Mutex::new(None),
         }
     }
+
+    /// The daemon's banner voice (22.5, lifted from the spawner — the
+    /// screen is THIS metadata's, and so is the speech onto it): the dim
+    /// boundary line at the edges of an attempt, spoken through the
+    /// screen + fanout under one lock hold. `attach` and the TUI see it
+    /// with zero protocol change.
+    pub fn write_banner(&self, body: &str) {
+        let line = format!(
+            "\x1b[2m─── {} · necroproc · {body} ───\x1b[0m\r\n",
+            crate::util::time::iso8601_utc(jiff::Timestamp::now()),
+        );
+        let mut screen = self.screen.lock();
+        screen.process(line.as_bytes());
+        let _ = self
+            .output_tx
+            .send(crate::entity::OutputChunk::from(line.into_bytes()));
+    }
+
+    /// 22.5, the seat's geometry moving: THIS screen resizes and speaks
+    /// the boundary. The resize lands first (vt100 re-wraps the old
+    /// grid's history), then the separator writes on the NEW grid — the
+    /// first line of the new epoch, `resized to R×C` in the boot line's
+    /// own rows×cols order. Every edge the operator sees gets the same
+    /// dim grammar: spawn, death, and now resize.
+    pub fn resize_screen(&self, rows: std::num::NonZeroU16, cols: std::num::NonZeroU16) {
+        self.screen.lock().set_size(rows, cols);
+        self.write_banner(&format!("resized to {}×{}", rows, cols));
+    }
 }
 
 /// Termination ticket for one attempt's pump thread. The thread flips
@@ -581,5 +609,49 @@ mod tests {
             let back: LastDeath = serde_json::from_value(json).expect("the record parses");
             assert_eq!(back, death, "the round trip preserves the fact");
         }
+    }
+
+    /// 22.5's split ownership: the resize is the METADATA's — its own
+    /// parser takes the new grid and its own voice speaks the boundary
+    /// (the §4 dim grammar, `resized to R×C` in the boot line's
+    /// rows×cols order), through BOTH mouths at once: the screen (the
+    /// dump's source) and the fan-out (the subscribers' feed).
+    #[test]
+    fn resize_screen_resizes_and_speaks_the_boundary() {
+        let metadata = ProcessMetadata::new(
+            HashMap::new(),
+            PresetName::new("default"),
+            PresetName::new("default"),
+            std::num::NonZeroU16::new(24).unwrap(),
+            std::num::NonZeroU16::new(80).unwrap(),
+            100,
+        );
+        let mut fanout = metadata.output_tx.subscribe();
+
+        metadata.resize_screen(
+            std::num::NonZeroU16::new(30).unwrap(),
+            std::num::NonZeroU16::new(100).unwrap(),
+        );
+
+        let (rows, cols) = metadata.screen.lock().screen().size();
+        assert_eq!(
+            (rows.get(), cols.get()),
+            (30, 100),
+            "the parser took the new grid"
+        );
+        let screen = metadata.screen.lock().screen().contents_formatted();
+        assert!(
+            screen.contains("resized to 30×100"),
+            "the boundary speaks on the new grid: {screen:?}"
+        );
+        assert!(
+            screen.contains("necroproc"),
+            "the boundary wears the §4 grammar's mouth: {screen:?}"
+        );
+        let fed = fanout.try_recv().expect("the fan-out heard the boundary");
+        assert!(
+            String::from_utf8_lossy(fed.as_slice()).contains("resized to 30×100"),
+            "the subscribers' feed carries the same line"
+        );
     }
 }
