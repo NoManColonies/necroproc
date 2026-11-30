@@ -428,8 +428,10 @@ async fn window(
     // nothing; the panes live on the alt screen we have left.
     let mut frozen = false;
     // The modals (dropdown, picker, diary — with their key remaps): the
-    // dropdown (Tab), the preset picker (`space`) as centered
-    // snapshots, and the log modal (`d`) as a NEAR-FULL LIVE overlay —
+    // dropdown (Tab) as a centered LIVE chooser — its rows repaint
+    // from the synced summaries every frame, the cursor anchored by
+    // name — the preset picker (`space`) as a centered snapshot, and
+    // the log modal (`d`) as a NEAR-FULL LIVE overlay —
     // each TOGGLING: the opening key's second press closes its own
     // modal; Esc closes any. While one is up it owns every keypress
     // but ctrl-c — arrows move the choosers' cursors (wrapping around
@@ -626,8 +628,8 @@ async fn window(
                                     {
                                         kind.diary_live()
                                     }
-                                    crossterm::event::KeyCode::Up => kind.up(),
-                                    crossterm::event::KeyCode::Down => kind.down(),
+                                    crossterm::event::KeyCode::Up => kind.up(&monitor.summaries),
+                                    crossterm::event::KeyCode::Down => kind.down(&monitor.summaries),
                                     // Enter acts only where a cursor
                                     // acts: the log modal has none, so
                                     // Enter no-ops there (the
@@ -635,12 +637,12 @@ async fn window(
                                     crossterm::event::KeyCode::Enter if !kind.is_logs() => {
                                         match kind.selected() {
                                             Some(Payload::Process(name)) => {
-                                                monitor.switch_to(name);
+                                                monitor.switch_to(&name);
                                                 modal = None;
                                             }
                                             Some(Payload::Preset(preset)) => {
                                                 if let Some(pinning) =
-                                                    monitor.pin_chosen(Some(preset.clone()))
+                                                    monitor.pin_chosen(Some(preset))
                                                 {
                                                     control = Box::pin(async move {
                                                         pinning.await.map(Settled::Pinned)
@@ -703,7 +705,6 @@ async fn window(
                                         if let Some(kind) = Kind::processes(
                                             &monitor.summaries,
                                             monitor.chosen.as_ref(),
-                                            monitor.glyphs,
                                         ) {
                                             modal = Some(kind);
                                         }
@@ -1486,9 +1487,12 @@ fn draw(
 
             // The modal floats LAST, over everything (a centered
             // modal list overlay) — the loop's own arms keep the world
-            // spinning underneath it.
+            // spinning underneath it. The dropdown repaints its rows
+            // from the synced summaries every frame — the live
+            // chooser; the picker and diary paint from their owned
+            // truths.
             if let Some(kind) = modal.as_mut() {
-                kind.render(frame, area);
+                kind.render(frame, area, &monitor.summaries, monitor.glyphs);
             }
         })
         .map(|_| ())

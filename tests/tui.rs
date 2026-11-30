@@ -2300,6 +2300,113 @@ fn the_tab_dropdown_toggles_and_switches_the_monitored_process() {
     std::fs::remove_dir_all(&dir).expect("clean the temp dir");
 }
 
+/// The dropdown is LIVE: a death driven from OUTSIDE the window — the
+/// modal owns every keypress, so the corpse is signalled straight
+/// from the suite — repaints the STILL-OPEN chooser: api's state icon
+/// flips `+` → `x` under an unmoved cursor, with no close and no
+/// reopen (no key was sent between the open and the proof, and the
+/// modal title still riding the glass is the no-close's evidence).
+/// The name anchor is the point: the icon moves, the selection does
+/// not.
+#[test]
+fn a_death_outside_the_window_repaints_the_still_open_dropdown() {
+    let dir = temp_dir("dropdown-live");
+    let socket = dir.join("daemon.sock");
+    let config = write_config(&dir, &socket);
+    extend_with_catalog(&config, &socket);
+    let mut command = spawn_daemon(&config, &[]);
+    let daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket), "the daemon boots for the window");
+
+    let Window {
+        mut child,
+        captured,
+        master,
+        reader_thread,
+    } = spawn_tui(&dir, &["--process", "api"], &[]);
+    wait_until(&captured, &["api · idle", "q quit"]);
+
+    // The operator summons api from OUTSIDE the window — the suite's
+    // CLI speaks the pin, the pane rides the warm subscription.
+    let pin = std::process::Command::new(env!("CARGO_BIN_EXE_necroproc"))
+        .args(["pin", "api"])
+        .current_dir(&dir)
+        .env_clear()
+        .env("HOME", &dir)
+        .env("PATH", "/usr/bin:/bin")
+        .output()
+        .expect("run the pin verb");
+    assert!(
+        pin.status.success(),
+        "the pin verb succeeds: {}",
+        String::from_utf8_lossy(&pin.stderr)
+    );
+    wait_until(&captured, &["api · alive", "api-ready"]);
+
+    // The pid comes off the strip — the client's own truth, carried by
+    // the wire — and is the handle the kill needs (the modal will own
+    // the keyboard; the death cannot be typed into the window).
+    let screen = screen_text(&captured);
+    let strip = screen
+        .lines()
+        .find(|line| line.contains("api · alive"))
+        .expect("the alive strip names the process");
+    let pid: String = strip
+        .split("pid ")
+        .nth(1)
+        .expect("the strip carries the pid")
+        .chars()
+        .take_while(|c| c.is_ascii_digit())
+        .collect();
+    assert!(!pid.is_empty(), "a pid to kill: {strip:?}");
+
+    let mut writer = master.take_writer().expect("take the pty writer");
+
+    // Tab opens the dropdown on the monitored api: the alive icon
+    // under the cursor — the frame the death will flip.
+    writer.write_all(b"\t").expect("Tab opens the dropdown");
+    wait_until(
+        &captured,
+        &["processes · api", "> + api * · preset default"],
+    );
+
+    // THE DEATH, from outside: a SIGTERM straight from the suite.
+    std::process::Command::new("kill")
+        .args(["-TERM", &pid])
+        .output()
+        .expect("signal the corpse");
+
+    // The STILL-OPEN chooser repaints the truth: the icon flips under
+    // an unmoved cursor, the pin glyph and preset fact riding (the
+    // pin survives a crash). No close, no reopen — no key was sent.
+    wait_until(
+        &captured,
+        &["processes · api", "> x api * · preset default"],
+    );
+    let live = screen_text(&captured);
+    assert!(
+        live.contains(". web"),
+        "the rest of the list survives beside the flip: {live:?}"
+    );
+
+    // Esc closes; `q` quits — the window's farewell.
+    writer.write_all(b"\x1b").expect("Esc closes the dropdown");
+    std::thread::sleep(Duration::from_millis(100));
+    let closed = screen_text(&captured);
+    assert!(
+        !closed.contains("processes · api"),
+        "Esc closed the dropdown: {closed:?}"
+    );
+    writer.write_all(b"q").expect("type q into the window");
+    wait_for_exit(&mut child, &captured);
+    reader_thread
+        .join()
+        .expect("the reader thread survives the run");
+
+    drop(daemon);
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}
+
 /// The remap, whole: the picker (`space`, a toggle) and the
 /// state-adaptive `p` (pin when unpinned, unpin when pinned). Choosing
 /// a preset in the picker issues `POST /pin {names, preset}` — the pin

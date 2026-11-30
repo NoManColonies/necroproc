@@ -26,16 +26,19 @@
 //! ride a glassful per press. The wheel is the diary's while its glass
 //! is up, the pane's otherwise.
 //!
-//! A modal is a SNAPSHOT taken at open: the names, the rows already
-//! built from them, and the cursor. The list cannot shift under the
-//! cursor — summaries re-sync behind the glass while the modal is up,
-//! and the modal answers from what it opened with. Enter indexes this
-//! snapshot, never the live truth; the daemon's state changes still
-//! reach the operator through the strip once the modal closes. The log
-//! modal is the one LIVE modal — it holds the ring itself and repaints
-//! from it every frame (no cursor to protect, and a frozen diary
-//! would not be a tail) — though a DETACHED seat holds its
-//! content still: the pin, not a snapshot.
+//! A modal keeps only its VIEW STATE — and what its rows are of. The
+//! dropdown (Tab) is LIVE: it owns nothing but its name-anchored
+//! cursor, and its rows rebuild from the SYNCED summaries every frame
+//! (the resync that feeds the top summary and the strip feeds the
+//! chooser identically — one fact, three surfaces, zero drift), so a
+//! crash, a pin, or a preset swap landing while the chooser is up
+//! repaints the truth with no close and no reopen. The picker
+//! (`space`) stays a SNAPSHOT taken at open — its rows are a preset
+//! catalog, not the horde, and the catalog cannot shift under the
+//! cursor; the log modal is the other LIVE modal — it holds the ring
+//! itself and repaints from it every frame (no cursor to protect, and
+//! a frozen diary would not be a tail) — though a DETACHED seat holds
+//! its content still: the pin, not a snapshot.
 //!
 //! The key mechanics live in the window loop ([`super`]): a modal owns
 //! every keypress but ctrl-c — arrows move, Enter acts, Esc closes —
@@ -77,23 +80,31 @@ pub(super) enum Payload {
     Preset(PresetName),
 }
 
-/// A modal on the glass: its title (built at open), the actions its
-/// rows carry, the rows themselves, and the cursor — except the log
-/// modal, which is LIVE: it holds the ring itself and renders
-/// from it every frame, no cursor, no snapshot. The chooser modals
-/// are snapshots (the chooser law: the list cannot shift under the cursor);
-/// the log modal has no cursor to protect and its whole point is the
-/// tail that keeps moving. It also carries the scroll
-/// SEAT ([`Diary`]): detached, the window's content is pinned while
-/// the tail moves beneath it — the pin, not a snapshot.
-pub(super) struct Kind {
-    title: String,
-    payloads: Vec<Payload>,
-    rows: Vec<Line<'static>>,
-    cursor: usize,
-    /// The log modal's live source and scroll seat. `None` on the
-    /// chooser modals.
-    ring: Option<Diary>,
+/// A modal on the glass — one variant per kind, each carrying only
+/// what its law needs. The dropdown is LIVE and owns nothing but its
+/// view state: the title (built at open, naming the monitored
+/// process) and the cursor — anchored by NAME, not index, so a state
+/// flip under the cursor moves the icon, never the selection (rows
+/// are keyed by process; membership is stable in v1, but the name is
+/// the honest identity regardless). Its rows render from the synced
+/// summaries every frame. The picker is the snapshot: the preset
+/// catalog's rows, payloads, and index cursor owned from open (the
+/// catalog cannot shift under the cursor). The log modal holds the
+/// ring itself — the other LIVE render — plus the scroll SEAT
+/// ([`Diary`]): detached, the window's content is pinned while the
+/// tail moves beneath it — the pin, not a snapshot.
+pub(super) enum Kind {
+    /// The dropdown: LIVE, name-anchored, rows rendered fresh.
+    Processes { title: String, cursor: ProcessName },
+    /// The picker: the snapshot law — catalog rows + index cursor.
+    Presets {
+        title: String,
+        payloads: Vec<Payload>,
+        rows: Vec<Line<'static>>,
+        cursor: usize,
+    },
+    /// The diary: the ring's live source and its scroll seat.
+    Logs(Diary),
 }
 
 /// The log modal's live source and its scrollback seat: the
@@ -104,8 +115,11 @@ pub(super) struct Kind {
 /// window, so the offset grows by exactly those rows (reconciled
 /// against [`Diary::seen`] at each render) and the window's content
 /// stands still. `view` remembers the last settled glass height —
-/// the PgUp/PgDn step.
-struct Diary {
+/// the PgUp/PgDn step. The title rides here too — the enum arm's
+/// mutable borrow covers both seat and name, and the detached glass
+/// derives its distance-marked form from it.
+pub(super) struct Diary {
+    title: String,
     tee: RingTee,
     offset: usize,
     seen: usize,
@@ -115,33 +129,31 @@ struct Diary {
 impl Kind {
     /// The dropdown: every configured process in the server's own
     /// order (sorted by name), cursor opening on the monitored
-    /// process. `None` with an empty catalog — the key is unmapped when
-    /// there is nothing to choose, like `z` with nothing to freeze.
+    /// process — anchored by NAME. Nothing else is owned: the rows
+    /// render from the synced summaries every frame. `None` with an
+    /// empty catalog — the key is unmapped when there is nothing to
+    /// choose, like `z` with nothing to freeze. The empty-catalog rule
+    /// runs at OPEN time.
     pub(super) fn processes(
         summaries: &[ProcessSummary],
         chosen: Option<&ProcessName>,
-        glyphs: &Glyphs,
     ) -> Option<Self> {
-        if summaries.is_empty() {
-            return None;
-        }
+        let first = summaries.first()?.name.clone();
+        // The cursor rests on the monitored process — unless the
+        // catalog does not carry it (a ghost never happens in v1, but
+        // the fallback is the first row, the old index-0 law).
         let cursor = chosen
-            .and_then(|chosen| summaries.iter().position(|summary| &summary.name == chosen))
-            .unwrap_or(0);
-        Some(Self {
+            .cloned()
+            .filter(|chosen| summaries.iter().any(|summary| &summary.name == chosen))
+            .unwrap_or(first);
+        Some(Self::Processes {
             title: format!(
                 " processes · {} ",
                 chosen
                     .map(|name| name.to_string())
                     .unwrap_or_else(|| "none".into()),
             ),
-            payloads: summaries
-                .iter()
-                .map(|summary| Payload::Process(summary.name.clone()))
-                .collect(),
-            rows: process_rows(summaries, glyphs),
             cursor,
-            ring: None,
         })
     }
 
@@ -162,7 +174,7 @@ impl Kind {
         let cursor = active
             .and_then(|active| presets.iter().position(|preset| preset == active))
             .unwrap_or(0);
-        Some(Self {
+        Some(Self::Presets {
             title: format!(
                 " presets · {} ",
                 chosen
@@ -175,7 +187,6 @@ impl Kind {
                 .collect(),
             rows: preset_rows(presets, active),
             cursor,
-            ring: None,
         })
     }
 
@@ -190,24 +201,27 @@ impl Kind {
     /// the live tail.
     pub(super) fn logs(ring: RingTee) -> Self {
         let capacity = ring.capacity();
-        Self {
+        Self::Logs(Diary {
             title: format!(" logging (capacity {capacity}) "),
-            payloads: Vec::new(),
-            rows: Vec::new(),
-            cursor: 0,
-            ring: Some(Diary {
-                tee: ring,
-                offset: 0,
-                seen: 0,
-                view: 0,
-            }),
-        }
+            tee: ring,
+            offset: 0,
+            seen: 0,
+            view: 0,
+        })
     }
 
-    /// What Enter would act on at the cursor: `None` only past the end
-    /// of an empty modal, which cannot open.
-    pub(super) fn selected(&self) -> Option<&Payload> {
-        self.payloads.get(self.cursor)
+    /// What Enter would act on at the cursor. The dropdown's cursor IS
+    /// the payload — the name itself, stable whatever the live list is
+    /// doing; `None` only past the end of an empty modal, which cannot
+    /// open.
+    pub(super) fn selected(&self) -> Option<Payload> {
+        match self {
+            Self::Processes { cursor, .. } => Some(Payload::Process(cursor.clone())),
+            Self::Presets {
+                payloads, cursor, ..
+            } => payloads.get(*cursor).cloned(),
+            Self::Logs(_) => None,
+        }
     }
 
     /// Which modal this is — the toggle keys consult it: Tab toggles
@@ -215,39 +229,92 @@ impl Kind {
     /// second press closes its own modal; the OTHER toggle keys are
     /// swallowed while one is up).
     pub(super) fn is_processes(&self) -> bool {
-        matches!(self.payloads.first(), Some(Payload::Process(_)))
+        matches!(self, Self::Processes { .. })
     }
 
     /// The picker's own toggle test — `space` closes only the picker.
     pub(super) fn is_presets(&self) -> bool {
-        matches!(self.payloads.first(), Some(Payload::Preset(_)))
+        matches!(self, Self::Presets { .. })
     }
 
     /// The log modal's own toggle test — `d` closes only the log
     /// modal, and the chooser keys (arrows, Enter, `space`, `Tab`)
     /// no-op while it is up: the diary is not a chooser.
     pub(super) fn is_logs(&self) -> bool {
-        self.ring.is_some()
+        matches!(self, Self::Logs(_))
+    }
+
+    /// The cursor's position in the LIVE list: the cursor name's
+    /// place in the synced summaries, falling back to the first row
+    /// if the name is somehow absent (a ghost never happens in v1 —
+    /// the catalog is config-defined and stable).
+    fn processes_cursor_index(&self, summaries: &[ProcessSummary]) -> usize {
+        let Self::Processes { cursor, .. } = self else {
+            return 0;
+        };
+        summaries
+            .iter()
+            .position(|summary| &summary.name == cursor)
+            .unwrap_or(0)
     }
 
     /// One row toward the top, wrapping past the first to the last.
-    /// Empty modals never open, so the modulo is safe; the guard keeps
-    /// it honest anyway.
-    pub(super) fn up(&mut self) {
-        let len = self.payloads.len();
-        if len == 0 {
-            return;
+    /// The dropdown walks the LIVE list (the summaries the loop keeps
+    /// synced — the same truth the rows render from), the name cursor
+    /// re-anchoring on whatever row the step lands on; the picker
+    /// wraps over its own snapshot's length. Empty modals never open,
+    /// so the modulo is safe; the guard keeps it honest anyway.
+    pub(super) fn up(&mut self, summaries: &[ProcessSummary]) {
+        // The index resolves BEFORE the arm takes its mutable borrow
+        // of the cursor field.
+        let index = self.processes_cursor_index(summaries);
+        match self {
+            Self::Processes { cursor, .. } => {
+                let len = summaries.len();
+                if len == 0 {
+                    return;
+                }
+                if let Some(summary) = summaries.get((index + len - 1) % len) {
+                    *cursor = summary.name.clone();
+                }
+            }
+            Self::Presets {
+                payloads, cursor, ..
+            } => {
+                let len = payloads.len();
+                if len == 0 {
+                    return;
+                }
+                *cursor = (*cursor + len - 1) % len;
+            }
+            Self::Logs(_) => {}
         }
-        self.cursor = (self.cursor + len - 1) % len;
     }
 
     /// One row toward the bottom, wrapping past the last to the first.
-    pub(super) fn down(&mut self) {
-        let len = self.payloads.len();
-        if len == 0 {
-            return;
+    pub(super) fn down(&mut self, summaries: &[ProcessSummary]) {
+        let index = self.processes_cursor_index(summaries);
+        match self {
+            Self::Processes { cursor, .. } => {
+                let len = summaries.len();
+                if len == 0 {
+                    return;
+                }
+                if let Some(summary) = summaries.get((index + 1) % len) {
+                    *cursor = summary.name.clone();
+                }
+            }
+            Self::Presets {
+                payloads, cursor, ..
+            } => {
+                let len = payloads.len();
+                if len == 0 {
+                    return;
+                }
+                *cursor = (*cursor + 1) % len;
+            }
+            Self::Logs(_) => {}
         }
-        self.cursor = (self.cursor + 1) % len;
     }
 
     /// The diary's scroll seat: `rows` wrapped rows toward
@@ -257,7 +324,7 @@ impl Kind {
     /// past the retained depth costs nothing: the frame this key
     /// triggers seats the window on the first rows.
     pub(super) fn scroll_up(&mut self, rows: usize) {
-        if let Some(diary) = self.ring.as_mut() {
+        if let Self::Logs(diary) = self {
             diary.offset += rows;
         }
     }
@@ -265,7 +332,7 @@ impl Kind {
     /// Toward NEWER lines. The live edge clamps at 0 — the seat
     /// releases and the tail follows again.
     pub(super) fn scroll_down(&mut self, rows: usize) {
-        if let Some(diary) = self.ring.as_mut() {
+        if let Self::Logs(diary) = self {
             diary.offset = diary.offset.saturating_sub(rows);
         }
     }
@@ -277,18 +344,18 @@ impl Kind {
     /// at; the `max` only keeps a degenerate zero-row glass from
     /// paging in no-ops.
     pub(super) fn page_up(&mut self) {
-        let page = match self.ring.as_ref() {
-            Some(diary) => diary.view.max(1),
-            None => return,
+        let page = match self {
+            Self::Logs(diary) => diary.view.max(1),
+            _ => return,
         };
         self.scroll_up(page);
     }
 
     /// One page toward the newer lines — toward the live edge.
     pub(super) fn page_down(&mut self) {
-        let page = match self.ring.as_ref() {
-            Some(diary) => diary.view.max(1),
-            None => return,
+        let page = match self {
+            Self::Logs(diary) => diary.view.max(1),
+            _ => return,
         };
         self.scroll_down(page);
     }
@@ -296,12 +363,17 @@ impl Kind {
     /// `G`/End: release the seat. The offset returns to 0 and the
     /// tail follows again — the detach's undo, whatever the distance.
     pub(super) fn diary_live(&mut self) {
-        if let Some(diary) = self.ring.as_mut() {
+        if let Self::Logs(diary) = self {
             diary.offset = 0;
         }
     }
 
-    /// Paint the modal onto the frame. The choosers: a Clear wipes
+    /// Paint the modal onto the frame. The dropdown renders its rows
+    /// from the SYNCED summaries fresh every frame (the resync that
+    /// feeds the top summary and the strip feeds the chooser
+    /// identically) and resolves its name cursor against them; the
+    /// picker paints its owned snapshot; the diary repaints from the
+    /// ring. The choosers: a Clear wipes
     /// the centered rectangle (the overlay owns its glass, not a
     /// composite), then the bordered list with the cursor marked by a
     /// yellow `>` in the gutter (the rows' own styles untouched). The
@@ -314,21 +386,49 @@ impl Kind {
     /// both clamps) runs inside the render, the one site that always
     /// runs, so every frame seats the window on the ring's current
     /// truth.
-    pub(super) fn render(&mut self, frame: &mut Frame, area: Rect) {
-        match self.ring.as_mut() {
-            Some(diary) => Self::render_diary(diary, &self.title, frame, area),
-            None => self.render_list(frame, area),
+    pub(super) fn render(
+        &mut self,
+        frame: &mut Frame,
+        area: Rect,
+        summaries: &[ProcessSummary],
+        glyphs: &Glyphs,
+    ) {
+        // The dropdown's cursor index resolves before the match's
+        // mutable borrow (the picker carries its own index and the
+        // diary no cursor, so this is a no-op for them).
+        let index = self.processes_cursor_index(summaries);
+        match self {
+            Self::Processes { title, .. } => {
+                // The LIVE rows — rebuilt every frame through the same
+                // vocabulary the summary strip speaks (unchanged
+                // pixels, now fresh).
+                let rows = process_rows(summaries, glyphs);
+                Self::render_list(frame, area, title, &rows, index);
+            }
+            Self::Presets {
+                title,
+                rows,
+                cursor,
+                ..
+            } => Self::render_list(frame, area, title, rows, *cursor),
+            Self::Logs(diary) => Self::render_diary(diary, frame, area),
         }
     }
 
     /// The choosers' glass: content-fit, centered, the yellow `>`
     /// cursor riding the gutter.
-    fn render_list(&self, frame: &mut Frame, area: Rect) {
-        let rows_width = self.rows.iter().map(|row| row.width()).max().unwrap_or(0) as u16;
+    fn render_list(
+        frame: &mut Frame,
+        area: Rect,
+        title: &str,
+        rows: &[Line<'static>],
+        cursor: usize,
+    ) {
+        let rows_width = rows.iter().map(|row| row.width()).max().unwrap_or(0) as u16;
         let width = (rows_width + 4) // highlight gutter + borders
-            .max(self.title.width() as u16 + 2)
+            .max(title.width() as u16 + 2)
             .min(area.width);
-        let height = (self.rows.len() as u16 + 2).min(area.height);
+        let height = (rows.len() as u16 + 2).min(area.height);
         let glass = Rect {
             x: area.x + (area.width.saturating_sub(width)) / 2,
             y: area.y + (area.height.saturating_sub(height)) / 2,
@@ -337,13 +437,9 @@ impl Kind {
         };
 
         frame.render_widget(Clear, glass);
-        let mut state = ListState::default().with_selected(Some(self.cursor));
-        let list = List::new(self.rows.iter().cloned())
-            .block(
-                Block::default()
-                    .borders(Borders::ALL)
-                    .title(self.title.as_str()),
-            )
+        let mut state = ListState::default().with_selected(Some(cursor));
+        let list = List::new(rows.iter().cloned())
+            .block(Block::default().borders(Borders::ALL).title(title))
             // The cursor's mark (the operator's ruling): a yellow `>`
             // in the gutter — the rows' own styles stand untouched, no
             // inverted bar. The symbol is a styled Line, so the color
@@ -358,7 +454,8 @@ impl Kind {
 
     /// The log modal's glass: ~90% of the window, centered (the
     /// ruling) — the same Clear-then-block overlay discipline, the
-    /// same title the old pane wore. Two seats: offset 0 renders
+    /// same title the old pane wore riding in from the seat. Two
+    /// seats: offset 0 renders
     /// the live tail exactly as `tail_rows` always has (newest at the
     /// bottom, whole lines, the watched event's tail concession); a
     /// DETACHED offset reads a straight window out of the
@@ -366,7 +463,7 @@ impl Kind {
     /// the way a pager cuts a page — and the title names the
     /// distance from home (`· ↑N`). The settle runs first: the pin's
     /// reconciliation and both clamps ride the render.
-    fn render_diary(diary: &mut Diary, title: &str, frame: &mut Frame, area: Rect) {
+    fn render_diary(diary: &mut Diary, frame: &mut Frame, area: Rect) {
         let width = area.width * 9 / 10;
         let height = area.height * 9 / 10;
         let glass = Rect {
@@ -390,9 +487,9 @@ impl Kind {
         // The detached seat names its distance from the live edge —
         // the operator's answer to "how far from home am I".
         let title = if diary.offset == 0 {
-            title.to_owned()
+            diary.title.clone()
         } else {
-            format!("{} · ↑{} ", title.trim_end(), diary.offset)
+            format!("{} · ↑{} ", diary.title.trim_end(), diary.offset)
         };
         let pane = Paragraph::new(body)
             .block(Block::default().borders(Borders::ALL).title(title.as_str()));
@@ -513,6 +610,7 @@ mod tests {
     use super::preset_rows;
     use super::process_rows;
     use crate::cli::glyphs::Glyphs;
+    use crate::entity::CrashReason;
     use crate::entity::PresetName;
     use crate::entity::ProcessName;
     use crate::entity::State;
@@ -532,7 +630,7 @@ mod tests {
         .expect("the catalog opens");
         let mut terminal = Terminal::new(TestBackend::new(40, 8)).expect("the test terminal");
         let frame = terminal
-            .draw(|frame| kind.render(frame, frame.area()))
+            .draw(|frame| kind.render(frame, frame.area(), &[], &Glyphs::ASCII))
             .expect("the modal renders");
         let screen = frame.buffer;
 
@@ -674,7 +772,7 @@ mod tests {
     #[test]
     fn an_empty_catalog_never_opens() {
         let summaries: Vec<ProcessSummary> = Vec::new();
-        assert!(Kind::processes(&summaries, None, &Glyphs::ASCII).is_none());
+        assert!(Kind::processes(&summaries, None).is_none());
         assert!(Kind::presets(&[], None, None).is_none());
     }
 
@@ -682,14 +780,17 @@ mod tests {
     fn the_dropdown_opens_on_the_chosen_process() {
         let summaries = vec![summary("api", State::Idle), summary("web", State::Idle)];
         let chosen = Some(ProcessName::new("web"));
-        let kind = Kind::processes(&summaries, chosen.as_ref(), &Glyphs::ASCII).expect("opens");
+        let kind = Kind::processes(&summaries, chosen.as_ref()).expect("opens");
 
-        assert_eq!(kind.cursor, 1);
+        let Kind::Processes { title, cursor } = &kind else {
+            panic!("the dropdown is the Processes kind");
+        };
+        assert_eq!(cursor.as_str(), "web");
         assert_eq!(
             kind.selected(),
-            Some(&Payload::Process(ProcessName::new("web")))
+            Some(Payload::Process(ProcessName::new("web")))
         );
-        assert_eq!(kind.title, " processes · web ");
+        assert_eq!(title, " processes · web ");
     }
 
     #[test]
@@ -699,10 +800,13 @@ mod tests {
         let kind = Kind::presets(&presets, active.as_ref(), Some(&ProcessName::new("choir")))
             .expect("opens");
 
-        assert_eq!(kind.cursor, 1);
+        let Kind::Presets { cursor, .. } = &kind else {
+            panic!("the picker is the Presets kind");
+        };
+        assert_eq!(*cursor, 1);
         assert_eq!(
             kind.selected(),
-            Some(&Payload::Preset(PresetName::new("hum")))
+            Some(Payload::Preset(PresetName::new("hum")))
         );
     }
 
@@ -713,35 +817,43 @@ mod tests {
             summary("web", State::Idle),
             summary("job", State::Idle),
         ];
-        let mut kind = Kind::processes(&summaries, None, &Glyphs::ASCII).expect("opens");
+        let mut kind = Kind::processes(&summaries, None).expect("opens");
+        let name = |kind: &Kind| match kind {
+            Kind::Processes { cursor, .. } => cursor.as_str().to_string(),
+            _ => panic!("the dropdown is the Processes kind"),
+        };
 
         // The arrows are a carousel: past either end wraps around.
-        kind.up(); // wraps: top → last
-        assert_eq!(kind.cursor, 2);
-        kind.down();
-        kind.down();
-        assert_eq!(kind.cursor, 1);
-        kind.down(); // wraps: last → first
-        assert_eq!(kind.cursor, 2);
-        kind.down();
-        kind.down();
-        kind.down();
-        assert_eq!(kind.cursor, 2);
-        kind.up();
-        kind.up();
-        kind.up();
-        assert_eq!(kind.cursor, 2);
+        kind.up(&summaries); // wraps: top → last
+        assert_eq!(name(&kind), "job");
+        kind.down(&summaries);
+        kind.down(&summaries);
+        assert_eq!(name(&kind), "web");
+        kind.down(&summaries); // job
+        kind.down(&summaries); // wraps: last → first
+        assert_eq!(name(&kind), "api");
+        kind.down(&summaries);
+        kind.down(&summaries);
+        kind.down(&summaries); // web, job, one wrap back to api
+        assert_eq!(name(&kind), "api");
+        kind.up(&summaries); // wraps: top → last
+        kind.up(&summaries);
+        kind.up(&summaries); // web, api, one wrap back to api
+        assert_eq!(name(&kind), "api");
     }
 
     #[test]
     fn a_one_row_modal_wraps_in_place() {
         let summaries = vec![summary("api", State::Idle)];
-        let mut kind = Kind::processes(&summaries, None, &Glyphs::ASCII).expect("opens");
+        let mut kind = Kind::processes(&summaries, None).expect("opens");
 
-        kind.up();
-        kind.down();
-        kind.up();
-        assert_eq!(kind.cursor, 0);
+        kind.up(&summaries);
+        kind.down(&summaries);
+        kind.up(&summaries);
+        let Kind::Processes { cursor, .. } = &kind else {
+            panic!("the dropdown is the Processes kind");
+        };
+        assert_eq!(cursor.as_str(), "api");
     }
 
     /// The log modal's kind facts: it is ITS OWN toggle target
@@ -759,8 +871,8 @@ mod tests {
         assert!(kind.selected().is_none());
         // The carousel arms must no-op, not panic, on a cursorless kind.
         let mut kind = kind;
-        kind.up();
-        kind.down();
+        kind.up(&[]);
+        kind.down(&[]);
     }
 
     /// A whole-screen read of a TestBackend frame: one string per row,
@@ -769,8 +881,18 @@ mod tests {
     /// (4,1)) are asserted separately — the title MOVES with the seat
     /// by design, the interior is where the pin law holds.
     fn rows_of(kind: &mut Kind, terminal: &mut Terminal<TestBackend>) -> Vec<String> {
+        rows_of_in(kind, &[], terminal)
+    }
+
+    /// The same read with the LIVE summaries the dropdown renders
+    /// from.
+    fn rows_of_in(
+        kind: &mut Kind,
+        summaries: &[ProcessSummary],
+        terminal: &mut Terminal<TestBackend>,
+    ) -> Vec<String> {
         let frame = terminal
-            .draw(|frame| kind.render(frame, frame.area()))
+            .draw(|frame| kind.render(frame, frame.area(), summaries, &Glyphs::ASCII))
             .expect("the modal renders");
         let screen = &frame.buffer;
         (0..screen.area.height)
@@ -780,6 +902,64 @@ mod tests {
                     .collect::<String>()
             })
             .collect()
+    }
+
+    /// THE DROPDOWN'S LIVE LAW, part one: the same summaries render
+    /// the same rows — the render is a pure function of the synced
+    /// truth, frame over frame.
+    #[test]
+    fn the_dropdown_renders_the_same_rows_from_the_same_summaries() {
+        let summaries = vec![summary("api", State::Alive), summary("web", State::Idle)];
+        let mut kind = Kind::processes(&summaries, Some(&ProcessName::new("api"))).expect("opens");
+        let mut terminal = Terminal::new(TestBackend::new(80, 24)).expect("the test terminal");
+
+        let first = rows_of_in(&mut kind, &summaries, &mut terminal);
+        let again = rows_of_in(&mut kind, &summaries, &mut terminal);
+        assert_eq!(
+            &first[10..14] as &[String],
+            &again[10..14],
+            "identical truth, identical glass"
+        );
+        assert!(
+            first.iter().any(|row| row.contains("> + api")),
+            "the cursor rides api's row at open: {first:?}"
+        );
+    }
+
+    /// THE DROPDOWN'S LIVE LAW, part two — the plan's pin: two
+    /// DIFFERENT summary sets with the SAME names render different
+    /// state icons while the cursor stays anchored on the same NAME.
+    /// The state flip moves the icon, never the selection.
+    #[test]
+    fn a_state_flip_moves_the_icon_and_never_the_cursor() {
+        let alive = vec![summary("api", State::Alive), summary("web", State::Idle)];
+        let mut kind = Kind::processes(&alive, Some(&ProcessName::new("api"))).expect("opens");
+        let mut terminal = Terminal::new(TestBackend::new(80, 24)).expect("the test terminal");
+
+        let before = rows_of_in(&mut kind, &alive, &mut terminal);
+        assert!(
+            before.iter().any(|row| row.contains("> + api")),
+            "api alive under the cursor: {before:?}"
+        );
+
+        // The daemon's truth moves OUTSIDE the modal: api crashes.
+        // Same names, flipped state — the next frame repaints the
+        // truth with no close and no reopen.
+        let crashed = vec![summary("api", State::Crashed(CrashReason::Exited(None)))];
+        let after = rows_of_in(&mut kind, &crashed, &mut terminal);
+        assert!(
+            after.iter().any(|row| row.contains("> x api")),
+            "the icon flipped under a STILL-ANCHORED cursor: {after:?}"
+        );
+        assert!(
+            !after.iter().any(|row| row.contains("> + api")),
+            "no stale alive icon survives the resync: {after:?}"
+        );
+        assert_eq!(
+            kind.selected(),
+            Some(Payload::Process(ProcessName::new("api"))),
+            "the cursor is the NAME — the selection never moved"
+        );
     }
 
     /// THE END-ANCHOR PIN: a detached window's content stands
@@ -975,7 +1155,7 @@ mod tests {
         let mut kind = Kind::logs(RingTee::new(8));
         let mut terminal = Terminal::new(TestBackend::new(80, 24)).expect("the test terminal");
         let frame = terminal
-            .draw(|frame| kind.render(frame, frame.area()))
+            .draw(|frame| kind.render(frame, frame.area(), &[], &Glyphs::ASCII))
             .expect("the modal renders");
         let screen = frame.buffer;
 

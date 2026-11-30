@@ -149,7 +149,9 @@ claim).
   its own terminal size down as the default geometry rungs.
 - **TUI** — ratatui chrome around a tui-term pane rendering the chosen
   process's parser. The horde strip carries every process's summary; modals
-  cover the process dropdown, preset picker, and the tracing diary (a
+  cover the process dropdown (live — its rows repaint from the synced
+  summaries while it is up, the cursor anchored by name), the preset picker
+  (a snapshot of the catalog), and the tracing diary (a
   bounded ring, wrapped rows, wheel and key scrolling, freeze); the footer
   speaks only the verbs that can currently work, and refused verbs answer
   with their reason. When a verb cannot be spoken (the daemon refused a

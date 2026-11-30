@@ -126,7 +126,7 @@ only advertises verbs that can currently work.
 
 | Key | Action |
 |---|---|
-| `Tab` | process dropdown (toggles) |
+| `Tab` | process dropdown (toggles; live — rows repaint while it's up) |
 | `space` | preset picker modal (toggles) |
 | `p` | pin / unpin — names the toggle's current action |
 | `r` | in-place restart: bounce when alive, revive when crashed |
