@@ -2045,9 +2045,10 @@ processes:
             "the retire writes no death banner: {text:?}"
         );
         assert_eq!(
-            text.matches("· necroproc ·").count(),
+            text.matches("· production ·").count(),
             2,
-            "two attempts, two raise banners, nothing between: {text:?}"
+            "two attempts, two raise banners, nothing between — both \
+             speak the selection's preset: {text:?}"
         );
     }
 

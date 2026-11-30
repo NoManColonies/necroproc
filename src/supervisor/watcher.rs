@@ -560,9 +560,10 @@ mod tests {
             "the cleanup adds no second banner: {text:?}"
         );
         assert_eq!(
-            text.matches("· necroproc ·").count(),
+            text.matches("· default ·").count(),
             1,
-            "one banner, the poll's: {text:?}"
+            "one banner, the poll's — the unselected fixture speaks the \
+             default preset: {text:?}"
         );
     }
 

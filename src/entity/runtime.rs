@@ -196,14 +196,33 @@ impl ProcessMetadata {
         }
     }
 
-    /// The daemon's banner voice (the screen is THIS metadata's, and so
+    /// The banner voice (the screen is THIS metadata's, and so
     /// is the speech onto it): the dim
     /// boundary line at the edges of an attempt, spoken through the
     /// screen + fanout under one lock hold. `attach` and the TUI see it
     /// with zero protocol change.
+    ///
+    /// The line's middle token speaks the attempt's PRESET — the same
+    /// selection watchable every other consumer reads, so the line
+    /// cannot disagree with the summary row's preset: the raise
+    /// separator reads the NEW attempt (selection is populated strictly
+    /// before the spawner writes the separator), a death banner reads
+    /// the dying attempt (the selection is stable across a non-swap
+    /// death, and a swap's retire writes no banner — an old preset's
+    /// name can never leak onto a new attempt's edge), and the
+    /// unselected edge (a resize boundary on an idle process) speaks
+    /// the default-pin preset. The daemon still signs its tracing logs;
+    /// this is the SCREEN's voice, and the screen speaks the process's
+    /// preset world.
     pub fn write_banner(&self, body: &str) {
+        // Cloned out of the watch guard — the guard's borrow ends with
+        // this statement, and a preset name is a one-string newtype.
+        let preset = match self.selection.borrow().as_ref() {
+            Some(instruction) => instruction.preset.clone(),
+            None => self.default_pin_preset.clone(),
+        };
         let line = format!(
-            "\x1b[2m─── {} · necroproc · {body} ───\x1b[0m\r\n",
+            "\x1b[2m─── {} · {preset} · {body} ───\x1b[0m\r\n",
             crate::util::time::iso8601_utc(jiff::Timestamp::now()),
         );
         let mut screen = self.screen.lock();
@@ -663,8 +682,10 @@ mod tests {
             "the boundary speaks on the new grid: {screen:?}"
         );
         assert!(
-            screen.contains("necroproc"),
-            "the boundary wears the grammar's mouth: {screen:?}"
+            screen.contains("· default ·"),
+            "the unselected edge speaks the DEFAULT-PIN preset — no \
+             selection was ever set on this metadata, so the boundary \
+             cannot name a last selection: {screen:?}"
         );
         let fed = fanout.try_recv().expect("the fan-out heard the boundary");
         assert!(
