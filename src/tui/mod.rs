@@ -99,7 +99,98 @@ use tokio::sync::watch;
 /// writes; the loop reads on every resize and clears on a freed
 /// broadcast. parking_lot: an infallible lock — a poisoned seat cell
 /// is not a state this window can act on.
-type SeatToken = Arc<parking_lot::Mutex<Option<String>>>;
+pub(crate) type SeatToken = Arc<parking_lot::Mutex<Option<String>>>;
+
+/// The resize-seat claim ritual (22.5), shared by the TUI window and
+/// the CLI's `tail` — any live viewport may drive the world. Claims
+/// `GET /sse/resize-seat`: granted, the token lands in the cell (when
+/// the caller keeps one) and the holder's CURRENT geometry posts at
+/// once — the takeover reconciliation, `chrome_rows` subtracted (the
+/// TUI's window furniture; tail's raw passthrough has none) — then
+/// the task parks on the stream: its drop IS the release. Refused (a
+/// window holds the seat; the world stays theirs): a debug line, and
+/// the task ends — the freed broadcast re-arms the holder's loop, and
+/// tail simply follows without the seat. No terminal, no claim: the
+/// seat exists for windows.
+pub(crate) async fn hold_resize_seat(
+    client: Client,
+    chrome_rows: u16,
+    seat_token: Option<SeatToken>,
+) {
+    if crate::util::term::terminal_size().is_none() {
+        return;
+    }
+    loop {
+        let Ok(mut stream) = client.sse("/sse/resize-seat").await else {
+            // Held: park on the lifecycle hub until the holder lets go —
+            // the freed event re-arms the claim instantly (the lock
+            // queue of depth one, no polling anywhere — and this is
+            // EVERY client's pickup, not just a lifecycle stream's).
+            // The events stream ends with the daemon's goodbye; that
+            // ends the ritual too (a dark daemon quiets the seat).
+            let Ok(mut events) = client.sse("/sse/events").await else {
+                return;
+            };
+            let mut rearm = false;
+            while let Some(outcome) = events.next().await {
+                let Ok(event) = outcome else { break };
+                if let Ok(crate::wire::LifecycleEvent::ResizeSeatFreed) =
+                    serde_json::from_str::<crate::wire::LifecycleEvent>(&event.data)
+                {
+                    rearm = true;
+                    break;
+                }
+            }
+            if !rearm {
+                return;
+            }
+            continue;
+        };
+        // The grant is the stream's FIRST event; without it the claim
+        // is voiceless — release by dropping (a dead claim stream ends
+        // the ritual; a dark daemon quiets every arm).
+        let Some(Ok(event)) = stream.next().await else {
+            return;
+        };
+        let Ok(grant) = serde_json::from_str::<ResizeSeatGrant>(&event.data) else {
+            tracing::warn!("a resize grant lied about the wire: {:?}", event.data);
+            return;
+        };
+        tracing::info!("the resize seat is ours");
+        if let Some(cell) = &seat_token {
+            *cell.lock() = Some(grant.token.clone());
+        }
+        // The takeover reconciliation: the holder's window speaks at
+        // once. `terminal_size()` reads (rows, cols) — the TIOCGWINSZ
+        // order.
+        if let Some((rows, cols)) = crate::util::term::terminal_size() {
+            let request = ResizeRequest {
+                rows: (rows.saturating_sub(chrome_rows)).max(1),
+                cols: cols.max(1),
+                token: grant.token,
+            };
+            if let Err(err) = client
+                .post_json::<ResizeRequest, ResizeResponse>("/resize", &request)
+                .await
+            {
+                tracing::warn!("the takeover resize refused: {err}");
+            }
+        }
+        // Park: the lease lives exactly as long as this connection. The
+        // goodbye (or the holder's end) closes it — the daemon reads the
+        // drop as the release, the cell clears, and the walk re-arms
+        // (a live daemon answers the next claim; a dark one ends it).
+        while let Some(outcome) = stream.next().await {
+            if let Err(err) = outcome {
+                tracing::warn!("the resize-seat stream failed: {err}");
+                break;
+            }
+        }
+        if let Some(cell) = &seat_token {
+            *cell.lock() = None;
+        }
+    }
+}
 
 mod freeze;
 mod modal;
@@ -218,7 +309,11 @@ pub async fn run(
     // the others re-attempt when `resize-seat freed` lands on the
     // lifecycle stream (the loop's arm).
     let seat_token = Arc::new(parking_lot::Mutex::new(None));
-    tokio::spawn(claim_resize_seat(client.clone(), Arc::clone(&seat_token)));
+    tokio::spawn(hold_resize_seat(
+        client.clone(),
+        CHROME_ROWS,
+        Some(Arc::clone(&seat_token)),
+    ));
 
     let outcome = window(&tee, redraw, monitor, client, seat_token).await;
 
@@ -240,48 +335,6 @@ pub async fn run(
 /// life: its drop is the release. Held: the refusal logs, the task
 /// ends, and the lifecycle stream's `resize-seat freed` re-spawns this
 /// claim.
-async fn claim_resize_seat(client: Client, seat_token: SeatToken) {
-    let Ok(mut stream) = client.sse("/sse/resize-seat").await else {
-        tracing::debug!("the resize seat is elsewhere — the freed broadcast will re-arm");
-        return;
-    };
-    // The grant is the stream's FIRST event; without it the claim is
-    // voiceless — release by dropping.
-    let Some(Ok(event)) = stream.next().await else {
-        return;
-    };
-    let Ok(grant) = serde_json::from_str::<ResizeSeatGrant>(&event.data) else {
-        tracing::warn!("a resize grant lied about the wire: {:?}", event.data);
-        return;
-    };
-    tracing::info!("the resize seat is ours");
-    *seat_token.lock() = Some(grant.token.clone());
-    // The takeover reconciliation: the holder's window speaks at once.
-    if let Ok((cols, rows)) = size() {
-        let request = ResizeRequest {
-            rows: (rows.saturating_sub(CHROME_ROWS)).max(1),
-            cols: cols.max(1),
-            token: grant.token,
-        };
-        if let Err(err) = client
-            .post_json::<ResizeRequest, ResizeResponse>("/resize", &request)
-            .await
-        {
-            tracing::warn!("the takeover resize refused: {err}");
-        }
-    }
-    // Park: the lease lives exactly as long as this connection. The
-    // goodbye (or the window's end) closes it — the daemon reads the
-    // drop as the release.
-    while let Some(outcome) = stream.next().await {
-        if let Err(err) = outcome {
-            tracing::warn!("the resize-seat stream failed: {err}");
-            break;
-        }
-    }
-    *seat_token.lock() = None;
-}
-
 /// The window proper: one terminal, one select loop. Kept separate from
 /// [`run`] so the restore sequencing lives in exactly one place. The
 /// arms — all of them content triggers, none of them a constant tick
@@ -872,19 +925,10 @@ async fn window(
                                     }
                                 }
                             }
-                            // The seat went loose (22.5): clear any
-                            // stale token and re-claim at once — the
-                            // registry grants exactly one, instant
-                            // pickup, no polling anywhere.
-                            Ok(crate::wire::LifecycleEvent::ResizeSeatFreed) => {
-                                *seat_token.lock() = None;
-                                tokio::spawn(claim_resize_seat(
-                                    client.clone(),
-                                    Arc::clone(&seat_token),
-                                ));
-                            }
-                            // Pin/selection/prune events: the sync
-                            // below carries them to the strip.
+                            // The seat's handovers re-arm through the
+                            // shared ritual (hold_resize_seat parks on
+                            // the hub for freed and re-claims) — the
+                            // loop keeps no duplicate arm here.
                             Ok(_) => {}
                             Err(err) => {
                                 tracing::warn!("a lifecycle frame lied about the wire: {err}");

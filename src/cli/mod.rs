@@ -30,6 +30,7 @@ pub mod style;
 use std::io::Write;
 use std::io::stdout;
 use std::path::Path;
+use std::sync::Arc;
 
 use crossterm::execute;
 use crossterm::terminal::EnterAlternateScreen;
@@ -57,6 +58,8 @@ use crate::rpc::SummonSpec;
 use crate::wire::PinRequest;
 use crate::wire::PinResponse;
 use crate::wire::ProcessesSnapshot;
+use crate::wire::ResizeRequest;
+use crate::wire::ResizeResponse;
 use crate::wire::RestartCrashedResponse;
 use crate::wire::RestartResponse;
 use crate::wire::ShutdownResponse;
@@ -242,12 +245,60 @@ fn plural(count: usize) -> &'static str {
 /// lands in the terminal's scrollback, the viewport ends live), without
 /// it only live bytes from subscribe time on. Follows until interrupted
 /// or the daemon goes dark.
+///
+/// The terminal tail runs on is the child's viewport (22.5): it claims
+/// the resize seat as a background task — `tail`'s chrome compute is
+/// the TUI's logic with ZERO furniture rows (raw passthrough, the
+/// child's screen IS the window) — and speaks its geometry when the
+/// grant lands, refused silently when a window holds the seat. A
+/// SIGWINCH on tail's own window re-speaks the truth while following.
+/// The CLI keeps no tracing subscriber, so the ritual's log lines
+/// vanish harmlessly — nothing can corrupt the followed stream.
 pub async fn tail(name: String, history: bool, config: Option<&Path>) -> Result<(), Error> {
     let client = connect(config).await?;
+    let seat_token: crate::tui::SeatToken = Arc::new(parking_lot::Mutex::new(None));
+    tokio::spawn(crate::tui::hold_resize_seat(
+        client.clone(),
+        0,
+        Some(Arc::clone(&seat_token)),
+    ));
+
     let route = format!("/sse/output/{name}");
     let mut stream = client.sse(&route).await?;
     let mut out = stdout();
-    follow(&mut stream, &route, &mut out, history).await
+
+    // SIGWINCH: the viewport moved — the holder speaks the new truth.
+    // The SIGINT default stands (the kernel still kills the follower);
+    // only the resize interleaves with the follow.
+    let mut winch = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::window_change())
+        .context(IoSnafu)?;
+    let mut followed = Box::pin(follow(&mut stream, &route, &mut out, history));
+    loop {
+        tokio::select! {
+            followed = followed.as_mut() => return followed,
+            _ = winch.recv() => {
+                // `terminal_size()` reads (rows, cols) — the
+                // TIOCGWINSZ order. The token binds before anything
+                // awaits: the guard never spans an await point.
+                let held = seat_token.lock().clone();
+                if let Some(token) = held
+                    && let Some((rows, cols)) = crate::util::term::terminal_size()
+                {
+                    let request = ResizeRequest {
+                        rows: rows.max(1),
+                        cols: cols.max(1),
+                        token,
+                    };
+                    if let Err(err) = client
+                        .post_json::<ResizeRequest, ResizeResponse>("/resize", &request)
+                        .await
+                    {
+                        tracing::warn!("the resize did not land: {err}");
+                    }
+                }
+            }
+        }
+    }
 }
 
 /// `dump <name>` — fetch the stored screen (screen + scrollback,

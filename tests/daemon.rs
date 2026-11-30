@@ -154,6 +154,24 @@ fn wait_for_process(socket: &Path, name: &str, predicate: impl Fn(&Value) -> boo
     panic!("{name} never satisfied the predicate; last snapshot: {last}");
 }
 
+/// Poll `GET /screen` until the geometry holds (rows, cols) — the
+/// resize seat's posts take a few round trips (claim → grant →
+/// takeover post), and a single GET races them.
+fn wait_for_screen(socket: &Path, rows: u16, cols: u16) -> ScreenGeometry {
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let mut last = String::new();
+    while Instant::now() < deadline {
+        let (_, body) = get(socket, "/screen");
+        last = body;
+        let geometry: ScreenGeometry = serde_json::from_str(&last).expect("parse the geometry");
+        if geometry.rows == rows && geometry.cols == cols {
+            return geometry;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    panic!("the geometry never reached {rows}×{cols}; last: {last}");
+}
+
 /// Poll the output dump until it contains the marker (the first bytes
 /// land ~100ms after spawn — a single GET races them).
 fn wait_for_dump(socket: &Path, name: &str, marker: &str) -> String {
@@ -2968,5 +2986,97 @@ fn the_resize_seat_drives_the_children_and_a_new_summon_inherits() {
         std::thread::sleep(Duration::from_millis(50));
     }
     assert!(daemon.exited(), "the daemon reaped");
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}
+
+/// 22.5, the CLI viewport: `tail` claims the seat when alone and speaks
+/// its OWN geometry — with ZERO chrome rows (raw passthrough: the
+/// child's screen IS the window, so 30 tail rows summon a 30-row
+/// child, not the TUI's 26) — a SIGWINCH on tail's window re-speaks
+/// the truth while following, and a second tail's claim lands nowhere
+/// (the seat is taken; the world stands).
+#[test]
+fn tail_claims_the_seat_and_its_window_drives_the_children() {
+    let dir = std::env::temp_dir().join(format!("necroproc-e2e-tailseat-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let socket = dir.join("daemon.sock");
+    let poltergeist = env!("CARGO_BIN_EXE_poltergeist");
+    let config = write_config(&dir, &socket);
+    std::fs::write(
+        &config,
+        format!(
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\n\
+             processes:\n  - name: monk\n    cmd: {poltergeist}\n    args: [--stdout-text, monk-rune, --stdout-every, 200, --winsize-at-boot]\n",
+            socket.display()
+        ),
+    )
+    .expect("write the config");
+    let mut command = spawn_daemon(&config, &[]);
+    let daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket), "the daemon boots");
+
+    // The child rises at the daemon's floor: born 24×80.
+    let pinned = std::process::Command::new(env!("CARGO_BIN_EXE_necroproc"))
+        .args(["pin", "monk"])
+        .current_dir(&dir)
+        .env_clear()
+        .env("HOME", &dir)
+        .env("PATH", "/usr/bin:/bin")
+        .output()
+        .expect("run the pin verb");
+    assert!(pinned.status.success(), "monk pins");
+    wait_for_process(&socket, "monk", |row| row["state"] == "alive");
+    wait_for_dump(&socket, "monk", "winsize 24x80");
+
+    // tail follows on a 30×100 window: the grant posts the viewport's
+    // truth VERBATIM (no chrome subtracted) and the child follows.
+    let mut tail = spawn_cli_pty(&dir, &["tail", "monk"], 30, 100);
+    let geometry = wait_for_screen(&socket, 30, 100);
+    assert_eq!(geometry.rows, 30, "tail's window is the truth, verbatim");
+    assert_eq!(geometry.cols, 100);
+    let dump = wait_for_dump(&socket, "monk", "winsize 30x100");
+
+    // A SIGWINCH on tail's window re-speaks while following.
+    tail.master
+        .resize(PtySize {
+            rows: 34,
+            cols: 120,
+            pixel_width: 0,
+            pixel_height: 0,
+        })
+        .expect("resize tail's window");
+    wait_for_dump(&socket, "monk", "winsize 34x120");
+    wait_for_screen(&socket, 34, 120);
+    drop(dump);
+
+    // A second tail arrives at a held seat: refused silently — its
+    // 26×60 viewport changes nothing.
+    let tail2 = spawn_cli_pty(&dir, &["tail", "monk"], 26, 60);
+    std::thread::sleep(Duration::from_millis(700));
+    let geometry = wait_for_screen(&socket, 34, 120);
+    assert_eq!(
+        geometry.rows, 34,
+        "the seatless tail's window lands nowhere"
+    );
+    assert_eq!(geometry.cols, 120);
+
+    // tail1 exits: the seat frees — tail2's takeover speaks ITS window
+    // (26×60, verbatim) with no resize at all.
+    tail.child.kill().expect("kill the first tail");
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        let (_, body) = get(&socket, "/screen");
+        let geometry: ScreenGeometry = serde_json::from_str(&body).expect("parse the geometry");
+        if geometry.rows == 26 && geometry.cols == 60 {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "the survivor's takeover never spoke: {geometry:?}"
+        );
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    drop(tail2);
+    drop(daemon);
     std::fs::remove_dir_all(&dir).expect("clean the temp dir");
 }
