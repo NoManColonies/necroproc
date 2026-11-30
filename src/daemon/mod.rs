@@ -1,9 +1,11 @@
 //! Daemon boot (docs/architecture.md): env seeding → config load + validation → server
 //! resolution (envy layer) → UDS bind → pid file → axum serve. The daemon
-//! runs in the foreground (tracing straight to the terminal) and
-//! exits cleanly on ctrl-c, unlinking its socket and pid file; the CLI's
-//! auto-summon re-execs this module's `daemon` subcommand detached
-//! (`rpc::summon`); full graceful-shutdown propagation is future polish.
+//! runs in the foreground (tracing straight to the terminal) and exits
+//! cleanly on ctrl-c — which threads the SAME graceful path as
+//! `POST /shutdown` (release the pins, settle at rest, then the
+//! farewell) — unlinking its socket and pid file on the way out; the
+//! CLI's auto-summon re-execs this module's `daemon` subcommand detached
+//! (`rpc::summon`).
 
 use std::os::unix::fs::FileTypeExt;
 use std::path::Path;
@@ -139,9 +141,10 @@ fn write_pid_file() -> Result<PathBuf, DaemonError> {
 
 /// The async half: ensure the socket's parent exists, bind, publish the
 /// pid file, and serve the axum router until shutdown resolves. Two
-/// signals resolve it: the terminal's ctrl-c, and `POST
-/// /shutdown`'s [`server::Farewell`] — the endpoint fires it only after
-/// its cascade has settled, so serve's epilogue never races live
+/// signals resolve it — the terminal's ctrl-c and `POST
+/// /shutdown`'s [`server::Farewell`] — and BOTH walk the same
+/// once-guarded cascade (release the pins, settle at rest) before the
+/// farewell ends the SSE bodies, so serve's epilogue never races live
 /// children. The socket and pid files are unlinked on the way out —
 /// cleanly or after a serve error — so a graceful exit leaves no corpse
 /// for the next boot to clean.
@@ -165,20 +168,33 @@ pub async fn serve(prepared: Prepared) -> Result<(), DaemonError> {
     tracing::info!("listening on {}", socket.display());
 
     let (farewell, going_down) = watch::channel(false);
-    let state = server::ApiState::new(prepared.grimoire.clone(), farewell.clone(), going_down);
+    let repose = server::Repose::new();
+    let state = server::ApiState::new(
+        prepared.grimoire.clone(),
+        farewell.clone(),
+        going_down,
+        repose.clone(),
+    );
     let mut herald = farewell.subscribe();
+    let grimoire = prepared.grimoire.clone();
     let outcome = axum::serve(listener, server::router(state))
         .with_graceful_shutdown(async move {
             // Either signal closes the crypt: ctrl-c resolves on the
             // signal (or on a handler-registration failure — equally the
-            // shutdown it was trying to be), the farewell on the
-            // endpoint's send. Whichever lands first ends the select —
-            // and BOTH must mark the watch: the SSE bodies end
-            // themselves on it, which is what lets the graceful
-            // shutdown's wait for in-flight connections actually finish
-            // when followers are attached.
+            // shutdown it was trying to be) and walks THE VERB'S PATH —
+            // the same once-guarded cascade the endpoint runs, pins
+            // released and the grimoire settled BEFORE the farewell
+            // marks the watch — while the farewell resolves on the
+            // endpoint's send (its cascade is then already behind it).
+            // Whichever lands first ends the select — and the watch must
+            // be marked either way: the SSE bodies end themselves on it,
+            // which is what lets the graceful shutdown's wait for
+            // in-flight connections actually finish when followers are
+            // attached.
             tokio::select! {
-                _ = tokio::signal::ctrl_c() => {}
+                _ = tokio::signal::ctrl_c() => {
+                    let _ = repose.run(&grimoire).await;
+                }
                 _ = herald.changed() => {}
             }
             let _ = farewell.send(true);

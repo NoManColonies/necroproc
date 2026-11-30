@@ -43,6 +43,7 @@ use axum::routing::post;
 use futures_core::Stream;
 use parking_lot::Mutex;
 use serde_json::json;
+use tokio::sync::OnceCell;
 use tokio::sync::broadcast;
 use tokio::sync::watch;
 use tokio_stream::wrappers::BroadcastStream;
@@ -96,30 +97,86 @@ pub type Farewell = watch::Sender<bool>;
 /// down, end the body now.
 pub type GoingDown = watch::Receiver<bool>;
 
-/// The router's whole state: the grimoire, the goodbye trigger, and the
-/// streams' view of the goodbye — derived apart per handler — each
-/// handler declares the part it wants (`State<Shared>` for the surface,
+/// The ONE shutdown path: `POST /shutdown` and the daemon's own ctrl-c
+/// both arrive here, and whoever comes first runs the cascade while any
+/// later arrival reuses its settle — two triggers, one path, no parallel
+/// teardown. The routine is the endpoint's original cascade: release
+/// every pin (the structural latches — the last release of each chain
+/// fires Drop → kill → the prune cascade), then wait for the grimoire to
+/// settle at rest. The stored count is the first (only) run's
+/// released-pin total, so a second goodbye reports the same truth
+/// without re-walking.
+#[derive(Clone)]
+pub struct Repose {
+    once: Arc<OnceCell<usize>>,
+}
+
+impl Repose {
+    /// An unarmed path — nothing has walked it yet.
+    pub fn new() -> Self {
+        Self {
+            once: Arc::new(OnceCell::new()),
+        }
+    }
+
+    /// Lay the crypt to rest — once. Returns the released-pin count of
+    /// the run that actually walked; a concurrent or later caller waits
+    /// on the same settle and reads the same truth. The FAREWELL is the
+    /// caller's, never this routine's: the endpoint fires it into its
+    /// reply, the daemon fires it into its exit — both only after this
+    /// resolves, so the goodbye never outruns the kill ladders.
+    pub async fn run(&self, grimoire: &Grimoire) -> usize {
+        *self
+            .once
+            .get_or_init(|| async {
+                let unpinned = lay_to_rest(grimoire);
+                await_settled(grimoire).await;
+                unpinned
+            })
+            .await
+    }
+}
+
+impl Default for Repose {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+/// The router's whole state: the grimoire, the goodbye trigger, the
+/// streams' view of the goodbye — derived apart per handler — the
+/// once-guarded shutdown path, and the resize seat. Each handler
+/// declares the part it wants (`State<Shared>` for the surface,
 /// `State<Farewell>` for the goodbye, `State<GoingDown>` for the SSE
-/// bodies) and keeps a single-type signature. ([`FromRef`] impls below
-/// are hand-written: the derive lives behind axum's `macros` feature,
-/// and three two-line impls don't justify the feature.)
+/// bodies, `State<Repose>` for the shutdown) and keeps a single-type
+/// signature. ([`FromRef`] impls below are hand-written: the derive
+/// lives behind axum's `macros` feature, and four two-line impls don't
+/// justify the feature.)
 #[derive(Clone)]
 pub struct ApiState {
     grimoire: Shared,
     farewell: Farewell,
     going_down: GoingDown,
+    repose: Repose,
     seat: ResizeSeat,
 }
 
 impl ApiState {
     /// The daemon's assembly: one watch channel as both halves — the
-    /// senders fire the goodbye, the receivers end the streams. The seat
+    /// senders fire the goodbye, the receivers end the streams. The
+    /// shutdown path rises unarmed (nothing has walked it); the seat
     /// rises empty (no window holds it until one claims).
-    pub fn new(grimoire: Shared, farewell: Farewell, going_down: GoingDown) -> Self {
+    pub fn new(
+        grimoire: Shared,
+        farewell: Farewell,
+        going_down: GoingDown,
+        repose: Repose,
+    ) -> Self {
         Self {
             grimoire,
             farewell,
             going_down,
+            repose,
             seat: ResizeSeat::new(),
         }
     }
@@ -140,6 +197,12 @@ impl axum::extract::FromRef<ApiState> for Farewell {
 impl axum::extract::FromRef<ApiState> for GoingDown {
     fn from_ref(state: &ApiState) -> Self {
         state.going_down.clone()
+    }
+}
+
+impl axum::extract::FromRef<ApiState> for Repose {
+    fn from_ref(state: &ApiState) -> Self {
+        state.repose.clone()
     }
 }
 
@@ -582,19 +645,20 @@ async fn restart_crashed(
     Ok(Json(RestartCrashedResponse { kicked }))
 }
 
-/// `POST /shutdown` — lay the whole crypt to rest: release every
-/// pin (the structural latches — the last release of each chain fires
-/// Drop → kill → the prune cascade), wait for the grimoire to settle,
-/// then fire the daemon's [`Farewell`]. The reply leaves only after the
-/// children are actually dead and reaped, so the client's finish line is
-/// true the moment it prints. Unpinning every root with nothing running
-/// is a valid goodbye — the count is simply 0.
+/// `POST /shutdown` — lay the whole crypt to rest through the
+/// once-guarded [`Repose`] path (release every pin → kill → the prune
+/// cascade, wait for the grimoire to settle) — the SAME path the
+/// daemon's own ctrl-c walks, whoever arrives first, no parallel
+/// teardown — then fire the daemon's [`Farewell`]. The reply leaves
+/// only after the children are actually dead and reaped, so the
+/// client's finish line is true the moment it prints. Unpinning every
+/// root with nothing running is a valid goodbye — the count is simply 0.
 async fn shutdown_endpoint(
     State(grimoire): State<Shared>,
     State(farewell): State<Farewell>,
+    State(repose): State<Repose>,
 ) -> Json<ShutdownResponse> {
-    let unpinned = lay_to_rest(&grimoire);
-    await_settled(&grimoire).await;
+    let unpinned = repose.run(&grimoire).await;
     // The goodbye: every SSE body ends itself on this watch (a body that
     // never completes would hold the graceful shutdown open forever).
     let _ = farewell.send(true);
@@ -915,7 +979,8 @@ mod tests {
         let _ = std::fs::remove_file(&path);
         let listener = tokio::net::UnixListener::bind(&path).expect("bind the test socket");
         let (farewell, going_down) = watch::channel(false);
-        let state = super::ApiState::new(grimoire, farewell, going_down.clone());
+        let state =
+            super::ApiState::new(grimoire, farewell, going_down.clone(), super::Repose::new());
         tokio::spawn(async move {
             let _ = axum::serve(listener, super::router(state)).await;
         });

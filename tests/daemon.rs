@@ -2535,6 +2535,75 @@ fn shutdown_lays_the_whole_crypt_to_rest() {
     assert!(exited, "the daemon process itself must exit");
 }
 
+/// The daemon's OWN terminal interrupt walks the verb's path: SIGINT
+/// delivered straight to the daemon process (no endpoint call) still
+/// releases the pins, walks the kill ladders to their end, and only
+/// then lets the daemon die — children reaped before the exit, socket
+/// and pid file unlinked after. The orphan tripwire the shutdown
+/// verb's E2E runs, now against the ctrl-c entry.
+#[test]
+fn ctrl_c_walks_the_shutdown_verbs_path() {
+    let dir = std::env::temp_dir().join(format!("necroproc-cli-sigint-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let socket = dir.join(".necroproc").join("daemon.sock");
+    std::fs::create_dir_all(socket.parent().expect("parent exists")).expect("create runtime dir");
+    let config = write_forest_config(&dir, &socket);
+
+    let mut command = spawn_daemon(&config, &[]);
+    let mut daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket));
+
+    let output = run_cli(&dir, &["pin", "api"]);
+    assert!(output.status.success(), "{:?}", output.status);
+    wait_for_process(&socket, "api", |p| p["state"] == "alive");
+    wait_for_process(&socket, "postgres", |p| p["state"] == "alive");
+    let pids: Vec<u32> = ["api", "postgres"]
+        .iter()
+        .map(|name| {
+            summary(&processes(&socket), name)["pid"]
+                .as_u64()
+                .expect("alive pid") as u32
+        })
+        .collect();
+
+    // The daemon's own ctrl-c: the harness signals the group leader
+    // exactly as a terminal interrupt would (the PTY children live in
+    // their own groups — the signal lands on the daemon alone).
+    necroproc::util::signal::signal_group(daemon.pid(), libc::SIGINT);
+
+    // The cascade runs BEFORE the exit: children dead and reaped (the
+    // orphan tripwire — an interrupted daemon must not orphan the
+    // horde), then the epilogue unlinks socket + pid file, then the
+    // process itself is gone.
+    for pid in pids {
+        wait_pid_gone(pid);
+    }
+    let pid_path = dir.join(".necroproc").join("daemon.pid");
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let mut gone = false;
+    while Instant::now() < deadline {
+        if !socket.exists() && !pid_path.exists() {
+            gone = true;
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    assert!(
+        gone,
+        "the socket and pid file must not outlive the interrupt"
+    );
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let mut exited = false;
+    while Instant::now() < deadline {
+        if daemon.exited() {
+            exited = true;
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    assert!(exited, "the daemon process itself must exit");
+}
+
 /// The follower-hang regression, end to end: `tail` follows a live
 /// stream while the daemon shuts down — the follower must END (the
 /// daemon's goodbye ends its SSE bodies, so the graceful shutdown
