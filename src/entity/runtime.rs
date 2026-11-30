@@ -19,9 +19,12 @@ use std::time::Instant;
 use parking_lot::Mutex;
 use portable_pty::Child;
 use portable_pty::MasterPty;
+use serde::Deserialize;
+use serde::Serialize;
 use tokio::sync::broadcast;
 use tokio::sync::watch;
 
+use crate::entity::instruction::CrashReason;
 use crate::entity::instruction::PresetName;
 use crate::entity::instruction::ProcessInstruction;
 use crate::entity::instruction::ProcessName;
@@ -53,6 +56,62 @@ impl From<Vec<u8>> for OutputChunk {
 impl From<OutputChunk> for Vec<u8> {
     fn from(chunk: OutputChunk) -> Self {
         chunk.0
+    }
+}
+
+/// Why an attempt ENDED — the §4 death banner's closing edge (21.1).
+/// The daemon witnesses every ending and speaks the FAMILY, not the
+/// syscall: a self-exit carries its crash verdict in the shared
+/// [`CrashReason`] vocabulary (the same words the status tree and the
+/// monitor strip speak); a kill-owned ending is the §8 unpin family —
+/// the last holder's drop AND the prune cascade's released deps arrive
+/// at the watcher as the same `Kill` event, so one token speaks for
+/// both (an unpin is what took the closure down either way). Entity-
+/// owned since 22.3: the same vocabulary is the summary row's
+/// `last death` fact, riding the wire verbatim — one death language,
+/// spoken at the banner and on the read surface alike.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DeathReason {
+    /// The watcher's death poll reaped a self-exit.
+    Crashed(CrashReason),
+    /// The kill ladder owned the ending (unpin drop / pruned dep).
+    Unpin,
+}
+
+impl DeathReason {
+    /// The banner body — `crashed #N (exited (code 7))` /
+    /// `stopped #N (unpin)`. Pure, so the vocabulary stays unit-tested
+    /// beside [`CrashReason::as_text`]'s.
+    pub fn body(&self, attempt: u32) -> String {
+        match self {
+            Self::Crashed(reason) => format!("crashed #{attempt} ({})", reason.as_text()),
+            Self::Unpin => format!("stopped #{attempt} (unpin)"),
+        }
+    }
+}
+
+/// The daemon's record of the last ending it WITNESSED (22.3): the
+/// summary row's `last death` fact. Written exactly where
+/// `write_death_banner` speaks (the two are one law — the row can
+/// never disagree with the pane's banner), so a `Retire`
+/// (restart/preset-swap) records NOTHING — the fresh attempt's raise
+/// banner owns that boundary — and a failed raise, silent today,
+/// records nothing either. Persists across later attempts: a revived
+/// process stays honest about what killed it before.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub struct LastDeath {
+    /// The attempt number that ended (§11's counter — the strip's
+    /// `attempt #N` while it lived).
+    pub attempt: u32,
+    pub reason: DeathReason,
+}
+
+impl LastDeath {
+    /// The banner's own words — `stopped #3 (unpin)`.
+    pub fn as_text(&self) -> String {
+        self.reason.body(self.attempt)
     }
 }
 
@@ -88,6 +147,11 @@ pub struct ProcessMetadata {
     /// Touched by the spawner via the atomic — metadata is `Arc`-shared,
     /// no lock needed for a counter.
     pub attempts: AtomicU32,
+    /// The last ending the daemon WITNESSED (22.3's [`LastDeath`]) —
+    /// written by the same stroke that speaks the death banner (21.1),
+    /// so the summary row and the pane's banner can never disagree.
+    /// `None` until a first death; never reset after.
+    pub last_death: Mutex<Option<LastDeath>>,
 }
 
 impl ProcessMetadata {
@@ -111,6 +175,7 @@ impl ProcessMetadata {
             screen: Arc::new(Mutex::new(vt100::Parser::new(rows, cols, scrollback))),
             output_tx: broadcast::channel(OUTPUT_CAPACITY).0,
             attempts: AtomicU32::new(0),
+            last_death: Mutex::new(None),
         }
     }
 }
@@ -261,6 +326,8 @@ impl Drop for ProcessHandle {
 mod tests {
     use portable_pty::PtySize;
 
+    use super::DeathReason;
+    use super::LastDeath;
     use super::OutputChunk;
     use super::ProcessHandle;
     use super::ProcessMetadata;
@@ -467,6 +534,52 @@ mod tests {
             }
             Ok(_) => panic!("expected Kill, got a Cleanup variant"),
             Err(err) => panic!("kill channel closed before the event: {err}"),
+        }
+    }
+
+    #[test]
+    fn death_banners_speak_the_ending_in_the_shared_vocabulary() {
+        // The self-exit's verdict is the SAME words the status tree and
+        // the strip speak (`CrashReason::as_text`) — one vocabulary,
+        // three surfaces now (banner, wire, summary row).
+        assert_eq!(
+            DeathReason::Crashed(CrashReason::Exited(Some(7))).body(3),
+            "crashed #3 (exited (code 7))"
+        );
+        assert_eq!(
+            DeathReason::Crashed(CrashReason::Exited(None)).body(2),
+            "crashed #2 (killed by signal)"
+        );
+        // The kill-owned ending is one token for the whole §8 unpin
+        // family — the last holder's drop and the prune cascade's
+        // released deps arrive as the same `Kill` event.
+        assert_eq!(DeathReason::Unpin.body(1), "stopped #1 (unpin)");
+        // The record composes the same words — the summary row rides
+        // the banner's text verbatim.
+        let death = LastDeath {
+            attempt: 3,
+            reason: DeathReason::Unpin,
+        };
+        assert_eq!(death.as_text(), "stopped #3 (unpin)");
+    }
+
+    #[test]
+    fn the_death_record_round_trips_the_wire() {
+        // 22.3's wire fact: the record travels as structured JSON — the
+        // clients rebuild the text client-side (§6: facts over the
+        // wire, words are the client's business). Both reason shapes.
+        let crashed = LastDeath {
+            attempt: 2,
+            reason: DeathReason::Crashed(CrashReason::Exited(Some(1))),
+        };
+        let stopped = LastDeath {
+            attempt: 5,
+            reason: DeathReason::Unpin,
+        };
+        for death in [crashed, stopped] {
+            let json = serde_json::to_value(death).expect("the record serializes");
+            let back: LastDeath = serde_json::from_value(json).expect("the record parses");
+            assert_eq!(back, death, "the round trip preserves the fact");
         }
     }
 }

@@ -949,6 +949,15 @@ fn restart_crashed_walks_every_corpse_and_refuses_a_settled_world() {
     for name in ["doomed-a", "doomed-b"] {
         let row = summary(&snapshot, name);
         assert_eq!(row["restarts"], 1, "the walk's fresh attempt: {row}");
+        // 22.3: the death record rides the wire — the ORIGINAL death
+        // (attempt 1, the clean exit poltergeist performs), still on
+        // the books after the walk made them alive again. History,
+        // not a reset.
+        assert_eq!(
+            row["last_death"],
+            serde_json::json!({"attempt": 1, "reason": {"crashed": {"exited": 0}}}),
+            "the witnessed ending stays on the books: {row}"
+        );
     }
     // The untouched hold their ground.
     let snapshot_now = processes(&socket);
@@ -998,6 +1007,77 @@ fn restart_crashed_walks_every_corpse_and_refuses_a_settled_world() {
     wait_for_process(&socket, "monk", |p| {
         p["state"] == "alive" && p["restarts"] == 1
     });
+
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}
+
+/// 22.3, the death record over the wire: the kill family's ending is
+/// the banner's twin fact. Pin a sleeper (no death on the books),
+/// unpin it — the kill owns the ending, the banner speaks
+/// `stopped #1 (unpin)`, and the snapshot carries the structured
+/// record: attempt 1, the unpin token. The process is `banished` —
+/// the record is exactly what its summary row will speak.
+#[test]
+fn the_unpins_ending_lands_on_the_wire_as_the_death_record() {
+    let dir = std::env::temp_dir().join(format!(
+        // Short tag: the socket gains `.necroproc/daemon.sock` under
+        // it and macOS caps a UDS path at SUN_LEN (~104).
+        "necroproc-e2e-death-{}",
+        std::process::id()
+    ));
+    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let socket = dir.join(".necroproc").join("daemon.sock");
+    std::fs::create_dir_all(socket.parent().expect("parent exists"))
+        .expect("create the runtime dir");
+    let config_path = dir.join("necroproc.yaml");
+    let poltergeist = env!("CARGO_BIN_EXE_poltergeist");
+    std::fs::write(
+        &config_path,
+        format!(
+            "server:\n  socket: {}\n\nprocesses:\n  - name: monk\n    cmd: {poltergeist}\n    args: [--stdout-text, monk-rune, --stdout-every, 100]\n",
+            socket.display()
+        ),
+    )
+    .expect("write the temp config");
+
+    let mut command = spawn_daemon(&config_path, &[]);
+    let _daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket));
+
+    // Never summoned: no death on the books, nothing to report.
+    let snapshot = processes(&socket);
+    let monk = summary(&snapshot, "monk");
+    assert_eq!(monk["restarts"], 0, "{monk}");
+    assert!(
+        monk["last_death"].is_null(),
+        "an unstarted process never died: {monk}"
+    );
+
+    // The pin: alive, still no ending witnessed.
+    post_json(&socket, "/pin", r#"{"names":["monk"]}"#);
+    wait_for_process(&socket, "monk", |p| p["state"] == "alive");
+    let snapshot = processes(&socket);
+    let monk = summary(&snapshot, "monk");
+    assert!(
+        monk["last_death"].is_null(),
+        "a running first attempt has no death: {monk}"
+    );
+
+    // The unpin: the kill ladder owns the ending — the record names
+    // the attempt and the family token, and outlives the banishment.
+    post_json(&socket, "/unpin", r#"{"names":["monk"]}"#);
+    wait_for_process(&socket, "monk", |p| p["state"] == "banished");
+    let snapshot = processes(&socket);
+    let monk = summary(&snapshot, "monk");
+    assert_eq!(
+        monk["last_death"],
+        serde_json::json!({"attempt": 1, "reason": "unpin"}),
+        "the kill's ending is on the books: {monk}"
+    );
+    assert_eq!(
+        monk["restarts"], 0,
+        "one attempt ran, none restarted: {monk}"
+    );
 
     std::fs::remove_dir_all(&dir).expect("clean the temp dir");
 }
@@ -2600,8 +2680,8 @@ fn the_auto_execer_scans_its_terminal_into_the_flags() {
     let (_, body) = get(&socket, "/screen");
     let geometry: ScreenGeometry = serde_json::from_str(&body).expect("parse the geometry");
     assert_eq!(
-        geometry.rows, 27,
-        "30 client rows minus the 3-row window chrome"
+        geometry.rows, 26,
+        "30 client rows minus the 4-row window chrome (rules, summary, footer — 22.3)"
     );
     assert_eq!(geometry.cols, 100, "the client's width, as-is");
 

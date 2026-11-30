@@ -17,6 +17,7 @@ use serde::Deserialize;
 use serde::Serialize;
 use std::path::PathBuf;
 
+use crate::entity::LastDeath;
 use crate::entity::PresetName;
 use crate::entity::ProcessName;
 use crate::entity::State;
@@ -41,6 +42,11 @@ pub struct ProcessSummary {
     pub uptime_ms: Option<u64>,
     /// Completed spawn attempts beyond the first.
     pub restarts: u32,
+    /// The last ending the daemon WITNESSED (22.3): the death banner's
+    /// twin record — the attempt number that ended and why, in the
+    /// banner's own vocabulary. `None` until a first death; a revive
+    /// does not erase it (the history is the point).
+    pub last_death: Option<LastDeath>,
     /// Whether a pin holds this process (the forest root set, phase 10).
     pub pinned: bool,
     /// The selected preset's instruction is on the selection watch; `None`

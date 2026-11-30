@@ -51,7 +51,6 @@ use vt100::Parser;
 use super::freeze;
 use crate::cli::glyphs::Glyphs;
 use crate::cli::status;
-use crate::entity::CrashReason;
 use crate::entity::PresetName;
 use crate::entity::ProcessName;
 use crate::entity::State;
@@ -368,24 +367,69 @@ impl Monitor {
     /// exactly as it was — the name bold, the state colored, the
     /// live-attempt facts dim — carried into the `-== … ==-` rule by
     /// [`top_border`], which owns the chrome around them. An empty
-    /// catalog names the emptiness instead.
+    /// catalog names the emptiness instead. The batch census does NOT
+    /// ride here any more (22.3's move): the crash count speaks from
+    /// the summary row, [`Monitor::summary_spans`].
     pub fn info_spans(&self) -> Vec<Span<'static>> {
-        let mut spans = match self.chosen_summary() {
+        match self.chosen_summary() {
             Some(summary) => strip(summary),
             None => vec![Span::styled(
                 "no processes configured",
                 Style::new().add_modifier(Modifier::DIM),
             )],
-        };
-        // The batch census (22.2): the crash count as a GLOBAL segment
-        // after the strip — the chosen process may be alive and well
-        // while corpses wait elsewhere, and the segment speaks for
-        // them. The rule's truncation cuts the segment FIRST (it sits
-        // last), so a narrow row never sacrifices the chosen strip's
-        // facts for the census.
-        spans.extend(crashed_spans(self.crashed_count()));
-        spans
+        }
     }
+
+    /// The horde summary row's spans (22.3): delegated to the pure
+    /// composer — the draw feeds it nothing the monitor does not
+    /// already hold.
+    pub fn horde_spans(&self) -> Vec<Span<'static>> {
+        horde_spans(&self.summaries)
+    }
+}
+
+/// The horde summary's composer (22.3): one borderless line at the
+/// very top of the frame — ABOVE the title rule — speaking the whole
+/// world at a glance. Four buckets in fixed order, only the
+/// non-empty ones spending cells: `N alive` green, `N in-progress`
+/// yellow (the work-in-flight transits — `Summoning`, `Rising`,
+/// `Dying` — something is happening right now), `N crashed` red
+/// (the operator's palette for this row — louder than the strip's
+/// amber; a summary is a glance, not a strip), `N idle` dim — the
+/// WIDE quiet bucket: `Idle` AND the stopped (`Banished`) rest here.
+/// The separators recede dim. An empty catalog renders an empty row
+/// — the rule below names the emptiness. This row is the crashed
+/// report's HOME (22.3's move): the strip above it stays bare.
+/// Pure — the unit tests own every shape.
+pub(super) fn horde_spans(summaries: &[ProcessSummary]) -> Vec<Span<'static>> {
+    let mut alive = 0usize;
+    let mut busy = 0usize;
+    let mut crashed = 0usize;
+    let mut idle = 0usize;
+    for summary in summaries {
+        match summary.state {
+            State::Alive => alive += 1,
+            State::Summoning | State::Rising | State::Dying => busy += 1,
+            State::Crashed(_) => crashed += 1,
+            State::Idle | State::Banished => idle += 1,
+        }
+    }
+    let mut spans: Vec<Span<'static>> = Vec::new();
+    for (count, word, style) in [
+        (alive, "alive", Style::new().fg(Color::Green)),
+        (busy, "in-progress", Style::new().fg(Color::Yellow)),
+        (crashed, "crashed", Style::new().fg(Color::Red)),
+        (idle, "idle", rule_style()),
+    ] {
+        if count == 0 {
+            continue;
+        }
+        if !spans.is_empty() {
+            spans.push(Span::styled(" · ", rule_style()));
+        }
+        spans.push(Span::styled(format!("{count} {word}"), style));
+    }
+    spans
 }
 
 /// The chrome style of a rule (21.2): the `─` caps and the `═` body
@@ -483,30 +527,13 @@ pub(super) fn bottom_border(scrollback: usize, width: u16) -> Line<'static> {
     )
 }
 
-/// The batch census's own spans (22.2): ` · N crashed` — the
-/// separator and the word recede dim (chrome, [`rule_style`]), the
-/// count wears the crashed state's own yellow (the strip's
-/// vocabulary, [`state_style`]). Empty at zero — a healthy world
-/// spends no cells on the census.
-fn crashed_spans(count: usize) -> Vec<Span<'static>> {
-    if count == 0 {
-        return Vec::new();
-    }
-    vec![
-        Span::styled(" · ", rule_style()),
-        Span::styled(
-            count.to_string(),
-            state_style(State::Crashed(CrashReason::Exited(None))),
-        ),
-        Span::styled(" crashed", rule_style()),
-    ]
-}
-
 /// The information's fit for the budget: whole spans while they fit,
 /// then one `unicode_truncate` cut — the crate keeps whole glyphs, so
 /// a wide `↑` or a CJK name never splits mid-character. The styles
-/// ride along untouched.
-fn truncate_spans(spans: &[Span<'static>], budget: u16) -> Vec<Span<'static>> {
+/// ride along untouched. Shared with the draw (22.3): the summary row
+/// pre-truncates through this same cut — one truncation law for the
+/// whole frame.
+pub(super) fn truncate_spans(spans: &[Span<'static>], budget: u16) -> Vec<Span<'static>> {
     let mut left = budget as usize;
     let mut out = Vec::new();
     for span in spans {
@@ -719,7 +746,6 @@ async fn subscription(name: ProcessName, client: Client, parser: Arc<Mutex<Parse
 mod tests {
     use super::beat_after;
     use super::bottom_border;
-    use super::crashed_spans;
     use super::pick_chosen;
     use super::scroll_parser;
     use super::scrolled;
@@ -747,6 +773,7 @@ mod tests {
             pid: None,
             uptime_ms: None,
             restarts: 0,
+            last_death: None,
             pinned: false,
             active_preset: None,
             default_pin_preset: PresetName::new("default"),
@@ -772,14 +799,70 @@ mod tests {
         assert_eq!(text, "api · idle");
     }
 
-    /// The batch census (22.2): empty at zero, and past a strip it
-    /// reads ` · N crashed` — the global segment the top rule rides
-    /// after the chosen process's own facts, whatever they are.
+    /// The horde summary (22.3): the whole world at a glance, in
+    /// three buckets, only the non-empty ones spending cells — alive
+    /// green, crashed RED (the operator's palette for the glance),
+    /// idle dim with the stopped and the transits resting there. The
+    /// crashed report lives HERE (22.3's move); the strip above stays
+    /// bare.
     #[test]
-    fn the_census_spans_speak_the_crash_count_or_nothing() {
-        assert!(crashed_spans(0).is_empty(), "a healthy world is silent");
-        assert_eq!(words(&crashed_spans(2)), " · 2 crashed");
-        assert_eq!(words(&crashed_spans(1)), " · 1 crashed");
+    fn the_horde_summary_speaks_the_world_in_three_buckets() {
+        use super::horde_spans;
+
+        // An empty catalog: silence — the rule below names it.
+        assert!(horde_spans(&[]).is_empty());
+
+        // Elision: only the living, no empty buckets.
+        assert_eq!(
+            words(&horde_spans(&[summary("api", State::Alive)])),
+            "1 alive"
+        );
+
+        // The mixed world, in the fixed bucket order: alive green,
+        // then the work-in-flight transits yellow (`Summoning`,
+        // `Rising`, `Dying` — something is happening), crashed red,
+        // and the WIDE idle bucket dim (the stopped `Banished` rests
+        // there).
+        let mut stopped = summary("choir", State::Banished);
+        stopped.restarts = 1;
+        let world = [
+            summary("api", State::Alive),
+            summary("web", State::Alive),
+            summary("seed", State::Summoning),
+            summary("sprout", State::Rising),
+            summary("ghost", State::Dying),
+            summary("db", State::Crashed(CrashReason::Exited(None))),
+            summary("monk", State::Idle),
+            summary("hut", State::Idle),
+            stopped,
+        ];
+        assert_eq!(
+            words(&horde_spans(&world)),
+            "2 alive · 3 in-progress · 1 crashed · 3 idle"
+        );
+
+        // The buckets wear their colors: alive green, in-progress
+        // yellow, crashed red, idle dim.
+        let spans = horde_spans(&world);
+        let find = |needle: &str| {
+            spans
+                .iter()
+                .find(|span| span.content.contains(needle))
+                .expect("the bucket speaks")
+                .style
+        };
+        assert_eq!(find("alive").fg, Some(ratatui::style::Color::Green));
+        assert_eq!(
+            find("in-progress").fg,
+            Some(ratatui::style::Color::Yellow),
+            "the transits speak yellow — work in flight"
+        );
+        assert_eq!(
+            find("crashed").fg,
+            Some(ratatui::style::Color::Red),
+            "the glance speaks red, not the strip's amber"
+        );
+        assert!(find("idle").fg.is_none() && find("idle").add_modifier.contains(Modifier::DIM));
     }
 
     #[test]

@@ -205,6 +205,7 @@ async fn processes(State(grimoire): State<Shared>) -> Json<ProcessesSnapshot> {
                     .attempts
                     .load(std::sync::atomic::Ordering::Relaxed)
                     .saturating_sub(1),
+                last_death: *meta.last_death.lock(),
                 pinned: grimoire.is_pinned(name),
                 active_preset: selection.map(|instruction| instruction.preset),
                 default_pin_preset: meta.default_pin_preset.clone(),

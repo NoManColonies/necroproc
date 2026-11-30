@@ -44,13 +44,13 @@ use portable_pty::ExitStatus;
 
 use crate::entity::AttemptPump;
 use crate::entity::CrashReason;
+use crate::entity::DeathReason;
 use crate::entity::ProcessHandle;
 use crate::entity::ProcessMetadata;
 use crate::entity::ProcessName;
 use crate::entity::State;
 use crate::entity::WatchEvent;
 use crate::supervisor::grimoire::Grimoire;
-use crate::supervisor::spawn::DeathReason;
 use crate::supervisor::spawn::write_death_banner;
 use crate::util::signal::signal_group;
 use crate::wire::LifecycleEvent;

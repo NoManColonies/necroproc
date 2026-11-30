@@ -793,8 +793,15 @@ fn the_monitor_names_the_chosen_process_and_follows_it_alive() {
 
     // The strip flips alive (the lifecycle stream + re-sync), the pid
     // lands, and the child's opening output reaches the pane through
-    // the subscription that predates its existence.
+    // the subscription that predates its existence. And the horde
+    // panel (22.3) speaks the world: one alive (the pin), one idle
+    // (the web that never woke) — the green bucket's E2E proof.
     wait_until(&captured, &["api · alive", "pid ", "api-ready"]);
+    let panel = screen_text(&captured);
+    assert!(
+        panel.lines().any(|line| line.contains("1 alive · 1 idle")),
+        "the horde panel counts the world: {panel:?}"
+    );
 
     master
         .take_writer()
@@ -1055,10 +1062,10 @@ fn the_d_key_opens_the_live_log_modal_and_toggles_it_shut() {
     wait_until(&captured, &[" logging (capacity ", "the logging window"]);
 
     // LIVE: the pin's settle lands while the glass is up — the diary
-    // line surfaces WITHOUT a reopen. The strip rides the same
-    // lifecycle (the glass starts one row down; the strip row stays
-    // visible above it).
-    wait_until(&captured, &["api pinned (preset", "api · alive"]);
+    // line surfaces WITHOUT a reopen. (The strip is under the glass
+    // since 22.3's horde row — its flip is asserted once the glass
+    // closes, below.)
+    wait_until(&captured, &["api pinned (preset"]);
 
     // A modal owns the keyboard: `q` waits behind the close — the
     // window must neither quit nor drop the glass.
@@ -1086,12 +1093,18 @@ fn the_d_key_opens_the_live_log_modal_and_toggles_it_shut() {
     );
 
     // The toggle closes its own modal: the diary leaves the glass.
+    // And the strip — under the glass until now — speaks the pin's
+    // settle: the walk landed while the glass was up.
     writer.write_all(b"d").expect("type d to close the diary");
     std::thread::sleep(Duration::from_millis(150));
     let closed = screen_text(&captured);
     assert!(
         !closed.contains("logging (capacity"),
         "the second d closed the diary: {closed:?}"
+    );
+    assert!(
+        closed.contains("api · alive"),
+        "the strip rode the same lifecycle, revealed: {closed:?}"
     );
 
     // Esc closes too: `d` opens, Esc shuts.
@@ -1151,11 +1164,14 @@ fn the_diary_scrolls_back_and_g_returns_to_the_live_tail() {
     open_log_modal(&mut writer, &captured);
 
     // External control verbs (the window logs nothing for them but the
-    // transitions): each half-cycle is gated on the strip so the walks
-    // never race. Each cycle fattens the diary by four ONE-row `turned`
-    // lines (rising/alive/stopping/stopped — the compact prefix leaves
-    // them whole), so three cycles on top of the eleven startup rows
-    // clear the glass's nineteen.
+    // transitions): each half-cycle is gated on the DAEMON'S OWN truth
+    // (the wire snapshot — the strip is under the glass since 22.3's
+    // horde row, and diary lines are cumulative, so neither can gate a
+    // cycle) plus the glass surfacing the DEBUG `turned` line, which
+    // proves the render path per cycle. Each cycle fattens the diary
+    // by four ONE-row `turned` lines (rising/alive/stopping/stopped —
+    // the compact prefix leaves them whole), so three cycles on top of
+    // the eleven startup rows clear the glass's nineteen.
     let verb = |verb: &str, name: &str| {
         std::process::Command::new(env!("CARGO_BIN_EXE_necroproc"))
             .args([verb, name])
@@ -1173,14 +1189,16 @@ fn the_diary_scrolls_back_and_g_returns_to_the_live_tail() {
             "the pin verb succeeds: {}",
             String::from_utf8_lossy(&pin.stderr)
         );
-        wait_until(&captured, &["turned alive", "api · alive"]);
+        wait_process(&socket, "api", |row| row["state"] == "alive");
+        wait_until(&captured, &["turned alive"]);
         let unpin = verb("unpin", "api");
         assert!(
             unpin.status.success(),
             "the unpin verb succeeds: {}",
             String::from_utf8_lossy(&unpin.stderr)
         );
-        wait_until(&captured, &["api · stopped"]);
+        wait_process(&socket, "api", |row| row["state"] == "banished");
+        wait_until(&captured, &["turned stopped"]);
     }
 
     // The overflow gate: the oldest line has fallen out of the LIVE
@@ -1331,17 +1349,23 @@ fn the_wheel_scrolls_the_pane_back_through_the_history() {
     // Startup: the chosen strip idle — the monk has not been summoned
     // yet (the fan-out's diary lines wait behind `d`; the strip's
     // presence implies the subscriptions). The strip rides the
-    // composed top rule (21.2) and the bottom rule speaks the live
-    // tail — the pane now spans the window minus the footer and its
-    // two rule rows, so the rule sits on row 22.
+    // composed top rule (21.2) — one row BELOW the horde panel since
+    // 22.3 — and the bottom rule speaks the live tail — the pane now
+    // spans the window minus the horde row, the footer and its two
+    // rule rows, so the bottom rule sits on row 22 still.
     wait_until(&captured, &["monk · idle", "q quit", "live tail"]);
     let screen = screen_text(&captured);
     let rows = screen.lines().collect::<Vec<_>>();
     assert_eq!(rows.len(), 24, "the decode is the full screen");
-    assert!(
-        rows[0].starts_with("─══ monk · idle"),
-        "the strip hugs the top rule's LEFT edge: {:?}",
+    assert_eq!(
+        rows[0], "1 idle",
+        "the horde panel names the world: {:?}",
         rows[0]
+    );
+    assert!(
+        rows[1].starts_with("─══ monk · idle"),
+        "the strip hugs the top rule's LEFT edge: {:?}",
+        rows[1]
     );
     assert!(
         rows[22].trim_end().ends_with("══ live tail ══─"),
@@ -2228,9 +2252,12 @@ fn the_picker_pins_the_chosen_preset_and_the_keys_pin_and_unpin() {
     wait_until(&captured, &["choir · stopped"]);
     wait_until(&captured, &["stopped #1 (unpin)"]);
     let stopped = screen_text(&captured);
+    // The phrase targets the BANNER (`necroproc · stopped …`), not
+    // any bare occurrence of the words — a summary seat above the
+    // pane may legitimately speak them too.
     match (
         stopped.find("hum-begin"),
-        stopped.find("stopped #1 (unpin)"),
+        stopped.find("necroproc · stopped #1 (unpin)"),
     ) {
         (Some(out), Some(banner)) => assert!(
             out < banner,
@@ -2468,10 +2495,12 @@ fn the_r_key_revives_a_crashed_process() {
         "corpse and revival speak in one history: {revived:?}"
     );
     // The daemon speaks BOTH edges of attempt #1 and the raise edge of
-    // #2 — one continuous history, in that order.
+    // #2 — one continuous history, in that order. (The phrases target
+    // the daemon LINES, not any bare occurrence — a summary seat above
+    // the pane may legitimately speak the same words.)
     match (
         revived.find("spawn #1 (spawn)"),
-        revived.find("crashed #1 (killed by signal)"),
+        revived.find("necroproc · crashed #1 (killed by signal)"),
         revived.find("spawn #2 (revive)"),
     ) {
         (Some(a), Some(b), Some(c)) => assert!(
@@ -2534,11 +2563,11 @@ fn wait_process(socket: &Path, name: &str, predicate: impl Fn(&serde_json::Value
 
 /// 22.2, the batch rite: `R` is GLOBAL — the chosen process stays
 /// idle while an UNCHOSEN corpse walks — and its advertisement is
-/// state-adaptive twice over: the top rule carries the census
-/// (`· 1 crashed`) only while corpses exist, and the footer's
-/// `R batch` leg rides the same census. On a healthy world the key
-/// still fires; the daemon's 409 speaks in the footer (22.4's
-/// carousel feeds on exactly this refusal).
+/// state-adaptive twice over: the horde panel (22.3, the topmost
+/// row) speaks the `1 crashed` bucket only while corpses exist, and
+/// the footer's `R batch` leg rides the same count. On a healthy
+/// world the key still fires; the daemon's 409 speaks in the footer
+/// (22.4's carousel feeds on exactly this refusal).
 #[test]
 fn the_r_key_walks_an_unchosen_corpse_and_the_refusal_speaks() {
     let dir = temp_dir("batch-restart");
@@ -2615,15 +2644,28 @@ fn the_r_key_walks_an_unchosen_corpse_and_the_refusal_speaks() {
     necroproc::util::signal::signal_group(web_pid as u32, libc::SIGKILL);
     wait_process(&socket, "web", |row| row["state"].is_object());
 
-    // THE CENSUS: the top rule gains the global segment while the
-    // CHOSEN strip stays idle — the segment speaks for the unchosen
-    // corpse — and the footer offers the batch leg (an idle chosen
-    // frees the cells; the leg fits at 80).
-    wait_until(&captured, &["· 1 crashed", "R batch"]);
+    // THE HORDE SUMMARY (22.3): the topmost row speaks the whole
+    // world — `1 crashed · 1 idle`, the buckets above the title —
+    // while the CHOSEN strip stays bare: the crashed report lives in
+    // the panel, not on the rule. The footer offers the batch leg (an
+    // idle chosen frees the cells; the leg fits at 80).
+    wait_until(&captured, &["1 crashed", "R batch"]);
     let census = screen_text(&captured);
+    let panel = census
+        .lines()
+        .find(|line| line.contains("1 crashed"))
+        .expect("the horde panel renders");
     assert!(
-        census.contains("api · idle · 1 crashed"),
-        "the census rides the chosen strip: {census:?}"
+        panel.contains("1 crashed · 1 idle"),
+        "the panel names every bucket: {panel:?}"
+    );
+    let rule = census
+        .lines()
+        .find(|line| line.contains("api · idle"))
+        .expect("the chosen rule renders");
+    assert!(
+        !rule.contains("crashed"),
+        "the strip stays bare — the report lives in the panel: {rule:?}"
     );
     assert!(
         census.contains("p pin · R batch · d logs"),
@@ -2631,16 +2673,22 @@ fn the_r_key_walks_an_unchosen_corpse_and_the_refusal_speaks() {
     );
 
     // `R`: the batch walks the corpse back — the receipt in the diary,
-    // then the census empties and the leg leaves. Only the daemon
+    // then the bucket empties and the leg leaves. Only the daemon
     // could have flipped web; the window never aimed at it.
     writer.write_all(b"R").expect("type R into the window");
     wait_process(&socket, "web", |row| row["state"] == "alive");
-    wait_until_gone(&captured, "· 1 crashed");
+    wait_until_gone(&captured, "1 crashed");
     wait_until_gone(&captured, "R batch");
     let settled = screen_text(&captured);
     assert!(
         settled.contains("api · idle") && !settled.contains("crashed"),
         "the world is healthy again: {settled:?}"
+    );
+    assert!(
+        settled
+            .lines()
+            .any(|line| line.contains("1 alive · 1 idle")),
+        "the panel speaks the settled world: {settled:?}"
     );
 
     writer.write_all(b"q").expect("type q into the window");

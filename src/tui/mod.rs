@@ -100,6 +100,7 @@ use self::monitor::Settled;
 use self::monitor::beat_deadline;
 use self::monitor::bottom_border;
 use self::monitor::top_border;
+use self::monitor::truncate_spans;
 use self::term::PaneScreen;
 
 /// The ceiling of the valid capacity range: a fat-fingered knob must not
@@ -855,18 +856,19 @@ pub(super) fn diary_rows<'a>(lines: &'a [LogLine], width: u16) -> Vec<Line<'a>> 
     rows
 }
 
-/// The window's fixed chrome, in rows: the monitor pane spends a row
-/// on each of its borders and the footer takes the bottom row. The
-/// phase-14 logging pane retired in 21.5 — the ring's only render
-/// site is the `d` modal now, so chrome is borders + footer alone.
-/// The auto-exec'er (`rpc::summon`)
+/// The window's fixed chrome, in rows: the horde summary takes the
+/// topmost row (22.3 — the world at a glance, above the title), the
+/// monitor pane spends a row on each of its borders and the footer
+/// takes the bottom row. The phase-14 logging pane retired in 21.5 —
+/// the ring's only render site is the `d` modal now. The
+/// auto-exec'er (`rpc::summon`)
 /// subtracts [`CHROME_ROWS`] from ITS terminal height before passing
 /// `--default-parser-row` to the daemon, so a same-sized window shows a
 /// child's screen border-to-border — no instant scrollback, no clipped
 /// tail. The sum is compile-checked against the layout below; change
 /// the layout here or the launcher's default geometry lies.
 const FOOTER_ROWS: u16 = 1;
-pub const CHROME_ROWS: u16 = FOOTER_ROWS + 2; // + top/bottom borders
+pub const CHROME_ROWS: u16 = FOOTER_ROWS + 3; // + horde row + top/bottom rules
 
 /// The keybinding footer (21.4): state-adaptive — §13's law that hints
 /// appear only when the verb can work. The always set is `q quit · tab
@@ -914,14 +916,16 @@ fn footer_line(summary: Option<&ProcessSummary>, crashed: usize, width: u16) -> 
     format!(" {} ", legs.join(" · "))
 }
 
-/// One frame (§13's layout, 21.5's geometry): the monitor pane fills
-/// everything above the footer — composed `-== <information> ==-`
-/// rules (21.2), the live-state strip riding the top one and the
-/// scroll state the bottom, the chosen process's screen rendered by
-/// tui-term between them — and the keybinding footer as the
-/// bottom-most row. The phase-14 logging pane retired in 21.5: the
-/// ring's only render site is the `d` modal, which floats over this
-/// frame when it is up. A refused control verb speaks in the footer's
+/// One frame (§13's layout, 21.5's geometry): the horde summary
+/// speaks the topmost row — `N alive · N crashed · N idle`, the
+/// world at a glance, ABOVE the title (22.3, the crashed report's
+/// home) — then the monitor pane fills everything above the footer:
+/// composed `-== <information> ==-` rules (21.2), the live-state
+/// strip riding the top one and the scroll state the bottom, the
+/// chosen process's screen rendered by tui-term between them — and
+/// the keybinding footer as the bottom-most row. The phase-14 logging
+/// pane retired in 21.5: the ring's only render site is the `d`
+/// modal, which floats over this frame when it is up. A refused control verb speaks in the footer's
 /// place (§13: the themed error in the footer) until the next
 /// keypress acknowledges it; an open modal floats last, over
 /// everything. The monitor follows its child by construction: the
@@ -946,8 +950,23 @@ fn draw(
     terminal
         .draw(|frame| {
             let area = frame.area();
-            let [monitor_area, footer_area] =
-                Layout::vertical([Constraint::Min(0), Constraint::Length(FOOTER_ROWS)]).areas(area);
+            let [horde_area, monitor_area, footer_area] = Layout::vertical([
+                Constraint::Length(1),
+                Constraint::Min(0),
+                Constraint::Length(FOOTER_ROWS),
+            ])
+            .areas(area);
+
+            // The horde summary (22.3): one borderless line at the
+            // very top — ABOVE the title rule — the whole world at a
+            // glance: `N alive · N crashed · N idle`, the buckets
+            // wearing green/red/dim, only the non-empty ones spending
+            // cells. The crashed report lives HERE; the strip below
+            // stays bare. Pre-truncated through the rule's own cut.
+            // The pane below and every scroll needle shrink by
+            // exactly this row — [`CHROME_ROWS`] carries it.
+            let horde = Line::from(truncate_spans(&monitor.horde_spans(), horde_area.width));
+            frame.render_widget(Paragraph::new(horde), horde_area);
 
             // The monitor pane: composed rules (21.2) — the live-state
             // strip rides the top rule, the scroll state the bottom
@@ -955,14 +974,14 @@ fn draw(
             // own styles, no side junk — which the freeze (17)
             // hardcopies verbatim. No `Block`: the body is the span
             // between the two rule rows, drawn by hand.
+            let top = top_border(Some(&monitor.info_spans()), monitor_area.width);
+            frame.render_widget(Paragraph::new(top), monitor_area);
             let body = Rect {
                 x: monitor_area.x,
                 y: monitor_area.y + 1,
                 width: monitor_area.width,
                 height: monitor_area.height.saturating_sub(2),
             };
-            let top = top_border(Some(&monitor.info_spans()), monitor_area.width);
-            frame.render_widget(Paragraph::new(top), monitor_area);
             if let Some(parser) = monitor.chosen_screen() {
                 let guard = parser.lock();
                 // The scroll state reads under THIS lock — the ruling:
@@ -1058,6 +1077,7 @@ mod tests {
             pid: None,
             uptime_ms: None,
             restarts: 0,
+            last_death: None,
             pinned: false,
             active_preset: None,
             default_pin_preset: PresetName::new("default"),

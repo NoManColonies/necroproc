@@ -269,6 +269,7 @@ mod tests {
             pid: None,
             uptime_ms: None,
             restarts: 0,
+            last_death: None,
             pinned: false,
             active_preset: None,
             default_pin_preset: PresetName::new("default"),
