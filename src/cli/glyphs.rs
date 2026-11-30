@@ -1,7 +1,7 @@
-//! The glyph palette (13.3): one table, two columns — ASCII (the
+//! The glyph palette: one table, two columns — ASCII (the
 //! default) and Nerd Font (the `--nerd-font` opt-in). Every glyph the
 //! CLI prints comes from here; no emoji anywhere in the crate. Headers
-//! and tallies stay glyph-less plain text (§12/13.3), so the table
+//! and tallies stay glyph-less plain text, so the table
 //! covers exactly the concepts that carry one: the seven state icons,
 //! the pin marker, and the error prefix. Two per-name verb lines borrow
 //! rows: `unpin` uses the pin glyph (the word carries the direction) and
@@ -12,7 +12,7 @@
 //! capability — guesswork would be worse than a flag, so `--nerd-font`
 //! opts in. The Nerd codepoints are from the FA and MD sets of v3.5.1's
 //! `glyphnames.json`, verified at implementation; they render
-//! single-width in a Nerd Font terminal. (13.4 amended the two
+//! single-width in a Nerd Font terminal. (Review amended the two
 //! not-running icons: idle is the hidden file — configured, nothing to
 //! see yet — and stopped is sleep: laid to rest, can wake again.)
 //!
@@ -72,7 +72,7 @@ pub struct Glyphs {
 }
 
 impl Glyphs {
-    /// The glyph for a lifecycle state (§7).
+    /// The glyph for a lifecycle state.
     pub fn for_state(&self, state: State) -> &'static str {
         match state {
             State::Idle => self.idle,
@@ -175,7 +175,7 @@ pub fn resolve_theme(flag: bool, explicit_config: Option<&Path>) -> &'static Gly
     pick(flag, env.as_deref(), config)
 }
 
-/// The config layer of [`resolve_theme`]: the same §10 search the boot
+/// The config layer of [`resolve_theme`]: the same config search the boot
 /// uses, read for `ui.glyphs` only; any failure means the layer is
 /// absent.
 fn read_config_theme(explicit_config: Option<&Path>) -> Option<GlyphTheme> {

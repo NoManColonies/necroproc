@@ -3,19 +3,20 @@
 //! One binary, several roles: client verbs, `tui`, `daemon`, `schema`. The
 //! daemon raises processes behind PTYs and shepherds their lifecycle; clients
 //! speak to it over a Unix domain socket. The authoritative design lives in
-//! the plan file (§14 repo layout, §15 phase list).
+//! this repository's docs: `README.md` + `docs/` (architecture, laws,
+//! protocol, development).
 //!
 //! Layering, bottom-up (no cycles): `util`/`entity` → `error` → `config` (+
 //! `schema`, `wire`) → `supervisor` → `server` → `daemon`; client side
 //! `wire`/`util` → `rpc` → `cli`/`tui`. `main.rs` dispatches to all roles.
 
-// Crate lint gates (§14): sync locks are `parking_lot` (no poisoning) and
+// Crate lint gates: sync locks are `parking_lot` (no poisoning) and
 // must never be held across an `.await`.
 #![warn(clippy::await_holding_lock)]
 #![warn(unsafe_code)]
 
-// Unix-only (§1): the daemon binds a Unix domain socket and drives children
-// through PTYs with signals — Windows is out of scope for v1.
+// Unix-only: the daemon binds a Unix domain socket and drives children
+// through PTYs with signals — Windows is out of scope.
 #[cfg(not(unix))]
 compile_error!(
     "necroproc is unix-only: it depends on Unix domain sockets and PTY signal semantics."

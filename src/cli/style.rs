@@ -1,4 +1,4 @@
-//! The styled chrome (13.4): semantic roles → [`anstyle::Style`], one
+//! The styled chrome: semantic roles → [`anstyle::Style`], one
 //! table consulted by the status tree, the control verbs' per-name
 //! lines, and the stderr error line. Roles, not surfaces — "alive
 //! green" names a meaning, and the renderer asks for a role rather
@@ -10,15 +10,15 @@
 //! `CLICOLOR_FORCE`, `TERM=dumb`) and strips the codes when the
 //! destination would only show them as noise. [`Styles::PLAIN`] rides
 //! the unit goldens: a plain [`Style`] renders — and resets — as zero
-//! bytes, so the plain table's output is 13.3's exact bytes, which is
+//! bytes, so the plain table's output is the plain theme's exact bytes, which is
 //! also what every piped E2E greps.
 //!
-//! The boundary (§12/13.4): the styled stream wraps ONLY chrome —
+//! The boundary: the styled stream wraps ONLY chrome —
 //! `tail`/`dump`/`attach` PTY passthrough keeps writing raw bytes to
 //! std stdout, because the CHILD's colors must survive `dump | cat`.
 //! The daemon never styles (it speaks tracing, which colors its own
 //! level badges). Explicit `--color <auto|always|never>` stays parked
-//! in §17 — the conventions above are exactly the behavior that flag
+//! on the backlog — the conventions above are exactly the behavior that flag
 //! would override.
 
 use std::fmt;
@@ -52,7 +52,7 @@ use crate::entity::State;
 ///   pin/unpin lines): blue;
 /// - `icon_alive` / `icon_down` / `icon_idle` / `icon_stopped` — the
 ///   state icons' OWN roles, deliberately detached from their state
-///   words (13.4 amended, twice): heart_pulse red (a heartbeat is
+///   words (amended twice on review): heart_pulse red (a heartbeat is
 ///   red, a green one looks wrong), skull dim (the red crash words
 ///   carry the alarm), the hidden file dim like its word (the
 ///   detachment is the GLYPH: configured, nothing to see yet — not a
@@ -108,7 +108,8 @@ pub struct Styles {
 
 impl Styles {
     /// No codes at all: every role renders and resets as zero bytes, so
-    /// a plain-table render is 13.3's output verbatim — the goldens'
+    /// a plain-table render is the glyph-less palette's output verbatim —
+    /// the goldens'
     /// invariant, and what a stripped piped run equals.
     pub const PLAIN: Self = Self {
         name: Style::new(),
@@ -128,7 +129,7 @@ impl Styles {
         icon_stopped: Style::new(),
     };
 
-    /// The chrome theme (13.4's role list). `From<AnsiColor>` is not
+    /// The chrome theme (the role list). `From<AnsiColor>` is not
     /// const, so the colors construct [`Color::Ansi`] directly.
     pub const STYLED: Self = Self {
         name: Style::new().bold(),
@@ -151,7 +152,7 @@ impl Styles {
     };
 
     /// A state's WORD takes its class's style — the same four classes
-    /// the health digest tallies (13.1): green success, yellow warning,
+    /// the health digest tallies: green success, yellow warning,
     /// red failure.
     pub fn for_state(self, state: State) -> Style {
         match state {
@@ -181,7 +182,7 @@ impl Styles {
     /// The styled error line for stderr: the theme's error glyph — with
     /// its trailing spacing riding inside the span — and the message,
     /// in ONE span of the error role (red+bold): the color runs through
-    /// the whole diagnostic, icon to last word (13.4 amended on review
+    /// the whole diagnostic, icon to last word (amended on review
     /// — a plain message after a red icon read as two severities). One
     /// span also keeps the glyph's cell overflow inside the alarm's
     /// attributes. (Written through `anstream::eprintln!`, which
@@ -236,7 +237,7 @@ impl Styles {
         out
     }
 
-    /// `^ doomed kicked (reviving)` — the batch rite's line (22.2): the
+    /// `^ doomed kicked (reviving)` — the batch rite's line: the
     /// rising bolt again (each kicked walk IS a fresh rising; the batch
     /// reply carries no attempt numbers — the walks speak those as
     /// they land), the fact parenthetical dim like the attempt's.
@@ -254,7 +255,7 @@ impl Styles {
 /// Append one styled segment: the open codes, the text, the reset. A
 /// plain style renders AND resets as zero bytes (anstyle elides both
 /// for [`Style::new()`]), so the plain table's segments contribute their
-/// text alone — the goldens stay byte-identical to 13.3.
+/// text alone — the goldens stay byte-identical to the glyph-less output.
 pub(crate) fn styled(out: &mut String, style: Style, text: &str) {
     use std::fmt::Write as _;
     // fmt::Write on a String never fails.
@@ -299,7 +300,7 @@ mod tests {
         assert_eq!(sgr(styles.error), "\u{1b}[1m\u{1b}[31m", "error red+bold");
         assert_eq!(sgr(styles.header_count), "\u{1b}[1m", "header count bold");
         assert_eq!(sgr(styles.pin), "\u{1b}[34m", "pin marker blue");
-        // The detached pictogram roles (13.4 amended twice).
+        // The detached pictogram roles (amended twice on review).
         assert_eq!(sgr(styles.icon_alive), "\u{1b}[31m", "heart red");
         assert_eq!(sgr(styles.icon_down), "\u{1b}[2m", "skull dim");
         assert_eq!(sgr(styles.icon_idle), "\u{1b}[2m", "hidden file dim");
@@ -307,7 +308,7 @@ mod tests {
     }
 
     /// The plain table IS the no-op table: zero bytes per role, which is
-    /// why the golden strings can stay 13.3's verbatim.
+    /// why the golden strings can stay glyph-less verbatim.
     #[test]
     fn the_plain_table_renders_nothing() {
         let styles = Styles::PLAIN;
@@ -365,7 +366,7 @@ mod tests {
         assert_eq!(styles.for_state(State::Dying), styles.transit);
     }
 
-    /// The detachment is the point (13.4 amended twice): the named
+    /// The detachment is the point (amended twice on review): the named
     /// icons' styles differ from their words' class styles, while the
     /// ones that keep their word still agree — and the specific
     /// pictogram picks hold.
@@ -438,7 +439,8 @@ mod tests {
         );
     }
 
-    /// The plain table reproduces the 13.2/13.3 lines byte for byte —
+    /// The plain table reproduces the plain/glyph-less lines byte for
+    /// byte —
     /// exactly what a stripped piped run (and the E2E greps) see.
     #[test]
     fn the_control_verb_lines_are_plain_when_plain() {

@@ -38,7 +38,7 @@
   "additionalProperties": false,
   "$defs": {
     "GlyphTheme": {
-      "description": "Which glyph set CLI clients decorate their lines with (13.3). A\nclient-only presentation vocabulary: the daemon validates the value but\nnever renders with it. Clients layer it per the crate's chain —\n`--nerd-font` flag > `NECROPROC_GLYPHS` env > this setting > `ascii`.",
+      "description": "Which glyph set CLI clients decorate their lines with. A\nclient-only presentation vocabulary: the daemon validates the value but\nnever renders with it. Clients layer it per the crate's chain —\n`--nerd-font` flag > `NECROPROC_GLYPHS` env > this setting > `ascii`.",
       "oneOf": [
         {
           "description": "ASCII characters — stable width in any terminal.",

@@ -1,25 +1,24 @@
-//! The TUI scrying glass (ratatui + tui-term), phases 14–21. Landed: the
-//! logging window (14 — and 21.5 moved its render site: the fixed pane
-//! retired, `d` summons the ring as a near-full live overlay), the
-//! daemon connection (15 — the §12 story
+//! The TUI scrying glass (ratatui + tui-term). Landed: the
+//! logging window (`d` summons the ring as a near-full live overlay),
+//! the daemon connection (the connect story
 //! reused whole: discovery, retry/backoff, auto-summon, before the
 //! alternate screen so a failed ritual fails on the ordinary terminal),
-//! the read-only monitor (16 — one chosen process's screen and live
+//! the read-only monitor (one chosen process's screen and live
 //! state, subscriptions fanned out to every process at startup), the
-//! freeze (17 — `z` freezes the view onto a hardcopy page of the
-//! pane, any key re-enters), the restart (19 — `r` bounces the alive,
-//! revives the crashed), the modals (18 + 21.3) and the adaptive
-//! footer (21.4).
+//! freeze (`z` freezes the view onto a hardcopy page of the
+//! pane, any key re-enters), the restart (`r` bounces the alive,
+//! revives the crashed), the modals, and the adaptive
+//! footer.
 //!
-//! Screen law (§13): everything happens on the **alternate screen**
+//! Screen law: everything happens on the **alternate screen**
 //! under raw mode, restored on every exit path — quit, key, or error —
 //! so a failed vision never strands the shell. Mouse capture rides with
-//! it (the phase-16 wheel amendment): the wheel is the pane's
-//! scrollback control — the diary's while its glass is up (22.1) — so
+//! it (the wheel amendment): the wheel is the pane's
+//! scrollback control — the diary's while its glass is up — so
 //! the terminal's own wheel-scroll is taken over for the window's life
 //! and handed back on every exit. The loop is a
-//! tokio select with NO constant tick — deferred rendering, phase 16
-//! amendment: an iteration runs only when content can have changed.
+//! tokio select with NO constant tick — deferred rendering: an
+//! iteration runs only when content can have changed.
 //! The four triggers: an input event — key, resize, or wheel tick
 //! (crossterm's [`EventStream`]) —, new bytes in a parser or a fresh
 //! line in the ring (both bump the ring's redraw `watch` — one
@@ -30,7 +29,7 @@
 //! draws nothing. Every iteration redraws, which makes resize handling
 //! free.
 //!
-//! Boundary (§12/13.4): the styled chrome stream wraps ONLY the CLI's
+//! Boundary: the styled chrome stream wraps ONLY the CLI's
 //! line writes. The TUI owns its screen — ratatui renders cells
 //! straight to the alternate screen and the logging pane's ring holds
 //! ANSI-free text by construction — so nothing here rides anstream, and
@@ -94,14 +93,14 @@ use crate::wire::ResizeResponse;
 use crate::wire::ResizeSeatGrant;
 use tokio::sync::watch;
 
-/// The window's seat knowledge (22.5): the grant's token once the
+/// The window's seat knowledge: the grant's token once the
 /// claim lands, `None` while the seat is elsewhere. The claim task
 /// writes; the loop reads on every resize and clears on a freed
 /// broadcast. parking_lot: an infallible lock — a poisoned seat cell
 /// is not a state this window can act on.
 pub(crate) type SeatToken = Arc<parking_lot::Mutex<Option<String>>>;
 
-/// The resize-seat claim ritual (22.5), shared by the TUI window and
+/// The resize-seat claim ritual, shared by the TUI window and
 /// the CLI's `tail` — any live viewport may drive the world. Claims
 /// `GET /sse/resize-seat`: granted, the token lands in the cell (when
 /// the caller keeps one) and the holder's CURRENT geometry posts at
@@ -211,7 +210,7 @@ use self::term::PaneScreen;
 /// eat the machine. Above it every layer falls through to the default.
 const RING_CAPACITY_CEILING: usize = 1_000_000;
 
-/// The ring capacity resolution (phase 14 amendment) — the same §10
+/// The ring capacity resolution — the same config-search
 /// chain the glyph theme rides: the `--ring-capacity` flag >
 /// `NECROPROC_RING_CAPACITY` env > the config's `ui.ring_capacity` >
 /// [`DEFAULT_RING_CAPACITY`]. One validity rule covers every layer
@@ -250,7 +249,7 @@ fn parse_capacity(value: &str) -> Option<usize> {
     value.trim().parse().ok()
 }
 
-/// The config layer of [`resolve_capacity`]: the same §10 search the
+/// The config layer of [`resolve_capacity`]: the same config search the
 /// boot uses, read for `ui.ring_capacity` only; any failure means the
 /// layer is absent.
 fn read_config_capacity(explicit_config: Option<&Path>) -> Option<usize> {
@@ -261,9 +260,9 @@ fn read_config_capacity(explicit_config: Option<&Path>) -> Option<usize> {
     config::read_ui_ring_capacity(&path).unwrap_or(None)
 }
 
-/// The window (phases 14–16): connect to the daemon on the §12 story's
+/// The window: connect to the daemon on the connect story's
 /// terms, install the ring tee at the resolved capacity, raise the
-/// monitor (the §13 fan-out subscriptions — also before the alternate
+/// monitor (the fan-out subscriptions — also before the alternate
 /// screen, same attach rule), run the event loop until `q` or ctrl-c,
 /// and restore the shell no matter how the vision ends. The order is
 /// load-bearing: the ring installs FIRST (everything this process does
@@ -273,7 +272,7 @@ fn read_config_capacity(explicit_config: Option<&Path>) -> Option<usize> {
 /// a vanished daemon, a `--process` name the catalog does not hold —
 /// fails on the ordinary terminal, where `main`'s styled error line is
 /// readable), and errors leave with the screen already restored. The
-/// pane title names the bound it installed (§10's chain: the knob's
+/// pane title names the bound it installed (the layer chain: the knob's
 /// winner is always on screen), and the body names the socket it found.
 pub async fn run(
     capacity: usize,
@@ -302,7 +301,7 @@ pub async fn run(
         action: "take over the mouse wheel",
     })?;
 
-    // The resize seat (22.5): the window claims `GET /sse/resize-seat`
+    // The resize seat: the window claims `GET /sse/resize-seat`
     // as a background task — the granted stream IS the holding, its
     // token lands in the shared cell, and the release is the stream's
     // drop whenever this window ends. One window drives the geometry;
@@ -327,7 +326,7 @@ pub async fn run(
     outcome
 }
 
-/// The window's resize-seat claim (22.5). Granted: the token lands in
+/// The window's resize-seat claim. Granted: the token lands in
 /// the shared cell and the window POSTs its CURRENT geometry at once —
 /// the takeover reconciliation (the holder's window IS the truth; a
 /// survivor that never resizes would leave the children at a dead
@@ -367,18 +366,18 @@ async fn window(
     );
 
     let mut beat_at = beat_deadline(&monitor.summaries);
-    // The freeze (phase 17): true while the §13 hardcopy page is on
+    // The freeze: true while the hardcopy page is on
     // the real screen. The loop keeps consuming every trigger — SSE
     // bytes, ring lines, the beat, lifecycle transitions — but paints
     // nothing; the panes live on the alt screen we have left.
     let mut frozen = false;
-    // The modals (phase 18, 21.3's remap, 21.5's diary): the §13
+    // The modals (dropdown, picker, diary — with their key remaps): the
     // dropdown (Tab), the preset picker (`space`) as centered
     // snapshots, and the log modal (`d`) as a NEAR-FULL LIVE overlay —
     // each TOGGLING: the opening key's second press closes its own
     // modal; Esc closes any. While one is up it owns every keypress
     // but ctrl-c — arrows move the choosers' cursors (wrapping around
-    // the ends) and scroll the diary's seat (22.1: end-anchored, `G`/
+    // the ends) and scroll the diary's seat (end-anchored, `G`/
     // End releasing it back to the tail), Enter acts on the choosers
     // and no-ops on the diary; the OTHER toggle keys
     // are swallowed, and so is every verb key — `p` inside a modal is
@@ -386,15 +385,15 @@ async fn window(
     // stray quit from inside a list being browsed is how windows lose
     // work.
     let mut modal: Option<Kind> = None;
-    // The last refused verb's footer note (§13: the themed error in
+    // The last refused verb's footer note (the themed error in
     // the footer). Set when a control call settles wrong; cleared by
     // the NEXT keypress — acknowledgement, not a timer (the
-    // deferred-render law has no clock for it). Since 22.4 the note
+    // deferred-render law has no clock for it). The note
     // carries the carousel: a WIDE note breathes at the head, walks
     // its window one char per [`CAROUSEL_STEP`], breathes at the
     // tail, restarts — LATEST-WINS.
     let mut note: Option<Note> = None;
-    // The carousel's stored wake (22.4): an ABSOLUTE instant,
+    // The carousel's stored wake: an ABSOLUTE instant,
     // re-derived only at the mutation moments (arrival,
     // acknowledgement, an advance step, a resize) — the
     // `beat_deadline` discipline — so wakeups from other arms never
@@ -406,7 +405,7 @@ async fn window(
     // arithmetic. Seeded once here and kept fresh by the resize arm —
     // the only thing that can move it.
     let mut cols: u16 = size().map_or(80, |(found, _)| found);
-    // One control verb in flight (phase 18): the pin/unpin future the
+    // One control verb in flight: the pin/unpin future the
     // key arm installed, polled by its own select arm. The daemon's
     // health gate can outlast a keystroke's patience — awaiting the
     // call IN the key arm would freeze every trigger for up to the
@@ -432,7 +431,7 @@ async fn window(
                 None => std::future::pending::<()>().await,
             }
         };
-        // The carousel's wake (22.4): the same stored-deadline
+        // The carousel's wake: the same stored-deadline
         // discipline; `None` — note-free or a static-width note — is
         // a future that never completes, the ADVANCE GATE handing the
         // loop back to the ordinary idle tick.
@@ -517,7 +516,7 @@ async fn window(
                                 // A modal up: it owns every keypress
                                 // but the ctrl-c above. Esc closes;
                                 // arrows walk the snapshot or scroll
-                                // the diary's seat (22.1); Enter acts
+                                // the diary's seat); Enter acts
                                 // on a chooser — a switch is LOCAL
                                 // (the parser is warm), a pin hands
                                 // the request to the control future
@@ -529,8 +528,8 @@ async fn window(
                                     // The toggles: each modal closes on
                                     // its own key's second press — Tab
                                     // for the dropdown, `space` for the
-                                    // picker (21.3's remap), `d` for the
-                                    // log modal (21.5). The OTHER
+                                    // picker (`space`), `d` for the
+                                    // log modal. The OTHER
                                     // toggle keys are swallowed while a
                                     // modal is up (a modal owns the
                                     // keyboard) — and so is every verb
@@ -547,7 +546,7 @@ async fn window(
                                     crossterm::event::KeyCode::Char('d') if kind.is_logs() => {
                                         modal = None
                                     }
-                                    // The diary's scroll seat (22.1): the
+                                    // The diary's scroll seat: the
                                     // arrows walk it a row at a time, a
                                     // page rides a glassful, `G`/End
                                     // release the seat back to the live
@@ -575,7 +574,7 @@ async fn window(
                                     crossterm::event::KeyCode::Down => kind.down(),
                                     // Enter acts only where a cursor
                                     // acts: the log modal has none, so
-                                    // Enter no-ops there (21.5 — the
+                                    // Enter no-ops there (the
                                     // diary is not a chooser).
                                     crossterm::event::KeyCode::Enter if !kind.is_logs() => {
                                         match kind.selected() {
@@ -601,7 +600,7 @@ async fn window(
                                 },
                                 None => match key.code {
                                     crossterm::event::KeyCode::Char('q') => break,
-                                    // The freeze (phase 17): §13's copy
+                                    // The freeze: the hardcopy
                                     // mode under its operator's name —
                                     // the hardcopy. The pane's size at THIS
                                     // instant is the layout minus its
@@ -637,7 +636,7 @@ async fn window(
                                         frozen = true;
                                     }
                                 }
-                                    // The §13 dropdown (Tab — the `o`
+                                    // The dropdown (Tab — the `o`
                                     // alias retired): the horde table as
                                     // a centered modal — the theme's
                                     // state icon, the pin glyph, the
@@ -653,11 +652,11 @@ async fn window(
                                             modal = Some(kind);
                                         }
                                     }
-                                    // The §13 picker (21.3's remap —
+                                    // The picker (the remap —
                                     // `space` took the toggle; the
                                     // verb key took the letter): the
                                     // monitored process's presets;
-                                    // Enter pins the chosen one (§11 —
+                                    // Enter pins the chosen one (
                                     // the pin API IS the
                                     // preset-selection API). `space`
                                     // TOGGLES: the second press closes.
@@ -669,9 +668,8 @@ async fn window(
                                             modal = Some(kind);
                                         }
                                     }
-                                    // §13's pin and unpin under ONE
-                                    // state-adaptive key (21.3 — the
-                                    // letter's `S`/`u` retire; one
+                                    // Pin and unpin under ONE
+                                    // state-adaptive key (one
                                     // verb, one key): unpinned pins the
                                     // default-pin preset (no modal),
                                     // pinned unpins. The future
@@ -680,7 +678,7 @@ async fn window(
                                     // outcome as the lifecycle events
                                     // land (the `preset …` fact grows,
                                     // then drops; a running child's
-                                    // unpin rides its §21.1 death
+                                    // unpin rides its death
                                     // banner into the pane).
                                     crossterm::event::KeyCode::Char('p') => {
                                         if monitor.chosen_is_pinned() {
@@ -696,12 +694,12 @@ async fn window(
                                             });
                                         }
                                     }
-                                    // §13's restart: the corrective rite
-                                    // (§8) — a bounce when alive, a revive when crashed. The future settles in
+                                    // The restart: the corrective rite
+                                    // — a bounce when alive, a revive when crashed. The future settles in
                                     // its own select arm; the strip speaks
                                     // the attempt number as the lifecycle
                                     // lands, the pane opens on the fresh
-                                    // attempt's §4 separator.
+                                    // attempt's separator.
                                     crossterm::event::KeyCode::Char('r') => {
                                         if let Some(restarting) = monitor.restart_chosen() {
                                             control = Box::pin(async move {
@@ -709,27 +707,27 @@ async fn window(
                                             });
                                         }
                                     }
-                                    // §13's batch rite (22.2 — the capital of
+                                    // The batch rite (the capital of
                                     // `r`): revive EVERY crashed corpse in one
                                     // daemon pass, each rite its own walk. GLOBAL
                                     // — no chosen dependence, so no `if let` gate:
                                     // even an empty catalog holds the client. Zero
                                     // corpses refuses 409; the footer note speaks
-                                    // the refusal (22.4's carousel feeds on it).
+                                    // the refusal (the carousel feeds on it).
                                     crossterm::event::KeyCode::Char('R') => {
                                         let batch = monitor.restart_crashed();
                                         control = Box::pin(async move {
                                             batch.await.map(Settled::BatchRestarted)
                                         });
                                     }
-                                    // §13's logging dialog (21.5 — the
-                                    // letter's `L` under its
+                                    // The logging dialog (the
+                                    // letter's `L` retired, under its
                                     // operator's key): the ring's tail
                                     // as a NEAR-FULL centered overlay,
                                     // LIVE — the ring has recorded
                                     // from TUI start and the modal
                                     // repaints from it every frame;
-                                    // only the phase-14 pane's render
+                                    // only the old pane's render
                                     // site moved into it. `d`
                                     // TOGGLES: the second press
                                     // closes.
@@ -741,7 +739,7 @@ async fn window(
                             }
                         }
                     }
-                    // The wheel (the phase-16 amendment, 22.1's second
+                    // The wheel (the second
                     // seat): the DIARY owns it while its modal is up —
                     // up toward older diary lines, down toward the live
                     // tail — and the chosen pane keeps it otherwise.
@@ -766,8 +764,8 @@ async fn window(
                     // static note can start walking on a shrink, a
                     // walker go static on a grow — re-derive the
                     // stored deadline from the fresh truth. The redraw
-                    // rides below, with every other event. And since
-                    // 22.5 the window's own geometry drives the
+                    // rides below, with every other event. And the
+                    // window's own geometry drives the
                     // daemon's: the holder's seat posts the child-sized
                     // truth (window minus chrome) fire-and-forget.
                     Some(Event::Resize(found_cols, found_rows)) => {
@@ -804,12 +802,12 @@ async fn window(
             _ = redraw.changed() => {}
             // The uptime beat: exactly when a humanized form next
             // changes. The sync refreshes the strip's other facts too
-            // (drift repair, §13), then re-arms from the fresh truth.
+            // (drift repair), then re-arms from the fresh truth.
             _ = beat => {
                 monitor.sync().await;
                 beat_at = beat_deadline(&monitor.summaries);
             }
-            // The carousel's step (22.4): one char per
+            // The carousel's step: one char per
             // [`CAROUSEL_STEP`] while a WIDE note walks; the holds'
             // boundaries — head and tail, the walk's two breaths —
             // fire the walk's start and the restart. The stored
@@ -823,7 +821,7 @@ async fn window(
                     .as_ref()
                     .and_then(|walk| walk.next_wake(cols.saturating_sub(2) as usize));
             }
-            // A control verb settled (phase 18): the footer note speaks
+            // A control verb settled: the footer note speaks
             // the refusals, the ring keeps the permanent line, and the
             // successes ride the lifecycle stream's own sync (a pin
             // flips the state; an unpin fires the Unpinned event). One
@@ -856,7 +854,7 @@ async fn window(
                     }
                     Ok(Settled::BatchRestarted(reply)) => {
                         // The walks speak for themselves (each fires its
-                        // own §21.1 banners and lifecycle events — the
+                        // own death banners and lifecycle events — the
                         // strips re-sync as the revivals land); the ring
                         // line is the keypress's own receipt.
                         let names = reply
@@ -872,7 +870,7 @@ async fn window(
                     }
                     Err(err) => {
                         tracing::warn!("the control verb failed: {err}");
-                        // LATEST-WINS (22.4): the freshest refusal
+                        // LATEST-WINS: the freshest refusal
                         // resets the walk — and the ADVANCE GATE
                         // re-arms only if the new prose overruns the
                         // row (a short refusal stays static, owing no
@@ -900,7 +898,7 @@ async fn window(
                             Ok(crate::wire::LifecycleEvent::State { name, state }) => {
                                 tracing::debug!("{name} turned {}", status::state_text(state));
                             }
-                            // The daemon's geometry moved (22.5): every
+                            // The daemon's geometry moved: every
                             // window mirrors its parsers from the wire —
                             // holder or not — so the panes stay faithful.
                             Ok(crate::wire::LifecycleEvent::Resized { rows, cols }) => {
@@ -964,7 +962,7 @@ async fn window(
     // The farewell rides one last frame — and at DEBUG it doubles as the
     // severity-styling canary: it only reaches the ring under
     // `RUST_LOG=debug`, and it renders dim — through the log modal,
-    // whose glass still stands when ctrl-c breaks the loop (21.5: the
+    // whose glass still stands when ctrl-c breaks the loop (the
     // modal is the ring's only render site, so the canary needs the
     // modal up at the farewell; `q` closes its modal first, ctrl-c
     // does not).
@@ -990,11 +988,11 @@ fn wheel_delta(kind: MouseEventKind) -> Option<isize> {
     }
 }
 
-/// The severity palette: the 13.4 role semantics, spoken in ratatui
+/// The severity palette: the role semantics, spoken in ratatui
 /// styles — alarms red+bold (`error`), warnings yellow (the transit
 /// yellow of a message that is not yet a failure), the common INFO case
 /// speaks uncolored, and DEBUG/TRACE recede dim. Roles, not surfaces:
-/// phase 21's theming revises this one function.
+/// a re-theme revises this one function.
 fn severity_style(level: Level) -> Style {
     match level {
         Level::ERROR => Style::new().fg(Color::Red).add_modifier(Modifier::BOLD),
@@ -1009,8 +1007,8 @@ fn severity_style(level: Level) -> Style {
 /// exactly one row, so the tail-follow math below never predicts what
 /// ratatui would do — we own the wrap outright (hard, terminal-style,
 /// like every other surface this project renders through, from the CLI's
-/// passthrough to phase 16's vt100 monitor). Ring text is ANSI-free by
-/// construction (the 13.4 boundary), so cell widths are trustworthy.
+/// passthrough to the vt100 monitor). Ring text is ANSI-free by
+/// construction (the styled-chrome boundary), so cell widths are trustworthy.
 pub(super) fn wrap_chunks(text: &str, width: u16) -> Vec<&str> {
     if width == 0 {
         return vec![text];
@@ -1046,7 +1044,7 @@ pub(super) fn wrap_chunks(text: &str, width: u16) -> Vec<&str> {
 /// terminal at the bottom does, so the event being watched is never
 /// fully hidden. Wrapping means one log line can occupy several rows;
 /// accounting rides [`wrap_chunks`], never a prediction. Shared by the
-/// log modal's glass (21.5 — the render site the phase-14 pane
+/// log modal's glass (the render site the old pane
 /// retired into).
 pub(super) fn tail_rows<'a>(lines: &'a [LogLine], view: usize, width: u16) -> Vec<Line<'a>> {
     if view == 0 {
@@ -1078,7 +1076,7 @@ pub(super) fn tail_rows<'a>(lines: &'a [LogLine], view: usize, width: u16) -> Ve
 /// into rows, oldest first, each row wearing its line's severity.
 /// The live tail ([`tail_rows`]) is a suffix view of this with
 /// terminal concessions (whole lines at the top edge, the watched
-/// event's last rows at the bottom); a DETACHED scroll window (22.1)
+/// event's last rows at the bottom); a DETACHED scroll window
 /// reads the grid straight — rows cut at the glass edges the way a
 /// pager cuts a page. Shared with the log modal's scroll math, whose
 /// clamp and pin both count these rows.
@@ -1096,9 +1094,9 @@ pub(super) fn diary_rows<'a>(lines: &'a [LogLine], width: u16) -> Vec<Line<'a>> 
 }
 
 /// The window's fixed chrome, in rows: the horde summary takes the
-/// topmost row (22.3 — the world at a glance, above the title), the
+/// topmost row (the world at a glance, above the title), the
 /// monitor pane spends a row on each of its borders and the footer
-/// takes the bottom row. The phase-14 logging pane retired in 21.5 —
+/// takes the bottom row. The old logging pane retired —
 /// the ring's only render site is the `d` modal now. The
 /// auto-exec'er (`rpc::summon`)
 /// subtracts [`CHROME_ROWS`] from ITS terminal height before passing
@@ -1109,15 +1107,15 @@ pub(super) fn diary_rows<'a>(lines: &'a [LogLine], width: u16) -> Vec<Line<'a>> 
 const FOOTER_ROWS: u16 = 1;
 pub const CHROME_ROWS: u16 = FOOTER_ROWS + 3; // + horde row + top/bottom rules
 
-/// The footer carousel's cadence (22.4): one char per step while a
+/// The footer carousel's cadence: one char per step while a
 /// WIDE note walks its window.
 const CAROUSEL_STEP: Duration = Duration::from_millis(300);
-/// The breath at each end (22.4, the user's addendum): the head seat
+/// The breath at each end (the user's addendum): the head seat
 /// before the walk begins, the tail seat before the walk restarts —
 /// the prose sits still long enough to be read at both ends.
 const CAROUSEL_HOLD: Duration = Duration::from_millis(1500);
 
-/// The footer note's carousel state (22.4): the last refusal's prose,
+/// The footer note's carousel state: the last refusal's prose,
 /// LATEST-WINS — a fresh note resets the walk. A note WIDER than the
 /// printable space (width−2) breathes at the head ([`CAROUSEL_HOLD`],
 /// so the opening can be read), walks one char per [`CAROUSEL_STEP`]
@@ -1255,25 +1253,25 @@ impl Note {
     }
 }
 
-/// The keybinding footer (21.4): state-adaptive — §13's law that hints
+/// The keybinding footer: state-adaptive — the law that hints
 /// appear only when the verb can work. The always set is `q quit · tab
-/// procs · z freeze`, `d logs` riding with it from 21.5 (the diary is
+/// procs · z freeze`, `d logs` riding with it (the diary is
 /// one key away in every state); `space presets` joins only when the
 /// chosen process has a preset catalog to pick from; `p pin`/`p
-/// unpin` names the toggle's CURRENT action (21.3's state-adaptive
+/// unpin` names the toggle's CURRENT action (the state-adaptive
 /// verb); and `r restart` joins only where the daemon's restart gate
 /// would take the call — an `Alive` process bounces, a `Crashed`
 /// corpse revives, but an `Idle` process was never summoned and a
 /// `Banished` one lost its pin's handle, so either way the verb would
 /// 409 (`NotSummoned`). The transitional states (`Summoning`/`Rising`)
-/// hide it too — no restart inside a restart. `R batch` (22.2) joins
+/// hide it too — no restart inside a restart. `R batch` joins
 /// only when crashed corpses exist somewhere in the world — the verb
 /// is GLOBAL, it needs no chosen process — AND the row still holds
 /// the whole line with it: the leg yields to the budget (the wheel's
 /// precedent, measured — a full footer plus the batch leg overruns
 /// narrow rows, and an unadvertised-but-mapped verb still speaks its
 /// refusal if pressed). A refused verb still speaks via the footer
-/// note (§13); this line merely stops advertising what cannot work.
+/// note); this line merely stops advertising what cannot work.
 /// Pure — the draw feeds it the chosen summary, the crash census and
 /// the row's width; the unit tests pin every state's exact line.
 fn footer_line(summary: Option<&ProcessSummary>, crashed: usize, width: u16) -> String {
@@ -1301,31 +1299,31 @@ fn footer_line(summary: Option<&ProcessSummary>, crashed: usize, width: u16) -> 
     format!(" {} ", legs.join(" · "))
 }
 
-/// One frame (§13's layout, 21.5's geometry): the horde summary
+/// One frame (the layout's geometry): the horde summary
 /// speaks the topmost row — `N alive · N crashed · N idle`, the
-/// world at a glance, ABOVE the title (22.3, the crashed report's
+/// world at a glance, ABOVE the title (the crashed report's
 /// home) — then the monitor pane fills everything above the footer:
-/// composed `-== <information> ==-` rules (21.2), the live-state
+/// composed `-== <information> ==-` rules, the live-state
 /// strip riding the top one and the scroll state the bottom, the
 /// chosen process's screen rendered by tui-term between them — and
-/// the keybinding footer as the bottom-most row. The phase-14 logging
-/// pane retired in 21.5: the ring's only render site is the `d`
+/// the keybinding footer as the bottom-most row. The old logging
+/// pane retired: the ring's only render site is the `d`
 /// modal, which floats over this frame when it is up. A refused control verb speaks in the footer's
-/// place (§13: the themed error in the footer) until the next
+/// place (the themed error in the footer) until the next
 /// keypress acknowledges it — walking its window when the prose is
-/// wide (22.4's carousel), static when it fits; an open modal floats last, over
+/// wide (the carousel), static when it fits; an open modal floats last, over
 /// everything. The monitor follows its child by construction: the
 /// parsers fill from the fan-out tasks, the strip re-syncs on
 /// lifecycle events and the humanize-boundary beat, and every wake
 /// paints the pane fresh. The wheel scrolls the pane through the
 /// child's history — or, while the diary is up, the diary itself
-/// (22.1) — the bottom rule naming the position (`live
+/// (the seat's law) — the bottom rule naming the position (`live
 /// tail` / `history ↑ N`); `q` quits, `z` freezes, Tab toggles the
 /// process dropdown, `space` the preset picker, `d` the log modal,
 /// `p` pins and unpins (the state-adaptive verb), `r` restarts. The
-/// footer itself is state-adaptive (21.4): the keybinding hints
+/// footer itself is state-adaptive: the keybinding hints
 /// appear only where the verb can work, per [`footer_line`]. The
-/// modal rides the mutable seat: 22.1's scroll math settles inside
+/// modal rides the mutable seat: the scroll math settles inside
 /// the render, the one site that always runs.
 fn draw(
     terminal: &mut Terminal<CrosstermBackend<Stdout>>,
@@ -1343,7 +1341,7 @@ fn draw(
             ])
             .areas(area);
 
-            // The horde summary (22.3): one borderless line at the
+            // The horde summary: one borderless line at the
             // very top — ABOVE the title rule — the whole world at a
             // glance: `N alive · N crashed · N idle`, the buckets
             // wearing green/red/dim, only the non-empty ones spending
@@ -1354,9 +1352,9 @@ fn draw(
             let horde = Line::from(truncate_spans(&monitor.horde_spans(), horde_area.width));
             frame.render_widget(Paragraph::new(horde), horde_area);
 
-            // The monitor pane: composed rules (21.2) — the live-state
+            // The monitor pane: composed rules — the live-state
             // strip rides the top rule, the scroll state the bottom
-            // (§13): caps and `=` fill dim, the information keeping its
+            // (the rule grammar): caps and `=` fill dim, the information keeping its
             // own styles, no side junk — which the freeze (17)
             // hardcopies verbatim. No `Block`: the body is the span
             // between the two rule rows, drawn by hand.
@@ -1398,7 +1396,7 @@ fn draw(
 
             // The footer: the window's mapped controls, one row — or
             // the last refusal's line, red (a 409's prose has no
-            // manners). Since 22.4 the note is a carousel: a WIDE
+            // manners). The note is a carousel: a WIDE
             // prose walks its printable window (the loop advances it
             // on the stored deadline; this render only reads the
             // current seat), a short one sits static. Controls return
@@ -1416,7 +1414,7 @@ fn draw(
             };
             frame.render_widget(Paragraph::new(footer), footer_area);
 
-            // The modal floats LAST, over everything (§13: a centered
+            // The modal floats LAST, over everything (a centered
             // modal list overlay) — the loop's own arms keep the world
             // spinning underneath it.
             if let Some(kind) = modal.as_mut() {
@@ -1529,7 +1527,7 @@ mod tests {
         );
     }
 
-    /// The batch leg (22.2): the crash census advertises the GLOBAL
+    /// The batch leg: the crash census advertises the GLOBAL
     /// verb wherever corpses exist — with the chosen process idle
     /// (no restart leg of its own) — and the budget yields it: the
     /// full footer plus the leg overruns 80 columns, so the widest
@@ -1671,7 +1669,7 @@ mod tests {
 
     #[test]
     fn the_severity_palette_names_its_meanings() {
-        // The 13.4 role semantics in ratatui clothes: alarms loud,
+        // The role semantics in ratatui clothes: alarms loud,
         // warnings the message-yellow, INFO uncolored, the quiet tail
         // dim.
         let error = severity_style(Level::ERROR);
@@ -1873,7 +1871,7 @@ mod tests {
 
     #[test]
     fn the_freshest_refusal_resets_the_walk() {
-        // LATEST-WINS (22.4): the arrival arm REPLACES a standing note
+        // LATEST-WINS: the arrival arm REPLACES a standing note
         // whole — the exact assignment `note = Some(Note::new(..))` —
         // so the freshest refusal speaks from the head (on a fresh
         // breath); the old walk's position never bleeds into the new

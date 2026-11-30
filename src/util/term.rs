@@ -3,7 +3,7 @@
 //!
 //! The daemon NEVER probes — it takes its geometry defaults as
 //! `--default-parser-row/-col` flags. The scan lives in the auto-exec'er
-//! (§11's auto-summon, `rpc::summon`): a client running in the
+//! (the auto-summon, `rpc::summon`): a client running in the
 //! operator's terminal has it on fd 0/1/2; one whose fds are all
 //! redirected — a script's summon, log file and void — still finds its
 //! controlling terminal through `/dev/tty`. A process with no terminal

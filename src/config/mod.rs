@@ -1,8 +1,8 @@
-//! Raw `necroproc.yaml` DTOs (§10) — serde + schemars derives. The doc
+//! Raw `necroproc.yaml` DTOs — serde + schemars derives. The doc
 //! comments on the DTOs become schema descriptions in the emitted JSON
 //! Schema, so they are written for config authors, not for this codebase.
-//! Submodules: `env` (process env resolution, §10) and `normalize`
-//! (validation + mapping → `entity::ProcessInstruction`, §15 phase 4).
+//! Submodules: `env` (process env resolution) and `normalize`
+//! (validation + mapping → `entity::ProcessInstruction`).
 
 mod env;
 mod normalize;
@@ -35,7 +35,7 @@ use crate::error::config::ParseSnafu;
 use crate::error::config::ReadSnafu;
 use crate::util::paths;
 
-/// Resolve the config file location per the §10 search order: explicit
+/// Resolve the config file location per the search order: explicit
 /// `--config` path → `./necroproc.yaml` → the XDG fallback.
 pub fn resolve_path(explicit: Option<&Path>) -> PathBuf {
     if let Some(path) = explicit {
@@ -49,7 +49,7 @@ pub fn resolve_path(explicit: Option<&Path>) -> PathBuf {
 }
 
 /// A parsed config plus the absolute directory it was loaded from — the
-/// anchor every relative path resolves against during normalization (§10).
+/// anchor every relative path resolves against during normalization.
 #[derive(Debug)]
 pub struct Loaded {
     pub config: Config,
@@ -63,7 +63,7 @@ pub use client::read_ui_glyphs;
 pub use client::read_ui_ring_capacity;
 pub use client::resolve_client_target;
 
-/// The absolute directory a config path resolves against (§10): the
+/// The absolute directory a config path resolves against: the
 /// file's parent — `.` when the path is bare — lexically absolutized.
 /// The anchor for every relative path in the config (`socket`, `cwd`,
 /// `env_file`) AND for the client's socket layering, so both sides
@@ -80,7 +80,7 @@ pub(crate) fn config_anchor(path: &Path) -> Result<PathBuf, ConfigError> {
 
 /// Read and parse a config file into the raw DTO — as written, with no
 /// normalization: tilde expansion, env-file anchoring, and preset defaults
-/// all happen in [`normalize`] (phase 4).
+/// all happen in [`normalize`].
 pub fn load(path: &Path) -> Result<Loaded, ConfigError> {
     let text = std::fs::read_to_string(path).context(ReadSnafu {
         path: path.to_path_buf(),
@@ -94,7 +94,7 @@ pub fn load(path: &Path) -> Result<Loaded, ConfigError> {
     Ok(Loaded { config, dir })
 }
 
-/// Emit the JSON Schema for `necroproc.yaml` (§10), pretty-printed with a
+/// Emit the JSON Schema for `necroproc.yaml`, pretty-printed with a
 /// trailing newline.
 pub fn schema_json() -> String {
     let mut json = serde_json::to_string_pretty(&schema_for!(Config))
@@ -103,7 +103,7 @@ pub fn schema_json() -> String {
     json
 }
 
-/// Write the schema into the config dir (§10), creating it if needed;
+/// Write the schema into the config dir, creating it if needed;
 /// returns the written path.
 pub fn write_schema() -> std::io::Result<PathBuf> {
     std::fs::create_dir_all(paths::config_dir())?;
@@ -126,7 +126,7 @@ pub struct Config {
     pub ui: Option<Ui>,
 }
 
-/// Which glyph set CLI clients decorate their lines with (13.3). A
+/// Which glyph set CLI clients decorate their lines with. A
 /// client-only presentation vocabulary: the daemon validates the value but
 /// never renders with it. Clients layer it per the crate's chain —
 /// `--nerd-font` flag > `NECROPROC_GLYPHS` env > this setting > `ascii`.
@@ -251,7 +251,7 @@ pub struct Preset {
 mod tests {
     use super::*;
 
-    /// §10's example, essentially verbatim.
+    /// The config example, essentially verbatim.
     const EXAMPLE: &str = r#"
 server:
   socket: ~/.necroproc/daemon.sock

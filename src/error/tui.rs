@@ -1,6 +1,6 @@
-//! TUI-layer failures (§14): the window's terminal plumbing — raw mode,
+//! TUI-layer failures: the window's terminal plumbing — raw mode,
 //! the alternate screen, the draw cycle, the event stream — is
-//! io-with-an-action, and since phase 15 the connection rides through:
+//! io-with-an-action, and the connection rides through:
 //! the window opens only on a live daemon, so the connect story's
 //! failures (discovery, the transport ritual) surface here worded as the
 //! transport's own, exactly as they do for the verbs.
@@ -17,7 +17,7 @@ use crate::error::connect::ConnectError;
 pub enum Error {
     /// The transport refused, mid-call or at connect — the window opens
     /// only on a live daemon, so the ritual's failures arrive here
-    /// (§12: one error line, then exit).
+    /// (one error line, then exit).
     #[snafu(transparent)]
     Client { source: ClientError },
 
@@ -44,7 +44,7 @@ pub enum Error {
     UnknownProcess { name: String },
 }
 
-/// The shared connect story (§12) speaks through this enum's own Client
+/// The shared connect story speaks through this enum's own Client
 /// and Config variants — the TUI rides `cli::connect` bare and the `?`
 /// words the line.
 impl From<ConnectError> for Error {

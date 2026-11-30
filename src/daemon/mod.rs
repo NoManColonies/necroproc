@@ -1,10 +1,9 @@
-//! Daemon boot (§14): env seeding → config load + validation → server
+//! Daemon boot (docs/architecture.md): env seeding → config load + validation → server
 //! resolution (envy layer) → UDS bind → pid file → axum serve. The daemon
-//! runs in the foreground (tracing straight to the terminal, §12) and
+//! runs in the foreground (tracing straight to the terminal) and
 //! exits cleanly on ctrl-c, unlinking its socket and pid file; the CLI's
 //! auto-summon re-execs this module's `daemon` subcommand detached
-//! (phase 11, `rpc::summon`) and full graceful-shutdown propagation is
-//! phase 22 polish.
+//! (`rpc::summon`); full graceful-shutdown propagation is future polish.
 
 use std::os::unix::fs::FileTypeExt;
 use std::path::Path;
@@ -31,7 +30,7 @@ use crate::util::logging::LogFormat;
 use crate::util::paths;
 
 /// Everything the async half needs, resolved by the sync [`prepare`] pass.
-/// Holds the catalog (eager screens per §5) and the tracing `WorkerGuard`
+/// Holds the catalog (eager screens) and the tracing `WorkerGuard`
 /// for the daemon's whole life: dropping it flushes the non-blocking
 /// writer at exit.
 pub struct Prepared {
@@ -40,7 +39,7 @@ pub struct Prepared {
     _log_guard: WorkerGuard,
 }
 
-/// The sync boot pipeline (§15 phase 7). Order matters twice: the seed
+/// The sync boot pipeline. Order matters twice: the seed
 /// lands before the envy read (it feeds it), and both precede tracing init
 /// (a seed file may carry `RUST_LOG`). Runs in `main`'s single-threaded
 /// context — `apply_env_seed` mutates the process env, which must not race
@@ -72,7 +71,7 @@ fn prepare(
     )
     .context(ConfigSnafu)?;
 
-    // The catalog rises with the daemon (§5: eager screens — subscriptions
+    // The catalog rises with the daemon (eager screens — subscriptions
     // and snapshots are valid from t=0, long before the first spawn).
     let grimoire = Arc::new(Grimoire::from_resolved(&resolved, &server));
 
@@ -123,10 +122,10 @@ fn bind_socket(path: &Path) -> Result<tokio::net::UnixListener, DaemonError> {
     })
 }
 
-/// Publish the daemon's pid to `~/.necroproc/daemon.pid` (§3): the
+/// Publish the daemon's pid to `~/.necroproc/daemon.pid`: the
 /// operator's and clients' handle on a detached daemon. Written only
 /// AFTER a successful bind — a second daemon refused at
-/// [`bind_socket`] must never overwrite the winner's pid. v1 assumes one
+/// [`bind_socket`] must never overwrite the winner's pid. The design assumes one
 /// daemon per home: two daemons on different sockets share this one path.
 fn write_pid_file() -> Result<PathBuf, DaemonError> {
     let path = paths::pid_path();
@@ -140,7 +139,7 @@ fn write_pid_file() -> Result<PathBuf, DaemonError> {
 
 /// The async half: ensure the socket's parent exists, bind, publish the
 /// pid file, and serve the axum router until shutdown resolves. Two
-/// signals resolve it (§12): the terminal's ctrl-c, and `POST
+/// signals resolve it: the terminal's ctrl-c, and `POST
 /// /shutdown`'s [`server::Farewell`] — the endpoint fires it only after
 /// its cascade has settled, so serve's epilogue never races live
 /// children. The socket and pid files are unlinked on the way out —
@@ -161,7 +160,7 @@ pub async fn serve(prepared: Prepared) -> Result<(), DaemonError> {
     // State-watch → lifecycle-hub relays: from here on, any state change
     // (the supervisor's summon path, tests' direct sends) flows to
     // /sse/events, and a crash heralds LostDependency to direct
-    // dependents (§8). Processes rise when the first `POST /pin` arrives.
+    // dependents. Processes rise when the first `POST /pin` arrives.
     prepared.grimoire.relay_state_changes();
     tracing::info!("listening on {}", socket.display());
 

@@ -1,26 +1,26 @@
-//! Client verbs (§12): connect (auto-summoning on first use), the
-//! read-only surface of phase 12.1 — `status`, `tail [--history]`,
-//! `dump`, `attach` — and phase 12.2's control verbs — `pin`, `unpin`,
-//! `restart`, `shutdown` — thin rides over the rpc client. Since 13.2
-//! every line is plain English; since 13.3 the only decoration is the
+//! Client verbs: connect (auto-summoning on first use), the
+//! read-only surface — `status`, `tail [--history]`,
+//! `dump`, `attach` — and the control verbs — `pin`, `unpin`,
+//! `restart`, `shutdown` — thin rides over the rpc client. Every line
+//! is plain English; the only decoration is the
 //! glyph palette (`glyphs.rs`: ASCII by default, `--nerd-font` opt-in)
 //! on state icons, pin markers, per-name verb lines, and the error
-//! prefix — headers and tallies stay glyph-less. Since 13.4 the status
+//! prefix — headers and tallies stay glyph-less. The status
 //! tree, the control verbs' per-name lines, and the error prefix also
 //! carry the role styles (`style.rs`), written through an
 //! `anstream::AutoStream` that adapts to the terminal's conventions and
 //! strips the codes when the destination is a pipe or file. Throbbers
-//! are backlogged (§17): verbs are too fast to need one.
+//! are backlogged: verbs are too fast to need one.
 //!
 //! Verbs are async and return [`cli::Error`]; `main` owns the runtime and
-//! maps the result onto the exit code (§14: main stays a dispatcher).
-//! Streams write straight to stdout — raw PTY bytes, ANSI intact (§12:
-//! all necroproc output is colored) — and never buffer a whole follow.
-//! THE 13.4 BOUNDARY: the styled stream wraps ONLY chrome (the status
+//! maps the result onto the exit code (main stays a dispatcher).
+//! Streams write straight to stdout — raw PTY bytes, ANSI intact —
+//! and never buffer a whole follow.
+//! THE STYLED-CHROME BOUNDARY: the styled stream wraps ONLY chrome (the status
 //! tree); the passthrough verbs (`tail`/`dump`/`attach`) keep writing
 //! raw bytes to std stdout, because AutoStream would strip the CHILD's
 //! ANSI when stdout is a pipe — `dump | cat` must keep the child's
-//! colors. The one input rule holds everywhere (§1/§17): nothing here
+//! colors. The one input rule holds everywhere: nothing here
 //! reads stdin; ctrl-c on a follower is the user ending their own view.
 
 pub mod glyphs;
@@ -69,9 +69,9 @@ use crate::wire::sse::OUTPUT_EVENT;
 use crate::wire::sse::SNAPSHOT_EVENT;
 use crate::wire::sse::decode_output;
 
-/// Connect to the daemon, raising it on first use (§12): every client
+/// Connect to the daemon, raising it on first use: every client
 /// surface auto-summons. The socket is DISCOVERED, not assumed — the
-/// client resolves the config file with the same §10 search the daemon
+/// client resolves the config file with the same search the daemon
 /// boots by, reads only its `server.socket` field, and layers it through
 /// the same env > YAML > default chain (`config::client`), so a custom
 /// socket never strands the client (or summons a rival daemon). An
@@ -81,7 +81,7 @@ use crate::wire::sse::decode_output;
 /// Clients never parse the catalog themselves.
 ///
 /// The error is the shared [`ConnectError`] pair — the verbs' `?` maps it
-/// through the `From` beside `cli::Error`, and the TUI (phase 15) rides
+/// through the `From` beside `cli::Error`, and the TUI rides
 /// the same bare `?` onto its own enum: one story, two voices, no
 /// per-surface drift.
 pub async fn connect(config: Option<&Path>) -> Result<Client, ConnectError> {
@@ -110,11 +110,11 @@ pub async fn status(glyphs: &'static Glyphs, config: Option<&Path>) -> Result<()
     emit(&mut out, tree.as_bytes())
 }
 
-/// `pin <names…> [--preset]` — the preset-selection verb (§12): pin each
+/// `pin <names…> [--preset]` — the preset-selection verb: pin each
 /// root, and the daemon walks the whole gated topological raise before
 /// the reply arrives. When the lines print, the circle is already
 /// standing — hence the plain per-root lines and one finish line; the
-/// per-node throbber view of the walk is phase 13's craft. The lines
+/// per-node throbber view of the walk is unshipped craft. The lines
 /// ride the styled stream (names bold, resolved presets italic); the
 /// tally has no roles and stays plain.
 pub async fn pin(
@@ -150,7 +150,7 @@ pub async fn pin(
     )
 }
 
-/// `unpin <names…>` — release each pin (§8 latch: the process stops only
+/// `unpin <names…>` — release each pin (the unpin latch: the process stops only
 /// when nothing else holds it, so a name may live on unpinned). The
 /// lines ride the styled stream (names bold); the tally stays plain.
 pub async fn unpin(
@@ -175,7 +175,7 @@ pub async fn unpin(
     )
 }
 
-/// `restart <names…>` — the corrective rite per name (§8): kill, then
+/// `restart <names…>` — the corrective rite per name: kill, then
 /// raise again with a fresh attempt on the same slot. Names run in
 /// order and fail fast: a refused name ends the walk, earlier revivals
 /// stand. The lines ride the styled stream (names bold, the attempt
@@ -201,7 +201,7 @@ pub async fn restart(
     Ok(())
 }
 
-/// `restart-crashed` — the batch rite (22.2): revive every `Crashed`
+/// `restart-crashed` — the batch rite: revive every `Crashed`
 /// corpse in ONE daemon pass, each rite its own walk. The reply is the
 /// receipt (the kicked list); a world with no corpses refuses 409 and
 /// the error speaks it.
@@ -220,7 +220,7 @@ pub async fn restart_crashed(glyphs: &'static Glyphs, config: Option<&Path>) -> 
     )
 }
 
-/// `shutdown` — the polite goodbye (§12): the daemon releases every pin,
+/// `shutdown` — the polite goodbye: the daemon releases every pin,
 /// lets the cascade run to its end (every child dead and reaped), then
 /// exits. The reply's arrival IS the settle — the finish line is true
 /// the moment it prints.
@@ -239,14 +239,14 @@ fn plural(count: usize) -> &'static str {
     if count == 1 { "" } else { "s" }
 }
 
-/// `tail <name> [--history]` — follow a process's PTY output (§12,
-/// docker-logs-follow style). The stream always opens with the snapshot;
+/// `tail <name> [--history]` — follow a process's PTY output
+/// (docker-logs-follow style). The stream always opens with the snapshot;
 /// `--history` prints it (screen + scrollback, replayable ANSI — history
 /// lands in the terminal's scrollback, the viewport ends live), without
 /// it only live bytes from subscribe time on. Follows until interrupted
 /// or the daemon goes dark.
 ///
-/// The terminal tail runs on is the child's viewport (22.5): it claims
+/// The terminal tail runs on is the child's viewport: it claims
 /// the resize seat as a background task — `tail`'s chrome compute is
 /// the TUI's logic with ZERO furniture rows (raw passthrough, the
 /// child's screen IS the window) — and speaks its geometry when the
@@ -312,15 +312,15 @@ pub async fn dump(name: String, config: Option<&Path>) -> Result<(), Error> {
     emit(&mut stdout(), &bytes)
 }
 
-/// `attach <name>` — the minimal viewer (§12): the raw render on the
+/// `attach <name>` — the minimal viewer: the raw render on the
 /// alternate screen. The terminal itself is the client — the snapshot's
 /// replayable ANSI paints history + live viewport, the trailing cursor
 /// restore seats the cursor where the child sits, and every subsequent
-/// chunk continues seamlessly. Read-only by nature (§17: no stdin
+/// chunk continues seamlessly. Read-only by nature (no stdin
 /// forwarding, ever) — ctrl-c ends the viewer, restoring the shell's
 /// view first. No raw mode, no alt-screen resize handshake: that is the
-/// TUI's craft (§13); the daemon's server-side screen size is v1 truth
-/// until the resize verb lands (phase 22).
+/// TUI's craft; the daemon's server-side screen size is the summon
+/// truth until a seat holder moves it.
 pub async fn attach(name: String, config: Option<&Path>) -> Result<(), Error> {
     let client = connect(config).await?;
     let route = format!("/sse/output/{name}");
@@ -387,7 +387,7 @@ async fn follow(
 }
 
 /// A frame's base64 payload → the raw output bytes. Failing here means a
-/// decoded frame lied about the wire (§11) — a version mismatch, fail
+/// decoded frame lied about the wire — a version mismatch, fail
 /// loud.
 fn decode(data: &str) -> Result<OutputChunk, Error> {
     decode_output(data).context(FrameSnafu)

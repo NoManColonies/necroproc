@@ -1,11 +1,11 @@
-//! Integration tests (§14): black-box daemon + `/bin/sh` scripts +
+//! Integration tests (docs/development.md): black-box daemon + `/bin/sh` scripts +
 //! poltergeist over UDS, spawned via `env!("CARGO_BIN_EXE_necroproc")` with
-//! a scrubbed environment. Real suites begin phase 10; the smoke test below
+//! a scrubbed environment. The smoke test below
 //! proves `tests/` links against the lib.
 
 use necroproc::util::paths;
 
-/// The §3 runtime layout holds: every runtime artifact sits directly in
+/// The runtime layout holds: every runtime artifact sits directly in
 /// `~/.necroproc`, never deeper. The socket's DEFAULT is asserted through
 /// its anchored core (home-anchored, like the daemon's layering tail
 /// produces) — the layered resolution (env/YAML) is config's shared

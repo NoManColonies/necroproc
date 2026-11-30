@@ -1,12 +1,12 @@
-//! Phase 14–15 E2E: the logging window under a REAL pty, opened the way
-//! a user opens it — on a live daemon connection. §14's testing
+//! E2E: the logging window under a REAL pty, opened the way
+//! a user opens it — on a live daemon connection. The testing
 //! philosophy — real effects, no seams — means the TUI runs as the
 //! actual binary attached to an actual terminal pair: keys are typed
 //! into the master side, the pane's bytes are read back raw, and the
 //! assertions ride the ANSI discipline itself (alt-screen enter/leave)
 //! plus the rendered chrome (title, footer, and the events the ring tee
 //! must have carried into the pane). Since 15 the window opens only on
-//! a connection (the §12 story: discovery, retry/backoff, auto-summon),
+//! a connection (the connect story: discovery, retry/backoff, auto-summon),
 //! so every window test raises its own daemon first (`common`) — a test
 //! that leaned on the TUI's auto-summon would orphan a daemon behind
 //! its assertions; the summon path gets its own test with its own
@@ -45,9 +45,9 @@ struct Window {
 }
 
 /// Spawn `necroproc tui` attached to a fresh 24×80 pty, its env scrubbed
-/// like every suite process (§14), with a reader thread collecting the
+/// like every suite process, with a reader thread collecting the
 /// child's screen bytes until EOF. `extra_args` and `env_overrides` let
-/// a test steer the knob layers (§10: flag > env > config). The slave is
+/// a test steer the knob layers (flag > env > config). The slave is
 /// dropped after spawn so the child's exit flows an EOF to the reader —
 /// but a pty master read can also answer transiently (an empty buffer,
 /// an interrupt), so those retry with a breath instead of ending the
@@ -110,7 +110,7 @@ fn spawn_tui(dir: &Path, extra_args: &[&str], env_overrides: &[(&str, &str)]) ->
 }
 
 /// The screen as the terminal would show it: the raw capture decoded
-/// through the same vt100 parser the monitor will use (§13), ALL of it.
+/// through the same vt100 parser the monitor will use, ALL of it.
 /// ratatui's diff emits cursor jumps between words, so prose assertions
 /// must read the rendered cells, never the byte stream. There used to
 /// be a cut before the closing `?1049l` here, back when that byte run
@@ -123,7 +123,7 @@ fn screen_text(captured: &Arc<Mutex<Vec<u8>>>) -> String {
     screen_text_at(captured, 24, 80)
 }
 
-/// The decode at an EXPLICIT geometry — the 22.5 resize test's need: a
+/// The decode at an EXPLICIT geometry — the resize test's need: a
 /// test that resized its master pty must decode at the NEW size, or a
 /// 100-col frame replays onto an 80-cell grid as garbage. Same parser,
 /// same full-replay discipline, the grid the window actually stands on.
@@ -216,7 +216,7 @@ fn wait_until(captured: &Arc<Mutex<Vec<u8>>>, needles: &[&str]) {
 }
 
 /// The negative poll: block until the rendered screen has STOPPED
-/// carrying a needle — the overflow gate (22.1: the diary may not
+/// carrying a needle — the overflow gate (the diary may not
 /// detach until it holds more rows than the glass shows, because with
 /// fewer rows than the glass there is nothing to scroll), and the
 /// wheel's title-marker release.
@@ -235,7 +235,7 @@ fn wait_until_gone(captured: &Arc<Mutex<Vec<u8>>>, needle: &str) {
     }
 }
 
-/// The footer-row poll (22.4): the carousel walks a WIDE note, so a
+/// The footer-row poll: the carousel walks a WIDE note, so a
 /// fragment is only ever up at SOME phase — the TEST-DETERMINISM LAW
 /// says never an exact scroll offset. Poll the decode's LAST row (the
 /// footer's; the ring's permanent copy stays behind `d`) until the
@@ -288,7 +288,7 @@ fn wait_for_exit(child: &mut Box<dyn Child + Send + Sync>, captured: &Arc<Mutex<
     }
 }
 
-/// Press `d` and wait for the logging modal's title — 21.5 moved the
+/// Press `d` and wait for the logging modal's title — the modal moved the
 /// ring's only render site into the near-full overlay, so every
 /// ring-line assertion reads THROUGH the modal.
 fn open_log_modal(writer: &mut dyn std::io::Write, captured: &Arc<Mutex<Vec<u8>>>) {
@@ -327,7 +327,7 @@ fn the_logging_window_opens_on_the_alt_screen_and_q_closes_it() {
         reader_thread,
     } = spawn_tui(&dir, &[], &[]);
 
-    // The first frame: the monitor pane and the footer — and, the 21.5
+    // The first frame: the monitor pane and the footer — and, the
     // retirement, NO ring content anywhere: the fixed pane is gone,
     // the diary waits behind `d`.
     wait_until(&captured, &["no processes configured", "q quit"]);
@@ -389,7 +389,7 @@ fn the_logging_window_opens_on_the_alt_screen_and_q_closes_it() {
     std::fs::remove_dir_all(&dir).expect("clean the temp dir");
 }
 
-/// The severity styling (14 amendment, through 21.5's modal): the ring
+/// The severity styling (through the log modal): the ring
 /// stays ANSI-free — the color lives in the structured level and
 /// happens ratatui-side at render. `RUST_LOG=debug` lets the
 /// lifecycle's per-transition diary lines through; an EXTERNAL pin
@@ -481,7 +481,7 @@ fn the_pane_styles_severity_and_the_filter_gates_it() {
     std::fs::remove_dir_all(&dir).expect("clean the temp dir");
 }
 
-/// The ring-capacity knob (phase 14 amendment): the §10 chain — flag >
+/// The ring-capacity knob: the layer chain — flag >
 /// `NECROPROC_RING_CAPACITY` env > config `ui.ring_capacity` > default —
 /// driven through REAL windows. Each run is a full spawn, frame, quit;
 /// the winner is read back from the pane itself — the title names the
@@ -621,7 +621,7 @@ fn wait_for_failure(child: &mut Box<dyn Child + Send + Sync>) {
     }
 }
 
-/// Phase 15: the window connects through the SHARED story and says so.
+/// The window connects through the SHARED story and says so.
 /// A daemon on a custom socket (the dir's config names it), the TUI
 /// spawned bare — discovery answers `./necroproc.yaml`, the first probe
 /// succeeds (no summon, no retry), and the pane carries the proof: the
@@ -659,19 +659,19 @@ fn the_window_connects_through_the_shared_story_and_names_the_socket() {
     std::fs::remove_dir_all(&dir).expect("clean the temp dir");
 }
 
-/// The rpc story, reused whole (phase 15): no daemon anywhere — the
+/// The rpc story, reused whole: no daemon anywhere — the
 /// window's first probe finds nothing, the ritual raises the daemon by
 /// re-execing this very binary detached, and the retries wait out its
-/// boot. The daemon boots from the §10 fallback answer — this dir seeds
+/// boot. The daemon boots from the config fallback answer — this dir seeds
 /// the XDG config (minimal, no server section: the socket lands on the
-/// home-anchored default, where discovery looks too; phase 7's boot
+/// home-anchored default, where discovery looks too; the boot
 /// treats a missing file everywhere as a failed boot, so a seed is what
 /// "raising from nothing" means). Its scrubbed HOME puts socket + pid
 /// under the temp dir. The pane's answers line is the proof the
 /// connection came up; bind → pid → serve means the pid file already
 /// stands when it renders. The window quits; the SUMMONED daemon
 /// outlives it by design — the harness plays operator, lays it to rest
-/// via its pid (§3's handle), and the graceful exit unlinks both
+/// via its pid (the published handle), and the graceful exit unlinks both
 /// artifacts.
 #[test]
 fn the_window_summons_the_daemon_when_none_answers() {
@@ -741,7 +741,7 @@ fn the_window_summons_the_daemon_when_none_answers() {
 /// alternate screen, so a ritual that cannot answer fails on the
 /// ordinary terminal — `main`'s styled error line, no alt-screen bytes
 /// ever emitted, a failure exit code. An explicit `--config` at garbage
-/// is the cheapest way to stop discovery (§12: an unparsable config
+/// is the cheapest way to stop discovery (an unparsable config
 /// fails the surface — no daemon the client could find is really
 /// listening on garbage, so summoning would be a lie).
 #[test]
@@ -785,7 +785,7 @@ fn a_failed_ritual_fails_on_the_ordinary_terminal() {
 
 /// The dir's config, extended with the two-process catalog (`api` then
 /// `web`, none started): the SAME server section preserved — the
-/// harness lesson, never drop it — plus ABSOLUTE cmds (the §10 cwd
+/// harness lesson, never drop it — plus ABSOLUTE cmds (the config-cwd
 /// law). `api` sorts first, so it is the one the default choice picks.
 fn extend_with_catalog(config: &Path, socket: &Path) {
     std::fs::write(
@@ -809,9 +809,9 @@ fn extend_with_catalog(config: &Path, socket: &Path) {
     .expect("extend the config with the catalog");
 }
 
-/// Phase 16: the read-only monitor. A daemon with two configured
+/// The read-only monitor. A daemon with two configured
 /// processes, none started — the window opens on the chosen process's
-/// idle strip (first of the server's sorted list) with the §13 fan-out
+/// idle strip (first of the server's sorted list) with the fan-out
 /// proven by the ring: ONE subscription per configured process, opened
 /// before the alt screen. Then the harness plays operator and pins the
 /// chosen process from OUTSIDE the window — and the strip flips alive,
@@ -861,7 +861,7 @@ fn the_monitor_names_the_chosen_process_and_follows_it_alive() {
     // The strip flips alive (the lifecycle stream + re-sync), the pid
     // lands, and the child's opening output reaches the pane through
     // the subscription that predates its existence. And the horde
-    // panel (22.3) speaks the world: one alive (the pin), one idle
+    // panel speaks the world: one alive (the pin), one idle
     // (the web that never woke) — the green bucket's E2E proof.
     wait_until(&captured, &["api · alive", "pid ", "api-ready"]);
     let panel = screen_text(&captured);
@@ -883,7 +883,7 @@ fn the_monitor_names_the_chosen_process_and_follows_it_alive() {
     std::fs::remove_dir_all(&dir).expect("clean the temp dir");
 }
 
-/// 21.3's remap, the picker: `space` opens the preset picker and its
+/// The picker remap: `space` opens the preset picker and its
 /// second press closes it (the modal law), the footer advertises the
 /// adaptive map — the idle process's verbs only: `p pin` names the
 /// toggle's current action and `r restart` hides (the daemon would 409
@@ -960,13 +960,13 @@ fn the_space_key_toggles_the_preset_picker_and_p_waits_behind_it() {
     std::fs::remove_dir_all(&dir).expect("clean the temp dir");
 }
 
-/// 21.3's remap, the verb: `p` is ONE state-adaptive pin/unpin toggle
+/// The verb remap: `p` is ONE state-adaptive pin/unpin toggle
 /// through the real daemon — unpinned pins (the default-pin preset:
 /// the daemon summons, the strip grows the `preset default` fact, the
 /// child rides the subscription that predates it), pinned unpins (the
 /// pin-ref releases, the daemon's stop lands, the strip reads
-/// `stopped` and the §4-family death banner rides the pane). The
-/// footer rides the daemon through BOTH transitions (21.4): the idle
+/// `stopped` and the death banner rides the pane). The
+/// footer rides the daemon through BOTH transitions: the idle
 /// unpinned line offers `p pin` and hides `r restart`, the pinned
 /// alive line names `p unpin` and offers the restart, and the stopped
 /// line is back to `p pin` — the verb would refuse a process whose
@@ -1084,7 +1084,7 @@ fn the_p_key_toggles_the_pin_state_adaptively_and_the_retired_keys_stay_dead() {
     std::fs::remove_dir_all(&dir).expect("clean the temp dir");
 }
 
-/// 21.5, the logging dialog: `d` opens the ring's tail as a NEAR-FULL
+/// The logging dialog: `d` opens the ring's tail as a NEAR-FULL
 /// centered LIVE overlay — the fixed pane retired, so the bare screen
 /// carries no diary at all until the key. The modal is the ring's only
 /// render site, so lines that land while it is UP appear without a
@@ -1112,7 +1112,7 @@ fn the_d_key_opens_the_live_log_modal_and_toggles_it_shut() {
     } = spawn_tui(&dir, &[], &[]);
 
     // The bare window: monitor pane + footer, NO diary anywhere — the
-    // fixed pane retired with 21.5.
+    // fixed pane retired.
     wait_until(&captured, &["api · idle", "q quit"]);
     let bare = screen_text(&captured);
     assert!(
@@ -1130,7 +1130,7 @@ fn the_d_key_opens_the_live_log_modal_and_toggles_it_shut() {
 
     // LIVE: the pin's settle lands while the glass is up — the diary
     // line surfaces WITHOUT a reopen. (The strip is under the glass
-    // since 22.3's horde row — its flip is asserted once the glass
+    // since the horde row's move — its flip is asserted once the glass
     // closes, below.)
     wait_until(&captured, &["api pinned (preset"]);
 
@@ -1195,7 +1195,7 @@ fn the_d_key_opens_the_live_log_modal_and_toggles_it_shut() {
     std::fs::remove_dir_all(&dir).expect("clean the temp dir");
 }
 
-/// 22.1, the diary's scrollback: the log modal's seat is END-ANCHORED
+/// The diary's scrollback: the log modal's seat is END-ANCHORED
 /// — scrolling up detaches the window from the live tail and the
 /// content HOLDS while new lines land (the pin), `G` releases it and
 /// the tail returns, the wheel is the diary's while the glass is up,
@@ -1232,7 +1232,7 @@ fn the_diary_scrolls_back_and_g_returns_to_the_live_tail() {
 
     // External control verbs (the window logs nothing for them but the
     // transitions): each half-cycle is gated on the DAEMON'S OWN truth
-    // (the wire snapshot — the strip is under the glass since 22.3's
+    // (the wire snapshot — the strip is under the glass since the horde row's
     // horde row, and diary lines are cumulative, so neither can gate a
     // cycle) plus the glass surfacing the DEBUG `turned` line, which
     // proves the render path per cycle. Each cycle fattens the diary
@@ -1379,11 +1379,11 @@ fn wheel(writer: &mut impl std::io::Write, notches: usize, up: bool) {
     }
 }
 
-/// Phase 16, the wheel amendment: the mouse wheel is the monitor pane's
+/// The wheel amendment: the mouse wheel is the monitor pane's
 /// scrollback control. The monk chants thirty verses — more than the
 /// daemon's 24-row viewport holds — and sleeps, so the parser holds
 /// history the pane cannot show. Up-notches walk the pane back through
-/// it (part-way first, then to the §4 spawn separator at the very
+/// it (part-way first, then to the spawn separator at the very
 /// top), and down-notches return the live tail; the raw `?1000h`
 /// proves the window took the wheel over from the terminal for its
 /// lifetime.
@@ -1391,11 +1391,11 @@ fn wheel(writer: &mut impl std::io::Write, notches: usize, up: bool) {
 /// The arithmetic this test rides: the separator plus thirty CRLF
 /// verses is 31 content rows plus the cursor's empty resting row — 32
 /// on a 24-row viewport — so eight rows of history sit above the live
-/// window (separator + verses 10..16) and the 21-row pane (21.5: the
+/// window (separator + verses 10..16) and the 21-row pane (the
 /// fixed pane's ten rows went to the body), anchored at the cursor's
 /// bottom, opens on verses 20..39. A scrolled pane seats at the
 /// window's TOP, so the partial scroll still tops on `verse 11` and
-/// the full clamp still opens on the §4 separator.
+/// the full clamp still opens on the separator.
 #[test]
 fn the_wheel_scrolls_the_pane_back_through_the_history() {
     let dir = temp_dir("wheel");
@@ -1416,8 +1416,8 @@ fn the_wheel_scrolls_the_pane_back_through_the_history() {
     // Startup: the chosen strip idle — the monk has not been summoned
     // yet (the fan-out's diary lines wait behind `d`; the strip's
     // presence implies the subscriptions). The strip rides the
-    // composed top rule (21.2) — one row BELOW the horde panel since
-    // 22.3 — and the bottom rule speaks the live tail — the pane now
+    // composed top rule — one row BELOW the horde panel since the
+    // horde row's move — and the bottom rule speaks the live tail — the pane now
     // spans the window minus the horde row, the footer and its two
     // rule rows, so the bottom rule sits on row 22 still.
     wait_until(&captured, &["monk · idle", "q quit", "live tail"]);
@@ -1472,8 +1472,8 @@ fn the_wheel_scrolls_the_pane_back_through_the_history() {
 
     // Two up-notches, six rows — a PARTIAL scroll, no clamp: the pane
     // tops on `verse 15` and the tail has left it, and the bottom rule
-    // names the walk (21.2: the scroll state IS the bottom rule). The
-    // geometry is 22.5's: the child summoned into the holder's 20×80
+    // names the walk (the scroll state IS the bottom rule). The
+    // geometry is the seat's: the child summoned into the holder's 20×80
     // world (the boot takeover post), so the screen holds verses
     // 21..39 and the seat walks the scrollback's tail.
     let mut writer = master.take_writer().expect("take the pty writer");
@@ -1486,7 +1486,7 @@ fn the_wheel_scrolls_the_pane_back_through_the_history() {
     );
 
     // Two more demand the full twelve and clamp there: the pane now
-    // opens on the §4 spawn separator — the very top of the child's
+    // opens on the spawn separator — the very top of the child's
     // story — with `verse 10` right below it. The rule names the clamp.
     wheel(&mut writer, 2, true);
     wait_until(&captured, &["spawn #1", "verse 10", "history ↑ 12"]);
@@ -1511,7 +1511,7 @@ fn the_wheel_scrolls_the_pane_back_through_the_history() {
     std::fs::remove_dir_all(&dir).expect("clean the temp dir");
 }
 
-/// The deferred beat (phase 16 amendment): a child that says NOTHING
+/// The deferred beat: a child that says NOTHING
 /// still ticks the strip's uptime forward — `up 0s` through `up 3s` is
 /// three consecutive humanize-boundary wakes with no output bytes, no
 /// lifecycle events, and no keys between. The deferred-render law says
@@ -1571,7 +1571,7 @@ fn the_uptime_keeps_ticking_while_the_child_says_nothing() {
     std::fs::remove_dir_all(&dir).expect("clean the temp dir");
 }
 
-/// A dark daemon mid-window (phase 15's retirement law, now under the
+/// A dark daemon mid-window (the retirement law, now under the
 /// deferred render): the lifecycle arm retires into its pending future
 /// and the window does NOT end — no spurious exit, the diary names
 /// every stream's end (lifecycle and both subscriptions), and `q`
@@ -1626,7 +1626,7 @@ fn a_dark_daemon_quiets_the_window_without_ending_it() {
     std::fs::remove_dir_all(&dir).expect("clean the temp dir");
 }
 
-/// `tui --process` aims the pane before the picker exists (phase 18):
+/// `tui --process` aims the pane before the picker exists:
 /// the named process's strip renders — the LIST ORDER does not decide —
 /// while the fan-out still subscribes to every configured process (the
 /// ring names both). The un-chosen strip never reaches the screen.
@@ -1838,7 +1838,7 @@ fn a_reopened_window_replays_the_history_row_aligned() {
     std::fs::remove_dir_all(&dir).expect("clean the temp dir");
 }
 
-/// Phase 17, the freeze: `z` leaves the coven — alternate screen,
+/// The freeze: `z` leaves the coven — alternate screen,
 /// raw mode, mouse capture all handed back — and hardcopies the chosen
 /// process's pane onto the real screen, framed by the separator and
 /// closed with the re-entry hint. The proof has two halves: the page
@@ -1996,7 +1996,7 @@ fn the_freeze_hardcopies_the_scrolled_seat() {
 
     // Back into the coven, then one wheel notch: the pane re-seats at
     // the window's top — verses 18..37 (the wheel test's arithmetic,
-    // at the 20-row pane: 22.5's boot geometry summons the child into
+    // at the 20-row pane: the boot geometry summons the child into
     // the holder's 20×80 world).
     writer
         .write_all(b"x\n")
@@ -2059,10 +2059,10 @@ fn extend_with_choir(config: &Path, socket: &Path) {
     .expect("extend the config with the choir");
 }
 
-/// Phase 18, the §13 dropdown (Tab — the `o` alias retired): a centered modal
+/// The dropdown (Tab — the `o` alias retired): a centered modal
 /// over the horde vocabulary — the theme's state icon, the pin glyph,
 /// the active preset — whose Enter switches the monitored process. The switch is LOCAL
-/// (§13's fan-out law): web's parser has been warm since boot, so the
+/// (the fan-out law): web's parser has been warm since boot, so the
 /// pane re-points with no new subscription, and the OUTPUT the old
 /// pane carried leaves the screen in the same breath. The cursor opens
 /// on the monitored process; Esc closes; `q` (which a modal swallows)
@@ -2123,7 +2123,7 @@ fn the_tab_dropdown_toggles_and_switches_the_monitored_process() {
 
     // Tab opens the dropdown: the server-sorted list, the cursor on the
     // monitored api — the horde vocabulary in the ASCII glyph column
-    // (`+` alive, `*` pin, `.` idle; NO emoji — 13.3's table speaks
+    // (`+` alive, `*` pin, `.` idle; NO emoji — the glyph table speaks
     // every pictogram), api's pin marker and preset fact riding.
     writer.write_all(b"\t").expect("Tab opens the dropdown");
     wait_until(
@@ -2183,7 +2183,7 @@ fn the_tab_dropdown_toggles_and_switches_the_monitored_process() {
         .join()
         .expect("the reader thread survives the run");
 
-    // The glyph THEME rides the same §10 chain the CLI speaks (flag >
+    // The glyph THEME rides the same layer chain the CLI speaks (flag >
     // env > config > ASCII): a second window under
     // `NECROPROC_GLYPHS=nerd-font` opens the same dropdown in the Nerd
     // column — the thumbtack pin, the heart_pulse alive icon — proof
@@ -2200,7 +2200,7 @@ fn the_tab_dropdown_toggles_and_switches_the_monitored_process() {
     nerd_writer
         .write_all(b"\t")
         .expect("Tab opens the dropdown");
-    // The heart_pulse glyph carries TWO trailing blanks (13.3's
+    // The heart_pulse glyph carries TWO trailing blanks (the palette's
     // double-width law), so the needle stops at the glyph itself.
     wait_until(&nerd_captured, &["processes · api", "> \u{f21e}"]);
     nerd_writer
@@ -2216,15 +2216,15 @@ fn the_tab_dropdown_toggles_and_switches_the_monitored_process() {
     std::fs::remove_dir_all(&dir).expect("clean the temp dir");
 }
 
-/// 21.3's remap, whole: the §13 picker (`space`, a toggle) and the
+/// The remap, whole: the picker (`space`, a toggle) and the
 /// state-adaptive `p` (pin when unpinned, unpin when pinned). Choosing
 /// a preset in the picker issues `POST /pin {names, preset}` — the pin
-/// API IS the preset-selection API (§11) — so the monitored process
+/// API IS the preset-selection API — so the monitored process
 /// summons with THE chosen preset's instruction; `p` on the pinned
-/// process releases the pin (the §8 latch: nothing else holds it, so
+/// process releases the pin (the unpin latch: nothing else holds it, so
 /// it stops); `p` on the unpinned process pins the default-pin preset
 /// again. A refusal — `r` on a never-summoned process, the map's one
-/// reachable refusal — speaks in the footer (§13: themed error) until
+/// reachable refusal — speaks in the footer (the themed error) until
 /// the next keypress acknowledges it.
 #[test]
 fn the_picker_pins_the_chosen_preset_and_the_keys_pin_and_unpin() {
@@ -2247,13 +2247,13 @@ fn the_picker_pins_the_chosen_preset_and_the_keys_pin_and_unpin() {
 
     let mut writer = master.take_writer().expect("take the pty writer");
 
-    // `r` on the never-summoned choir: the daemon refuses (§11's
+    // `r` on the never-summoned choir: the daemon refuses (the
     // frozen statuses — no handle, nothing to restart) and the refusal
     // SPEAKS in the footer, in red. The strip is untouched. The
     // footer-specific proof matters: the ring's WARN line below
     // carries the same words forever, so the needle alone could pass
     // on the ring's copy — `wait_footer` reads only the decode's LAST
-    // row. Since 22.4 the note is a carousel: the prose is 94 cells
+    // row. The note is a carousel: the prose is 94 cells
     // against a 78-cell window, so it WALKS — the mid fragment rides
     // the whole first cycle (phase-robust, never an exact offset),
     // and the TAIL — clamped away in the old static world — surfaces
@@ -2311,8 +2311,8 @@ fn the_picker_pins_the_chosen_preset_and_the_keys_pin_and_unpin() {
     wait_until(&captured, &["choir · alive", "· preset hum", "hum-begin"]);
 
     // `p` on the pinned choir: the unpin leg. Nothing else holds the
-    // choir, so the §8 latch lets it die — the strip speaks the
-    // banishment. 21.1: the kill owned the ending, and its banner
+    // choir, so the latch lets it die — the strip speaks the
+    // banishment. The kill owned the ending, and its banner
     // lands in the pane below the hum attempt's own stream — the
     // daemon speaks the death edge even for the banishment.
     writer.write_all(b"p").expect("type p into the window");
@@ -2351,10 +2351,10 @@ fn the_picker_pins_the_chosen_preset_and_the_keys_pin_and_unpin() {
     std::fs::remove_dir_all(&dir).expect("clean the temp dir");
 }
 
-/// Phase 19, §13's `r`: the corrective rite (§8) — the in-place bounce.
+/// The restart verb `r`: the corrective rite — the in-place bounce.
 /// The alive attempt retires, a fresh one rises in the same handle. The
-/// pane is the SERVER screen's mirror (§11's persistence rule: the
-/// screen is never reset across attempts — the §4 separators mark the
+/// pane is the SERVER screen's mirror (the persistence rule: the
+/// screen is never reset across attempts — the separators mark the
 /// boundaries IN a continuous history), so the fresh banner lands BELOW
 /// the old attempt's words, never instead of them: a client that wiped
 /// its grid at the separator would desync from the snapshot replays
@@ -2473,12 +2473,12 @@ fn the_r_key_bounces_the_chosen_process() {
     std::fs::remove_dir_all(&dir).expect("clean the temp dir");
 }
 
-/// Phase 19's other half: the §8 revive. The operator kills the child
-/// OUTSIDE the window (the pid read off the strip — §6's wire-carried
+/// The other half: the revive. The operator kills the child
+/// OUTSIDE the window (the pid read off the strip — the wire-carried
 /// facts at work), the daemon lands the corpse in Crashed, and `r`
 /// revives it IN PLACE — `spawn #2 (revive)` lands in the SAME
 /// continuous history, the corpse's screen intact above it: the
-/// persistence rule (§11) keeps the pane the server screen's mirror.
+/// persistence rule keeps the pane the server screen's mirror.
 #[test]
 fn the_r_key_revives_a_crashed_process() {
     let dir = temp_dir("revive");
@@ -2514,7 +2514,7 @@ fn the_r_key_revives_a_crashed_process() {
     wait_until(&captured, &["api · alive", "spawn #1 (spawn)", "api-ready"]);
 
     // The pid comes off the strip — the client's own truth, carried by
-    // the wire (§6), is the handle the kill needs.
+    // the wire), is the handle the kill needs.
     let screen = screen_text(&captured);
     let strip = screen
         .lines()
@@ -2533,12 +2533,12 @@ fn the_r_key_revives_a_crashed_process() {
         .output()
         .expect("signal the child");
     wait_until(&captured, &["api · crashed"]);
-    // 21.1: the death poll speaks the ending into the same pane — the
+    // The death poll speaks the ending into the same pane — the
     // state event lands a beat before the banner (state first, then the
     // pump drains and the banner feeds), so the banner waits its own gate.
     wait_until(&captured, &["crashed #1 (killed by signal)"]);
 
-    // `r` on the corpse: the §8 revive — same handle, fresh attempt.
+    // `r` on the corpse: the revive — same handle, fresh attempt.
     let mut writer = master.take_writer().expect("take the pty writer");
     writer.write_all(b"r").expect("type r into the window");
     wait_until(
@@ -2628,13 +2628,13 @@ fn wait_process(socket: &Path, name: &str, predicate: impl Fn(&serde_json::Value
     panic!("{name} never satisfied the predicate; last snapshot: {last}");
 }
 
-/// 22.2, the batch rite: `R` is GLOBAL — the chosen process stays
+/// The batch rite: `R` is GLOBAL — the chosen process stays
 /// idle while an UNCHOSEN corpse walks — and its advertisement is
-/// state-adaptive twice over: the horde panel (22.3, the topmost
+/// state-adaptive twice over: the horde panel (the topmost
 /// row) speaks the `1 crashed` bucket only while corpses exist, and
 /// the footer's `R batch` leg rides the same count. On a healthy
 /// world the key still fires; the daemon's 409 speaks in the footer
-/// (22.4's carousel feeds on exactly this refusal).
+/// (the carousel feeds on exactly this refusal).
 #[test]
 fn the_r_key_walks_an_unchosen_corpse_and_the_refusal_speaks() {
     let dir = temp_dir("batch-restart");
@@ -2670,7 +2670,7 @@ fn the_r_key_walks_an_unchosen_corpse_and_the_refusal_speaks() {
     );
 
     // `R` fires anyway (mapped, just unadvertised): the daemon refuses
-    // and the footer note speaks the refusal verbatim. Since 22.4 the
+    // and the footer note speaks the refusal verbatim. The
     // note is a carousel — the prose is 89 cells against a 78-cell
     // window, so it WALKS: the mid fragment rides the whole first
     // cycle (phase-robust, never an exact offset), and the tail the
@@ -2682,7 +2682,7 @@ fn the_r_key_walks_an_unchosen_corpse_and_the_refusal_speaks() {
         "/processes/restart-crashed (409): nothing is crashed",
     );
     wait_footer(&captured, "no walk to kick");
-    // A keypress acknowledges the note away (§13's law) — the
+    // A keypress acknowledges the note away (the footer's law) — the
     // whole-cycle needle leaves with it: the walk may already have
     // scrolled the head off, so only a fragment visible at EVERY
     // phase proves the note is gone rather than merely out of seat.
@@ -2717,7 +2717,7 @@ fn the_r_key_walks_an_unchosen_corpse_and_the_refusal_speaks() {
     necroproc::util::signal::signal_group(web_pid as u32, libc::SIGKILL);
     wait_process(&socket, "web", |row| row["state"].is_object());
 
-    // THE HORDE SUMMARY (22.3): the topmost row speaks the whole
+    // THE HORDE SUMMARY: the topmost row speaks the whole
     // world — `1 crashed · 1 idle`, the buckets above the title —
     // while the CHOSEN strip stays bare: the crashed report lives in
     // the panel, not on the rule. The footer offers the batch leg (an
@@ -2773,7 +2773,7 @@ fn the_r_key_walks_an_unchosen_corpse_and_the_refusal_speaks() {
     std::fs::remove_dir_all(&dir).expect("clean the temp dir");
 }
 
-/// 22.5, end to end through the window: the holder's pty resize drives
+/// The seat, end to end through the window: the holder's pty resize drives
 /// the child's geometry (the pane shows the child's own winsize
 /// receipts), a second window's resize lands nowhere (it never held
 /// the seat — though it still MIRRORS the holder's world through the
@@ -2840,12 +2840,12 @@ fn the_holder_window_drives_the_children_and_the_survivor_takes_over() {
     // replay them as garbage.
     wait_screen_at(&captured, 30, 100, "winsize 26x100");
     // The boundary rode the fan-out into the PANE (the subscriber feed):
-    // the dim §4 line, in the boot line's rows×cols order, at the
+    // the dim boundary line, in the boot line's rows×cols order, at the
     // CHILD-sized truth.
     wait_screen_at(&captured, 30, 100, "resized to 26×100");
     let mut writer = master.take_writer().expect("take the pty writer");
 
-    // The window SPEAKS the applied truth (22.5): `d` opens the ring
+    // The window SPEAKS the applied truth: `d` opens the ring
     // and the resize line stands in it — the daemon's geometry in the
     // boot line's own vocabulary.
     writer.write_all(b"d").expect("open the diary");

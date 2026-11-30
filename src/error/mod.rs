@@ -1,15 +1,15 @@
-//! snafu error types, one module per area (§14). Each phase fills its enum
+//! snafu error types, one module per area. Each area fills its enum
 //! as errors become real; context selectors travel with their enums, and
-//! backtraces are on (§14 crate list: snafu `+backtraces`).
+//! backtraces are on (snafu `+backtraces`).
 //!
-//! - `config` — YAML parse, validation (unique names, dep targets, cycles): phase 4
-//! - `spawn` — PTY open, env-file reads, `SpawnFailed`: phase 9
-//! - `forest` — pin closure validation, gate/action refusals: phase 10
-//! - `daemon` — UDS bind, config load, shutdown: phase 7
-//! - `client` — connect, HTTP/SSE protocol errors: phase 11
-//! - `connect` — the shared connect story both surfaces ride: phase 15
-//! - `cli` — the verbs' terminal-side failures (transport rides through): phase 12
-//! - `tui` — the TUI's terminal failures (raw mode, alt screen, draws): phase 14
+//! - `config` — YAML parse, validation (unique names, dep targets, cycles)
+//! - `spawn` — PTY open, env-file reads, `SpawnFailed`
+//! - `forest` — pin closure validation, gate/action refusals
+//! - `daemon` — UDS bind, config load, shutdown
+//! - `client` — connect, HTTP/SSE protocol errors
+//! - `connect` — the shared connect story both surfaces ride
+//! - `cli` — the verbs' terminal-side failures (transport rides through)
+//! - `tui` — the TUI's terminal failures (raw mode, alt screen, draws)
 
 pub mod cli;
 pub mod client;

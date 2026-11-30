@@ -1,6 +1,6 @@
 //! Wall-clock helpers: epoch milliseconds for `/processes` uptime and the
-//! §4 spawn-separator timestamp (ISO-8601 UTC at second precision).
-//! Formatting and calendar math are jiff's job (§14) — these are one-line
+//! spawn-separator timestamp (ISO-8601 UTC at second precision).
+//! Formatting and calendar math are jiff's job — these are one-line
 //! adapters pinning OUR contract: second-precision truncation, and no
 //! uptime for a clock behind the epoch.
 
@@ -13,7 +13,7 @@ pub fn epoch_ms(now: Timestamp) -> Option<u64> {
     u64::try_from(now.as_millisecond()).ok()
 }
 
-/// `YYYY-MM-DDTHH:MM:SSZ` — ISO-8601 UTC at second precision, the §4
+/// `YYYY-MM-DDTHH:MM:SSZ` — ISO-8601 UTC at second precision, the
 /// separator's timestamp format. Sub-second precision truncates.
 pub fn iso8601_utc(now: Timestamp) -> String {
     now.to_zoned(TimeZone::UTC)

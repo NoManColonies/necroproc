@@ -1,7 +1,7 @@
-//! The spawner (§4): one call = one attempt. Resolves the env layers fresh
-//! (§10 — files re-read every attempt), builds the `CommandBuilder` (cwd,
+//! The spawner: one call = one attempt. Resolves the env layers fresh
+//! (files re-read every attempt), builds the `CommandBuilder` (cwd,
 //! clean-room env, TERM default), opens the pty at the screen's geometry,
-//! speaks the §4 daemon banners — the RAISE edge before exec, and (21.1)
+//! speaks the daemon banners — the RAISE edge before exec, and
 //! the DEATH edge for the endings the watcher witnesses, through
 //! [`write_death_banner`] (the screen itself is never reset) — and hands
 //! the watcher its `Adopt` payload. The caller — the grimoire's summon
@@ -32,9 +32,8 @@ use crate::error::spawn::PtyOpenSnafu;
 use crate::error::spawn::SpawnError;
 use crate::error::spawn::WorkingDirSnafu;
 
-/// Why this attempt exists — the §4 separator's action reason. v1 summons
-/// are always [`RaiseReason::Spawn`]; the rest arrive with the pin verbs
-/// (phase 10).
+/// Why this attempt exists — the separator's action reason. Bare summons
+/// are always [`RaiseReason::Spawn`]; the rest arrive with the pin verbs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RaiseReason {
     /// First raise of the process.
@@ -50,7 +49,7 @@ pub enum RaiseReason {
 }
 
 impl RaiseReason {
-    /// The separator's reason token (§4 example: `spawn | respawn |
+    /// The separator's reason token (`spawn | respawn |
     /// manual-restart | preset-swap | revive`).
     pub fn as_str(&self) -> &'static str {
         match self {
@@ -65,9 +64,9 @@ impl RaiseReason {
 
 /// One completed raise: everything the summon path wires together — the
 /// child the watcher adopts, the master the handle owns (its writer is
-/// never taken — dropping a taken one injects EOT into the tty, §16),
-/// the pump ticket already feeding the screen, and the pid for §11
-/// reporting.
+/// never taken — dropping a taken one injects EOT into the tty),
+/// the pump ticket already feeding the screen, and the pid for the
+/// summary.
 pub struct Raised {
     pub child: Box<dyn portable_pty::Child + Send>,
     pub master: Box<dyn MasterPty + Send>,
@@ -76,11 +75,11 @@ pub struct Raised {
 }
 
 /// Raise one attempt of `instruction` into `meta`'s screen. The separator
-/// lands BEFORE the pump starts (§16: the spawner writes separators only
+/// lands BEFORE the pump starts (the spawner writes separators only
 /// before the pump exists), so ordering on the screen is exact.
 ///
 /// stdin is the pty slave — portable-pty wires it and offers no override
-/// (amended §4: the crate has no stdin knob, and the daemon never takes the
+/// (the crate has no stdin knob, and the daemon never takes the
 /// master writer, so no input can ever reach a child; a child that reads
 /// stdin blocks forever instead of seeing EOF).
 pub fn raise(
@@ -103,9 +102,9 @@ pub fn raise(
 
     let env = resolve_attempt_env(instruction)?;
 
-    // Clean-room: §1's layer stack IS the child env — daemon inherited env
+    // Clean-room: the layer stack IS the child env — daemon inherited env
     // as the base, layers merged over it. TERM defaults only when the
-    // merged env says nothing (§4); children think they're interactive.
+    // merged env says nothing; children think they're interactive.
     let mut cmd = CommandBuilder::new(&instruction.cmd);
     cmd.args(&instruction.args);
     cmd.env_clear();
@@ -145,13 +144,13 @@ pub fn raise(
     // The pump owns a reader clone; the handle's master keeps resize rights.
     let reader = pair.master.try_clone_reader().context(PtyOpenSnafu)?;
 
-    // §1: no input path, ever. The master writer is NEVER taken — and
+    // No input path, ever. The master writer is NEVER taken — and
     // this is load-bearing, not an omission: portable-pty's
     // `UnixMasterWriter::drop` injects `\n` + VEOF (Ctrl-D) into the tty,
     // so taking-and-dropping a writer would hand every child a synthetic
     // blank line + EOF on stdin (a shell would exit on it). Never taking
     // one means no write handle exists at all; the master keeps its own
-    // fd for resize rights + the teardown SIGHUP (§4/§16).
+    // fd for resize rights + the teardown SIGHUP.
 
     let pump = super::pump::start(name, reader, Arc::clone(meta));
 
@@ -163,7 +162,7 @@ pub fn raise(
     })
 }
 
-/// §10: the four raw layers resolved fresh — env_files re-read from disk
+/// The four raw env layers resolved fresh — env_files re-read from disk
 /// NOW, merged over the daemon's current inherited env.
 fn resolve_attempt_env(
     instruction: &ProcessInstruction,
@@ -192,20 +191,20 @@ fn read_env_file_opt(path: Option<&Path>) -> Result<BTreeMap<String, String>, Sp
     })
 }
 
-/// The §4 spawn separator (the RAISE edge): a dimmed boundary line fed
+/// The spawn separator (the RAISE edge): a dimmed boundary line fed
 /// through the NORMAL parser path under one lock hold (feed + broadcast
 /// — the pump's contract), so every SSE client receives it with zero
 /// protocol changes and the no-gaps rule holds for banners too. The
-/// screen itself is never reset. The DEATH edge (21.1) is
+/// screen itself is never reset. The DEATH edge is
 /// [`write_death_banner`] — the daemon talks at both ends of an attempt,
 /// never inside one. The voice itself is [`ProcessMetadata::write_banner`]
-/// (22.5 lifted it: the screen is the metadata's, and so is the speech
+/// (the screen is the metadata's, and so is the speech
 /// onto it — the resize edge speaks through the same mouth).
 fn write_separator(meta: &Arc<ProcessMetadata>, attempt: u32, reason: RaiseReason) {
     meta.write_banner(&format!("spawn #{attempt} ({})", reason.as_str()));
 }
 
-/// The §4 death banner (21.1): the daemon's closing edge for an attempt
+/// The death banner: the daemon's closing edge for an attempt
 /// it WITNESSED ending. Same dim line, same feed path, same lock hold —
 /// `attach` and the TUI see it with zero protocol change. The caller
 /// owns the ordering — the pump is JOINED first, so the banner lands
@@ -214,7 +213,7 @@ fn write_separator(meta: &Arc<ProcessMetadata>, attempt: u32, reason: RaiseReaso
 /// self-exits, its `Kill` arm the kill-owned endings), so exactly ONE
 /// banner lands per death. A `Retire` (restart/preset-swap) writes
 /// NOTHING here: the fresh attempt's raise banner is the boundary, and
-/// two daemon lines back-to-back is noise. 22.3: the banner's twin
+/// two daemon lines back-to-back is noise. The banner's twin
 /// record — [`LastDeath`] on the metadata — is written by this same
 /// stroke, so the summary row's `last death` fact is the banner the
 /// operator saw, never a rival telling.

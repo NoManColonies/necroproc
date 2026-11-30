@@ -1,15 +1,15 @@
 //! Shared HTTP DTOs: request/response types + the SSE event enum. Imported
 //! by `server` (serialize) AND `rpc` (deserialize) so the two halves can
 //! never lie about the protocol; sits just above `entity` since snapshots
-//! embed `State` and names (§14). Pure serde shapes — no axum here.
+//! embed `State` and names. Pure serde shapes — no axum here.
 //!
-//! Wire conventions (frozen from phase 8; clients depend on them):
+//! Wire conventions (frozen; clients depend on them):
 //! - JSON responses are serde-default serializations of these types.
 //! - Errors are [`ApiError`] with an HTTP status; the body names the cause.
 //! - `State` serializes as snake_case (`"alive"`, `{"crashed": ...}`) — the
 //!   entity enum itself, not a mirror.
 //! - SSE: named events per [`sse`]; output bytes travel base64-encoded
-//!   (§1: raw PTY bytes base64 into events).
+//!   (raw PTY bytes base64 into events).
 
 pub mod sse;
 
@@ -22,7 +22,7 @@ use crate::entity::PresetName;
 use crate::entity::ProcessName;
 use crate::entity::State;
 
-/// `GET /processes` — the clients' single source of truth (§11): every
+/// `GET /processes` — the clients' single source of truth: every
 /// configured process, spawned or not.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct ProcessesSnapshot {
@@ -31,7 +31,7 @@ pub struct ProcessesSnapshot {
 
 /// One configured process, as the read surface reports it. Fields that
 /// belong to a live attempt (`pid`, `uptime_ms`) are `None` unless
-/// `Alive`; `pinned` is real since phase 10 (the forest root set).
+/// `Alive`; `pinned` is real (the forest root set).
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct ProcessSummary {
     pub name: ProcessName,
@@ -42,21 +42,21 @@ pub struct ProcessSummary {
     pub uptime_ms: Option<u64>,
     /// Completed spawn attempts beyond the first.
     pub restarts: u32,
-    /// The last ending the daemon WITNESSED (22.3): the death banner's
+    /// The last ending the daemon WITNESSED: the death banner's
     /// twin record — the attempt number that ended and why, in the
     /// banner's own vocabulary. `None` until a first death; a revive
     /// does not erase it (the history is the point).
     pub last_death: Option<LastDeath>,
-    /// Whether a pin holds this process (the forest root set, phase 10).
+    /// Whether a pin holds this process (the forest root set).
     pub pinned: bool,
     /// The selected preset's instruction is on the selection watch; `None`
     /// while unselected.
     pub active_preset: Option<PresetName>,
-    /// The preset a pin would select (explicit or first-in-list, §6).
+    /// The preset a pin would select (explicit or first-in-list).
     pub default_pin_preset: PresetName,
     /// The preset a dependency-role spawn would select.
     pub default_dep_preset: PresetName,
-    /// Every declared preset — the TUI picker's catalog (§13).
+    /// Every declared preset — the TUI picker's catalog.
     pub presets: Vec<PresetName>,
     /// The dependency edges that matter right now: the selected
     /// instruction's if selected, else the default-pin preset's (what a
@@ -70,7 +70,7 @@ pub struct ProcessSummary {
     pub cwd: Option<PathBuf>,
 }
 
-/// An API error: non-2xx status + this body. `rpc` (phase 11) decodes it;
+/// An API error: non-2xx status + this body. `rpc` decodes it;
 /// the server's `IntoResponse` renders it.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct ApiError {
@@ -85,7 +85,7 @@ impl ApiError {
     }
 }
 
-/// `POST /pin` — pin each named process (the preset-selection verb, §11):
+/// `POST /pin` — pin each named process (the preset-selection verb):
 /// `preset` applies to every name; `None` selects each root's
 /// `default_pin_preset`.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
@@ -110,7 +110,7 @@ pub struct PinResponse {
 }
 
 /// `POST /unpin` — release each named process's pin ref; the process
-/// stops only when nothing else holds it (§8 latch).
+/// stops only when nothing else holds it (the unpin latch).
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct UnpinRequest {
     pub names: Vec<ProcessName>,
@@ -123,16 +123,16 @@ pub struct UnpinResponse {
 }
 
 /// `POST /processes/{name}/restart` success — the attempt number that
-/// just started (§11's `restarts` + 1).
+/// just started (the summary's `restarts` + 1).
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct RestartResponse {
     pub name: ProcessName,
     pub attempt: u32,
 }
 
-/// `POST /processes/restart-crashed` success (22.2) — the batch rite
+/// `POST /processes/restart-crashed` success — the batch rite
 /// kicked one walk per `Crashed` process found in its single pass.
-/// The walks proceed independently (each writes its own §21.1
+/// The walks proceed independently (each writes its own death
 /// banners); this list is only the keypress's receipt. Server-sorted,
 /// so the order is stable.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
@@ -149,13 +149,13 @@ pub struct ShutdownResponse {
     pub unpinned: usize,
 }
 
-/// `GET /screen` — the geometry every process screen shares (phase 16):
+/// `GET /screen` — the geometry every process screen shares:
 /// the layered `[server]` rows/cols/scrollback as the daemon itself
 /// built them. The TUI's client-side `vt100::Parser`s MUST match these
 /// numbers exactly — the snapshot replay (`/sse/output`'s opening
 /// frame) is only faithful into an equal-sized parser, and the
 /// client-side scrollback should hold the same history the server
-/// keeps. This is a wire fact, not a config peek: §6 keeps the client's
+/// keeps. This is a wire fact, not a config peek: the wire law keeps the client's
 /// readership at zero, the daemon remains the sole config owner.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct ScreenGeometry {
@@ -164,8 +164,8 @@ pub struct ScreenGeometry {
     pub scrollback: u32,
 }
 
-/// `GET /sse/events` — daemon-wide lifecycle events (§11), JSON-encoded as
-/// one SSE `data:` per event. No `Recovered` event (v1): the state sequence
+/// `GET /sse/events` — daemon-wide lifecycle events, JSON-encoded as
+/// one SSE `data:` per event. No `Recovered` event: the state sequence
 /// tells the story, and `Crashed` rides inside [`State`] with its reason —
 /// which is why there is no separate `Crashed` variant either.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
@@ -174,12 +174,12 @@ pub enum LifecycleEvent {
     /// A process left its previous state. Every transition lands here —
     /// including `Summoning`, `Crashed(reason)`, `Banished`.
     State { name: ProcessName, state: State },
-    /// Pin established (or preset-swapped onto a live root, phase 10).
+    /// Pin established (or preset-swapped onto a live root).
     Pinned {
         name: ProcessName,
         preset: PresetName,
     },
-    /// Pin released — the process dies only when nothing else holds it (§8).
+    /// Pin released — the process dies only when nothing else holds it.
     Unpinned { name: ProcessName },
     /// An auto-raised dependency was reaped by the prune cascade.
     Pruned { name: ProcessName },
@@ -190,17 +190,17 @@ pub enum LifecycleEvent {
         name: ProcessName,
         preset: Option<PresetName>,
     },
-    /// The holder's window resized the world (22.5): every screen's
+    /// The holder's window resized the world: every screen's
     /// parser now stands at this child-sized geometry — every window
     /// (holder or not) mirrors its parsers, so panes stay faithful.
     Resized { rows: u16, cols: u16 },
-    /// The resize seat's holder went away (22.5): the stream dropped —
+    /// The resize seat's holder went away: the stream dropped —
     /// clean quit or crash alike. Every window that wants the seat
     /// re-attempts the claim at once; the registry grants exactly one.
     ResizeSeatFreed,
 }
 
-/// `POST /resize` (22.5): the resize-seat holder's window speaking its
+/// `POST /resize`: the resize-seat holder's window speaking its
 /// truth. `rows`/`cols` are CHILD-sized — the window minus the client
 /// chrome (the TUI subtracts `CHROME_ROWS`; the daemon stores what it
 /// receives verbatim). `token` is the grant's echo — the wrong or
@@ -220,7 +220,7 @@ pub struct ResizeResponse {
     pub resized: Vec<ProcessName>,
 }
 
-/// The `granted` event's payload (22.5) — the seat's token, delivered
+/// The `granted` event's payload — the seat's token, delivered
 /// once, to the holder only.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct ResizeSeatGrant {

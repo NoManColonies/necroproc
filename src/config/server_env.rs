@@ -1,6 +1,6 @@
-//! Daemon-setting env layering (§1): `YAML < env vars < CLI flags`.
+//! Daemon-setting env layering: `YAML < env vars < CLI flags`.
 //!
-//! Two steps, in this order, both driven by the daemon boot (phase 7):
+//! Two steps, in this order, both driven by the daemon boot:
 //!
 //! 1. **Seed** — each `--env-file` is parsed with dotenvy and its vars are
 //!    placed into the process env **only where nothing already stands**
@@ -11,7 +11,7 @@
 //! 2. **Overlay** — `envy` reads every `NECROPROC_*` var into
 //!    [`ServerEnv`] and [`resolve_server`] layers it over the YAML
 //!    `[server]` section, applying defaults, `~` expansion, and config-dir
-//!    anchoring for relative socket paths (same §10 convention as
+//!    anchoring for relative socket paths (same convention as
 //!    `cwd`/`env_file`).
 //!
 //! The geometry (`rows`/`cols`) has one more rung at the bottom of the
@@ -59,7 +59,7 @@ struct ServerEnv {
 /// The daemon's effective `[server]` settings after all layering: YAML
 /// defaults filled in, socket absolute. `rows`/`cols` are non-zero by
 /// construction — `vt100::Parser` demands it, so the guarantee is made at
-/// parse time instead of re-checked at every spawn (phase 9).
+/// parse time instead of re-checked at every spawn.
 #[derive(Clone, Debug)]
 pub struct EffectiveServer {
     /// Absolute socket path the daemon binds.
@@ -89,7 +89,7 @@ pub fn resolve_server(
     merge_layer(yaml, &env, parser_defaults, config_dir, home)
 }
 
-/// The socket through the layers (THE shared tail — §12): env wins over
+/// The socket through the layers (THE shared tail): env wins over
 /// YAML, YAML over the home-anchored default, then `~` expansion and
 /// config-dir anchoring. Both consumers call THIS function — the daemon
 /// boot ([`merge_layer`]) and the client's discovery
@@ -185,7 +185,7 @@ pub fn plan_env_seed(files: &[PathBuf]) -> Result<Vec<(String, String)>, ConfigE
         for entry in dotenvy::Iter::new(std::io::BufReader::new(file)) {
             let (key, value) = entry.context(EnvFileSnafu { path: path.clone() })?;
             // Real env wins over every seed; first seed file wins over the
-            // rest — "seeded beneath the envy layer", §1.
+            // rest — "seeded beneath the envy layer".
             if std::env::var_os(&key).is_none() && !plan.iter().any(|(planned, _)| planned == &key)
             {
                 plan.push((key, value));

@@ -1,14 +1,14 @@
-//! tracing initialization per role (§14):
+//! tracing initialization per role:
 //! - daemon → non-blocking appender to **stdout** (auto-summon redirects
 //!   stdout to `~/.necroproc/daemon.log`; foreground mode shows the terminal),
 //!   guarded by a `WorkerGuard` the daemon holds for its whole life;
 //! - CLI → plain **stderr** writer (stdout stays clean for `tail`/`dump`);
 //! - TUI → [`RingTee`], the in-memory ring buffer feeding the logging
-//!   window (phase 14): the TUI owns the screen, so stderr is not a
+//!   window: the TUI owns the screen, so stderr is not a
 //!   canvas for logs — client-side events (IPC errors, SSE reconnects,
 //!   event processing) tee into the ring instead, and the pane renders
 //!   what it holds, severity-styled ratatui-side. Server-side logs stay
-//!   in `daemon.log`; v1 never streams them into the TUI (§13).
+//!   in `daemon.log`; they are never streamed into the TUI.
 
 use std::collections::VecDeque;
 use std::io;
@@ -25,12 +25,12 @@ use tracing_subscriber::fmt::MakeWriter;
 /// keeps before the oldest fall off the far end. A pane needs recency,
 /// not history: 1000 events of client-side noise cover every debugging
 /// session the window serves, at a memory bound the TUI can afford per
-/// §13's budget math. The `--ring-capacity` flag, `NECROPROC_RING_CAPACITY`,
+/// The logging window's budget math. The `--ring-capacity` flag, `NECROPROC_RING_CAPACITY`,
 /// and the config's `ui.ring_capacity` all override this —
 /// `tui::resolve_capacity` owns that chain.
 pub const DEFAULT_RING_CAPACITY: usize = 1000;
 
-/// The TUI's logging destination (§638/§14): a bounded ring of formatted
+/// The TUI's logging destination: a bounded ring of formatted
 /// lines. tracing's fmt layer writes into it through [`MakeWriter`], one
 /// line per event, oldest evicted once the capacity is reached; the TUI
 /// snapshots the buffer each frame and renders the tail. A clone of the
@@ -41,7 +41,7 @@ pub const DEFAULT_RING_CAPACITY: usize = 1000;
 /// off, because these bytes feed a ratatui cell buffer, not a terminal
 /// — embedded escapes would garble the pane.
 ///
-/// The ring also carries the pane's wake signal (phase 16's deferred
+/// The ring also carries the pane's wake signal (the deferred
 /// render): every completed line bumps a `watch` channel the window
 /// loop subscribes to, so fresh log lines render the moment they land
 /// instead of riding a constant redraw tick. Producers outside the
@@ -172,7 +172,7 @@ impl io::Write for RingWriter {
 impl RingWriter {
     /// One formatted line into the ring, its severity parsed off the
     /// compact format, evicting the oldest past the capacity. The lock
-    /// is a parking_lot mutex (§14: no poisoning) and every event's
+    /// is a parking_lot mutex (no poisoning) and every event's
     /// critical section is a push plus maybe a pop.
     fn push(&self, line: String) {
         let entry = LogLine {
@@ -202,11 +202,11 @@ impl Drop for RingWriter {
     }
 }
 
-/// Initialize TUI logging (phase 14): the global subscriber tees every
+/// Initialize TUI logging: the global subscriber tees every
 /// captured event — compact one-line format, no ANSI — into the returned
 /// ring, which the TUI renders. The capacity arrives resolved (the
 /// caller runs `tui::resolve_capacity`: flag > env > config > the
-/// default). `RUST_LOG` tunes the capture (§14 convention), default
+/// default). `RUST_LOG` tunes the capture, default
 /// `info`.
 pub fn init_tui(capacity: usize) -> RingTee {
     let tee = RingTee::new(capacity);
@@ -219,7 +219,7 @@ pub fn init_tui(capacity: usize) -> RingTee {
     tee
 }
 
-/// Daemon tracing format (§12: `--log-format pretty|compact`).
+/// Daemon tracing format (`--log-format pretty|compact`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LogFormat {
     Pretty,

@@ -1,6 +1,6 @@
-//! The SSE transport protocol (phase 8): event names, base64 encoding of
-//! output bytes (§1), and the snapshot/live contract both streams obey.
-//! The server renders these; `rpc` (phase 11) parses them — this module is
+//! The SSE transport protocol: event names, base64 encoding of
+//! output bytes, and the snapshot/live contract both streams obey.
+//! The server renders these; `rpc` parses them — this module is
 //! the shared truth so the halves never drift.
 
 use base64::Engine as _;
@@ -13,7 +13,7 @@ use crate::entity::OutputChunk;
 pub const SNAPSHOT_EVENT: &str = "snapshot";
 
 /// Live PTY bytes after the snapshot, base64-encoded — the same byte stream
-/// the pump feeds the screen (§4), restart-immune.
+/// the pump feeds the screen, restart-immune.
 pub const OUTPUT_EVENT: &str = "output";
 
 /// The (single) event name of `/sse/events`; `data:` carries the JSON of a
@@ -37,7 +37,7 @@ pub fn encode_snapshot(snapshot: &str) -> String {
     BASE64_STANDARD.encode(snapshot.as_bytes())
 }
 
-/// SSE `data:` payload → output bytes (`rpc`, phase 11). Base64 for SSE
+/// SSE `data:` payload → output bytes (`rpc`). Base64 for SSE
 /// data lines is standard-alphabet, newline-free by construction.
 pub fn decode_output(text: &str) -> Result<OutputChunk, base64::DecodeError> {
     BASE64_STANDARD.decode(text).map(OutputChunk::from)

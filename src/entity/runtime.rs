@@ -1,9 +1,10 @@
-//! The runtime structures (§6): the catalog entry that survives handle drops
-//! ([`ProcessMetadata`]) and the on-demand entity whose drop IS death
-//! ([`ProcessHandle`]). The state & selection `tokio::sync::watch` channels
-//! live here; [`WatchEvent`] names what travels the handle's kill channel —
-//! the watcher thread that *consumes* it is `supervisor/watcher.rs` (phase
-//! 9). Structures only — the registry (`Grimoire`/`PinnedRoot`) is phase 10.
+//! The runtime structures (docs/architecture.md): the catalog entry that
+//! survives handle drops ([`ProcessMetadata`]) and the on-demand entity
+//! whose drop IS death ([`ProcessHandle`]). The state & selection
+//! `tokio::sync::watch` channels live here; [`WatchEvent`] names what
+//! travels the handle's kill channel — the watcher thread that *consumes*
+//! it is `supervisor/watcher.rs`. Structures only — the registry
+//! (`Grimoire`/`PinnedRoot`) is the supervisor's.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -30,14 +31,14 @@ use crate::entity::instruction::ProcessInstruction;
 use crate::entity::instruction::ProcessName;
 use crate::entity::instruction::State;
 
-/// tokio broadcast capacity of one process's output fanout (§16): a slow SSE
+/// tokio broadcast capacity of one process's output fanout: a slow SSE
 /// client hits `RecvError::Lagged`, resyncs from a fresh screen snapshot, and
 /// daemon memory stays bounded.
 const OUTPUT_CAPACITY: usize = 1024;
 
-/// Raw PTY bytes as pumped from a live attempt (§4) — the payload of a
-/// process's output broadcast. Base64 encoding is the wire layer's concern
-/// (phase 8); this carries bytes, verbatim, forever.
+/// Raw PTY bytes as pumped from a live attempt — the payload of a
+/// process's output broadcast. Base64 encoding is the wire layer's concern;
+/// this carries bytes, verbatim, forever.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct OutputChunk(Vec<u8>);
 
@@ -59,15 +60,15 @@ impl From<OutputChunk> for Vec<u8> {
     }
 }
 
-/// Why an attempt ENDED — the §4 death banner's closing edge (21.1).
+/// Why an attempt ENDED — the death banner's closing edge.
 /// The daemon witnesses every ending and speaks the FAMILY, not the
 /// syscall: a self-exit carries its crash verdict in the shared
 /// [`CrashReason`] vocabulary (the same words the status tree and the
-/// monitor strip speak); a kill-owned ending is the §8 unpin family —
+/// monitor strip speak); a kill-owned ending is the unpin family —
 /// the last holder's drop AND the prune cascade's released deps arrive
 /// at the watcher as the same `Kill` event, so one token speaks for
-/// both (an unpin is what took the closure down either way). Entity-
-/// owned since 22.3: the same vocabulary is the summary row's
+/// both (an unpin is what took the closure down either way). The same
+/// vocabulary is the summary row's
 /// `last death` fact, riding the wire verbatim — one death language,
 /// spoken at the banner and on the read surface alike.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -91,7 +92,7 @@ impl DeathReason {
     }
 }
 
-/// The daemon's record of the last ending it WITNESSED (22.3): the
+/// The daemon's record of the last ending it WITNESSED: the
 /// summary row's `last death` fact. Written exactly where
 /// `write_death_banner` speaks (the two are one law — the row can
 /// never disagree with the pane's banner), so a `Retire`
@@ -102,7 +103,7 @@ impl DeathReason {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub struct LastDeath {
-    /// The attempt number that ended (§11's counter — the strip's
+    /// The attempt number that ended (the strip's
     /// `attempt #N` while it lived).
     pub attempt: u32,
     pub reason: DeathReason,
@@ -118,11 +119,11 @@ impl LastDeath {
 /// The catalog entry for one configured process — present for EVERY process
 /// in the grimoire, regardless of run state, and `Arc`-shared with pump &
 /// watcher threads and SSE handlers. Owns everything that must survive
-/// handle drops (§6 persistence rule): the authoritative screen (never
+/// handle drops (the persistence rule): the authoritative screen (never
 /// reset across restarts) and the output fanout channel (constant for the
 /// daemon's lifetime — a restart never touches subscribers).
 pub struct ProcessMetadata {
-    /// Watchable state lives HERE (§7) — one channel per process, birth to
+    /// Watchable state lives HERE — one channel per process, birth to
     /// banishment.
     pub state: watch::Sender<State>,
     /// The chosen preset's instruction — `None` while unselected
@@ -131,31 +132,31 @@ pub struct ProcessMetadata {
     pub selection: watch::Sender<Option<ProcessInstruction>>,
     /// Full preset catalog (TUI dropdown, preset swap).
     pub presets: HashMap<PresetName, ProcessInstruction>,
-    /// Post-resolution: explicit or first-in-list (§6 presets).
+    /// Post-resolution: explicit or first-in-list.
     pub default_pin_preset: PresetName,
     /// Preset used when the process is raised as a dependency.
     pub default_dep_preset: PresetName,
     /// The authoritative terminal — the pump thread is its SOLE writer;
     /// snapshots (`contents_formatted()`) seed SSE and dumps. Geometry comes
-    /// from the layered `[server]` settings (§5: allocated eagerly at config
+    /// from the layered `[server]` settings (allocated eagerly at config
     /// load, so subscriptions work from t=0).
     pub screen: Arc<Mutex<vt100::Parser>>,
     /// SSE fanout to clients.
     pub output_tx: broadcast::Sender<OutputChunk>,
-    /// Completed spawn attempts, INCLUDING the first (§11's `restarts` is
-    /// this minus one — attempts beyond the first — derived on the wire).
+    /// Completed spawn attempts, INCLUDING the first (the summary's
+    /// `restarts` is this minus one — derived on the wire).
     /// Touched by the spawner via the atomic — metadata is `Arc`-shared,
     /// no lock needed for a counter.
     pub attempts: AtomicU32,
-    /// The last ending the daemon WITNESSED (22.3's [`LastDeath`]) —
-    /// written by the same stroke that speaks the death banner (21.1),
+    /// The last ending the daemon WITNESSED ([`LastDeath`]) —
+    /// written by the same stroke that speaks the death banner,
     /// so the summary row and the pane's banner can never disagree.
     /// `None` until a first death; never reset after.
     pub last_death: Mutex<Option<LastDeath>>,
 }
 
 impl ProcessMetadata {
-    /// Birth state invariants (§7/§6): `Idle`, unselected, fresh empty
+    /// Birth state invariants: `Idle`, unselected, fresh empty
     /// screen, fanout channel open from the start (subscribers may exist
     /// before the first spawn), zero restarts.
     pub fn new(
@@ -179,8 +180,8 @@ impl ProcessMetadata {
         }
     }
 
-    /// The daemon's banner voice (22.5, lifted from the spawner — the
-    /// screen is THIS metadata's, and so is the speech onto it): the dim
+    /// The daemon's banner voice (the screen is THIS metadata's, and so
+    /// is the speech onto it): the dim
     /// boundary line at the edges of an attempt, spoken through the
     /// screen + fanout under one lock hold. `attach` and the TUI see it
     /// with zero protocol change.
@@ -196,7 +197,7 @@ impl ProcessMetadata {
             .send(crate::entity::OutputChunk::from(line.into_bytes()));
     }
 
-    /// 22.5, the seat's geometry moving: THIS screen resizes and speaks
+    /// The seat's geometry moving: THIS screen resizes and speaks
     /// the boundary. The resize lands first (vt100 re-wraps the old
     /// grid's history), then the separator writes on the NEW grid — the
     /// first line of the new epoch, `resized to R×C` in the boot line's
@@ -241,16 +242,16 @@ impl AttemptPump {
     }
 }
 
-/// What travels a handle's kill channel into its watcher thread (§6) —
+/// What travels a handle's kill channel into its watcher thread —
 /// the events serialize every death; `Adopt` swaps in a fresh attempt on a
 /// restart. Definition lives here, beside [`ProcessHandle::kill_tx`] (the
 /// bottom layer must never import `supervisor` upward); the consuming
-/// thread is `supervisor/watcher.rs` (phase 9).
+/// thread is `supervisor/watcher.rs`.
 pub enum WatchEvent {
     /// Per attempt, from the spawner: the watcher takes ownership of the new
     /// child + the pump thread (joined at teardown). Restart = Kill the old
     /// attempt → Adopt the new one on the SAME watcher. Death itself is NOT
-    /// an event: the watcher polls `try_wait` between commands (§6 — std
+    /// an event: the watcher polls `try_wait` between commands (std
     /// threads cannot select over a blocking `wait` and a command channel,
     /// so the watcher owns the child outright and never signals a reaped
     /// pid).
@@ -259,23 +260,23 @@ pub enum WatchEvent {
         pump: AttemptPump,
     },
     /// From `Drop` on a LIVE handle: SIGTERM → grace → SIGKILL → reap →
-    /// close master → join pump → the §4 death banner `stopped #N
-    /// (unpin)` (21.1 — the kill owns the ending and speaks it; one token
+    /// close master → join pump → the death banner `stopped #N
+    /// (unpin)` (the kill owns the ending and speaks it; one token
     /// for the whole unpin family, the prune cascade's released deps
     /// included) → `Banished` → prune deps.
     Kill { deps: Vec<Arc<ProcessHandle>> },
     /// From `Drop` when the state check saw `Crashed`: teardown without the
-    /// signal phase (nothing alive to signal). Silent (21.1): the death
+    /// signal phase (nothing alive to signal). Silent: the death
     /// poll's `crashed #N` banner already spoke this ending — exactly one
     /// banner per death.
     Cleanup { deps: Vec<Arc<ProcessHandle>> },
-    /// Phase 10 — the attempt-scoped teardown (§6/§8): run the signal
+    /// The attempt-scoped teardown: run the signal
     /// ladder + reap + join the pump, then resolve the reply and return to
     /// parked-awaiting-`Adopt`. This is NOT the banishing `Kill`: no
     /// `Banished`, no selection clear, no deps release — the handle (and
     /// its dependents' Arc refs) stay intact while the grimoire swaps the
     /// attempt underneath them. Restart and preset swap both ride it, and
-    /// write NO death banner (21.1): the fresh attempt's raise banner is
+    /// write NO death banner: the fresh attempt's raise banner is
     /// the boundary.
     Retire {
         reply: tokio::sync::oneshot::Sender<()>,
@@ -290,19 +291,19 @@ pub struct ProcessHandle {
     /// For logging & watcher wiring.
     pub name: ProcessName,
     /// CLONE of the metadata channel — one shared state broadcast, many
-    /// writers, atomic claims (§7).
+    /// writers, atomic claims.
     pub state: watch::Sender<State>,
-    /// Child pid of the CURRENT attempt (§11); `0` = no live attempt. Set
+    /// Child pid of the CURRENT attempt; `0` = no live attempt. Set
     /// by the spawner right after the exec succeeds; overwritten by the
     /// next attempt. Never cleared on death — readers gate on `Alive`.
     pub pid: AtomicU32,
-    /// Epoch millis of the current attempt's spawn instant (§11's
+    /// Epoch millis of the current attempt's spawn instant (the summary's
     /// `uptime_ms`); `0` = none. Same lifecycle as [`ProcessHandle::pid`].
     pub spawned_at_ms: AtomicU64,
     /// Resize (API) + master close at teardown; restart swaps in a fresh
     /// PTY per attempt via `std::mem::replace`. The writer is NEVER taken:
     /// portable-pty's `UnixMasterWriter::drop` injects `\n` + VEOF into
-    /// the tty, so §1's no-input holds by construction. `None` for an
+    /// the tty, so the no-input law holds by construction. `None` for an
     /// attempt that failed before the pty was allocated (`SpawnFailed`
     /// corpse — there is nothing to resize). NOT `RefCell` — `!Sync` in a
     /// multithreaded daemon. Never held across `.await`.
@@ -315,7 +316,7 @@ pub struct ProcessHandle {
     pub watcher: JoinHandle<()>,
     /// Strong refs to DIRECT dependencies — the forest's keep-alive: while
     /// any pinned dependent holds these, the dep stays alive even unpinned
-    /// (§8 unpin latch). Mutex because the preset swap rewires a LIVE
+    /// (the unpin latch). Mutex because the preset swap rewires a LIVE
     /// handle's edges (a plain `Vec` is unassignable through the shared
     /// `Arc`); brief sync holds only — populated at construction, replaced
     /// only by a swap, drained by `Drop`.
@@ -329,7 +330,7 @@ impl Drop for ProcessHandle {
         // The dead-check and the `Dying` claim are ONE atomic step under the
         // watch's internal lock: other writers (the watcher's `SelfExited`)
         // block for the duration and readers see either the old state or
-        // `Dying` — nothing slips between check and claim (§6).
+        // `Dying` — nothing slips between check and claim.
         let mut was_dead = false;
         self.state.send_modify(|state| {
             was_dead = matches!(*state, State::Crashed(_));
@@ -377,7 +378,7 @@ mod tests {
     use tokio::sync::watch;
 
     /// A real PTY master for the `master` field — a cheap, real effect (no
-    /// seams); the full PTY dance is phase 9's integration territory.
+    /// seams); the full PTY dance is integration territory.
     fn test_master() -> Box<dyn MasterPty + Send> {
         portable_pty::native_pty_system()
             .openpty(PtySize {
@@ -412,7 +413,7 @@ mod tests {
             master: Mutex::new(Some(test_master())),
             kill_tx,
             // A completed thread is a valid JoinHandle; the REAL watcher
-            // thread is supervisor machinery (phase 9 tests it there).
+            // thread is supervisor machinery (tested there).
             watcher: thread::spawn(|| {}),
             deps: Mutex::new(deps),
             state_lock: Mutex::new(()),
@@ -438,7 +439,7 @@ mod tests {
         }
     }
 
-    /// Default test geometry — 24×80×1000, the §5 defaults.
+    /// Default test geometry — 24×80×1000, the daemon defaults.
     fn test_geometry() -> (std::num::NonZeroU16, std::num::NonZeroU16, usize) {
         (
             std::num::NonZeroU16::new(24).unwrap(),
@@ -475,7 +476,7 @@ mod tests {
         );
 
         // The fanout channel is open from birth: subscribe before the first
-        // spawn ever happens (§6 — subscribers may exist pre-spawn).
+        // spawn ever happens (subscribers may exist pre-spawn).
         let mut rx = metadata.output_tx.subscribe();
         metadata
             .output_tx
@@ -536,7 +537,8 @@ mod tests {
 
     #[test]
     fn deps_leave_with_the_watcher_event_not_before() {
-        // A pinned dependent keeps its dep alive via the deps vec (§8 latch):
+        // A pinned dependent keeps its dep alive via the deps vec (the
+        // unpin latch):
         // the dep Arc must travel INSIDE the event, proving the take happens
         // after the claim and the dep is not dropped alongside the parent.
         let (_, dep_kill_rx, dep_state_rx) = test_handle("postgres", State::Alive, Vec::new());
@@ -578,7 +580,7 @@ mod tests {
             DeathReason::Crashed(CrashReason::Exited(None)).body(2),
             "crashed #2 (killed by signal)"
         );
-        // The kill-owned ending is one token for the whole §8 unpin
+        // The kill-owned ending is one token for the whole unpin
         // family — the last holder's drop and the prune cascade's
         // released deps arrive as the same `Kill` event.
         assert_eq!(DeathReason::Unpin.body(1), "stopped #1 (unpin)");
@@ -593,9 +595,9 @@ mod tests {
 
     #[test]
     fn the_death_record_round_trips_the_wire() {
-        // 22.3's wire fact: the record travels as structured JSON — the
-        // clients rebuild the text client-side (§6: facts over the
-        // wire, words are the client's business). Both reason shapes.
+        // The wire fact: the record travels as structured JSON — the
+        // clients rebuild the text client-side (the wire law: facts over
+        // the wire, words are the client's business). Both reason shapes.
         let crashed = LastDeath {
             attempt: 2,
             reason: DeathReason::Crashed(CrashReason::Exited(Some(1))),
@@ -611,9 +613,9 @@ mod tests {
         }
     }
 
-    /// 22.5's split ownership: the resize is the METADATA's — its own
+    /// The split ownership: the resize is the METADATA's — its own
     /// parser takes the new grid and its own voice speaks the boundary
-    /// (the §4 dim grammar, `resized to R×C` in the boot line's
+    /// (the dim grammar, `resized to R×C` in the boot line's
     /// rows×cols order), through BOTH mouths at once: the screen (the
     /// dump's source) and the fan-out (the subscribers' feed).
     #[test]
@@ -646,7 +648,7 @@ mod tests {
         );
         assert!(
             screen.contains("necroproc"),
-            "the boundary wears the §4 grammar's mouth: {screen:?}"
+            "the boundary wears the grammar's mouth: {screen:?}"
         );
         let fed = fanout.try_recv().expect("the fan-out heard the boundary");
         assert!(

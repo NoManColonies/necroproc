@@ -1,4 +1,4 @@
-//! The committed schema copy (§15 phase 2: a `.schema.json` in-repo for YAML
+//! The committed schema copy (a `.schema.json` in-repo for YAML
 //! LSP mapping) must never drift from the DTOs — this test regenerates the
 //! schema in memory and compares byte-for-byte.
 

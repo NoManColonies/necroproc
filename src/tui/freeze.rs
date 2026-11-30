@@ -1,14 +1,15 @@
-//! The freeze (§13's copy mode, phase 17): the window's hardcopy. You cannot
+//! The freeze — the window's hardcopy. You cannot
 //! select text on the alternate screen, so `z` leaves it — raw mode
 //! off, the main screen back, the mouse handed to the terminal — and
 //! prints THIS page: the chosen process's pane exactly as the pane
 //! renders it ([`super::term::window_start`]'s anchor law), framed by
-//! a separator and closed with the re-entry hint. §13's top/bottom
+//! a separator and closed with the re-entry hint. The pane's top/bottom
 //! borders keep the pane free of side junk, so every line here is the
 //! child's output, selection-ready.
 //!
 //! The page is ANSI-styled — the child's colors ARE necroproc's colors
-//! (the §13.4 passthrough rule the CLI and the pane already speak) —
+//! (the styled-chrome passthrough rule the CLI and the pane already
+//! speak) —
 //! while the copied text stays clean: escape sequences live in the
 //! stream, the terminal's clipboard takes the plain characters. The
 //! writer mirrors vt100's own basic capture semantics (SGR diffs
@@ -63,7 +64,7 @@ pub(super) fn page(
     out.push_str("\x1b[2J\x1b[H");
 
     // The separator: the process's name, the last spawn attempt's
-    // instant (the §4 separator's ISO-8601 UTC, computed from the
+    // instant (the separator's ISO-8601 UTC, computed from the
     // snapshot's uptime — the daemon's only spawn-time fact, so a
     // process with no live attempt carries no stamp), and the
     // scrollback seat (`offset/capacity` — `0` names the live tail).

@@ -1,8 +1,8 @@
-//! The connect story's failures (§12): the ONE sequence every surface
+//! The connect story's failures: the ONE sequence every surface
 //! rides — config discovery (where the daemon listens) and the transport
 //! ritual (probe, retry/backoff, auto-summon). Neither display nor
 //! wording lives here: the verbs map it onto [`cli::Error`], the TUI
-//! onto [`tui::Error`] (§14 — per-area enums keep their own voices), so
+//! onto [`tui::Error`] (per-area enums keep their own voices), so
 //! each `From` impl lives beside the surface's enum and the call sites
 //! stay a bare `?`.
 

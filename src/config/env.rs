@@ -1,8 +1,8 @@
-//! Process env resolution (§10): env_file parsing + the pure layer merge.
+//! Process env resolution: env_file parsing + the pure layer merge.
 //! The env_files themselves are re-read fresh at EVERY spawn attempt (the
-//! phase 9 spawn path reads them, then calls [`resolve_env`]); this module
+//! spawn path reads them, then calls [`resolve_env`]); this module
 //! keeps the parsing and merging split as pure functions — unit-testable
-//! without disk or process env (§14 conventions).
+//! without disk or process env.
 
 use std::collections::BTreeMap;
 use std::io::Cursor;
@@ -24,7 +24,7 @@ pub struct ParsedEnvLayers {
 
 /// Parse KEY=VALUE lines: `#` comments, blank lines, quotes, and `export`
 /// prefixes all follow dotenvy semantics — the same parser the daemon's
-/// `--env-file` seed uses (phase 7), so both file kinds behave identically.
+/// `--env-file` seed uses, so both file kinds behave identically.
 /// Pure: reads the given text only, no disk, no process env.
 pub fn parse_env_file(text: &str) -> Result<BTreeMap<String, String>, dotenvy::Error> {
     let mut map = BTreeMap::new();
@@ -37,13 +37,13 @@ pub fn parse_env_file(text: &str) -> Result<BTreeMap<String, String>, dotenvy::E
 
 /// Read + parse one env_file from disk. The spawn path's per-attempt step —
 /// a file that vanished or broke after daemon start fails HERE, surfacing as
-/// `Crashed(SpawnFailed)` (§10 / §8).
+/// `Crashed(SpawnFailed)`.
 pub fn read_env_file(path: &Path) -> Result<BTreeMap<String, String>, dotenvy::Error> {
     let text = std::fs::read_to_string(path).map_err(dotenvy::Error::Io)?;
     parse_env_file(&text)
 }
 
-/// Merge the env layers per-key, lowest → highest precedence (§10):
+/// Merge the env layers per-key, lowest → highest precedence:
 ///
 /// 1. the daemon's inherited environment (base layer)
 /// 2. process `env_file`

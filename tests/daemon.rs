@@ -1,17 +1,19 @@
-//! Black-box suite (§14 conventions): the real daemon binary against a
+//! Black-box suite (docs/development.md's conventions): the real daemon
+//! binary against a
 //! scrubbed env (`env_clear` + minimal PATH/HOME/TMPDIR), probed with raw
-//! HTTP over its Unix socket. Phase 7 pinned the barebone boot + the
-//! `NECROPROC_*` env layering; phase 8 the read surface; phase 9 the
-//! supervisor under the temporary dev trigger; phase 10 runs the REAL
+//! HTTP over its Unix socket. The suites walk up the whole surface: the
+//! barebone boot + the
+//! `NECROPROC_*` env layering; the read surface; the
+//! supervisor under the temporary dev trigger; the REAL
 //! verb surface: `POST /pin` walks the dependency closure (gated topo
 //! spawn), unpin latches and cascades, preset swaps respawn the root and
 //! prune abandoned deps, restart revives, a killed dep heralds
 //! `LostDependency` — all through the wire, with poltergeist children on
-//! real PTYs and the §1 no-input guarantee re-proved. Phase 11 brings the
+//! real PTYs and the no-input guarantee re-proved. Then the
 //! REAL client (`rpc::Client`): JSON round-trips + `ApiError` mapping,
 //! the lifecycle SSE stream parsed into wire events, the connect
 //! ritual's retry window, and auto-summon raising a daemon from nothing
-//! (cleaned up via the pid file it publishes). Phase 12.1 drives the
+//! (cleaned up via the pid file it publishes). The CLI suite drives the
 //! REAL CLI verbs (`status`/`tail`/`dump`/`attach`) as child processes
 //! with scrubbed HOME — the same path resolution a user hits — asserting
 //! rendered trees, streamed bytes, alt-screen discipline, and the
@@ -56,7 +58,7 @@ use common::spawn_daemon;
 use common::wait_for_socket;
 use common::write_config;
 
-/// Raw `GET /health` over the UDS — no HTTP client crate yet (phase 11
+/// Raw `GET /health` over the UDS — no HTTP client crate (
 /// brings reqwest). Returns the full response bytes.
 fn get_health(socket: &Path) -> Vec<u8> {
     let mut stream = UnixStream::connect(socket).expect("connect to the daemon socket");
@@ -388,7 +390,7 @@ fn pin_raises_a_process_and_the_lifecycle_runs_end_to_end() {
     assert_eq!(haunt["pinned"], true, "the pin is on the wire: {haunt}");
     assert_eq!(haunt["active_preset"], "default", "{haunt}");
 
-    // The output dump carries the §4 separator AND the child's stream
+    // The output dump carries the separator AND the child's stream
     // (polled — the first boo lands ~100ms after spawn).
     let dump = wait_for_dump(&socket, "haunt", "boo");
     assert!(
@@ -397,7 +399,7 @@ fn pin_raises_a_process_and_the_lifecycle_runs_end_to_end() {
     );
 
     // The SSE output stream: snapshot FIRST (separator included), then a
-    // live chunk with REAL pump bytes, in that order — the §4 no-gaps
+    // live chunk with REAL pump bytes, in that order — the no-gaps
     // rule with actual data flowing.
     let (mut stream, head, snapshot_frame) = open_sse_and_read_frame(&socket, "/sse/output/haunt");
     assert!(head.contains("text/event-stream"), "{head}");
@@ -444,7 +446,7 @@ fn pin_raises_a_process_and_the_lifecycle_runs_end_to_end() {
         "the pin survives the crash — the corpse is kept: {haunt}"
     );
 
-    // 21.1: the death poll speaks the ending on the wire — the banner
+    // The death poll speaks the ending on the wire — the banner
     // lands BELOW the attempt's last `boo` byte in the same continuous
     // dump (the pump drains before the banner feeds).
     let dump = wait_for_dump(&socket, "haunt", "crashed #1 (exited (code 0))");
@@ -464,7 +466,7 @@ fn pin_raises_a_process_and_the_lifecycle_runs_end_to_end() {
     assert_eq!(summary(&processes(&socket), "haunt")["pinned"], false);
 }
 
-/// §1, end to end: the child's stdin is the pty slave and the daemon
+/// The no-input guarantee, end to end: the child's stdin is the pty slave and the daemon
 /// never takes the master writer (taking-and-dropping one would inject
 /// `\n` + EOT — portable-pty's `UnixMasterWriter::drop`). A
 /// `--read-stdin` child must BLOCK, never EOF: instant EOF would mean a
@@ -515,7 +517,7 @@ fn a_child_reading_stdin_blocks_with_no_writer_ever_taken() {
 }
 
 /// A name that is not in the grimoire is a 404 — the daemon keeps
-/// serving, nothing was raised (the phase-9 dev trigger's logged-refusal
+/// serving, nothing was raised (the dev trigger's logged-refusal
 /// behavior, now a proper status code).
 #[test]
 fn the_pin_refuses_an_unknown_process_and_the_daemon_still_serves() {
@@ -695,7 +697,7 @@ fn pin_walks_the_dependency_closure_gated() {
     wait_for_dump(&socket, "api", "server-up");
 }
 
-/// The §8 unpin latch, black-box: unpinning a depended-on process keeps
+/// The unpin latch, black-box: unpinning a depended-on process keeps
 /// it Alive (the dependent's deps vec holds it); unpinning the dependent
 /// cascades both.
 #[test]
@@ -742,7 +744,7 @@ fn the_unpin_latch_and_cascade_over_the_wire() {
     let dump = wait_for_dump(&socket, "api", "received SIGTERM (15)");
     assert!(dump.contains("server-up"), "its own stream: {dump}");
 
-    // 21.1: every kill-owned ending speaks — api's own unpin AND
+    // Every kill-owned ending speaks — api's own unpin AND
     // postgres's prune (the released dep arrives as the same `Kill`
     // event, one token for the family), each banner below its attempt's
     // own stream.
@@ -758,7 +760,7 @@ fn the_unpin_latch_and_cascade_over_the_wire() {
     }
 }
 
-/// The §6 preset-swap recipe, black-box: `pin api --preset debug` on a
+/// The preset-swap recipe, black-box: `pin api --preset debug` on a
 /// live production root retires the old attempt on the SAME handle,
 /// swaps postgres for redis, and marks the screen `preset-swap`.
 #[test]
@@ -808,13 +810,13 @@ fn a_preset_swap_respawns_the_root_and_prunes_the_abandoned_dep() {
         "the new attempt's stream: {dump}"
     );
     assert!(dump.contains("server-up"), "history persists: {dump}");
-    // 21.1's retire ruling: the swap's retire writes NO death banner —
+    // The retire ruling: the swap's retire writes NO death banner —
     // the fresh attempt's raise banner is the boundary.
     assert!(
         !dump.contains("stopped #") && !dump.contains("crashed #"),
         "the retire adds no death line: {dump:?}"
     );
-    // 21.1: the abandoned dep's prune speaks — the same §8 unpin family
+    // The abandoned dep's prune speaks — the same unpin family
     // (the released dep arrives as the same `Kill` event), the banner
     // below the dep's own stream. Redis is RAISED by the swap (a plain
     // raise banner), postgres is the one taken down.
@@ -883,7 +885,7 @@ fn restart_revives_a_crashed_child_on_the_wire() {
         "the new attempt streams: {dump}"
     );
     assert!(dump.contains("spawn #1"), "history persists: {dump}");
-    // 21.1: the crash spoke first — the death banner sits between the
+    // The crash spoke first — the death banner sits between the
     // first attempt's history and the revive banner.
     match (
         dump.find("spawn #1"),
@@ -898,7 +900,7 @@ fn restart_revives_a_crashed_child_on_the_wire() {
     }
 }
 
-/// `POST /processes/restart-crashed` (22.2): ONE sweep claims every
+/// `POST /processes/restart-crashed`: ONE sweep claims every
 /// crashed corpse and kicks each rite as its own walk. The receipt
 /// names the corpses ALONE — the alive child keeps its pid, the idle
 /// process is never claimed — the walks land (fresh pids, restarts
@@ -967,7 +969,7 @@ fn restart_crashed_walks_every_corpse_and_refuses_a_settled_world() {
     for name in ["doomed-a", "doomed-b"] {
         let row = summary(&snapshot, name);
         assert_eq!(row["restarts"], 1, "the walk's fresh attempt: {row}");
-        // 22.3: the death record rides the wire — the ORIGINAL death
+        // The death record rides the wire — the ORIGINAL death
         // (attempt 1, the clean exit poltergeist performs), still on
         // the books after the walk made them alive again. History,
         // not a reset.
@@ -1029,7 +1031,7 @@ fn restart_crashed_walks_every_corpse_and_refuses_a_settled_world() {
     std::fs::remove_dir_all(&dir).expect("clean the temp dir");
 }
 
-/// 22.3, the death record over the wire: the kill family's ending is
+/// The death record over the wire: the kill family's ending is
 /// the banner's twin fact. Pin a sleeper (no death on the books),
 /// unpin it — the kill owns the ending, the banner speaks
 /// `stopped #1 (unpin)`, and the snapshot carries the structured
@@ -1100,7 +1102,7 @@ fn the_unpins_ending_lands_on_the_wire_as_the_death_record() {
     std::fs::remove_dir_all(&dir).expect("clean the temp dir");
 }
 
-/// §8's failure semantics over the wire: a killed dep marks its ALIVE
+/// Failure semantics over the wire: a killed dep marks its ALIVE
 /// direct dependent `Crashed(LostDependency)` — and restarting the
 /// dependent over a still-dead dep refuses and stays
 /// `Crashed(RestartFailed)`.
@@ -1131,8 +1133,8 @@ fn a_killed_dependency_heralds_lost_dependency_and_gates_the_restart() {
         p["state"].is_object() && p["state"]["crashed"] == "lost_dependency"
     });
 
-    // 21.1: the daemon speaks postgres's ending; api is only MARKED by
-    // the herald (§8 — dependents keep running), so its screen carries
+    // The daemon speaks postgres's ending; api is only MARKED by
+    // the herald (dependents keep running), so its screen carries
     // no death banner at all. The state speaks that story; the screen
     // is the child's alone.
     wait_for_dump(&socket, "postgres", "crashed #1 (killed by signal)");
@@ -1151,7 +1153,7 @@ fn a_killed_dependency_heralds_lost_dependency_and_gates_the_restart() {
     });
 }
 
-/// The frozen status convention (§11): 404 unknown names, 409 refused
+/// The frozen status convention: 404 unknown names, 409 refused
 /// rites — and refusals never disturb the daemon.
 #[test]
 fn the_write_endpoints_refuse_with_the_frozen_statuses() {
@@ -1202,7 +1204,7 @@ fn the_write_endpoints_refuse_with_the_frozen_statuses() {
     assert!(head.starts_with("HTTP/1.1 200"), "{head}");
 }
 
-// === Phase 11: the rpc client — JSON round-trips, SSE parsing, the
+// === The rpc client — JSON round-trips, SSE parsing, the
 // === connect ritual (retry/backoff), and auto-summon.
 
 /// Drive the async rpc client from the sync harness bodies: a private
@@ -1270,7 +1272,7 @@ fn the_rpc_client_parses_the_lifecycle_stream_into_wire_events() {
         // Subscribe FIRST, then pin: the events that the ritual emits
         // must flow through the client's parser, decoded into the wire
         // enum (no exact-order assertions — the lifecycle stream is a
-        // latest-value notification channel, §11; clients resync via
+        // latest-value notification channel; clients resync via
         // GET /processes).
         let mut stream = client.sse("/sse/events").await.expect("subscribe");
         let reply: Value = client
@@ -1380,7 +1382,7 @@ fn the_connect_ritual_summons_the_daemon_and_the_pid_file_tells_the_tale() {
     let config = write_config(&dir, &socket);
 
     // NOTE: the summoned daemon inherits THIS process's env (re-exec
-    // semantics, §12), so its pid file lands in the real `~/.necroproc`
+    // semantics), so its pid file lands in the real `~/.necroproc`
     // and its log appends to the real `daemon.log`. If a personal daemon
     // is running, its pid file is transiently clobbered — dev-machine
     // hygiene, not a wire contract.
@@ -1398,7 +1400,7 @@ fn the_connect_ritual_summons_the_daemon_and_the_pid_file_tells_the_tale() {
     ))
     .expect("the summoned daemon answered");
 
-    // The pid file is the operator's handle (§3) — published BEFORE the
+    // The pid file is the operator's handle — published BEFORE the
     // first /health answers (bind → pid → serve).
     let pid_path = necroproc::util::paths::pid_path();
     let pid: u32 = std::fs::read_to_string(&pid_path)
@@ -1438,7 +1440,7 @@ fn the_connect_ritual_summons_the_daemon_and_the_pid_file_tells_the_tale() {
     assert!(!socket.exists(), "the socket was unlinked on exit");
 }
 
-// === Phase 12.1: the read-only CLI verbs — the REAL binary as a child
+// === The read-only CLI verbs — the REAL binary as a child
 // === process (scrubbed HOME, own group), against the REAL daemon.
 
 /// A CLI child: scrubbed env (same skeleton as [`spawn_daemon`] — the
@@ -1560,7 +1562,7 @@ fn status_renders_the_forest_tree() {
     let dir = std::env::temp_dir().join(format!("necroproc-e2e-cli-status-{}", std::process::id()));
     std::fs::create_dir_all(&dir).expect("create the temp dir");
     // The CLI never reads the config: it probes the home-anchored
-    // default socket, so the daemon must bind exactly there (§3).
+    // default socket, so the daemon must bind exactly there.
     let socket = dir.join(".necroproc").join("daemon.sock");
     std::fs::create_dir_all(socket.parent().expect("parent exists")).expect("create runtime dir");
     let config = write_forest_config(&dir, &socket);
@@ -1580,7 +1582,7 @@ fn status_renders_the_forest_tree() {
     let output = run_cli(&dir, &["status", "--nerd-font"]);
     assert!(output.status.success(), "{:?}", output.status);
     let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
-    // The one-line header carries the health digest (13.1): api and
+    // The one-line header carries the health digest: api and
     // postgres alive, redis idle.
     assert!(
         stdout.contains("3 processes — 2 healthy · 1 not running"),
@@ -1609,7 +1611,7 @@ fn status_renders_the_forest_tree() {
     assert!(!stdout.contains("debug"), "{stdout}");
 }
 
-/// The pin-less half of 13.1: strays are full roots — a pin-less forest
+/// The pin-less half of the digest: strays are full roots — a pin-less forest
 /// still renders as a tree, with the would-be closure nested beneath
 /// each stray and the digest in the header.
 #[test]
@@ -1617,7 +1619,7 @@ fn status_expands_a_pin_less_forest() {
     let dir = std::env::temp_dir().join(format!("necroproc-e2e-cli-strays-{}", std::process::id()));
     std::fs::create_dir_all(&dir).expect("create the temp dir");
     // The CLI never reads the config: it probes the home-anchored
-    // default socket, so the daemon must bind exactly there (§3).
+    // default socket, so the daemon must bind exactly there.
     let socket = dir.join(".necroproc").join("daemon.sock");
     std::fs::create_dir_all(socket.parent().expect("parent exists")).expect("create runtime dir");
     // api FIRST in config order, so its dep nests beneath it as a real
@@ -1655,7 +1657,7 @@ fn status_expands_a_pin_less_forest() {
     assert_eq!(stdout.matches("postgres").count(), 1, "{stdout}");
 }
 
-/// The glyph theme layers, black-box (13.3): config's `ui.glyphs`, the
+/// The glyph theme layers, black-box: config's `ui.glyphs`, the
 /// `NECROPROC_GLYPHS` env var, and the `--nerd-font` flag stack per the
 /// crate's chain — flag > env > YAML > ascii, the same law as the
 /// socket.
@@ -1666,7 +1668,7 @@ fn glyphs_layer_flag_over_env_over_config() {
     let socket = dir.join(".necroproc").join("daemon.sock");
     std::fs::create_dir_all(socket.parent().expect("parent exists")).expect("create runtime dir");
     // A pin-less stray pair with the CONFIG layer set to nerd-font. The
-    // file sits in the XDG slot under the CLI's HOME — the §10 search
+    // file sits in the XDG slot under the CLI's HOME — the config search
     // must FIND it for the config layer to reach the client (the daemon
     // is pointed at the very same file explicitly).
     let poltergeist = env!("CARGO_BIN_EXE_poltergeist");
@@ -1718,7 +1720,7 @@ fn glyphs_layer_flag_over_env_over_config() {
 }
 
 /// The styled chrome follows the terminal's conventions, black-box
-/// (13.4): a piped run gets NO codes — `anstream::AutoStream` adapts
+/// Styled output: a piped run gets NO codes — `anstream::AutoStream` adapts
 /// (NO_COLOR / CLICOLOR / TERM / TTY all fold into the same decision),
 /// which is exactly what every piped grep in this file relies on —
 /// while `CLICOLOR_FORCE=1` keeps the codes, on the status tree and
@@ -1851,7 +1853,7 @@ fn tail_follows_history_and_live_bytes() {
 /// A CLI verb under a REAL pty of explicit geometry — the
 /// cursor-addressing assertions need a terminal, not a pipe: bytes are
 /// read back raw and decoded through the same vt100 parser the
-/// daemon's screens speak (§13), so assertions read RENDERED cells. A
+/// daemon's screens speak, so assertions read RENDERED cells. A
 /// pty master read can answer transiently (empty buffer, interrupt);
 /// those retry with a breath — only a true zero-byte read ends the
 /// thread.
@@ -1958,7 +1960,7 @@ fn wait_pty(captured: &Arc<Mutex<Vec<u8>>>, rows: u16, cols: u16, needles: &[&st
 /// so the cursor lands where the CONTENT says and the late line
 /// APPENDS below the history. The previous absolute CUP counted 24
 /// from the screen top — inside the printed block — so the late line
-/// REPLACED a history row (the §4 spawn separator shifts the layout by
+/// REPLACED a history row (the spawn separator shifts the layout by
 /// one: the victim was `wal flush ok 22`, garbled to `wal late
 /// line22`). Both facts are read off the rendered cells.
 #[test]
@@ -1971,7 +1973,7 @@ fn tail_history_replay_appends_live_bytes_below_the_history() {
     // Bound at the dir's root: the macOS UDS path cap (~103 bytes)
     // rules out the nested .necroproc spelling for a tag this long.
     // The follow discovers it through the cwd's ./necroproc.yaml (the
-    // pty spawn carries the cwd — §10's search order).
+    // pty spawn carries the cwd — the config search order).
     let socket = dir.join("daemon.sock");
     // 30 flushes in a burst, one breath (the window in which the
     // follow subscribes and replays), then the LATE line, then silence
@@ -2005,7 +2007,7 @@ fn tail_history_replay_appends_live_bytes_below_the_history() {
 
     // The late line appended BELOW the history — and every history
     // row the absolute CUP would have overwritten is still standing.
-    // `wal flush ok 22` is the exact victim: the §4 spawn separator
+    // `wal flush ok 22` is the exact victim: the spawn separator
     // rides the screen's first row, so the dump's 24;1H address lands
     // one row shy of where the naive count puts it — the rendered
     // cells, not arithmetic, are the judge.
@@ -2091,7 +2093,7 @@ fn status_summons_the_daemon_when_none_answers() {
     let dir = std::env::temp_dir().join(format!("necroproc-e2e-cli-summon-{}", std::process::id()));
     // The XDG fallback config is where a summoned server looks when no
     // flags and no ./necroproc.yaml exist — the CLIENT never reads it
-    // (§12); it exists purely so the raised daemon has a grimoire.
+    // it exists purely so the raised daemon has a grimoire.
     let config_dir = dir.join(".config").join("necroproc");
     std::fs::create_dir_all(&config_dir).expect("create the xdg config dir");
     // The socket the config names must be the one the client probes —
@@ -2388,7 +2390,7 @@ fn the_cli_unpin_severs_pins_and_the_closure_cascades() {
     wait_for_process(&socket, "api", |p| p["state"] == "alive");
 
     // The sever: one plain line per released pin + the finish line, and
-    // the §8 cascade takes the closure — root and solely-held dep fall.
+    // the cascade takes the closure — root and solely-held dep fall.
     let output = run_cli(&dir, &["unpin", "api"]);
     assert!(output.status.success(), "{:?}", output.status);
     let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
@@ -2448,7 +2450,7 @@ fn the_cli_restart_walks_again() {
     assert_ne!(doomed["pid"], corpse_pid, "a fresh child on the same slot");
     assert_eq!(doomed["restarts"], 1, "{doomed}");
 
-    // Refusals keep the frozen conventions (§11): an unknown name is a
+    // Refusals keep the frozen conventions: an unknown name is a
     // 404; a cataloged-but-never-started name is the 409 — both one error
     // line and exit 1.
     let output = run_cli(&dir, &["restart", "ghost"]);
@@ -2462,7 +2464,7 @@ fn the_cli_restart_walks_again() {
     assert!(stderr.contains("lonely has never been started"), "{stderr}");
 }
 
-/// The goodbye end-to-end (phase 12.2): `necroproc shutdown` releases
+/// The goodbye end-to-end: `necroproc shutdown` releases
 /// the pins, the cascade runs to its end, and the reply only arrives
 /// once nothing lingers — children dead and reaped, then the daemon's
 /// socket, pid file, and process itself gone.
@@ -2657,9 +2659,9 @@ fn the_launchers_flags_fill_the_unconfigured_ladder() {
 }
 
 /// The tty amendment's second half — the auto-exec'er chain: the
-/// client verb (`status`, auto-summoning on first use §12) runs under a
+/// client verb (`status`, auto-summoning on first use) runs under a
 /// REAL 30×100 pty with no daemon up. The summoner scans ITS OWN
-/// terminal, subtracts the window's 3-row chrome (21.5: borders +
+/// terminal, subtracts the window's 3-row chrome (borders +
 /// footer — the fixed pane retired), and execs the daemon with the
 /// flags; the daemon — whose fds are all redirected to the log — never
 /// probes a thing, and serves 27×100.
@@ -2699,7 +2701,7 @@ fn the_auto_execer_scans_its_terminal_into_the_flags() {
     let geometry: ScreenGeometry = serde_json::from_str(&body).expect("parse the geometry");
     assert_eq!(
         geometry.rows, 26,
-        "30 client rows minus the 4-row window chrome (rules, summary, footer — 22.3)"
+        "30 client rows minus the 4-row window chrome (rules, summary, footer)"
     );
     assert_eq!(geometry.cols, 100, "the client's width, as-is");
 
@@ -2784,7 +2786,7 @@ fn a_bare_daemon_ignores_its_own_terminal() {
     std::fs::remove_dir_all(&dir).expect("clean the temp dir");
 }
 
-/// 22.5, the resize seat: one raw claimant holds the seat (the granted
+/// The resize seat: one raw claimant holds the seat (the granted
 /// stream IS the holding), a second claimant is refused at once, the
 /// token echo gates `POST /resize` (409 on a forgery), the holder's
 /// geometry re-winsizes the LIVE child (poltergeist's SIGWINCH receipt
@@ -2993,7 +2995,7 @@ fn the_resize_seat_drives_the_children_and_a_new_summon_inherits() {
     std::fs::remove_dir_all(&dir).expect("clean the temp dir");
 }
 
-/// 22.5, the CLI viewport: `tail` claims the seat when alone and speaks
+/// The CLI viewport: `tail` claims the seat when alone and speaks
 /// its OWN geometry — with ZERO chrome rows (raw passthrough: the
 /// child's screen IS the window, so 30 tail rows summon a 30-row
 /// child, not the TUI's 26) — a SIGWINCH on tail's window re-speaks
@@ -3041,7 +3043,7 @@ fn tail_claims_the_seat_and_its_window_drives_the_children() {
     let dump = wait_for_dump(&socket, "monk", "winsize 30x100");
     assert!(
         dump.contains("resized to 30×100"),
-        "the resize speaks its boundary (the §4 grammar, boot-line order): {dump}"
+        "the resize speaks its boundary (the separator grammar, boot-line order): {dump}"
     );
 
     // A SIGWINCH on tail's window re-speaks while following.

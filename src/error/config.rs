@@ -1,6 +1,6 @@
-//! Config errors: YAML parse + file read, then phase 4's validation
+//! Config errors: YAML parse + file read, then the validation
 //! failures — all of them raised by the `TryFrom`-shaped DTO conversion
-//! (`config::normalize`), per §10's rule that validation is part of the
+//! (`config::normalize`), per the rule that validation is part of the
 //! conversion itself.
 
 use std::path::PathBuf;
@@ -86,7 +86,7 @@ pub enum ConfigError {
         backtrace: snafu::Backtrace,
     },
 
-    /// A dependency cycle in the default-resolution graph (§6's parse-time
+    /// A dependency cycle in the default-resolution graph (the parse-time
     /// sanity pass); the chain ends with the repeated process.
     #[snafu(display(
         "dependency cycle detected: {}",
@@ -97,7 +97,7 @@ pub enum ConfigError {
         backtrace: snafu::Backtrace,
     },
 
-    /// An env_file is missing, unreadable, or unparsable — §10 fails fast on
+    /// An env_file is missing, unreadable, or unparsable — fails fast on
     /// typos at load instead of failing every later spawn attempt.
     #[snafu(display("could not load env file {}: {source}", path.display()))]
     EnvFile {
@@ -106,8 +106,8 @@ pub enum ConfigError {
         backtrace: snafu::Backtrace,
     },
 
-    /// A `NECROPROC_*` env override could not be read or parsed (envy layer,
-    /// phase 7): a numeric field holds something non-numeric, for instance.
+    /// A `NECROPROC_*` env override could not be read or parsed (envy
+    /// layer): a numeric field holds something non-numeric, for instance.
     #[snafu(display("bad NECROPROC_* env override: {source}"))]
     EnvOverride {
         source: envy::Error,

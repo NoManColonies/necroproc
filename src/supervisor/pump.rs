@@ -1,7 +1,7 @@
-//! The pump thread (§4): one per spawn attempt, the screen's SOLE writer
+//! The pump thread: one per spawn attempt, the screen's SOLE writer
 //! for that attempt. It reads the PTY master in blocking mode and, per
 //! chunk, takes the screen lock ONCE — `process()` + `broadcast.send()`
-//! under a single hold (the phase-8 amendment) — so the SSE no-gaps
+//! under a single hold — so the SSE no-gaps
 //! subscription (lock → subscribe → snapshot → drain) can never see a chunk
 //! that is fed but not broadcast, or the reverse. Blocking I/O is
 //! deliberately confined to this thread: a bounded queue here would
@@ -40,7 +40,7 @@ pub fn start(
         .spawn(move || {
             pump(reader, meta);
             // The ticket's termination proof: the very last act of the
-            // thread (§ — bounded teardown depends on it).
+            // thread (bounded teardown depends on it).
             flag.store(true, Ordering::Release);
         })
         .expect("spawn the pump thread");
@@ -55,14 +55,14 @@ fn pump(mut reader: Box<dyn Read + Send>, meta: Arc<ProcessMetadata>) {
             Ok(n) => {
                 let chunk = &buf[..n];
                 // ONE lock acquisition per chunk: feed + broadcast together
-                // (§4 amendment). A `Lagged` subscriber is fine to drop —
-                // it resyncs from a fresh snapshot by design (§16).
+                // A `Lagged` subscriber is fine to drop —
+                // it resyncs from a fresh snapshot by design.
                 let mut screen = meta.screen.lock();
                 screen.process(chunk);
                 let _ = meta.output_tx.send(OutputChunk::from(chunk.to_vec()));
                 drop(screen);
             }
-            // EIO on the master = the pty's hangup form of EOF (§4).
+            // EIO on the master = the pty's hangup form of EOF.
             Err(err) if err.raw_os_error() == Some(libc::EIO) => break,
             Err(err) => {
                 tracing::warn!(error = %err, "pump read failed; ending the attempt feed");
@@ -217,7 +217,7 @@ mod tests {
         wait_for(|| meta.screen.lock().screen().contents().contains("second"));
         pump.join_bounded(Duration::from_secs(3));
 
-        // The broadcast carried the stream verbatim (§1: raw PTY bytes —
+        // The broadcast carried the stream verbatim (raw PTY bytes —
         // the tty's ONLCR turns each \n into \r\n). Chunk BOUNDARIES are
         // read-timing dependent (the kernel may coalesce the two lines
         // into one chunk), so assert on the concatenation.

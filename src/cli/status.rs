@@ -1,11 +1,11 @@
-//! `status` — the forest tree view (§12): the pin tree with states, from
+//! `status` — the forest tree view: the pin tree with states, from
 //! the `GET /processes` snapshot alone (clients never read the YAML). The
 //! renderer is pure — snapshot in, themed+styled text out (`glyphs` for
 //! the icons, `styles` for the roles; the plain table renders zero codes,
-//! so plain-mode output is 13.3's verbatim) — so the tree's shape laws
+//! so plain-mode output is glyph-less verbatim) — so the tree's shape laws
 //! are unit-tested here and the verb stays a fetch + print.
 //!
-//! Shape laws (§6/§8 forest semantics + 13.1's health digest):
+//! Shape laws (the forest semantics + the health digest):
 //! - the header is ONE line: the count and the health digest —
 //!   `3 processes — 2 healthy · 1 down` — over the four classes
 //!   (healthy = `Alive`; down = `Crashed`; not running = `Idle`+
@@ -40,8 +40,8 @@ use crate::wire::ProcessesSnapshot;
 /// Snapshot index for the tree walk.
 type Index<'a> = HashMap<&'a ProcessName, &'a ProcessSummary>;
 
-/// Render the snapshot as the forest tree (plain language, 13.2; glyphs
-/// from the 13.3 palette, styles from the 13.4 role table). Ends with a
+/// Render the snapshot as the forest tree (plain language; glyphs
+/// from the palette, styles from the role table). Ends with a
 /// newline; never panics on shapes validation would reject (unknown or
 /// cyclic deps degrade to `↪` references).
 pub fn render(snapshot: &ProcessesSnapshot, glyphs: &Glyphs, styles: &Styles) -> String {
@@ -62,7 +62,7 @@ pub fn render(snapshot: &ProcessesSnapshot, glyphs: &Glyphs, styles: &Styles) ->
     let index: Index<'_> = processes.iter().map(|p| (&p.name, p)).collect();
     // Pinned names are marked BEFORE any drawing: every pin lands at root
     // level exactly once, and every dep edge into a pin becomes a
-    // reference instead of a nested copy (§8 — the pin is the root).
+    // reference instead of a nested copy (the pin is the root).
     let mut drawn: HashSet<&ProcessName> = processes
         .iter()
         .filter(|p| p.pinned)
@@ -82,7 +82,7 @@ pub fn render(snapshot: &ProcessesSnapshot, glyphs: &Glyphs, styles: &Styles) ->
             styles,
         );
     }
-    // Strays are roots too (13.1): a pin-less forest still reads as a
+    // Strays are roots too: a pin-less forest still reads as a
     // tree. Each draws its would-be closure (the default-pin preset's
     // edges — the summary already carries them); the drawn set makes a
     // stray that another stray's closure reached nest there instead of
@@ -122,7 +122,7 @@ pub fn render(snapshot: &ProcessesSnapshot, glyphs: &Glyphs, styles: &Styles) ->
     out
 }
 
-/// The health digest (13.1): the four classes tallied over `State`, the
+/// The health digest: the four classes tallied over `State`, the
 /// non-zero ones joined in class order — `2 healthy · 1 down`. Counts
 /// only; the trees below name WHICH process is in each class. The count
 /// stays plain; the class word takes its class's style.
@@ -271,11 +271,11 @@ fn describe(out: &mut String, process: &ProcessSummary, glyphs: &Glyphs, styles:
     }
 }
 
-/// The state's words; a crash names its cause (§7's `CrashReason`).
-/// Shared vocabulary — the monitor's live-state strip (phase 16) speaks
+/// The state's words; a crash names its cause (`CrashReason`).
+/// Shared vocabulary — the monitor's live-state strip speaks
 /// the same words as the status tree, never its own dialect. The crash's
 /// words themselves live ON [`crate::entity::CrashReason`] (`as_text`)
-/// so the §4 death banner (21.1) speaks them too.
+/// so the death banner speaks them too.
 pub(crate) fn state_text(state: State) -> String {
     match state {
         State::Idle => String::from("idle"),
@@ -291,7 +291,7 @@ pub(crate) fn state_text(state: State) -> String {
 /// Uptime, compactly: the largest unit that fits, plus a remainder once
 /// the hours are big enough to matter (`59s`, `5m`, `3h 12m`, `2d 4h`).
 /// Duration formatting only — the calendar math stays in jiff. Shared
-/// vocabulary with the monitor's live-state strip (phase 16).
+/// vocabulary with the monitor's live-state strip.
 pub(crate) fn humanize_uptime(ms: u64) -> String {
     let secs = ms / 1000;
     if secs < 60 {
@@ -314,7 +314,7 @@ pub(crate) fn humanize_uptime(ms: u64) -> String {
 /// every minute below the day (the hour form carries a minute
 /// remainder: `3h 12m` ticks per minute, not per hour), and every hour
 /// beyond it (`2d 4h`). Shared vocabulary with the monitor's deferred
-/// beat (phase 16): the strip sleeps to this boundary instead of a
+/// beat: the strip sleeps to this boundary instead of a
 /// constant tick, because a string that cannot change needs no render.
 pub(crate) fn next_uptime_step_ms(ms: u64) -> u64 {
     if ms < 60_000 {

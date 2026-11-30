@@ -27,7 +27,7 @@ pub fn spawn_daemon(config_path: &Path, env_overrides: &[(&str, &str)]) -> Comma
         .arg("--log-format")
         .arg("compact")
         .env_clear()
-        // §14: the scrubbed env keeps a minimal skeleton — HOME for path
+        // The scrubbed env keeps a minimal skeleton — HOME for path
         // resolution, PATH/TMPDIR for any child the daemon may ever raise.
         .env("HOME", &dir)
         .env("PATH", "/usr/bin:/bin")

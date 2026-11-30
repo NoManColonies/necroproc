@@ -1,5 +1,5 @@
 //! Thin clap entry: parse, dispatch, exit. Command handlers live in their
-//! domain modules as the phases land them (§14: main stays a dispatcher;
+//! domain modules (main stays a dispatcher;
 //! clap structs move to `cli/args.rs` only if they outgrow parsing + dispatch).
 
 use std::future::Future;
@@ -17,7 +17,7 @@ use necroproc::cli::glyphs::Glyphs;
 use necroproc::cli::style::Styles;
 use necroproc::util::logging::LogFormat;
 
-// §14: `#[global_allocator]` is set per bin root, not in lib.
+// `#[global_allocator]` is set per bin root, not in lib.
 #[global_allocator]
 static GLOBAL: tikv_jemallocator::Jemalloc = tikv_jemallocator::Jemalloc;
 
@@ -144,8 +144,8 @@ enum Command {
         ring_capacity: Option<usize>,
         /// Which process the monitor pane shows. Defaults to the first
         /// configured one; a name that is not in the daemon's catalog
-        /// fails before any window opens. (Switching without restarting
-        /// arrives with the process picker, phase 18.)
+        /// fails before any window opens. (Live switching arrives with the
+        /// process picker.)
         #[arg(long, value_name = "NAME")]
         process: Option<String>,
         #[command(flatten)]
@@ -156,7 +156,7 @@ enum Command {
 /// The flags every client verb shares (daemon parity): where the
 /// daemon's config lives — its `server.socket` is where the verb looks
 /// for the daemon, and an auto-summon raises the daemon from this very
-/// file — and which glyph theme prints (13.3).
+/// file — and which glyph theme prints.
 #[derive(Debug, Args)]
 struct ClientArgs {
     /// Config file path. Search order when absent: `./necroproc.yaml`
@@ -271,7 +271,7 @@ fn main() -> ExitCode {
             default_parser_row,
             default_parser_col,
         } => {
-            // Phase 7: the daemon actually rises. The sync boot (env
+            // The daemon actually rises. The sync boot (env
             // seeding, grimoire validation, envy layering) runs first, then
             // the async serve loop owns the process until ctrl-c. The
             // parser defaults are the auto-exec'er's scanned winsize —
@@ -284,8 +284,8 @@ fn main() -> ExitCode {
             ) {
                 Ok(()) => ExitCode::SUCCESS,
                 Err(err) => {
-                    // The daemon is excluded from the glyph layers (§12/13.3
-                    // — it speaks tracing, not chrome lines), so its boot
+                    // The daemon is excluded from the glyph layers (it
+                    // speaks tracing, not chrome lines), so its boot
                     // failure is plain.
                     eprintln!("error: {err}");
                     ExitCode::FAILURE
@@ -308,15 +308,15 @@ fn main() -> ExitCode {
     }
 }
 
-/// Run one client role (§14: per-area error enums, one shared exit
+/// Run one client role (per-area error enums, one shared exit
 /// mapping): Ok is quiet success and any error is one glyph-prefixed
 /// error line on stderr and a failure code. The theme resolved ONCE in
 /// the dispatch arm rides both the role's chrome and this error line, so
 /// a run always agrees with itself. Only the runtime differs per role:
 /// the verbs are one request/response each and stay on the current-thread
-/// one; the TUI's window (phase 15) takes the multi-threaded runtime its
-/// doc always promised — the connect ritual, the event loop, and from
-/// phase 16 the live subscriptions share one worker pool.
+/// one; the TUI's window takes the multi-threaded runtime its
+/// doc always promised — the connect ritual, the event loop, and the
+/// live subscriptions share one worker pool.
 fn client_verb<E: std::fmt::Display>(
     glyphs: &'static Glyphs,
     future: impl Future<Output = Result<(), E>>,

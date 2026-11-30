@@ -1,11 +1,11 @@
 //! The lib's ONLY signal-send site: two safe wrappers over `kill(2)` —
-//! §6's group ladder and the unreaped probe. `kill(2)` itself is total:
+//! The group ladder and the unreaped probe. `kill(2)` itself is total:
 //! no pid/signal pair causes UB, so its `unsafe extern "C"` signature is
 //! a formality, not a hazard. The real hazard is POLICY — never signal a
 //! reaped pid, the OS may have recycled it onto an innocent process — and
-//! that guard lives at the call sites (§6: the watcher owns the child, so
+//! that guard lives at the call sites (the watcher owns the child, so
 //! `try_wait` on our own zombie makes the guard exact). The workspace's
-//! other unsafe FFI is poltergeist's documented `TIOCGWINSZ` ioctl (§14).
+//! other unsafe FFI is poltergeist's documented `TIOCGWINSZ` ioctl.
 #![allow(unsafe_code)]
 
 /// Send `sig` to the whole process GROUP `pgid` (pgid == pid: portable-pty

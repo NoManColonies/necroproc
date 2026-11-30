@@ -1,12 +1,12 @@
-//! The client's narrow config read (§12): discovery of the daemon's
-//! socket, and the client's own presentation preference (13.3's glyph
+//! The client's narrow config read: discovery of the daemon's
+//! socket, and the client's own presentation preference (the glyph
 //! theme) — nothing more. The plan's ownership rule ("clients never read
 //! the YAML") is about the CATALOG — names, presets, geometry stay
 //! server-owned so hot-reload remains a pure server concern — but the
 //! socket is the connection bootstrap: if only the daemon knows where it
 //! listens, a custom `server.socket` makes the daemon invisible and
 //! auto-summon raises a second daemon. So the client resolves the config
-//! FILE with the same §10 search order as the boot, reads ONLY the
+//! FILE with the same search order as the boot, reads ONLY the
 //! `server.socket` field (discovery, strict — an unparsable file fails
 //! the verb) and the `ui.glyphs` field (presentation, the client's own
 //! look), and layers each through the crate's env > YAML > default chain
@@ -39,7 +39,7 @@ pub struct ClientTarget {
     /// The socket to probe — layered exactly as the daemon binds it.
     pub socket: PathBuf,
     /// The config file the answer came from (`None` when no file exists
-    /// anywhere in the §10 search and everything is defaults). Handed to
+    /// anywhere in the config search and everything is defaults). Handed to
     /// any auto-summon so the raised daemon reads the very same file.
     pub config: Option<PathBuf>,
 }
@@ -48,7 +48,7 @@ pub struct ClientTarget {
 /// `--config` flag: when set, it IS the config (daemon parity) — the
 /// socket comes from that file alone, the found file rides every
 /// summon, and an unreadable file fails the verb exactly as
-/// `daemon --config` fails the boot. When absent, the §10 search runs
+/// `daemon --config` fails the boot. When absent, the config search runs
 /// (`./necroproc.yaml` → XDG).
 pub fn resolve_client_target(explicit: Option<&Path>) -> Result<ClientTarget, ConfigError> {
     let path = resolve_path(explicit);
@@ -122,7 +122,7 @@ fn read_socket(path: &Path) -> Result<Option<PathBuf>, ConfigError> {
     Ok(peek(path)?.server.and_then(|server| server.socket))
 }
 
-/// The `ui.glyphs` field — the presentation half (13.3). The same parse
+/// The `ui.glyphs` field — the presentation half. The same parse
 /// rules as the daemon's DTO (no value drift); the theme resolver treats
 /// a peek error as "layer absent" — cosmetic preference, never worth
 /// failing a verb over.
@@ -130,8 +130,8 @@ pub fn read_ui_glyphs(path: &Path) -> Result<Option<GlyphTheme>, ConfigError> {
     Ok(peek(path)?.ui.and_then(|ui| ui.glyphs))
 }
 
-/// The `ui.ring_capacity` field — the TUI logging window's knob (phase
-/// 14 amendment). Same parse rules, same "peek error is layer absent"
+/// The `ui.ring_capacity` field — the TUI logging window's knob. Same
+/// parse rules, same "peek error is layer absent"
 /// leniency as the glyphs field above.
 pub fn read_ui_ring_capacity(path: &Path) -> Result<Option<usize>, ConfigError> {
     Ok(peek(path)?.ui.and_then(|ui| ui.ring_capacity))

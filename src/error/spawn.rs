@@ -1,7 +1,7 @@
-//! Spawn errors: the per-attempt failure surface (§8) — every variant here
+//! Spawn errors: the per-attempt failure surface — every variant here
 //! lands as `Crashed(SpawnFailed)` on the state watch (the spawn attempt
 //! itself failed), except [`SpawnError::Gate`], which reports an action
-//! rejected by the §7 whitelist.
+//! rejected by the state whitelist.
 
 use std::path::PathBuf;
 
@@ -15,7 +15,7 @@ use crate::entity::State;
 #[snafu(visibility(pub))]
 pub enum SpawnError {
     /// A configured `env_file` was unreadable or unparseable at attempt
-    /// time — env files are re-read fresh on every attempt (§10), so a
+    /// time — env files are re-read fresh on every attempt, so a
     /// file that broke after daemon start fails HERE.
     #[snafu(display("env file {} could not be read: {source}", path.display()))]
     EnvFile {
@@ -49,7 +49,7 @@ pub enum SpawnError {
         backtrace: snafu::Backtrace,
     },
 
-    /// The §7 whitelist rejected the action: the process's state does not
+    /// The state whitelist rejected the action: the process's state does not
     /// allow spawning (e.g. it is already `Alive`, or mid-teardown in
     /// `Dying`). Not a crash — a refused claim.
     #[snafu(display("{name} cannot be spawned from the {state:?} state"))]

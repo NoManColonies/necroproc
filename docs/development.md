@@ -13,7 +13,7 @@ and the debugging idioms that the tree has already paid for.
 - Unix-only by design (PTYs, UDS, signals, TIOCGWINSZ); there is no
   portability layer to preserve.
 - Mono-crate: folders as modules, one `lib.rs`, thin `main.rs`. New
-  dependencies are phase-scoped — only what the code at hand needs.
+  dependencies are scoped to the work at hand — nothing speculative.
 - `#[global_allocator]` (jemalloc) is set in `main.rs` only — the daemon
   bin; `poltergeist` keeps the system allocator. Never in `lib`.
 

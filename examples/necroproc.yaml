@@ -1,14 +1,13 @@
-# The §10 example grimoire, aimed at OUR OWN test spirit (§14 `poltergeist`)
+# The example grimoire, aimed at OUR OWN test spirit (`poltergeist`)
 # so every process actually spawns on a dev box — no postgres/node required.
 #
 #   cargo build                               # the spirit must exist
 #   cargo run -- daemon --config examples/necroproc.yaml
 #
-# (Phase 7: the daemon boots this file — validates it, layers `NECROPROC_*`
-# env vars over `[server]`, binds the socket, answers `GET /health`.
-# Real raising starts with the supervisor, phase 9+, at which point this file
-# becomes the manual-poke target for pin cascades, Crashed, the kill ladder,
-# and env layering.)
+# (The daemon boots this file — validates it, layers `NECROPROC_*`
+# env vars over `[server]`, binds the socket, answers `GET /health`,
+# and the supervisor raises every pin you give it — the manual-poke
+# target for pin cascades, Crashed, the kill ladder, and env layering.)
 #
 # Spawn convention: portable-pty resolves a `./`-prefixed cmd against the
 # CHILD's cwd, so every process anchors `cwd: ..` (the repo root, resolved

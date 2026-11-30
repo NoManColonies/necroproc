@@ -1,6 +1,6 @@
 //! Daemon errors: the boot pipeline (env seeding, config load, server
-//! resolution), the UDS listener lifecycle (§15 phase 7), and the pid
-//! file (phase 11). The CLI's auto-summon re-exec failures live in
+//! resolution), the UDS listener lifecycle, and the pid
+//! file. The CLI's auto-summon re-exec failures live in
 //! `error::client` — they are the client's ritual, not the daemon's boot.
 
 use std::path::PathBuf;
@@ -15,7 +15,7 @@ use crate::error::config::ConfigError;
 #[snafu(visibility(pub))]
 pub enum DaemonError {
     /// Config load, validation, or the envy layer rejected the settings —
-    /// the daemon refuses to rise on a malformed grimoire (fail-fast, §10).
+    /// the daemon refuses to rise on a malformed grimoire (fail-fast).
     /// The source is boxed: `ConfigError` is the fat enum of the codebase
     /// and nesting it kept every `Result<_, DaemonError>` over clippy's
     /// large-err threshold.
@@ -62,7 +62,7 @@ pub enum DaemonError {
         backtrace: snafu::Backtrace,
     },
 
-    /// The pid file (`~/.necroproc/daemon.pid`, §3) could not be written
+    /// The pid file (`~/.necroproc/daemon.pid`) could not be written
     /// after the socket bound. Fatal: clients and operators read it to
     /// find the daemon; a daemon that cannot publish its pid is a daemon
     /// that cannot be found.

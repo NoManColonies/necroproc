@@ -1,6 +1,6 @@
-//! The post-parse spawn instruction (§7) and lifecycle states (§8) — the
-//! mapping targets config normalization produces (phase 4) and the runtime
-//! structures wrap (phase 6: `ProcessMetadata` + `ProcessHandle`). Structures
+//! The post-parse spawn instruction and lifecycle states — the
+//! mapping targets config normalization produces and the runtime
+//! structures wrap (`ProcessMetadata` + `ProcessHandle`). Structures
 //! only: no registry, no logic beyond the newtypes.
 
 use std::collections::BTreeMap;
@@ -12,7 +12,7 @@ use serde::Deserialize;
 use serde::Serialize;
 
 /// The grace window between SIGTERM and SIGKILL when a preset leaves
-/// `stop_timeout` unset. The plan leaves the default open; 5s matches the §10
+/// `stop_timeout` unset. 5s matches the config example
 /// example's explicit value. Tune here, one place.
 pub const DEFAULT_STOP_TIMEOUT: Duration = Duration::from_secs(5);
 
@@ -57,13 +57,13 @@ impl fmt::Display for PresetName {
     }
 }
 
-/// Lifecycle states (§7, v4 list): `Idle, Summoning, Rising, Alive,
+/// Lifecycle states: `Idle, Summoning, Rising, Alive,
 /// Crashed(reason), Banished, Dying`. (`Perished` dropped; `Restless` deferred
-/// with auto-restart, §17.) Born in phase 4 as the mapping target; the state
-/// `watch` that stores it arrives with the runtime structures (phase 6).
-/// serde (phase 8): unit variants serialize as snake_case strings
+/// with auto-restart.) The state
+/// `watch` that stores it arrives with the runtime structures.
+/// serde: unit variants serialize as snake_case strings
 /// (`"alive"`); `Crashed` as `{"crashed": <reason>}` — the wire `State`
-/// IS this enum, not a mirror (§14: wire sits just above entity).
+/// IS this enum, not a mirror (the wire sits just above entity).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum State {
@@ -83,7 +83,7 @@ pub enum State {
     Dying,
 }
 
-/// Why a process is `Crashed` (§8). serde mirrors `State`'s conventions.
+/// Why a process is `Crashed`. serde mirrors `State`'s conventions.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum CrashReason {
@@ -99,9 +99,9 @@ pub enum CrashReason {
 }
 
 impl CrashReason {
-    /// The crash's words — the SHARED vocabulary (§16's one-vocabulary
+    /// The crash's words — the SHARED vocabulary (the one-vocabulary
     /// law): the status tree and the monitor strip have always spoken
-    /// these, and 21.1's §4 death banner joins them, so a corpse says
+    /// these, and the death banner joins them, so a corpse says
     /// the same thing on every surface. Never a fourth dialect.
     pub fn as_text(&self) -> String {
         match self {
@@ -114,8 +114,8 @@ impl CrashReason {
     }
 }
 
-/// The RAW env layers an instruction carries (§7) — file paths stay
-/// unresolved-on-purpose so every spawn attempt re-reads them fresh (§10);
+/// The RAW env layers an instruction carries — file paths stay
+/// unresolved-on-purpose so every spawn attempt re-reads them fresh;
 /// [`crate::config::env::resolve_env`] merges them at spawn time.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct EnvLayers {
@@ -130,9 +130,9 @@ pub struct EnvLayers {
     pub preset_env: BTreeMap<String, String>,
 }
 
-/// One fully-resolved way to raise a process (§7): what the spawn path
+/// One fully-resolved way to raise a process: what the spawn path
 /// borrows per attempt. One instruction per (process, preset) — the full
-/// catalog lives on the runtime node (phase 6).
+/// catalog lives on the runtime node.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct ProcessInstruction {
     /// The process this instruction raises.
@@ -146,7 +146,7 @@ pub struct ProcessInstruction {
     /// Working directory for the spawn — absolute (resolved vs the config
     /// dir at load).
     pub cwd: Option<PathBuf>,
-    /// RAW env layers — resolved fresh at EVERY spawn (§10).
+    /// RAW env layers — resolved fresh at EVERY spawn.
     pub env: EnvLayers,
     /// Preset-specific dependency graph edges; the gate requires each of
     /// these `Alive` before the spawn attempt.

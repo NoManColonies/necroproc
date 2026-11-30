@@ -1,4 +1,4 @@
-//! Client transport (§14, phase 11): reqwest over the daemon's UDS
+//! Client transport: reqwest over the daemon's UDS
 //! (`ClientBuilder::unix_socket` — the request's host is ignored by the
 //! socket connector, so the base URL is a fixed nominal `http://necroproc`),
 //! JSON calls via the workspace's serde types, and manual SSE parsing
@@ -8,7 +8,7 @@
 //! with: probe `/health` on a doubling, jittered backoff; if a
 //! [`SummonSpec`] is configured and the first probe finds nothing, raise
 //! the daemon by re-execing the same binary's `daemon` subcommand
-//! detached (§12 — the server then owns `--config`/`--env-file`; clients
+//! detached (the server then owns `--config`/`--env-file`; clients
 //! never read the YAML themselves). Every transport failure inside the
 //! window is retried — a daemon mid-boot is indistinguishable from an
 //! absent one, and both fix themselves. A daemon that ANSWERS with an
@@ -60,7 +60,7 @@ const CONNECT_WINDOW: Duration = Duration::from_secs(10);
 const PROBE_TIMEOUT: Duration = Duration::from_secs(1);
 
 /// Cap on any single JSON call once connected. The worst blocking server
-/// call is a `POST /pin` gating a cold closure (`GATE_TIMEOUT` is 30s, §6)
+/// call is a `POST /pin` gating a cold closure (`GATE_TIMEOUT` is 30s)
 /// — the client waits past that with margin instead of guessing per-route.
 const CALL_TIMEOUT: Duration = Duration::from_secs(45);
 
@@ -148,7 +148,7 @@ impl Client {
 
     /// Open an SSE subscription: headers must arrive promptly, then the
     /// stream stays open for the daemon's lifetime (output streams are
-    /// immune to restarts, §11) until the consumer drops it. Only a
+    /// immune to restarts) until the consumer drops it. Only a
     /// non-2xx handshake drains the body (error replies are plain JSON);
     /// a success response flows straight into the parser.
     pub async fn sse(&self, route: &str) -> Result<SseStream, ClientError> {
@@ -223,7 +223,7 @@ impl Client {
 }
 
 /// The [`ClientError::Api`] for a non-2xx reply: the frozen `ApiError
-/// { error }` body (§11) carries the message; a body that does not parse
+/// { error }` body carries the message; a body that does not parse
 /// degrades to its raw text.
 fn api_error(route: &str, status: reqwest::StatusCode, body: &[u8]) -> ClientError {
     let message = serde_json::from_slice::<ApiError>(body)
@@ -256,7 +256,7 @@ impl Default for ConnectOptions {
 
 /// How to raise a fresh daemon: the binary to re-exec (the CLI passes its
 /// own `current_exe`; the E2E suite passes the built binary), plus the
-/// server-owning flags that only matter at summon time (§12).
+/// server-owning flags that only matter at summon time.
 #[derive(Clone, Debug)]
 pub struct SummonSpec {
     pub exe: PathBuf,
@@ -342,7 +342,7 @@ pub fn summon(spec: &SummonSpec) -> Result<u32, ClientError> {
 
     let mut command = std::process::Command::new(&spec.exe);
     command.arg("daemon").arg("--log-format").arg("compact");
-    // The auto-exec'er owns the winsize scan (§12): the daemon it execs
+    // The auto-exec'er owns the winsize scan: the daemon it execs
     // never jiggles fds — it takes its geometry defaults as flags, at
     // the ladder's default rung (explicit config still outranks them).
     // THIS process is the one holding the operator's terminal, so THIS

@@ -1,16 +1,16 @@
-//! Validation + normalization (§10, §15 phase 4): the DTO conversion IS the
+//! Validation + normalization: the DTO conversion IS the
 //! validation. [`normalize`] turns a parsed [`Loaded`] into a validated
 //! [`ResolvedConfig`] — one [`ProcessInstruction`] per (process, preset),
-//! preset defaults resolved (explicit or first-in-declaration-order, §6),
+//! preset defaults resolved (explicit or first-in-declaration-order),
 //! paths anchored absolute, env_files existence-checked at load (fail fast
 //! on typos).
 //!
-//! Cycle rejection (§6): the EXACT check runs over the resolved closure at
-//! pin time (phase 10, `forest.rs`); here a sanity pass runs over the
+//! Cycle rejection: the EXACT check runs over the resolved closure at
+//! pin time (`forest.rs`); here a sanity pass runs over the
 //! default-resolution graph — each process's edges are the union of its
 //! `default_pin_preset` and `default_dep_preset` `depends_on`.
 //!
-//! Structure (§14 conventions): pure helpers, values in → values out; the
+//! Structure: pure helpers, values in → values out; the
 //! only disk access is the env_file check, at the [`normalize`] edge.
 
 use std::collections::BTreeMap;
@@ -43,22 +43,22 @@ use crate::error::config::ShorthandConflictSnafu;
 use crate::error::config::UnknownDefaultPresetSnafu;
 use crate::error::config::UnknownDependencySnafu;
 
-/// The preset name the process-level launcher shorthand expands to (§6).
+/// The preset name the process-level launcher shorthand expands to.
 const IMPLICIT_PRESET: &str = "default";
 
-/// The validated, normalized grimoire: what the daemon (phase 7) registers
-/// and the supervisor serves. Raw config DTOs never cross this line (§7's
+/// The validated, normalized grimoire: what the daemon registers
+/// and the supervisor serves. Raw config DTOs never cross this line (the
 /// DTO rule: they exist for human friendliness only).
 #[derive(Debug, Serialize)]
 pub struct ResolvedConfig {
     /// Flat daemon settings, passed through — envy env-var layering and the
-    /// socket's tilde expansion happen at boot (phase 7).
+    /// socket's tilde expansion happen at boot.
     pub server: Option<Server>,
     /// One entry per declared process, keyed by name (unique — checked).
     pub processes: BTreeMap<ProcessName, ResolvedProcess>,
 }
 
-/// One process's resolved node: defaults plus the full preset catalog (§5's
+/// One process's resolved node: defaults plus the full preset catalog (
 /// `presets: HashMap` shape, ordered by name here — declaration order's only
 /// remaining effect is the first-in-list default, resolved below).
 #[derive(Debug, Serialize)]
@@ -74,7 +74,7 @@ pub struct ResolvedProcess {
 
 /// Validate + map a parsed config: unique names, preset references valid,
 /// dependency targets exist, cycle sanity over the default-resolution graph
-/// (§10). Every failure names the offending process; cycles name the chain.
+/// Every failure names the offending process; cycles name the chain.
 pub fn normalize(loaded: Loaded, home: &Path) -> Result<ResolvedConfig, ConfigError> {
     let Loaded { config, dir } = loaded;
     check_unique_names(&config.processes)?;
@@ -94,7 +94,7 @@ pub fn normalize(loaded: Loaded, home: &Path) -> Result<ResolvedConfig, ConfigEr
     })
 }
 
-/// Unique process names (§10) — identity would otherwise be ambiguous for
+/// Unique process names — identity would otherwise be ambiguous for
 /// pins, tails, and every graph edge.
 fn check_unique_names(processes: &[Process]) -> Result<(), ConfigError> {
     let mut seen = HashSet::new();
@@ -188,7 +188,7 @@ fn normalize_process(
 }
 
 /// The process's presets, with the implicit `default` synthesized from the
-/// launcher shorthand when no explicit presets are declared (§6). Always
+/// launcher shorthand when no explicit presets are declared. Always
 /// yields at least one preset.
 fn expand_presets(process: &Process) -> Vec<Preset> {
     if process.presets.is_empty() {
@@ -210,7 +210,7 @@ fn expand_presets(process: &Process) -> Vec<Preset> {
     }
 }
 
-/// Preset-default resolution (§6): an explicit reference must name a
+/// Preset-default resolution: an explicit reference must name a
 /// declared preset (the implicit `default` included); unset falls back to
 /// the first preset in declaration order.
 fn resolve_default(
@@ -275,7 +275,7 @@ fn build_instruction(
     })
 }
 
-/// §10: env_file paths resolve against the config dir at load time (stored
+/// env_file paths resolve against the config dir at load time (stored
 /// absolute) and are existence-checked then too — a typo fails the daemon
 /// start, not every later spawn attempt.
 fn resolve_env_file(
@@ -293,11 +293,11 @@ fn resolve_env_file(
     Ok(Some(absolute))
 }
 
-/// Tilde-expand, then anchor relative paths against the config dir (§10).
+/// Tilde-expand, then anchor relative paths against the config dir.
 /// Already-absolute paths pass through untouched. `.` components are
 /// dropped so an anchored `./common.env` reads `/cfg/common.env`.
 /// `pub(crate)`: the `[server]` env-layer resolution (`server_env`) anchors
-/// socket paths with the same §10 convention.
+/// socket paths with the same convention.
 pub(crate) fn resolve_path(path: &Path, config_dir: &Path, home: &Path) -> PathBuf {
     let expanded = expand_tilde(path, home);
     if expanded.is_absolute() {
@@ -321,7 +321,7 @@ pub(crate) fn expand_tilde(path: &Path, home: &Path) -> PathBuf {
     path.to_path_buf()
 }
 
-/// Every `depends_on` edge must name a declared process (§10) — across ALL
+/// Every `depends_on` edge must name a declared process — across ALL
 /// presets, since any preset can become live through a pin or dep role.
 fn check_dependencies(
     processes: &BTreeMap<ProcessName, ResolvedProcess>,
@@ -342,7 +342,7 @@ fn check_dependencies(
     Ok(())
 }
 
-/// Cycle sanity pass over the default-resolution graph (§6): DFS with
+/// Cycle sanity pass over the default-resolution graph: DFS with
 /// three-color marking; the first back-edge reports the full chain
 /// (`A → B → C → A`). Deterministic — processes iterate in name order.
 fn check_cycles(processes: &BTreeMap<ProcessName, ResolvedProcess>) -> Result<(), ConfigError> {
@@ -400,7 +400,7 @@ fn check_cycles(processes: &BTreeMap<ProcessName, ResolvedProcess>) -> Result<()
 
 /// A process's edges for the sanity graph: the union of its default pin
 /// preset's and default dep preset's `depends_on` — both roles a node can
-/// take at pin time (§6; the exact per-closure check is phase 10's).
+/// take at pin time (the exact per-closure check is the forest's).
 fn default_edges(node: &ResolvedProcess) -> impl Iterator<Item = &ProcessName> {
     let pin = &node.presets[&node.default_pin_preset];
     let dep = &node.presets[&node.default_dep_preset];
@@ -604,7 +604,7 @@ mod tests {
 
     #[test]
     fn env_layers_are_exempt_from_the_shorthand_conflict() {
-        // env/env_file apply across every preset (§7's EnvLayers).
+        // env/env_file apply across every preset (the EnvLayers).
         let config = Config {
             processes: vec![Process {
                 name: "api".to_string(),
@@ -703,7 +703,7 @@ mod tests {
 
     #[test]
     fn preset_specific_edges_participate_through_their_defaults() {
-        // §6: edges are preset-dependent. `debug` breaks the loop, but the
+        // Edges are preset-dependent. `debug` breaks the loop, but the
         // default dep preset is `production`, whose edge closes it.
         let mut a = shorthand("a", "cmd-a");
         let b = Process {
@@ -786,7 +786,7 @@ mod tests {
 
     #[test]
     fn env_files_resolve_absolute_and_are_checked_at_load() {
-        // The one IO-tolerated unit test family (§14): the env_file check is
+        // The one IO-tolerated unit test family: the env_file check is
         // real disk at the normalize edge, no seams.
         let dir = std::env::temp_dir().join(format!("necroproc-normalize-{}", std::process::id()));
         std::fs::create_dir_all(&dir).expect("create the fake config dir");
@@ -838,7 +838,7 @@ mod tests {
 
     #[test]
     fn the_whole_grimoire_normalizes_end_to_end() {
-        // The plan's §6 graph: postgres and redis shorthand, api with presets
+        // The example graph: postgres and redis shorthand, api with presets
         // and defaults — no env_files, so the pass stays pure.
         let config = Config {
             server: Some(Server {

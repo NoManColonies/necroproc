@@ -1,9 +1,10 @@
-//! The pin/dependency forest (§6): the selection phase's closure planning
+//! The pin/dependency forest (docs/architecture.md): the selection
+//! phase's closure planning
 //! and the spawn phase's gate wait. Pure planning here — the catalog goes
 //! in, a validated plan comes out (topological order + per-node
 //! instructions) — plus the async gate that holds a claimed node in
 //! `Summoning` until its direct deps all report `Alive`. The orchestration
-//! that executes a plan is the grimoire's (phase 10); this module is
+//! that executes a plan is the grimoire's; this module is
 //! mechanics only.
 
 use std::collections::HashMap;
@@ -25,7 +26,7 @@ use crate::error::forest::UnknownPresetSnafu;
 use crate::error::forest::UnknownSnafu;
 
 /// How long a spawn gate waits for its deps to reach `Alive` before the
-/// action fails (§6: "Gate timeout → start fails"). The write endpoints
+/// action fails ("gate timeout → start fails"). The write endpoints
 /// pass this; unit tests pass tighter windows.
 pub const GATE_TIMEOUT: Duration = Duration::from_secs(30);
 
@@ -35,7 +36,7 @@ const GATE_POLL: Duration = Duration::from_millis(50);
 
 /// Why a gate ended without opening. `Never` carries the blocking state —
 /// a dep that is `Crashed`/`Dying`/`Banished` cannot become `Alive`
-/// without user action (§8: no auto-recovery), so waiting out the window
+/// without user action (no auto-recovery), so waiting out the window
 /// would be theater.
 #[derive(Debug, PartialEq, Eq)]
 pub enum GateBlock {
@@ -43,11 +44,11 @@ pub enum GateBlock {
     Never { state: State },
 }
 
-/// The selection phase's result (§6, phase one): the pin's transitive
+/// The selection phase's result: the pin's transitive
 /// closure over presets, resolved BEFORE anything spawns. `order` is
 /// topological (deps before dependents — the spawn phase's execution
 /// order); `instructions` is what each node will run. The executor
-/// populates every closure selection watch from this plan up front (§6:
+/// populates every closure selection watch from this plan up front (
 /// clients see what each node will run while all are still `Idle`) and
 /// tracks which of those writes actually changed a watch for rollback.
 pub struct Plan {
@@ -142,7 +143,7 @@ impl<'a> Walk<'a> {
                 }
                 .build()
             })?;
-            // Reuse rules (§6): a materialized dep keeps its ACTIVE
+            // Reuse rules: a materialized dep keeps its ACTIVE
             // selection — exactly the edges it was raised with; an
             // unselected one resolves its default dependency preset.
             let dep_instruction = match dep_meta.selection.borrow().clone() {
@@ -162,7 +163,7 @@ impl<'a> Walk<'a> {
     }
 }
 
-/// Hold the gate until every receiver reports `Alive` (§6: the spawn
+/// Hold the gate until every receiver reports `Alive` (the spawn
 /// phase's healthcheck is the state being Alive). A dep in
 /// `Crashed`/`Dying`/`Banished` can never open the gate on its own — the
 /// wait ends NOW with [`GateBlock::Never`] instead of burning the window;

@@ -1,9 +1,10 @@
-//! The entity maps (§6): every configured process's catalog entry, the
-//! daemon-wide lifecycle event hub, the on-demand handle map, and — since
-//! phase 10 — the pin registry with the two-phase pin flow: the forest
+//! The entity maps — the grimoire (docs/architecture.md): every
+//! configured process's catalog entry, the daemon-wide lifecycle event
+//! hub, the on-demand handle map, and the pin registry with the two-phase
+//! pin flow: the forest
 //! walk plans the closure (`forest::plan_closure`), populates every
 //! selection watch, then executes the gated topological spawn (reuse /
-//! fresh raise / root preset-swap). Unpin releases the strong ref; the §6
+//! fresh raise / root preset-swap). Unpin releases the strong ref; the
 //! Drop machinery runs the prune cascade. Restart and preset swap retire
 //! the current attempt on the SAME watcher (`WatchEvent::Retire`) and
 //! adopt a fresh one — never through the banishing `Kill`.
@@ -54,7 +55,7 @@ use crate::supervisor::watcher;
 use crate::wire::LifecycleEvent;
 use crate::wire::ScreenGeometry;
 
-/// tokio broadcast capacity of the daemon-wide lifecycle stream (§16's
+/// tokio broadcast capacity of the daemon-wide lifecycle stream (the
 /// bounded-memory rule, same spirit as the per-process output capacity).
 /// A lagged subscriber misses events; the resync path is `GET /processes`.
 const EVENT_CAPACITY: usize = 1024;
@@ -68,8 +69,8 @@ pub struct Summoned {
 }
 
 /// One pin: a forest root with the preset it was pinned with and the
-/// strong `Arc<ProcessHandle>` that keeps it alive (§6 — only pins and
-/// dependents' deps vecs hold strong refs).
+/// strong `Arc<ProcessHandle>` that keeps it alive — only pins and
+/// dependents' deps vecs hold strong refs.
 pub struct PinnedRoot {
     pub name: ProcessName,
     pub preset: crate::entity::PresetName,
@@ -79,7 +80,7 @@ pub struct PinnedRoot {
 /// The daemon's entity maps. `metadata` is the catalog: EVERY configured
 /// process, present regardless of run state, `Arc`-shared with SSE handlers
 /// (and pump & watcher threads). Metadata never holds handle Arcs — no
-/// reference cycles (§6); aliveness is a weak-ref upgrade.
+/// reference cycles; aliveness is a weak-ref upgrade.
 pub struct Grimoire {
     /// Catalog keyed by name; iteration feeds `/processes` (stable
     /// client-visible ordering comes from the handler's sort).
@@ -87,7 +88,7 @@ pub struct Grimoire {
     /// Summoned entities: entries created ON DEMAND at the first spawn
     /// attempt — the handle means "has been started" (success or not,
     /// pinned or as a dependency). Weak refs only: no strong Arc ⇒ dead or
-    /// dying (§6); the pins vec (and dependents' deps vecs) hold the
+    /// dying); the pins vec (and dependents' deps vecs) hold the
     /// strong refs. `pub`: the server's in-process tests build bare
     /// grimoires.
     pub handles: RwLock<HashMap<ProcessName, Weak<ProcessHandle>>>,
@@ -99,16 +100,16 @@ pub struct Grimoire {
     /// Daemon-lifetime constant — like a process's output channel, it never
     /// resets.
     pub events: broadcast::Sender<LifecycleEvent>,
-    /// The `[server]` geometry every screen was built with (phase 16) —
+    /// The `[server]` geometry every screen was built with —
     /// `GET /screen`'s whole reply. Stored once here so the route exists
-    /// even for an empty catalog (no metadata to read it from). Since 22.5
-    /// the resize-seat holder can MOVE it — the summon-time default — so
+    /// even for an empty catalog (no metadata to read it from). The
+    /// resize-seat holder can MOVE it — the summon-time default — so
     /// it sits behind a lock (resize writes are rare, reads rarer).
     pub geometry: Mutex<ScreenGeometry>,
 }
 
 impl Grimoire {
-    /// Build the catalog from a validated config (§5: eager allocation) and
+    /// Build the catalog from a validated config (eager allocation) and
     /// open the lifecycle hub. Screens take the layered `[server]` geometry.
     pub fn from_resolved(resolved: &ResolvedConfig, server: &EffectiveServer) -> Self {
         let mut metadata = HashMap::new();
@@ -144,7 +145,7 @@ impl Grimoire {
         self.metadata.get(name).cloned()
     }
 
-    /// 22.5, the holder's window becoming the truth: re-winsize EVERY
+    /// The seat holder's window becoming the truth: re-winsize EVERY
     /// screen's parser (so any later summon inherits — summon reads the
     /// parser's live size), re-winsize every ALIVE child's PTY
     /// (TIOCSWINSZ via the master, then an explicit SIGWINCH to the
@@ -154,8 +155,8 @@ impl Grimoire {
     /// bytes at the new size must land in a parser that already fits.
     /// Returns the names whose live PTYs were resized (the receipt).
     /// Broadcasts `Resized` on the lifecycle hub — every window mirrors
-    /// its client-side parsers from the wire (§6: the daemon's fact, not
-    /// a client guess), holder or not.
+    /// its client-side parsers from the wire (the wire law: the daemon's
+    /// fact, not a client guess), holder or not.
     pub fn resize_world(&self, rows: NonZeroU16, cols: NonZeroU16) -> Vec<ProcessName> {
         // The summon-time default moves first: `GET /screen`'s reply and
         // the geometry any FUTURE grimoire read would speak.
@@ -165,10 +166,10 @@ impl Grimoire {
             geometry.cols = cols.get();
         }
 
-        // The screens: OWNED by each metadata (22.5's split) — the
+        // The screens: OWNED by each metadata — the
         // parser resizes AND the resize separator writes, per process.
         // The parser geometry is the summon default AND the
-        // replay-fidelity grid (§11); every one of them, live or not,
+        // replay-fidelity grid; every one of them, live or not,
         // takes the new grid and the boundary line (vt100 0.18 keeps
         // its scrollback through set_size; only the grid moves).
         for meta in self.metadata.values() {
@@ -205,7 +206,7 @@ impl Grimoire {
                 // ESRCH.
                 let pid = handle.pid.load(Ordering::SeqCst);
                 if pid != 0 {
-                    // The §6 wrapper: pgid == pid (spawn made the child a
+                    // The signal wrapper: pgid == pid (spawn made the child a
                     // session leader); a corpse between the state read
                     // and here makes the signal a harmless ESRCH.
                     crate::util::signal::signal_group(pid, libc::SIGWINCH);
@@ -233,10 +234,10 @@ impl Grimoire {
         self.pins.read().iter().any(|pin| &pin.name == name)
     }
 
-    /// The §6 authoritative holder query: will `dep` die when `released_by`
+    /// The authoritative holder query: will `dep` die when `released_by`
     /// lets its ref go? TRUE iff no pin holds it and no OTHER process's
     /// live deps vec holds it. This is the structural answer — the graph
-    /// the grimoire owns — never an `Arc::strong_count` read (§6: Drop is
+    /// the grimoire owns — never an `Arc::strong_count` read (Drop is
     /// the control flow, not ref-count polling; a transient upgrade from a
     /// concurrent reader would also pollute a count-based verdict).
     ///
@@ -270,14 +271,14 @@ impl Grimoire {
         })
     }
 
-    /// The live instantiation of a process, if one exists — the §6 weak-ref
+    /// The live instantiation of a process, if one exists — the weak-ref
     /// upgrade. `None` ⇒ `Idle`/`Banished`: metadata-only, no threads.
     pub fn handle(&self, name: &ProcessName) -> Option<Arc<ProcessHandle>> {
         let weak = self.handles.read().get(name).cloned()?;
         weak.upgrade()
     }
 
-    /// Raise ONE process with the given instruction — the §7 lifecycle:
+    /// Raise ONE process with the given instruction — the lifecycle:
     /// whitelist claim (`Idle`/`Banished` only, atomically — concurrent
     /// summons see the other's `Summoning` and are refused), selection
     /// populated strictly before spawning, `Rising` while the attempt
@@ -300,7 +301,7 @@ impl Grimoire {
             .ok_or_else(|| SpawnUnknownSnafu { name: name.clone() }.build())?;
         claim_spawn(&meta, name)?;
 
-        // Selection strictly before any spawning begins (§6): clients can
+        // Selection strictly before any spawning begins: clients can
         // already see what this node WILL run. The selection relay makes
         // it an SSE event.
         meta.selection.send_replace(Some(instruction.clone()));
@@ -317,7 +318,7 @@ impl Grimoire {
         Ok(Summoned { handle, outcome })
     }
 
-    /// The §6 weak-map entry for a freshly raised handle: prune stale
+    /// The weak-map entry for a freshly raised handle: prune stale
     /// (banished-husk) entries and insert. Called by [`Self::materialize`]
     /// with nothing else holding the new handle yet.
     fn record_handle(&self, name: &ProcessName, handle: &Arc<ProcessHandle>) {
@@ -326,7 +327,7 @@ impl Grimoire {
         handles.insert(name.clone(), Arc::downgrade(handle));
     }
 
-    /// Create the on-demand entity (§6): the handle + its ONE watcher
+    /// Create the on-demand entity: the handle + its ONE watcher
     /// thread, entered into the weak map. `deps` are wired at construction
     /// (the gate just proved they are alive) — a plain assignment later is
     /// impossible through the shared `Arc`, so construction is the only
@@ -366,7 +367,7 @@ impl Grimoire {
         handle
     }
 
-    /// Wire the strong dep refs for one raised node (§6: the forest's
+    /// Wire the strong dep refs for one raised node (the forest's
     /// keep-alive). Only ever called after the node's gate opened — every
     /// dep is `Alive` and instantiated, so the upgrades cannot fail; a
     /// breach is a walk bug and panics loudly rather than silently
@@ -387,7 +388,7 @@ impl Grimoire {
             .collect()
     }
 
-    /// One GATED raise — the spawn phase's fresh-node step (§6). Claims
+    /// One GATED raise — the spawn walk's fresh-node step. Claims
     /// `Summoning` first (waiting nodes are visible), then holds the gate
     /// until every direct dep reports `Alive`; on gate failure the claim
     /// reverts to the prior state and nothing was spawned. On success the
@@ -460,8 +461,8 @@ impl Grimoire {
         Ok(handle)
     }
 
-    /// THE preset-selection verb (§11): pin `name` and auto-start its
-    /// transitive closure. Two phases per §6 — the forest plans the whole
+    /// THE preset-selection verb: pin `name` and auto-start its
+    /// transitive closure. Two phases — the forest plans the whole
     /// closure first (validation errors fire before anything spawns), every
     /// selection watch is populated while all nodes are still `Idle`, then
     /// the gated topological spawn runs: already-`Alive` nodes are reused
@@ -508,7 +509,7 @@ impl Grimoire {
             return Ok(resolved);
         }
 
-        // Phase ONE — selection (§6): the full closure, validated (missing
+        // Phase ONE — selection: the full closure, validated (missing
         // deps, cycles with the chain) before anything spawns.
         let plan = forest::plan_closure(&self.metadata, name, Some(&resolved))?;
 
@@ -575,7 +576,7 @@ impl Grimoire {
                         let state = *node_meta.state.borrow();
                         match state {
                             State::Alive if is_root && active.as_ref() != Some(&resolved) => {
-                                // Preset swap on a live root (§6 recipe).
+                                // Preset swap on a live root.
                                 self.swap_root(&handle, &node_meta, name, &instruction)
                                     .await?;
                                 root_handle = Some(handle);
@@ -597,7 +598,7 @@ impl Grimoire {
                             }
                             _ => {
                                 // Crashed (restart it first) or transient
-                                // (busy) — the §7 whitelist refuses.
+                                // (busy) — the state whitelist refuses.
                                 return ForestGateSnafu {
                                     name: node.clone(),
                                     state,
@@ -663,7 +664,7 @@ impl Grimoire {
         }
     }
 
-    /// Release a pin (§8): the process stops ONLY when nothing else holds
+    /// Release a pin: the process stops ONLY when nothing else holds
     /// it — pinned dependents' deps vecs keep it alive (Alive-but-unpinned
     /// is valid); the last release fires Drop → kill → prune cascade of
     /// auto-raised closure members.
@@ -685,7 +686,7 @@ impl Grimoire {
         Ok(())
     }
 
-    /// The corrective rite (§8): revive a `Crashed` process or bounce an
+    /// The corrective rite: revive a `Crashed` process or bounce an
     /// `Alive` one, IN PLACE (same handle, same Arc slot; dependents
     /// unaffected). Re-gates on the current selection's deps; a gate
     /// failure leaves a `Crashed` corpse as `Crashed(RestartFailed)` and
@@ -730,7 +731,7 @@ impl Grimoire {
             _ => RaiseReason::ManualRestart,
         };
 
-        // Re-gate on the CURRENT selection's deps (§8). A corpse revive
+        // Re-gate on the CURRENT selection's deps. A corpse revive
         // needs its deps back up; an Alive bounce passes instantly (a live
         // process's deps are Alive by the lost-dependency invariant).
         let mut receivers = Vec::new();
@@ -767,12 +768,12 @@ impl Grimoire {
         .await
     }
 
-    /// The batch rite (22.2): claim EVERY `Crashed` process in one
+    /// The batch rite: claim EVERY `Crashed` process in one
     /// sweep and kick each rite as its own background walk. `Alive`,
     /// `Idle` and `Banished` are untouched; the in-flight states skip
     /// themselves (the claim's atomic step matches corpses only — a
     /// rival rite's `Summoning` is invisible to it). The walks are
-    /// detached: each speaks its own §21.1 banners and lifecycle
+    /// detached: each speaks its own death banners and lifecycle
     /// events, and a walk that loses its gate leaves the corpse
     /// `Crashed(RestartFailed)` — exactly what the single rite leaves,
     /// still revivable. Returns the claimed names in catalog order
@@ -827,7 +828,7 @@ impl Grimoire {
         }
     }
 
-    /// The §6 preset-swap recipe on a live-or-corpse root: kill the child
+    /// The preset-swap recipe on a live-or-corpse root: kill the child
     /// bypassing the Arc lock (the [`WatchEvent::Retire`] — dependents'
     /// refs and handle identity untouched), then respawn with the new
     /// instruction and `preset-swap` as the separator reason.
@@ -883,8 +884,8 @@ impl Grimoire {
     }
 
     /// Spawn the per-process tasks that relay watch changes into the
-    /// lifecycle hub — BOTH watches (state + selection, §6: selection
-    /// changes fan out as SSE events). The state relay also carries §8's
+    /// lifecycle hub — BOTH watches (state + selection; selection
+    /// changes fan out as SSE events). The state relay also carries the
     /// lost-dependency verdict: when a process crashes (for any reason
     /// other than an already-lost dependency), every ALIVE direct
     /// dependent lands `Crashed(LostDependency)`; transitive dependents
@@ -937,7 +938,7 @@ impl Grimoire {
         }
     }
 
-    /// §8: mark every ALIVE direct dependent (per the ACTIVE selections'
+    /// Mark every ALIVE direct dependent (per the ACTIVE selections'
     /// edges) of a just-crashed process as `Crashed(LostDependency)`.
     /// Idempotent under replays (only Alive nodes are touched), and the
     /// LostDependency exclusion in the relay stops the cascade from
@@ -969,7 +970,7 @@ impl Grimoire {
     }
 }
 
-/// §7 spawn-family claim: `Idle`/`Banished` → `Summoning`, as ONE atomic
+/// The spawn-family claim: `Idle`/`Banished` → `Summoning`, as ONE atomic
 /// step under the watch's internal lock (read old + place — concurrent
 /// summons see the other's `Summoning` and are refused). Returns the
 /// prior state: the raise-reason discriminator and the gate-failure
@@ -994,7 +995,7 @@ fn claim_spawn(meta: &ProcessMetadata, name: &ProcessName) -> Result<State, Spaw
     Ok(prior)
 }
 
-/// §7 restart-family claim: `Alive`/`Crashed` → `Summoning` (the state
+/// The restart-family claim: `Alive`/`Crashed` → `Summoning` (the state
 /// machine's restart path passes back through Summoning → Rising). Same
 /// atomic-step semantics as [`claim_spawn`].
 fn claim_repose(meta: &ProcessMetadata, name: &ProcessName) -> Result<State, ForestError> {
@@ -1017,7 +1018,7 @@ fn claim_repose(meta: &ProcessMetadata, name: &ProcessName) -> Result<State, For
     Ok(prior)
 }
 
-/// The batch's corpse-only claim (22.2): `Crashed → Summoning`, the
+/// The batch's corpse-only claim: `Crashed → Summoning`, the
 /// same atomic step as [`claim_repose`] narrowed to `Crashed` — the
 /// single rite's whitelist, applied per process with nobody to name a
 /// refusal to. `None` = not claimed: every non-corpse state (a rival
@@ -1033,7 +1034,7 @@ fn claim_revive(meta: &ProcessMetadata) -> Option<State> {
     prior
 }
 
-/// Attempt-scoped retire + fresh raise — the manual-restart machinery (§8)
+/// Attempt-scoped retire + fresh raise — the manual-restart machinery
 /// shared by `restart` and the preset swap. The OLD attempt runs the
 /// signal ladder and joins its pump on the SAME watcher (via
 /// [`WatchEvent::Retire`]); only then does the fresh attempt rise, so the
@@ -1077,8 +1078,8 @@ async fn retire_and_raise(
 /// Execute one attempt: `Rising` while the spawner works, then `Alive`
 /// with the attempt's facts on the handle — or the `fail_reason` corpse
 /// (spawn-family failures land `SpawnFailed`, restart-family
-/// `RestartFailed`). Returns the attempt number that started (§11's
-/// `restarts` + 1 — every attempt beyond the first bumps the counter).
+/// `RestartFailed`). Returns the attempt number that started (the
+/// summary's `restarts` + 1 — every attempt beyond the first bumps it).
 fn raise_attempt(
     handle: &Arc<ProcessHandle>,
     meta: &Arc<ProcessMetadata>,
@@ -1089,13 +1090,13 @@ fn raise_attempt(
     let name = &handle.name;
 
     // Attempt numbering: restarts counts completed attempts beyond the
-    // first (§11).
+    // first.
     let attempt = meta.attempts.load(Ordering::Relaxed) + 1;
     meta.state.send_replace(State::Rising);
 
     match crate::supervisor::spawn::raise(name, meta, instruction, attempt, reason) {
         Ok(raised) => {
-            // §8: the fresh pty replaces the old one in place — the old
+            // The fresh pty replaces the old one in place — the old
             // master's drop (SIGHUP to a session that is already gone
             // after the retire ladder) is part of the assignment.
             *handle.master.lock() = Some(raised.master);
@@ -1257,7 +1258,7 @@ processes:
 
     #[test]
     fn the_holder_window_resizes_every_screen_and_the_world_default() {
-        // 22.5: the resize applies at THREE layers at once — the stored
+        // The resize applies at THREE layers at once — the stored
         // geometry (`GET /screen`'s reply, the world default), every
         // screen's parser (the summon default AND the replay grid), and
         // the lifecycle hub (every window mirrors from the wire). With
@@ -1366,7 +1367,7 @@ processes:
         // →Rising→Alive walk collapses into one version bump, so the relay
         // (even mid-poll) reports the final state plus the selection, and
         // intermediate states may legitimately coalesce away. Clients
-        // resync on gaps via GET /processes (§11's notification-stream
+        // resync on gaps via GET /processes (the notification-stream
         // contract; these asserts pin the guaranteed floor, not the best
         // case). The relay tasks live on the tokio runtime, so the wait
         // must be async (std sleeps would starve the executor).
@@ -1426,7 +1427,7 @@ processes:
             .expect("the summon succeeds");
         wait_for(|| meta_state(&grimoire, &name) == State::Alive);
 
-        // The pin goes away: §6 Drop → Dying claim → watcher ladder →
+        // The pin goes away: Drop → Dying claim → watcher ladder →
         // Banished → the upgrade fails the moment the last strong ref goes.
         let pid = handle.handle.pid.load(std::sync::atomic::Ordering::Acquire);
         drop(handle);
@@ -1437,7 +1438,7 @@ processes:
         // /proc to probe).
         wait_for(|| !crate::util::signal::pid_alive(pid));
 
-        // 21.1: the kill owned the ending, and the death banner speaks it
+        // The kill owned the ending, and the death banner speaks it
         // BELOW the attempt's raise banner — one continuous history.
         wait_for(|| {
             let text = grimoire
@@ -1576,11 +1577,12 @@ processes:
         );
     }
 
-    // ---- Phase 10: pin & forest ----
+    // ---- Pin & forest ----
 
     /// The pin-flow config: api's production preset needs postgres; its
     /// debug preset needs redis instead. All children are real /bin/sh
-    /// sleepers (real PTYs, real watchers — the §14 no-fakes rule).
+    /// sleepers (real PTYs, real watchers — the no-fakes rule of
+    /// docs/development.md).
     const FOREST: &str = "
 processes:
   - name: postgres
@@ -1919,7 +1921,7 @@ processes:
                 .contents()
                 .contains("(manual-restart)")
         });
-        // 21.1's retire ruling: the raise banner IS the boundary — the
+        // The retire ruling: the raise banner IS the boundary — the
         // retire writes NO death banner, so the two attempts' banners are
         // the only daemon lines in the history.
         let text = grimoire
@@ -1951,11 +1953,11 @@ processes:
         grimoire.pin(&name, None, GATE).await.expect("the pin");
         wait_for(|| state_of(&grimoire, "doomed") == State::Alive);
 
-        // The child dies on its own: Crashed awaits user action (§7).
+        // The child dies on its own: the corpse awaits user action.
         let pid = pid_of(&grimoire, "doomed");
         crate::util::signal::signal_group(pid, libc::SIGKILL);
         wait_for(|| matches!(state_of(&grimoire, "doomed"), State::Crashed(_)));
-        // 21.1: the death poll speaks the ending.
+        // The death poll speaks the ending.
         wait_for(|| {
             grimoire
                 .metadata(&name)
@@ -2004,7 +2006,7 @@ processes:
         }
     }
 
-    /// The batch rite (22.2): ONE sweep claims every corpse and kicks
+    /// The batch rite: ONE sweep claims every corpse and kicks
     /// each rite as its own detached walk. The receipt names the corpse
     /// ALONE — the alive sleeper keeps its pid (the claim's atomic step
     /// matches corpses only), the never-summoned idler keeps its idle —
@@ -2035,7 +2037,7 @@ processes:
         wait_for(|| state_of(&grimoire, "doomed") == State::Alive);
 
         // The crash: the child dies on its own — the corpse awaits
-        // user action (§7).
+        // user action.
         let corpse_pid = pid_of(&grimoire, "doomed");
         crate::util::signal::signal_group(corpse_pid, libc::SIGKILL);
         wait_for(|| matches!(state_of(&grimoire, "doomed"), State::Crashed(_)));
@@ -2085,7 +2087,7 @@ processes:
             .expect("the pin");
         wait_for(|| state_of(&grimoire, "api") == State::Alive);
 
-        // Postgres dies: §8 — the DIRECT dependent lands
+        // Postgres dies: the DIRECT dependent lands
         // Crashed(LostDependency) via the relay's herald. Both waits need
         // relay/executor beats — async polling, not std sleeps.
         crate::util::signal::signal_group(pid_of(&grimoire, "postgres"), libc::SIGKILL);
@@ -2104,7 +2106,7 @@ processes:
         .await;
 
         // Restarting api now re-gates on a dead dep — the gate refuses
-        // fast and the corpse stays Crashed(RestartFailed) (§8).
+        // fast and the corpse stays Crashed(RestartFailed).
         let err = match grimoire.restart(&ProcessName::new("api"), GATE).await {
             Err(err) => err,
             Ok(_) => panic!("the gate must refuse a restart over a dead dep"),
@@ -2250,7 +2252,7 @@ processes:
         assert!(matches!(err, ForestError::NotSummoned { .. }), "{err:?}");
     }
 
-    /// The shutdown endpoint's settle-verdict (phase 12.2): terminal
+    /// The shutdown endpoint's settle-verdict: terminal
     /// states rest, live states don't — one live process anywhere spoils
     /// the whole grimoire's rest.
     #[test]

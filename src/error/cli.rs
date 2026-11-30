@@ -1,4 +1,4 @@
-//! CLI-layer failures (§14): the rpc transport's [`ClientError`] rides
+//! CLI-layer failures: the rpc transport's [`ClientError`] rides
 //! through unchanged (transparent — verbs are transport callers first);
 //! the terminal side adds its own two — stdout/stderr io and a frame whose
 //! payload is not the base64 the wire promises (a version mismatch is a
@@ -14,7 +14,7 @@ use crate::error::config::ConfigError;
 #[snafu(visibility(pub))]
 pub enum Error {
     /// The transport refused, mid-call or at connect — the message is the
-    /// [`ClientError`]'s own (§12: one error line, then exit).
+    /// [`ClientError`]'s own (one error line, then exit).
     #[snafu(transparent)]
     Client { source: ClientError },
 
@@ -33,7 +33,7 @@ pub enum Error {
     },
 
     /// An SSE frame decoded, but its payload is not valid base64 — the
-    /// daemon and this client disagree about the wire (§11). The parser
+    /// daemon and this client disagree about the wire. The parser
     /// never emits this: only a *decoded* frame can fail here.
     #[snafu(display("the daemon sent a malformed frame: {source}"))]
     Frame {
@@ -42,7 +42,7 @@ pub enum Error {
     },
 }
 
-/// The shared connect story (§12) speaks through this enum's own Config
+/// The shared connect story speaks through this enum's own Config
 /// and Client variants — a bare `?` at the one call site, no per-surface
 /// wording drift.
 impl From<crate::error::connect::ConnectError> for Error {

@@ -1,15 +1,15 @@
-//! Axum server: router, REST handlers, SSE streams (§14). The read surface
-//! landed in phase 8 (`GET /processes`, the output dump, both SSE
-//! streams); phase 10 added the write verbs — `POST /pin` (the
+//! Axum server: router, REST handlers, SSE streams (docs/protocol.md has
+//! the full surface). The read surface: `GET /processes`, the output dump,
+//! both SSE streams. The write verbs — `POST /pin` (the
 //! preset-selection verb), `POST /unpin`, `POST /processes/{name}/restart`
-//! — with §11's frozen statuses (404 unknown names, 409 refused rites);
-//! phase 12.2 the daemon's own goodbye, `POST /shutdown` (unpin all →
+//! — with the frozen statuses (404 unknown names, 409 refused rites);
+//! plus the daemon's own goodbye, `POST /shutdown` (unpin all →
 //! cascade → exit).
 //!
-//! The two SSE invariants the whole design leans on (§4):
+//! The two SSE invariants the whole design leans on:
 //! - **No gaps**: a subscriber is attached BEFORE the snapshot renders, and
 //!   chunks that raced the snapshot are dropped — they are already in it.
-//!   Exact only because the pump (phase 9) holds the screen lock across
+//!   Exact only because the pump holds the screen lock across
 //!   feed+send, so a chunk is either wholly before the snapshot or wholly
 //!   after.
 //! - **Restarts are invisible to the stream**: the per-process broadcast
@@ -79,8 +79,7 @@ use crate::wire::UnpinResponse;
 use crate::wire::sse;
 
 /// The state every handler sees: the grimoire (catalog + lifecycle hub).
-/// Grows with the supervisor (phase 9/10) without changing the router's
-/// shape.
+/// Grows with the supervisor without changing the router's shape.
 pub type Shared = Arc<Grimoire>;
 
 /// The daemon's goodbye trigger — the `/shutdown` endpoint's other half.
@@ -150,9 +149,9 @@ impl axum::extract::FromRef<ApiState> for ResizeSeat {
     }
 }
 
-/// The read-surface router (§11, phase-8 subset) plus the write verbs:
-/// pin / unpin / restart (phase 10) and the daemon's own goodbye,
-/// `POST /shutdown` (phase 12.2).
+/// The read-surface router plus the write verbs:
+/// pin / unpin / restart and the daemon's own goodbye,
+/// `POST /shutdown`.
 pub fn router(state: ApiState) -> Router {
     Router::new()
         .route("/health", get(health))
@@ -171,12 +170,12 @@ pub fn router(state: ApiState) -> Router {
         .with_state(state)
 }
 
-/// `GET /health` — liveness probe; the auto-summon poll's target (phase 11).
+/// `GET /health` — liveness probe; the auto-summon poll's target.
 async fn health() -> Json<serde_json::Value> {
     Json(json!({ "status": "ok" }))
 }
 
-/// `GET /processes` — the JSON snapshot of EVERY configured process (§11).
+/// `GET /processes` — the JSON snapshot of EVERY configured process.
 async fn processes(State(grimoire): State<Shared>) -> Json<ProcessesSnapshot> {
     let mut rows: Vec<ProcessSummary> = grimoire
         .metadata
@@ -194,7 +193,7 @@ async fn processes(State(grimoire): State<Shared>) -> Json<ProcessesSnapshot> {
             };
             let depends_on = relevant.depends_on.clone();
             let cwd = relevant.cwd.clone();
-            // Live-attempt facts: real since phase 9, gated on `Alive` (a
+            // Live-attempt facts, gated on `Alive` (a
             // crashed attempt's stale pid/uptime are not reported).
             let handle = grimoire
                 .handle(name)
@@ -241,10 +240,10 @@ async fn processes(State(grimoire): State<Shared>) -> Json<ProcessesSnapshot> {
     Json(ProcessesSnapshot { processes: rows })
 }
 
-/// `GET /screen` — the geometry every process screen was built with
-/// (phase 16): rows/cols/scrollback as the layered `[server]` section
+/// `GET /screen` — the geometry every process screen was built with:
+/// rows/cols/scrollback as the layered `[server]` section
 /// resolved them at boot. The TUI sizes its client-side parsers from
-/// this, never from config (§6: the daemon owns the numbers).
+/// this, never from config (the wire law: the daemon owns the numbers).
 async fn screen(State(grimoire): State<Shared>) -> Json<ScreenGeometry> {
     Json(grimoire.geometry.lock().clone())
 }
@@ -260,8 +259,8 @@ async fn output(
     Ok(([(CONTENT_TYPE, "text/plain; charset=utf-8")], text).into_response())
 }
 
-/// `GET /sse/output/{name}` — snapshot, then live PTY bytes, base64
-/// (§11). Immune to restarts: the channel is the metadata's, not the
+/// `GET /sse/output/{name}` — snapshot, then live PTY bytes, base64.
+/// Immune to restarts: the channel is the metadata's, not the
 /// attempt's. Ends when the daemon's goodbye fires — see
 /// [`OutputSseStream::going_down`].
 async fn sse_output(
@@ -279,7 +278,7 @@ async fn sse_output(
     .keep_alive(KeepAlive::default()))
 }
 
-/// `GET /sse/events` — the daemon-wide lifecycle stream (§11). Ends with
+/// `GET /sse/events` — the daemon-wide lifecycle stream. Ends with
 /// the daemon's goodbye, like every SSE body.
 async fn sse_events(
     State(grimoire): State<Shared>,
@@ -292,7 +291,7 @@ async fn sse_events(
     .keep_alive(KeepAlive::default())
 }
 
-/// `GET /sse/resize-seat` — the 22.5 claim stream: connecting IS
+/// `GET /sse/resize-seat` — the seat claim stream: connecting IS
 /// acquiring. Granted → the stream stays open and its first event
 /// delivers `granted {token}` — only the holder ever sees the token.
 /// Seat held → an immediate 409 refusal (the NotSummoned grammar). The
@@ -330,7 +329,7 @@ async fn sse_resize_seat(
     .into_response()
 }
 
-/// `POST /resize` — the holder's window speaking its truth (22.5): the
+/// `POST /resize` — the holder's window speaking its truth: the
 /// token echo gates it (wrong or missing → 409), the daemon re-winsizes
 /// every screen and every live child and stores the geometry as the
 /// summon-time default. `rows`/`cols` arrive CHILD-sized — the client
@@ -358,10 +357,10 @@ async fn resize(
     }
 }
 
-/// The resize seat (22.5): ONE window drives the geometry at a time.
+/// The resize seat: ONE window drives the geometry at a time.
 /// The daemon IS the lock — a physical file would go stale on a daemon
-/// crash and would have clients reading facts from disk against §6's
-/// wire-first law.
+/// crash and would have clients reading facts from disk against the
+/// wire law.
 #[derive(Clone)]
 pub struct ResizeSeat {
     holder: Arc<Mutex<Option<String>>>,
@@ -487,7 +486,7 @@ fn lookup(grimoire: &Grimoire, name: &str) -> Result<Arc<ProcessMetadata>, ApiEr
 /// Render `ApiError` on the wire: the status rides the response; the body
 /// is the JSON the `rpc` layer decodes back into the struct. The read
 /// surface's only error case is unknown-process (404); the write endpoints
-/// carry their own [`Failure`] wrapper (§11: 409 for refused actions).
+/// carry their own [`Failure`] wrapper (409 for refused actions).
 impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
         (StatusCode::NOT_FOUND, Json(self)).into_response()
@@ -502,7 +501,7 @@ struct Failure(ApiError, StatusCode);
 
 impl From<ForestError> for Failure {
     fn from(err: ForestError) -> Self {
-        // §11's frozen convention: 404 for unknown names, 409 for every
+        // The frozen convention: 404 for unknown names, 409 for every
         // refused or failed supervisor action. (The mapping lives here so
         // the supervisor layer stays free of HTTP types.)
         let status = match &err {
@@ -519,7 +518,7 @@ impl IntoResponse for Failure {
     }
 }
 
-/// `POST /pin` — THE preset-selection verb (§11): pin each named process
+/// `POST /pin` — THE preset-selection verb: pin each named process
 /// and auto-start its transitive closure. Names are validated before the
 /// first mutation, then processed in request order and fail fast: a
 /// refused name aborts the rest (earlier names stay pinned — closures are
@@ -545,7 +544,7 @@ async fn pin(
     Ok(Json(PinResponse { pinned }))
 }
 
-/// `POST /unpin` — release each named process's pin (§8 latch: the
+/// `POST /unpin` — release each named process's pin (the unpin latch: the
 /// process stops only when nothing else holds it).
 async fn unpin(
     State(grimoire): State<Shared>,
@@ -560,7 +559,7 @@ async fn unpin(
 }
 
 /// `POST /processes/{name}/restart` — the corrective rite: revive a
-/// `Crashed` process or bounce an `Alive` one, in place (§8).
+/// `Crashed` process or bounce an `Alive` one, in place.
 async fn restart(
     State(grimoire): State<Shared>,
     Path(name): Path<String>,
@@ -570,12 +569,12 @@ async fn restart(
     Ok(Json(RestartResponse { name, attempt }))
 }
 
-/// `POST /processes/restart-crashed` — the batch rite (22.2): every
+/// `POST /processes/restart-crashed` — the batch rite: every
 /// `Crashed` process claimed in ONE sweep, each rite kicked as its own
 /// walk. The reply is the receipt, not the outcome — the walks speak
-/// their own §21.1 banners and lifecycle events as they land. Zero
-/// corpses refuses (409): the TUI's footer note speaks it, and 22.4's
-/// carousel feeds on the refusal.
+/// their own death banners and lifecycle events as they land. Zero
+/// corpses refuses (409): the TUI's footer note speaks it, and the
+/// picker's carousel feeds on the refusal.
 async fn restart_crashed(
     State(grimoire): State<Shared>,
 ) -> Result<Json<RestartCrashedResponse>, Failure> {
@@ -583,7 +582,7 @@ async fn restart_crashed(
     Ok(Json(RestartCrashedResponse { kicked }))
 }
 
-/// `POST /shutdown` — lay the whole crypt to rest (§12): release every
+/// `POST /shutdown` — lay the whole crypt to rest: release every
 /// pin (the structural latches — the last release of each chain fires
 /// Drop → kill → the prune cascade), wait for the grimoire to settle,
 /// then fire the daemon's [`Farewell`]. The reply leaves only after the
@@ -643,7 +642,7 @@ async fn await_settled(grimoire: &Grimoire) {
     }
 }
 
-/// The whole-screen dump (§11): scrollback + viewport in ONE replay-safe
+/// The whole-screen dump: scrollback + viewport in ONE replay-safe
 /// byte stream. vt100's "basic formatted" capture with the `Full` range
 /// emits SGR runs and newlines only — no clears, no absolute cursor moves
 /// — so a client parser replays it like ordinary program output: history
@@ -656,7 +655,7 @@ async fn await_settled(grimoire: &Grimoire) {
 ///
 /// vt100 joins rows with a BARE LF — faithful only into a terminal with
 /// output processing, where ONLCR turns it into CRLF. A vt100 parser
-/// (the TUI's client side, phase 16) honors LF as linefeed WITHOUT
+/// (the TUI's client side) honors LF as linefeed WITHOUT
 /// carriage return, so every row after the first stairs right by its
 /// predecessor's width — the mangled resume render. The separators are
 /// rewritten to CRLF, which replays correctly into BOTH: parsers honor
@@ -698,13 +697,12 @@ fn screen_dump(screen: &Screen) -> String {
     dump
 }
 
-/// The §4 no-gaps subscription, extracted so its ordering is directly
+/// The no-gaps subscription, extracted so its ordering is directly
 /// testable: take the screen lock (a feeding pump blocks), subscribe,
 /// render the whole-content seed, drain the buffer — every buffered chunk
 /// was broadcast before the snapshot rendered (its bytes are already in
 /// it), so dropping it cannot lose data. Requires the pump's
-/// one-acquisition contract: feed+send under a single lock hold (amended
-/// §4).
+/// one-acquisition contract: feed+send under a single lock hold.
 fn subscribe_and_snapshot(meta: &ProcessMetadata) -> (broadcast::Receiver<OutputChunk>, String) {
     let screen = meta.screen.lock();
     let mut rx = meta.output_tx.subscribe();
@@ -759,7 +757,7 @@ impl Stream for OutputSseStream {
                         .data(data))));
                 }
                 // Slow client: keep streaming; its resync path is a fresh
-                // snapshot via reconnect (§16) — the daemon stays bounded.
+                // snapshot via reconnect — the daemon stays bounded.
                 Poll::Ready(Some(Err(BroadcastStreamRecvError::Lagged(missed)))) => {
                     tracing::warn!(missed, "output subscriber lagged; client should resync");
                     continue;
@@ -1074,7 +1072,7 @@ mod tests {
         );
     }
 
-    /// §11, amended: the initial SSE payload seeds the WHOLE content —
+    /// The snapshot contract: the initial SSE payload seeds the WHOLE content —
     /// scrollback + viewport. 30 lines over a 24-row viewport scroll the
     /// first lines into history; the snapshot must carry a scrolled-off
     /// line AND the live tail, ending at the daemon's cursor position.
@@ -1137,7 +1135,7 @@ mod tests {
         out
     }
 
-    /// `GET /screen` speaks the layered `[server]` geometry (phase 16)
+    /// `GET /screen` speaks the layered `[server]` geometry
     /// — the wire truth the TUI's client parsers size themselves by.
     #[tokio::test]
     async fn screen_reports_the_layered_geometry() {
@@ -1172,7 +1170,7 @@ mod tests {
         assert_eq!(api.name.as_str(), "api");
         assert_eq!(api.state, State::Idle, "born idle");
         assert_eq!(api.restarts, 0);
-        assert!(!api.pinned, "pins arrive in phase 10");
+        assert!(!api.pinned, "born unpinned");
         assert_eq!(api.pid, None, "no live attempt yet");
         assert_eq!(api.active_preset, None, "unselected at birth");
         assert_eq!(api.presets, [PresetName::new("default")]);
@@ -1200,7 +1198,8 @@ mod tests {
         assert!(body.contains("dumped bytes"), "{body}");
     }
 
-    /// The replay-safety contract, proved the way phase 16 broke it: a
+    /// The replay-safety contract, proved the way the stair-step bug broke
+    /// it: a
     /// screen full of history, dumped, fed into a FRESH vt100 parser —
     /// the TUI's resume path. The rows must land at column 0: the
     /// capture's bare-LF separators are rewritten to CRLF (a parser
@@ -1371,7 +1370,7 @@ mod tests {
         );
     }
 
-    /// The goodbye (phase 12.2): an idle grimoire is already at rest, so
+    /// The goodbye: an idle grimoire is already at rest, so
     /// `POST /shutdown` releases nothing, answers the frozen shape, and
     /// fires the farewell (`true` — going down) — the signal the serve
     /// loop selects and the SSE bodies end themselves on. (The
@@ -1437,7 +1436,7 @@ mod tests {
             .expect("read the body's end");
     }
 
-    /// 22.5's seat law, in units: exactly one holder; the token echo is
+    /// The seat law, in units: exactly one holder; the token echo is
     /// the resize gate; the release broadcasts freed on the lifecycle
     /// hub; a stale lease dropping after the seat changed hands lets
     /// nothing go; the freed seat re-grants instantly.

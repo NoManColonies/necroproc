@@ -1,4 +1,4 @@
-//! The kill/death watcher thread (§6): ONE per handle, for the handle's
+//! The kill/death watcher thread: ONE per handle, for the handle's
 //! whole life. It serializes every death over the handle's sync channel,
 //! owns the current attempt's child outright (sole signer and reaper — the
 //! signal guard is exact: `try_wait` on a child WE own sees our zombie, so
@@ -19,13 +19,13 @@
 //! group; the bounded pump join absorbs that corner instead of stalling
 //! the cascade behind a `JoinHandle::join` with no timeout.)
 //!
-//! Phase 9's event set covers the spawn paths (`Adopt`, death, `Kill`,
-//! `Cleanup`). Phase 10's restart verb adds its attempt-scoped teardown —
+//! The event set covers the spawn paths (`Adopt`, death, `Kill`,
+//! `Cleanup`) and the restart verb's attempt-scoped teardown —
 //! "kill the old attempt, then `Adopt` on the SAME watcher" — which must
 //! NOT route through the banishing [`WatchEvent::Kill`].
 //!
-//! Phase 21.1: the daemon also SPEAKS each ending it witnesses — the §4
-//! death banner (`crashed #N (detail)` / `stopped #N (unpin)`) lands
+//! The daemon also SPEAKS each ending it witnesses — the death
+//! banner (`crashed #N (detail)` / `stopped #N (unpin)`) lands
 //! AFTER the pump drains, so it sits below the last child byte in the
 //! continuous history. Exactly one banner per death: `detect_death`
 //! speaks the self-exits (only when the state lands `Crashed` — under
@@ -78,7 +78,7 @@ enum Teardown {
 
 /// Run the watcher until its handle is banished (or dropped pre-adoption).
 /// The `Arc<ProcessMetadata>` and the REGISTRY are the only strong refs
-/// the thread holds — never the handle itself (§6: no strong handle refs
+/// the thread holds — never the handle itself (no strong handle refs
 /// outside pins and dependents' deps vecs, or `Drop` could never fire;
 /// the registry strongly holds only pinned handles, which must stay
 /// alive anyway). The registry is what makes prune attribution a
@@ -107,7 +107,7 @@ pub fn run(
                 Err(RecvTimeoutError::Disconnected) => return,
             }
         } else {
-            // Parked (§6): no unreaped child — `Crashed` awaits user
+            // Parked: no unreaped child — `Crashed` awaits user
             // action, or the handle was never adopted. Block until a
             // command or the final drop.
             match kill_rx.recv() {
@@ -125,12 +125,12 @@ pub fn run(
                 pump = Some(new_pump);
             }
             WatchEvent::Retire { reply } => {
-                // Attempt-scoped teardown (phase 10): the ladder runs, the
+                // Attempt-scoped teardown: the ladder runs, the
                 // pump joins — but the watcher STAYS: no banish, no
                 // selection clear, no deps release. The grimoire adopts a
-                // fresh attempt right after the reply (§8 manual-restart
+                // fresh attempt right after the reply (manual-restart
                 // semantics; the handle identity is preserved). No death
-                // banner (21.1): the fresh attempt's raise banner IS the
+                // banner: the fresh attempt's raise banner IS the
                 // boundary — two daemon lines back-to-back is noise.
                 teardown(&meta, &mut child, &mut pump, Teardown::Signals);
                 tracing::info!(%name, "old attempt exited — restarting");
@@ -138,11 +138,11 @@ pub fn run(
             }
             WatchEvent::Kill { deps } => {
                 teardown(&meta, &mut child, &mut pump, Teardown::Signals);
-                // 21.1: the kill owns the ending, so its banner speaks
+                // The kill owns the ending, so its banner speaks
                 // even when the child self-exited mid-kill (the poll
                 // reaped under `Dying` and wrote nothing). The teardown's
                 // pump join guarantees the banner lands after the last
-                // child byte. One token for the whole §8 unpin family —
+                // child byte. One token for the whole unpin family —
                 // the last holder's drop and the prune cascade's released
                 // deps arrive here identically.
                 write_death_banner(
@@ -155,7 +155,7 @@ pub fn run(
             }
             WatchEvent::Cleanup { deps } => {
                 // Already dead (reaped by the death poll): no signal phase.
-                // No death banner (21.1): the poll's `crashed #N` banner
+                // No death banner: the poll's `crashed #N` banner
                 // already spoke this ending — exactly one banner per death.
                 teardown(&meta, &mut child, &mut pump, Teardown::Quiet);
                 banish(&name, &meta, &deps, &grimoire);
@@ -168,8 +168,8 @@ pub fn run(
 /// The watcher's own death detection: reap an exited child and mark the
 /// wreckage. `Dying` must never be overwritten back to `Crashed` — a kill
 /// is in flight and owns the ending (the counterpart of Drop's atomic
-/// claim, §6). When the state lands `Crashed`, the daemon speaks the §4
-/// death banner (21.1) — but only after the pump DRAINS: the poll can
+/// claim). When the state lands `Crashed`, the daemon speaks the
+/// death banner — but only after the pump DRAINS: the poll can
 /// reap while trailing bytes are still in flight (the pump ends on the
 /// pty's EOF on its own), so the join here is what puts the banner
 /// strictly below the last child byte in the continuous history. The
@@ -201,13 +201,13 @@ fn detect_death(
     });
     if dying {
         tracing::debug!(%name, "self-exit observed while dying — the kill owns the ending");
-        // No banner here (21.1): the kill's `stopped #N (unpin)` speaks
+        // No banner here: the kill's `stopped #N (unpin)` speaks
         // for this attempt. The pump is left for the kill path's
         // teardown join, which keeps the banner below the last byte.
     } else {
         tracing::warn!(%name, reason = ?reason, "child exited on its own");
-        // The ending is ours to speak: drain the pump, then the §4
-        // death banner (21.1).
+        // The ending is ours to speak: drain the pump, then the
+        // death banner.
         if let Some(pump) = pump.take() {
             pump.join_bounded(PUMP_DRAIN);
         }
@@ -219,7 +219,7 @@ fn detect_death(
     }
 }
 
-/// Map the portable-pty status onto §8's `CrashReason`: a signal death has
+/// Map the portable-pty status onto the `CrashReason`: a signal death has
 /// no exit code (the `None` arm); a clean exit carries its code.
 fn crash_reason(status: &ExitStatus) -> CrashReason {
     if status.signal().is_some() {
@@ -230,7 +230,7 @@ fn crash_reason(status: &ExitStatus) -> CrashReason {
 }
 
 /// Kill's ladder or Cleanup's quiet pass, then the caller's epilogue.
-/// Order per §6: signals (Kill only) → reap → join pump. The selection
+/// Order: signals (Kill only) → reap → join pump. The selection
 /// clear and `Banished` belong to [`banish`] — a `Retire` shares this
 /// teardown but keeps both the watcher and the restart target alive.
 fn teardown(
@@ -255,7 +255,8 @@ fn teardown(
 
 /// SIGTERM → grace (`stop_timeout` from the CURRENT selection) → SIGKILL,
 /// each aimed at the process group and only while our child is still
-/// unreaped (§6's guard — a kill racing a self-exit resolves safely: the
+/// unreaped (the signal guard — a kill racing a self-exit resolves safely:
+/// the
 /// group is already gone, and the reap confirms nothing is left to signal).
 fn signal_ladder(meta: &Arc<ProcessMetadata>, child: &mut (dyn Child + Send)) {
     let Some(pid) = child.process_id() else {
@@ -295,9 +296,10 @@ fn signal_ladder(meta: &Arc<ProcessMetadata>, child: &mut (dyn Child + Send)) {
 /// The shared epilogue: `Banished` on the shared watch, then the deps go —
 /// those `Arc` drops fire each dep's `Drop` → `Kill` into its own watcher
 /// (the prune cascade, across threads, no recursion). An intentional death
-/// clears the restart target (§6). A dep this banish is about to release
+/// clears the restart target. A dep this banish is about to release
 /// — the STRUCTURAL holder query runs before the release, asking the
-/// registry the §6 way: no pin holds it and no other live deps vec holds
+/// registry the structural way: no pin holds it and no other live deps
+/// vec holds
 /// it — gets a `Pruned` event: it was auto-raised and the cascade is
 /// taking it down.
 fn banish(
@@ -484,7 +486,7 @@ mod tests {
             "a clean exit carries its code"
         );
 
-        // 21.1: the death banner speaks the ending, BELOW the last child
+        // The death banner speaks the ending, BELOW the last child
         // byte — the pump drain before the banner is the ordering.
         wait_for(|| {
             let text = screen_text(&meta);
@@ -532,8 +534,8 @@ mod tests {
         drop_as_handle_would(&tx, &meta);
 
         wait_for(|| matches!(*meta.state.borrow(), State::Banished));
-        // 21.1: the kill owns the ending and its banner speaks it — one
-        // token for the whole §8 unpin family.
+        // The kill owns the ending and its banner speaks it — one
+        // token for the whole unpin family.
         wait_for(|| screen_text(&meta).contains("stopped #1 (unpin)"));
     }
 
@@ -549,7 +551,7 @@ mod tests {
 
         drop_as_handle_would(&tx, &meta);
         wait_for(|| matches!(*meta.state.borrow(), State::Banished));
-        // Exactly ONE banner per death (21.1): the cleanup stays silent —
+        // Exactly ONE banner per death: the cleanup stays silent —
         // the corpse's ending was already spoken by the death poll.
         let text = screen_text(&meta);
         assert!(
@@ -705,7 +707,7 @@ mod tests {
 
     #[test]
     fn a_retire_tears_down_the_attempt_but_keeps_the_watcher_parked() {
-        // Phase 10's restart rite: the attempt-scoped teardown replies and
+        // The restart rite: the attempt-scoped teardown replies and
         // RETURNS TO PARKED — no `Banished`, no selection clear — so the
         // same watcher can adopt the fresh attempt.
         let meta = metadata();

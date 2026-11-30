@@ -1,7 +1,7 @@
-//! Manual SSE parsing (§14, phase 11): the daemon's axum streams are
+//! Manual SSE parsing: the daemon's axum streams are
 //! consumed as raw byte chunks and re-assembled into events here — no
-//! eventsource crate. Wire facts this parser is written against (§16
-//! conventions): frames separate on a blank line, the daemon's lines end
+//! eventsource crate. Wire facts this parser is written against (the
+//! wire conventions): frames separate on a blank line, the daemon's lines end
 //! in bare `\n` (only the HTTP head speaks `\r\n`), events are always
 //! named by the daemon, and every `data:` payload is a single line (JSON
 //! or base64 — neither embeds newlines). The parser still honors the SSE

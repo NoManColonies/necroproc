@@ -1,4 +1,4 @@
-//! poltergeist — a noisy test spirit for exercising the supervisor (§14).
+//! poltergeist — a noisy test spirit for exercising the supervisor.
 //!
 //! Spawned only through test-config processes (everything goes through pin);
 //! its flags let integration tests exercise PTY color preservation, env
@@ -74,7 +74,7 @@ struct Args {
     /// Print the full environment at start as sorted KEY=VALUE lines
     #[arg(long)]
     print_env: bool,
-    /// Print the tty's winsize once at start — `winsize RxC` (22.5's
+    /// Print the tty's winsize once at start — `winsize RxC` (the
     /// born-at-the-geometry proof; the SIGWINCH receipt covers only
     /// changes after this)
     #[arg(long)]
@@ -96,7 +96,7 @@ fn main() {
         let _ = io::stdout().flush();
     }
 
-    // The winsize receipt at boot (22.5): what the tty says NOW — the
+    // The winsize receipt at boot: what the tty says NOW — the
     // proof a summon was BORN at the seat's geometry (the SIGWINCH
     // receipt only covers changes after registration).
     if args.winsize_at_boot {
@@ -109,7 +109,7 @@ fn main() {
 
     if args.read_stdin {
         // stdin is the pty slave (the daemon never wires /dev/null —
-        // portable-pty has no stdin override — amended §4). With the
+        // portable-pty has no stdin override). With the
         // master writer never taken, NO input can ever arrive: the read
         // here must BLOCK forever, never EOF, never error. A supervisor
         // kill is the only way out.
@@ -146,7 +146,7 @@ fn main() {
 
     // Signal receipts, always on: the iterator pattern keeps the handler to a
     // bare write and all printing + reacting on the main loop — no
-    // async-signal-safety hazards (§14).
+    // async-signal-safety hazards.
     let mut signals = Signals::new([SIGHUP, SIGINT, SIGTERM, SIGWINCH])
         .unwrap_or_else(|err| panic!("poltergeist could not summon its signal senses: {err}"));
     for sig in signals.forever() {
@@ -178,13 +178,13 @@ fn main() {
     }
 }
 
-/// `--exit-code` defaults contextually (§14): 1 for `--crash-after`, 0 for
+/// `--exit-code` defaults contextually: 1 for `--crash-after`, 0 for
 /// `--exit-after`; explicit always wins.
 fn resolve_exit_code(explicit: Option<i32>, crashing: bool) -> i32 {
     explicit.unwrap_or(if crashing { 1 } else { 0 })
 }
 
-/// A timer on a detached thread calling `process::exit` (§14) — works even
+/// A timer on a detached thread calling `process::exit` — works even
 /// while the main thread sits in the signal loop.
 fn die_after(secs: u64, code: i32) {
     thread::spawn(move || {

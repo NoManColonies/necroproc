@@ -1,34 +1,35 @@
-//! The monitor (phase 16): the read-only view of one chosen process —
+//! The monitor: the read-only view of one chosen process —
 //! its screen (a client-side `vt100::Parser` fed by `/sse/output`,
 //! rendered by tui-term through [`super::term::PaneScreen`]) and its
 //! live state (the `/sse/events` lifecycle + the humanize-boundary
-//! `/processes` beat, spoken through the status vocabulary). Phase 18
-//! adds the controls' aim: switching (§13's instant re-render from a
+//! `/processes` beat, spoken through the status vocabulary). The
+//! controls' aim: switching (the instant re-render from a
 //! warm parser) and the pin/unpin verbs as ready futures the loop
-//! runs outside its arms. Phase 19 adds the restart verb (§13's `r`)
+//! runs outside its arms — plus the restart verb (`r`)
 //! — and honors the persistence rule on the pane: the daemon's screen
-//! is NEVER reset across attempts (§4's separators mark the
+//! is NEVER reset across attempts (the separators mark the
 //! boundaries in a continuous history), so the client parser mirrors
 //! it — a client that wiped its grid at every separator would desync
 //! from the snapshot replays and the same-history scrollback the
 //! server holds.
 //!
-//! The §13 law this module exists for: at startup the TUI subscribes to
+//! The law this module exists for (the mirror law's warm side): at
+//! startup the TUI subscribes to
 //! EVERY configured process at once, started or not, one stream each,
-//! each feeding its own parser — so a later monitor switch (phase 18)
+//! each feeding its own parser — so a later monitor switch
 //! re-renders from an already-warm parser instead of waiting on a new
-//! connection. The daemon's screens exist from t=0 (§5's eager
+//! connection. The daemon's screens exist from t=0 (eager
 //! allocation), so every subscription is valid immediately.
 //!
-//! The chosen process is the first of the server's list (§11 sorts by
+//! The chosen process is the first of the server's list (sorted by
 //! name) unless `--process` named one or the dropdown switched. The
-//! geometry comes from `GET /screen` (§6: the daemon owns
+//! geometry comes from `GET /screen` (the wire law: the daemon owns
 //! the numbers; the wire is how clients learn them) because a snapshot
 //! replay is only faithful into an equal-sized parser.
 //!
 //! Tasks hold [`Client`] clones and never hold a parser lock across an
 //! await — bytes are fed under a per-event lock, the draw and the wheel
-//! take the same lock per frame. Stream ends speak the §12 lore line
+//! take the same lock per frame. Stream ends speak the lore line
 //! into the ring: the daemon went dark, and the pane keeps the last
 //! truth.
 
@@ -73,7 +74,7 @@ use crate::wire::sse::OUTPUT_EVENT;
 use crate::wire::sse::SNAPSHOT_EVENT;
 use crate::wire::sse::decode_output;
 
-/// A control verb as a READY future (phase 18): the call packed so the
+/// A control verb as a READY future: the call packed so the
 /// window loop can hand it to its own select arm and keep living while
 /// the daemon's gate runs.
 pub(crate) type ReadyCall = Pin<Box<dyn Future<Output = Result<PinResponse, ClientError>> + Send>>;
@@ -83,23 +84,23 @@ pub(crate) type ReadyCall = Pin<Box<dyn Future<Output = Result<PinResponse, Clie
 pub(crate) type UnpinCall =
     Pin<Box<dyn Future<Output = Result<UnpinResponse, ClientError>> + Send>>;
 
-/// The restart call's own alias (phase 19) — a third reply type, a
+/// The restart call's own alias — a third reply type, a
 /// third alias; the loop's control slot speaks [`Settled`], not the
 /// wire.
 pub(crate) type RestartCall =
     Pin<Box<dyn Future<Output = Result<RestartResponse, ClientError>> + Send>>;
 
-/// The batch-restart call's own alias (22.2) — a fourth reply type, a
+/// The batch-restart call's own alias — a fourth reply type, a
 /// fourth alias.
 pub(crate) type BatchRestartCall =
     Pin<Box<dyn Future<Output = Result<RestartCrashedResponse, ClientError>> + Send>>;
 
-/// What a settled control verb reports (phases 18–19, 22.2): the pin's
+/// What a settled control verb reports: the pin's
 /// outcomes (name + the preset the pin RESOLVED to — explicit or the
 /// default-pin preset), the unpin's released names, the restart's
 /// fresh attempt number, or the batch rite's kicked receipt. The strip
 /// speaks the successes (the lifecycle stream re-syncs it as the state
-/// flips; a restart's new attempt rides the §4 separator into the
+/// flips; a restart's new attempt rides the separator into the
 /// pane; each batch walk speaks its own banners); the footer note
 /// speaks the refusals.
 pub(crate) enum Settled {
@@ -114,7 +115,7 @@ pub(crate) enum Settled {
 /// the lifecycle stream the loop drains for transitions.
 pub struct Monitor {
     client: Client,
-    /// The glyph theme (13.3), resolved once in `main` and carried so
+    /// The glyph theme, resolved once in `main` and carried so
     /// the modals speak the same pictograms as the status tree. A
     /// `&'static` table — copying is a reference.
     pub glyphs: &'static Glyphs,
@@ -125,7 +126,7 @@ pub struct Monitor {
     /// the dropdown's switch — `switch_to`).
     pub chosen: Option<ProcessName>,
     /// The chosen parser lives here too — every parser stays warm
-    /// (§13's fan-out), only one renders.
+    /// (the fan-out), only one renders.
     parsers: HashMap<ProcessName, Arc<Mutex<Parser>>>,
     /// The daemon-wide lifecycle stream, drained by the window loop.
     /// `None` once it ends — the daemon went dark and the arm retires.
@@ -190,7 +191,7 @@ impl Monitor {
         })
     }
 
-    /// 22.5: the daemon's truth moved (`Resized` on the lifecycle hub) —
+    /// The daemon's truth moved (`Resized` on the lifecycle hub) —
     /// every parser mirrors it, holder or not, so the panes stay
     /// faithful to children that now stand at the holder's window. The
     /// scrollback rides unchanged (vt100 keeps it through set_size).
@@ -207,14 +208,14 @@ impl Monitor {
         self.parsers.get(chosen).cloned()
     }
 
-    /// §13's instant switch (phase 18): point the pane at another
+    /// The instant switch: point the pane at another
     /// process. LOCAL — the parser is already warm (every configured
     /// process has been subscribed since the raise), so the next draw
     /// re-renders a screen that has been eating bytes all along: no new
     /// connection, no snapshot wait. The name comes from the dropdown's
     /// snapshot; a name the catalog no longer holds is ignored (the
     /// modal answered from an older truth — the live catalog is fixed
-    /// in v1 anyway, no hot reload).
+    /// anyway, no hot reload).
     pub fn switch_to(&mut self, name: &ProcessName) {
         if self.parsers.contains_key(name) {
             self.chosen = Some(name.clone());
@@ -222,14 +223,14 @@ impl Monitor {
     }
 
     /// The chosen process's preset catalog and the currently active
-    /// preset — the picker's snapshot material (§13). `None` with no
+    /// preset — the picker's snapshot material. `None` with no
     /// chosen process.
     pub fn chosen_presets(&self) -> Option<(&[PresetName], Option<&PresetName>)> {
         let summary = self.chosen_summary()?;
         Some((&summary.presets, summary.active_preset.as_ref()))
     }
 
-    /// Whether the chosen process sits under a pin right now (21.3):
+    /// Whether the chosen process sits under a pin right now:
     /// the state-adaptive `p` reads this to pick its verb — unpinned
     /// pins, pinned unpins. `false` with no chosen process (the key is
     /// unmapped, like `z`).
@@ -237,9 +238,9 @@ impl Monitor {
         self.chosen_summary().is_some_and(|summary| summary.pinned)
     }
 
-    /// The chosen process's pin as a READY future (21.3's
+    /// The chosen process's pin as a READY future (the
     /// state-adaptive `p` on an unpinned process, and the picker's
-    /// Enter): `POST /pin` — THE preset-selection verb (§11).
+    /// Enter): `POST /pin` — THE preset-selection verb.
     /// `preset` is the picker's choice; `None` is the default-pin
     /// preset. The future runs OUTSIDE the loop — the daemon's health
     /// gate can outlast a keystroke's patience, and the window keeps
@@ -263,10 +264,10 @@ impl Monitor {
         }))
     }
 
-    /// The chosen process's unpin as a READY future (21.3's
+    /// The chosen process's unpin as a READY future (the
     /// state-adaptive `p` on a pinned process): `POST /unpin` releases
     /// the pin-ref; the process stops only when nothing else holds it
-    /// (§8 latch). An unpinned process refuses — the verb key never
+    /// (the unpin latch). An unpinned process refuses — the verb key never
     /// asks for that refusal (the toggle checks the pin state first),
     /// but the server's law stands.
     pub fn unpin_chosen(&self) -> Option<UnpinCall> {
@@ -279,13 +280,13 @@ impl Monitor {
         }))
     }
 
-    /// The chosen process's in-place restart as a READY future (§13's
+    /// The chosen process's in-place restart as a READY future (
     /// `r`): `POST /processes/{name}/restart` — the corrective rite
-    /// (§8), a bounce when alive, a revive when crashed. Like the pin's
+    /// (the corrective rite), a bounce when alive, a revive when crashed. Like the pin's
     /// and the unpin's, the future runs OUTSIDE the loop — the daemon's
     /// dep gate can outlast a keystroke's patience — and the outcome
     /// surfaces when it does: the strip re-speaks the attempt number as
-    /// the lifecycle lands, the pane opens on the fresh attempt's §4
+    /// the lifecycle lands, the pane opens on the fresh attempt's
     /// separator (the subscription retires the stale screen). `None`
     /// with no chosen process (an empty catalog — the key is unmapped).
     pub fn restart_chosen(&self) -> Option<RestartCall> {
@@ -298,7 +299,7 @@ impl Monitor {
         }))
     }
 
-    /// The batch rite as a READY future (22.2's `R`): `POST
+    /// The batch rite as a READY future (`R`): `POST
     /// /processes/restart-crashed` — the daemon claims every `Crashed`
     /// process in ONE sweep and kicks each rite as its own walk. GLOBAL:
     /// no chosen dependence — the call carries no name, so even an
@@ -310,10 +311,10 @@ impl Monitor {
         Box::pin(async move { client.post_json("/processes/restart-crashed", &()).await })
     }
 
-    /// How many summaries sit in a `Crashed` state (22.2) — the top
+    /// How many summaries sit in a `Crashed` state — the top
     /// rule's global segment and the footer's `R batch` leg. Client-side
     /// arithmetic over the synced summaries: the states already ride
-    /// the wire, so the batch rite costs no schema (§6 satisfied by
+    /// the wire, so the batch rite costs no schema (the wire law satisfied by
     /// construction).
     pub fn crashed_count(&self) -> usize {
         self.summaries
@@ -334,7 +335,7 @@ impl Monitor {
         }
     }
 
-    /// The freeze page (phase 17): the chosen process's pane,
+    /// The freeze page: the chosen process's pane,
     /// windowed by the same anchor law the renderer uses
     /// ([`super::term::window_start`]), framed and hinted.
     /// `body_rows` × `body_cols` is the caller's truth — the window
@@ -366,7 +367,7 @@ impl Monitor {
     }
 
     /// The chosen process's summary — the strip's and the footer's
-    /// truth (21.4's adaptive hints read it whole: presets, pin, state).
+    /// truth (the adaptive hints read it whole: presets, pin, state).
     pub(super) fn chosen_summary(&self) -> Option<&ProcessSummary> {
         let chosen = self.chosen.as_ref()?;
         self.summaries
@@ -374,12 +375,12 @@ impl Monitor {
             .find(|summary| &summary.name == chosen)
     }
 
-    /// The top rule's information spans (21.2): the live-state strip
+    /// The top rule's information spans: the live-state strip
     /// exactly as it was — the name bold, the state colored, the
     /// live-attempt facts dim — carried into the `-== … ==-` rule by
     /// [`top_border`], which owns the chrome around them. An empty
     /// catalog names the emptiness instead. The batch census does NOT
-    /// ride here any more (22.3's move): the crash count speaks from
+    /// ride here any more (the horde row's move): the crash count speaks from
     /// the summary row, [`Monitor::summary_spans`].
     pub fn info_spans(&self) -> Vec<Span<'static>> {
         match self.chosen_summary() {
@@ -391,7 +392,7 @@ impl Monitor {
         }
     }
 
-    /// The horde summary row's spans (22.3): delegated to the pure
+    /// The horde summary row's spans: delegated to the pure
     /// composer — the draw feeds it nothing the monitor does not
     /// already hold.
     pub fn horde_spans(&self) -> Vec<Span<'static>> {
@@ -399,7 +400,7 @@ impl Monitor {
     }
 }
 
-/// The horde summary's composer (22.3): one borderless line at the
+/// The horde summary's composer: one borderless line at the
 /// very top of the frame — ABOVE the title rule — speaking the whole
 /// world at a glance. Four buckets in fixed order, only the
 /// non-empty ones spending cells: `N alive` green, `N in-progress`
@@ -410,7 +411,7 @@ impl Monitor {
 /// WIDE quiet bucket: `Idle` AND the stopped (`Banished`) rest here.
 /// The separators recede dim. An empty catalog renders an empty row
 /// — the rule below names the emptiness. This row is the crashed
-/// report's HOME (22.3's move): the strip above it stays bare.
+/// report's HOME (the horde row's move): the strip above it stays bare.
 /// Pure — the unit tests own every shape.
 pub(super) fn horde_spans(summaries: &[ProcessSummary]) -> Vec<Span<'static>> {
     let mut alive = 0usize;
@@ -443,13 +444,13 @@ pub(super) fn horde_spans(summaries: &[ProcessSummary]) -> Vec<Span<'static>> {
     spans
 }
 
-/// The chrome style of a rule (21.2): the `─` caps and the `═` body
+/// The chrome style of a rule: the `─` caps and the `═` body
 /// recede dim; only the information between them keeps its own styles.
 fn rule_style() -> Style {
     Style::new().add_modifier(Modifier::DIM)
 }
 
-/// Which edge the information hugs (21.2, the ruling): the top rule
+/// Which edge the information hugs (the ruling): the top rule
 /// carries the strip at the LEFT, the bottom rule carries the scroll
 /// state at the RIGHT — the fill takes the rest of the row either way.
 #[derive(Clone, Copy)]
@@ -462,10 +463,10 @@ enum Anchor {
 /// the information hugging its edge behind a `══`, one space of air
 /// each side, and the `═` body running the rest of the way to the far
 /// cap (which always keeps at least `══` before it). The vocabulary
-/// is §13's box-drawing pair: the caps are the SINGLE-line bar `─` —
+/// is the box-drawing pair: the caps are the SINGLE-line bar `─` —
 /// the same light stroke as the logging pane's box below — and the
 /// body is the DOUBLE-line bar `═`, the heavier chrome marking the
-/// monitor's rules. Composed — no `Block`, no side junk (§13). Caps
+/// monitor's rules. Composed — no `Block`, no side junk. Caps
 /// and body speak [`rule_style`]; the info spans ride in with their
 /// own styles untouched. A narrow row truncates the information first
 /// (`unicode_truncate` — the cut never splits a glyph; the freed cells
@@ -509,7 +510,7 @@ fn rule(info: Option<&[Span<'static>]>, width: u16, anchor: Anchor) -> Line<'sta
     Line::from(spans)
 }
 
-/// The top rule (21.2): the live-state strip hugs the LEFT edge —
+/// The top rule: the live-state strip hugs the LEFT edge —
 /// `─══ api · alive ═════════──` — the `═` body running to the right
 /// cap. The draw hands it [`Monitor::info_spans`] and the pane's
 /// width.
@@ -517,7 +518,7 @@ pub(super) fn top_border(info: Option<&[Span<'static>]>, width: u16) -> Line<'st
     rule(info, width, Anchor::Left)
 }
 
-/// The bottom rule (21.2): the ruling gives it a job — the SCROLL
+/// The bottom rule: the ruling gives it a job — the SCROLL
 /// STATE — and it hugs the RIGHT edge, the mirror of [`top_border`]:
 /// `─═══════════ live tail ══─`. `live tail` while the pane sits at
 /// the parser's present (scrollback 0), `history ↑ N` once the wheel
@@ -541,7 +542,7 @@ pub(super) fn bottom_border(scrollback: usize, width: u16) -> Line<'static> {
 /// The information's fit for the budget: whole spans while they fit,
 /// then one `unicode_truncate` cut — the crate keeps whole glyphs, so
 /// a wide `↑` or a CJK name never splits mid-character. The styles
-/// ride along untouched. Shared with the draw (22.3): the summary row
+/// ride along untouched. Shared with the draw: the summary row
 /// pre-truncates through this same cut — one truncation law for the
 /// whole frame.
 pub(super) fn truncate_spans(spans: &[Span<'static>], budget: u16) -> Vec<Span<'static>> {
@@ -577,7 +578,7 @@ fn scrolled(current: usize, delta: isize) -> usize {
     current.saturating_add_signed(delta)
 }
 
-/// A parser shaped by the daemon's geometry (§6) — the raise's grids
+/// A parser shaped by the daemon's geometry — the raise's grids
 /// and any future re-seed's are the same shape, so a client screen is
 /// indistinguishable from the server's: same rows, same cols, same
 /// scrollback depth.
@@ -640,10 +641,10 @@ fn strip(summary: &ProcessSummary) -> Vec<Span<'static>> {
     spans
 }
 
-/// The state's color (§13): alive speaks green, the summoning/rising
+/// The state's color: alive speaks green, the summoning/rising
 /// transits speak cyan, a crash speaks amber (the warning-yellow — the
 /// process needs a human), the quiet and dying states recede grey.
-/// Roles, not surfaces; phase 21's theming revisits. Shared with the
+/// Roles, not surfaces. Shared with the
 /// modals ([`super::modal`]): the dropdown's state dot is the strip's
 /// palette.
 pub(super) fn state_style(state: State) -> Style {
@@ -707,14 +708,14 @@ pub(crate) fn beat_deadline(summaries: &[ProcessSummary]) -> Option<tokio::time:
 
 /// One subscription: the SSE stream for `name`, fed into its parser
 /// until the daemon goes dark. The opening snapshot seeds the parser
-/// (subscribe-before-snapshot ordering is the server's §4 contract),
+/// (subscribe-before-snapshot ordering is the server's no-gaps contract),
 /// live bytes follow — each fed frame bumps the tee's redraw wake, one
 /// of the loop's four render triggers. The parser is a faithful MIRROR
-/// of the daemon's screen (§11's persistence rule: the screen is never
-/// reset across attempts — the §4 separators mark the boundaries in a
+/// of the daemon's screen (the persistence rule: the screen is never
+/// reset across attempts — the separators mark the boundaries in a
 /// continuous history, and the mirror keeps snapshot replays,
 /// attach-time screens, and scrollback depth honest). Ends speak the
-/// §12 lore line into the ring.
+/// lore line into the ring.
 async fn subscription(name: ProcessName, client: Client, parser: Arc<Mutex<Parser>>, tee: RingTee) {
     let route = format!("/sse/output/{name}");
     let mut stream = match client.sse(&route).await {
@@ -810,11 +811,11 @@ mod tests {
         assert_eq!(text, "api · idle");
     }
 
-    /// The horde summary (22.3): the whole world at a glance, in
+    /// The horde summary: the whole world at a glance, in
     /// three buckets, only the non-empty ones spending cells — alive
     /// green, crashed RED (the operator's palette for the glance),
     /// idle dim with the stopped and the transits resting there. The
-    /// crashed report lives HERE (22.3's move); the strip above stays
+    /// crashed report lives HERE (the horde row's move); the strip above stays
     /// bare.
     #[test]
     fn the_horde_summary_speaks_the_world_in_three_buckets() {

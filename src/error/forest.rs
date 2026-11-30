@@ -1,6 +1,6 @@
-//! Pin & forest errors (§6/§7): the closure walk's validation failures and
+//! Pin & forest errors: the closure walk's validation failures and
 //! the action refusals the write endpoints surface. The server maps
-//! [`ForestError::Unknown`] to 404 and everything else to 409 (§11's
+//! [`ForestError::Unknown`] to 404 and everything else to 409 (the
 //! frozen two-status convention); this layer knows no HTTP.
 
 use snafu::Snafu;
@@ -46,7 +46,7 @@ pub enum ForestError {
         backtrace: snafu::Backtrace,
     },
 
-    /// The §7 whitelist refused the action: the process's state does not
+    /// The state whitelist refused the action: the process's state does not
     /// allow it (transient states, or `Crashed` where only `restart` may
     /// act).
     #[snafu(display("{name} is {state:?} — the gate refuses the rite"))]
@@ -79,7 +79,7 @@ pub enum ForestError {
         backtrace: snafu::Backtrace,
     },
 
-    /// The batch rite (22.2) on a world with no crashed corpses —
+    /// The batch rite on a world with no crashed corpses —
     /// nothing to kick. The one refusal the batch can speak on its own
     /// (every per-process failure rides its own walk instead); the
     /// server maps it 409 like the rest.

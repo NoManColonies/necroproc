@@ -1,4 +1,4 @@
-//! Client errors (§14): transport failures over the daemon's UDS, HTTP
+//! Client errors: transport failures over the daemon's UDS, HTTP
 //! status mapping, SSE protocol breaks, and the auto-summon's re-exec.
 //! The connect ritual's retry/backoff collapses every transient transport
 //! error into [`ClientError::Connect`] — the LAST failure rides along as
@@ -62,7 +62,7 @@ pub enum ClientError {
     },
 
     /// The daemon answered with a non-2xx status. The read surface's only
-    /// error is 404 (unknown process); the write verbs add 409 (§11).
+    /// error is 404 (unknown process); the write verbs add 409.
     /// `message` carries the `ApiError` body's `error` field, falling back
     /// to the raw body when it does not parse.
     #[snafu(display("the daemon refused {route} ({status}): {message}"))]

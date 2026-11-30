@@ -1,26 +1,26 @@
-//! The modals (§13, phase 18, as ruled): the process dropdown (Tab —
-//! the `o` alias retired) and the preset picker (`space`, 21.3's
+//! The modals: the process dropdown (Tab —
+//! the `o` alias retired) and the preset picker (`space`, the
 //! remap) as centered list overlays, each TOGGLING — the opening
 //! key's second press closes its own modal; Esc closes either. The
 //! dropdown is the horde table as a modal —
-//! the state icon from the glyph theme (13.3; no emoji anywhere in the
+//! the state icon from the glyph theme (no emoji anywhere in the
 //! crate), colored by the strip's own state palette, the pin glyph
 //! (blue, the status tree's pin role) when pinned, the active preset —
 //! and Enter switches the monitored process,
-//! which is instant by §13's fan-out law (every parser is already warm,
+//! which is instant by the fan-out law (every parser is already warm,
 //! so the pane re-renders with no connection and no snapshot wait). The
 //! picker lists the monitored process's presets from the `/processes`
 //! snapshot; choosing one issues `POST /pin` — the pin API IS the
-//! preset-selection API (§11), so the choice pins as a root (or swaps,
-//! phase 20's craft) by plain pin semantics. 21.5 joins the logging
+//! preset-selection API, so the choice pins as a root (or swaps,
+//! the swap path) by plain pin semantics. The logging dialog joins them
 //! dialog (`d` — the letter's `L` retired unshipped): the ring's tail
-//! as a NEAR-FULL centered overlay, LIVE — the phase-14 fixed pane
+//! as a NEAR-FULL centered overlay, LIVE — the old fixed pane
 //! retired and this modal is the ring's only render site now.
 //!
 //! The arrows are a carousel: Up past the first row wraps to the last,
 //! Down past the last to the first — a direction, not a wall. The log
 //! modal has no cursor — Enter no-ops while it is up — but its arrows
-//! scroll (22.1): the diary's seat walks the ring's wrapped grid a row
+//! scroll: the diary's seat walks the ring's wrapped grid a row
 //! at a time, end-anchored, so the window's content stands still while
 //! the tail moves beneath it; `G`/End release the seat and PgUp/PgDn
 //! ride a glassful per press. The wheel is the diary's while its glass
@@ -34,7 +34,7 @@
 //! reach the operator through the strip once the modal closes. The log
 //! modal is the one LIVE modal — it holds the ring itself and repaints
 //! from it every frame (no cursor to protect, and a frozen diary
-//! would not be a tail) — though a DETACHED seat (22.1) holds its
+//! would not be a tail) — though a DETACHED seat holds its
 //! content still: the pin, not a snapshot.
 //!
 //! The key mechanics live in the window loop ([`super`]): a modal owns
@@ -79,11 +79,11 @@ pub(super) enum Payload {
 
 /// A modal on the glass: its title (built at open), the actions its
 /// rows carry, the rows themselves, and the cursor — except the log
-/// modal (21.5), which is LIVE: it holds the ring itself and renders
+/// modal, which is LIVE: it holds the ring itself and renders
 /// from it every frame, no cursor, no snapshot. The chooser modals
-/// are snapshots (§13's law: the list cannot shift under the cursor);
+/// are snapshots (the chooser law: the list cannot shift under the cursor);
 /// the log modal has no cursor to protect and its whole point is the
-/// tail that keeps moving. Since 22.1 it also carries the scroll
+/// tail that keeps moving. It also carries the scroll
 /// SEAT ([`Diary`]): detached, the window's content is pinned while
 /// the tail moves beneath it — the pin, not a snapshot.
 pub(super) struct Kind {
@@ -96,7 +96,7 @@ pub(super) struct Kind {
     ring: Option<Diary>,
 }
 
-/// The log modal's live source and its scrollback seat (22.1): the
+/// The log modal's live source and its scrollback seat: the
 /// ring itself, plus the END-ANCHORED scroll offset — wrapped rows
 /// measured BACK from the live edge, so 0 is the live tail and every
 /// older row is one step further from home. The anchor is what makes
@@ -113,8 +113,8 @@ struct Diary {
 }
 
 impl Kind {
-    /// The §13 dropdown: every configured process in the server's own
-    /// order (§11 sorts by name), cursor opening on the monitored
+    /// The dropdown: every configured process in the server's own
+    /// order (sorted by name), cursor opening on the monitored
     /// process. `None` with an empty catalog — the key is unmapped when
     /// there is nothing to choose, like `z` with nothing to freeze.
     pub(super) fn processes(
@@ -145,7 +145,7 @@ impl Kind {
         })
     }
 
-    /// The §13 picker: the monitored process's presets (from the
+    /// The picker: the monitored process's presets (from the
     /// `/processes` snapshot), cursor opening on the currently active
     /// preset — Enter on a fresh open is an idempotent re-pin, never an
     /// accidental swap. `None` with no chosen process or an empty
@@ -179,14 +179,14 @@ impl Kind {
         })
     }
 
-    /// The §13 logging dialog (21.5 — the letter's `L` under its
-    /// operator's key `d`): the ring's tail as a NEAR-FULL centered
+    /// The logging dialog (under the operator's key `d`): the ring's
+    /// tail as a NEAR-FULL centered
     /// overlay, LIVE — the ring has recorded from TUI start and the
     /// modal repaints from it every frame (the redraw trigger rides
     /// unchanged), so lines that land while it is up appear without
-    /// a reopen; only the phase-14 pane's render site moved here.
+    /// a reopen; the old pane's render site moved here.
     /// No payloads, no cursor: Enter no-ops while it is up; the
-    /// arrows and the wheel are its scroll seat (22.1), opening at
+    /// arrows and the wheel are its scroll seat, opening at
     /// the live tail.
     pub(super) fn logs(ring: RingTee) -> Self {
         let capacity = ring.capacity();
@@ -250,7 +250,7 @@ impl Kind {
         self.cursor = (self.cursor + 1) % len;
     }
 
-    /// The diary's scroll seat (22.1): `rows` wrapped rows toward
+    /// The diary's scroll seat: `rows` wrapped rows toward
     /// OLDER lines. The seat is END-ANCHORED — [`Diary::settle`] pins
     /// the window against the moving tail at every render — and the
     /// oldest-row clamp lands at that same settle, so over-scrolling
@@ -308,7 +308,7 @@ impl Kind {
     /// box fits whichever is wider: the rows (highlight gutter +
     /// borders) or the title (which draws inside the top border and
     /// clips otherwise). The log modal: a NEAR-FULL centered glass
-    /// (21.5's ~90% ruling — the diary deserves the room a chooser
+    /// the ~90% ruling — the diary deserves the room a chooser
     /// never needed), rendered through its scroll seat — which is why
     /// the seat is mutable: the settle (the pin's reconciliation and
     /// both clamps) runs inside the render, the one site that always
@@ -356,12 +356,12 @@ impl Kind {
         frame.render_stateful_widget(list, glass, &mut state);
     }
 
-    /// The log modal's glass: ~90% of the window, centered (21.5's
+    /// The log modal's glass: ~90% of the window, centered (the
     /// ruling) — the same Clear-then-block overlay discipline, the
-    /// same title the phase-14 pane wore. Two seats: offset 0 renders
+    /// same title the old pane wore. Two seats: offset 0 renders
     /// the live tail exactly as `tail_rows` always has (newest at the
     /// bottom, whole lines, the watched event's tail concession); a
-    /// DETACHED offset (22.1) reads a straight window out of the
+    /// DETACHED offset reads a straight window out of the
     /// wrapped grid ([`diary_rows`]) — rows cut at the glass edges
     /// the way a pager cuts a page — and the title names the
     /// distance from home (`· ↑N`). The settle runs first: the pin's
@@ -435,14 +435,14 @@ impl Diary {
 }
 
 /// The dropdown's rows — the horde table's own vocabulary: the state
-/// icon from the glyph theme (13.3's `for_state` — the ASCII column's
+/// icon from the glyph theme (`for_state` — the ASCII column's
 /// `. ~ ^ + x # -`, the Nerd column's pictograms; no emoji anywhere in
 /// the crate), colored by the STRIP's own state palette — the modal is
 /// a compact chooser whose only state signal is this icon, and the
-/// 13.4 icon-role detachment (a red heartbeat) presumes the state word
+/// icon-role detachment (a red heartbeat) presumes the state word
 /// beside it, which a row does not carry. The pin glyph rides when
 /// pinned, blue like the status tree's pin role, its own trailing blank
-/// serving as the separator (13.3's spacing law); the active preset
+/// serving as the separator (the palette's spacing law); the active preset
 /// trails dim. Pure, so the words stay unit-tested.
 fn process_rows(summaries: &[ProcessSummary], glyphs: &Glyphs) -> Vec<Line<'static>> {
     summaries
@@ -464,7 +464,7 @@ fn process_rows(summaries: &[ProcessSummary], glyphs: &Glyphs) -> Vec<Line<'stat
             }
             if let Some(preset) = &summary.active_preset {
                 // The pin glyph's own trailing blank already separates
-                // it from what follows (13.3's spacing law); the bare
+                // it from what follows (the palette's spacing law); the bare
                 // name needs the full " · ".
                 let separator = if summary.pinned { "· " } else { " · " };
                 spans.push(Span::raw(separator));
@@ -602,7 +602,7 @@ mod tests {
         let rows = process_rows(&[alive, idle], &Glyphs::ASCII);
 
         // The ASCII column: `+ ` alive, `* ` pin — each glyph's own
-        // trailing blank is the separator (13.3).
+        // trailing blank is the separator.
         assert_eq!(name(&rows[0]), "+ api * · preset production");
         assert_eq!(name(&rows[1]), ". web");
     }
@@ -739,10 +739,10 @@ mod tests {
         assert_eq!(kind.cursor, 0);
     }
 
-    /// The log modal's kind facts (21.5): it is ITS OWN toggle target
+    /// The log modal's kind facts: it is ITS OWN toggle target
     /// (`d`), and no chooser — no cursor for Enter to act on, no
     /// dropdown/picker identity for the other toggle keys to close.
-    /// The loop's arrow arms route to the scroll seat (22.1), but the
+    /// The loop's arrow arms route to the scroll seat, but the
     /// cursor methods themselves stay defensive no-ops on a
     /// cursorless kind.
     #[test]
@@ -777,7 +777,7 @@ mod tests {
             .collect()
     }
 
-    /// THE END-ANCHOR PIN (22.1): a detached window's content stands
+    /// THE END-ANCHOR PIN: a detached window's content stands
     /// still while lines land beneath it — the offset grows by
     /// exactly the rows the new lines added, the glass body is
     /// unchanged, the newest line stays below the window, and `G`
@@ -960,9 +960,9 @@ mod tests {
         );
     }
 
-    /// The log modal's glass (21.5's ruling): NEAR-FULL CENTERED —
+    /// The log modal's glass (the ruling): NEAR-FULL CENTERED —
     /// ~90% of the window (72×21 of 80×24 at integer math), the
-    /// ` logging (capacity N) ` title the phase-14 pane wore riding
+    /// ` logging (capacity N) ` title the old pane wore riding
     /// the top border, and the world outside the glass untouched (the
     /// strip row still shows above it).
     #[test]

@@ -1,5 +1,5 @@
 //! The bridge between the daemon's screen truth (vt100 0.18) and the
-//! monitor's renderer (tui-term's `PseudoTerminal`, phase 16). tui-term
+//! monitor's renderer (tui-term's `PseudoTerminal`). tui-term
 //! renders anything that speaks its public [`Screen`]/[`Cell`] traits —
 //! its own `vt100` feature pins vt100 0.16, and two vt100s in the tree
 //! cannot share a parser — so this module implements the traits for OUR
@@ -12,7 +12,7 @@
 //! way a follow-tail viewer does — and clamps into the viewport when
 //! the child has barely printed, so a young process's first lines are
 //! visible before any scrolling has ever happened. Scrolling (the
-//! phase-16 wheel amendment) adjusts vt100's OWN scrollback offset —
+//! wheel amendment) adjusts vt100's OWN scrollback offset —
 //! `Screen::cell` speaks already-scrolled coordinates — so the window
 //! math is untouched; only the cursor needs care, because
 //! `Screen::cursor_position` is the LIVE row and knows nothing of the
@@ -106,8 +106,8 @@ impl<'a> ScreenTrait for PaneScreen<'a> {
 }
 
 /// The pane's first visible-grid row — the anchor law in ONE place,
-/// shared by the renderer ([`PaneScreen`]) and the freeze dump (phase
-/// 17), so a pane and its hardcopy can never disagree. `cell()`
+/// shared by the renderer ([`PaneScreen`]) and the freeze dump, so a
+/// pane and its hardcopy can never disagree. `cell()`
 /// speaks scrolled coordinates, so this is the window's seat on the
 /// (possibly scrolled) grid: live, it rides the cursor — bottom on the
 /// line being written, shifted up just enough to keep it inside the

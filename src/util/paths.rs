@@ -1,4 +1,4 @@
-//! Config + runtime layout (§3): hand-edited config follows the XDG base
+//! Config + runtime layout: hand-edited config follows the XDG base
 //! directory spec; runtime artifacts (socket, pid, server log) live under
 //! `~/.necroproc`.
 
@@ -16,7 +16,7 @@ pub fn config_dir() -> PathBuf {
 }
 
 /// The XDG fallback config file: `<config_dir>/necroproc.yaml`. Boot-time
-/// resolution (§10, phase 7): `--config` flag → `./necroproc.yaml` → this.
+/// resolution: `--config` flag → `./necroproc.yaml` → this.
 pub fn config_path() -> PathBuf {
     config_dir().join("necroproc.yaml")
 }
