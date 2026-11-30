@@ -811,6 +811,24 @@ fn a_preset_swap_respawns_the_root_and_prunes_the_abandoned_dep() {
         "the new attempt's stream: {dump}"
     );
     assert!(dump.contains("server-up"), "history persists: {dump}");
+    // The separator speaks the attempt's preset: the fresh raise
+    // separator names the NEW preset (the swap's selection preceded
+    // it), while the old attempt's history — production's verse —
+    // stays untouched above the boundary.
+    assert!(
+        dump.contains("· debug · spawn #2 (preset-swap)"),
+        "the fresh separator speaks the NEW preset: {dump:?}"
+    );
+    match (
+        dump.find("server-up"),
+        dump.find("· debug · spawn #2 (preset-swap)"),
+    ) {
+        (Some(old), Some(new)) => assert!(
+            old < new,
+            "the old attempt's history stays above the new voice: {dump:?}"
+        ),
+        _ => panic!("the screen lost its story: {dump:?}"),
+    }
     // The retire ruling: the swap's retire writes NO death banner —
     // the fresh attempt's raise banner is the boundary.
     assert!(
@@ -822,8 +840,14 @@ fn a_preset_swap_respawns_the_root_and_prunes_the_abandoned_dep() {
     // below the dep's own stream. Redis is RAISED by the swap (a plain
     // raise banner), postgres is the one taken down.
     wait_for_dump(&socket, "redis", "cache-warm");
-    let dump = wait_for_dump(&socket, "postgres", "stopped #1 (unpin)");
-    match (dump.find("wal-flush"), dump.find("stopped #1 (unpin)")) {
+    // The death banner speaks the attempt's OWN preset: postgres never
+    // swapped, so the selection is stable across this non-swap death —
+    // and a preset-less process speaks its resolved default.
+    let dump = wait_for_dump(&socket, "postgres", "· default · stopped #1 (unpin)");
+    match (
+        dump.find("wal-flush"),
+        dump.find("· default · stopped #1 (unpin)"),
+    ) {
         (Some(out), Some(banner)) => assert!(
             out < banner,
             "postgres's death banner lands below its stream: {dump:?}"

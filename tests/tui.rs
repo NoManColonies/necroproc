@@ -2403,12 +2403,13 @@ fn the_picker_pins_the_chosen_preset_and_the_keys_pin_and_unpin() {
     wait_until(&captured, &["choir · stopped"]);
     wait_until(&captured, &["stopped #1 (unpin)"]);
     let stopped = screen_text(&captured);
-    // The phrase targets the BANNER (`necroproc · stopped …`), not
+    // The phrase targets the BANNER (`hum · stopped …` — the death
+    // edge speaks the preset the dying attempt ran under), not
     // any bare occurrence of the words — a summary seat above the
     // pane may legitimately speak them too.
     match (
         stopped.find("hum-begin"),
-        stopped.find("necroproc · stopped #1 (unpin)"),
+        stopped.find("hum · stopped #1 (unpin)"),
     ) {
         (Some(out), Some(banner)) => assert!(
             out < banner,
@@ -2651,7 +2652,7 @@ fn the_r_key_revives_a_crashed_process() {
     // the pane may legitimately speak the same words.)
     match (
         revived.find("spawn #1 (spawn)"),
-        revived.find("necroproc · crashed #1 (killed by signal)"),
+        revived.find("default · crashed #1 (killed by signal)"),
         revived.find("spawn #2 (revive)"),
     ) {
         (Some(a), Some(b), Some(c)) => assert!(
