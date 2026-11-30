@@ -9,6 +9,7 @@
 //! adopt a fresh one — never through the banishing `Kill`.
 
 use std::collections::HashMap;
+use std::num::NonZeroU16;
 use std::sync::Arc;
 use std::sync::Weak;
 use std::sync::atomic::AtomicU32;
@@ -18,7 +19,9 @@ use std::sync::mpsc;
 use std::thread;
 use std::time::Duration;
 
+use parking_lot::Mutex;
 use parking_lot::RwLock;
+use portable_pty::PtySize;
 use snafu::IntoError;
 use tokio::sync::broadcast;
 use tokio::sync::oneshot;
@@ -98,8 +101,10 @@ pub struct Grimoire {
     pub events: broadcast::Sender<LifecycleEvent>,
     /// The `[server]` geometry every screen was built with (phase 16) —
     /// `GET /screen`'s whole reply. Stored once here so the route exists
-    /// even for an empty catalog (no metadata to read it from).
-    pub geometry: ScreenGeometry,
+    /// even for an empty catalog (no metadata to read it from). Since 22.5
+    /// the resize-seat holder can MOVE it — the summon-time default — so
+    /// it sits behind a lock (resize writes are rare, reads rarer).
+    pub geometry: Mutex<ScreenGeometry>,
 }
 
 impl Grimoire {
@@ -126,17 +131,99 @@ impl Grimoire {
             handles: RwLock::new(HashMap::new()),
             pins: RwLock::new(Vec::new()),
             events: broadcast::channel(EVENT_CAPACITY).0,
-            geometry: ScreenGeometry {
+            geometry: Mutex::new(ScreenGeometry {
                 rows: server.rows.get(),
                 cols: server.cols.get(),
                 scrollback: server.scrollback,
-            },
+            }),
         }
     }
 
     /// Look up a catalog entry by name — the SSE/output handlers' 404 line.
     pub fn metadata(&self, name: &ProcessName) -> Option<Arc<ProcessMetadata>> {
         self.metadata.get(name).cloned()
+    }
+
+    /// 22.5, the holder's window becoming the truth: re-winsize EVERY
+    /// screen's parser (so any later summon inherits — summon reads the
+    /// parser's live size), re-winsize every ALIVE child's PTY
+    /// (TIOCSWINSZ via the master, then an explicit SIGWINCH to the
+    /// child's process group — the kernel signals on its own for the
+    /// ioctl, the extra signal is the belt to the braces), and store the
+    /// geometry (`GET /screen`'s reply). Parsers FIRST, PTYs second —
+    /// bytes at the new size must land in a parser that already fits.
+    /// Returns the names whose live PTYs were resized (the receipt).
+    /// Broadcasts `Resized` on the lifecycle hub — every window mirrors
+    /// its client-side parsers from the wire (§6: the daemon's fact, not
+    /// a client guess), holder or not.
+    pub fn resize_world(&self, rows: NonZeroU16, cols: NonZeroU16) -> Vec<ProcessName> {
+        // The summon-time default moves first: `GET /screen`'s reply and
+        // the geometry any FUTURE grimoire read would speak.
+        {
+            let mut geometry = self.geometry.lock();
+            geometry.rows = rows.get();
+            geometry.cols = cols.get();
+        }
+
+        // The screens: parser geometry is the summon default AND the
+        // replay-fidelity grid (§11) — every one of them, live or not.
+        // vt100 0.18 keeps its scrollback through set_size; only the
+        // grid moves.
+        for meta in self.metadata.values() {
+            meta.screen.lock().set_size(rows, cols);
+        }
+
+        // The live children: only a live attempt has a master to resize
+        // (`None` = a corpse or a spawn that never reached the pty).
+        let mut resized = Vec::new();
+        let handles = self.handles.read();
+        for (name, weak) in handles.iter() {
+            let Some(handle) = weak.upgrade() else {
+                continue;
+            };
+            let alive = *handle.state.subscribe().borrow() == State::Alive;
+            if !alive {
+                continue;
+            }
+            let mut master = handle.master.lock();
+            if let Some(master) = master.as_mut() {
+                let grew = master.resize(PtySize {
+                    rows: rows.get(),
+                    cols: cols.get(),
+                    pixel_width: 0,
+                    pixel_height: 0,
+                });
+                if let Err(err) = grew {
+                    tracing::warn!("{name} refused the resize: {err}");
+                    continue;
+                }
+                // SIGWINCH to the child's own process group — spawn made
+                // it a session leader, so pgid == pid; a corpse between
+                // the state read and here makes the signal a harmless
+                // ESRCH.
+                let pid = handle.pid.load(Ordering::SeqCst);
+                if pid != 0 {
+                    // The §6 wrapper: pgid == pid (spawn made the child a
+                    // session leader); a corpse between the state read
+                    // and here makes the signal a harmless ESRCH.
+                    crate::util::signal::signal_group(pid, libc::SIGWINCH);
+                }
+                resized.push(name.clone());
+            }
+        }
+        let _ = self.events.send(LifecycleEvent::Resized {
+            rows: rows.get(),
+            cols: cols.get(),
+        });
+        // The applied truth, in the boot line's own vocabulary: the
+        // operator's log names the world's new size and how many live
+        // children followed it.
+        tracing::info!(
+            screen = %format!("{}×{}", rows.get(), cols.get()),
+            children = resized.len(),
+            "the world resized"
+        );
+        resized
     }
 
     /// Whether a pin holds this process (the forest root set).
@@ -1163,6 +1250,53 @@ processes:
         assert!(
             grimoire.handle(&ProcessName::new("api")).is_none(),
             "no handle before the first attempt"
+        );
+    }
+
+    #[test]
+    fn the_holder_window_resizes_every_screen_and_the_world_default() {
+        // 22.5: the resize applies at THREE layers at once — the stored
+        // geometry (`GET /screen`'s reply, the world default), every
+        // screen's parser (the summon default AND the replay grid), and
+        // the lifecycle hub (every window mirrors from the wire). With
+        // no live attempt there is no PTY to touch: the receipt stays
+        // empty (the daemon E2E proves the live-child layer for real).
+        let grimoire = grimoire_from_yaml(TWO_PROCESSES);
+        let mut events = grimoire.events.subscribe();
+
+        let resized =
+            grimoire.resize_world(NonZeroU16::new(30).unwrap(), NonZeroU16::new(100).unwrap());
+        assert!(
+            resized.is_empty(),
+            "no live attempt, no PTY resized: {resized:?}"
+        );
+
+        let geometry = grimoire.geometry.lock();
+        assert_eq!(
+            (geometry.rows, geometry.cols),
+            (30, 100),
+            "the default moved"
+        );
+        drop(geometry);
+
+        for (name, meta) in &grimoire.metadata {
+            let (rows, cols) = meta.screen.lock().screen().size();
+            assert_eq!(
+                (rows.get(), cols.get()),
+                (30, 100),
+                "{name}'s parser followed"
+            );
+        }
+
+        assert!(
+            matches!(
+                events.try_recv(),
+                Ok(LifecycleEvent::Resized {
+                    rows: 30,
+                    cols: 100
+                })
+            ),
+            "the hub carries the new truth"
         );
     }
 

@@ -17,12 +17,14 @@
 //!   never reset (spawn separators mark boundaries instead).
 
 use std::convert::Infallible;
+use std::num::NonZeroU16;
 use std::pin::Pin;
 use std::sync::Arc;
 use std::task::Context;
 use std::task::Poll;
 use std::time::Duration;
 use std::time::Instant;
+use std::time::SystemTime;
 
 use axum::Json;
 use axum::Router;
@@ -39,6 +41,7 @@ use axum::response::sse::Sse;
 use axum::routing::get;
 use axum::routing::post;
 use futures_core::Stream;
+use parking_lot::Mutex;
 use serde_json::json;
 use tokio::sync::broadcast;
 use tokio::sync::watch;
@@ -64,6 +67,9 @@ use crate::wire::PinRequest;
 use crate::wire::PinResponse;
 use crate::wire::ProcessSummary;
 use crate::wire::ProcessesSnapshot;
+use crate::wire::ResizeRequest;
+use crate::wire::ResizeResponse;
+use crate::wire::ResizeSeatGrant;
 use crate::wire::RestartCrashedResponse;
 use crate::wire::RestartResponse;
 use crate::wire::ScreenGeometry;
@@ -103,16 +109,19 @@ pub struct ApiState {
     grimoire: Shared,
     farewell: Farewell,
     going_down: GoingDown,
+    seat: ResizeSeat,
 }
 
 impl ApiState {
     /// The daemon's assembly: one watch channel as both halves — the
-    /// senders fire the goodbye, the receivers end the streams.
+    /// senders fire the goodbye, the receivers end the streams. The seat
+    /// rises empty (no window holds it until one claims).
     pub fn new(grimoire: Shared, farewell: Farewell, going_down: GoingDown) -> Self {
         Self {
             grimoire,
             farewell,
             going_down,
+            seat: ResizeSeat::new(),
         }
     }
 }
@@ -135,6 +144,12 @@ impl axum::extract::FromRef<ApiState> for GoingDown {
     }
 }
 
+impl axum::extract::FromRef<ApiState> for ResizeSeat {
+    fn from_ref(state: &ApiState) -> Self {
+        state.seat.clone()
+    }
+}
+
 /// The read-surface router (§11, phase-8 subset) plus the write verbs:
 /// pin / unpin / restart (phase 10) and the daemon's own goodbye,
 /// `POST /shutdown` (phase 12.2).
@@ -151,6 +166,8 @@ pub fn router(state: ApiState) -> Router {
         .route("/shutdown", post(shutdown_endpoint))
         .route("/sse/output/{name}", get(sse_output))
         .route("/sse/events", get(sse_events))
+        .route("/sse/resize-seat", get(sse_resize_seat))
+        .route("/resize", post(resize))
         .with_state(state)
 }
 
@@ -229,7 +246,7 @@ async fn processes(State(grimoire): State<Shared>) -> Json<ProcessesSnapshot> {
 /// resolved them at boot. The TUI sizes its client-side parsers from
 /// this, never from config (§6: the daemon owns the numbers).
 async fn screen(State(grimoire): State<Shared>) -> Json<ScreenGeometry> {
-    Json(grimoire.geometry.clone())
+    Json(grimoire.geometry.lock().clone())
 }
 
 /// `GET /processes/{name}/output` — the ANSI-colored dump of screen +
@@ -273,6 +290,190 @@ async fn sse_events(
         going_down: WatchStream::new(going_down),
     })
     .keep_alive(KeepAlive::default())
+}
+
+/// `GET /sse/resize-seat` — the 22.5 claim stream: connecting IS
+/// acquiring. Granted → the stream stays open and its first event
+/// delivers `granted {token}` — only the holder ever sees the token.
+/// Seat held → an immediate 409 refusal (the NotSummoned grammar). The
+/// stream's drop — clean quit or crash — releases the seat and
+/// broadcasts `resize-seat freed` on `/sse/events`, where the next
+/// window picks it up instantly (a lock queue of depth one, no polling
+/// anywhere).
+async fn sse_resize_seat(
+    State(seat): State<ResizeSeat>,
+    State(grimoire): State<Shared>,
+    State(going_down): State<GoingDown>,
+) -> Response {
+    let Some(lease) = seat.claim(grimoire) else {
+        return Failure(
+            ApiError::new("the resize seat is held — one window drives the geometry at a time"),
+            StatusCode::CONFLICT,
+        )
+        .into_response();
+    };
+    let grant = ResizeSeatGrant {
+        token: lease.token.clone(),
+    };
+    let data = serde_json::to_string(&grant).expect("grant serialization cannot fail");
+    // THE LEASE RIDES THE BODY: the response stream owns it, so the
+    // seat holds exactly as long as the holder's connection does — its
+    // drop (connection end, goodbye, crash) is the release. Handed to
+    // the handler alone it would drop at `return`, and the seat would
+    // never hold at all.
+    Sse::new(ResizeSeatStream {
+        _lease: lease,
+        grant: Some(Ok(Event::default().event(sse::GRANTED_EVENT).data(data))),
+        going_down: WatchStream::new(going_down),
+    })
+    .keep_alive(KeepAlive::default())
+    .into_response()
+}
+
+/// `POST /resize` — the holder's window speaking its truth (22.5): the
+/// token echo gates it (wrong or missing → 409), the daemon re-winsizes
+/// every screen and every live child and stores the geometry as the
+/// summon-time default. `rows`/`cols` arrive CHILD-sized — the client
+/// subtracts its own window chrome; the daemon stores what it receives
+/// verbatim.
+async fn resize(
+    State(grimoire): State<Shared>,
+    State(seat): State<ResizeSeat>,
+    Json(request): Json<ResizeRequest>,
+) -> Result<Json<ResizeResponse>, Failure> {
+    if !seat.holds(&request.token) {
+        return Err(Failure(
+            ApiError::new("the resize token does not match the seat"),
+            StatusCode::CONFLICT,
+        ));
+    }
+    match (NonZeroU16::new(request.rows), NonZeroU16::new(request.cols)) {
+        (Some(rows), Some(cols)) => Ok(Json(ResizeResponse {
+            resized: grimoire.resize_world(rows, cols),
+        })),
+        _ => Err(Failure(
+            ApiError::new("the resize needs at least one row and one column"),
+            StatusCode::CONFLICT,
+        )),
+    }
+}
+
+/// The resize seat (22.5): ONE window drives the geometry at a time.
+/// The daemon IS the lock — a physical file would go stale on a daemon
+/// crash and would have clients reading facts from disk against §6's
+/// wire-first law.
+#[derive(Clone)]
+pub struct ResizeSeat {
+    holder: Arc<Mutex<Option<String>>>,
+}
+
+impl Default for ResizeSeat {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl ResizeSeat {
+    pub fn new() -> Self {
+        Self {
+            holder: Arc::new(Mutex::new(None)),
+        }
+    }
+
+    /// The claim — the registry lock grants exactly one: `Some(lease)`
+    /// for the winner, `None` for everyone who arrived while held. The
+    /// lease IS the holding: its drop releases (and broadcasts freed).
+    fn claim(&self, grimoire: Shared) -> Option<SeatLease> {
+        let mut holder = self.holder.lock();
+        if holder.is_some() {
+            return None;
+        }
+        let token = new_seat_token();
+        *holder = Some(token.clone());
+        Some(SeatLease {
+            seat: self.clone(),
+            token,
+            grimoire,
+        })
+    }
+
+    /// The token echo's verdict — `POST /resize`'s gate.
+    fn holds(&self, token: &str) -> bool {
+        self.holder.lock().as_deref() == Some(token)
+    }
+
+    /// The release — only the matching token lets go, so a stale lease
+    /// dropping after the seat changed hands is a no-op. The freed
+    /// broadcast rides the lifecycle hub: every claimant hears it and
+    /// re-attempts at once.
+    fn release(&self, token: &str, grimoire: &Grimoire) {
+        let mut holder = self.holder.lock();
+        if holder.as_deref() != Some(token) {
+            return;
+        }
+        *holder = None;
+        tracing::debug!("the resize seat is free");
+        let _ = grimoire.events.send(LifecycleEvent::ResizeSeatFreed);
+    }
+}
+
+/// The holding, as an owned value: the open `/sse/resize-seat` stream
+/// keeps the lease; the connection's end (any kind) drops it.
+struct SeatLease {
+    seat: ResizeSeat,
+    token: String,
+    grimoire: Shared,
+}
+
+impl Drop for SeatLease {
+    fn drop(&mut self) {
+        self.seat.release(&self.token, &self.grimoire);
+    }
+}
+
+/// A seat token: boot-nanos, the daemon pid, and a claim counter.
+/// Uniqueness is the requirement (the seat holds one); a local socket
+/// has no unguessability requirement to answer.
+fn new_seat_token() -> String {
+    use std::sync::atomic::AtomicU64;
+    use std::sync::atomic::Ordering::Relaxed;
+    static CLAIMS: AtomicU64 = AtomicU64::new(0);
+    let claims = CLAIMS.fetch_add(1, Relaxed);
+    let nanos = SystemTime::now()
+        .duration_since(SystemTime::UNIX_EPOCH)
+        .map(|age| age.as_nanos())
+        .unwrap_or_default();
+    format!("seat-{}-{nanos}-{claims:x}", std::process::id())
+}
+
+/// The claim stream: the grant once, then the goodbye ride — the body
+/// lives exactly as long as the holder's connection, and the lease it
+/// carries dies with it.
+struct ResizeSeatStream {
+    /// The holding itself. Held, not read — its `Drop` IS the point.
+    _lease: SeatLease,
+    grant: Option<Result<Event, Infallible>>,
+    going_down: WatchStream<bool>,
+}
+
+impl Stream for ResizeSeatStream {
+    type Item = Result<Event, Infallible>;
+
+    fn poll_next(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {
+        let this = self.get_mut();
+        loop {
+            if let Some(grant) = this.grant.take() {
+                return Poll::Ready(Some(grant));
+            }
+            match Pin::new(&mut this.going_down).poll_next(cx) {
+                Poll::Ready(Some(true)) | Poll::Ready(None) => return Poll::Ready(None),
+                // The watch's initial `false`: no goodbye yet — keep
+                // riding (the next poll pends until the goodbye fires).
+                Poll::Ready(Some(false)) => continue,
+                Poll::Pending => return Poll::Pending,
+            }
+        }
+    }
 }
 
 /// Shared lookup + 404 rendering for the `{name}` routes.
@@ -666,11 +867,11 @@ mod tests {
             handles: RwLock::new(HashMap::new()),
             pins: RwLock::new(Vec::new()),
             events: broadcast::channel(1024).0,
-            geometry: crate::wire::ScreenGeometry {
+            geometry: parking_lot::Mutex::new(crate::wire::ScreenGeometry {
                 rows: 24,
                 cols: 80,
                 scrollback: 1000,
-            },
+            }),
         });
         (grimoire, meta)
     }
@@ -709,6 +910,11 @@ mod tests {
             "necroproc-server-{}-{seq}.sock",
             std::process::id()
         ));
+        // A dead test binary leaves its socket file behind, and pids
+        // recycle — a fresh run can inherit a corpse on its own path
+        // and read `AddrInUse`. Test sockets are never legitimately
+        // live at bind time: the corpse goes.
+        let _ = std::fs::remove_file(&path);
         let listener = tokio::net::UnixListener::bind(&path).expect("bind the test socket");
         let (farewell, going_down) = watch::channel(false);
         let state = super::ApiState::new(grimoire, farewell, going_down.clone());
@@ -1229,5 +1435,63 @@ mod tests {
             .await
             .expect("the SSE body ended when the goodbye fired (no graceful-shutdown hang)")
             .expect("read the body's end");
+    }
+
+    /// 22.5's seat law, in units: exactly one holder; the token echo is
+    /// the resize gate; the release broadcasts freed on the lifecycle
+    /// hub; a stale lease dropping after the seat changed hands lets
+    /// nothing go; the freed seat re-grants instantly.
+    #[test]
+    fn the_seat_holds_one_window_and_the_release_speaks_freed() {
+        let (grimoire, _meta) = shared();
+        let seat = super::ResizeSeat::new();
+
+        // First claim wins; a simultaneous second arrives at a held seat.
+        let lease = seat.claim(grimoire.clone()).expect("the first claim wins");
+        assert!(seat.holds(&lease.token), "the grant's echo verifies");
+        assert!(
+            seat.claim(grimoire.clone()).is_none(),
+            "a held seat refuses — one window drives the geometry"
+        );
+
+        // A wrong token neither releases nor speaks.
+        seat.release("a-forged-token", &grimoire);
+        assert!(seat.holds(&lease.token), "the wrong token lets nothing go");
+        let mut events = grimoire.events.subscribe();
+        assert!(
+            events.try_recv().is_err(),
+            "no broadcast without a real release"
+        );
+
+        // The real release: the token lets go, freed lands on the hub.
+        seat.release(&lease.token, &grimoire);
+        assert!(!seat.holds(&lease.token), "the holder let go");
+        assert!(
+            matches!(events.try_recv(), Ok(LifecycleEvent::ResizeSeatFreed)),
+            "the release broadcasts freed"
+        );
+
+        // The freed seat re-grants instantly — the next window's
+        // pickup. And the STALE lease dropping now (the seat belongs to
+        // the new holder) is a no-op: the seat does not move.
+        let next = seat
+            .claim(grimoire.clone())
+            .expect("the freed seat re-grants");
+        drop(lease);
+        assert!(
+            seat.holds(&next.token),
+            "a stale lease's drop never steals the seat"
+        );
+        assert!(
+            events.try_recv().is_err(),
+            "a stale lease's drop broadcast nothing — the seat stands"
+        );
+        let next_token = next.token.clone();
+        drop(next);
+        assert!(!seat.holds(&next_token), "the live lease's drop releases");
+        assert!(
+            matches!(events.try_recv(), Ok(LifecycleEvent::ResizeSeatFreed)),
+            "the real drop speaks freed again"
+        );
     }
 }

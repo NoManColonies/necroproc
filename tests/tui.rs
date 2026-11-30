@@ -120,16 +120,57 @@ fn spawn_tui(dir: &Path, extra_args: &[&str], env_overrides: &[(&str, &str)]) ->
 /// A window that actually exited paints the empty main screen, and the
 /// only decode after an exit is a panic about a window that would not.
 fn screen_text(captured: &Arc<Mutex<Vec<u8>>>) -> String {
+    screen_text_at(captured, 24, 80)
+}
+
+/// The decode at an EXPLICIT geometry — the 22.5 resize test's need: a
+/// test that resized its master pty must decode at the NEW size, or a
+/// 100-col frame replays onto an 80-cell grid as garbage. Same parser,
+/// same full-replay discipline, the grid the window actually stands on.
+fn screen_text_at(captured: &Arc<Mutex<Vec<u8>>>, rows: u16, cols: u16) -> String {
     let guard = captured
         .lock()
         .expect("the capture lock cannot be poisoned");
     let mut parser = vt100::Parser::new(
-        24.try_into().expect("the probe rows fit"),
-        80.try_into().expect("the probe cols fit"),
+        rows.try_into().expect("the probe rows fit"),
+        cols.try_into().expect("the probe cols fit"),
         0,
     );
     parser.process(&guard[..]);
     parser.screen().contents()
+}
+
+/// The geometry-aware needle poll: [`wait_until`] at an explicit decode
+/// geometry — the companion of [`screen_text_at`].
+fn wait_screen_at(captured: &Arc<Mutex<Vec<u8>>>, rows: u16, cols: u16, needle: &str) {
+    let start = Instant::now();
+    loop {
+        let screen = screen_text_at(captured, rows, cols);
+        if screen.contains(needle) {
+            return;
+        }
+        assert!(
+            start.elapsed() < Duration::from_secs(10),
+            "the window never rendered {needle:?} at {rows}×{cols} — screen so far: {screen:?}"
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+/// The geometry-aware negative poll: the needle must LEAVE the decode.
+fn wait_screen_gone_at(captured: &Arc<Mutex<Vec<u8>>>, rows: u16, cols: u16, needle: &str) {
+    let start = Instant::now();
+    loop {
+        let screen = screen_text_at(captured, rows, cols);
+        if !screen.contains(needle) {
+            return;
+        }
+        assert!(
+            start.elapsed() < Duration::from_secs(10),
+            "the screen still carries {needle:?} at {rows}×{cols} — screen so far: {screen:?}"
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
 }
 
 /// The LAST ALTERNATE-SCREEN FRAME, for decodes that run after the
@@ -1430,27 +1471,30 @@ fn the_wheel_scrolls_the_pane_back_through_the_history() {
     );
 
     // Two up-notches, six rows — a PARTIAL scroll, no clamp: the pane
-    // tops on `verse 11` and the tail has left it, and the bottom rule
-    // names the walk (21.2: the scroll state IS the bottom rule).
+    // tops on `verse 15` and the tail has left it, and the bottom rule
+    // names the walk (21.2: the scroll state IS the bottom rule). The
+    // geometry is 22.5's: the child summoned into the holder's 20×80
+    // world (the boot takeover post), so the screen holds verses
+    // 21..39 and the seat walks the scrollback's tail.
     let mut writer = master.take_writer().expect("take the pty writer");
     wheel(&mut writer, 2, true);
-    wait_until(&captured, &["verse 11", "verse 21", "history ↑ 6"]);
+    wait_until(&captured, &["verse 15", "verse 34", "history ↑ 6"]);
     assert!(
         !screen_text(&captured).contains("verse 39"),
         "the tail left the pane while scrolled back: {:?}",
         screen_text(&captured)
     );
 
-    // Two more demand the full eight and clamp there: the pane now
+    // Two more demand the full twelve and clamp there: the pane now
     // opens on the §4 spawn separator — the very top of the child's
     // story — with `verse 10` right below it. The rule names the clamp.
     wheel(&mut writer, 2, true);
-    wait_until(&captured, &["spawn #1", "verse 10", "history ↑ 8"]);
+    wait_until(&captured, &["spawn #1", "verse 10", "history ↑ 12"]);
 
-    // Three down-notches travel nine the other way: past the clamp,
-    // back to the live tail — the history leaves, the newest verses
-    // return, and the rule returns to its rest.
-    wheel(&mut writer, 3, false);
+    // Four down-notches travel the full twelve the other way: past the
+    // clamp, back to the live tail — the history leaves, the newest
+    // verses return, and the rule returns to its rest.
+    wheel(&mut writer, 4, false);
     wait_until(&captured, &["verse 30", "verse 39", "live tail"]);
     assert!(
         !screen_text(&captured).contains("verse 10"),
@@ -1951,19 +1995,20 @@ fn the_freeze_hardcopies_the_scrolled_seat() {
     );
 
     // Back into the coven, then one wheel notch: the pane re-seats at
-    // the window's top — verses 14..34 (the wheel test's arithmetic,
-    // at the 21-row pane).
+    // the window's top — verses 18..37 (the wheel test's arithmetic,
+    // at the 20-row pane: 22.5's boot geometry summons the child into
+    // the holder's 20×80 world).
     writer
         .write_all(b"x\n")
         .expect("type a key into the window");
     wait_until(&captured, &["monk · alive", "z freeze"]);
     wheel(&mut writer, 1, true);
-    wait_until(&captured, &["verse 14"]);
+    wait_until(&captured, &["verse 18"]);
 
     // The scrolled dump: the seat names itself, and the seat is what
     // lands — the live tail stayed below, out of the page.
     writer.write_all(b"z").expect("type z into the window");
-    wait_until(&captured, &["scrollback 3/1000", "verse 14"]);
+    wait_until(&captured, &["scrollback 3/1000", "verse 18"]);
     let scrolled_page = screen_text(&captured);
     assert!(
         !scrolled_page.contains("verse 39"),
@@ -2724,6 +2769,131 @@ fn the_r_key_walks_an_unchosen_corpse_and_the_refusal_speaks() {
     reader_thread
         .join()
         .expect("the reader thread survives the run");
+    drop(daemon);
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}
+
+/// 22.5, end to end through the window: the holder's pty resize drives
+/// the child's geometry (the pane shows the child's own winsize
+/// receipts), a second window's resize lands nowhere (it never held
+/// the seat — though it still MIRRORS the holder's world through the
+/// wire), and the holder's quit hands the seat to the survivor — whose
+/// takeover reconciliation speaks its own window at once, without any
+/// further resize.
+#[test]
+fn the_holder_window_drives_the_children_and_the_survivor_takes_over() {
+    let dir = temp_dir("resize-window");
+    let socket = dir.join("daemon.sock");
+    let config = write_config(&dir, &socket);
+    let poltergeist = env!("CARGO_BIN_EXE_poltergeist");
+    std::fs::write(
+        &config,
+        format!(
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\n\
+             processes:\n  - name: monk\n    cmd: {poltergeist}\n    args: [--stdout-text, monk-rune, --stdout-every, 2000, --winsize-at-boot]\n",
+            socket.display()
+        ),
+    )
+    .expect("write the config");
+    let mut command = spawn_daemon(&config, &[]);
+    let daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket), "the daemon boots");
+
+    // Window A: it claims the seat at boot and its takeover
+    // reconciliation posts its own window (24 − the 4 chrome rows =
+    // 20) before anything is summoned.
+    let Window {
+        mut child,
+        captured,
+        master,
+        reader_thread,
+    } = spawn_tui(&dir, &[], &[]);
+    wait_until(&captured, &["monk · idle", "q quit"]);
+
+    // The child summons INTO the holder's geometry: its boot receipt
+    // names the size it was born at.
+    let pinned = std::process::Command::new(env!("CARGO_BIN_EXE_necroproc"))
+        .args(["pin", "monk"])
+        .current_dir(&dir)
+        .env_clear()
+        .env("HOME", &dir)
+        .env("PATH", "/usr/bin:/bin")
+        .output()
+        .expect("run the pin verb");
+    assert!(pinned.status.success(), "monk pins");
+    wait_process(&socket, "monk", |row| row["state"] == "alive");
+    wait_until(&captured, &["winsize 20x80"]);
+
+    // A resizes its pty: the window's truth drives the daemon — the
+    // child re-winsizes and its SIGWINCH receipt names the new size in
+    // the pane (26 = 30 minus the chrome).
+    master
+        .resize(PtySize {
+            rows: 30,
+            cols: 100,
+            pixel_width: 0,
+            pixel_height: 0,
+        })
+        .expect("resize the holder's window");
+    // Every decode from here on rides the NEW geometry — the window
+    // writes 100-col frames now, and the fixed 24×80 decoder would
+    // replay them as garbage.
+    wait_screen_at(&captured, 30, 100, "winsize 26x100");
+    let mut writer = master.take_writer().expect("take the pty writer");
+
+    // The window SPEAKS the applied truth (22.5): `d` opens the ring
+    // and the resize line stands in it — the daemon's geometry in the
+    // boot line's own vocabulary.
+    writer.write_all(b"d").expect("open the diary");
+    wait_screen_at(&captured, 30, 100, "the world resized");
+    writer.write_all(b"d").expect("close the diary");
+    wait_screen_gone_at(&captured, 30, 100, "the world resized");
+
+    // Window B: its claim is refused (A holds the seat) — and its
+    // resize lands NOWHERE. The child stands at the holder's truth.
+    let Window {
+        child: mut child_b,
+        captured: captured_b,
+        master: master_b,
+        reader_thread: reader_b,
+    } = spawn_tui(&dir, &[], &[]);
+    wait_until(&captured_b, &["monk · alive", "winsize 26x100"]);
+    let mut writer_b = master_b.take_writer().expect("take B's pty writer");
+    master_b
+        .resize(PtySize {
+            rows: 34,
+            cols: 120,
+            pixel_width: 0,
+            pixel_height: 0,
+        })
+        .expect("resize the pretender's window");
+    std::thread::sleep(Duration::from_millis(700));
+    let screen_b = screen_text_at(&captured_b, 34, 120);
+    assert!(
+        !screen_b.contains("winsize 30x120"),
+        "the seatless window's resize lands nowhere: {screen_b:?}"
+    );
+    assert!(
+        screen_b.contains("winsize 26x100"),
+        "the survivor still mirrors the holder's world: {screen_b:?}"
+    );
+
+    // A quits: the seat frees, B's re-claim wins instantly — and the
+    // TAKEOVER RECONCILIATION posts B's own window (34 − 4 = 30) with
+    // no resize event at all.
+    writer.write_all(b"q").expect("type q into the holder");
+    wait_for_exit(&mut child, &captured);
+    reader_thread
+        .join()
+        .expect("the reader thread survives the run");
+    wait_screen_at(&captured_b, 34, 120, "winsize 30x120");
+
+    // The survivor's own farewell.
+    writer_b.write_all(b"q").expect("type q into the survivor");
+    wait_for_exit(&mut child_b, &captured_b);
+    reader_b
+        .join()
+        .expect("the survivor's reader thread survives the run");
     drop(daemon);
     std::fs::remove_dir_all(&dir).expect("clean the temp dir");
 }

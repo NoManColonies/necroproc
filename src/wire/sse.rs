@@ -20,6 +20,12 @@ pub const OUTPUT_EVENT: &str = "output";
 /// `LifecycleEvent`.
 pub const LIFECYCLE_EVENT: &str = "lifecycle";
 
+/// First event of a `/sse/resize-seat` claim: the seat is yours. `data:`
+/// carries [`ResizeSeatGrant`] — the only delivery of the token anywhere
+/// on the wire (the holder must echo it back on `POST /resize`; nobody
+/// else ever sees it).
+pub const GRANTED_EVENT: &str = "granted";
+
 /// `OutputChunk` → SSE `data:` payload.
 pub fn encode_output(chunk: &OutputChunk) -> String {
     BASE64_STANDARD.encode(chunk.as_slice())

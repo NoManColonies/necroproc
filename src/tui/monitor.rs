@@ -34,6 +34,7 @@
 
 use std::collections::HashMap;
 use std::future::Future;
+use std::num::NonZeroU16;
 use std::pin::Pin;
 use std::sync::Arc;
 use std::time::Duration;
@@ -187,6 +188,16 @@ impl Monitor {
             parsers,
             lifecycle,
         })
+    }
+
+    /// 22.5: the daemon's truth moved (`Resized` on the lifecycle hub) —
+    /// every parser mirrors it, holder or not, so the panes stay
+    /// faithful to children that now stand at the holder's window. The
+    /// scrollback rides unchanged (vt100 keeps it through set_size).
+    pub fn resize_parsers(&self, rows: NonZeroU16, cols: NonZeroU16) {
+        for parser in self.parsers.values() {
+            parser.lock().set_size(rows, cols);
+        }
     }
 
     /// The chosen process's parser — the pane renders this one screen.

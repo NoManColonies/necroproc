@@ -40,6 +40,7 @@ use std::future::Future;
 use std::io::Stdout;
 use std::path::Path;
 use std::pin::Pin;
+use std::sync::Arc;
 use std::time::Duration;
 
 use crossterm::cursor::Show;
@@ -81,13 +82,24 @@ use crate::config;
 use crate::entity::State;
 use crate::error::client::ClientError;
 use crate::error::tui;
+use crate::rpc::Client;
 use crate::rpc::sse::SseEvent;
 use crate::util::logging;
 use crate::util::logging::DEFAULT_RING_CAPACITY;
 use crate::util::logging::LogLine;
 use crate::util::logging::RingTee;
 use crate::wire::ProcessSummary;
+use crate::wire::ResizeRequest;
+use crate::wire::ResizeResponse;
+use crate::wire::ResizeSeatGrant;
 use tokio::sync::watch;
+
+/// The window's seat knowledge (22.5): the grant's token once the
+/// claim lands, `None` while the seat is elsewhere. The claim task
+/// writes; the loop reads on every resize and clears on a freed
+/// broadcast. parking_lot: an infallible lock — a poisoned seat cell
+/// is not a state this window can act on.
+type SeatToken = Arc<parking_lot::Mutex<Option<String>>>;
 
 mod freeze;
 mod modal;
@@ -199,7 +211,16 @@ pub async fn run(
         action: "take over the mouse wheel",
     })?;
 
-    let outcome = window(&tee, redraw, monitor).await;
+    // The resize seat (22.5): the window claims `GET /sse/resize-seat`
+    // as a background task — the granted stream IS the holding, its
+    // token lands in the shared cell, and the release is the stream's
+    // drop whenever this window ends. One window drives the geometry;
+    // the others re-attempt when `resize-seat freed` lands on the
+    // lifecycle stream (the loop's arm).
+    let seat_token = Arc::new(parking_lot::Mutex::new(None));
+    tokio::spawn(claim_resize_seat(client.clone(), Arc::clone(&seat_token)));
+
+    let outcome = window(&tee, redraw, monitor, client, seat_token).await;
 
     // The shell gets its view back no matter how the window ended; after
     // a vanished terminal even the restore fails — best effort from here
@@ -209,6 +230,56 @@ pub async fn run(
     let _ = disable_raw_mode();
     let _ = std::io::Write::flush(&mut std::io::stdout());
     outcome
+}
+
+/// The window's resize-seat claim (22.5). Granted: the token lands in
+/// the shared cell and the window POSTs its CURRENT geometry at once —
+/// the takeover reconciliation (the holder's window IS the truth; a
+/// survivor that never resizes would leave the children at a dead
+/// window's size forever). The stream then parks for the window's
+/// life: its drop is the release. Held: the refusal logs, the task
+/// ends, and the lifecycle stream's `resize-seat freed` re-spawns this
+/// claim.
+async fn claim_resize_seat(client: Client, seat_token: SeatToken) {
+    let Ok(mut stream) = client.sse("/sse/resize-seat").await else {
+        tracing::debug!("the resize seat is elsewhere — the freed broadcast will re-arm");
+        return;
+    };
+    // The grant is the stream's FIRST event; without it the claim is
+    // voiceless — release by dropping.
+    let Some(Ok(event)) = stream.next().await else {
+        return;
+    };
+    let Ok(grant) = serde_json::from_str::<ResizeSeatGrant>(&event.data) else {
+        tracing::warn!("a resize grant lied about the wire: {:?}", event.data);
+        return;
+    };
+    tracing::info!("the resize seat is ours");
+    *seat_token.lock() = Some(grant.token.clone());
+    // The takeover reconciliation: the holder's window speaks at once.
+    if let Ok((cols, rows)) = size() {
+        let request = ResizeRequest {
+            rows: (rows.saturating_sub(CHROME_ROWS)).max(1),
+            cols: cols.max(1),
+            token: grant.token,
+        };
+        if let Err(err) = client
+            .post_json::<ResizeRequest, ResizeResponse>("/resize", &request)
+            .await
+        {
+            tracing::warn!("the takeover resize refused: {err}");
+        }
+    }
+    // Park: the lease lives exactly as long as this connection. The
+    // goodbye (or the window's end) closes it — the daemon reads the
+    // drop as the release.
+    while let Some(outcome) = stream.next().await {
+        if let Err(err) = outcome {
+            tracing::warn!("the resize-seat stream failed: {err}");
+            break;
+        }
+    }
+    *seat_token.lock() = None;
 }
 
 /// The window proper: one terminal, one select loop. Kept separate from
@@ -224,6 +295,8 @@ async fn window(
     tee: &RingTee,
     mut redraw: watch::Receiver<u64>,
     mut monitor: Monitor,
+    client: Client,
+    seat_token: SeatToken,
 ) -> Result<(), tui::Error> {
     let backend = CrosstermBackend::new(std::io::stdout());
     let mut terminal = Terminal::new(backend).context(tui::IoSnafu {
@@ -640,9 +713,30 @@ async fn window(
                     // static note can start walking on a shrink, a
                     // walker go static on a grow — re-derive the
                     // stored deadline from the fresh truth. The redraw
-                    // rides below, with every other event.
-                    Some(Event::Resize(found, _)) => {
-                        cols = found;
+                    // rides below, with every other event. And since
+                    // 22.5 the window's own geometry drives the
+                    // daemon's: the holder's seat posts the child-sized
+                    // truth (window minus chrome) fire-and-forget.
+                    Some(Event::Resize(found_cols, found_rows)) => {
+                        cols = found_cols;
+                        if let Some(token) = seat_token.lock().clone() {
+                            let request = ResizeRequest {
+                                rows: found_rows.saturating_sub(CHROME_ROWS).max(1),
+                                cols: found_cols.max(1),
+                                token,
+                            };
+                            let poster = client.clone();
+                            tokio::spawn(async move {
+                                if let Err(err) =
+                                    poster.post_json::<ResizeRequest, ResizeResponse>(
+                                        "/resize", &request,
+                                    )
+                                    .await
+                                {
+                                    tracing::warn!("the resize did not land: {err}");
+                                }
+                            });
+                        }
                         advance_at = note.as_ref().and_then(|walk| {
                             walk.next_wake(cols.saturating_sub(2) as usize)
                         });
@@ -752,6 +846,42 @@ async fn window(
                         match serde_json::from_str::<crate::wire::LifecycleEvent>(&event.data) {
                             Ok(crate::wire::LifecycleEvent::State { name, state }) => {
                                 tracing::debug!("{name} turned {}", status::state_text(state));
+                            }
+                            // The daemon's geometry moved (22.5): every
+                            // window mirrors its parsers from the wire —
+                            // holder or not — so the panes stay faithful.
+                            Ok(crate::wire::LifecycleEvent::Resized { rows, cols }) => {
+                                match (
+                                    std::num::NonZeroU16::new(rows),
+                                    std::num::NonZeroU16::new(cols),
+                                ) {
+                                    (Some(rows), Some(cols)) => {
+                                        // The daemon's truth, in the
+                                        // boot line's own vocabulary —
+                                        // the diary names the world's
+                                        // new size as the parsers
+                                        // follow it.
+                                        tracing::info!(
+                                            screen = %format!("{}×{}", rows, cols),
+                                            "the world resized — the parsers follow"
+                                        );
+                                        monitor.resize_parsers(rows, cols);
+                                    }
+                                    _ => {
+                                        tracing::warn!("a resize event lied: {rows}×{cols}");
+                                    }
+                                }
+                            }
+                            // The seat went loose (22.5): clear any
+                            // stale token and re-claim at once — the
+                            // registry grants exactly one, instant
+                            // pickup, no polling anywhere.
+                            Ok(crate::wire::LifecycleEvent::ResizeSeatFreed) => {
+                                *seat_token.lock() = None;
+                                tokio::spawn(claim_resize_seat(
+                                    client.clone(),
+                                    Arc::clone(&seat_token),
+                                ));
                             }
                             // Pin/selection/prune events: the sync
                             // below carries them to the strip.

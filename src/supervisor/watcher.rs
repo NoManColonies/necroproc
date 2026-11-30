@@ -357,11 +357,11 @@ mod tests {
             handles: RwLock::new(HashMap::new()),
             pins: RwLock::new(Vec::new()),
             events: broadcast::channel(64).0,
-            geometry: crate::wire::ScreenGeometry {
+            geometry: parking_lot::Mutex::new(crate::wire::ScreenGeometry {
                 rows: 24,
                 cols: 80,
                 scrollback: 1000,
-            },
+            }),
         };
         grimoire.metadata.insert(ProcessName::new(NAME), meta);
         grimoire

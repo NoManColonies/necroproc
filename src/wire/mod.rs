@@ -190,4 +190,39 @@ pub enum LifecycleEvent {
         name: ProcessName,
         preset: Option<PresetName>,
     },
+    /// The holder's window resized the world (22.5): every screen's
+    /// parser now stands at this child-sized geometry — every window
+    /// (holder or not) mirrors its parsers, so panes stay faithful.
+    Resized { rows: u16, cols: u16 },
+    /// The resize seat's holder went away (22.5): the stream dropped —
+    /// clean quit or crash alike. Every window that wants the seat
+    /// re-attempts the claim at once; the registry grants exactly one.
+    ResizeSeatFreed,
+}
+
+/// `POST /resize` (22.5): the resize-seat holder's window speaking its
+/// truth. `rows`/`cols` are CHILD-sized — the window minus the client
+/// chrome (the TUI subtracts `CHROME_ROWS`; the daemon stores what it
+/// receives verbatim). `token` is the grant's echo — the wrong or
+/// missing one refuses 409.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct ResizeRequest {
+    pub rows: u16,
+    pub cols: u16,
+    pub token: String,
+}
+
+/// `POST /resize`'s receipt: the names whose live PTYs were re-winsized
+/// (screens without a live attempt take the new geometry silently —
+/// their next summon inherits it).
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct ResizeResponse {
+    pub resized: Vec<ProcessName>,
+}
+
+/// The `granted` event's payload (22.5) — the seat's token, delivered
+/// once, to the holder only.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct ResizeSeatGrant {
+    pub token: String,
 }

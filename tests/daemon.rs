@@ -2765,3 +2765,208 @@ fn a_bare_daemon_ignores_its_own_terminal() {
     drop(master);
     std::fs::remove_dir_all(&dir).expect("clean the temp dir");
 }
+
+/// 22.5, the resize seat: one raw claimant holds the seat (the granted
+/// stream IS the holding), a second claimant is refused at once, the
+/// token echo gates `POST /resize` (409 on a forgery), the holder's
+/// geometry re-winsizes the LIVE child (poltergeist's SIGWINCH receipt
+/// names the new size) and the world default (`GET /screen`), a NEW
+/// summon inherits it, and the holder's stream-drop broadcasts
+/// `resize_seat_freed` on `/sse/events` — the next claim then wins
+/// instantly.
+#[test]
+fn the_resize_seat_drives_the_children_and_a_new_summon_inherits() {
+    let dir = std::env::temp_dir().join(format!("necroproc-e2e-rseat-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let socket = dir.join("daemon.sock");
+    let poltergeist = env!("CARGO_BIN_EXE_poltergeist");
+    let config = write_config(&dir, &socket);
+    std::fs::write(
+        &config,
+        format!(
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\n\
+             processes:\n  - name: monk\n    cmd: {poltergeist}\n    args: [--stdout-text, monk-rune, --stdout-every, 200]\n  - name: hermit\n    cmd: {poltergeist}\n    args: [--stdout-text, hermit-verse, --stdout-every, 200, --winsize-at-boot]\n",
+            socket.display()
+        ),
+    )
+    .expect("write the config");
+    let mut command = spawn_daemon(&config, &[]);
+    let mut daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket), "the daemon boots");
+
+    // THE CLAIM: connecting IS acquiring; the first frame carries the
+    // grant — the only delivery of the token anywhere on the wire.
+    let (holder, head, frame) = open_sse_and_read_frame(&socket, "/sse/resize-seat");
+    assert!(
+        head.contains("200"),
+        "the claim opens as an SSE stream: {head}"
+    );
+    assert!(frame.contains("granted"), "the first frame grants: {frame}");
+    let grant: Value = serde_json::from_str(sse_data(&frame)).expect("the grant parses");
+    let token = grant["token"]
+        .as_str()
+        .expect("the grant names a token")
+        .to_owned();
+    assert!(!token.is_empty(), "the token is real prose: {token:?}");
+
+    // A SECOND claimant is refused at once — one window drives the
+    // geometry — with the 409 grammar's prose.
+    let (status, body) = get(&socket, "/sse/resize-seat");
+    assert!(status.contains("409"), "a held seat refuses: {status}");
+    assert!(
+        body.contains("the resize seat is held"),
+        "the refusal names the seat: {body}"
+    );
+
+    // The token echo gates the resize: a forgery refuses 409 and the
+    // world stands still.
+    let (status, body) = post_json(
+        &socket,
+        "/resize",
+        r#"{"rows":30,"cols":100,"token":"a-forged-token"}"#,
+    );
+    assert!(status.contains("409"), "a forged token refuses: {status}");
+    assert!(
+        body.contains("does not match"),
+        "the refusal names the gate: {body}"
+    );
+    let (_, body) = get(&socket, "/screen");
+    let geometry: ScreenGeometry = serde_json::from_str(&body).expect("parse");
+    assert_eq!(geometry.rows, 24, "no resize without the token");
+
+    // The holder speaks: monk pins and summons (the walk takes a
+    // moment). The resize then waits out the child's signal
+    // registration — an unhandled SIGWINCH defaults to IGNORE, so a
+    // receipt fired in poltergeist's first microseconds would be lost
+    // (a lost receipt, not a lost resize: the TIOCSWINSZ already
+    // landed). A streamed rune proves the child is up; a breath more
+    // and the handler is certain.
+    let pinned = std::process::Command::new(env!("CARGO_BIN_EXE_necroproc"))
+        .args(["pin", "monk"])
+        .current_dir(&dir)
+        .env_clear()
+        .env("HOME", &dir)
+        .env("PATH", "/usr/bin:/bin")
+        .output()
+        .expect("run the pin verb");
+    assert!(pinned.status.success(), "monk pins");
+    wait_for_process(&socket, "monk", |row| row["state"] == "alive");
+    wait_for_dump(&socket, "monk", "monk-rune");
+    std::thread::sleep(Duration::from_millis(500));
+
+    let (status, body) = post_json(
+        &socket,
+        "/resize",
+        &format!(
+            r#"{{"rows":30,"cols":100,"token":{}}}"#,
+            serde_json::to_string(&token).unwrap()
+        ),
+    );
+    assert!(
+        status.contains("200"),
+        "the holder's resize lands: {status}"
+    );
+    assert!(
+        body.contains("monk"),
+        "the receipt names the live child: {body}"
+    );
+
+    // The world default moved — and the LIVE child grew, proven by its
+    // own SIGWINCH receipt.
+    let (_, body) = get(&socket, "/screen");
+    let geometry: ScreenGeometry = serde_json::from_str(&body).expect("parse");
+    assert_eq!(geometry.rows, 30, "the default is the holder's truth");
+    assert_eq!(geometry.cols, 100);
+    let dump = wait_for_dump(&socket, "monk", "winsize 30x100");
+    assert!(
+        dump.contains("monk-rune"),
+        "the child streamed along its old life too: {dump}"
+    );
+
+    // A NEW summon inherits: hermit rises straight into the holder's
+    // geometry — its BOOT receipt names the size it was BORN at (the
+    // SIGWINCH path never touched it).
+    let pinned = std::process::Command::new(env!("CARGO_BIN_EXE_necroproc"))
+        .args(["pin", "hermit"])
+        .current_dir(&dir)
+        .env_clear()
+        .env("HOME", &dir)
+        .env("PATH", "/usr/bin:/bin")
+        .output()
+        .expect("run the pin verb");
+    assert!(pinned.status.success(), "hermit pins");
+    wait_for_process(&socket, "hermit", |row| row["state"] == "alive");
+    wait_for_dump(&socket, "hermit", "winsize 30x100");
+
+    // THE RELEASE: the holder's stream drops (a clean quit or a crash —
+    // this is the crash-shaped hard drop) and `resize_seat_freed`
+    // lands on the lifecycle hub. The events stream opens HEAD-ONLY —
+    // an idle SSE stream delivers no frame until something happens —
+    // then its liveness is proven with a known event (the unpin), so
+    // the freed wait can never hang on a dead pipe.
+    let mut events_stream = UnixStream::connect(&socket).expect("connect for events");
+    events_stream
+        .write_all(b"GET /sse/events HTTP/1.1\r\nHost: necroproc\r\n\r\n")
+        .expect("write the events request");
+    events_stream
+        .set_read_timeout(Some(Duration::from_secs(5)))
+        .expect("set a read timeout");
+    let mut head = Vec::new();
+    let mut byte = [0u8; 1];
+    loop {
+        events_stream
+            .read_exact(&mut byte)
+            .expect("events head byte");
+        head.push(byte[0]);
+        if head.ends_with(b"\r\n\r\n") {
+            break;
+        }
+    }
+    assert!(
+        String::from_utf8_lossy(&head).contains("200"),
+        "the events stream opens"
+    );
+    // The liveness probe: unpin monk (its death is fine now; the
+    // Unpinned receipt is the proof the pipe carries).
+    let unpinned = std::process::Command::new(env!("CARGO_BIN_EXE_necroproc"))
+        .args(["unpin", "monk"])
+        .current_dir(&dir)
+        .env_clear()
+        .env("HOME", &dir)
+        .env("PATH", "/usr/bin:/bin")
+        .output()
+        .expect("run the unpin verb");
+    assert!(unpinned.status.success(), "monk unpins");
+    let mut events_text = String::new();
+    loop {
+        events_text.push_str(&read_one_sse_frame(&mut events_stream));
+        if events_text.contains("unpinned") {
+            break;
+        }
+    }
+    drop(holder);
+    // The freed must arrive on the open pipe.
+    loop {
+        events_text.push_str(&read_one_sse_frame(&mut events_stream));
+        if events_text.contains("resize_seat_freed") {
+            break;
+        }
+    }
+
+    // The seat is loose: the next claim wins instantly.
+    let (holder2, _, frame2) = open_sse_and_read_frame(&socket, "/sse/resize-seat");
+    assert!(
+        frame2.contains("granted"),
+        "the freed seat re-grants: {frame2}"
+    );
+    drop(holder2);
+
+    let (status, _) = post_json(&socket, "/shutdown", "");
+    assert!(status.contains("200"), "the daemon shuts down: {status}");
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while !daemon.exited() && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    assert!(daemon.exited(), "the daemon reaped");
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}

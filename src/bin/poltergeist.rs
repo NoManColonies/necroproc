@@ -74,6 +74,11 @@ struct Args {
     /// Print the full environment at start as sorted KEY=VALUE lines
     #[arg(long)]
     print_env: bool,
+    /// Print the tty's winsize once at start — `winsize RxC` (22.5's
+    /// born-at-the-geometry proof; the SIGWINCH receipt covers only
+    /// changes after this)
+    #[arg(long)]
+    winsize_at_boot: bool,
 }
 
 fn main() {
@@ -87,6 +92,17 @@ fn main() {
     if args.print_env {
         for line in sorted_env_lines(std::env::vars().collect()) {
             println!("{line}");
+        }
+        let _ = io::stdout().flush();
+    }
+
+    // The winsize receipt at boot (22.5): what the tty says NOW — the
+    // proof a summon was BORN at the seat's geometry (the SIGWINCH
+    // receipt only covers changes after registration).
+    if args.winsize_at_boot {
+        match winsize_on(libc::STDOUT_FILENO) {
+            Some((rows, cols)) => println!("winsize {rows}x{cols}"),
+            None => println!("winsize unavailable"),
         }
         let _ = io::stdout().flush();
     }
