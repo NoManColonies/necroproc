@@ -15,8 +15,9 @@
 //! under raw mode, restored on every exit path — quit, key, or error —
 //! so a failed vision never strands the shell. Mouse capture rides with
 //! it (the phase-16 wheel amendment): the wheel is the pane's
-//! scrollback control, so the terminal's own wheel-scroll is taken over
-//! for the window's life and handed back on every exit. The loop is a
+//! scrollback control — the diary's while its glass is up (22.1) — so
+//! the terminal's own wheel-scroll is taken over for the window's life
+//! and handed back on every exit. The loop is a
 //! tokio select with NO constant tick — deferred rendering, phase 16
 //! amendment: an iteration runs only when content can have changed.
 //! The four triggers: an input event — key, resize, or wheel tick
@@ -247,8 +248,10 @@ async fn window(
     // snapshots, and the log modal (`d`) as a NEAR-FULL LIVE overlay —
     // each TOGGLING: the opening key's second press closes its own
     // modal; Esc closes any. While one is up it owns every keypress
-    // but ctrl-c — arrows move (wrapping around the ends), Enter acts
-    // on the choosers and no-ops on the diary; the OTHER toggle keys
+    // but ctrl-c — arrows move the choosers' cursors (wrapping around
+    // the ends) and scroll the diary's seat (22.1: end-anchored, `G`/
+    // End releasing it back to the tail), Enter acts on the choosers
+    // and no-ops on the diary; the OTHER toggle keys
     // are swallowed, and so is every verb key — `p` inside a modal is
     // swallowed, never a pin. `q` waits behind the close, because a
     // stray quit from inside a list being browsed is how windows lose
@@ -271,7 +274,7 @@ async fn window(
 
     // The first frame rides the setup: a quiet world — an empty
     // catalog, an idle daemon — has no wake coming to paint it.
-    draw(&mut terminal, &monitor, modal.as_ref(), note.as_deref()).context(tui::IoSnafu {
+    draw(&mut terminal, &monitor, modal.as_mut(), note.as_deref()).context(tui::IoSnafu {
         action: "draw the first frame",
     })?;
 
@@ -355,13 +358,14 @@ async fn window(
                             match modal.as_mut() {
                                 // A modal up: it owns every keypress
                                 // but the ctrl-c above. Esc closes;
-                                // arrows walk the snapshot; Enter acts
-                                // on it — a switch is LOCAL (the parser
-                                // is warm), a pin hands the request to
-                                // the control future and closes the
-                                // modal at once (the strip speaks the
-                                // outcome as the lifecycle events
-                                // land).
+                                // arrows walk the snapshot or scroll
+                                // the diary's seat (22.1); Enter acts
+                                // on a chooser — a switch is LOCAL
+                                // (the parser is warm), a pin hands
+                                // the request to the control future
+                                // and closes the modal at once (the
+                                // strip speaks the outcome as the
+                                // lifecycle events land).
                                 Some(kind) => match key.code {
                                     crossterm::event::KeyCode::Esc => modal = None,
                                     // The toggles: each modal closes on
@@ -384,6 +388,30 @@ async fn window(
                                     }
                                     crossterm::event::KeyCode::Char('d') if kind.is_logs() => {
                                         modal = None
+                                    }
+                                    // The diary's scroll seat (22.1): the
+                                    // arrows walk it a row at a time, a
+                                    // page rides a glassful, `G`/End
+                                    // release the seat back to the live
+                                    // tail — and Enter stays cursorless
+                                    // (the diary is not a chooser).
+                                    crossterm::event::KeyCode::Up if kind.is_logs() => {
+                                        kind.scroll_up(1)
+                                    }
+                                    crossterm::event::KeyCode::Down if kind.is_logs() => {
+                                        kind.scroll_down(1)
+                                    }
+                                    crossterm::event::KeyCode::PageUp if kind.is_logs() => {
+                                        kind.page_up()
+                                    }
+                                    crossterm::event::KeyCode::PageDown if kind.is_logs() => {
+                                        kind.page_down()
+                                    }
+                                    crossterm::event::KeyCode::End
+                                    | crossterm::event::KeyCode::Char('G')
+                                        if kind.is_logs() =>
+                                    {
+                                        kind.diary_live()
                                     }
                                     crossterm::event::KeyCode::Up => kind.up(),
                                     crossterm::event::KeyCode::Down => kind.down(),
@@ -542,14 +570,25 @@ async fn window(
                             }
                         }
                     }
-                    // The wheel (the phase-16 amendment): scroll the
-                    // chosen pane through its history — up toward older
-                    // output, down toward the live tail. Everything else
-                    // a mouse can do (clicks, drags, motion) is
-                    // unmapped; the arm falls through to the redraw.
+                    // The wheel (the phase-16 amendment, 22.1's second
+                    // seat): the DIARY owns it while its modal is up —
+                    // up toward older diary lines, down toward the live
+                    // tail — and the chosen pane keeps it otherwise.
+                    // Everything else a mouse can do (clicks, drags,
+                    // motion) is unmapped; the arm falls through to the
+                    // redraw.
                     Some(Event::Mouse(mouse)) => {
                         if let Some(lines) = wheel_delta(mouse.kind) {
-                            monitor.scroll_chosen(lines);
+                            match modal.as_mut() {
+                                Some(kind) if kind.is_logs() => {
+                                    if lines > 0 {
+                                        kind.scroll_up(lines as usize);
+                                    } else {
+                                        kind.scroll_down(lines.unsigned_abs());
+                                    }
+                                }
+                                _ => monitor.scroll_chosen(lines),
+                            }
                         }
                     }
                     // Resizes and every other event redraw below.
@@ -645,7 +684,7 @@ async fn window(
         // While the freeze page is out, the world keeps spinning but
         // the painting pauses — there is no alt screen to paint on.
         if !frozen {
-            draw(&mut terminal, &monitor, modal.as_ref(), note.as_deref()).context(
+            draw(&mut terminal, &monitor, modal.as_mut(), note.as_deref()).context(
                 tui::IoSnafu {
                     action: "draw the panes",
                 },
@@ -660,7 +699,7 @@ async fn window(
     // modal up at the farewell; `q` closes its modal first, ctrl-c
     // does not).
     tracing::debug!("the logging window closes");
-    draw(&mut terminal, &monitor, modal.as_ref(), note.as_deref()).context(tui::IoSnafu {
+    draw(&mut terminal, &monitor, modal.as_mut(), note.as_deref()).context(tui::IoSnafu {
         action: "draw the farewell frame",
     })?;
     Ok(())
@@ -702,7 +741,7 @@ fn severity_style(level: Level) -> Style {
 /// like every other surface this project renders through, from the CLI's
 /// passthrough to phase 16's vt100 monitor). Ring text is ANSI-free by
 /// construction (the 13.4 boundary), so cell widths are trustworthy.
-fn wrap_chunks(text: &str, width: u16) -> Vec<&str> {
+pub(super) fn wrap_chunks(text: &str, width: u16) -> Vec<&str> {
     if width == 0 {
         return vec![text];
     }
@@ -765,6 +804,27 @@ pub(super) fn tail_rows<'a>(lines: &'a [LogLine], view: usize, width: u16) -> Ve
     rows
 }
 
+/// The diary's FULL wrapped grid at this width: every line wrapped
+/// into rows, oldest first, each row wearing its line's severity.
+/// The live tail ([`tail_rows`]) is a suffix view of this with
+/// terminal concessions (whole lines at the top edge, the watched
+/// event's last rows at the bottom); a DETACHED scroll window (22.1)
+/// reads the grid straight — rows cut at the glass edges the way a
+/// pager cuts a page. Shared with the log modal's scroll math, whose
+/// clamp and pin both count these rows.
+pub(super) fn diary_rows<'a>(lines: &'a [LogLine], width: u16) -> Vec<Line<'a>> {
+    let mut rows = Vec::new();
+    for line in lines {
+        let style = severity_style(line.level);
+        rows.extend(
+            wrap_chunks(&line.text, width)
+                .into_iter()
+                .map(|chunk| Line::styled(chunk, style)),
+        );
+    }
+    rows
+}
+
 /// The window's fixed chrome, in rows: the monitor pane spends a row
 /// on each of its borders and the footer takes the bottom row. The
 /// phase-14 logging pane retired in 21.5 — the ring's only render
@@ -824,16 +884,19 @@ fn footer_line(summary: Option<&ProcessSummary>) -> String {
 /// parsers fill from the fan-out tasks, the strip re-syncs on
 /// lifecycle events and the humanize-boundary beat, and every wake
 /// paints the pane fresh. The wheel scrolls the pane through the
-/// child's history — the bottom rule naming the position (`live
+/// child's history — or, while the diary is up, the diary itself
+/// (22.1) — the bottom rule naming the position (`live
 /// tail` / `history ↑ N`); `q` quits, `z` freezes, Tab toggles the
 /// process dropdown, `space` the preset picker, `d` the log modal,
 /// `p` pins and unpins (the state-adaptive verb), `r` restarts. The
 /// footer itself is state-adaptive (21.4): the keybinding hints
-/// appear only where the verb can work, per [`footer_line`].
+/// appear only where the verb can work, per [`footer_line`]. The
+/// modal rides the mutable seat: 22.1's scroll math settles inside
+/// the render, the one site that always runs.
 fn draw(
     terminal: &mut Terminal<CrosstermBackend<Stdout>>,
     monitor: &Monitor,
-    modal: Option<&Kind>,
+    mut modal: Option<&mut Kind>,
     note: Option<&str>,
 ) -> std::io::Result<()> {
     terminal
@@ -901,7 +964,7 @@ fn draw(
             // The modal floats LAST, over everything (§13: a centered
             // modal list overlay) — the loop's own arms keep the world
             // spinning underneath it.
-            if let Some(kind) = modal {
+            if let Some(kind) = modal.as_mut() {
                 kind.render(frame, area);
             }
         })

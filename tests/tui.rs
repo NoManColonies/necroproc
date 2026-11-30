@@ -174,6 +174,26 @@ fn wait_until(captured: &Arc<Mutex<Vec<u8>>>, needles: &[&str]) {
     }
 }
 
+/// The negative poll: block until the rendered screen has STOPPED
+/// carrying a needle — the overflow gate (22.1: the diary may not
+/// detach until it holds more rows than the glass shows, because with
+/// fewer rows than the glass there is nothing to scroll), and the
+/// wheel's title-marker release.
+fn wait_until_gone(captured: &Arc<Mutex<Vec<u8>>>, needle: &str) {
+    let start = Instant::now();
+    loop {
+        let screen = screen_text(captured);
+        if !screen.contains(needle) {
+            return;
+        }
+        assert!(
+            start.elapsed() < Duration::from_secs(10),
+            "the screen still carries {needle:?} — screen so far: {screen:?}"
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
 /// Wait for the child to exit, asserting a clean success; a hung window
 /// is killed after a grace period so the failure names the screen, not a
 /// silent timeout.
@@ -1086,6 +1106,147 @@ fn the_d_key_opens_the_live_log_modal_and_toggles_it_shut() {
     );
 
     // `q` behind the close quits clean.
+    writer.write_all(b"q").expect("type q into the window");
+    wait_for_exit(&mut child, &captured);
+    reader_thread
+        .join()
+        .expect("the reader thread survives the run");
+    drop(daemon);
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}
+
+/// 22.1, the diary's scrollback: the log modal's seat is END-ANCHORED
+/// — scrolling up detaches the window from the live tail and the
+/// content HOLDS while new lines land (the pin), `G` releases it and
+/// the tail returns, the wheel is the diary's while the glass is up,
+/// and the title names the distance from home (`· ↑N`). The overflow
+/// gate makes the arithmetic self-verifying: the test may not detach
+/// until the OLDEST diary line (`the daemon answers …`) has fallen
+/// out of the live glass, because with fewer rows than the glass
+/// there is nothing to scroll. The detached proof rides a pin of the
+/// OTHER process (`web` — its `turned` lines are text-distinct from
+/// `api`'s): while the window sits on `api`'s oldest rows, `web`'s
+/// summon walk must NOT push in; `G` must surface it.
+#[test]
+fn the_diary_scrolls_back_and_g_returns_to_the_live_tail() {
+    let dir = temp_dir("diary-scroll");
+    let socket = dir.join("daemon.sock");
+    let config = write_config(&dir, &socket);
+    extend_with_catalog(&config, &socket);
+    let mut command = spawn_daemon(&config, &[]);
+    let daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket), "the daemon boots for the window");
+
+    // DEBUG capture: every lifecycle transition speaks a `turned` line
+    // into the ring — the scroll testbed's content.
+    let Window {
+        mut child,
+        captured,
+        master,
+        reader_thread,
+    } = spawn_tui(&dir, &[], &[("RUST_LOG", "necroproc=debug")]);
+
+    wait_until(&captured, &["api · idle", "q quit"]);
+    let mut writer = master.take_writer().expect("take the pty writer");
+    open_log_modal(&mut writer, &captured);
+
+    // External control verbs (the window logs nothing for them but the
+    // transitions): each half-cycle is gated on the strip so the walks
+    // never race. Each cycle fattens the diary by four ONE-row `turned`
+    // lines (rising/alive/stopping/stopped — the compact prefix leaves
+    // them whole), so three cycles on top of the eleven startup rows
+    // clear the glass's nineteen.
+    let verb = |verb: &str, name: &str| {
+        std::process::Command::new(env!("CARGO_BIN_EXE_necroproc"))
+            .args([verb, name])
+            .current_dir(&dir)
+            .env_clear()
+            .env("HOME", &dir)
+            .env("PATH", "/usr/bin:/bin")
+            .output()
+            .expect("run the control verb")
+    };
+    for _ in 0..3 {
+        let pin = verb("pin", "api");
+        assert!(
+            pin.status.success(),
+            "the pin verb succeeds: {}",
+            String::from_utf8_lossy(&pin.stderr)
+        );
+        wait_until(&captured, &["turned alive", "api · alive"]);
+        let unpin = verb("unpin", "api");
+        assert!(
+            unpin.status.success(),
+            "the unpin verb succeeds: {}",
+            String::from_utf8_lossy(&unpin.stderr)
+        );
+        wait_until(&captured, &["api · stopped"]);
+    }
+
+    // The overflow gate: the oldest line has fallen out of the LIVE
+    // glass — the diary now holds more rows than the window shows.
+    wait_until_gone(&captured, "the daemon answers ");
+
+    // To the top: pages clamp at the oldest retained row, and the
+    // title names the retained depth.
+    for _ in 0..5 {
+        writer
+            .write_all(b"\x1b[5~")
+            .expect("type PageUp into the modal");
+        std::thread::sleep(Duration::from_millis(40));
+    }
+    wait_until(&captured, &["the daemon answers ", "· ↑"]);
+
+    // THE PIN: a walk on the other process lands in the ring BELOW
+    // the detached window — the oldest line holds its seat and the
+    // new lines do not push in. The strip cannot vouch for `web`
+    // (it is not the chosen process), so the verb's own success plus
+    // a breath stands in for the landing; the proof completes after
+    // `G`, where the waited-for line retroactively dates the landing.
+    let pin_web = verb("pin", "web");
+    assert!(
+        pin_web.status.success(),
+        "the web pin succeeds: {}",
+        String::from_utf8_lossy(&pin_web.stderr)
+    );
+    std::thread::sleep(Duration::from_millis(500));
+    let held = screen_text(&captured);
+    assert!(
+        held.contains("the daemon answers "),
+        "the window's content stood still: {held:?}"
+    );
+    assert!(
+        !held.contains("web turned summoning"),
+        "the landing did not push into the glass: {held:?}"
+    );
+
+    // `G` releases the seat: the tail returns and `web`'s walk
+    // surfaces without a reopen.
+    writer.write_all(b"G").expect("type G into the modal");
+    wait_until(&captured, &["web turned alive"]);
+    let live_again = screen_text(&captured);
+    assert!(
+        !live_again.contains("· ↑"),
+        "the released seat wears no marker: {live_again:?}"
+    );
+
+    // The wheel is the diary's while the glass is up: two up-notches
+    // = six rows out, the title says so; two down-notches return to
+    // the live tail and the marker leaves with the seat.
+    wheel(&mut writer, 2, true);
+    wait_until(&captured, &["· ↑6"]);
+    wheel(&mut writer, 2, false);
+    wait_until_gone(&captured, "· ↑");
+
+    // The toggle still closes its own modal; `q` behind the close
+    // quits clean.
+    writer.write_all(b"d").expect("type d to close the diary");
+    std::thread::sleep(Duration::from_millis(150));
+    let closed = screen_text(&captured);
+    assert!(
+        !closed.contains("logging (capacity"),
+        "the second d closed the diary: {closed:?}"
+    );
     writer.write_all(b"q").expect("type q into the window");
     wait_for_exit(&mut child, &captured);
     reader_thread
