@@ -1,0 +1,132 @@
+# Protocol
+
+Everything a client can say to the daemon and hear back. Both halves —
+server (`wire` serialization) and client (`rpc` parsing) — share the DTOs in
+`src/wire/`, so the halves cannot drift.
+
+## Transport
+
+HTTP/1.1 over a Unix domain socket: default `~/.necroproc/daemon.sock`,
+overridable by `NECROPROC_SOCKET` or `server.socket` in the config. Bodies
+are JSON (`serde_json`); SSE frames carry `data:` lines only. Clients use
+`reqwest` pinned to the socket; there is no TCP listener.
+
+Errors are non-2xx statuses with an `ApiError` body:
+
+```json
+{ "error": "the process was never summoned" }
+```
+
+## REST endpoints
+
+| Verb & path | Body | Reply |
+|---|---|---|
+| `GET /health` | — | liveness |
+| `GET /processes` | — | `ProcessesSnapshot` — every process's `ProcessSummary` |
+| `GET /screen` | — | `ScreenGeometry` — the world's current `rows`/`cols` |
+| `GET /processes/{name}/output` | — | the whole stored screen (screen + scrollback, ANSI-colored) |
+| `POST /processes/{name}/restart` | — | `RestartResponse` — kill, then a fresh attempt |
+| `POST /processes/restart-crashed` | — | `RestartCrashedResponse` — every crashed corpse revived, each rite its own walk |
+| `POST /pin` | `PinRequest { names, preset? }` | `PinResponse` — per-name outcomes; pins the dependency closure, topologically gated |
+| `POST /unpin` | `UnpinRequest { names }` | `UnpinResponse` — releases; death only when nothing else holds the process |
+| `POST /resize` | `ResizeRequest { rows, cols, token }` | `ResizeResponse` — the seat holder speaks the world's new geometry |
+| `POST /shutdown` | — | `ShutdownResponse` — release every pin, let children exit, exit |
+
+A `ProcessSummary` is the fact sheet the wire law promises: `name`, `state`,
+`pid` + `uptime_ms` (alive only), `restarts`, `last_death` (the witnessed
+ending, in the banner's vocabulary), `pinned`, `active_preset`,
+`default_pin_preset`, `default_dep_preset`, `presets` (the picker's
+catalog), `depends_on`, `cwd` — the dependency/preset/cwd fields all
+resolved to "what matters right now": the selected instruction's if a
+preset is selected, else the default-pin preset's.
+
+### Geometry and the resize seat
+
+`GET /sse/resize-seat` is the claim. Granted, the stream's first event is
+`granted` carrying the seat's token — the only delivery of the token
+anywhere on the wire. Held, the claim refuses (409): one holder at a time.
+The holder's window posts `POST /resize`; `rows`/`cols` are **child-sized**
+(the window minus the client's own chrome — the TUI subtracts its four
+chrome rows, a raw `tail` subtracts nothing), and `token` must echo the
+grant: the wrong or missing token refuses (409). On success every parser
+and every live PTY takes the new geometry and a `Resized` lifecycle event
+broadcasts it; when the holder's stream drops, `ResizeSeatFreed` broadcasts
+and the next claimant picks the seat up.
+
+## SSE streams
+
+### `GET /sse/output/{name}` — a process's screen
+
+1. `snapshot` — the screen + scrollback rendered (`contents_formatted()`),
+   base64-encoded (standard alphabet, newline-free).
+2. `output` — every live byte from then on, base64-encoded, the same stream
+   the pump feeds the parser. Restart-immune: the new attempt's spawn
+   separator arrives as bytes, not as a re-snapshot.
+
+`tail` consumes this stream raw; the TUI's pane feeds it through a vt100
+parser (the mirror law).
+
+### `GET /sse/events` — the lifecycle hub
+
+One event name, `lifecycle`; the `data:` is a `LifecycleEvent` JSON:
+
+| Variant | Payload | Meaning |
+|---|---|---|
+| `state` | `name`, `state` | a process left its previous state — every transition, including `summoning`, `crashed`, `banished` |
+| `pinned` | `name`, `preset` | pin established (or preset-swapped onto a live root) |
+| `unpinned` | `name` | pin released |
+| `pruned` | `name` | an auto-raised dependency reaped by the prune cascade |
+| `selection` | `name`, `preset?` | preset chosen / cleared / swapped |
+| `resized` | `rows`, `cols` | the seat holder resized the world — every window mirrors its parsers |
+| `resize_seat_freed` | — | the holder went away; the seat is claimable |
+
+States serialize snake_case (`"alive"`, `"summoning"`); `Crashed` as
+`{"crashed": <reason>}` with reasons `exited` (carrying `code`),
+`spawn-failed`, `restart-failed`, `dependency-died`. The wire `State` IS the
+entity enum, not a mirror of it.
+
+### `GET /sse/resize-seat` — the seat claim
+
+First event `granted`, payload `ResizeSeatGrant { token }`. The stream then
+rides open and silent until the holder goes away — the server's drop of it
+is the seat's release.
+
+## The separator grammar
+
+The daemon talks at the edges of an attempt, never inside one. Each banner
+is one dim (SGR 2) line written through the screen and the fan-out:
+
+```
+─── 2026-11-30T12:52:01Z · necroproc · <body> ───\r\n
+```
+
+Bodies, all in the one vocabulary:
+
+- Raising: `spawn #N (spawn | respawn | manual-restart | preset-swap |
+  revive)` — why this attempt exists, and its attempt number.
+- Death, witnessed: `crashed #N (<crash words>)`, `stopped #N (unpin)`,
+  `killed by signal` — the same words the summary's `last_death` carries.
+- Geometry: `resized to R×C` — spoken on the new grid, right after it takes
+  effect, in the boot line's rows×cols order.
+
+A process that dies by its own hand while the daemon watches gets exactly
+one banner; a restart's fresh raise banner is the boundary the retiring
+attempt leaves (two daemon lines back-to-back is noise).
+
+## Geometry rules
+
+- The daemon stores child-sized geometry: what the child's PTY stands at,
+  `rows`/`cols` in that order everywhere the daemon speaks (`resized to
+  R×C`, `ScreenGeometry`, config keys).
+- Birth geometry: config `server.rows`/`server.cols` (env
+  `NECROPROC_ROWS`/`NECROPROC_COLS` layered over them), floor 24×80; the
+  auto-summon re-exec passes the summoning client's terminal size down as
+  `--default-parser-row`/`--default-parser-col` rungs.
+- The seat holder's POST is the world's truth: every parser and every live
+  PTY (TIOCSWINSZ + SIGWINCH to the child's group) takes it; the child then
+  speaks its own receipt in its own dialect (poltergeist prints
+  `winsize RxC` — with an `x`), while the daemon's boundary line keeps
+  `×`.
+- `GET /screen` and `Resized` always agree once a resize lands; a client
+  that resizes its own window without holding the seat changes nothing but
+  its own pane's render size.

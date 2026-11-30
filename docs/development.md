@@ -1,0 +1,106 @@
+# Development
+
+How to work on the horde: toolchain, the gate ritual, testing conventions,
+and the debugging idioms that the tree has already paid for.
+
+## Toolchain
+
+- Rust 1.100.1, pinned in `rust-toolchain.toml` — rustup fetches it on the
+  first cargo command.
+- **Formatting is nightly rustfmt** with `imports_granularity = "Item"`
+  (`rustfmt.toml`): run `cargo +nightly fmt` after every change; `cargo
+  +nightly fmt --check` must be canonical.
+- Unix-only by design (PTYs, UDS, signals, TIOCGWINSZ); there is no
+  portability layer to preserve.
+- Mono-crate: folders as modules, one `lib.rs`, thin `main.rs`. New
+  dependencies are phase-scoped — only what the code at hand needs.
+- `#[global_allocator]` (jemalloc) is set in `main.rs` only — the daemon
+  bin; `poltergeist` keeps the system allocator. Never in `lib`.
+
+## The gate ritual
+
+Every change passes the same three gates before it is handed over:
+
+1. `cargo +nightly fmt && cargo +nightly fmt --check` — canonical.
+2. `cargo clippy --all-targets` — **zero** warnings, not a quiet handful.
+3. `cargo test` **three times back-to-back** — the suite must be green
+   every run (`grep -c FAILED` reports 0 each time). Timing-sensitive E2Es
+   only earn trust by passing consecutively.
+
+A change is not done because its own test passes; it is done when the whole
+suite passes three times in a row.
+
+## Testing philosophy
+
+- **No mocking seams, no dependency injection.** Behavior is split into
+  functions small enough to test directly. Real effects — PTYs, signals,
+  sockets, resize ioctls — are exercised by integration E2Es against the
+  real daemon and the real `poltergeist` binary
+  (`CARGO_BIN_EXE_necroproc` / `CARGO_BIN_EXE_poltergeist`).
+- **Experiments prove tests bite.** To confirm a test guards a behavior,
+  disable the fix, run the test, and watch it starve — then restore. A
+  passing test is not proof; a test that fails when the behavior is removed
+  is. Experiments are run once and reverted immediately; the experiment's
+  starvation is recorded with the change.
+- **Unit tests live beside the code** (`#[cfg(test)] mod tests`), pin
+  exact strings where the vocabulary is the contract (footer lines, banner
+  bodies, wire round-trips), and stay pure unless the effect is the point.
+
+## E2E conventions
+
+The integration suites (`tests/daemon.rs`, `tests/tui.rs`) boot real
+daemons on tagged sockets and drive them through the same wire surface the
+CLI uses. The hard-won rules:
+
+- **Socket hygiene.** Each daemon gets its own tagged socket under a
+  temp dir. Tags stay **short** — macOS UDS addresses cap out around 104
+  bytes — and the harness unlinks stale per-pid socket corpses before
+  binding (pids recycle; a corpse becomes a mystery `AddrInUse`).
+- **Wire gates for sequencing.** Wait for state transitions via the
+  lifecycle facts (`wait_process` / `wait_for_process` helpers), never by
+  sleeping alone.
+- **Wait helpers poll the decoded screen.** `wait_until` scans the current
+  screen render, not the raw stream — diary lines are cumulative and cannot
+  gate cycles.
+- **Decoder discipline.** A test that resizes its master PTY must decode at
+  the new geometry — replaying old-geometry frames onto a fixed grid reads
+  as garbage. The helpers (`screen_text_at`, `wait_screen_at`) carry the
+  geometry explicitly.
+- **Children register signals late.** A resize receipt can only print after
+  the child installed its SIGWINCH handler — wait for a streamed line plus a
+  beat before resizing.
+- **The idle lifecycle hub delivers nothing.** An `/sse/events` stream that
+  just opened emits no frame until something happens; prove liveness with a
+  known event before waiting for a quiet one.
+- **Receipt dialects differ.** poltergeist prints `winsize RxC` (with an
+  `x`); the daemon's separators speak `rows×cols`. Assert against the right
+  dialect for the surface under test.
+- **TUI harnesses resize through the seat.** The harness's own probe-resize
+  lands after the client's; don't let a probe mask the behavior under test
+  (a resize-geometry bug once survived a TUI E2E this way and was caught by
+  the `tail` E2E, which has no resize arm to mask it).
+
+## Debugging idioms
+
+- `RUST_LOG=necroproc=debug` for the daemon's tracing; the TUI keeps the
+  daemon's diary one `d` away, scrolled with arrows/wheel, frozen with `z`.
+- A daemon that won't bind: check for a stale socket corpse at the tagged
+  path and for summoned daemons loitering from earlier runs (their autoexec
+  pids are harmless but noisy in `ps`).
+- Known flake under watch: the missing-config fails-fast test bounds itself
+  at 3 seconds of wall clock and has flaked once under full-suite parallel
+  load. If it starves again, raise the bound or make it load-tolerant —
+  don't thin the assertion.
+- Comments in this tree carry the design reasoning; when a comment and the
+  code disagree, suspect the comment first, verify against the laws in
+  [`laws.md`](laws.md), and fix whichever is wrong.
+
+## A worked loop
+
+```sh
+cargo build                                   # poltergeist must exist for the E2Es
+cargo run -- daemon --config examples/necroproc.yaml &
+cargo run -- pin api                          # watch the closure raise topologically
+cargo run -- tui                              # Tab to pick, space to re-preset, r to bounce
+cargo +nightly fmt && cargo clippy --all-targets && cargo test   # the gates
+```

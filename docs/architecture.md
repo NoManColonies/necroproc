@@ -1,0 +1,174 @@
+# Architecture
+
+How necroproc works. The one-sentence model: a daemon owns children and
+their pseudo-terminals; clients are views that render the daemon's facts.
+Everything else is this model applied relentlessly.
+
+## The module map
+
+Mono-crate, folders as modules, one `lib.rs` so the bins and `tests/` import
+the crate; `main.rs` is a thin clap dispatcher (client verbs / `tui` /
+`daemon` / `schema`). Layers, bottom-up, no cycles:
+
+```
+util · entity → error → config + schema + wire → supervisor → server → daemon
+                                      client side: wire/util → rpc → cli · tui
+```
+
+- `util/` — the bottom. Paths (XDG config dir, the `~/.necroproc` runtime
+  layout), time (ISO-8601 via `jiff`), logging plumbing, signal wrappers
+  (the crate's only `libc` call sites). Never imports upward.
+- `entity/` — structures, no registry: name newtypes (`ProcessName`,
+  `PresetName`), `State`, `ProcessInstruction`, `CrashReason`,
+  `ProcessMetadata` (below), `ProcessHandle` (+ its `Drop` teardown), the
+  pump's termination ticket.
+- `error/` — snafu enums per area (config / spawn / daemon / client / tui /
+  forest). necroproc's own errors are snafu-only; `anyhow` appears solely as
+  an opaque source carrier for `portable-pty`'s un-re-exported error type.
+- `config/` — raw YAML DTOs (serde + schemars), normalize into entity
+  instructions, env resolution (`${VAR}` in values, env files, dotenvy),
+  envy layering of `NECROPROC_*` over `[server]`, validation (names,
+  dependency targets, cycles). `necroproc.schema.json` is generated from
+  these DTOs.
+- `wire/` — the HTTP DTOs shared by both sides: requests, responses, the
+  SSE event names and payloads (`wire::sse`). Sits just above `entity` so
+  server and rpc never import each other.
+- `supervisor/` — the horde's keeper: `grimoire` (the registry + pin set +
+  prune cascade + world geometry), `forest` (dependency closure, topological
+  start order, pin validation), `spawn` (env-resolution call, PTY open,
+  separator banners), `pump` (the per-attempt screen writer thread),
+  `watcher` (kill ladder, cleanup, death detection).
+- `server/` — the axum router over the UDS listener: REST handlers, SSE
+  streams, the resize seat.
+- `daemon/` — boot: config load, socket bind, auto-summon re-exec (a client
+  finding no daemon re-executes `necroproc daemon` detached), signals,
+  graceful shutdown.
+- `rpc/` — the client transport: reqwest over `unix_socket`, JSON calls with
+  per-call timeouts, hand-rolled SSE parsing (head + `data:` frames).
+- `cli/` — the verbs plus themed output (`anstyle` semantic roles adapted to
+  the terminal by `anstream` — honors `NO_COLOR`/`CLICOLOR`/`TERM=dumb`,
+  strips codes when piped).
+- `tui/` — the ratatui dashboard; `tui-term` renders the chosen process's
+  `vt100::Screen` through its trait seam, implemented for the crate's own
+  parser so exactly one vt100 lives in the tree.
+- `bin/poltergeist.rs` — the test spirit.
+
+## ProcessMetadata — the per-process record
+
+One `ProcessMetadata` per configured process. It holds:
+
+- `state`: a `watch` channel of `State` — `Idle`, `Summoning`, `Rising`,
+  `Alive`, `Crashed(reason)`, `Banished`, `Dying`. Born `Idle`,
+  metadata-only; the graph slot exists whether or not the process has ever
+  spawned.
+- `selection`: a `watch` channel of `Option<PresetName>` — which preset's
+  instruction is live. `None` means unselected, not not-running.
+- `presets` plus the default-pin / default-dep preset names.
+- `screen`: an `Arc<Mutex<vt100::Parser>>` at the world's current geometry,
+  with scrollback. This is the process's stored screen truth — the source
+  for dumps, attach snapshots, and the TUI pane.
+- `output_tx`: a `broadcast` channel of raw output chunks. Every byte that
+  enters the screen also fans out here.
+- `attempts`: the completed-attempt counter (restarts).
+- `last_death`: the ending the daemon witnessed, in the banner's own
+  vocabulary — the twin record of the death banner (a revive does not erase
+  it; the history is the point).
+- The banner voice: `write_banner` speaks the dim separator line through
+  screen + fan-out under one lock hold; `resize_screen` takes the new grid
+  and speaks the resize boundary.
+
+`ProcessHandle` is the live side: the child pid, its PTY master, the kill
+channel, the pump's done-ticket. Its `Drop` enqueues the teardown — kill is
+a two-phase enqueue (fully synchronous claim, then the per-process watcher
+thread performs the blocking signal ladder), because `Drop` cannot await.
+All actions treat `Dying` as non-actionable.
+
+## The state machine
+
+`Idle → Summoning → Rising → Alive`, death to `Crashed(reason)` (needs user
+action) or `Banished` (intentional — unpin, stop, prune; a pin may re-summon
+later), `Dying` as the transient kill-in-flight. Crash reasons: `exited
+(code)` (any self-exit; no auto-respawn), `spawn-failed` (bad env file, cmd
+not found, PTY open failure), `restart-failed`, `dependency-died` (direct
+dependencies only — transitive dependents stay `Alive`).
+
+## Pins, dependencies, and the forest
+
+Pinning is the raise verb: selecting a preset for a process and starting its
+whole dependency closure. The closure starts in topological order, each
+spawn gated on its dependencies being `Alive`. Unpinning releases — the
+process dies only when nothing else holds it (a dependency role held by
+another pinned process keeps it alive). When a pin ends and its auto-raised
+dependencies are no longer wanted, the prune cascade reaps them (each
+announced as `Pruned`). Restart is in-place: kill, then a fresh attempt with
+a new attempt number; from `Crashed` it revives. The batch rite revives
+every crashed corpse in one daemon pass, each rite its own walk.
+
+## The screen truth
+
+One vt100 parser per process is the single stored truth. The attempt's pump
+thread feeds it every child byte under one lock hold and fans the same bytes
+out to subscribers — a late subscriber gets a snapshot rendered from the
+screen, then live bytes, with no gap (the laws in
+[`laws.md`](laws.md) pin this). The supervisor speaks separator banners at
+the edges of an attempt — spawn, death, resize — through the same screen +
+fan-out, so a dump or an SSE follower sees the daemon's narration inline
+with the child's own output. Screens are never reset on restart; the new
+attempt's spawn separator is the boundary.
+
+## The server surface
+
+Axum on a Unix domain socket (default `~/.necroproc/daemon.sock`;
+`NECROPROC_SOCKET` or config). REST verbs for pin/unpin/restart/status/dump/
+geometry/shutdown; three SSE streams: the lifecycle hub (`/sse/events`),
+per-process output (`/sse/output/{name}`), and the resize seat claim
+(`/sse/resize-seat`). The full surface — endpoints, events, payloads, the
+separator grammar, geometry rules — is [`protocol.md`](protocol.md).
+
+The **resize seat** is how the world gets its geometry. The daemon is the
+lock: a claim is a held SSE stream (granted → the token arrives as the first
+event; held → the claim refuses). The holder's window — minus the client's
+own chrome — is posted to `/resize` with the token echoing back; the daemon
+resizes every parser and every live PTY (TIOCSWINSZ + SIGWINCH to the
+child's process group) and broadcasts `Resized`, which every window mirrors
+into its own parsers. The holder's stream dropping frees the seat and
+broadcasts `ResizeSeatFreed`; the next claimant picks it up. Geometry is
+child-sized: the TUI subtracts its chrome rows, a raw `tail` subtracts
+nothing. The CLI never claims a seat it cannot hold (no terminal → no
+claim).
+
+## The clients
+
+- **CLI verbs** — pin, unpin, restart, restart-crashed, status (the
+  dependency forest), tail (follow live output; `--history` prepends the
+  stored screen; claims the seat when it has a terminal), dump, attach
+  (alternate-screen raw render), schema, shutdown. One discovery rule: a
+  client finding no daemon re-executes `necroproc daemon` detached, handing
+  its own terminal size down as the default geometry rungs.
+- **TUI** — ratatui chrome around a tui-term pane rendering the chosen
+  process's parser. The horde strip carries every process's summary; modals
+  cover the process dropdown, preset picker, and the tracing diary (a
+  bounded ring, wrapped rows, wheel and key scrolling, freeze); the footer
+  speaks only the verbs that can currently work, and refused verbs answer
+  with their reason. When a verb cannot be spoken (the daemon refused a
+  preset swap mid-scroll), the picker's footer note walks a carousel: the
+  note scrolls a window at a time, breathing at both ends, latest note wins.
+- **attach** — the minimal non-ratatui viewer: alternate screen, raw bytes
+  replayed from the snapshot then live, one key to leave.
+
+## Graceful shutdown
+
+`necroproc shutdown` (or `POST /shutdown`): every pin is released, children
+exit through the stop ladder (`SIGTERM`, the process's `stop_timeout`, then
+`SIGKILL`), and the daemon exits. The kill ladder is also the teardown path
+for every death the daemon performs: the watcher thread owns the blocking
+signals, the state machine only ever enqueues.
+
+## poltergeist
+
+The controllable test spirit — `--stdout-text/--stderr-text` streams on
+timers, `--crash-after`/`--exit-after` deaths with `--exit-code`,
+`--panic`, `--read-stdin` (proves the daemon's `/dev/null` wiring),
+`--ignore-term` (SIGTERM receipts printed, death only by SIGKILL),
+`--winsize-at-boot` (prints the tty's geometry at birth). Its receipts are
+how E2Es watch the resize machinery from the child's side.
