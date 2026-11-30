@@ -51,6 +51,7 @@ use vt100::Parser;
 use super::freeze;
 use crate::cli::glyphs::Glyphs;
 use crate::cli::status;
+use crate::entity::CrashReason;
 use crate::entity::PresetName;
 use crate::entity::ProcessName;
 use crate::entity::State;
@@ -63,6 +64,7 @@ use crate::wire::PinRequest;
 use crate::wire::PinResponse;
 use crate::wire::ProcessSummary;
 use crate::wire::ProcessesSnapshot;
+use crate::wire::RestartCrashedResponse;
 use crate::wire::RestartResponse;
 use crate::wire::ScreenGeometry;
 use crate::wire::UnpinRequest;
@@ -87,17 +89,24 @@ pub(crate) type UnpinCall =
 pub(crate) type RestartCall =
     Pin<Box<dyn Future<Output = Result<RestartResponse, ClientError>> + Send>>;
 
-/// What a settled control verb reports (phases 18–19): the pin's
+/// The batch-restart call's own alias (22.2) — a fourth reply type, a
+/// fourth alias.
+pub(crate) type BatchRestartCall =
+    Pin<Box<dyn Future<Output = Result<RestartCrashedResponse, ClientError>> + Send>>;
+
+/// What a settled control verb reports (phases 18–19, 22.2): the pin's
 /// outcomes (name + the preset the pin RESOLVED to — explicit or the
-/// default-pin preset), the unpin's released names, or the restart's
-/// fresh attempt number. The strip speaks the successes (the
-/// lifecycle stream re-syncs it as the state flips; a restart's new
-/// attempt rides the §4 separator into the pane); the footer note
+/// default-pin preset), the unpin's released names, the restart's
+/// fresh attempt number, or the batch rite's kicked receipt. The strip
+/// speaks the successes (the lifecycle stream re-syncs it as the state
+/// flips; a restart's new attempt rides the §4 separator into the
+/// pane; each batch walk speaks its own banners); the footer note
 /// speaks the refusals.
 pub(crate) enum Settled {
     Pinned(PinResponse),
     Unpinned(UnpinResponse),
     Restarted(RestartResponse),
+    BatchRestarted(RestartCrashedResponse),
 }
 
 /// The monitor's whole world: one parser per configured process, the
@@ -279,6 +288,30 @@ impl Monitor {
         }))
     }
 
+    /// The batch rite as a READY future (22.2's `R`): `POST
+    /// /processes/restart-crashed` — the daemon claims every `Crashed`
+    /// process in ONE sweep and kicks each rite as its own walk. GLOBAL:
+    /// no chosen dependence — the call carries no name, so even an
+    /// empty-catalog window (the parsers' client is all it needs) can
+    /// send it; zero corpses refuses 409 and the footer note speaks the
+    /// refusal.
+    pub fn restart_crashed(&self) -> BatchRestartCall {
+        let client = self.client.clone();
+        Box::pin(async move { client.post_json("/processes/restart-crashed", &()).await })
+    }
+
+    /// How many summaries sit in a `Crashed` state (22.2) — the top
+    /// rule's global segment and the footer's `R batch` leg. Client-side
+    /// arithmetic over the synced summaries: the states already ride
+    /// the wire, so the batch rite costs no schema (§6 satisfied by
+    /// construction).
+    pub fn crashed_count(&self) -> usize {
+        self.summaries
+            .iter()
+            .filter(|summary| matches!(summary.state, State::Crashed(_)))
+            .count()
+    }
+
     /// Wheel the chosen pane's view: positive `lines` toward older
     /// output (into the history), negative toward newer (back to the
     /// live tail). One parser lock, the draw's own; the target clamps at
@@ -337,13 +370,21 @@ impl Monitor {
     /// [`top_border`], which owns the chrome around them. An empty
     /// catalog names the emptiness instead.
     pub fn info_spans(&self) -> Vec<Span<'static>> {
-        match self.chosen_summary() {
+        let mut spans = match self.chosen_summary() {
             Some(summary) => strip(summary),
             None => vec![Span::styled(
                 "no processes configured",
                 Style::new().add_modifier(Modifier::DIM),
             )],
-        }
+        };
+        // The batch census (22.2): the crash count as a GLOBAL segment
+        // after the strip — the chosen process may be alive and well
+        // while corpses wait elsewhere, and the segment speaks for
+        // them. The rule's truncation cuts the segment FIRST (it sits
+        // last), so a narrow row never sacrifices the chosen strip's
+        // facts for the census.
+        spans.extend(crashed_spans(self.crashed_count()));
+        spans
     }
 }
 
@@ -440,6 +481,25 @@ pub(super) fn bottom_border(scrollback: usize, width: u16) -> Line<'static> {
         width,
         Anchor::Right,
     )
+}
+
+/// The batch census's own spans (22.2): ` · N crashed` — the
+/// separator and the word recede dim (chrome, [`rule_style`]), the
+/// count wears the crashed state's own yellow (the strip's
+/// vocabulary, [`state_style`]). Empty at zero — a healthy world
+/// spends no cells on the census.
+fn crashed_spans(count: usize) -> Vec<Span<'static>> {
+    if count == 0 {
+        return Vec::new();
+    }
+    vec![
+        Span::styled(" · ", rule_style()),
+        Span::styled(
+            count.to_string(),
+            state_style(State::Crashed(CrashReason::Exited(None))),
+        ),
+        Span::styled(" crashed", rule_style()),
+    ]
 }
 
 /// The information's fit for the budget: whole spans while they fit,
@@ -659,6 +719,7 @@ async fn subscription(name: ProcessName, client: Client, parser: Arc<Mutex<Parse
 mod tests {
     use super::beat_after;
     use super::bottom_border;
+    use super::crashed_spans;
     use super::pick_chosen;
     use super::scroll_parser;
     use super::scrolled;
@@ -709,6 +770,16 @@ mod tests {
     fn an_idle_strip_is_just_the_name_and_the_state() {
         let text = words(&strip(&summary("api", State::Idle)));
         assert_eq!(text, "api · idle");
+    }
+
+    /// The batch census (22.2): empty at zero, and past a strip it
+    /// reads ` · N crashed` — the global segment the top rule rides
+    /// after the chosen process's own facts, whatever they are.
+    #[test]
+    fn the_census_spans_speak_the_crash_count_or_nothing() {
+        assert!(crashed_spans(0).is_empty(), "a healthy world is silent");
+        assert_eq!(words(&crashed_spans(2)), " · 2 crashed");
+        assert_eq!(words(&crashed_spans(1)), " · 1 crashed");
     }
 
     #[test]

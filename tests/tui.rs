@@ -2489,3 +2489,165 @@ fn the_r_key_revives_a_crashed_process() {
     drop(daemon);
     std::fs::remove_dir_all(&dir).expect("clean the temp dir");
 }
+
+/// `GET /processes` — the snapshot for facts OUTSIDE the window: the
+/// batch rite's census counts the UNCHOSEN process's state, whose
+/// strip never renders, so the E2E needs the wire's own truth.
+fn processes_json(socket: &Path) -> serde_json::Value {
+    let mut stream =
+        std::os::unix::net::UnixStream::connect(socket).expect("connect to the daemon socket");
+    stream
+        .write_all(b"GET /processes HTTP/1.1\r\nHost: necroproc\r\nConnection: close\r\n\r\n")
+        .expect("write the request");
+    stream
+        .set_read_timeout(Some(Duration::from_secs(10)))
+        .expect("set a read timeout");
+    let mut raw = Vec::new();
+    stream.read_to_end(&mut raw).expect("read the response");
+    let text = String::from_utf8_lossy(&raw);
+    let body = text
+        .split_once("\r\n\r\n")
+        .expect("HTTP response has a header/body split")
+        .1;
+    serde_json::from_str(body).expect("the snapshot parses")
+}
+
+/// Poll the snapshot until `name` satisfies `predicate`.
+fn wait_process(socket: &Path, name: &str, predicate: impl Fn(&serde_json::Value) -> bool) {
+    let deadline = Instant::now() + Duration::from_secs(8);
+    let mut last = serde_json::Value::Null;
+    while Instant::now() < deadline {
+        let snapshot = processes_json(socket);
+        last = snapshot.clone();
+        let row = snapshot["processes"]
+            .as_array()
+            .expect("processes array")
+            .iter()
+            .find(|row| row["name"] == name);
+        if row.is_some_and(&predicate) {
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    panic!("{name} never satisfied the predicate; last snapshot: {last}");
+}
+
+/// 22.2, the batch rite: `R` is GLOBAL — the chosen process stays
+/// idle while an UNCHOSEN corpse walks — and its advertisement is
+/// state-adaptive twice over: the top rule carries the census
+/// (`· 1 crashed`) only while corpses exist, and the footer's
+/// `R batch` leg rides the same census. On a healthy world the key
+/// still fires; the daemon's 409 speaks in the footer (22.4's
+/// carousel feeds on exactly this refusal).
+#[test]
+fn the_r_key_walks_an_unchosen_corpse_and_the_refusal_speaks() {
+    let dir = temp_dir("batch-restart");
+    let socket = dir.join("daemon.sock");
+    let config = write_config(&dir, &socket);
+    extend_with_catalog(&config, &socket);
+    let mut command = spawn_daemon(&config, &[]);
+    let daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket), "the daemon boots for the window");
+
+    let Window {
+        mut child,
+        captured,
+        master,
+        reader_thread,
+    } = spawn_tui(&dir, &[], &[]);
+    wait_until(&captured, &["api · idle", "q quit"]);
+
+    // The healthy world: no census on the top rule, no batch leg in
+    // the footer.
+    let healthy = screen_text(&captured);
+    assert!(
+        healthy.contains("api · idle"),
+        "the chosen strip: {healthy:?}"
+    );
+    assert!(
+        !healthy.contains("crashed"),
+        "a healthy world spends no cells on the census: {healthy:?}"
+    );
+    assert!(
+        !healthy.contains("R batch"),
+        "no census, no batch leg: {healthy:?}"
+    );
+
+    // `R` fires anyway (mapped, just unadvertised): the daemon refuses
+    // and the footer note speaks the refusal verbatim.
+    let mut writer = master.take_writer().expect("take the pty writer");
+    writer.write_all(b"R").expect("type R into the window");
+    wait_until(&captured, &["nothing is crashed"]);
+    let refused = screen_text(&captured);
+    assert!(
+        refused.contains("the daemon refused /processes/restart-crashed (409): nothing is crashed"),
+        "the refusal rides the footer: {refused:?}"
+    );
+    // A keypress acknowledges the note away (§13's law).
+    writer.write_all(b"\x1b").expect("tap escape");
+    wait_until_gone(&captured, "the daemon refused");
+
+    // The corpse: web pinned from OUTSIDE the window, then killed by
+    // signal. The strip cannot vouch for web — it is not the chosen
+    // process — so the wire snapshot gates each step.
+    let pin = std::process::Command::new(env!("CARGO_BIN_EXE_necroproc"))
+        .args(["pin", "web"])
+        .current_dir(&dir)
+        .env_clear()
+        .env("HOME", &dir)
+        .env("PATH", "/usr/bin:/bin")
+        .output()
+        .expect("run the pin verb");
+    assert!(
+        pin.status.success(),
+        "the pin verb succeeds: {}",
+        String::from_utf8_lossy(&pin.stderr)
+    );
+    wait_process(&socket, "web", |row| row["state"] == "alive");
+    let web_pid = processes_json(&socket)["processes"]
+        .as_array()
+        .expect("processes array")
+        .iter()
+        .find(|row| row["name"] == "web")
+        .expect("web on the wire")["pid"]
+        .as_u64()
+        .expect("alive pid");
+    necroproc::util::signal::signal_group(web_pid as u32, libc::SIGKILL);
+    wait_process(&socket, "web", |row| row["state"].is_object());
+
+    // THE CENSUS: the top rule gains the global segment while the
+    // CHOSEN strip stays idle — the segment speaks for the unchosen
+    // corpse — and the footer offers the batch leg (an idle chosen
+    // frees the cells; the leg fits at 80).
+    wait_until(&captured, &["· 1 crashed", "R batch"]);
+    let census = screen_text(&captured);
+    assert!(
+        census.contains("api · idle · 1 crashed"),
+        "the census rides the chosen strip: {census:?}"
+    );
+    assert!(
+        census.contains("p pin · R batch · d logs"),
+        "the batch leg rides the footer: {census:?}"
+    );
+
+    // `R`: the batch walks the corpse back — the receipt in the diary,
+    // then the census empties and the leg leaves. Only the daemon
+    // could have flipped web; the window never aimed at it.
+    writer.write_all(b"R").expect("type R into the window");
+    wait_process(&socket, "web", |row| row["state"] == "alive");
+    wait_until_gone(&captured, "· 1 crashed");
+    wait_until_gone(&captured, "R batch");
+    let settled = screen_text(&captured);
+    assert!(
+        settled.contains("api · idle") && !settled.contains("crashed"),
+        "the world is healthy again: {settled:?}"
+    );
+
+    writer.write_all(b"q").expect("type q into the window");
+    wait_for_exit(&mut child, &captured);
+    reader_thread
+        .join()
+        .expect("the reader thread survives the run");
+    drop(daemon);
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}

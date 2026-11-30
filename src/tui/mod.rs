@@ -71,6 +71,7 @@ use tokio_stream::StreamExt;
 use tracing::Level;
 use tui_term::widget::PseudoTerminal;
 use unicode_truncate::UnicodeTruncateStr;
+use unicode_width::UnicodeWidthStr;
 
 use crate::cli;
 use crate::cli::glyphs::Glyphs;
@@ -551,6 +552,19 @@ async fn window(
                                             });
                                         }
                                     }
+                                    // §13's batch rite (22.2 — the capital of
+                                    // `r`): revive EVERY crashed corpse in one
+                                    // daemon pass, each rite its own walk. GLOBAL
+                                    // — no chosen dependence, so no `if let` gate:
+                                    // even an empty catalog holds the client. Zero
+                                    // corpses refuses 409; the footer note speaks
+                                    // the refusal (22.4's carousel feeds on it).
+                                    crossterm::event::KeyCode::Char('R') => {
+                                        let batch = monitor.restart_crashed();
+                                        control = Box::pin(async move {
+                                            batch.await.map(Settled::BatchRestarted)
+                                        });
+                                    }
                                     // §13's logging dialog (21.5 — the
                                     // letter's `L` under its
                                     // operator's key): the ring's tail
@@ -636,6 +650,22 @@ async fn window(
                             "{} restarted (attempt {})",
                             reply.name,
                             reply.attempt
+                        );
+                    }
+                    Ok(Settled::BatchRestarted(reply)) => {
+                        // The walks speak for themselves (each fires its
+                        // own §21.1 banners and lifecycle events — the
+                        // strips re-sync as the revivals land); the ring
+                        // line is the keypress's own receipt.
+                        let names = reply
+                            .kicked
+                            .iter()
+                            .map(|name| name.as_str())
+                            .collect::<Vec<_>>()
+                            .join(", ");
+                        tracing::info!(
+                            "batch restart: {} kicked ({names})",
+                            reply.kicked.len()
                         );
                     }
                     Err(err) => {
@@ -849,12 +879,17 @@ pub const CHROME_ROWS: u16 = FOOTER_ROWS + 2; // + top/bottom borders
 /// corpse revives, but an `Idle` process was never summoned and a
 /// `Banished` one lost its pin's handle, so either way the verb would
 /// 409 (`NotSummoned`). The transitional states (`Summoning`/`Rising`)
-/// hide it too — no restart inside a restart. A refused verb still
-/// speaks via the footer note (§13); this line merely stops
-/// advertising what cannot work. Pure — the draw feeds it the chosen
-/// summary, the unit tests pin every state's exact line. One space of
-/// air each side, as the row has always worn.
-fn footer_line(summary: Option<&ProcessSummary>) -> String {
+/// hide it too — no restart inside a restart. `R batch` (22.2) joins
+/// only when crashed corpses exist somewhere in the world — the verb
+/// is GLOBAL, it needs no chosen process — AND the row still holds
+/// the whole line with it: the leg yields to the budget (the wheel's
+/// precedent, measured — a full footer plus the batch leg overruns
+/// narrow rows, and an unadvertised-but-mapped verb still speaks its
+/// refusal if pressed). A refused verb still speaks via the footer
+/// note (§13); this line merely stops advertising what cannot work.
+/// Pure — the draw feeds it the chosen summary, the crash census and
+/// the row's width; the unit tests pin every state's exact line.
+fn footer_line(summary: Option<&ProcessSummary>, crashed: usize, width: u16) -> String {
     let mut legs = vec!["q quit", "tab procs"];
     if let Some(summary) = summary {
         if !summary.presets.is_empty() {
@@ -865,8 +900,17 @@ fn footer_line(summary: Option<&ProcessSummary>) -> String {
             legs.push("r restart");
         }
     }
+    let batch_at = legs.len();
     legs.push("d logs");
     legs.push("z freeze");
+    // The batch leg rides after the single r's slot (the restart
+    // family together) — but only if the row can hold the line it
+    // makes. The air each side is part of the honest measure.
+    if crashed > 0
+        && format!(" {} ", legs.join(" · ")).width() + " · R batch".width() <= width as usize
+    {
+        legs.insert(batch_at, "R batch");
+    }
     format!(" {} ", legs.join(" · "))
 }
 
@@ -957,7 +1001,11 @@ fn draw(
                         note.unicode_truncate(footer_area.width.saturating_sub(2) as usize);
                     Line::styled(text.to_owned(), Style::new().fg(Color::Red))
                 }
-                None => Line::from(footer_line(monitor.chosen_summary())),
+                None => Line::from(footer_line(
+                    monitor.chosen_summary(),
+                    monitor.crashed_count(),
+                    footer_area.width,
+                )),
             };
             frame.render_widget(Paragraph::new(footer), footer_area);
 
@@ -1023,7 +1071,7 @@ mod tests {
     #[test]
     fn the_footer_without_a_chosen_process_speaks_only_the_always_set() {
         assert_eq!(
-            footer_line(None),
+            footer_line(None, 0, 80),
             " q quit · tab procs · d logs · z freeze ",
         );
     }
@@ -1032,12 +1080,12 @@ mod tests {
     fn the_footer_names_the_toggle_action_and_offers_the_restart_when_it_can_work() {
         let mut alive = summary("api", State::Alive);
         assert_eq!(
-            footer_line(Some(&alive)),
+            footer_line(Some(&alive), 0, 80),
             " q quit · tab procs · space presets · p pin · r restart · d logs · z freeze ",
         );
         alive.pinned = true;
         assert_eq!(
-            footer_line(Some(&alive)),
+            footer_line(Some(&alive), 0, 80),
             " q quit · tab procs · space presets · p unpin · r restart · d logs · z freeze ",
         );
     }
@@ -1052,16 +1100,63 @@ mod tests {
         ] {
             let quiet = summary("api", state);
             assert_eq!(
-                footer_line(Some(&quiet)),
+                footer_line(Some(&quiet), 0, 80),
                 " q quit · tab procs · space presets · p pin · d logs · z freeze ",
                 "no restart hint at {state:?} — the verb would 409"
             );
         }
         let corpse = summary("api", State::Crashed(CrashReason::LostDependency));
         assert_eq!(
-            footer_line(Some(&corpse)),
+            footer_line(Some(&corpse), 0, 80),
             " q quit · tab procs · space presets · p pin · r restart · d logs · z freeze ",
             "the corpse revive is the restart's own case"
+        );
+    }
+
+    /// The batch leg (22.2): the crash census advertises the GLOBAL
+    /// verb wherever corpses exist — with the chosen process idle
+    /// (no restart leg of its own) — and the budget yields it: the
+    /// full footer plus the leg overruns 80 columns, so the widest
+    /// state drops the leg while a wider row holds it.
+    #[test]
+    fn the_footer_offers_the_batch_rite_where_crashes_exist_and_the_row_holds_it() {
+        let quiet = summary("api", State::Idle);
+        assert_eq!(
+            footer_line(Some(&quiet), 1, 80),
+            " q quit · tab procs · space presets · p pin · R batch · d logs · z freeze ",
+            "the global verb rides with an idle chosen process"
+        );
+        assert_eq!(
+            footer_line(Some(&quiet), 0, 80),
+            " q quit · tab procs · space presets · p pin · d logs · z freeze ",
+            "no census, no batch leg"
+        );
+
+        // The budget law: the full footer (presets + unpin + restart)
+        // plus the leg is 91 cells — over the 80-col row, the leg
+        // stays home; a 100-col row holds it, right after the single
+        // r's slot.
+        let mut alive = summary("api", State::Alive);
+        alive.pinned = true;
+        assert_eq!(
+            footer_line(Some(&alive), 1, 80),
+            " q quit · tab procs · space presets · p unpin · r restart · d logs · z freeze ",
+            "the leg yields to the budget (the wheel's precedent)"
+        );
+        assert_eq!(
+            footer_line(Some(&alive), 1, 100),
+            " q quit · tab procs · space presets · p unpin · r restart · R batch · d logs · z freeze ",
+            "the wider row holds the leg"
+        );
+
+        // A bare catalog (no presets) frees the cells: the leg fits at
+        // 80 again.
+        let mut bare = summary("api", State::Idle);
+        bare.presets.clear();
+        assert_eq!(
+            footer_line(Some(&bare), 2, 80),
+            " q quit · tab procs · p pin · R batch · d logs · z freeze ",
+            "the bare footer holds the leg at 80"
         );
     }
 
@@ -1070,7 +1165,7 @@ mod tests {
         let mut bare = summary("api", State::Idle);
         bare.presets.clear();
         assert_eq!(
-            footer_line(Some(&bare)),
+            footer_line(Some(&bare), 0, 80),
             " q quit · tab procs · p pin · d logs · z freeze "
         );
     }
