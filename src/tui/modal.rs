@@ -61,10 +61,10 @@ use unicode_width::UnicodeWidthStr;
 
 use ratatui::style::Color;
 
-use super::diary_rows;
 use super::monitor::state_style;
-use super::tail_rows;
-use super::wrap_chunks;
+use super::view::diary_rows;
+use super::view::tail_rows;
+use super::view::wrap_chunks;
 use crate::cli::glyphs::Glyphs;
 use crate::entity::PresetName;
 use crate::entity::ProcessName;

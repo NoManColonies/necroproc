@@ -479,6 +479,26 @@ fn rule_style() -> Style {
     Style::new().add_modifier(Modifier::DIM)
 }
 
+#[cfg(test)]
+impl Monitor {
+    /// A raised-looking monitor without a daemon: empty parsers, no
+    /// lifecycle stream, the given summaries and aim — the dispatch
+    /// tests' stand-in (`raise` needs a live daemon; the keybinding
+    /// laws do not). `Client::bind` does no I/O.
+    pub(crate) fn fixture(summaries: Vec<ProcessSummary>, chosen: Option<ProcessName>) -> Self {
+        Self {
+            client: Client::bind(std::path::Path::new("/necroproc-fixture.sock"))
+                .expect("bind does no I/O"),
+            glyphs: &Glyphs::ASCII,
+            summaries,
+            parsers: HashMap::new(),
+            lifecycle: None,
+            aim: watch::channel(chosen.clone()).0,
+            chosen,
+        }
+    }
+}
+
 /// Which edge the information hugs (the ruling): the top rule
 /// carries the strip at the LEFT, the bottom rule carries the scroll
 /// state at the RIGHT — the fill takes the rest of the row either way.

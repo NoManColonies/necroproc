@@ -48,9 +48,16 @@ util · entity → error → config + schema + wire → supervisor → server �
 - `cli/` — the verbs plus themed output (`anstyle` semantic roles adapted to
   the terminal by `anstream` — honors `NO_COLOR`/`CLICOLOR`/`TERM=dumb`,
   strips codes when piped).
-- `tui/` — the ratatui dashboard; `tui-term` renders the chosen process's
-  `vt100::Screen` through its trait seam, implemented for the crate's own
-  parser so exactly one vt100 lives in the tree.
+- `tui/` — the ratatui dashboard, one responsibility per file: `mod.rs` is
+  the thin face (the tour, the `run` entry, the resize-seat ritual),
+  `window.rs` the render loop, `keys.rs` the keybinding table, `view.rs`
+  the widget drawer, `session.rs` the window's application state,
+  `note.rs` the footer-note carousel, `capacity.rs` the ring-capacity
+  knob, `monitor.rs` the daemon mirror, `modal.rs` the modal kinds,
+  `term.rs` the pane decode, `freeze.rs` the hardcopy. `tui-term` renders
+  the chosen process's `vt100::Screen` through its trait seam,
+  implemented for the crate's own parser so exactly one vt100 lives in
+  the tree.
 - `bin/poltergeist.rs` — the test spirit.
 
 ## ProcessMetadata — the per-process record

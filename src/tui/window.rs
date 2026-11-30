@@ -1,0 +1,442 @@
+//! The render loop: one terminal, one select. The four content
+//! triggers (input events, ring redraws, the lifecycle stream, the
+//! uptime beat), the freeze gate around painting, and the dispatch
+//! delegation — the keybinding table lives in
+//! [`super::keys`], the state in [`super::session`].
+
+use std::pin::Pin;
+
+use crossterm::cursor::Show;
+use crossterm::event::DisableMouseCapture;
+use crossterm::event::EnableMouseCapture;
+use crossterm::event::Event;
+use crossterm::event::EventStream;
+use crossterm::event::KeyEventKind;
+use crossterm::execute;
+use crossterm::terminal::EnterAlternateScreen;
+use crossterm::terminal::LeaveAlternateScreen;
+use crossterm::terminal::disable_raw_mode;
+use crossterm::terminal::enable_raw_mode;
+use futures_core::Stream;
+use ratatui::Terminal;
+use ratatui::backend::CrosstermBackend;
+use snafu::ResultExt;
+use tokio::sync::watch;
+use tokio_stream::StreamExt;
+
+use crate::cli::status;
+use crate::error::client::ClientError;
+use crate::error::tui;
+use crate::rpc::Client;
+use crate::rpc::sse::SseEvent;
+use crate::util::logging::RingTee;
+use crate::wire::ResizeRequest;
+use crate::wire::ResizeResponse;
+
+use super::CHROME_ROWS;
+use super::LOG_TARGET;
+use super::SeatToken;
+use super::keys::{self, Flow};
+use super::monitor::Monitor;
+use super::monitor::Settled;
+use super::monitor::beat_deadline;
+use super::note::Note;
+use super::session::Session;
+use super::view::draw;
+
+/// The window proper: one terminal, one select loop. Kept separate from
+/// the entry ([`super::run`]) so the restore sequencing lives in exactly one place. The
+/// arms — all of them content triggers, none of them a constant tick
+/// (the deferred-render law): keys and resizes, the ring's redraw wake
+/// (fresh log lines and fresh parser bytes arrive through it), the
+/// uptime beat (sleeping to the humanize boundary), and the daemon's
+/// lifecycle stream — retired into a pending future once it ends, so a
+/// dark daemon quiets the arm without ending the window (the ring
+/// carries the news; `q` remains the exit).
+pub(super) async fn window(
+    tee: &RingTee,
+    mut redraw: watch::Receiver<u64>,
+    mut monitor: Monitor,
+    client: Client,
+    seat_token: SeatToken,
+) -> Result<(), tui::Error> {
+    let backend = CrosstermBackend::new(std::io::stdout());
+    let mut terminal = Terminal::new(backend).context(tui::IoSnafu {
+        action: "start the renderer",
+    })?;
+    let mut events = EventStream::new();
+    // The lifecycle stream as a trait object so it can retire into a
+    // pending future once it ends — a dark daemon quiets the arm without
+    // a select guard (and without borrowing `monitor` while polling).
+    let mut lifecycle: Pin<Box<dyn Stream<Item = Result<SseEvent, ClientError>> + Send>> = Box::pin(
+        monitor
+            .lifecycle
+            .take()
+            .expect("the monitor raises with its lifecycle stream"),
+    );
+
+    let mut state = Session::new(seat_token, &monitor.summaries);
+
+    // The first frame rides the setup: a quiet world — an empty
+    // catalog, an idle daemon — has no wake coming to paint it.
+    draw(
+        &mut terminal,
+        &monitor,
+        state.modal.as_mut(),
+        state.note.as_ref(),
+    )
+    .context(tui::IoSnafu {
+        action: "draw the first frame",
+    })?;
+
+    loop {
+        // Rebuilt each pass armed with the SAME absolute deadline, so
+        // wakeups from other arms never restart the countdown; `None`
+        // (an idle world) is a future that never completes.
+        let beat_at = state.beat_at;
+        let beat = async move {
+            match beat_at {
+                Some(at) => tokio::time::sleep_until(at).await,
+                None => std::future::pending::<()>().await,
+            }
+        };
+        // The carousel's wake: the same stored-deadline
+        // discipline; `None` — note-free or a static-width note — is
+        // a future that never completes, the ADVANCE GATE handing the
+        // loop back to the ordinary idle tick.
+        let advance_at = state.advance_at;
+        let advance = async move {
+            match advance_at {
+                Some(at) => tokio::time::sleep_until(at).await,
+                None => std::future::pending::<()>().await,
+            }
+        };
+        tokio::select! {
+            // The stream never ends — a None here would mean the event
+            // thread died; treat it as the quiet quit rather than spin.
+            maybe_event = events.next() => {
+                let event = maybe_event
+                    .transpose()
+                    .context(tui::IoSnafu {
+                        action: "read an event",
+                    })?;
+                match event {
+                    // The stream never ends while the terminal lives —
+                    // a None means the event thread died; quit rather
+                    // than spin on an exhausted stream.
+                    None => break,
+                    Some(Event::Key(key)) if key.kind == KeyEventKind::Press => {
+                        // While the freeze page is out, EVERY keypress
+                        // re-enters the coven — including `q`, whose
+                        // quit meaning resumes only once the panes
+                        // are back. (The page lives on the cooked
+                        // main screen, so the terminal line-buffers
+                        // input: crossterm speaks in whole lines
+                        // there, and the re-entering keypress rides
+                        // an Enter.)
+                        if state.frozen {
+                            enable_raw_mode().context(tui::IoSnafu {
+                                action: "re-enter raw mode",
+                            })?;
+                            execute!(
+                                std::io::stdout(),
+                                EnterAlternateScreen,
+                                EnableMouseCapture
+                            )
+                            .context(tui::IoSnafu {
+                                action: "re-enter the alternate screen",
+                            })?;
+                            // The alt screen kept its last frame while
+                            // we were away, but the renderer's diff
+                            // does not know that — a fresh Terminal
+                            // starts with an empty back buffer, so the
+                            // next draw repaints EVERYTHING: re-entry
+                            // is the CURRENT truth (the parsers never
+                            // stopped eating bytes). ratatui's own
+                            // `clear` is no good here: it asks the
+                            // terminal where its cursor is, a
+                            // round-trip (`CSI 6n`) nothing answers on
+                            // a raw pty.
+                            terminal = Terminal::new(CrosstermBackend::new(std::io::stdout()))
+                                .context(tui::IoSnafu {
+                                    action: "repaint after the freeze page",
+                                })?;
+                            state.frozen = false;
+                        } else {
+                            match keys::handle_key(key, &mut state, &mut monitor, tee) {
+                                Flow::Continue => {}
+                                Flow::Quit => break,
+                                // The freeze handover: raw mode off,
+                                // main screen, the mouse handed back
+                                // with the page — and only the
+                                // painting pauses (the gate below).
+                                Flow::Freeze(page) => {
+                                    disable_raw_mode().context(tui::IoSnafu {
+                                        action: "leave raw mode for the freeze page",
+                                    })?;
+                                    execute!(
+                                        std::io::stdout(),
+                                        LeaveAlternateScreen,
+                                        DisableMouseCapture,
+                                        Show
+                                    )
+                                    .context(tui::IoSnafu {
+                                        action: "leave the alternate screen for the freeze page",
+                                    })?;
+                                    print!("{page}");
+                                    std::io::Write::flush(&mut std::io::stdout())
+                                        .context(tui::IoSnafu {
+                                            action: "print the freeze page",
+                                        })?;
+                                    state.frozen = true;
+                                }
+                                Flow::Control(call) => state.control = call,
+                            }
+                        }
+                    }
+                    Some(Event::Mouse(mouse)) => {
+                        keys::handle_mouse(mouse, &mut state, &monitor);
+                    }
+                    // A resize moves the gate's printable space: a
+                    // static note can start walking on a shrink, a
+                    // walker go static on a grow — re-derive the
+                    // stored deadline from the fresh truth. The redraw
+                    // rides below, with every other event. And the
+                    // window's own geometry drives the
+                    // daemon's: the holder's seat posts the child-sized
+                    // truth (window minus chrome) fire-and-forget.
+                    Some(Event::Resize(found_cols, found_rows)) => {
+                        state.cols = found_cols;
+                        // The holder speaks under its AIMED process's
+                        // name — the seat conversation names its
+                        // process; the resize still lands on the whole
+                        // world.
+                        if let Some(token) = state.seat_token.lock().clone()
+                            && let Some(name) = monitor.chosen.clone()
+                        {
+                            let request = ResizeRequest {
+                                process: name,
+                                rows: found_rows.saturating_sub(CHROME_ROWS).max(1),
+                                cols: found_cols.max(1),
+                                token,
+                            };
+                            let poster = client.clone();
+                            tokio::spawn(async move {
+                                if let Err(err) =
+                                    poster.post_json::<ResizeRequest, ResizeResponse>(
+                                        "/resize", &request,
+                                    )
+                                    .await
+                                {
+                                    tracing::warn!(target: LOG_TARGET, "the resize did not land: {err}");
+                                }
+                            });
+                        }
+                        state.advance_at = state.note.as_ref().and_then(|walk| {
+                            walk.next_wake(state.cols.saturating_sub(2) as usize)
+                        });
+                    }
+                    _ => {}
+                }
+            }
+            // Fresh content: a completed log line or fed parser bytes
+            // bumped the tee's channel. A burst coalesces into one
+            // wake — the sender can never drop (the tee outlives the
+            // loop), so the arm's error case never fires.
+            _ = redraw.changed() => {}
+            // The uptime beat: exactly when a humanized form next
+            // changes. The sync refreshes the strip's other facts too
+            // (drift repair), then re-arms from the fresh truth.
+            _ = beat => {
+                monitor.sync().await;
+                state.beat_at = beat_deadline(&monitor.summaries);
+            }
+            // The carousel's step: one char per
+            // [`CAROUSEL_STEP`] while a WIDE note walks; the holds'
+            // boundaries — head and tail, the walk's two breaths —
+            // fire the walk's start and the restart. The stored
+            // deadline is re-derived HERE — nowhere else fires this
+            // arm, so unrelated wakeups never restart the cadence.
+            _ = advance => {
+                if let Some(walk) = &mut state.note {
+                    walk.advance(state.cols.saturating_sub(2) as usize, tokio::time::Instant::now());
+                }
+                state.advance_at = state
+                    .note
+                    .as_ref()
+                    .and_then(|walk| walk.next_wake(state.cols.saturating_sub(2) as usize));
+            }
+            // A control verb settled: the footer note speaks
+            // the refusals, the ring keeps the permanent line, and the
+            // successes ride the lifecycle stream's own sync (a pin
+            // flips the state; an unpin fires the Unpinned event). One
+            // exception the strip cannot speak: the idempotent re-pin —
+            // same root, same resolved preset — where the daemon has
+            // nothing to say and correctly no event fires; the ring
+            // line is that keypress's only feedback.
+            settled = &mut state.control => {
+                match settled {
+                    Ok(Settled::Pinned(reply)) => {
+                        for outcome in &reply.pinned {
+                            tracing::info!(
+                                target: LOG_TARGET,
+                                "{} pinned (preset {}",
+                                outcome.name,
+                                outcome.preset
+                            );
+                        }
+                    }
+                    Ok(Settled::Unpinned(reply)) => {
+                        for name in &reply.unpinned {
+                            tracing::info!(target: LOG_TARGET, "{name} unpinned");
+                        }
+                    }
+                    Ok(Settled::Restarted(reply)) => {
+                        tracing::info!(
+                            target: LOG_TARGET,
+                            "{} restarted (attempt {}",
+                            reply.name,
+                            reply.attempt
+                        );
+                    }
+                    Ok(Settled::BatchRestarted(reply)) => {
+                        // The walks speak for themselves (each fires its
+                        // own death banners and lifecycle events — the
+                        // strips re-sync as the revivals land); the ring
+                        // line is the keypress's own receipt.
+                        let names = reply
+                            .kicked
+                            .iter()
+                            .map(|name| name.as_str())
+                            .collect::<Vec<_>>()
+                            .join(", ");
+                        tracing::info!(
+                            target: LOG_TARGET,
+                            "batch restart: {} kicked ({names})",
+                            reply.kicked.len()
+                        );
+                    }
+                    Err(err) => {
+                        tracing::warn!(target: LOG_TARGET, "the control verb failed: {err}");
+                        // LATEST-WINS: the freshest refusal
+                        // resets the walk — and the ADVANCE GATE
+                        // re-arms only if the new prose overruns the
+                        // row (a short refusal stays static, owing no
+                        // wake). Arrival needs no gate beyond this:
+                        // the settled verb already woke and redraws
+                        // the loop.
+                        state.note = Some(Note::new(
+                            err.to_string(),
+                            tokio::time::Instant::now(),
+                        ));
+                        state.advance_at = state.note.as_ref().and_then(|walk| {
+                            walk.next_wake(state.cols.saturating_sub(2) as usize)
+                        });
+                    }
+                }
+                state.control = Box::pin(std::future::pending());
+            }
+            event = lifecycle.next() => {
+                match event {
+                    // A transition landed — decode the JSON payload,
+                    // name the state in the diary, and re-sync so the
+                    // strip speaks the daemon's current truth.
+                    Some(Ok(event)) => {
+                        match serde_json::from_str::<crate::wire::LifecycleEvent>(&event.data) {
+                            Ok(crate::wire::LifecycleEvent::State { name, state }) => {
+                                tracing::debug!(target: LOG_TARGET, "{name} turned {}", status::state_text(state));
+                            }
+                            // The daemon's truth moved for ONE
+                            // process: that process's parser mirrors
+                            // it — holder or not — so the pane stays
+                            // faithful; the others keep their own
+                            // stored geometries (mixed geometries are
+                            // representable).
+                            Ok(crate::wire::LifecycleEvent::Resized {
+                                process,
+                                rows,
+                                cols,
+                            }) => {
+                                match (
+                                    std::num::NonZeroU16::new(rows),
+                                    std::num::NonZeroU16::new(cols),
+                                ) {
+                                    (Some(rows), Some(cols)) => {
+                                        // The daemon's truth, in the
+                                        // boot line's own vocabulary —
+                                        // the diary names whose
+                                        // geometry moved as its parser
+                                        // follows it.
+                                        tracing::info!(
+                                            target: LOG_TARGET,
+                                            screen = %format!("{}×{}", rows, cols),
+                                            "{process}'s geometry moved — its parser follows"
+                                        );
+                                        monitor.resize_parser(&process, rows, cols);
+                                    }
+                                    _ => {
+                                        tracing::warn!(target: LOG_TARGET, "a resize event lied: {rows}×{cols}");
+                                    }
+                                }
+                            }
+                            // The seat's handovers re-arm through the
+                            // shared ritual (hold_resize_seat parks on
+                            // the hub for freed and re-claims) — the
+                            // loop keeps no duplicate arm here.
+                            Ok(_) => {}
+                            Err(err) => {
+                                tracing::warn!(target: LOG_TARGET, "a lifecycle frame lied about the wire: {err}");
+                            }
+                        }
+                        monitor.sync().await;
+                        // A transition re-arms the beat: a spawn makes
+                        // the uptime start ticking (the deadline was
+                        // None), a death retires it.
+                        state.beat_at = beat_deadline(&monitor.summaries);
+                    }
+                    // The transport died mid-stream — same retirement,
+                    // a different line in the diary.
+                    Some(Err(err)) => {
+                        tracing::warn!(target: LOG_TARGET, "the lifecycle stream failed: {err}");
+                        lifecycle = Box::pin(tokio_stream::pending());
+                    }
+                    None => {
+                        tracing::warn!(target: LOG_TARGET, "stream to /sse/events ended — the daemon shut down");
+                        lifecycle = Box::pin(tokio_stream::pending());
+                    }
+                }
+            }
+        }
+        // While the freeze page is out, the world keeps spinning but
+        // the painting pauses — there is no alt screen to paint on.
+        if !state.frozen {
+            draw(
+                &mut terminal,
+                &monitor,
+                state.modal.as_mut(),
+                state.note.as_ref(),
+            )
+            .context(tui::IoSnafu {
+                action: "draw the panes",
+            })?;
+        }
+    }
+    // The farewell rides one last frame — and at DEBUG it doubles as the
+    // severity-styling canary: it only reaches the ring under
+    // `RUST_LOG=debug`, and it renders dim — through the log modal,
+    // whose glass still stands when ctrl-c breaks the loop (the
+    // modal is the ring's only render site, so the canary needs the
+    // modal up at the farewell; `q` closes its modal first, ctrl-c
+    // does not).
+    tracing::debug!(target: LOG_TARGET, "the logging window closes");
+    draw(
+        &mut terminal,
+        &monitor,
+        state.modal.as_mut(),
+        state.note.as_ref(),
+    )
+    .context(tui::IoSnafu {
+        action: "draw the farewell frame",
+    })?;
+    Ok(())
+}
