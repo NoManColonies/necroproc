@@ -52,15 +52,22 @@ processes:
     env_file: ./common.env            # process-level file
     env: { REDIS_ARGS: "--save 60 1000" }   # process-level hardcoded
 
-  # The star of the show: two streams, color through the PTY, preset swap.
-  # `production` is chatty + colored; `debug` prints ITS env layers instead —
-  # pin with `--preset debug` to compare against redis's printout.
+  # The star of the show — one process, two lives (the README's use case),
+  # BOTH bound to :8080 so a consumer never cares which is up. `development`
+  # is the local app: chatty + colored, DEPENDING on the local postgres and
+  # redis (bare `pin api` auto-raises the whole closure). `staging` is the
+  # same slot pointed at a remote cluster — a kubectl port-forward tunnel
+  # printing its connection receipts, needing NOTHING local: no depends_on,
+  # no env files. Context switch is a preset swap:
+  #   cargo run -- pin api --preset staging
   - name: api
-    default_pin_preset: production     # either default omitted ⇒ first preset in list
-    default_dep_preset: debug
-    env_file: ./api.env               # process-level file
+    default_pin_preset: development    # either default omitted ⇒ first preset in list
+    default_dep_preset: staging        # a DEPENDENT (`api2` below) doesn't care
+                                       # which variant it talks to — auto-raising
+                                       # `api` serves it through the tunnel
+    env_file: ./api.env               # process-level file — both presets see it
     presets:
-      - name: production
+      - name: development
         cmd: ./target/debug/poltergeist
         cwd: ..
         args:
@@ -73,22 +80,36 @@ processes:
           - "slow query: 2400ms"
           - --stderr-every
           - "2700"
-        env_file: ./apps/api/prod.env   # preset-level file
-        env: { PORT: "6666" }           # preset-level hardcoded — wins over all below
+        env_file: ./apps/api/dev.env    # preset-level file
+        env: { PORT: "8080" }           # preset-level hardcoded — wins over all below
         depends_on: [postgres, redis]
         stop_timeout: 5
-      - name: debug
+      - name: staging
         cmd: ./target/debug/poltergeist
         cwd: ..
         args:
-          - --print-env
           - --stdout-text
-          - "DEBUG hit"
+          - "Handling connection for 8080"
           - --stdout-every
-          - "500"
-        depends_on: [postgres, redis]
+          - "2000"
+        env: { PORT: "8080" }           # the SAME port — the consumer can't tell
 
-  # Dies on its own after 30s with code 1 → `Crashed(Exited(Some(1)))`; the
+  # The consumer: it pins a dependency, not a server variant. `api2` needs
+  # an http server on :8080 and does not care whether `api` came up as the
+  # local `development` build or the `staging` tunnel — pin `api2` while
+  # `api` is unpinned and watch it auto-raise `api` in its dependency role
+  # (`staging`, via `default_dep_preset` above).
+  - name: api2
+    cmd: ./target/debug/poltergeist
+    cwd: ..
+    args:
+      - --stdout-text
+      - "api2 → 127.0.0.1:8080 → 200 ok"
+      - --stdout-every
+      - "4000"
+    depends_on: [api]
+
+  # Dies on its own after 10s with code 1 → `Crashed(Exited(Some(1)))`; the
   # first Crashed corpse to practice `restart` on.
   - name: crasher
     cmd: ./target/debug/poltergeist
@@ -99,7 +120,7 @@ processes:
       - --stdout-every
       - "1000"
       - --crash-after
-      - "30"
+      - "10"
 
   # Reports SIGTERM receipts but ignores them — only SIGKILL completes the
   # kill, making the SIGTERM → grace → SIGKILL ladder visible in `dump`.
@@ -113,11 +134,11 @@ processes:
       - "3000"
       - --ignore-term
 
-  # Exits CLEANLY (code 0) after 45s — in v1 any exit is `Crashed`, so this
+  # Exits CLEANLY (code 0) after 15s — in v1 any exit is `Crashed`, so this
   # shows the difference between `Exited(Some(0))` and a signal-style death.
   - name: leaver
     cmd: ./target/debug/poltergeist
     cwd: ..
     args:
       - --exit-after
-      - "45"
+      - "15"
