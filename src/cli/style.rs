@@ -235,6 +235,20 @@ impl Styles {
         out.push('\n');
         out
     }
+
+    /// `^ doomed kicked (reviving)` — the batch rite's line (22.2): the
+    /// rising bolt again (each kicked walk IS a fresh rising; the batch
+    /// reply carries no attempt numbers — the walks speak those as
+    /// they land), the fact parenthetical dim like the attempt's.
+    pub fn kicked_line(self, glyphs: &Glyphs, name: &ProcessName) -> String {
+        let mut out = String::new();
+        styled(&mut out, self.for_icon(State::Rising), glyphs.rising);
+        styled(&mut out, self.name, name.as_str());
+        out.push_str(" kicked");
+        styled(&mut out, self.fact, " (reviving)");
+        out.push('\n');
+        out
+    }
 }
 
 /// Append one styled segment: the open codes, the text, the reset. A
@@ -418,6 +432,10 @@ mod tests {
             styles.restarted_line(&glyphs, &ProcessName::new("doomed"), 2),
             "\u{1b}[33m^ \u{1b}[0m\u{1b}[1mdoomed\u{1b}[0m restarted\u{1b}[2m (attempt 2)\u{1b}[0m\n"
         );
+        assert_eq!(
+            styles.kicked_line(&glyphs, &ProcessName::new("doomed")),
+            "\u{1b}[33m^ \u{1b}[0m\u{1b}[1mdoomed\u{1b}[0m kicked\u{1b}[2m (reviving)\u{1b}[0m\n"
+        );
     }
 
     /// The plain table reproduces the 13.2/13.3 lines byte for byte —
@@ -441,6 +459,10 @@ mod tests {
         assert_eq!(
             styles.restarted_line(&glyphs, &ProcessName::new("doomed"), 2),
             "^ doomed restarted (attempt 2)\n"
+        );
+        assert_eq!(
+            styles.kicked_line(&glyphs, &ProcessName::new("doomed")),
+            "^ doomed kicked (reviving)\n"
         );
     }
 }

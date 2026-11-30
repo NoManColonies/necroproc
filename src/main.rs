@@ -60,6 +60,11 @@ enum Command {
         #[command(flatten)]
         client: ClientArgs,
     },
+    /// Revive every crashed process in one batch (each rite its own walk)
+    RestartCrashed {
+        #[command(flatten)]
+        client: ClientArgs,
+    },
     /// Print the dependency forest (pin tree + states)
     Status {
         #[command(flatten)]
@@ -204,6 +209,13 @@ fn main() -> ExitCode {
             client_verb(
                 glyphs,
                 cli::restart(names, glyphs, client.config.as_deref()),
+            )
+        }
+        Command::RestartCrashed { client } => {
+            let glyphs = glyphs::resolve_theme(client.nerd_font, client.config.as_deref());
+            client_verb(
+                glyphs,
+                cli::restart_crashed(glyphs, client.config.as_deref()),
             )
         }
         Command::Status { client } => {

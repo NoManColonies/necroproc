@@ -57,6 +57,7 @@ use crate::rpc::SummonSpec;
 use crate::wire::PinRequest;
 use crate::wire::PinResponse;
 use crate::wire::ProcessesSnapshot;
+use crate::wire::RestartCrashedResponse;
 use crate::wire::RestartResponse;
 use crate::wire::ShutdownResponse;
 use crate::wire::UnpinRequest;
@@ -195,6 +196,25 @@ pub async fn restart(
         )?;
     }
     Ok(())
+}
+
+/// `restart-crashed` — the batch rite (22.2): revive every `Crashed`
+/// corpse in ONE daemon pass, each rite its own walk. The reply is the
+/// receipt (the kicked list); a world with no corpses refuses 409 and
+/// the error speaks it.
+pub async fn restart_crashed(glyphs: &'static Glyphs, config: Option<&Path>) -> Result<(), Error> {
+    let client = connect(config).await?;
+    let reply: RestartCrashedResponse = client.post_json("/processes/restart-crashed", &()).await?;
+    let styles = Styles::STYLED;
+    let mut out = anstream::stdout();
+    for name in &reply.kicked {
+        emit(&mut out, styles.kicked_line(glyphs, name).as_bytes())?;
+    }
+    let count = reply.kicked.len();
+    emit(
+        &mut out,
+        format!("{count} walk{} kicked\n", plural(count)).as_bytes(),
+    )
 }
 
 /// `shutdown` — the polite goodbye (§12): the daemon releases every pin,
