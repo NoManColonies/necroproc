@@ -119,9 +119,12 @@ pub fn raise(
     }
 
     let (rows, cols) = {
-        let screen = meta.screen.lock();
-        let (rows, cols) = screen.screen().size();
-        (rows.get(), cols.get())
+        // The summon-time inheritance: the process's OWN stored geometry
+        // (the watchable the resize verb writes) — a process that has
+        // never been resized inherits the layered `[server]` boot
+        // default it was seeded with; mixed geometries stay per-process.
+        let geometry = meta.geometry.borrow();
+        (geometry.rows, geometry.cols)
     };
     let pair = native_pty_system()
         .openpty(PtySize {

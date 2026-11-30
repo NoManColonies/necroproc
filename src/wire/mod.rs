@@ -68,6 +68,12 @@ pub struct ProcessSummary {
     /// config dir at load); `None` when the process spawns in the daemon's
     /// cwd.
     pub cwd: Option<PathBuf>,
+    /// The process's stored geometry — its own truth, seeded from the
+    /// layered `[server]` settings and moved only by its own seat
+    /// holder's resizes. The TUI seeds THIS process's client parser
+    /// from it (mixed geometries are representable; the boot default
+    /// alone no longer describes the world).
+    pub geometry: ScreenGeometry,
 }
 
 /// An API error: non-2xx status + this body. `rpc` decodes it;

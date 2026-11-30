@@ -332,6 +332,49 @@ fn get(socket: &Path, route: &str) -> (String, String) {
     (head.to_string(), body.to_string())
 }
 
+/// Open a raw SSE claim and read its FIRST frame; returns the stream
+/// (its drop is the release — the holder's lease), the head, and the
+/// frame. The seat tests' way to hold a seat from the test process.
+fn open_sse_and_read_frame(socket: &Path, route: &str) -> (UnixStream, String, String) {
+    let mut stream = UnixStream::connect(socket).expect("connect for the claim");
+    stream
+        .write_all(format!("GET {route} HTTP/1.1\r\nHost: necroproc\r\n\r\n").as_bytes())
+        .expect("write the claim request");
+    stream
+        .set_read_timeout(Some(Duration::from_secs(5)))
+        .expect("set a read timeout");
+    let mut head = Vec::new();
+    let mut byte = [0u8; 1];
+    loop {
+        stream.read_exact(&mut byte).expect("head byte");
+        head.push(byte[0]);
+        if head.ends_with(b"\r\n\r\n") {
+            break;
+        }
+    }
+    let head_text = String::from_utf8_lossy(&head).into_owned();
+    // A refusal carries no frame — the body ended with the head. The
+    // caller polls; only a 200 claim has a granted frame to read.
+    if !head_text.contains("200") {
+        return (stream, head_text, String::new());
+    }
+    // One frame: event line, data line, blank line (axum's SSE framing
+    // is bare-LF — the daemon.rs suite's helper reads the same).
+    let mut frame = Vec::new();
+    loop {
+        stream.read_exact(&mut byte).expect("frame byte");
+        frame.push(byte[0]);
+        if frame.ends_with(b"\n\n") {
+            break;
+        }
+    }
+    (
+        stream,
+        head_text,
+        String::from_utf8_lossy(&frame).into_owned(),
+    )
+}
+
 fn open_log_modal(writer: &mut dyn std::io::Write, captured: &Arc<Mutex<Vec<u8>>>) {
     writer.write_all(b"d").expect("type d into the window");
     wait_until(captured, &[" logging (capacity "]);
@@ -2814,13 +2857,16 @@ fn the_r_key_walks_an_unchosen_corpse_and_the_refusal_speaks() {
     std::fs::remove_dir_all(&dir).expect("clean the temp dir");
 }
 
-/// The seat, end to end through the window: the holder's pty resize drives
-/// the child's geometry (the pane shows the child's own winsize
-/// receipts), a second window's resize lands nowhere (it never held
-/// the seat — though it still MIRRORS the holder's world through the
-/// wire), and the holder's quit hands the seat to the survivor — whose
-/// takeover reconciliation speaks its own window at once, without any
-/// further resize.
+/// The seat, end to end through the window, PER PROCESS: the holder's
+/// pty resize drives ITS process's geometry (the pane shows the child's
+/// own winsize receipts), the focus switch re-claims under the new name
+/// (the old seat frees — a raw claimant wins it), the switches back and
+/// forth at a constant window are SILENT (each screen holds exactly one
+/// boundary — the separator dedup rule), a second window aimed at the
+/// held process is refused (its resize lands nowhere, though it still
+/// mirrors the stored truth through the wire), and the holder's quit
+/// hands THAT process's seat to the survivor — whose takeover
+/// reconciliation speaks its own window at once.
 #[test]
 fn the_holder_window_drives_the_children_and_the_survivor_takes_over() {
     let dir = temp_dir("resize-window");
@@ -2892,65 +2938,116 @@ fn the_holder_window_drives_the_children_and_the_survivor_takes_over() {
     // and the resize line stands in it — the daemon's geometry in the
     // boot line's own vocabulary.
     writer.write_all(b"d").expect("open the diary");
-    wait_screen_at(&captured, 30, 100, "the world resized");
+    wait_screen_at(&captured, 30, 100, "geometry moved");
     writer.write_all(b"d").expect("close the diary");
-    wait_screen_gone_at(&captured, 30, 100, "the world resized");
+    wait_screen_gone_at(&captured, 30, 100, "geometry moved");
 
     // THE SWITCH MOVES THE CLAIM: the dropdown re-aims the pane —
     // hermit here (the list sorts hermit, monk; the cursor opens on
     // the monitored monk, Down wraps to hermit) — and the window
-    // releases its lease and re-claims under the new name. Tab opens,
-    // Down moves, Enter switches.
+    // releases monk's seat and re-claims HERMIT's. Tab opens, Down
+    // moves, Enter switches.
     writer.write_all(b"\t").expect("open the dropdown");
     wait_screen_at(&captured, 30, 100, "processes · monk");
     writer.write_all(b"\x1b[B").expect("arrow down to hermit");
     writer.write_all(b"\r").expect("switch the pane to hermit");
     wait_screen_at(&captured, 30, 100, "hermit · idle");
 
-    // The re-claim, proven by the refusal's prose: a raw claimant's
-    // 409 names the holder — hermit now, not monk. The attempt polls:
-    // the handover is brief, and a raw attempt landing in the gap
-    // releases on return, so the poll converges on the window's grant.
+    // The re-claim, proven by the refusal's prose: HERMIT's seat is
+    // held (by this very window — the refusal names it), and MONK's
+    // seat is now FREE — a raw claimant wins it at once, and its drop
+    // (the connection's end) releases it again. Two seats, two lives.
     let deadline = Instant::now() + Duration::from_secs(10);
     let (mut status, mut body) = (String::new(), String::new());
     while Instant::now() < deadline {
-        let attempt = get(&socket, "/sse/resize-seat?process=monk");
+        let attempt = get(&socket, "/sse/resize-seat?process=hermit");
         status = attempt.0;
         body = attempt.1;
-        if status.contains("409") && body.contains("the resize seat is held by hermit") {
+        if status.contains("409") {
             break;
         }
         std::thread::sleep(Duration::from_millis(50));
     }
     assert!(
-        status.contains("409") && body.contains("the resize seat is held by hermit"),
-        "the window re-claimed under the switched name: {status} {body}"
+        status.contains("409") && body.contains("the resize seat for hermit is held"),
+        "the window re-claimed hermit's seat: {status} {body}"
+    );
+    // MONK's seat is now FREE — a raw claimant wins it at once (the
+    // attempt polls: the switch's handover is brief), and its drop (the
+    // connection's end) releases it again. Two seats, two lives.
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let (mut holder, mut granted_frame) = (None, String::new());
+    while Instant::now() < deadline {
+        let (stream, head, frame) =
+            open_sse_and_read_frame(&socket, "/sse/resize-seat?process=monk");
+        if head.contains("200") {
+            holder = Some(stream);
+            granted_frame = frame;
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    assert!(
+        holder.is_some(),
+        "monk's seat is free after the switch — the raw claimant wins it"
+    );
+    assert!(
+        granted_frame.contains("granted"),
+        "the raw claimant's grant: {granted_frame}"
+    );
+    drop(holder);
+
+    // THE SWITCH-BACK IS SILENT: monk's stored geometry is ALREADY the
+    // window's truth (26×100) — the takeover re-speaking it fires
+    // nothing (the separator dedup rule): no new boundary, no PTY poke,
+    // no broadcast. Tab, Down (wraps to monk), Enter.
+    writer.write_all(b"\t").expect("open the dropdown");
+    wait_screen_at(&captured, 30, 100, "processes · hermit");
+    writer.write_all(b"\x1b[B").expect("arrow down to monk");
+    writer
+        .write_all(b"\r")
+        .expect("switch the pane back to monk");
+    wait_screen_at(&captured, 30, 100, "monk · alive");
+
+    // AND BACK TO HERMIT — same silent law, and the test's end state:
+    // A holds HERMIT's seat (monk's seat stands free, as the raw
+    // claimant proved).
+    writer.write_all(b"\t").expect("open the dropdown");
+    wait_screen_at(&captured, 30, 100, "processes · monk");
+    writer.write_all(b"\x1b[B").expect("arrow down to hermit");
+    writer
+        .write_all(b"\r")
+        .expect("switch the pane to hermit again");
+    wait_screen_at(&captured, 30, 100, "hermit · idle");
+
+    // The silence, proven in the daemon's stored screens: each process
+    // carries EXACTLY ONE boundary line at the window's truth — monk's
+    // from its original resize, hermit's from its switch-in takeover —
+    // and the switches back and forth added none.
+    let (_, body) = get(&socket, "/processes/monk/output");
+    assert_eq!(
+        body.matches("resized to 26×100").count(),
+        1,
+        "monk's screen holds exactly one 26×100 boundary: {body:?}"
+    );
+    let (_, body) = get(&socket, "/processes/hermit/output");
+    assert_eq!(
+        body.matches("resized to 26×100").count(),
+        1,
+        "hermit's screen holds exactly one 26×100 boundary — the takeover spoke once, the switch-back stayed silent: {body:?}"
     );
 
-    // The holder's truth still drives the world under the new name:
-    // A resizes its pty, and the boundary lands on HERMIT's screen
-    // (the backing stays global — the seat names the conversation,
-    // the geometry is the world's; hermit is idle, its screen
-    // carries the boundary all the same).
-    master
-        .resize(PtySize {
-            rows: 32,
-            cols: 110,
-            pixel_width: 0,
-            pixel_height: 0,
-        })
-        .expect("resize the holder's window under the new aim");
-    wait_screen_at(&captured, 32, 110, "resized to 28×110");
-
-    // Window B: its claim is refused (A holds the seat) — and its
-    // resize lands NOWHERE. The child stands at the holder's truth.
+    // Window B aims HERMIT — whose seat A now holds. B's claim is
+    // refused (the per-process seat map grants it nothing while A
+    // holds), its resize lands NOWHERE, and its parsers still seed from
+    // each process's OWN stored geometry.
     let Window {
         child: mut child_b,
         captured: captured_b,
         master: master_b,
         reader_thread: reader_b,
-    } = spawn_tui(&dir, &["--process", "monk"], &[]);
-    wait_until(&captured_b, &["monk · alive", "winsize 28x110"]);
+    } = spawn_tui(&dir, &["--process", "hermit"], &[]);
+    wait_until(&captured_b, &["hermit · idle"]);
     let mut writer_b = master_b.take_writer().expect("take B's pty writer");
     master_b
         .resize(PtySize {
@@ -2963,23 +3060,23 @@ fn the_holder_window_drives_the_children_and_the_survivor_takes_over() {
     std::thread::sleep(Duration::from_millis(700));
     let screen_b = screen_text_at(&captured_b, 34, 120);
     assert!(
-        !screen_b.contains("winsize 30x120"),
+        !screen_b.contains("resized to 30×120"),
         "the seatless window's resize lands nowhere: {screen_b:?}"
     );
     assert!(
-        screen_b.contains("winsize 28x110"),
-        "the survivor still mirrors the holder's world: {screen_b:?}"
+        screen_b.contains("resized to 26×100"),
+        "the pretender still mirrors hermit's stored truth: {screen_b:?}"
     );
 
-    // A quits: the seat frees, B's re-claim wins instantly — and the
-    // TAKEOVER RECONCILIATION posts B's own window (34 − 4 = 30) with
-    // no resize event at all.
+    // A quits: HERMIT's seat frees — B's re-claim wins instantly — and
+    // the TAKEOVER RECONCILIATION posts B's own window (34 − 4 = 30)
+    // for hermit with no resize event at all (the boundary speaks it).
     writer.write_all(b"q").expect("type q into the holder");
     wait_for_exit(&mut child, &captured);
     reader_thread
         .join()
         .expect("the reader thread survives the run");
-    wait_screen_at(&captured_b, 34, 120, "winsize 30x120");
+    wait_screen_at(&captured_b, 34, 120, "resized to 30×120");
 
     // The survivor's own farewell.
     writer_b.write_all(b"q").expect("type q into the survivor");

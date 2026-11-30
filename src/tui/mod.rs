@@ -142,12 +142,12 @@ pub(crate) async fn hold_resize_seat(
             .sse(&format!("/sse/resize-seat?process={name}"))
             .await
         else {
-            // Held: park on the lifecycle hub until the holder lets go —
-            // the freed event re-arms the claim instantly (the lock
-            // queue of depth one, no polling anywhere — and this is
-            // EVERY client's pickup, not just a lifecycle stream's) —
-            // or until the aim moves, which re-claims under the new
-            // name at once. The events stream ends with the daemon's
+            // Held: park on the lifecycle hub until THAT process's
+            // holder lets go — the freed event NAMING our process
+            // re-arms the claim instantly (another process's freed is
+            // no concern of ours — the seats are per-process) — or
+            // until the aim moves, which re-claims under the new name
+            // at once. The events stream ends with the daemon's
             // goodbye; that ends the ritual too (a dark daemon quiets
             // the seat).
             let Ok(mut events) = client.sse("/sse/events").await else {
@@ -161,8 +161,10 @@ pub(crate) async fn hold_resize_seat(
                 tokio::select! {
                     outcome = events.next() => match outcome {
                         Some(Ok(event)) => {
-                            if let Ok(crate::wire::LifecycleEvent::ResizeSeatFreed { .. }) =
-                                serde_json::from_str::<crate::wire::LifecycleEvent>(&event.data)
+                            if let Ok(crate::wire::LifecycleEvent::ResizeSeatFreed {
+                                process,
+                            }) = serde_json::from_str::<crate::wire::LifecycleEvent>(&event.data)
+                                && process == name
                             {
                                 break;
                             }
@@ -959,11 +961,14 @@ async fn window(
                             Ok(crate::wire::LifecycleEvent::State { name, state }) => {
                                 tracing::debug!("{name} turned {}", status::state_text(state));
                             }
-                            // The daemon's geometry moved: every
-                            // window mirrors its parsers from the wire —
-                            // holder or not — so the panes stay faithful.
+                            // The daemon's truth moved for ONE
+                            // process: that process's parser mirrors
+                            // it — holder or not — so the pane stays
+                            // faithful; the others keep their own
+                            // stored geometries (mixed geometries are
+                            // representable).
                             Ok(crate::wire::LifecycleEvent::Resized {
-                                process: _,
+                                process,
                                 rows,
                                 cols,
                             }) => {
@@ -974,14 +979,14 @@ async fn window(
                                     (Some(rows), Some(cols)) => {
                                         // The daemon's truth, in the
                                         // boot line's own vocabulary —
-                                        // the diary names the world's
-                                        // new size as the parsers
-                                        // follow it.
+                                        // the diary names whose
+                                        // geometry moved as its parser
+                                        // follows it.
                                         tracing::info!(
                                             screen = %format!("{}×{}", rows, cols),
-                                            "the world resized — the parsers follow"
+                                            "{process}'s geometry moved — its parser follows"
                                         );
-                                        monitor.resize_parsers(rows, cols);
+                                        monitor.resize_parser(&process, rows, cols);
                                     }
                                     _ => {
                                         tracing::warn!("a resize event lied: {rows}×{cols}");
@@ -1533,6 +1538,11 @@ mod tests {
         ProcessSummary {
             name: ProcessName::new(name),
             state,
+            geometry: crate::wire::ScreenGeometry {
+                rows: 24,
+                cols: 80,
+                scrollback: 1000,
+            },
             pid: None,
             uptime_ms: None,
             restarts: 0,

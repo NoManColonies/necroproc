@@ -100,12 +100,19 @@ pub struct Grimoire {
     /// Daemon-lifetime constant — like a process's output channel, it never
     /// resets.
     pub events: broadcast::Sender<LifecycleEvent>,
-    /// The `[server]` geometry every screen was built with —
-    /// `GET /screen`'s whole reply. Stored once here so the route exists
-    /// even for an empty catalog (no metadata to read it from). The
-    /// resize-seat holder can MOVE it — the summon-time default — so
-    /// it sits behind a lock (resize writes are rare, reads rarer).
-    pub geometry: Mutex<ScreenGeometry>,
+    /// The layered `[server]` geometry the catalog was BUILT with —
+    /// `/screen`'s unnamed answer (what every screen STARTS at). Stored
+    /// once here so the route exists even for an empty catalog. It never
+    /// moves after boot: each process's own geometry watchable starts
+    /// here and diverges on its own seat holder's resizes — mixed
+    /// geometries are representable, so no single world size exists to
+    /// store.
+    pub boot_geometry: ScreenGeometry,
+    /// The per-process geometry apply tasks, by name: one task per
+    /// metadata, watching the geometry watchable at its own leisure.
+    /// The task lives as long as its metadata; banishment ends it (the
+    /// handle is the ending's lever).
+    pub applies: Mutex<HashMap<ProcessName, tokio::task::AbortHandle>>,
 }
 
 impl Grimoire {
@@ -132,11 +139,12 @@ impl Grimoire {
             handles: RwLock::new(HashMap::new()),
             pins: RwLock::new(Vec::new()),
             events: broadcast::channel(EVENT_CAPACITY).0,
-            geometry: Mutex::new(ScreenGeometry {
+            boot_geometry: ScreenGeometry {
                 rows: server.rows.get(),
                 cols: server.cols.get(),
                 scrollback: server.scrollback,
-            }),
+            },
+            applies: Mutex::new(HashMap::new()),
         }
     }
 
@@ -145,96 +153,54 @@ impl Grimoire {
         self.metadata.get(name).cloned()
     }
 
-    /// The seat holder's window becoming the truth: re-winsize EVERY
-    /// screen's parser (so any later summon inherits — summon reads the
-    /// parser's live size), re-winsize every ALIVE child's PTY
-    /// (TIOCSWINSZ via the master, then an explicit SIGWINCH to the
-    /// child's process group — the kernel signals on its own for the
-    /// ioctl, the extra signal is the belt to the braces), and store the
-    /// geometry (`GET /screen`'s reply). Parsers FIRST, PTYs second —
-    /// bytes at the new size must land in a parser that already fits.
-    /// Returns the names whose live PTYs were resized (the receipt).
-    /// Broadcasts `Resized` on the lifecycle hub — every window mirrors
-    /// its client-side parsers from the wire (the wire law: the daemon's
-    /// fact, not a client guess), holder or not. `speaker` names the
-    /// holder's aimed process — whose truth spoke; the event says
-    /// whose, while the resize itself stays world-wide.
-    pub fn resize_world(
-        &self,
-        rows: NonZeroU16,
-        cols: NonZeroU16,
-        speaker: &ProcessName,
-    ) -> Vec<ProcessName> {
-        // The summon-time default moves first: `GET /screen`'s reply and
-        // the geometry any FUTURE grimoire read would speak.
-        {
-            let mut geometry = self.geometry.lock();
-            geometry.rows = rows.get();
-            geometry.cols = cols.get();
-        }
-
-        // The screens: OWNED by each metadata — the
-        // parser resizes AND the resize separator writes, per process.
-        // The parser geometry is the summon default AND the
-        // replay-fidelity grid; every one of them, live or not,
-        // takes the new grid and the boundary line (vt100 0.18 keeps
-        // its scrollback through set_size; only the grid moves).
-        for meta in self.metadata.values() {
-            meta.resize_screen(rows, cols);
-        }
-
-        // The live children: only a live attempt has a master to resize
-        // (`None` = a corpse or a spawn that never reached the pty).
-        let mut resized = Vec::new();
-        let handles = self.handles.read();
-        for (name, weak) in handles.iter() {
-            let Some(handle) = weak.upgrade() else {
-                continue;
-            };
-            let alive = *handle.state.subscribe().borrow() == State::Alive;
-            if !alive {
-                continue;
-            }
-            let mut master = handle.master.lock();
-            if let Some(master) = master.as_mut() {
-                let grew = master.resize(PtySize {
-                    rows: rows.get(),
-                    cols: cols.get(),
-                    pixel_width: 0,
-                    pixel_height: 0,
-                });
-                if let Err(err) = grew {
-                    tracing::warn!("{name} refused the resize: {err}");
-                    continue;
-                }
-                // SIGWINCH to the child's own process group — spawn made
-                // it a session leader, so pgid == pid; a corpse between
-                // the state read and here makes the signal a harmless
-                // ESRCH.
-                let pid = handle.pid.load(Ordering::SeqCst);
-                if pid != 0 {
-                    // The signal wrapper: pgid == pid (spawn made the child a
-                    // session leader); a corpse between the state read
-                    // and here makes the signal a harmless ESRCH.
-                    crate::util::signal::signal_group(pid, libc::SIGWINCH);
-                }
-                resized.push(name.clone());
-            }
-        }
-        let _ = self.events.send(LifecycleEvent::Resized {
-            process: speaker.clone(),
+    /// The resize verb's whole body: write the named process's geometry
+    /// watchable. That is all — the apply task (one per process, bound
+    /// to its metadata) does the rest at its own leisure: the screen
+    /// truth, the live PTY, the `Resized` broadcast. The verb reads the
+    /// stored value to answer the receipt's truth: `true` iff the
+    /// stored geometry actually changed — an unchanged write answers an
+    /// empty `resized` and the apply task's own comparison (the
+    /// separator's dedup rule) fires nothing at all.
+    pub fn resize_one(&self, name: &ProcessName, rows: NonZeroU16, cols: NonZeroU16) -> bool {
+        let Some(meta) = self.metadata.get(name) else {
+            return false;
+        };
+        let stored = meta.geometry.borrow().clone();
+        let changed = stored.rows != rows.get() || stored.cols != cols.get();
+        meta.geometry.send_replace(ScreenGeometry {
             rows: rows.get(),
             cols: cols.get(),
+            scrollback: stored.scrollback,
         });
-        // The applied truth, in the boot line's own vocabulary: the
-        // operator's log names the world's new size and how many live
-        // children followed it.
-        tracing::info!(
-            screen = %format!("{}×{}", rows.get(), cols.get()),
-            children = resized.len(),
-            "the world resized"
-        );
-        resized
+        changed
+    }
+
+    /// The per-process geometry applies: one task per metadata, spawned
+    /// once at serve (the runtime is up; the watchables exist from
+    /// construction). Each binds to its metadata and watches the
+    /// geometry at its own leisure, performing the whole apply when the
+    /// value MOVES: the screen truth (`set_size` + the boundary
+    /// separator through both mouths), the live PTY re-winsize +
+    /// SIGWINCH, and the `Resized { process, rows, cols }` broadcast.
+    /// The comparison lives HERE — the separator's own write rule: a
+    /// write that lands at the stored size (the TUI's focus switch
+    /// re-speaking a geometry the process already stands at) is a
+    /// SILENT no-op — no boundary, no PTY poke, no broadcast. The task
+    /// lives as long as its metadata; the abort handle is banishment's
+    /// lever.
+    pub fn spawn_geometry_applies(self: &Arc<Self>) {
+        let mut applies = self.applies.lock();
+        for (name, meta) in &self.metadata {
+            // The receiver rises HERE, synchronously: a fresh receiver
+            // has seen the current value, so no write after spawn can
+            // slip past as a seed — every later send fires changed().
+            let watch = meta.geometry.subscribe();
+            let grimoire = Arc::clone(self);
+            let name = name.clone();
+            let meta = Arc::clone(meta);
+            let handle = tokio::spawn(geometry_apply(grimoire, name.clone(), meta, watch));
+            applies.insert(name.clone(), handle.abort_handle());
+        }
     }
 
     /// Whether a pin holds this process (the forest root set).
@@ -983,6 +949,104 @@ impl Grimoire {
 /// summons see the other's `Summoning` and are refused). Returns the
 /// prior state: the raise-reason discriminator and the gate-failure
 /// revert target.
+/// The apply task's body: watch the metadata's geometry at its own
+/// leisure and perform the whole apply on every move. The stored value
+/// rides along as `previous` — the comparison is the separator's own
+/// write rule, and it runs HERE, at the apply site: an unchanged write
+/// fires nothing (no boundary, no PTY poke, no SIGWINCH, no
+/// broadcast). The loop ends only when the metadata's channel closes —
+/// the metadata is daemon-lifetime, so the task is too (banishment
+/// aborts by handle).
+async fn geometry_apply(
+    grimoire: Arc<Grimoire>,
+    name: ProcessName,
+    meta: Arc<ProcessMetadata>,
+    mut watch: tokio::sync::watch::Receiver<ScreenGeometry>,
+) {
+    // The loop applies the CURRENT value first (a write that raced the
+    // spawn still lands), then parks on changed() and applies every
+    // move. The comparison is against the PARSER'S LIVE SIZE — the
+    // actually-applied truth — so an unchanged write (or a whole burst
+    // coalescing into one wake) is SILENT no matter how the async
+    // scheduling interleaves: no boundary, no PTY poke, no SIGWINCH, no
+    // broadcast.
+    loop {
+        let geometry = watch.borrow_and_update().clone();
+        apply_geometry(&grimoire, &name, &meta, &geometry).await;
+        if watch.changed().await.is_err() {
+            break;
+        }
+    }
+}
+
+/// One apply: screen truth FIRST (parsers before PTYs — bytes at the
+/// new size must land in a parser that already fits), then the live
+/// child's PTY + SIGWINCH, then the `Resized` broadcast — the
+/// IT-LANDED signal clients and E2Es await, not the HTTP response.
+/// A geometry the process already stands at does nothing at all.
+async fn apply_geometry(
+    grimoire: &Grimoire,
+    name: &ProcessName,
+    meta: &ProcessMetadata,
+    geometry: &ScreenGeometry,
+) {
+    let Some(rows) = std::num::NonZeroU16::new(geometry.rows) else {
+        return;
+    };
+    let Some(cols) = std::num::NonZeroU16::new(geometry.cols) else {
+        return;
+    };
+    // THE comparison — the separator's own write rule, at the apply
+    // site: the process's live grid is what "stored" means.
+    if meta.screen.lock().screen().size() == (rows, cols) {
+        return;
+    }
+    meta.resize_screen(rows, cols);
+    // The live child: only a live attempt has a master to resize.
+    let mut applied = false;
+    {
+        let handles = grimoire.handles.read();
+        if let Some(weak) = handles.get(name)
+            && let Some(handle) = weak.upgrade()
+            && *handle.state.subscribe().borrow() == State::Alive
+        {
+            let mut master = handle.master.lock();
+            if let Some(master) = master.as_mut() {
+                match master.resize(PtySize {
+                    rows: rows.get(),
+                    cols: cols.get(),
+                    pixel_width: 0,
+                    pixel_height: 0,
+                }) {
+                    Ok(()) => {
+                        // SIGWINCH to the child's own process group —
+                        // spawn made it a session leader, so pgid ==
+                        // pid; a corpse between the state read and
+                        // here makes the signal a harmless ESRCH.
+                        let pid = handle.pid.load(Ordering::SeqCst);
+                        if pid != 0 {
+                            crate::util::signal::signal_group(pid, libc::SIGWINCH);
+                        }
+                        applied = true;
+                    }
+                    Err(err) => tracing::warn!("{name} refused the resize: {err}"),
+                }
+            }
+        }
+    }
+    let _ = grimoire.events.send(LifecycleEvent::Resized {
+        process: name.clone(),
+        rows: rows.get(),
+        cols: cols.get(),
+    });
+    // The applied truth, in the boot line's own vocabulary.
+    tracing::info!(
+        screen = %format!("{}×{}", rows.get(), cols.get()),
+        child = applied,
+        "{name}'s geometry moved"
+    );
+}
+
 fn claim_spawn(meta: &ProcessMetadata, name: &ProcessName) -> Result<State, SpawnError> {
     let mut prior = State::Idle;
     let mut claimed = false;
@@ -1264,54 +1328,87 @@ processes:
         );
     }
 
-    #[test]
-    fn the_holder_window_resizes_every_screen_and_the_world_default() {
-        // The resize applies at THREE layers at once — the stored
-        // geometry (`GET /screen`'s reply, the world default), every
-        // screen's parser (the summon default AND the replay grid), and
-        // the lifecycle hub (every window mirrors from the wire). With
-        // no live attempt there is no PTY to touch: the receipt stays
-        // empty (the daemon E2E proves the live-child layer for real).
-        let grimoire = grimoire_from_yaml(TWO_PROCESSES);
+    #[tokio::test]
+    async fn the_geometry_write_lands_its_process_and_speaks_resized() {
+        // The resize verb's write, landed by the per-process apply task:
+        // the NAMED process's screen truth (set_size + the boundary),
+        // the `Resized` broadcast naming it, the OTHER process's screen
+        // untouched (mixed geometries are representable), and the
+        // SILENT no-op — an unchanged write answers `false` and fires
+        // nothing at all. With no live attempt there is no PTY to touch
+        // (the daemon E2E proves the live-child layer for real).
+        let grimoire = Arc::new(grimoire_from_yaml(TWO_PROCESSES));
+        grimoire.spawn_geometry_applies();
         let mut events = grimoire.events.subscribe();
+        let api = grimoire
+            .metadata
+            .get(&ProcessName::new("api"))
+            .expect("api cataloged");
+        let postgres = grimoire
+            .metadata
+            .get(&ProcessName::new("postgres"))
+            .expect("postgres cataloged");
 
-        let resized = grimoire.resize_world(
+        // The write (the verb's whole body): api → 30×100.
+        let changed = grimoire.resize_one(
+            &ProcessName::new("api"),
             NonZeroU16::new(30).unwrap(),
             NonZeroU16::new(100).unwrap(),
-            &ProcessName::new("api"),
         );
-        assert!(
-            resized.is_empty(),
-            "no live attempt, no PTY resized: {resized:?}"
-        );
+        assert!(changed, "a first move is a change");
 
-        let geometry = grimoire.geometry.lock();
-        assert_eq!(
-            (geometry.rows, geometry.cols),
-            (30, 100),
-            "the default moved"
-        );
-        drop(geometry);
-
-        for (name, meta) in &grimoire.metadata {
-            let (rows, cols) = meta.screen.lock().screen().size();
-            assert_eq!(
-                (rows.get(), cols.get()),
-                (30, 100),
-                "{name}'s parser followed"
-            );
-        }
-
+        // The apply lands at the task's leisure — the broadcast is the
+        // IT-LANDED signal, and it names whose geometry moved.
+        let landed = tokio::time::timeout(Duration::from_secs(2), events.recv())
+            .await
+            .expect("the apply lands")
+            .expect("the hub lives");
         assert!(
             matches!(
-                events.try_recv(),
-                Ok(LifecycleEvent::Resized {
-                    process,
-                    rows: 30,
-                    cols: 100
-                }) if process == ProcessName::new("api")
+                landed,
+                LifecycleEvent::Resized { ref process, rows: 30, cols: 100 }
+                    if process == &ProcessName::new("api")
             ),
-            "the hub carries the new truth — and names whose truth spoke"
+            "the broadcast names the moved process: {landed:?}"
+        );
+
+        // api's screen followed; postgres's kept its own stored truth.
+        assert_eq!(
+            api.screen.lock().screen().size(),
+            (NonZeroU16::new(30).unwrap(), NonZeroU16::new(100).unwrap()),
+            "api's parser followed its own geometry"
+        );
+        assert_eq!(
+            postgres.screen.lock().screen().size(),
+            (NonZeroU16::new(24).unwrap(), NonZeroU16::new(80).unwrap()),
+            "postgres's screen is untouched — no world resize exists anymore"
+        );
+        assert_eq!(
+            api.geometry.borrow().clone(),
+            crate::wire::ScreenGeometry {
+                rows: 30,
+                cols: 100,
+                scrollback: 1000
+            },
+            "the watchable is the stored truth"
+        );
+
+        // The SILENT no-op: the same geometry again — the receipt says
+        // unchanged and the apply fires nothing (the dedup, proven by
+        // the quiet hub).
+        let changed = grimoire.resize_one(
+            &ProcessName::new("api"),
+            NonZeroU16::new(30).unwrap(),
+            NonZeroU16::new(100).unwrap(),
+        );
+        assert!(!changed, "an unchanged write is no change");
+        tokio::time::timeout(Duration::from_millis(300), events.recv())
+            .await
+            .expect_err("the unchanged write stayed silent — no broadcast");
+        assert_eq!(
+            postgres.screen.lock().screen().size(),
+            (NonZeroU16::new(24).unwrap(), NonZeroU16::new(80).unwrap()),
+            "silence everywhere: postgres never moved"
         );
     }
 

@@ -16,6 +16,7 @@
 //!   channel and this stream outlive any attempt; the screen itself is
 //!   never reset (spawn separators mark boundaries instead).
 
+use std::collections::HashMap;
 use std::convert::Infallible;
 use std::num::NonZeroU16;
 use std::pin::Pin;
@@ -279,6 +280,7 @@ async fn processes(State(grimoire): State<Shared>) -> Json<ProcessesSnapshot> {
             ProcessSummary {
                 name: name.clone(),
                 state: *meta.state.borrow(),
+                geometry: meta.geometry.borrow().clone(),
                 pid,
                 uptime_ms,
                 restarts: meta
@@ -304,12 +306,31 @@ async fn processes(State(grimoire): State<Shared>) -> Json<ProcessesSnapshot> {
     Json(ProcessesSnapshot { processes: rows })
 }
 
-/// `GET /screen` — the geometry every process screen was built with:
-/// rows/cols/scrollback as the layered `[server]` section
-/// resolved them at boot. The TUI sizes its client-side parsers from
-/// this, never from config (the wire law: the daemon owns the numbers).
-async fn screen(State(grimoire): State<Shared>) -> Json<ScreenGeometry> {
-    Json(grimoire.geometry.lock().clone())
+/// `GET /screen` — the stored geometry: unnamed, the layered
+/// `[server]` truth every screen STARTS at (the boot default — the
+/// TUI's boot log's vocabulary); named with `?process=`, THAT
+/// process's own stored geometry (mixed geometries are representable —
+/// each process's seat holder moves only its own). The TUI sizes its
+/// client-side parsers from the summaries' per-process geometry, never
+/// from config (the wire law: the daemon owns the numbers).
+async fn screen(
+    State(grimoire): State<Shared>,
+    Query(query): Query<ScreenQuery>,
+) -> Result<Json<ScreenGeometry>, ApiError> {
+    match query.process {
+        None => Ok(Json(grimoire.boot_geometry.clone())),
+        Some(name) => {
+            let meta = lookup(&grimoire, name.as_str())?;
+            Ok(Json(meta.geometry.borrow().clone()))
+        }
+    }
+}
+
+/// `/screen`'s query: the optional process naming whose geometry to
+/// read.
+#[derive(Debug, serde::Deserialize)]
+struct ScreenQuery {
+    process: Option<ProcessName>,
 }
 
 /// `GET /processes/{name}/output` — the ANSI-colored dump of screen +
@@ -383,13 +404,9 @@ async fn sse_resize_seat(
         .into_response();
     }
     let Some(lease) = seat.claim(grimoire.clone(), claim.process.clone()) else {
-        let holder = seat
-            .holder_process()
-            .expect("a held seat has a holder to name");
         return Failure(
             ApiError::new(format!(
-                "the resize seat is held by {holder} — {} gets nothing while it lasts; \
-                 one window drives the geometry at a time",
+                "the resize seat for {} is held — one window drives its geometry at a time",
                 claim.process
             )),
             StatusCode::CONFLICT,
@@ -421,36 +438,48 @@ struct SeatClaimQuery {
     process: ProcessName,
 }
 
-/// `POST /resize` — the holder's window speaking its truth: the
-/// token echo gates it (wrong or missing → 409), the named process
-/// must exist (the frozen 404 grammar), the daemon re-winsizes every
-/// screen and every live child and stores the geometry as the
-/// summon-time default — the backing stays GLOBAL: the request's
-/// `process` names whose truth spoke (the `Resized` event says
-/// whose), nothing more. `rows`/`cols` arrive CHILD-sized — the client
-/// subtracts its own window chrome; the daemon stores what it receives
-/// verbatim.
+/// `POST /resize` — the holder's window speaking its truth: the token
+/// echo gates it against THE NAMED PROCESS's seat (wrong, missing, or
+/// another process's grant → 409), the named process must exist (the
+/// frozen 404 grammar), and the verb's whole body is one WRITE: the
+/// named process's geometry watchable — the per-process apply task
+/// does the rest at its leisure. `rows`/`cols` arrive CHILD-sized —
+/// the client subtracts its own window chrome; the daemon stores what
+/// it receives verbatim. The receipt names the process IFF its stored
+/// geometry actually changed — an unchanged write (the focus switch
+/// re-speaking a geometry the process already stands at) answers an
+/// empty list.
 async fn resize(
     State(grimoire): State<Shared>,
     State(seat): State<ResizeSeat>,
     Json(request): Json<ResizeRequest>,
 ) -> Result<Json<ResizeResponse>, Failure> {
-    if !seat.holds(&request.token) {
-        return Err(Failure(
-            ApiError::new("the resize token does not match the seat"),
-            StatusCode::CONFLICT,
-        ));
-    }
+    // Who are you talking about? The frozen unknown-name grammar
+    // answers before any gate — an unknown process can never hold a
+    // seat, so the token verdict would be meaningless noise.
     if !grimoire.metadata.contains_key(&request.process) {
         return Err(Failure(
             ApiError::new(format!("no such process: {}", request.process)),
             StatusCode::NOT_FOUND,
         ));
     }
+    if !seat.holds(&request.process, &request.token) {
+        return Err(Failure(
+            ApiError::new("the resize token does not match the seat"),
+            StatusCode::CONFLICT,
+        ));
+    }
     match (NonZeroU16::new(request.rows), NonZeroU16::new(request.cols)) {
-        (Some(rows), Some(cols)) => Ok(Json(ResizeResponse {
-            resized: grimoire.resize_world(rows, cols, &request.process),
-        })),
+        (Some(rows), Some(cols)) => {
+            let changed = grimoire.resize_one(&request.process, rows, cols);
+            Ok(Json(ResizeResponse {
+                resized: if changed {
+                    vec![request.process]
+                } else {
+                    Vec::new()
+                },
+            }))
+        }
         _ => Err(Failure(
             ApiError::new("the resize needs at least one row and one column"),
             StatusCode::CONFLICT,
@@ -458,25 +487,15 @@ async fn resize(
     }
 }
 
-/// The resize seat: ONE window drives the geometry at a time.
-/// The daemon IS the lock — a physical file would go stale on a daemon
-/// crash and would have clients reading facts from disk against the
-/// wire law. Every conversation names its process: the holder record
-/// keeps the claimed name for the refusal's prose and the freed
-/// broadcast, while the backing stays global (one seat, one holder —
-/// a granted resize still applies to the whole world).
+/// The resize seat, per process: ONE window drives EACH process's
+/// geometry at a time — the map grants exactly one holder PER process,
+/// and two processes' holders coexist. The daemon remains the lock (a
+/// physical file would go stale on a daemon crash and would have
+/// clients reading facts from disk against the wire law). Every
+/// conversation names its process: the map's key IS the claimed name.
 #[derive(Clone)]
 pub struct ResizeSeat {
-    holder: Arc<Mutex<Option<Held>>>,
-}
-
-/// The seat's occupancy: the holder's token (the echo's verdict) and
-/// the process the claim named (the refusal's and the freed event's
-/// vocabulary).
-#[derive(Clone, Debug)]
-struct Held {
-    token: String,
-    process: ProcessName,
+    holders: Arc<Mutex<HashMap<ProcessName, String>>>,
 }
 
 impl Default for ResizeSeat {
@@ -488,23 +507,22 @@ impl Default for ResizeSeat {
 impl ResizeSeat {
     pub fn new() -> Self {
         Self {
-            holder: Arc::new(Mutex::new(None)),
+            holders: Arc::new(Mutex::new(HashMap::new())),
         }
     }
 
-    /// The claim — the registry lock grants exactly one: `Some(lease)`
-    /// for the winner, `None` for everyone who arrived while held. The
-    /// lease IS the holding: its drop releases (and broadcasts freed).
+    /// The claim — the registry lock grants exactly one PER PROCESS:
+    /// `Some(lease)` for the winner, `None` for whoever arrived while
+    /// THAT process's seat was held (another process's holder is no
+    /// obstacle — the seats coexist). The lease IS the holding: its
+    /// drop releases (and broadcasts freed, naming the process).
     fn claim(&self, grimoire: Shared, process: ProcessName) -> Option<SeatLease> {
-        let mut holder = self.holder.lock();
-        if holder.is_some() {
+        let mut holders = self.holders.lock();
+        if holders.contains_key(&process) {
             return None;
         }
         let token = new_seat_token();
-        *holder = Some(Held {
-            token: token.clone(),
-            process: process.clone(),
-        });
+        holders.insert(process.clone(), token.clone());
         Some(SeatLease {
             seat: self.clone(),
             token,
@@ -513,32 +531,28 @@ impl ResizeSeat {
         })
     }
 
-    /// The token echo's verdict — `POST /resize`'s gate. Only the
-    /// token: the backing stays global, the process is conversation.
-    fn holds(&self, token: &str) -> bool {
-        self.holder
+    /// The token echo's verdict — `POST /resize`'s gate: the token must
+    /// match THE NAMED PROCESS's seat. The grant for one process no
+    /// longer authorizes another's resize.
+    fn holds(&self, process: &ProcessName, token: &str) -> bool {
+        self.holders
             .lock()
-            .as_ref()
-            .is_some_and(|held| held.token == token)
+            .get(process)
+            .is_some_and(|held| held == token)
     }
 
-    /// The holder's process, for the refusal's prose — `None` when the
-    /// seat is free.
-    fn holder_process(&self) -> Option<ProcessName> {
-        self.holder.lock().as_ref().map(|held| held.process.clone())
-    }
-
-    /// The release — only the matching token lets go, so a stale lease
-    /// dropping after the seat changed hands is a no-op. The freed
-    /// broadcast rides the lifecycle hub, naming the process whose
-    /// lease died: every claimant hears it and re-attempts at once.
+    /// The release — only the matching token lets THAT process's seat
+    /// go, so a stale lease dropping after the seat changed hands is a
+    /// no-op. The freed broadcast rides the lifecycle hub, naming the
+    /// process whose lease died: its waiting claimants hear it and
+    /// re-attempt at once (no other process's waiters wake).
     fn release(&self, token: &str, process: &ProcessName, grimoire: &Grimoire) {
-        let mut holder = self.holder.lock();
-        if !holder.as_ref().is_some_and(|held| held.token == token) {
+        let mut holders = self.holders.lock();
+        if holders.get(process).map(String::as_str) != Some(token) {
             return;
         }
-        *holder = None;
-        tracing::debug!("the resize seat is free");
+        holders.remove(process);
+        tracing::debug!(process = %process.as_str(), "the resize seat is free");
         let _ = grimoire.events.send(LifecycleEvent::ResizeSeatFreed {
             process: process.clone(),
         });
@@ -950,6 +964,7 @@ impl Stream for LifecycleSseStream {
 mod tests {
     use std::collections::HashMap;
 
+    use parking_lot::Mutex;
     use parking_lot::RwLock;
     use std::num::NonZeroU16;
     use std::path::PathBuf;
@@ -992,16 +1007,20 @@ mod tests {
         ));
         let mut metadata = HashMap::new();
         metadata.insert(ProcessName::new("api"), meta.clone());
+        // A second catalog entry sharing the same metadata — the seat
+        // tests' second process (per-process seats coexist).
+        metadata.insert(ProcessName::new("web"), meta.clone());
         let grimoire = Arc::new(Grimoire {
             metadata,
             handles: RwLock::new(HashMap::new()),
             pins: RwLock::new(Vec::new()),
             events: broadcast::channel(1024).0,
-            geometry: parking_lot::Mutex::new(crate::wire::ScreenGeometry {
+            boot_geometry: crate::wire::ScreenGeometry {
                 rows: 24,
                 cols: 80,
                 scrollback: 1000,
-            }),
+            },
+            applies: Mutex::new(HashMap::new()),
         });
         (grimoire, meta)
     }
@@ -1297,16 +1316,28 @@ mod tests {
         assert!(head.starts_with("HTTP/1.1 200"), "{head}");
         let snapshot: ProcessesSnapshot =
             serde_json::from_str(&body).expect("the wire shape round-trips");
-        let [api] = snapshot.processes.as_slice() else {
-            panic!("expected exactly one process: {body}");
-        };
-        assert_eq!(api.name.as_str(), "api");
+        let names: Vec<_> = snapshot
+            .processes
+            .iter()
+            .map(|row| row.name.as_str())
+            .collect();
+        assert_eq!(names, ["api", "web"], "every configured process, sorted");
+        let api = &snapshot.processes[0];
         assert_eq!(api.state, State::Idle, "born idle");
         assert_eq!(api.restarts, 0);
         assert!(!api.pinned, "born unpinned");
         assert_eq!(api.pid, None, "no live attempt yet");
         assert_eq!(api.active_preset, None, "unselected at birth");
         assert_eq!(api.presets, [PresetName::new("default")]);
+        assert_eq!(
+            api.geometry,
+            ScreenGeometry {
+                rows: 24,
+                cols: 80,
+                scrollback: 1000
+            },
+            "the summary carries the process's own stored geometry (the boot seed)"
+        );
     }
 
     #[tokio::test]
@@ -1569,51 +1600,66 @@ mod tests {
             .expect("read the body's end");
     }
 
-    /// The seat law, in units: exactly one holder (the claim names its
-    /// process and the refusal prose can name it back); the token echo is
-    /// the resize gate; the release broadcasts freed — naming the dead
-    /// lease's process — on the lifecycle hub; a stale lease dropping
-    /// after the seat changed hands lets nothing go; the freed seat
-    /// re-grants instantly.
+    /// The seat law, in units, per process: exactly one holder PER
+    /// process (two processes' holders coexist); the token echo gates on
+    /// token AND process (one process's grant never authorizes
+    /// another's resize); the release broadcasts freed — naming the dead
+    /// lease's process — on the lifecycle hub, and no OTHER process's
+    /// seat moves; a stale lease dropping after the seat changed hands
+    /// lets nothing go; the freed seat re-grants instantly.
     #[test]
-    fn the_seat_holds_one_window_and_the_release_speaks_freed() {
+    fn the_seat_holds_one_window_per_process_and_the_release_speaks_freed() {
         let (grimoire, _meta) = shared();
         let seat = super::ResizeSeat::new();
 
-        // First claim wins; a simultaneous second arrives at a held seat.
-        let lease = seat
+        // First claims win; the two processes' holders COEXIST.
+        let api = seat
             .claim(grimoire.clone(), ProcessName::new("api"))
-            .expect("the first claim wins");
-        assert!(seat.holds(&lease.token), "the grant's echo verifies");
+            .expect("api's claim wins");
+        let web = seat
+            .claim(grimoire.clone(), ProcessName::new("web"))
+            .expect("web's claim wins beside api's");
+        assert!(seat.holds(&ProcessName::new("api"), &api.token));
+        assert!(seat.holds(&ProcessName::new("web"), &web.token));
+
+        // A simultaneous second for a HELD process arrives at its seat.
         assert!(
             seat.claim(grimoire.clone(), ProcessName::new("api"))
                 .is_none(),
-            "a held seat refuses — one window drives the geometry"
+            "a held seat refuses — one window drives the process's geometry"
         );
-        assert_eq!(
-            seat.holder_process(),
-            Some(ProcessName::new("api")),
-            "the holder record remembers whose claim it holds"
+
+        // The echo gates on token AND process: api's grant does not
+        // authorize web's resize.
+        assert!(
+            !seat.holds(&ProcessName::new("web"), &api.token),
+            "one process's grant is no other process's key"
         );
 
         // A wrong token neither releases nor speaks.
         seat.release("a-forged-token", &ProcessName::new("api"), &grimoire);
-        assert!(seat.holds(&lease.token), "the wrong token lets nothing go");
+        assert!(seat.holds(&ProcessName::new("api"), &api.token));
         let mut events = grimoire.events.subscribe();
         assert!(
             events.try_recv().is_err(),
             "no broadcast without a real release"
         );
 
-        // The real release: the token lets go, freed lands on the hub.
-        seat.release(&lease.token, &ProcessName::new("api"), &grimoire);
-        assert!(!seat.holds(&lease.token), "the holder let go");
+        // The real release: api's token lets api's seat go, freed lands
+        // on the hub NAMING api — and web's seat stands untouched.
+        seat.release(&api.token, &ProcessName::new("api"), &grimoire);
+        assert!(!seat.holds(&ProcessName::new("api"), &api.token));
+        assert!(seat.holds(&ProcessName::new("web"), &web.token));
         assert!(
             matches!(
                 events.try_recv(),
                 Ok(LifecycleEvent::ResizeSeatFreed { process }) if process == ProcessName::new("api")
             ),
             "the release broadcasts freed, naming the dead lease's process"
+        );
+        assert!(
+            events.try_recv().is_err(),
+            "no freed for web — the release is scoped to its process"
         );
 
         // The freed seat re-grants instantly — the next window's
@@ -1622,9 +1668,9 @@ mod tests {
         let next = seat
             .claim(grimoire.clone(), ProcessName::new("api"))
             .expect("the freed seat re-grants");
-        drop(lease);
+        drop(api);
         assert!(
-            seat.holds(&next.token),
+            seat.holds(&ProcessName::new("api"), &next.token),
             "a stale lease's drop never steals the seat"
         );
         assert!(
@@ -1633,7 +1679,7 @@ mod tests {
         );
         let next_token = next.token.clone();
         drop(next);
-        assert!(!seat.holds(&next_token), "the live lease's drop releases");
+        assert!(!seat.holds(&ProcessName::new("api"), &next_token));
         assert!(
             matches!(
                 events.try_recv(),
@@ -1641,5 +1687,6 @@ mod tests {
             ),
             "the real drop speaks freed again"
         );
+        drop(web);
     }
 }

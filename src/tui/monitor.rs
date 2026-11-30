@@ -172,9 +172,17 @@ impl Monitor {
         let summaries = snapshot.processes;
         let chosen = pick_chosen(chosen_flag, &summaries)?;
 
+        // Per-process parsers, seeded from each process's OWN stored
+        // geometry — mixed geometries are representable, and the boot
+        // default alone no longer describes the world (the summaries
+        // carry each process's truth; `/screen` unnamed only names the
+        // boot default).
         let mut parsers = HashMap::new();
-        for name in summaries.iter().map(|summary| &summary.name) {
-            parsers.insert(name.clone(), Arc::new(Mutex::new(fresh_parser(&geometry))));
+        for summary in &summaries {
+            parsers.insert(
+                summary.name.clone(),
+                Arc::new(Mutex::new(fresh_parser(&summary.geometry))),
+            );
         }
         for name in parsers.keys() {
             let task = subscription(
@@ -206,12 +214,15 @@ impl Monitor {
         self.aim.subscribe()
     }
 
-    /// The daemon's truth moved (`Resized` on the lifecycle hub) —
-    /// every parser mirrors it, holder or not, so the panes stay
-    /// faithful to children that now stand at the holder's window. The
-    /// scrollback rides unchanged (vt100 keeps it through set_size).
-    pub fn resize_parsers(&self, rows: NonZeroU16, cols: NonZeroU16) {
-        for parser in self.parsers.values() {
+    /// The daemon's truth moved for ONE process (`Resized` on the
+    /// lifecycle hub) — that process's parser mirrors it, holder or
+    /// not, so the pane stays faithful to a child that now stands at
+    /// its holder's window. The OTHER parsers keep their own stored
+    /// geometries — mixed geometries are representable, and a resize
+    /// on one process is no other process's truth. The scrollback rides
+    /// unchanged (vt100 keeps it through set_size).
+    pub fn resize_parser(&self, name: &ProcessName, rows: NonZeroU16, cols: NonZeroU16) {
+        if let Some(parser) = self.parsers.get(name) {
             parser.lock().set_size(rows, cols);
         }
     }
@@ -800,6 +811,11 @@ mod tests {
         crate::wire::ProcessSummary {
             name: ProcessName::new(name),
             state,
+            geometry: crate::wire::ScreenGeometry {
+                rows: 24,
+                cols: 80,
+                scrollback: 1000,
+            },
             pid: None,
             uptime_ms: None,
             restarts: 0,

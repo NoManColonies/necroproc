@@ -165,6 +165,9 @@ pub async fn serve(prepared: Prepared) -> Result<(), DaemonError> {
     // /sse/events, and a crash heralds LostDependency to direct
     // dependents. Processes rise when the first `POST /pin` arrives.
     prepared.grimoire.relay_state_changes();
+    // The per-process geometry applies: one watcher per metadata, from
+    // t=0 — the resize verb writes, these land the screen/PTY truth.
+    prepared.grimoire.spawn_geometry_applies();
     tracing::info!("listening on {}", socket.display());
 
     let (farewell, going_down) = watch::channel(false);

@@ -572,6 +572,11 @@ mod tests {
         ProcessSummary {
             name: ProcessName::new(name),
             state,
+            geometry: crate::wire::ScreenGeometry {
+                rows: 24,
+                cols: 80,
+                scrollback: 1000,
+            },
             pid: None,
             uptime_ms: None,
             restarts: 0,

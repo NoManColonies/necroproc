@@ -17,6 +17,7 @@ use std::thread::JoinHandle;
 use std::time::Duration;
 use std::time::Instant;
 
+use crate::wire::ScreenGeometry;
 use parking_lot::Mutex;
 use portable_pty::Child;
 use portable_pty::MasterPty;
@@ -141,6 +142,14 @@ pub struct ProcessMetadata {
     /// from the layered `[server]` settings (allocated eagerly at config
     /// load, so subscriptions work from t=0).
     pub screen: Arc<Mutex<vt100::Parser>>,
+    /// The stored size, watchable: the ONE geometry fact — the resize
+    /// verb writes it, the per-process apply task follows it (screen
+    /// set_size + boundary, the live PTY, the `Resized` broadcast), and
+    /// the spawner reads it when raising (the summon-time inheritance).
+    /// Seeded from the layered `[server]` settings at construction so
+    /// subscribers work from t=0, exactly like the screen parser's
+    /// eager allocation. One channel per process, birth to banishment.
+    pub geometry: watch::Sender<ScreenGeometry>,
     /// SSE fanout to clients.
     pub output_tx: broadcast::Sender<OutputChunk>,
     /// Completed spawn attempts, INCLUDING the first (the summary's
@@ -174,6 +183,13 @@ impl ProcessMetadata {
             default_pin_preset,
             default_dep_preset,
             screen: Arc::new(Mutex::new(vt100::Parser::new(rows, cols, scrollback))),
+            geometry: watch::channel(ScreenGeometry {
+                rows: rows.get(),
+                cols: cols.get(),
+                scrollback: u32::try_from(scrollback)
+                    .expect("a screen scrollback fits u32 on every target"),
+            })
+            .0,
             output_tx: broadcast::channel(OUTPUT_CAPACITY).0,
             attempts: AtomicU32::new(0),
             last_death: Mutex::new(None),

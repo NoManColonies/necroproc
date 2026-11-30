@@ -156,14 +156,15 @@ fn wait_for_process(socket: &Path, name: &str, predicate: impl Fn(&Value) -> boo
     panic!("{name} never satisfied the predicate; last snapshot: {last}");
 }
 
-/// Poll `GET /screen` until the geometry holds (rows, cols) — the
-/// resize seat's posts take a few round trips (claim → grant →
-/// takeover post), and a single GET races them.
-fn wait_for_screen(socket: &Path, rows: u16, cols: u16) -> ScreenGeometry {
+/// Poll `GET /screen?process={name}` until the process's OWN stored
+/// geometry holds (rows, cols) — the resize seat's posts take a few
+/// round trips (claim → grant → verb write → the apply task's landing),
+/// and a single GET races them.
+fn wait_for_screen(socket: &Path, name: &str, rows: u16, cols: u16) -> ScreenGeometry {
     let deadline = Instant::now() + Duration::from_secs(5);
     let mut last = String::new();
     while Instant::now() < deadline {
-        let (_, body) = get(socket, "/screen");
+        let (_, body) = get(socket, &format!("/screen?process={name}"));
         last = body;
         let geometry: ScreenGeometry = serde_json::from_str(&last).expect("parse the geometry");
         if geometry.rows == rows && geometry.cols == cols {
@@ -2855,14 +2856,15 @@ fn a_bare_daemon_ignores_its_own_terminal() {
     std::fs::remove_dir_all(&dir).expect("clean the temp dir");
 }
 
-/// The resize seat: one raw claimant holds the seat (the granted
-/// stream IS the holding), a second claimant is refused at once, the
-/// token echo gates `POST /resize` (409 on a forgery), the holder's
-/// geometry re-winsizes the LIVE child (poltergeist's SIGWINCH receipt
-/// names the new size) and the world default (`GET /screen`), a NEW
-/// summon inherits it, and the holder's stream-drop broadcasts
-/// `resize_seat_freed` on `/sse/events` — the next claim then wins
-/// instantly.
+/// The per-process seat, end to end: TWO raw claimants hold TWO
+/// processes' seats at once (the map grants one holder PER process),
+/// each echo gates on its own token+process (one grant never
+/// authorizes another's resize), a resize on one process leaves the
+/// other's stored truth byte-identical, mixed geometries stand
+/// simultaneously (each child's SIGWINCH receipt names its own size), a
+/// NEW summon inherits ITS OWN stored geometry (never the other
+/// process's), and a release frees ONLY the named process's seat — the
+/// other holder keeps holding.
 #[test]
 fn the_resize_seat_drives_the_children_and_a_new_summon_inherits() {
     let dir = std::env::temp_dir().join(format!("necroproc-e2e-rseat-{}", std::process::id()));
@@ -2883,44 +2885,42 @@ fn the_resize_seat_drives_the_children_and_a_new_summon_inherits() {
     let mut daemon = Daemon::spawn(&mut command);
     assert!(wait_for_socket(&socket), "the daemon boots");
 
-    // THE CLAIM: connecting IS acquiring — and the claim NAMES its
-    // process (the conversation's subject). The first frame carries the
-    // grant — the only delivery of the token anywhere on the wire —
-    // echoing the claimed name back.
-    let (holder, head, frame) = open_sse_and_read_frame(&socket, "/sse/resize-seat?process=monk");
+    // THE CLAIMS: two claimants, two processes, TWO seats — the map
+    // grants one holder PER process, and the grants echo their claims.
+    let (holder_monk, monk_head, monk_frame) =
+        open_sse_and_read_frame(&socket, "/sse/resize-seat?process=monk");
     assert!(
-        head.contains("200"),
-        "the claim opens as an SSE stream: {head}"
+        monk_head.contains("200"),
+        "monk's claim opens as an SSE stream: {monk_head}"
     );
-    assert!(frame.contains("granted"), "the first frame grants: {frame}");
-    let grant: Value = serde_json::from_str(sse_data(&frame)).expect("the grant parses");
-    let token = grant["token"]
-        .as_str()
-        .expect("the grant names a token")
-        .to_owned();
-    assert!(!token.is_empty(), "the token is real prose: {token:?}");
-    assert_eq!(
-        grant["process"].as_str(),
-        Some("monk"),
-        "the grant echoes the claimed process: {grant}"
+    let grant: Value = serde_json::from_str(sse_data(&monk_frame)).expect("the grant parses");
+    let monk_token = grant["token"].as_str().expect("monk's token").to_owned();
+    assert_eq!(grant["process"].as_str(), Some("monk"));
+    let (holder_hermit, hermit_head, hermit_frame) =
+        open_sse_and_read_frame(&socket, "/sse/resize-seat?process=hermit");
+    assert!(
+        hermit_head.contains("200"),
+        "hermit's claim wins BESIDE monk's — the seats coexist: {hermit_head}"
     );
+    let grant: Value = serde_json::from_str(sse_data(&hermit_frame)).expect("the grant parses");
+    let hermit_token = grant["token"].as_str().expect("hermit's token").to_owned();
+    assert_eq!(grant["process"].as_str(), Some("hermit"));
 
-    // A SECOND claimant is refused at once — one window drives the
-    // geometry — and the refusal NAMES BOTH PROCESSES: the holder's
-    // and the claimant's.
-    let (status, body) = get(&socket, "/sse/resize-seat?process=hermit");
+    // A simultaneous second claimant for a HELD process is refused at
+    // once, and the refusal names the held process.
+    let (status, body) = get(&socket, "/sse/resize-seat?process=monk");
     assert!(status.contains("409"), "a held seat refuses: {status}");
     assert!(
-        body.contains("the resize seat is held by monk"),
-        "the refusal names the holder: {body}"
+        body.contains("the resize seat for monk is held"),
+        "the refusal names the held process: {body}"
     );
+    let (status, _) = get(&socket, "/sse/resize-seat?process=hermit");
     assert!(
-        body.contains("hermit"),
-        "the refusal names the claimant too: {body}"
+        status.contains("409"),
+        "hermit's seat is held too: {status}"
     );
 
-    // A claim naming an unknown process is the frozen 404 grammar —
-    // the seat exists to serve a real process's geometry.
+    // A claim naming an unknown process is the frozen 404 grammar.
     let (status, body) = get(&socket, "/sse/resize-seat?process=ghost");
     assert!(
         status.contains("404"),
@@ -2931,8 +2931,8 @@ fn the_resize_seat_drives_the_children_and_a_new_summon_inherits() {
         "the refusal is the unknown-name grammar: {body}"
     );
 
-    // The token echo gates the resize: a forgery refuses 409 and the
-    // world stands still.
+    // The echo gates on token AND process: a forged token refuses, and
+    // MONK's grant does not authorize HERMIT's resize.
     let (status, body) = post_json(
         &socket,
         "/resize",
@@ -2943,17 +2943,63 @@ fn the_resize_seat_drives_the_children_and_a_new_summon_inherits() {
         body.contains("does not match"),
         "the refusal names the gate: {body}"
     );
-    let (_, body) = get(&socket, "/screen");
-    let geometry: ScreenGeometry = serde_json::from_str(&body).expect("parse");
-    assert_eq!(geometry.rows, 24, "no resize without the token");
+    let (status, body) = post_json(
+        &socket,
+        "/resize",
+        &format!(
+            r#"{{"process":"hermit","rows":30,"cols":100,"token":{}}}"#,
+            serde_json::to_string(&monk_token).unwrap()
+        ),
+    );
+    assert!(
+        status.contains("409"),
+        "a cross-process echo refuses — one grant is no other's key: {status} {body}"
+    );
+    assert!(
+        body.contains("does not match"),
+        "the refusal names the gate: {body}"
+    );
 
-    // The holder speaks: monk pins and summons (the walk takes a
-    // moment). The resize then waits out the child's signal
-    // registration — an unhandled SIGWINCH defaults to IGNORE, so a
-    // receipt fired in poltergeist's first microseconds would be lost
-    // (a lost receipt, not a lost resize: the TIOCSWINSZ already
-    // landed). A streamed rune proves the child is up; a breath more
-    // and the handler is certain.
+    // The shape and the catalog gate behind the token: with the RIGHT
+    // token, a resize whose shape lacks the process refuses, and a
+    // resize naming an unknown process is the frozen 404. Neither moves
+    // the world.
+    let (status, body) = post_json(
+        &socket,
+        "/resize",
+        &format!(
+            r#"{{"rows":30,"cols":100,"token":{}}}"#,
+            serde_json::to_string(&monk_token).unwrap()
+        ),
+    );
+    assert!(
+        !status.contains("200") && !status.contains("409"),
+        "a process-less resize refuses: {status} {body}"
+    );
+    let (status, body) = post_json(
+        &socket,
+        "/resize",
+        &format!(
+            r#"{{"process":"ghost","rows":30,"cols":100,"token":{}}}"#,
+            serde_json::to_string(&monk_token).unwrap()
+        ),
+    );
+    assert!(
+        status.contains("404"),
+        "an unknown process refuses: {status}"
+    );
+    assert!(
+        body.contains("no such process: ghost"),
+        "the refusal is the unknown-name grammar: {body}"
+    );
+
+    // THE HOLDERS SPEAK: monk pins and summons (the walk takes a
+    // moment), then monk's holder resizes. The resize waits out the
+    // child's signal registration — an unhandled SIGWINCH defaults to
+    // IGNORE, so a receipt fired in poltergeist's first microseconds
+    // would be lost (a lost receipt, not a lost resize: the TIOCSWINSZ
+    // already landed). A streamed rune proves the child is up; a breath
+    // more and the handler is certain.
     let pinned = std::process::Command::new(env!("CARGO_BIN_EXE_necroproc"))
         .args(["pin", "monk"])
         .current_dir(&dir)
@@ -2967,80 +3013,47 @@ fn the_resize_seat_drives_the_children_and_a_new_summon_inherits() {
     wait_for_dump(&socket, "monk", "monk-rune");
     std::thread::sleep(Duration::from_millis(500));
 
-    // The shape and the catalog gate behind the token: with the RIGHT
-    // token, a resize whose shape lacks the process refuses (every seat
-    // message names its process — the old process-less shape is
-    // retired), and a resize naming an unknown process is the frozen
-    // 404. Neither moves the world.
-    let (status, body) = post_json(
-        &socket,
-        "/resize",
-        &format!(
-            r#"{{"rows":30,"cols":100,"token":{}}}"#,
-            serde_json::to_string(&token).unwrap()
-        ),
-    );
-    assert!(
-        !status.contains("200") && !status.contains("409"),
-        "a process-less resize refuses: {status} {body}"
-    );
-    let (_, body) = get(&socket, "/screen");
-    let geometry: ScreenGeometry = serde_json::from_str(&body).expect("parse");
-    assert_eq!(geometry.rows, 24, "no resize without the name");
-
-    let (status, body) = post_json(
-        &socket,
-        "/resize",
-        &format!(
-            r#"{{"process":"ghost","rows":30,"cols":100,"token":{}}}"#,
-            serde_json::to_string(&token).unwrap()
-        ),
-    );
-    assert!(
-        status.contains("404"),
-        "an unknown process refuses: {status}"
-    );
-    assert!(
-        body.contains("no such process: ghost"),
-        "the refusal is the unknown-name grammar: {body}"
-    );
-
+    // MONK'S holder speaks for MONK: 30×100, the receipt naming monk.
     let (status, body) = post_json(
         &socket,
         "/resize",
         &format!(
             r#"{{"process":"monk","rows":30,"cols":100,"token":{}}}"#,
-            serde_json::to_string(&token).unwrap()
+            serde_json::to_string(&monk_token).unwrap()
         ),
     );
     assert!(
         status.contains("200"),
-        "the holder's resize lands: {status}"
+        "monk's holder's resize lands: {status} {body}"
     );
-    assert!(
-        body.contains("monk"),
-        "the receipt names the live child: {body}"
+    assert_eq!(
+        serde_json::from_str::<Value>(&body).expect("parse")["resized"],
+        serde_json::json!(["monk"]),
+        "the receipt narrows to the named process: {body}"
     );
 
-    // The world default moved — and the LIVE child grew, proven by its
-    // own SIGWINCH receipt.
-    let (_, body) = get(&socket, "/screen");
-    let geometry: ScreenGeometry = serde_json::from_str(&body).expect("parse");
-    assert_eq!(geometry.rows, 30, "the default is the holder's truth");
-    assert_eq!(geometry.cols, 100);
+    // The applied truth lands per process: monk's PTY grew (its
+    // SIGWINCH receipt names the new size), hermit's stored truth did
+    // NOT move — mixed geometries are representable.
     let dump = wait_for_dump(&socket, "monk", "winsize 30x100");
     assert!(
         dump.contains("resized to 30×100"),
-        "the resize boundary rides the dump: {dump}"
+        "the boundary rides monk's screen: {dump}"
     );
-    assert!(
-        dump.contains("monk-rune"),
-        "the child streamed along its old life too: {dump}"
+    let (_, body) = get(&socket, "/screen?process=monk");
+    let geometry: ScreenGeometry = serde_json::from_str(&body).expect("parse");
+    assert_eq!(geometry.rows, 30, "monk's stored truth moved");
+    assert_eq!(geometry.cols, 100);
+    let (_, body) = get(&socket, "/screen?process=hermit");
+    let geometry: ScreenGeometry = serde_json::from_str(&body).expect("parse");
+    assert_eq!(
+        geometry.rows, 24,
+        "hermit's stored truth is untouched by monk's resize"
     );
+    assert_eq!(geometry.cols, 80);
 
-    // A NEW summon inherits: hermit rises straight into the holder's
-    // geometry — its BOOT receipt names the size it was BORN at (the
-    // SIGWINCH path never touched it).
+    // THE INHERITANCE IS PER-PROCESS: hermit rises into ITS OWN stored
+    // geometry (the boot seed), never monk's holder's truth.
     let pinned = std::process::Command::new(env!("CARGO_BIN_EXE_necroproc"))
         .args(["pin", "hermit"])
         .current_dir(&dir)
@@ -3051,14 +3064,88 @@ fn the_resize_seat_drives_the_children_and_a_new_summon_inherits() {
         .expect("run the pin verb");
     assert!(pinned.status.success(), "hermit pins");
     wait_for_process(&socket, "hermit", |row| row["state"] == "alive");
-    wait_for_dump(&socket, "hermit", "winsize 30x100");
+    wait_for_dump(&socket, "hermit", "hermit-verse");
+    std::thread::sleep(Duration::from_millis(500));
+    let dump = wait_for_dump(&socket, "hermit", "winsize 24x80");
+    assert!(
+        dump.contains("winsize 24x80"),
+        "hermit was BORN at its own stored geometry: {dump}"
+    );
 
-    // THE RELEASE: the holder's stream drops (a clean quit or a crash —
-    // this is the crash-shaped hard drop) and `resize_seat_freed`
-    // lands on the lifecycle hub. The events stream opens HEAD-ONLY —
-    // an idle SSE stream delivers no frame until something happens —
-    // then its liveness is proven with a known event (the unpin), so
-    // the freed wait can never hang on a dead pipe.
+    // HERMIT's holder speaks for HERMIT: 34×120 — and the world now
+    // stands at MIXED geometries, each child's receipt naming its own
+    // size.
+    let (status, body) = post_json(
+        &socket,
+        "/resize",
+        &format!(
+            r#"{{"process":"hermit","rows":34,"cols":120,"token":{}}}"#,
+            serde_json::to_string(&hermit_token).unwrap()
+        ),
+    );
+    assert!(
+        status.contains("200"),
+        "hermit's holder's resize lands: {status} {body}"
+    );
+    assert_eq!(
+        serde_json::from_str::<Value>(&body).expect("parse")["resized"],
+        serde_json::json!(["hermit"]),
+        "the receipt names hermit alone: {body}"
+    );
+    let dump = wait_for_dump(&socket, "hermit", "winsize 34x120");
+    assert!(
+        dump.contains("resized to 34×120"),
+        "the boundary rides hermit's screen: {dump}"
+    );
+    let (_, body) = get(&socket, "/screen?process=monk");
+    let geometry: ScreenGeometry = serde_json::from_str(&body).expect("parse");
+    assert_eq!(
+        (geometry.rows, geometry.cols),
+        (30, 100),
+        "monk stands at 30×100"
+    );
+    let (_, body) = get(&socket, "/screen?process=hermit");
+    let geometry: ScreenGeometry = serde_json::from_str(&body).expect("parse");
+    assert_eq!(
+        (geometry.rows, geometry.cols),
+        (34, 120),
+        "hermit stands at 34×120 — mixed geometries, simultaneously"
+    );
+
+    // THE SILENT NO-OP: monk's holder re-speaks monk's OWN stored
+    // geometry — the receipt answers an empty list and no new boundary
+    // line appears (the write landed at the stored size; nothing
+    // fired).
+    let before = wait_for_dump(&socket, "monk", "monk-rune");
+    let monk_boundaries = before.matches("resized to 30×100").count();
+    let (status, body) = post_json(
+        &socket,
+        "/resize",
+        &format!(
+            r#"{{"process":"monk","rows":30,"cols":100,"token":{}}}"#,
+            serde_json::to_string(&monk_token).unwrap()
+        ),
+    );
+    assert!(
+        status.contains("200"),
+        "the unchanged write lands: {status}"
+    );
+    assert_eq!(
+        serde_json::from_str::<Value>(&body).expect("parse")["resized"],
+        serde_json::json!([]),
+        "the unchanged write answers an empty receipt: {body}"
+    );
+    let after = wait_for_dump(&socket, "monk", "monk-rune");
+    assert_eq!(
+        after.matches("resized to 30×100").count(),
+        monk_boundaries,
+        "the unchanged write fired nothing — no redundant epoch line"
+    );
+
+    // THE RELEASE IS SCOPED: monk's holder's stream drops (the
+    // crash-shaped hard drop) and `resize_seat_freed` lands on the
+    // lifecycle hub NAMING monk — while hermit's holder KEEPS holding
+    // (hermit's seat still refuses).
     let mut events_stream = UnixStream::connect(&socket).expect("connect for events");
     events_stream
         .write_all(b"GET /sse/events HTTP/1.1\r\nHost: necroproc\r\n\r\n")
@@ -3099,7 +3186,7 @@ fn the_resize_seat_drives_the_children_and_a_new_summon_inherits() {
             break;
         }
     }
-    drop(holder);
+    drop(holder_monk);
     // The freed must arrive on the open pipe — and it NAMES the dead
     // lease's process.
     let freed = loop {
@@ -3114,13 +3201,23 @@ fn the_resize_seat_drives_the_children_and_a_new_summon_inherits() {
         "the freed event names whose lease died: {freed}"
     );
 
-    // The seat is loose: the next claim wins instantly.
+    // HERMIT's seat stands: hermit's holder still holds.
+    let (status, _) = get(&socket, "/sse/resize-seat?process=hermit");
+    assert!(
+        status.contains("409"),
+        "monk's release never moved hermit's seat: {status}"
+    );
+
+    // The seat is loose for MONK: the next claim wins instantly — and
+    // the takeover reconciliation fires nothing (the raw claimant
+    // speaks no takeover; the stored truth stands).
     let (holder2, _, frame2) = open_sse_and_read_frame(&socket, "/sse/resize-seat?process=monk");
     assert!(
         frame2.contains("granted"),
         "the freed seat re-grants: {frame2}"
     );
     drop(holder2);
+    drop(holder_hermit);
 
     let (status, _) = post_json(&socket, "/shutdown", "");
     assert!(status.contains("200"), "the daemon shuts down: {status}");
@@ -3174,8 +3271,8 @@ fn tail_claims_the_seat_and_its_window_drives_the_children() {
     // tail follows on a 30×100 window: the grant posts the viewport's
     // truth VERBATIM (no chrome subtracted) and the child follows.
     let mut tail = spawn_cli_pty(&dir, &["tail", "monk"], 30, 100);
-    let geometry = wait_for_screen(&socket, 30, 100);
-    assert_eq!(geometry.rows, 30, "tail's window is the truth, verbatim");
+    let geometry = wait_for_screen(&socket, "monk", 30, 100);
+    assert_eq!(geometry.rows, 30, "tail's window is monk's truth, verbatim");
     assert_eq!(geometry.cols, 100);
     let dump = wait_for_dump(&socket, "monk", "winsize 30x100");
     assert!(
@@ -3198,14 +3295,14 @@ fn tail_claims_the_seat_and_its_window_drives_the_children() {
         dump.contains("winsize 34x120"),
         "the SIGWINCH receipt still rides beside the boundary: {dump}"
     );
-    wait_for_screen(&socket, 34, 120);
+    wait_for_screen(&socket, "monk", 34, 120);
     drop(dump);
 
     // A second tail arrives at a held seat: refused silently — its
     // 26×60 viewport changes nothing.
     let tail2 = spawn_cli_pty(&dir, &["tail", "monk"], 26, 60);
     std::thread::sleep(Duration::from_millis(700));
-    let geometry = wait_for_screen(&socket, 34, 120);
+    let geometry = wait_for_screen(&socket, "monk", 34, 120);
     assert_eq!(
         geometry.rows, 34,
         "the seatless tail's window lands nowhere"
@@ -3213,11 +3310,12 @@ fn tail_claims_the_seat_and_its_window_drives_the_children() {
     assert_eq!(geometry.cols, 120);
 
     // tail1 exits: the seat frees — tail2's takeover speaks ITS window
-    // (26×60, verbatim) with no resize at all.
+    // (26×60, verbatim) with no resize at all — MONK's stored geometry
+    // moves to the survivor's truth.
     tail.child.kill().expect("kill the first tail");
     let deadline = Instant::now() + Duration::from_secs(5);
     loop {
-        let (_, body) = get(&socket, "/screen");
+        let (_, body) = get(&socket, "/screen?process=monk");
         let geometry: ScreenGeometry = serde_json::from_str(&body).expect("parse the geometry");
         if geometry.rows == 26 && geometry.cols == 60 {
             break;
