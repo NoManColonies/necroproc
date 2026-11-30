@@ -38,6 +38,7 @@ use crate::error::forest::GateTimeoutSnafu;
 use crate::error::forest::MissingDepSnafu;
 use crate::error::forest::NotPinnedSnafu;
 use crate::error::forest::NotSummonedSnafu;
+use crate::error::forest::NothingCrashedSnafu;
 use crate::error::forest::SpawnSnafu;
 use crate::error::forest::UnknownPresetSnafu;
 use crate::error::forest::UnknownSnafu as ForestUnknownSnafu;
@@ -616,6 +617,25 @@ impl Grimoire {
             .build()
         })?;
         let prior = claim_repose(&meta, name)?;
+        self.claimed_rite(&handle, &meta, &instruction, prior, gate)
+            .await
+    }
+
+    /// The claimed half of the restart-family rites: the dep re-gate on
+    /// the CURRENT selection's deps, then the in-place retire + raise.
+    /// The claim (`Alive`/`Crashed` → `Summoning`) already happened —
+    /// the caller owns its refusal path, this owns the rite and its
+    /// failure paths: a gate failure leaves a `Crashed` corpse as
+    /// `Crashed(RestartFailed)` and an untouched live attempt as
+    /// `Alive`.
+    async fn claimed_rite(
+        &self,
+        handle: &Arc<ProcessHandle>,
+        meta: &Arc<ProcessMetadata>,
+        instruction: &ProcessInstruction,
+        prior: State,
+        gate: Duration,
+    ) -> Result<u32, ForestError> {
         let reason = match prior {
             State::Crashed(_) => RaiseReason::Revive,
             _ => RaiseReason::ManualRestart,
@@ -636,9 +656,12 @@ impl Grimoire {
                 _ => State::Crashed(CrashReason::RestartFailed),
             });
             return match block {
-                forest::GateBlock::Timeout => GateTimeoutSnafu { name: name.clone() }.fail(),
+                forest::GateBlock::Timeout => GateTimeoutSnafu {
+                    name: handle.name.clone(),
+                }
+                .fail(),
                 forest::GateBlock::Never { state } => ForestGateSnafu {
-                    name: name.clone(),
+                    name: handle.name.clone(),
                     state,
                 }
                 .fail(),
@@ -646,13 +669,73 @@ impl Grimoire {
         }
 
         retire_and_raise(
-            &handle,
-            &meta,
-            &instruction,
+            handle,
+            meta,
+            instruction,
             reason,
             CrashReason::RestartFailed,
         )
         .await
+    }
+
+    /// The batch rite (22.2): claim EVERY `Crashed` process in one
+    /// sweep and kick each rite as its own background walk. `Alive`,
+    /// `Idle` and `Banished` are untouched; the in-flight states skip
+    /// themselves (the claim's atomic step matches corpses only — a
+    /// rival rite's `Summoning` is invisible to it). The walks are
+    /// detached: each speaks its own §21.1 banners and lifecycle
+    /// events, and a walk that loses its gate leaves the corpse
+    /// `Crashed(RestartFailed)` — exactly what the single rite leaves,
+    /// still revivable. Returns the claimed names in catalog order
+    /// (sorted — the reply is stable); zero corpses refuses
+    /// (the server's 409 feeds the TUI's footer note).
+    pub fn restart_crashed(
+        self: &Arc<Self>,
+        gate: Duration,
+    ) -> Result<Vec<ProcessName>, ForestError> {
+        // The catalog is boot-frozen, so the sweep reads a stable map;
+        // the STATES are the only moving part and only the claim moves
+        // one — atomically, per process, last thing before the kick.
+        let mut names: Vec<ProcessName> = self.metadata.keys().cloned().collect();
+        names.sort();
+        let mut kicked = Vec::new();
+        for name in names {
+            // A corpse always carries its handle and selection (both
+            // are retained through `Crashed` — the restart target), so
+            // the lookups below only ever skip what the claim would
+            // have refused anyway; they stand before it so a skip
+            // never leaves a claimed state stranded in `Summoning`.
+            let Some(meta) = self.metadata(&name) else {
+                continue;
+            };
+            let Some(handle) = self.handle(&name) else {
+                continue;
+            };
+            let Some(instruction) = meta.selection.borrow().clone() else {
+                continue;
+            };
+            let Some(prior) = claim_revive(&meta) else {
+                continue;
+            };
+            kicked.push(name.clone());
+            // The kick: the rite runs outside the caller's request —
+            // the daemon answers with the receipt, the walks answer
+            // with their banners.
+            let grimoire = self.clone();
+            tokio::spawn(async move {
+                if let Err(err) = grimoire
+                    .claimed_rite(&handle, &meta, &instruction, prior, gate)
+                    .await
+                {
+                    tracing::warn!(name = %name.as_str(), error = %err, "the batch walk failed");
+                }
+            });
+        }
+        if kicked.is_empty() {
+            NothingCrashedSnafu.fail()
+        } else {
+            Ok(kicked)
+        }
     }
 
     /// The §6 preset-swap recipe on a live-or-corpse root: kill the child
@@ -843,6 +926,22 @@ fn claim_repose(meta: &ProcessMetadata, name: &ProcessName) -> Result<State, For
         .fail();
     }
     Ok(prior)
+}
+
+/// The batch's corpse-only claim (22.2): `Crashed → Summoning`, the
+/// same atomic step as [`claim_repose`] narrowed to `Crashed` — the
+/// single rite's whitelist, applied per process with nobody to name a
+/// refusal to. `None` = not claimed: every non-corpse state (a rival
+/// rite's `Summoning` included) passes untouched.
+fn claim_revive(meta: &ProcessMetadata) -> Option<State> {
+    let mut prior = None;
+    meta.state.send_modify(|state| {
+        if let State::Crashed(reason) = *state {
+            prior = Some(State::Crashed(reason));
+            *state = State::Summoning;
+        }
+    });
+    prior
 }
 
 /// Attempt-scoped retire + fresh raise — the manual-restart machinery (§8)
@@ -1767,6 +1866,74 @@ processes:
             ),
             (a, b, c) => panic!("a daemon line is missing: {a:?} {b:?} {c:?} — {text:?}"),
         }
+    }
+
+    /// The batch rite (22.2): ONE sweep claims every corpse and kicks
+    /// each rite as its own detached walk. The receipt names the corpse
+    /// ALONE — the alive sleeper keeps its pid (the claim's atomic step
+    /// matches corpses only), the never-summoned idler keeps its idle —
+    /// and the kicked walk LANDS: the fresh attempt rises on the same
+    /// slot. A settled world refuses.
+    #[tokio::test]
+    async fn restart_crashed_claims_only_corpses_and_kicks_landing_walks() {
+        let grimoire = Arc::new(grimoire_from_yaml(
+            "processes:\n  - name: doomed\n    cmd: /bin/sh\n    args: [-c, 'sleep 30']\n  - name: sleeper\n    cmd: /bin/sh\n    args: [-c, 'sleep 30']\n  - name: never\n    cmd: /bin/sh\n    args: [-c, 'sleep 30']\n",
+        ));
+        let doomed = ProcessName::new("doomed");
+        let sleeper = ProcessName::new("sleeper");
+
+        // The untouched pair: one real alive summon (strong ref kept —
+        // a dropped handle reaps its child), one never-summoned idler.
+        let _keeper = grimoire
+            .summon(
+                &sleeper,
+                pin_instruction(&grimoire, "sleeper"),
+                RaiseReason::Spawn,
+            )
+            .expect("the sleeper rises")
+            .handle;
+        wait_for(|| state_of(&grimoire, "sleeper") == State::Alive);
+        let sleeper_pid = pid_of(&grimoire, "sleeper");
+
+        grimoire.pin(&doomed, None, GATE).await.expect("the pin");
+        wait_for(|| state_of(&grimoire, "doomed") == State::Alive);
+
+        // The crash: the child dies on its own — the corpse awaits
+        // user action (§7).
+        let corpse_pid = pid_of(&grimoire, "doomed");
+        crate::util::signal::signal_group(corpse_pid, libc::SIGKILL);
+        wait_for(|| matches!(state_of(&grimoire, "doomed"), State::Crashed(_)));
+
+        // THE SWEEP: one pass, the corpse alone claimed.
+        let kicked = grimoire.restart_crashed(GATE).expect("the corpse kickable");
+        assert_eq!(
+            kicked,
+            vec![doomed.clone()],
+            "the receipt names the corpse alone, in catalog order"
+        );
+
+        // The untouched hold their ground: the sleeper's attempt is
+        // exactly the one it was, the idler was never claimed.
+        assert_eq!(state_of(&grimoire, "sleeper"), State::Alive);
+        assert_eq!(pid_of(&grimoire, "sleeper"), sleeper_pid);
+        assert_eq!(
+            state_of(&grimoire, "never"),
+            State::Idle,
+            "never summoned, never claimed"
+        );
+
+        // The kicked walk LANDS: the detached rite revives the corpse
+        // on its own time — a fresh attempt, a fresh pid, same slot.
+        // The walk lives on the tokio runtime; the async wait is the
+        // only way a current-thread executor can ever observe it.
+        wait_for_async(|| state_of(&grimoire, "doomed") == State::Alive).await;
+        assert_ne!(pid_of(&grimoire, "doomed"), corpse_pid);
+
+        // A settled world refuses: zero corpses, nothing to kick.
+        let err = grimoire
+            .restart_crashed(GATE)
+            .expect_err("nothing is crashed anymore");
+        assert!(matches!(err, ForestError::NothingCrashed { .. }), "{err:?}");
     }
 
     #[tokio::test]

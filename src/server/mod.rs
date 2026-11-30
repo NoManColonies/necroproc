@@ -64,6 +64,7 @@ use crate::wire::PinRequest;
 use crate::wire::PinResponse;
 use crate::wire::ProcessSummary;
 use crate::wire::ProcessesSnapshot;
+use crate::wire::RestartCrashedResponse;
 use crate::wire::RestartResponse;
 use crate::wire::ScreenGeometry;
 use crate::wire::ShutdownResponse;
@@ -144,6 +145,7 @@ pub fn router(state: ApiState) -> Router {
         .route("/screen", get(screen))
         .route("/processes/{name}/output", get(output))
         .route("/processes/{name}/restart", post(restart))
+        .route("/processes/restart-crashed", post(restart_crashed))
         .route("/pin", post(pin))
         .route("/unpin", post(unpin))
         .route("/shutdown", post(shutdown_endpoint))
@@ -364,6 +366,19 @@ async fn restart(
     let name = ProcessName::new(name);
     let attempt = grimoire.restart(&name, GATE_TIMEOUT).await?;
     Ok(Json(RestartResponse { name, attempt }))
+}
+
+/// `POST /processes/restart-crashed` — the batch rite (22.2): every
+/// `Crashed` process claimed in ONE sweep, each rite kicked as its own
+/// walk. The reply is the receipt, not the outcome — the walks speak
+/// their own §21.1 banners and lifecycle events as they land. Zero
+/// corpses refuses (409): the TUI's footer note speaks it, and 22.4's
+/// carousel feeds on the refusal.
+async fn restart_crashed(
+    State(grimoire): State<Shared>,
+) -> Result<Json<RestartCrashedResponse>, Failure> {
+    let kicked = grimoire.restart_crashed(GATE_TIMEOUT)?;
+    Ok(Json(RestartCrashedResponse { kicked }))
 }
 
 /// `POST /shutdown` — lay the whole crypt to rest (§12): release every

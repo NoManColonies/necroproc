@@ -79,6 +79,13 @@ pub enum ForestError {
         backtrace: snafu::Backtrace,
     },
 
+    /// The batch rite (22.2) on a world with no crashed corpses —
+    /// nothing to kick. The one refusal the batch can speak on its own
+    /// (every per-process failure rides its own walk instead); the
+    /// server maps it 409 like the rest.
+    #[snafu(display("nothing is crashed — no walk to kick"))]
+    NothingCrashed { backtrace: snafu::Backtrace },
+
     /// The raise attempt itself failed — the process sits as a corpse
     /// (`Crashed(SpawnFailed)` or `Crashed(RestartFailed)` per the rite).
     /// The source is boxed so the enum stays small enough to move through

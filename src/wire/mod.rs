@@ -124,6 +124,16 @@ pub struct RestartResponse {
     pub attempt: u32,
 }
 
+/// `POST /processes/restart-crashed` success (22.2) — the batch rite
+/// kicked one walk per `Crashed` process found in its single pass.
+/// The walks proceed independently (each writes its own §21.1
+/// banners); this list is only the keypress's receipt. Server-sorted,
+/// so the order is stable.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct RestartCrashedResponse {
+    pub kicked: Vec<ProcessName>,
+}
+
 /// `POST /shutdown` success — the pins were released, the cascade has
 /// settled (every child dead and reaped), and the daemon is on its way
 /// out. `unpinned` counts the pins the goodbye released, so a client can

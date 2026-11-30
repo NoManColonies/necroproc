@@ -880,6 +880,128 @@ fn restart_revives_a_crashed_child_on_the_wire() {
     }
 }
 
+/// `POST /processes/restart-crashed` (22.2): ONE sweep claims every
+/// crashed corpse and kicks each rite as its own walk. The receipt
+/// names the corpses ALONE — the alive child keeps its pid, the idle
+/// process is never claimed — the walks land (fresh pids, restarts
+/// bumped), and a settled world refuses 409. The CLI verb rides the
+/// same wire: the receipt line, then the refusal.
+#[test]
+fn restart_crashed_walks_every_corpse_and_refuses_a_settled_world() {
+    let dir = std::env::temp_dir().join(format!(
+        // The tag stays short: the socket gains `.necroproc/daemon.sock`
+        // (23 cells) under it, and macOS's sockaddr_un caps a path at
+        // SUN_LEN (~104) — the long e2e tags do not fit.
+        "necroproc-e2e-batch-{}",
+        std::process::id()
+    ));
+    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    // The CLI children discover their socket HOME-anchored (no
+    // --config), so the daemon listens exactly there — the status
+    // verb's idiom.
+    let socket = dir.join(".necroproc").join("daemon.sock");
+    std::fs::create_dir_all(socket.parent().expect("parent exists"))
+        .expect("create the runtime dir");
+    let config_path = dir.join("necroproc.yaml");
+    let poltergeist = env!("CARGO_BIN_EXE_poltergeist");
+    std::fs::write(
+        &config_path,
+        format!(
+            "server:\n  socket: {}\n\nprocesses:\n  - name: doomed-a\n    cmd: {poltergeist}\n    args: [--stdout-text, doom-a, --stdout-every, 100, --exit-after, 2]\n  - name: doomed-b\n    cmd: {poltergeist}\n    args: [--stdout-text, doom-b, --stdout-every, 100, --exit-after, 2]\n  - name: monk\n    cmd: {poltergeist}\n    args: [--stdout-text, monk-rune, --stdout-every, 200]\n  - name: hermit\n    cmd: {poltergeist}\n    args: [--stdout-text, hermit-verse, --stdout-every, 300]\n",
+            socket.display()
+        ),
+    )
+    .expect("write the temp config");
+
+    let mut command = spawn_daemon(&config_path, &[]);
+    let _daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket));
+
+    // Three pins: the doomed pair (exit-after 2 → both corpses), monk
+    // (alive forever), and hermit left IDLE (never pinned).
+    post_json(
+        &socket,
+        "/pin",
+        r#"{"names":["doomed-a","doomed-b","monk"]}"#,
+    );
+    wait_for_process(&socket, "doomed-a", |p| p["state"].is_object());
+    wait_for_process(&socket, "doomed-b", |p| p["state"].is_object());
+    wait_for_process(&socket, "monk", |p| p["state"] == "alive");
+    let monk_pid = summary(&processes(&socket), "monk")["pid"].clone();
+
+    // THE SWEEP: the receipt names the corpse pair alone, in catalog
+    // order — monk (alive) and hermit (idle) are never claimed.
+    let (head, body) = post_json(&socket, "/processes/restart-crashed", "");
+    assert!(head.starts_with("HTTP/1.1 200"), "{head}");
+    let reply: Value = serde_json::from_str(&body).expect("the receipt parses");
+    assert_eq!(
+        reply["kicked"],
+        serde_json::json!(["doomed-a", "doomed-b"]),
+        "the corpses alone: {reply}"
+    );
+
+    // The walks LAND: both revive on their own time — fresh pids on
+    // the same slots, restarts bumped. (The re-raised children exit
+    // again after their own 2s — the window below is read promptly.)
+    wait_for_process(&socket, "doomed-a", |p| p["state"] == "alive");
+    wait_for_process(&socket, "doomed-b", |p| p["state"] == "alive");
+    let snapshot = processes(&socket);
+    for name in ["doomed-a", "doomed-b"] {
+        let row = summary(&snapshot, name);
+        assert_eq!(row["restarts"], 1, "the walk's fresh attempt: {row}");
+    }
+    // The untouched hold their ground.
+    let snapshot_now = processes(&socket);
+    let monk = summary(&snapshot_now, "monk");
+    assert_eq!(monk["pid"], monk_pid, "the alive attempt untouched: {monk}");
+    assert_eq!(monk["restarts"], 0, "{monk}");
+    let hermit = summary(&snapshot_now, "hermit");
+    assert_eq!(
+        hermit["state"], "idle",
+        "never summoned, never claimed: {hermit}"
+    );
+    assert!(hermit["pid"].is_null(), "{hermit}");
+
+    // A settled world refuses — the CLI speaks the same refusal (the
+    // doomed pair's re-raised children are still inside their 2s).
+    let refused = run_cli(&dir, &["restart-crashed"]);
+    assert!(
+        !refused.status.success(),
+        "nothing is crashed — the verb must fail: {}",
+        String::from_utf8_lossy(&refused.stdout)
+    );
+    let stderr = String::from_utf8_lossy(&refused.stderr);
+    assert!(
+        stderr.contains("nothing is crashed"),
+        "the refusal names its cause: {stderr}"
+    );
+
+    // The CLI verb's success ride: monk dies by signal, one call kicks
+    // exactly its walk, the receipt line speaks, the child revives.
+    let monk_pid_now = summary(&processes(&socket), "monk")["pid"]
+        .as_u64()
+        .expect("monk alive");
+    necroproc::util::signal::signal_group(monk_pid_now as u32, libc::SIGKILL);
+    wait_for_process(&socket, "monk", |p| p["state"].is_object());
+
+    let walked = run_cli(&dir, &["restart-crashed"]);
+    assert!(
+        walked.status.success(),
+        "the batch walks: {}",
+        String::from_utf8_lossy(&walked.stderr)
+    );
+    let stdout = String::from_utf8_lossy(&walked.stdout);
+    assert!(
+        stdout.contains("^ monk kicked (reviving)") && stdout.contains("1 walk kicked"),
+        "the receipt rides the styled stream: {stdout:?}"
+    );
+    wait_for_process(&socket, "monk", |p| {
+        p["state"] == "alive" && p["restarts"] == 1
+    });
+
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}
+
 /// §8's failure semantics over the wire: a killed dep marks its ALIVE
 /// direct dependent `Crashed(LostDependency)` — and restarting the
 /// dependent over a still-dead dep refuses and stays
