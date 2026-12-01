@@ -3,8 +3,17 @@
 //! Spawned only through test-config processes (everything goes through pin);
 //! its flags let integration tests exercise PTY color preservation, env
 //! layering, stdin wiring, the SIGTERM → grace → SIGKILL ladder, and clean or
-//! sudden deaths. Default behavior with no flags: hold forever, silent —
-//! except signal receipts, which are **always reported before reacting**.
+//! sudden deaths. Its health flags make it a check target too: an HTTP
+//! endpoint answering `200 OK` on its route (`--http-healthcheck-port` +
+//! `--http-healthcheck-route`), and served TCP (`--tcp-bind-port`) or Unix
+//! (`--uds-bind-socket`) sockets that answer `ping` with `pong` — the
+//! something-is-listening half of the port/UDS probes, with the socket file
+//! deliberately outliving death (the exists-but-deaf trap). Timings make the
+//! transitions testable: `--http-healthcheck-latency` is RESPONSE latency (a
+//! slow endpoint for the probe's per-request timeout), and
+//! `--tcp-bind-delay` / `--uds-bind-delay` hold the bind back — refused,
+//! then listening. Default behavior with no flags: hold forever, silent — except signal receipts, which are
+//! **always reported before reacting**.
 //!
 //! No custom global allocator here: the daemon is the long-lived,
 //! allocation-heavy role (jemalloc); a test spirit keeps the system one.
@@ -35,7 +44,8 @@ struct Args {
     /// Text streamed to stdout (no streamer when absent)
     #[arg(long, value_name = "TEXT")]
     stdout_text: Option<String>,
-    /// Milliseconds between stdout lines
+    /// Milliseconds before each stdout line — the first included, so
+    /// line N lands at N × every
     #[arg(long, default_value_t = 500, value_name = "MS")]
     stdout_every: u64,
     /// Number of stdout lines (0 = infinite)
@@ -44,7 +54,8 @@ struct Args {
     /// Text streamed to stderr (no streamer when absent)
     #[arg(long, value_name = "TEXT")]
     stderr_text: Option<String>,
-    /// Milliseconds between stderr lines
+    /// Milliseconds before each stderr line — the first included,
+    /// same law as --stdout-every
     #[arg(long, default_value_t = 500, value_name = "MS")]
     stderr_every: u64,
     /// Number of stderr lines (0 = infinite)
@@ -79,6 +90,35 @@ struct Args {
     /// changes after this)
     #[arg(long)]
     winsize_at_boot: bool,
+    /// Serve an HTTP health endpoint on this localhost port — GET on
+    /// the route answers `200 OK`, any other path answers `404` (the
+    /// wrong-route failure path)
+    #[arg(long, value_name = "PORT")]
+    http_healthcheck_port: Option<u16>,
+    /// The HTTP health endpoint's path (default `/healthz`)
+    #[arg(long, value_name = "ROUTE", requires = "http_healthcheck_port")]
+    http_healthcheck_route: Option<String>,
+    /// Sleep this long before answering each HTTP health request — a
+    /// slow endpoint for the probe's per-request timeout
+    #[arg(long, value_name = "SECS", requires = "http_healthcheck_port")]
+    http_healthcheck_latency: Option<u64>,
+    /// Bind this localhost TCP port and answer `ping` payloads with
+    /// `pong` — a served port, not merely a bound one
+    #[arg(long, value_name = "PORT")]
+    tcp_bind_port: Option<u16>,
+    /// Sleep this long before binding the TCP port — connect refused,
+    /// then listening
+    #[arg(long, value_name = "SECS", requires = "tcp_bind_port")]
+    tcp_bind_delay: Option<u64>,
+    /// Bind this Unix socket path and answer `ping` payloads with
+    /// `pong` — the socket file outlives the spirit's death (the
+    /// exists-but-deaf trap)
+    #[arg(long, value_name = "PATH")]
+    uds_bind_socket: Option<std::path::PathBuf>,
+    /// Sleep this long before binding the Unix socket — the path
+    /// stays absent until the bind lands
+    #[arg(long, value_name = "SECS", requires = "uds_bind_socket")]
+    uds_bind_delay: Option<u64>,
 }
 
 fn main() {
@@ -144,6 +184,23 @@ fn main() {
         spawn_streamer(text, args.stderr_every, args.stderr_count, args.color, true);
     }
 
+    // The health-check services, silent at boot — a bound port IS the
+    // signal. Detached accept threads: the main thread stays with the
+    // signal loop, and a later kill (or a timer death) takes the
+    // whole spirit down, sockets and all.
+    if let Some(port) = args.http_healthcheck_port {
+        let route = args
+            .http_healthcheck_route
+            .unwrap_or_else(|| "/healthz".to_string());
+        serve_http_health(port, route, args.http_healthcheck_latency.unwrap_or(0));
+    }
+    if let Some(port) = args.tcp_bind_port {
+        serve_tcp_ping(port, args.tcp_bind_delay.unwrap_or(0));
+    }
+    if let Some(path) = args.uds_bind_socket {
+        serve_uds_ping(path, args.uds_bind_delay.unwrap_or(0));
+    }
+
     // Signal receipts, always on: the iterator pattern keeps the handler to a
     // bare write and all printing + reacting on the main loop — no
     // async-signal-safety hazards.
@@ -194,14 +251,16 @@ fn die_after(secs: u64, code: i32) {
 }
 
 /// Stream `count` copies of the (already colored) line to the chosen stream,
-/// `every` milliseconds apart; `count == 0` streams forever. `println!`/
-/// `eprintln!` lock per call, so receipts on the main thread never wait on a
-/// streamer's sleep.
+/// one every `every` milliseconds — the first included, so line N always
+/// lands at N × `every` and a test can compute its arrival; `count == 0`
+/// streams forever. `println!`/`eprintln!` lock per call, so receipts on the
+/// main thread never wait on a streamer's sleep.
 fn spawn_streamer(text: String, every_ms: u64, count: u64, color: bool, to_stderr: bool) {
     let line = stream_line(&text, color.then_some(if to_stderr { "35" } else { "36" }));
     thread::spawn(move || {
         let mut emitted = 0;
         loop {
+            thread::sleep(Duration::from_millis(every_ms));
             if to_stderr {
                 eprintln!("{line}");
             } else {
@@ -211,7 +270,6 @@ fn spawn_streamer(text: String, every_ms: u64, count: u64, color: bool, to_stder
             if count != 0 && emitted >= count {
                 break;
             }
-            thread::sleep(Duration::from_millis(every_ms));
         }
     });
 }
@@ -223,6 +281,141 @@ fn stream_line(text: &str, sgr: Option<&str>) -> String {
         Some(code) => format!("\x1b[{code}m{text}\x1b[0m"),
         None => text.to_string(),
     }
+}
+
+/// How long one health connection may take to speak before the spirit
+/// stops listening to it — tests are local; a stalled client must not
+/// hold its thread forever.
+const HEALTH_READ_TIMEOUT: Duration = Duration::from_secs(2);
+
+/// Cap on the HTTP request head the responder will buffer before it
+/// stops reading (a test spirit, not a web server).
+const HEALTH_HEAD_CAP: usize = 8 * 1024;
+
+/// The HTTP health endpoint: GET on the route answers `200 OK`,
+/// anything else `404 Not Found` — the wrong-route failure path E2Es
+/// exploit. Pure in (route, request target) so the law is testable;
+/// the accept loop just feeds it.
+fn http_response_for(route: &str, target: &str) -> &'static str {
+    let path = target.split('?').next().unwrap_or(target);
+    if path == route {
+        "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: 2\r\nConnection: close\r\n\r\nOK"
+    } else {
+        "HTTP/1.1 404 Not Found\r\nContent-Type: text/plain\r\nContent-Length: 4\r\nConnection: close\r\n\r\nnope"
+    }
+}
+
+/// The reply for a received health payload: `pong` when the payload
+/// says `ping` anywhere in it, none otherwise (the connection just
+/// closes — a bare connect without a protocol still proves the port
+/// is served, which is all a connect-probe needs).
+fn ping_reply(payload: &[u8]) -> Option<&'static str> {
+    payload
+        .windows(4)
+        .any(|window| window == b"ping")
+        .then_some("pong")
+}
+
+/// One accepted connection's HTTP exchange: read the request head
+/// (bounded, timed), then — after the response latency — match the
+/// route, answer, close. The sleep sits BETWEEN the read and the
+/// write: a slow ENDPOINT (the probe's per-request timeout bites on
+/// the wait), not a deaf one.
+fn serve_http_conn(mut stream: std::net::TcpStream, route: &str, latency_secs: u64) {
+    let _ = stream.set_read_timeout(Some(HEALTH_READ_TIMEOUT));
+    let mut carry = Vec::new();
+    let mut buf = [0u8; 512];
+    loop {
+        if carry.len() > HEALTH_HEAD_CAP || carry.windows(4).any(|w| w == b"\r\n\r\n") {
+            break;
+        }
+        match stream.read(&mut buf) {
+            Ok(0) | Err(_) => break,
+            Ok(n) => carry.extend_from_slice(&buf[..n]),
+        }
+    }
+    // The request line is everything before the first CRLF: METHOD SP
+    // TARGET SP VERSION. Malformed heads get silence (just the close).
+    let line = carry.split(|b| *b == b'\r').next().unwrap_or(&[]);
+    let target = line
+        .split(|b| *b == b' ')
+        .nth(1)
+        .map(|bytes| String::from_utf8_lossy(bytes).into_owned());
+    if let Some(target) = target {
+        thread::sleep(Duration::from_secs(latency_secs));
+        let _ = stream.write_all(http_response_for(route, &target).as_bytes());
+        let _ = stream.flush();
+    }
+}
+
+/// The `--http-healthcheck-port` service: a localhost listener whose
+/// every connection is answered by [`serve_http_conn`] on a detached
+/// thread (one stalled client never blocks the accept loop).
+fn serve_http_health(port: u16, route: String, latency_secs: u64) {
+    thread::spawn(move || {
+        let listener = std::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, port))
+            .unwrap_or_else(|err| panic!("poltergeist http health bind {port}: {err}"));
+        for stream in listener.incoming().flatten() {
+            let route = route.clone();
+            thread::spawn(move || serve_http_conn(stream, &route, latency_secs));
+        }
+    });
+}
+
+/// The `--tcp-bind-port` service: a localhost listener that reads one
+/// payload per connection and answers `pong` when it hears `ping`.
+/// The bind delay comes first — the port refuses connects until it
+/// lands (the refused-then-listening transition).
+fn serve_tcp_ping(port: u16, bind_delay_secs: u64) {
+    thread::spawn(move || {
+        thread::sleep(Duration::from_secs(bind_delay_secs));
+        let listener = std::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, port))
+            .unwrap_or_else(|err| panic!("poltergeist tcp bind {port}: {err}"));
+        for mut stream in listener.incoming().flatten() {
+            thread::spawn(move || {
+                let _ = stream.set_read_timeout(Some(HEALTH_READ_TIMEOUT));
+                let mut buf = [0u8; 64];
+                let spoken = match stream.read(&mut buf) {
+                    Ok(n) => ping_reply(&buf[..n]).is_some(),
+                    Err(_) => false,
+                };
+                if spoken {
+                    let _ = stream.write_all(b"pong");
+                    let _ = stream.flush();
+                }
+            });
+        }
+    });
+}
+
+/// The `--uds-bind-socket` service: a unix listener with the same
+/// ping law, behind the same kind of bind delay. The stale socket
+/// file from a previous life is cleared AT THE BIND (after the
+/// delay) — an early-killed spirit must never unlink a live
+/// predecessor's socket path. After the spirit's death the file
+/// STAYS — the exists-but-deaf trap (path present, nothing
+/// listening) is a feature the UDS probe's tests lean on.
+fn serve_uds_ping(path: std::path::PathBuf, bind_delay_secs: u64) {
+    thread::spawn(move || {
+        thread::sleep(Duration::from_secs(bind_delay_secs));
+        let _ = std::fs::remove_file(&path);
+        let listener = std::os::unix::net::UnixListener::bind(&path)
+            .unwrap_or_else(|err| panic!("poltergeist uds bind {}: {err}", path.display()));
+        for mut stream in listener.incoming().flatten() {
+            thread::spawn(move || {
+                let _ = stream.set_read_timeout(Some(HEALTH_READ_TIMEOUT));
+                let mut buf = [0u8; 64];
+                let spoken = match stream.read(&mut buf) {
+                    Ok(n) => ping_reply(&buf[..n]).is_some(),
+                    Err(_) => false,
+                };
+                if spoken {
+                    let _ = stream.write_all(b"pong");
+                    let _ = stream.flush();
+                }
+            });
+        }
+    });
 }
 
 /// The `--print-env` payload: `KEY=VALUE` lines sorted by key, for
@@ -249,6 +442,8 @@ fn signal_name(sig: i32) -> &'static str {
 
 #[cfg(test)]
 mod tests {
+    use super::http_response_for;
+    use super::ping_reply;
     use super::resolve_exit_code;
     use super::signal_name;
     use super::sorted_env_lines;
@@ -257,6 +452,33 @@ mod tests {
     use signal_hook::consts::SIGINT;
     use signal_hook::consts::SIGTERM;
     use signal_hook::consts::SIGWINCH;
+
+    #[test]
+    fn the_http_route_answers_ok_and_anywhere_else_does_not() {
+        let ok = http_response_for("/healthz", "/healthz");
+        assert!(ok.starts_with("HTTP/1.1 200 OK\r\n"));
+        assert!(ok.ends_with("\r\n\r\nOK"));
+
+        let missed = http_response_for("/healthz", "/wrong");
+        assert!(missed.starts_with("HTTP/1.1 404 Not Found\r\n"));
+
+        // A query string is not part of the path: the route answers
+        // with it attached.
+        assert!(
+            http_response_for("/healthz", "/healthz?probe=1").starts_with("HTTP/1.1 200 OK\r\n")
+        );
+    }
+
+    #[test]
+    fn ping_payloads_get_pong_and_otherwise_silence() {
+        assert_eq!(ping_reply(b"ping"), Some("pong"));
+        assert_eq!(ping_reply(b"PING pong ping"), Some("pong"));
+        assert_eq!(ping_reply(b"pong"), None);
+        assert_eq!(ping_reply(b""), None);
+        // Shorter than the needle: the window scan stays empty, not a
+        // panic.
+        assert_eq!(ping_reply(b"pin"), None);
+    }
 
     #[test]
     fn exit_code_defaults_contextually() {

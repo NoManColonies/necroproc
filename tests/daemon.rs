@@ -1009,11 +1009,14 @@ fn a_preset_swap_respawns_the_root_and_prunes_the_abandoned_dep() {
     assert_eq!(api["restarts"], 1, "the swap was the second attempt: {api}");
 
     // The screen tells the story: the preset-swap separator + the new
-    // verse. The old verse stays (screens are never reset).
-    let dump = wait_for_dump(&socket, "api", "preset-swap");
+    // verse. The old verse stays (screens are never reset). The verse
+    // is the wait marker: the interval gates EVERY line now, the
+    // first included, so the separator (the attempt's first written
+    // row) can land one tick ahead of it.
+    let dump = wait_for_dump(&socket, "api", "debug-verse");
     assert!(
-        dump.contains("debug-verse"),
-        "the new attempt's stream: {dump}"
+        dump.contains("preset-swap"),
+        "the swap's separator precedes the verse: {dump}"
     );
     assert!(dump.contains("server-up"), "history persists: {dump}");
     // The separator speaks the attempt's preset: the fresh raise
@@ -1109,9 +1112,19 @@ fn restart_revives_a_crashed_child_on_the_wire() {
         "the pin survives the rite: {doomed}"
     );
 
-    let dump = wait_for_dump(&socket, "doomed", "(revive)");
+    // The revived attempt's verse is history's SECOND copy — attempt
+    // #1 streamed it too, and the interval now gates every line (the
+    // first included), so the (revive) separator can land one tick
+    // ahead of the new verse. Poll for the second copy.
+    let mut dump = wait_for_dump(&socket, "doomed", "(revive)");
+    let fresh = Instant::now() + Duration::from_secs(5);
+    while dump.matches("short-life").count() < 2 && Instant::now() < fresh {
+        std::thread::sleep(Duration::from_millis(50));
+        let (_, fresh_dump) = get(&socket, "/processes/doomed/output");
+        dump = fresh_dump;
+    }
     assert!(
-        dump.contains("short-life"),
+        dump.matches("short-life").count() >= 2,
         "the new attempt streams: {dump}"
     );
     assert!(dump.contains("spawn #1"), "history persists: {dump}");
