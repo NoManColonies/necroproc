@@ -71,6 +71,21 @@
           "required": [
             "log"
           ]
+        },
+        {
+          "description": "The attempt survives this many seconds — healthy at the\ndeadline. The cheap proxy for \"didn't crash on boot\": a\nservice with no banner to watch and no port to probe proves\nitself by still running when the window closes. The check\npasses at the deadline provided the attempt is still alive\nto meet it; a death before it is the crash path's ending\n(the survival gate never opens on a corpse). The payload is\nthe bare second count — `timeout: 3` — on every surface.",
+          "type": "object",
+          "properties": {
+            "timeout": {
+              "type": "integer",
+              "format": "uint64",
+              "minimum": 0
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "timeout"
+          ]
         }
       ]
     },

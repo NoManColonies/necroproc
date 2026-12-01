@@ -29,6 +29,7 @@ use tokio::sync::oneshot;
 
 use crate::config::EffectiveServer;
 use crate::config::ResolvedConfig;
+use crate::entity::Check;
 use crate::entity::CrashReason;
 use crate::entity::ProcessHandle;
 use crate::entity::ProcessInstruction;
@@ -1224,14 +1225,33 @@ fn raise_attempt(
                 // banner printed, the port bound), not merely
                 // executing. The evaluator's latch is the transition;
                 // its verdict window is the boot's bound.
-                tokio::spawn(crate::supervisor::health::watch_log(
-                    feed,
-                    meta.state.subscribe(),
-                    meta.state.clone(),
-                    meta.health.clone(),
-                    handle.kill_tx.clone(),
-                    check,
-                ));
+                match check {
+                    Check::Log { .. } => {
+                        tokio::spawn(crate::supervisor::health::watch_log(
+                            feed,
+                            meta.state.subscribe(),
+                            meta.state.clone(),
+                            meta.health.clone(),
+                            handle.kill_tx.clone(),
+                            check,
+                        ));
+                    }
+                    // The survival proxy needs neither the feed (there
+                    // is no line to watch) nor the kill channel (the
+                    // pass fires at the deadline; a death before it is
+                    // the crash path's ending). The raise-path
+                    // subscription drops unused — the pump fans on
+                    // regardless.
+                    Check::Timeout(_) => {
+                        drop(feed);
+                        tokio::spawn(crate::supervisor::health::watch_survival(
+                            meta.state.subscribe(),
+                            meta.state.clone(),
+                            meta.health.clone(),
+                            check,
+                        ));
+                    }
+                }
             } else {
                 meta.state.send_replace(State::Alive);
             }

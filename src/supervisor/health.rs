@@ -6,18 +6,28 @@
 //! land within the first milliseconds), then handed to this task,
 //! which scans the PTY-merged stream for the check's pattern.
 //!
-//! Semantics: attempt-scoped and LATCHED — the first match flips the
-//! attempt `Rising → Alive` (the check GATES that transition — alive
-//! means READY, not merely executing) and latches the health fact; a
-//! new attempt re-evaluates from scratch. Death unhelathies outside
-//! this task (the watcher resets the fact); the task also watches the
-//! state channel so a corpse's evaluator does not park forever. The
-//! method's `timeout` is the VERDICT WINDOW: a check that has not
-//! passed within it draws the daemon's verdict — the task hands
-//! [`WatchEvent::Healthcheck`] to the attempt's kill channel and the
-//! watcher ends the attempt (`crashed #N (healthcheck-failed)`).
+//! Two evaluators, one law — the check GATES the `rising → alive`
+//! transition (alive means READY, not merely executing), the latch is
+//! attempt-scoped, and a death before the pass retires the watch (the
+//! watcher owns the fact's reset):
+//!
+//! - [`watch_log`] scans the feed for the pattern; the pass is the
+//!   first matching line.
+//! - [`watch_survival`] watches the clock; the pass is the deadline
+//!   itself (the attempt survived — the cheap proxy for "didn't
+//!   crash on boot"). No feed, no verdict window beyond it: the
+//!   survival seconds ARE the window, so the `healthcheck-failed`
+//!   verdict can never draw first.
+//!
+//! Both share the guarded flip (only a `Rising` attempt moves — a
+//! `Dying` claim is never overwritten) and the death watch that
+//! retires a corpse's evaluator instead of parking it forever. A
+//! `watch_log` whose window burns out hands [`WatchEvent::Healthcheck`]
+//! to the attempt's kill channel and the watcher ends the attempt
+//! (`crashed #N (healthcheck-failed)`).
 
 use std::sync::mpsc;
+use std::time::Duration;
 
 use tokio::sync::broadcast;
 use tokio::sync::watch;
@@ -45,7 +55,12 @@ pub async fn watch_log(
     check: Check,
 ) {
     let timeout = check.timeout();
-    let Check::Log { pattern, .. } = check;
+    let pattern = match check {
+        Check::Log { pattern, .. } => pattern,
+        // The raise path dispatches on the variant: the survival
+        // proxy has no line to watch and never reaches the scanner.
+        Check::Timeout(_) => return,
+    };
     // The line fragments: a chunk boundary can split the pattern (or
     // any line) mid-way, so the scan carries the tail after the last
     // newline into the next chunk. Lossy UTF-8 per chunk — a pattern
@@ -117,6 +132,52 @@ pub async fn watch_log(
             let keep = carry.len() - pattern.len().min(carry.len());
             carry.drain(..keep);
         }
+    }
+}
+
+/// Watch one attempt survive its deadline — the survival proxy's
+/// whole law: the attempt that is still alive to meet the deadline
+/// has proved itself ("didn't crash on boot"), and the pass IS the
+/// `rising → alive` transition. No feed (there is no line to watch)
+/// and no kill channel (there is no verdict to name): a death before
+/// the deadline is the crash path's ending — the watcher resets the
+/// fact and this watch retires. The deadline is absolute, armed once
+/// at the attempt's birth — the beat_deadline discipline.
+pub async fn watch_survival(
+    mut state: watch::Receiver<State>,
+    state_tx: watch::Sender<State>,
+    health: watch::Sender<Health>,
+    check: Check,
+) {
+    let seconds = match check {
+        // The raise path dispatches on the variant: the log watch
+        // owns the feed and never reaches the clock.
+        Check::Timeout(seconds) => seconds,
+        Check::Log { .. } => return,
+    };
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(seconds);
+    tokio::select! {
+        // Survived to the deadline: the same guarded flip as the log
+        // watch — only a `Rising` attempt moves, and a `Dying` claim
+        // (a stop landing in the deadline's instant) latches nothing.
+        _ = tokio::time::sleep_until(deadline) => {
+            let mut ready = false;
+            state_tx.send_modify(|attempt_state| {
+                if matches!(attempt_state, State::Rising) {
+                    *attempt_state = State::Alive;
+                    ready = true;
+                }
+            });
+            if ready {
+                health.send_replace(Health::Healthy);
+            }
+        }
+        // A death before the deadline: the attempt survived nothing —
+        // the crash path owns the ending and the fact's reset; this
+        // watch retires silently (the gate never opens on a corpse).
+        // Both arms retire: the sender's drop (Err) is the same
+        // silence as a transition (Ok).
+        _ = state.changed() => {}
     }
 }
 
@@ -423,6 +484,102 @@ mod tests {
                 Ok(crate::entity::WatchEvent::Healthcheck)
             ),
             "the burned window names the verdict"
+        );
+    }
+
+    /// THE SURVIVAL LAW: the attempt that is alive to meet the
+    /// deadline has proved itself — the pass IS the transition, and
+    /// the health fact latches healthy in the same stroke. No feed,
+    /// no verdict: the clock alone decides.
+    #[tokio::test]
+    async fn the_survival_deadline_flips_a_survivor_alive() {
+        let meta = metadata();
+        meta.state.send_replace(crate::entity::State::Rising);
+        meta.health.send_replace(Health::Pending);
+        let state = meta.state.subscribe();
+        let health = meta.health.clone();
+        let check = Check::Timeout(0);
+        tokio::spawn(super::watch_survival(
+            state,
+            meta.state.clone(),
+            health.clone(),
+            check,
+        ));
+
+        wait_for(|| *meta.state.borrow() == crate::entity::State::Alive).await;
+        assert_eq!(
+            *meta.health.borrow(),
+            Health::Healthy,
+            "the transition and the latch are one stroke"
+        );
+    }
+
+    /// A death before the deadline is the crash path's ending: the
+    /// watch retires silently, the flip never lands, and the fact
+    /// stays as the raise armed it — the gate never opens on a
+    /// corpse.
+    #[tokio::test]
+    async fn a_death_before_the_deadline_retires_the_survival_watch_silently() {
+        let meta = metadata();
+        meta.state.send_replace(crate::entity::State::Rising);
+        meta.health.send_replace(Health::Pending);
+        let state = meta.state.subscribe();
+        let health = meta.health.clone();
+        let check = Check::Timeout(60);
+        let task = tokio::spawn(super::watch_survival(
+            state,
+            meta.state.clone(),
+            health.clone(),
+            check,
+        ));
+
+        meta.state.send_replace(crate::entity::State::Crashed(
+            crate::entity::CrashReason::Exited(Some(0)),
+        ));
+        wait_for(|| task.is_finished()).await;
+        assert!(
+            matches!(
+                *meta.state.borrow(),
+                crate::entity::State::Crashed(crate::entity::CrashReason::Exited(Some(0))),
+            ),
+            "the crash path's ending stands"
+        );
+        assert_eq!(
+            *meta.health.borrow(),
+            Health::Pending,
+            "the watch latched nothing — the ending owns the fact"
+        );
+    }
+
+    /// The flip is guarded here too: a stop claiming `Dying` in the
+    /// deadline's instant is never overwritten, and a dying attempt
+    /// latches nothing — the same counterpart of Drop's atomic claim
+    /// the log watch honors.
+    #[tokio::test]
+    async fn the_survival_flip_never_overwrites_a_dying_claim() {
+        let meta = metadata();
+        meta.state.send_replace(crate::entity::State::Dying);
+        meta.health.send_replace(Health::Pending);
+        let state = meta.state.subscribe();
+        let health = meta.health.clone();
+        let check = Check::Timeout(0);
+        let task = tokio::spawn(super::watch_survival(
+            state,
+            meta.state.clone(),
+            health.clone(),
+            check,
+        ));
+
+        wait_for(|| task.is_finished()).await;
+        assert_eq!(
+            *meta.state.borrow(),
+            crate::entity::State::Dying,
+            "the claim stands"
+        );
+        assert_eq!(
+            *meta.health.borrow(),
+            Health::Pending,
+            "the deadline latched nothing — the ending owns the fact"
         );
     }
 }

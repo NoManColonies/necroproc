@@ -33,6 +33,8 @@ processes:
     cmd: ./target/debug/poltergeist
     cwd: ..
     args: [--stdout-text, "wal flush ok", --stdout-every, "2000"]
+    check:
+      timeout: 5
 
   # Shorthand: no explicit presets => implicit "default" preset.
   # `--print-env` proves the env layering (COMMON_THREADS/LOG_STYLE from the

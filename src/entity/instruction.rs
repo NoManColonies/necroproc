@@ -163,6 +163,15 @@ pub enum Check {
         #[serde(skip_serializing_if = "Option::is_none")]
         timeout: Option<u64>,
     },
+    /// The attempt survives this many seconds — healthy at the
+    /// deadline. The cheap proxy for "didn't crash on boot": a
+    /// service with no banner to watch and no port to probe proves
+    /// itself by still running when the window closes. The check
+    /// passes at the deadline provided the attempt is still alive
+    /// to meet it; a death before it is the crash path's ending
+    /// (the survival gate never opens on a corpse). The payload is
+    /// the bare second count — `timeout: 3` — on every surface.
+    Timeout(u64),
 }
 
 impl<'de> Deserialize<'de> for Check {
@@ -190,7 +199,7 @@ impl<'de> Deserialize<'de> for Check {
             type Value = Check;
 
             fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-                f.write_str("a check map with one method key (`log`)")
+                f.write_str("a check map with one method key (`log` or `timeout`)")
             }
 
             fn visit_map<A: serde::de::MapAccess<'de>>(
@@ -204,8 +213,17 @@ impl<'de> Deserialize<'de> for Check {
                             let LogPattern { pattern, timeout } = map.next_value::<LogPattern>()?;
                             Check::Log { pattern, timeout }
                         }
+                        // The survival proxy: the method's payload
+                        // is the bare second count — `timeout: 3`.
+                        "timeout" => {
+                            let seconds = map.next_value::<u64>()?;
+                            Check::Timeout(seconds)
+                        }
                         other => {
-                            return Err(serde::de::Error::unknown_field(other, &["log"]));
+                            return Err(serde::de::Error::unknown_field(
+                                other,
+                                &["log", "timeout"],
+                            ));
                         }
                     };
                     if check.is_some() {
@@ -231,17 +249,23 @@ impl Check {
     pub fn describe(&self) -> String {
         match self {
             Self::Log { pattern, .. } => format!("waiting for log line '{pattern}'"),
+            Self::Timeout(seconds) => format!("surviving {seconds} seconds"),
         }
     }
 
     /// The method's verdict window — how long the attempt may stay
     /// pending before the daemon ends it. Every method carries one;
-    /// unset falls to [`DEFAULT_CHECK_TIMEOUT`].
+    /// unset falls to [`DEFAULT_CHECK_TIMEOUT`]. The survival proxy's
+    /// window IS its pass — the check fires exactly at the deadline,
+    /// so the `healthcheck-failed` verdict can never draw first: the
+    /// attempt either dies before it (the crash path's ending, no
+    /// verdict named) or is alive to meet it (the pass).
     pub fn timeout(&self) -> Duration {
         match self {
             Self::Log { timeout, .. } => timeout
                 .map(Duration::from_secs)
                 .unwrap_or(DEFAULT_CHECK_TIMEOUT),
+            Self::Timeout(seconds) => Duration::from_secs(*seconds),
         }
     }
 }
@@ -412,6 +436,31 @@ mod tests {
             serde_json::from_str::<Check>(r#"{"log": {"pattern": "r", "timeout": "soon"}}"#)
                 .is_err(),
             "the timeout is seconds, not prose"
+        );
+    }
+
+    #[test]
+    fn the_survival_proxy_parses_the_bare_seconds_and_names_its_window() {
+        // The survival proxy's shape: the method key carries the bare
+        // second count — `timeout: 3` — no nested map to spell. The
+        // newtype keeps the derive's wire rendering collapsed to the
+        // same shape: YAML, wire, and schema all speak one form.
+        let check: Check = serde_json::from_str(r#"{"timeout": 3}"#).expect("the proxy parses");
+        assert_eq!(check, Check::Timeout(3));
+        let json = serde_json::to_value(&check).expect("the check serializes");
+        assert_eq!(json, serde_json::json!({"timeout": 3}), "{json}");
+        // The refusal's phrase and the window: the survival seconds
+        // ARE the verdict window (the pass fires at the deadline; the
+        // healthcheck-failed verdict can never draw first).
+        assert_eq!(check.describe(), "surviving 3 seconds");
+        assert_eq!(check.timeout(), Duration::from_secs(3));
+        assert!(
+            serde_json::from_str::<Check>(r#"{"timeout": -1}"#).is_err(),
+            "seconds are unsigned"
+        );
+        assert!(
+            serde_json::from_str::<Check>(r#"{"timeout": {"seconds": 3}}"#).is_err(),
+            "the payload is the bare count, not a map"
         );
     }
 

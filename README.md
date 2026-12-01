@@ -118,8 +118,9 @@ YAML, validated against `necroproc.schema.json` (checked into the repo;
 A preset's `check` is its readiness test: the spawn gate holds the
 dependents until every dep is `alive` AND its check has passed — up is
 not ready (a process still binding, still migrating, still printing its
-banner does not open its dependents' gates). v1's one method is `log`,
-a substring the attempt's output must grow:
+banner does not open its dependents' gates). v1's methods are `log`, a
+substring the attempt's output must grow, and `timeout`, the survival
+proxy — still running at the deadline is ready:
 
 ```yaml
 processes:
@@ -128,13 +129,17 @@ processes:
     check:
       log:
         pattern: "database system is ready to accept connections"
+  - name: migrations
+    cmd: ./migrate
+    check:
+      timeout: 30
 ```
 
 A check is attempt-scoped and latched — once it passes it stays passed
 for that attempt's life, and a restart re-evaluates from scratch. The
 pass is also the `rising → alive` transition itself: a checked attempt
 executes as `rising` (alive means READY, not merely executing), and the
-summary carries `health: pending` until the line lands. Every method
+summary carries `health: pending` until the check passes. Every method
 carries a `timeout` (seconds; default 10) — the verdict window: a check
 that has not passed within it is the DAEMON's verdict, and the daemon
 ends the attempt itself — the death banner reads

@@ -52,6 +52,7 @@ methods land:
 | method | shape | passes when |
 |---|---|---|
 | `log` | `log: { pattern: "…", timeout: 10 }` | the attempt's output grows a line containing `pattern` |
+| `timeout` | `timeout: 3` | the attempt survives `3` seconds — healthy at the deadline |
 
 A check is attempt-scoped and latched (a restart re-evaluates) — and
 the pass IS the `rising → alive` transition: a checked attempt executes
@@ -61,8 +62,11 @@ check that has not passed within it is the DAEMON's verdict
 `healthcheck-failed` — the attempt is killed, the death banner and the
 `last_death` record speak `crashed #N (healthcheck-failed)`, and the
 waiting dependents' gates refuse on the corpse without burning their own
-window. The corpse is revivable like any other. Absent `check`, `alive`
-is ready.
+window. The `timeout` method's window IS its pass — the check fires
+exactly at the deadline, so the verdict can never draw first: a death
+before the deadline is the crash path's ending, and the survival gate
+never opens on a corpse. The corpse is revivable like any other. Absent
+`check`, `alive` is ready.
 
 ### Geometry and the resize seat
 
