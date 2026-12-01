@@ -59,6 +59,9 @@ pub struct Glyphs {
     pub rising: &'static str,
     /// `Alive` — the child is running.
     pub alive: &'static str,
+    /// `Degraded` — running but unwell (a continuous check's probe
+    /// failed; the next passing probe recovers).
+    pub degraded: &'static str,
     /// `Crashed` — unexpected death; also the error prefix (death and
     /// failure share a glyph).
     pub crashed: &'static str,
@@ -79,6 +82,7 @@ impl Glyphs {
             State::Summoning => self.summoning,
             State::Rising => self.rising,
             State::Alive => self.alive,
+            State::Degraded => self.degraded,
             State::Crashed(_) => self.crashed,
             State::Banished => self.stopped,
             State::Dying => self.stopping,
@@ -103,6 +107,7 @@ impl Glyphs {
         summoning: "\u{f0d0} ", // fa-wand_magic
         rising: "\u{f0e7} ",    // fa-bolt
         alive: "\u{f21e}  ",    // fa-heart_pulse — wide
+        degraded: "\u{f7a9}  ", // fa-heart_crack — wide (the heart still beats, cracked)
         crashed: "\u{ef0e}  ",  // fa-skull_crossbones — wide
         stopped: "\u{f04b2}  ", // md-sleep — wide
         stopping: "\u{f252} ",  // fa-hourglass_half
@@ -116,6 +121,7 @@ impl Glyphs {
         summoning: "~ ",
         rising: "^ ",
         alive: "+ ",
+        degraded: "! ",
         crashed: "x ",
         stopped: "# ",
         stopping: "- ",

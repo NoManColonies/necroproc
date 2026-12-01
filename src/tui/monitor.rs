@@ -449,7 +449,11 @@ pub(super) fn horde_spans(summaries: &[ProcessSummary]) -> Vec<Span<'static>> {
     let mut idle = 0usize;
     for summary in summaries {
         match summary.state {
-            State::Alive => alive += 1,
+            // Degraded keeps the ALIVE bucket: running is running —
+            // the horde row's arithmetic is unchanged (the
+            // degradation rides the row's glyph and its word, not a
+            // new bucket).
+            State::Alive | State::Degraded => alive += 1,
             State::Summoning | State::Rising | State::Dying => busy += 1,
             State::Crashed(_) => crashed += 1,
             State::Idle | State::Banished => idle += 1,
@@ -700,7 +704,10 @@ fn strip(summary: &ProcessSummary) -> Vec<Span<'static>> {
 
 /// The state's color: alive speaks green, the summoning/rising
 /// transits speak cyan, a crash speaks amber (the warning-yellow — the
-/// process needs a human), the quiet and dying states recede grey.
+/// process needs a human), DEGRADED speaks the same warning-yellow
+/// (running, but a human should look — the plan's law: yellow in the
+/// state palette; the glyph and the word tell crashed and degraded
+/// apart), the quiet and dying states recede grey.
 /// Roles, not surfaces. Shared with the
 /// modals ([`super::modal`]): the dropdown's state dot is the strip's
 /// palette.
@@ -708,7 +715,7 @@ pub(super) fn state_style(state: State) -> Style {
     match state {
         State::Alive => Style::new().fg(Color::Green),
         State::Summoning | State::Rising => Style::new().fg(Color::Cyan),
-        State::Crashed(_) => Style::new().fg(Color::Yellow),
+        State::Degraded | State::Crashed(_) => Style::new().fg(Color::Yellow),
         State::Idle | State::Banished | State::Dying => Style::new().add_modifier(Modifier::DIM),
     }
 }
@@ -921,12 +928,14 @@ mod tests {
         // then the work-in-flight transits yellow (`Summoning`,
         // `Rising`, `Dying` — something is happening), crashed red,
         // and the WIDE idle bucket dim (the stopped `Banished` rests
-        // there).
+        // there). DEGRADED keeps the alive bucket — running is
+        // running; the horde row's arithmetic is unchanged.
         let mut stopped = summary("choir", State::Banished);
         stopped.restarts = 1;
         let world = [
             summary("api", State::Alive),
             summary("web", State::Alive),
+            summary("unwell", State::Degraded),
             summary("seed", State::Summoning),
             summary("sprout", State::Rising),
             summary("ghost", State::Dying),
@@ -937,7 +946,8 @@ mod tests {
         ];
         assert_eq!(
             words(&horde_spans(&world)),
-            "2 alive · 3 in-progress · 1 crashed · 3 idle"
+            "3 alive · 3 in-progress · 1 crashed · 3 idle",
+            "degraded counts in the alive bucket"
         );
 
         // The buckets wear their colors: alive green, in-progress
@@ -973,6 +983,34 @@ mod tests {
         assert_eq!(
             words(&strip(&api)),
             "api · alive · pid 4211 · up 1m · preset production"
+        );
+    }
+
+    /// A degraded strip: the word is the state's word, the pid and
+    /// uptime STILL FLOW (the child runs), and the failing fact
+    /// suffixes — `failed` is news, `healthy` is not.
+    #[test]
+    fn a_degraded_strip_keeps_the_live_facts_and_speaks_the_fact() {
+        let mut api = summary("api", State::Degraded);
+        api.pid = Some(4211);
+        api.uptime_ms = Some(65_000);
+        api.health = crate::entity::Health::Failed;
+        assert_eq!(
+            words(&strip(&api)),
+            "api · degraded · pid 4211 · up 1m · failed",
+            "yellow word, live facts, failing fact"
+        );
+        // The palette: degraded speaks the warning yellow (shared
+        // with crashed — the glyph and the word tell them apart).
+        assert_eq!(
+            state_style(State::Degraded),
+            state_style(State::Crashed(CrashReason::Exited(None))),
+            "degraded and crashed share the warning yellow"
+        );
+        assert_ne!(
+            state_style(State::Degraded),
+            state_style(State::Alive),
+            "degraded is not the green glance"
         );
     }
 

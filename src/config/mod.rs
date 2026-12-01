@@ -411,6 +411,29 @@ processes:
             yaml_serde::from_str::<Config>(bad_field).is_err(),
             "the log watch takes a pattern, not a regex (v1)"
         );
+        // The edge-triggered refusal: `log` is a line said once — a
+        // `frequency` on it means nothing, and the payload struct's
+        // deny_unknown_fields refuses it (the probe variants join
+        // the continuous club; log never does).
+        let frequency_on_log = "processes:\n  - name: api\n    cmd: top\n    check:\n      log:\n        pattern: ready\n        frequency: \"1s\"\n";
+        assert!(
+            yaml_serde::from_str::<Config>(frequency_on_log).is_err(),
+            "a frequency on an edge-triggered check is config that means nothing"
+        );
+        // THE NESTED SURVIVAL PAYLOAD REFUSES, CLEANLY AND FAST: the
+        // survival method's payload is the window ITSELF (a scalar —
+        // `timeout: "3s"`), not a map; the schema's first cut
+        // double-wrapped the arm and nudged authors into
+        // `timeout: {timeout: "3s"}` — config that means nothing,
+        // refused with the duration expectation named (the parser
+        // never hangs — the error is immediate).
+        let nested_survival = "processes:\n  - name: api\n    cmd: top\n    check:\n      timeout:\n        timeout: \"3s\"\n";
+        let err = yaml_serde::from_str::<Config>(nested_survival)
+            .expect_err("the nested survival payload must refuse");
+        assert!(
+            err.to_string().contains("a duration"),
+            "the refusal names the duration expectation: {err}"
+        );
     }
 
     #[test]

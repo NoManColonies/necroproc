@@ -35,7 +35,8 @@ Errors are non-2xx statuses with an `ApiError` body:
 A `ProcessSummary` is the fact sheet the wire law promises: `name`, `state`,
 `health` (the current attempt's readiness verdict: `none` — no check
 configured, the implicit default — `pending`, `healthy`, `failed`),
-`pid` + `uptime_ms` (alive only), `restarts`, `last_death` (the witnessed
+`pid` + `uptime_ms` (the live states only: `alive` and `degraded`),
+`restarts`, `last_death` (the witnessed
 ending, in the banner's vocabulary), `pinned`, `active_preset`,
 `default_pin_preset`, `default_dep_preset`, `presets` (the picker's
 catalog), `depends_on`, `cwd` — the dependency/preset/cwd fields all
@@ -53,7 +54,7 @@ methods land:
 |---|---|---|
 | `log` | `log: { pattern: "…", timeout: "10s" }` | the attempt's output grows a line containing `pattern` |
 | `timeout` | `timeout: "3s"` | the attempt survives `3` seconds — healthy at the deadline |
-| `http` | `http: { url: "http://127.0.0.1:8080/healthz", status: 200 }` | the daemon's GET of `url` answers `status` |
+| `http` | `http: { url: "http://127.0.0.1:8080/healthz", status: 200, frequency: "300ms" }` | the daemon's GET of `url` answers `status` |
 | `port` | `port: { host: 127.0.0.1, port: 5432 }` | a TCP connect to `host:port` succeeds — someone is listening |
 | `uds` | `uds: { path: /tmp/pg.sock }` | a Unix-stream connect to `path` succeeds — the socket is served |
 
@@ -87,6 +88,37 @@ exactly at the deadline, so the verdict can never draw first: a death
 before the deadline is the crash path's ending, and the survival gate
 never opens on a corpse. The corpse is revivable like any other. Absent
 `check`, `alive` is ready.
+
+### Continuous checks — `degraded`
+
+Only the probe methods go CONTINUOUS, and only when the check declares
+a `frequency` (same duration vocabulary; zero is refused — a zero
+cadence is a hot loop, not a schedule; `log` and `timeout` are
+edge-triggered forever and refuse `frequency` structurally). The
+latch is the ENTRY: the first success opens the gates AND starts the
+watch — the probe keeps re-asking at that cadence for the attempt's
+whole life. A failed probe (wrong status, refusal, or an ask that
+exceeds the `timeout` — the dual role: the window governs the latch,
+the same value bounds each watch-probe) DEGRADES the attempt: the
+state rides `alive → degraded` and the health fact rides to `failed`
+in the same stroke. The next passing probe SELF-RECOVERS it
+(`degraded → alive`, `healthy`). No hysteresis: one failed probe
+degrades, one passing probe recovers.
+
+What `degraded` is NOT: not a death. The child keeps running (same
+pid, `attempts` unchanged), no banner speaks, no herald fires.
+Death paths always win — a degraded attempt dies through the
+existing watcher exactly as an `alive` one does, and a recovery
+never resurrects a dying attempt. The whitelist: `degraded`
+behaves EXACTLY like `alive` — kill (unpin release), restart (the
+in-place bounce), unpin, preset swap, resize: all legal, same
+refusals otherwise. The gate: NONE by design — the spawn gate's
+predicate stays healthy = `alive` (+ latched), so a pending gate
+over a degraded dep keeps waiting (Degraded is non-terminal — no
+abort) and opens on the dep's self-recovery. No protocol shape
+change rides any of this: `degraded` is a new `State` variant on
+the existing fan-out, and `failed` was already in the health
+fact's vocabulary.
 
 ### Geometry and the resize seat
 
@@ -128,7 +160,7 @@ One event name, `lifecycle`; the `data:` is a `LifecycleEvent` JSON:
 | `resized` | `rows`, `cols` | the seat holder resized the world — every window mirrors its parsers |
 | `resize_seat_freed` | — | the holder went away; the seat is claimable |
 
-States serialize snake_case (`"alive"`, `"summoning"`); `Crashed` as
+States serialize snake_case (`"alive"`, `"degraded"`, `"summoning"`); `Crashed` as
 `{"crashed": <reason>}` with reasons `exited` (carrying `code`),
 `spawn-failed`, `restart-failed`, `dependency-died`. The wire `State` IS the
 entity enum, not a mirror of it.

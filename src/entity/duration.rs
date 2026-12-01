@@ -186,6 +186,16 @@ pub fn serialize_opt<S: Serializer>(
 /// The duration leaf's schema shape — the grammar as a pattern beside
 /// the bare-seconds integer:
 /// `anyOf [integer (≥ 0), string (pattern)]`.
+///
+/// This is ALSO the survival variant's schema arm: schemars applies
+/// the externally-tagged method-key wrap (`{"timeout": <payload>}`)
+/// ITSELF around whatever a `schema_with` fn returns, so the arm
+/// speaks the PAYLOAD — the bare leaf — and the schema shape
+/// `timeout: "3s"` (the author's spelling) is exactly what the LSP
+/// validates against. (The first cut returned the wrapped object and
+/// double-wrapped it — the schema demanded
+/// `timeout: {timeout: "3s"}`, the shape the parser correctly
+/// refuses.)
 pub fn schema(_gen: &mut SchemaGenerator) -> Schema {
     serde_json::from_value(serde_json::json!({
         "anyOf": [
@@ -207,27 +217,6 @@ pub fn schema_opt(_gen: &mut SchemaGenerator) -> Schema {
         ]
     }))
     .expect("the duration leaf is a literal schema")
-}
-
-/// The survival variant's schema arm — the externally-tagged
-/// newtype the derive would have rendered, with the payload leaf
-/// speaking the vocabulary. The variant's doc comment rides on top
-/// (schemars applies it after this fn returns).
-pub fn schema_timeout_variant(_gen: &mut SchemaGenerator) -> Schema {
-    serde_json::from_value(serde_json::json!({
-        "type": "object",
-        "properties": {
-            "timeout": {
-                "anyOf": [
-                    {"type": "integer", "minimum": 0},
-                    {"type": "string", "pattern": GRAMMAR}
-                ]
-            }
-        },
-        "additionalProperties": false,
-        "required": ["timeout"]
-    }))
-    .expect("the survival arm is a literal schema")
 }
 
 #[cfg(test)]
@@ -367,13 +356,44 @@ mod tests {
         let optional = serde_json::to_value(schema_opt(&mut SchemaGenerator::default()))
             .expect("the schema serializes");
         assert_eq!(optional["anyOf"][0], serde_json::json!({"type": "null"}));
-        let survival =
-            serde_json::to_value(schema_timeout_variant(&mut SchemaGenerator::default()))
-                .expect("the schema serializes");
-        assert_eq!(
-            survival["properties"]["timeout"], leaf,
-            "the survival arm's payload IS the leaf"
+    }
+
+    /// THE SURVIVAL ARM IS THE LEAF: schemars applies the
+    /// externally-tagged method-key wrap ITSELF around whatever a
+    /// `schema_with` fn returns, so the survival variant's arm must
+    /// speak the PAYLOAD (the bare leaf) — `timeout: "3s"` in the
+    /// author's YAML is exactly the shape the schema validates. The
+    /// first cut returned the wrapped object and double-wrapped it:
+    /// the schema demanded `timeout: {timeout: "3s"}` — the LSP
+    /// nudged authors into the nested shape, and the parser
+    /// (correctly) refused it.
+    #[test]
+    fn the_survival_variant_renders_through_the_leaf_not_a_double_wrap() {
+        // The attr rides on Check::Timeout (instruction.rs) — this
+        // pin proves the emitted VARIANT entry in the real schema:
+        // one method key, its value the bare leaf, no second nest.
+        let schema_text = include_str!("../../necroproc.schema.json");
+        let schema: serde_json::Value =
+            serde_json::from_str(schema_text).expect("the committed schema parses");
+        let variants = &schema["$defs"]["Check"]["oneOf"];
+        let survival = variants
+            .as_array()
+            .expect("the union is anyOf")
+            .iter()
+            .find(|variant| {
+                variant
+                    .get("properties")
+                    .is_some_and(|props| props.get("timeout").is_some())
+            })
+            .expect("the survival variant is in the union");
+        let payload = &survival["properties"]["timeout"];
+        assert!(
+            payload.get("properties").is_none(),
+            "no double wrap: the payload is a leaf, not another object: {payload}"
         );
-        assert_eq!(survival["required"], serde_json::json!(["timeout"]));
+        assert!(
+            payload.get("anyOf").is_some(),
+            "the payload is the duration leaf: {payload}"
+        );
     }
 }

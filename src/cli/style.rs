@@ -36,6 +36,10 @@ use crate::entity::State;
 /// first:
 /// - `name` — process names (tree nodes, reference targets): bold;
 /// - `alive` — the `alive` state word and the healthy digest word: green;
+/// - `degraded` — the `degraded` state word and the degraded digest
+///   word: yellow (the warning class — running, but a human should
+///   look; its own table row so a re-theme moves it separately from
+///   `transit`'s yellow);
 /// - `down` — the `crashed …` state word and the down digest word: red;
 /// - `idle` — `idle`/`stopped` and the not-running digest word: dim;
 /// - `transit` — `summoning`/`rising`/`stopping` and the in-transit
@@ -73,6 +77,9 @@ pub struct Styles {
     pub name: Style,
     /// The alive state word / healthy digest word.
     pub alive: Style,
+    /// The degraded state word / degraded digest word (yellow — the
+    /// warning class).
+    pub degraded: Style,
     /// The crashed state word / down digest word.
     pub down: Style,
     /// The idle + stopped state words / not-running digest word.
@@ -104,6 +111,9 @@ pub struct Styles {
     /// The stopped icon's own color (sleep blue), detached from the
     /// dim stopped words.
     pub icon_stopped: Style,
+    /// The degraded icon's own color (heart_crack yellow — the crack
+    /// stays WITH its word, the warning is the point).
+    pub icon_degraded: Style,
 }
 
 impl Styles {
@@ -114,6 +124,7 @@ impl Styles {
     pub const PLAIN: Self = Self {
         name: Style::new(),
         alive: Style::new(),
+        degraded: Style::new(),
         down: Style::new(),
         idle: Style::new(),
         transit: Style::new(),
@@ -127,6 +138,7 @@ impl Styles {
         icon_down: Style::new(),
         icon_idle: Style::new(),
         icon_stopped: Style::new(),
+        icon_degraded: Style::new(),
     };
 
     /// The chrome theme (the role list). `From<AnsiColor>` is not
@@ -134,6 +146,7 @@ impl Styles {
     pub const STYLED: Self = Self {
         name: Style::new().bold(),
         alive: Style::new().fg_color(Some(Color::Ansi(AnsiColor::Green))),
+        degraded: Style::new().fg_color(Some(Color::Ansi(AnsiColor::Yellow))),
         down: Style::new().fg_color(Some(Color::Ansi(AnsiColor::Red))),
         idle: Style::new().dimmed(),
         transit: Style::new().fg_color(Some(Color::Ansi(AnsiColor::Yellow))),
@@ -149,14 +162,16 @@ impl Styles {
         icon_down: Style::new().dimmed(),
         icon_idle: Style::new().dimmed(),
         icon_stopped: Style::new().fg_color(Some(Color::Ansi(AnsiColor::Blue))),
+        icon_degraded: Style::new().fg_color(Some(Color::Ansi(AnsiColor::Yellow))),
     };
 
-    /// A state's WORD takes its class's style — the same four classes
-    /// the health digest tallies: green success, yellow warning,
-    /// red failure.
+    /// A state's WORD takes its class's style — the same five classes
+    /// the health digest tallies: green success, yellow warning
+    /// (degraded's own row), red failure.
     pub fn for_state(self, state: State) -> Style {
         match state {
             State::Alive => self.alive,
+            State::Degraded => self.degraded,
             State::Crashed(_) => self.down,
             State::Idle | State::Banished => self.idle,
             State::Summoning | State::Rising | State::Dying => self.transit,
@@ -166,12 +181,14 @@ impl Styles {
     /// A state's ICON takes its own pictogram role, deliberately
     /// independent of the word's class style: heart_pulse red, skull
     /// dim, the hidden file dim (its detachment is the glyph), sleep
-    /// blue. The transit glyphs keep their words' yellow. The verb
-    /// lines ride this too (restart's rising bolt), so a future
+    /// blue. The transit glyphs keep their words' yellow — as does
+    /// the cracked heart (the warning IS the pictogram's point). The
+    /// verb lines ride this too (restart's rising bolt), so a future
     /// re-theme moves icon and word separately in one table.
     pub fn for_icon(self, state: State) -> Style {
         match state {
             State::Alive => self.icon_alive,
+            State::Degraded => self.icon_degraded,
             State::Crashed(_) => self.icon_down,
             State::Idle => self.icon_idle,
             State::Banished => self.icon_stopped,
@@ -356,6 +373,11 @@ mod tests {
         let styles = Styles::STYLED;
         assert_eq!(styles.for_state(State::Alive), styles.alive);
         assert_eq!(
+            styles.for_state(State::Degraded),
+            styles.degraded,
+            "degraded speaks its own yellow warning row"
+        );
+        assert_eq!(
             styles.for_state(State::Crashed(CrashReason::Exited(Some(7)))),
             styles.down
         );
@@ -401,6 +423,11 @@ mod tests {
             styles.for_state(State::Rising)
         );
         assert_eq!(styles.for_icon(State::Alive), styles.icon_alive);
+        assert_eq!(
+            styles.for_icon(State::Degraded),
+            styles.icon_degraded,
+            "the cracked heart rides its own row"
+        );
         assert_eq!(
             styles.for_icon(State::Crashed(CrashReason::LostDependency)),
             styles.icon_down

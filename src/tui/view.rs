@@ -179,7 +179,10 @@ fn footer_line(summary: Option<&ProcessSummary>, crashed: usize, width: u16) -> 
             legs.push("space presets");
         }
         legs.push(if summary.pinned { "p unpin" } else { "p pin" });
-        if matches!(summary.state, State::Alive | State::Crashed(_)) {
+        if matches!(
+            summary.state,
+            State::Alive | State::Degraded | State::Crashed(_)
+        ) {
             legs.push("r restart");
         }
     }
@@ -393,6 +396,14 @@ mod tests {
         assert_eq!(
             footer_line(Some(&alive), 0, 80),
             " q quit · tab procs · space presets · p unpin · r restart · d logs · z freeze ",
+        );
+        // DEGRADED keeps the restart leg: the verb works exactly as
+        // it does from Alive (the whitelist law).
+        let degraded = summary("api", State::Degraded);
+        assert_eq!(
+            footer_line(Some(&degraded), 0, 80),
+            " q quit · tab procs · space presets · p pin · r restart · d logs · z freeze ",
+            "the restart hint survives the degradation"
         );
     }
 

@@ -65,7 +65,7 @@ util · entity → error → config + schema + wire → supervisor → server �
 One `ProcessMetadata` per configured process. It holds:
 
 - `state`: a `watch` channel of `State` — `Idle`, `Summoning`, `Rising`,
-  `Alive`, `Crashed(reason)`, `Banished`, `Dying`. Born `Idle`,
+  `Alive`, `Degraded`, `Crashed(reason)`, `Banished`, `Dying`. Born `Idle`,
   metadata-only; the graph slot exists whether or not the process has ever
   spawned.
 - `selection`: a `watch` channel of `Option<PresetName>` — which preset's
@@ -101,6 +101,17 @@ later), `Dying` as the transient kill-in-flight. Crash reasons: `exited
 not found, PTY open failure), `restart-failed`, `dependency-died` (direct
 dependencies only — transitive dependents stay `Alive`).
 
+The DEGRADED loop hangs off `Alive`: a continuous check (`frequency` on a
+probe method) whose probe fails moves `Alive → Degraded` — running but
+unwell, yellow in the palette, the health fact `failed` in the same
+stroke — and the next passing probe moves `Degraded → Alive`
+(self-recovery). Degraded is NOT death: same pid, no banner, no herald,
+every action whitelisted exactly as `Alive`'s, and the death paths
+(`Dying`/`Crashed`) land from it exactly as from `Alive` — the poller
+retires at the `Dying` move, so a recovery never resurrects a dying
+attempt. No hysteresis: one failed probe degrades, one passing probe
+recovers.
+
 ## Pins, dependencies, and the forest
 
 Pinning is the raise verb: selecting a preset for a process and starting its
@@ -112,12 +123,18 @@ output feed), `timeout` (survival to the deadline), `http` (a status
 answering), `port` (a TCP connect landing), `uds` (a Unix-stream connect
 landing — the connect, never a stat: the exists-but-deaf trap). A
 never-passing check is the daemon's verdict: the attempt ends
-`healthcheck-failed`. Unpinning releases — the
+`healthcheck-failed`. A probe method with a `frequency` never stops
+asking: the first pass opens the gates AND starts the watch — a failing
+probe degrades (`Degraded`, health `failed`, the pid stays put), a
+passing one self-recovers, and a degraded dep simply is not healthy, so
+a pending gate over it keeps waiting and opens when it recovers.
+Unpinning releases — the
 process dies only when nothing else holds it (a dependency role held by
 another pinned process keeps it alive). When a pin ends and its auto-raised
 dependencies are no longer wanted, the prune cascade reaps them (each
 announced as `Pruned`). Restart is in-place: kill, then a fresh attempt with
-a new attempt number; from `Crashed` it revives. The batch rite revives
+a new attempt number; from `Crashed` it revives — and from `Degraded` it
+bounces exactly as from `Alive`. The batch rite revives
 every crashed corpse in one daemon pass, each rite its own walk.
 
 ## The screen truth

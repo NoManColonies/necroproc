@@ -258,11 +258,17 @@ async fn processes(State(grimoire): State<Shared>) -> Json<ProcessesSnapshot> {
             };
             let depends_on = relevant.depends_on.clone();
             let cwd = relevant.cwd.clone();
-            // Live-attempt facts, gated on `Alive` (a
-            // crashed attempt's stale pid/uptime are not reported).
-            let handle = grimoire
-                .handle(name)
-                .filter(|_| *meta.state.borrow() == EntityState::Alive);
+            // Live-attempt facts, gated on the living states (a
+            // crashed attempt's stale pid/uptime are not reported;
+            // a DEGRADED attempt is still a live attempt — its pid
+            // and its uptime keep flowing, the degradation rides
+            // the state, not a missing child).
+            let handle = grimoire.handle(name).filter(|_| {
+                matches!(
+                    *meta.state.borrow(),
+                    EntityState::Alive | EntityState::Degraded
+                )
+            });
             let pid = handle
                 .as_ref()
                 .map(|handle| handle.pid.load(std::sync::atomic::Ordering::Acquire))

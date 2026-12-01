@@ -95,6 +95,10 @@ processes:
           - "8079"
           - "--http-healthcheck-latency"
           - "1000"
+          - "--http-healthcheck-blackout-every"
+          - "5000"
+          - "--http-healthcheck-blackout-for"
+          - "2000"
         env_file: ./apps/api/dev.env    # preset-level file
         env: { PORT: "8079" }           # preset-level hardcoded — wins over all below
         depends_on: [postgres, redis]
@@ -102,7 +106,8 @@ processes:
         check:
           http:
             url: 'http://localhost:8079/healthz'
-            timeout: "5s"
+            timeout: "1500ms"
+            frequency: "2s"
       - name: staging
         cmd: ./target/debug/poltergeist
         cwd: ..

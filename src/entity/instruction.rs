@@ -59,7 +59,7 @@ impl fmt::Display for PresetName {
     }
 }
 
-/// Lifecycle states: `Idle, Summoning, Rising, Alive,
+/// Lifecycle states: `Idle, Summoning, Rising, Alive, Degraded,
 /// Crashed(reason), Banished, Dying`. (`Perished` dropped; `Restless` deferred
 /// with auto-restart.) The state
 /// `watch` that stores it arrives with the runtime structures.
@@ -77,6 +77,12 @@ pub enum State {
     Rising,
     /// Running.
     Alive,
+    /// Running but unwell — a continuous check's probe just failed.
+    /// Not a death: the child keeps running (same pid, the pump keeps
+    /// feeding, `attempts` unchanged), no banner speaks, no herald
+    /// fires. Self-recovery: the next passing probe returns it to
+    /// `Alive`. Behaves EXACTLY like `Alive` for every action.
+    Degraded,
     /// Unexpected death — needs user action.
     Crashed(CrashReason),
     /// Intentional death (unpin / stop / prune); pin may re-summon later.
@@ -137,16 +143,27 @@ pub const DEFAULT_CHECK_TIMEOUT: Duration = Duration::from_secs(10);
 /// is the config author's surface AND the daemon's instruction — one
 /// definition, rendered into the YAML schema from here.
 ///
-/// Evaluation semantics: attempt-scoped and LATCHED — evaluation
-/// begins when the attempt starts executing (`Rising`); the pass IS
-/// the `rising → alive` transition (the check GATES it — alive means
-/// READY, not merely executing), and once passed it stays passed for
-/// that attempt's life; a new attempt re-evaluates from scratch.
-/// Every method carries its own `timeout` — the verdict window: an
-/// attempt whose check has not passed within it draws the daemon's
-/// verdict `healthcheck-failed`, and the daemon ends the attempt
-/// itself (`crashed #N (healthcheck-failed)`) rather than leave an
-/// unready process holding the world's gates shut.
+/// Evaluation semantics: attempt-scoped. Evaluation begins when the
+/// attempt starts executing (`Rising`); the pass IS the `rising →
+/// alive` transition (the check GATES it — alive means READY, not
+/// merely executing); a new attempt re-evaluates from scratch.
+/// LATCHED by default — once passed, the verdict stands for that
+/// attempt's life. The PROBE methods (`http`, and in later phases
+/// `port`/`uds`) may declare a `frequency`, which extends the latch
+/// into a continuous watch: the first success opens the gates (the
+/// latch is the ENTRY) and the probe keeps re-running at that
+/// cadence for the attempt's life, degrading the attempt on a
+/// failed probe (`degraded`, health `failed`) and self-recovering
+/// on the next pass. `log` stays edge-triggered forever (a line
+/// said once stays said) and `timeout` is a one-shot deadline —
+/// neither accepts `frequency`. Every method carries its own
+/// `timeout` — the verdict window: an attempt whose check has not
+/// passed within it draws the daemon's verdict
+/// `healthcheck-failed`, and the daemon ends the attempt itself
+/// (`crashed #N (healthcheck-failed)`) rather than leave an unready
+/// process holding the world's gates shut. (On a probe with a
+/// `frequency`, the window governs the LATCH; past it, the same
+/// value bounds each probe — the dual role.)
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum Check {
@@ -180,7 +197,7 @@ pub enum Check {
     /// never opens on a corpse). The payload is the window itself —
     /// `timeout: "3s"` (bare `3` = seconds) — on every surface.
     #[serde(serialize_with = "crate::entity::duration::serialize")]
-    #[schemars(schema_with = "crate::entity::duration::schema_timeout_variant")]
+    #[schemars(schema_with = "crate::entity::duration::schema")]
     Timeout(Duration),
     /// A TCP connect probe: the daemon attempts the connection and
     /// the check passes when someone is listening — a bare connect
@@ -219,6 +236,17 @@ pub enum Check {
     /// wrong status (or nothing) keeps the check pending until the
     /// daemon declares it (`healthcheck-failed`). Localhost is the
     /// intended surface; v1 probes plain HTTP only.
+    ///
+    /// CONTINUOUS MODE: `frequency` present means the check never
+    /// latches and falls silent — the first success opens the gates
+    /// (the latch is the ENTRY) and the probe keeps re-running at
+    /// that cadence for the attempt's whole life. A failed probe
+    /// then DEGRADES the attempt (`Alive → degraded`, health
+    /// `failed`); a passing probe self-recovers it (`degraded →
+    /// alive`); death paths always win through the existing
+    /// watcher. Absent `frequency` = the latch-once behavior,
+    /// unchanged. Zero is refused (a zero cadence is a hot loop,
+    /// not a schedule).
     Http {
         /// The URL the daemon GETs (e.g. a booting service's
         /// `http://127.0.0.1:8080/healthz`).
@@ -226,10 +254,13 @@ pub enum Check {
         /// The status the response must carry. Unset: 200.
         #[serde(skip_serializing_if = "Option::is_none")]
         status: Option<u16>,
-        /// The verdict window — bare seconds (`10`) or humanized
-        /// (`"10s"`, `"500ms"`) — the attempt may stay pending before
-        /// the daemon declares the check failed and ends the attempt
-        /// (`healthcheck-failed`). Unset: 10s.
+        /// Dual role. During the LATCH: the verdict window — bare
+        /// seconds (`10`) or humanized (`"10s"`, `"500ms"`) — the
+        /// attempt may stay pending before the daemon declares the
+        /// check failed and ends the attempt (`healthcheck-failed`).
+        /// In CONTINUOUS mode (`frequency` present): the per-probe
+        /// deadline — how long ONE probe may take before it counts
+        /// as a failed probe (which degrades). Unset: 10s.
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
@@ -237,6 +268,18 @@ pub enum Check {
         )]
         #[schemars(schema_with = "crate::entity::duration::schema_opt")]
         timeout: Option<Duration>,
+        /// The continuous cadence — bare seconds (`1`) or humanized
+        /// (`"250ms"`, `"1s"`) — the probe re-asks at, for the
+        /// attempt's whole life. PRESENCE is the continuous switch;
+        /// unset = latch-once. Zero is refused at load. Unset
+        /// default: none (not continuous).
+        #[serde(
+            default,
+            skip_serializing_if = "Option::is_none",
+            serialize_with = "crate::entity::duration::serialize_opt"
+        )]
+        #[schemars(schema_with = "crate::entity::duration::schema_opt")]
+        frequency: Option<Duration>,
     },
     /// A Unix-socket connect probe: the daemon attempts the
     /// connection (SOCK_STREAM) and the check passes when the path
@@ -293,6 +336,7 @@ impl<'de> Deserialize<'de> for Check {
             url: String,
             status: Option<u16>,
             timeout: Option<RawDuration>,
+            frequency: Option<RawDuration>,
         }
 
         #[derive(Deserialize)]
@@ -344,13 +388,24 @@ impl<'de> Deserialize<'de> for Check {
                         }
                         // The http probe: the method's payload is its
                         // own struct — the URL is required, the
-                        // expected status and the window optional.
+                        // expected status, the window, and the
+                        // continuous cadence optional. A zero cadence
+                        // is refused HERE, at load: config that means
+                        // nothing fails fast (a zero frequency is a
+                        // hot loop hammering the endpoint, not a
+                        // schedule).
                         "http" => {
                             let probe = map.next_value::<HttpProbe>()?;
+                            if probe.frequency.as_ref().is_some_and(|raw| raw.0.is_zero()) {
+                                return Err(serde::de::Error::custom(
+                                    "a check's `frequency` must be greater than zero",
+                                ));
+                            }
                             Check::Http {
                                 url: probe.url,
                                 status: probe.status,
                                 timeout: probe.timeout.map(|raw| raw.0),
+                                frequency: probe.frequency.map(|raw| raw.0),
                             }
                         }
                         // The port probe: the method's payload is its
@@ -451,9 +506,15 @@ pub enum Health {
     /// feeds stay shut until then.
     Pending,
     /// The check passed: the attempt is ready, and stays ready.
+    /// (In CONTINUOUS mode "stays" means until a probe fails — see
+    /// `Failed`.)
     Healthy,
-    /// A continuous check's verdict (Phase 7) — reserved here so the
-    /// fact's vocabulary is whole from birth.
+    /// A continuous check's failing verdict: the live attempt's
+    /// probe failed, the state rode to `degraded` in the same
+    /// stroke (the twin-fact law — one writer, two facts), and the
+    /// next passing probe returns both to `Healthy`/`alive`. The
+    /// spawn gate reads the fact: a degraded dep is not healthy, so
+    /// a pending gate keeps waiting.
     Failed,
 }
 
@@ -536,6 +597,17 @@ mod tests {
             State::Crashed(CrashReason::Exited(Some(3))),
             State::Crashed(CrashReason::Exited(Some(3)))
         );
+        // THE NEW WORD: degraded rides the wire as the bare snake_case
+        // string beside `alive` — zero protocol shape change, the
+        // state watch → SSE → surfaces fan-out carries it untouched.
+        assert_eq!(
+            serde_json::to_value(State::Degraded).expect("serializes"),
+            serde_json::json!("degraded"),
+            "the wire word is the state's word"
+        );
+        let back: State =
+            serde_json::from_value(serde_json::json!("degraded")).expect("round-trips");
+        assert_eq!(back, State::Degraded);
         assert_ne!(
             State::Crashed(CrashReason::Exited(Some(3))),
             State::Crashed(CrashReason::Exited(None))
@@ -668,6 +740,7 @@ mod tests {
                 url: "http://127.0.0.1:8080/healthz".to_string(),
                 status: None,
                 timeout: None,
+                frequency: None,
             }
         );
         let json = serde_json::to_value(&check).expect("the check serializes");
@@ -729,6 +802,78 @@ mod tests {
         assert!(
             serde_json::from_str::<Check>(r#"{"http": "http://127.0.0.1:1/x"}"#).is_err(),
             "the payload is the probe's struct, not a bare string"
+        );
+    }
+
+    #[test]
+    fn the_frequency_speaks_both_duration_forms_and_refuses_zero() {
+        // THE CONTINUOUS SWITCH: presence is the law — a frequency
+        // means the probe never stops asking. Both duration forms
+        // parse to the same value (bare 1 = seconds = "1s").
+        let bare: Check = serde_json::from_str(
+            r#"{"http": {"url": "http://127.0.0.1:8080/healthz", "frequency": 1}}"#,
+        )
+        .expect("the bare form parses");
+        let humanized: Check = serde_json::from_str(
+            r#"{"http": {"url": "http://127.0.0.1:8080/healthz", "frequency": "1s"}}"#,
+        )
+        .expect("the humanized form parses");
+        assert_eq!(bare, humanized, "bare 1 and \"1s\" are one value");
+        assert_eq!(
+            bare,
+            Check::Http {
+                url: "http://127.0.0.1:8080/healthz".to_string(),
+                status: None,
+                timeout: None,
+                frequency: Some(Duration::from_secs(1)),
+            }
+        );
+        // The sub-second cadence — the flap-sampler's shape — and
+        // the humanized emission (skipped when absent, spelled when
+        // present).
+        let subsecond: Check = serde_json::from_str(
+            r#"{"http": {"url": "http://127.0.0.1:1/x", "frequency": "250ms"}}"#,
+        )
+        .expect("the sub-second cadence parses");
+        assert_eq!(
+            serde_json::to_value(&subsecond).expect("serializes"),
+            serde_json::json!({
+                "http": {
+                    "url": "http://127.0.0.1:1/x",
+                    "frequency": "250ms",
+                }
+            }),
+            "the emission is the humanized form"
+        );
+        // ZERO REFUSES — the ruling: a zero cadence is a hot loop
+        // hammering the endpoint, not a schedule; config that means
+        // nothing fails fast at load. Both forms refuse.
+        let zero_bare = serde_json::from_str::<Check>(
+            r#"{"http": {"url": "http://127.0.0.1:1/x", "frequency": 0}}"#,
+        )
+        .expect_err("bare zero refuses")
+        .to_string();
+        assert!(
+            zero_bare.contains("greater than zero"),
+            "the refusal names the law: {zero_bare}"
+        );
+        assert!(
+            serde_json::from_str::<Check>(
+                r#"{"http": {"url": "http://127.0.0.1:1/x", "frequency": "0ms"}}"#
+            )
+            .is_err(),
+            "humanized zero refuses too"
+        );
+        // THE EDGE-TRIGGERED REFUSAL: `log` is a line said once — a
+        // frequency on it means nothing, and the payload struct's
+        // deny_unknown_fields refuses structurally (no validation
+        // machinery to maintain).
+        let log_refusal =
+            serde_json::from_str::<Check>(r#"{"log": {"pattern": "ready", "frequency": "1s"}}"#)
+                .expect_err("a frequency on log refuses");
+        assert!(
+            log_refusal.to_string().contains("frequency"),
+            "the refusal names the unknown field: {log_refusal}"
         );
     }
 

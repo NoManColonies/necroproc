@@ -122,18 +122,20 @@ pub fn render(snapshot: &ProcessesSnapshot, glyphs: &Glyphs, styles: &Styles) ->
     out
 }
 
-/// The health digest: the four classes tallied over `State`, the
-/// non-zero ones joined in class order — `2 healthy · 1 down`. Counts
-/// only; the trees below name WHICH process is in each class. The count
-/// stays plain; the class word takes its class's style.
+/// The health digest: the five classes tallied over `State`, the
+/// non-zero ones joined in class order — `2 healthy · 1 degraded`.
+/// Counts only; the trees below name WHICH process is in each class.
+/// The count stays plain; the class word takes its class's style.
 fn health_digest(out: &mut String, processes: &[ProcessSummary], styles: &Styles) {
     let mut healthy = 0usize;
+    let mut degraded = 0usize;
     let mut down = 0usize;
     let mut not_running = 0usize;
     let mut in_transit = 0usize;
     for process in processes {
         match process.state {
             State::Alive => healthy += 1,
+            State::Degraded => degraded += 1,
             State::Crashed(_) => down += 1,
             State::Idle | State::Banished => not_running += 1,
             State::Summoning | State::Rising | State::Dying => in_transit += 1,
@@ -142,6 +144,7 @@ fn health_digest(out: &mut String, processes: &[ProcessSummary], styles: &Styles
     let mut first = true;
     for (count, class, style) in [
         (healthy, "healthy", styles.alive),
+        (degraded, "degraded", styles.degraded),
         (down, "down", styles.down),
         (not_running, "not running", styles.idle),
         (in_transit, "in transit", styles.transit),
@@ -289,6 +292,7 @@ pub(crate) fn state_text(state: State) -> String {
         State::Summoning => String::from("summoning"),
         State::Rising => String::from("rising"),
         State::Alive => String::from("alive"),
+        State::Degraded => String::from("degraded"),
         State::Crashed(reason) => format!("crashed — {}", reason.as_text()),
         State::Banished => String::from("stopped"),
         State::Dying => String::from("stopping"),
@@ -650,6 +654,7 @@ mod tests {
     #[test]
     fn the_digest_counts_every_health_class() {
         let up = summary("up", State::Alive);
+        let unwell = summary("unwell", State::Degraded);
         let ghost = summary(
             "ghost",
             State::Crashed(crate::entity::CrashReason::Exited(Some(7))),
@@ -658,15 +663,16 @@ mod tests {
         let pending = summary("pending", State::Summoning);
 
         let tree = render(
-            &snapshot(vec![up, ghost, resting, pending]),
+            &snapshot(vec![up, unwell, ghost, resting, pending]),
             &Glyphs::NERD,
             &Styles::PLAIN,
         );
         assert_eq!(
             tree,
-            "4 processes — 1 healthy · 1 down · 1 not running · 1 in transit\n\
+            "5 processes — 1 healthy · 1 degraded · 1 down · 1 not running · 1 in transit\n\
              \n\
              \u{f21e}  up · alive · unpinned · pin would use preset \"default\"\n\
+             \u{f7a9}  unwell · degraded · unpinned · pin would use preset \"default\"\n\
              \u{ef0e}  ghost · crashed — exited (code 7) · unpinned · pin would use preset \"default\"\n\
              \u{f04b2}  resting · stopped · unpinned · pin would use preset \"default\"\n\
              \u{f0d0} pending · summoning · unpinned · pin would use preset \"default\"\n"

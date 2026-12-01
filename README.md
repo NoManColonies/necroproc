@@ -174,6 +174,35 @@ waiting dependents' gates refuse on the corpse (no burning their own
 gate window on theater). The corpse is revivable like any other. Absent
 `check`, `alive` is ready — byte-for-byte the old behavior.
 
+### Continuous checks — `degraded`
+
+Give a probe method a `frequency` and it never stops asking:
+
+```yaml
+  - name: api
+    cmd: ./api
+    check:
+      http:
+        url: "http://127.0.0.1:8080/healthz"
+        frequency: "300ms"
+```
+
+The first pass still opens the gates (the latch is the entry) — and the
+probe keeps re-asking at that cadence for the attempt's whole life. A
+failed probe DEGRADES the process: the state rides `alive → degraded`
+(yellow — running but unwell) with `health: failed` in the same stroke,
+while the pid stays put: not a death, no banner, every action (kill,
+restart, unpin, preset swap) still legal exactly as when alive. The
+next passing probe self-recovers it — `degraded → alive`, `healthy`
+again, no operator action. One failed probe degrades and one passing
+probe recovers — no hysteresis. In the watch, the `timeout` doubles as
+the per-probe bound: an ask that exceeds it is a failed probe (which
+degrades); during the latch it stays the verdict window. Zero
+`frequency` is refused — a zero cadence is a hot loop, not a schedule;
+`log` and `timeout` stay edge-triggered forever and refuse
+`frequency`. A degraded dep is not healthy, so a pending gate over it
+keeps waiting — and opens on its self-recovery.
+
 See `examples/necroproc.yaml` for a working forest, and `examples/*.env` for
 env-file shapes.
 
@@ -189,7 +218,7 @@ only advertises verbs that can currently work.
 | `Tab` | process dropdown (toggles; live — rows repaint while it's up) |
 | `space` | preset picker modal (toggles) |
 | `p` | pin / unpin — names the toggle's current action |
-| `r` | in-place restart: bounce when alive, revive when crashed |
+| `r` | in-place restart: bounce when alive or degraded, revive when crashed |
 | `R` | batch rite: revive every crashed corpse (global; only advertised when corpses exist) |
 | `d` | logging modal — the daemon's tracing diary |
 | `↑/↓` in the diary | scroll a row at a time; `PgUp`/`PgDn` a glassful; `G`/`End` release back to the live tail |

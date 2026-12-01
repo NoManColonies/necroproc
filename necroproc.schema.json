@@ -38,7 +38,7 @@
   "additionalProperties": false,
   "$defs": {
     "Check": {
-      "description": "A preset's readiness check — the gate predicate beyond `Alive`:\nwhat makes an UP process READY (the banner printed, the port\nbound, the migration done). One method per variant; the daemon\nexecutes the probe (it is the localhost control plane). The union\nis the config author's surface AND the daemon's instruction — one\ndefinition, rendered into the YAML schema from here.\n\nEvaluation semantics: attempt-scoped and LATCHED — evaluation\nbegins when the attempt starts executing (`Rising`); the pass IS\nthe `rising → alive` transition (the check GATES it — alive means\nREADY, not merely executing), and once passed it stays passed for\nthat attempt's life; a new attempt re-evaluates from scratch.\nEvery method carries its own `timeout` — the verdict window: an\nattempt whose check has not passed within it draws the daemon's\nverdict `healthcheck-failed`, and the daemon ends the attempt\nitself (`crashed #N (healthcheck-failed)`) rather than leave an\nunready process holding the world's gates shut.",
+      "description": "A preset's readiness check — the gate predicate beyond `Alive`:\nwhat makes an UP process READY (the banner printed, the port\nbound, the migration done). One method per variant; the daemon\nexecutes the probe (it is the localhost control plane). The union\nis the config author's surface AND the daemon's instruction — one\ndefinition, rendered into the YAML schema from here.\n\nEvaluation semantics: attempt-scoped. Evaluation begins when the\nattempt starts executing (`Rising`); the pass IS the `rising →\nalive` transition (the check GATES it — alive means READY, not\nmerely executing); a new attempt re-evaluates from scratch.\nLATCHED by default — once passed, the verdict stands for that\nattempt's life. The PROBE methods (`http`, and in later phases\n`port`/`uds`) may declare a `frequency`, which extends the latch\ninto a continuous watch: the first success opens the gates (the\nlatch is the ENTRY) and the probe keeps re-running at that\ncadence for the attempt's life, degrading the attempt on a\nfailed probe (`degraded`, health `failed`) and self-recovering\non the next pass. `log` stays edge-triggered forever (a line\nsaid once stays said) and `timeout` is a one-shot deadline —\nneither accepts `frequency`. Every method carries its own\n`timeout` — the verdict window: an attempt whose check has not\npassed within it draws the daemon's verdict\n`healthcheck-failed`, and the daemon ends the attempt itself\n(`crashed #N (healthcheck-failed)`) rather than leave an unready\nprocess holding the world's gates shut. (On a probe with a\n`frequency`, the window governs the LATCH; past it, the same\nvalue bounds each probe — the dual role.)",
       "oneOf": [
         {
           "description": "The attempt's output feed grows a line containing this text —\nevaluated against the PTY-merged feed the pump already fans\nout, no new taps. A literal substring (v1); a pattern dialect\nis a later amendment.",
@@ -84,24 +84,15 @@
           "type": "object",
           "properties": {
             "timeout": {
-              "type": "object",
-              "properties": {
-                "timeout": {
-                  "anyOf": [
-                    {
-                      "type": "integer",
-                      "minimum": 0
-                    },
-                    {
-                      "type": "string",
-                      "pattern": "^[0-9]+(ms|s|m|h)$"
-                    }
-                  ]
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                {
+                  "type": "string",
+                  "pattern": "^[0-9]+(ms|s|m|h)$"
                 }
-              },
-              "additionalProperties": false,
-              "required": [
-                "timeout"
               ]
             }
           },
@@ -158,12 +149,28 @@
           ]
         },
         {
-          "description": "A daemon-side HTTP probe: the daemon GETs the URL and the\ncheck passes when the response carries the expected status.\nThe daemon executes the probe (it is the localhost control\nplane — the child's exposed surface is local by\nconstruction), polling at the shared probe interval while\nthe verdict window is open: an endpoint that answers the\nwrong status (or nothing) keeps the check pending until the\ndaemon declares it (`healthcheck-failed`). Localhost is the\nintended surface; v1 probes plain HTTP only.",
+          "description": "A daemon-side HTTP probe: the daemon GETs the URL and the\ncheck passes when the response carries the expected status.\nThe daemon executes the probe (it is the localhost control\nplane — the child's exposed surface is local by\nconstruction), polling at the shared probe interval while\nthe verdict window is open: an endpoint that answers the\nwrong status (or nothing) keeps the check pending until the\ndaemon declares it (`healthcheck-failed`). Localhost is the\nintended surface; v1 probes plain HTTP only.\n\nCONTINUOUS MODE: `frequency` present means the check never\nlatches and falls silent — the first success opens the gates\n(the latch is the ENTRY) and the probe keeps re-running at\nthat cadence for the attempt's whole life. A failed probe\nthen DEGRADES the attempt (`Alive → degraded`, health\n`failed`); a passing probe self-recovers it (`degraded →\nalive`); death paths always win through the existing\nwatcher. Absent `frequency` = the latch-once behavior,\nunchanged. Zero is refused (a zero cadence is a hot loop,\nnot a schedule).",
           "type": "object",
           "properties": {
             "http": {
               "type": "object",
               "properties": {
+                "frequency": {
+                  "description": "The continuous cadence — bare seconds (`1`) or humanized\n(`\"250ms\"`, `\"1s\"`) — the probe re-asks at, for the\nattempt's whole life. PRESENCE is the continuous switch;\nunset = latch-once. Zero is refused at load. Unset\ndefault: none (not continuous).",
+                  "anyOf": [
+                    {
+                      "type": "null"
+                    },
+                    {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    {
+                      "type": "string",
+                      "pattern": "^[0-9]+(ms|s|m|h)$"
+                    }
+                  ]
+                },
                 "status": {
                   "description": "The status the response must carry. Unset: 200.",
                   "type": [
@@ -175,7 +182,7 @@
                   "minimum": 0
                 },
                 "timeout": {
-                  "description": "The verdict window — bare seconds (`10`) or humanized\n(`\"10s\"`, `\"500ms\"`) — the attempt may stay pending before\nthe daemon declares the check failed and ends the attempt\n(`healthcheck-failed`). Unset: 10s.",
+                  "description": "Dual role. During the LATCH: the verdict window — bare\nseconds (`10`) or humanized (`\"10s\"`, `\"500ms\"`) — the\nattempt may stay pending before the daemon declares the\ncheck failed and ends the attempt (`healthcheck-failed`).\nIn CONTINUOUS mode (`frequency` present): the per-probe\ndeadline — how long ONE probe may take before it counts\nas a failed probe (which degrades). Unset: 10s.",
                   "anyOf": [
                     {
                       "type": "null"

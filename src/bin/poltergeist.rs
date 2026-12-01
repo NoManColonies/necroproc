@@ -20,9 +20,14 @@
 //! flip file gives ONE transition; blackout gives PERIODIC flapping).
 //! Each service takes an `--*-blackout-every` / `--*-blackout-for` MS
 //! pair (both flags required together, and each pair requires its
-//! base service flag). THE WINDOW LAW: the service is blacked out iff
-//! `elapsed_ms % every < for` — `for >= every` is a permanent
-//! blackout, `for = 0` never blackouts. The three speak their own
+//! base service flag). THE WINDOW LAW: the service's phase clock
+//! starts ONE CYCLE IN — it is BORN SERVING, its first window opens
+//! at `every` (never at boot, so a continuous check's first probe
+//! meets a healthy endpoint and latches) — and the service is
+//! blacked out iff the post-grace phase sits in the window:
+//! `(elapsed - every) % every < for`. `for >= every` is a permanent
+//! blackout (from the first window onward), `for = 0` never
+//! blackouts. The three speak their own
 //! dialects of down: the HTTP endpoint still ACCEPTS but answers
 //! `503` on every path during the window (stateless — the phase is
 //! computed per request against the service's start); the TCP and
@@ -30,7 +35,11 @@
 //! flap a connect probe can see — and rebind at the window's end
 //! (the UDS socket file STAYS through the window: the mid-flap
 //! exists-but-deaf trap; the rebind clears the stale path before it
-//! binds).
+//! binds). The http responder also carries the STALL pair
+//! (`--http-healthcheck-slow-flip` + `--http-healthcheck-slow-ms`):
+//! while the file exists each request thinks that long before
+//! answering — a responder that latched fast and TURNED slow
+//! mid-life, the continuous watch's per-probe timeout's double.
 //!
 //! Default behavior with no flags: hold forever, silent — except signal receipts, which are
 //! **always reported before reacting**.
@@ -129,11 +138,36 @@ struct Args {
     /// endpoint is ready (the readiness transition, testable)
     #[arg(long, value_name = "FILE", requires = "http_healthcheck_port")]
     http_healthcheck_flip: Option<std::path::PathBuf>,
+    /// While this file exists, each HTTP health request sleeps
+    /// `--http-healthcheck-slow-ms` before answering (a DELIBERATELY
+    /// STALLED responder that turns slow mid-life — the continuous
+    /// watch's per-probe timeout bites while the same endpoint
+    /// latched fast at boot); absent, the requests ride
+    /// `--http-healthcheck-latency`. The file re-stats per
+    /// connection, like the readiness flip
+    #[arg(
+        long,
+        value_name = "FILE",
+        requires = "http_healthcheck_port",
+        requires = "http_healthcheck_slow_ms"
+    )]
+    http_healthcheck_slow_flip: Option<std::path::PathBuf>,
+    /// The stall's length — the pair with
+    /// `--http-healthcheck-slow-flip`
+    #[arg(
+        long,
+        value_name = "MS",
+        requires = "http_healthcheck_port",
+        requires = "http_healthcheck_slow_flip"
+    )]
+    http_healthcheck_slow_ms: Option<u64>,
     /// Every `MS`, a blackout window of
     /// `--http-healthcheck-blackout-for MS` in which the endpoint
     /// answers `503` on EVERY path — still accepting (the phase is
-    /// computed per request against the service's start): the http
-    /// flap-maker for the continuous checks
+    /// computed per request against the service's start; the FIRST
+    /// cycle is a birth grace — the endpoint serves it, the first
+    /// window opens at `every`): the http flap-maker for the
+    /// continuous checks
     #[arg(
         long,
         value_name = "MS",
@@ -162,7 +196,9 @@ struct Args {
     /// Every `MS`, a blackout window of
     /// `--tcp-bind-blackout-for MS` in which the LISTENER GOES DOWN —
     /// connects refuse (the only flap a connect probe can see) — and
-    /// it rebinds at the window's end
+    /// it rebinds at the window's end. The FIRST cycle is a birth
+    /// grace: the listener serves it, the first window opens at
+    /// `every`
     #[arg(
         long,
         value_name = "MS",
@@ -193,7 +229,9 @@ struct Args {
     /// `--uds-bind-blackout-for MS` in which the LISTENER GOES DOWN —
     /// connects refuse; the socket file STAYS through the window (the
     /// mid-flap exists-but-deaf trap) and the rebind at the window's
-    /// end clears the stale path before it binds
+    /// end clears the stale path before it binds. The FIRST cycle is
+    /// a birth grace: the listener serves it, the first window opens
+    /// at `every`
     #[arg(
         long,
         value_name = "MS",
@@ -289,6 +327,8 @@ fn main() {
             route,
             args.http_healthcheck_latency.unwrap_or(0),
             args.http_healthcheck_flip,
+            args.http_healthcheck_slow_flip
+                .zip(args.http_healthcheck_slow_ms),
             args.http_healthcheck_blackout_every
                 .zip(args.http_healthcheck_blackout_for),
         );
@@ -399,16 +439,23 @@ const HEALTH_READ_TIMEOUT: Duration = Duration::from_secs(2);
 /// stops reading (a test spirit, not a web server).
 const HEALTH_HEAD_CAP: usize = 8 * 1024;
 
-/// THE WINDOW LAW: the service is blacked out iff
-/// `elapsed_ms % every < for` — the elapsed phase into the current
-/// cycle sits inside the window's length. `for >= every` is a
-/// permanent blackout (every phase is below it); `for = 0` never
-/// blackouts (no phase is below zero). The phase is computed against
-/// the SERVICE's start, statelessly: each ask re-derives the answer,
-/// no timer owns the transition. Pure in (elapsed, every, for) so
-/// the law is testable; the services just feed it.
+/// THE WINDOW LAW: the service is blacked out iff its PHASE sits
+/// inside the window — `phase % every < for` — where the phase is
+/// the elapsed time MINUS one full cycle. THE BIRTH GRACE: the
+/// clock starts one cycle in, so the spirit is BORN SERVING and its
+/// first window opens at `every`, not at boot — a continuous
+/// check's first probe (which fires immediately) meets a healthy
+/// endpoint and latches, instead of eating a window that started
+/// before it existed. `for >= every` is a permanent blackout (from
+/// the first window onward); `for = 0` never blackouts (no phase
+/// is below zero). The phase is computed against the SERVICE's
+/// start, statelessly: each ask re-derives the answer, no timer
+/// owns the transition. Pure in (elapsed, every, for) so the law is
+/// testable; the services just feed it.
 fn blacked_out(elapsed_ms: u64, every_ms: u64, for_ms: u64) -> bool {
-    elapsed_ms % every_ms < for_ms
+    elapsed_ms
+        .checked_sub(every_ms)
+        .is_some_and(|phase| phase % every_ms < for_ms)
 }
 
 /// The HTTP health endpoint: GET on the route answers `200 OK` when
@@ -470,6 +517,8 @@ fn serve_http_conn(
     route: &str,
     latency_ms: u64,
     flip: Option<&std::path::Path>,
+    slow_flip: Option<&std::path::Path>,
+    slow_ms: u64,
     blacked_out: bool,
 ) {
     let _ = stream.set_read_timeout(Some(HEALTH_READ_TIMEOUT));
@@ -492,7 +541,16 @@ fn serve_http_conn(
         .nth(1)
         .map(|bytes| String::from_utf8_lossy(bytes).into_owned());
     if let Some(target) = target {
-        thread::sleep(Duration::from_millis(latency_ms));
+        // The answer's delay: the stall flip re-stats per connection
+        // — while its file exists the response THINKS `slow_ms`
+        // (a deliberately stalled responder that turned slow
+        // mid-life), otherwise it rides the base latency.
+        let delay = if slow_flip.is_some_and(std::path::Path::exists) {
+            slow_ms
+        } else {
+            latency_ms
+        };
+        thread::sleep(Duration::from_millis(delay));
         // The flip re-stats per connection: the readiness the probe
         // sees is the readiness AT the ask, not at the spirit's boot.
         let healthy = flip.is_none_or(std::path::Path::exists);
@@ -517,6 +575,7 @@ fn serve_http_health(
     route: String,
     latency_ms: u64,
     flip: Option<std::path::PathBuf>,
+    slow: Option<(std::path::PathBuf, u64)>,
     blackout: Option<(u64, u64)>,
 ) {
     thread::spawn(move || {
@@ -529,8 +588,21 @@ fn serve_http_health(
             });
             let route = route.clone();
             let flip = flip.clone();
+            let slow = slow.clone();
             thread::spawn(move || {
-                serve_http_conn(stream, &route, latency_ms, flip.as_deref(), blacked_out);
+                let (slow_flip, slow_ms) = match &slow {
+                    Some((path, ms)) => (Some(path.as_path()), *ms),
+                    None => (None, 0),
+                };
+                serve_http_conn(
+                    stream,
+                    &route,
+                    latency_ms,
+                    flip.as_deref(),
+                    slow_flip,
+                    slow_ms,
+                    blacked_out,
+                );
             });
         }
     });
@@ -752,40 +824,55 @@ mod tests {
 
     #[test]
     fn the_window_law_blacks_out_only_its_phase() {
-        // elapsed % every < for: the window is [0, for) of each
-        // cycle — the boundary itself is OUT (for = 300, phase 300
-        // is alive).
+        // The phase clock starts ONE CYCLE IN: the first `every` ms
+        // are the birth grace (the spirit is born serving — a
+        // continuous check's first probe latches), and the windows
+        // are [every·k, every·k + for) for k >= 1 — the boundary
+        // itself is OUT (for = 300: elapsed 1300 is alive).
         let (every, for_ms) = (1000, 300);
-        for inside in [0, 1, 299] {
+        for born_serving in [0, 1, 299, 500, 999] {
             assert!(
-                blacked_out(inside, every, for_ms),
-                "phase {inside} is in the window"
+                !blacked_out(born_serving, every, for_ms),
+                "elapsed {born_serving}: the birth grace serves"
             );
         }
-        for outside in [300, 500, 999] {
+        for inside in [1000, 1001, 1299] {
+            assert!(
+                blacked_out(inside, every, for_ms),
+                "elapsed {inside}: cycle 1's window"
+            );
+        }
+        for outside in [1300, 1500, 1999] {
             assert!(
                 !blacked_out(outside, every, for_ms),
-                "phase {outside} is out of the window"
+                "elapsed {outside}: out of the window"
             );
         }
         // The next cycle re-enters: the rhythm is PERIODIC.
-        assert!(blacked_out(1000, every, for_ms), "cycle 2, phase 0");
-        assert!(blacked_out(1299, every, for_ms), "cycle 2, phase 299");
-        assert!(!blacked_out(1300, every, for_ms), "cycle 2, phase 300");
+        assert!(blacked_out(2000, every, for_ms), "cycle 2, phase 0");
+        assert!(blacked_out(2299, every, for_ms), "cycle 2, phase 299");
+        assert!(!blacked_out(2300, every, for_ms), "cycle 2, phase 300");
     }
 
     #[test]
     fn the_zero_window_never_blacks_out_and_the_full_window_never_lives() {
         // for = 0: no phase is below zero — never blacked out (the
-        // legal no-op the flag pairing allows).
-        for phase in [0, 1, 999, 1000] {
-            assert!(!blacked_out(phase, 1000, 0), "for = 0 never blackouts");
+        // legal no-op the flag pairing allows), birth grace or not.
+        for elapsed in [0, 1, 999, 1000, 1500] {
+            assert!(!blacked_out(elapsed, 1000, 0), "for = 0 never blackouts");
         }
         // for >= every: every phase is below it — the PERMANENT
-        // blackout.
-        for phase in [0, 500, 999, 1000, 2500] {
-            assert!(blacked_out(phase, 1000, 1000), "for = every is permanent");
-            assert!(blacked_out(phase, 1000, 5000), "for > every is permanent");
+        // blackout from the first window onward (the birth grace
+        // still serves the first cycle).
+        for elapsed in [0, 500, 999] {
+            assert!(
+                !blacked_out(elapsed, 1000, 1000),
+                "elapsed {elapsed}: the birth grace serves even a permanent blackout"
+            );
+        }
+        for elapsed in [1000, 1500, 2500] {
+            assert!(blacked_out(elapsed, 1000, 1000), "for = every is permanent");
+            assert!(blacked_out(elapsed, 1000, 5000), "for > every is permanent");
         }
     }
 

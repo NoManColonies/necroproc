@@ -233,15 +233,18 @@ impl Grimoire {
     }
 
     /// Whether every process sits in a terminal state — nothing
-    /// `Summoning`, `Rising`, `Alive`, or `Dying` anywhere. The
-    /// `/shutdown` endpoint's settle-verdict: pins released, kill ladders
-    /// walked to their end, children reaped. `Crashed` counts as rest
-    /// (a corpse needs no teardown; its watcher only parks).
+    /// `Summoning`, `Rising`, `Alive`, `Degraded`, or `Dying`
+    /// anywhere. The `/shutdown` endpoint's settle-verdict: pins
+    /// released, kill ladders walked to their end, children reaped.
+    /// `Crashed` counts as rest (a corpse needs no teardown; its
+    /// watcher only parks). `Degraded` rests nothing: a degraded
+    /// child is still a live child — the settle waits it out like
+    /// any other run.
     pub fn at_rest(&self) -> bool {
         self.metadata.values().all(|meta| {
             !matches!(
                 *meta.state.borrow(),
-                State::Summoning | State::Rising | State::Alive | State::Dying
+                State::Summoning | State::Rising | State::Alive | State::Degraded | State::Dying
             )
         })
     }
@@ -559,8 +562,12 @@ impl Grimoire {
                     Some(handle) => {
                         let state = *node_meta.state.borrow();
                         match state {
-                            State::Alive if is_root && active.as_ref() != Some(&resolved) => {
-                                // Preset swap on a live root.
+                            State::Alive | State::Degraded
+                                if is_root && active.as_ref() != Some(&resolved) =>
+                            {
+                                // Preset swap on a live root (a
+                                // degraded root swaps exactly like a
+                                // healthy one — the whitelist law).
                                 self.swap_root(&handle, &node_meta, name, &instruction)
                                     .await?;
                                 root_handle = Some(handle);
@@ -572,7 +579,7 @@ impl Grimoire {
                                     .await?;
                                 root_handle = Some(handle);
                             }
-                            State::Alive => {
+                            State::Alive | State::Degraded => {
                                 // Reuse — the instantiation stays. The
                                 // root's Arc is kept for the pins entry;
                                 // a reused dep's holder is its dependent.
@@ -927,17 +934,19 @@ impl Grimoire {
         }
     }
 
-    /// Mark every ALIVE direct dependent (per the ACTIVE selections'
+    /// Mark every LIVE direct dependent (per the ACTIVE selections'
     /// edges) of a just-crashed process as `Crashed(LostDependency)`.
-    /// Idempotent under replays (only Alive nodes are touched), and the
-    /// LostDependency exclusion in the relay stops the cascade from
-    /// propagating transitively.
+    /// Live means `Alive` OR `Degraded` — a degraded dependent is
+    /// still a running child, and the dependency's death is its
+    /// ending too. Idempotent under replays (only live nodes are
+    /// touched), and the LostDependency exclusion in the relay stops
+    /// the cascade from propagating transitively.
     fn herald_lost_dependency(self: &Arc<Self>, lost: &ProcessName) {
         for (dependent_name, dependent) in &self.metadata {
             if dependent_name == lost {
                 continue;
             }
-            if *dependent.state.borrow() != State::Alive {
+            if !matches!(*dependent.state.borrow(), State::Alive | State::Degraded) {
                 continue;
             }
             let depends = dependent
@@ -1023,7 +1032,10 @@ async fn apply_geometry(
         let handles = grimoire.handles.read();
         if let Some(weak) = handles.get(name)
             && let Some(handle) = weak.upgrade()
-            && *handle.state.subscribe().borrow() == State::Alive
+            && matches!(
+                *handle.state.subscribe().borrow(),
+                State::Alive | State::Degraded
+            )
         {
             let mut master = handle.master.lock();
             if let Some(master) = master.as_mut() {
@@ -1082,14 +1094,16 @@ fn claim_spawn(meta: &ProcessMetadata, name: &ProcessName) -> Result<State, Spaw
     Ok(prior)
 }
 
-/// The restart-family claim: `Alive`/`Crashed` → `Summoning` (the state
-/// machine's restart path passes back through Summoning → Rising). Same
-/// atomic-step semantics as [`claim_spawn`].
+/// The restart-family claim: `Alive`/`Degraded`/`Crashed` →
+/// `Summoning` (the state machine's restart path passes back through
+/// Summoning → Rising; a degraded process restarts exactly like a
+/// healthy one — the whitelist law). Same atomic-step semantics as
+/// [`claim_spawn`].
 fn claim_repose(meta: &ProcessMetadata, name: &ProcessName) -> Result<State, ForestError> {
     let mut prior = State::Alive;
     let mut claimed = false;
     meta.state.send_modify(|state| {
-        if matches!(state, State::Alive | State::Crashed(_)) {
+        if matches!(state, State::Alive | State::Degraded | State::Crashed(_)) {
             prior = *state;
             *state = State::Summoning;
             claimed = true;

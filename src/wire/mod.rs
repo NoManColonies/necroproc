@@ -42,9 +42,12 @@ pub struct ProcessSummary {
     /// attempt is still proving itself, `healthy` once latched for
     /// the attempt's life. The spawn gate reads the same fact.
     pub health: crate::entity::Health,
-    /// Child pid of the current attempt; `None` unless `Alive`.
+    /// Child pid of the current attempt; `None` unless the attempt
+    /// is live (`alive` or `degraded` — a degraded child is still a
+    /// running child).
     pub pid: Option<u32>,
-    /// Milliseconds since the current attempt's spawn; `None` unless `Alive`.
+    /// Milliseconds since the current attempt's spawn; `None` unless
+    /// the attempt is live (`alive` or `degraded`).
     pub uptime_ms: Option<u64>,
     /// Completed spawn attempts beyond the first.
     pub restarts: u32,
