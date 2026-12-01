@@ -55,6 +55,7 @@ methods land:
 | `timeout` | `timeout: 3` | the attempt survives `3` seconds — healthy at the deadline |
 | `http` | `http: { url: "http://127.0.0.1:8080/healthz", status: 200 }` | the daemon's GET of `url` answers `status` |
 | `port` | `port: { host: 127.0.0.1, port: 5432 }` | a TCP connect to `host:port` succeeds — someone is listening |
+| `uds` | `uds: { path: /tmp/pg.sock }` | a Unix-stream connect to `path` succeeds — the socket is served |
 
 The probes are the DAEMON's — the daemon asks the endpoint (the
 localhost control plane; plain HTTP in v1) and re-asks at the shared
@@ -63,8 +64,12 @@ first conforming answer, not the first ask. `http` reads the STATUS
 (default 200 — the wrong status, a refusal, or a hung endpoint keeps
 the check pending); `port` needs only the CONNECT (a bare connect
 proves someone is listening — the protocol above the port says
-nothing the daemon could judge); every connect/request is bounded,
-so a black-hole address is a failed probe, not a parked one.
+nothing the daemon could judge); `uds` is the same connect on a
+Unix path — and it gates on the connect, never a stat, because a
+socket file can outlive its listener (the exists-but-deaf trap:
+existence alone never opens a gate); every connect/request is
+bounded, so a black-hole address is a failed probe, not a parked
+one.
 
 A check is attempt-scoped and latched (a restart re-evaluates) — and
 the pass IS the `rising → alive` transition: a checked attempt executes

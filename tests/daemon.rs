@@ -3873,3 +3873,80 @@ fn a_port_check_gates_on_the_bind_not_the_refusal() {
     drop(daemon);
     std::fs::remove_dir_all(&dir).expect("clean the temp dir");
 }
+
+/// The uds probe, black-box: the daemon Unix-stream-connects to the
+/// path and the check gates on the CONNECT, never a stat — the
+/// exists-but-deaf trap is planted BEFORE the daemon starts (a plain
+/// file wearing the socket's name), so the path exists from the
+/// first probe (a stat-based broken probe would open the gate
+/// immediately), and poltergeist holds its bind back 1000ms
+/// (`--uds-bind-delay`, clearing the planted file AT the bind), so
+/// the gate opens only once the path accepts a connect, never a
+/// probe sooner.
+#[test]
+fn a_uds_check_gates_on_the_bind_not_the_deaf_path() {
+    let dir = std::env::temp_dir().join(format!("necroproc-e2e-uds-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let socket = dir.join("daemon.sock");
+    let sock_path = dir.join("postgres.sock");
+    // THE TRAP: a plain file at the socket's path — it exists from
+    // the start, nothing listens on it.
+    std::fs::write(&sock_path, b"not a socket").expect("plant the deaf file");
+    let poltergeist = env!("CARGO_BIN_EXE_poltergeist");
+    let config = dir.join("necroproc.yaml");
+    std::fs::write(
+        &config,
+        format!(
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: postgres\n    cmd: {poltergeist}\n    args: [--uds-bind-socket, {}, --uds-bind-delay, 1000]\n    check:\n      uds:\n        path: {}\n  - name: api\n    presets:\n      - name: production\n        cmd: {poltergeist}\n        args: [--stdout-text, server-up, --stdout-every, 200]\n        depends_on: [postgres]\n",
+            socket.display(),
+            sock_path.display(),
+            sock_path.display()
+        ),
+    )
+    .expect("write the temp config");
+
+    let mut command = spawn_daemon(&config, &[]);
+    let daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket));
+
+    // The pin runs on a thread — it blocks until the WHOLE closure is
+    // alive, and the test polls the summary meanwhile.
+    let pin_socket = socket.clone();
+    let pin_thread =
+        std::thread::spawn(move || post_json(&pin_socket, "/pin", r#"{"names":["api"]}"#));
+
+    // The pending phase: postgres executes and the path EXISTS (the
+    // planted file) — yet the check stays pending.
+    wait_for_process(&socket, "postgres", |p| {
+        p["state"] == "rising" && p["health"] == "pending"
+    });
+
+    // The HOLD: through the pre-bind window the gate keeps api out
+    // of `Alive` EVEN THOUGH the path exists the whole time —
+    // existence alone never opens a gate; the connect is the
+    // evidence.
+    let hold = Instant::now();
+    while Instant::now().duration_since(hold) < Duration::from_millis(600) {
+        let snapshot = processes(&socket);
+        let api = summary(&snapshot, "api");
+        assert!(
+            api["state"] != "alive",
+            "the gate held through the deaf-path window: {api}"
+        );
+        std::thread::sleep(Duration::from_millis(50));
+    }
+
+    // The bind lands (~1s, the planted file cleared), the next
+    // connect succeeds, the latch flips rising → alive (the connect
+    // IS readiness), the gate opens, api walks.
+    wait_for_process(&socket, "postgres", |p| {
+        p["state"] == "alive" && p["health"] == "healthy"
+    });
+    wait_for_process(&socket, "api", |p| p["state"] == "alive");
+    let (head, body) = pin_thread.join().expect("the pin thread");
+    assert!(head.starts_with("HTTP/1.1 200"), "{head}");
+    assert!(body.contains("\"name\":\"api\""), "{body}");
+
+    drop(daemon);
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}

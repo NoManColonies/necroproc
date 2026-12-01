@@ -105,7 +105,14 @@ dependencies only — transitive dependents stay `Alive`).
 
 Pinning is the raise verb: selecting a preset for a process and starting its
 whole dependency closure. The closure starts in topological order, each
-spawn gated on its dependencies being `Alive`. Unpinning releases — the
+spawn gated on its dependencies being `Alive` — and `Alive` means READY,
+not merely executing: a checked process stays `Rising` while its check is
+pending, the pass being one of five methods — `log` (a pattern in the
+output feed), `timeout` (survival to the deadline), `http` (a status
+answering), `port` (a TCP connect landing), `uds` (a Unix-stream connect
+landing — the connect, never a stat: the exists-but-deaf trap). A
+never-passing check is the daemon's verdict: the attempt ends
+`healthcheck-failed`. Unpinning releases — the
 process dies only when nothing else holds it (a dependency role held by
 another pinned process keeps it alive). When a pin ends and its auto-raised
 dependencies are no longer wanted, the prune cascade reaps them (each

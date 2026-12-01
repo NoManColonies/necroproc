@@ -168,6 +168,38 @@
           "required": [
             "http"
           ]
+        },
+        {
+          "description": "A Unix-socket connect probe: the daemon attempts the\nconnection (SOCK_STREAM) and the check passes when the path\naccepts it — a bare connect proves the socket served. The\npath's EXISTENCE alone proves nothing: a socket file can\noutlive its listener (the exists-but-deaf trap), so the\ncheck gates on the connect, never a stat. The daemon\nexecutes the probe (it is the localhost control plane),\nre-asking at the shared probe interval while the verdict\nwindow is open: an unbound path — or a deaf file wearing the\nsocket's name — keeps the check pending until the daemon\ndeclares it (`healthcheck-failed`). Each connect is bounded\nby the shared per-probe deadline — a black-hole path is a\nfailed probe, not a parked one.",
+          "type": "object",
+          "properties": {
+            "uds": {
+              "type": "object",
+              "properties": {
+                "path": {
+                  "description": "The socket path the daemon connects to.",
+                  "type": "string"
+                },
+                "timeout": {
+                  "description": "Seconds the attempt may stay pending before the daemon\ndeclares the check failed and ends the attempt\n(`healthcheck-failed`). Unset: 10.",
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "format": "uint64",
+                  "minimum": 0
+                }
+              },
+              "additionalProperties": false,
+              "required": [
+                "path"
+              ]
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "uds"
+          ]
         }
       ]
     },

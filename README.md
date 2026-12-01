@@ -122,8 +122,11 @@ banner does not open its dependents' gates). v1's methods are `log`, a
 substring the attempt's output must grow; `timeout`, the survival
 proxy — still running at the deadline is ready; `http`, the
 daemon-side probe — the daemon GETs the URL and readiness is the
-expected status answering; and `port`, the connect probe — a bare
-TCP connect succeeding means someone is listening:
+expected status answering; `port`, the connect probe — a bare
+TCP connect succeeding means someone is listening; and `uds`, the
+Unix-socket connect probe — the path must ACCEPT the connect (a
+socket file can outlive its listener, so existence alone never
+opens a gate):
 
 ```yaml
 processes:
@@ -147,6 +150,11 @@ processes:
       port:
         host: 127.0.0.1
         port: 6379
+  - name: worker
+    cmd: ./worker
+    check:
+      uds:
+        path: /tmp/worker.sock
 ```
 
 A check is attempt-scoped and latched — once it passes it stays passed

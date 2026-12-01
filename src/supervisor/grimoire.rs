@@ -1282,6 +1282,21 @@ fn raise_attempt(
                             check,
                         ));
                     }
+                    // The uds probe: the same daemon-side law — no
+                    // feed, kill channel rides; the first Unix-stream
+                    // connect that lands is the transition (the path
+                    // must ACCEPT it — existence alone never opens
+                    // the gate).
+                    Check::Uds { .. } => {
+                        drop(feed);
+                        tokio::spawn(crate::supervisor::health::probe_uds(
+                            meta.state.subscribe(),
+                            meta.state.clone(),
+                            meta.health.clone(),
+                            handle.kill_tx.clone(),
+                            check,
+                        ));
+                    }
                 }
             } else {
                 meta.state.send_replace(State::Alive);

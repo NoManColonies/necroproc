@@ -125,8 +125,16 @@ processes:
       - --stdout-text
       - "api2 → 127.0.0.1:8080 → 200 ok"
       - --stdout-every
-      - "4000"
+      - "3000"
+      - --uds-bind-socket
+      - ./temp-uds.socket
+      - --uds-bind-delay
+      - "1500"
     depends_on: [api]
+    check:
+      uds:
+        path: './temp-uds.socket'
+        timeout: 5
 
   # Dies on its own after 10s with code 1 → `Crashed(Exited(Some(1)))`; the
   # first Crashed corpse to practice `restart` on.

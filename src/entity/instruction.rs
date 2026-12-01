@@ -216,6 +216,28 @@ pub enum Check {
         #[serde(skip_serializing_if = "Option::is_none")]
         timeout: Option<u64>,
     },
+    /// A Unix-socket connect probe: the daemon attempts the
+    /// connection (SOCK_STREAM) and the check passes when the path
+    /// accepts it — a bare connect proves the socket served. The
+    /// path's EXISTENCE alone proves nothing: a socket file can
+    /// outlive its listener (the exists-but-deaf trap), so the
+    /// check gates on the connect, never a stat. The daemon
+    /// executes the probe (it is the localhost control plane),
+    /// re-asking at the shared probe interval while the verdict
+    /// window is open: an unbound path — or a deaf file wearing the
+    /// socket's name — keeps the check pending until the daemon
+    /// declares it (`healthcheck-failed`). Each connect is bounded
+    /// by the shared per-probe deadline — a black-hole path is a
+    /// failed probe, not a parked one.
+    Uds {
+        /// The socket path the daemon connects to.
+        path: String,
+        /// Seconds the attempt may stay pending before the daemon
+        /// declares the check failed and ends the attempt
+        /// (`healthcheck-failed`). Unset: 10.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        timeout: Option<u64>,
+    },
 }
 
 impl<'de> Deserialize<'de> for Check {
@@ -253,13 +275,22 @@ impl<'de> Deserialize<'de> for Check {
             timeout: Option<u64>,
         }
 
+        #[derive(Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct UdsProbe {
+            path: String,
+            timeout: Option<u64>,
+        }
+
         struct CheckVisitor;
 
         impl<'de> serde::de::Visitor<'de> for CheckVisitor {
             type Value = Check;
 
             fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-                f.write_str("a check map with one method key (`log`, `timeout`, `http`, or `port`)")
+                f.write_str(
+                    "a check map with one method key (`log`, `timeout`, `http`, `port`, or `uds`)",
+                )
             }
 
             fn visit_map<A: serde::de::MapAccess<'de>>(
@@ -301,10 +332,20 @@ impl<'de> Deserialize<'de> for Check {
                                 timeout: probe.timeout,
                             }
                         }
+                        // The uds probe: the method's payload is its
+                        // own struct — the path required, the window
+                        // optional.
+                        "uds" => {
+                            let probe = map.next_value::<UdsProbe>()?;
+                            Check::Uds {
+                                path: probe.path,
+                                timeout: probe.timeout,
+                            }
+                        }
                         other => {
                             return Err(serde::de::Error::unknown_field(
                                 other,
-                                &["log", "timeout", "http", "port"],
+                                &["log", "timeout", "http", "port", "uds"],
                             ));
                         }
                     };
@@ -336,6 +377,7 @@ impl Check {
                 format!("waiting for {url} to answer {}", status.unwrap_or(200))
             }
             Self::Port { host, port, .. } => format!("waiting for {host}:{port} to listen"),
+            Self::Uds { path, .. } => format!("waiting for {path} to listen"),
         }
     }
 
@@ -356,6 +398,9 @@ impl Check {
                 .map(Duration::from_secs)
                 .unwrap_or(DEFAULT_CHECK_TIMEOUT),
             Self::Port { timeout, .. } => timeout
+                .map(Duration::from_secs)
+                .unwrap_or(DEFAULT_CHECK_TIMEOUT),
+            Self::Uds { timeout, .. } => timeout
                 .map(Duration::from_secs)
                 .unwrap_or(DEFAULT_CHECK_TIMEOUT),
         }
@@ -697,6 +742,67 @@ mod tests {
         );
         assert!(
             serde_json::from_str::<Check>(r#"{"port": "127.0.0.1:5432"}"#).is_err(),
+            "the payload is the probe's struct, not a bare string"
+        );
+    }
+
+    #[test]
+    fn the_uds_probe_parses_the_path_and_defaults_the_window() {
+        // The uds probe's shape: the method key carries the probe's
+        // own struct — the path required, the verdict window
+        // optional. Unset fields are SKIPPED on the wire: the
+        // round-trip carries only what the author spelled.
+        let check: Check =
+            serde_json::from_str(r#"{"uds": {"path": "/tmp/pg.sock"}}"#).expect("the probe parses");
+        assert_eq!(
+            check,
+            Check::Uds {
+                path: "/tmp/pg.sock".to_string(),
+                timeout: None,
+            }
+        );
+        let json = serde_json::to_value(&check).expect("the check serializes");
+        assert_eq!(
+            json,
+            serde_json::json!({"uds": {"path": "/tmp/pg.sock"}}),
+            "{json}"
+        );
+        // The refusal's phrase names the path — the gate refusal
+        // renders "postgres: waiting for /tmp/pg.sock to listen".
+        assert_eq!(check.describe(), "waiting for /tmp/pg.sock to listen");
+        assert_eq!(
+            check.timeout(),
+            DEFAULT_CHECK_TIMEOUT,
+            "the window falls to the shared default"
+        );
+        // Explicit spellings parse and render.
+        let explicit: Check =
+            serde_json::from_str(r#"{"uds": {"path": "/tmp/pg.sock", "timeout": 5}}"#)
+                .expect("the explicit probe parses");
+        assert_eq!(explicit.timeout(), Duration::from_secs(5));
+        assert_eq!(
+            serde_json::to_value(&explicit).expect("serializes"),
+            serde_json::json!({
+                "uds": {
+                    "path": "/tmp/pg.sock",
+                    "timeout": 5,
+                }
+            })
+        );
+        // Junk refuses: an unknown field inside the probe is a typo,
+        // a missing path probes nothing, and a bare payload is not
+        // the method's shape.
+        assert!(
+            serde_json::from_str::<Check>(r#"{"uds": {"path": "/tmp/pg.sock", "host": "h"}}"#)
+                .is_err(),
+            "the probe takes path/timeout, not a host"
+        );
+        assert!(
+            serde_json::from_str::<Check>(r#"{"uds": {"timeout": 5}}"#).is_err(),
+            "the path is required"
+        );
+        assert!(
+            serde_json::from_str::<Check>(r#"{"uds": "/tmp/pg.sock"}"#).is_err(),
             "the payload is the probe's struct, not a bare string"
         );
     }
