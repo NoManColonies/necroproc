@@ -1291,15 +1291,21 @@ fn raise_attempt(
                     }
                     // The port probe: the same daemon-side law — no
                     // feed, kill channel rides; the first TCP
-                    // connect that lands is the transition.
+                    // connect that lands is the transition. With a
+                    // `frequency`, the connect never stops: the
+                    // metadata's banner writer rides along, so each
+                    // landed degrade/recovery speaks its separator
+                    // line on the screen and the fan-out.
                     Check::Port { .. } => {
                         drop(feed);
+                        let banner = meta.clone();
                         tokio::spawn(crate::supervisor::health::probe_port(
                             meta.state.subscribe(),
                             meta.state.clone(),
                             meta.health.clone(),
                             handle.kill_tx.clone(),
                             check,
+                            move |body| banner.write_banner(body),
                         ));
                     }
                     // The uds probe: the same daemon-side law — no

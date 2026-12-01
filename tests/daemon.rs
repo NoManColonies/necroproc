@@ -4358,6 +4358,160 @@ fn a_stalled_responder_degrades_through_the_probe_timeout() {
 /// (`--uds-bind-delay`, clearing the planted file AT the bind), so
 /// the gate opens only once the path accepts a connect, never a
 /// probe sooner.
+/// The continuous PORT check's second act — the 6.4 listener's
+/// flap, driven by the blackout pair. The gate opens at the bind
+/// (the latch is the entry), the listener DROPS mid-life (the
+/// window's law: connects refuse — the only flap a connect probe
+/// can see), and the watch DEGRADES the process while the child
+/// lives (`degraded` + `health: failed`, THE PID STAYS PUT — not a
+/// death) — then the re-bind and the next passing connect
+/// SELF-RECOVER it (`alive` + `healthy`, same pid). Each landed
+/// transition rides the separator grammar into the dump: `degraded`
+/// where it soured, `recovered` where it came back.
+#[test]
+fn a_degraded_port_child_keeps_its_pid_and_self_recovers() {
+    let dir =
+        std::env::temp_dir().join(format!("necroproc-e2e-port-degrade-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let socket = dir.join("daemon.sock");
+    let port: u16 = 29_000 + (std::process::id() % 10_000) as u16;
+    let poltergeist = env!("CARGO_BIN_EXE_poltergeist");
+    let config = dir.join("necroproc.yaml");
+    std::fs::write(
+        &config,
+        format!(
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: postgres\n    cmd: {poltergeist}\n    args: [--tcp-bind-port, {port}, --tcp-bind-blackout-every, 1500, --tcp-bind-blackout-for, 600]\n    check:\n      port:\n        host: 127.0.0.1\n        port: {port}\n        frequency: \"300ms\"\n",
+            socket.display()
+        ),
+    )
+    .expect("write the temp config");
+
+    let mut command = spawn_daemon(&config, &[]);
+    let daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket));
+
+    let _ = post_json(&socket, "/pin", r#"{"names":["postgres"]}"#);
+    // The latch: the bind is immediate (the birth grace serves the
+    // first cycle), the first connect lands, the gate opens.
+    wait_for_process(&socket, "postgres", |p| {
+        p["state"] == "alive" && p["health"] == "healthy"
+    });
+    let pid = summary(&processes(&socket), "postgres")["pid"].clone();
+
+    // THE LISTENER DROPS: inside the first window (t=1500ms) the
+    // connects refuse — a refused connect is a failed probe, and a
+    // failed probe DEGRADES: the state and the fact move in the
+    // same stroke while the child stays put.
+    wait_for_process(&socket, "postgres", |p| p["state"] == "degraded");
+    let snapshot = processes(&socket);
+    let degraded = summary(&snapshot, "postgres");
+    assert_eq!(
+        degraded["health"], "failed",
+        "the twin stroke: degraded carries failed with it"
+    );
+    assert_eq!(
+        degraded["pid"], pid,
+        "the listener's flap never moved the child"
+    );
+
+    // THE RE-BIND: at the window's end the listener returns, the
+    // next passing connect carries BOTH facts home — self-recovery,
+    // no operator action.
+    wait_for_process(&socket, "postgres", |p| {
+        p["state"] == "alive" && p["health"] == "healthy"
+    });
+    assert_eq!(
+        summary(&processes(&socket), "postgres")["pid"],
+        pid,
+        "the recovery keeps the child too"
+    );
+
+    // THE SPOKEN BOUNDARIES: each landed transition is a separator
+    // line on the process's own screen and fan-out — `degraded`
+    // where it soured, `recovered` where it came back, in that
+    // order, below the child's last byte.
+    let dump = wait_for_dump(&socket, "postgres", "recovered");
+    let degraded_at = dump
+        .find("· degraded ───")
+        .expect("the degrade rides the separator grammar");
+    let recovered_at = dump
+        .rfind("· recovered ───")
+        .expect("the recovery rides the separator grammar");
+    assert!(
+        degraded_at < recovered_at,
+        "the degrade line lands before the recovery line: {dump:?}"
+    );
+
+    drop(daemon);
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}
+
+/// THE RESTART FROM DEGRADED, through the port check: while the
+/// listener is down (degraded), the restart verb bounces the child —
+/// the degraded claim is whitelisted exactly like `Alive`'s, the old
+/// attempt dies, the new attempt re-evaluates from scratch (its
+/// latch waits through the rest of the window), and the re-bind
+/// hands the fresh attempt its latch: the bounce is IN PLACE (a new
+/// child, the same slot). The kill half of the rite rides here too —
+/// the restart's first act is killing the degraded child, and the
+/// old watch retires at the `Dying` move without a fight.
+#[test]
+fn a_restart_bounces_a_degraded_port_child_in_place() {
+    let dir =
+        std::env::temp_dir().join(format!("necroproc-e2e-port-restart-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let socket = dir.join("daemon.sock");
+    let port: u16 = 30_000 + (std::process::id() % 10_000) as u16;
+    let poltergeist = env!("CARGO_BIN_EXE_poltergeist");
+    let config = dir.join("necroproc.yaml");
+    std::fs::write(
+        &config,
+        format!(
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: postgres\n    cmd: {poltergeist}\n    args: [--tcp-bind-port, {port}, --tcp-bind-blackout-every, 1500, --tcp-bind-blackout-for, 900]\n    check:\n      port:\n        host: 127.0.0.1\n        port: {port}\n        frequency: \"300ms\"\n",
+            socket.display()
+        ),
+    )
+    .expect("write the temp config");
+
+    let mut command = spawn_daemon(&config, &[]);
+    let daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket));
+
+    let _ = post_json(&socket, "/pin", r#"{"names":["postgres"]}"#);
+    // The latch at the bind, then the window degrades it.
+    wait_for_process(&socket, "postgres", |p| {
+        p["state"] == "alive" && p["health"] == "healthy"
+    });
+    let old_pid = summary(&processes(&socket), "postgres")["pid"].clone();
+    wait_for_process(&socket, "postgres", |p| p["state"] == "degraded");
+
+    // THE RESTART FROM DEGRADED: the same verb, the same rite — the
+    // degraded claim is whitelisted exactly like Alive's. POSTed
+    // INSIDE the window: the new attempt's latch waits through the
+    // remaining blackout, the re-bind opens the gate.
+    let (head, _) = post_json(&socket, "/processes/postgres/restart", "{}");
+    assert!(head.starts_with("HTTP/1.1 200"), "{head}");
+
+    // The fresh attempt latches once the listener is back — the
+    // bounce is IN PLACE (a new child, the same slot).
+    wait_for_process(&socket, "postgres", |p| {
+        p["state"] == "alive" && p["health"] == "healthy"
+    });
+    let snapshot = processes(&socket);
+    let after = summary(&snapshot, "postgres");
+    assert_eq!(
+        after["restarts"], 1,
+        "the bounce is a new attempt of the same process: {after}"
+    );
+    assert_ne!(
+        after["pid"], old_pid,
+        "the bounce raised a new child: {after}"
+    );
+
+    drop(daemon);
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}
+
 #[test]
 fn a_uds_check_gates_on_the_bind_not_the_deaf_path() {
     let dir = std::env::temp_dir().join(format!("necroproc-e2e-uds-{}", std::process::id()));

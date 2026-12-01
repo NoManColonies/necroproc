@@ -424,8 +424,6 @@ where
 /// retired watch never starts a lifetime watch over a dying
 /// attempt. Absent `frequency` the evaluator returns after the
 /// latch — Phase 6's latch-once behavior, byte-for-byte.
-/// check. Absent `frequency` the evaluator returns after the
-/// latch — Phase 6's latch-once behavior, byte-for-byte.
 ///
 /// The `speak` closure rides into the watch: the metadata's
 /// [`ProcessMetadata::write_banner`], so each landed transition is
@@ -520,28 +518,74 @@ async fn probe_once(client: &reqwest::Client, url: &str, expected: u16, bound: D
 /// channel rides — a never-listening address burns the window and
 /// draws the daemon's verdict. The deadline is absolute, armed once
 /// at the attempt's birth — the beat_deadline discipline.
-pub async fn probe_port(
+///
+/// CONTINUOUS MODE: a `frequency` on the check extends the latch
+/// into [`run_watch_loop`] — the first success opens the gates AND
+/// starts the watch (the latch is the ENTRY), and the connect
+/// re-asks at the cadence for the attempt's whole life, moving the
+/// attempt through `alive`/`degraded` by the twin-stroke law (the
+/// listener dropping mid-life degrades; the re-bind recovers). A
+/// `Latched` latch is the ONLY handoff — a burned window or a
+/// retired watch never starts a lifetime watch over a dying
+/// attempt. Absent `frequency` the evaluator returns after the
+/// latch — Phase 6's latch-once behavior, byte-for-byte.
+///
+/// The `speak` closure rides into the watch: the metadata's
+/// [`ProcessMetadata::write_banner`], so each landed transition is
+/// a separator line on the screen and the fan-out (`degraded` /
+/// `recovered`) — the operator reading a dump sees the boundary
+/// where it happened.
+pub async fn probe_port<S>(
     state: watch::Receiver<State>,
     state_tx: watch::Sender<State>,
     health: watch::Sender<Health>,
     kill_tx: mpsc::Sender<WatchEvent>,
     check: Check,
-) {
-    let (window, host, port) = match check {
+    speak: S,
+) where
+    S: FnMut(&str),
+{
+    let (window, address, frequency) = match check {
         Check::Port {
             host,
             port,
             timeout,
-        } => (timeout.unwrap_or(DEFAULT_CHECK_TIMEOUT), host, port),
+            frequency,
+        } => (
+            timeout.unwrap_or(DEFAULT_CHECK_TIMEOUT),
+            format!("{host}:{port}"),
+            frequency,
+        ),
         // The raise path dispatches on the variant: the feed, clock,
         // and endpoint watches never reach the connect probe.
         Check::Log { .. } | Check::Timeout(_) | Check::Http { .. } | Check::Uds { .. } => return,
     };
-    let address = format!("{host}:{port}");
-    run_probe_loop(state, state_tx, health, kill_tx, window, || {
-        connect_once(&address)
-    })
+    // THE LATCH: the shared skeleton, the per-connect bound the
+    // shared 2s knob (a black-hole address is a failed probe, not a
+    // parked one — the WINDOW decides pending-vs-verdict, the knob
+    // decides hung-vs-answered).
+    let outcome = run_probe_loop(
+        state.clone(),
+        state_tx.clone(),
+        health.clone(),
+        kill_tx,
+        window,
+        || connect_once(&address, PROBE_REQUEST_TIMEOUT),
+    )
     .await;
+    // THE WATCH: only a latched latch extends into the continuous
+    // poller, and only when the check declared a cadence. The
+    // per-connect bound rides the DUAL ROLE — the check's own
+    // `timeout` value now bounds each watch-connect (a connect that
+    // exceeds it is a failed probe, and a failed probe degrades).
+    if matches!(outcome, LatchOutcome::Latched)
+        && let Some(frequency) = frequency
+    {
+        run_watch_loop(state, state_tx, health, frequency, speak, || {
+            connect_once(&address, window)
+        })
+        .await;
+    }
 }
 
 /// Poll one attempt's socket path until a Unix-stream connect
@@ -574,19 +618,16 @@ pub async fn probe_uds(
     .await;
 }
 
-/// One probe: a TCP connect, bounded by the per-probe deadline. A
-/// refusal (nobody bound yet) and a black-hole address (the deadline
-/// bites) are failed probes: the check stays pending and the verdict
-/// window decides. The stream itself drops — the connect IS the
-/// evidence; the protocol above the port says nothing the daemon
-/// could judge.
-async fn connect_once(address: &str) -> bool {
-    match tokio::time::timeout(
-        PROBE_REQUEST_TIMEOUT,
-        tokio::net::TcpStream::connect(address),
-    )
-    .await
-    {
+/// One probe: a TCP connect, bounded by the given per-connect
+/// deadline. A refusal (nobody bound yet) and a black-hole address
+/// (the deadline bites) are failed probes: the check stays pending
+/// and the verdict window decides. The stream itself drops — the
+/// connect IS the evidence; the protocol above the port says
+/// nothing the daemon could judge. The BOUND is the caller's: the
+/// latch probes ride the shared 2s knob, the continuous
+/// watch-probes ride the check's own `timeout` (the dual role).
+async fn connect_once(address: &str, bound: Duration) -> bool {
+    match tokio::time::timeout(bound, tokio::net::TcpStream::connect(address)).await {
         Ok(Ok(_stream)) => true,
         Ok(Err(_)) | Err(_) => false,
     }
@@ -1047,6 +1088,41 @@ mod tests {
     /// latch passes on true; flip false and the watch degrades; flip
     /// true and it recovers). The phase is the flag's AT the probe,
     /// never at the server's boot.
+    /// A flip LISTENER — the port watch's stage: `serving == true`
+    /// holds a bound listener (connects succeed), `serving == false`
+    /// drops it (connects refuse — the only flap a connect probe can
+    /// see). The re-bind rides the same port: the dropped listener's
+    /// queued connections die by RST (never TIME_WAIT), so the
+    /// kernel frees the port within the 10ms poll. The listen
+    /// backlog absorbs the probes (a completed handshake is all the
+    /// probe wants — nobody must accept).
+    async fn flip_listener_server(serving: std::sync::Arc<std::sync::atomic::AtomicBool>) -> u16 {
+        let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
+            .await
+            .expect("the stage binds");
+        let port = listener.local_addr().expect("the bound address").port();
+        tokio::spawn(async move {
+            let mut held = Some(listener);
+            loop {
+                match (
+                    serving.load(std::sync::atomic::Ordering::Relaxed),
+                    held.take(),
+                ) {
+                    (true, None) => {
+                        held = tokio::net::TcpListener::bind(("127.0.0.1", port))
+                            .await
+                            .ok();
+                    }
+                    (false, Some(l)) => drop(l),
+                    (true, Some(l)) => held = Some(l),
+                    (false, None) => {}
+                }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        });
+        port
+    }
+
     async fn flip_status_server(healthy: std::sync::Arc<std::sync::atomic::AtomicBool>) -> u16 {
         use tokio::io::AsyncReadExt;
         use tokio::io::AsyncWriteExt;
@@ -1191,6 +1267,93 @@ mod tests {
         assert!(
             kill_rx.recv_timeout(Duration::from_millis(100)).is_err(),
             "a failing probe never names the verdict"
+        );
+        assert_eq!(
+            meta.attempts.load(Ordering::Relaxed),
+            attempts_at_latch,
+            "a degradation is the same attempt"
+        );
+        // THE SPOKEN WORDS: exactly the two transitions, in order —
+        // the latch itself speaks nothing.
+        wait_for(|| spoken.lock().expect("the spoken lock").len() == 2).await;
+        assert_eq!(
+            &*spoken.lock().expect("the spoken lock"),
+            &["degraded".to_string(), "recovered".to_string()],
+            "each landed flip spoke its word, once, in order"
+        );
+    }
+
+    /// THE PORT WATCH: the same twin-stroke law over the connect
+    /// probe — the listener dropping mid-life degrades (a refused
+    /// connect is a failed probe), the re-bind self-recovers, the
+    /// child is never touched, and each landed flip speaks its word.
+    /// The latch itself speaks nothing.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn the_port_watch_degrades_and_self_recovers_when_the_listener_moves() {
+        use std::sync::atomic::AtomicBool;
+        use std::sync::atomic::Ordering;
+        let meta = metadata();
+        meta.state.send_replace(crate::entity::State::Rising);
+        meta.health.send_replace(Health::Pending);
+        let serving = std::sync::Arc::new(AtomicBool::new(true));
+        let port = flip_listener_server(serving.clone()).await;
+        let state = meta.state.subscribe();
+        let health = meta.health.clone();
+        let (kill_tx, kill_rx) = kill_channel();
+        let check = Check::Port {
+            host: String::from("127.0.0.1"),
+            port,
+            timeout: Some(Duration::from_secs(2)),
+            frequency: Some(Duration::from_millis(50)),
+        };
+        // The spoken transitions: each LANDED flip speaks — the
+        // separator grammar's mid-attempt voices.
+        let spoken = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let spoken_tx = spoken.clone();
+        tokio::spawn(super::probe_port(
+            state,
+            meta.state.clone(),
+            health.clone(),
+            kill_tx,
+            check,
+            move |body| {
+                spoken_tx
+                    .lock()
+                    .expect("the spoken lock")
+                    .push(body.to_string())
+            },
+        ));
+
+        // The latch: alive + healthy, the gates' opening stroke.
+        wait_for(|| *meta.state.borrow() == crate::entity::State::Alive).await;
+        assert_eq!(*meta.health.borrow(), Health::Healthy);
+        let attempts_at_latch = meta.attempts.load(Ordering::Relaxed);
+
+        // The listener drops: the next watch-connect refuses →
+        // degraded, and the fact rides WITH it — one writer, two
+        // facts.
+        serving.store(false, Ordering::Relaxed);
+        wait_for(|| *meta.state.borrow() == crate::entity::State::Degraded).await;
+        assert_eq!(
+            *meta.health.borrow(),
+            Health::Failed,
+            "the twin stroke: degraded carries failed with it"
+        );
+
+        // The re-bind: the next passing connect returns BOTH facts —
+        // self-recovery, no operator action.
+        serving.store(true, Ordering::Relaxed);
+        wait_for(|| *meta.state.borrow() == crate::entity::State::Alive).await;
+        assert_eq!(
+            *meta.health.borrow(),
+            Health::Healthy,
+            "the twin stroke back: alive carries healthy with it"
+        );
+
+        // No verdict, no new attempt: Degraded is not death.
+        assert!(
+            kill_rx.recv_timeout(Duration::from_millis(100)).is_err(),
+            "a refused connect never names the verdict"
         );
         assert_eq!(
             meta.attempts.load(Ordering::Relaxed),
@@ -1434,6 +1597,7 @@ mod tests {
             host: String::from("127.0.0.1"),
             port,
             timeout: None,
+            frequency: None,
         };
         let task = tokio::spawn(super::probe_port(
             state,
@@ -1441,6 +1605,7 @@ mod tests {
             health.clone(),
             kill_tx,
             check,
+            |_| {},
         ));
 
         wait_for(|| *meta.state.borrow() == crate::entity::State::Alive).await;
@@ -1483,6 +1648,7 @@ mod tests {
             host: String::from("127.0.0.1"),
             port,
             timeout: Some(Duration::from_secs(1)),
+            frequency: None,
         };
         let task = tokio::spawn(super::probe_port(
             state,
@@ -1490,6 +1656,7 @@ mod tests {
             health.clone(),
             kill_tx,
             check,
+            |_| {},
         ));
 
         wait_for(|| task.is_finished()).await;

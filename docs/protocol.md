@@ -55,7 +55,7 @@ methods land:
 | `log` | `log: { pattern: "…", timeout: "10s" }` | the attempt's output grows a line containing `pattern` |
 | `timeout` | `timeout: "3s"` | the attempt survives `3` seconds — healthy at the deadline |
 | `http` | `http: { url: "http://127.0.0.1:8080/healthz", status: 200, frequency: "300ms" }` | the daemon's GET of `url` answers `status` |
-| `port` | `port: { host: 127.0.0.1, port: 5432 }` | a TCP connect to `host:port` succeeds — someone is listening |
+| `port` | `port: { host: 127.0.0.1, port: 5432, frequency: "300ms" }` | a TCP connect to `host:port` succeeds — someone is listening |
 | `uds` | `uds: { path: /tmp/pg.sock }` | a Unix-stream connect to `path` succeeds — the socket is served |
 
 The probes are the DAEMON's — the daemon asks the endpoint (the

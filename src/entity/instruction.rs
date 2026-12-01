@@ -148,8 +148,8 @@ pub const DEFAULT_CHECK_TIMEOUT: Duration = Duration::from_secs(10);
 /// alive` transition (the check GATES it — alive means READY, not
 /// merely executing); a new attempt re-evaluates from scratch.
 /// LATCHED by default — once passed, the verdict stands for that
-/// attempt's life. The PROBE methods (`http`, and in later phases
-/// `port`/`uds`) may declare a `frequency`, which extends the latch
+/// attempt's life. The PROBE methods (`http`, `port`, `uds`) may
+/// declare a `frequency`, which extends the latch
 /// into a continuous watch: the first success opens the gates (the
 /// latch is the ENTRY) and the probe keeps re-running at that
 /// cadence for the attempt's life, degrading the attempt on a
@@ -215,10 +215,13 @@ pub enum Check {
         host: String,
         /// The TCP port someone must be listening on.
         port: u16,
-        /// The verdict window — bare seconds (`10`) or humanized
-        /// (`"10s"`, `"500ms"`) — the attempt may stay pending before
-        /// the daemon declares the check failed and ends the attempt
-        /// (`healthcheck-failed`). Unset: 10s.
+        /// Dual role. During the LATCH: the verdict window — bare
+        /// seconds (`10`) or humanized (`"10s"`, `"500ms"`) — the
+        /// attempt may stay pending before the daemon declares the
+        /// check failed and ends the attempt (`healthcheck-failed`).
+        /// In CONTINUOUS mode (`frequency` present): the per-connect
+        /// deadline — how long ONE connect may take before it counts
+        /// as a failed probe (which degrades). Unset: 10s.
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
@@ -226,6 +229,18 @@ pub enum Check {
         )]
         #[schemars(schema_with = "crate::entity::duration::schema_opt")]
         timeout: Option<Duration>,
+        /// The continuous cadence — bare seconds (`1`) or humanized
+        /// (`"250ms"`, `"1s"`) — the probe re-connects at, for the
+        /// attempt's whole life. PRESENCE is the continuous switch;
+        /// unset = latch-once. Zero is refused at load. Unset
+        /// default: none (not continuous).
+        #[serde(
+            default,
+            skip_serializing_if = "Option::is_none",
+            serialize_with = "crate::entity::duration::serialize_opt"
+        )]
+        #[schemars(schema_with = "crate::entity::duration::schema_opt")]
+        frequency: Option<Duration>,
     },
     /// A daemon-side HTTP probe: the daemon GETs the URL and the
     /// check passes when the response carries the expected status.
@@ -345,6 +360,7 @@ impl<'de> Deserialize<'de> for Check {
             host: String,
             port: u16,
             timeout: Option<RawDuration>,
+            frequency: Option<RawDuration>,
         }
 
         #[derive(Deserialize)]
@@ -409,14 +425,22 @@ impl<'de> Deserialize<'de> for Check {
                             }
                         }
                         // The port probe: the method's payload is its
-                        // own struct — host + port, the window
-                        // optional.
+                        // own struct — host + port, the window and
+                        // the continuous cadence optional. The same
+                        // zero-cadence refusal as http: config that
+                        // means nothing fails fast at load.
                         "port" => {
                             let probe = map.next_value::<PortProbe>()?;
+                            if probe.frequency.as_ref().is_some_and(|raw| raw.0.is_zero()) {
+                                return Err(serde::de::Error::custom(
+                                    "a check's `frequency` must be greater than zero",
+                                ));
+                            }
                             Check::Port {
                                 host: probe.host,
                                 port: probe.port,
                                 timeout: probe.timeout.map(|raw| raw.0),
+                                frequency: probe.frequency.map(|raw| raw.0),
                             }
                         }
                         // The uds probe: the method's payload is its
@@ -864,6 +888,32 @@ mod tests {
             .is_err(),
             "humanized zero refuses too"
         );
+        // THE PORT JOINS THE CLUB: the same vocabulary, the same
+        // zero refusal — the port variant's cadence parses both
+        // forms and refuses zero at load, byte-for-byte the http
+        // law.
+        let port_bare: Check = serde_json::from_str(
+            r#"{"port": {"host": "127.0.0.1", "port": 5432, "frequency": 1}}"#,
+        )
+        .expect("the port cadence parses");
+        assert_eq!(
+            port_bare,
+            Check::Port {
+                host: "127.0.0.1".to_string(),
+                port: 5432,
+                timeout: None,
+                frequency: Some(Duration::from_secs(1)),
+            }
+        );
+        let port_zero = serde_json::from_str::<Check>(
+            r#"{"port": {"host": "127.0.0.1", "port": 5432, "frequency": 0}}"#,
+        )
+        .expect_err("port zero refuses")
+        .to_string();
+        assert!(
+            port_zero.contains("greater than zero"),
+            "the refusal names the law: {port_zero}"
+        );
         // THE EDGE-TRIGGERED REFUSAL: `log` is a line said once — a
         // frequency on it means nothing, and the payload struct's
         // deny_unknown_fields refuses structurally (no validation
@@ -891,6 +941,7 @@ mod tests {
                 host: "127.0.0.1".to_string(),
                 port: 5432,
                 timeout: None,
+                frequency: None,
             }
         );
         let json = serde_json::to_value(&check).expect("the check serializes");
