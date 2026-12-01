@@ -3808,7 +3808,7 @@ fn an_http_check_gates_on_the_flip_not_the_first_probe() {
 
 /// The port probe, black-box: the daemon TCP-connects to the address
 /// and the check gates on the CONNECT — poltergeist holds its bind
-/// back a second (`--tcp-bind-delay`), so the port refuses through
+/// back 1000ms (`--tcp-bind-delay`), so the port refuses through
 /// the whole pre-bind window (a broken probe that connected to
 /// anything would open the gate inside the hold), and the gate
 /// opens only once someone is listening, never a probe sooner.
@@ -3823,7 +3823,7 @@ fn a_port_check_gates_on_the_bind_not_the_refusal() {
     std::fs::write(
         &config,
         format!(
-            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: postgres\n    cmd: {poltergeist}\n    args: [--tcp-bind-port, {port}, --tcp-bind-delay, 1]\n    check:\n      port:\n        host: 127.0.0.1\n        port: {port}\n  - name: api\n    presets:\n      - name: production\n        cmd: {poltergeist}\n        args: [--stdout-text, server-up, --stdout-every, 200]\n        depends_on: [postgres]\n",
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: postgres\n    cmd: {poltergeist}\n    args: [--tcp-bind-port, {port}, --tcp-bind-delay, 1000]\n    check:\n      port:\n        host: 127.0.0.1\n        port: {port}\n  - name: api\n    presets:\n      - name: production\n        cmd: {poltergeist}\n        args: [--stdout-text, server-up, --stdout-every, 200]\n        depends_on: [postgres]\n",
             socket.display()
         ),
     )

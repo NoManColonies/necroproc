@@ -12,7 +12,9 @@
 //! transitions testable: `--http-healthcheck-latency` is RESPONSE latency (a
 //! slow endpoint for the probe's per-request timeout), and
 //! `--tcp-bind-delay` / `--uds-bind-delay` hold the bind back — refused,
-//! then listening. Default behavior with no flags: hold forever, silent — except signal receipts, which are
+//! then listening. The timing knobs speak MILLISECONDS — one dialect with
+//! `--stdout-every` / `--stderr-every` (the death timers
+//! `--crash-after` / `--exit-after` still speak seconds). Default behavior with no flags: hold forever, silent — except signal receipts, which are
 //! **always reported before reacting**.
 //!
 //! No custom global allocator here: the daemon is the long-lived,
@@ -98,9 +100,10 @@ struct Args {
     /// The HTTP health endpoint's path (default `/healthz`)
     #[arg(long, value_name = "ROUTE", requires = "http_healthcheck_port")]
     http_healthcheck_route: Option<String>,
-    /// Sleep this long before answering each HTTP health request — a
-    /// slow endpoint for the probe's per-request timeout
-    #[arg(long, value_name = "SECS", requires = "http_healthcheck_port")]
+    /// Sleep this many milliseconds before answering each HTTP
+    /// health request — a slow endpoint for the probe's per-request
+    /// timeout
+    #[arg(long, value_name = "MS", requires = "http_healthcheck_port")]
     http_healthcheck_latency: Option<u64>,
     /// The HTTP route answers `404` until this file exists, then
     /// `200` — the 404-until-flip double: create the file and the
@@ -111,18 +114,18 @@ struct Args {
     /// `pong` — a served port, not merely a bound one
     #[arg(long, value_name = "PORT")]
     tcp_bind_port: Option<u16>,
-    /// Sleep this long before binding the TCP port — connect refused,
-    /// then listening
-    #[arg(long, value_name = "SECS", requires = "tcp_bind_port")]
+    /// Sleep this many milliseconds before binding the TCP port —
+    /// connect refused, then listening
+    #[arg(long, value_name = "MS", requires = "tcp_bind_port")]
     tcp_bind_delay: Option<u64>,
     /// Bind this Unix socket path and answer `ping` payloads with
     /// `pong` — the socket file outlives the spirit's death (the
     /// exists-but-deaf trap)
     #[arg(long, value_name = "PATH")]
     uds_bind_socket: Option<std::path::PathBuf>,
-    /// Sleep this long before binding the Unix socket — the path
-    /// stays absent until the bind lands
-    #[arg(long, value_name = "SECS", requires = "uds_bind_socket")]
+    /// Sleep this many milliseconds before binding the Unix socket —
+    /// the path stays absent until the bind lands
+    #[arg(long, value_name = "MS", requires = "uds_bind_socket")]
     uds_bind_delay: Option<u64>,
 }
 
@@ -337,7 +340,7 @@ fn ping_reply(payload: &[u8]) -> Option<&'static str> {
 fn serve_http_conn(
     mut stream: std::net::TcpStream,
     route: &str,
-    latency_secs: u64,
+    latency_ms: u64,
     flip: Option<&std::path::Path>,
 ) {
     let _ = stream.set_read_timeout(Some(HEALTH_READ_TIMEOUT));
@@ -360,7 +363,7 @@ fn serve_http_conn(
         .nth(1)
         .map(|bytes| String::from_utf8_lossy(bytes).into_owned());
     if let Some(target) = target {
-        thread::sleep(Duration::from_secs(latency_secs));
+        thread::sleep(Duration::from_millis(latency_ms));
         // The flip re-stats per connection: the readiness the probe
         // sees is the readiness AT the ask, not at the spirit's boot.
         let healthy = flip.is_none_or(std::path::Path::exists);
@@ -376,12 +379,7 @@ fn serve_http_conn(
 /// answers `404` while the file is absent, `200` once it exists —
 /// each connection re-stats the file, so the flip is observed at
 /// the probe that follows it.
-fn serve_http_health(
-    port: u16,
-    route: String,
-    latency_secs: u64,
-    flip: Option<std::path::PathBuf>,
-) {
+fn serve_http_health(port: u16, route: String, latency_ms: u64, flip: Option<std::path::PathBuf>) {
     thread::spawn(move || {
         let listener = std::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, port))
             .unwrap_or_else(|err| panic!("poltergeist http health bind {port}: {err}"));
@@ -389,7 +387,7 @@ fn serve_http_health(
             let route = route.clone();
             let flip = flip.clone();
             thread::spawn(move || {
-                serve_http_conn(stream, &route, latency_secs, flip.as_deref());
+                serve_http_conn(stream, &route, latency_ms, flip.as_deref());
             });
         }
     });
@@ -399,9 +397,9 @@ fn serve_http_health(
 /// payload per connection and answers `pong` when it hears `ping`.
 /// The bind delay comes first — the port refuses connects until it
 /// lands (the refused-then-listening transition).
-fn serve_tcp_ping(port: u16, bind_delay_secs: u64) {
+fn serve_tcp_ping(port: u16, bind_delay_ms: u64) {
     thread::spawn(move || {
-        thread::sleep(Duration::from_secs(bind_delay_secs));
+        thread::sleep(Duration::from_millis(bind_delay_ms));
         let listener = std::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, port))
             .unwrap_or_else(|err| panic!("poltergeist tcp bind {port}: {err}"));
         for mut stream in listener.incoming().flatten() {
@@ -428,9 +426,9 @@ fn serve_tcp_ping(port: u16, bind_delay_secs: u64) {
 /// predecessor's socket path. After the spirit's death the file
 /// STAYS — the exists-but-deaf trap (path present, nothing
 /// listening) is a feature the UDS probe's tests lean on.
-fn serve_uds_ping(path: std::path::PathBuf, bind_delay_secs: u64) {
+fn serve_uds_ping(path: std::path::PathBuf, bind_delay_ms: u64) {
     thread::spawn(move || {
-        thread::sleep(Duration::from_secs(bind_delay_secs));
+        thread::sleep(Duration::from_millis(bind_delay_ms));
         let _ = std::fs::remove_file(&path);
         let listener = std::os::unix::net::UnixListener::bind(&path)
             .unwrap_or_else(|err| panic!("poltergeist uds bind {}: {err}", path.display()));
