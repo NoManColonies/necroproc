@@ -436,6 +436,7 @@ mod tests {
                 env: env_layers(),
                 depends_on: Vec::new(),
                 stop_timeout: Duration::from_millis(300),
+                snapshot_file: None,
                 check: None,
             },
         );
@@ -565,6 +566,7 @@ mod tests {
             env: env_layers(),
             depends_on: Vec::new(),
             stop_timeout: Duration::from_millis(300),
+            snapshot_file: None,
             check: None,
         }));
         meta.health.send_replace(crate::entity::Health::Pending);
@@ -749,6 +751,7 @@ mod tests {
             env: env_layers(),
             depends_on: Vec::new(),
             stop_timeout: Duration::from_secs(5),
+            snapshot_file: None,
             check: None,
         }));
         let tx = watcher(&meta);
@@ -806,6 +809,7 @@ mod tests {
             env: env_layers(),
             depends_on: Vec::new(),
             stop_timeout: Duration::from_millis(300),
+            snapshot_file: None,
             check: None,
         }));
         let tx = watcher(&meta);

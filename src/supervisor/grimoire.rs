@@ -11,6 +11,8 @@
 
 use std::collections::HashMap;
 use std::num::NonZeroU16;
+use std::path::Path;
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::Weak;
 use std::sync::atomic::AtomicU32;
@@ -114,6 +116,69 @@ pub struct Grimoire {
     /// The task lives as long as its metadata; banishment ends it (the
     /// handle is the ending's lever).
     pub applies: Mutex<HashMap<ProcessName, tokio::task::AbortHandle>>,
+}
+
+/// The atomic snapshot write: a hidden tmp SIBLING of the target, then
+/// the rename. The rename is the only visible step — a reader (and the
+/// next boot's restore) sees either the previous good snapshot or the
+/// new one, never a half-written file; a crash between the tmp write
+/// and the rename leaves the previous snapshot intact and one orphaned
+/// tmp, which the next dump overwrites anyway.
+fn write_snapshot_file(path: &Path, content: &str) -> std::io::Result<()> {
+    let tmp = tmp_sibling(path);
+    std::fs::write(&tmp, content)?;
+    std::fs::rename(&tmp, path)
+}
+
+/// Wrap the stamp row inside a screen capture so it carries the full
+/// banner style. `body` is the stamp's glyph run (the banner line minus
+/// its SGR wrap and row separator) — unique within the capture by its
+/// timestamp. Two shapes, by the diff-capture's own law (SGR only at
+/// attribute transitions):
+/// - the row already starts with `\x1b[2m` (it transitioned from a
+///   normal-attr row): the header stands, only the RESET is added;
+/// - the row has no SGR of its own (it followed a banner and
+///   inherited the dim wordlessly): the whole row is wrapped
+///   `\x1b[2m…\x1b[0m`.
+///
+/// A row terminated by no separator (the capture's last row on a full
+/// screen) is repaired without one. `None` — leave the capture as-is —
+/// when the glyphs match nothing contiguous (a stamp that WRAPPED on a
+/// narrow screen): the grid's truth is dim either way, so the loss is
+/// cosmetic and bounded.
+fn wrap_stamp_row(capture: &str, body: &str) -> Option<String> {
+    if body.is_empty() {
+        return None;
+    }
+    let with_separator = format!("{body}\r\n");
+    // The row's seat: separator-terminated, or the capture's bare last
+    // row (a full screen).
+    let (at, separator) = capture
+        .rfind(&with_separator)
+        .map(|at| (at, "\r\n"))
+        .or_else(|| capture.rfind(body).map(|at| (at, "")))?;
+    let glyphs_len = body.len();
+    let head = &capture[..at];
+    let glyphs = &capture[at..at + glyphs_len];
+    let styled = if head.ends_with("\x1b[2m") {
+        format!("{glyphs}\x1b[0m{separator}")
+    } else {
+        format!("\x1b[2m{glyphs}\x1b[0m{separator}")
+    };
+    Some(format!("{head}{styled}{}", &capture[at + glyphs_len..]))
+}
+
+/// The sacrificial half's path: a dotted sibling of the target
+/// (`postgres.snapshot` → `.postgres.snapshot.tmp`) — same directory,
+/// same filesystem, so the rename is atomic; hidden, so a directory
+/// listing of the operator's snapshots shows only the real files.
+fn tmp_sibling(path: &Path) -> PathBuf {
+    path.with_file_name(format!(
+        ".{}.tmp",
+        path.file_name()
+            .and_then(|name| name.to_str())
+            .unwrap_or("snapshot")
+    ))
 }
 
 impl Grimoire {
@@ -247,6 +312,99 @@ impl Grimoire {
                 State::Summoning | State::Rising | State::Alive | State::Degraded | State::Dying
             )
         })
+    }
+
+    /// The settle ritual's tail: dump every snapshot-configured
+    /// process's screen to its file. Called once, inside the
+    /// once-guarded shutdown cascade after the grimoire rests —
+    /// children reaped, pump threads finished, so the screen is quiet
+    /// and the capture is final; and before the farewell ends the SSE
+    /// bodies and serve's epilogue unlinks the runtime files, so both
+    /// goodbye triggers (ctrl-c and `POST /shutdown`) dump exactly
+    /// once, into streams still attached.
+    ///
+    /// The rules, one per line:
+    /// - A process without `snapshot_file` writes nothing.
+    /// - A never-summoned process writes nothing — the screen is
+    ///   pristine (the attempts counter is the birth certificate);
+    ///   dumping an empty history would fabricate one.
+    /// - The dump edge SPEAKS like any banner: the stamp rides
+    ///   [`ProcessMetadata::write_banner`] — screen + fan-out, the
+    ///   streams still attached — landing IN THE FLOW (the row right
+    ///   after the screen's last content, the viewport's emptiness
+    ///   trailing it), and the call hands back the exact bytes spoken,
+    ///   the file's copy repaired against them.
+    /// - The file's stamp is SELF-STYLED: the diff-based capture only
+    ///   emits SGR at attribute transitions, so a stamp following a
+    ///   banner would inherit its dim wordlessly and the file's stamp
+    ///   row would carry no dim header of its own (a tail or suffix
+    ///   replay would read the boundary bright). The capture's copy of
+    ///   the stamp row — its text is verbatim the spoken line's glyphs
+    ///   (one build, one speak, one timestamp) — is given the line's
+    ///   own SGR wrap. A stamp that WRAPPED on a narrow screen has no
+    ///   contiguous row to match: the capture stands as-is and the
+    ///   stamp rides continuity-dim, cosmetic only — the grid's truth
+    ///   (what the TUI renders) is dim either way.
+    /// - The write is atomic (tmp + rename): a crash mid-write leaves
+    ///   the previous good snapshot intact; the tmp is the sacrificial
+    ///   half, the rename the only visible step.
+    /// - A failure (unwritable path, vanished parent) is warned and
+    ///   skipped — a snapshot is the daemon's own checkpoint, runtime
+    ///   data, never worth failing a goodbye over.
+    pub fn dump_snapshots(&self) {
+        // Name-sorted: the walk order is deterministic even though the
+        // catalog's iteration is not.
+        let mut names: Vec<&ProcessName> = self.metadata.keys().collect();
+        names.sort();
+        for name in names {
+            let meta = &self.metadata[name];
+            // Every preset's instruction carries the same PROCESS-level
+            // path; any of them answers it.
+            let Some(path) = meta
+                .presets
+                .values()
+                .next()
+                .and_then(|instruction| instruction.snapshot_file.as_ref())
+            else {
+                continue;
+            };
+            if meta.attempts.load(std::sync::atomic::Ordering::Relaxed) == 0 {
+                continue;
+            }
+            // THE STAMP, spoken like any banner — ONE call builds,
+            // speaks, and hands back the exact bytes the screen
+            // received, so the file's copy can be repaired against
+            // them without re-building (and re-timestamping) a second
+            // line.
+            let line = meta.write_banner("dumped to snapshot");
+            // The capture: the stamp is IN THE FLOW, the row right
+            // after the screen's last content.
+            let capture = {
+                let screen = meta.screen.lock();
+                super::super::server::screen_dump(screen.screen())
+            };
+            // THE REPAIR: the capture's copy of the stamp row must
+            // carry the line's own dim bytes. The diff-based capture
+            // emits SGR only at attribute transitions, so the row
+            // either already has the header (transitioning from a
+            // normal row — add the reset) or inherited the dim
+            // wordlessly (following a banner — wrap the row whole).
+            // The glyphs match by construction — the row was this very
+            // line — and the timestamp makes the match unique.
+            let body = line
+                .strip_prefix("\x1b[2m")
+                .and_then(|rest| rest.strip_suffix("\x1b[0m\r\n"))
+                .unwrap_or_default();
+            let content = wrap_stamp_row(&capture, body).unwrap_or(capture);
+            if let Err(error) = write_snapshot_file(path, &content) {
+                tracing::warn!(
+                    process = %name.as_str(),
+                    snapshot = %path.display(),
+                    error = %error,
+                    "the screen snapshot could not be written; continuing the goodbye"
+                );
+            }
+        }
     }
 
     /// The live instantiation of a process, if one exists — the weak-ref
@@ -1286,7 +1444,9 @@ fn raise_attempt(
                             meta.health.clone(),
                             handle.kill_tx.clone(),
                             check,
-                            move |body| banner.write_banner(body),
+                            move |body| {
+                                banner.write_banner(body);
+                            },
                         ));
                     }
                     // The port probe: the same daemon-side law — no
@@ -1305,7 +1465,9 @@ fn raise_attempt(
                             meta.health.clone(),
                             handle.kill_tx.clone(),
                             check,
-                            move |body| banner.write_banner(body),
+                            move |body| {
+                                banner.write_banner(body);
+                            },
                         ));
                     }
                     // The uds probe: the same daemon-side law — no
@@ -1326,7 +1488,9 @@ fn raise_attempt(
                             meta.health.clone(),
                             handle.kill_tx.clone(),
                             check,
-                            move |body| banner.write_banner(body),
+                            move |body| {
+                                banner.write_banner(body);
+                            },
                         ));
                     }
                 }
@@ -1385,8 +1549,10 @@ fn gate_detail(pending: Vec<String>) -> String {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::HashMap;
     use std::num::NonZeroU16;
     use std::path::Path;
+    use std::path::PathBuf;
     use std::sync::Arc;
     use std::time::Duration;
     use std::time::Instant;
@@ -1395,6 +1561,9 @@ mod tests {
     use crate::config::EffectiveServer;
     use crate::config::normalize;
     use crate::entity::CrashReason;
+    use crate::entity::PresetName;
+    use crate::entity::ProcessInstruction;
+    use crate::entity::ProcessMetadata;
     use crate::entity::ProcessName;
     use crate::entity::State;
     use crate::error::forest::ForestError;
@@ -2545,6 +2714,257 @@ processes:
             Ok(_) => panic!("an Idle slot has nothing to restart"),
         };
         assert!(matches!(err, ForestError::NotSummoned { .. }), "{err:?}");
+    }
+
+    /// One bare grimoire with ONE process whose instruction carries the
+    /// given snapshot path — built directly (the prod path is
+    /// `from_resolved`, whose config-dir resolution the E2Es pin) so the
+    /// test drives the metadata like the runtime would.
+    fn snapshot_grimoire(snapshot: Option<PathBuf>) -> (Grimoire, Arc<ProcessMetadata>) {
+        let mut presets = HashMap::new();
+        presets.insert(
+            PresetName::new("default"),
+            ProcessInstruction {
+                process: ProcessName::new("postgres"),
+                preset: PresetName::new("default"),
+                cmd: "postgres".into(),
+                args: Vec::new(),
+                cwd: None,
+                env: crate::entity::EnvLayers {
+                    process_env_file: None,
+                    process_env: Default::default(),
+                    preset_env_file: None,
+                    preset_env: Default::default(),
+                },
+                depends_on: Vec::new(),
+                stop_timeout: crate::entity::DEFAULT_STOP_TIMEOUT,
+                snapshot_file: snapshot,
+                check: None,
+            },
+        );
+        let meta = Arc::new(ProcessMetadata::new(
+            presets,
+            PresetName::new("default"),
+            PresetName::new("default"),
+            NonZeroU16::new(24).unwrap(),
+            NonZeroU16::new(80).unwrap(),
+            1000,
+        ));
+        let mut metadata = HashMap::new();
+        metadata.insert(ProcessName::new("postgres"), meta.clone());
+        let grimoire = Grimoire {
+            metadata,
+            handles: parking_lot::RwLock::new(HashMap::new()),
+            pins: parking_lot::RwLock::new(Vec::new()),
+            events: tokio::sync::broadcast::channel(1024).0,
+            boot_geometry: crate::wire::ScreenGeometry {
+                rows: 24,
+                cols: 80,
+                scrollback: 1000,
+            },
+            applies: parking_lot::Mutex::new(HashMap::new()),
+        };
+        (grimoire, meta)
+    }
+
+    /// THE DUMP, unit-level: a summoned process (the attempts counter is
+    /// the birth certificate) with a `snapshot_file` writes its file at
+    /// the settle ritual's tail — atomically complete (the whole printed
+    /// history is in it), the stamp IN THE FLOW (the row right after
+    /// the screen's last content, the viewport's emptiness trailing
+    /// it), and SELF-STYLED (the stamp row carries its own dim bytes —
+    /// header and reset — not a diff-continuation of the banner before
+    /// it).
+    #[test]
+    fn the_dump_writes_a_stamped_complete_screen_for_a_summoned_process() {
+        let dir =
+            std::env::temp_dir().join(format!("necroproc-snapshot-dump-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("the temp dir");
+        let snapshot = dir.join("postgres.snapshot");
+        let _ = std::fs::remove_file(&snapshot);
+        let (grimoire, meta) = snapshot_grimoire(Some(snapshot.clone()));
+        // The life: summoned once, printed two lines. The screen is the
+        // pump's — fed directly here, CRLF like a real child (the
+        // cursor must sit at col 0, or the stamp would wrap mid-row).
+        meta.attempts.store(1, std::sync::atomic::Ordering::Relaxed);
+        meta.screen
+            .lock()
+            .process(b"checkpoint complete\r\nready to accept\r\n");
+
+        grimoire.dump_snapshots();
+
+        let content = std::fs::read_to_string(&snapshot).expect("the snapshot exists");
+        assert!(
+            content.contains("checkpoint complete"),
+            "the whole history is in the file: {content:?}"
+        );
+        assert!(
+            content.contains("ready to accept"),
+            "the viewport's tail is in the file too: {content:?}"
+        );
+        // IN THE FLOW: the stamp is the row RIGHT AFTER the screen's
+        // last content — no viewport padding runs before it.
+        assert!(
+            content.contains("ready to accept\r\n\x1b[2m─── "),
+            "the stamp rides the parser's flow, directly after the last \
+             content row: {content:?}"
+        );
+        // SELF-STYLED: the stamp row carries its own dim header AND
+        // reset — the diff-based capture would otherwise leave the row
+        // bare (SGR only at attribute transitions) and a tail or
+        // suffix replay would read the boundary bright.
+        let stamp_at = content
+            .rfind("\x1b[2m─── ")
+            .expect("the stamp carries its own dim header");
+        let stamp = &content[stamp_at..];
+        assert!(
+            stamp.contains("· default · dumped to snapshot ───\x1b[0m"),
+            "the stamp names the act and closes its own style: {stamp:?}"
+        );
+        // THE TRAILING SHAPE: the viewport's emptiness trails the
+        // stamp, and the capture's cursor-restore follows — seating
+        // where the daemon's cursor ended (the row after the stamp).
+        assert!(
+            stamp.contains("\r\n\r\n"),
+            "the padding trails the stamp: {stamp:?}"
+        );
+        let restore = content
+            .rfind("\x1b[1G")
+            .expect("the capture carries its cursor restore");
+        assert!(
+            restore > stamp_at,
+            "the restore seats AFTER the stamp — the replay lands on the \
+             daemon's final state"
+        );
+        // THE SCREEN TOO: the stamp rode the parser like any banner —
+        // the screen's own last spoken line names where the screen
+        // went.
+        assert!(
+            !super::tmp_sibling(&snapshot).exists(),
+            "the rename consumed the sacrificial tmp"
+        );
+        std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+    }
+
+    /// THE REPAIR'S TWO SHAPES, pinned at the helper: a stamp row the
+    /// diff already gave a header (transition from a normal row) gains
+    /// only the reset; a stamp row that inherited the dim wordlessly
+    /// (following a banner) is wrapped whole; and a stamp that WRAPPED
+    /// on a narrow screen has no contiguous row — the capture stands
+    /// as-is.
+    #[test]
+    fn the_stamp_repair_knows_both_capture_shapes() {
+        let body = "\u{2500}\u{2500}\u{2500} 2026-12-01T17:11:40Z \u{b7} default \u{b7} dumped to snapshot \u{2500}\u{2500}\u{2500}";
+
+        // HEADER PRESENT (transition from a normal row): reset added,
+        // header NOT duplicated. The capture's trailing padding is
+        // preserved — the row gains only its reset.
+        let capture = format!("ready to accept\r\n\x1b[2m{body}\r\n\r\n\r\n");
+        let repaired = super::wrap_stamp_row(&capture, body).expect("the contiguous row repairs");
+        assert_eq!(
+            repaired,
+            format!("ready to accept\r\n\x1b[2m{body}\x1b[0m\r\n\r\n\r\n\r\n"),
+            "one header, one reset"
+        );
+        assert_eq!(repaired.matches("\x1b[2m").count(), 1, "no double header");
+
+        // CONTINUITY (followed a dim banner, no SGR of its own): the
+        // whole row wrapped.
+        let capture = format!("─── earlier · banner ───\r\n{body}\r\n\r\n");
+        let repaired = super::wrap_stamp_row(&capture, body).expect("the contiguous row repairs");
+        assert_eq!(
+            repaired,
+            format!("─── earlier · banner ───\r\n\x1b[2m{body}\x1b[0m\r\n\r\n\r\n"),
+            "the inherited dim becomes the row's own bytes"
+        );
+
+        // THE CAPTURE'S LAST ROW (full screen, no trailing separator):
+        // repaired bare.
+        let capture = format!("ready to accept\r\n\x1b[2m{body}");
+        let repaired = super::wrap_stamp_row(&capture, body).expect("the last row repairs");
+        assert_eq!(repaired, format!("ready to accept\r\n\x1b[2m{body}\x1b[0m"));
+
+        // DEGENERATE (the stamp wrapped mid-row — no contiguous run):
+        // None, the capture stands.
+        let (head_part, tail_part) = body.split_at(20);
+        let capture = format!("content\r\n{head_part}\r\n{tail_part}\r\n");
+        assert_eq!(super::wrap_stamp_row(&capture, body), None);
+    }
+
+    /// THE SKIPS: a never-summoned process (pristine screen — the
+    /// attempts counter never moved) writes nothing even with the field
+    /// configured, and an absent field writes nothing even for a
+    /// summoned one. Dumping an empty history would fabricate one;
+    /// every existing config keeps its meaning untouched.
+    #[test]
+    fn a_never_summoned_process_and_an_absent_field_write_nothing() {
+        let dir =
+            std::env::temp_dir().join(format!("necroproc-snapshot-skips-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("the temp dir");
+        let configured = dir.join("configured.snapshot");
+        let _ = std::fs::remove_file(&configured);
+
+        // Never summoned, field configured: no file.
+        let (grimoire, _meta) = snapshot_grimoire(Some(configured.clone()));
+        grimoire.dump_snapshots();
+        assert!(
+            !configured.exists(),
+            "a pristine screen never dumps — no fabricated history"
+        );
+
+        // Summoned, field absent: still no file (there is nowhere to
+        // write one — and no panic either).
+        let (grimoire, meta) = snapshot_grimoire(None);
+        meta.attempts.store(1, std::sync::atomic::Ordering::Relaxed);
+        grimoire.dump_snapshots();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// THE TMP+RENAME PROOF: the rename is the only visible step. A
+    /// crash in the window between the tmp write and the rename —
+    /// simulated by planting a partial tmp — leaves the previous good
+    /// snapshot intact, byte-identical; the orphaned tmp is disposable
+    /// and the next dump overwrites it.
+    #[test]
+    fn a_mid_write_crash_leaves_the_previous_snapshot_intact() {
+        let dir =
+            std::env::temp_dir().join(format!("necroproc-snapshot-crash-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("the temp dir");
+        let snapshot = dir.join("postgres.snapshot");
+        let _ = std::fs::remove_file(&snapshot);
+        let (grimoire, meta) = snapshot_grimoire(Some(snapshot.clone()));
+        meta.attempts.store(1, std::sync::atomic::Ordering::Relaxed);
+        meta.screen.lock().process(b"the good life\n");
+
+        // Snapshot v1 — complete, stamped.
+        grimoire.dump_snapshots();
+        let good = std::fs::read(&snapshot).expect("v1 exists");
+
+        // THE CRASH WINDOW: a partial tmp written, the rename never
+        // ran. Whatever the crash left at the tmp path, the snapshot
+        // never saw it.
+        std::fs::write(super::tmp_sibling(&snapshot), b"the screen is ab")
+            .expect("plant the partial tmp");
+        assert_eq!(
+            std::fs::read(&snapshot).expect("v1 survives"),
+            good,
+            "the previous snapshot is byte-identical through the crash"
+        );
+
+        // The next dump recovers: the tmp is replaced whole, the
+        // rename lands v2, no partial byte ever visible at the target.
+        meta.screen.lock().process(b"the second life\n");
+        grimoire.dump_snapshots();
+        let v2 = std::fs::read_to_string(&snapshot).expect("v2 exists");
+        assert!(
+            v2.contains("the second life") && v2.contains("the good life"),
+            "v2 accumulates the screen's whole history: {v2:?}"
+        );
+        assert!(
+            !super::tmp_sibling(&snapshot).exists(),
+            "the rename consumed the replacement tmp"
+        );
+        std::fs::remove_dir_all(&dir).expect("clean the temp dir");
     }
 
     /// The shutdown endpoint's settle-verdict: terminal

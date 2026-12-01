@@ -203,7 +203,17 @@ claim).
 exit through the stop ladder (`SIGTERM`, the process's `stop_timeout`, then
 `SIGKILL`), and the daemon exits. The kill ladder is also the teardown path
 for every death the daemon performs: the watcher thread owns the blocking
-signals, the state machine only ever enqueues.
+signals, the state machine only ever enqueues. The cascade's TAIL is the
+snapshot dump: each process with a configured `snapshot_file` that was
+summoned at least once writes its screen to the file — atomically
+(hidden tmp sibling + rename, so a crash mid-write leaves the previous
+snapshot intact), never-summoned processes write nothing, and the dump
+edge speaks its separator (`dumped to snapshot`) through the screen and
+the fan-out — pumped through the parser like any banner, so the file's
+stamp row sits in the flow with its own dim bytes, the viewport's
+emptiness trailing it. Both goodbye
+triggers (ctrl-c and `POST /shutdown`) walk the same once-guarded path,
+so exactly one dump happens either way.
 
 ## poltergeist
 

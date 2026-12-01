@@ -274,6 +274,7 @@ mod tests {
                 .map(|name| ProcessName::new(*name))
                 .collect(),
             stop_timeout: Duration::from_secs(5),
+            snapshot_file: None,
             check: None,
         }
     }

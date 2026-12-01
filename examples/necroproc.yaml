@@ -33,6 +33,12 @@ processes:
     cmd: ./target/debug/poltergeist
     cwd: ..
     args: [--stdout-text, "wal flush ok", --stdout-every, "2000"]
+    # PROCESS-level (every preset of a process shares the one file —
+    # the screen is the process's, birth to banishment): on shutdown the
+    # screen's whole history dumps here, atomically, ending stamped with
+    # the `dumped to snapshot` separator. Relative paths resolve against
+    # this config's dir.
+    snapshot_file: ./dumps/postgres.screen.snapshot
     check:
       timeout: "5s"
 

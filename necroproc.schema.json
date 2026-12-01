@@ -472,6 +472,13 @@
             "$ref": "#/$defs/Preset"
           }
         },
+        "snapshot_file": {
+          "description": "Screen-snapshot destination for this process: on shutdown, the\nprocess's screen history is dumped here atomically. Relative\npaths resolve against the config file's directory. A\nPROCESS-level setting — one file per process regardless of how\nmany presets it declares. Absent: no snapshot is written.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "stop_timeout": {
           "description": "Grace window between SIGTERM and SIGKILL — bare seconds (`5`)\nor humanized (`\"2m\"`, `\"500ms\"`). Part of the implicit\n`default` preset.",
           "anyOf": [

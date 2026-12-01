@@ -270,6 +270,16 @@ fn build_instruction(
             .map(|dep| ProcessName::new(dep.clone()))
             .collect(),
         stop_timeout: preset.stop_timeout.unwrap_or(DEFAULT_STOP_TIMEOUT),
+        // The PROCESS-level snapshot path, resolved vs the config dir
+        // at load — the `cwd`/`env_file` convention — and carried by
+        // EVERY preset's instruction: one file per process, whatever
+        // the preset count. Unchecked here: a snapshot is runtime
+        // data, not config — a missing parent fails the dump (warned),
+        // never the boot.
+        snapshot_file: process
+            .snapshot_file
+            .as_deref()
+            .map(|path| resolve_path(path, config_dir, home)),
         check: preset.check.clone(),
     })
 }

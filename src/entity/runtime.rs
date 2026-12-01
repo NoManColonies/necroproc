@@ -210,7 +210,11 @@ impl ProcessMetadata {
     /// is the speech onto it): the dim
     /// boundary line at the edges of an attempt, spoken through the
     /// screen + fanout under one lock hold. `attach` and the TUI see it
-    /// with zero protocol change.
+    /// with zero protocol change. Returns the line's exact bytes — the
+    /// same words the screen received — so a caller that must PERSIST
+    /// the banner (the settle ritual's snapshot stamp) speaks and keeps
+    /// the bytes in one stroke, never re-building (and re-timestamping)
+    /// a second copy.
     ///
     /// The line's middle token speaks the attempt's PRESET — the same
     /// selection watchable every other consumer reads, so the line
@@ -224,22 +228,30 @@ impl ProcessMetadata {
     /// the default-pin preset. The daemon still signs its tracing logs;
     /// this is the SCREEN's voice, and the screen speaks the process's
     /// preset world.
-    pub fn write_banner(&self, body: &str) {
+    pub fn write_banner(&self, body: &str) -> String {
+        let line = self.banner_line(body);
+        let mut screen = self.screen.lock();
+        screen.process(line.as_bytes());
+        let _ = self
+            .output_tx
+            .send(crate::entity::OutputChunk::from(line.as_bytes().to_vec()));
+        line
+    }
+
+    /// One banner line's raw bytes — the dim boundary with the
+    /// timestamp and the preset in the middle, exactly what
+    /// [`Self::write_banner`] processes into the screen and fans out.
+    fn banner_line(&self, body: &str) -> String {
         // Cloned out of the watch guard — the guard's borrow ends with
         // this statement, and a preset name is a one-string newtype.
         let preset = match self.selection.borrow().as_ref() {
             Some(instruction) => instruction.preset.clone(),
             None => self.default_pin_preset.clone(),
         };
-        let line = format!(
+        format!(
             "\x1b[2m─── {} · {preset} · {body} ───\x1b[0m\r\n",
             crate::util::time::iso8601_utc(jiff::Timestamp::now()),
-        );
-        let mut screen = self.screen.lock();
-        screen.process(line.as_bytes());
-        let _ = self
-            .output_tx
-            .send(crate::entity::OutputChunk::from(line.into_bytes()));
+        )
     }
 
     /// The seat's geometry moving: THIS screen resizes and speaks
@@ -493,6 +505,7 @@ mod tests {
             },
             depends_on: Vec::new(),
             stop_timeout: crate::entity::DEFAULT_STOP_TIMEOUT,
+            snapshot_file: None,
             check: None,
         }
     }

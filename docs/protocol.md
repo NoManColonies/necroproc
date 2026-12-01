@@ -210,6 +210,16 @@ Bodies, all in the one vocabulary:
   probe self-recovers it — one line per LANDED flip, never on a probe
   that moved nothing, so a flap reads as alternating boundaries and a
   steady state stays silent.
+- Snapshot: `dumped to snapshot` — the settle ritual's tail, spoken for
+  each process whose screen the shutdown just wrote to its
+  `snapshot_file` (a config `snapshot_file` that was summoned at least
+  once). The stamp rides the parser like any banner — it lands in the
+  flow, the row right after the screen's last content — and the
+  snapshot file's copy of the stamp row carries its own dim bytes
+  (header and reset, never a continuation of the banner before it), so
+  a tail or suffix replay reads the boundary dim on its own. The
+  viewport's emptiness trails the stamp; the next boot's restore
+  replays the file and lands exactly on the daemon's final screen.
 
 A process that dies by its own hand while the daemon watches gets exactly
 one banner; a restart's fresh raise banner is the boundary the retiring

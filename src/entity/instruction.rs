@@ -620,6 +620,13 @@ pub struct ProcessInstruction {
     pub depends_on: Vec<ProcessName>,
     /// Grace window between SIGTERM and SIGKILL.
     pub stop_timeout: Duration,
+    /// The screen-snapshot destination, ABSOLUTE (resolved vs the
+    /// config dir at load). A PROCESS-level fact — every preset of the
+    /// process carries the same path, however many presets it declares:
+    /// the screen is the metadata's, birth to banishment, and the
+    /// snapshot is likewise one file per process. `None` = no
+    /// snapshot; every existing config keeps its meaning untouched.
+    pub snapshot_file: Option<PathBuf>,
     /// The preset's readiness check — the gate predicate beyond
     /// `Alive` for everything this instruction raises. `None` is the
     /// implicit default: the attempt is ready the moment it is `Alive`.

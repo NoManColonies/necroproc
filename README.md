@@ -108,14 +108,17 @@ YAML, validated against `necroproc.schema.json` (checked into the repo;
 - `ui` — `glyphs` (`nerd-font`/`ascii`), `ring_capacity` (the TUI logging
   window's line budget).
 - `processes` — the forest. Each process: `name` (required), `cmd`, `cwd`,
-  `args`, `env`, `env_file`, `stop_timeout`, `depends_on`, `check`, and
+  `args`, `env`, `env_file`, `stop_timeout`, `depends_on`, `check`,
+  `snapshot_file`, and
   `presets` — named spawn variants (`args`/`cmd`/`cwd`/`env`/`env_file`/
   `depends_on`/`check`) selectable at pin time. Durations (`stop_timeout`,
   every check's `timeout`) speak one vocabulary: bare numbers are
   seconds, humanized strings (`"500ms"`, `"2m"`) the same words.
   `default_pin_preset` / `default_dep_preset` name which preset a pin
   picks versus which a dependency-role spawn picks; with no explicit
-  presets the process has one implicit `default` preset.
+  presets the process has one implicit `default` preset. `snapshot_file`
+  is PROCESS-level — one screen snapshot per process however many
+  presets it declares; relative paths resolve against the config dir.
 
 A preset's `check` is its readiness test: the spawn gate holds the
 dependents until every dep is `alive` AND its check has passed — up is

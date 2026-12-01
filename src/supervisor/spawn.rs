@@ -258,6 +258,7 @@ mod tests {
             },
             depends_on: Vec::new(),
             stop_timeout: crate::entity::DEFAULT_STOP_TIMEOUT,
+            snapshot_file: None,
             check: None,
         }
     }

@@ -219,6 +219,12 @@ pub struct Process {
     /// the check passes. A check only holds gates — it never stops the process. Part
     /// of the implicit `default` preset. Absent: `alive` is ready.
     pub check: Option<Check>,
+    /// Screen-snapshot destination for this process: on shutdown, the
+    /// process's screen history is dumped here atomically. Relative
+    /// paths resolve against the config file's directory. A
+    /// PROCESS-level setting — one file per process regardless of how
+    /// many presets it declares. Absent: no snapshot is written.
+    pub snapshot_file: Option<PathBuf>,
     /// Preset used when this process is pinned as a root; unset means the first preset in
     /// declaration order.
     pub default_pin_preset: Option<String>,

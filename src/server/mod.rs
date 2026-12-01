@@ -126,13 +126,19 @@ impl Repose {
     /// on the same settle and reads the same truth. The FAREWELL is the
     /// caller's, never this routine's: the endpoint fires it into its
     /// reply, the daemon fires it into its exit — both only after this
-    /// resolves, so the goodbye never outruns the kill ladders.
+    /// resolves, so the goodbye never outruns the kill ladders. The
+    /// ritual's TAIL is the snapshot dump — after the grimoire rests
+    /// (children reaped, screens quiet, captures final), before the
+    /// farewell ends the streams and serve's epilogue unlinks the
+    /// runtime files: both goodbye triggers walk this one path, so
+    /// exactly one dump happens either way.
     pub async fn run(&self, grimoire: &Grimoire) -> usize {
         *self
             .once
             .get_or_init(|| async {
                 let unpinned = lay_to_rest(grimoire);
                 await_settled(grimoire).await;
+                grimoire.dump_snapshots();
                 unpinned
             })
             .await
@@ -834,7 +840,10 @@ async fn await_settled(grimoire: &Grimoire) {
 /// scrolled past the dump's start) saw the cursor jump UP into the
 /// printed block, and live bytes began REPLACING history lines
 /// instead of appending after them (the tail --history report).
-fn screen_dump(screen: &Screen) -> String {
+/// `pub(crate)`: the settle ritual's snapshot dump (the grimoire's
+/// `dump_snapshots`) captures the same replay-safe stream — the file
+/// is the screen's truth, byte-for-byte what a `dump` client sees.
+pub(crate) fn screen_dump(screen: &Screen) -> String {
     let mut out = String::new();
     let mut state = BasicFormattedCaptureState::new();
     screen
@@ -1047,6 +1056,7 @@ mod tests {
             },
             depends_on: Vec::new(),
             stop_timeout: crate::entity::DEFAULT_STOP_TIMEOUT,
+            snapshot_file: None,
             check: None,
         }
     }

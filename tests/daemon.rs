@@ -186,6 +186,30 @@ fn wait_for_screen(socket: &Path, name: &str, rows: u16, cols: u16) -> ScreenGeo
     panic!("the geometry never reached {rows}×{cols}; last: {last}");
 }
 
+/// The visible text of one dump line: the escape sequences (SGR runs,
+/// cursor restores) stripped — what a human reads on that line.
+fn visible_text(line: &str) -> String {
+    let mut out = String::new();
+    let mut chars = line.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c == '\x1b' {
+            // CSI form: ESC + `[` intro, parameter bytes (0x20..=0x3F),
+            // then a final byte (0x40..=0x7E) closes the sequence.
+            if chars.peek() == Some(&'[') {
+                chars.next();
+            }
+            for next in chars.by_ref() {
+                if ('\u{40}'..='\u{7e}').contains(&next) {
+                    break;
+                }
+            }
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
+
 /// Poll the output dump until it contains the marker (the first bytes
 /// land ~100ms after spawn — a single GET races them).
 fn wait_for_dump(socket: &Path, name: &str, marker: &str) -> String {
@@ -4757,6 +4781,125 @@ fn a_uds_check_gates_on_the_bind_not_the_deaf_path() {
     let (head, body) = pin_thread.join().expect("the pin thread");
     assert!(head.starts_with("HTTP/1.1 200"), "{head}");
     assert!(body.contains("\"name\":\"api\""), "{body}");
+
+    drop(daemon);
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}
+
+/// The settle ritual's tail, end to end: the shutdown dumps every
+/// SUMMONED process's screen to its `snapshot_file` — the file is
+/// atomically complete (the printed history is in it, the sacrificial
+/// tmp consumed by the rename) and ENDING STAMPED (the dump separator
+/// is the capture's last line, the screen's last word before the
+/// daemon exits). A RELATIVE snapshot path resolves against the config
+/// dir; an ABSOLUTE one passes through untouched; a configured but
+/// NEVER-SUMMONED process writes nothing (no fabricated history).
+#[test]
+fn a_shutdown_dumps_each_summoned_screen_to_its_snapshot_file() {
+    let dir = std::env::temp_dir().join(format!("necroproc-e2e-snapshot-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let socket = dir.join("daemon.sock");
+    let poltergeist = env!("CARGO_BIN_EXE_poltergeist");
+    let config = dir.join("necroproc.yaml");
+    let absolute = dir.join("elsewhere").join("api.snapshot");
+    std::fs::create_dir_all(absolute.parent().expect("the parent")).expect("the abs dir");
+    std::fs::write(
+        &config,
+        format!(
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: postgres\n    cmd: {poltergeist}\n    args: [--stdout-text, the-database-is-up, --stdout-every, 200]\n    snapshot_file: postgres.snapshot\n  - name: api\n    cmd: {poltergeist}\n    args: [--stdout-text, the-api-is-up, --stdout-every, 200]\n    snapshot_file: {}\n  - name: ghost\n    cmd: {poltergeist}\n    args: [--stdout-text, never-seen]\n    snapshot_file: ghost.snapshot\n",
+            socket.display(),
+            absolute.display()
+        ),
+    )
+    .expect("write the temp config");
+
+    let mut command = spawn_daemon(&config, &[]);
+    let daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket));
+
+    // Two roots rise and print; ghost stays Idle (never pinned, never
+    // a dep) — configured but pristine.
+    let _ = post_json(&socket, "/pin", r#"{"names":["postgres","api"]}"#);
+    wait_for_process(&socket, "postgres", |p| p["state"] == "alive");
+    wait_for_process(&socket, "api", |p| p["state"] == "alive");
+    wait_for_dump(&socket, "postgres", "the-database-is-up");
+    wait_for_dump(&socket, "api", "the-api-is-up");
+
+    // THE SHUTDOWN: the reply leaves only after the dump — the settle
+    // ritual's tail sits between the kill ladders and the goodbye.
+    let (status, _) = post_json(&socket, "/shutdown", "");
+    assert!(status.starts_with("HTTP/1.1 200"), "{status}");
+
+    // THE RELATIVE PATH: beside the config, the whole life, stamped.
+    let relative = dir.join("postgres.snapshot");
+    let content = std::fs::read_to_string(&relative).expect("the relative snapshot exists");
+    assert!(
+        content.contains("the-database-is-up"),
+        "the child's printed history is in the file: {content:?}"
+    );
+    assert!(
+        content.contains("· default · dumped to snapshot ───"),
+        "the dump edge speaks the separator grammar, preset named: {content:?}"
+    );
+    // THE STAMP IS SELF-STYLED: the dim header is the stamp's OWN
+    // bytes, not a diff-continuation of the banner before it — the
+    // capture only emits SGR at attribute transitions, so an
+    // inherited dim would leave the file's last line headerless and
+    // the next boot's suffix replay would read the boundary bright.
+    let stamp_at = content
+        .rfind("\x1b[2m─── ")
+        .expect("the stamp carries its own dim bytes");
+    assert!(
+        content[stamp_at..].contains("dumped to snapshot"),
+        "the dim-styled line IS the stamp: {content:?}"
+    );
+    // IN THE FLOW: the stamp rode the parser like any banner — the
+    // row right after the screen's last content. The viewport's
+    // emptiness TRAILS it; no padding run precedes it.
+    assert!(
+        !content[..stamp_at].contains("\r\n\r\n"),
+        "no padding before the stamp — it lands in the flow: {content:?}"
+    );
+    assert!(
+        content[stamp_at..].contains("\r\n\r\n"),
+        "the viewport's emptiness trails the stamp"
+    );
+    // THE ATOMIC TAIL: the separator is the last VISIBLE line, and
+    // the sacrificial tmp was consumed by the rename. (The stamp's
+    // own SGR runs and the capture's cursor-restore are invisible by
+    // definition; the stamp is the last line carrying text.)
+    let last_text = content
+        .lines()
+        .rev()
+        .map(visible_text)
+        .find(|line| !line.trim().is_empty())
+        .expect("the file ends with text");
+    assert!(
+        last_text.contains("dumped to snapshot"),
+        "the stamp is the file's last word: {last_text:?}"
+    );
+    assert!(
+        !dir.join(".postgres.snapshot.tmp").exists(),
+        "the rename consumed the tmp — the file is atomically complete"
+    );
+
+    // THE ABSOLUTE PATH: passes through untouched, same law.
+    let content = std::fs::read_to_string(&absolute).expect("the absolute snapshot exists");
+    assert!(
+        content.contains("the-api-is-up") && content.contains("· default · dumped to snapshot ───"),
+        "the absolute snapshot is complete and stamped: {content:?}"
+    );
+
+    // THE NEVER-SUMMONED SKIP: ghost was configured but pristine —
+    // no file, no fabricated history, no orphaned tmp either.
+    assert!(
+        !dir.join("ghost.snapshot").exists(),
+        "a never-summoned process writes nothing"
+    );
+    assert!(
+        !dir.join(".ghost.snapshot.tmp").exists(),
+        "no tmp either — the dump never started"
+    );
 
     drop(daemon);
     std::fs::remove_dir_all(&dir).expect("clean the temp dir");
