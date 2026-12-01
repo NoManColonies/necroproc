@@ -27,6 +27,7 @@ use super::Preset;
 use super::Process;
 use super::Server;
 use super::env;
+use crate::config::EnvMap;
 use crate::entity::DEFAULT_STOP_TIMEOUT;
 use crate::entity::EnvLayers;
 use crate::entity::PresetName;
@@ -200,8 +201,15 @@ fn expand_presets(process: &Process) -> Vec<Preset> {
                 .expect("shorthand cmd is checked before expansion"),
             args: process.args.clone(),
             cwd: process.cwd.clone(),
-            env_file: process.env_file.clone(),
-            env: process.env.clone(),
+            // The process-level env layers stay PROCESS-level: they are
+            // the instruction's `EnvLayers.process_*` slots alone. The
+            // child env is unchanged (the old copy here merged the same
+            // values twice); the SEQUENTIAL expansion needs the single
+            // carriage — each layer loads once, path before contents,
+            // and a copied layer would re-expand the same env_file path
+            // against a larger agg.
+            env_file: None,
+            env: EnvMap::default(),
             depends_on: process.depends_on.clone(),
             stop_timeout: process.stop_timeout,
             check: process.check.clone(),
@@ -238,8 +246,10 @@ fn resolve_default(
     Ok(first)
 }
 
-/// Map one (process, preset) pair to its instruction — paths anchored,
-/// env_files checked, edges typed, the grace window defaulted.
+/// Map one (process, preset) pair to its instruction — launcher
+/// fields carried RAW (the config's vocabulary: relative paths and
+/// inline `$VAR` references intact; the spawn path expands + anchors
+/// them per attempt), edges typed, the grace window defaulted.
 fn build_instruction(
     process: &Process,
     preset: &Preset,
@@ -254,10 +264,8 @@ fn build_instruction(
         preset: PresetName::new(preset.name.clone()),
         cmd: preset.cmd.clone(),
         args: preset.args.clone(),
-        cwd: preset
-            .cwd
-            .as_deref()
-            .map(|cwd| resolve_path(cwd, config_dir, home)),
+        cwd: preset.cwd.clone(),
+        config_dir: config_dir.to_path_buf(),
         env: EnvLayers {
             process_env_file,
             process_env: process.env.clone(),
@@ -275,7 +283,8 @@ fn build_instruction(
         // EVERY preset's instruction: one file per process, whatever
         // the preset count. Unchecked here: a snapshot is runtime
         // data, not config — a missing parent fails the dump (warned),
-        // never the boot.
+        // never the boot. (The snapshot path takes no `$VAR` expansion:
+        // it is the daemon's own plumbing, not a launcher field.)
         snapshot_file: process
             .snapshot_file
             .as_deref()
@@ -284,9 +293,14 @@ fn build_instruction(
     })
 }
 
-/// env_file paths resolve against the config dir at load time (stored
-/// absolute) and are existence-checked then too — a typo fails the daemon
-/// start, not every later spawn attempt.
+/// env_file paths are carried RAW (the spawn path re-expands and
+/// re-reads them fresh every attempt) — but a path with no inline
+/// `$VAR` reference is still existence-checked HERE, anchored: a typo
+/// fails the daemon start, not every later spawn attempt. A
+/// `$VAR`-bearing path cannot be checked at load (the variable may
+/// legitimately be unset for THIS boot) — its failures land at spawn
+/// time, in the attempt: a missing variable named, or the existing
+/// unreadable-env-file attempt failure.
 fn resolve_env_file(
     path: Option<&Path>,
     config_dir: &Path,
@@ -295,11 +309,15 @@ fn resolve_env_file(
     let Some(path) = path else {
         return Ok(None);
     };
+    let raw = path.to_path_buf();
+    if path.to_string_lossy().contains('$') {
+        return Ok(Some(raw));
+    }
     let absolute = resolve_path(path, config_dir, home);
     env::read_env_file(&absolute).context(EnvFileSnafu {
         path: absolute.clone(),
     })?;
-    Ok(Some(absolute))
+    Ok(Some(raw))
 }
 
 /// Tilde-expand, then anchor relative paths against the config dir.
@@ -466,7 +484,7 @@ mod tests {
                 name: "redis".to_string(),
                 cmd: Some("redis-server".to_string()),
                 args: vec!["--save".to_string(), "60".to_string()],
-                env: BTreeMap::from([("REDIS_ARGS".to_string(), "--save 60".to_string())]),
+                env: EnvMap::from([("REDIS_ARGS", "--save 60")]),
                 stop_timeout: Some(Duration::from_secs(9)),
                 ..Process::default()
             }],
@@ -695,7 +713,7 @@ mod tests {
         let config = Config {
             processes: vec![Process {
                 name: "api".to_string(),
-                env: BTreeMap::from([("SHARED".to_string(), "1".to_string())]),
+                env: EnvMap::from([("SHARED", "1")]),
                 presets: vec![preset("only", "node")],
                 ..Process::default()
             }],
@@ -823,7 +841,7 @@ mod tests {
     }
 
     #[test]
-    fn tilde_and_relative_paths_resolve_against_home_and_config_dir() {
+    fn launcher_paths_are_carried_raw_the_anchor_is_spawn_time() {
         let config = Config {
             processes: vec![Process {
                 name: "api".to_string(),
@@ -854,25 +872,29 @@ mod tests {
 
         let resolved = normalize_of(config).expect("valid paths");
         let node = &resolved.processes[&ProcessName::new("api")];
+        // THE CONFIG'S VOCABULARY rides the instruction: paths carried
+        // AS WRITTEN — tilde, relative, `$VAR` forms intact. The
+        // expansion + anchoring happen at spawn time (`spawn_plan`):
+        // the wire speaks this raw form too.
         assert_eq!(
             node.presets[&PresetName::new("home")].cwd,
-            Some(PathBuf::from("/home/tester/work/api")),
-            "~ expands against the given home"
+            Some(PathBuf::from("~/work/api")),
+            "~ form carried as written"
         );
         assert_eq!(
             node.presets[&PresetName::new("rel")].cwd,
-            Some(PathBuf::from("/cfg/apps/api")),
-            "relative paths anchor against the config dir"
+            Some(PathBuf::from("./apps/./api")),
+            "relative form carried as written"
         );
         assert_eq!(
             node.presets[&PresetName::new("abs")].cwd,
             Some(PathBuf::from("/usr/share")),
-            "absolute paths pass through"
+            "absolute form carried as written"
         );
     }
 
     #[test]
-    fn env_files_resolve_absolute_and_are_checked_at_load() {
+    fn env_files_are_carried_raw_and_static_paths_are_still_checked_at_load() {
         // The one IO-tolerated unit test family: the env_file check is
         // real disk at the normalize edge, no seams.
         let dir = std::env::temp_dir().join(format!("necroproc-normalize-{}", std::process::id()));
@@ -900,8 +922,34 @@ mod tests {
             &resolved.processes[&ProcessName::new("redis")].presets[&PresetName::new("default")];
         assert_eq!(
             instruction.env.process_env_file.as_deref(),
-            Some(dir.join("common.env").as_path()),
-            "stored absolute, anchored at the config dir"
+            Some(Path::new("./common.env")),
+            "carried RAW — the spawn path anchors it fresh every attempt"
+        );
+
+        // A `$VAR`-bearing path cannot be checked at load (the variable
+        // may legitimately be unset for THIS boot) — normalize passes
+        // it through unchecked; its failures land at spawn time, in
+        // the attempt.
+        let mut late = shorthand("worker", "worker");
+        late.env_file = Some(PathBuf::from("$NECRO9_CONF/late.env"));
+        let config = Config {
+            processes: vec![late],
+            ..Config::default()
+        };
+        let resolved = normalize(
+            Loaded {
+                config,
+                dir: dir.clone(),
+            },
+            Path::new(HOME),
+        )
+        .expect("a $VAR-bearing path skips the load check");
+        let instruction =
+            &resolved.processes[&ProcessName::new("worker")].presets[&PresetName::new("default")];
+        assert_eq!(
+            instruction.env.process_env_file.as_deref(),
+            Some(Path::new("$NECRO9_CONF/late.env")),
+            "the raw $VAR form rides to spawn time"
         );
 
         let mut missing = shorthand("api", "node");
@@ -944,7 +992,7 @@ mod tests {
                             name: "production".to_string(),
                             cmd: "node".to_string(),
                             args: vec!["server.js".to_string()],
-                            env: BTreeMap::from([("PORT".to_string(), "6666".to_string())]),
+                            env: EnvMap::from([("PORT", "6666")]),
                             depends_on: vec!["postgres".to_string(), "redis".to_string()],
                             stop_timeout: Some(Duration::from_secs(5)),
                             ..Preset::default()

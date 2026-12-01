@@ -1048,6 +1048,7 @@ mod tests {
             cmd: "/usr/bin/true".to_string(),
             args: Vec::new(),
             cwd: None,
+            config_dir: PathBuf::new(),
             env: EnvLayers {
                 process_env_file: None,
                 process_env: Default::default(),

@@ -115,6 +115,10 @@ struct Args {
     /// Print the full environment at start as sorted KEY=VALUE lines
     #[arg(long)]
     print_env: bool,
+    /// Print the working directory at start as `cwd <path>` — the
+    /// spawn's chdir proof
+    #[arg(long)]
+    print_cwd: bool,
     /// Print the tty's winsize once at start — `winsize RxC` (the
     /// born-at-the-geometry proof; the SIGWINCH receipt covers only
     /// changes after this)
@@ -262,6 +266,17 @@ fn main() {
     if args.print_env {
         for line in sorted_env_lines(std::env::vars().collect()) {
             println!("{line}");
+        }
+        let _ = io::stdout().flush();
+    }
+
+    // The cwd receipt at boot: where the daemon actually seated the
+    // spawn — the expansion + anchor proof (a `$VAR`-bearing `cwd`
+    // lands HERE resolved, or the attempt never lived).
+    if args.print_cwd {
+        match std::env::current_dir() {
+            Ok(dir) => println!("cwd {}", dir.display()),
+            Err(err) => println!("cwd unavailable: {err}"),
         }
         let _ = io::stdout().flush();
     }

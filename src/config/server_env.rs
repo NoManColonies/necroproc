@@ -2,7 +2,8 @@
 //!
 //! Two steps, in this order, both driven by the daemon boot:
 //!
-//! 1. **Seed** — each `--env-file` is parsed with dotenvy and its vars are
+//! 1. **Seed** — each `--env-file` is parsed (values raw, then
+//!    expanded against the boot env — fail-fast) and its vars are
 //!    placed into the process env **only where nothing already stands**
 //!    (real env wins over every file; among files, the first mention wins).
 //!    Must run before threads exist (edition 2024 forbids racing
@@ -23,6 +24,7 @@
 //! never probes terminals: the scan lives in the launcher
 //! (`rpc::summon`, via `util::term`).
 
+use std::collections::BTreeMap;
 use std::num::NonZeroU16;
 use std::path::Path;
 use std::path::PathBuf;
@@ -30,10 +32,13 @@ use std::path::PathBuf;
 use serde::Deserialize;
 use snafu::prelude::*;
 
+use crate::config::expand;
+use crate::config::read_env_file;
 use crate::error::config::ConfigError;
 use crate::error::config::EnvFileSnafu;
 use crate::error::config::EnvOverrideSnafu;
 use crate::error::config::InvalidServerValueSnafu;
+use crate::error::config::SeedVarSnafu;
 use crate::util::paths;
 
 use super::Server;
@@ -178,17 +183,27 @@ fn resolve_setting(
 /// thread exists.
 pub fn plan_env_seed(files: &[PathBuf]) -> Result<Vec<(String, String)>, ConfigError> {
     let mut plan = Vec::new();
+    // The seed's expansion env: the shell env the daemon inherits —
+    // the seed is the FIRST layer, nothing above it exists yet. (The
+    // parser returns values RAW; dotenvy's substitution-against-std-env
+    // with silent empties is gone — the seed is explicit config and
+    // fails fast like everything else.)
+    let boot_env: BTreeMap<String, String> = std::env::vars().collect();
     for path in files {
-        let file = std::fs::File::open(path)
-            .map_err(dotenvy::Error::Io)
-            .context(EnvFileSnafu { path: path.clone() })?;
-        for entry in dotenvy::Iter::new(std::io::BufReader::new(file)) {
-            let (key, value) = entry.context(EnvFileSnafu { path: path.clone() })?;
+        let map = read_env_file(path).context(EnvFileSnafu { path: path.clone() })?;
+        for (key, raw) in map.iter() {
+            let value = expand(raw, &boot_env).map_err(|missing| {
+                SeedVarSnafu {
+                    path: path.clone(),
+                    pattern: raw.clone(),
+                    var: missing.var,
+                }
+                .build()
+            })?;
             // Real env wins over every seed; first seed file wins over the
             // rest — "seeded beneath the envy layer".
-            if std::env::var_os(&key).is_none() && !plan.iter().any(|(planned, _)| planned == &key)
-            {
-                plan.push((key, value));
+            if std::env::var_os(key).is_none() && !plan.iter().any(|(planned, _)| planned == key) {
+                plan.push((key.clone(), value));
             }
         }
     }
@@ -218,6 +233,25 @@ mod tests {
     use super::ServerEnv;
     use super::merge_layer;
     use super::plan_env_seed;
+
+    /// THE SEED FAILS FAST (the dotenvy replacement's law): a seed
+    /// value referencing a variable the boot env does not define
+    /// refuses the BOOT with the variable named — never dotenvy's
+    /// silent empty.
+    #[test]
+    fn a_seed_reference_to_an_undefined_var_refuses_the_boot() {
+        let dir = temp_dir("seed-refusal");
+        let file = dir.join("seed.env");
+        std::fs::write(&file, "WAND=$NECRO9_SEED_NOPE/x\n").expect("write the seed file");
+        let err = plan_env_seed(&[file]).expect_err("the undefined seed var refuses");
+        let message = err.to_string();
+        assert!(
+            message.contains("NECRO9_SEED_NOPE is not set"),
+            "the variable is named: {message}"
+        );
+        assert!(message.contains("seed env file"), "{message}");
+    }
+
     use crate::error::config::ConfigError;
 
     fn temp_dir(name: &str) -> PathBuf {

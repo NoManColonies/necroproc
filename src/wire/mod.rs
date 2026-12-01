@@ -73,9 +73,10 @@ pub struct ProcessSummary {
     pub depends_on: Vec<ProcessName>,
     /// The working directory that matters right now, under the same rule
     /// as [`ProcessSummary::depends_on`]: the selected instruction's if
-    /// selected, else the default-pin preset's. Absolute (anchored at the
-    /// config dir at load); `None` when the process spawns in the daemon's
-    /// cwd.
+    /// selected, else the default-pin preset's. The CONFIG's vocabulary —
+    /// as written, inline `$VAR` references and relative forms intact;
+    /// the expansion + anchoring happen at spawn time. `None` when the
+    /// process spawns in the daemon's cwd.
     pub cwd: Option<PathBuf>,
     /// The process's stored geometry — its own truth, seeded from the
     /// layered `[server]` settings and moved only by its own seat

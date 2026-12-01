@@ -41,7 +41,11 @@ ending, in the banner's vocabulary), `pinned`, `active_preset`,
 `default_pin_preset`, `default_dep_preset`, `presets` (the picker's
 catalog), `depends_on`, `cwd` — the dependency/preset/cwd fields all
 resolved to "what matters right now": the selected instruction's if a
-preset is selected, else the default-pin preset's.
+preset is selected, else the default-pin preset's. `cwd` speaks the
+CONFIG's vocabulary — as written, inline `$VAR` references and
+relative forms intact; the expansion + anchoring happen at spawn
+time, so the wire never claims a resolved value the config didn't
+say.
 
 ### Readiness checks
 

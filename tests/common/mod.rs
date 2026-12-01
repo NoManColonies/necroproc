@@ -65,6 +65,21 @@ impl Daemon {
     pub fn exited(&mut self) -> bool {
         self.0.try_wait().expect("poll the daemon").is_some()
     }
+
+    /// The daemon's stderr pipe — for post-exit log assertions. Take it
+    /// only once; a read before exit blocks until the daemon is done.
+    /// Only the daemon suite's copy ever calls it.
+    #[allow(dead_code)]
+    pub fn stderr(&mut self) -> std::process::ChildStderr {
+        self.0.stderr.take().expect("the stderr pipe")
+    }
+
+    /// The daemon's stdout pipe — the compact log's other sink. Only
+    /// the daemon suite's copy ever calls it.
+    #[allow(dead_code)]
+    pub fn stdout(&mut self) -> std::process::ChildStdout {
+        self.0.stdout.take().expect("the stdout pipe")
+    }
 }
 
 impl Drop for Daemon {

@@ -2407,12 +2407,14 @@ fn tail_history_replay_appends_live_bytes_below_the_history() {
     // follow subscribes and replays), then the LATE line, then silence
     // for the assertion window. The shell child keeps the batch and
     // the pause in one command — the poltergeist flags cannot pause
-    // mid-chant.
+    // mid-chant. The shell script's `$i` rides the arg as DATA: under
+    // the inline-expansion law a literal dollar escapes as `$$`
+    // (`$((` opens no reference and stays literal).
     let config = dir.join("necroproc.yaml");
     std::fs::write(
         &config,
         format!(
-            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: wal\n    cmd: /bin/sh\n    args: ['-c', 'i=0; while [ $i -lt 30 ]; do echo \"wal flush ok $i\"; i=$((i+1)); done; sleep 2; echo \"wal late line\"; sleep 60']\n",
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: wal\n    cmd: /bin/sh\n    args: ['-c', 'i=0; while [ $$i -lt 30 ]; do echo \"wal flush ok $$i\"; i=$((i+1)); done; sleep 2; echo \"wal late line\"; sleep 60']\n",
             socket.display()
         ),
     )
@@ -5079,6 +5081,208 @@ fn a_foreign_snapshot_file_boots_fresh_and_never_bricks_the_daemon() {
     let _ = post_json(&socket, "/pin", r#"{"names":["postgres"]}"#);
     wait_for_process(&socket, "postgres", |p| p["state"] == "alive");
     wait_for_dump(&socket, "postgres", "the-database-is-up");
+
+    drop(daemon);
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}
+
+/// THE INLINE EXPANSION, end to end: the config's `$VAR` forms become
+/// exec vocabulary at spawn time. `cwd: $BASE/dir` seats the child in
+/// the RESOLVED directory (its own `cwd` receipt reads the anchored
+/// path), `env_file: $CONF/app.env` loads the file at the EXPANDED
+/// path (its contribution reaches the child env but could never have
+/// fed its own path), and the WIRE speaks the raw config vocabulary —
+/// the summary's `cwd` is the `$VAR` form, untouched.
+#[test]
+fn an_expanded_cwd_and_env_file_land_in_the_child() {
+    let dir = std::env::temp_dir().join(format!("necroproc-e2e-expand-{}", std::process::id()));
+    let base = dir.join("base");
+    std::fs::create_dir_all(base.join("dir")).expect("create the resolved cwd");
+    std::fs::create_dir_all(dir.join("conf")).expect("create the conf dir");
+    std::fs::write(dir.join("conf/app.env"), "FROM_FILE=file-loaded\n")
+        .expect("write the env file");
+    let socket = dir.join("daemon.sock");
+    let poltergeist = env!("CARGO_BIN_EXE_poltergeist");
+    let config = dir.join("necroproc.yaml");
+    std::fs::write(
+        &config,
+        format!(
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: expanded\n    cmd: {poltergeist}\n    args:\n      - --print-cwd\n      - --print-env\n      - --stdout-text\n      - heartbeating\n      - --stdout-every\n      - \"200\"\n    cwd: $BASE/dir\n    env:\n      BASE: {}\n    env_file: $CONF/app.env\n",
+            socket.display(),
+            base.display()
+        ),
+    )
+    .expect("write the temp config");
+    let conf_dir_string = dir.join("conf").display().to_string();
+
+    // THE SEQUENTIAL LAW, demonstrated: the process env_file PATH
+    // expands BEFORE the process env map joins, so its `$CONF` rides
+    // the DAEMON env (spawn_daemon's overrides); `cwd` expands LAST,
+    // after every layer, so its `$BASE` may stay process-level.
+    let mut command = spawn_daemon(&config, &[("CONF", &conf_dir_string)]);
+    let daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket));
+
+    // THE WIRE SPEAKS RAW: the summary carries the config's `$VAR`
+    // form, not the resolved strings — the expansion is exec-time, the
+    // display is config-time.
+    let snapshot = processes(&socket);
+    let summary = summary(&snapshot, "expanded");
+    assert_eq!(
+        summary["cwd"], "$BASE/dir",
+        "the wire speaks the config's vocabulary: {}",
+        summary["cwd"]
+    );
+
+    let _ = post_json(&socket, "/pin", r#"{"names":["expanded"]}"#);
+    wait_for_process(&socket, "expanded", |p| p["state"] == "alive");
+    let dump = wait_for_dump(&socket, "expanded", "heartbeating");
+
+    // THE RESOLVED CWD: the child's own receipt reads the anchored path
+    // (canonicalized — macOS answers current_dir with /private/var).
+    let resolved = std::fs::canonicalize(base.join("dir")).expect("the resolved cwd exists");
+    assert!(
+        dump.contains(&format!("cwd {}", resolved.display())),
+        "the child sits in the expanded cwd: {dump:?}"
+    );
+    // THE EXPANDED ENV FILE: its contents reached the child env.
+    assert!(
+        dump.contains("FROM_FILE=file-loaded"),
+        "the file at the expanded path loaded: {dump:?}"
+    );
+
+    drop(daemon);
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}
+
+/// THE FAIL-FAST REFUSAL, end to end: an undefined `$VAR` in a launcher
+/// field refuses THE ATTEMPT with the variable named — and the refusal
+/// SPEAKS ON THE WIRE (the pin's error body names it, the daemon's log
+/// names the pattern as written). The pin walk rolls the never-alive
+/// node back to `banished` (a spawn-failed attempt never lived:
+/// `restarts` stays 0), the daemon itself stays fully functional — the
+/// healthy neighbor pins and lives — and a re-pin re-runs the expansion
+/// and refuses again: no cached half-truths.
+#[test]
+fn a_missing_variable_refuses_the_attempt_and_the_daemon_stays_up() {
+    let dir =
+        std::env::temp_dir().join(format!("necroproc-e2e-missing-var-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let socket = dir.join("daemon.sock");
+    let poltergeist = env!("CARGO_BIN_EXE_poltergeist");
+    let config = dir.join("necroproc.yaml");
+    std::fs::write(
+        &config,
+        format!(
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: refused\n    cmd: {poltergeist}\n    args: [--stdout-text, never-lands]\n    cwd: $NECRO9_MISSING_VAR/dir\n  - name: healthy\n    cmd: {poltergeist}\n    args: [--stdout-text, still-fine, --stdout-every, \"200\"]\n",
+            socket.display()
+        ),
+    )
+    .expect("write the temp config");
+
+    let mut command = spawn_daemon(&config, &[]);
+    let mut daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket));
+
+    // The pin REFUSES, naming the variable on the wire.
+    let (head, body) = post_json(&socket, "/pin", r#"{"names":["refused"]}"#);
+    assert!(!head.starts_with("HTTP/1.1 2"), "the pin refuses: {head}");
+    assert!(
+        body.contains("NECRO9_MISSING_VAR is not set"),
+        "the refusal names the variable: {body}"
+    );
+
+    // The never-alive attempt rolled back to banished; nothing counted.
+    wait_for_process(&socket, "refused", |p| p["state"] == "banished");
+    let snapshot = processes(&socket);
+    let refused = summary(&snapshot, "refused");
+    assert_eq!(
+        refused["restarts"], 0,
+        "a spawn-failed attempt never lived: {refused}"
+    );
+
+    // THE DAEMON STAYS UP: the healthy neighbor pins and lives.
+    let _ = post_json(&socket, "/pin", r#"{"names":["healthy"]}"#);
+    wait_for_process(&socket, "healthy", |p| p["state"] == "alive");
+    wait_for_dump(&socket, "healthy", "still-fine");
+
+    // THE RE-PIN RE-RUNS THE EXPANSION: still undefined, still refused —
+    // no cached half-truths.
+    let (_, body) = post_json(&socket, "/pin", r#"{"names":["refused"]}"#);
+    assert!(
+        body.contains("NECRO9_MISSING_VAR is not set"),
+        "the fresh attempt refuses again: {body}"
+    );
+
+    // The pattern is named as written in the daemon's own narration.
+    let _ = post_json(&socket, "/shutdown", "");
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while !daemon.exited() {
+        assert!(Instant::now() < deadline, "the daemon never exited");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let mut stderr = daemon.stderr();
+    let mut stdout = daemon.stdout();
+    let mut log = Vec::new();
+    std::io::Read::read_to_end(&mut stderr, &mut log).expect("read the daemon log");
+    std::io::Read::read_to_end(&mut stdout, &mut log).expect("read the daemon log");
+    let log = String::from_utf8_lossy(&log).into_owned();
+    assert!(
+        log.contains("NECRO9_MISSING_VAR is not set"),
+        "the refusal names the variable in the log: {log}"
+    );
+    assert!(
+        log.contains("$NECRO9_MISSING_VAR/dir"),
+        "the pattern is spoken as written: {log}"
+    );
+
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}
+
+/// THE PRESET'S OWN ENV FEEDS ITS OWN FIELDS, end to end (the layered
+/// amendment): a preset whose `env` defines the variable its own args
+/// reference resolves it at spawn — the child receives the RESOLVED
+/// text. The preset `env_file` sits beneath the map: its contents feed
+/// too, and the map outranks them on the shared key. The map's own
+/// values chain SEQUENTIALLY in declaration order (ABC → DEF → GHI).
+/// The wire still speaks the raw `$VAR` forms.
+#[test]
+fn a_preset_env_feeds_its_own_instruction() {
+    let dir = std::env::temp_dir().join(format!("necroproc-e2e-preset-env-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    std::fs::write(
+        dir.join("dev.env"),
+        "PRESET_FROM_FILE=file-loaded\nPRESET_SHARED=from-file\n",
+    )
+    .expect("write the preset env file");
+    let socket = dir.join("daemon.sock");
+    let poltergeist = env!("CARGO_BIN_EXE_poltergeist");
+    let config = dir.join("necroproc.yaml");
+    std::fs::write(
+        &config,
+        format!(
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: development\n    presets:\n      - name: dev\n        cmd: {poltergeist}\n        args:\n          - --stdout-text\n          - \"$PRESET_RESPONSE :: $PRESET_FROM_FILE :: $PRESET_SHARED :: $PRESET_GHI\"\n          - --stdout-every\n          - \"200\"\n        env_file: ./dev.env\n        env:\n          PRESET_RESPONSE: \"GET /v1/wraiths 200\"\n          PRESET_SHARED: from-preset-map\n          PRESET_ABC: \"123\"\n          PRESET_DEF: \"$PRESET_ABC/456\"\n          PRESET_GHI: \"$PRESET_DEF/789\"\n",
+            socket.display()
+        ),
+    )
+    .expect("write the temp config");
+
+    let mut command = spawn_daemon(&config, &[]);
+    let daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket));
+
+    // The pin selects the only preset; the child's line proves the
+    // layered resolution.
+    let _ = post_json(&socket, "/pin", r#"{"names":["development"]}"#);
+    wait_for_process(&socket, "development", |p| p["state"] == "alive");
+    let dump = wait_for_dump(&socket, "development", "GET /v1/wraiths 200");
+    // The preset env map fed its own arg; the preset file loaded beneath
+    // it; the map outranks the file on the shared key; and the map's
+    // own values chained SEQUENTIALLY (ABC → DEF → GHI).
+    assert!(
+        dump.contains("GET /v1/wraiths 200 :: file-loaded :: from-preset-map :: 123/456/789"),
+        "the layered + sequential expansion resolved in order: {dump:?}"
+    );
 
     drop(daemon);
     std::fs::remove_dir_all(&dir).expect("clean the temp dir");

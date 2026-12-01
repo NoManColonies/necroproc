@@ -3,7 +3,6 @@
 //! structures wrap (`ProcessMetadata` + `ProcessHandle`). Structures
 //! only: no registry, no logic beyond the newtypes.
 
-use std::collections::BTreeMap;
 use std::fmt;
 use std::path::PathBuf;
 use std::time::Duration;
@@ -12,6 +11,7 @@ use serde::Deserialize;
 use serde::Serialize;
 
 use super::duration::{RawDuration, humanize};
+use crate::config::EnvMap;
 
 /// The grace window between SIGTERM and SIGKILL when a preset leaves
 /// `stop_timeout` unset. 5s matches the config example
@@ -582,37 +582,64 @@ impl Health {
 }
 
 /// The RAW env layers an instruction carries — file paths stay
-/// unresolved-on-purpose so every spawn attempt re-reads them fresh;
-/// [`crate::config::env::resolve_env`] merges them at spawn time.
+/// unresolved-on-purpose (config vocabulary, `$VAR` left for spawn
+/// time) so every spawn attempt re-reads them fresh AND re-expands
+/// them (`crate::config::expand`); [`crate::config::env::resolve_env`]
+/// merges them at spawn time. The SAME layers, in THIS order, are the
+/// sequential expansion's inputs: each joins the agg as it loads, so a
+/// preset's own env feeds its own preset's fields.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct EnvLayers {
-    /// KEY=VALUE file at process level — absolute (resolved vs the config
-    /// dir at load), re-read fresh at every spawn.
+    /// KEY=VALUE file at process level — AS WRITTEN in the config
+    /// (relative and `$VAR` forms intact), re-expanded + re-read fresh
+    /// at every spawn. Its path expands against the daemon env only —
+    /// the first layer to load.
     pub process_env_file: Option<PathBuf>,
-    /// Hardcoded process-level env.
-    pub process_env: BTreeMap<String, String>,
-    /// KEY=VALUE file at preset level — absolute, re-read fresh at every spawn.
+    /// Hardcoded process-level env — the layer that outranks the
+    /// process file. Its values expand SEQUENTIALLY in declaration
+    /// order as the layer joins the agg.
+    pub process_env: EnvMap,
+    /// KEY=VALUE file at preset level — AS WRITTEN, re-expanded +
+    /// re-read fresh at every spawn. Its path expands against
+    /// everything beneath it (daemon + process layers).
     pub preset_env_file: Option<PathBuf>,
-    /// Hardcoded preset-level env — highest precedence of all layers.
-    pub preset_env: BTreeMap<String, String>,
+    /// Hardcoded preset-level env — highest precedence of all layers,
+    /// and the last to join the expansion agg: a preset's own env
+    /// feeds that preset's launcher fields. Its values expand
+    /// SEQUENTIALLY in declaration order as the layer joins.
+    pub preset_env: EnvMap,
 }
 
 /// One fully-resolved way to raise a process: what the spawn path
 /// borrows per attempt. One instruction per (process, preset) — the full
-/// catalog lives on the runtime node.
+/// catalog lives on the runtime node. The launcher fields (`cmd`,
+/// `args`, `cwd`, `env`'s file paths) carry the CONFIG's vocabulary —
+/// inline `$VAR` references and relative paths intact — and are
+/// expanded + anchored at spawn time (Phase 9); the wire speaks the
+/// same raw forms.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct ProcessInstruction {
     /// The process this instruction raises.
     pub process: ProcessName,
     /// The preset this instruction was built from.
     pub preset: PresetName,
-    /// Program to execute — no shell involved.
+    /// Program to execute — AS WRITTEN in the config (inline `$VAR`
+    /// references intact); expanded at spawn time, just before the
+    /// exec. The wire (status/summary) speaks this raw form — the
+    /// config's vocabulary, not the resolved strings.
     pub cmd: String,
-    /// Arguments passed to the program.
+    /// Arguments passed to the program — each element expanded at
+    /// spawn time, as above; the raw forms ride the wire.
     pub args: Vec<String>,
-    /// Working directory for the spawn — absolute (resolved vs the config
-    /// dir at load).
+    /// Working directory for the spawn — AS WRITTEN (relative and
+    /// `$VAR` forms intact). At spawn time: expand, then anchor
+    /// relative results against [`ProcessInstruction::config_dir`],
+    /// then the existence check.
     pub cwd: Option<PathBuf>,
+    /// The config file's directory — the anchor the spawn path applies
+    /// to every relative path AFTER expansion (a `$VAR` may hold a
+    /// relative path; the config-dir rule spans it).
+    pub config_dir: PathBuf,
     /// RAW env layers — resolved fresh at EVERY spawn.
     pub env: EnvLayers,
     /// Preset-specific dependency graph edges; the gate requires each of

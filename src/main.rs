@@ -118,7 +118,9 @@ enum Command {
         /// → the XDG config dir's `necroproc.yaml`
         #[arg(long, value_name = "PATH")]
         config: Option<PathBuf>,
-        /// Env file seeded beneath the envy layer (dotenvy; repeatable)
+        /// Env file seeded beneath the envy layer (KEY=VALUE lines;
+        /// repeatable; values expand against the boot env — a missing
+        /// variable refuses the boot)
         #[arg(long, value_name = "PATH")]
         env_file: Vec<PathBuf>,
         /// Default PTY rows for every process screen — used only where

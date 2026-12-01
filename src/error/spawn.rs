@@ -16,11 +16,14 @@ use crate::entity::State;
 pub enum SpawnError {
     /// A configured `env_file` was unreadable or unparseable at attempt
     /// time — env files are re-read fresh on every attempt, so a
-    /// file that broke after daemon start fails HERE.
-    #[snafu(display("env file {} could not be read: {source}", path.display()))]
+    /// file that broke after daemon start fails HERE. Also the file
+    /// VALUES' expansion failures (their values expand in line order,
+    /// like the env maps') — the missing variable is named in the
+    /// source.
+    #[snafu(display("env file {} failed: {source}", path.display()))]
     EnvFile {
         path: PathBuf,
-        source: dotenvy::Error,
+        source: crate::config::EnvFileError,
         backtrace: snafu::Backtrace,
     },
 
@@ -30,6 +33,21 @@ pub enum SpawnError {
     #[snafu(display("working directory {} does not exist", path.display()))]
     WorkingDir {
         path: PathBuf,
+        backtrace: snafu::Backtrace,
+    },
+
+    /// An inline `$VAR` reference in a launcher field named a variable
+    /// the expansion env (daemon env + process-level `env`) does not
+    /// define. Refused with the variable NAMED — a half-resolved `cwd`
+    /// spawning in the wrong directory silently is the worst outcome,
+    /// so there are no empty expansions and no literal pass-throughs.
+    /// The attempt dies like any spawn failure; a restart re-runs the
+    /// expansion.
+    #[snafu(display("{field}: `{pattern}` — {var} is not set"))]
+    MissingVar {
+        field: &'static str,
+        pattern: String,
+        var: String,
         backtrace: snafu::Backtrace,
     },
 

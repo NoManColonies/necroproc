@@ -306,7 +306,7 @@
       "type": "object",
       "properties": {
         "args": {
-          "description": "Arguments passed to the program.",
+          "description": "Arguments passed to the program; every element expands the same\ninline `$VAR` / `${VAR}` references (`$$` escapes).",
           "type": "array",
           "default": [],
           "items": {
@@ -325,11 +325,11 @@
           ]
         },
         "cmd": {
-          "description": "Program to execute (no shell involved).",
+          "description": "Program to execute (no shell involved). Inline `$VAR` /\n`${VAR}` references expand at spawn time against the layered\nenv — the daemon's env, then each env layer (files, then\nhardcoded maps, process level before preset level) joining as\nit loads, so THIS preset's own `env` and `env_file` feed its\nown fields; `$$` escapes a literal `$`; an undefined variable\nfails the attempt with the variable named.",
           "type": "string"
         },
         "cwd": {
-          "description": "Working directory for the spawn; relative paths resolve against the config file's\ndirectory.",
+          "description": "Working directory for the spawn; relative paths resolve against the config file's\ndirectory. Inline `$VAR` / `${VAR}` references expand at spawn time (the layered\nenv) BEFORE the relative-path anchoring.",
           "type": [
             "string",
             "null"
@@ -344,7 +344,7 @@
           }
         },
         "env": {
-          "description": "Hardcoded env vars — highest precedence of all env layers.",
+          "description": "Hardcoded env vars — highest precedence of all env layers, and\nthe last to join the expansion env: this preset's own launcher\nfields resolve against them, and the map's own values expand\nSEQUENTIALLY in declaration order (a later value may reference\nan earlier one — shell-style).",
           "type": "object",
           "additionalProperties": {
             "type": "string"
@@ -352,7 +352,7 @@
           "default": {}
         },
         "env_file": {
-          "description": "KEY=VALUE env file layered beneath the `env` map; resolved relative to the config\nfile's directory and re-read fresh at every spawn attempt.",
+          "description": "KEY=VALUE env file layered beneath the `env` map. Relative paths resolve against\nthe config file's directory; the path's own inline `$VAR` / `${VAR}` references\nexpand BEFORE the file's contents load — a file cannot feed its own path. The\nfile's VALUES expand too, in LINE order against the layers above it (the same\nlayer's `env` map joins after, so a file value referencing a map entry refuses —\nnamed, never silently empty). Re-read fresh at every spawn attempt.",
           "type": [
             "string",
             "null"
@@ -391,7 +391,7 @@
       "type": "object",
       "properties": {
         "args": {
-          "description": "Arguments passed to the program. Part of the implicit `default` preset.",
+          "description": "Arguments passed to the program; every element expands the same\ninline `$VAR` / `${VAR}` references (`$$` escapes). Part of the\nimplicit `default` preset.",
           "type": "array",
           "default": [],
           "items": {
@@ -410,14 +410,14 @@
           ]
         },
         "cmd": {
-          "description": "Program to execute (no shell involved). Part of the implicit `default` preset.",
+          "description": "Program to execute (no shell involved). Inline `$VAR` /\n`${VAR}` references expand at spawn time against the layered\nenv — the daemon's env, then each env layer (files, then\nhardcoded maps, process level before preset level) joining as\nit loads, so this field sees the very env the child receives;\n`$$` escapes a literal `$`, and an undefined variable fails the\nattempt with the variable named. Part of the implicit `default`\npreset.",
           "type": [
             "string",
             "null"
           ]
         },
         "cwd": {
-          "description": "Working directory for the spawn; relative paths resolve against the config file's\ndirectory. Part of the implicit `default` preset.",
+          "description": "Working directory for the spawn; relative paths resolve against the config file's\ndirectory. Inline `$VAR` / `${VAR}` references expand at spawn time (the layered\nenv) BEFORE the relative-path anchoring. Part of the implicit `default` preset.",
           "type": [
             "string",
             "null"
@@ -446,7 +446,7 @@
           }
         },
         "env": {
-          "description": "Hardcoded env vars — highest process-level precedence. Part of the implicit\n`default` preset.",
+          "description": "Hardcoded env vars — highest process-level precedence; they join\nthe expansion env before the preset layers load, expanding\nSEQUENTIALLY in declaration order (a later value may reference\nan earlier one — shell-style). Part of the implicit\n`default` preset.",
           "type": "object",
           "additionalProperties": {
             "type": "string"
@@ -454,7 +454,7 @@
           "default": {}
         },
         "env_file": {
-          "description": "KEY=VALUE env file layered beneath the `env` map; resolved relative to the config\nfile's directory and re-read fresh at every spawn attempt. Part of the implicit\n`default` preset.",
+          "description": "KEY=VALUE env file layered beneath the `env` map. Relative paths resolve against\nthe config file's directory; the path's own inline `$VAR` / `${VAR}` references\nexpand BEFORE the file's contents load — a file cannot feed its own path. The\nfile's VALUES expand too, in LINE order against the layers above it (the same\nlayer's `env` map joins after, so a file value referencing a map entry refuses —\nnamed, never silently empty). Re-read fresh at every spawn attempt. Part of the\nimplicit `default` preset.",
           "type": [
             "string",
             "null"

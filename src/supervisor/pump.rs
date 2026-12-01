@@ -75,6 +75,7 @@ fn pump(mut reader: Box<dyn Read + Send>, meta: Arc<ProcessMetadata>) {
 #[cfg(test)]
 mod tests {
     use std::collections::HashMap;
+    use std::path::PathBuf;
     use std::sync::Arc;
     use std::time::Duration;
     use std::time::Instant;
@@ -132,6 +133,7 @@ mod tests {
                 cmd: "/bin/sh".to_string(),
                 args: Vec::new(),
                 cwd: None,
+                config_dir: PathBuf::new(),
                 env: env_layers(),
                 depends_on: Vec::new(),
                 stop_timeout: crate::entity::DEFAULT_STOP_TIMEOUT,

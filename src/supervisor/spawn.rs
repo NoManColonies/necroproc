@@ -1,15 +1,15 @@
-//! The spawner: one call = one attempt. Resolves the env layers fresh
-//! (files re-read every attempt), builds the `CommandBuilder` (cwd,
-//! clean-room env, TERM default), opens the pty at the screen's geometry,
-//! speaks the daemon banners — the RAISE edge before exec, and
-//! the DEATH edge for the endings the watcher witnesses, through
-//! [`write_death_banner`] (the screen itself is never reset) — and hands
-//! the watcher its `Adopt` payload. The caller — the grimoire's summon
-//! path — owns state claims; this module is mechanics only.
-
-use std::collections::BTreeMap;
-use std::path::Path;
-use std::sync::Arc;
+//! The spawner: one call = one attempt. Expands the launcher fields'
+//! inline `$VAR` references (the layered agg — the env layers load in
+//! the child-env merge order, so a field expands against the very env
+//! the child receives; paths then anchor vs the config dir), resolves
+//! the env layers fresh (files re-read every attempt), builds the
+//! `CommandBuilder` (cwd, clean-room env, TERM default), opens the pty
+//! at the screen's geometry, speaks the daemon banners — the RAISE edge
+//! before exec, and the DEATH edge for the endings the watcher
+//! witnesses, through [`write_death_banner`] (the screen itself is
+//! never reset) — and hands the watcher its `Adopt` payload. The
+//! caller — the grimoire's summon path — owns state claims; this
+//! module is mechanics only.
 
 use portable_pty::CommandBuilder;
 use portable_pty::MasterPty;
@@ -28,9 +28,15 @@ use crate::entity::ProcessMetadata;
 use crate::entity::ProcessName;
 use crate::error::spawn::EnvFileSnafu;
 use crate::error::spawn::ExecSnafu;
+use crate::error::spawn::MissingVarSnafu;
 use crate::error::spawn::PtyOpenSnafu;
 use crate::error::spawn::SpawnError;
 use crate::error::spawn::WorkingDirSnafu;
+
+use std::collections::BTreeMap;
+use std::path::Path;
+use std::path::PathBuf;
+use std::sync::Arc;
 
 /// Why this attempt exists — the separator's action reason. Bare summons
 /// are always [`RaiseReason::Spawn`]; the rest arrive with the pin verbs.
@@ -89,24 +95,32 @@ pub fn raise(
     attempt: u32,
     reason: RaiseReason,
 ) -> Result<Raised, SpawnError> {
+    // THE INLINE EXPANSION (Phase 9, the layered amendment) — the one
+    // moment the config's vocabulary becomes exec vocabulary. Every
+    // launcher field's `$VAR`/`${VAR}` references resolve against the
+    // layered agg (the env layers load in the child-env merge order, so
+    // a preset's own env feeds its own fields); an undefined reference
+    // refuses the attempt with the variable NAMED (no empty expansions,
+    // no pass-throughs). Then paths anchor against the config dir, and
     // cwd is validated HERE, at attempt time (agreed semantics: a
-    // directory that appears later works; a typo surfaces as SpawnFailed).
-    // portable-pty would silently fall back to $HOME for a missing dir —
-    // never acceptable for a supervisor.
-    if let Some(dir) = instruction.cwd.as_deref().filter(|dir| !dir.is_dir()) {
+    // directory that appears later works; a typo surfaces as
+    // SpawnFailed). portable-pty would silently fall back to $HOME for
+    // a missing dir — never acceptable for a supervisor.
+    let plan = spawn_plan(instruction)?;
+    if let Some(dir) = plan.cwd.as_deref().filter(|dir| !dir.is_dir()) {
         return WorkingDirSnafu {
             path: dir.to_path_buf(),
         }
         .fail();
     }
 
-    let env = resolve_attempt_env(instruction)?;
+    let env = resolve_attempt_env(&plan)?;
 
     // Clean-room: the layer stack IS the child env — daemon inherited env
     // as the base, layers merged over it. TERM defaults only when the
     // merged env says nothing; children think they're interactive.
-    let mut cmd = CommandBuilder::new(&instruction.cmd);
-    cmd.args(&instruction.args);
+    let mut cmd = CommandBuilder::new(&plan.cmd);
+    cmd.args(&plan.args);
     cmd.env_clear();
     for (key, value) in &env {
         cmd.env(key, value);
@@ -114,7 +128,7 @@ pub fn raise(
     if !env.contains_key("TERM") {
         cmd.env("TERM", "xterm-256color");
     }
-    if let Some(dir) = instruction.cwd.as_deref() {
+    if let Some(dir) = plan.cwd.as_deref() {
         cmd.cwd(dir);
     }
 
@@ -138,7 +152,7 @@ pub fn raise(
     write_separator(meta, attempt, reason);
 
     let child = pair.slave.spawn_command(cmd).context(ExecSnafu {
-        cmd: instruction.cmd.clone(),
+        cmd: plan.cmd.clone(),
     })?;
     let pid = child
         .process_id()
@@ -165,33 +179,212 @@ pub fn raise(
     })
 }
 
-/// The four raw env layers resolved fresh — env_files re-read from disk
-/// NOW, merged over the daemon's current inherited env.
-fn resolve_attempt_env(
+/// The per-attempt spawn plan: every launcher field expanded and every
+/// path anchored. The instruction keeps the config's vocabulary (the
+/// wire speaks it); THIS is what actually execs. The env files'
+/// PARSED contents ride along — the child-env merge reuses them (one
+/// read per attempt, so the expansion env and the child env can never
+/// disagree about a file that changed mid-raise).
+#[derive(Debug)]
+struct SpawnPlan {
+    cmd: String,
+    args: Vec<String>,
+    cwd: Option<PathBuf>,
+    process_file: BTreeMap<String, String>,
+    /// The process env map, values EXPANDED (the child receives the
+    /// resolved strings, not the `$VAR` forms).
+    process_env: BTreeMap<String, String>,
+    preset_file: BTreeMap<String, String>,
+    /// The preset env map, values EXPANDED.
+    preset_env: BTreeMap<String, String>,
+}
+
+/// Expand the launcher fields (Phase 9, the user's layered amendment).
+/// The expansion env is built IN THE CHILD-ENV MERGE ORDER — each layer
+/// joins the agg as it loads, so the env a field sees is the env the
+/// child will receive:
+///
+/// 1. the daemon's inherited env (the agg's base)
+/// 2. the process `env_file`: its PATH expands against the agg so far,
+///    then its contents join
+/// 3. the process `env` map joins
+/// 4. the preset `env_file`: path first, then contents — against
+///    everything above, so a preset layer feeds its own preset's
+///    fields (`$RESPONSE_MSG` in a preset arg resolves from that
+///    preset's own env)
+/// 5. the preset `env` map joins — the highest layer
+/// 6. the launcher fields (`cmd`, every `arg`, `cwd`) expand LAST,
+///    against the fully-loaded env
+///
+/// The path-before-contents rule is what keeps a file from feeding its
+/// own path; contents join only LATER expansions (a process file's
+/// vars feed the preset layers and the launcher fields, never its own
+/// path). Values are taken as-is — no recursive expansion. Paths anchor
+/// against the instruction's config dir AFTER expansion.
+fn spawn_plan(instruction: &ProcessInstruction) -> Result<SpawnPlan, SpawnError> {
+    spawn_plan_with(instruction, std::env::vars().collect())
+}
+
+/// [`spawn_plan`] over an explicit daemon env — the pure core, unit-
+/// testable without touching the process's own environment.
+fn spawn_plan_with(
     instruction: &ProcessInstruction,
+    daemon_env: BTreeMap<String, String>,
+) -> Result<SpawnPlan, SpawnError> {
+    let home = crate::util::paths::home_dir();
+    let mut agg = daemon_env;
+    let anchor = |field: &'static str,
+                  raw: &str,
+                  env: &BTreeMap<String, String>|
+     -> Result<PathBuf, SpawnError> {
+        let expanded = expand_field(field, raw, env)?;
+        Ok(crate::config::anchor_path(
+            Path::new(&expanded),
+            &instruction.config_dir,
+            &home,
+        ))
+    };
+
+    // The env layers load in merge order — path, contents, map, layer
+    // by layer. The MAPS' values expand SEQUENTIALLY in declaration
+    // order (the shell-mimic law): each value sees the agg as of its
+    // own position, so `DEF: "$ABC/456"` resolves against ABC's value
+    // and a later entry referencing DEF gets the EXPANDED one.
+    let process_file = load_env_layer(
+        instruction.env.process_env_file.as_deref(),
+        &mut agg,
+        &anchor,
+    )?;
+    let process_env = expand_env_map(&instruction.env.process_env, &mut agg)?;
+    let preset_file = load_env_layer(
+        instruction.env.preset_env_file.as_deref(),
+        &mut agg,
+        &anchor,
+    )?;
+    let preset_env = expand_env_map(&instruction.env.preset_env, &mut agg)?;
+
+    // The launcher fields expand LAST — against the child's own env.
+    Ok(SpawnPlan {
+        cmd: expand_field("cmd", &instruction.cmd, &agg)?,
+        args: instruction
+            .args
+            .iter()
+            .enumerate()
+            .map(|(index, arg)| expand_field(field_of_args(index), arg, &agg))
+            .collect::<Result<Vec<_>, _>>()?,
+        cwd: instruction
+            .cwd
+            .as_deref()
+            .map(|raw| anchor("cwd", &raw.to_string_lossy(), &agg))
+            .transpose()?,
+        process_file,
+        process_env,
+        preset_file,
+        preset_env,
+    })
+}
+
+/// The path-expansion step the env layers share: expand a field
+/// against the given agg, then anchor vs the config dir.
+type Anchor<'a> =
+    dyn Fn(&'static str, &str, &BTreeMap<String, String>) -> Result<PathBuf, SpawnError> + 'a;
+
+/// One env-FILE layer of the sequential expansion: the raw path
+/// expands against the agg SO FAR and anchors; the file reads + parses
+/// (values RAW, line order — dotenvy's substitution-against-the-daemon-
+/// env with silent empties is gone); then every value expands against
+/// the agg as of its own line, the EXPANDED result joining both the agg
+/// and the returned map. So a file's `$HOME/logs` resolves (the daemon
+/// env is the base), file lines chain (a later line may reference an
+/// earlier one), and a file value referencing its own layer's env MAP
+/// refuses named — the map joins AFTER the file, the sequential law's
+/// position order. The path expands BEFORE the contents load — a file
+/// cannot feed its own path.
+fn load_env_layer(
+    raw: Option<&Path>,
+    agg: &mut BTreeMap<String, String>,
+    anchor: &Anchor,
 ) -> Result<BTreeMap<String, String>, SpawnError> {
-    let layers = &instruction.env;
-    let process_file = read_env_file_opt(layers.process_env_file.as_deref())?;
-    let preset_file = read_env_file_opt(layers.preset_env_file.as_deref())?;
+    let Some(raw) = raw else {
+        return Ok(BTreeMap::new());
+    };
+    let anchored = anchor("env file", &raw.to_string_lossy(), agg)?;
+    let parsed = read_env_file(&anchored).context(EnvFileSnafu {
+        path: anchored.clone(),
+    })?;
+    let mut expanded = BTreeMap::new();
+    for (key, raw_value) in parsed.iter() {
+        let value = expand_field("env file", raw_value, agg)?;
+        expanded.insert(key.clone(), value.clone());
+        agg.insert(key.clone(), value);
+    }
+    Ok(expanded)
+}
+
+/// One env MAP layer of the sequential expansion: every value expands
+/// against the agg as of its own position (declaration order), the
+/// EXPANDED result joins both the agg and the returned map — the child
+/// receives resolved strings, and later entries (and layers) reference
+/// the expanded form.
+fn expand_env_map(
+    map: &crate::config::EnvMap,
+    agg: &mut BTreeMap<String, String>,
+) -> Result<BTreeMap<String, String>, SpawnError> {
+    let mut expanded = BTreeMap::new();
+    for (key, raw) in map.iter() {
+        let value = expand_field("env", raw, agg)?;
+        expanded.insert(key.clone(), value.clone());
+        agg.insert(key.clone(), value);
+    }
+    Ok(expanded)
+}
+
+/// The args error names the element (`args[3]`), not just the field.
+fn field_of_args(index: usize) -> &'static str {
+    // The leak-free bound: args lists are config-bounded and small; the
+    // common indices (0..=8) cover every real invocation and stay
+    // 'static.
+    const SMALL: [&str; 9] = [
+        "args[0]", "args[1]", "args[2]", "args[3]", "args[4]", "args[5]", "args[6]", "args[7]",
+        "args[8]",
+    ];
+    SMALL.get(index).copied().unwrap_or("args")
+}
+
+/// One field's expansion; a failure names the field, the pattern as
+/// written, and the first missing variable.
+fn expand_field(
+    field: &'static str,
+    raw: &str,
+    env: &BTreeMap<String, String>,
+) -> Result<String, SpawnError> {
+    match crate::config::expand(raw, env) {
+        Ok(value) => Ok(value),
+        Err(missing) => MissingVarSnafu {
+            field,
+            pattern: raw.to_string(),
+            var: missing.var,
+        }
+        .fail(),
+    }
+}
+
+/// The child env, resolved fresh: the SAME parsed file maps the
+/// expansion agg loaded (one read per attempt — the env the fields
+/// expanded against is the env the child receives), merged over the
+/// daemon's current inherited env by [`resolve_env`]'s documented
+/// order.
+fn resolve_attempt_env(plan: &SpawnPlan) -> Result<BTreeMap<String, String>, SpawnError> {
     let daemon_env: BTreeMap<String, String> = std::env::vars().collect();
     Ok(resolve_env(
         &ParsedEnvLayers {
-            process_file,
-            process_env: layers.process_env.clone(),
-            preset_file,
-            preset_env: layers.preset_env.clone(),
+            process_file: plan.process_file.clone(),
+            process_env: plan.process_env.clone(),
+            preset_file: plan.preset_file.clone(),
+            preset_env: plan.preset_env.clone(),
         },
         &daemon_env,
     ))
-}
-
-fn read_env_file_opt(path: Option<&Path>) -> Result<BTreeMap<String, String>, SpawnError> {
-    let Some(path) = path else {
-        return Ok(BTreeMap::new());
-    };
-    read_env_file(path).context(EnvFileSnafu {
-        path: path.to_path_buf(),
-    })
 }
 
 /// The spawn separator (the RAISE edge): a dimmed boundary line fed
@@ -227,6 +420,7 @@ pub(super) fn write_death_banner(meta: &Arc<ProcessMetadata>, attempt: u32, reas
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeMap;
     use std::collections::HashMap;
     use std::path::PathBuf;
     use std::sync::Arc;
@@ -250,6 +444,7 @@ mod tests {
             cmd: cmd.to_string(),
             args: args.iter().map(|arg| arg.to_string()).collect(),
             cwd: None,
+            config_dir: PathBuf::new(),
             env: EnvLayers {
                 process_env_file: None,
                 process_env: Default::default(),
@@ -417,5 +612,254 @@ mod tests {
         .expect("the attempt rises");
         wait_for(|| meta.screen.lock().screen().contents().contains("spawn #3"));
         drop(raised);
+    }
+
+    // ---- Phase 9: the inline env expansion at the spawn boundary ----
+
+    use super::spawn_plan_with;
+    use crate::config::EnvMap;
+    use crate::error::spawn::SpawnError;
+
+    fn daemon_env(pairs: &[(&str, &str)]) -> BTreeMap<String, String> {
+        pairs
+            .iter()
+            .map(|(k, v)| (k.to_string(), v.to_string()))
+            .collect()
+    }
+
+    /// THE LAYERED EXPANSION (the user's amendment): each layer joins
+    /// the agg in the child-env merge order, so the env a field sees is
+    /// the env the child receives. A preset's own env feeds its own
+    /// fields (`$RESPONSE_MSG` in a preset arg resolves from that
+    /// preset's env — the case that motivated the amendment), each map
+    /// outranks the layers beneath it, and a process env FILE's
+    /// contents feed every later expansion.
+    #[test]
+    fn the_expansion_env_layers_in_merge_order_and_the_preset_env_feeds_its_own_fields() {
+        let mut layered = instruction(
+            "$NECRO9_RESPONSE/$NECRO9_ONLY_PRESET/$NECRO9_BOTH/$NECRO9_DAEMON",
+            &[],
+        );
+        layered
+            .env
+            .process_env
+            .set("NECRO9_RESPONSE", "from-process");
+        layered.env.process_env.set("NECRO9_BOTH", "process");
+        layered.env.preset_env.set("NECRO9_ONLY_PRESET", "preset");
+        layered.env.preset_env.set("NECRO9_BOTH", "preset");
+        let daemon = daemon_env(&[("NECRO9_BOTH", "daemon"), ("NECRO9_DAEMON", "daemon-own")]);
+        let plan = spawn_plan_with(&layered, daemon).expect("the plan builds");
+        assert_eq!(plan.cmd, "from-process/preset/preset/daemon-own");
+
+        // THE AMENDMENT'S CASE: a variable defined ONLY in the preset
+        // env now resolves — under the old rule this refused.
+        let mut preset_only = instruction("$NECRO9_PRESET_ONLY", &[]);
+        preset_only
+            .env
+            .preset_env
+            .set("NECRO9_PRESET_ONLY", "preset");
+        let plan = spawn_plan_with(&preset_only, daemon_env(&[])).expect("the plan builds");
+        assert_eq!(plan.cmd, "preset");
+    }
+
+    /// THE ENV MAP EXPANDS SEQUENTIALLY (the user's shell-mimic law):
+    /// each value expands against the agg as of its own position —
+    /// `DEF: "$ABC/456"` resolves against ABC's value, and a later
+    /// entry referencing DEF gets the EXPANDED one. The child env
+    /// carries the resolved strings.
+    #[test]
+    fn env_map_values_expand_sequentially_in_declaration_order() {
+        let mut chain = instruction("$GHI", &[]);
+        chain.env.process_env =
+            EnvMap::from([("ABC", "123"), ("DEF", "$ABC/456"), ("GHI", "$DEF/789")]);
+        let plan = spawn_plan_with(&chain, daemon_env(&[])).expect("the plan builds");
+        assert_eq!(plan.cmd, "123/456/789");
+        assert_eq!(
+            plan.process_env,
+            BTreeMap::from([
+                ("ABC".to_string(), "123".to_string()),
+                ("DEF".to_string(), "123/456".to_string()),
+                ("GHI".to_string(), "123/456/789".to_string()),
+            ]),
+            "the child env carries the EXPANDED values"
+        );
+
+        // DECLARATION ORDER IS THE LAW: an entry referencing a key
+        // defined LATER in the map refuses named — shell semantics,
+        // no fixpoint.
+        let mut forward = instruction("$A", &[]);
+        forward.env.process_env = EnvMap::from([("Z", "$A/x"), ("A", "123")]);
+        let err = spawn_plan_with(&forward, daemon_env(&[])).unwrap_err();
+        match err {
+            SpawnError::MissingVar { var, field, .. } => {
+                assert_eq!(var, "A");
+                assert_eq!(field, "env");
+            }
+            other => panic!("the forward reference refuses: {other:?}"),
+        }
+    }
+
+    /// THE ENV FILE'S VALUES EXPAND TOO (the dotenvy replacement's
+    /// law): each line's value expands against the agg as of its own
+    /// position — the daemon env is the base and file lines chain —
+    /// while a reference to the SAME layer's env map refuses (the map
+    /// joins AFTER the file; no silent empties).
+    #[test]
+    fn env_file_values_expand_in_line_order_against_the_agg_so_far() {
+        let dir = std::env::temp_dir().join(format!("necro9-fileseq-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("create the temp dir");
+        std::fs::write(
+            dir.join("app.env"),
+            "LOGS=$NECRO9_HOME/logs\nBASE=123\nEXT=$BASE/456\n",
+        )
+        .expect("write the env file");
+
+        let mut raw = instruction("/bin/true", &[]);
+        raw.config_dir = dir.clone();
+        raw.env.process_env_file = Some(PathBuf::from("app.env"));
+        let daemon = daemon_env(&[("NECRO9_HOME", "/home/tester")]);
+        let plan = spawn_plan_with(&raw, daemon).expect("the plan builds");
+        assert_eq!(
+            plan.process_file,
+            BTreeMap::from([
+                ("LOGS".to_string(), "/home/tester/logs".to_string()),
+                ("BASE".to_string(), "123".to_string()),
+                ("EXT".to_string(), "123/456".to_string()),
+            ]),
+            "daemon-env refs resolve, file lines chain, the child gets expanded values"
+        );
+
+        // The same layer's env MAP joins AFTER the file: a file line
+        // referencing a map var refuses NAMED — never dotenvy's silent
+        // empty.
+        std::fs::write(dir.join("late.env"), "X=$NECRO9_MAP_VAR/x\n")
+            .expect("write the refusing env file");
+        let mut raw = instruction("/bin/true", &[]);
+        raw.config_dir = dir.clone();
+        raw.env.process_env_file = Some(PathBuf::from("late.env"));
+        raw.env.process_env.set("NECRO9_MAP_VAR", "y");
+        let err = spawn_plan_with(&raw, daemon_env(&[])).unwrap_err();
+        match err {
+            SpawnError::MissingVar { var, field, .. } => {
+                assert_eq!(var, "NECRO9_MAP_VAR");
+                assert_eq!(field, "env file");
+            }
+            other => panic!("the map-after-file reference refuses: {other:?}"),
+        }
+        std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+    }
+
+    /// A process env FILE's contents join the agg after their own path
+    /// expands — so they feed every LATER expansion (the launcher
+    /// fields, the preset layers) but could never feed their own path.
+    #[test]
+    fn a_file_s_contents_feed_the_launcher_fields_but_never_its_own_path() {
+        let dir = std::env::temp_dir().join(format!("necro9-file-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("create the temp dir");
+        std::fs::write(dir.join("app.env"), "NECRO9_FROM_FILE=file-loaded\n")
+            .expect("write the env file");
+
+        let mut raw = instruction("$NECRO9_FROM_FILE", &[]);
+        raw.config_dir = dir.clone();
+        raw.env.process_env_file = Some(PathBuf::from("app.env"));
+        let plan = spawn_plan_with(&raw, daemon_env(&[])).expect("the plan builds");
+        assert_eq!(plan.cmd, "file-loaded");
+
+        // The file-only variable still cannot feed its own path: the
+        // path expands BEFORE the contents merge.
+        let mut raw = instruction("/bin/true", &[]);
+        raw.config_dir = dir.clone();
+        raw.env.process_env_file = Some(PathBuf::from("$NECRO9_FROM_FILE/other.env"));
+        let err = spawn_plan_with(&raw, daemon_env(&[])).unwrap_err();
+        match err {
+            SpawnError::MissingVar { var, .. } => assert_eq!(var, "NECRO9_FROM_FILE"),
+            other => panic!("the file-only variable refuses its own path: {other:?}"),
+        }
+        std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+    }
+
+    /// The refusal names the variable, the field, and the pattern as
+    /// written — and NOTHING spawned (the plan precedes the separator).
+    #[test]
+    fn an_undefined_reference_refuses_the_attempt_with_the_variable_named() {
+        let meta = metadata();
+        let instruction = instruction("/bin/echo", &["--basedir", "$NECRO9_ABSENT/dir"]);
+        let err = match raise(
+            &ProcessName::new(NAME),
+            &meta,
+            &instruction,
+            1,
+            RaiseReason::Spawn,
+        ) {
+            Err(err) => err,
+            Ok(_) => panic!("the undefined variable must refuse the attempt"),
+        };
+        let message = err.to_string();
+        assert!(
+            message.contains("NECRO9_ABSENT") && message.contains("not set"),
+            "the variable is named: {message}"
+        );
+        assert!(message.contains("args"), "the field is named: {message}");
+        // The attempt never lived: no separator, no state move.
+        assert!(
+            !meta.screen.lock().screen().contents().contains("spawn #1"),
+            "nothing spoke — the refusal precedes the raise edge"
+        );
+    }
+
+    /// Per-element expansion: every arg resolves independently; a
+    /// literal arg passes through byte-for-byte.
+    #[test]
+    fn every_arg_expands_independently() {
+        let mut instruction = instruction("/bin/echo", &["${NECRO9_BRACED}x", "literal", "$N"]);
+        instruction.env.process_env.set("NECRO9_BRACED", "braced");
+        instruction.env.process_env.set("N", "bare");
+        let plan = spawn_plan_with(&instruction, daemon_env(&[])).expect("the plan builds");
+        assert_eq!(plan.args, ["bracedx", "literal", "bare"]);
+    }
+
+    /// Paths anchor against the config dir AFTER expansion — a variable
+    /// may hold a relative path and the config-dir rule still spans it;
+    /// an already-absolute result passes through; a STATIC path anchors
+    /// exactly as it always did.
+    #[test]
+    fn paths_anchor_after_expansion() {
+        let dir = std::env::temp_dir().join(format!("necro9-anchor-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("sub")).expect("create the temp dir");
+        std::fs::write(dir.join("sub/conf.env"), "PROCESS_FILE=yes\n")
+            .expect("write the process env file");
+        std::fs::write(dir.join("static.env"), "PRESET_FILE=yes\n")
+            .expect("write the preset env file");
+        let mut raw = instruction("/bin/true", &[]);
+        raw.config_dir = dir.clone();
+        raw.cwd = Some(PathBuf::from("$NECRO9_SUB/rel"));
+        raw.env.process_env_file = Some(PathBuf::from("$NECRO9_SUB/conf.env"));
+        raw.env.preset_env_file = Some(PathBuf::from("static.env"));
+
+        // The path var rides the DAEMON env: an env_file path expands
+        // before its own layer's map joins — the sequential law.
+        let plan =
+            spawn_plan_with(&raw, daemon_env(&[("NECRO9_SUB", "sub")])).expect("the plan builds");
+        assert_eq!(plan.cwd, Some(dir.join("sub/rel")));
+        // The env-file paths resolved to REAL files: their contents
+        // landed in the plan (the anchored path is internal — the
+        // loaded map is the observable).
+        assert_eq!(
+            plan.process_file.get("PROCESS_FILE").map(String::as_str),
+            Some("yes")
+        );
+        assert_eq!(
+            plan.preset_file.get("PRESET_FILE").map(String::as_str),
+            Some("yes")
+        );
+
+        // Tilde rides too: `~/…` anchors against the daemon's own home
+        // at spawn time (no disk touch — the anchor is pure).
+        let mut tilde = instruction("/bin/true", &[]);
+        tilde.cwd = Some(PathBuf::from("~/somewhere"));
+        let plan = spawn_plan_with(&tilde, daemon_env(&[])).expect("the plan builds");
+        let expected = crate::util::paths::home_dir().join("somewhere");
+        assert_eq!(plan.cwd, Some(expected));
+        std::fs::remove_dir_all(&dir).expect("clean the temp dir");
     }
 }

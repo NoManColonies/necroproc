@@ -102,7 +102,18 @@ pub enum ConfigError {
     #[snafu(display("could not load env file {}: {source}", path.display()))]
     EnvFile {
         path: PathBuf,
-        source: dotenvy::Error,
+        source: crate::config::EnvFileError,
+        backtrace: snafu::Backtrace,
+    },
+
+    /// A seed env_file's value references a variable the boot env does
+    /// not define. The seed is explicit config: it refuses the BOOT —
+    /// no silent empties (dotenvy's way).
+    #[snafu(display("seed env file {}: `{pattern}` — {var} is not set", path.display()))]
+    SeedVar {
+        path: PathBuf,
+        pattern: String,
+        var: String,
         backtrace: snafu::Backtrace,
     },
 

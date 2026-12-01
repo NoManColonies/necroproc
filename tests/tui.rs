@@ -1439,7 +1439,7 @@ fn extend_with_monk(config: &Path, socket: &Path) {
              \x20   presets:\n\
              \x20     - name: default\n\
              \x20       cmd: /bin/sh\n\
-             \x20       args: [-c, \"for i in $(seq 10 39); do echo verse $i; done; sleep 60\"]\n",
+             \x20       args: [-c, \"for i in $(seq 10 39); do echo verse $$i; done; sleep 60\"]\n",
             socket.display()
         ),
     )
@@ -1827,7 +1827,7 @@ fn a_reopened_window_replays_the_history_row_aligned() {
              \x20   presets:\n\
              \x20     - name: default\n\
              \x20       cmd: /bin/sh\n\
-             \x20       args: ['-c', 'i=0; while [ $i -lt 30 ]; do echo \"wal flush ok $i\"; i=$((i+1)); done; sleep 30']\n",
+             \x20       args: ['-c', 'i=0; while [ $$i -lt 30 ]; do echo \"wal flush ok $$i\"; i=$((i+1)); done; sleep 30']\n",
             socket.display()
         ),
     )

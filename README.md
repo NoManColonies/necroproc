@@ -122,6 +122,25 @@ YAML, validated against `necroproc.schema.json` (checked into the repo;
   the screen dumps there at shutdown and RESTORES from it at the next
   boot (a file without the dump separator is warned and skipped — a
   snapshot is runtime data, never worth failing a boot over).
+  The launcher fields expand inline env references: `cmd`, every `args`
+  element, `cwd`, and every `env_file` path may carry `$VAR` / `${VAR}`
+  (`$$` escapes a literal `$`), expanded when the attempt SPAWNS against
+  the LAYERED env — the daemon's env, then each env layer (file
+  contents, then hardcoded maps; process level before preset level)
+  joining as it loads, so a preset's own `env` and `env_file` feed that
+  preset's own fields. A file's path expands before its contents load —
+  a file cannot feed its own path — and the file's VALUES expand in
+  LINE order against the layers above it (a reference to the same
+  layer's `env` map refuses: the map joins after the file). An
+  undefined variable fails the attempt with the variable named — no
+  empty expansions, no pass-throughs; a restart re-runs the
+  expansion. The env maps expand too: each value resolves SEQUENTIALLY
+  in declaration order (shell-style) — `DEF: "$ABC/456"` resolves
+  against ABC's value, and a later entry referencing DEF gets the
+  expanded one; a reference to a key defined later in the same map
+  refuses, and the child receives the resolved strings.
+  Status and the TUI show the config's `$VAR` form, not the resolved
+  strings.
 
 A preset's `check` is its readiness test: the spawn gate holds the
 dependents until every dep is `alive` AND its check has passed — up is

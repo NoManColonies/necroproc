@@ -366,6 +366,7 @@ fn banish(
 #[cfg(test)]
 mod tests {
     use std::collections::HashMap;
+    use std::path::PathBuf;
     use std::sync::Arc;
     use std::sync::mpsc;
     use std::sync::mpsc::Sender;
@@ -433,6 +434,7 @@ mod tests {
                 cmd: "/usr/bin/true".to_string(),
                 args: Vec::new(),
                 cwd: None,
+                config_dir: PathBuf::new(),
                 env: env_layers(),
                 depends_on: Vec::new(),
                 stop_timeout: Duration::from_millis(300),
@@ -563,6 +565,7 @@ mod tests {
             cmd: "/bin/sh".to_string(),
             args: Vec::new(),
             cwd: None,
+            config_dir: PathBuf::new(),
             env: env_layers(),
             depends_on: Vec::new(),
             stop_timeout: Duration::from_millis(300),
@@ -748,6 +751,7 @@ mod tests {
             cmd: "/usr/bin/true".to_string(),
             args: Vec::new(),
             cwd: None,
+            config_dir: PathBuf::new(),
             env: env_layers(),
             depends_on: Vec::new(),
             stop_timeout: Duration::from_secs(5),
@@ -806,6 +810,7 @@ mod tests {
             cmd: "/bin/true".to_string(),
             args: Vec::new(),
             cwd: None,
+            config_dir: PathBuf::new(),
             env: env_layers(),
             depends_on: Vec::new(),
             stop_timeout: Duration::from_millis(300),

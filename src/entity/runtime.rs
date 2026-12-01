@@ -439,6 +439,7 @@ mod tests {
     use parking_lot::Mutex;
     use portable_pty::MasterPty;
     use std::collections::HashMap;
+    use std::path::PathBuf;
     use std::sync::Arc;
     use std::sync::atomic::AtomicU32;
     use std::sync::atomic::AtomicU64;
@@ -497,6 +498,7 @@ mod tests {
             cmd: "/bin/true".to_string(),
             args: Vec::new(),
             cwd: None,
+            config_dir: PathBuf::new(),
             env: EnvLayers {
                 process_env_file: None,
                 process_env: HashMap::new().into_iter().collect(),

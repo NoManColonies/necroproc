@@ -701,6 +701,7 @@ async fn connect_uds_once(path: &str, bound: Duration) -> bool {
 #[cfg(test)]
 mod tests {
     use std::collections::HashMap;
+    use std::path::PathBuf;
     use std::sync::Arc;
     use std::time::Duration;
     use std::time::Instant;
@@ -723,6 +724,7 @@ mod tests {
                 cmd: "/bin/sh".to_string(),
                 args: Vec::new(),
                 cwd: None,
+                config_dir: PathBuf::new(),
                 env: crate::entity::EnvLayers {
                     process_env_file: None,
                     process_env: Default::default(),

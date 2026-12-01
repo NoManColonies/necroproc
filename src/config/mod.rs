@@ -1,26 +1,32 @@
 //! Raw `necroproc.yaml` DTOs — serde + schemars derives. The doc
 //! comments on the DTOs become schema descriptions in the emitted JSON
 //! Schema, so they are written for config authors, not for this codebase.
-//! Submodules: `env` (process env resolution) and `normalize`
-//! (validation + mapping → `entity::ProcessInstruction`).
+//! Submodules: `env` (process env resolution), `expand` (the inline
+//! `$VAR` resolver), and `normalize` (validation + mapping →
+//! `entity::ProcessInstruction`).
 
 mod env;
+mod expand;
 mod normalize;
 mod server_env;
 
+pub use env::EnvFileError;
+pub use env::EnvMap;
 pub use env::ParsedEnvLayers;
 pub use env::parse_env_file;
 pub use env::read_env_file;
 pub use env::resolve_env;
+pub use expand::MissingVar;
+pub use expand::expand;
 pub use normalize::ResolvedConfig;
 pub use normalize::ResolvedProcess;
 pub use normalize::normalize;
+pub(crate) use normalize::resolve_path as anchor_path;
 pub use server_env::EffectiveServer;
 pub use server_env::apply_env_seed;
 pub use server_env::plan_env_seed;
 pub use server_env::resolve_server;
 
-use std::collections::BTreeMap;
 use std::path::Path;
 use std::path::PathBuf;
 use std::time::Duration;
@@ -185,22 +191,40 @@ pub struct Server {
 pub struct Process {
     /// Unique process identity — clients pin, tail, and dump by it.
     pub name: String,
-    /// Program to execute (no shell involved). Part of the implicit `default` preset.
+    /// Program to execute (no shell involved). Inline `$VAR` /
+    /// `${VAR}` references expand at spawn time against the layered
+    /// env — the daemon's env, then each env layer (files, then
+    /// hardcoded maps, process level before preset level) joining as
+    /// it loads, so this field sees the very env the child receives;
+    /// `$$` escapes a literal `$`, and an undefined variable fails the
+    /// attempt with the variable named. Part of the implicit `default`
+    /// preset.
     pub cmd: Option<String>,
-    /// Arguments passed to the program. Part of the implicit `default` preset.
+    /// Arguments passed to the program; every element expands the same
+    /// inline `$VAR` / `${VAR}` references (`$$` escapes). Part of the
+    /// implicit `default` preset.
     #[serde(default)]
     pub args: Vec<String>,
     /// Working directory for the spawn; relative paths resolve against the config file's
-    /// directory. Part of the implicit `default` preset.
+    /// directory. Inline `$VAR` / `${VAR}` references expand at spawn time (the layered
+    /// env) BEFORE the relative-path anchoring. Part of the implicit `default` preset.
     pub cwd: Option<PathBuf>,
-    /// KEY=VALUE env file layered beneath the `env` map; resolved relative to the config
-    /// file's directory and re-read fresh at every spawn attempt. Part of the implicit
-    /// `default` preset.
+    /// KEY=VALUE env file layered beneath the `env` map. Relative paths resolve against
+    /// the config file's directory; the path's own inline `$VAR` / `${VAR}` references
+    /// expand BEFORE the file's contents load — a file cannot feed its own path. The
+    /// file's VALUES expand too, in LINE order against the layers above it (the same
+    /// layer's `env` map joins after, so a file value referencing a map entry refuses —
+    /// named, never silently empty). Re-read fresh at every spawn attempt. Part of the
+    /// implicit `default` preset.
     pub env_file: Option<PathBuf>,
-    /// Hardcoded env vars — highest process-level precedence. Part of the implicit
+    /// Hardcoded env vars — highest process-level precedence; they join
+    /// the expansion env before the preset layers load, expanding
+    /// SEQUENTIALLY in declaration order (a later value may reference
+    /// an earlier one — shell-style). Part of the implicit
     /// `default` preset.
     #[serde(default)]
-    pub env: BTreeMap<String, String>,
+    #[schemars(schema_with = "crate::config::env::schema_env_map")]
+    pub env: EnvMap,
     /// Process names that must be alive before this process spawns. Part of the implicit
     /// `default` preset; presets carry their own `depends_on` — edges change with preset choice.
     #[serde(default)]
@@ -244,20 +268,37 @@ pub struct Process {
 pub struct Preset {
     /// Preset name — selectable via `necroproc pin --preset` and the `default_*_preset` keys.
     pub name: String,
-    /// Program to execute (no shell involved).
+    /// Program to execute (no shell involved). Inline `$VAR` /
+    /// `${VAR}` references expand at spawn time against the layered
+    /// env — the daemon's env, then each env layer (files, then
+    /// hardcoded maps, process level before preset level) joining as
+    /// it loads, so THIS preset's own `env` and `env_file` feed its
+    /// own fields; `$$` escapes a literal `$`; an undefined variable
+    /// fails the attempt with the variable named.
     pub cmd: String,
-    /// Arguments passed to the program.
+    /// Arguments passed to the program; every element expands the same
+    /// inline `$VAR` / `${VAR}` references (`$$` escapes).
     #[serde(default)]
     pub args: Vec<String>,
     /// Working directory for the spawn; relative paths resolve against the config file's
-    /// directory.
+    /// directory. Inline `$VAR` / `${VAR}` references expand at spawn time (the layered
+    /// env) BEFORE the relative-path anchoring.
     pub cwd: Option<PathBuf>,
-    /// KEY=VALUE env file layered beneath the `env` map; resolved relative to the config
-    /// file's directory and re-read fresh at every spawn attempt.
+    /// KEY=VALUE env file layered beneath the `env` map. Relative paths resolve against
+    /// the config file's directory; the path's own inline `$VAR` / `${VAR}` references
+    /// expand BEFORE the file's contents load — a file cannot feed its own path. The
+    /// file's VALUES expand too, in LINE order against the layers above it (the same
+    /// layer's `env` map joins after, so a file value referencing a map entry refuses —
+    /// named, never silently empty). Re-read fresh at every spawn attempt.
     pub env_file: Option<PathBuf>,
-    /// Hardcoded env vars — highest precedence of all env layers.
+    /// Hardcoded env vars — highest precedence of all env layers, and
+    /// the last to join the expansion env: this preset's own launcher
+    /// fields resolve against them, and the map's own values expand
+    /// SEQUENTIALLY in declaration order (a later value may reference
+    /// an earlier one — shell-style).
     #[serde(default)]
-    pub env: BTreeMap<String, String>,
+    #[schemars(schema_with = "crate::config::env::schema_env_map")]
+    pub env: EnvMap,
     /// Process names that must be alive before this preset's spawn; edges change with
     /// preset choice.
     #[serde(default)]
