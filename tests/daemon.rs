@@ -4904,3 +4904,182 @@ fn a_shutdown_dumps_each_summoned_screen_to_its_snapshot_file() {
     drop(daemon);
     std::fs::remove_dir_all(&dir).expect("clean the temp dir");
 }
+
+/// THE CONTINUITY SEAM, end to end: a snapshot-configured process's
+/// screen survives the DAEMON's own restart. Life 1 prints and dumps at
+/// shutdown; life 2 boots with the previous life ALREADY on the screen —
+/// `dumped to snapshot` and then `restored from snapshot`, the previous
+/// life reading as everything-before-the-line — while the process stays
+/// IDLE with fresh counters (v1 restores SCREEN CONTENT only: no pin,
+/// no attempts). The pin's spawn separator continues BELOW the restored
+/// content. Life 3 proves the stack accumulates honestly: two dumped
+/// separators, two restored separators, ordered.
+#[test]
+fn a_restored_screen_spans_daemon_restarts_and_the_separators_stack() {
+    let dir = std::env::temp_dir().join(format!("necroproc-e2e-restore-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let socket = dir.join("daemon.sock");
+    let poltergeist = env!("CARGO_BIN_EXE_poltergeist");
+    let config = dir.join("necroproc.yaml");
+    std::fs::write(
+        &config,
+        format!(
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: postgres\n    cmd: {poltergeist}\n    args: [--stdout-text, the-database-is-up, --stdout-every, 200]\n    snapshot_file: postgres.snapshot\n",
+            socket.display()
+        ),
+    )
+    .expect("write the temp config");
+
+    // LIFE 1: print, shutdown — the dump lands at the settle tail.
+    let mut command = spawn_daemon(&config, &[]);
+    let mut daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket));
+    let _ = post_json(&socket, "/pin", r#"{"names":["postgres"]}"#);
+    wait_for_process(&socket, "postgres", |p| p["state"] == "alive");
+    wait_for_dump(&socket, "postgres", "the-database-is-up");
+    let _ = post_json(&socket, "/shutdown", "");
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while !daemon.exited() {
+        assert!(Instant::now() < deadline, "life 1 never exited");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    drop(daemon);
+
+    // LIFE 2 — THE METADATA-ONLY RESTORE: no pin, and the screen
+    // already holds the previous life, stamped on both sides of the
+    // seam. The counters stay fresh.
+    let mut command = spawn_daemon(&config, &[]);
+    let mut daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket));
+    let snapshot = processes(&socket);
+    let idle = summary(&snapshot, "postgres");
+    assert_eq!(
+        idle["state"], "idle",
+        "the restore is metadata-only — the process was never summoned: {idle}"
+    );
+    assert_eq!(
+        idle["restarts"], 0,
+        "v1 restores the SCREEN only — this daemon's attempts are its own: {idle}"
+    );
+    let dump = wait_for_dump(&socket, "postgres", "restored from snapshot");
+    assert!(
+        dump.contains("the-database-is-up"),
+        "the previous life is on the fresh screen: {dump:?}"
+    );
+    let dumped_at = dump
+        .find("· dumped to snapshot ───")
+        .expect("life 1's dump stamp rode the file");
+    let restored_at = dump
+        .rfind("· restored from snapshot ───")
+        .expect("the restore edge speaks at boot");
+    assert!(
+        dumped_at < restored_at,
+        "the previous life reads as everything-before-the-line: {dump:?}"
+    );
+
+    // THE PIN: the spawn separator continues BELOW the restored
+    // content — one continuous screen, two lives.
+    let _ = post_json(&socket, "/pin", r#"{"names":["postgres"]}"#);
+    wait_for_process(&socket, "postgres", |p| p["state"] == "alive");
+    let dump = wait_for_dump(&socket, "postgres", "spawn #1 (spawn)");
+    let spawn_at = dump
+        .rfind("· spawn #1 (spawn) ───")
+        .expect("the fresh attempt's raise separator");
+    assert!(
+        restored_at < spawn_at,
+        "the new life continues below the restored one: {dump:?}"
+    );
+    let _ = post_json(&socket, "/shutdown", "");
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while !daemon.exited() {
+        assert!(Instant::now() < deadline, "life 2 never exited");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    drop(daemon);
+
+    // LIFE 3 — THE STACK: two lives in one file, two dumped and two
+    // restored separators, ordered honestly.
+    let mut command = spawn_daemon(&config, &[]);
+    let daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket));
+    let dump = wait_for_dump(&socket, "postgres", "restored from snapshot");
+    assert_eq!(
+        dump.matches("· dumped to snapshot ───").count(),
+        2,
+        "two lives, two dump stamps: {dump:?}"
+    );
+    assert_eq!(
+        dump.matches("· restored from snapshot ───").count(),
+        2,
+        "two boots, two restore edges: {dump:?}"
+    );
+    let d2_at = dump
+        .rfind("· dumped to snapshot ───")
+        .expect("life 2's dump stamp");
+    let r2_at = dump
+        .rfind("· restored from snapshot ───")
+        .expect("life 3's restore edge");
+    assert!(
+        dumped_at < restored_at && restored_at < d2_at && d2_at < r2_at,
+        "the seam stacks honestly across the cycles: {dump:?}"
+    );
+    let snapshot = processes(&socket);
+    let idle = summary(&snapshot, "postgres");
+    assert_eq!(idle["state"], "idle", "still metadata-only: {idle}");
+    assert_eq!(idle["restarts"], 0, "still fresh counters: {idle}");
+
+    drop(daemon);
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}
+
+/// THE FAILURE POSTURE, end to end: a file at `snapshot_file` that
+/// carries no dump separator is not ours — warned and skipped, the
+/// daemon boots fresh and fully functional: no restore edge, the
+/// foreign bytes never render, the process pins and runs normally.
+#[test]
+fn a_foreign_snapshot_file_boots_fresh_and_never_bricks_the_daemon() {
+    let dir =
+        std::env::temp_dir().join(format!("necroproc-e2e-restore-bad-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let socket = dir.join("daemon.sock");
+    let poltergeist = env!("CARGO_BIN_EXE_poltergeist");
+    let config = dir.join("necroproc.yaml");
+    let snapshot = dir.join("postgres.snapshot");
+    std::fs::write(&snapshot, b"hello world, not a snapshot at all")
+        .expect("plant the foreign file");
+    std::fs::write(
+        &config,
+        format!(
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: postgres\n    cmd: {poltergeist}\n    args: [--stdout-text, the-database-is-up, --stdout-every, 200]\n    snapshot_file: postgres.snapshot\n",
+            socket.display()
+        ),
+    )
+    .expect("write the temp config");
+
+    let mut command = spawn_daemon(&config, &[]);
+    let daemon = Daemon::spawn(&mut command);
+    assert!(
+        wait_for_socket(&socket),
+        "the foreign file never blocks the boot"
+    );
+
+    // Fresh screen: no restore edge, no foreign garbage. (The screen
+    // exists from t=0 — no wait needed; nothing runs until pinned.)
+    let (_, dump) = get(&socket, "/processes/postgres/output");
+    assert!(
+        !dump.contains("restored from snapshot"),
+        "a foreign file speaks no restore edge: {dump:?}"
+    );
+    assert!(
+        !dump.contains("hello world"),
+        "the foreign bytes never render: {dump:?}"
+    );
+
+    // Fully functional: the pin walks, the child lives.
+    let _ = post_json(&socket, "/pin", r#"{"names":["postgres"]}"#);
+    wait_for_process(&socket, "postgres", |p| p["state"] == "alive");
+    wait_for_dump(&socket, "postgres", "the-database-is-up");
+
+    drop(daemon);
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}

@@ -118,7 +118,10 @@ YAML, validated against `necroproc.schema.json` (checked into the repo;
   picks versus which a dependency-role spawn picks; with no explicit
   presets the process has one implicit `default` preset. `snapshot_file`
   is PROCESS-level — one screen snapshot per process however many
-  presets it declares; relative paths resolve against the config dir.
+  presets it declares; relative paths resolve against the config dir;
+  the screen dumps there at shutdown and RESTORES from it at the next
+  boot (a file without the dump separator is warned and skipped — a
+  snapshot is runtime data, never worth failing a boot over).
 
 A preset's `check` is its readiness test: the spawn gate holds the
 dependents until every dep is `alive` AND its check has passed — up is

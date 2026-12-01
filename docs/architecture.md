@@ -155,6 +155,15 @@ one mid-attempt voice: each landed degradation speaks `degraded` and each
 self-recovery speaks `recovered` through the same grammar, so a dump
 shows the flap boundaries inline with the child's output.
 
+For snapshot processes the persistence spans the DAEMON's own restarts:
+at grimoire construction (before the daemon answers anything) each
+configured `snapshot_file` that exists is replayed into the fresh screen
+and the restore edge speaks after it — the first dump or TUI pane of a
+new boot already holds the previous life. A file without the dump
+separator (the snapshot's signature) is warned and skipped: a snapshot
+is runtime data, never worth failing a boot over. v1 restores screen
+content only — attempt counters and `last_death` stay fresh.
+
 ## The server surface
 
 Axum on a Unix domain socket (default `~/.necroproc/daemon.sock`;

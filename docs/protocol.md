@@ -218,8 +218,19 @@ Bodies, all in the one vocabulary:
   snapshot file's copy of the stamp row carries its own dim bytes
   (header and reset, never a continuation of the banner before it), so
   a tail or suffix replay reads the boundary dim on its own. The
-  viewport's emptiness trails the stamp; the next boot's restore
-  replays the file and lands exactly on the daemon's final screen.
+  viewport's emptiness trails the stamp.
+- Restore: `restored from snapshot` — spoken at GRIMOIRE CONSTRUCTION,
+  after the restored content, so the previous life reads as
+  everything-before-the-line. The screen-persistence rule spans daemon
+  restarts for snapshot processes: the first `status` / dump / TUI pane
+  of a fresh boot already holds the previous life, the process still
+  `Idle` with fresh counters (v1 restores SCREEN CONTENT only —
+  `restarts` counts THIS daemon's attempts). A file that carries no
+  dump separator is not ours: warned, skipped, the screen boots fresh —
+  a snapshot is runtime data and never bricks the boot. Across a
+  restart cycle the seam reads stamped on both sides — `dumped to
+  snapshot` at T1, `restored from snapshot` at T2 — stacking honestly
+  across further cycles.
 
 A process that dies by its own hand while the daemon watches gets exactly
 one banner; a restart's fresh raise banner is the boundary the retiring

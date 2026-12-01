@@ -184,6 +184,11 @@ fn tmp_sibling(path: &Path) -> PathBuf {
 impl Grimoire {
     /// Build the catalog from a validated config (eager allocation) and
     /// open the lifecycle hub. Screens take the layered `[server]` geometry.
+    /// The construction's tail is the RESTORE: every snapshot-configured
+    /// process with an existing snapshot file gets its fresh screen
+    /// seeded from the dump — before the daemon answers anything, so the
+    /// first `status` / dump / TUI pane already includes the previous
+    /// life.
     pub fn from_resolved(resolved: &ResolvedConfig, server: &EffectiveServer) -> Self {
         let mut metadata = HashMap::new();
         for (name, node) in &resolved.processes {
@@ -200,7 +205,7 @@ impl Grimoire {
                 )),
             );
         }
-        Self {
+        let grimoire = Self {
             metadata,
             handles: RwLock::new(HashMap::new()),
             pins: RwLock::new(Vec::new()),
@@ -211,6 +216,94 @@ impl Grimoire {
                 scrollback: server.scrollback,
             },
             applies: Mutex::new(HashMap::new()),
+        };
+        grimoire.restore_snapshots();
+        grimoire
+    }
+
+    /// The construction's tail, the dump's mirror: seed every
+    /// snapshot-configured process's fresh screen from its file. The
+    /// screen-persistence rule (never reset across attempts) spans daemon
+    /// restarts for snapshot processes; v1 restores SCREEN CONTENT only —
+    /// the attempt counter and `last_death` stay fresh, the restored
+    /// history visibly the previous life, the summary's `restarts`
+    /// counting THIS daemon's attempts.
+    ///
+    /// The rules, one per line:
+    /// - A process without `snapshot_file` restores nothing — every
+    ///   existing config keeps its meaning untouched.
+    /// - A MISSING file is the everyday no-op (first boot, fresh
+    ///   world): the fresh screen as today, silently.
+    /// - An unreadable file (permissions, vanished parent) is warned
+    ///   and skipped — never worth failing a boot over.
+    /// - A file that does not carry the dump separator — the
+    ///   snapshot's SIGNATURE — is not ours (corrupt, truncated by
+    ///   foreign hands, a user's stray file at the path): warned and
+    ///   skipped, the screen boots fresh. A snapshot is runtime data,
+    ///   not config; the fail-fast law stays with explicit config,
+    ///   this is the daemon's own checkpoint.
+    /// - A recognized file replays BYTE-FAITHFULLY: the dump is a
+    ///   replay-safe capture (SGR runs and row separators, one
+    ///   trailing cursor-restore), so processing it into the fresh
+    ///   parser rebuilds the visible grid AND seats the cursor exactly
+    ///   where the previous daemon's sat — the previous life reads as
+    ///   everything-before-the-line.
+    /// - The restore edge SPEAKS: `restored from snapshot` rides the
+    ///   banner voice AFTER the restored content, timestamped at the
+    ///   boot. Across one restart cycle the seam reads stamped on BOTH
+    ///   sides: `dumped to snapshot` at T1, `restored from snapshot`
+    ///   at T2, stacking honestly across further cycles.
+    pub fn restore_snapshots(&self) {
+        // Name-sorted: the walk order is deterministic even though the
+        // catalog's iteration is not.
+        let mut names: Vec<&ProcessName> = self.metadata.keys().collect();
+        names.sort();
+        for name in names {
+            let meta = &self.metadata[name];
+            // Every preset's instruction carries the same PROCESS-level
+            // path; any of them answers it.
+            let Some(path) = meta
+                .presets
+                .values()
+                .next()
+                .and_then(|instruction| instruction.snapshot_file.as_ref())
+            else {
+                continue;
+            };
+            let raw = match std::fs::read(path) {
+                Ok(raw) => raw,
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                    // The everyday no-op: first boot, fresh world.
+                    continue;
+                }
+                Err(error) => {
+                    tracing::warn!(
+                        process = %name.as_str(),
+                        snapshot = %path.display(),
+                        error = %error,
+                        "the screen snapshot exists but could not be read; booting fresh"
+                    );
+                    continue;
+                }
+            };
+            // THE SIGNATURE: only our own dumps restore.
+            let text = String::from_utf8_lossy(&raw);
+            if !text.contains("dumped to snapshot") {
+                tracing::warn!(
+                    process = %name.as_str(),
+                    snapshot = %path.display(),
+                    "the file at snapshot_file carries no dump separator — not \
+                     a necroproc snapshot; booting fresh"
+                );
+                continue;
+            }
+            // Byte-faithful replay: the dump's capture seats the fresh
+            // parser exactly where the previous daemon's screen stood.
+            meta.screen.lock().process(&raw);
+            // THE EDGE: after the content — the previous life reads as
+            // everything-before-the-line. Idle process, no selection:
+            // the default-pin preset speaks (Phase 3's ruling).
+            meta.write_banner("restored from snapshot");
         }
     }
 
@@ -2889,6 +2982,244 @@ processes:
         let (head_part, tail_part) = body.split_at(20);
         let capture = format!("content\r\n{head_part}\r\n{tail_part}\r\n");
         assert_eq!(super::wrap_stamp_row(&capture, body), None);
+    }
+
+    /// THE ROUND TRIP — the format law proved at the unit level: what
+    /// 8.1 dumped is what the restore rebuilds, byte-faithfully. Dump a
+    /// known screen; a FRESH parser processing the file lands on the
+    /// original grid AND cursor exactly; then a fresh grimoire's
+    /// construction-tail restore seeds its screen, speaks the edge
+    /// AFTER the content, and keeps the counters fresh (v1 restores
+    /// SCREEN CONTENT only).
+    #[test]
+    fn the_restore_rebuilds_the_dumped_screen_byte_faithfully() {
+        let dir =
+            std::env::temp_dir().join(format!("necroproc-restore-trip-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("the temp dir");
+        let snapshot = dir.join("postgres.snapshot");
+        let _ = std::fs::remove_file(&snapshot);
+
+        // LIFE 1: a known screen, dumped at the settle tail.
+        let (grimoire, meta) = snapshot_grimoire(Some(snapshot.clone()));
+        meta.attempts.store(1, std::sync::atomic::Ordering::Relaxed);
+        meta.screen
+            .lock()
+            .process(b"checkpoint complete\r\nready to accept\r\n");
+        grimoire.dump_snapshots();
+        let a_dump = {
+            let screen = meta.screen.lock();
+            crate::server::screen_dump(screen.screen())
+        };
+        let a_cursor = meta.screen.lock().screen().cursor_position();
+
+        // THE FAITHFUL REPLAY: a bare parser processing the file
+        // lands on the same WHOLE-SCREEN state — every original row
+        // present, in order, and the cursor seated where the dump left
+        // it. (A full-screen capture replays as NEW lines: the
+        // previous life scrolls into history and the viewport-only
+        // picture shifts — but the whole-screen truth, what every dump
+        // and pane shows, is what must rebuild. The replay's own
+        // scroll contributes ONE scrollback row to the capture; the
+        // visible-row sequence is the law.)
+        let raw = std::fs::read(&snapshot).expect("the dump exists");
+        let mut bare = vt100::Parser::new(
+            std::num::NonZeroU16::new(24).unwrap(),
+            std::num::NonZeroU16::new(80).unwrap(),
+            100,
+        );
+        bare.process(&raw);
+        let bare_dump = crate::server::screen_dump(bare.screen());
+        let rows_of = |dump: &str| -> Vec<String> {
+            dump.split("\r\n")
+                .filter_map(|row| {
+                    // The visible text of one row: escapes stripped.
+                    let mut text = String::new();
+                    let mut chars = row.chars().peekable();
+                    while let Some(c) = chars.next() {
+                        if c == '\u{1b}' {
+                            if chars.peek() == Some(&'[') {
+                                chars.next();
+                            }
+                            for next in chars.by_ref() {
+                                if ('\u{40}'..='\u{7e}').contains(&next) {
+                                    break;
+                                }
+                            }
+                        } else {
+                            text.push(c);
+                        }
+                    }
+                    let trimmed = text.trim_end().to_string();
+                    if trimmed.is_empty() {
+                        None
+                    } else {
+                        Some(trimmed)
+                    }
+                })
+                .collect()
+        };
+        assert_eq!(
+            rows_of(&bare_dump),
+            rows_of(&a_dump),
+            "every original row lands in the fresh parser, in order: {bare_dump:?}"
+        );
+        assert_eq!(
+            bare.screen().cursor_position(),
+            a_cursor,
+            "the cursor seats where the dump left it, so the next content continues below"
+        );
+
+        // THE CONSTRUCTION-TAIL RESTORE: a fresh grimoire over the same
+        // path seeds its screen and speaks the edge.
+        let (restored, rmeta) = snapshot_grimoire(Some(snapshot.clone()));
+        restored.restore_snapshots();
+        let dump = {
+            let screen = rmeta.screen.lock();
+            crate::server::screen_dump(screen.screen())
+        };
+        assert!(
+            dump.contains("checkpoint complete") && dump.contains("ready to accept"),
+            "the previous life is in the fresh screen: {dump:?}"
+        );
+        let dumped_at = dump
+            .find("· dumped to snapshot ───")
+            .expect("the dump stamp rode the file");
+        let restored_at = dump
+            .rfind("· restored from snapshot ───")
+            .expect("the restore edge speaks the banner grammar");
+        assert!(
+            dumped_at < restored_at,
+            "the previous life reads as everything-before-the-line: {dump:?}"
+        );
+        assert!(
+            dump.contains("· default · restored from snapshot ───"),
+            "the unselected edge speaks the default-pin preset: {dump:?}"
+        );
+        // SCREEN ONLY: the counters stay fresh — the restored history
+        // is visibly the previous life.
+        assert_eq!(
+            rmeta.attempts.load(std::sync::atomic::Ordering::Relaxed),
+            0,
+            "v1 restores the SCREEN only — the attempt counter stays fresh"
+        );
+        assert!(
+            rmeta.last_death.lock().is_none(),
+            "no last_death crosses the restart"
+        );
+        std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+    }
+
+    /// THE NO-OPS: a MISSING file (the everyday first boot) and an
+    /// ABSENT field both restore nothing — the fresh screen as today,
+    /// byte-for-byte, silently. A process without `snapshot_file` never
+    /// touches the disk at all.
+    #[test]
+    fn a_missing_file_and_an_absent_field_restore_nothing() {
+        let dir =
+            std::env::temp_dir().join(format!("necroproc-restore-noop-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("the temp dir");
+
+        // MISSING (configured, no file): silent no-op.
+        let (grimoire, meta) = snapshot_grimoire(Some(dir.join("never-dumped.snapshot")));
+        grimoire.restore_snapshots();
+        let dump = {
+            let screen = meta.screen.lock();
+            crate::server::screen_dump(screen.screen())
+        };
+        assert!(
+            !dump.contains("restored from snapshot"),
+            "a missing file speaks no restore edge: {dump:?}"
+        );
+        assert!(
+            !dump.contains('\u{2500}'),
+            "a missing file leaves the pristine capture — no banner anywhere: \
+             {dump:?}"
+        );
+
+        // ABSENT field: nothing to read, nothing spoken, no panic.
+        let (grimoire, meta) = snapshot_grimoire(None);
+        grimoire.restore_snapshots();
+        let dump = {
+            let screen = meta.screen.lock();
+            crate::server::screen_dump(screen.screen())
+        };
+        assert!(
+            !dump.contains('\u{2500}'),
+            "no field, no restore, no banner: {dump:?}"
+        );
+        std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+    }
+
+    /// THE FAILURE POSTURE: a file at `snapshot_file` that carries no
+    /// dump separator is NOT ours — corrupt, truncated, a stray — and
+    /// never bricks the boot: warned and skipped, the screen boots
+    /// fresh, no garbage renders, no restore edge speaks.
+    #[test]
+    fn a_foreign_file_at_snapshot_file_boots_fresh() {
+        let dir =
+            std::env::temp_dir().join(format!("necroproc-restore-corrupt-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("the temp dir");
+        let snapshot = dir.join("postgres.snapshot");
+        std::fs::write(&snapshot, b"hello world, not a snapshot at all")
+            .expect("plant the foreign file");
+        let (grimoire, meta) = snapshot_grimoire(Some(snapshot.clone()));
+        grimoire.restore_snapshots();
+        let dump = {
+            let screen = meta.screen.lock();
+            crate::server::screen_dump(screen.screen())
+        };
+        assert!(
+            !dump.contains("restored from snapshot"),
+            "a foreign file speaks no restore edge: {dump:?}"
+        );
+        assert!(
+            !dump.contains("hello world"),
+            "the foreign bytes never render: {dump:?}"
+        );
+        std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+    }
+
+    /// AT CONSTRUCTION: the restore is the grimoire's own tail — a
+    /// config loaded through the REAL path (`from_resolved`, the
+    /// config-dir resolution included) comes up with its previous life
+    /// already on the screen, before the daemon answers anything.
+    #[test]
+    fn the_restore_happens_at_grimoire_construction() {
+        let dir =
+            std::env::temp_dir().join(format!("necroproc-restore-boot-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("the temp dir");
+        let snapshot = dir.join("postgres.snapshot");
+        // The previous life's dump, planted where the config points.
+        let (grimoire, meta) = snapshot_grimoire(Some(snapshot.clone()));
+        meta.attempts.store(1, std::sync::atomic::Ordering::Relaxed);
+        meta.screen.lock().process(b"the first life\r\n");
+        grimoire.dump_snapshots();
+
+        // The REAL construction path — a config naming the snapshot,
+        // normalized, from_resolved: the screen is already seeded.
+        let yaml = format!(
+            "processes:\n  - name: postgres\n    cmd: postgres\n    snapshot_file: {}\n",
+            snapshot.display()
+        );
+        let restored = grimoire_from_yaml(&yaml);
+        let rmeta = restored
+            .metadata
+            .get(&ProcessName::new("postgres"))
+            .expect("the catalog entry")
+            .clone();
+        let dump = {
+            let screen = rmeta.screen.lock();
+            crate::server::screen_dump(screen.screen())
+        };
+        assert!(
+            dump.contains("the first life"),
+            "the construction-tail restore seeded the screen: {dump:?}"
+        );
+        assert!(
+            dump.contains("· restored from snapshot ───"),
+            "the edge spoke at construction: {dump:?}"
+        );
+        std::fs::remove_dir_all(&dir).expect("clean the temp dir");
     }
 
     /// THE SKIPS: a never-summoned process (pristine screen — the
