@@ -8,6 +8,7 @@ mod runtime;
 
 pub use instruction::Check;
 pub use instruction::CrashReason;
+pub use instruction::DEFAULT_CHECK_TIMEOUT;
 pub use instruction::DEFAULT_STOP_TIMEOUT;
 pub use instruction::EnvLayers;
 pub use instruction::Health;

@@ -3733,3 +3733,75 @@ fn tail_claims_the_seat_and_its_window_drives_the_children() {
     drop(daemon);
     std::fs::remove_dir_all(&dir).expect("clean the temp dir");
 }
+
+/// The http probe, black-box: the daemon GETs the URL and the check
+/// gates on the STATUS. Poltergeist's responder answers 404 until
+/// the flip file exists, then 200 — postgres executes `rising` with
+/// `health: pending` through the whole pre-flip window (a broken
+/// probe that answered 200 from boot would open the gate inside the
+/// hold), and the gate opens only at the flip, never a probe sooner.
+#[test]
+fn an_http_check_gates_on_the_flip_not_the_first_probe() {
+    let dir = std::env::temp_dir().join(format!("necroproc-e2e-http-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let socket = dir.join("daemon.sock");
+    let flip = dir.join("flip-me");
+    let port: u16 = 20_000 + (std::process::id() % 10_000) as u16;
+    let poltergeist = env!("CARGO_BIN_EXE_poltergeist");
+    let config = dir.join("necroproc.yaml");
+    std::fs::write(
+        &config,
+        format!(
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: postgres\n    cmd: {poltergeist}\n    args: [--http-healthcheck-port, {port}, --http-healthcheck-route, /healthz, --http-healthcheck-flip, {}]\n    check:\n      http:\n        url: \"http://127.0.0.1:{port}/healthz\"\n  - name: api\n    presets:\n      - name: production\n        cmd: {poltergeist}\n        args: [--stdout-text, server-up, --stdout-every, 200]\n        depends_on: [postgres]\n",
+            socket.display(),
+            flip.display()
+        ),
+    )
+    .expect("write the temp config");
+
+    let mut command = spawn_daemon(&config, &[]);
+    let daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket));
+
+    // The pin runs on a thread — it blocks until the WHOLE closure is
+    // alive, and the test polls the summary meanwhile.
+    let pin_socket = socket.clone();
+    let pin_thread =
+        std::thread::spawn(move || post_json(&pin_socket, "/pin", r#"{"names":["api"]}"#));
+
+    // The pending phase: poltergeist serves 404 (the flip file is
+    // absent) — postgres executes but is not ready, and the probe
+    // keeps saying so.
+    wait_for_process(&socket, "postgres", |p| {
+        p["state"] == "rising" && p["health"] == "pending"
+    });
+
+    // The HOLD: through the pre-flip window the gate keeps api out
+    // of `Alive` — the responder answers 404 the whole time, and a
+    // probe that ignored the status would have opened the gate here.
+    let hold = Instant::now();
+    while Instant::now().duration_since(hold) < Duration::from_millis(600) {
+        let snapshot = processes(&socket);
+        let api = summary(&snapshot, "api");
+        assert!(
+            api["state"] != "alive",
+            "the gate held through the pre-flip window: {api}"
+        );
+        std::thread::sleep(Duration::from_millis(50));
+    }
+
+    // THE FLIP: the file appears, the next probe sees 200, the latch
+    // flips rising → alive (the answer IS readiness), the gate
+    // opens, api walks.
+    std::fs::write(&flip, b"ready").expect("create the flip file");
+    wait_for_process(&socket, "postgres", |p| {
+        p["state"] == "alive" && p["health"] == "healthy"
+    });
+    wait_for_process(&socket, "api", |p| p["state"] == "alive");
+    let (head, body) = pin_thread.join().expect("the pin thread");
+    assert!(head.starts_with("HTTP/1.1 200"), "{head}");
+    assert!(body.contains("\"name\":\"api\""), "{body}");
+
+    drop(daemon);
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}

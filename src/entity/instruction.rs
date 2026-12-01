@@ -172,6 +172,28 @@ pub enum Check {
     /// (the survival gate never opens on a corpse). The payload is
     /// the bare second count — `timeout: 3` — on every surface.
     Timeout(u64),
+    /// A daemon-side HTTP probe: the daemon GETs the URL and the
+    /// check passes when the response carries the expected status.
+    /// The daemon executes the probe (it is the localhost control
+    /// plane — the child's exposed surface is local by
+    /// construction), polling at the shared probe interval while
+    /// the verdict window is open: an endpoint that answers the
+    /// wrong status (or nothing) keeps the check pending until the
+    /// daemon declares it (`healthcheck-failed`). Localhost is the
+    /// intended surface; v1 probes plain HTTP only.
+    Http {
+        /// The URL the daemon GETs (e.g. a booting service's
+        /// `http://127.0.0.1:8080/healthz`).
+        url: String,
+        /// The status the response must carry. Unset: 200.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        status: Option<u16>,
+        /// Seconds the attempt may stay pending before the daemon
+        /// declares the check failed and ends the attempt
+        /// (`healthcheck-failed`). Unset: 10.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        timeout: Option<u64>,
+    },
 }
 
 impl<'de> Deserialize<'de> for Check {
@@ -193,13 +215,21 @@ impl<'de> Deserialize<'de> for Check {
             timeout: Option<u64>,
         }
 
+        #[derive(Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct HttpProbe {
+            url: String,
+            status: Option<u16>,
+            timeout: Option<u64>,
+        }
+
         struct CheckVisitor;
 
         impl<'de> serde::de::Visitor<'de> for CheckVisitor {
             type Value = Check;
 
             fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-                f.write_str("a check map with one method key (`log` or `timeout`)")
+                f.write_str("a check map with one method key (`log`, `timeout`, or `http`)")
             }
 
             fn visit_map<A: serde::de::MapAccess<'de>>(
@@ -219,10 +249,21 @@ impl<'de> Deserialize<'de> for Check {
                             let seconds = map.next_value::<u64>()?;
                             Check::Timeout(seconds)
                         }
+                        // The http probe: the method's payload is its
+                        // own struct — the URL is required, the
+                        // expected status and the window optional.
+                        "http" => {
+                            let probe = map.next_value::<HttpProbe>()?;
+                            Check::Http {
+                                url: probe.url,
+                                status: probe.status,
+                                timeout: probe.timeout,
+                            }
+                        }
                         other => {
                             return Err(serde::de::Error::unknown_field(
                                 other,
-                                &["log", "timeout"],
+                                &["log", "timeout", "http"],
                             ));
                         }
                     };
@@ -250,6 +291,9 @@ impl Check {
         match self {
             Self::Log { pattern, .. } => format!("waiting for log line '{pattern}'"),
             Self::Timeout(seconds) => format!("surviving {seconds} seconds"),
+            Self::Http { url, status, .. } => {
+                format!("waiting for {url} to answer {}", status.unwrap_or(200))
+            }
         }
     }
 
@@ -266,6 +310,9 @@ impl Check {
                 .map(Duration::from_secs)
                 .unwrap_or(DEFAULT_CHECK_TIMEOUT),
             Self::Timeout(seconds) => Duration::from_secs(*seconds),
+            Self::Http { timeout, .. } => timeout
+                .map(Duration::from_secs)
+                .unwrap_or(DEFAULT_CHECK_TIMEOUT),
         }
     }
 }
@@ -461,6 +508,84 @@ mod tests {
         assert!(
             serde_json::from_str::<Check>(r#"{"timeout": {"seconds": 3}}"#).is_err(),
             "the payload is the bare count, not a map"
+        );
+    }
+
+    #[test]
+    fn the_http_probe_parses_the_url_and_defaults_the_status() {
+        // The http probe's shape: the method key carries the probe's
+        // own struct — the URL required, the expected status and the
+        // verdict window optional. Unset fields are SKIPPED on the
+        // wire: the round-trip carries only what the author spelled.
+        let check: Check =
+            serde_json::from_str(r#"{"http": {"url": "http://127.0.0.1:8080/healthz"}}"#)
+                .expect("the probe parses");
+        assert_eq!(
+            check,
+            Check::Http {
+                url: "http://127.0.0.1:8080/healthz".to_string(),
+                status: None,
+                timeout: None,
+            }
+        );
+        let json = serde_json::to_value(&check).expect("the check serializes");
+        assert_eq!(
+            json,
+            serde_json::json!({"http": {"url": "http://127.0.0.1:8080/healthz"}}),
+            "{json}"
+        );
+        // The refusal's phrase names the URL and the EXPECTED status
+        // (the default 200 spelled out — the phrase is what a gate
+        // refusal renders, and "answer 200" beats "answer None").
+        assert_eq!(
+            check.describe(),
+            "waiting for http://127.0.0.1:8080/healthz to answer 200"
+        );
+        assert_eq!(
+            check.timeout(),
+            DEFAULT_CHECK_TIMEOUT,
+            "the window falls to the shared default"
+        );
+        // Explicit spellings parse and render.
+        let explicit: Check = serde_json::from_str(
+            r#"{"http": {"url": "http://127.0.0.1:8080/healthz", "status": 204, "timeout": 5}}"#,
+        )
+        .expect("the explicit probe parses");
+        assert_eq!(explicit.timeout(), Duration::from_secs(5));
+        assert_eq!(
+            serde_json::to_value(&explicit).expect("serializes"),
+            serde_json::json!({
+                "http": {
+                    "url": "http://127.0.0.1:8080/healthz",
+                    "status": 204,
+                    "timeout": 5,
+                }
+            })
+        );
+        assert_eq!(
+            explicit.describe(),
+            "waiting for http://127.0.0.1:8080/healthz to answer 204"
+        );
+        // Junk refuses: a negative status is not a status, an
+        // unknown field inside the probe is a typo, and a bare URL
+        // payload is not the method's shape.
+        assert!(
+            serde_json::from_str::<Check>(
+                r#"{"http": {"url": "http://127.0.0.1:1/x", "status": -1}}"#
+            )
+            .is_err(),
+            "statuses are unsigned"
+        );
+        assert!(
+            serde_json::from_str::<Check>(
+                r#"{"http": {"url": "http://127.0.0.1:1/x", "verb": "HEAD"}}"#
+            )
+            .is_err(),
+            "the probe takes url/status/timeout, not a verb"
+        );
+        assert!(
+            serde_json::from_str::<Check>(r#"{"http": "http://127.0.0.1:1/x"}"#).is_err(),
+            "the payload is the probe's struct, not a bare string"
         );
     }
 

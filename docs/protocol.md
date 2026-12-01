@@ -53,6 +53,14 @@ methods land:
 |---|---|---|
 | `log` | `log: { pattern: "…", timeout: 10 }` | the attempt's output grows a line containing `pattern` |
 | `timeout` | `timeout: 3` | the attempt survives `3` seconds — healthy at the deadline |
+| `http` | `http: { url: "http://127.0.0.1:8080/healthz", status: 200 }` | the daemon's GET of `url` answers `status` |
+
+The `http` probe is the DAEMON's — the daemon GETs the URL (the
+localhost control plane; plain HTTP in v1) and re-asks at the shared
+probe interval while the window is open, so the pass lands on the
+first conforming answer, not the first ask. `status` defaults to 200;
+the wrong status — or a refusal, or a hung endpoint (each request is
+bounded) — keeps the check pending until the verdict window decides.
 
 A check is attempt-scoped and latched (a restart re-evaluates) — and
 the pass IS the `rising → alive` transition: a checked attempt executes

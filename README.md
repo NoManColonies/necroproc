@@ -119,8 +119,10 @@ A preset's `check` is its readiness test: the spawn gate holds the
 dependents until every dep is `alive` AND its check has passed — up is
 not ready (a process still binding, still migrating, still printing its
 banner does not open its dependents' gates). v1's methods are `log`, a
-substring the attempt's output must grow, and `timeout`, the survival
-proxy — still running at the deadline is ready:
+substring the attempt's output must grow; `timeout`, the survival
+proxy — still running at the deadline is ready; and `http`, the
+daemon-side probe — the daemon GETs the URL and readiness is the
+expected status answering:
 
 ```yaml
 processes:
@@ -133,6 +135,11 @@ processes:
     cmd: ./migrate
     check:
       timeout: 30
+  - name: api
+    cmd: ./api
+    check:
+      http:
+        url: "http://127.0.0.1:8080/healthz"
 ```
 
 A check is attempt-scoped and latched — once it passes it stays passed

@@ -6,7 +6,7 @@
 //! land within the first milliseconds), then handed to this task,
 //! which scans the PTY-merged stream for the check's pattern.
 //!
-//! Two evaluators, one law — the check GATES the `rising → alive`
+//! Three evaluators, one law — the check GATES the `rising → alive`
 //! transition (alive means READY, not merely executing), the latch is
 //! attempt-scoped, and a death before the pass retires the watch (the
 //! watcher owns the fact's reset):
@@ -18,13 +18,19 @@
 //!   crash on boot"). No feed, no verdict window beyond it: the
 //!   survival seconds ARE the window, so the `healthcheck-failed`
 //!   verdict can never draw first.
+//! - [`probe_http`] polls the check's URL at the shared probe
+//!   interval; the pass is the first response carrying the expected
+//!   status. The daemon executes the probe (the localhost control
+//!   plane), so no feed is touched; the verdict window still rules
+//!   — a never-answering endpoint draws the daemon's verdict like a
+//!   mute child's feed.
 //!
-//! Both share the guarded flip (only a `Rising` attempt moves — a
-//! `Dying` claim is never overwritten) and the death watch that
+//! All three share the guarded flip (only a `Rising` attempt moves —
+//! a `Dying` claim is never overwritten) and the death watch that
 //! retires a corpse's evaluator instead of parking it forever. A
-//! `watch_log` whose window burns out hands [`WatchEvent::Healthcheck`]
-//! to the attempt's kill channel and the watcher ends the attempt
-//! (`crashed #N (healthcheck-failed)`).
+//! `watch_log` or `probe_http` whose window burns out hands
+//! [`WatchEvent::Healthcheck`] to the attempt's kill channel and the
+//! watcher ends the attempt (`crashed #N (healthcheck-failed)`).
 
 use std::sync::mpsc;
 use std::time::Duration;
@@ -33,10 +39,27 @@ use tokio::sync::broadcast;
 use tokio::sync::watch;
 
 use crate::entity::Check;
+use crate::entity::DEFAULT_CHECK_TIMEOUT;
 use crate::entity::Health;
 use crate::entity::OutputChunk;
 use crate::entity::State;
 use crate::entity::WatchEvent;
+
+/// The probe cadence while a latched probe's verdict window is open:
+/// the daemon re-asks its endpoint every quarter second — fast
+/// enough that a booting endpoint's flip is caught within a tick,
+/// slow enough that a refusing endpoint never spins the loop. The
+/// shared knob for every probe method (http today; port and uds as
+/// they land); the config-visible cadence waits for Phase 7's
+/// `frequency` and its duration format. Tune here, one place.
+const PROBE_INTERVAL: Duration = Duration::from_millis(250);
+
+/// One probe's own deadline — how long a single request may take
+/// before it counts as a failed probe. A hung endpoint must not eat
+/// the whole verdict window in one parked request; the shared knob
+/// for every probe method (Phase 7 names the config-visible field).
+/// Tune here, one place.
+const PROBE_REQUEST_TIMEOUT: Duration = Duration::from_secs(2);
 
 /// Watch one attempt's feed for its check's pattern. The state
 /// RECEIVER is the pre-subscribed death watch (subscribed at the
@@ -58,8 +81,9 @@ pub async fn watch_log(
     let pattern = match check {
         Check::Log { pattern, .. } => pattern,
         // The raise path dispatches on the variant: the survival
-        // proxy has no line to watch and never reaches the scanner.
-        Check::Timeout(_) => return,
+        // proxy and the http poller have no line to watch and never
+        // reach the scanner.
+        Check::Timeout(_) | Check::Http { .. } => return,
     };
     // The line fragments: a chunk boundary can split the pattern (or
     // any line) mid-way, so the scan carries the tail after the last
@@ -151,9 +175,10 @@ pub async fn watch_survival(
 ) {
     let seconds = match check {
         // The raise path dispatches on the variant: the log watch
-        // owns the feed and never reaches the clock.
+        // owns the feed and never reaches the clock; the http
+        // poller owns the endpoint.
         Check::Timeout(seconds) => seconds,
-        Check::Log { .. } => return,
+        Check::Log { .. } | Check::Http { .. } => return,
     };
     let deadline = tokio::time::Instant::now() + Duration::from_secs(seconds);
     tokio::select! {
@@ -178,6 +203,110 @@ pub async fn watch_survival(
         // Both arms retire: the sender's drop (Err) is the same
         // silence as a transition (Ok).
         _ = state.changed() => {}
+    }
+}
+
+/// Poll one attempt's URL until it answers the expected status — the
+/// http probe's whole law: the daemon executes the probe (the
+/// localhost control plane), asking at the shared probe interval
+/// while the verdict window is open, and the first conforming
+/// response IS the `rising → alive` transition. No feed is touched
+/// (the child's output says nothing about an endpoint); the kill
+/// channel still rides — a never-conforming endpoint burns the
+/// window and draws the daemon's verdict like any other pending
+/// check. The deadline is absolute, armed once at the attempt's
+/// birth — the beat_deadline discipline.
+pub async fn probe_http(
+    mut state: watch::Receiver<State>,
+    state_tx: watch::Sender<State>,
+    health: watch::Sender<Health>,
+    kill_tx: mpsc::Sender<WatchEvent>,
+    check: Check,
+) {
+    let (timeout, url, expected) = match check {
+        Check::Http {
+            url,
+            status,
+            timeout,
+        } => (
+            timeout
+                .map(Duration::from_secs)
+                .unwrap_or(DEFAULT_CHECK_TIMEOUT),
+            url,
+            status.unwrap_or(200),
+        ),
+        // The raise path dispatches on the variant: the feed and
+        // clock watches never reach the poller.
+        Check::Log { .. } | Check::Timeout(_) => return,
+    };
+    // The client is built once per evaluator (reqwest pools; a
+    // localhost probe reuses nothing much, but the build is cheap
+    // and one client per watch keeps the law local). A build failure
+    // is a never-passing check by construction — retire; the verdict
+    // window will name it.
+    let client = match reqwest::Client::builder().build() {
+        Ok(client) => client,
+        Err(_) => return,
+    };
+    let deadline = tokio::time::Instant::now() + timeout;
+    // The first probe fires immediately: an endpoint that was ready
+    // before the attempt latches on the first ask, not an interval
+    // late. Each failed probe re-arms the next ask a full interval
+    // out.
+    let mut next_probe = tokio::time::Instant::now();
+    loop {
+        tokio::select! {
+            // The window burned out without a conforming answer: the
+            // daemon's verdict — the same naming-and-retiring law as
+            // the log watch's.
+            _ = tokio::time::sleep_until(deadline) => {
+                let _ = kill_tx.send(WatchEvent::Healthcheck);
+                return;
+            }
+            _ = tokio::time::sleep_until(next_probe) => {
+                let passed = probe_once(&client, &url, expected).await;
+                if passed {
+                    // LATCHED — the guarded flip, the same law as the
+                    // other evaluators: only a `Rising` attempt moves,
+                    // and a `Dying` claim (a stop landing while a
+                    // probe is in flight) is never overwritten. A
+                    // late-arriving pass after the kill channel
+                    // already named the verdict is equally
+                    // impotent: the watcher's kill moves the state
+                    // out of `Rising` first.
+                    let mut ready = false;
+                    state_tx.send_modify(|attempt_state| {
+                        if matches!(attempt_state, State::Rising) {
+                            *attempt_state = State::Alive;
+                            ready = true;
+                        }
+                    });
+                    if ready {
+                        health.send_replace(Health::Healthy);
+                    }
+                    return;
+                }
+                next_probe = tokio::time::Instant::now() + PROBE_INTERVAL;
+            }
+            // A death mid-poll: the crash path owns the ending and
+            // the fact's reset; this watch retires silently. Both
+            // arms retire — the sender's drop (Err) is the same
+            // silence as a transition (Ok).
+            _ = state.changed() => {}
+        }
+    }
+}
+
+/// One probe: GET the URL, bounded by the per-probe deadline, and
+/// judge only the status. Everything else — connection refused
+/// (endpoint not up yet), a hung endpoint (the deadline bites), a
+/// malformed URL, DNS garbage (config that probes nothing) — is a
+/// failed probe: the check stays pending and the verdict window
+/// decides.
+async fn probe_once(client: &reqwest::Client, url: &str, expected: u16) -> bool {
+    match tokio::time::timeout(PROBE_REQUEST_TIMEOUT, client.get(url).send()).await {
+        Ok(Ok(response)) => response.status().as_u16() == expected,
+        Ok(Err(_)) | Err(_) => false,
     }
 }
 
@@ -580,6 +709,125 @@ mod tests {
             *meta.health.borrow(),
             Health::Pending,
             "the deadline latched nothing — the ending owns the fact"
+        );
+    }
+
+    /// A one-answer localhost server: every connection gets this
+    /// canned HTTP response, then the socket closes. Ephemeral port —
+    /// the law is the status, not the address. One head read before
+    /// the answer (a GET head is one read's worth on loopback).
+    async fn canned_status_server(status_line: &'static str, body: &'static str) -> u16 {
+        use tokio::io::AsyncReadExt;
+        use tokio::io::AsyncWriteExt;
+        let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
+            .await
+            .expect("the test server binds");
+        let port = listener.local_addr().expect("the bound address").port();
+        tokio::spawn(async move {
+            loop {
+                let (mut sock, _) = match listener.accept().await {
+                    Ok(accepted) => accepted,
+                    Err(_) => return,
+                };
+                tokio::spawn(async move {
+                    let mut buf = [0u8; 512];
+                    let _ = sock.read(&mut buf).await;
+                    let head = format!(
+                        "{status_line}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                        body.len()
+                    );
+                    let _ = sock.write_all(head.as_bytes()).await;
+                    let _ = sock.flush().await;
+                });
+            }
+        });
+        port
+    }
+
+    /// THE PROBE'S LAW: the first response carrying the expected
+    /// status IS the transition — the daemon executes the probe (the
+    /// in-process server is the endpoint), the flip lands within a
+    /// probe interval of the conforming answer, and the latch rides
+    /// the same stroke as every other evaluator's.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn the_http_probe_flips_when_the_endpoint_answers_the_status() {
+        let meta = metadata();
+        meta.state.send_replace(crate::entity::State::Rising);
+        meta.health.send_replace(Health::Pending);
+        let port = canned_status_server("HTTP/1.1 200 OK", "OK").await;
+        let state = meta.state.subscribe();
+        let health = meta.health.clone();
+        let (kill_tx, kill_rx) = kill_channel();
+        let check = Check::Http {
+            url: format!("http://127.0.0.1:{port}/healthz"),
+            status: None,
+            timeout: None,
+        };
+        let task = tokio::spawn(super::probe_http(
+            state,
+            meta.state.clone(),
+            health.clone(),
+            kill_tx,
+            check,
+        ));
+
+        wait_for(|| *meta.state.borrow() == crate::entity::State::Alive).await;
+        assert_eq!(
+            *meta.health.borrow(),
+            Health::Healthy,
+            "the transition and the latch are one stroke"
+        );
+        wait_for(|| task.is_finished()).await;
+        assert!(
+            kill_rx.recv_timeout(Duration::from_millis(50)).is_err(),
+            "a passing probe names no verdict"
+        );
+    }
+
+    /// A never-conforming endpoint burns the window: every probe
+    /// answers the WRONG status, the check stays pending, and the
+    /// verdict window names the daemon's verdict through the kill
+    /// channel — the same ending the log watch draws for a mute
+    /// child, pointed at an endpoint instead of a feed.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn the_http_probe_names_the_verdict_when_the_status_never_matches() {
+        let meta = metadata();
+        meta.state.send_replace(crate::entity::State::Rising);
+        meta.health.send_replace(Health::Pending);
+        let port = canned_status_server("HTTP/1.1 500 Internal Server Error", "nope").await;
+        let state = meta.state.subscribe();
+        let health = meta.health.clone();
+        let (kill_tx, kill_rx) = kill_channel();
+        let check = Check::Http {
+            url: format!("http://127.0.0.1:{port}/healthz"),
+            status: None,
+            timeout: Some(1),
+        };
+        let task = tokio::spawn(super::probe_http(
+            state,
+            meta.state.clone(),
+            health.clone(),
+            kill_tx,
+            check,
+        ));
+
+        wait_for(|| task.is_finished()).await;
+        assert_eq!(
+            *meta.state.borrow(),
+            crate::entity::State::Rising,
+            "the task names the verdict; the WATCHER ends the attempt"
+        );
+        assert_eq!(
+            *meta.health.borrow(),
+            Health::Pending,
+            "the task does not touch the fact"
+        );
+        assert!(
+            matches!(
+                kill_rx.try_recv(),
+                Ok(crate::entity::WatchEvent::Healthcheck)
+            ),
+            "the burned window names the verdict"
         );
     }
 }

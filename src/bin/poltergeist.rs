@@ -102,6 +102,11 @@ struct Args {
     /// slow endpoint for the probe's per-request timeout
     #[arg(long, value_name = "SECS", requires = "http_healthcheck_port")]
     http_healthcheck_latency: Option<u64>,
+    /// The HTTP route answers `404` until this file exists, then
+    /// `200` — the 404-until-flip double: create the file and the
+    /// endpoint is ready (the readiness transition, testable)
+    #[arg(long, value_name = "FILE", requires = "http_healthcheck_port")]
+    http_healthcheck_flip: Option<std::path::PathBuf>,
     /// Bind this localhost TCP port and answer `ping` payloads with
     /// `pong` — a served port, not merely a bound one
     #[arg(long, value_name = "PORT")]
@@ -192,7 +197,12 @@ fn main() {
         let route = args
             .http_healthcheck_route
             .unwrap_or_else(|| "/healthz".to_string());
-        serve_http_health(port, route, args.http_healthcheck_latency.unwrap_or(0));
+        serve_http_health(
+            port,
+            route,
+            args.http_healthcheck_latency.unwrap_or(0),
+            args.http_healthcheck_flip,
+        );
     }
     if let Some(port) = args.tcp_bind_port {
         serve_tcp_ping(port, args.tcp_bind_delay.unwrap_or(0));
@@ -292,13 +302,16 @@ const HEALTH_READ_TIMEOUT: Duration = Duration::from_secs(2);
 /// stops reading (a test spirit, not a web server).
 const HEALTH_HEAD_CAP: usize = 8 * 1024;
 
-/// The HTTP health endpoint: GET on the route answers `200 OK`,
-/// anything else `404 Not Found` — the wrong-route failure path E2Es
-/// exploit. Pure in (route, request target) so the law is testable;
-/// the accept loop just feeds it.
-fn http_response_for(route: &str, target: &str) -> &'static str {
+/// The HTTP health endpoint: GET on the route answers `200 OK` when
+/// the endpoint is healthy, anything else `404 Not Found` — the
+/// wrong-route failure path E2Es exploit, and the flip file's
+/// 404-until-flip double rides the same law (healthy is the route
+/// match AND the flip's absence-or-existence). Pure in (route,
+/// request target, healthy) so the law is testable; the accept loop
+/// just feeds it.
+fn http_response_for(route: &str, target: &str, healthy: bool) -> &'static str {
     let path = target.split('?').next().unwrap_or(target);
-    if path == route {
+    if healthy && path == route {
         "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: 2\r\nConnection: close\r\n\r\nOK"
     } else {
         "HTTP/1.1 404 Not Found\r\nContent-Type: text/plain\r\nContent-Length: 4\r\nConnection: close\r\n\r\nnope"
@@ -321,7 +334,12 @@ fn ping_reply(payload: &[u8]) -> Option<&'static str> {
 /// route, answer, close. The sleep sits BETWEEN the read and the
 /// write: a slow ENDPOINT (the probe's per-request timeout bites on
 /// the wait), not a deaf one.
-fn serve_http_conn(mut stream: std::net::TcpStream, route: &str, latency_secs: u64) {
+fn serve_http_conn(
+    mut stream: std::net::TcpStream,
+    route: &str,
+    latency_secs: u64,
+    flip: Option<&std::path::Path>,
+) {
     let _ = stream.set_read_timeout(Some(HEALTH_READ_TIMEOUT));
     let mut carry = Vec::new();
     let mut buf = [0u8; 512];
@@ -343,21 +361,36 @@ fn serve_http_conn(mut stream: std::net::TcpStream, route: &str, latency_secs: u
         .map(|bytes| String::from_utf8_lossy(bytes).into_owned());
     if let Some(target) = target {
         thread::sleep(Duration::from_secs(latency_secs));
-        let _ = stream.write_all(http_response_for(route, &target).as_bytes());
+        // The flip re-stats per connection: the readiness the probe
+        // sees is the readiness AT the ask, not at the spirit's boot.
+        let healthy = flip.is_none_or(std::path::Path::exists);
+        let _ = stream.write_all(http_response_for(route, &target, healthy).as_bytes());
         let _ = stream.flush();
     }
 }
 
 /// The `--http-healthcheck-port` service: a localhost listener whose
 /// every connection is answered by [`serve_http_conn`] on a detached
-/// thread (one stalled client never blocks the accept loop).
-fn serve_http_health(port: u16, route: String, latency_secs: u64) {
+/// thread (one stalled client never blocks the accept loop). The
+/// flip path, when given, gates the route's readiness: the route
+/// answers `404` while the file is absent, `200` once it exists —
+/// each connection re-stats the file, so the flip is observed at
+/// the probe that follows it.
+fn serve_http_health(
+    port: u16,
+    route: String,
+    latency_secs: u64,
+    flip: Option<std::path::PathBuf>,
+) {
     thread::spawn(move || {
         let listener = std::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, port))
             .unwrap_or_else(|err| panic!("poltergeist http health bind {port}: {err}"));
         for stream in listener.incoming().flatten() {
             let route = route.clone();
-            thread::spawn(move || serve_http_conn(stream, &route, latency_secs));
+            let flip = flip.clone();
+            thread::spawn(move || {
+                serve_http_conn(stream, &route, latency_secs, flip.as_deref());
+            });
         }
     });
 }
@@ -455,17 +488,30 @@ mod tests {
 
     #[test]
     fn the_http_route_answers_ok_and_anywhere_else_does_not() {
-        let ok = http_response_for("/healthz", "/healthz");
+        let ok = http_response_for("/healthz", "/healthz", true);
         assert!(ok.starts_with("HTTP/1.1 200 OK\r\n"));
         assert!(ok.ends_with("\r\n\r\nOK"));
 
-        let missed = http_response_for("/healthz", "/wrong");
+        let missed = http_response_for("/healthz", "/wrong", true);
         assert!(missed.starts_with("HTTP/1.1 404 Not Found\r\n"));
 
         // A query string is not part of the path: the route answers
         // with it attached.
         assert!(
-            http_response_for("/healthz", "/healthz?probe=1").starts_with("HTTP/1.1 200 OK\r\n")
+            http_response_for("/healthz", "/healthz?probe=1", true)
+                .starts_with("HTTP/1.1 200 OK\r\n")
+        );
+
+        // The flip gate: an UNHEALTHY endpoint answers 404 even on
+        // the route — the 404-until-flip double's whole law (the
+        // flip file absent is pending, present is ready).
+        assert!(
+            http_response_for("/healthz", "/healthz", false)
+                .starts_with("HTTP/1.1 404 Not Found\r\n")
+        );
+        assert!(
+            http_response_for("/healthz", "/wrong", false)
+                .starts_with("HTTP/1.1 404 Not Found\r\n")
         );
     }
 

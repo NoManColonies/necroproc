@@ -1251,6 +1251,24 @@ fn raise_attempt(
                             check,
                         ));
                     }
+                    // The http probe needs neither the feed (the
+                    // endpoint says nothing about the child's
+                    // output) nor the raise-path subscription beyond
+                    // the death watch — it needs the kill channel
+                    // (a never-conforming endpoint draws the
+                    // verdict). The probe fires at the shared
+                    // interval while the window is open; the first
+                    // conforming answer is the transition.
+                    Check::Http { .. } => {
+                        drop(feed);
+                        tokio::spawn(crate::supervisor::health::probe_http(
+                            meta.state.subscribe(),
+                            meta.state.clone(),
+                            meta.health.clone(),
+                            handle.kill_tx.clone(),
+                            check,
+                        ));
+                    }
                 }
             } else {
                 meta.state.send_replace(State::Alive);

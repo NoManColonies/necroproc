@@ -86,6 +86,48 @@
           "required": [
             "timeout"
           ]
+        },
+        {
+          "description": "A daemon-side HTTP probe: the daemon GETs the URL and the\ncheck passes when the response carries the expected status.\nThe daemon executes the probe (it is the localhost control\nplane — the child's exposed surface is local by\nconstruction), polling at the shared probe interval while\nthe verdict window is open: an endpoint that answers the\nwrong status (or nothing) keeps the check pending until the\ndaemon declares it (`healthcheck-failed`). Localhost is the\nintended surface; v1 probes plain HTTP only.",
+          "type": "object",
+          "properties": {
+            "http": {
+              "type": "object",
+              "properties": {
+                "status": {
+                  "description": "The status the response must carry. Unset: 200.",
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "format": "uint16",
+                  "maximum": 65535,
+                  "minimum": 0
+                },
+                "timeout": {
+                  "description": "Seconds the attempt may stay pending before the daemon\ndeclares the check failed and ends the attempt\n(`healthcheck-failed`). Unset: 10.",
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "format": "uint64",
+                  "minimum": 0
+                },
+                "url": {
+                  "description": "The URL the daemon GETs (e.g. a booting service's\n`http://127.0.0.1:8080/healthz`).",
+                  "type": "string"
+                }
+              },
+              "additionalProperties": false,
+              "required": [
+                "url"
+              ]
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "http"
+          ]
         }
       ]
     },
