@@ -14,7 +14,25 @@
 //! `--tcp-bind-delay` / `--uds-bind-delay` hold the bind back — refused,
 //! then listening. The timing knobs speak MILLISECONDS — one dialect with
 //! `--stdout-every` / `--stderr-every` (the death timers
-//! `--crash-after` / `--exit-after` still speak seconds). Default behavior with no flags: hold forever, silent — except signal receipts, which are
+//! `--crash-after` / `--exit-after` still speak seconds).
+//!
+//! THE BLACKOUT FLAGS — the flap-maker for the continuous checks (the
+//! flip file gives ONE transition; blackout gives PERIODIC flapping).
+//! Each service takes an `--*-blackout-every` / `--*-blackout-for` MS
+//! pair (both flags required together, and each pair requires its
+//! base service flag). THE WINDOW LAW: the service is blacked out iff
+//! `elapsed_ms % every < for` — `for >= every` is a permanent
+//! blackout, `for = 0` never blackouts. The three speak their own
+//! dialects of down: the HTTP endpoint still ACCEPTS but answers
+//! `503` on every path during the window (stateless — the phase is
+//! computed per request against the service's start); the TCP and
+//! UDS listeners GO DOWN for the window — connects REFUSE, the only
+//! flap a connect probe can see — and rebind at the window's end
+//! (the UDS socket file STAYS through the window: the mid-flap
+//! exists-but-deaf trap; the rebind clears the stale path before it
+//! binds).
+//!
+//! Default behavior with no flags: hold forever, silent — except signal receipts, which are
 //! **always reported before reacting**.
 //!
 //! No custom global allocator here: the daemon is the long-lived,
@@ -29,6 +47,7 @@ use std::io::Write as _;
 use std::process;
 use std::thread;
 use std::time::Duration;
+use std::time::Instant;
 
 use clap::Parser;
 use necroproc::util::term::winsize_on;
@@ -110,6 +129,28 @@ struct Args {
     /// endpoint is ready (the readiness transition, testable)
     #[arg(long, value_name = "FILE", requires = "http_healthcheck_port")]
     http_healthcheck_flip: Option<std::path::PathBuf>,
+    /// Every `MS`, a blackout window of
+    /// `--http-healthcheck-blackout-for MS` in which the endpoint
+    /// answers `503` on EVERY path — still accepting (the phase is
+    /// computed per request against the service's start): the http
+    /// flap-maker for the continuous checks
+    #[arg(
+        long,
+        value_name = "MS",
+        requires = "http_healthcheck_port",
+        requires = "http_healthcheck_blackout_for",
+        value_parser = clap::value_parser!(u64).range(1..)
+    )]
+    http_healthcheck_blackout_every: Option<u64>,
+    /// The http blackout window's length: `for >= every` is a
+    /// permanent blackout, `for = 0` never blackouts
+    #[arg(
+        long,
+        value_name = "MS",
+        requires = "http_healthcheck_port",
+        requires = "http_healthcheck_blackout_every"
+    )]
+    http_healthcheck_blackout_for: Option<u64>,
     /// Bind this localhost TCP port and answer `ping` payloads with
     /// `pong` — a served port, not merely a bound one
     #[arg(long, value_name = "PORT")]
@@ -118,6 +159,27 @@ struct Args {
     /// connect refused, then listening
     #[arg(long, value_name = "MS", requires = "tcp_bind_port")]
     tcp_bind_delay: Option<u64>,
+    /// Every `MS`, a blackout window of
+    /// `--tcp-bind-blackout-for MS` in which the LISTENER GOES DOWN —
+    /// connects refuse (the only flap a connect probe can see) — and
+    /// it rebinds at the window's end
+    #[arg(
+        long,
+        value_name = "MS",
+        requires = "tcp_bind_port",
+        requires = "tcp_bind_blackout_for",
+        value_parser = clap::value_parser!(u64).range(1..)
+    )]
+    tcp_bind_blackout_every: Option<u64>,
+    /// The tcp blackout window's length: `for >= every` is a
+    /// permanent blackout, `for = 0` never blackouts
+    #[arg(
+        long,
+        value_name = "MS",
+        requires = "tcp_bind_port",
+        requires = "tcp_bind_blackout_every"
+    )]
+    tcp_bind_blackout_for: Option<u64>,
     /// Bind this Unix socket path and answer `ping` payloads with
     /// `pong` — the socket file outlives the spirit's death (the
     /// exists-but-deaf trap)
@@ -127,6 +189,28 @@ struct Args {
     /// the path stays absent until the bind lands
     #[arg(long, value_name = "MS", requires = "uds_bind_socket")]
     uds_bind_delay: Option<u64>,
+    /// Every `MS`, a blackout window of
+    /// `--uds-bind-blackout-for MS` in which the LISTENER GOES DOWN —
+    /// connects refuse; the socket file STAYS through the window (the
+    /// mid-flap exists-but-deaf trap) and the rebind at the window's
+    /// end clears the stale path before it binds
+    #[arg(
+        long,
+        value_name = "MS",
+        requires = "uds_bind_socket",
+        requires = "uds_bind_blackout_for",
+        value_parser = clap::value_parser!(u64).range(1..)
+    )]
+    uds_bind_blackout_every: Option<u64>,
+    /// The uds blackout window's length: `for >= every` is a
+    /// permanent blackout, `for = 0` never blackouts
+    #[arg(
+        long,
+        value_name = "MS",
+        requires = "uds_bind_socket",
+        requires = "uds_bind_blackout_every"
+    )]
+    uds_bind_blackout_for: Option<u64>,
 }
 
 fn main() {
@@ -205,13 +289,23 @@ fn main() {
             route,
             args.http_healthcheck_latency.unwrap_or(0),
             args.http_healthcheck_flip,
+            args.http_healthcheck_blackout_every
+                .zip(args.http_healthcheck_blackout_for),
         );
     }
     if let Some(port) = args.tcp_bind_port {
-        serve_tcp_ping(port, args.tcp_bind_delay.unwrap_or(0));
+        serve_tcp_ping(
+            port,
+            args.tcp_bind_delay.unwrap_or(0),
+            args.tcp_bind_blackout_every.zip(args.tcp_bind_blackout_for),
+        );
     }
     if let Some(path) = args.uds_bind_socket {
-        serve_uds_ping(path, args.uds_bind_delay.unwrap_or(0));
+        serve_uds_ping(
+            path,
+            args.uds_bind_delay.unwrap_or(0),
+            args.uds_bind_blackout_every.zip(args.uds_bind_blackout_for),
+        );
     }
 
     // Signal receipts, always on: the iterator pattern keeps the handler to a
@@ -305,14 +399,31 @@ const HEALTH_READ_TIMEOUT: Duration = Duration::from_secs(2);
 /// stops reading (a test spirit, not a web server).
 const HEALTH_HEAD_CAP: usize = 8 * 1024;
 
+/// THE WINDOW LAW: the service is blacked out iff
+/// `elapsed_ms % every < for` — the elapsed phase into the current
+/// cycle sits inside the window's length. `for >= every` is a
+/// permanent blackout (every phase is below it); `for = 0` never
+/// blackouts (no phase is below zero). The phase is computed against
+/// the SERVICE's start, statelessly: each ask re-derives the answer,
+/// no timer owns the transition. Pure in (elapsed, every, for) so
+/// the law is testable; the services just feed it.
+fn blacked_out(elapsed_ms: u64, every_ms: u64, for_ms: u64) -> bool {
+    elapsed_ms % every_ms < for_ms
+}
+
 /// The HTTP health endpoint: GET on the route answers `200 OK` when
 /// the endpoint is healthy, anything else `404 Not Found` — the
 /// wrong-route failure path E2Es exploit, and the flip file's
 /// 404-until-flip double rides the same law (healthy is the route
-/// match AND the flip's absence-or-existence). Pure in (route,
-/// request target, healthy) so the law is testable; the accept loop
-/// just feeds it.
-fn http_response_for(route: &str, target: &str, healthy: bool) -> &'static str {
+/// match AND the flip's absence-or-existence). During a blackout
+/// window EVERY path answers `503 Service Unavailable` — the
+/// endpoint still accepts, the window outranks the route and the
+/// flip alike. Pure in (route, request target, healthy, blacked
+/// out) so the law is testable; the accept loop just feeds it.
+fn http_response_for(route: &str, target: &str, healthy: bool, blacked_out: bool) -> &'static str {
+    if blacked_out {
+        return "HTTP/1.1 503 Service Unavailable\r\nContent-Type: text/plain\r\nContent-Length: 8\r\nConnection: close\r\n\r\nblackout";
+    }
     let path = target.split('?').next().unwrap_or(target);
     if healthy && path == route {
         "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: 2\r\nConnection: close\r\n\r\nOK"
@@ -332,6 +443,23 @@ fn ping_reply(payload: &[u8]) -> Option<&'static str> {
         .then_some("pong")
 }
 
+/// One accepted ping connection: read one payload, answer `pong`
+/// when it says `ping` (the connection just closes otherwise — a
+/// bare connect without a protocol still proves the port is
+/// served). The caller sets the read timeout (TcpStream and
+/// UnixStream spell it on their concrete types; this is theirs).
+fn handle_ping_conn(mut stream: impl std::io::Read + std::io::Write) {
+    let mut buf = [0u8; 64];
+    let spoken = match stream.read(&mut buf) {
+        Ok(n) => ping_reply(&buf[..n]).is_some(),
+        Err(_) => false,
+    };
+    if spoken {
+        let _ = stream.write_all(b"pong");
+        let _ = stream.flush();
+    }
+}
+
 /// One accepted connection's HTTP exchange: read the request head
 /// (bounded, timed), then — after the response latency — match the
 /// route, answer, close. The sleep sits BETWEEN the read and the
@@ -342,6 +470,7 @@ fn serve_http_conn(
     route: &str,
     latency_ms: u64,
     flip: Option<&std::path::Path>,
+    blacked_out: bool,
 ) {
     let _ = stream.set_read_timeout(Some(HEALTH_READ_TIMEOUT));
     let mut carry = Vec::new();
@@ -367,7 +496,8 @@ fn serve_http_conn(
         // The flip re-stats per connection: the readiness the probe
         // sees is the readiness AT the ask, not at the spirit's boot.
         let healthy = flip.is_none_or(std::path::Path::exists);
-        let _ = stream.write_all(http_response_for(route, &target, healthy).as_bytes());
+        let _ =
+            stream.write_all(http_response_for(route, &target, healthy, blacked_out).as_bytes());
         let _ = stream.flush();
     }
 }
@@ -378,16 +508,29 @@ fn serve_http_conn(
 /// flip path, when given, gates the route's readiness: the route
 /// answers `404` while the file is absent, `200` once it exists —
 /// each connection re-stats the file, so the flip is observed at
-/// the probe that follows it.
-fn serve_http_health(port: u16, route: String, latency_ms: u64, flip: Option<std::path::PathBuf>) {
+/// the probe that follows it. The blackout pair, when given, keeps
+/// the listener UP but speaks `503` through its window: the phase
+/// is computed per CONNECTION against the service's start —
+/// stateless, no timer, the answer re-derived at every ask.
+fn serve_http_health(
+    port: u16,
+    route: String,
+    latency_ms: u64,
+    flip: Option<std::path::PathBuf>,
+    blackout: Option<(u64, u64)>,
+) {
     thread::spawn(move || {
+        let start = Instant::now();
         let listener = std::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, port))
             .unwrap_or_else(|err| panic!("poltergeist http health bind {port}: {err}"));
         for stream in listener.incoming().flatten() {
+            let blacked_out = blackout.is_some_and(|(every_ms, for_ms)| {
+                blacked_out(start.elapsed().as_millis() as u64, every_ms, for_ms)
+            });
             let route = route.clone();
             let flip = flip.clone();
             thread::spawn(move || {
-                serve_http_conn(stream, &route, latency_ms, flip.as_deref());
+                serve_http_conn(stream, &route, latency_ms, flip.as_deref(), blacked_out);
             });
         }
     });
@@ -396,25 +539,61 @@ fn serve_http_health(port: u16, route: String, latency_ms: u64, flip: Option<std
 /// The `--tcp-bind-port` service: a localhost listener that reads one
 /// payload per connection and answers `pong` when it hears `ping`.
 /// The bind delay comes first — the port refuses connects until it
-/// lands (the refused-then-listening transition).
-fn serve_tcp_ping(port: u16, bind_delay_ms: u64) {
+/// lands (the refused-then-listening transition). With the blackout
+/// pair, the accept loop runs WINDOW-AWARE: during a blackout window
+/// the LISTENER GOES DOWN (drop it — connects refuse, the only flap
+/// a connect probe can see), and at the window's end it rebinds. No
+/// exact phase math: the down state is entered when the law says so
+/// and polled until it doesn't (a 10ms wake — the daemon's 250ms
+/// probe interval reads the rhythm, not the boundary). No blackout:
+/// the plain blocking accept, byte-for-byte yesterday's loop.
+fn serve_tcp_ping(port: u16, bind_delay_ms: u64, blackout: Option<(u64, u64)>) {
     thread::spawn(move || {
         thread::sleep(Duration::from_millis(bind_delay_ms));
-        let listener = std::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, port))
-            .unwrap_or_else(|err| panic!("poltergeist tcp bind {port}: {err}"));
-        for mut stream in listener.incoming().flatten() {
-            thread::spawn(move || {
-                let _ = stream.set_read_timeout(Some(HEALTH_READ_TIMEOUT));
-                let mut buf = [0u8; 64];
-                let spoken = match stream.read(&mut buf) {
-                    Ok(n) => ping_reply(&buf[..n]).is_some(),
-                    Err(_) => false,
-                };
-                if spoken {
-                    let _ = stream.write_all(b"pong");
-                    let _ = stream.flush();
+        let start = Instant::now();
+        let bind = || std::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, port));
+        let mut listener =
+            bind().unwrap_or_else(|err| panic!("poltergeist tcp bind {port}: {err}"));
+        let Some((every_ms, for_ms)) = blackout else {
+            for stream in listener.incoming().flatten() {
+                thread::spawn(move || {
+                    let _ = stream.set_read_timeout(Some(HEALTH_READ_TIMEOUT));
+                    handle_ping_conn(stream);
+                });
+            }
+            return;
+        };
+        listener
+            .set_nonblocking(true)
+            .expect("poltergeist tcp nonblocking");
+        loop {
+            if blacked_out(start.elapsed().as_millis() as u64, every_ms, for_ms) {
+                // THE LISTENER GOES DOWN for the window — connects
+                // refuse until the rebind.
+                drop(listener);
+                loop {
+                    thread::sleep(Duration::from_millis(10));
+                    let now = start.elapsed().as_millis() as u64;
+                    if !blacked_out(now, every_ms, for_ms) {
+                        break;
+                    }
                 }
-            });
+                listener =
+                    bind().unwrap_or_else(|err| panic!("poltergeist tcp rebind {port}: {err}"));
+                listener
+                    .set_nonblocking(true)
+                    .expect("poltergeist tcp nonblocking");
+                continue;
+            }
+            match listener.accept() {
+                Ok((stream, _)) => {
+                    thread::spawn(move || {
+                        let _ = stream.set_read_timeout(Some(HEALTH_READ_TIMEOUT));
+                        handle_ping_conn(stream);
+                    });
+                }
+                Err(_) => thread::sleep(Duration::from_millis(20)),
+            }
         }
     });
 }
@@ -425,26 +604,63 @@ fn serve_tcp_ping(port: u16, bind_delay_ms: u64) {
 /// delay) — an early-killed spirit must never unlink a live
 /// predecessor's socket path. After the spirit's death the file
 /// STAYS — the exists-but-deaf trap (path present, nothing
-/// listening) is a feature the UDS probe's tests lean on.
-fn serve_uds_ping(path: std::path::PathBuf, bind_delay_ms: u64) {
+/// listening) is a feature the UDS probe's tests lean on. With the
+/// blackout pair, the same window-aware loop as the tcp listener —
+/// and the trap rides the flap: the socket file STAYS in place
+/// through the window (a mid-flap exists-but-deaf path: a stat
+/// would see it, the refused connect is the truth), and the rebind
+/// clears the stale path before it binds.
+fn serve_uds_ping(path: std::path::PathBuf, bind_delay_ms: u64, blackout: Option<(u64, u64)>) {
     thread::spawn(move || {
         thread::sleep(Duration::from_millis(bind_delay_ms));
-        let _ = std::fs::remove_file(&path);
-        let listener = std::os::unix::net::UnixListener::bind(&path)
-            .unwrap_or_else(|err| panic!("poltergeist uds bind {}: {err}", path.display()));
-        for mut stream in listener.incoming().flatten() {
-            thread::spawn(move || {
-                let _ = stream.set_read_timeout(Some(HEALTH_READ_TIMEOUT));
-                let mut buf = [0u8; 64];
-                let spoken = match stream.read(&mut buf) {
-                    Ok(n) => ping_reply(&buf[..n]).is_some(),
-                    Err(_) => false,
-                };
-                if spoken {
-                    let _ = stream.write_all(b"pong");
-                    let _ = stream.flush();
+        let start = Instant::now();
+        let bind = || {
+            let _ = std::fs::remove_file(&path);
+            std::os::unix::net::UnixListener::bind(&path)
+        };
+        let mut listener =
+            bind().unwrap_or_else(|err| panic!("poltergeist uds bind {}: {err}", path.display()));
+        let Some((every_ms, for_ms)) = blackout else {
+            for stream in listener.incoming().flatten() {
+                thread::spawn(move || {
+                    let _ = stream.set_read_timeout(Some(HEALTH_READ_TIMEOUT));
+                    handle_ping_conn(stream);
+                });
+            }
+            return;
+        };
+        listener
+            .set_nonblocking(true)
+            .expect("poltergeist uds nonblocking");
+        loop {
+            if blacked_out(start.elapsed().as_millis() as u64, every_ms, for_ms) {
+                // THE LISTENER GOES DOWN for the window — the file
+                // STAYS (the mid-flap deaf trap), connects refuse.
+                drop(listener);
+                loop {
+                    thread::sleep(Duration::from_millis(10));
+                    let now = start.elapsed().as_millis() as u64;
+                    if !blacked_out(now, every_ms, for_ms) {
+                        break;
+                    }
                 }
-            });
+                listener = bind().unwrap_or_else(|err| {
+                    panic!("poltergeist uds rebind {}: {err}", path.display())
+                });
+                listener
+                    .set_nonblocking(true)
+                    .expect("poltergeist uds nonblocking");
+                continue;
+            }
+            match listener.accept() {
+                Ok((stream, _)) => {
+                    thread::spawn(move || {
+                        let _ = stream.set_read_timeout(Some(HEALTH_READ_TIMEOUT));
+                        handle_ping_conn(stream);
+                    });
+                }
+                Err(_) => thread::sleep(Duration::from_millis(20)),
+            }
         }
     });
 }
@@ -473,6 +689,7 @@ fn signal_name(sig: i32) -> &'static str {
 
 #[cfg(test)]
 mod tests {
+    use super::blacked_out;
     use super::http_response_for;
     use super::ping_reply;
     use super::resolve_exit_code;
@@ -486,17 +703,17 @@ mod tests {
 
     #[test]
     fn the_http_route_answers_ok_and_anywhere_else_does_not() {
-        let ok = http_response_for("/healthz", "/healthz", true);
+        let ok = http_response_for("/healthz", "/healthz", true, false);
         assert!(ok.starts_with("HTTP/1.1 200 OK\r\n"));
         assert!(ok.ends_with("\r\n\r\nOK"));
 
-        let missed = http_response_for("/healthz", "/wrong", true);
+        let missed = http_response_for("/healthz", "/wrong", true, false);
         assert!(missed.starts_with("HTTP/1.1 404 Not Found\r\n"));
 
         // A query string is not part of the path: the route answers
         // with it attached.
         assert!(
-            http_response_for("/healthz", "/healthz?probe=1", true)
+            http_response_for("/healthz", "/healthz?probe=1", true, false)
                 .starts_with("HTTP/1.1 200 OK\r\n")
         );
 
@@ -504,13 +721,72 @@ mod tests {
         // the route — the 404-until-flip double's whole law (the
         // flip file absent is pending, present is ready).
         assert!(
-            http_response_for("/healthz", "/healthz", false)
+            http_response_for("/healthz", "/healthz", false, false)
                 .starts_with("HTTP/1.1 404 Not Found\r\n")
         );
         assert!(
-            http_response_for("/healthz", "/wrong", false)
+            http_response_for("/healthz", "/wrong", false, false)
                 .starts_with("HTTP/1.1 404 Not Found\r\n")
         );
+    }
+
+    #[test]
+    fn the_blackout_window_answers_503_on_every_path() {
+        // In the window the endpoint still ACCEPTS but the answer is
+        // `503` — on the route, off it, healthy or not: the window
+        // outranks the route and the flip alike (the phase is
+        // computed per request; the responder just speaks it).
+        for (route, target, healthy) in [
+            ("/healthz", "/healthz", true),
+            ("/healthz", "/wrong", true),
+            ("/healthz", "/healthz", false),
+        ] {
+            let answer = http_response_for(route, target, healthy, true);
+            assert!(
+                answer.starts_with("HTTP/1.1 503 Service Unavailable\r\n"),
+                "{answer}"
+            );
+            assert!(answer.ends_with("\r\n\r\nblackout"), "{answer}");
+        }
+    }
+
+    #[test]
+    fn the_window_law_blacks_out_only_its_phase() {
+        // elapsed % every < for: the window is [0, for) of each
+        // cycle — the boundary itself is OUT (for = 300, phase 300
+        // is alive).
+        let (every, for_ms) = (1000, 300);
+        for inside in [0, 1, 299] {
+            assert!(
+                blacked_out(inside, every, for_ms),
+                "phase {inside} is in the window"
+            );
+        }
+        for outside in [300, 500, 999] {
+            assert!(
+                !blacked_out(outside, every, for_ms),
+                "phase {outside} is out of the window"
+            );
+        }
+        // The next cycle re-enters: the rhythm is PERIODIC.
+        assert!(blacked_out(1000, every, for_ms), "cycle 2, phase 0");
+        assert!(blacked_out(1299, every, for_ms), "cycle 2, phase 299");
+        assert!(!blacked_out(1300, every, for_ms), "cycle 2, phase 300");
+    }
+
+    #[test]
+    fn the_zero_window_never_blacks_out_and_the_full_window_never_lives() {
+        // for = 0: no phase is below zero — never blacked out (the
+        // legal no-op the flag pairing allows).
+        for phase in [0, 1, 999, 1000] {
+            assert!(!blacked_out(phase, 1000, 0), "for = 0 never blackouts");
+        }
+        // for >= every: every phase is below it — the PERMANENT
+        // blackout.
+        for phase in [0, 500, 999, 1000, 2500] {
+            assert!(blacked_out(phase, 1000, 1000), "for = every is permanent");
+            assert!(blacked_out(phase, 1000, 5000), "for > every is permanent");
+        }
     }
 
     #[test]
