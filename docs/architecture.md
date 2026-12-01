@@ -147,7 +147,10 @@ screen, then live bytes, with no gap (the laws in
 the edges of an attempt — spawn, death, resize — through the same screen +
 fan-out, so a dump or an SSE follower sees the daemon's narration inline
 with the child's own output. Screens are never reset on restart; the new
-attempt's spawn separator is the boundary.
+attempt's spawn separator is the boundary. The continuous watch is the
+one mid-attempt voice: each landed degradation speaks `degraded` and each
+self-recovery speaks `recovered` through the same grammar, so a dump
+shows the flap boundaries inline with the child's output.
 
 ## The server surface
 

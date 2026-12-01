@@ -3949,6 +3949,22 @@ fn a_degraded_process_keeps_its_pid_and_self_recovers() {
         "the recovery keeps the child too"
     );
 
+    // THE SPOKEN BOUNDARIES: each landed transition is a separator
+    // line on the process's own screen and fan-out — `degraded`
+    // where it soured, `recovered` where it came back, in that
+    // order, below the child's last byte.
+    let dump = wait_for_dump(&socket, "postgres", "recovered");
+    let degraded_at = dump
+        .find("· degraded ───")
+        .expect("the degrade rides the separator grammar");
+    let recovered_at = dump
+        .rfind("· recovered ───")
+        .expect("the recovery rides the separator grammar");
+    assert!(
+        degraded_at < recovered_at,
+        "the degrade line lands before the recovery line: {dump:?}"
+    );
+
     drop(daemon);
     std::fs::remove_dir_all(&dir).expect("clean the temp dir");
 }

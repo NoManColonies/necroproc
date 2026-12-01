@@ -173,7 +173,9 @@ is the seat's release.
 
 ## The separator grammar
 
-The daemon talks at the edges of an attempt, never inside one. Each banner
+The daemon talks at the edges of an attempt, never inside one — with ONE
+deliberate exception: the continuous watch speaks mid-attempt (see below).
+Each banner
 is one dim (SGR 2) line written through the screen and the fan-out:
 
 ```
@@ -197,6 +199,11 @@ Bodies, all in the one vocabulary:
   `killed by signal` — the same words the summary's `last_death` carries.
 - Geometry: `resized to R×C` — spoken on the new grid, right after it takes
   effect, in the boot line's rows×cols order.
+- Continuous transitions (the mid-attempt exception): `degraded` when a
+  continuous check's probe fails and `recovered` when the next passing
+  probe self-recovers it — one line per LANDED flip, never on a probe
+  that moved nothing, so a flap reads as alternating boundaries and a
+  steady state stays silent.
 
 A process that dies by its own hand while the daemon watches gets exactly
 one banner; a restart's fresh raise banner is the boundary the retiring

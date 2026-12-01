@@ -1272,15 +1272,21 @@ fn raise_attempt(
                     // (a never-conforming endpoint draws the
                     // verdict). The probe fires at the shared
                     // interval while the window is open; the first
-                    // conforming answer is the transition.
+                    // conforming answer is the transition. With a
+                    // `frequency`, the probe never stops: the
+                    // metadata's banner writer rides along, so each
+                    // landed degrade/recovery speaks its separator
+                    // line on the screen and the fan-out.
                     Check::Http { .. } => {
                         drop(feed);
+                        let banner = meta.clone();
                         tokio::spawn(crate::supervisor::health::probe_http(
                             meta.state.subscribe(),
                             meta.state.clone(),
                             meta.health.clone(),
                             handle.kill_tx.clone(),
                             check,
+                            move |body| banner.write_banner(body),
                         ));
                     }
                     // The port probe: the same daemon-side law — no

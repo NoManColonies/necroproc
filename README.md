@@ -201,7 +201,10 @@ degrades); during the latch it stays the verdict window. Zero
 `frequency` is refused — a zero cadence is a hot loop, not a schedule;
 `log` and `timeout` stay edge-triggered forever and refuse
 `frequency`. A degraded dep is not healthy, so a pending gate over it
-keeps waiting — and opens on its self-recovery.
+keeps waiting — and opens on its self-recovery. Each landed transition
+speaks a separator line in the process's own dump — `degraded` where it
+soured, `recovered` where it came back — so a flap reads as alternating
+boundaries right in the output.
 
 See `examples/necroproc.yaml` for a working forest, and `examples/*.env` for
 env-file shapes.

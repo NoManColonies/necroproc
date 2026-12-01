@@ -247,7 +247,8 @@ impl ProcessMetadata {
     /// grid's history), then the separator writes on the NEW grid — the
     /// first line of the new epoch, `resized to R×C` in the boot line's
     /// own rows×cols order. Every edge the operator sees gets the same
-    /// dim grammar: spawn, death, and now resize.
+    /// dim grammar: spawn, death, resize — and (via the continuous
+    /// watch, the one mid-attempt voice) `degraded`/`recovered`.
     pub fn resize_screen(&self, rows: std::num::NonZeroU16, cols: std::num::NonZeroU16) {
         self.screen.lock().set_size(rows, cols);
         self.write_banner(&format!("resized to {}×{}", rows, cols));

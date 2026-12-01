@@ -245,15 +245,26 @@ pub async fn watch_survival(
 /// same as any other failure — WHAT the ask is and HOW LONG it may
 /// take are the caller's closure (the http caller passes the
 /// check's own `timeout` — the DUAL ROLE).
-async fn run_watch_loop<F, Fut>(
+///
+/// THE SPOKEN TRANSITIONS: each flip that LANDS is also spoken —
+/// `speak("degraded")` on the fail, `speak("recovered")` on the
+/// recovery — the separator grammar's first mid-attempt voices (the
+/// edges-only law bends here: a degradation happens mid-attempt by
+/// definition, and the operator watching a dump needs the boundary
+/// marked exactly where it happened). The calls ride INSIDE the
+/// guard — a flip that never landed never speaks, so a stale watch
+/// against a replaced attempt is silent by construction.
+async fn run_watch_loop<F, Fut, S>(
     mut state: watch::Receiver<State>,
     state_tx: watch::Sender<State>,
     health: watch::Sender<Health>,
     frequency: Duration,
+    mut speak: S,
     mut probe_once: F,
 ) where
     F: FnMut() -> Fut,
     Fut: Future<Output = bool>,
+    S: FnMut(&str),
 {
     // The first watch-probe lands one full cadence after the latch:
     // the latch probe just PASSED — an immediate re-ask would spend
@@ -289,9 +300,11 @@ async fn run_watch_loop<F, Fut>(
                 });
                 if degraded {
                     health.send_replace(Health::Failed);
+                    speak("degraded");
                 }
                 if recovered {
                     health.send_replace(Health::Healthy);
+                    speak("recovered");
                 }
                 next_probe = tokio::time::Instant::now() + frequency;
             }
@@ -411,13 +424,24 @@ where
 /// retired watch never starts a lifetime watch over a dying
 /// attempt. Absent `frequency` the evaluator returns after the
 /// latch — Phase 6's latch-once behavior, byte-for-byte.
-pub async fn probe_http(
+/// check. Absent `frequency` the evaluator returns after the
+/// latch — Phase 6's latch-once behavior, byte-for-byte.
+///
+/// The `speak` closure rides into the watch: the metadata's
+/// [`ProcessMetadata::write_banner`], so each landed transition is
+/// a separator line on the screen and the fan-out (`degraded` /
+/// `recovered`) — the operator reading a dump sees the boundary
+/// where it happened.
+pub async fn probe_http<S>(
     state: watch::Receiver<State>,
     state_tx: watch::Sender<State>,
     health: watch::Sender<Health>,
     kill_tx: mpsc::Sender<WatchEvent>,
     check: Check,
-) {
+    speak: S,
+) where
+    S: FnMut(&str),
+{
     let (window, url, expected, frequency) = match check {
         Check::Http {
             url,
@@ -464,7 +488,7 @@ pub async fn probe_http(
     if matches!(outcome, LatchOutcome::Latched)
         && let Some(frequency) = frequency
     {
-        run_watch_loop(state, state_tx, health, frequency, || {
+        run_watch_loop(state, state_tx, health, frequency, speak, || {
             probe_once(&client, &url, expected, window)
         })
         .await;
@@ -1120,12 +1144,22 @@ mod tests {
             timeout: Some(Duration::from_secs(2)),
             frequency: Some(Duration::from_millis(50)),
         };
+        // The spoken transitions: each LANDED flip speaks — the
+        // separator grammar's mid-attempt voices.
+        let spoken = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let spoken_tx = spoken.clone();
         tokio::spawn(super::probe_http(
             state,
             meta.state.clone(),
             health.clone(),
             kill_tx,
             check,
+            move |body| {
+                spoken_tx
+                    .lock()
+                    .expect("the spoken lock")
+                    .push(body.to_string())
+            },
         ));
 
         // The latch: alive + healthy, the gates' opening stroke.
@@ -1163,6 +1197,14 @@ mod tests {
             attempts_at_latch,
             "a degradation is the same attempt"
         );
+        // THE SPOKEN WORDS: exactly the two transitions, in order —
+        // the latch itself speaks nothing.
+        wait_for(|| spoken.lock().expect("the spoken lock").len() == 2).await;
+        assert_eq!(
+            &*spoken.lock().expect("the spoken lock"),
+            &["degraded".to_string(), "recovered".to_string()],
+            "each landed flip spoke its word, once, in order"
+        );
     }
 
     /// THE RETIRE LAW: the watch lives only while the state is one
@@ -1197,6 +1239,7 @@ mod tests {
             health.clone(),
             kill_tx,
             check,
+            |_| {},
         ));
         wait_for(|| *meta.state.borrow() == crate::entity::State::Alive).await;
         healthy.store(false, Ordering::Relaxed);
@@ -1257,6 +1300,7 @@ mod tests {
             health.clone(),
             kill_tx,
             check,
+            |_| {},
         ));
 
         // The latch rides the instant answers: alive before the
@@ -1305,6 +1349,7 @@ mod tests {
             health.clone(),
             kill_tx,
             check,
+            |_| {},
         ));
 
         wait_for(|| *meta.state.borrow() == crate::entity::State::Alive).await;
@@ -1346,6 +1391,7 @@ mod tests {
             health.clone(),
             kill_tx,
             check,
+            |_| {},
         ));
 
         wait_for(|| task.is_finished()).await;
