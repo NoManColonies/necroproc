@@ -388,9 +388,10 @@ impl Grimoire {
             }
         };
 
-        // The gate: one receiver per direct dep (metadata watches live for
+        // The gate: one dep per direct edge — state + health receivers
+        // and the pending check's phrase (metadata watches live for
         // the daemon's whole life, so subscriptions always exist).
-        let mut receivers = Vec::new();
+        let mut deps = Vec::new();
         for dep in &instruction.depends_on {
             let dep_meta = self.metadata(dep).ok_or_else(|| {
                 MissingDepSnafu {
@@ -399,13 +400,21 @@ impl Grimoire {
                 }
                 .build()
             })?;
-            receivers.push(dep_meta.state.subscribe());
+            deps.push(forest::GateDep {
+                waiting_for: waiting_for(dep, &dep_meta),
+                state: dep_meta.state.subscribe(),
+                health: dep_meta.health.subscribe(),
+            });
         }
-        match forest::await_gates(receivers, gate).await {
+        match forest::await_gates(deps, gate).await {
             Ok(()) => {}
-            Err(forest::GateBlock::Timeout) => {
+            Err(forest::GateBlock::Timeout { pending }) => {
                 meta.state.send_replace(prior);
-                return GateTimeoutSnafu { name: name.clone() }.fail();
+                return GateTimeoutSnafu {
+                    name: name.clone(),
+                    detail: gate_detail(pending),
+                }
+                .fail();
             }
             Err(forest::GateBlock::Never { state }) => {
                 meta.state.send_replace(prior);
@@ -708,20 +717,25 @@ impl Grimoire {
         // Re-gate on the CURRENT selection's deps. A corpse revive
         // needs its deps back up; an Alive bounce passes instantly (a live
         // process's deps are Alive by the lost-dependency invariant).
-        let mut receivers = Vec::new();
+        let mut deps = Vec::new();
         for dep in &instruction.depends_on {
             if let Some(dep_meta) = self.metadata(dep) {
-                receivers.push(dep_meta.state.subscribe());
+                deps.push(forest::GateDep {
+                    waiting_for: waiting_for(dep, &dep_meta),
+                    state: dep_meta.state.subscribe(),
+                    health: dep_meta.health.subscribe(),
+                });
             }
         }
-        if let Err(block) = forest::await_gates(receivers, gate).await {
+        if let Err(block) = forest::await_gates(deps, gate).await {
             meta.state.send_replace(match prior {
                 State::Alive => State::Alive, // the untouched attempt survives
                 _ => State::Crashed(CrashReason::RestartFailed),
             });
             return match block {
-                forest::GateBlock::Timeout => GateTimeoutSnafu {
+                forest::GateBlock::Timeout { pending } => GateTimeoutSnafu {
                     name: handle.name.clone(),
+                    detail: gate_detail(pending),
                 }
                 .fail(),
                 forest::GateBlock::Never { state } => ForestGateSnafu {
@@ -1164,6 +1178,19 @@ fn raise_attempt(
     // Attempt numbering: restarts counts completed attempts beyond the
     // first.
     let attempt = meta.attempts.load(Ordering::Relaxed) + 1;
+    // The check's feed subscribes BEFORE the raise: the broadcast race
+    // lesson — a receiver only sees sends from its creation, and the
+    // magic line can land within the pump's first milliseconds. The
+    // verdict arms here too: a checked attempt opens pending, a
+    // check-less one stays none (byte-for-byte yesterday's world).
+    let feed = instruction
+        .check
+        .is_some()
+        .then(|| meta.output_tx.subscribe());
+    meta.health.send_replace(match &instruction.check {
+        Some(_) => crate::entity::Health::Pending,
+        None => crate::entity::Health::None,
+    });
     meta.state.send_replace(State::Rising);
 
     match crate::supervisor::spawn::raise(name, meta, instruction, attempt, reason) {
@@ -1183,18 +1210,78 @@ fn raise_attempt(
                 child: raised.child,
                 pump: raised.pump,
             });
-            meta.state.send_replace(State::Alive);
+            // The evaluator rides the attempt: it scans the feed from
+            // its subscribed t=0, latches the verdict once, and ends
+            // the attempt through the kill channel if the verdict
+            // window burns out first.
+            if let Some(feed) = feed {
+                let check = instruction
+                    .check
+                    .clone()
+                    .expect("armed with a feed only for a checked attempt");
+                // A CHECKED attempt stays `Rising`: the check GATES the
+                // rising → alive transition — alive means READY (the
+                // banner printed, the port bound), not merely
+                // executing. The evaluator's latch is the transition;
+                // its verdict window is the boot's bound.
+                tokio::spawn(crate::supervisor::health::watch_log(
+                    feed,
+                    meta.state.subscribe(),
+                    meta.state.clone(),
+                    meta.health.clone(),
+                    handle.kill_tx.clone(),
+                    check,
+                ));
+            } else {
+                meta.state.send_replace(State::Alive);
+            }
             tracing::info!(%name, pid = raised.pid, attempt, "{} started", name);
             Ok(attempt)
         }
         Err(err) => {
             // The corpse stays: handle + parked watcher + selection on
             // record — exactly what a revive needs; the caller keeps the
-            // strong ref.
+            // strong ref. The attempt never lived, so neither does its
+            // health fact — none, whatever a previous attempt latched.
+            meta.health.send_replace(crate::entity::Health::None);
             meta.state.send_replace(State::Crashed(fail_reason));
             tracing::warn!(%name, error = %err, "spawn failed");
             Err(err)
         }
+    }
+}
+
+/// The pending-check phrase a gate names in its timeout refusal: the
+/// dep's ACTIVE selection carries its check (the same instruction it
+/// was raised with — the reuse rule); an unselected dep resolves its
+/// default-dep preset. The check-less phrase never surfaces (a
+/// check-less dep reports none, never pending) — the placeholder only
+/// keeps `GateDep` total.
+fn waiting_for(dep: &ProcessName, dep_meta: &Arc<ProcessMetadata>) -> String {
+    let check = match dep_meta.selection.borrow().as_ref() {
+        Some(instruction) => instruction.check.clone(),
+        None => dep_meta
+            .presets
+            .get(&dep_meta.default_dep_preset)
+            .expect("the default-dep preset always exists (normalize guarantees)")
+            .check
+            .clone(),
+    };
+    match check {
+        Some(check) => format!("{dep}: {}", check.describe()),
+        None => format!("{dep}: to be Alive"),
+    }
+}
+
+/// The timeout refusal's second half: the pending checks' phrases when
+/// the blockers were alive-but-unready, or the old sentence verbatim
+/// when they never reached `Alive` at all — the check-less world's
+/// refusal is byte-for-byte yesterday's.
+fn gate_detail(pending: Vec<String>) -> String {
+    if pending.is_empty() {
+        String::from("its deps were not all Alive in time")
+    } else {
+        pending.join(" · ")
     }
 }
 

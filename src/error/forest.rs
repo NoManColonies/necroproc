@@ -56,11 +56,16 @@ pub enum ForestError {
         backtrace: snafu::Backtrace,
     },
 
-    /// A spawn gate never opened: the deps did not all reach `Alive`
-    /// within the window.
-    #[snafu(display("the gate for {name} never opened — its deps were not all Alive in time"))]
+    /// A spawn gate never opened within the window. `detail` is the
+    /// refusal's second half: the pending checks' phrases when a dep
+    /// reached `Alive` but its readiness check never passed ("postgres:
+    /// waiting for log line '…'"), or the old sentence verbatim when
+    /// the blockers never reached `Alive` at all — the check-less
+    /// world's refusal is byte-for-byte yesterday's.
+    #[snafu(display("the gate for {name} never opened — {detail}"))]
     GateTimeout {
         name: ProcessName,
+        detail: String,
         backtrace: snafu::Backtrace,
     },
 

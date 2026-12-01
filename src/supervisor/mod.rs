@@ -7,6 +7,7 @@
 
 pub mod forest;
 pub mod grimoire;
+pub mod health;
 pub mod pump;
 pub mod spawn;
 pub mod watcher;

@@ -27,6 +27,7 @@ use tokio::sync::broadcast;
 use tokio::sync::watch;
 
 use crate::entity::instruction::CrashReason;
+use crate::entity::instruction::Health;
 use crate::entity::instruction::PresetName;
 use crate::entity::instruction::ProcessInstruction;
 use crate::entity::instruction::ProcessName;
@@ -162,6 +163,14 @@ pub struct ProcessMetadata {
     /// so the summary row and the pane's banner can never disagree.
     /// `None` until a first death; never reset after.
     pub last_death: Mutex<Option<LastDeath>>,
+    /// The CURRENT attempt's health fact ([`Health`]) — the check's
+    /// verdict, watchable so the spawn gates poll it beside the state.
+    /// Reset at every attempt's start (pending when a check is
+    /// configured, none otherwise), latched healthy by the evaluator
+    /// task, and returned to none whenever the attempt ends — the
+    /// fact speaks only for a live attempt. One channel per process,
+    /// birth to banishment.
+    pub health: watch::Sender<Health>,
 }
 
 impl ProcessMetadata {
@@ -193,6 +202,7 @@ impl ProcessMetadata {
             output_tx: broadcast::channel(OUTPUT_CAPACITY).0,
             attempts: AtomicU32::new(0),
             last_death: Mutex::new(None),
+            health: watch::channel(Health::None).0,
         }
     }
 
@@ -316,6 +326,17 @@ pub enum WatchEvent {
     Retire {
         reply: tokio::sync::oneshot::Sender<()>,
     },
+    /// From the health evaluator: the attempt's readiness check never
+    /// passed within the check's own timeout. The signal ladder ends
+    /// the attempt, the death banner speaks the daemon's verdict —
+    /// `crashed #N (healthcheck-failed)` — and the state lands
+    /// `Crashed(HealthcheckFailed)`: a corpse like any self-exit,
+    /// revivable, its deps still held, its dependents heralded. NO
+    /// banish, NO selection clear. The arm only owns a LIVE attempt —
+    /// if the poll already reaped a self-exit (or a kill claimed
+    /// `Dying`), the ending is spoken and this verdict retires
+    /// silently (exactly one banner per death).
+    Healthcheck,
 }
 
 /// The runtime handle — the `Arc`'d entity whose drop = death. Created ON
@@ -471,6 +492,7 @@ mod tests {
             },
             depends_on: Vec::new(),
             stop_timeout: crate::entity::DEFAULT_STOP_TIMEOUT,
+            check: None,
         }
     }
 
@@ -614,6 +636,13 @@ mod tests {
         assert_eq!(
             DeathReason::Crashed(CrashReason::Exited(None)).body(2),
             "crashed #2 (killed by signal)"
+        );
+        // The daemon's own verdict: the check never passed within its
+        // window — the ending is the daemon's, and it speaks the
+        // operator's words.
+        assert_eq!(
+            DeathReason::Crashed(CrashReason::HealthcheckFailed).body(4),
+            "crashed #4 (healthcheck-failed)"
         );
         // The kill-owned ending is one token for the whole unpin
         // family — the last holder's drop and the prune cascade's

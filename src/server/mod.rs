@@ -280,6 +280,7 @@ async fn processes(State(grimoire): State<Shared>) -> Json<ProcessesSnapshot> {
             ProcessSummary {
                 name: name.clone(),
                 state: *meta.state.borrow(),
+                health: *meta.health.borrow(),
                 geometry: meta.geometry.borrow().clone(),
                 pid,
                 uptime_ms,
@@ -1040,6 +1041,7 @@ mod tests {
             },
             depends_on: Vec::new(),
             stop_timeout: crate::entity::DEFAULT_STOP_TIMEOUT,
+            check: None,
         }
     }
 

@@ -98,6 +98,17 @@ fn get(socket: &Path, route: &str) -> (String, String) {
 
 /// A full POST with a JSON body; returns (status line, body).
 fn post_json(socket: &Path, route: &str, body: &str) -> (String, String) {
+    post_json_with_timeout(socket, route, body, Duration::from_secs(15))
+}
+
+/// The same call with a longer read window — the pin against a gate
+/// whose own timeout (30s) bounds the wait; the read must outlast it.
+fn post_json_with_timeout(
+    socket: &Path,
+    route: &str,
+    body: &str,
+    read_timeout: Duration,
+) -> (String, String) {
     let mut stream = UnixStream::connect(socket).expect("connect to the daemon socket");
     let request = format!(
         "POST {route} HTTP/1.1\r\nHost: necroproc\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
@@ -108,7 +119,7 @@ fn post_json(socket: &Path, route: &str, body: &str) -> (String, String) {
         .expect("write the request");
     let mut raw = Vec::new();
     stream
-        .set_read_timeout(Some(Duration::from_secs(15)))
+        .set_read_timeout(Some(read_timeout))
         .expect("set a read timeout");
     stream.read_to_end(&mut raw).expect("read the response");
     let text = String::from_utf8_lossy(&raw).into_owned();
@@ -696,6 +707,200 @@ fn pin_walks_the_dependency_closure_gated() {
     // Both streams flowed through real PTYs.
     wait_for_dump(&socket, "postgres", "wal-flush");
     wait_for_dump(&socket, "api", "server-up");
+}
+
+/// The checked forest: postgres echoes the magic line one second into
+/// its attempt; api depends on it. The gate holds api's pin until the
+/// line LANDS — spawned-is-not-ready, the whole point of the check.
+fn write_checked_config(
+    dir: &Path,
+    socket: &Path,
+    magic: &str,
+    delay: bool,
+    timeout: Option<u64>,
+) -> PathBuf {
+    let poltergeist = env!("CARGO_BIN_EXE_poltergeist");
+    let postgres_args = if delay {
+        format!("-c, \"sleep 1; echo {magic}; exec sleep 60\"")
+    } else {
+        "-c, \"exec sleep 60\"".to_string()
+    };
+    let timeout_line = match timeout {
+        Some(secs) => format!("\n        timeout: {secs}"),
+        None => String::new(),
+    };
+    let path = dir.join("necroproc.yaml");
+    std::fs::write(
+        &path,
+        format!(
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: postgres\n    cmd: /bin/sh\n    args: [{postgres_args}]\n    check:\n      log:\n        pattern: \"{magic}\"{timeout_line}\n  - name: api\n    presets:\n      - name: production\n        cmd: {poltergeist}\n        args: [--stdout-text, server-up, --stdout-every, 200]\n        depends_on: [postgres]\n",
+            socket.display()
+        ),
+    )
+    .expect("write the temp config");
+    path
+}
+
+/// The log-line watch, black-box: the check gates BOTH the dep's
+/// readiness and its dependents' gates. Postgres executes `rising` —
+/// not `alive` — until the magic line lands: the check IS the
+/// rising → alive transition (alive means ready), api's pin holds
+/// through the whole window, and the closure walks the moment the
+/// latch flips. The implicit default is also on the row: api has no
+/// check, so its fact stays `none` — byte-for-byte yesterday's world.
+#[test]
+fn a_log_check_holds_the_gate_until_the_line_lands() {
+    let dir = std::env::temp_dir().join(format!("necroproc-e2e-check-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let socket = dir.join("daemon.sock");
+    let config = write_checked_config(&dir, &socket, "database system is ready", true, None);
+
+    let mut command = spawn_daemon(&config, &[]);
+    let daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket));
+
+    // The pin runs on a thread — it blocks until the WHOLE closure is
+    // alive, and the test polls the summary meanwhile (the pending
+    // phase is only observable while the gate holds).
+    let pin_socket = socket.clone();
+    let pin_thread =
+        std::thread::spawn(move || post_json(&pin_socket, "/pin", r#"{"names":["api"]}"#));
+
+    wait_for_process(&socket, "postgres", |p| {
+        p["state"] == "rising" && p["health"] == "pending"
+    });
+    let snapshot = processes(&socket);
+    let api = summary(&snapshot, "api");
+    assert_eq!(
+        api["health"], "none",
+        "no check configured: the quiet default"
+    );
+
+    // The HOLD: postgres is up, its line is not yet spoken — the gate
+    // must keep api out of `Alive` for the whole window (the echo is a
+    // full second away; an early spawn is a broken gate).
+    let hold = Instant::now();
+    while Instant::now().duration_since(hold) < Duration::from_millis(600) {
+        let snapshot = processes(&socket);
+        let api = summary(&snapshot, "api");
+        assert!(
+            api["state"] != "alive",
+            "the gate held through the pending window: {api}"
+        );
+        std::thread::sleep(Duration::from_millis(50));
+    }
+
+    // The line lands (~1s), the latch flips rising → alive (the
+    // check GATES the transition — alive means ready), the gate
+    // opens, api walks.
+    wait_for_process(&socket, "postgres", |p| {
+        p["state"] == "alive" && p["health"] == "healthy"
+    });
+    wait_for_process(&socket, "api", |p| p["state"] == "alive");
+    let (head, body) = pin_thread.join().expect("the pin thread");
+    assert!(head.starts_with("HTTP/1.1 200"), "{head}");
+    assert!(body.contains("\"name\":\"api\""), "{body}");
+    wait_for_dump(&socket, "api", "server-up");
+
+    drop(daemon);
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}
+
+/// The verdict, black-box: a check that never passes burns ITS OWN
+/// verdict window (two seconds, explicit), and the DAEMON declares it —
+/// the attempt is killed and lands a corpse speaking
+/// `healthcheck-failed`. The dependent's gate aborts on the crash
+/// (Never — no 30s burn), the pin refuses, api returns to its prior
+/// state, and the failed pin's unwinding releases the dep (the check
+/// killed the attempt once; the release only retires the corpse).
+#[test]
+fn a_check_that_never_passes_kills_the_attempt_as_healthcheck_failed() {
+    let dir = std::env::temp_dir().join(format!(
+        "necroproc-e2e-check-refusal-{}",
+        std::process::id()
+    ));
+    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let socket = dir.join("daemon.sock");
+    let config = write_checked_config(&dir, &socket, "never spoken", false, Some(2));
+
+    let mut command = spawn_daemon(&config, &[]);
+    let daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket));
+
+    // The pin blocks on the gate — the thread carries the eventual
+    // refusal.
+    let pin_socket = socket.clone();
+    let pin_thread = std::thread::spawn(move || {
+        post_json_with_timeout(
+            &pin_socket,
+            "/pin",
+            r#"{"names":["api"]}"#,
+            Duration::from_secs(60),
+        )
+    });
+
+    wait_for_process(&socket, "postgres", |p| {
+        p["state"] == "rising" && p["health"] == "pending"
+    });
+
+    // Mid-window: the gate still holds — api is not alive, the check
+    // still pending.
+    std::thread::sleep(Duration::from_millis(800));
+    let snapshot = processes(&socket);
+    let api = summary(&snapshot, "api");
+    assert!(
+        api["state"] != "alive",
+        "the gate still holds mid-window: {api}"
+    );
+
+    // THE VERDICT: the two-second window burns out, the daemon kills
+    // the attempt, and the death speaks its own reason — the banner's
+    // words land on the screen, the twin record rides the wire, and
+    // the fact retires with the attempt.
+    wait_for_dump(&socket, "postgres", "crashed #1 (healthcheck-failed)");
+    wait_for_process(&socket, "postgres", |p| {
+        p["last_death"]["reason"]["crashed"] == "healthcheck_failed"
+    });
+    let snapshot = processes(&socket);
+    let postgres = summary(&snapshot, "postgres");
+    assert_eq!(
+        postgres["last_death"]["attempt"], 1,
+        "the witnessed ending, in the banner's vocabulary: {postgres}"
+    );
+    assert_eq!(
+        postgres["health"], "none",
+        "the fact speaks only for a live attempt: {postgres}"
+    );
+
+    // The dependent's gate aborted on the crash — the pin refused
+    // fast (no burn), api returned to its prior state, and the
+    // released corpse is not alive.
+    let (head, body) = pin_thread.join().expect("the pin thread");
+    assert!(head.starts_with("HTTP/1.1 409"), "{head}");
+    assert!(
+        body.contains("the gate refuses the rite"),
+        "the gate refuses on the crash: {body}"
+    );
+    let snapshot = processes(&socket);
+    let api = summary(&snapshot, "api");
+    assert_eq!(api["state"], "idle", "the failed pin unclaimed api: {api}");
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while Instant::now() < deadline {
+        let snapshot = processes(&socket);
+        if summary(&snapshot, "postgres")["state"] != "alive" {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let snapshot = processes(&socket);
+    assert!(
+        summary(&snapshot, "postgres")["state"] != "alive",
+        "the released corpse is not alive: {}",
+        summary(&snapshot, "postgres")
+    );
+
+    drop(daemon);
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
 }
 
 /// The unpin latch, black-box: unpinning a depended-on process keeps

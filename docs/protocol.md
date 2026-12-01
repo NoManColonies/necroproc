@@ -33,12 +33,36 @@ Errors are non-2xx statuses with an `ApiError` body:
 | `POST /shutdown` | — | `ShutdownResponse` — release every pin, let children exit, exit |
 
 A `ProcessSummary` is the fact sheet the wire law promises: `name`, `state`,
+`health` (the current attempt's readiness verdict: `none` — no check
+configured, the implicit default — `pending`, `healthy`, `failed`),
 `pid` + `uptime_ms` (alive only), `restarts`, `last_death` (the witnessed
 ending, in the banner's vocabulary), `pinned`, `active_preset`,
 `default_pin_preset`, `default_dep_preset`, `presets` (the picker's
 catalog), `depends_on`, `cwd` — the dependency/preset/cwd fields all
 resolved to "what matters right now": the selected instruction's if a
 preset is selected, else the default-pin preset's.
+
+### Readiness checks
+
+A preset's `check` is the spawn gate's predicate beyond `alive`: the gate
+holds until every dep is ready — `alive` AND its check passed. Absent
+`check`, `alive` is ready. One method per check; the menu grows as the
+methods land:
+
+| method | shape | passes when |
+|---|---|---|
+| `log` | `log: { pattern: "…", timeout: 10 }` | the attempt's output grows a line containing `pattern` |
+
+A check is attempt-scoped and latched (a restart re-evaluates) — and
+the pass IS the `rising → alive` transition: a checked attempt executes
+as `rising` with `health: pending`, and `alive` means ready. Every
+method carries a `timeout` (seconds; default 10) — the verdict window: a
+check that has not passed within it is the DAEMON's verdict
+`healthcheck-failed` — the attempt is killed, the death banner and the
+`last_death` record speak `crashed #N (healthcheck-failed)`, and the
+waiting dependents' gates refuse on the corpse without burning their own
+window. The corpse is revivable like any other. Absent `check`, `alive`
+is ready.
 
 ### Geometry and the resize seat
 

@@ -161,6 +161,44 @@ pub fn run(
                 banish(&name, &meta, &deps, &grimoire);
                 return;
             }
+            WatchEvent::Healthcheck => {
+                // The daemon's verdict: the check never passed within
+                // its window. The verdict owns a LIVE attempt —
+                // `Rising` (a checked attempt waits there; alive
+                // means ready and a checked attempt never reached it)
+                // or `Alive` (the belt for any future path). If the
+                // poll already reaped a self-exit (or a kill claimed
+                // `Dying`), the ending is spoken and this verdict
+                // retires silently (exactly one banner per death; the
+                // single-threaded watcher closes the race).
+                if !matches!(*meta.state.borrow(), State::Alive | State::Rising) {
+                    tracing::debug!(
+                        %name,
+                        "the healthcheck verdict arrived late — the ending was already spoken"
+                    );
+                    continue;
+                }
+                // The same ladder a kill runs, the same banner grammar
+                // a self-exit speaks — but the reason is the daemon's
+                // own: `crashed #N (healthcheck-failed)`.
+                teardown(&meta, &mut child, &mut pump, Teardown::Signals);
+                write_death_banner(
+                    &meta,
+                    meta.attempts.load(std::sync::atomic::Ordering::Relaxed),
+                    DeathReason::Crashed(CrashReason::HealthcheckFailed),
+                );
+                meta.health.send_replace(crate::entity::Health::None);
+                meta.state
+                    .send_replace(State::Crashed(CrashReason::HealthcheckFailed));
+                tracing::warn!(
+                    %name,
+                    "the readiness check never passed — the attempt is a corpse"
+                );
+                // NO banish, NO selection clear: a corpse like any
+                // self-exit — revivable, its deps held, its
+                // dependents heralded through the state watch. The
+                // loop parks, awaiting a revive or the final drop.
+            }
         }
     }
 }
@@ -199,6 +237,10 @@ fn detect_death(
             *state = State::Crashed(reason);
         }
     });
+    // The attempt ended: its health fact retires with it — the fact
+    // speaks only for a live attempt (death unhealthies trivially; the
+    // state machine owns life and death).
+    meta.health.send_replace(crate::entity::Health::None);
     if dying {
         tracing::debug!(%name, "self-exit observed while dying — the kill owns the ending");
         // No banner here: the kill's `stopped #N (unpin)` speaks
@@ -316,6 +358,7 @@ fn banish(
         }
     }
     meta.selection.send_replace(None);
+    meta.health.send_replace(crate::entity::Health::None);
     meta.state.send_replace(State::Banished);
     tracing::info!(%name, deps = deps.len(), "laid to rest");
 }
@@ -393,6 +436,7 @@ mod tests {
                 env: env_layers(),
                 depends_on: Vec::new(),
                 stop_timeout: Duration::from_millis(300),
+                check: None,
             },
         );
         Arc::new(ProcessMetadata::new(
@@ -502,6 +546,106 @@ mod tests {
     }
 
     #[test]
+    fn the_healthcheck_verdict_ends_a_live_attempt_as_a_corpse() {
+        // The check never passed within its window: the evaluator's
+        // verdict arrives at a RISING attempt — the checked attempt
+        // waits there, since alive means ready and the check never
+        // passed. The ladder ends it, the banner speaks the daemon's
+        // own reason — `healthcheck-failed` — and the corpse keeps
+        // everything a self-exit's corpse keeps: the selection (revive
+        // target), the deps, the handle.
+        let meta = metadata();
+        fake_attempt(&meta);
+        meta.selection.send_replace(Some(ProcessInstruction {
+            process: ProcessName::new(NAME),
+            preset: PresetName::new("default"),
+            cmd: "/bin/sh".to_string(),
+            args: Vec::new(),
+            cwd: None,
+            env: env_layers(),
+            depends_on: Vec::new(),
+            stop_timeout: Duration::from_millis(300),
+            check: None,
+        }));
+        meta.health.send_replace(crate::entity::Health::Pending);
+        let tx = watcher(&meta);
+        tx.send(adoptable(&meta, "trap '' TERM; while :; do :; done"))
+            .expect("watcher alive");
+        meta.state.send_replace(State::Rising);
+
+        tx.send(WatchEvent::Healthcheck).expect("watcher alive");
+        wait_for(|| {
+            matches!(
+                *meta.state.borrow(),
+                State::Crashed(crate::entity::CrashReason::HealthcheckFailed)
+            )
+        });
+        assert_eq!(
+            *meta.state.borrow(),
+            State::Crashed(crate::entity::CrashReason::HealthcheckFailed),
+            "the daemon's own verdict, not the child's exit"
+        );
+        assert!(
+            meta.selection.borrow().is_some(),
+            "the corpse keeps its revive target"
+        );
+        assert_eq!(
+            *meta.health.borrow(),
+            crate::entity::Health::None,
+            "the fact speaks only for a live attempt"
+        );
+        // The banner: the shared vocabulary composes the daemon's
+        // verdict into the death grammar.
+        wait_for(|| screen_text(&meta).contains("crashed #1 (healthcheck-failed)"));
+        // The twin record: the summary row can never disagree with
+        // the banner.
+        let death = *meta.last_death.lock();
+        assert!(
+            matches!(
+                death,
+                Some(crate::entity::LastDeath {
+                    attempt: 1,
+                    reason: crate::entity::DeathReason::Crashed(
+                        crate::entity::CrashReason::HealthcheckFailed
+                    ),
+                })
+            ),
+            "{death:?}"
+        );
+    }
+
+    #[test]
+    fn a_late_healthcheck_verdict_is_silent() {
+        // The verdict only owns a LIVE attempt: if the poll already
+        // reaped a self-exit, the ending is spoken — a second banner
+        // would be noise (exactly one banner per death).
+        let meta = metadata();
+        fake_attempt(&meta);
+        let tx = watcher(&meta);
+        tx.send(adoptable(&meta, "exit 3")).expect("watcher alive");
+
+        wait_for(|| matches!(*meta.state.borrow(), State::Crashed(_)));
+        let spoken = screen_text(&meta);
+        assert!(
+            spoken.contains("crashed #1 (exited (code 3))"),
+            "{spoken:?}"
+        );
+
+        tx.send(WatchEvent::Healthcheck).expect("watcher alive");
+        std::thread::sleep(Duration::from_millis(200));
+        let text = screen_text(&meta);
+        assert!(
+            !text.contains("healthcheck-failed"),
+            "the late verdict stays silent: {text:?}"
+        );
+        assert_eq!(
+            text.matches("crashed #1").count(),
+            1,
+            "exactly one banner per death: {text:?}"
+        );
+    }
+
+    #[test]
     fn a_signal_death_is_crashed_without_a_code() {
         let meta = metadata();
         fake_attempt(&meta);
@@ -605,6 +749,7 @@ mod tests {
             env: env_layers(),
             depends_on: Vec::new(),
             stop_timeout: Duration::from_secs(5),
+            check: None,
         }));
         let tx = watcher(&meta);
         tx.send(adoptable(&meta, "sleep 30"))
@@ -661,6 +806,7 @@ mod tests {
             env: env_layers(),
             depends_on: Vec::new(),
             stop_timeout: Duration::from_millis(300),
+            check: None,
         }));
         let tx = watcher(&meta);
         tx.send(adoptable(&meta, "trap '' TERM; while :; do :; done"))

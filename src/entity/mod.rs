@@ -6,9 +6,11 @@
 mod instruction;
 mod runtime;
 
+pub use instruction::Check;
 pub use instruction::CrashReason;
 pub use instruction::DEFAULT_STOP_TIMEOUT;
 pub use instruction::EnvLayers;
+pub use instruction::Health;
 pub use instruction::PresetName;
 pub use instruction::ProcessInstruction;
 pub use instruction::ProcessName;

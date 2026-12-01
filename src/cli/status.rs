@@ -269,6 +269,13 @@ fn describe(out: &mut String, process: &ProcessSummary, glyphs: &Glyphs, styles:
         out.push_str(" · ");
         styled(out, styles.preset, preset.as_str());
     }
+    // The health fact: the row suffixes only the news (pending or
+    // failed) — none and healthy are the quiet defaults. The same
+    // rule the TUI strip speaks ([`Health::as_fact`]).
+    if let Some(word) = process.health.as_fact() {
+        out.push_str(" · ");
+        styled(out, styles.fact, word);
+    }
 }
 
 /// The state's words; a crash names its cause (`CrashReason`).
@@ -328,6 +335,7 @@ pub(crate) fn next_uptime_step_ms(ms: u64) -> u64 {
 
 #[cfg(test)]
 mod tests {
+    use super::describe;
     use super::humanize_uptime;
     use super::next_uptime_step_ms;
     use super::render;
@@ -346,6 +354,7 @@ mod tests {
         ProcessSummary {
             name: ProcessName::new(name),
             state,
+            health: crate::entity::Health::None,
             geometry: crate::wire::ScreenGeometry {
                 rows: 24,
                 cols: 80,
@@ -367,6 +376,32 @@ mod tests {
 
     fn snapshot(processes: Vec<ProcessSummary>) -> ProcessesSnapshot {
         ProcessesSnapshot { processes }
+    }
+
+    /// The health fact's row law: a checked attempt's pending (and,
+    /// once continuous checks land, failed) suffixes the row in the
+    /// fact style; none and healthy are the quiet defaults — no news,
+    /// no cells. The same word the TUI strip speaks.
+    #[test]
+    fn the_row_suffixes_the_health_fact_only_when_it_is_news() {
+        let mut api = summary("api", State::Alive);
+        api.pid = Some(4211);
+        api.health = crate::entity::Health::Pending;
+        let mut out = String::new();
+        describe(&mut out, &api, &Glyphs::ASCII, &Styles::PLAIN);
+        assert_eq!(out, "+ api · alive · pid 4211 · pending", "{out:?}");
+
+        // Healthy is the latch's good news — the row stays clean.
+        api.health = crate::entity::Health::Healthy;
+        let mut out = String::new();
+        describe(&mut out, &api, &Glyphs::ASCII, &Styles::PLAIN);
+        assert_eq!(out, "+ api · alive · pid 4211", "{out:?}");
+
+        // No check configured: nothing to say.
+        api.health = crate::entity::Health::None;
+        let mut out = String::new();
+        describe(&mut out, &api, &Glyphs::ASCII, &Styles::PLAIN);
+        assert_eq!(out, "+ api · alive · pid 4211", "{out:?}");
     }
 
     #[test]

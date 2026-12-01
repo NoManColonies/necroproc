@@ -670,6 +670,7 @@ mod tests {
         ProcessSummary {
             name: ProcessName::new(name),
             state,
+            health: crate::entity::Health::None,
             geometry: crate::wire::ScreenGeometry {
                 rows: 24,
                 cols: 80,

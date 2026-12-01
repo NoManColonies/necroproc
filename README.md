@@ -108,11 +108,40 @@ YAML, validated against `necroproc.schema.json` (checked into the repo;
 - `ui` — `glyphs` (`nerd-font`/`ascii`), `ring_capacity` (the TUI logging
   window's line budget).
 - `processes` — the forest. Each process: `name` (required), `cmd`, `cwd`,
-  `args`, `env`, `env_file`, `stop_timeout`, `depends_on`, and `presets` —
-  named spawn variants (`args`/`cmd`/`cwd`/`env`/`env_file`/`depends_on`)
-  selectable at pin time. `default_pin_preset` / `default_dep_preset` name
-  which preset a pin picks versus which a dependency-role spawn picks; with
-  no explicit presets the process has one implicit `default` preset.
+  `args`, `env`, `env_file`, `stop_timeout`, `depends_on`, `check`, and
+  `presets` — named spawn variants (`args`/`cmd`/`cwd`/`env`/`env_file`/
+  `depends_on`/`check`) selectable at pin time. `default_pin_preset` /
+  `default_dep_preset` name which preset a pin picks versus which a
+  dependency-role spawn picks; with no explicit presets the process has
+  one implicit `default` preset.
+
+A preset's `check` is its readiness test: the spawn gate holds the
+dependents until every dep is `alive` AND its check has passed — up is
+not ready (a process still binding, still migrating, still printing its
+banner does not open its dependents' gates). v1's one method is `log`,
+a substring the attempt's output must grow:
+
+```yaml
+processes:
+  - name: postgres
+    cmd: postgres
+    check:
+      log:
+        pattern: "database system is ready to accept connections"
+```
+
+A check is attempt-scoped and latched — once it passes it stays passed
+for that attempt's life, and a restart re-evaluates from scratch. The
+pass is also the `rising → alive` transition itself: a checked attempt
+executes as `rising` (alive means READY, not merely executing), and the
+summary carries `health: pending` until the line lands. Every method
+carries a `timeout` (seconds; default 10) — the verdict window: a check
+that has not passed within it is the DAEMON's verdict, and the daemon
+ends the attempt itself — the death banner reads
+`crashed #N (healthcheck-failed)`, the process lands `crashed`, and the
+waiting dependents' gates refuse on the corpse (no burning their own
+gate window on theater). The corpse is revivable like any other. Absent
+`check`, `alive` is ready — byte-for-byte the old behavior.
 
 See `examples/necroproc.yaml` for a working forest, and `examples/*.env` for
 env-file shapes.

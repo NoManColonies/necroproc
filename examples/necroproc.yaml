@@ -19,7 +19,7 @@ server:
   cols: 98
   scrollback: 1000
 
-ui: 
+ui:
   glyphs: nerd-font
   # Recent log lines the TUI's logging window keeps (default 1000;
   # valid 1–1,000,000). `NECROPROC_RING_CAPACITY` and the tui's
@@ -83,6 +83,10 @@ processes:
         env: { PORT: "8080" }           # preset-level hardcoded — wins over all below
         depends_on: [postgres, redis]
         stop_timeout: 5
+        check:
+          log:
+            pattern: "GET /v1/wraiths 200"
+            timeout: 5
       - name: staging
         cmd: ./target/debug/poltergeist
         cwd: ..

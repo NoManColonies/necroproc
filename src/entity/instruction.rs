@@ -94,6 +94,12 @@ pub enum CrashReason {
     /// The spawn attempt itself failed (unreadable env_file, cmd not found,
     /// PTY open failure).
     SpawnFailed,
+    /// The daemon ended the attempt: its readiness check never passed
+    /// within the check's own timeout. The verdict is the daemon's —
+    /// not the child's exit — so it carries its own variant, and the
+    /// death banner speaks `healthcheck-failed`. A corpse like any
+    /// other: revivable, its deps still held, its dependents heralded.
+    HealthcheckFailed,
     /// The child exited on its own — any exit, no auto-respawn in v1.
     Exited(Option<i32>),
 }
@@ -108,8 +114,174 @@ impl CrashReason {
             Self::LostDependency => String::from("dependency died"),
             Self::RestartFailed => String::from("restart failed"),
             Self::SpawnFailed => String::from("spawn failed"),
+            Self::HealthcheckFailed => String::from("healthcheck-failed"),
             Self::Exited(Some(code)) => format!("exited (code {code})"),
             Self::Exited(None) => String::from("killed by signal"),
+        }
+    }
+}
+
+/// The default verdict window when a check leaves `timeout` unset:
+/// ten seconds — long enough for a booting service's banner, short
+/// enough that a failed check declares itself well inside the action
+/// gate's 30s window (the dependent's gate refuses on the crash, not
+/// on the burn). Tune here, one place.
+pub const DEFAULT_CHECK_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// A preset's readiness check — the gate predicate beyond `Alive`:
+/// what makes an UP process READY (the banner printed, the port
+/// bound, the migration done). One method per variant; the daemon
+/// executes the probe (it is the localhost control plane). The union
+/// is the config author's surface AND the daemon's instruction — one
+/// definition, rendered into the YAML schema from here.
+///
+/// Evaluation semantics: attempt-scoped and LATCHED — evaluation
+/// begins when the attempt starts executing (`Rising`); the pass IS
+/// the `rising → alive` transition (the check GATES it — alive means
+/// READY, not merely executing), and once passed it stays passed for
+/// that attempt's life; a new attempt re-evaluates from scratch.
+/// Every method carries its own `timeout` — the verdict window: an
+/// attempt whose check has not passed within it draws the daemon's
+/// verdict `healthcheck-failed`, and the daemon ends the attempt
+/// itself (`crashed #N (healthcheck-failed)`) rather than leave an
+/// unready process holding the world's gates shut.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, schemars::JsonSchema)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+pub enum Check {
+    /// The attempt's output feed grows a line containing this text —
+    /// evaluated against the PTY-merged feed the pump already fans
+    /// out, no new taps. A literal substring (v1); a pattern dialect
+    /// is a later amendment.
+    Log {
+        /// The substring an output line must contain for the attempt
+        /// to count as ready (e.g. postgres's `database system is
+        /// ready to accept connections`).
+        pattern: String,
+        /// Seconds the attempt may stay pending before the daemon
+        /// declares the check failed and ends the attempt
+        /// (`healthcheck-failed`). Unset: 10.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        timeout: Option<u64>,
+    },
+}
+
+impl<'de> Deserialize<'de> for Check {
+    // The YAML shape is the method-keyed map — `check: { log: {
+    // pattern: … } }` — which yaml_serde's `!Tag`-based enum syntax
+    // cannot speak, so the visitor reads the map directly: exactly one
+    // method key per check, unknown methods refused with the known
+    // list, each variant's own fields denied by its payload struct.
+    // (The derive still owns Serialize and the JsonSchema, so the
+    // emitted schema renders the union as `anyOf` — one truth.)
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        #[derive(Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct LogPattern {
+            pattern: String,
+            timeout: Option<u64>,
+        }
+
+        struct CheckVisitor;
+
+        impl<'de> serde::de::Visitor<'de> for CheckVisitor {
+            type Value = Check;
+
+            fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                f.write_str("a check map with one method key (`log`)")
+            }
+
+            fn visit_map<A: serde::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<Self::Value, A::Error> {
+                let mut check: Option<Check> = None;
+                while let Some(method) = map.next_key::<String>()? {
+                    let parsed = match method.as_str() {
+                        "log" => {
+                            let LogPattern { pattern, timeout } = map.next_value::<LogPattern>()?;
+                            Check::Log { pattern, timeout }
+                        }
+                        other => {
+                            return Err(serde::de::Error::unknown_field(other, &["log"]));
+                        }
+                    };
+                    if check.is_some() {
+                        return Err(serde::de::Error::custom(
+                            "a check declares at most one method",
+                        ));
+                    }
+                    check = Some(parsed);
+                }
+                check.ok_or_else(|| serde::de::Error::custom("a check declares one method"))
+            }
+        }
+
+        deserializer.deserialize_map(CheckVisitor)
+    }
+}
+
+impl Check {
+    /// The check's words — the pending fact's phrase: the gate's
+    /// timeout refusal names the check with them ("postgres: waiting
+    /// for log line '…'"). The shared vocabulary, spoken on the wire
+    /// refusal and in the logs alike.
+    pub fn describe(&self) -> String {
+        match self {
+            Self::Log { pattern, .. } => format!("waiting for log line '{pattern}'"),
+        }
+    }
+
+    /// The method's verdict window — how long the attempt may stay
+    /// pending before the daemon ends it. Every method carries one;
+    /// unset falls to [`DEFAULT_CHECK_TIMEOUT`].
+    pub fn timeout(&self) -> Duration {
+        match self {
+            Self::Log { timeout, .. } => timeout
+                .map(Duration::from_secs)
+                .unwrap_or(DEFAULT_CHECK_TIMEOUT),
+        }
+    }
+}
+
+/// The attempt-scoped health fact — the check's verdict for the
+/// CURRENT attempt, as the summary reports it and the gate reads it.
+/// `None` is the implicit default: no check configured, `Alive` IS
+/// healthy — byte-for-byte yesterday's behavior. `Pending` is the
+/// live attempt still proving itself; `Healthy` is LATCHED for the
+/// attempt's life; `Failed` is reserved for the continuous checks
+/// (a latched gate never un-latches, so the log watch never speaks
+/// it). Death unhealthies trivially — the state machine owns life
+/// and death, and the fact speaks only for a live attempt.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Health {
+    /// No check configured on the attempt's instruction.
+    #[default]
+    None,
+    /// The executing attempt (`Rising`) has not yet proved itself —
+    /// its pass is the `rising → alive` transition, and the gates it
+    /// feeds stay shut until then.
+    Pending,
+    /// The check passed: the attempt is ready, and stays ready.
+    Healthy,
+    /// A continuous check's verdict (Phase 7) — reserved here so the
+    /// fact's vocabulary is whole from birth.
+    Failed,
+}
+
+impl Health {
+    /// The summary fact's word — `None` when there is no news (no
+    /// check configured, or healthy): `pending` and `failed` are the
+    /// only facts the surfaces suffix. The one-vocabulary law: the
+    /// status row and the TUI strip speak the same word.
+    pub fn as_fact(&self) -> Option<&'static str> {
+        match self {
+            Self::None | Self::Healthy => None,
+            Self::Pending => Some("pending"),
+            Self::Failed => Some("failed"),
         }
     }
 }
@@ -153,6 +325,10 @@ pub struct ProcessInstruction {
     pub depends_on: Vec<ProcessName>,
     /// Grace window between SIGTERM and SIGKILL.
     pub stop_timeout: Duration,
+    /// The preset's readiness check — the gate predicate beyond
+    /// `Alive` for everything this instruction raises. `None` is the
+    /// implicit default: the attempt is ready the moment it is `Alive`.
+    pub check: Option<Check>,
 }
 
 #[cfg(test)]
@@ -188,5 +364,69 @@ mod tests {
     #[test]
     fn the_default_stop_timeout_is_five_seconds() {
         assert_eq!(DEFAULT_STOP_TIMEOUT, Duration::from_secs(5));
+    }
+
+    #[test]
+    fn the_check_union_speaks_the_log_watch_and_names_its_waiting() {
+        let check = Check::Log {
+            pattern: "database system is ready".to_string(),
+            timeout: None,
+        };
+        // The externally-tagged shape the YAML schema renders as a
+        // union: one method key per variant; the unset timeout is
+        // the default's business, not the wire's (skipped at rest).
+        let json = serde_json::to_value(&check).expect("the check serializes");
+        assert_eq!(
+            json,
+            serde_json::json!({"log": {"pattern": "database system is ready"}}),
+            "{json}"
+        );
+        let back: Check = serde_json::from_value(json).expect("the check parses");
+        assert_eq!(back, check);
+        // The refusal's phrase: the pending check named with the
+        // method's own words.
+        assert_eq!(
+            check.describe(),
+            "waiting for log line 'database system is ready'"
+        );
+        // The verdict window: unset takes the default; explicit wins.
+        assert_eq!(check.timeout(), DEFAULT_CHECK_TIMEOUT);
+        assert_eq!(
+            Check::Log {
+                pattern: "x".to_string(),
+                timeout: Some(2),
+            }
+            .timeout(),
+            Duration::from_secs(2)
+        );
+    }
+
+    #[test]
+    fn the_check_timeout_parses_and_refuses_junk() {
+        // Explicit seconds parse; a typo'd or negative spelling refuses.
+        let explicit: Check =
+            serde_json::from_str(r#"{"log": {"pattern": "ready", "timeout": 2}}"#)
+                .expect("the explicit timeout parses");
+        assert_eq!(explicit.timeout(), Duration::from_secs(2));
+        assert!(
+            serde_json::from_str::<Check>(r#"{"log": {"pattern": "r", "timeout": "soon"}}"#)
+                .is_err(),
+            "the timeout is seconds, not prose"
+        );
+    }
+
+    #[test]
+    fn the_health_fact_suffixes_only_pending_and_failed() {
+        // The one vocabulary: pending and failed are news; none and
+        // healthy are the quiet defaults every surface stays silent on.
+        assert_eq!(Health::None.as_fact(), None);
+        assert_eq!(Health::Healthy.as_fact(), None);
+        assert_eq!(Health::Pending.as_fact(), Some("pending"));
+        assert_eq!(Health::Failed.as_fact(), Some("failed"));
+        // The wire words are the enum's snake_case names.
+        assert_eq!(
+            serde_json::to_value(Health::Pending).expect("serializes"),
+            serde_json::json!("pending")
+        );
     }
 }

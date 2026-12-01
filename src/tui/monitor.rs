@@ -687,6 +687,14 @@ fn strip(summary: &ProcessSummary) -> Vec<Span<'static>> {
     if let Some(preset) = &summary.active_preset {
         fact(format!("preset {preset}"));
     }
+    // The health fact: the strip suffixes only the news — a checked
+    // attempt's pending (or, once continuous checks land, failed)
+    // rides at the row's end, the same word the status tree speaks
+    // ([`crate::entity::Health::as_fact`]). The beat and the lifecycle
+    // re-syncs repaint it.
+    if let Some(word) = summary.health.as_fact() {
+        fact(word.to_string());
+    }
     spans
 }
 
@@ -831,6 +839,7 @@ mod tests {
         crate::wire::ProcessSummary {
             name: ProcessName::new(name),
             state,
+            health: crate::entity::Health::None,
             geometry: crate::wire::ScreenGeometry {
                 rows: 24,
                 cols: 80,
@@ -863,6 +872,30 @@ mod tests {
     fn an_idle_strip_is_just_the_name_and_the_state() {
         let text = words(&strip(&summary("api", State::Idle)));
         assert_eq!(text, "api · idle");
+    }
+
+    /// The health fact's strip law: a checked attempt's pending (and,
+    /// once continuous checks land, failed) rides the row's end in
+    /// the dim fact style; none and healthy are the quiet defaults.
+    /// The same word the status tree speaks.
+    #[test]
+    fn the_strip_suffixes_the_health_fact_only_when_it_is_news() {
+        let mut alive = summary("api", State::Alive);
+        alive.pid = Some(4211);
+        alive.health = crate::entity::Health::Pending;
+        assert_eq!(
+            words(&strip(&alive)),
+            "api · alive · pid 4211 · pending",
+            "the pending attempt carries its fact"
+        );
+        alive.health = crate::entity::Health::Healthy;
+        assert_eq!(
+            words(&strip(&alive)),
+            "api · alive · pid 4211",
+            "the latch is the quiet default"
+        );
+        alive.health = crate::entity::Health::None;
+        assert_eq!(words(&strip(&alive)), "api · alive · pid 4211");
     }
 
     /// The horde summary: the whole world at a glance, in

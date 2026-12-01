@@ -36,6 +36,12 @@ pub struct ProcessesSnapshot {
 pub struct ProcessSummary {
     pub name: ProcessName,
     pub state: State,
+    /// The CURRENT attempt's readiness verdict ([`Health`]): the
+    /// preset check's fact — `none` when no check is configured (the
+    /// implicit default: `alive` is ready), `pending` while the live
+    /// attempt is still proving itself, `healthy` once latched for
+    /// the attempt's life. The spawn gate reads the same fact.
+    pub health: crate::entity::Health,
     /// Child pid of the current attempt; `None` unless `Alive`.
     pub pid: Option<u32>,
     /// Milliseconds since the current attempt's spawn; `None` unless `Alive`.

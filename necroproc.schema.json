@@ -37,6 +37,43 @@
   },
   "additionalProperties": false,
   "$defs": {
+    "Check": {
+      "description": "A preset's readiness check — the gate predicate beyond `Alive`:\nwhat makes an UP process READY (the banner printed, the port\nbound, the migration done). One method per variant; the daemon\nexecutes the probe (it is the localhost control plane). The union\nis the config author's surface AND the daemon's instruction — one\ndefinition, rendered into the YAML schema from here.\n\nEvaluation semantics: attempt-scoped and LATCHED — evaluation\nbegins when the attempt starts executing (`Rising`); the pass IS\nthe `rising → alive` transition (the check GATES it — alive means\nREADY, not merely executing), and once passed it stays passed for\nthat attempt's life; a new attempt re-evaluates from scratch.\nEvery method carries its own `timeout` — the verdict window: an\nattempt whose check has not passed within it draws the daemon's\nverdict `healthcheck-failed`, and the daemon ends the attempt\nitself (`crashed #N (healthcheck-failed)`) rather than leave an\nunready process holding the world's gates shut.",
+      "oneOf": [
+        {
+          "description": "The attempt's output feed grows a line containing this text —\nevaluated against the PTY-merged feed the pump already fans\nout, no new taps. A literal substring (v1); a pattern dialect\nis a later amendment.",
+          "type": "object",
+          "properties": {
+            "log": {
+              "type": "object",
+              "properties": {
+                "pattern": {
+                  "description": "The substring an output line must contain for the attempt\nto count as ready (e.g. postgres's `database system is\nready to accept connections`).",
+                  "type": "string"
+                },
+                "timeout": {
+                  "description": "Seconds the attempt may stay pending before the daemon\ndeclares the check failed and ends the attempt\n(`healthcheck-failed`). Unset: 10.",
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "format": "uint64",
+                  "minimum": 0
+                }
+              },
+              "additionalProperties": false,
+              "required": [
+                "pattern"
+              ]
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "log"
+          ]
+        }
+      ]
+    },
     "GlyphTheme": {
       "description": "Which glyph set CLI clients decorate their lines with. A\nclient-only presentation vocabulary: the daemon validates the value but\nnever renders with it. Clients layer it per the crate's chain —\n`--nerd-font` flag > `NECROPROC_GLYPHS` env > this setting > `ascii`.",
       "oneOf": [
@@ -63,6 +100,17 @@
           "items": {
             "type": "string"
           }
+        },
+        "check": {
+          "description": "Readiness check gating this preset's dependents: the spawn gate holds until\nthe check passes. A check only holds gates — it never stops the process.\nAbsent: `alive` is ready.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Check"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "cmd": {
           "description": "Program to execute (no shell involved).",
@@ -129,6 +177,17 @@
           "items": {
             "type": "string"
           }
+        },
+        "check": {
+          "description": "Readiness check gating this process's dependents: the spawn gate holds until\nthe check passes. A check only holds gates — it never stops the process. Part\nof the implicit `default` preset. Absent: `alive` is ready.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Check"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "cmd": {
           "description": "Program to execute (no shell involved). Part of the implicit `default` preset.",

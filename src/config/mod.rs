@@ -30,6 +30,7 @@ use serde::Deserialize;
 use serde::Serialize;
 use snafu::prelude::*;
 
+use crate::entity::Check;
 use crate::error::config::ConfigError;
 use crate::error::config::ParseSnafu;
 use crate::error::config::ReadSnafu;
@@ -206,6 +207,10 @@ pub struct Process {
     /// Grace window in seconds between SIGTERM and SIGKILL. Part of the implicit `default`
     /// preset.
     pub stop_timeout: Option<u64>,
+    /// Readiness check gating this process's dependents: the spawn gate holds until
+    /// the check passes. A check only holds gates — it never stops the process. Part
+    /// of the implicit `default` preset. Absent: `alive` is ready.
+    pub check: Option<Check>,
     /// Preset used when this process is pinned as a root; unset means the first preset in
     /// declaration order.
     pub default_pin_preset: Option<String>,
@@ -245,6 +250,10 @@ pub struct Preset {
     pub depends_on: Vec<String>,
     /// Grace window in seconds between SIGTERM and SIGKILL.
     pub stop_timeout: Option<u64>,
+    /// Readiness check gating this preset's dependents: the spawn gate holds until
+    /// the check passes. A check only holds gates — it never stops the process.
+    /// Absent: `alive` is ready.
+    pub check: Option<Check>,
 }
 
 #[cfg(test)]
@@ -279,6 +288,9 @@ processes:
         env: { PORT: "6666" }
         depends_on: [postgres, redis]
         stop_timeout: 5
+        check:
+          log:
+            pattern: "listening on"
       - name: debug
         cmd: node
         args: [server.js, --verbose]
@@ -322,12 +334,41 @@ processes:
         assert_eq!(production.stop_timeout, Some(5));
         assert_eq!(debug.args, ["server.js", "--verbose"]);
         assert_eq!(debug.stop_timeout, None, "unset stop_timeout stays unset");
+        // The check union: the preset's readiness check parses into
+        // its method key; the variant without one stays None.
+        assert_eq!(
+            production.check,
+            Some(crate::entity::Check::Log {
+                pattern: "listening on".to_string(),
+                timeout: None,
+            }),
+            "the log watch is the union's first variant"
+        );
+        assert_eq!(debug.check, None, "the implicit default: alive is ready");
     }
 
     #[test]
     fn rejects_unknown_fields() {
         let result = yaml_serde::from_str::<Config>("proceses: []");
         assert!(result.is_err(), "typo'd keys must not parse silently");
+    }
+
+    /// The check union is externally tagged: one method key under
+    /// `check:` — a typo'd METHOD or an unknown field inside the
+    /// method must refuse, not parse into silence.
+    #[test]
+    fn rejects_an_unknown_check_method_or_field() {
+        let bad_method = "processes:\n  - name: api\n    cmd: top\n    check:\n      grep: x\n";
+        assert!(
+            yaml_serde::from_str::<Config>(bad_method).is_err(),
+            "no such method key"
+        );
+        let bad_field =
+            "processes:\n  - name: api\n    cmd: top\n    check:\n      log:\n        regex: x\n";
+        assert!(
+            yaml_serde::from_str::<Config>(bad_field).is_err(),
+            "the log watch takes a pattern, not a regex (v1)"
+        );
     }
 
     #[test]

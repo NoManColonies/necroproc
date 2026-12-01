@@ -138,6 +138,7 @@ fn normalize_process(
             ("cwd", process.cwd.is_some()),
             ("depends_on", !process.depends_on.is_empty()),
             ("stop_timeout", process.stop_timeout.is_some()),
+            ("check", process.check.is_some()),
         ] {
             if present {
                 return ShorthandConflictSnafu {
@@ -204,6 +205,7 @@ fn expand_presets(process: &Process) -> Vec<Preset> {
             env: process.env.clone(),
             depends_on: process.depends_on.clone(),
             stop_timeout: process.stop_timeout,
+            check: process.check.clone(),
         }]
     } else {
         process.presets.clone()
@@ -272,6 +274,7 @@ fn build_instruction(
             .stop_timeout
             .map(Duration::from_secs)
             .unwrap_or(DEFAULT_STOP_TIMEOUT),
+        check: preset.check.clone(),
     })
 }
 
@@ -484,6 +487,83 @@ mod tests {
             Some("--save 60")
         );
         assert_eq!(instruction.stop_timeout, Duration::from_secs(9));
+    }
+
+    /// The check rides every mapping path: the preset's own field is
+    /// the instruction's gate predicate; the shorthand carries the
+    /// process-level one; and a process-level check beside explicit
+    /// presets is the same shorthand conflict every other
+    /// preset-owned field speaks.
+    #[test]
+    fn the_check_lands_on_the_instruction_by_every_route() {
+        // Explicit preset route.
+        let config = Config {
+            processes: vec![Process {
+                name: "postgres".to_string(),
+                presets: vec![Preset {
+                    name: "default".to_string(),
+                    cmd: "postgres".to_string(),
+                    check: Some(crate::entity::Check::Log {
+                        pattern: "database system is ready".to_string(),
+                        timeout: None,
+                    }),
+                    ..Preset::default()
+                }],
+                ..Process::default()
+            }],
+            ..Config::default()
+        };
+        let resolved = normalize_of(config).expect("valid");
+        let instruction =
+            &resolved.processes[&ProcessName::new("postgres")].presets[&PresetName::new("default")];
+        assert_eq!(
+            instruction.check,
+            Some(crate::entity::Check::Log {
+                pattern: "database system is ready".to_string(),
+                timeout: None,
+            }),
+            "the preset's check is the instruction's gate predicate"
+        );
+
+        // Shorthand route: the process-level check IS the implicit
+        // default preset's.
+        let mut config = Config {
+            processes: vec![shorthand("redis", "redis-server")],
+            ..Config::default()
+        };
+        config.processes[0].check = Some(crate::entity::Check::Log {
+            pattern: "ready".to_string(),
+            timeout: None,
+        });
+        let resolved = normalize_of(config).expect("valid shorthand");
+        assert_eq!(
+            resolved.processes[&ProcessName::new("redis")].presets[&PresetName::new("default")]
+                .check,
+            Some(crate::entity::Check::Log {
+                pattern: "ready".to_string(),
+                timeout: None,
+            }),
+            "the shorthand carries the process-level check"
+        );
+
+        // The conflict: a process-level check beside explicit presets.
+        let config = Config {
+            processes: vec![Process {
+                name: "api".to_string(),
+                check: Some(crate::entity::Check::Log {
+                    pattern: "x".to_string(),
+                    timeout: None,
+                }),
+                presets: vec![preset("production", "node")],
+                ..Process::default()
+            }],
+            ..Config::default()
+        };
+        let err = normalize_of(config).expect_err("the shorthand conflict fires");
+        assert!(
+            matches!(err, crate::error::config::ConfigError::ShorthandConflict { ref field, .. } if field == &"check"),
+            "{err:?}"
+        );
     }
 
     #[test]
