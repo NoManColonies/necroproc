@@ -11,6 +11,8 @@ use std::time::Duration;
 use serde::Deserialize;
 use serde::Serialize;
 
+use super::duration::{RawDuration, humanize};
+
 /// The grace window between SIGTERM and SIGKILL when a preset leaves
 /// `stop_timeout` unset. 5s matches the config example
 /// example's explicit value. Tune here, one place.
@@ -157,21 +159,29 @@ pub enum Check {
         /// to count as ready (e.g. postgres's `database system is
         /// ready to accept connections`).
         pattern: String,
-        /// Seconds the attempt may stay pending before the daemon
-        /// declares the check failed and ends the attempt
-        /// (`healthcheck-failed`). Unset: 10.
-        #[serde(skip_serializing_if = "Option::is_none")]
-        timeout: Option<u64>,
+        /// The verdict window — bare seconds (`10`) or humanized
+        /// (`"10s"`, `"500ms"`) — the attempt may stay pending before
+        /// the daemon declares the check failed and ends the attempt
+        /// (`healthcheck-failed`). Unset: 10s.
+        #[serde(
+            default,
+            skip_serializing_if = "Option::is_none",
+            serialize_with = "crate::entity::duration::serialize_opt"
+        )]
+        #[schemars(schema_with = "crate::entity::duration::schema_opt")]
+        timeout: Option<Duration>,
     },
-    /// The attempt survives this many seconds — healthy at the
-    /// deadline. The cheap proxy for "didn't crash on boot": a
-    /// service with no banner to watch and no port to probe proves
-    /// itself by still running when the window closes. The check
-    /// passes at the deadline provided the attempt is still alive
-    /// to meet it; a death before it is the crash path's ending
-    /// (the survival gate never opens on a corpse). The payload is
-    /// the bare second count — `timeout: 3` — on every surface.
-    Timeout(u64),
+    /// The attempt survives this long — healthy at the deadline. The
+    /// cheap proxy for "didn't crash on boot": a service with no
+    /// banner to watch and no port to probe proves itself by still
+    /// running when the window closes. The check passes at the
+    /// deadline provided the attempt is still alive to meet it; a
+    /// death before it is the crash path's ending (the survival gate
+    /// never opens on a corpse). The payload is the window itself —
+    /// `timeout: "3s"` (bare `3` = seconds) — on every surface.
+    #[serde(serialize_with = "crate::entity::duration::serialize")]
+    #[schemars(schema_with = "crate::entity::duration::schema_timeout_variant")]
+    Timeout(Duration),
     /// A TCP connect probe: the daemon attempts the connection and
     /// the check passes when someone is listening — a bare connect
     /// proves the port served (the protocol above it says nothing
@@ -188,11 +198,17 @@ pub enum Check {
         host: String,
         /// The TCP port someone must be listening on.
         port: u16,
-        /// Seconds the attempt may stay pending before the daemon
-        /// declares the check failed and ends the attempt
-        /// (`healthcheck-failed`). Unset: 10.
-        #[serde(skip_serializing_if = "Option::is_none")]
-        timeout: Option<u64>,
+        /// The verdict window — bare seconds (`10`) or humanized
+        /// (`"10s"`, `"500ms"`) — the attempt may stay pending before
+        /// the daemon declares the check failed and ends the attempt
+        /// (`healthcheck-failed`). Unset: 10s.
+        #[serde(
+            default,
+            skip_serializing_if = "Option::is_none",
+            serialize_with = "crate::entity::duration::serialize_opt"
+        )]
+        #[schemars(schema_with = "crate::entity::duration::schema_opt")]
+        timeout: Option<Duration>,
     },
     /// A daemon-side HTTP probe: the daemon GETs the URL and the
     /// check passes when the response carries the expected status.
@@ -210,11 +226,17 @@ pub enum Check {
         /// The status the response must carry. Unset: 200.
         #[serde(skip_serializing_if = "Option::is_none")]
         status: Option<u16>,
-        /// Seconds the attempt may stay pending before the daemon
-        /// declares the check failed and ends the attempt
-        /// (`healthcheck-failed`). Unset: 10.
-        #[serde(skip_serializing_if = "Option::is_none")]
-        timeout: Option<u64>,
+        /// The verdict window — bare seconds (`10`) or humanized
+        /// (`"10s"`, `"500ms"`) — the attempt may stay pending before
+        /// the daemon declares the check failed and ends the attempt
+        /// (`healthcheck-failed`). Unset: 10s.
+        #[serde(
+            default,
+            skip_serializing_if = "Option::is_none",
+            serialize_with = "crate::entity::duration::serialize_opt"
+        )]
+        #[schemars(schema_with = "crate::entity::duration::schema_opt")]
+        timeout: Option<Duration>,
     },
     /// A Unix-socket connect probe: the daemon attempts the
     /// connection (SOCK_STREAM) and the check passes when the path
@@ -232,11 +254,17 @@ pub enum Check {
     Uds {
         /// The socket path the daemon connects to.
         path: String,
-        /// Seconds the attempt may stay pending before the daemon
-        /// declares the check failed and ends the attempt
-        /// (`healthcheck-failed`). Unset: 10.
-        #[serde(skip_serializing_if = "Option::is_none")]
-        timeout: Option<u64>,
+        /// The verdict window — bare seconds (`10`) or humanized
+        /// (`"10s"`, `"500ms"`) — the attempt may stay pending before
+        /// the daemon declares the check failed and ends the attempt
+        /// (`healthcheck-failed`). Unset: 10s.
+        #[serde(
+            default,
+            skip_serializing_if = "Option::is_none",
+            serialize_with = "crate::entity::duration::serialize_opt"
+        )]
+        #[schemars(schema_with = "crate::entity::duration::schema_opt")]
+        timeout: Option<Duration>,
     },
 }
 
@@ -256,7 +284,7 @@ impl<'de> Deserialize<'de> for Check {
         #[serde(deny_unknown_fields)]
         struct LogPattern {
             pattern: String,
-            timeout: Option<u64>,
+            timeout: Option<RawDuration>,
         }
 
         #[derive(Deserialize)]
@@ -264,7 +292,7 @@ impl<'de> Deserialize<'de> for Check {
         struct HttpProbe {
             url: String,
             status: Option<u16>,
-            timeout: Option<u64>,
+            timeout: Option<RawDuration>,
         }
 
         #[derive(Deserialize)]
@@ -272,14 +300,14 @@ impl<'de> Deserialize<'de> for Check {
         struct PortProbe {
             host: String,
             port: u16,
-            timeout: Option<u64>,
+            timeout: Option<RawDuration>,
         }
 
         #[derive(Deserialize)]
         #[serde(deny_unknown_fields)]
         struct UdsProbe {
             path: String,
-            timeout: Option<u64>,
+            timeout: Option<RawDuration>,
         }
 
         struct CheckVisitor;
@@ -302,13 +330,17 @@ impl<'de> Deserialize<'de> for Check {
                     let parsed = match method.as_str() {
                         "log" => {
                             let LogPattern { pattern, timeout } = map.next_value::<LogPattern>()?;
-                            Check::Log { pattern, timeout }
+                            Check::Log {
+                                pattern,
+                                timeout: timeout.map(|raw| raw.0),
+                            }
                         }
-                        // The survival proxy: the method's payload
-                        // is the bare second count — `timeout: 3`.
+                        // The survival proxy: the method's payload is
+                        // the window itself — bare seconds or
+                        // humanized (`timeout: 3`, `timeout: "500ms"`).
                         "timeout" => {
-                            let seconds = map.next_value::<u64>()?;
-                            Check::Timeout(seconds)
+                            let raw = map.next_value::<RawDuration>()?;
+                            Check::Timeout(raw.0)
                         }
                         // The http probe: the method's payload is its
                         // own struct — the URL is required, the
@@ -318,7 +350,7 @@ impl<'de> Deserialize<'de> for Check {
                             Check::Http {
                                 url: probe.url,
                                 status: probe.status,
-                                timeout: probe.timeout,
+                                timeout: probe.timeout.map(|raw| raw.0),
                             }
                         }
                         // The port probe: the method's payload is its
@@ -329,7 +361,7 @@ impl<'de> Deserialize<'de> for Check {
                             Check::Port {
                                 host: probe.host,
                                 port: probe.port,
-                                timeout: probe.timeout,
+                                timeout: probe.timeout.map(|raw| raw.0),
                             }
                         }
                         // The uds probe: the method's payload is its
@@ -339,7 +371,7 @@ impl<'de> Deserialize<'de> for Check {
                             let probe = map.next_value::<UdsProbe>()?;
                             Check::Uds {
                                 path: probe.path,
-                                timeout: probe.timeout,
+                                timeout: probe.timeout.map(|raw| raw.0),
                             }
                         }
                         other => {
@@ -372,7 +404,7 @@ impl Check {
     pub fn describe(&self) -> String {
         match self {
             Self::Log { pattern, .. } => format!("waiting for log line '{pattern}'"),
-            Self::Timeout(seconds) => format!("surviving {seconds} seconds"),
+            Self::Timeout(window) => format!("surviving {}", humanize(*window)),
             Self::Http { url, status, .. } => {
                 format!("waiting for {url} to answer {}", status.unwrap_or(200))
             }
@@ -390,19 +422,11 @@ impl Check {
     /// verdict named) or is alive to meet it (the pass).
     pub fn timeout(&self) -> Duration {
         match self {
-            Self::Log { timeout, .. } => timeout
-                .map(Duration::from_secs)
-                .unwrap_or(DEFAULT_CHECK_TIMEOUT),
-            Self::Timeout(seconds) => Duration::from_secs(*seconds),
-            Self::Http { timeout, .. } => timeout
-                .map(Duration::from_secs)
-                .unwrap_or(DEFAULT_CHECK_TIMEOUT),
-            Self::Port { timeout, .. } => timeout
-                .map(Duration::from_secs)
-                .unwrap_or(DEFAULT_CHECK_TIMEOUT),
-            Self::Uds { timeout, .. } => timeout
-                .map(Duration::from_secs)
-                .unwrap_or(DEFAULT_CHECK_TIMEOUT),
+            Self::Log { timeout, .. } => timeout.unwrap_or(DEFAULT_CHECK_TIMEOUT),
+            Self::Timeout(window) => *window,
+            Self::Http { timeout, .. } => timeout.unwrap_or(DEFAULT_CHECK_TIMEOUT),
+            Self::Port { timeout, .. } => timeout.unwrap_or(DEFAULT_CHECK_TIMEOUT),
+            Self::Uds { timeout, .. } => timeout.unwrap_or(DEFAULT_CHECK_TIMEOUT),
         }
     }
 }
@@ -555,7 +579,7 @@ mod tests {
         assert_eq!(
             Check::Log {
                 pattern: "x".to_string(),
-                timeout: Some(2),
+                timeout: Some(Duration::from_secs(2)),
             }
             .timeout(),
             Duration::from_secs(2)
@@ -564,40 +588,68 @@ mod tests {
 
     #[test]
     fn the_check_timeout_parses_and_refuses_junk() {
-        // Explicit seconds parse; a typo'd or negative spelling refuses.
+        // Both input forms parse — the bare number is SECONDS, the
+        // humanized string the same vocabulary; a typo'd or
+        // unit-less spelling refuses.
         let explicit: Check =
             serde_json::from_str(r#"{"log": {"pattern": "ready", "timeout": 2}}"#)
-                .expect("the explicit timeout parses");
+                .expect("the bare form parses");
         assert_eq!(explicit.timeout(), Duration::from_secs(2));
+        let humanized: Check =
+            serde_json::from_str(r#"{"log": {"pattern": "ready", "timeout": "2s"}}"#)
+                .expect("the humanized form parses");
+        assert_eq!(humanized.timeout(), Duration::from_secs(2));
         assert!(
             serde_json::from_str::<Check>(r#"{"log": {"pattern": "r", "timeout": "soon"}}"#)
                 .is_err(),
-            "the timeout is seconds, not prose"
+            "the timeout is a duration, not prose"
+        );
+        assert!(
+            serde_json::from_str::<Check>(r#"{"log": {"pattern": "r", "timeout": "2x"}}"#).is_err(),
+            "unknown unit units refuse"
         );
     }
 
     #[test]
     fn the_survival_proxy_parses_the_bare_seconds_and_names_its_window() {
-        // The survival proxy's shape: the method key carries the bare
-        // second count — `timeout: 3` — no nested map to spell. The
-        // newtype keeps the derive's wire rendering collapsed to the
-        // same shape: YAML, wire, and schema all speak one form.
+        // The survival proxy's shape: the method key carries the
+        // window itself — `timeout: 3` (bare = seconds) — no nested
+        // map to spell. The newtype keeps the derive's wire rendering
+        // collapsed to the same shape, the EMISSION humanized
+        // (`"3s"`): YAML, wire, and schema all speak one vocabulary.
         let check: Check = serde_json::from_str(r#"{"timeout": 3}"#).expect("the proxy parses");
-        assert_eq!(check, Check::Timeout(3));
+        assert_eq!(check, Check::Timeout(Duration::from_secs(3)));
         let json = serde_json::to_value(&check).expect("the check serializes");
-        assert_eq!(json, serde_json::json!({"timeout": 3}), "{json}");
-        // The refusal's phrase and the window: the survival seconds
-        // ARE the verdict window (the pass fires at the deadline; the
-        // healthcheck-failed verdict can never draw first).
-        assert_eq!(check.describe(), "surviving 3 seconds");
+        assert_eq!(json, serde_json::json!({"timeout": "3s"}), "{json}");
+        // The humanized input form — same variant, sub-second able:
+        let human: Check =
+            serde_json::from_str(r#"{"timeout": "500ms"}"#).expect("the humanized form parses");
+        assert_eq!(human, Check::Timeout(Duration::from_millis(500)));
+        assert_eq!(
+            serde_json::to_value(&human).expect("the check serializes"),
+            serde_json::json!({"timeout": "500ms"}),
+            "the emission round-trips"
+        );
+        // The refusal's phrase and the window: the survival window
+        // IS the verdict window (the pass fires at the deadline; the
+        // healthcheck-failed verdict can never draw first) — spoken
+        // by the shared humanizer ("surviving 3s", "surviving
+        // 500ms").
+        assert_eq!(check.describe(), "surviving 3s");
         assert_eq!(check.timeout(), Duration::from_secs(3));
+        assert_eq!(human.describe(), "surviving 500ms");
+        assert_eq!(human.timeout(), Duration::from_millis(500));
         assert!(
             serde_json::from_str::<Check>(r#"{"timeout": -1}"#).is_err(),
-            "seconds are unsigned"
+            "durations are unsigned"
         );
         assert!(
             serde_json::from_str::<Check>(r#"{"timeout": {"seconds": 3}}"#).is_err(),
             "the payload is the bare count, not a map"
+        );
+        assert!(
+            serde_json::from_str::<Check>(r#"{"timeout": "3x"}"#).is_err(),
+            "the string form obeys the grammar"
         );
     }
 
@@ -648,9 +700,10 @@ mod tests {
                 "http": {
                     "url": "http://127.0.0.1:8080/healthz",
                     "status": 204,
-                    "timeout": 5,
+                    "timeout": "5s",
                 }
-            })
+            }),
+            "the emission is the humanized form"
         );
         assert_eq!(
             explicit.describe(),
@@ -720,9 +773,10 @@ mod tests {
                 "port": {
                     "host": "127.0.0.1",
                     "port": 5432,
-                    "timeout": 5,
+                    "timeout": "5s",
                 }
-            })
+            }),
+            "the emission is the humanized form"
         );
         // Junk refuses: a negative port is not a port, an unknown
         // field inside the probe is a typo, a missing host probes
@@ -785,9 +839,10 @@ mod tests {
             serde_json::json!({
                 "uds": {
                     "path": "/tmp/pg.sock",
-                    "timeout": 5,
+                    "timeout": "5s",
                 }
-            })
+            }),
+            "the emission is the humanized form"
         );
         // Junk refuses: an unknown field inside the probe is a typo,
         // a missing path probes nothing, and a bare payload is not

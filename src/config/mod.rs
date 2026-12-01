@@ -23,6 +23,7 @@ pub use server_env::resolve_server;
 use std::collections::BTreeMap;
 use std::path::Path;
 use std::path::PathBuf;
+use std::time::Duration;
 
 use schemars::JsonSchema;
 use schemars::schema_for;
@@ -204,9 +205,16 @@ pub struct Process {
     /// `default` preset; presets carry their own `depends_on` — edges change with preset choice.
     #[serde(default)]
     pub depends_on: Vec<String>,
-    /// Grace window in seconds between SIGTERM and SIGKILL. Part of the implicit `default`
-    /// preset.
-    pub stop_timeout: Option<u64>,
+    /// Grace window between SIGTERM and SIGKILL — bare seconds (`5`)
+    /// or humanized (`"2m"`, `"500ms"`). Part of the implicit
+    /// `default` preset.
+    #[serde(
+        default,
+        deserialize_with = "crate::entity::duration::deserialize_opt",
+        serialize_with = "crate::entity::duration::serialize_opt"
+    )]
+    #[schemars(schema_with = "crate::entity::duration::schema_opt")]
+    pub stop_timeout: Option<Duration>,
     /// Readiness check gating this process's dependents: the spawn gate holds until
     /// the check passes. A check only holds gates — it never stops the process. Part
     /// of the implicit `default` preset. Absent: `alive` is ready.
@@ -248,8 +256,15 @@ pub struct Preset {
     /// preset choice.
     #[serde(default)]
     pub depends_on: Vec<String>,
-    /// Grace window in seconds between SIGTERM and SIGKILL.
-    pub stop_timeout: Option<u64>,
+    /// Grace window between SIGTERM and SIGKILL — bare seconds (`5`)
+    /// or humanized (`"2m"`, `"500ms"`).
+    #[serde(
+        default,
+        deserialize_with = "crate::entity::duration::deserialize_opt",
+        serialize_with = "crate::entity::duration::serialize_opt"
+    )]
+    #[schemars(schema_with = "crate::entity::duration::schema_opt")]
+    pub stop_timeout: Option<Duration>,
     /// Readiness check gating this preset's dependents: the spawn gate holds until
     /// the check passes. A check only holds gates — it never stops the process.
     /// Absent: `alive` is ready.
@@ -331,7 +346,11 @@ processes:
         assert_eq!(production.cwd.as_deref(), Some(Path::new("./apps/api")));
         assert_eq!(production.env.get("PORT").map(String::as_str), Some("6666"));
         assert_eq!(production.depends_on, ["postgres", "redis"]);
-        assert_eq!(production.stop_timeout, Some(5));
+        assert_eq!(
+            production.stop_timeout,
+            Some(Duration::from_secs(5)),
+            "the bare number is SECONDS — the non-breaking form"
+        );
         assert_eq!(debug.args, ["server.js", "--verbose"]);
         assert_eq!(debug.stop_timeout, None, "unset stop_timeout stays unset");
         // The check union: the preset's readiness check parses into
@@ -345,6 +364,29 @@ processes:
             "the log watch is the union's first variant"
         );
         assert_eq!(debug.check, None, "the implicit default: alive is ready");
+    }
+
+    #[test]
+    fn a_humanized_stop_timeout_parses_and_emits_humanized() {
+        // The vocabulary's BOTH forms on one field: the humanized
+        // string parses to the Duration, and the EMISSION is always
+        // the humanized form — even for a bare-seconds input (the
+        // wire speaks one form; the bare number stays input-only).
+        let config: Config = yaml_serde::from_str(
+            "processes:\n  - name: api\n    cmd: api\n    stop_timeout: \"2m\"\n",
+        )
+        .expect("the humanized form parses");
+        let process = &config.processes[0];
+        assert_eq!(process.stop_timeout, Some(Duration::from_secs(120)));
+
+        let config: Config =
+            yaml_serde::from_str("processes:\n  - name: api\n    cmd: api\n    stop_timeout: 5\n")
+                .expect("the bare form parses");
+        assert_eq!(
+            serde_json::to_value(&config.processes[0]).expect("the config serializes")["stop_timeout"],
+            serde_json::json!("5s"),
+            "the emission is the humanized string"
+        );
     }
 
     #[test]

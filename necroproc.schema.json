@@ -52,13 +52,20 @@
                   "type": "string"
                 },
                 "timeout": {
-                  "description": "Seconds the attempt may stay pending before the daemon\ndeclares the check failed and ends the attempt\n(`healthcheck-failed`). Unset: 10.",
-                  "type": [
-                    "integer",
-                    "null"
-                  ],
-                  "format": "uint64",
-                  "minimum": 0
+                  "description": "The verdict window — bare seconds (`10`) or humanized\n(`\"10s\"`, `\"500ms\"`) — the attempt may stay pending before\nthe daemon declares the check failed and ends the attempt\n(`healthcheck-failed`). Unset: 10s.",
+                  "anyOf": [
+                    {
+                      "type": "null"
+                    },
+                    {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    {
+                      "type": "string",
+                      "pattern": "^[0-9]+(ms|s|m|h)$"
+                    }
+                  ]
                 }
               },
               "additionalProperties": false,
@@ -73,13 +80,29 @@
           ]
         },
         {
-          "description": "The attempt survives this many seconds — healthy at the\ndeadline. The cheap proxy for \"didn't crash on boot\": a\nservice with no banner to watch and no port to probe proves\nitself by still running when the window closes. The check\npasses at the deadline provided the attempt is still alive\nto meet it; a death before it is the crash path's ending\n(the survival gate never opens on a corpse). The payload is\nthe bare second count — `timeout: 3` — on every surface.",
+          "description": "The attempt survives this long — healthy at the deadline. The\ncheap proxy for \"didn't crash on boot\": a service with no\nbanner to watch and no port to probe proves itself by still\nrunning when the window closes. The check passes at the\ndeadline provided the attempt is still alive to meet it; a\ndeath before it is the crash path's ending (the survival gate\nnever opens on a corpse). The payload is the window itself —\n`timeout: \"3s\"` (bare `3` = seconds) — on every surface.",
           "type": "object",
           "properties": {
             "timeout": {
-              "type": "integer",
-              "format": "uint64",
-              "minimum": 0
+              "type": "object",
+              "properties": {
+                "timeout": {
+                  "anyOf": [
+                    {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    {
+                      "type": "string",
+                      "pattern": "^[0-9]+(ms|s|m|h)$"
+                    }
+                  ]
+                }
+              },
+              "additionalProperties": false,
+              "required": [
+                "timeout"
+              ]
             }
           },
           "additionalProperties": false,
@@ -106,13 +129,20 @@
                   "minimum": 0
                 },
                 "timeout": {
-                  "description": "Seconds the attempt may stay pending before the daemon\ndeclares the check failed and ends the attempt\n(`healthcheck-failed`). Unset: 10.",
-                  "type": [
-                    "integer",
-                    "null"
-                  ],
-                  "format": "uint64",
-                  "minimum": 0
+                  "description": "The verdict window — bare seconds (`10`) or humanized\n(`\"10s\"`, `\"500ms\"`) — the attempt may stay pending before\nthe daemon declares the check failed and ends the attempt\n(`healthcheck-failed`). Unset: 10s.",
+                  "anyOf": [
+                    {
+                      "type": "null"
+                    },
+                    {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    {
+                      "type": "string",
+                      "pattern": "^[0-9]+(ms|s|m|h)$"
+                    }
+                  ]
                 }
               },
               "additionalProperties": false,
@@ -145,13 +175,20 @@
                   "minimum": 0
                 },
                 "timeout": {
-                  "description": "Seconds the attempt may stay pending before the daemon\ndeclares the check failed and ends the attempt\n(`healthcheck-failed`). Unset: 10.",
-                  "type": [
-                    "integer",
-                    "null"
-                  ],
-                  "format": "uint64",
-                  "minimum": 0
+                  "description": "The verdict window — bare seconds (`10`) or humanized\n(`\"10s\"`, `\"500ms\"`) — the attempt may stay pending before\nthe daemon declares the check failed and ends the attempt\n(`healthcheck-failed`). Unset: 10s.",
+                  "anyOf": [
+                    {
+                      "type": "null"
+                    },
+                    {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    {
+                      "type": "string",
+                      "pattern": "^[0-9]+(ms|s|m|h)$"
+                    }
+                  ]
                 },
                 "url": {
                   "description": "The URL the daemon GETs (e.g. a booting service's\n`http://127.0.0.1:8080/healthz`).",
@@ -181,13 +218,20 @@
                   "type": "string"
                 },
                 "timeout": {
-                  "description": "Seconds the attempt may stay pending before the daemon\ndeclares the check failed and ends the attempt\n(`healthcheck-failed`). Unset: 10.",
-                  "type": [
-                    "integer",
-                    "null"
-                  ],
-                  "format": "uint64",
-                  "minimum": 0
+                  "description": "The verdict window — bare seconds (`10`) or humanized\n(`\"10s\"`, `\"500ms\"`) — the attempt may stay pending before\nthe daemon declares the check failed and ends the attempt\n(`healthcheck-failed`). Unset: 10s.",
+                  "anyOf": [
+                    {
+                      "type": "null"
+                    },
+                    {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    {
+                      "type": "string",
+                      "pattern": "^[0-9]+(ms|s|m|h)$"
+                    }
+                  ]
                 }
               },
               "additionalProperties": false,
@@ -280,13 +324,21 @@
           "type": "string"
         },
         "stop_timeout": {
-          "description": "Grace window in seconds between SIGTERM and SIGKILL.",
-          "type": [
-            "integer",
-            "null"
+          "description": "Grace window between SIGTERM and SIGKILL — bare seconds (`5`)\nor humanized (`\"2m\"`, `\"500ms\"`).",
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "integer",
+              "minimum": 0
+            },
+            {
+              "type": "string",
+              "pattern": "^[0-9]+(ms|s|m|h)$"
+            }
           ],
-          "format": "uint64",
-          "minimum": 0
+          "default": null
         }
       },
       "additionalProperties": false,
@@ -382,13 +434,21 @@
           }
         },
         "stop_timeout": {
-          "description": "Grace window in seconds between SIGTERM and SIGKILL. Part of the implicit `default`\npreset.",
-          "type": [
-            "integer",
-            "null"
+          "description": "Grace window between SIGTERM and SIGKILL — bare seconds (`5`)\nor humanized (`\"2m\"`, `\"500ms\"`). Part of the implicit\n`default` preset.",
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "integer",
+              "minimum": 0
+            },
+            {
+              "type": "string",
+              "pattern": "^[0-9]+(ms|s|m|h)$"
+            }
           ],
-          "format": "uint64",
-          "minimum": 0
+          "default": null
         }
       },
       "additionalProperties": false,

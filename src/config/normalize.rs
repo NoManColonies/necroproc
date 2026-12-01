@@ -18,7 +18,6 @@ use std::collections::HashMap;
 use std::collections::HashSet;
 use std::path::Path;
 use std::path::PathBuf;
-use std::time::Duration;
 
 use serde::Serialize;
 use snafu::prelude::*;
@@ -270,10 +269,7 @@ fn build_instruction(
             .iter()
             .map(|dep| ProcessName::new(dep.clone()))
             .collect(),
-        stop_timeout: preset
-            .stop_timeout
-            .map(Duration::from_secs)
-            .unwrap_or(DEFAULT_STOP_TIMEOUT),
+        stop_timeout: preset.stop_timeout.unwrap_or(DEFAULT_STOP_TIMEOUT),
         check: preset.check.clone(),
     })
 }
@@ -414,6 +410,7 @@ fn default_edges(node: &ResolvedProcess) -> impl Iterator<Item = &ProcessName> {
 mod tests {
     use super::*;
     use crate::config::Config;
+    use std::time::Duration;
 
     const CFG_DIR: &str = "/cfg";
     const HOME: &str = "/home/tester";
@@ -460,7 +457,7 @@ mod tests {
                 cmd: Some("redis-server".to_string()),
                 args: vec!["--save".to_string(), "60".to_string()],
                 env: BTreeMap::from([("REDIS_ARGS".to_string(), "--save 60".to_string())]),
-                stop_timeout: Some(9),
+                stop_timeout: Some(Duration::from_secs(9)),
                 ..Process::default()
             }],
             ..Config::default()
@@ -939,7 +936,7 @@ mod tests {
                             args: vec!["server.js".to_string()],
                             env: BTreeMap::from([("PORT".to_string(), "6666".to_string())]),
                             depends_on: vec!["postgres".to_string(), "redis".to_string()],
-                            stop_timeout: Some(5),
+                            stop_timeout: Some(Duration::from_secs(5)),
                             ..Preset::default()
                         },
                         preset("debug", "node"),

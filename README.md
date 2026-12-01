@@ -110,10 +110,12 @@ YAML, validated against `necroproc.schema.json` (checked into the repo;
 - `processes` — the forest. Each process: `name` (required), `cmd`, `cwd`,
   `args`, `env`, `env_file`, `stop_timeout`, `depends_on`, `check`, and
   `presets` — named spawn variants (`args`/`cmd`/`cwd`/`env`/`env_file`/
-  `depends_on`/`check`) selectable at pin time. `default_pin_preset` /
-  `default_dep_preset` name which preset a pin picks versus which a
-  dependency-role spawn picks; with no explicit presets the process has
-  one implicit `default` preset.
+  `depends_on`/`check`) selectable at pin time. Durations (`stop_timeout`,
+  every check's `timeout`) speak one vocabulary: bare numbers are
+  seconds, humanized strings (`"500ms"`, `"2m"`) the same words.
+  `default_pin_preset` / `default_dep_preset` name which preset a pin
+  picks versus which a dependency-role spawn picks; with no explicit
+  presets the process has one implicit `default` preset.
 
 A preset's `check` is its readiness test: the spawn gate holds the
 dependents until every dep is `alive` AND its check has passed — up is
@@ -138,7 +140,7 @@ processes:
   - name: migrations
     cmd: ./migrate
     check:
-      timeout: 30
+      timeout: "30s"
   - name: api
     cmd: ./api
     check:
@@ -162,7 +164,9 @@ for that attempt's life, and a restart re-evaluates from scratch. The
 pass is also the `rising → alive` transition itself: a checked attempt
 executes as `rising` (alive means READY, not merely executing), and the
 summary carries `health: pending` until the check passes. Every method
-carries a `timeout` (seconds; default 10) — the verdict window: a check
+carries a `timeout` — the verdict window (default 10s; durations speak
+one vocabulary, bare numbers are seconds — `10` — and humanized strings
+`"10s"`, `"500ms"`, `"2m"` say the same thing) — a check
 that has not passed within it is the DAEMON's verdict, and the daemon
 ends the attempt itself — the death banner reads
 `crashed #N (healthcheck-failed)`, the process lands `crashed`, and the

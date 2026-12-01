@@ -51,8 +51,8 @@ methods land:
 
 | method | shape | passes when |
 |---|---|---|
-| `log` | `log: { pattern: "…", timeout: 10 }` | the attempt's output grows a line containing `pattern` |
-| `timeout` | `timeout: 3` | the attempt survives `3` seconds — healthy at the deadline |
+| `log` | `log: { pattern: "…", timeout: "10s" }` | the attempt's output grows a line containing `pattern` |
+| `timeout` | `timeout: "3s"` | the attempt survives `3` seconds — healthy at the deadline |
 | `http` | `http: { url: "http://127.0.0.1:8080/healthz", status: 200 }` | the daemon's GET of `url` answers `status` |
 | `port` | `port: { host: 127.0.0.1, port: 5432 }` | a TCP connect to `host:port` succeeds — someone is listening |
 | `uds` | `uds: { path: /tmp/pg.sock }` | a Unix-stream connect to `path` succeeds — the socket is served |
@@ -74,8 +74,11 @@ one.
 A check is attempt-scoped and latched (a restart re-evaluates) — and
 the pass IS the `rising → alive` transition: a checked attempt executes
 as `rising` with `health: pending`, and `alive` means ready. Every
-method carries a `timeout` (seconds; default 10) — the verdict window: a
-check that has not passed within it is the DAEMON's verdict
+method carries a `timeout` — the verdict window (default 10s;
+durations speak one vocabulary: a bare number is seconds — `10` — and
+the humanized string `"10s"`, `"500ms"`, `"2m"` says the same; the
+EMISSION is always the humanized form) — a check
+that has not passed within it is the DAEMON's verdict
 `healthcheck-failed` — the attempt is killed, the death banner and the
 `last_death` record speak `crashed #N (healthcheck-failed)`, and the
 waiting dependents' gates refuse on the corpse without burning their own

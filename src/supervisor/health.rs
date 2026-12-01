@@ -186,14 +186,14 @@ pub async fn watch_survival(
     health: watch::Sender<Health>,
     check: Check,
 ) {
-    let seconds = match check {
+    let window = match check {
         // The raise path dispatches on the variant: the log watch
         // owns the feed and never reaches the clock; the probes own
         // their endpoints.
-        Check::Timeout(seconds) => seconds,
+        Check::Timeout(window) => window,
         Check::Log { .. } | Check::Http { .. } | Check::Port { .. } | Check::Uds { .. } => return,
     };
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(seconds);
+    let deadline = tokio::time::Instant::now() + window;
     tokio::select! {
         // Survived to the deadline: the same guarded flip as the log
         // watch — only a `Rising` attempt moves, and a `Dying` claim
@@ -310,9 +310,7 @@ pub async fn probe_http(
             status,
             timeout,
         } => (
-            timeout
-                .map(Duration::from_secs)
-                .unwrap_or(DEFAULT_CHECK_TIMEOUT),
+            timeout.unwrap_or(DEFAULT_CHECK_TIMEOUT),
             url,
             status.unwrap_or(200),
         ),
@@ -370,13 +368,7 @@ pub async fn probe_port(
             host,
             port,
             timeout,
-        } => (
-            timeout
-                .map(Duration::from_secs)
-                .unwrap_or(DEFAULT_CHECK_TIMEOUT),
-            host,
-            port,
-        ),
+        } => (timeout.unwrap_or(DEFAULT_CHECK_TIMEOUT), host, port),
         // The raise path dispatches on the variant: the feed, clock,
         // and endpoint watches never reach the connect probe.
         Check::Log { .. } | Check::Timeout(_) | Check::Http { .. } | Check::Uds { .. } => return,
@@ -407,12 +399,7 @@ pub async fn probe_uds(
     check: Check,
 ) {
     let (window, path) = match check {
-        Check::Uds { path, timeout } => (
-            timeout
-                .map(Duration::from_secs)
-                .unwrap_or(DEFAULT_CHECK_TIMEOUT),
-            path,
-        ),
+        Check::Uds { path, timeout } => (timeout.unwrap_or(DEFAULT_CHECK_TIMEOUT), path),
         // The raise path dispatches on the variant: the feed, clock,
         // and endpoint watches never reach the connect probe.
         Check::Log { .. } | Check::Timeout(_) | Check::Http { .. } | Check::Port { .. } => return,
@@ -512,7 +499,7 @@ mod tests {
     fn log_check_with_timeout(pattern: &str, secs: u64) -> Check {
         Check::Log {
             pattern: pattern.to_string(),
-            timeout: Some(secs),
+            timeout: Some(Duration::from_secs(secs)),
         }
     }
 
@@ -773,7 +760,7 @@ mod tests {
         meta.health.send_replace(Health::Pending);
         let state = meta.state.subscribe();
         let health = meta.health.clone();
-        let check = Check::Timeout(0);
+        let check = Check::Timeout(Duration::ZERO);
         tokio::spawn(super::watch_survival(
             state,
             meta.state.clone(),
@@ -800,7 +787,7 @@ mod tests {
         meta.health.send_replace(Health::Pending);
         let state = meta.state.subscribe();
         let health = meta.health.clone();
-        let check = Check::Timeout(60);
+        let check = Check::Timeout(Duration::from_secs(60));
         let task = tokio::spawn(super::watch_survival(
             state,
             meta.state.clone(),
@@ -837,7 +824,7 @@ mod tests {
         meta.health.send_replace(Health::Pending);
         let state = meta.state.subscribe();
         let health = meta.health.clone();
-        let check = Check::Timeout(0);
+        let check = Check::Timeout(Duration::ZERO);
         let task = tokio::spawn(super::watch_survival(
             state,
             meta.state.clone(),
@@ -947,7 +934,7 @@ mod tests {
         let check = Check::Http {
             url: format!("http://127.0.0.1:{port}/healthz"),
             status: None,
-            timeout: Some(1),
+            timeout: Some(Duration::from_secs(1)),
         };
         let task = tokio::spawn(super::probe_http(
             state,
@@ -1045,7 +1032,7 @@ mod tests {
         let check = Check::Port {
             host: String::from("127.0.0.1"),
             port,
-            timeout: Some(1),
+            timeout: Some(Duration::from_secs(1)),
         };
         let task = tokio::spawn(super::probe_port(
             state,
@@ -1139,7 +1126,7 @@ mod tests {
         let (kill_tx, kill_rx) = kill_channel();
         let check = Check::Uds {
             path: path.display().to_string(),
-            timeout: Some(1),
+            timeout: Some(Duration::from_secs(1)),
         };
         let task = tokio::spawn(super::probe_uds(
             state,
