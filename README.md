@@ -120,9 +120,10 @@ dependents until every dep is `alive` AND its check has passed — up is
 not ready (a process still binding, still migrating, still printing its
 banner does not open its dependents' gates). v1's methods are `log`, a
 substring the attempt's output must grow; `timeout`, the survival
-proxy — still running at the deadline is ready; and `http`, the
+proxy — still running at the deadline is ready; `http`, the
 daemon-side probe — the daemon GETs the URL and readiness is the
-expected status answering:
+expected status answering; and `port`, the connect probe — a bare
+TCP connect succeeding means someone is listening:
 
 ```yaml
 processes:
@@ -140,6 +141,12 @@ processes:
     check:
       http:
         url: "http://127.0.0.1:8080/healthz"
+  - name: cache
+    cmd: ./cache
+    check:
+      port:
+        host: 127.0.0.1
+        port: 6379
 ```
 
 A check is attempt-scoped and latched — once it passes it stays passed

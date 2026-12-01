@@ -172,6 +172,28 @@ pub enum Check {
     /// (the survival gate never opens on a corpse). The payload is
     /// the bare second count — `timeout: 3` — on every surface.
     Timeout(u64),
+    /// A TCP connect probe: the daemon attempts the connection and
+    /// the check passes when someone is listening — a bare connect
+    /// proves the port served (the protocol above it says nothing
+    /// about readiness). The daemon executes the probe (it is the
+    /// localhost control plane), re-asking at the shared probe
+    /// interval while the verdict window is open: a refused connect
+    /// (nobody bound yet) keeps the check pending until the daemon
+    /// declares it (`healthcheck-failed`). Each connect is bounded
+    /// by the shared per-probe deadline — a black-hole address is a
+    /// failed probe, not a parked one.
+    Port {
+        /// The host the daemon connects to (e.g. `127.0.0.1` —
+        /// localhost is the intended surface).
+        host: String,
+        /// The TCP port someone must be listening on.
+        port: u16,
+        /// Seconds the attempt may stay pending before the daemon
+        /// declares the check failed and ends the attempt
+        /// (`healthcheck-failed`). Unset: 10.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        timeout: Option<u64>,
+    },
     /// A daemon-side HTTP probe: the daemon GETs the URL and the
     /// check passes when the response carries the expected status.
     /// The daemon executes the probe (it is the localhost control
@@ -223,13 +245,21 @@ impl<'de> Deserialize<'de> for Check {
             timeout: Option<u64>,
         }
 
+        #[derive(Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct PortProbe {
+            host: String,
+            port: u16,
+            timeout: Option<u64>,
+        }
+
         struct CheckVisitor;
 
         impl<'de> serde::de::Visitor<'de> for CheckVisitor {
             type Value = Check;
 
             fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-                f.write_str("a check map with one method key (`log`, `timeout`, or `http`)")
+                f.write_str("a check map with one method key (`log`, `timeout`, `http`, or `port`)")
             }
 
             fn visit_map<A: serde::de::MapAccess<'de>>(
@@ -260,10 +290,21 @@ impl<'de> Deserialize<'de> for Check {
                                 timeout: probe.timeout,
                             }
                         }
+                        // The port probe: the method's payload is its
+                        // own struct — host + port, the window
+                        // optional.
+                        "port" => {
+                            let probe = map.next_value::<PortProbe>()?;
+                            Check::Port {
+                                host: probe.host,
+                                port: probe.port,
+                                timeout: probe.timeout,
+                            }
+                        }
                         other => {
                             return Err(serde::de::Error::unknown_field(
                                 other,
-                                &["log", "timeout", "http"],
+                                &["log", "timeout", "http", "port"],
                             ));
                         }
                     };
@@ -294,6 +335,7 @@ impl Check {
             Self::Http { url, status, .. } => {
                 format!("waiting for {url} to answer {}", status.unwrap_or(200))
             }
+            Self::Port { host, port, .. } => format!("waiting for {host}:{port} to listen"),
         }
     }
 
@@ -311,6 +353,9 @@ impl Check {
                 .unwrap_or(DEFAULT_CHECK_TIMEOUT),
             Self::Timeout(seconds) => Duration::from_secs(*seconds),
             Self::Http { timeout, .. } => timeout
+                .map(Duration::from_secs)
+                .unwrap_or(DEFAULT_CHECK_TIMEOUT),
+            Self::Port { timeout, .. } => timeout
                 .map(Duration::from_secs)
                 .unwrap_or(DEFAULT_CHECK_TIMEOUT),
         }
@@ -585,6 +630,73 @@ mod tests {
         );
         assert!(
             serde_json::from_str::<Check>(r#"{"http": "http://127.0.0.1:1/x"}"#).is_err(),
+            "the payload is the probe's struct, not a bare string"
+        );
+    }
+
+    #[test]
+    fn the_port_probe_parses_the_address_and_defaults_the_window() {
+        // The port probe's shape: the method key carries the probe's
+        // own struct — host + port required, the verdict window
+        // optional. Unset fields are SKIPPED on the wire: the
+        // round-trip carries only what the author spelled.
+        let check: Check = serde_json::from_str(r#"{"port": {"host": "127.0.0.1", "port": 5432}}"#)
+            .expect("the probe parses");
+        assert_eq!(
+            check,
+            Check::Port {
+                host: "127.0.0.1".to_string(),
+                port: 5432,
+                timeout: None,
+            }
+        );
+        let json = serde_json::to_value(&check).expect("the check serializes");
+        assert_eq!(
+            json,
+            serde_json::json!({"port": {"host": "127.0.0.1", "port": 5432}}),
+            "{json}"
+        );
+        // The refusal's phrase names the address — the gate refusal
+        // renders "postgres: waiting for 127.0.0.1:5432 to listen".
+        assert_eq!(check.describe(), "waiting for 127.0.0.1:5432 to listen");
+        assert_eq!(
+            check.timeout(),
+            DEFAULT_CHECK_TIMEOUT,
+            "the window falls to the shared default"
+        );
+        // Explicit spellings parse and render.
+        let explicit: Check =
+            serde_json::from_str(r#"{"port": {"host": "127.0.0.1", "port": 5432, "timeout": 5}}"#)
+                .expect("the explicit probe parses");
+        assert_eq!(explicit.timeout(), Duration::from_secs(5));
+        assert_eq!(
+            serde_json::to_value(&explicit).expect("serializes"),
+            serde_json::json!({
+                "port": {
+                    "host": "127.0.0.1",
+                    "port": 5432,
+                    "timeout": 5,
+                }
+            })
+        );
+        // Junk refuses: a negative port is not a port, an unknown
+        // field inside the probe is a typo, a missing host probes
+        // nothing, and a bare payload is not the method's shape.
+        assert!(
+            serde_json::from_str::<Check>(r#"{"port": {"host": "h", "port": -1}}"#).is_err(),
+            "ports are unsigned"
+        );
+        assert!(
+            serde_json::from_str::<Check>(r#"{"port": {"host": "h", "port": 1, "udp": true}}"#)
+                .is_err(),
+            "v1 connects TCP, not UDP"
+        );
+        assert!(
+            serde_json::from_str::<Check>(r#"{"port": {"port": 1}}"#).is_err(),
+            "the host is required"
+        );
+        assert!(
+            serde_json::from_str::<Check>(r#"{"port": "127.0.0.1:5432"}"#).is_err(),
             "the payload is the probe's struct, not a bare string"
         );
     }

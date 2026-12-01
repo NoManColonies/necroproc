@@ -3805,3 +3805,71 @@ fn an_http_check_gates_on_the_flip_not_the_first_probe() {
     drop(daemon);
     std::fs::remove_dir_all(&dir).expect("clean the temp dir");
 }
+
+/// The port probe, black-box: the daemon TCP-connects to the address
+/// and the check gates on the CONNECT — poltergeist holds its bind
+/// back a second (`--tcp-bind-delay`), so the port refuses through
+/// the whole pre-bind window (a broken probe that connected to
+/// anything would open the gate inside the hold), and the gate
+/// opens only once someone is listening, never a probe sooner.
+#[test]
+fn a_port_check_gates_on_the_bind_not_the_refusal() {
+    let dir = std::env::temp_dir().join(format!("necroproc-e2e-port-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let socket = dir.join("daemon.sock");
+    let port: u16 = 21_000 + (std::process::id() % 10_000) as u16;
+    let poltergeist = env!("CARGO_BIN_EXE_poltergeist");
+    let config = dir.join("necroproc.yaml");
+    std::fs::write(
+        &config,
+        format!(
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: postgres\n    cmd: {poltergeist}\n    args: [--tcp-bind-port, {port}, --tcp-bind-delay, 1]\n    check:\n      port:\n        host: 127.0.0.1\n        port: {port}\n  - name: api\n    presets:\n      - name: production\n        cmd: {poltergeist}\n        args: [--stdout-text, server-up, --stdout-every, 200]\n        depends_on: [postgres]\n",
+            socket.display()
+        ),
+    )
+    .expect("write the temp config");
+
+    let mut command = spawn_daemon(&config, &[]);
+    let daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket));
+
+    // The pin runs on a thread — it blocks until the WHOLE closure is
+    // alive, and the test polls the summary meanwhile.
+    let pin_socket = socket.clone();
+    let pin_thread =
+        std::thread::spawn(move || post_json(&pin_socket, "/pin", r#"{"names":["api"]}"#));
+
+    // The pending phase: postgres executes but the port refuses —
+    // nobody is listening for the probe to connect to.
+    wait_for_process(&socket, "postgres", |p| {
+        p["state"] == "rising" && p["health"] == "pending"
+    });
+
+    // The HOLD: through the pre-bind window the gate keeps api out
+    // of `Alive` — every connect is refused, and a probe that
+    // ignored the refusal would have opened the gate here.
+    let hold = Instant::now();
+    while Instant::now().duration_since(hold) < Duration::from_millis(600) {
+        let snapshot = processes(&socket);
+        let api = summary(&snapshot, "api");
+        assert!(
+            api["state"] != "alive",
+            "the gate held through the refusal window: {api}"
+        );
+        std::thread::sleep(Duration::from_millis(50));
+    }
+
+    // The bind lands (~1s), the next connect succeeds, the latch
+    // flips rising → alive (the connect IS readiness), the gate
+    // opens, api walks.
+    wait_for_process(&socket, "postgres", |p| {
+        p["state"] == "alive" && p["health"] == "healthy"
+    });
+    wait_for_process(&socket, "api", |p| p["state"] == "alive");
+    let (head, body) = pin_thread.join().expect("the pin thread");
+    assert!(head.starts_with("HTTP/1.1 200"), "{head}");
+    assert!(body.contains("\"name\":\"api\""), "{body}");
+
+    drop(daemon);
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}

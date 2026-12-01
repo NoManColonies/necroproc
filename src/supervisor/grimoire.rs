@@ -1269,6 +1269,19 @@ fn raise_attempt(
                             check,
                         ));
                     }
+                    // The port probe: the same daemon-side law — no
+                    // feed, kill channel rides; the first TCP
+                    // connect that lands is the transition.
+                    Check::Port { .. } => {
+                        drop(feed);
+                        tokio::spawn(crate::supervisor::health::probe_port(
+                            meta.state.subscribe(),
+                            meta.state.clone(),
+                            meta.health.clone(),
+                            handle.kill_tx.clone(),
+                            check,
+                        ));
+                    }
                 }
             } else {
                 meta.state.send_replace(State::Alive);

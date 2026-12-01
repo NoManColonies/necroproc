@@ -54,13 +54,17 @@ methods land:
 | `log` | `log: { pattern: "…", timeout: 10 }` | the attempt's output grows a line containing `pattern` |
 | `timeout` | `timeout: 3` | the attempt survives `3` seconds — healthy at the deadline |
 | `http` | `http: { url: "http://127.0.0.1:8080/healthz", status: 200 }` | the daemon's GET of `url` answers `status` |
+| `port` | `port: { host: 127.0.0.1, port: 5432 }` | a TCP connect to `host:port` succeeds — someone is listening |
 
-The `http` probe is the DAEMON's — the daemon GETs the URL (the
+The probes are the DAEMON's — the daemon asks the endpoint (the
 localhost control plane; plain HTTP in v1) and re-asks at the shared
 probe interval while the window is open, so the pass lands on the
-first conforming answer, not the first ask. `status` defaults to 200;
-the wrong status — or a refusal, or a hung endpoint (each request is
-bounded) — keeps the check pending until the verdict window decides.
+first conforming answer, not the first ask. `http` reads the STATUS
+(default 200 — the wrong status, a refusal, or a hung endpoint keeps
+the check pending); `port` needs only the CONNECT (a bare connect
+proves someone is listening — the protocol above the port says
+nothing the daemon could judge); every connect/request is bounded,
+so a black-hole address is a failed probe, not a parked one.
 
 A check is attempt-scoped and latched (a restart re-evaluates) — and
 the pass IS the `rising → alive` transition: a checked attempt executes

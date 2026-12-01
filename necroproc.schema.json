@@ -88,6 +88,46 @@
           ]
         },
         {
+          "description": "A TCP connect probe: the daemon attempts the connection and\nthe check passes when someone is listening — a bare connect\nproves the port served (the protocol above it says nothing\nabout readiness). The daemon executes the probe (it is the\nlocalhost control plane), re-asking at the shared probe\ninterval while the verdict window is open: a refused connect\n(nobody bound yet) keeps the check pending until the daemon\ndeclares it (`healthcheck-failed`). Each connect is bounded\nby the shared per-probe deadline — a black-hole address is a\nfailed probe, not a parked one.",
+          "type": "object",
+          "properties": {
+            "port": {
+              "type": "object",
+              "properties": {
+                "host": {
+                  "description": "The host the daemon connects to (e.g. `127.0.0.1` —\nlocalhost is the intended surface).",
+                  "type": "string"
+                },
+                "port": {
+                  "description": "The TCP port someone must be listening on.",
+                  "type": "integer",
+                  "format": "uint16",
+                  "maximum": 65535,
+                  "minimum": 0
+                },
+                "timeout": {
+                  "description": "Seconds the attempt may stay pending before the daemon\ndeclares the check failed and ends the attempt\n(`healthcheck-failed`). Unset: 10.",
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "format": "uint64",
+                  "minimum": 0
+                }
+              },
+              "additionalProperties": false,
+              "required": [
+                "host",
+                "port"
+              ]
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "port"
+          ]
+        },
+        {
           "description": "A daemon-side HTTP probe: the daemon GETs the URL and the\ncheck passes when the response carries the expected status.\nThe daemon executes the probe (it is the localhost control\nplane — the child's exposed surface is local by\nconstruction), polling at the shared probe interval while\nthe verdict window is open: an endpoint that answers the\nwrong status (or nothing) keeps the check pending until the\ndaemon declares it (`healthcheck-failed`). Localhost is the\nintended surface; v1 probes plain HTTP only.",
           "type": "object",
           "properties": {

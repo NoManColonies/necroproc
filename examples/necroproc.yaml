@@ -45,13 +45,21 @@ processes:
     cwd: ..
     args:
       - --print-env
-      - --read-stdin
       - --stdout-text
       - "PING ok"
       - --stdout-every
       - "3000"
+      - --tcp-bind-port
+      - "6381"
+      - --tcp-bind-delay
+      - "2"
     env_file: ./common.env            # process-level file
     env: { REDIS_ARGS: "--save 60 1000" }   # process-level hardcoded
+    check:
+      port:
+        host: "127.0.0.1"
+        port: 6381
+        timeout: 5
 
   # The star of the show — one process, two lives (the README's use case),
   # BOTH bound to :8080 so a consumer never cares which is up. `development`
