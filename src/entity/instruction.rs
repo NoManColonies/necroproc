@@ -312,10 +312,13 @@ pub enum Check {
     Uds {
         /// The socket path the daemon connects to.
         path: String,
-        /// The verdict window — bare seconds (`10`) or humanized
-        /// (`"10s"`, `"500ms"`) — the attempt may stay pending before
-        /// the daemon declares the check failed and ends the attempt
-        /// (`healthcheck-failed`). Unset: 10s.
+        /// Dual role. During the LATCH: the verdict window — bare
+        /// seconds (`10`) or humanized (`"10s"`, `"500ms"`) — the
+        /// attempt may stay pending before the daemon declares the
+        /// check failed and ends the attempt (`healthcheck-failed`).
+        /// In CONTINUOUS mode (`frequency` present): the per-connect
+        /// deadline — how long ONE connect may take before it counts
+        /// as a failed probe (which degrades). Unset: 10s.
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
@@ -323,6 +326,18 @@ pub enum Check {
         )]
         #[schemars(schema_with = "crate::entity::duration::schema_opt")]
         timeout: Option<Duration>,
+        /// The continuous cadence — bare seconds (`1`) or humanized
+        /// (`"250ms"`, `"1s"`) — the probe re-connects at, for the
+        /// attempt's whole life. PRESENCE is the continuous switch;
+        /// unset = latch-once. Zero is refused at load. Unset
+        /// default: none (not continuous).
+        #[serde(
+            default,
+            skip_serializing_if = "Option::is_none",
+            serialize_with = "crate::entity::duration::serialize_opt"
+        )]
+        #[schemars(schema_with = "crate::entity::duration::schema_opt")]
+        frequency: Option<Duration>,
     },
 }
 
@@ -368,6 +383,7 @@ impl<'de> Deserialize<'de> for Check {
         struct UdsProbe {
             path: String,
             timeout: Option<RawDuration>,
+            frequency: Option<RawDuration>,
         }
 
         struct CheckVisitor;
@@ -445,12 +461,21 @@ impl<'de> Deserialize<'de> for Check {
                         }
                         // The uds probe: the method's payload is its
                         // own struct — the path required, the window
-                        // optional.
+                        // and the continuous cadence optional. The
+                        // same zero-cadence refusal as http and
+                        // port: config that means nothing fails
+                        // fast at load.
                         "uds" => {
                             let probe = map.next_value::<UdsProbe>()?;
+                            if probe.frequency.as_ref().is_some_and(|raw| raw.0.is_zero()) {
+                                return Err(serde::de::Error::custom(
+                                    "a check's `frequency` must be greater than zero",
+                                ));
+                            }
                             Check::Uds {
                                 path: probe.path,
                                 timeout: probe.timeout.map(|raw| raw.0),
+                                frequency: probe.frequency.map(|raw| raw.0),
                             }
                         }
                         other => {
@@ -914,6 +939,28 @@ mod tests {
             port_zero.contains("greater than zero"),
             "the refusal names the law: {port_zero}"
         );
+        // AND THE UDS COMPLETES THE MENU: the same vocabulary, the
+        // same zero refusal — all three probe methods speak the
+        // continuous law identically.
+        let uds_bare: Check =
+            serde_json::from_str(r#"{"uds": {"path": "/tmp/pg.sock", "frequency": 1}}"#)
+                .expect("the uds cadence parses");
+        assert_eq!(
+            uds_bare,
+            Check::Uds {
+                path: "/tmp/pg.sock".to_string(),
+                timeout: None,
+                frequency: Some(Duration::from_secs(1)),
+            }
+        );
+        let uds_zero =
+            serde_json::from_str::<Check>(r#"{"uds": {"path": "/tmp/pg.sock", "frequency": 0}}"#)
+                .expect_err("uds zero refuses")
+                .to_string();
+        assert!(
+            uds_zero.contains("greater than zero"),
+            "the refusal names the law: {uds_zero}"
+        );
         // THE EDGE-TRIGGERED REFUSAL: `log` is a line said once — a
         // frequency on it means nothing, and the payload struct's
         // deny_unknown_fields refuses structurally (no validation
@@ -1009,6 +1056,7 @@ mod tests {
             Check::Uds {
                 path: "/tmp/pg.sock".to_string(),
                 timeout: None,
+                frequency: None,
             }
         );
         let json = serde_json::to_value(&check).expect("the check serializes");

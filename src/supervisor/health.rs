@@ -599,23 +599,71 @@ pub async fn probe_port<S>(
 /// kill channel rides — a never-binding path burns the window and
 /// draws the daemon's verdict. The deadline is absolute, armed once
 /// at the attempt's birth — the beat_deadline discipline.
-pub async fn probe_uds(
+///
+/// CONTINUOUS MODE: a `frequency` on the check extends the latch
+/// into [`run_watch_loop`] — the first success opens the gates AND
+/// starts the watch (the latch is the ENTRY), and the connect
+/// re-asks at the cadence for the attempt's whole life, moving the
+/// attempt through `alive`/`degraded` by the twin-stroke law (an
+/// unlink mid-life degrades, a re-bind recovers — and the
+/// exists-but-deaf trap degrades too: the continuous rule is
+/// STRICTER than the latch rule, a deaf path is no longer granted
+/// the pending grace). A `Latched` latch is the ONLY handoff — a
+/// burned window or a retired watch never starts a lifetime watch
+/// over a dying attempt. Absent `frequency` the evaluator returns
+/// after the latch — Phase 6's latch-once behavior, byte-for-byte.
+///
+/// The `speak` closure rides into the watch: the metadata's
+/// [`ProcessMetadata::write_banner`], so each landed transition is
+/// a separator line on the screen and the fan-out (`degraded` /
+/// `recovered`) — the operator reading a dump sees the boundary
+/// where it happened.
+pub async fn probe_uds<S>(
     state: watch::Receiver<State>,
     state_tx: watch::Sender<State>,
     health: watch::Sender<Health>,
     kill_tx: mpsc::Sender<WatchEvent>,
     check: Check,
-) {
-    let (window, path) = match check {
-        Check::Uds { path, timeout } => (timeout.unwrap_or(DEFAULT_CHECK_TIMEOUT), path),
+    speak: S,
+) where
+    S: FnMut(&str),
+{
+    let (window, path, frequency) = match check {
+        Check::Uds {
+            path,
+            timeout,
+            frequency,
+        } => (timeout.unwrap_or(DEFAULT_CHECK_TIMEOUT), path, frequency),
         // The raise path dispatches on the variant: the feed, clock,
         // and endpoint watches never reach the connect probe.
         Check::Log { .. } | Check::Timeout(_) | Check::Http { .. } | Check::Port { .. } => return,
     };
-    run_probe_loop(state, state_tx, health, kill_tx, window, || {
-        connect_uds_once(&path)
-    })
+    // THE LATCH: the shared skeleton, the per-connect bound the
+    // shared 2s knob (a black-hole path is a failed probe, not a
+    // parked one — the WINDOW decides pending-vs-verdict, the knob
+    // decides hung-vs-answered).
+    let outcome = run_probe_loop(
+        state.clone(),
+        state_tx.clone(),
+        health.clone(),
+        kill_tx,
+        window,
+        || connect_uds_once(&path, PROBE_REQUEST_TIMEOUT),
+    )
     .await;
+    // THE WATCH: only a latched latch extends into the continuous
+    // poller, and only when the check declared a cadence. The
+    // per-connect bound rides the DUAL ROLE — the check's own
+    // `timeout` value now bounds each watch-connect (a connect that
+    // exceeds it is a failed probe, and a failed probe degrades).
+    if matches!(outcome, LatchOutcome::Latched)
+        && let Some(frequency) = frequency
+    {
+        run_watch_loop(state, state_tx, health, frequency, speak, || {
+            connect_uds_once(&path, window)
+        })
+        .await;
+    }
 }
 
 /// One probe: a TCP connect, bounded by the given per-connect
@@ -633,16 +681,18 @@ async fn connect_once(address: &str, bound: Duration) -> bool {
     }
 }
 
-/// One probe: a Unix-stream connect, bounded by the per-probe
-/// deadline. A missing path, a path nobody has bound yet, and the
-/// exists-but-deaf trap (a plain file or orphaned socket wearing the
-/// name — the connect fails) are failed probes, as is a black-hole
-/// path (the deadline bites): the check stays pending and the
-/// verdict window decides. The stream itself drops — the connect IS
-/// the evidence; the protocol above the socket says nothing the
-/// daemon could judge.
-async fn connect_uds_once(path: &str) -> bool {
-    match tokio::time::timeout(PROBE_REQUEST_TIMEOUT, tokio::net::UnixStream::connect(path)).await {
+/// One probe: a Unix-stream connect, bounded by the given
+/// per-connect deadline. A missing path, a path nobody has bound
+/// yet, and the exists-but-deaf trap (a plain file or orphaned
+/// socket wearing the name — the connect fails) are failed probes,
+/// as is a black-hole path (the deadline bites): the check stays
+/// pending and the verdict window decides. The stream itself drops
+/// — the connect IS the evidence; the protocol above the socket
+/// says nothing the daemon could judge. The BOUND is the caller's:
+/// the latch probes ride the shared 2s knob, the continuous
+/// watch-probes ride the check's own `timeout` (the dual role).
+async fn connect_uds_once(path: &str, bound: Duration) -> bool {
+    match tokio::time::timeout(bound, tokio::net::UnixStream::connect(path)).await {
         Ok(Ok(_stream)) => true,
         Ok(Err(_)) | Err(_) => false,
     }
@@ -1123,6 +1173,45 @@ mod tests {
         port
     }
 
+    /// A flip SOCKET stage — the uds watch's stage: `serving == true`
+    /// holds a bound listener (connects succeed), `serving == false`
+    /// drops it — and a dropped UnixListener LEAVES ITS FILE: the
+    /// exists-but-deaf trap, the connect's ENOTSOCK/ECONNREFUSED.
+    /// The re-bind clears the stale file first (the poltergeist law —
+    /// a deaf file blocks the bind) then binds anew. The listen
+    /// backlog absorbs the probes; nobody must accept.
+    async fn flip_socket_server(
+        serving: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    ) -> std::path::PathBuf {
+        let path = std::env::temp_dir().join(format!(
+            "necroproc-uds-flipwatch-{}.sock",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_file(&path);
+        let listener = tokio::net::UnixListener::bind(&path).expect("the stage binds");
+        let bound = path.clone();
+        tokio::spawn(async move {
+            let path = bound;
+            let mut held = Some(listener);
+            loop {
+                match (
+                    serving.load(std::sync::atomic::Ordering::Relaxed),
+                    held.take(),
+                ) {
+                    (true, None) => {
+                        let _ = std::fs::remove_file(&path);
+                        held = tokio::net::UnixListener::bind(&path).ok();
+                    }
+                    (false, Some(l)) => drop(l),
+                    (true, Some(l)) => held = Some(l),
+                    (false, None) => {}
+                }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        });
+        path
+    }
+
     async fn flip_status_server(healthy: std::sync::Arc<std::sync::atomic::AtomicBool>) -> u16 {
         use tokio::io::AsyncReadExt;
         use tokio::io::AsyncWriteExt;
@@ -1368,6 +1457,123 @@ mod tests {
             &["degraded".to_string(), "recovered".to_string()],
             "each landed flip spoke its word, once, in order"
         );
+    }
+
+    /// THE UDS WATCH, both failure flavors: the exists-but-deaf trap
+    /// (the listener drops, the FILE STAYS — the connect refuses) and
+    /// the plain unlink (the path vanishes — ENOENT) BOTH degrade,
+    /// each re-bind recovers, the child is never touched, and each
+    /// landed flip speaks its word. The continuous rule is STRICTER
+    /// than the latch rule: a deaf path, granted the pending grace
+    /// during the latch, is a failed probe in the watch.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn the_uds_watch_degrades_and_self_recovers_when_the_path_moves() {
+        use std::sync::atomic::AtomicBool;
+        use std::sync::atomic::Ordering;
+        let meta = metadata();
+        meta.state.send_replace(crate::entity::State::Rising);
+        meta.health.send_replace(Health::Pending);
+        let serving = std::sync::Arc::new(AtomicBool::new(true));
+        let path = flip_socket_server(serving.clone()).await;
+        let state = meta.state.subscribe();
+        let health = meta.health.clone();
+        let (kill_tx, kill_rx) = kill_channel();
+        let check = Check::Uds {
+            path: path.display().to_string(),
+            timeout: Some(Duration::from_secs(2)),
+            frequency: Some(Duration::from_millis(50)),
+        };
+        // The spoken transitions: each LANDED flip speaks — the
+        // separator grammar's mid-attempt voices.
+        let spoken = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let spoken_tx = spoken.clone();
+        tokio::spawn(super::probe_uds(
+            state,
+            meta.state.clone(),
+            health.clone(),
+            kill_tx,
+            check,
+            move |body| {
+                spoken_tx
+                    .lock()
+                    .expect("the spoken lock")
+                    .push(body.to_string())
+            },
+        ));
+
+        // The latch: alive + healthy, the gates' opening stroke.
+        wait_for(|| *meta.state.borrow() == crate::entity::State::Alive).await;
+        assert_eq!(*meta.health.borrow(), Health::Healthy);
+        let attempts_at_latch = meta.attempts.load(Ordering::Relaxed);
+
+        // ACT 1 — THE EXISTS-BUT-DEAF TRAP: the listener drops, the
+        // file stays, the connect refuses → degraded, the fact rides
+        // WITH it — one writer, two facts.
+        serving.store(false, Ordering::Relaxed);
+        wait_for(|| *meta.state.borrow() == crate::entity::State::Degraded).await;
+        assert_eq!(
+            *meta.health.borrow(),
+            Health::Failed,
+            "the deaf trap degrades: degraded carries failed with it"
+        );
+
+        // The re-bind clears the stale file and serves again → the
+        // next passing connect returns BOTH facts — self-recovery.
+        serving.store(true, Ordering::Relaxed);
+        wait_for(|| *meta.state.borrow() == crate::entity::State::Alive).await;
+        assert_eq!(
+            *meta.health.borrow(),
+            Health::Healthy,
+            "the twin stroke back: alive carries healthy with it"
+        );
+
+        // ACT 2 — THE PLAIN UNLINK: the path vanishes while the
+        // listener is still held — the connect's ENOENT degrades.
+        std::fs::remove_file(&path).expect("the unlink lands");
+        wait_for(|| *meta.state.borrow() == crate::entity::State::Degraded).await;
+        assert_eq!(
+            *meta.health.borrow(),
+            Health::Failed,
+            "the unlink degrades too"
+        );
+
+        // The re-bind (the stale-file clear is a no-op here) →
+        // recovered. The 30ms gap lets the stage process the drop
+        // tick before the re-bind tick (a 10ms poll runs the stage).
+        serving.store(false, Ordering::Relaxed);
+        tokio::time::sleep(Duration::from_millis(30)).await;
+        serving.store(true, Ordering::Relaxed);
+        wait_for(|| *meta.state.borrow() == crate::entity::State::Alive).await;
+        assert_eq!(
+            *meta.health.borrow(),
+            Health::Healthy,
+            "the recovery after the unlink"
+        );
+
+        // No verdict, no new attempt: Degraded is not death.
+        assert!(
+            kill_rx.recv_timeout(Duration::from_millis(100)).is_err(),
+            "a failing connect never names the verdict"
+        );
+        assert_eq!(
+            meta.attempts.load(Ordering::Relaxed),
+            attempts_at_latch,
+            "a degradation is the same attempt"
+        );
+        // THE SPOKEN WORDS: exactly the four transitions, in order —
+        // the latch itself speaks nothing.
+        wait_for(|| spoken.lock().expect("the spoken lock").len() == 4).await;
+        assert_eq!(
+            &*spoken.lock().expect("the spoken lock"),
+            &[
+                "degraded".to_string(),
+                "recovered".to_string(),
+                "degraded".to_string(),
+                "recovered".to_string(),
+            ],
+            "each landed flip spoke its word, once, in order"
+        );
+        let _ = std::fs::remove_file(&path);
     }
 
     /// THE RETIRE LAW: the watch lives only while the state is one
@@ -1699,6 +1905,7 @@ mod tests {
         let check = Check::Uds {
             path: path_string.clone(),
             timeout: None,
+            frequency: None,
         };
         let task = tokio::spawn(super::probe_uds(
             state,
@@ -1706,6 +1913,7 @@ mod tests {
             health.clone(),
             kill_tx,
             check,
+            |_| {},
         ));
 
         wait_for(|| *meta.state.borrow() == crate::entity::State::Alive).await;
@@ -1744,6 +1952,7 @@ mod tests {
         let check = Check::Uds {
             path: path.display().to_string(),
             timeout: Some(Duration::from_secs(1)),
+            frequency: None,
         };
         let task = tokio::spawn(super::probe_uds(
             state,
@@ -1751,6 +1960,7 @@ mod tests {
             health.clone(),
             kill_tx,
             check,
+            |_| {},
         ));
 
         wait_for(|| task.is_finished()).await;

@@ -236,12 +236,28 @@
             "uds": {
               "type": "object",
               "properties": {
+                "frequency": {
+                  "description": "The continuous cadence — bare seconds (`1`) or humanized\n(`\"250ms\"`, `\"1s\"`) — the probe re-connects at, for the\nattempt's whole life. PRESENCE is the continuous switch;\nunset = latch-once. Zero is refused at load. Unset\ndefault: none (not continuous).",
+                  "anyOf": [
+                    {
+                      "type": "null"
+                    },
+                    {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    {
+                      "type": "string",
+                      "pattern": "^[0-9]+(ms|s|m|h)$"
+                    }
+                  ]
+                },
                 "path": {
                   "description": "The socket path the daemon connects to.",
                   "type": "string"
                 },
                 "timeout": {
-                  "description": "The verdict window — bare seconds (`10`) or humanized\n(`\"10s\"`, `\"500ms\"`) — the attempt may stay pending before\nthe daemon declares the check failed and ends the attempt\n(`healthcheck-failed`). Unset: 10s.",
+                  "description": "Dual role. During the LATCH: the verdict window — bare\nseconds (`10`) or humanized (`\"10s\"`, `\"500ms\"`) — the\nattempt may stay pending before the daemon declares the\ncheck failed and ends the attempt (`healthcheck-failed`).\nIn CONTINUOUS mode (`frequency` present): the per-connect\ndeadline — how long ONE connect may take before it counts\nas a failed probe (which degrades). Unset: 10s.",
                   "anyOf": [
                     {
                       "type": "null"

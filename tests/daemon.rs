@@ -4512,6 +4512,188 @@ fn a_restart_bounces_a_degraded_port_child_in_place() {
     std::fs::remove_dir_all(&dir).expect("clean the temp dir");
 }
 
+/// The continuous UDS check's second act, flavor one — THE
+/// EXISTS-BUT-DEAF TRAP DEGRADES. The blackout window drops the
+/// listener mid-life and (the Unix law) the socket FILE STAYS: the
+/// path exists, nothing is listening, and every connect refuses.
+/// The LATCH would keep the check pending here (the child may
+/// merely be slow to bind) — but the WATCH is stricter: a failed
+/// probe DEGRADES. Asserted exactly: at the degraded sighting the
+/// path STILL EXISTS (flavor pinned — this is deafness, not an
+/// unlink). The re-bind clears the stale file and the next passing
+/// connect self-recovers; the pid never moves; the dump speaks both
+/// separator lines in order.
+#[test]
+fn a_degraded_uds_child_keeps_its_pid_and_self_recovers() {
+    let dir =
+        std::env::temp_dir().join(format!("necroproc-e2e-uds-degrade-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let socket = dir.join("daemon.sock");
+    let sock_path = dir.join("postgres.sock");
+    let poltergeist = env!("CARGO_BIN_EXE_poltergeist");
+    let config = dir.join("necroproc.yaml");
+    std::fs::write(
+        &config,
+        format!(
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: postgres\n    cmd: {poltergeist}\n    args: [--uds-bind-socket, {}, --uds-bind-blackout-every, 1500, --uds-bind-blackout-for, 600]\n    check:\n      uds:\n        path: {}\n        frequency: \"300ms\"\n",
+            socket.display(),
+            sock_path.display(),
+            sock_path.display()
+        ),
+    )
+    .expect("write the temp config");
+
+    let mut command = spawn_daemon(&config, &[]);
+    let daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket));
+
+    let _ = post_json(&socket, "/pin", r#"{"names":["postgres"]}"#);
+    // The latch: the bind is immediate (the birth grace serves the
+    // first cycle), the first connect lands, the gate opens.
+    wait_for_process(&socket, "postgres", |p| {
+        p["state"] == "alive" && p["health"] == "healthy"
+    });
+    let pid = summary(&processes(&socket), "postgres")["pid"].clone();
+
+    // THE LISTENER DROPS: inside the first window (t=1500ms) the
+    // connects refuse — the file STAYS (the deaf trap), and the
+    // watch's stricter law degrades the attempt where the latch
+    // would have stayed pending. The child stays put.
+    wait_for_process(&socket, "postgres", |p| p["state"] == "degraded");
+    assert!(
+        sock_path.exists(),
+        "THE FLAVOR PIN: the path still exists — this is the \
+         exists-but-deaf trap, not an unlink"
+    );
+    let snapshot = processes(&socket);
+    let degraded = summary(&snapshot, "postgres");
+    assert_eq!(
+        degraded["health"], "failed",
+        "the twin stroke: degraded carries failed with it"
+    );
+    assert_eq!(
+        degraded["pid"], pid,
+        "the listener's flap never moved the child"
+    );
+
+    // THE RE-BIND: at the window's end the stale file is cleared,
+    // the listener returns, the next passing connect carries BOTH
+    // facts home — self-recovery, no operator action.
+    wait_for_process(&socket, "postgres", |p| {
+        p["state"] == "alive" && p["health"] == "healthy"
+    });
+    assert_eq!(
+        summary(&processes(&socket), "postgres")["pid"],
+        pid,
+        "the recovery keeps the child too"
+    );
+
+    // THE SPOKEN BOUNDARIES: each landed transition rides the
+    // separator grammar into the dump, in order.
+    let dump = wait_for_dump(&socket, "postgres", "recovered");
+    let degraded_at = dump
+        .find("· degraded ───")
+        .expect("the degrade rides the separator grammar");
+    let recovered_at = dump
+        .rfind("· recovered ───")
+        .expect("the recovery rides the separator grammar");
+    assert!(
+        degraded_at < recovered_at,
+        "the degrade line lands before the recovery line: {dump:?}"
+    );
+
+    drop(daemon);
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}
+
+/// The continuous UDS check's second act, flavor two — THE PLAIN
+/// UNLINK DEGRADES. The socket file is removed mid-life while the
+/// child's listener is still held (between windows: the first
+/// window opens at t=2000, the unlink lands long before): every
+/// connect gets ENOENT, the watch degrades the live child. Asserted
+/// exactly: at the degraded sighting the path is GONE (flavor
+/// pinned — this is an unlink, not the deaf trap). The child's own
+/// re-bind at the next window's end recovers it. One law, two
+/// flavors: the continuous rule is stricter than the latch rule.
+#[test]
+fn an_unlinked_socket_degrades_and_the_rebind_recovers() {
+    let dir = std::env::temp_dir().join(format!("necroproc-e2e-uds-unlink-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let socket = dir.join("daemon.sock");
+    let sock_path = dir.join("postgres.sock");
+    let poltergeist = env!("CARGO_BIN_EXE_poltergeist");
+    let config = dir.join("necroproc.yaml");
+    std::fs::write(
+        &config,
+        format!(
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: postgres\n    cmd: {poltergeist}\n    args: [--uds-bind-socket, {}, --uds-bind-blackout-every, 2000, --uds-bind-blackout-for, 500]\n    check:\n      uds:\n        path: {}\n        frequency: \"300ms\"\n",
+            socket.display(),
+            sock_path.display(),
+            sock_path.display()
+        ),
+    )
+    .expect("write the temp config");
+
+    let mut command = spawn_daemon(&config, &[]);
+    let daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket));
+
+    let _ = post_json(&socket, "/pin", r#"{"names":["postgres"]}"#);
+    // The latch at the bind (t≈250ms — well before the first window
+    // at t=2000: the birth grace serves).
+    wait_for_process(&socket, "postgres", |p| {
+        p["state"] == "alive" && p["health"] == "healthy"
+    });
+    let pid = summary(&processes(&socket), "postgres")["pid"].clone();
+
+    // THE UNLINK: the file vanishes while the listener is held and
+    // NO window is open — only the missing path can explain the
+    // next refusal.
+    std::fs::remove_file(&sock_path).expect("the unlink lands");
+    wait_for_process(&socket, "postgres", |p| p["state"] == "degraded");
+    assert!(
+        !sock_path.exists(),
+        "THE FLAVOR PIN: the path is gone — this is the unlink, \
+         not the deaf trap"
+    );
+    let snapshot = processes(&socket);
+    let degraded = summary(&snapshot, "postgres");
+    assert_eq!(
+        degraded["health"], "failed",
+        "the twin stroke: degraded carries failed with it"
+    );
+    assert_eq!(degraded["pid"], pid, "the unlink never moved the child");
+
+    // THE RE-BIND: at the window's end (t=2000) the listener drops
+    // (already deaf) and rebinds at t=2500 — the file returns, the
+    // next connect carries BOTH facts home.
+    wait_for_process(&socket, "postgres", |p| {
+        p["state"] == "alive" && p["health"] == "healthy"
+    });
+    assert_eq!(
+        summary(&processes(&socket), "postgres")["pid"],
+        pid,
+        "the recovery keeps the child too"
+    );
+
+    // THE SPOKEN BOUNDARIES, both flavors: the unlink's degrade and
+    // the re-bind's recovery each ride the separator grammar.
+    let dump = wait_for_dump(&socket, "postgres", "recovered");
+    let degraded_at = dump
+        .find("· degraded ───")
+        .expect("the degrade rides the separator grammar");
+    let recovered_at = dump
+        .rfind("· recovered ───")
+        .expect("the recovery rides the separator grammar");
+    assert!(
+        degraded_at < recovered_at,
+        "the degrade line lands before the recovery line: {dump:?}"
+    );
+
+    drop(daemon);
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}
+
 #[test]
 fn a_uds_check_gates_on_the_bind_not_the_deaf_path() {
     let dir = std::env::temp_dir().join(format!("necroproc-e2e-uds-{}", std::process::id()));

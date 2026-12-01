@@ -54,7 +54,7 @@ processes:
       - --tcp-bind-delay
       - "1000"
       - --tcp-bind-blackout-every
-      - "5000"
+      - "10000"
       - --tcp-bind-blackout-for
       - "2000"
     env_file: ./common.env            # process-level file
@@ -101,7 +101,7 @@ processes:
           - "--http-healthcheck-latency"
           - "1000"
           - "--http-healthcheck-blackout-every"
-          - "5000"
+          - "10000"
           - "--http-healthcheck-blackout-for"
           - "2000"
         env_file: ./apps/api/dev.env    # preset-level file
@@ -112,7 +112,7 @@ processes:
           http:
             url: 'http://localhost:8079/healthz'
             timeout: "1500ms"
-            frequency: "2s"
+            frequency: "1s"
       - name: staging
         cmd: ./target/debug/poltergeist
         cwd: ..
@@ -139,12 +139,17 @@ processes:
       - --uds-bind-socket
       - ./temp-uds.socket
       - --uds-bind-delay
-      - "1500"
+      - "1000"
+      - --uds-bind-blackout-every
+      - "10000"
+      - --uds-bind-blackout-for
+      - "2000"
     depends_on: [api]
     check:
       uds:
         path: './temp-uds.socket'
-        timeout: "5s"
+        timeout: "1500ms"
+        frequency: "1s"
 
   # Dies on its own after 10s with code 1 → `Crashed(Exited(Some(1)))`; the
   # first Crashed corpse to practice `restart` on.

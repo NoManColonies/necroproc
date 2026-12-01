@@ -101,8 +101,9 @@ later), `Dying` as the transient kill-in-flight. Crash reasons: `exited
 not found, PTY open failure), `restart-failed`, `dependency-died` (direct
 dependencies only — transitive dependents stay `Alive`).
 
-The DEGRADED loop hangs off `Alive`: a continuous check (`frequency` on a
-probe method) whose probe fails moves `Alive → Degraded` — running but
+The DEGRADED loop hangs off `Alive`: a continuous check (`frequency` on
+one of the three probe methods — `http`, `port`, `uds`) whose probe
+fails moves `Alive → Degraded` — running but
 unwell, yellow in the palette, the health fact `failed` in the same
 stroke — and the next passing probe moves `Degraded → Alive`
 (self-recovery). Degraded is NOT death: same pid, no banner, no herald,
@@ -110,7 +111,9 @@ every action whitelisted exactly as `Alive`'s, and the death paths
 (`Dying`/`Crashed`) land from it exactly as from `Alive` — the poller
 retires at the `Dying` move, so a recovery never resurrects a dying
 attempt. No hysteresis: one failed probe degrades, one passing probe
-recovers.
+recovers. Each landed transition speaks its separator line —
+`degraded` where it soured, `recovered` where it came back — the
+grammar's one mid-attempt voice.
 
 ## Pins, dependencies, and the forest
 

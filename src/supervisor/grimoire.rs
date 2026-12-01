@@ -1312,15 +1312,21 @@ fn raise_attempt(
                     // feed, kill channel rides; the first Unix-stream
                     // connect that lands is the transition (the path
                     // must ACCEPT it — existence alone never opens
-                    // the gate).
+                    // the gate). With a `frequency`, the connect
+                    // never stops: the metadata's banner writer rides
+                    // along, so each landed degrade/recovery speaks
+                    // its separator line on the screen and the
+                    // fan-out.
                     Check::Uds { .. } => {
                         drop(feed);
+                        let banner = meta.clone();
                         tokio::spawn(crate::supervisor::health::probe_uds(
                             meta.state.subscribe(),
                             meta.state.clone(),
                             meta.health.clone(),
                             handle.kill_tx.clone(),
                             check,
+                            move |body| banner.write_banner(body),
                         ));
                     }
                 }

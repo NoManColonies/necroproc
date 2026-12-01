@@ -56,7 +56,7 @@ methods land:
 | `timeout` | `timeout: "3s"` | the attempt survives `3` seconds — healthy at the deadline |
 | `http` | `http: { url: "http://127.0.0.1:8080/healthz", status: 200, frequency: "300ms" }` | the daemon's GET of `url` answers `status` |
 | `port` | `port: { host: 127.0.0.1, port: 5432, frequency: "300ms" }` | a TCP connect to `host:port` succeeds — someone is listening |
-| `uds` | `uds: { path: /tmp/pg.sock }` | a Unix-stream connect to `path` succeeds — the socket is served |
+| `uds` | `uds: { path: /tmp/pg.sock, frequency: "300ms" }` | a Unix-stream connect to `path` succeeds — the socket is served |
 
 The probes are the DAEMON's — the daemon asks the endpoint (the
 localhost control plane; plain HTTP in v1) and re-asks at the shared
@@ -91,19 +91,25 @@ never opens on a corpse. The corpse is revivable like any other. Absent
 
 ### Continuous checks — `degraded`
 
-Only the probe methods go CONTINUOUS, and only when the check declares
-a `frequency` (same duration vocabulary; zero is refused — a zero
+Only the probe methods — `http`, `port`, `uds`, the complete menu —
+go CONTINUOUS, and only when the check declares a `frequency` (same
+duration vocabulary; zero is refused — a zero
 cadence is a hot loop, not a schedule; `log` and `timeout` are
 edge-triggered forever and refuse `frequency` structurally). The
 latch is the ENTRY: the first success opens the gates AND starts the
 watch — the probe keeps re-asking at that cadence for the attempt's
-whole life. A failed probe (wrong status, refusal, or an ask that
+whole life. A failed probe (wrong status, refusal, a deaf or vanished
+path, or an ask that
 exceeds the `timeout` — the dual role: the window governs the latch,
 the same value bounds each watch-probe) DEGRADES the attempt: the
 state rides `alive → degraded` and the health fact rides to `failed`
 in the same stroke. The next passing probe SELF-RECOVERS it
 (`degraded → alive`, `healthy`). No hysteresis: one failed probe
-degrades, one passing probe recovers.
+degrades, one passing probe recovers. The continuous rule is
+STRICTER than the latch rule: during the latch a deaf path keeps the
+check pending (the child may merely be slow to bind), but in the
+watch the same deafness is a failed probe — `uds`'s exists-but-deaf
+trap degrades, and so does a plain unlink.
 
 What `degraded` is NOT: not a death. The child keeps running (same
 pid, `attempts` unchanged), no banner speaks, no herald fires.
