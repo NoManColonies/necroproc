@@ -37,6 +37,19 @@
   },
   "additionalProperties": false,
   "$defs": {
+    "ApplyConfigResponse": {
+      "title": "ApplyConfigResponse",
+      "description": "`POST /config/apply` success — the pending change was ACCEPTED:\nthe pointer moved, the catalog views synced (shape-stable — the\nworld's processes, screens, pins, streams untouched; nothing\nruns). `digest` echoes what was applied. The take-effect path is\nmanual: restart/revive/summon re-derive from the new catalog.",
+      "type": "object",
+      "properties": {
+        "digest": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "digest"
+      ]
+    },
     "Check": {
       "description": "A preset's readiness check — the gate predicate beyond `Alive`:\nwhat makes an UP process READY (the banner printed, the port\nbound, the migration done). One method per variant; the daemon\nexecutes the probe (it is the localhost control plane). The union\nis the config author's surface AND the daemon's instruction — one\ndefinition, rendered into the YAML schema from here.\n\nEvaluation semantics: attempt-scoped. Evaluation begins when the\nattempt starts executing (`Rising`); the pass IS the `rising →\nalive` transition (the check GATES it — alive means READY, not\nmerely executing); a new attempt re-evaluates from scratch.\nLATCHED by default — once passed, the verdict stands for that\nattempt's life. The PROBE methods (`http`, `port`, `uds`) may\ndeclare a `frequency`, which extends the latch\ninto a continuous watch: the first success opens the gates (the\nlatch is the ENTRY) and the probe keeps re-running at that\ncadence for the attempt's life, degrading the attempt on a\nfailed probe (`degraded`, health `failed`) and self-recovering\non the next pass. `log` stays edge-triggered forever (a line\nsaid once stays said) and `timeout` is a one-shot deadline —\nneither accepts `frequency`. Every method carries its own\n`timeout` — the verdict window: an attempt whose check has not\npassed within it draws the daemon's verdict\n`healthcheck-failed`, and the daemon ends the attempt itself\n(`crashed #N (healthcheck-failed)`) rather than leave an unready\nprocess holding the world's gates shut. (On a probe with a\n`frequency`, the window governs the LATCH; past it, the same\nvalue bounds each probe — the dual role.)",
       "oneOf": [
@@ -286,6 +299,20 @@
         }
       ]
     },
+    "ConfigPendingKind": {
+      "title": "ConfigPendingKind",
+      "description": "The pending config's KIND — the [`LifecycleEvent::ConfigChanged`]\nevent and `GET /config/pending`'s vocabulary. An appliable change\n(`pending`) parses, validates, and resolves; a broken one (`error`)\ncarries the loader's verdict VERBATIM and is the discard's to take.",
+      "type": "string",
+      "enum": [
+        "pending",
+        "error"
+      ]
+    },
+    "DiscardConfigResponse": {
+      "title": "DiscardConfigResponse",
+      "description": "`POST /config/discard` success — the pending change was thrown\naway (the FILE ON DISK STAYS AS THE USER WROTE IT; the daemon\nsimply keeps respecting the old config). Empty by design: nothing\nto report.",
+      "type": "object"
+    },
     "GlyphTheme": {
       "description": "Which glyph set CLI clients decorate their lines with. A\nclient-only presentation vocabulary: the daemon validates the value but\nnever renders with it. Clients layer it per the crate's chain —\n`--nerd-font` flag > `NECROPROC_GLYPHS` env > this setting > `ascii`.",
       "oneOf": [
@@ -366,6 +393,120 @@
       "required": [
         "cmd"
       ]
+    },
+    "PendingConfig": {
+      "title": "PendingConfig",
+      "description": "`GET /config/pending` — the pending state, three faces: `none`\n(the daemon respects the file as-is), `pending` (an appliable\nchange awaits the acknowledge), `error` (a broken file awaits the\ndiscard or a newer edit; the message is the loader's own words).",
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "status": {
+              "type": "string",
+              "const": "none"
+            }
+          },
+          "required": [
+            "status"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "digest": {
+              "type": "string"
+            },
+            "status": {
+              "type": "string",
+              "const": "pending"
+            }
+          },
+          "required": [
+            "status",
+            "digest"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "message": {
+              "type": "string"
+            },
+            "status": {
+              "type": "string",
+              "const": "error"
+            }
+          },
+          "required": [
+            "status",
+            "message"
+          ]
+        }
+      ]
+    },
+    "PendingConfigResponse": {
+      "title": "PendingConfigResponse",
+      "description": "The body of `GET /config/pending`.",
+      "type": "object",
+      "properties": {
+        "pending": {
+          "$ref": "#/$defs/PendingConfig"
+        }
+      },
+      "required": [
+        "pending"
+      ],
+      "$defs": {
+        "PendingConfig": {
+          "description": "`GET /config/pending` — the pending state, three faces: `none`\n(the daemon respects the file as-is), `pending` (an appliable\nchange awaits the acknowledge), `error` (a broken file awaits the\ndiscard or a newer edit; the message is the loader's own words).",
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "status": {
+                  "type": "string",
+                  "const": "none"
+                }
+              },
+              "required": [
+                "status"
+              ]
+            },
+            {
+              "type": "object",
+              "properties": {
+                "digest": {
+                  "type": "string"
+                },
+                "status": {
+                  "type": "string",
+                  "const": "pending"
+                }
+              },
+              "required": [
+                "status",
+                "digest"
+              ]
+            },
+            {
+              "type": "object",
+              "properties": {
+                "message": {
+                  "type": "string"
+                },
+                "status": {
+                  "type": "string",
+                  "const": "error"
+                }
+              },
+              "required": [
+                "status",
+                "message"
+              ]
+            }
+          ]
+        }
+      }
     },
     "Preset": {
       "description": "One named way to raise a process: the full spawn instruction, including its\nown dependencies.",

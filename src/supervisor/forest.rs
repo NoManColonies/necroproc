@@ -85,22 +85,14 @@ pub fn plan_closure(
         .get(root)
         .ok_or_else(|| UnknownSnafu { name: root.clone() }.build())?;
     let root_instruction = match choice {
-        Some(preset) => root_meta
-            .presets
-            .get(preset)
-            .ok_or_else(|| {
-                UnknownPresetSnafu {
-                    name: root.clone(),
-                    preset: preset.clone(),
-                }
-                .build()
-            })?
-            .clone(),
-        None => root_meta
-            .presets
-            .get(&root_meta.default_pin_preset)
-            .expect("the default-pin preset always exists (normalize guarantees)")
-            .clone(),
+        Some(preset) => root_meta.preset(preset).ok_or_else(|| {
+            UnknownPresetSnafu {
+                name: root.clone(),
+                preset: preset.clone(),
+            }
+            .build()
+        })?,
+        None => root_meta.default_pin(),
     };
 
     let mut walk = Walk {
@@ -163,11 +155,7 @@ impl<'a> Walk<'a> {
             // unselected one resolves its default dependency preset.
             let dep_instruction = match dep_meta.selection.borrow().clone() {
                 Some(active) => active,
-                None => dep_meta
-                    .presets
-                    .get(&dep_meta.default_dep_preset)
-                    .expect("the default-dep preset always exists (normalize guarantees)")
-                    .clone(),
+                None => dep_meta.default_dep(),
             };
             self.visit(dep, dep_instruction)?;
         }
@@ -341,18 +329,27 @@ mod tests {
         let mut cat = catalog(&[("postgres", &[]), ("api", &["postgres"])]);
         // postgres is "materialized": an active selection whose preset
         // differs from what the default-dep resolution would pick.
-        let postgres = Arc::get_mut(
-            cat.get_mut(&ProcessName::new("postgres"))
-                .expect("in catalog"),
-        )
-        .expect("the catalog holds the only ref");
-        postgres.presets.insert(
+        let mut presets = HashMap::new();
+        presets.insert(
+            PresetName::new("default"),
+            instruction("postgres", "default", &[]),
+        );
+        presets.insert(
             PresetName::new("tuned"),
             instruction("postgres", "tuned", &[]),
         );
+        let postgres = Arc::new(ProcessMetadata::new(
+            presets,
+            PresetName::new("default"),
+            PresetName::new("default"),
+            NonZeroU16::new(24).unwrap(),
+            NonZeroU16::new(80).unwrap(),
+            1000,
+        ));
         postgres
             .selection
             .send_replace(Some(instruction("postgres", "tuned", &[])));
+        cat.insert(ProcessName::new("postgres"), postgres);
 
         let plan = plan_closure(&cat, &ProcessName::new("api"), None).expect("plan");
         assert_eq!(

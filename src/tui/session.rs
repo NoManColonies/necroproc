@@ -34,7 +34,7 @@ pub(super) struct Session {
     // dropdown (Tab) as a centered LIVE chooser — its rows repaint
     // from the synced summaries every frame, the cursor anchored by
     // name — the preset picker (`space`) as a centered snapshot, and
-    // the log modal (`d`) as a NEAR-FULL LIVE overlay —
+    // the log modal (`L`) as a NEAR-FULL LIVE overlay —
     // each TOGGLING: the opening key's second press closes its own
     // modal; Esc closes any. While one is up it owns every keypress
     // but ctrl-c — arrows move the choosers' cursors (wrapping around
@@ -78,6 +78,16 @@ pub(super) struct Session {
     // granted token, the loop's resize arm reads it — the holder
     // speaks under its aimed process's name.
     pub(super) seat_token: SeatToken,
+    // THE CONFIG GATE: a pending change's footer note owns the
+    // keyboard. While it is up, `a` (apply) and `d` (discard) are the
+    // only keys that act — every OTHER keybind is swallowed (no verb,
+    // no modal, no note-clear; the note cannot be dismissed any other
+    // way) and the world waits for the acknowledge. Ctrl-c alone keeps
+    // its reflex (the panicking-operator law holds under every state).
+    // The gate rises with a `ConfigChanged` event (or a boot-time
+    // pending discovery) and lifts ONLY when an acknowledge settles —
+    // or when a refusal proves the pending is already gone elsewhere.
+    pub(super) config_gate: bool,
 }
 
 impl Session {
@@ -95,6 +105,7 @@ impl Session {
             cols: size().map_or(80, |(found, _)| found),
             control: Box::pin(std::future::pending()),
             seat_token,
+            config_gate: false,
         }
     }
 }

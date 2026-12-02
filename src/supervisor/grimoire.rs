@@ -262,15 +262,10 @@ impl Grimoire {
             let meta = &self.metadata[name];
             // Every preset's instruction carries the same PROCESS-level
             // path; any of them answers it.
-            let Some(path) = meta
-                .presets
-                .values()
-                .next()
-                .and_then(|instruction| instruction.snapshot_file.as_ref())
-            else {
+            let Some(path) = meta.snapshot_file() else {
                 continue;
             };
-            let raw = match std::fs::read(path) {
+            let raw = match std::fs::read(&path) {
                 Ok(raw) => raw,
                 Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
                     // The everyday no-op: first boot, fresh world.
@@ -453,12 +448,7 @@ impl Grimoire {
             let meta = &self.metadata[name];
             // Every preset's instruction carries the same PROCESS-level
             // path; any of them answers it.
-            let Some(path) = meta
-                .presets
-                .values()
-                .next()
-                .and_then(|instruction| instruction.snapshot_file.as_ref())
-            else {
+            let Some(path) = meta.snapshot_file() else {
                 continue;
             };
             if meta.attempts.load(std::sync::atomic::Ordering::Relaxed) == 0 {
@@ -489,7 +479,7 @@ impl Grimoire {
                 .and_then(|rest| rest.strip_suffix("\x1b[0m\r\n"))
                 .unwrap_or_default();
             let content = wrap_stamp_row(&capture, body).unwrap_or(capture);
-            if let Err(error) = write_snapshot_file(path, &content) {
+            if let Err(error) = write_snapshot_file(&path, &content) {
                 tracing::warn!(
                     process = %name.as_str(),
                     snapshot = %path.display(),
@@ -722,7 +712,7 @@ impl Grimoire {
             .ok_or_else(|| ForestUnknownSnafu { name: name.clone() }.build())?;
         let resolved = match choice {
             Some(preset) => {
-                if !meta.presets.contains_key(preset) {
+                if !meta.contains_preset(preset) {
                     return UnknownPresetSnafu {
                         name: name.clone(),
                         preset: preset.clone(),
@@ -731,7 +721,7 @@ impl Grimoire {
                 }
                 preset.clone()
             }
-            None => meta.default_pin_preset.clone(),
+            None => meta.default_pin_name(),
         };
 
         // Idempotent re-pin: same root, same resolved preset — nothing to
@@ -941,20 +931,33 @@ impl Grimoire {
         let handle = self
             .handle(name)
             .ok_or_else(|| NotSummonedSnafu { name: name.clone() }.build())?;
-        let instruction = meta.selection.borrow().clone().ok_or_else(|| {
+        // The birth capture: the kill half and the dep re-gate speak
+        // it — the attempt dies under the grace it was born under.
+        let birth = meta.selection.borrow().clone().ok_or_else(|| {
             ForestGateSnafu {
                 name: name.clone(),
                 state: *meta.state.borrow(),
             }
             .build()
         })?;
+        // THE TEMPO's raise half: the fresh body re-derives from the
+        // synced view — "restart it manually" is how a post-apply
+        // config takes effect.
+        let fresh = meta.fresh_instruction(&birth);
         let prior = claim_repose(&meta, name)?;
-        self.claimed_rite(&handle, &meta, &instruction, prior, gate)
+        self.claimed_rite(&handle, &meta, &birth, &fresh, prior, gate)
             .await
     }
 
     /// The claimed half of the restart-family rites: the dep re-gate on
-    /// the CURRENT selection's deps, then the in-place retire + raise.
+    /// the BIRTH selection's deps, then the in-place retire + raise in
+    /// TWO TEMPOS — the retiring attempt dies under the grace it was
+    /// born under (the ladder reads the selection, still the birth
+    /// capture when the retire fires), and the fresh attempt raises
+    /// from the synced view's body (a post-apply restart speaks the
+    /// new catalog). The fresh selection is announced between the two
+    /// halves — after the death, before the birth — so clients see the
+    /// new body exactly when the new attempt exists.
     /// The claim (`Alive`/`Crashed` → `Summoning`) already happened —
     /// the caller owns its refusal path, this owns the rite and its
     /// failure paths: a gate failure leaves a `Crashed` corpse as
@@ -964,7 +967,8 @@ impl Grimoire {
         &self,
         handle: &Arc<ProcessHandle>,
         meta: &Arc<ProcessMetadata>,
-        instruction: &ProcessInstruction,
+        birth: &ProcessInstruction,
+        fresh: &ProcessInstruction,
         prior: State,
         gate: Duration,
     ) -> Result<u32, ForestError> {
@@ -973,11 +977,12 @@ impl Grimoire {
             _ => RaiseReason::ManualRestart,
         };
 
-        // Re-gate on the CURRENT selection's deps. A corpse revive
-        // needs its deps back up; an Alive bounce passes instantly (a live
-        // process's deps are Alive by the lost-dependency invariant).
+        // Re-gate on the BIRTH selection's deps — the arcs as they
+        // stand. A corpse revive needs its deps back up; an Alive
+        // bounce passes instantly (a live process's deps are Alive by
+        // the lost-dependency invariant).
         let mut deps = Vec::new();
-        for dep in &instruction.depends_on {
+        for dep in &birth.depends_on {
             if let Some(dep_meta) = self.metadata(dep) {
                 deps.push(forest::GateDep {
                     waiting_for: waiting_for(dep, &dep_meta),
@@ -1005,14 +1010,24 @@ impl Grimoire {
             };
         }
 
-        retire_and_raise(
-            handle,
-            meta,
-            instruction,
-            reason,
-            CrashReason::RestartFailed,
-        )
-        .await
+        // THE TEMPO: retire under the birth grace (the ladder reads
+        // the selection — still the birth capture), announce the fresh
+        // body, raise it.
+        retire(handle, meta, CrashReason::RestartFailed).await?;
+        meta.selection.send_if_modified(|slot| {
+            if slot.as_ref() != Some(fresh) {
+                *slot = Some(fresh.clone());
+                true
+            } else {
+                false
+            }
+        });
+        raise_attempt(handle, meta, fresh, reason, CrashReason::RestartFailed).map_err(|err| {
+            SpawnSnafu {
+                name: handle.name.clone(),
+            }
+            .into_error(err)
+        })
     }
 
     /// The batch rite: claim EVERY `Crashed` process in one
@@ -1051,6 +1066,12 @@ impl Grimoire {
             let Some(instruction) = meta.selection.borrow().clone() else {
                 continue;
             };
+            // The corpse's selection is the revive TARGET — its preset
+            // names the slot; the raise re-derives the body from the
+            // synced view (a post-apply revive speaks new). The rite's
+            // kill half is a no-op on a corpse; the birth capture still
+            // gates the deps.
+            let fresh = meta.fresh_instruction(&instruction);
             let Some(prior) = claim_revive(&meta) else {
                 continue;
             };
@@ -1061,7 +1082,7 @@ impl Grimoire {
             let grimoire = self.clone();
             tokio::spawn(async move {
                 if let Err(err) = grimoire
-                    .claimed_rite(&handle, &meta, &instruction, prior, gate)
+                    .claimed_rite(&handle, &meta, &instruction, &fresh, prior, gate)
                     .await
                 {
                     tracing::warn!(name = %name.as_str(), error = %err, "the batch walk failed");
@@ -1075,10 +1096,39 @@ impl Grimoire {
         }
     }
 
-    /// The preset-swap recipe on a live-or-corpse root: kill the child
-    /// bypassing the Arc lock (the [`WatchEvent::Retire`] — dependents'
-    /// refs and handle identity untouched), then respawn with the new
-    /// instruction and `preset-swap` as the separator reason.
+    /// THE 11.1 APPLY's catalog swap — accounting only, shape-stable
+    /// by law. Every process the catalog holds AND the fresh config
+    /// still declares syncs its view: bodies the new config speaks,
+    /// presets the new config dropped carried as-is (the per-preset
+    /// merge-back), added-only presets NOT installed, role defaults
+    /// stored as written (a dangling one falls back at raise). A
+    /// process the fresh config dropped is the PROCESS-level
+    /// merge-back: untouched, carried whole. A name the fresh config
+    /// adds is DROPPED — no metadata is installed (additions surface
+    /// in 11.2's diff). The post-apply catalog is structurally
+    /// IDENTICAL to the old one — the TUI's summary rows never change
+    /// shape. Selections, screens, pins, handles, streams: untouched —
+    /// nothing runs; "restart it manually" is how the new bodies take
+    /// effect.
+    pub fn sync_catalog(&self, fresh: &ResolvedConfig) {
+        for (name, meta) in &self.metadata {
+            if let Some(node) = fresh.processes.get(name) {
+                meta.sync_config(
+                    &node.presets,
+                    &node.default_pin_preset,
+                    &node.default_dep_preset,
+                );
+            }
+        }
+    }
+
+    /// The preset-swap recipe on a live-or-corpse root: the two-tempo —
+    /// the retiring attempt dies under the grace it was BORN under
+    /// (the ladder reads the selection, still the birth capture when
+    /// the retire fires), THEN the new selection announces and the
+    /// fresh attempt raises from it, bypassing the Arc lock (the
+    /// [`WatchEvent::Retire`] — dependents' refs and handle identity
+    /// untouched).
     ///
     /// Amendment: the new closure's dep handles are UPGRADED BEFORE the
     /// old deps vec is released, so a dep the new edges need — even one
@@ -1096,20 +1146,28 @@ impl Grimoire {
         // 1. Secure the new edges' refs while the old refs still hold
         //    everything alive (see the amendment above).
         let new_deps = self.upgrade_deps(root, instruction);
-        // 2. Announce the selection (the swap intent; the relay fans it
-        //    out, and the teardown ladder reads the new stop_timeout).
+        // 2. Retire under the birth grace — the swap announces only
+        //    after the death the old grace walked.
+        retire(handle, meta, CrashReason::RestartFailed).await?;
+        // 3. Announce the selection (the swap intent; the relay fans it
+        //    out) — strictly between the death and the fresh birth.
         meta.selection.send_replace(Some(instruction.clone()));
-        // 3. Retire the old attempt, rise the fresh one — same watcher,
-        //    same handle; the fresh pty replaces the old master on the way.
-        retire_and_raise(
+        // 4. Rise the fresh attempt — same watcher, same handle; the
+        //    fresh pty replaces the old master on the way.
+        raise_attempt(
             handle,
             meta,
             instruction,
             RaiseReason::PresetSwap,
             CrashReason::RestartFailed,
         )
-        .await?;
-        // 4. Swap the deps vecs under one lock hold: the abandoned refs
+        .map_err(|err| {
+            SpawnSnafu {
+                name: handle.name.clone(),
+            }
+            .into_error(err)
+        })?;
+        // 5. Swap the deps vecs under one lock hold: the abandoned refs
         //    die at block end — old deps the new edges abandoned (and
         //    nobody else structurally holds) cascade away. Sole-held ones
         //    are attributed on the hub via the structural holder query
@@ -1392,13 +1450,11 @@ fn claim_revive(meta: &ProcessMetadata) -> Option<State> {
 /// [`WatchEvent::Retire`]); only then does the fresh attempt rise, so the
 /// two never interleave on the screen. Never banishes: handle identity,
 /// selection, and dependents' Arc refs all survive.
-async fn retire_and_raise(
+async fn retire(
     handle: &Arc<ProcessHandle>,
     meta: &Arc<ProcessMetadata>,
-    instruction: &ProcessInstruction,
-    reason: RaiseReason,
     fail_reason: CrashReason,
-) -> Result<u32, ForestError> {
+) -> Result<(), ForestError> {
     let name = &handle.name;
     let (reply_tx, reply_rx) = oneshot::channel();
     if handle
@@ -1423,8 +1479,7 @@ async fn retire_and_raise(
         }
         .fail();
     }
-    raise_attempt(handle, meta, instruction, reason, fail_reason)
-        .map_err(|err| SpawnSnafu { name: name.clone() }.into_error(err))
+    Ok(())
 }
 
 /// Execute one attempt: `Rising` while the spawner works, then `Alive`
@@ -1633,12 +1688,7 @@ fn raise_attempt(
 fn waiting_for(dep: &ProcessName, dep_meta: &Arc<ProcessMetadata>) -> String {
     let check = match dep_meta.selection.borrow().as_ref() {
         Some(instruction) => instruction.check.clone(),
-        None => dep_meta
-            .presets
-            .get(&dep_meta.default_dep_preset)
-            .expect("the default-dep preset always exists (normalize guarantees)")
-            .check
-            .clone(),
+        None => dep_meta.default_dep().check,
     };
     match check {
         Some(check) => format!("{dep}: {}", check.describe()),
@@ -1724,6 +1774,61 @@ processes:
         path
     }
 
+    /// The apply's payload, built the way the ledger builds it: the
+    /// same loaders, a fresh yaml text.
+    fn resolved_from_yaml(yaml: &str) -> crate::config::ResolvedConfig {
+        let loaded = crate::config::load(&write_temp(yaml)).expect("load");
+        normalize(loaded, &crate::util::paths::home_dir()).expect("normalize")
+    }
+
+    /// THE CATALOG SWAP's law (Phase 11.1): accounting only,
+    /// shape-stable. A changed process's view syncs; a dropped process
+    /// is the MERGE-BACK (untouched, carried whole); an added name is
+    /// DROPPED (no metadata installed). Same names in, same names out.
+    #[test]
+    fn the_catalog_swap_is_shape_stable() {
+        let grimoire = grimoire_from_yaml(TWO_PROCESSES);
+        let fresh = resolved_from_yaml(
+            "
+processes:
+  - name: postgres
+    cmd: postgres-16
+  - name: added
+    cmd: newcomer
+",
+        );
+
+        grimoire.sync_catalog(&fresh);
+
+        // Same names: the dropped `api` carried, the added never installed.
+        let mut names: Vec<_> = grimoire.metadata.keys().map(|n| n.as_str()).collect();
+        names.sort();
+        assert_eq!(names, vec!["api", "postgres"], "shape-stable");
+
+        // The kept process's body speaks new.
+        let postgres = grimoire
+            .metadata
+            .get(&ProcessName::new("postgres"))
+            .expect("kept");
+        assert_eq!(
+            postgres.default_pin().cmd,
+            "postgres-16",
+            "the view synced to the new body"
+        );
+
+        // The dropped process is the merge-back: untouched, carried whole.
+        let api = grimoire
+            .metadata
+            .get(&ProcessName::new("api"))
+            .expect("carried");
+        assert_eq!(
+            api.default_pin().cmd,
+            "node",
+            "the dropped process keeps its boot-time bodies"
+        );
+        assert_eq!(api.preset_names().len(), 2, "its presets carried whole");
+    }
+
     fn wait_for(mut predicate: impl FnMut() -> bool) {
         let deadline = Instant::now() + Duration::from_secs(3);
         while Instant::now() < deadline {
@@ -1754,11 +1859,8 @@ processes:
         let meta = grimoire
             .metadata(&ProcessName::new(name))
             .expect("configured");
-        let default = meta.default_pin_preset.clone();
-        meta.presets
-            .get(&default)
+        meta.preset(&meta.default_pin_name())
             .expect("catalog complete")
-            .clone()
     }
 
     #[test]
@@ -1775,13 +1877,14 @@ processes:
             .get(&ProcessName::new("api"))
             .expect("api cataloged");
         assert_eq!(*api.state.borrow(), State::Idle, "born idle");
-        assert_eq!(api.presets.len(), 2, "full preset catalog on the node");
         assert_eq!(
-            api.default_pin_preset.as_str(),
-            "production",
-            "first-in-list default"
+            api.preset_names().len(),
+            2,
+            "full preset catalog on the node"
         );
-        assert_eq!(api.default_dep_preset.as_str(), "production");
+        let (pin, dep) = api.default_names();
+        assert_eq!(pin.as_str(), "production", "first-in-list default");
+        assert_eq!(dep.as_str(), "production");
         assert_eq!(
             api.screen.lock().screen().size(),
             (NonZeroU16::new(24).unwrap(), NonZeroU16::new(80).unwrap()),

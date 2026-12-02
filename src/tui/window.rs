@@ -77,6 +77,19 @@ pub(super) async fn window(
 
     let mut state = Session::new(seat_token, &monitor.summaries);
 
+    // THE BOOT DISCOVERY: a pending change that predates the window
+    // (the reconnector's GET /config/pending) opens the gate with the
+    // note as the first sight — before any other key does anything.
+    if let Some(prose) = monitor.config_pending_prose.take() {
+        tracing::info!(target: LOG_TARGET, "{prose}");
+        state.note = Some(Note::new(prose, tokio::time::Instant::now()));
+        state.advance_at = state
+            .note
+            .as_ref()
+            .and_then(|walk| walk.next_wake(state.cols.saturating_sub(2) as usize));
+        state.config_gate = true;
+    }
+
     // The first frame rides the setup: a quiet world — an empty
     // catalog, an idle daemon — has no wake coming to paint it.
     draw(
@@ -316,6 +329,54 @@ pub(super) async fn window(
                             reply.kicked.len()
                         );
                     }
+                    Ok(Settled::ConfigApplied(reply)) => {
+                        // The acknowledge landed: the gate lifts, the
+                        // note goes home — the pending is consumed,
+                        // nothing left to choose. The views synced but
+                        // NOTHING ran; the ring line names the
+                        // take-effect path.
+                        state.config_gate = false;
+                        state.note = None;
+                        state.advance_at = None;
+                        tracing::info!(
+                            target: LOG_TARGET,
+                            "config applied (digest {}) — nothing restarted; \
+                             a manual restart speaks the new body",
+                            reply.digest
+                        );
+                    }
+                    Ok(Settled::ConfigDiscarded(_)) => {
+                        // The acknowledge landed: the gate lifts, the
+                        // note goes home. The daemon keeps the old
+                        // config; the file on disk stays as the user
+                        // wrote it.
+                        state.config_gate = false;
+                        state.note = None;
+                        state.advance_at = None;
+                        tracing::info!(
+                            target: LOG_TARGET,
+                            "config discarded — the daemon keeps the old config"
+                        );
+                    }
+                    Ok(Settled::ConfigRefused(err)) => {
+                        // The config verb refused: the refusal note
+                        // speaks it (the latest-wins law) — and the
+                        // gate's TRUTH is re-checked: a refusal that
+                        // means the pending is gone elsewhere (a CLI
+                        // acknowledge, a rival window) lifts the gate;
+                        // an invalid-pending refusal keeps it (`d` is
+                        // the escape).
+                        state.note = Some(Note::new(
+                            err.to_string(),
+                            tokio::time::Instant::now(),
+                        ));
+                        state.advance_at = state.note.as_ref().and_then(|walk| {
+                            walk.next_wake(state.cols.saturating_sub(2) as usize)
+                        });
+                        if monitor.config_pending_none().await {
+                            state.config_gate = false;
+                        }
+                    }
                     Err(err) => {
                         tracing::warn!(target: LOG_TARGET, "the control verb failed: {err}");
                         // LATEST-WINS: the freshest refusal
@@ -378,6 +439,36 @@ pub(super) async fn window(
                                         tracing::warn!(target: LOG_TARGET, "a resize event lied: {rows}×{cols}");
                                     }
                                 }
+                            }
+                            // The config file changed under the daemon: a
+                            // PENDING change now exists — the footer note
+                            // NAMES THE KEYS (the note law: a keypress
+                            // acknowledges it away; `a` and `d` are the
+                            // acknowledges THAT DO — apply and discard).
+                            // An error pending shows the verdict verbatim;
+                            // the daemon is unaffected either way.
+                            Ok(crate::wire::LifecycleEvent::ConfigChanged {
+                                digest,
+                                kind,
+                                message,
+                            }) => {
+                                let prose = Monitor::config_note_prose(
+                                    kind,
+                                    &digest,
+                                    message.as_deref(),
+                                );
+                                tracing::info!(target: LOG_TARGET, "{prose}");
+                                state.note = Some(Note::new(
+                                    prose,
+                                    tokio::time::Instant::now(),
+                                ));
+                                state.advance_at = state.note.as_ref().and_then(|walk| {
+                                    walk.next_wake(state.cols.saturating_sub(2) as usize)
+                                });
+                                // THE GATE CLOSES: the world waits for
+                                // `a` or `d` — every other keybind
+                                // swallowed until the acknowledge.
+                                state.config_gate = true;
                             }
                             // The seat's handovers re-arm through the
                             // shared ritual (hold_resize_seat parks on

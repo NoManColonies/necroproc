@@ -181,6 +181,30 @@ YAML, validated against `necroproc.schema.json` (checked into the repo;
   Status and the TUI show the config's `$VAR` form, not the resolved
   strings.
 
+The daemon watches its config file (the path it booted from). A saved
+edit becomes the PENDING change — the SSE `config_changed` event
+announces it (the TUI's footer note names the keys), `GET
+/config/pending` reports it (`none` / `pending {digest}` / `error
+{message}` — a broken file is a pending ERROR, the daemon unaffected),
+and LAST ONE WINS: rapid saves leave one pending, the newest.
+Acknowledging is deliberate: `a` in the TUI or `POST /config/apply`
+accepts it (the response echoes the digest), `d` or `POST
+/config/discard` throws it away (the file on disk stays exactly as
+you wrote it). In the TUI the pending note OWNS THE KEYBOARD: while
+it is up, `a` and `d` are the only keys that answer — every other
+keybind is swallowed and the note cannot be dismissed any other way
+(ctrl-c alone keeps its reflex). Applying is accounting only: the catalog's views sync
+SHAPE-STABLY — a changed process's bodies update, a process/preset
+you REMOVED is merged back (carried as-is), a name you ADDED is
+dropped (unknown until a later phase) — and NOTHING runs: every pid,
+screen, pin, and follower stays untouched. The new bodies take effect
+when YOU restart: a manual restart, revive, or summon raises from the
+synced views; the birth law holds — a live attempt's own death edge
+(its kill grace, its postmortem requiem) speaks what it was BORN
+under until it retires. `[server]` changes cannot hot-reload (the
+socket cannot move mid-flight) — warned and applied to the stored
+copy only.
+
 A preset's `check` is its readiness test: the spawn gate holds the
 dependents until every dep is `alive` AND its check has passed — up is
 not ready (a process still binding, still migrating, still printing its
@@ -287,7 +311,9 @@ only advertises verbs that can currently work.
 | `p` | pin / unpin — names the toggle's current action |
 | `r` | in-place restart: bounce when alive or degraded, revive when crashed |
 | `R` | batch rite: revive every crashed corpse (global; only advertised when corpses exist) |
-| `d` | logging modal — the daemon's tracing diary |
+| `a` | config apply — accept the pending config change (global; the catalog views sync, nothing runs). While the pending note is up it owns the keyboard: `a`/`d` are the only keys that answer |
+| `d` | config discard — throw the pending config change away (global; the file on disk is untouched) |
+| `L` | logging modal — the daemon's tracing diary |
 | `↑/↓` in the diary | scroll a row at a time; `PgUp`/`PgDn` a glassful; `G`/`End` release back to the live tail |
 | `z` | freeze the live pane to inspect its history (any key re-enters) |
 | wheel | scroll the chosen pane through its history |

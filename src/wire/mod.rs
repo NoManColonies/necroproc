@@ -165,6 +165,52 @@ pub struct ShutdownResponse {
     pub unpinned: usize,
 }
 
+/// The pending config's KIND — the [`LifecycleEvent::ConfigChanged`]
+/// event and `GET /config/pending`'s vocabulary. An appliable change
+/// (`pending`) parses, validates, and resolves; a broken one (`error`)
+/// carries the loader's verdict VERBATIM and is the discard's to take.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq, schemars::JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ConfigPendingKind {
+    Pending,
+    Error,
+}
+
+/// `GET /config/pending` — the pending state, three faces: `none`
+/// (the daemon respects the file as-is), `pending` (an appliable
+/// change awaits the acknowledge), `error` (a broken file awaits the
+/// discard or a newer edit; the message is the loader's own words).
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, schemars::JsonSchema)]
+#[serde(tag = "status", rename_all = "snake_case")]
+pub enum PendingConfig {
+    None,
+    Pending { digest: String },
+    Error { message: String },
+}
+
+/// The body of `GET /config/pending`.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, schemars::JsonSchema)]
+pub struct PendingConfigResponse {
+    pub pending: PendingConfig,
+}
+
+/// `POST /config/apply` success — the pending change was ACCEPTED:
+/// the pointer moved, the catalog views synced (shape-stable — the
+/// world's processes, screens, pins, streams untouched; nothing
+/// runs). `digest` echoes what was applied. The take-effect path is
+/// manual: restart/revive/summon re-derive from the new catalog.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, schemars::JsonSchema)]
+pub struct ApplyConfigResponse {
+    pub digest: String,
+}
+
+/// `POST /config/discard` success — the pending change was thrown
+/// away (the FILE ON DISK STAYS AS THE USER WROTE IT; the daemon
+/// simply keeps respecting the old config). Empty by design: nothing
+/// to report.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, schemars::JsonSchema)]
+pub struct DiscardConfigResponse {}
+
 /// `GET /screen` — the geometry every process screen shares:
 /// the layered `[server]` rows/cols/scrollback as the daemon itself
 /// built them. The TUI's client-side `vt100::Parser`s MUST match these
@@ -222,6 +268,21 @@ pub enum LifecycleEvent {
     /// died. Every window that wants the seat re-attempts the claim at
     /// once; the registry grants exactly one.
     ResizeSeatFreed { process: ProcessName },
+    /// The config file changed under the daemon: a new PENDING change
+    /// now exists (or replaced the old one — last one wins). `kind`
+    /// says whether it parses (`pending`, appliable) or not (`error`,
+    /// `message` = the loader's verdict verbatim — the daemon is
+    /// unaffected either way). `digest` fingerprints the file's bytes.
+    /// Nothing RUNS on this event: the acknowledge is a deliberate
+    /// apply (the TUI's `a` key or `POST /config/apply`); the discard
+    /// is the `d` key or `POST /config/discard`.
+    ConfigChanged {
+        digest: String,
+        kind: ConfigPendingKind,
+        /// The verbatim verdict — `Some` exactly when `kind` is
+        /// `error`.
+        message: Option<String>,
+    },
 }
 
 /// `POST /resize`: the resize-seat holder's window speaking its

@@ -46,7 +46,10 @@ util · entity → error → config + schema + wire → supervisor → server �
   streams, the resize seat.
 - `daemon/` — boot: config load, socket bind, auto-summon re-exec (a client
   finding no daemon re-executes `necroproc daemon` detached), signals,
-  graceful shutdown.
+  graceful shutdown — and the config watcher (`daemon/config_watch.rs`):
+  the daemon watches its resolved config path; every settled edit lands
+  as THE pending config (last one wins; a broken file is a pending
+  ERROR, verbatim) and announces `ConfigChanged` on the lifecycle hub.
 - `rpc/` — the client transport: reqwest over `unix_socket`, JSON calls with
   per-call timeouts, hand-rolled SSE parsing (head + `data:` frames).
 - `cli/` — the verbs plus themed output (`anstyle` semantic roles adapted to
@@ -114,7 +117,18 @@ the dead attempt's `postmortem` liturgy right after its death banner,
 `NECROPROC_DEATH_REASON` in the hook env; a hook failure warns and
 the walk continues — the lifecycle state is untouched. At shutdown
 the walks sit inside the settle (ladders → walks → at-rest →
-snapshot dump), so snapshots carry their lines.
+snapshot dump), so snapshots carry their lines. THE CONFIG LEDGER
+(Phase 11.1): the daemon holds CURRENT + PENDING under one lock
+(`config/reload.rs`); a file event lands the pending (last one wins,
+broken files verbatim); apply is ACCOUNTING ONLY — the pointer swaps
+and the catalog views sync shape-stably (`Grimoire::sync_catalog`:
+kept processes' bodies update, dropped ones merge back, added names
+are dropped, the selection — the BIRTH INSTRUCTION — is never
+touched), nothing runs, `[server]` warned and stored wholesale;
+discard keeps the disk. Every raise is a new birth:
+restart/revive/summon re-derive from the synced views, so a manual
+restart speaks the new body — the kill half still walks the birth
+grace (the two-tempo).
 
 The DEGRADED loop hangs off `Alive`: a continuous check (`frequency` on
 one of the three probe methods — `http`, `port`, `uds`) whose probe

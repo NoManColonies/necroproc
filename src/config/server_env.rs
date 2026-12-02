@@ -65,7 +65,7 @@ struct ServerEnv {
 /// defaults filled in, socket absolute. `rows`/`cols` are non-zero by
 /// construction — `vt100::Parser` demands it, so the guarantee is made at
 /// parse time instead of re-checked at every spawn.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct EffectiveServer {
     /// Absolute socket path the daemon binds.
     pub socket: PathBuf,

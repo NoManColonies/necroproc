@@ -83,7 +83,7 @@ CLI uses. The hard-won rules:
 ## Debugging idioms
 
 - `RUST_LOG=necroproc=debug` for the daemon's tracing; the TUI keeps the
-  daemon's diary one `d` away, scrolled with arrows/wheel, frozen with `z`.
+  daemon's diary one `L` away, scrolled with arrows/wheel, frozen with `z`.
 - A daemon that won't bind: check for a stale socket corpse at the tagged
   path and for summoned daemons loitering from earlier runs (their autoexec
   pids are harmless but noisy in `ps`).

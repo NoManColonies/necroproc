@@ -30,6 +30,9 @@ Errors are non-2xx statuses with an `ApiError` body:
 | `POST /pin` | `PinRequest { names, preset? }` | `PinResponse` — per-name outcomes; pins the dependency closure, topologically gated |
 | `POST /unpin` | `UnpinRequest { names }` | `UnpinResponse` — releases; death only when nothing else holds the process |
 | `POST /resize` | `ResizeRequest { rows, cols, token }` | `ResizeResponse` — the seat holder speaks the world's new geometry |
+| `GET /config/pending` | — | `PendingConfigResponse` — the pending state: `none`, `pending {digest}`, or `error {message}` (the loader's verdict verbatim) |
+| `POST /config/apply` | — | `ApplyConfigResponse { digest }` — the acknowledge: the pending swaps into CURRENT, the catalog views sync (shape-stable), NOTHING runs; 409 with nothing appliable pending |
+| `POST /config/discard` | — | `DiscardConfigResponse` — the pending is thrown away, the file on disk untouched; 409 with nothing pending |
 | `POST /shutdown` | — | `ShutdownResponse` — release every pin, let children exit, exit |
 
 A `ProcessSummary` is the fact sheet the wire law promises: `name`, `state`,
@@ -169,6 +172,7 @@ One event name, `lifecycle`; the `data:` is a `LifecycleEvent` JSON:
 | `selection` | `name`, `preset?` | preset chosen / cleared / swapped |
 | `resized` | `rows`, `cols` | the seat holder resized the world — every window mirrors its parsers |
 | `resize_seat_freed` | — | the holder went away; the seat is claimable |
+| `config_changed` | `digest`, `kind` (`pending`/`error`), `message`? | the config file changed under the daemon — a new PENDING change exists (last one wins). Nothing runs on this event: the acknowledge is a deliberate apply (`a` in the TUI, `POST /config/apply`) or a discard (`d`, `POST /config/discard`). An `error` kind carries the loader's verdict verbatim — the daemon is unaffected |
 
 States serialize snake_case (`"alive"`, `"degraded"`, `"summoning"`); `Crashed` as
 `{"crashed": <reason>}` with reasons `exited` (carrying `code`),
@@ -185,6 +189,35 @@ the wire itself gains nothing in Phase 10.2).
 First event `granted`, payload `ResizeSeatGrant { token }`. The stream then
 rides open and silent until the holder goes away — the server's drop of it
 is the seat's release.
+
+### The config ledger — pending, apply, discard (the hot-reload foundation)
+
+The daemon watches its resolved config path. A file event re-reads,
+parses, and validates — the result becomes THE pending state (last one
+wins; rapid successive edits leave one pending — the newest). An
+INVALID config is a pending state too (`error`, the message verbatim);
+the daemon keeps running on the old config without interruption.
+
+In the TUI the pending note owns the keyboard: while it is up, `a` and
+`d` are the only keys that answer — every other keybind is swallowed
+(the note cannot be dismissed any other way; ctrl-c alone keeps its
+reflex). A window that boots into an EXISTING pending discovers it
+through `GET /config/pending` — the reconnector's audience — and
+opens gated.
+
+Apply is ACCOUNTING ONLY: the pointer moves to the new config and the
+catalog's views sync SHAPE-STABLY — same process names, same preset
+names; bodies the new config speaks are updated, a process/preset the
+new config DROPPED is merged back (carried as-is), a name it ADDS is
+dropped (never installed). NOTHING RUNS: every pid, screen, pin, and
+follower is untouched; `[server]` changes are warned (the socket
+cannot move mid-flight) and stored wholesale. The take-effect path is
+MANUAL — a restart, revive, or summon re-derives from the synced
+views, so "restart it manually" speaks the new body. THE BIRTH LAW: a
+live attempt keeps its BIRTH instruction at the death edge — its kill
+grace and its postmortem requiem speak what it was born under until it
+retires, whatever the applied config says. Discard throws the pending
+away — the file on disk stays exactly as the user wrote it.
 
 ## The separator grammar
 

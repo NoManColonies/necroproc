@@ -62,6 +62,11 @@ use crate::error::tui;
 use crate::rpc::Client;
 use crate::rpc::sse::SseStream;
 use crate::util::logging::RingTee;
+use crate::wire::ApplyConfigResponse;
+use crate::wire::ConfigPendingKind;
+use crate::wire::DiscardConfigResponse;
+use crate::wire::PendingConfig;
+use crate::wire::PendingConfigResponse;
 use crate::wire::PinRequest;
 use crate::wire::PinResponse;
 use crate::wire::ProcessSummary;
@@ -96,19 +101,38 @@ pub(crate) type RestartCall =
 pub(crate) type BatchRestartCall =
     Pin<Box<dyn Future<Output = Result<RestartCrashedResponse, ClientError>> + Send>>;
 
+/// The config-apply call's alias — the acknowledge's reply type.
+pub(crate) type ConfigApplyCall =
+    Pin<Box<dyn Future<Output = Result<ApplyConfigResponse, ClientError>> + Send>>;
+
+/// The config-discard call's alias.
+pub(crate) type ConfigDiscardCall =
+    Pin<Box<dyn Future<Output = Result<DiscardConfigResponse, ClientError>> + Send>>;
+
 /// What a settled control verb reports: the pin's
 /// outcomes (name + the preset the pin RESOLVED to — explicit or the
 /// default-pin preset), the unpin's released names, the restart's
-/// fresh attempt number, or the batch rite's kicked receipt. The strip
-/// speaks the successes (the lifecycle stream re-syncs it as the state
-/// flips; a restart's new attempt rides the separator into the
-/// pane; each batch walk speaks its own banners); the footer note
-/// speaks the refusals.
+/// fresh attempt number, the batch rite's kicked receipt, or the
+/// config verbs' receipts. The strip speaks the successes (the
+/// lifecycle stream re-syncs it as the state flips; a restart's new
+/// attempt rides the separator into the pane; each batch walk speaks
+/// its own banners); the footer note speaks the refusals.
 pub(crate) enum Settled {
     Pinned(PinResponse),
     Unpinned(UnpinResponse),
     Restarted(RestartResponse),
     BatchRestarted(RestartCrashedResponse),
+    /// The pending config was ACCEPTED (nothing runs; the views
+    /// synced — a manual restart speaks the new body).
+    ConfigApplied(ApplyConfigResponse),
+    /// The pending config was thrown away (the file on disk
+    /// untouched).
+    ConfigDiscarded(DiscardConfigResponse),
+    /// A config verb REFUSED — carried separately from the loop's
+    /// `Err` arm so the gate's truth re-check can run (a refusal that
+    /// means the pending is gone lifts it; an invalid-pending refusal
+    /// keeps it — `d` is the escape).
+    ConfigRefused(ClientError),
 }
 
 /// The monitor's whole world: one parser per configured process, the
@@ -132,6 +156,12 @@ pub struct Monitor {
     /// The daemon-wide lifecycle stream, drained by the window loop.
     /// `None` once it ends — the daemon went dark and the arm retires.
     pub lifecycle: Option<SseStream>,
+    /// The boot-time pending discovery (raise's `GET /config/pending`
+    /// — the reconnector's audience): the config note's prose when a
+    /// pending change PREDATES the window. `None` = nothing pending.
+    /// Consumed by the loop's opening (the note rises, the gate
+    /// closes).
+    pub config_pending_prose: Option<String>,
     /// The aim, published: the seat conversation names its process, so
     /// the resize-seat claim ritual follows the pane —
     /// [`Monitor::switch_to`] sends, the claim task re-claims under
@@ -172,6 +202,24 @@ impl Monitor {
         let summaries = snapshot.processes;
         let chosen = pick_chosen(chosen_flag, &summaries)?;
 
+        // THE RECONNECTOR'S DISCOVERY: a pending change that predates
+        // the window opens GATED — the note is the first thing the
+        // operator sees, before any other key does anything.
+        let pending: PendingConfigResponse = client.get_json("/config/pending").await?;
+        let config_pending_prose = match pending.pending {
+            PendingConfig::None => None,
+            PendingConfig::Pending { digest } => Some(Self::config_note_prose(
+                ConfigPendingKind::Pending,
+                &digest,
+                None,
+            )),
+            PendingConfig::Error { message } => Some(Self::config_note_prose(
+                ConfigPendingKind::Error,
+                "",
+                Some(&message),
+            )),
+        };
+
         // Per-process parsers, seeded from each process's OWN stored
         // geometry — mixed geometries are representable, and the boot
         // default alone no longer describes the world (the summaries
@@ -204,6 +252,7 @@ impl Monitor {
             parsers,
             lifecycle,
             aim,
+            config_pending_prose,
         })
     }
 
@@ -338,6 +387,64 @@ impl Monitor {
     pub fn restart_crashed(&self) -> BatchRestartCall {
         let client = self.client.clone();
         Box::pin(async move { client.post_json("/processes/restart-crashed", &()).await })
+    }
+
+    /// The config acknowledge as a READY future (`a`): `POST
+    /// /config/apply` — the pending change swaps into CURRENT and the
+    /// catalog views sync. GLOBAL: no chosen dependence. Nothing runs
+    /// — the world keeps its pids, screens, pins, followers; a manual
+    /// restart speaks the new body. Nothing pending (or a broken-file
+    /// pending) refuses 409 and the footer note speaks the refusal.
+    pub fn apply_config(&self) -> ConfigApplyCall {
+        let client = self.client.clone();
+        Box::pin(async move { client.post_json("/config/apply", &()).await })
+    }
+
+    /// The config refusal as a READY future (`d`): `POST
+    /// /config/discard` — the pending change is thrown away; the file
+    /// on disk stays as the user wrote it. GLOBAL. Nothing pending
+    /// refuses 409.
+    pub fn discard_config(&self) -> ConfigDiscardCall {
+        let client = self.client.clone();
+        Box::pin(async move { client.post_json("/config/discard", &()).await })
+    }
+
+    /// The gate's truth re-check, post-refusal: `true` when the
+    /// daemon holds NO pending change — consumed elsewhere (a CLI
+    /// apply, a rival window) — so the gate can lift. A transport
+    /// failure counts as gone (the window retires on a dark daemon
+    /// anyway); an invalid-pending refusal keeps the gate (`d` is the
+    /// escape).
+    pub(crate) async fn config_pending_none(&self) -> bool {
+        match self
+            .client
+            .get_json::<PendingConfigResponse>("/config/pending")
+            .await
+        {
+            Ok(response) => matches!(response.pending, PendingConfig::None),
+            Err(_) => true,
+        }
+    }
+
+    /// The config note's prose — the lifecycle event's and the
+    /// boot-time discovery's shared vocabulary. The appliable face
+    /// names BOTH keys; the invalid face names the escape.
+    pub(crate) fn config_note_prose(
+        kind: ConfigPendingKind,
+        digest: &str,
+        message: Option<&str>,
+    ) -> String {
+        match kind {
+            ConfigPendingKind::Pending => {
+                format!("config change pending ({digest}) — a apply · d discard")
+            }
+            ConfigPendingKind::Error => {
+                format!(
+                    "config change invalid — {} (d discard)",
+                    message.unwrap_or_default()
+                )
+            }
+        }
     }
 
     /// How many summaries sit in a `Crashed` state — the top
@@ -499,6 +606,7 @@ impl Monitor {
             lifecycle: None,
             aim: watch::channel(chosen.clone()).0,
             chosen,
+            config_pending_prose: None,
         }
     }
 }

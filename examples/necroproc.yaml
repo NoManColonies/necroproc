@@ -135,7 +135,7 @@ processes:
         cwd: ..
         args:
           - --stdout-text
-          - "Handling connection for 8079"
+          - "Handling connection for $PORT"
           - --stdout-every
           - "2000"
         env: { PORT: "8079" }           # the SAME port — the consumer can't tell

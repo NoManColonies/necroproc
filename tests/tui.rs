@@ -376,7 +376,7 @@ fn open_sse_and_read_frame(socket: &Path, route: &str) -> (UnixStream, String, S
 }
 
 fn open_log_modal(writer: &mut dyn std::io::Write, captured: &Arc<Mutex<Vec<u8>>>) {
-    writer.write_all(b"d").expect("type d into the window");
+    writer.write_all(b"L").expect("type L into the window");
     wait_until(captured, &[" logging (capacity "]);
 }
 
@@ -440,7 +440,7 @@ fn the_logging_window_opens_on_the_alt_screen_and_q_closes_it() {
 
     // The toggle closes its own modal; `q` (swallowed while it was up)
     // quits only behind the close.
-    writer.write_all(b"d").expect("type d to close the diary");
+    writer.write_all(b"L").expect("type L to close the diary");
     std::thread::sleep(Duration::from_millis(150));
     let closed = screen_text(&captured);
     assert!(
@@ -581,6 +581,26 @@ fn the_ring_capacity_layers_stack_flag_over_env_over_config() {
     let mut text = std::fs::read_to_string(&config).expect("read the raised config");
     text.push_str("\nui:\n  ring_capacity: 9\n");
     std::fs::write(&config, text).expect("extend the raised config");
+    // The edit lands a PENDING change (the daemon watches its config
+    // now) — and every window this test spawns would boot GATED (the
+    // diary key swallowed). The ui knob is a CLIENT-side read (the
+    // file's own words), so the daemon-side acknowledge is a pure
+    // side-effect cleanup: wait for the pending to land (the watcher's
+    // debounce), discard it — the file keeps the knob.
+    let socket = dir.join("daemon.sock");
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        let body = http_get_body(&socket, "/config/pending");
+        if !body.contains("\"none\"") {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "the pending never landed: {body}"
+        );
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    http_post(&socket, "/config/discard");
     let config_arg = config.to_str().expect("utf-8 temp dir");
 
     // One cycle: spawn, open the diary (`d`), read the bound off the
@@ -603,7 +623,7 @@ fn the_ring_capacity_layers_stack_flag_over_env_over_config() {
             .chars()
             .take_while(char::is_ascii_digit)
             .collect();
-        writer.write_all(b"d").expect("type d to close the diary");
+        writer.write_all(b"L").expect("type L to close the diary");
         std::thread::sleep(Duration::from_millis(100));
         writer.write_all(b"q").expect("type q into the window");
         wait_for_exit(&mut child, &captured);
@@ -733,7 +753,7 @@ fn the_window_connects_through_the_shared_story_and_names_the_socket() {
     open_log_modal(&mut writer, &captured);
     wait_until(&captured, &["the daemon answers ", ".sock"]);
 
-    writer.write_all(b"d").expect("type d to close the diary");
+    writer.write_all(b"L").expect("type L to close the diary");
     std::thread::sleep(Duration::from_millis(100));
     writer.write_all(b"q").expect("type q into the window");
     wait_for_exit(&mut child, &captured);
@@ -790,7 +810,7 @@ fn the_window_summons_the_daemon_when_none_answers() {
         "the summoned daemon bound the default socket"
     );
 
-    writer.write_all(b"d").expect("type d to close the diary");
+    writer.write_all(b"L").expect("type L to close the diary");
     std::thread::sleep(Duration::from_millis(100));
     writer.write_all(b"q").expect("type q into the window");
     wait_for_exit(&mut child, &captured);
@@ -1004,7 +1024,7 @@ fn the_space_key_toggles_the_preset_picker_and_p_waits_behind_it() {
     let screen = screen_text(&captured);
     let footer = screen.lines().last().unwrap_or_default().trim().to_owned();
     assert_eq!(
-        footer, "q quit · tab procs · space presets · p pin · d logs · z freeze",
+        footer, "q quit · tab procs · space presets · p pin · L logs · z freeze",
         "the idle footer offers the pin and hides the restart: {footer:?}"
     );
     assert!(
@@ -1099,7 +1119,7 @@ fn the_p_key_toggles_the_pin_state_adaptively_and_the_retired_keys_stay_dead() {
     let screen = screen_text(&captured);
     let footer = screen.lines().last().unwrap_or_default().trim().to_owned();
     assert_eq!(
-        footer, "q quit · tab procs · space presets · p pin · d logs · z freeze",
+        footer, "q quit · tab procs · space presets · p pin · L logs · z freeze",
         "the retired `u` never refused nor unpinned — controls standing: {footer:?}"
     );
     assert!(
@@ -1117,7 +1137,7 @@ fn the_p_key_toggles_the_pin_state_adaptively_and_the_retired_keys_stay_dead() {
     let screen = screen_text(&captured);
     let footer = screen.lines().last().unwrap_or_default().trim().to_owned();
     assert_eq!(
-        footer, "q quit · tab procs · space presets · p unpin · r restart · d logs · z freeze",
+        footer, "q quit · tab procs · space presets · p unpin · r restart · L logs · z freeze",
         "the pinned alive footer offers the unpin and the restart: {footer:?}"
     );
 
@@ -1155,7 +1175,7 @@ fn the_p_key_toggles_the_pin_state_adaptively_and_the_retired_keys_stay_dead() {
     // the toggle names the pin it would apply now.
     let footer = screen.lines().last().unwrap_or_default().trim().to_owned();
     assert_eq!(
-        footer, "q quit · tab procs · space presets · p pin · d logs · z freeze",
+        footer, "q quit · tab procs · space presets · p pin · L logs · z freeze",
         "the stopped footer is back to the pin offer: {footer:?}"
     );
 
@@ -1209,7 +1229,7 @@ fn the_d_key_opens_the_live_log_modal_and_toggles_it_shut() {
     // The pin starts a daemon walk (summon + health gate) that
     // outlasts the keystroke; `d` opens the glass right behind it.
     writer.write_all(b"p").expect("type p into the window");
-    writer.write_all(b"d").expect("type d into the window");
+    writer.write_all(b"L").expect("type L into the window");
     wait_until(&captured, &[" logging (capacity ", "the logging window"]);
 
     // LIVE: the pin's settle lands while the glass is up — the diary
@@ -1246,7 +1266,7 @@ fn the_d_key_opens_the_live_log_modal_and_toggles_it_shut() {
     // The toggle closes its own modal: the diary leaves the glass.
     // And the strip — under the glass until now — speaks the pin's
     // settle: the walk landed while the glass was up.
-    writer.write_all(b"d").expect("type d to close the diary");
+    writer.write_all(b"L").expect("type L to close the diary");
     std::thread::sleep(Duration::from_millis(150));
     let closed = screen_text(&captured);
     assert!(
@@ -1259,7 +1279,7 @@ fn the_d_key_opens_the_live_log_modal_and_toggles_it_shut() {
     );
 
     // Esc closes too: `d` opens, Esc shuts.
-    writer.write_all(b"d").expect("type d to reopen the diary");
+    writer.write_all(b"L").expect("type L to reopen the diary");
     wait_until(&captured, &[" logging (capacity "]);
     writer.write_all(b"\x1b").expect("type Esc into the window");
     std::thread::sleep(Duration::from_millis(150));
@@ -1409,7 +1429,7 @@ fn the_diary_scrolls_back_and_g_returns_to_the_live_tail() {
 
     // The toggle still closes its own modal; `q` behind the close
     // quits clean.
-    writer.write_all(b"d").expect("type d to close the diary");
+    writer.write_all(b"L").expect("type L to close the diary");
     std::thread::sleep(Duration::from_millis(150));
     let closed = screen_text(&captured);
     assert!(
@@ -1700,7 +1720,7 @@ fn a_dark_daemon_quiets_the_window_without_ending_it() {
 
     // The window survived the dark daemon — the glass comes down, and
     // `q` (swallowed while it was up) still closes the window.
-    writer.write_all(b"d").expect("type d to close the diary");
+    writer.write_all(b"L").expect("type L to close the diary");
     std::thread::sleep(Duration::from_millis(100));
     writer.write_all(b"q").expect("type q into the window");
     wait_for_exit(&mut child, &captured);
@@ -1738,7 +1758,7 @@ fn the_process_flag_aims_the_pane_at_the_named_process() {
     let mut writer = master.take_writer().expect("take the pty writer");
     open_log_modal(&mut writer, &captured);
     wait_until(&captured, &["monitor: subscribed", "to api", "to web"]);
-    writer.write_all(b"d").expect("type d to close the diary");
+    writer.write_all(b"L").expect("type L to close the diary");
     std::thread::sleep(Duration::from_millis(100));
     writer.write_all(b"q").expect("type q into the window");
     wait_for_exit(&mut child, &captured);
@@ -2781,6 +2801,48 @@ fn the_r_key_revives_a_crashed_process() {
 /// `GET /processes` — the snapshot for facts OUTSIDE the window: the
 /// batch rite's census counts the UNCHOSEN process's state, whose
 /// strip never renders, so the E2E needs the wire's own truth.
+/// A raw POST over the socket — the config verbs' acknowledge in the
+/// integration tests (the CLI verbs land in Phase 11.5).
+fn http_post(socket: &Path, route: &str) {
+    let mut stream =
+        std::os::unix::net::UnixStream::connect(socket).expect("connect to the daemon socket");
+    stream
+        .write_all(
+            format!("POST {route} HTTP/1.1\r\nHost: necroproc\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+                .as_bytes(),
+        )
+        .expect("write the request");
+    stream
+        .set_read_timeout(Some(Duration::from_secs(10)))
+        .expect("set a read timeout");
+    let mut raw = Vec::new();
+    stream.read_to_end(&mut raw).expect("read the response");
+    let text = String::from_utf8_lossy(&raw).into_owned();
+    assert!(text.contains(" 200 "), "the POST landed: {text}");
+}
+
+/// The raw GET's body — the pending poll's input.
+fn http_get_body(socket: &Path, route: &str) -> String {
+    let mut stream =
+        std::os::unix::net::UnixStream::connect(socket).expect("connect to the daemon socket");
+    stream
+        .write_all(
+            format!("GET {route} HTTP/1.1\r\nHost: necroproc\r\nConnection: close\r\n\r\n")
+                .as_bytes(),
+        )
+        .expect("write the request");
+    stream
+        .set_read_timeout(Some(Duration::from_secs(10)))
+        .expect("set a read timeout");
+    let mut raw = Vec::new();
+    stream.read_to_end(&mut raw).expect("read the response");
+    String::from_utf8_lossy(&raw)
+        .split_once("\r\n\r\n")
+        .expect("HTTP response has a header/body split")
+        .1
+        .to_owned()
+}
+
 fn processes_json(socket: &Path) -> serde_json::Value {
     let mut stream =
         std::os::unix::net::UnixStream::connect(socket).expect("connect to the daemon socket");
@@ -2933,7 +2995,7 @@ fn the_r_key_walks_an_unchosen_corpse_and_the_refusal_speaks() {
         "the strip stays bare — the report lives in the panel: {rule:?}"
     );
     assert!(
-        census.contains("p pin · R batch · d logs"),
+        census.contains("p pin · R batch · L logs"),
         "the batch leg rides the footer: {census:?}"
     );
 
@@ -3045,9 +3107,9 @@ fn the_holder_window_drives_the_children_and_the_survivor_takes_over() {
     // The window SPEAKS the applied truth: `d` opens the ring
     // and the resize line stands in it — the daemon's geometry in the
     // boot line's own vocabulary.
-    writer.write_all(b"d").expect("open the diary");
+    writer.write_all(b"L").expect("open the diary");
     wait_screen_at(&captured, 30, 100, "geometry moved");
-    writer.write_all(b"d").expect("close the diary");
+    writer.write_all(b"L").expect("close the diary");
     wait_screen_gone_at(&captured, 30, 100, "geometry moved");
 
     // THE SWITCH MOVES THE CLAIM: the dropdown re-aims the pane —
@@ -3193,5 +3255,84 @@ fn the_holder_window_drives_the_children_and_the_survivor_takes_over() {
         .join()
         .expect("the survivor's reader thread survives the run");
     drop(daemon);
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}
+
+/// THE CONFIG GATE: the pending-change footer note owns the keyboard —
+/// every keybind except `a`/`d` is swallowed (the freeze never opens,
+/// the diary never opens, the note survives them), and `a` lifts the
+/// gate: the note goes home, the keys answer again, and the diary
+/// carries the apply's receipt.
+#[test]
+fn the_config_note_gates_the_keyboard_until_the_acknowledge() {
+    let dir = temp_dir("config-gate");
+    let socket = dir.join("daemon.sock");
+    let config = write_config(&dir, &socket);
+    extend_with_catalog(&config, &socket);
+    let mut command = spawn_daemon(&config, &[]);
+    let mut daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket), "the daemon boots for the window");
+
+    let Window {
+        mut child,
+        captured,
+        master,
+        reader_thread,
+    } = spawn_tui(&dir, &[], &[]);
+    wait_until(&captured, &["api · idle", "q quit"]);
+
+    // THE EDIT (post-boot): a pending change is born — the note rises
+    // and the gate closes with it.
+    let edited = std::fs::read_to_string(&config).expect("read the config");
+    let edited = edited
+        .replace("echo api-ready", "echo api-ready-2")
+        .replace("sleep 30", "sleep 60");
+    std::fs::write(&config, edited).expect("rewrite the config");
+    wait_footer(&captured, "config change pending");
+
+    // `z` is SWALLOWED: the freeze page never opens, and the note
+    // survives the keypress (it cannot be dismissed any other way).
+    let mut writer = master.take_writer().expect("take the pty writer");
+    writer.write_all(b"z").expect("type z into the window");
+    std::thread::sleep(Duration::from_millis(300));
+    let screen = screen_text(&captured);
+    assert!(
+        !screen.contains("re-enter the coven"),
+        "the freeze is swallowed under the gate: {screen:?}"
+    );
+    assert!(
+        screen.contains("config change pending"),
+        "the note survives the swallowed key: {screen:?}"
+    );
+
+    // `L` is SWALLOWED: the diary never opens.
+    writer.write_all(b"L").expect("type L into the window");
+    std::thread::sleep(Duration::from_millis(300));
+    let screen = screen_text(&captured);
+    assert!(
+        !screen.contains("logging (capacity"),
+        "the diary is swallowed under the gate: {screen:?}"
+    );
+    assert!(
+        screen.contains("config change pending"),
+        "the note still waits: {screen:?}"
+    );
+
+    // `a` — THE ACKNOWLEDGE: the gate lifts, the note goes home, the
+    // keys answer again.
+    writer.write_all(b"a").expect("type a into the window");
+    wait_until_gone(&captured, "config change pending");
+
+    // The diary answers again — and it carries the apply's receipt.
+    writer.write_all(b"L").expect("type L into the window");
+    wait_until(&captured, &["logging (capacity", "config applied"]);
+
+    writer.write_all(b"L").expect("type L to close the diary");
+
+    let _ = child.kill();
+    let _ = child.wait();
+    let _ = master;
+    let _ = reader_thread.join();
+    let _ = daemon.exited();
     std::fs::remove_dir_all(&dir).expect("clean the temp dir");
 }

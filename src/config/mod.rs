@@ -67,6 +67,7 @@ pub struct Loaded {
 }
 
 pub mod client;
+pub mod reload;
 
 pub use client::ClientTarget;
 pub use client::read_ui_glyphs;
@@ -88,14 +89,14 @@ pub(crate) fn config_anchor(path: &Path) -> Result<PathBuf, ConfigError> {
     })
 }
 
-/// Read and parse a config file into the raw DTO — as written, with no
-/// normalization: tilde expansion, env-file anchoring, and preset defaults
-/// all happen in [`normalize`].
-pub fn load(path: &Path) -> Result<Loaded, ConfigError> {
-    let text = std::fs::read_to_string(path).context(ReadSnafu {
-        path: path.to_path_buf(),
-    })?;
-    let config = yaml_serde::from_str(&text).context(ParseSnafu {
+/// Parse config TEXT into the raw DTO — as written, with no
+/// normalization: tilde expansion, env-file anchoring, and preset
+/// defaults all happen in [`normalize`]. The shared pipeline: the
+/// boot's [`load`] and the config ledger's pending parses (Phase 11.1)
+/// speak it, so a pending config is exactly as trustworthy as a
+/// booted one.
+pub fn parse_loaded(text: &str, path: &Path) -> Result<Loaded, ConfigError> {
+    let config = yaml_serde::from_str(text).context(ParseSnafu {
         path: path.to_path_buf(),
     })?;
     // Lexical absolutization (no fs access): the dir must exist — we just
@@ -104,11 +105,74 @@ pub fn load(path: &Path) -> Result<Loaded, ConfigError> {
     Ok(Loaded { config, dir })
 }
 
+/// Read and parse a config file into the raw DTO — as written, with no
+/// normalization: tilde expansion, env-file anchoring, and preset defaults
+/// all happen in [`normalize`].
+pub fn load(path: &Path) -> Result<Loaded, ConfigError> {
+    let text = std::fs::read_to_string(path).context(ReadSnafu {
+        path: path.to_path_buf(),
+    })?;
+    parse_loaded(&text, path)
+}
+
 /// Emit the JSON Schema for `necroproc.yaml`, pretty-printed with a
-/// trailing newline.
+/// trailing newline. The wire's config-verb family (the pending status,
+/// the apply/discard receipts, the pending KIND — Phase 11.1) rides in
+/// `$defs` beside the config vocabulary: the daemon's hot-reload
+/// surface documented where every client reads the protocol's shapes.
 pub fn schema_json() -> String {
-    let mut json = serde_json::to_string_pretty(&schema_for!(Config))
-        .expect("JSON Schema serialization cannot fail");
+    use crate::wire::ApplyConfigResponse;
+    use crate::wire::ConfigPendingKind;
+    use crate::wire::DiscardConfigResponse;
+    use crate::wire::PendingConfig;
+    use crate::wire::PendingConfigResponse;
+
+    let mut root = schema_for!(Config);
+    {
+        let object = root.ensure_object();
+        let defs = object
+            .entry("$defs")
+            .or_insert_with(|| serde_json::Value::Object(serde_json::Map::new()));
+        let defs = defs
+            .as_object_mut()
+            .expect("the schema's $defs is an object");
+        for (name, schema) in [
+            (
+                "PendingConfig",
+                serde_json::to_value(schema_for!(PendingConfig))
+                    .expect("schema serialization cannot fail"),
+            ),
+            (
+                "ConfigPendingKind",
+                serde_json::to_value(schema_for!(ConfigPendingKind))
+                    .expect("schema serialization cannot fail"),
+            ),
+            (
+                "PendingConfigResponse",
+                serde_json::to_value(schema_for!(PendingConfigResponse))
+                    .expect("schema serialization cannot fail"),
+            ),
+            (
+                "ApplyConfigResponse",
+                serde_json::to_value(schema_for!(ApplyConfigResponse))
+                    .expect("schema serialization cannot fail"),
+            ),
+            (
+                "DiscardConfigResponse",
+                serde_json::to_value(schema_for!(DiscardConfigResponse))
+                    .expect("schema serialization cannot fail"),
+            ),
+        ] {
+            // Each def sheds its own dialect key — the root declares it.
+            let mut value = schema;
+            if let Some(object) = value.as_object_mut() {
+                object.remove("$schema");
+            }
+            defs.insert(name.to_string(), value);
+        }
+    }
+    let mut json =
+        serde_json::to_string_pretty(&root).expect("JSON Schema serialization cannot fail");
     json.push('\n');
     json
 }

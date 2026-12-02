@@ -52,17 +52,11 @@ pub(super) fn handle_key(
     monitor: &mut Monitor,
     tee: &RingTee,
 ) -> Flow {
-    // A fresh keypress acknowledges the last refusal (the footer note is a flag, not
-    // a timer) — and the carousel's wake goes
-    // with it: the ADVANCE GATE disarms, the
-    // loop falls back to the ordinary idle
-    // tick.
-    state.note = None;
-    state.advance_at = None;
     // Ctrl-c stays the reflex exit everywhere —
     // raw mode swallows the terminal's own
-    // SIGINT, and a modal up is no reason to
-    // trap a panicking operator.
+    // SIGINT, and a modal — or the config
+    // gate — up is no reason to trap a
+    // panicking operator.
     if matches!(
         key.code,
         crossterm::event::KeyCode::Char('c')
@@ -70,6 +64,44 @@ pub(super) fn handle_key(
     ) {
         return Flow::Quit;
     }
+
+    // THE CONFIG GATE: a pending change's footer note owns the
+    // keyboard. `a` applies, `d` discards, EVERYTHING else is
+    // swallowed — no verb, no modal, no note-clear (the note cannot
+    // be dismissed any other way; the world waits for the
+    // acknowledge). The gate lifts in the settle arms, when an
+    // acknowledge lands or a refusal proves the pending gone.
+    if state.config_gate {
+        match key.code {
+            crossterm::event::KeyCode::Char('a') => {
+                let applying = monitor.apply_config();
+                return Flow::Control(Box::pin(async move {
+                    Ok(match applying.await {
+                        Ok(reply) => Settled::ConfigApplied(reply),
+                        Err(err) => Settled::ConfigRefused(err),
+                    })
+                }));
+            }
+            crossterm::event::KeyCode::Char('d') => {
+                let discarding = monitor.discard_config();
+                return Flow::Control(Box::pin(async move {
+                    Ok(match discarding.await {
+                        Ok(reply) => Settled::ConfigDiscarded(reply),
+                        Err(err) => Settled::ConfigRefused(err),
+                    })
+                }));
+            }
+            _ => return Flow::Continue,
+        }
+    }
+
+    // A fresh keypress acknowledges the last refusal (the footer note is a flag, not
+    // a timer) — and the carousel's wake goes
+    // with it: the ADVANCE GATE disarms, the
+    // loop falls back to the ordinary idle
+    // tick.
+    state.note = None;
+    state.advance_at = None;
     match state.modal.as_mut() {
         // A modal up: it owns every keypress
         // but the ctrl-c above. Esc closes;
@@ -104,7 +136,7 @@ pub(super) fn handle_key(
                 state.modal = None;
                 Flow::Continue
             }
-            crossterm::event::KeyCode::Char('d') if kind.is_logs() => {
+            crossterm::event::KeyCode::Char('L') if kind.is_logs() => {
                 state.modal = None;
                 Flow::Continue
             }
@@ -278,18 +310,48 @@ pub(super) fn handle_key(
                     async move { batch.await.map(Settled::BatchRestarted) },
                 ))
             }
-            // The logging dialog (the
-            // letter's `L` retired, under its
-            // operator's key): the ring's tail
-            // as a NEAR-FULL centered overlay,
-            // LIVE — the ring has recorded
-            // from TUI start and the modal
-            // repaints from it every frame;
-            // only the old pane's render
-            // site moved into it. `d`
-            // TOGGLES: the second press
-            // closes.
+            // The config acknowledge (`a`):
+            // apply the PENDING change — the
+            // pointer swaps, the catalog views
+            // sync, and NOTHING runs (every
+            // pid, screen, pin, follower
+            // untouched). The take-effect path
+            // is this same keyboard's `r`: a
+            // manual restart re-derives from
+            // the synced views. GLOBAL —
+            // nothing-pending refuses 409 and
+            // the footer note speaks it.
+            crossterm::event::KeyCode::Char('a') => {
+                let applying = monitor.apply_config();
+                Flow::Control(Box::pin(async move {
+                    applying.await.map(Settled::ConfigApplied)
+                }))
+            }
+            // The config refusal (`d`):
+            // discard the pending change —
+            // the FILE ON DISK STAYS AS
+            // WRITTEN and the daemon keeps
+            // respecting the old config.
+            // GLOBAL.
             crossterm::event::KeyCode::Char('d') => {
+                let discarding = monitor.discard_config();
+                Flow::Control(Box::pin(async move {
+                    discarding.await.map(Settled::ConfigDiscarded)
+                }))
+            }
+            // The logging dialog (the
+            // letter's `L` — retired once for
+            // `d`, restored when `d` became
+            // the config discard's): the
+            // ring's tail as a NEAR-FULL
+            // centered overlay, LIVE — the
+            // ring has recorded from TUI
+            // start and the modal repaints
+            // from it every frame; only the
+            // old pane's render site moved
+            // into it. `L` TOGGLES: the
+            // second press closes.
+            crossterm::event::KeyCode::Char('L') => {
                 state.modal = Some(Kind::logs(tee.clone()));
                 Flow::Continue
             }
@@ -350,6 +412,7 @@ mod tests {
     use crate::tui::SeatToken;
     use crate::tui::modal::Kind;
     use crate::tui::monitor::Monitor;
+    use crate::tui::note::Note;
     use crate::tui::session::Session;
     use crate::util::logging::RingTee;
     use crate::wire::ProcessSummary;
@@ -535,14 +598,14 @@ mod tests {
         assert!(state.modal.is_none(), "no modal, no chooser to walk");
     }
 
-    /// The diary opens under `d` and the arrows route to its scroll
+    /// The diary opens under `L` and the arrows route to its scroll
     /// seat, not to a chooser.
     #[test]
-    fn d_opens_the_diary_and_the_arrows_scroll_it() {
+    fn l_opens_the_diary_and_the_arrows_scroll_it() {
         let (mut monitor, mut state, tee) = world();
 
         assert!(matches!(
-            handle_key(key(KeyCode::Char('d')), &mut state, &mut monitor, &tee),
+            handle_key(key(KeyCode::Char('L')), &mut state, &mut monitor, &tee),
             Flow::Continue
         ));
         assert!(state.modal.as_ref().is_some_and(|kind| kind.is_logs()));
@@ -551,6 +614,113 @@ mod tests {
         assert!(
             state.modal.as_ref().is_some_and(|kind| kind.is_logs()),
             "the diary stays up — the arrow scrolled its seat"
+        );
+    }
+
+    /// The config acknowledge (`a`) and refusal (`d`) are GLOBAL
+    /// control verbs — the call is handed to the loop's control slot
+    /// regardless of the world's state (nothing-pending refuses 409 in
+    /// the daemon; the footer note speaks it). The future is never
+    /// polled here — the assertion is the Flow, not the reply.
+    #[test]
+    fn a_and_d_are_the_config_verbs_control_calls() {
+        let (mut monitor, mut state, tee) = world();
+
+        assert!(matches!(
+            handle_key(key(KeyCode::Char('a')), &mut state, &mut monitor, &tee),
+            Flow::Control(_)
+        ));
+        state.control = Box::pin(std::future::pending());
+        assert!(matches!(
+            handle_key(key(KeyCode::Char('d')), &mut state, &mut monitor, &tee),
+            Flow::Control(_)
+        ));
+    }
+
+    /// THE CONFIG GATE: with the pending note up, EVERY keybind
+    /// except `a`/`d` is swallowed — no verb, no modal, no freeze, no
+    /// quit (`q` is a keybind; ctrl-c alone keeps the reflex) — and
+    /// the note cannot be dismissed by any of them. The gate lifts
+    /// only in the settle arms (not the keys' business).
+    #[test]
+    fn the_config_gate_swallows_every_keybind_but_a_and_d() {
+        let (mut monitor, mut state, tee) = world();
+        state.config_gate = true;
+        state.note = Some(Note::new(
+            "config change pending (abc) — a apply · d discard".to_string(),
+            tokio::time::Instant::now(),
+        ));
+
+        // The verbs: swallowed.
+        assert!(matches!(
+            handle_key(key(KeyCode::Char('p')), &mut state, &mut monitor, &tee),
+            Flow::Continue
+        ));
+        assert!(matches!(
+            handle_key(key(KeyCode::Char('r')), &mut state, &mut monitor, &tee),
+            Flow::Continue
+        ));
+        // The diary: swallowed (`L` never opens it under the gate).
+        assert!(matches!(
+            handle_key(key(KeyCode::Char('L')), &mut state, &mut monitor, &tee),
+            Flow::Continue
+        ));
+        assert!(state.modal.is_none(), "no modal rises under the gate");
+        // `q` is a keybind — swallowed too.
+        assert!(matches!(
+            handle_key(key(KeyCode::Char('q')), &mut state, &mut monitor, &tee),
+            Flow::Continue
+        ));
+        // The note SURVIVED every swallow (it cannot be dismissed any
+        // other way).
+        assert!(
+            state.note.is_some(),
+            "the pending note stays up until a or d"
+        );
+
+        // The acknowledges: the ONLY keys that act.
+        assert!(matches!(
+            handle_key(key(KeyCode::Char('a')), &mut state, &mut monitor, &tee),
+            Flow::Control(_)
+        ));
+        state.control = Box::pin(std::future::pending());
+        assert!(matches!(
+            handle_key(key(KeyCode::Char('d')), &mut state, &mut monitor, &tee),
+            Flow::Control(_)
+        ));
+    }
+
+    /// Ctrl-c keeps the reflex under the gate — the panicking-operator
+    /// law holds in every state.
+    #[test]
+    fn ctrl_c_quits_even_under_the_config_gate() {
+        let (mut monitor, mut state, tee) = world();
+        state.config_gate = true;
+
+        let mut ctrl_c = key(KeyCode::Char('c'));
+        ctrl_c
+            .modifiers
+            .insert(crossterm::event::KeyModifiers::CONTROL);
+        assert!(matches!(
+            handle_key(ctrl_c, &mut state, &mut monitor, &tee),
+            Flow::Quit
+        ));
+    }
+
+    /// The config verbs stay verbs with a modal up? No — a modal owns
+    /// the keyboard: `a` inside a modal is swallowed, never an apply.
+    #[test]
+    fn a_is_swallowed_while_a_modal_is_up() {
+        let (mut monitor, mut state, tee) = world();
+        state.modal = Some(Kind::logs(tee.clone()));
+
+        assert!(matches!(
+            handle_key(key(KeyCode::Char('a')), &mut state, &mut monitor, &tee),
+            Flow::Continue
+        ));
+        assert!(
+            state.modal.as_ref().is_some_and(|kind| kind.is_logs()),
+            "the diary stays up — the key was swallowed"
         );
     }
 }

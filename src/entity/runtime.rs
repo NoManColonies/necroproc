@@ -6,7 +6,9 @@
 //! it is `supervisor/watcher.rs`. Structures only — the registry
 //! (`Grimoire`/`PinnedRoot`) is the supervisor's.
 
+use std::collections::BTreeMap;
 use std::collections::HashMap;
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 use std::sync::atomic::AtomicU32;
@@ -19,6 +21,7 @@ use std::time::Instant;
 
 use crate::wire::ScreenGeometry;
 use parking_lot::Mutex;
+use parking_lot::RwLock;
 use portable_pty::Child;
 use portable_pty::MasterPty;
 use serde::Deserialize;
@@ -130,6 +133,43 @@ impl LastDeath {
     }
 }
 
+/// The sync-only half of one process's catalog — what a raise
+/// re-derives from (Phase 11.1). A config-apply swaps bodies here IN
+/// PLACE, under the metadata's lock; the selection (the birth
+/// instruction) is deliberately NOT part of this view.
+pub struct ConfigView {
+    /// The preset catalog — same shape as [`Config`] declared it, one
+    /// entry per configured preset (TUI dropdown, preset swap).
+    pub presets: HashMap<PresetName, ProcessInstruction>,
+    /// Post-resolution: explicit or first-in-list.
+    pub default_pin_preset: PresetName,
+    /// Preset used when the process is raised as a dependency.
+    pub default_dep_preset: PresetName,
+}
+
+impl ConfigView {
+    /// The role-default preset's instruction — the named default if
+    /// the view still holds it, else the view's first (sorted) preset.
+    /// The fallback exists for the post-apply world: a sync stores a
+    /// role default AS WRITTEN, and a default naming an added-only
+    /// preset (dropped from a shape-stable view) falls back by role at
+    /// raise instead of panicking on the old "normalize guarantees"
+    /// assumption.
+    fn role_instruction(&self, default: &PresetName) -> ProcessInstruction {
+        self.presets
+            .get(default)
+            .cloned()
+            .or_else(|| {
+                // Deterministic fallback: the alphabetically first preset
+                // the view holds (HashMap iteration order is arbitrary).
+                let mut names: Vec<PresetName> = self.presets.keys().cloned().collect();
+                names.sort();
+                names.first().map(|name| self.presets[name].clone())
+            })
+            .expect("a config view is never empty (normalize guarantees at least one preset)")
+    }
+}
+
 /// The catalog entry for one configured process — present for EVERY process
 /// in the grimoire, regardless of run state, and `Arc`-shared with pump &
 /// watcher threads and SSE handlers. Owns everything that must survive
@@ -143,13 +183,21 @@ pub struct ProcessMetadata {
     /// The chosen preset's instruction — `None` while unselected
     /// (`Idle`-but-selected is valid; `None` means unselected, not
     /// not-running). Retained through `Crashed` (the restart target).
+    /// THE BIRTH INSTRUCTION: resolved once at raise, never rewritten
+    /// under a live attempt's feet — a config-apply sync updates the
+    /// view below but skips this, so the death edge (kill grace,
+    /// postmortem walk) keeps speaking what the attempt was born
+    /// under until it retires. Every raise is a new birth.
     pub selection: watch::Sender<Option<ProcessInstruction>>,
-    /// Full preset catalog (TUI dropdown, preset swap).
-    pub presets: HashMap<PresetName, ProcessInstruction>,
-    /// Post-resolution: explicit or first-in-list.
-    pub default_pin_preset: PresetName,
-    /// Preset used when the process is raised as a dependency.
-    pub default_dep_preset: PresetName,
+    /// The sync-only half of the catalog (Phase 11.1): the preset
+    /// bodies and role defaults a raise re-derives from, behind one
+    /// lock. A config apply swaps bodies IN PLACE here — same
+    /// metadata, same screens, same selections — while the selection
+    /// above stays the birth capture. Shape-stable by law: a sync
+    /// keeps every preset the view already holds (a preset the new
+    /// config dropped is carried as-is), updates only the bodies the
+    /// new config still declares, and never installs an added one.
+    pub config_view: RwLock<ConfigView>,
     /// The authoritative terminal — the pump thread is its SOLE writer;
     /// snapshots (`contents_formatted()`) seed SSE and dumps. Geometry comes
     /// from the layered `[server]` settings (allocated eagerly at config
@@ -200,9 +248,11 @@ impl ProcessMetadata {
         Self {
             state: watch::channel(State::Idle).0,
             selection: watch::channel(None).0,
-            presets,
-            default_pin_preset,
-            default_dep_preset,
+            config_view: RwLock::new(ConfigView {
+                presets,
+                default_pin_preset,
+                default_dep_preset,
+            }),
             screen: Arc::new(Mutex::new(vt100::Parser::new(rows, cols, scrollback))),
             geometry: watch::channel(ScreenGeometry {
                 rows: rows.get(),
@@ -216,6 +266,98 @@ impl ProcessMetadata {
             last_death: Mutex::new(None),
             health: watch::channel(Health::None).0,
         }
+    }
+
+    /// The role-default preset NAMES — the summary row's vocabulary.
+    pub fn default_names(&self) -> (PresetName, PresetName) {
+        let view = self.config_view.read();
+        (
+            view.default_pin_preset.clone(),
+            view.default_dep_preset.clone(),
+        )
+    }
+
+    /// The default-PIN preset's instruction (the named default, or the
+    /// deterministic fallback — see [`ConfigView::role_instruction`]).
+    pub fn default_pin(&self) -> ProcessInstruction {
+        let view = self.config_view.read();
+        view.role_instruction(&view.default_pin_preset)
+    }
+
+    /// The default-DEP preset's instruction (a dependency-role spawn's
+    /// body).
+    pub fn default_dep(&self) -> ProcessInstruction {
+        let view = self.config_view.read();
+        view.role_instruction(&view.default_dep_preset)
+    }
+
+    /// The default-pin preset's name, verbatim — even when the view no
+    /// longer holds it (a post-apply dangling default falls back at
+    /// raise, not here).
+    pub fn default_pin_name(&self) -> PresetName {
+        self.config_view.read().default_pin_preset.clone()
+    }
+
+    /// Does the view hold this preset? (A pin's explicit choice
+    /// resolves against the synced view.)
+    pub fn contains_preset(&self, name: &PresetName) -> bool {
+        self.config_view.read().presets.contains_key(name)
+    }
+
+    /// The preset's body — `None` when the view doesn't hold it.
+    pub fn preset(&self, name: &PresetName) -> Option<ProcessInstruction> {
+        self.config_view.read().presets.get(name).cloned()
+    }
+
+    /// The view's preset names, sorted (the summary row's list).
+    pub fn preset_names(&self) -> Vec<PresetName> {
+        let mut names: Vec<PresetName> = self.config_view.read().presets.keys().cloned().collect();
+        names.sort();
+        names
+    }
+
+    /// The PROCESS-level snapshot destination — every preset's
+    /// instruction carries the same path; the first sorted preset
+    /// answers.
+    pub fn snapshot_file(&self) -> Option<PathBuf> {
+        self.preset_names().into_iter().find_map(|name| {
+            self.preset(&name)
+                .and_then(|instruction| instruction.snapshot_file)
+        })
+    }
+
+    /// THE RAISE HALF of the tempo: the fresh body a restart/revive
+    /// raises with — the birth preset's CURRENT view body, not the
+    /// birth capture itself. The birth's preset names the slot; the
+    /// view's body speaks new. Falls back to the birth body when the
+    /// view no longer holds the preset (defensive — a shape-stable
+    /// sync never drops a held preset).
+    pub fn fresh_instruction(&self, birth: &ProcessInstruction) -> ProcessInstruction {
+        self.preset(&birth.preset).unwrap_or_else(|| birth.clone())
+    }
+
+    /// THE SYNC: a config apply's body swap for one kept process,
+    /// shape-stable by law — every preset the view already holds stays
+    /// (its body updates only when the incoming config still declares
+    /// it; a preset the new config dropped is carried as-is), an
+    /// added-only preset is NOT installed, and the role defaults store
+    /// AS WRITTEN (a dangling one falls back at raise). The selection
+    /// is untouched — the birth law: a live attempt keeps its birth
+    /// instruction until it retires.
+    pub fn sync_config(
+        &self,
+        fresh_presets: &BTreeMap<PresetName, ProcessInstruction>,
+        default_pin_preset: &PresetName,
+        default_dep_preset: &PresetName,
+    ) {
+        let mut view = self.config_view.write();
+        for (name, instruction) in fresh_presets {
+            if let Some(slot) = view.presets.get_mut(name) {
+                *slot = instruction.clone();
+            }
+        }
+        view.default_pin_preset = default_pin_preset.clone();
+        view.default_dep_preset = default_dep_preset.clone();
     }
 
     /// The banner voice (the screen is THIS metadata's, and so
@@ -258,7 +400,7 @@ impl ProcessMetadata {
         // this statement, and a preset name is a one-string newtype.
         let preset = match self.selection.borrow().as_ref() {
             Some(instruction) => instruction.preset.clone(),
-            None => self.default_pin_preset.clone(),
+            None => self.default_pin_name(),
         };
         format!(
             "\x1b[2m─── {} · {preset} · {body} ───\x1b[0m\r\n",
@@ -488,6 +630,7 @@ mod tests {
     use std::sync::atomic::AtomicU64;
     use std::sync::mpsc;
     use std::thread;
+    use std::time::Duration;
     use tokio::sync::watch;
 
     /// A real PTY master for the `master` field — a cheap, real effect (no
@@ -781,6 +924,144 @@ mod tests {
         assert!(
             String::from_utf8_lossy(fed.as_slice()).contains("resized to 30×100"),
             "the subscribers' feed carries the same line"
+        );
+    }
+
+    /// A preset instruction — only the fields the view laws read.
+    fn view_instruction(preset: &str, cmd: &str) -> ProcessInstruction {
+        ProcessInstruction {
+            process: ProcessName::new("svc"),
+            preset: PresetName::new(preset),
+            cmd: cmd.to_string(),
+            args: Vec::new(),
+            cwd: None,
+            config_dir: PathBuf::new(),
+            env: EnvLayers {
+                process_env_file: None,
+                process_env: Default::default(),
+                preset_env_file: None,
+                preset_env: Default::default(),
+            },
+            depends_on: Vec::new(),
+            stop_timeout: Duration::from_secs(5),
+            snapshot_file: None,
+            pre_spawn: Vec::new(),
+            postmortem: Vec::new(),
+            check: None,
+        }
+    }
+
+    fn view_metadata(presets: Vec<(&str, &str)>, pin: &str, dep: &str) -> ProcessMetadata {
+        let map = presets
+            .into_iter()
+            .map(|(preset, cmd)| (PresetName::new(preset), view_instruction(preset, cmd)))
+            .collect::<HashMap<_, _>>();
+        ProcessMetadata::new(
+            map,
+            PresetName::new(pin),
+            PresetName::new(dep),
+            std::num::NonZeroU16::new(24).unwrap(),
+            std::num::NonZeroU16::new(80).unwrap(),
+            1000,
+        )
+    }
+
+    /// THE SYNC LAW: shape-stable — kept presets update their bodies,
+    /// a preset the fresh config dropped is CARRIED as-is, an
+    /// added-only preset is NOT installed, and the role defaults
+    /// store AS WRITTEN.
+    #[test]
+    fn the_sync_is_shape_stable() {
+        let meta = view_metadata(
+            vec![("default", "old-default"), ("debug", "old-debug")],
+            "default",
+            "default",
+        );
+
+        meta.sync_config(
+            &[
+                (
+                    PresetName::new("default"),
+                    view_instruction("default", "new-default"),
+                ),
+                // added-only: dropped from the view.
+                (PresetName::new("tuned"), view_instruction("tuned", "tuned")),
+            ]
+            .into_iter()
+            .collect(),
+            &PresetName::new("debug"),
+            &PresetName::new("debug"),
+        );
+
+        let names = meta.preset_names();
+        assert_eq!(
+            names,
+            vec![PresetName::new("debug"), PresetName::new("default"),],
+            "same shape: the added preset never installed"
+        );
+        assert_eq!(
+            meta.preset(&PresetName::new("default")).expect("kept").cmd,
+            "new-default",
+            "the kept preset's body speaks the new config"
+        );
+        assert_eq!(
+            meta.preset(&PresetName::new("debug")).expect("carried").cmd,
+            "old-debug",
+            "the dropped preset's body is the merge-back — carried as-is"
+        );
+        let (pin, dep) = meta.default_names();
+        assert_eq!(pin.as_str(), "debug", "role defaults store as written");
+        assert_eq!(dep.as_str(), "debug");
+    }
+
+    /// A dangling role default (naming an added-only preset the sync
+    /// dropped) falls back at raise — deterministically, to the
+    /// alphabetically first preset — instead of panicking on the old
+    /// "normalize guarantees" assumption.
+    #[test]
+    fn a_dangling_role_default_falls_back_at_raise() {
+        let meta = view_metadata(
+            vec![("zeta", "zeta"), ("alpha", "alpha")],
+            "tuned", // added-only: not in the view.
+            "tuned",
+        );
+
+        let raised = meta.default_pin();
+        assert_eq!(
+            raised.preset.as_str(),
+            "alpha",
+            "the fallback is the alphabetically first preset"
+        );
+        assert_eq!(meta.default_dep().cmd, "alpha");
+    }
+
+    /// THE TEMPO's raise half: `fresh_instruction` re-derives the
+    /// birth preset's CURRENT view body — the birth capture itself
+    /// is never re-raised. And the sync never touches the selection:
+    /// the birth law holds mechanically.
+    #[test]
+    fn fresh_instruction_speaks_the_view_and_the_selection_stays_birth() {
+        let meta = view_metadata(vec![("default", "old-body")], "default", "default");
+        let birth = view_instruction("default", "old-body");
+        meta.selection.send_replace(Some(birth.clone()));
+
+        meta.sync_config(
+            &[(
+                PresetName::new("default"),
+                view_instruction("default", "new-body"),
+            )]
+            .into_iter()
+            .collect(),
+            &PresetName::new("default"),
+            &PresetName::new("default"),
+        );
+
+        let fresh = meta.fresh_instruction(&birth);
+        assert_eq!(fresh.cmd, "new-body", "the raise speaks the synced view");
+        assert_eq!(
+            meta.selection.borrow().as_ref().expect("birth").cmd,
+            "old-body",
+            "the selection is the birth capture — untouched by the sync"
         );
     }
 }

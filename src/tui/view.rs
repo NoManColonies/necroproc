@@ -153,7 +153,7 @@ pub const CHROME_ROWS: u16 = FOOTER_ROWS + 3; // + horde row + top/bottom rules
 
 /// The keybinding footer: state-adaptive — the law that hints
 /// appear only when the verb can work. The always set is `q quit · tab
-/// procs · z freeze`, `d logs` riding with it (the diary is
+/// procs · z freeze`, `L logs` riding with it (the diary is
 /// one key away in every state); `space presets` joins only when the
 /// chosen process has a preset catalog to pick from; `p pin`/`p
 /// unpin` names the toggle's CURRENT action (the state-adaptive
@@ -187,7 +187,7 @@ fn footer_line(summary: Option<&ProcessSummary>, crashed: usize, width: u16) -> 
         }
     }
     let batch_at = legs.len();
-    legs.push("d logs");
+    legs.push("L logs");
     legs.push("z freeze");
     // The batch leg rides after the single r's slot (the restart
     // family together) — but only if the row can hold the line it
@@ -381,7 +381,7 @@ mod tests {
     fn the_footer_without_a_chosen_process_speaks_only_the_always_set() {
         assert_eq!(
             footer_line(None, 0, 80),
-            " q quit · tab procs · d logs · z freeze ",
+            " q quit · tab procs · L logs · z freeze ",
         );
     }
 
@@ -390,19 +390,19 @@ mod tests {
         let mut alive = summary("api", State::Alive);
         assert_eq!(
             footer_line(Some(&alive), 0, 80),
-            " q quit · tab procs · space presets · p pin · r restart · d logs · z freeze ",
+            " q quit · tab procs · space presets · p pin · r restart · L logs · z freeze ",
         );
         alive.pinned = true;
         assert_eq!(
             footer_line(Some(&alive), 0, 80),
-            " q quit · tab procs · space presets · p unpin · r restart · d logs · z freeze ",
+            " q quit · tab procs · space presets · p unpin · r restart · L logs · z freeze ",
         );
         // DEGRADED keeps the restart leg: the verb works exactly as
         // it does from Alive (the whitelist law).
         let degraded = summary("api", State::Degraded);
         assert_eq!(
             footer_line(Some(&degraded), 0, 80),
-            " q quit · tab procs · space presets · p pin · r restart · d logs · z freeze ",
+            " q quit · tab procs · space presets · p pin · r restart · L logs · z freeze ",
             "the restart hint survives the degradation"
         );
     }
@@ -418,14 +418,14 @@ mod tests {
             let quiet = summary("api", state);
             assert_eq!(
                 footer_line(Some(&quiet), 0, 80),
-                " q quit · tab procs · space presets · p pin · d logs · z freeze ",
+                " q quit · tab procs · space presets · p pin · L logs · z freeze ",
                 "no restart hint at {state:?} — the verb would 409"
             );
         }
         let corpse = summary("api", State::Crashed(CrashReason::LostDependency));
         assert_eq!(
             footer_line(Some(&corpse), 0, 80),
-            " q quit · tab procs · space presets · p pin · r restart · d logs · z freeze ",
+            " q quit · tab procs · space presets · p pin · r restart · L logs · z freeze ",
             "the corpse revive is the restart's own case"
         );
     }
@@ -440,12 +440,12 @@ mod tests {
         let quiet = summary("api", State::Idle);
         assert_eq!(
             footer_line(Some(&quiet), 1, 80),
-            " q quit · tab procs · space presets · p pin · R batch · d logs · z freeze ",
+            " q quit · tab procs · space presets · p pin · R batch · L logs · z freeze ",
             "the global verb rides with an idle chosen process"
         );
         assert_eq!(
             footer_line(Some(&quiet), 0, 80),
-            " q quit · tab procs · space presets · p pin · d logs · z freeze ",
+            " q quit · tab procs · space presets · p pin · L logs · z freeze ",
             "no census, no batch leg"
         );
 
@@ -457,12 +457,12 @@ mod tests {
         alive.pinned = true;
         assert_eq!(
             footer_line(Some(&alive), 1, 80),
-            " q quit · tab procs · space presets · p unpin · r restart · d logs · z freeze ",
+            " q quit · tab procs · space presets · p unpin · r restart · L logs · z freeze ",
             "the leg yields to the budget (the wheel's precedent)"
         );
         assert_eq!(
             footer_line(Some(&alive), 1, 100),
-            " q quit · tab procs · space presets · p unpin · r restart · R batch · d logs · z freeze ",
+            " q quit · tab procs · space presets · p unpin · r restart · R batch · L logs · z freeze ",
             "the wider row holds the leg"
         );
 
@@ -472,7 +472,7 @@ mod tests {
         bare.presets.clear();
         assert_eq!(
             footer_line(Some(&bare), 2, 80),
-            " q quit · tab procs · p pin · R batch · d logs · z freeze ",
+            " q quit · tab procs · p pin · R batch · L logs · z freeze ",
             "the bare footer holds the leg at 80"
         );
     }
@@ -483,7 +483,7 @@ mod tests {
         bare.presets.clear();
         assert_eq!(
             footer_line(Some(&bare), 0, 80),
-            " q quit · tab procs · p pin · d logs · z freeze "
+            " q quit · tab procs · p pin · L logs · z freeze "
         );
     }
 

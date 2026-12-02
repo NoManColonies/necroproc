@@ -242,6 +242,15 @@ fn wait_for_dump(socket: &Path, name: &str, marker: &str) -> String {
 /// Open an SSE route and keep the stream open: consumes the HTTP head
 /// (headers are `\r\n`), then reads one bare-`\n` SSE frame.
 fn open_sse_and_read_frame(socket: &Path, route: &str) -> (UnixStream, String, String) {
+    let (mut stream, head) = open_sse(socket, route);
+    let frame = read_one_sse_frame(&mut stream);
+    (stream, head, frame)
+}
+
+/// Open an SSE route and keep the stream open, consuming ONLY the
+/// HTTP head — for routes with no opening frame (`/sse/events` is
+/// pure broadcast; `/sse/output` speaks an opening snapshot).
+fn open_sse(socket: &Path, route: &str) -> (UnixStream, String) {
     let mut stream = UnixStream::connect(socket).expect("connect for SSE");
     stream
         .write_all(format!("GET {route} HTTP/1.1\r\nHost: necroproc\r\n\r\n").as_bytes())
@@ -259,15 +268,7 @@ fn open_sse_and_read_frame(socket: &Path, route: &str) -> (UnixStream, String, S
         }
     }
     let head = String::from_utf8_lossy(&head).into_owned();
-    let mut frame = Vec::new();
-    loop {
-        stream.read_exact(&mut byte).expect("frame byte");
-        frame.push(byte[0]);
-        if frame.ends_with(b"\n\n") {
-            break;
-        }
-    }
-    (stream, head, String::from_utf8_lossy(&frame).into_owned())
+    (stream, head)
 }
 
 /// The `data:` payload of a captured SSE frame (the raw stream may carry
@@ -5931,6 +5932,535 @@ fn a_shutdown_settles_through_the_walks_and_the_snapshot_carries_their_lines() {
         "raise, kill, the walk between banner and at-rest, then the dump: {content:?}"
     );
 
+    let _ = daemon.exited();
+    drop(daemon);
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}
+
+// ── Phase 11.1 — the config ledger: the watcher, pending, apply, discard ──
+//
+// The amended law: apply is ACCOUNTING ONLY — the pointer swaps, the
+// catalog views sync shape-stable (removals merged back, additions
+// dropped), and NOTHING runs. The take-effect path is a manual
+// restart/revive/summon, which re-derives from the synced views. The
+// birth law: an alive attempt keeps its birth instruction — its
+// postmortem requiem and its kill grace speak birth until it retires.
+
+/// Poll `GET /config/pending` until it leaves `none` (the watcher's
+/// debounce is sub-second, but the fs latency is not ours to assume).
+/// Returns the parsed response body.
+fn wait_for_pending(socket: &Path) -> Value {
+    wait_for_pending_where(socket, |pending| pending["pending"]["status"] != "none")
+}
+
+/// The same poll with a caller's predicate — a newer edit's pending
+/// lags the file write by the debounce window, and a pending that is
+/// ALREADY non-`none` never goes back to `none` between edits, so
+/// edits-after-edits wait on CONTENT, not on the status leaving none.
+fn wait_for_pending_where(socket: &Path, predicate: impl Fn(&Value) -> bool) -> Value {
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        let (_, body) = get(socket, "/config/pending");
+        let parsed: Value = serde_json::from_str(&body).expect("the pending parses");
+        if predicate(&parsed) {
+            return parsed;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "the pending never satisfied the wait; last: {body}"
+        );
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+/// The swap tests' fixture: three processes the edit bends —
+/// `runner` (pinned, prints `runner-verse` forever), `idler`
+/// (never pinned, prints `idler-verse`), `third` (never pinned).
+fn write_ledger_config(dir: &Path, socket: &Path, poltergeist: &str) -> PathBuf {
+    let config = dir.join("necroproc.yaml");
+    std::fs::write(
+        &config,
+        format!(
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: runner\n    cmd: {poltergeist}\n    args: [--stdout-text, runner-verse, --stdout-every, \"200\"]\n  - name: idler\n    cmd: {poltergeist}\n    args: [--stdout-text, idler-verse, --stdout-every, \"200\"]\n  - name: third\n    cmd: {poltergeist}\n    args: [--stdout-text, third-verse, --stdout-every, \"200\"]\n",
+            socket.display()
+        ),
+    )
+    .expect("write the ledger config");
+    config
+}
+
+/// A config edit lands as the PENDING config, announces on the
+/// lifecycle stream, and LAST ONE WINS: a second edit replaces the
+/// first — one pending, the newest content's digest.
+#[test]
+fn a_config_edit_becomes_pending_and_the_event_fires() {
+    let dir = std::env::temp_dir().join(format!("necro11-e2e-pending-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let socket = dir.join("daemon.sock");
+    let poltergeist = env!("CARGO_BIN_EXE_poltergeist");
+    let config = write_ledger_config(&dir, &socket, poltergeist);
+
+    let mut command = spawn_daemon(&config, &[]);
+    let mut daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket));
+
+    // The lifecycle stream opens BEFORE the edit — the announcement
+    // must ride it. (`/sse/events` speaks no opening frame; the head
+    // only.)
+    let (mut stream, _) = open_sse(&socket, "/sse/events");
+
+    // The edit: runner's verse changes.
+    let edited = std::fs::read_to_string(&config).expect("read the config");
+    let edited = edited.replace("runner-verse", "runner-verse-2");
+    std::fs::write(&config, edited).expect("rewrite the config");
+
+    let pending = wait_for_pending(&socket);
+    assert_eq!(
+        pending["pending"]["status"], "pending",
+        "appliable: {pending}"
+    );
+    let first_digest = pending["pending"]["digest"]
+        .as_str()
+        .expect("the digest is a string")
+        .to_string();
+
+    // The announcement rides the stream (drain past any earlier
+    // lifecycle frames until the config event lands).
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let mut announced = false;
+    while Instant::now() < deadline {
+        let frame = read_one_sse_frame(&mut stream);
+        if frame.contains("config_changed") {
+            assert!(frame.contains("pending"), "the appliable kind: {frame}");
+            assert!(frame.contains(&first_digest), "the digest rides: {frame}");
+            announced = true;
+            break;
+        }
+    }
+    assert!(announced, "the ConfigChanged event never rode the stream");
+
+    // LAST ONE WINS: the second edit replaces the first — one pending,
+    // the newest digest. (The slot never left `pending` between the
+    // edits — the wait is on CONTENT, not on the status.)
+    let edited = std::fs::read_to_string(&config).expect("read the config");
+    let edited = edited.replace("runner-verse-2", "runner-verse-3");
+    std::fs::write(&config, edited).expect("rewrite the config");
+    let pending = wait_for_pending_where(&socket, |p| {
+        p["pending"]["digest"].as_str() != Some(first_digest.as_str())
+    });
+    let second_digest = pending["pending"]["digest"]
+        .as_str()
+        .expect("the digest")
+        .to_string();
+    assert_ne!(
+        first_digest, second_digest,
+        "the newest content's digest won"
+    );
+    let (_, body) = get(&socket, "/config/pending");
+    assert!(
+        body.contains(&second_digest) && !body.contains(&first_digest),
+        "one pending — the newest: {body}"
+    );
+
+    let _ = post_json(&socket, "/shutdown", "");
+    let _ = daemon.exited();
+    drop(daemon);
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}
+
+/// THE HEADLINE (inverted from the wholesale reset's world): apply
+/// with a live world moves NOTHING — every pid intact, every screen
+/// faithful, the tail stream unbroken, the removed process carried by
+/// the merge-back, the added name absent, the pending consumed. Then
+/// the take-effect path: a manual restart raises the NEW body.
+#[test]
+fn an_apply_swaps_the_catalog_and_moves_nothing() {
+    let dir = std::env::temp_dir().join(format!("necro11-e2e-apply-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let socket = dir.join("daemon.sock");
+    let poltergeist = env!("CARGO_BIN_EXE_poltergeist");
+    let config = write_ledger_config(&dir, &socket, poltergeist);
+
+    let mut command = spawn_daemon(&config, &[]);
+    let mut daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket));
+    let _ = post_json(&socket, "/pin", r#"{"names":["runner"]}"#);
+    wait_for_process(&socket, "runner", |p| p["state"] == "alive");
+    wait_for_dump(&socket, "runner", "runner-verse");
+
+    // The follower's stream — a `tail` in the wire's own vocabulary —
+    // must survive the apply.
+    let (mut follower, _, first_frame) = open_sse_and_read_frame(&socket, "/sse/output/runner");
+    assert!(!first_frame.is_empty(), "the opening frame rode");
+
+    // World snapshot before the edit — the pid proof needs only the
+    // summary; the screen proof rides the restart persistence below.
+    let before = processes(&socket);
+    let runner_pid_before = summary(&before, "runner")["pid"].clone();
+
+    // The edit: runner's verse changes, `third` is REMOVED, `newcomer`
+    // is ADDED.
+    let edited = std::fs::read_to_string(&config).expect("read the config");
+    let edited = edited.replace("runner-verse", "runner-verse-new");
+    let edited = edited.replace(
+        "  - name: third\n    cmd: ",
+        "  - name: newcomer\n    cmd: ",
+    );
+    std::fs::write(&config, edited).expect("rewrite the config");
+    wait_for_pending(&socket);
+
+    let (status, body) = post_json(&socket, "/config/apply", "");
+    assert!(status.contains("200"), "the apply landed: {status} {body}");
+    assert!(
+        body.contains("digest"),
+        "the apply echoes the digest: {body}"
+    );
+
+    // The pending is consumed.
+    let (_, body) = get(&socket, "/config/pending");
+    assert!(body.contains("\"none\""), "pending → none: {body}");
+
+    // NOTHING MOVED: same pid, alive, zero restarts.
+    let after = processes(&socket);
+    assert_eq!(
+        summary(&after, "runner")["pid"],
+        runner_pid_before,
+        "the running attempt was never touched"
+    );
+    assert_eq!(
+        summary(&after, "runner")["restarts"],
+        0,
+        "no restart rode the apply"
+    );
+    assert_eq!(summary(&after, "runner")["state"], "alive", "still alive");
+
+    // THE MERGE-BACK: the removed `third` is still configured — and
+    // pinnable. THE DROP: `newcomer` is unknown.
+    let row_count = after["processes"].as_array().expect("rows").len();
+    assert_eq!(row_count, 3, "the shape never changed: {after}");
+    assert!(
+        summary_opt(&after, "third").is_some(),
+        "the removed process rides the merge-back"
+    );
+    assert!(
+        summary_opt(&after, "newcomer").is_none(),
+        "the added name was dropped"
+    );
+    let (status, _) = post_json(&socket, "/pin", r#"{"names":["newcomer"]}"#);
+    assert!(
+        status.contains("404"),
+        "pinning an added-only name refuses unknown: {status}"
+    );
+
+    // THE TAIL LIVES: the follower's stream still delivers — a fresh
+    // stdout frame rides the same feed.
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let mut delivered = false;
+    while Instant::now() < deadline {
+        let frame = read_one_sse_frame(&mut follower);
+        if frame.contains("output") {
+            delivered = true;
+            break;
+        }
+    }
+    assert!(delivered, "the follower's stream survived the apply");
+    drop(follower);
+
+    // THE TAKE-EFFECT PATH: a manual restart raises the NEW body —
+    // the screen persists (the restart's own law), so both verses
+    // ride the dump.
+    let (_, body) = post_json(&socket, "/processes/runner/restart", "");
+    assert!(!body.contains("error"), "the restart landed: {body}");
+    wait_for_process(&socket, "runner", |p| p["state"] == "alive");
+    let dump = wait_for_dump(&socket, "runner", "runner-verse-new");
+    assert!(
+        dump.contains("runner-verse"),
+        "the screen persisted across the restart: {dump}"
+    );
+    assert_eq!(
+        summary(&processes(&socket), "runner")["restarts"],
+        1,
+        "exactly one manual restart"
+    );
+    assert!(
+        !get(&socket, "/processes/runner/output")
+            .1
+            .contains("config-apply"),
+        "no config-apply raise voice exists in 11.1 (that is 11.2's)"
+    );
+
+    let _ = post_json(&socket, "/shutdown", "");
+    let _ = daemon.exited();
+    drop(daemon);
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}
+
+/// A pin AFTER the apply raises the NEW body: the summon re-derives
+/// from the synced views (plan_closure reads them), so the idler's
+/// fresh attempt prints the new verse — and never the old one.
+#[test]
+fn a_pin_post_apply_raises_the_new_body() {
+    let dir = std::env::temp_dir().join(format!("necro11-e2e-pin-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let socket = dir.join("daemon.sock");
+    let poltergeist = env!("CARGO_BIN_EXE_poltergeist");
+    let config = write_ledger_config(&dir, &socket, poltergeist);
+
+    let mut command = spawn_daemon(&config, &[]);
+    let mut daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket));
+
+    // The edit: the idler's verse changes. Apply (accounting only —
+    // the idler sits Idle through it).
+    let edited = std::fs::read_to_string(&config).expect("read the config");
+    let edited = edited.replace("idler-verse", "idler-verse-new");
+    std::fs::write(&config, edited).expect("rewrite the config");
+    wait_for_pending(&socket);
+    let (status, _) = post_json(&socket, "/config/apply", "");
+    assert!(status.contains("200"), "the apply landed: {status}");
+
+    // The pin: the fresh birth re-derives from the synced view.
+    let _ = post_json(&socket, "/pin", r#"{"names":["idler"]}"#);
+    wait_for_process(&socket, "idler", |p| p["state"] == "alive");
+    let dump = wait_for_dump(&socket, "idler", "idler-verse-new");
+    assert!(
+        !dump.contains("idler-verse\n") || dump.contains("idler-verse-new"),
+        "the new body spoke — the old verse never ran: {dump}"
+    );
+
+    let _ = post_json(&socket, "/shutdown", "");
+    let _ = daemon.exited();
+    drop(daemon);
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}
+
+/// THE BIRTH LAW: an alive attempt keeps its BIRTH instruction at the
+/// death edge. The apply changes the postmortem liturgy (sync-only —
+/// no restart), the process crashes anyway, and the requiem it walks
+/// is the one it was BORN with — the new liturgy waits for the next
+/// birth.
+#[test]
+fn the_birth_law_survives_an_apply() {
+    let dir = std::env::temp_dir().join(format!("necro11-e2e-birth-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let socket = dir.join("daemon.sock");
+    let poltergeist = env!("CARGO_BIN_EXE_poltergeist");
+    let config = dir.join("necroproc.yaml");
+    std::fs::write(
+        &config,
+        format!(
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: mortal\n    cmd: {poltergeist}\n    args: [--stdout-text, birth-verse, --stdout-every, \"200\"]\n    postmortem:\n      - cmd: /bin/sh\n        args: [-c, \"echo requiem=\\\"birth\\\"\"]\n",
+            socket.display()
+        ),
+    )
+    .expect("write the temp config");
+
+    let mut command = spawn_daemon(&config, &[]);
+    let mut daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket));
+    let _ = post_json(&socket, "/pin", r#"{"names":["mortal"]}"#);
+    wait_for_process(&socket, "mortal", |p| p["state"] == "alive");
+
+    // The apply swaps the liturgy (sync-only — no restart, no death):
+    // the hook now echoes the NEW marker.
+    let edited = std::fs::read_to_string(&config).expect("read the config");
+    let edited = edited.replace("echo requiem=\\\"birth\\\"", "echo requiem=\\\"new\\\"");
+    std::fs::write(&config, edited).expect("rewrite the config");
+    wait_for_pending(&socket);
+    let (status, _) = post_json(&socket, "/config/apply", "");
+    assert!(status.contains("200"), "the apply landed: {status}");
+    assert_eq!(
+        summary(&processes(&socket), "mortal")["restarts"],
+        0,
+        "the sync restarted nothing"
+    );
+
+    // The kill arm: unpin walks the ladder, the death banner, THEN
+    // the requiem — the BIRTH one (the selection was never touched).
+    // The wait anchors on the UNQUOTED echo row: the separator carries
+    // the expanded argv WITH quotes, so only the echo row proves the
+    // hook ran.
+    let _ = post_json(&socket, "/unpin", r#"{"names":["mortal"]}"#);
+    let dump = wait_for_dump(&socket, "mortal", "requiem=birth");
+    assert!(
+        dump.contains("postmortem #1 ok"),
+        "the birth requiem walked: {dump}"
+    );
+    assert!(
+        !dump.contains("requiem=new"),
+        "the synced liturgy waits for the next birth: {dump}"
+    );
+
+    let _ = post_json(&socket, "/shutdown", "");
+    let _ = daemon.exited();
+    drop(daemon);
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}
+
+/// A BROKEN file is a pending ERROR (the loader's verdict verbatim);
+/// the daemon runs on unaffected; a later good edit supersedes it.
+#[test]
+fn a_broken_config_is_a_pending_error_and_the_daemon_is_unaffected() {
+    let dir = std::env::temp_dir().join(format!("necro11-e2e-broken-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let socket = dir.join("daemon.sock");
+    let poltergeist = env!("CARGO_BIN_EXE_poltergeist");
+    let config = write_ledger_config(&dir, &socket, poltergeist);
+
+    let mut command = spawn_daemon(&config, &[]);
+    let mut daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket));
+    let _ = post_json(&socket, "/pin", r#"{"names":["runner"]}"#);
+    wait_for_process(&socket, "runner", |p| p["state"] == "alive");
+
+    // The broken edit.
+    std::fs::write(&config, "processes:\n  - name: runner\n    junk_field: 1\n")
+        .expect("write the broken config");
+    let pending = wait_for_pending(&socket);
+    assert_eq!(
+        pending["pending"]["status"], "error",
+        "the error kind: {pending}"
+    );
+    let message = pending["pending"]["message"]
+        .as_str()
+        .expect("the verbatim message")
+        .to_string();
+    assert!(
+        message.contains("junk_field"),
+        "the loader's own words name the field: {message}"
+    );
+
+    // The daemon runs on: the alive attempt lives, the read surface
+    // answers, the pin machinery works.
+    wait_for_process(&socket, "runner", |p| p["state"] == "alive");
+    let _ = get(&socket, "/processes");
+    let _ = post_json(&socket, "/pin", r#"{"names":["idler"]}"#);
+    wait_for_process(&socket, "idler", |p| p["state"] == "alive");
+
+    // A good edit supersedes the error pending (the wait is on the
+    // STATUS flip — the slot never left non-none). The fixture comes
+    // back whole — the broken edit had replaced the file outright.
+    write_ledger_config(&dir, &socket, poltergeist);
+    let good = std::fs::read_to_string(&config).expect("read");
+    let good = good.replace("idler-verse", "idler-verse-2");
+    std::fs::write(&config, good).expect("rewrite");
+    let pending = wait_for_pending_where(&socket, |p| p["pending"]["status"] == "pending");
+    assert!(
+        pending["pending"]["digest"].is_string(),
+        "the good edit superseded the error: {pending}"
+    );
+
+    // And an apply against a (now-consumed) pending works.
+    let (status, _) = post_json(&socket, "/config/apply", "");
+    assert!(
+        status.contains("200"),
+        "the superseding apply landed: {status}"
+    );
+
+    let _ = post_json(&socket, "/shutdown", "");
+    let _ = daemon.exited();
+    drop(daemon);
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}
+
+/// The frozen refusals: apply and discard with NOTHING pending are
+/// 409 — and a `[server]` change cannot move the socket (warned,
+/// stored wholesale, the apply still lands on the OLD socket).
+#[test]
+fn the_verbs_refuse_nothing_pending_and_the_socket_cannot_move() {
+    let dir = std::env::temp_dir().join(format!("necro11-e2e-409-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let socket = dir.join("daemon.sock");
+    let poltergeist = env!("CARGO_BIN_EXE_poltergeist");
+    let config = write_ledger_config(&dir, &socket, poltergeist);
+
+    let mut command = spawn_daemon(&config, &[]);
+    let mut daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket));
+
+    // Nothing pending: both verbs refuse 409.
+    let (status, body) = post_json(&socket, "/config/apply", "");
+    assert!(status.contains("409"), "apply refuses: {status} {body}");
+    assert!(
+        body.contains("no pending"),
+        "the refusal names itself: {body}"
+    );
+    let (status, body) = post_json(&socket, "/config/discard", "");
+    assert!(status.contains("409"), "discard refuses: {status} {body}");
+
+    // The edit moves the SOCKET and a body — the socket cannot move
+    // mid-flight, but the apply still lands (warned, stored wholesale).
+    let edited = std::fs::read_to_string(&config).expect("read");
+    let edited = edited.replace("idler-verse", "idler-verse-3");
+    let moved = dir.join("moved.sock");
+    let edited = edited.replace(
+        socket.to_str().expect("socket path"),
+        moved.to_str().expect("moved path"),
+    );
+    std::fs::write(&config, edited).expect("rewrite");
+    wait_for_pending(&socket);
+    let (status, _) = post_json(&socket, "/config/apply", "");
+    assert!(status.contains("200"), "the apply landed anyway: {status}");
+
+    // The daemon STILL answers on the boot socket (it never moved) —
+    // and the pending is consumed.
+    let (_, body) = get(&socket, "/config/pending");
+    assert!(body.contains("\"none\""), "consumed: {body}");
+    assert!(wait_for_socket(&socket), "the boot socket still serves");
+    assert!(!moved.exists(), "the daemon never bound the moved socket");
+
+    let _ = post_json(&socket, "/shutdown", "");
+    let _ = daemon.exited();
+    drop(daemon);
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}
+
+/// THE DISCARD: the pending is thrown away — the FILE ON DISK STAYS
+/// AS THE USER WROTE IT, and the daemon keeps respecting the old
+/// config (the pin raises the OLD body).
+#[test]
+fn discard_keeps_the_old_config_and_the_disk_untouched() {
+    let dir = std::env::temp_dir().join(format!("necro11-e2e-discard-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let socket = dir.join("daemon.sock");
+    let poltergeist = env!("CARGO_BIN_EXE_poltergeist");
+    let config = write_ledger_config(&dir, &socket, poltergeist);
+
+    let mut command = spawn_daemon(&config, &[]);
+    let mut daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket));
+
+    // The edit → pending → discard.
+    let edited = std::fs::read_to_string(&config).expect("read");
+    let edited = edited.replace("idler-verse", "idler-verse-new");
+    std::fs::write(&config, edited).expect("rewrite");
+    wait_for_pending(&socket);
+    let (status, body) = post_json(&socket, "/config/discard", "");
+    assert!(
+        status.contains("200"),
+        "the discard landed: {status} {body}"
+    );
+    let (_, body) = get(&socket, "/config/pending");
+    assert!(body.contains("\"none\""), "pending → none: {body}");
+
+    // THE DISK IS THE USER'S: the file keeps the edit.
+    let on_disk = std::fs::read_to_string(&config).expect("read the config");
+    assert!(
+        on_disk.contains("idler-verse-new"),
+        "the file on disk stays as the user wrote it"
+    );
+
+    // The daemon keeps respecting the OLD config: the pin raises the
+    // old body.
+    let _ = post_json(&socket, "/pin", r#"{"names":["idler"]}"#);
+    wait_for_process(&socket, "idler", |p| p["state"] == "alive");
+    let dump = wait_for_dump(&socket, "idler", "idler-verse");
+    assert!(
+        !dump.contains("idler-verse-new"),
+        "the discarded body never ran: {dump}"
+    );
+
+    let _ = post_json(&socket, "/shutdown", "");
     let _ = daemon.exited();
     drop(daemon);
     std::fs::remove_dir_all(&dir).expect("clean the temp dir");

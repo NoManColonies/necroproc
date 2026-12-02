@@ -17,7 +17,10 @@ use snafu::prelude::*;
 use tokio::sync::watch;
 use tracing_appender::non_blocking::WorkerGuard;
 
+mod config_watch;
+
 use crate::config::EffectiveServer;
+use crate::config::reload::ConfigLedger;
 use crate::error::daemon::AlreadyRunningSnafu;
 use crate::error::daemon::ConfigSnafu;
 use crate::error::daemon::DaemonError;
@@ -38,6 +41,10 @@ use crate::util::paths;
 pub struct Prepared {
     server: EffectiveServer,
     grimoire: Arc<Grimoire>,
+    /// CURRENT + PENDING under one lock — the hot-reload foundation
+    /// (Phase 11.1). The watcher task feeds it; the config verbs
+    /// speak it.
+    ledger: Arc<ConfigLedger>,
     _log_guard: WorkerGuard,
 }
 
@@ -85,9 +92,20 @@ fn prepare(
         processes = resolved.processes.len(),
         "daemon starting"
     );
+
+    // The config ledger: what the daemon loaded IS the current config;
+    // the watcher's pending edits land against it.
+    let ledger = Arc::new(ConfigLedger::boot(
+        path,
+        resolved,
+        server.clone(),
+        home,
+        parser_defaults,
+    ));
     Ok(Prepared {
         server,
         grimoire,
+        ledger,
         _log_guard: log_guard,
     })
 }
@@ -168,12 +186,17 @@ pub async fn serve(prepared: Prepared) -> Result<(), DaemonError> {
     // The per-process geometry applies: one watcher per metadata, from
     // t=0 — the resize verb writes, these land the screen/PTY truth.
     prepared.grimoire.spawn_geometry_applies();
+    // The config watcher: the daemon notices its own config changing
+    // (Phase 11.1) — every settled edit lands as the PENDING config
+    // and announces on the lifecycle hub.
+    config_watch::spawn_config_watcher(prepared.ledger.clone(), prepared.grimoire.events.clone());
     tracing::info!("listening on {}", socket.display());
 
     let (farewell, going_down) = watch::channel(false);
     let repose = server::Repose::new();
     let state = server::ApiState::new(
         prepared.grimoire.clone(),
+        prepared.ledger,
         farewell.clone(),
         going_down,
         repose.clone(),

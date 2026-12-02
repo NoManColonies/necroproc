@@ -55,6 +55,8 @@ use vt100::Screen;
 use vt100::capture::BasicFormattedCaptureRange;
 use vt100::capture::BasicFormattedCaptureState;
 
+use crate::config::reload::ConfigLedger;
+use crate::config::reload::PendingState;
 use crate::entity::OutputChunk;
 use crate::entity::ProcessMetadata;
 use crate::entity::ProcessName;
@@ -64,7 +66,11 @@ use crate::error::forest::UnknownSnafu as ForestUnknownSnafu;
 use crate::supervisor::GATE_TIMEOUT;
 use crate::supervisor::Grimoire;
 use crate::wire::ApiError;
+use crate::wire::ApplyConfigResponse;
+use crate::wire::DiscardConfigResponse;
 use crate::wire::LifecycleEvent;
+use crate::wire::PendingConfig;
+use crate::wire::PendingConfigResponse;
 use crate::wire::PinOutcome;
 use crate::wire::PinRequest;
 use crate::wire::PinResponse;
@@ -84,6 +90,9 @@ use crate::wire::sse;
 /// The state every handler sees: the grimoire (catalog + lifecycle hub).
 /// Grows with the supervisor without changing the router's shape.
 pub type Shared = Arc<Grimoire>;
+
+/// The config ledger, `Arc`-shared with every handler that speaks it.
+pub type ConfigShared = Arc<ConfigLedger>;
 
 /// The daemon's goodbye trigger — the `/shutdown` endpoint's other half.
 /// The endpoint fires it (`true`) once the cascade has settled;
@@ -163,6 +172,7 @@ impl Default for Repose {
 #[derive(Clone)]
 pub struct ApiState {
     grimoire: Shared,
+    config: ConfigShared,
     farewell: Farewell,
     going_down: GoingDown,
     repose: Repose,
@@ -176,12 +186,14 @@ impl ApiState {
     /// rises empty (no window holds it until one claims).
     pub fn new(
         grimoire: Shared,
+        config: ConfigShared,
         farewell: Farewell,
         going_down: GoingDown,
         repose: Repose,
     ) -> Self {
         Self {
             grimoire,
+            config,
             farewell,
             going_down,
             repose,
@@ -193,6 +205,12 @@ impl ApiState {
 impl axum::extract::FromRef<ApiState> for Shared {
     fn from_ref(state: &ApiState) -> Self {
         state.grimoire.clone()
+    }
+}
+
+impl axum::extract::FromRef<ApiState> for ConfigShared {
+    fn from_ref(state: &ApiState) -> Self {
+        state.config.clone()
     }
 }
 
@@ -231,6 +249,9 @@ pub fn router(state: ApiState) -> Router {
         .route("/processes/{name}/output", get(output))
         .route("/processes/{name}/restart", post(restart))
         .route("/processes/restart-crashed", post(restart_crashed))
+        .route("/config/pending", get(config_pending))
+        .route("/config/apply", post(config_apply))
+        .route("/config/discard", post(config_discard))
         .route("/pin", post(pin))
         .route("/unpin", post(unpin))
         .route("/shutdown", post(shutdown_endpoint))
@@ -255,12 +276,10 @@ async fn processes(State(grimoire): State<Shared>) -> Json<ProcessesSnapshot> {
             let selection = meta.selection.borrow().clone();
             // What a pin WOULD run with: the selected instruction's, else
             // the default-pin preset's.
+            let fallback = meta.default_pin();
             let relevant = match selection.as_ref() {
                 Some(instruction) => instruction,
-                None => meta
-                    .presets
-                    .get(&meta.default_pin_preset)
-                    .expect("the default-pin preset always exists (normalize guarantees)"),
+                None => &fallback,
             };
             let depends_on = relevant.depends_on.clone();
             let cwd = relevant.cwd.clone();
@@ -289,6 +308,7 @@ async fn processes(State(grimoire): State<Shared>) -> Json<ProcessesSnapshot> {
                     .unwrap_or(0)
                     .saturating_sub(spawned_at)
             });
+            let (default_pin_preset, default_dep_preset) = meta.default_names();
             ProcessSummary {
                 name: name.clone(),
                 state: *meta.state.borrow(),
@@ -303,13 +323,9 @@ async fn processes(State(grimoire): State<Shared>) -> Json<ProcessesSnapshot> {
                 last_death: *meta.last_death.lock(),
                 pinned: grimoire.is_pinned(name),
                 active_preset: selection.map(|instruction| instruction.preset),
-                default_pin_preset: meta.default_pin_preset.clone(),
-                default_dep_preset: meta.default_dep_preset.clone(),
-                presets: {
-                    let mut names: Vec<_> = meta.presets.keys().cloned().collect();
-                    names.sort();
-                    names
-                },
+                default_pin_preset,
+                default_dep_preset,
+                presets: meta.preset_names(),
                 depends_on,
                 cwd,
             }
@@ -674,6 +690,82 @@ impl IntoResponse for Failure {
     fn into_response(self) -> Response {
         (self.1, Json(self.0)).into_response()
     }
+}
+
+/// `GET /config/pending` — the pending state's three faces: `none`,
+/// `pending {digest}`, or `error {message}` (the loader's verdict
+/// verbatim). For pollers and reconnectors; stream clients learn
+/// changes from the `ConfigChanged` lifecycle event.
+async fn config_pending(State(config): State<ConfigShared>) -> Json<PendingConfigResponse> {
+    Json(PendingConfigResponse {
+        pending: match config.state() {
+            PendingState::None => PendingConfig::None,
+            PendingState::Pending { digest } => PendingConfig::Pending { digest },
+            PendingState::Error { message } => PendingConfig::Error { message },
+        },
+    })
+}
+
+/// `POST /config/apply` — THE acknowledge: the pending change swaps
+/// into CURRENT and the grimoire's catalog views sync (shape-stable —
+/// same process names, same preset names; bodies updated, removals
+/// merged back, additions dropped). NOTHING RUNS: every process keeps
+/// its pid, screen, pin, and followers; the take-effect path is a
+/// manual restart/revive/summon, which re-derives from the synced
+/// views. `[server]` cannot hot-reload (the socket cannot move
+/// mid-flight) — the change is warned and stored wholesale.
+/// 409: nothing pending, or a pending ERROR (nothing appliable — the
+/// discard is the error's escape, the next edit supersedes it).
+async fn config_apply(
+    State(grimoire): State<Shared>,
+    State(config): State<ConfigShared>,
+) -> Result<Json<ApplyConfigResponse>, Failure> {
+    let Some((resolved, server, digest)) = config.take_appliable() else {
+        let why = match config.state() {
+            PendingState::Error { .. } => {
+                "the pending config change is invalid — nothing to apply;                  discard it or edit the file"
+            }
+            _ => "no pending config change",
+        };
+        return Err(Failure(ApiError::new(why), StatusCode::CONFLICT));
+    };
+    if config.server() != server {
+        tracing::warn!(
+            "[server] changed in the applied config — server settings do not              hot-reload (the socket cannot move mid-flight); the change takes              effect at the next daemon restart"
+        );
+    }
+    grimoire.sync_catalog(&resolved);
+    config.store_applied(server, digest.clone());
+    tracing::info!(
+        digest = %digest,
+        "config applied — the catalog views synced; nothing was restarted"
+    );
+    Ok(Json(ApplyConfigResponse { digest }))
+}
+
+/// `POST /config/discard` — throw the pending change away; the FILE
+/// ON DISK STAYS AS THE USER WROTE IT and the daemon simply keeps
+/// respecting the old config. Takes an appliable or a broken-file
+/// pending alike (the discard is the error's escape). 409: nothing
+/// pending.
+async fn config_discard(
+    State(config): State<ConfigShared>,
+) -> Result<Json<DiscardConfigResponse>, Failure> {
+    let Some(taken) = config.take_any() else {
+        return Err(Failure(
+            ApiError::new("no pending config change"),
+            StatusCode::CONFLICT,
+        ));
+    };
+    let digest = match taken {
+        crate::config::reload::Taken::New { digest, .. } => digest,
+        crate::config::reload::Taken::Error { digest, .. } => digest,
+    };
+    tracing::info!(
+        digest = %digest,
+        "the pending config change was discarded — the daemon keeps          respecting the old config; the file on disk is untouched"
+    );
+    Ok(Json(DiscardConfigResponse {}))
 }
 
 /// `POST /pin` — THE preset-selection verb: pin each named process
@@ -1087,8 +1179,28 @@ mod tests {
         let _ = std::fs::remove_file(&path);
         let listener = tokio::net::UnixListener::bind(&path).expect("bind the test socket");
         let (farewell, going_down) = watch::channel(false);
-        let state =
-            super::ApiState::new(grimoire, farewell, going_down.clone(), super::Repose::new());
+        let ledger = std::sync::Arc::new(crate::config::reload::ConfigLedger::boot(
+            std::path::PathBuf::from("/dev/null"),
+            crate::config::ResolvedConfig {
+                server: None,
+                processes: Default::default(),
+            },
+            crate::config::EffectiveServer {
+                socket: path.clone(),
+                rows: std::num::NonZeroU16::new(24).unwrap(),
+                cols: std::num::NonZeroU16::new(80).unwrap(),
+                scrollback: 1000,
+            },
+            std::path::PathBuf::from("/"),
+            (None, None),
+        ));
+        let state = super::ApiState::new(
+            grimoire,
+            ledger,
+            farewell,
+            going_down.clone(),
+            super::Repose::new(),
+        );
         tokio::spawn(async move {
             let _ = axum::serve(listener, super::router(state)).await;
         });

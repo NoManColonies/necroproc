@@ -94,3 +94,4 @@ tui-term = { version = "0.3", default-features = false }
 # Both ride the lock already (via crossterm); no new crates.
 anstream = "1"
 anstyle = "1"
+notify-debouncer-full = { version = "0.8.0", features = ["tokio"] }
