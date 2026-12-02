@@ -254,6 +254,37 @@ impl ProcessMetadata {
         )
     }
 
+    /// The hook walk's echo: a hook's own captured bytes (its stderr —
+    /// and its stdout too when the hook is unflagged) land on the
+    /// screen and the fanout RAW, between the daemon's stamped
+    /// separators — the hook speaks in its own voice, the daemon only
+    /// signs the edges. The hook's pipes are PLAIN pipes — no tty
+    /// driver — so its line feeds stay bare, and a bare LF on a vt100
+    /// moves down KEEPING THE COLUMN: the next separator would start
+    /// mid-row and wrap mangled. This echo does the tty driver's
+    /// ONLCR work itself: every bare `\n` becomes `\r\n`, every line
+    /// commits to column 0, and a trailing line ending is ensured so a
+    /// final partial line still lands. Same feed path as
+    /// [`Self::write_banner`]: screen + broadcast under one lock
+    /// hold, zero protocol change.
+    pub fn write_output(&self, bytes: &[u8]) {
+        let mut echo = Vec::with_capacity(bytes.len() + 2);
+        let mut after_cr = false;
+        for &b in bytes {
+            if b == b'\n' && !after_cr {
+                echo.push(b'\r');
+            }
+            echo.push(b);
+            after_cr = b == b'\r';
+        }
+        if !echo.ends_with(b"\r\n") {
+            echo.extend_from_slice(b"\r\n");
+        }
+        let mut screen = self.screen.lock();
+        screen.process(&echo);
+        let _ = self.output_tx.send(crate::entity::OutputChunk::from(echo));
+    }
+
     /// The seat's geometry moving: THIS screen resizes and speaks
     /// the boundary. The resize lands first (vt100 re-wraps the old
     /// grid's history), then the separator writes on the NEW grid — the
@@ -508,6 +539,7 @@ mod tests {
             depends_on: Vec::new(),
             stop_timeout: crate::entity::DEFAULT_STOP_TIMEOUT,
             snapshot_file: None,
+            pre_spawn: Vec::new(),
             check: None,
         }
     }

@@ -13,9 +13,11 @@ mod server_env;
 pub use env::EnvFileError;
 pub use env::EnvMap;
 pub use env::ParsedEnvLayers;
+pub(crate) use env::decode_value;
 pub use env::parse_env_file;
 pub use env::read_env_file;
 pub use env::resolve_env;
+pub use env::schema_env_map;
 pub use expand::MissingVar;
 pub use expand::expand;
 pub use normalize::ResolvedConfig;
@@ -255,6 +257,19 @@ pub struct Process {
     /// Preset used when this process is spawned as someone's dependency; unset means the
     /// first preset in declaration order.
     pub default_dep_preset: Option<String>,
+    /// Hook scripts run in order before EVERY raise of this process (summon, restart,
+    /// revive, preset-swap respawn — the walk re-runs each time). Ad-hoc: hooks live
+    /// outside the forest — no pinning, no deps, never summary rows. Each hook execs
+    /// exactly its `{cmd, args}` (expand + anchor rules as everywhere), on the process's
+    /// screen between the daemon's stamped separators; a hook with
+    /// `stdout_as_env_bequest` has its stdout parsed as env lines and only the deltas
+    /// bequeathed to the walk. Any hook failure crashes the whole raise
+    /// (`pre_spawn_failed`). THE IMPLICIT-DEFAULT SHORTHAND: without
+    /// explicit `presets` these are the implicit default preset's
+    /// hooks; beside explicit `presets` the field is the same
+    /// shorthand conflict every preset-owned field speaks.
+    #[serde(default)]
+    pub pre_spawn: Vec<crate::entity::PreSpawnHook>,
     /// Named spawn variants. Without any, the process's own launcher fields form the
     /// implicit `default` preset.
     #[serde(default)]
@@ -316,6 +331,17 @@ pub struct Preset {
     /// the check passes. A check only holds gates — it never stops the process.
     /// Absent: `alive` is ready.
     pub check: Option<Check>,
+    /// THIS preset's hook scripts, run in order before EVERY raise of this
+    /// preset (summon, restart, revive, preset-swap respawn — the walk re-runs
+    /// each time). Ad-hoc: hooks live outside the forest — no pinning, no deps,
+    /// never summary rows. Each hook execs exactly its `{cmd, args}` (expand +
+    /// anchor rules as everywhere), on the process's screen between the daemon's
+    /// stamped separators; a hook with `stdout_as_env_bequest` has its stdout
+    /// parsed as env lines and only the deltas bequeathed to the walk (they
+    /// overlay the expanded, agg'ed env maps). Any hook failure crashes the
+    /// whole raise (`pre_spawn_failed`). A preset swap swaps the liturgy.
+    #[serde(default)]
+    pub pre_spawn: Vec<crate::entity::PreSpawnHook>,
 }
 
 #[cfg(test)]
@@ -432,6 +458,30 @@ processes:
         assert_eq!(
             serde_json::to_value(&config.processes[0]).expect("the config serializes")["stop_timeout"],
             serde_json::json!("5s"),
+            "the emission is the humanized string"
+        );
+    }
+
+    #[test]
+    fn a_hook_timeout_speaks_bare_and_humanized_as_one_value() {
+        // The hook's own `timeout` rides the same duration vocabulary:
+        // bare seconds and the humanized string parse to ONE value,
+        // and the emission is the humanized form either way.
+        let bare: Config = yaml_serde::from_str(
+            "processes:\n  - name: api\n    cmd: api\n    pre_spawn:\n      - cmd: x\n        timeout: 2\n",
+        )
+        .expect("the bare form parses");
+        let humanized: Config = yaml_serde::from_str(
+            "processes:\n  - name: api\n    cmd: api\n    pre_spawn:\n      - cmd: x\n        timeout: \"2s\"\n",
+        )
+        .expect("the humanized form parses");
+        assert_eq!(
+            bare.processes[0].pre_spawn[0].timeout, humanized.processes[0].pre_spawn[0].timeout,
+            "both forms parse to the same Duration"
+        );
+        assert_eq!(
+            serde_json::to_value(&bare.processes[0].pre_spawn[0]).expect("the hook serializes")["timeout"],
+            serde_json::json!("2s"),
             "the emission is the humanized string"
         );
     }

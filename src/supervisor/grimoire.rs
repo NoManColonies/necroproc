@@ -1599,8 +1599,26 @@ fn raise_attempt(
             // strong ref. The attempt never lived, so neither does its
             // health fact — none, whatever a previous attempt latched.
             meta.health.send_replace(crate::entity::Health::None);
-            meta.state.send_replace(State::Crashed(fail_reason));
-            tracing::warn!(%name, error = %err, "spawn failed");
+            match err {
+                // The walk's `Dying` abort: the state left `Rising`
+                // underneath the attempt — the killer already owns the
+                // ending and the state. Speak no crash over it, count
+                // no corpse.
+                SpawnError::Abandoned { .. } => {}
+                _ => {
+                    // The hooks' liturgy is its own reason family: a
+                    // `PreSpawn` failure lands as `PreSpawnFailed`,
+                    // never the plain spawn failure — the screen's
+                    // pre-spawn separators and the wire word must
+                    // agree about what died.
+                    let fail_reason = match err {
+                        SpawnError::PreSpawn { .. } => CrashReason::PreSpawnFailed,
+                        _ => fail_reason,
+                    };
+                    meta.state.send_replace(State::Crashed(fail_reason));
+                    tracing::warn!(%name, error = %err, "spawn failed");
+                }
+            }
             Err(err)
         }
     }
@@ -2833,6 +2851,7 @@ processes:
                 depends_on: Vec::new(),
                 stop_timeout: crate::entity::DEFAULT_STOP_TIMEOUT,
                 snapshot_file: snapshot,
+                pre_spawn: Vec::new(),
                 check: None,
             },
         );

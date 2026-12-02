@@ -111,7 +111,7 @@ YAML, validated against `necroproc.schema.json` (checked into the repo;
   `args`, `env`, `env_file`, `stop_timeout`, `depends_on`, `check`,
   `snapshot_file`, and
   `presets` — named spawn variants (`args`/`cmd`/`cwd`/`env`/`env_file`/
-  `depends_on`/`check`) selectable at pin time. Durations (`stop_timeout`,
+  `depends_on`/`check`/`pre_spawn`) selectable at pin time. Durations (`stop_timeout`,
   every check's `timeout`) speak one vocabulary: bare numbers are
   seconds, humanized strings (`"500ms"`, `"2m"`) the same words.
   `default_pin_preset` / `default_dep_preset` name which preset a pin
@@ -122,6 +122,29 @@ YAML, validated against `necroproc.schema.json` (checked into the repo;
   the screen dumps there at shutdown and RESTORES from it at the next
   boot (a file without the dump separator is warned and skipped — a
   snapshot is runtime data, never worth failing a boot over).
+  `pre_spawn` is a PER-PRESET list of hook scripts run in order
+  before EVERY raise of that preset (summon, restart, revive,
+  preset-swap respawn — every raise re-walks the liturgy; a preset
+  swap swaps the liturgy), on the process's screen between
+  the daemon's stamped separators. Each hook execs exactly its
+  `{cmd, args}` (a hook needing shell context invokes the shell
+  itself — the daemon never wraps, never sources), with its own
+  optional `cwd` (absent: the process's resolved cwd), `env`,
+  `env_file` (its layers shape the hook's execution only), and
+  `timeout` (bare or humanized; absent: unbounded — the deadline
+  group-kills a hung hook and the raise crashes as `pre_spawn_failed`).
+  A hook with `stdout_as_env_bequest: true` declares its stdout the
+  env bequest: parsed tolerantly as env lines (`KEY=VALUE`,
+  `export KEY=VALUE`), diffed against the env the hook was sent, and
+  only the DELTAS bequeathed — hook N sees hook N−1's deltas, and the
+  deltas OVERLAY the expanded, agg'ed env maps (the config's env
+  layers stand beneath; the delta rides on top; no deltas: the base
+  rule untouched). Every hook's own fields go through the same env
+  expansion process as any other instruction — the full layered agg,
+  its own `env`/`env_file` joining last. Unflagged hooks echo both
+  channels and parse nothing. Any hook failure — non-zero exit,
+  the script refusing to spawn, its timeout — crashes the WHOLE raise
+  as `pre_spawn_failed`, revivable (a revive re-walks the hooks).
   The launcher fields expand inline env references: `cmd`, every `args`
   element, `cwd`, and every `env_file` path may carry `$VAR` / `${VAR}`
   (`$$` escapes a literal `$`), expanded when the attempt SPAWNS against

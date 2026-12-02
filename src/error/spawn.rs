@@ -1,7 +1,10 @@
 //! Spawn errors: the per-attempt failure surface — every variant here
 //! lands as `Crashed(SpawnFailed)` on the state watch (the spawn attempt
 //! itself failed), except [`SpawnError::Gate`], which reports an action
-//! rejected by the state whitelist.
+//! rejected by the state whitelist, [`SpawnError::PreSpawn`], which
+//! lands as `Crashed(PreSpawnFailed)` (the hooks' own reason family),
+//! and [`SpawnError::Abandoned`], which lands as NOTHING — the killer
+//! already owns the ending.
 
 use std::path::PathBuf;
 
@@ -74,6 +77,30 @@ pub enum SpawnError {
     Gate {
         name: ProcessName,
         state: State,
+        backtrace: snafu::Backtrace,
+    },
+
+    /// A `pre_spawn` hook failed — non-zero exit, the script itself
+    /// refusing to spawn, or its `timeout` group-killing it. The whole
+    /// raise crashes as `Crashed(PreSpawnFailed)` (never the plain
+    /// `SpawnFailed`): the hooks' liturgy is its own reason family, and
+    /// the corpse is revivable — a revive re-walks the hooks.
+    #[snafu(display("pre-spawn hook #{index} `{cmd}` failed: {detail}"))]
+    PreSpawn {
+        index: usize,
+        cmd: String,
+        detail: String,
+        backtrace: snafu::Backtrace,
+    },
+
+    /// The raise was abandoned mid-flight — the process's state left
+    /// `Rising` underneath the attempt (a kill landed while the
+    /// pre-spawn walk ran). The killer owns the ending and the state:
+    /// nothing here speaks a crash over it, and the abandoned hook's
+    /// whole process group dies with the walk.
+    #[snafu(display("the raise was abandoned — {detail}"))]
+    Abandoned {
+        detail: String,
         backtrace: snafu::Backtrace,
     },
 

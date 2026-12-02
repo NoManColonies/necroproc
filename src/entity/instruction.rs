@@ -108,6 +108,11 @@ pub enum CrashReason {
     /// death banner speaks `healthcheck-failed`. A corpse like any
     /// other: revivable, its deps still held, its dependents heralded.
     HealthcheckFailed,
+    /// A `pre_spawn` hook failed (non-zero exit, the script itself
+    /// refusing to spawn, or its timeout group-killing it) — the whole
+    /// raise crashed before the command ever exec'd. The corpse is
+    /// revivable: a revive re-walks the hooks.
+    PreSpawnFailed,
     /// The child exited on its own — any exit, no auto-respawn in v1.
     Exited(Option<i32>),
 }
@@ -123,6 +128,7 @@ impl CrashReason {
             Self::RestartFailed => String::from("restart failed"),
             Self::SpawnFailed => String::from("spawn failed"),
             Self::HealthcheckFailed => String::from("healthcheck-failed"),
+            Self::PreSpawnFailed => String::from("pre-spawn failed"),
             Self::Exited(Some(code)) => format!("exited (code {code})"),
             Self::Exited(None) => String::from("killed by signal"),
         }
@@ -610,6 +616,71 @@ pub struct EnvLayers {
     pub preset_env: EnvMap,
 }
 
+/// One `pre_spawn` hook script: a MINI-INSTRUCTION the daemon execs
+/// before (and, with 10.2, after) the process's own command — the
+/// process's little liturgy, run on its screen between the daemon's
+/// stamped separators. Ad-hoc by ruling: hooks live OUTSIDE the forest
+/// — no pinning, no deps, never summary rows. The launcher fields are
+/// config vocabulary exactly like the main command's (inline `$VAR`
+/// references expand at run time, `$$` escapes; relative paths anchor
+/// against the config dir), carried AS WRITTEN on the instruction.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PreSpawnHook {
+    /// Program to execute — no shell involved (a hook needing shell
+    /// context invokes it itself: `{cmd: "zsh", args: ["-c", "…"]}` —
+    /// the daemon never wraps and never sources). Inline `$VAR` /
+    /// `${VAR}` references expand at run time against the hook's
+    /// layered env; `$$` escapes a literal `$`; an undefined variable
+    /// fails the raise with the variable named.
+    pub cmd: String,
+    /// Arguments passed to the program; every element expands the same
+    /// inline `$VAR` / `${VAR}` references (`$$` escapes).
+    #[serde(default)]
+    pub args: Vec<String>,
+    /// Working directory for this hook; relative paths resolve against
+    /// the config file's directory. Absent: the hook runs in the
+    /// process's own resolved cwd.
+    pub cwd: Option<PathBuf>,
+    /// KEY=VALUE env file layered beneath this hook's `env` map —
+    /// file then map, map wins (the main command's own convention).
+    /// Relative paths resolve against the config file's directory;
+    /// the path's inline `$VAR` / `${VAR}` references expand before
+    /// the file's contents load. Shapes THIS hook's execution only.
+    pub env_file: Option<PathBuf>,
+    /// Hardcoded env vars for this hook — its highest-precedence layer,
+    /// values expanding SEQUENTIALLY in declaration order (shell-style).
+    /// Shapes this hook's execution only; the process's and presets'
+    /// env layers are never touched by it.
+    #[serde(default)]
+    #[schemars(schema_with = "crate::config::schema_env_map")]
+    pub env: EnvMap,
+    /// Bound on the hook's run — bare seconds (`5`) or humanized
+    /// (`"2m"`, `"500ms"`). The deadline lands, the hook's whole
+    /// process GROUP is killed (a daemonized pipe-holder dies with it)
+    /// and the walk treats it as the hook's FAILURE: pre-spawn crashes
+    /// the raise as `pre_spawn_failed`. Absent: the hook is unbounded —
+    /// the kill of a dying process is the manual escape hatch.
+    #[serde(
+        default,
+        deserialize_with = "crate::entity::duration::deserialize_opt",
+        serialize_with = "crate::entity::duration::serialize_opt"
+    )]
+    #[schemars(schema_with = "crate::entity::duration::schema_opt")]
+    pub timeout: Option<Duration>,
+    /// Opt-in env capture: the hook's STDOUT is the env bequest —
+    /// consumed as protocol (env lines: plain `KEY=VALUE` or
+    /// `export KEY=VALUE`), diffed against the env the hook was sent,
+    /// and only the DELTAS bequeathed to the walk (later hooks see
+    /// them; the main command runs on the daemon env ⊕ accumulated
+    /// deltas, displacing the process/preset env layers). The hook's
+    /// stderr stays the debugging channel. Default false: a plain
+    /// script — BOTH channels echo between its separators and nothing
+    /// is parsed.
+    #[serde(default)]
+    pub stdout_as_env_bequest: bool,
+}
+
 /// One fully-resolved way to raise a process: what the spawn path
 /// borrows per attempt. One instruction per (process, preset) — the full
 /// catalog lives on the runtime node. The launcher fields (`cmd`,
@@ -658,6 +729,13 @@ pub struct ProcessInstruction {
     /// `Alive` for everything this instruction raises. `None` is the
     /// implicit default: the attempt is ready the moment it is `Alive`.
     pub check: Option<Check>,
+    /// THIS preset's `pre_spawn` hook scripts, run in order before
+    /// EVERY raise (bare summon, restart, revive, preset-swap root
+    /// respawn — every raise re-walks the liturgy). Ad-hoc: outside the
+    /// forest, no pinning, no deps, never summary rows. A preset swap
+    /// swaps the liturgy.
+    #[serde(default)]
+    pub pre_spawn: Vec<PreSpawnHook>,
 }
 
 #[cfg(test)]

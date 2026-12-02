@@ -200,7 +200,9 @@ pub fn parse_env_file(text: &str) -> Result<EnvMap, EnvFileError> {
 }
 
 /// One value's decode: quote forms and the unquoted inline comment.
-fn decode_value(value: &str) -> String {
+/// Shared with the hook walk's env-bequest parser (the same value
+/// grammar in both places — one decode, one law).
+pub(crate) fn decode_value(value: &str) -> String {
     if let Some(rest) = value.strip_prefix('"') {
         if let Some(inner) = rest.strip_suffix('"') {
             return decode_escapes(inner);

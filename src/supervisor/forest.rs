@@ -277,6 +277,7 @@ mod tests {
                 .collect(),
             stop_timeout: Duration::from_secs(5),
             snapshot_file: None,
+            pre_spawn: Vec::new(),
             check: None,
         }
     }

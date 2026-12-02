@@ -139,6 +139,7 @@ fn normalize_process(
             ("depends_on", !process.depends_on.is_empty()),
             ("stop_timeout", process.stop_timeout.is_some()),
             ("check", process.check.is_some()),
+            ("pre_spawn", !process.pre_spawn.is_empty()),
         ] {
             if present {
                 return ShorthandConflictSnafu {
@@ -213,6 +214,10 @@ fn expand_presets(process: &Process) -> Vec<Preset> {
             depends_on: process.depends_on.clone(),
             stop_timeout: process.stop_timeout,
             check: process.check.clone(),
+            // The hook shorthand rides the same route as the check:
+            // the process-level list IS the implicit default preset's
+            // liturgy.
+            pre_spawn: process.pre_spawn.clone(),
         }]
     } else {
         process.presets.clone()
@@ -258,6 +263,14 @@ fn build_instruction(
 ) -> Result<ProcessInstruction, ConfigError> {
     let process_env_file = resolve_env_file(process.env_file.as_deref(), config_dir, home)?;
     let preset_env_file = resolve_env_file(preset.env_file.as_deref(), config_dir, home)?;
+    // The hooks' env_file paths follow the same law: a path with no
+    // inline `$VAR` reference is existence-checked HERE (a typo fails
+    // the boot), while a `$VAR`-bearing path is re-expanded + re-read
+    // fresh at every walk. Either way the RAW form rides the
+    // instruction — the spawn path owns the expansion.
+    for hook in &preset.pre_spawn {
+        resolve_env_file(hook.env_file.as_deref(), config_dir, home)?;
+    }
 
     Ok(ProcessInstruction {
         process: ProcessName::new(process.name.clone()),
@@ -289,6 +302,9 @@ fn build_instruction(
             .snapshot_file
             .as_deref()
             .map(|path| resolve_path(path, config_dir, home)),
+        // THIS preset's hook scripts, carried AS WRITTEN — a preset
+        // swap swaps the liturgy (the check's own law).
+        pre_spawn: preset.pre_spawn.clone(),
         check: preset.check.clone(),
     })
 }
@@ -512,6 +528,94 @@ mod tests {
             Some("--save 60")
         );
         assert_eq!(instruction.stop_timeout, Duration::from_secs(9));
+    }
+
+    /// The hook shorthand rides the same route as the check: the
+    /// process-level `pre_spawn` IS the implicit default preset's
+    /// liturgy; explicit presets carry their own; and a process-level
+    /// list beside explicit presets is the shorthand conflict.
+    #[test]
+    fn the_hooks_land_on_the_instruction_by_every_route() {
+        let hooks = |marker: &str| {
+            vec![crate::entity::PreSpawnHook {
+                cmd: marker.to_string(),
+                ..crate::entity::PreSpawnHook::default()
+            }]
+        };
+
+        // The shorthand route: process-level hooks = the implicit
+        // default preset's liturgy.
+        let config = Config {
+            processes: vec![Process {
+                name: "redis".to_string(),
+                cmd: Some("redis-server".to_string()),
+                pre_spawn: hooks("shorthand-hook"),
+                ..Process::default()
+            }],
+            ..Config::default()
+        };
+        let resolved = normalize_of(config).expect("valid shorthand");
+        let node = &resolved.processes[&ProcessName::new("redis")];
+        let values: Vec<_> = node.presets.values().collect();
+        let [instruction] = values.as_slice() else {
+            panic!("shorthand yields exactly one preset");
+        };
+        assert_eq!(
+            instruction.pre_spawn[0].cmd, "shorthand-hook",
+            "the shorthand carries the hooks into the implicit default preset"
+        );
+
+        // The explicit-preset route: each preset carries its OWN list —
+        // a preset swap swaps the liturgy.
+        let config = Config {
+            processes: vec![Process {
+                name: "api".to_string(),
+                presets: vec![
+                    Preset {
+                        name: "development".to_string(),
+                        cmd: "node".to_string(),
+                        pre_spawn: hooks("dev-hook"),
+                        ..Preset::default()
+                    },
+                    Preset {
+                        name: "staging".to_string(),
+                        cmd: "kubectl".to_string(),
+                        ..Preset::default()
+                    },
+                ],
+                ..Process::default()
+            }],
+            ..Config::default()
+        };
+        let resolved = normalize_of(config).expect("valid presets");
+        let node = &resolved.processes[&ProcessName::new("api")];
+        assert_eq!(
+            node.presets[&PresetName::new("development")].pre_spawn[0].cmd,
+            "dev-hook",
+            "the preset's own liturgy"
+        );
+        assert!(
+            node.presets[&PresetName::new("staging")]
+                .pre_spawn
+                .is_empty(),
+            "the other preset's liturgy stays its own"
+        );
+
+        // The conflict: a process-level list beside explicit presets.
+        let config = Config {
+            processes: vec![Process {
+                name: "api".to_string(),
+                pre_spawn: hooks("shorthand-hook"),
+                presets: vec![preset("production", "node")],
+                ..Process::default()
+            }],
+            ..Config::default()
+        };
+        let err = normalize_of(config).expect_err("the shorthand conflict fires");
+        assert!(
+            matches!(err, crate::error::config::ConfigError::ShorthandConflict { ref field, .. } if field == &"pre_spawn"),
+            "pre_spawn is a preset-owned field: {err:?}"
+        );
     }
 
     /// The check rides every mapping path: the preset's own field is

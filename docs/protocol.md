@@ -172,7 +172,10 @@ One event name, `lifecycle`; the `data:` is a `LifecycleEvent` JSON:
 
 States serialize snake_case (`"alive"`, `"degraded"`, `"summoning"`); `Crashed` as
 `{"crashed": <reason>}` with reasons `exited` (carrying `code`),
-`spawn-failed`, `restart-failed`, `dependency-died`. The wire `State` IS the
+`spawn-failed`, `restart-failed`, `dependency-died`, `pre_spawn_failed`
+(a `pre_spawn` hook failed — non-zero exit, the script refusing to
+spawn, or its `timeout` group-killing it; the raise never exec'd the
+command, and a revive re-walks the hooks). The wire `State` IS the
 entity enum, not a mirror of it.
 
 ### `GET /sse/resize-seat` — the seat claim

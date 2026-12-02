@@ -301,6 +301,72 @@
         }
       ]
     },
+    "PreSpawnHook": {
+      "description": "One `pre_spawn` hook script: a MINI-INSTRUCTION the daemon execs\nbefore (and, with 10.2, after) the process's own command — the\nprocess's little liturgy, run on its screen between the daemon's\nstamped separators. Ad-hoc by ruling: hooks live OUTSIDE the forest\n— no pinning, no deps, never summary rows. The launcher fields are\nconfig vocabulary exactly like the main command's (inline `$VAR`\nreferences expand at run time, `$$` escapes; relative paths anchor\nagainst the config dir), carried AS WRITTEN on the instruction.",
+      "type": "object",
+      "properties": {
+        "args": {
+          "description": "Arguments passed to the program; every element expands the same\ninline `$VAR` / `${VAR}` references (`$$` escapes).",
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          }
+        },
+        "cmd": {
+          "description": "Program to execute — no shell involved (a hook needing shell\ncontext invokes it itself: `{cmd: \"zsh\", args: [\"-c\", \"…\"]}` —\nthe daemon never wraps and never sources). Inline `$VAR` /\n`${VAR}` references expand at run time against the hook's\nlayered env; `$$` escapes a literal `$`; an undefined variable\nfails the raise with the variable named.",
+          "type": "string"
+        },
+        "cwd": {
+          "description": "Working directory for this hook; relative paths resolve against\nthe config file's directory. Absent: the hook runs in the\nprocess's own resolved cwd.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "env": {
+          "description": "Hardcoded env vars for this hook — its highest-precedence layer,\nvalues expanding SEQUENTIALLY in declaration order (shell-style).\nShapes this hook's execution only; the process's and presets'\nenv layers are never touched by it.",
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "default": {}
+        },
+        "env_file": {
+          "description": "KEY=VALUE env file layered beneath this hook's `env` map —\nfile then map, map wins (the main command's own convention).\nRelative paths resolve against the config file's directory;\nthe path's inline `$VAR` / `${VAR}` references expand before\nthe file's contents load. Shapes THIS hook's execution only.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "stdout_as_env_bequest": {
+          "description": "Opt-in env capture: the hook's STDOUT is the env bequest —\nconsumed as protocol (env lines: plain `KEY=VALUE` or\n`export KEY=VALUE`), diffed against the env the hook was sent,\nand only the DELTAS bequeathed to the walk (later hooks see\nthem; the main command runs on the daemon env ⊕ accumulated\ndeltas, displacing the process/preset env layers). The hook's\nstderr stays the debugging channel. Default false: a plain\nscript — BOTH channels echo between its separators and nothing\nis parsed.",
+          "type": "boolean",
+          "default": false
+        },
+        "timeout": {
+          "description": "Bound on the hook's run — bare seconds (`5`) or humanized\n(`\"2m\"`, `\"500ms\"`). The deadline lands, the hook's whole\nprocess GROUP is killed (a daemonized pipe-holder dies with it)\nand the walk treats it as the hook's FAILURE: pre-spawn crashes\nthe raise as `pre_spawn_failed`. Absent: the hook is unbounded —\nthe kill of a dying process is the manual escape hatch.",
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "integer",
+              "minimum": 0
+            },
+            {
+              "type": "string",
+              "pattern": "^[0-9]+(ms|s|m|h)$"
+            }
+          ],
+          "default": null
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "cmd"
+      ]
+    },
     "Preset": {
       "description": "One named way to raise a process: the full spawn instruction, including its\nown dependencies.",
       "type": "object",
@@ -361,6 +427,14 @@
         "name": {
           "description": "Preset name — selectable via `necroproc pin --preset` and the `default_*_preset` keys.",
           "type": "string"
+        },
+        "pre_spawn": {
+          "description": "THIS preset's hook scripts, run in order before EVERY raise of this\npreset (summon, restart, revive, preset-swap respawn — the walk re-runs\neach time). Ad-hoc: hooks live outside the forest — no pinning, no deps,\nnever summary rows. Each hook execs exactly its `{cmd, args}` (expand +\nanchor rules as everywhere), on the process's screen between the daemon's\nstamped separators; a hook with `stdout_as_env_bequest` has its stdout\nparsed as env lines and only the deltas bequeathed to the walk (they\noverlay the expanded, agg'ed env maps). Any hook failure crashes the\nwhole raise (`pre_spawn_failed`). A preset swap swaps the liturgy.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/PreSpawnHook"
+          }
         },
         "stop_timeout": {
           "description": "Grace window between SIGTERM and SIGKILL — bare seconds (`5`)\nor humanized (`\"2m\"`, `\"500ms\"`).",
@@ -463,6 +537,14 @@
         "name": {
           "description": "Unique process identity — clients pin, tail, and dump by it.",
           "type": "string"
+        },
+        "pre_spawn": {
+          "description": "Hook scripts run in order before EVERY raise of this process (summon, restart,\nrevive, preset-swap respawn — the walk re-runs each time). Ad-hoc: hooks live\noutside the forest — no pinning, no deps, never summary rows. Each hook execs\nexactly its `{cmd, args}` (expand + anchor rules as everywhere), on the process's\nscreen between the daemon's stamped separators; a hook with\n`stdout_as_env_bequest` has its stdout parsed as env lines and only the deltas\nbequeathed to the walk. Any hook failure crashes the whole raise\n(`pre_spawn_failed`). THE IMPLICIT-DEFAULT SHORTHAND: without\nexplicit `presets` these are the implicit default preset's\nhooks; beside explicit `presets` the field is the same\nshorthand conflict every preset-owned field speaks.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/PreSpawnHook"
+          }
         },
         "presets": {
           "description": "Named spawn variants. Without any, the process's own launcher fields form the\nimplicit `default` preset.",

@@ -36,7 +36,9 @@ util · entity → error → config + schema + wire → supervisor → server �
 - `supervisor/` — the horde's keeper: `grimoire` (the registry + pin set +
   prune cascade + world geometry), `forest` (dependency closure, topological
   start order, pin validation), `spawn` (env-resolution call, PTY open,
-  separator banners), `pump` (the per-attempt screen writer thread),
+  separator banners), `hooks` (the pre_spawn liturgy's runner — plain-
+  pipe hook execution between the separators, the env-bequest contract),
+  `pump` (the per-attempt screen writer thread),
   `watcher` (kill ladder, cleanup, death detection).
 - `server/` — the axum router over the UDS listener: REST handlers, SSE
   streams, the resize seat.
@@ -99,7 +101,11 @@ action) or `Banished` (intentional — unpin, stop, prune; a pin may re-summon
 later), `Dying` as the transient kill-in-flight. Crash reasons: `exited
 (code)` (any self-exit; no auto-respawn), `spawn-failed` (bad env file, cmd
 not found, PTY open failure), `restart-failed`, `dependency-died` (direct
-dependencies only — transitive dependents stay `Alive`).
+dependencies only — transitive dependents stay `Alive`),
+`pre_spawn_failed` (a hook in the process's `pre_spawn` liturgy failed —
+the walk runs before every raise, plain-pipe, own process group, its
+banners on the process's screen; a flagged hook's stdout is the env
+bequest, its deltas displacing the config env layers).
 
 The DEGRADED loop hangs off `Alive`: a continuous check (`frequency` on
 one of the three probe methods — `http`, `port`, `uds`) whose probe

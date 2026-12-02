@@ -439,6 +439,7 @@ mod tests {
                 depends_on: Vec::new(),
                 stop_timeout: Duration::from_millis(300),
                 snapshot_file: None,
+                pre_spawn: Vec::new(),
                 check: None,
             },
         );
@@ -570,6 +571,7 @@ mod tests {
             depends_on: Vec::new(),
             stop_timeout: Duration::from_millis(300),
             snapshot_file: None,
+            pre_spawn: Vec::new(),
             check: None,
         }));
         meta.health.send_replace(crate::entity::Health::Pending);
@@ -756,6 +758,7 @@ mod tests {
             depends_on: Vec::new(),
             stop_timeout: Duration::from_secs(5),
             snapshot_file: None,
+            pre_spawn: Vec::new(),
             check: None,
         }));
         let tx = watcher(&meta);
@@ -815,6 +818,7 @@ mod tests {
             depends_on: Vec::new(),
             stop_timeout: Duration::from_millis(300),
             snapshot_file: None,
+            pre_spawn: Vec::new(),
             check: None,
         }));
         let tx = watcher(&meta);

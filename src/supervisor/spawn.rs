@@ -114,7 +114,33 @@ pub fn raise(
         .fail();
     }
 
-    let env = resolve_attempt_env(&plan)?;
+    // THE PRE-SPAWN WALK (Phase 10.1, amended): the process's hook
+    // liturgy runs before EVERY raise — bare summon, restart, revive,
+    // preset-swap root respawn — and its banners land BEFORE this
+    // attempt's spawn separator. The walk returns the bequeathed
+    // deltas (empty with no hooks — zero work); a hook failure crashes
+    // the whole raise as `PreSpawn`, the `Dying` abort as `Abandoned`.
+    let deltas = super::hooks::run_pre_spawn(
+        name,
+        meta,
+        instruction,
+        &plan,
+        attempt,
+        &std::env::vars().collect(),
+    )?;
+
+    // THE DELIVERED ENV (the amendment): the deltas OVERLAY the
+    // expanded, agg'ed env maps — the full Phase 9 base rule's env ⊕
+    // deltas, deltas overriding on shared keys — and THAT runs the
+    // final spawn. No displacing: the config's env layers always
+    // stand beneath the hooks' contributions, and empty deltas leave
+    // the base rule untouched (base ⊕ {} is the base rule). The
+    // launcher fields' EXPANSION above used that same agg — one
+    // expansion process for every instruction, hooks included.
+    let mut env = resolve_attempt_env(&plan)?;
+    for (key, value) in deltas {
+        env.insert(key, value);
+    }
 
     // Clean-room: the layer stack IS the child env — daemon inherited env
     // as the base, layers merged over it. TERM defaults only when the
@@ -186,17 +212,17 @@ pub fn raise(
 /// read per attempt, so the expansion env and the child env can never
 /// disagree about a file that changed mid-raise).
 #[derive(Debug)]
-struct SpawnPlan {
-    cmd: String,
-    args: Vec<String>,
-    cwd: Option<PathBuf>,
-    process_file: BTreeMap<String, String>,
+pub(super) struct SpawnPlan {
+    pub(super) cmd: String,
+    pub(super) args: Vec<String>,
+    pub(super) cwd: Option<PathBuf>,
+    pub(super) process_file: BTreeMap<String, String>,
     /// The process env map, values EXPANDED (the child receives the
     /// resolved strings, not the `$VAR` forms).
-    process_env: BTreeMap<String, String>,
-    preset_file: BTreeMap<String, String>,
+    pub(super) process_env: BTreeMap<String, String>,
+    pub(super) preset_file: BTreeMap<String, String>,
     /// The preset env map, values EXPANDED.
-    preset_env: BTreeMap<String, String>,
+    pub(super) preset_env: BTreeMap<String, String>,
 }
 
 /// Expand the launcher fields (Phase 9, the user's layered amendment).
@@ -231,18 +257,12 @@ fn spawn_plan_with(
     instruction: &ProcessInstruction,
     daemon_env: BTreeMap<String, String>,
 ) -> Result<SpawnPlan, SpawnError> {
-    let home = crate::util::paths::home_dir();
     let mut agg = daemon_env;
     let anchor = |field: &'static str,
                   raw: &str,
                   env: &BTreeMap<String, String>|
      -> Result<PathBuf, SpawnError> {
-        let expanded = expand_field(field, raw, env)?;
-        Ok(crate::config::anchor_path(
-            Path::new(&expanded),
-            &instruction.config_dir,
-            &home,
-        ))
+        expand_and_anchor(field, raw, env, &instruction.config_dir)
     };
 
     // The env layers load in merge order — path, contents, map, layer
@@ -286,7 +306,25 @@ fn spawn_plan_with(
 
 /// The path-expansion step the env layers share: expand a field
 /// against the given agg, then anchor vs the config dir.
-type Anchor<'a> =
+/// Expand one path-bearing field, then anchor the result against the
+/// config dir — the shared path rule (launcher fields and hook layers
+/// alike: a `$VAR` may hold a relative path; the config-dir rule spans
+/// it).
+pub(super) fn expand_and_anchor(
+    field: &'static str,
+    raw: &str,
+    env: &BTreeMap<String, String>,
+    config_dir: &Path,
+) -> Result<PathBuf, SpawnError> {
+    let expanded = expand_field(field, raw, env)?;
+    Ok(crate::config::anchor_path(
+        Path::new(&expanded),
+        config_dir,
+        &crate::util::paths::home_dir(),
+    ))
+}
+
+pub(super) type Anchor<'a> =
     dyn Fn(&'static str, &str, &BTreeMap<String, String>) -> Result<PathBuf, SpawnError> + 'a;
 
 /// One env-FILE layer of the sequential expansion: the raw path
@@ -300,7 +338,7 @@ type Anchor<'a> =
 /// refuses named — the map joins AFTER the file, the sequential law's
 /// position order. The path expands BEFORE the contents load — a file
 /// cannot feed its own path.
-fn load_env_layer(
+pub(super) fn load_env_layer(
     raw: Option<&Path>,
     agg: &mut BTreeMap<String, String>,
     anchor: &Anchor,
@@ -326,7 +364,7 @@ fn load_env_layer(
 /// EXPANDED result joins both the agg and the returned map — the child
 /// receives resolved strings, and later entries (and layers) reference
 /// the expanded form.
-fn expand_env_map(
+pub(super) fn expand_env_map(
     map: &crate::config::EnvMap,
     agg: &mut BTreeMap<String, String>,
 ) -> Result<BTreeMap<String, String>, SpawnError> {
@@ -340,7 +378,7 @@ fn expand_env_map(
 }
 
 /// The args error names the element (`args[3]`), not just the field.
-fn field_of_args(index: usize) -> &'static str {
+pub(super) fn field_of_args(index: usize) -> &'static str {
     // The leak-free bound: args lists are config-bounded and small; the
     // common indices (0..=8) cover every real invocation and stay
     // 'static.
@@ -353,7 +391,7 @@ fn field_of_args(index: usize) -> &'static str {
 
 /// One field's expansion; a failure names the field, the pattern as
 /// written, and the first missing variable.
-fn expand_field(
+pub(super) fn expand_field(
     field: &'static str,
     raw: &str,
     env: &BTreeMap<String, String>,
@@ -454,6 +492,7 @@ mod tests {
             depends_on: Vec::new(),
             stop_timeout: crate::entity::DEFAULT_STOP_TIMEOUT,
             snapshot_file: None,
+            pre_spawn: Vec::new(),
             check: None,
         }
     }

@@ -67,6 +67,13 @@ processes:
       - "2000"
     env_file: ./common.env            # process-level file
     env: { REDIS_ARGS: "--save 60 1000" }   # process-level hardcoded
+    pre_spawn:
+      - cmd: sh
+        args:
+          - "-c"
+          - "export TEST_VAR=$OTHER_VAR; export"
+        env: { OTHER_VAR: 'some_value' }
+        stdout_as_env_bequest: true
     check:
       port:
         host: "127.0.0.1"
@@ -132,6 +139,10 @@ processes:
           - --stdout-every
           - "2000"
         env: { PORT: "8079" }           # the SAME port — the consumer can't tell
+        pre_spawn:
+          - cmd: echo
+            args:
+              - "Hello world!"
 
   # The consumer: it pins a dependency, not a server variant. `api2` needs
   # an http server on :8080 and does not care whether `api` came up as the
