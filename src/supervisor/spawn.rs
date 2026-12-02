@@ -52,11 +52,16 @@ pub enum RaiseReason {
     PresetSwap,
     /// Restart reviving a `Crashed` process.
     Revive,
+    /// A config apply's in-place restart — an execution change in the
+    /// selected-and-running preset, or the running preset's name
+    /// vanished (rule 5's role re-derivation). The cause is the apply,
+    /// whatever diffing rule tripped.
+    ConfigApply,
 }
 
 impl RaiseReason {
     /// The separator's reason token (`spawn | respawn |
-    /// manual-restart | preset-swap | revive`).
+    /// manual-restart | preset-swap | revive | config-apply`).
     pub fn as_str(&self) -> &'static str {
         match self {
             Self::Spawn => "spawn",
@@ -64,6 +69,7 @@ impl RaiseReason {
             Self::ManualRestart => "manual-restart",
             Self::PresetSwap => "preset-swap",
             Self::Revive => "revive",
+            Self::ConfigApply => "config-apply",
         }
     }
 }

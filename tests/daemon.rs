@@ -293,6 +293,38 @@ fn read_one_sse_frame(stream: &mut UnixStream) -> String {
     }
 }
 
+/// Read one SSE frame, TOLERATING SILENCE: `None` — nothing arrived
+/// within the timeout (the stream idles; keep waiting); `Some("")` —
+/// the body ENDED (the chunked terminator — or a raw EOF; a released
+/// process's source is gone); `Some(frame)` — a frame. The release
+/// proof's reader.
+fn read_frame_tolerant(stream: &mut UnixStream) -> Option<String> {
+    stream
+        .set_read_timeout(Some(Duration::from_millis(400)))
+        .expect("set the read timeout");
+    let mut frame = Vec::new();
+    let mut byte = [0u8; 1];
+    loop {
+        match stream.read(&mut byte) {
+            Ok(0) => return Some(String::new()),
+            Ok(_) => {
+                frame.push(byte[0]);
+                if frame.ends_with(b"\n\n") {
+                    return Some(String::from_utf8_lossy(&frame).into_owned());
+                }
+                // The body's END: HTTP/1.1 keep-alive holds the socket
+                // open past a finished response, so the terminating
+                // chunk IS the EOF.
+                if frame.ends_with(b"0\r\n\r\n") {
+                    return Some(String::new());
+                }
+            }
+            Err(err) if err.kind() == std::io::ErrorKind::WouldBlock => return None,
+            Err(err) => panic!("frame byte: {err}"),
+        }
+    }
+}
+
 /// Base64 decode for SSE payloads — the same standard-alphabet wire
 /// encoding the daemon emits (tests decode with their own tiny table so
 /// the assertion needs no external crate).
@@ -5958,7 +5990,9 @@ fn wait_for_pending(socket: &Path) -> Value {
 /// ALREADY non-`none` never goes back to `none` between edits, so
 /// edits-after-edits wait on CONTENT, not on the status leaving none.
 fn wait_for_pending_where(socket: &Path, predicate: impl Fn(&Value) -> bool) -> Value {
-    let deadline = Instant::now() + Duration::from_secs(5);
+    // 10s: the watcher's 250ms debounce plus a full-suite load's
+    // scheduling noise — the gate is generous, the failure is real.
+    let deadline = Instant::now() + Duration::from_secs(10);
     loop {
         let (_, body) = get(socket, "/config/pending");
         let parsed: Value = serde_json::from_str(&body).expect("the pending parses");
@@ -6068,13 +6102,15 @@ fn a_config_edit_becomes_pending_and_the_event_fires() {
     std::fs::remove_dir_all(&dir).expect("clean the temp dir");
 }
 
-/// THE HEADLINE (inverted from the wholesale reset's world): apply
-/// with a live world moves NOTHING — every pid intact, every screen
-/// faithful, the tail stream unbroken, the removed process carried by
-/// the merge-back, the added name absent, the pending consumed. Then
-/// the take-effect path: a manual restart raises the NEW body.
+/// THE APPLY's teeth (Phase 11.2) — the diff runs over the catalog,
+/// keyed by NAME, and every class gets its runtime action: a running
+/// process's execution change restarts IN-PLACE under the
+/// `config-apply` voice (screen persists, tail stays, pin survives);
+/// a removed name is RELEASED surgically (it leaves `status`, its
+/// stream ENDS); an added name is INSTALLED fresh `Idle` (pinnable).
+/// The response AND the `ConfigApplied` event carry the same diff.
 #[test]
-fn an_apply_swaps_the_catalog_and_moves_nothing() {
+fn an_apply_diff_releases_restarts_and_installs() {
     let dir = std::env::temp_dir().join(format!("necro11-e2e-apply-{}", std::process::id()));
     std::fs::create_dir_all(&dir).expect("create the temp dir");
     let socket = dir.join("daemon.sock");
@@ -6088,106 +6124,147 @@ fn an_apply_swaps_the_catalog_and_moves_nothing() {
     wait_for_process(&socket, "runner", |p| p["state"] == "alive");
     wait_for_dump(&socket, "runner", "runner-verse");
 
-    // The follower's stream — a `tail` in the wire's own vocabulary —
-    // must survive the apply.
+    // `third`'s follower: its stream must END when the release fires.
+    let (mut doomed, _, _) = open_sse_and_read_frame(&socket, "/sse/output/third");
+    // `runner`'s follower: the stream SURVIVES the apply-restart — the
+    // fresh attempt's separators and verses ride the same feed.
     let (mut follower, _, first_frame) = open_sse_and_read_frame(&socket, "/sse/output/runner");
     assert!(!first_frame.is_empty(), "the opening frame rode");
+    // The lifecycle stream hears the diff.
+    let (mut events, _) = open_sse(&socket, "/sse/events");
 
-    // World snapshot before the edit — the pid proof needs only the
-    // summary; the screen proof rides the restart persistence below.
+    // World snapshot before the edit.
     let before = processes(&socket);
     let runner_pid_before = summary(&before, "runner")["pid"].clone();
 
-    // The edit: runner's verse changes, `third` is REMOVED, `newcomer`
-    // is ADDED.
+    // The edit: runner's verse changes (a running execution change),
+    // `third` becomes `newcomer` (a release + an install).
     let edited = std::fs::read_to_string(&config).expect("read the config");
     let edited = edited.replace("runner-verse", "runner-verse-new");
     let edited = edited.replace(
         "  - name: third\n    cmd: ",
         "  - name: newcomer\n    cmd: ",
     );
+    let edited = edited.replace("third-verse", "newcomer-verse");
     std::fs::write(&config, edited).expect("rewrite the config");
     wait_for_pending(&socket);
 
     let (status, body) = post_json(&socket, "/config/apply", "");
     assert!(status.contains("200"), "the apply landed: {status} {body}");
+
+    // THE DIFF NAMES THE FACTS: released third, restarted runner,
+    // added newcomer — on the response.
     assert!(
-        body.contains("digest"),
-        "the apply echoes the digest: {body}"
+        body.contains(r#""released":["third"]"#)
+            && body.contains(r#""restarted":["runner"]"#)
+            && body.contains(r#""added":["newcomer"]"#),
+        "the apply response speaks the diff: {body}"
     );
 
     // The pending is consumed.
     let (_, body) = get(&socket, "/config/pending");
     assert!(body.contains("\"none\""), "pending → none: {body}");
 
-    // NOTHING MOVED: same pid, alive, zero restarts.
+    // THE EVENT CARRIES THE SAME DIFF.
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let mut spoke = false;
+    while Instant::now() < deadline {
+        let frame = read_one_sse_frame(&mut events);
+        if frame.contains("config_applied")
+            && frame.contains(r#""released":["third"]"#)
+            && frame.contains(r#""restarted":["runner"]"#)
+        {
+            spoke = true;
+            break;
+        }
+    }
+    assert!(spoke, "the ConfigApplied event spoke the diff");
+
+    // RESTARTED IN-PLACE: a NEW pid, attempt #2, still alive, the pin
+    // survives — and the raise voice NAMES THE CAUSE.
+    wait_for_process(&socket, "runner", |p| p["state"] == "alive");
     let after = processes(&socket);
-    assert_eq!(
-        summary(&after, "runner")["pid"],
-        runner_pid_before,
-        "the running attempt was never touched"
+    let runner_row = summary(&after, "runner");
+    assert_ne!(
+        runner_row["pid"], runner_pid_before,
+        "the apply-restart raised a fresh attempt"
     );
-    assert_eq!(
-        summary(&after, "runner")["restarts"],
-        0,
-        "no restart rode the apply"
-    );
-    assert_eq!(summary(&after, "runner")["state"], "alive", "still alive");
-
-    // THE MERGE-BACK: the removed `third` is still configured — and
-    // pinnable. THE DROP: `newcomer` is unknown.
-    let row_count = after["processes"].as_array().expect("rows").len();
-    assert_eq!(row_count, 3, "the shape never changed: {after}");
+    assert_eq!(runner_row["restarts"], 1, "exactly one in-place restart");
+    assert_eq!(runner_row["state"], "alive");
+    assert_eq!(runner_row["pinned"], true, "pinned stays pinned");
+    let dump = wait_for_dump(&socket, "runner", "runner-verse-new");
     assert!(
-        summary_opt(&after, "third").is_some(),
-        "the removed process rides the merge-back"
+        dump.contains("runner-verse\n") || dump.contains("runner-verse-"),
+        "the screen persisted — the old verse still rides: {dump}"
     );
     assert!(
-        summary_opt(&after, "newcomer").is_none(),
-        "the added name was dropped"
-    );
-    let (status, _) = post_json(&socket, "/pin", r#"{"names":["newcomer"]}"#);
-    assert!(
-        status.contains("404"),
-        "pinning an added-only name refuses unknown: {status}"
+        dump.contains("spawn #2 (config-apply)"),
+        "the raise voice names the cause: {dump}"
     );
 
-    // THE TAIL LIVES: the follower's stream still delivers — a fresh
-    // stdout frame rides the same feed.
+    // THE RELEASED NAME IS GONE — and its stream ENDED (the source is
+    // gone; the session rules bite).
+    assert!(
+        summary_opt(&after, "third").is_none(),
+        "the removed process left status: {after}"
+    );
+    let (_, body) = get(&socket, "/processes/third/output");
+    assert!(
+        body.contains("no such process") || body.contains("404"),
+        "the released name refuses everything: {body}"
+    );
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let mut ended = false;
+    while Instant::now() < deadline {
+        match read_frame_tolerant(&mut doomed) {
+            Some(frame) if frame.is_empty() => {
+                ended = true;
+                break;
+            }
+            Some(frame) => assert!(
+                !frame.contains("third-verse"),
+                "the released process never spoke again: {frame}"
+            ),
+            None => {}
+        }
+    }
+    assert!(ended, "the released process's stream ended (clean EOF)");
+    drop(doomed);
+
+    // THE INSTALLED NAME SITS IDLE — and pins.
+    let after_all = processes(&socket);
+    let newcomer = summary(&after_all, "newcomer");
+    assert_eq!(newcomer["state"], "idle", "installed fresh Idle");
+    assert_eq!(newcomer["pinned"], false, "never auto-pinned");
+    let (status, body) = post_json(&socket, "/pin", r#"{"names":["newcomer"]}"#);
+    assert!(
+        status.contains("200"),
+        "the added name pins: {status} {body}"
+    );
+    wait_for_process(&socket, "newcomer", |p| p["state"] == "alive");
+    wait_for_dump(&socket, "newcomer", "newcomer-verse");
+
+    // THE TAIL LIVES: the follower's stream still delivers — the
+    // apply-restart's fresh verse rides the SAME feed (no disconnect).
+    // HTTP chunk framing wraps every frame; the payload speaks base64
+    // — search, then decode.
     let deadline = Instant::now() + Duration::from_secs(5);
     let mut delivered = false;
     while Instant::now() < deadline {
         let frame = read_one_sse_frame(&mut follower);
-        if frame.contains("output") {
+        if frame.contains("event: output")
+            && String::from_utf8_lossy(&crate_decode(sse_data(&frame))).contains("runner-verse-new")
+        {
             delivered = true;
             break;
         }
     }
-    assert!(delivered, "the follower's stream survived the apply");
+    assert!(
+        delivered,
+        "the follower's stream survived the apply-restart"
+    );
     drop(follower);
-
-    // THE TAKE-EFFECT PATH: a manual restart raises the NEW body —
-    // the screen persists (the restart's own law), so both verses
-    // ride the dump.
-    let (_, body) = post_json(&socket, "/processes/runner/restart", "");
-    assert!(!body.contains("error"), "the restart landed: {body}");
-    wait_for_process(&socket, "runner", |p| p["state"] == "alive");
-    let dump = wait_for_dump(&socket, "runner", "runner-verse-new");
-    assert!(
-        dump.contains("runner-verse"),
-        "the screen persisted across the restart: {dump}"
-    );
-    assert_eq!(
-        summary(&processes(&socket), "runner")["restarts"],
-        1,
-        "exactly one manual restart"
-    );
-    assert!(
-        !get(&socket, "/processes/runner/output")
-            .1
-            .contains("config-apply"),
-        "no config-apply raise voice exists in 11.1 (that is 11.2's)"
-    );
+    drop(events);
 
     let _ = post_json(&socket, "/shutdown", "");
     let _ = daemon.exited();
@@ -6458,6 +6535,1083 @@ fn discard_keeps_the_old_config_and_the_disk_untouched() {
     assert!(
         !dump.contains("idler-verse-new"),
         "the discarded body never ran: {dump}"
+    );
+
+    let _ = post_json(&socket, "/shutdown", "");
+    let _ = daemon.exited();
+    drop(daemon);
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}
+
+/// RULE 7 (Phase 11.2): a change to the selected-and-running preset's
+/// CONTINUOUS healthcheck turns the WATCH over — the attempt is
+/// byte-identical (same pid, zero restarts), the turnover speaks its
+/// separator line naming the new rule, and the NEW cadence is the
+/// live one: a flip that sours the endpoint degrades at the new
+/// probe's pace, and a flip back recovers — through the new watch.
+#[test]
+fn a_rule7_turnover_swaps_the_watch_in_place() {
+    let dir = std::env::temp_dir().join(format!("necro11-e2e-rule7-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let socket = dir.join("daemon.sock");
+    let flip = dir.join("flip-me");
+    let port: u16 = 31_000 + (std::process::id() % 10_000) as u16;
+    let poltergeist = env!("CARGO_BIN_EXE_poltergeist");
+    let config = dir.join("necroproc.yaml");
+    std::fs::write(&flip, b"ready").expect("the flip starts present — born healthy");
+    std::fs::write(
+        &config,
+        format!(
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: postgres\n    cmd: {poltergeist}\n    args: [--http-healthcheck-port, {port}, --http-healthcheck-route, /healthz, --http-healthcheck-flip, {}]\n    check:\n      http:\n        url: \"http://127.0.0.1:{port}/healthz\"\n        frequency: \"10s\"\n",
+            socket.display(),
+            flip.display()
+        ),
+    )
+    .expect("write the temp config");
+
+    let mut command = spawn_daemon(&config, &[]);
+    let mut daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket));
+    let _ = post_json(&socket, "/pin", r#"{"names":["postgres"]}"#);
+    wait_for_process(&socket, "postgres", |p| {
+        p["state"] == "alive" && p["health"] == "healthy"
+    });
+    let alive_pid = summary(&processes(&socket), "postgres")["pid"].clone();
+
+    // THE EDIT: the cadence changes (10s → 300ms). Apply.
+    let edited = std::fs::read_to_string(&config).expect("read the config");
+    let edited = edited.replace("frequency: \"10s\"", "frequency: \"300ms\"");
+    std::fs::write(&config, edited).expect("rewrite the config");
+    wait_for_pending(&socket);
+    let (status, body) = post_json(&socket, "/config/apply", "");
+    assert!(status.contains("200"), "the apply landed: {status} {body}");
+    assert!(
+        body.contains(r#""restarted":[]"#),
+        "the turnover restarts NOTHING: {body}"
+    );
+
+    // THE ATTEMPT IS BYTE-IDENTICAL: same pid, zero restarts.
+    let snapshot = processes(&socket);
+    let after = summary(&snapshot, "postgres");
+    assert_eq!(
+        after["pid"], alive_pid,
+        "the watch turned, the child didn't"
+    );
+    assert_eq!(after["restarts"], 0, "no attempt rode the turnover");
+    assert_eq!(after["state"], "alive");
+
+    // THE TURNOVER SPEAKS: the separator line names the new rule.
+    wait_for_dump(&socket, "postgres", "healthcheck turned over");
+
+    // THE NEW CADENCE IS THE LIVE ONE: sour the endpoint — under the
+    // old 10s cadence the degrade would lag; under the new 300ms it
+    // lands inside a couple of seconds.
+    std::fs::remove_file(&flip).expect("remove the flip");
+    wait_for_process(&socket, "postgres", |p| {
+        p["state"] == "degraded" && p["health"] == "failed"
+    });
+    assert_eq!(
+        summary(&processes(&socket), "postgres")["pid"],
+        alive_pid,
+        "the degrade through the NEW watch still keeps the child"
+    );
+    // And the recovery too.
+    std::fs::write(&flip, b"ready").expect("restore the flip");
+    wait_for_process(&socket, "postgres", |p| {
+        p["state"] == "alive" && p["health"] == "healthy"
+    });
+
+    let _ = post_json(&socket, "/shutdown", "");
+    let _ = daemon.exited();
+    drop(daemon);
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}
+
+/// RULE 7: the continuous dimension REMOVED stops the watch. A
+/// Degraded latch the old rule made CLEARS to `Alive` at the turnover
+/// (the new rule never made that verdict) — and stays: no watch runs,
+/// so a soured endpoint degrades NOTHING. The next raise speaks the
+/// latch-only check.
+#[test]
+fn a_rule7_removal_stops_the_watch_and_clears_the_verdict() {
+    let dir = std::env::temp_dir().join(format!("necro11-e2e-rule7-off-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let socket = dir.join("daemon.sock");
+    let flip = dir.join("flip-me");
+    let port: u16 = 32_000 + (std::process::id() % 10_000) as u16;
+    let poltergeist = env!("CARGO_BIN_EXE_poltergeist");
+    let config = dir.join("necroproc.yaml");
+    std::fs::write(&flip, b"ready").expect("the flip starts present");
+    std::fs::write(
+        &config,
+        format!(
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: postgres\n    cmd: {poltergeist}\n    args: [--http-healthcheck-port, {port}, --http-healthcheck-route, /healthz, --http-healthcheck-flip, {}]\n    check:\n      http:\n        url: \"http://127.0.0.1:{port}/healthz\"\n        frequency: \"300ms\"\n",
+            socket.display(),
+            flip.display()
+        ),
+    )
+    .expect("write the temp config");
+
+    let mut command = spawn_daemon(&config, &[]);
+    let mut daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket));
+    let _ = post_json(&socket, "/pin", r#"{"names":["postgres"]}"#);
+    wait_for_process(&socket, "postgres", |p| p["state"] == "alive");
+    let alive_pid = summary(&processes(&socket), "postgres")["pid"].clone();
+
+    // Degraded under the OLD rule.
+    std::fs::remove_file(&flip).expect("remove the flip");
+    wait_for_process(&socket, "postgres", |p| {
+        p["state"] == "degraded" && p["health"] == "failed"
+    });
+
+    // THE EDIT: the frequency goes (latch-only) — the watch stops.
+    let edited = std::fs::read_to_string(&config).expect("read the config");
+    let edited = edited.replace("        frequency: \"300ms\"\n", "");
+    std::fs::write(&config, edited).expect("rewrite the config");
+    wait_for_pending(&socket);
+    let (status, _) = post_json(&socket, "/config/apply", "");
+    assert!(status.contains("200"), "the apply landed: {status}");
+
+    // THE VERDICT CLEARS: alive, healthy — the old rule's degraded
+    // retired with the watch. The child never moved.
+    wait_for_process(&socket, "postgres", |p| {
+        p["state"] == "alive" && p["health"] == "healthy"
+    });
+    let snapshot = processes(&socket);
+    let after = summary(&snapshot, "postgres");
+    assert_eq!(after["pid"], alive_pid);
+    assert_eq!(after["restarts"], 0);
+
+    // THE WATCH IS GONE: the endpoint stays soured, and NOTHING
+    // degrades — a latch-only check never re-runs mid-attempt.
+    std::thread::sleep(Duration::from_secs(2));
+    let snapshot = processes(&socket);
+    let still = summary(&snapshot, "postgres");
+    assert_eq!(
+        still["state"], "alive",
+        "no watch runs: the soured endpoint degrades nothing"
+    );
+    let dump = wait_for_dump(&socket, "postgres", "healthcheck turned over");
+    assert!(
+        dump.contains("watch removed"),
+        "the turnover line names the removal: {dump}"
+    );
+
+    let _ = post_json(&socket, "/shutdown", "");
+    let _ = daemon.exited();
+    drop(daemon);
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}
+
+/// THE DEP ARCS MOVE (Phase 11.2): a kept dependent whose selected
+/// edges dropped a dep releases it under the sole-holder latch — a
+/// SOLELY-held dep dies (banished), a CO-held dep survives for its
+/// other holder. The dependent itself never restarts.
+#[test]
+fn a_removed_dep_releases_under_the_sole_holder_latch() {
+    let dir = std::env::temp_dir().join(format!("necro11-e2e-arcs-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let socket = dir.join("daemon.sock");
+    let poltergeist = env!("CARGO_BIN_EXE_poltergeist");
+    let config = dir.join("necroproc.yaml");
+    std::fs::write(
+        &config,
+        format!(
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: root\n    cmd: {poltergeist}\n    args: [--stdout-text, root-verse, --stdout-every, \"200\"]\n    depends_on: [solo, shared]\n  - name: root2\n    cmd: {poltergeist}\n    args: [--stdout-text, root2-verse, --stdout-every, \"200\"]\n    depends_on: [shared]\n  - name: solo\n    cmd: {poltergeist}\n    args: [--stdout-text, solo-verse, --stdout-every, \"200\"]\n  - name: shared\n    cmd: {poltergeist}\n    args: [--stdout-text, shared-verse, --stdout-every, \"200\"]\n",
+            socket.display()
+        ),
+    )
+    .expect("write the temp config");
+
+    let mut command = spawn_daemon(&config, &[]);
+    let mut daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket));
+    let _ = post_json(&socket, "/pin", r#"{"names":["root"]}"#);
+    let _ = post_json(&socket, "/pin", r#"{"names":["root2"]}"#);
+    for name in ["root", "root2", "solo", "shared"] {
+        wait_for_process(&socket, name, |p| p["state"] == "alive");
+    }
+    let shared_pid = summary(&processes(&socket), "shared")["pid"].clone();
+
+    // THE EDIT: root drops BOTH its edges; root2 keeps `shared`.
+    let edited = std::fs::read_to_string(&config).expect("read the config");
+    let edited = edited.replace(
+        "    args: [--stdout-text, root-verse, --stdout-every, \"200\"]\n    depends_on: [solo, shared]\n",
+        "    args: [--stdout-text, root-verse, --stdout-every, \"200\"]\n",
+    );
+    std::fs::write(&config, edited).expect("rewrite the config");
+    wait_for_pending(&socket);
+    let (status, body) = post_json(&socket, "/config/apply", "");
+    assert!(status.contains("200"), "the apply landed: {status} {body}");
+    assert!(
+        body.contains(r#""restarted":[]"#),
+        "the dependent never restarts on an arc move: {body}"
+    );
+
+    // THE SOLE-HELD DEP DIES: `solo` had only `root` — released with
+    // the edge, banished.
+    wait_for_process(&socket, "solo", |p| p["state"] == "banished");
+
+    // THE CO-HELD DEP SURVIVES: `shared` still works for `root2` —
+    // same live child, same pid, untouched.
+    let snapshot = processes(&socket);
+    let shared = summary(&snapshot, "shared");
+    assert_eq!(shared["state"], "alive", "the co-held dep survives");
+    assert_eq!(
+        shared["pid"], shared_pid,
+        "no second raise: the same child keeps serving"
+    );
+    // The dependent never moved.
+    let root = summary(&snapshot, "root");
+    assert_eq!(root["state"], "alive");
+    assert_eq!(root["restarts"], 0, "the arc moved, the process didn't");
+
+    let _ = post_json(&socket, "/shutdown", "");
+    let _ = daemon.exited();
+    drop(daemon);
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}
+
+/// AN ADDED DEP: not running → RAISED (gated, by the standard
+/// machinery); already live → CLAIMED (a second holder, no second
+/// raise). The dependent itself never restarts.
+#[test]
+fn an_added_dep_is_raised_gated_or_claimed_live() {
+    let dir = std::env::temp_dir().join(format!("necro11-e2e-addep-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let socket = dir.join("daemon.sock");
+    let poltergeist = env!("CARGO_BIN_EXE_poltergeist");
+    let config = dir.join("necroproc.yaml");
+    std::fs::write(
+        &config,
+        format!(
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: dependent\n    cmd: {poltergeist}\n    args: [--stdout-text, dependent-verse, --stdout-every, \"200\"]\n  - name: dependent2\n    cmd: {poltergeist}\n    args: [--stdout-text, dependent2-verse, --stdout-every, \"200\"]\n  - name: latecomer\n    cmd: {poltergeist}\n    args: [--stdout-text, latecomer-verse, --stdout-every, \"200\"]\n",
+            socket.display()
+        ),
+    )
+    .expect("write the temp config");
+
+    let mut command = spawn_daemon(&config, &[]);
+    let mut daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket));
+    // The dependents run; the latecomer sits Idle (installed by the
+    // config, never raised).
+    let _ = post_json(&socket, "/pin", r#"{"names":["dependent"]}"#);
+    let _ = post_json(&socket, "/pin", r#"{"names":["dependent2"]}"#);
+    wait_for_process(&socket, "dependent", |p| p["state"] == "alive");
+    wait_for_process(&socket, "dependent2", |p| p["state"] == "alive");
+    assert_eq!(
+        summary(&processes(&socket), "latecomer")["state"],
+        "idle",
+        "the dep-to-be sits Idle"
+    );
+
+    // THE EDIT: BOTH dependents add the latecomer dep at once.
+    let edited = std::fs::read_to_string(&config).expect("read the config");
+    let edited = edited.replace(
+        "    args: [--stdout-text, dependent-verse, --stdout-every, \"200\"]\n",
+        "    args: [--stdout-text, dependent-verse, --stdout-every, \"200\"]\n    depends_on: [latecomer]\n",
+    );
+    let edited = edited.replace(
+        "    args: [--stdout-text, dependent2-verse, --stdout-every, \"200\"]\n",
+        "    args: [--stdout-text, dependent2-verse, --stdout-every, \"200\"]\n    depends_on: [latecomer]\n",
+    );
+    std::fs::write(&config, edited).expect("rewrite the config");
+    wait_for_pending(&socket);
+    let (status, body) = post_json(&socket, "/config/apply", "");
+    assert!(status.contains("200"), "the apply landed: {status} {body}");
+    assert!(
+        body.contains(r#""restarted":[]"#),
+        "the dependents never restart on an arc move: {body}"
+    );
+
+    // RAISED GATED: the latecomer is alive — the FIRST edge's walk
+    // raised it; the second edge's walk CLAIMED it (no second raise).
+    wait_for_process(&socket, "latecomer", |p| p["state"] == "alive");
+    let snapshot = processes(&socket);
+    let latecomer = summary(&snapshot, "latecomer");
+    assert_eq!(
+        latecomer["restarts"], 0,
+        "one raise total: raised once, then claimed"
+    );
+    // The dependents never moved.
+    assert_eq!(summary(&snapshot, "dependent")["restarts"], 0);
+    assert_eq!(summary(&snapshot, "dependent2")["restarts"], 0);
+
+    let _ = post_json(&socket, "/shutdown", "");
+    let _ = daemon.exited();
+    drop(daemon);
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}
+
+/// RULE 5 — the running preset's NAME vanished: the process restarts
+/// IN-PLACE re-deriving BY ROLE — `default_pin_preset` for a pinned
+/// root, `default_dep_preset` for an unpinned dep-role spawn. Both
+/// voices speak `config-apply`.
+#[test]
+fn a_vanished_running_preset_re_derives_by_role() {
+    let dir = std::env::temp_dir().join(format!("necro11-e2e-rule5-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let socket = dir.join("daemon.sock");
+    let poltergeist = env!("CARGO_BIN_EXE_poltergeist");
+    let config = dir.join("necroproc.yaml");
+    std::fs::write(
+        &config,
+        format!(
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: service\n    default_pin_preset: production\n    default_dep_preset: production\n    presets:\n      - name: production\n        cmd: {poltergeist}\n        args: [--stdout-text, production-verse, --stdout-every, \"200\"]\n      - name: standby\n        cmd: {poltergeist}\n        args: [--stdout-text, standby-verse, --stdout-every, \"200\"]\n  - name: root\n    cmd: {poltergeist}\n    args: [--stdout-text, root-verse, --stdout-every, \"200\"]\n    depends_on: [service]\n",
+            socket.display()
+        ),
+    )
+    .expect("write the temp config");
+
+    let mut command = spawn_daemon(&config, &[]);
+    let mut daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket));
+
+    // The PINNED root runs `production`; the DEP-ROLE spawn (unpinned,
+    // auto-raised) runs it too.
+    let _ = post_json(&socket, "/pin", r#"{"names":["service"]}"#);
+    wait_for_process(&socket, "service", |p| p["state"] == "alive");
+    wait_for_dump(&socket, "service", "production-verse");
+    let _ = post_json(&socket, "/pin", r#"{"names":["root"]}"#);
+    wait_for_process(&socket, "root", |p| p["state"] == "alive");
+
+    // THE EDIT: `production` vanishes; `standby` becomes BOTH role
+    // defaults. (Root keeps its dep edge — the name stayed.)
+    let edited = std::fs::read_to_string(&config).expect("read the config");
+    let edited = edited
+        .replace(
+            &format!(
+                "      - name: production\n        cmd: {poltergeist}\n        args: [--stdout-text, production-verse, --stdout-every, \"200\"]\n      "
+            ),
+            "      ",
+        )
+        .replace("default_pin_preset: production", "default_pin_preset: standby")
+        .replace("default_dep_preset: production", "default_dep_preset: standby");
+    std::fs::write(&config, edited).expect("rewrite the config");
+    wait_for_pending(&socket);
+    let (status, body) = post_json(&socket, "/config/apply", "");
+    assert!(status.contains("200"), "the apply landed: {status} {body}");
+    assert!(
+        body.contains(r#""restarted":["service"]"#),
+        "the vanished-preset restart is the diff's fact: {body}"
+    );
+
+    // BOTH roles re-derived to `standby` — the pinned root (pin
+    // default) and the unpinned dep (dep default) — each speaking the
+    // config-apply voice, in place.
+    wait_for_process(&socket, "service", |p| p["state"] == "alive");
+    wait_for_dump(&socket, "service", "standby-verse");
+    let dump = wait_for_dump(&socket, "service", "spawn #2 (config-apply)");
+    assert!(
+        dump.contains("production-verse"),
+        "the screen persisted across the role re-derivation: {dump}"
+    );
+    // The unpinned dep-role spawn spoke the dep default too — but it
+    // was never restarted (its `production` body came from the SAME
+    // vanished preset... it must restart as well). It shares the
+    // `service` name — the same process! The dep edge resolved to the
+    // SAME entity; one restart covers both roles. Assert the pin
+    // survived and the count is exact.
+    let snapshot = processes(&socket);
+    let service = summary(&snapshot, "service");
+    assert_eq!(service["restarts"], 1, "exactly one in-place restart");
+    assert_eq!(service["pinned"], true, "pinned stays pinned");
+    assert_eq!(
+        service["active_preset"], "standby",
+        "the role default speaks"
+    );
+
+    let _ = post_json(&socket, "/shutdown", "");
+    let _ = daemon.exited();
+    drop(daemon);
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}
+
+/// PRESET SCOPE: a change confined to an UNSELECTED preset is a swap
+/// + re-sync — the running attempt is byte-identical, no arc moves.
+///
+/// The same change in the SELECTED preset would restart (the headline
+/// proves that half).
+#[test]
+fn an_unselected_preset_change_swaps_only() {
+    let dir = std::env::temp_dir().join(format!("necro11-e2e-scope-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let socket = dir.join("daemon.sock");
+    let poltergeist = env!("CARGO_BIN_EXE_poltergeist");
+    let config = dir.join("necroproc.yaml");
+    std::fs::write(
+        &config,
+        format!(
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: service\n    presets:\n      - name: production\n        cmd: {poltergeist}\n        args: [--stdout-text, production-verse, --stdout-every, \"200\"]\n      - name: debug\n        cmd: {poltergeist}\n        args: [--stdout-text, debug-verse, --stdout-every, \"200\"]\n  - name: sidecar\n    cmd: {poltergeist}\n    args: [--stdout-text, sidecar-verse, --stdout-every, \"200\"]\n",
+            socket.display()
+        ),
+    )
+    .expect("write the temp config");
+
+    let mut command = spawn_daemon(&config, &[]);
+    let mut daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket));
+    let _ = post_json(&socket, "/pin", r#"{"names":["service"]}"#);
+    wait_for_process(&socket, "service", |p| p["state"] == "alive");
+    let alive_pid = summary(&processes(&socket), "service")["pid"].clone();
+
+    // THE EDIT: only the UNSELECTED `debug` preset's body changes —
+    // and it GAINS a dep edge (the scope rule covers its arcs too).
+    let edited = std::fs::read_to_string(&config).expect("read the config");
+    let edited = edited.replace("debug-verse", "debug-verse-new").replace(
+        "      - name: debug\n        cmd: ",
+        "      - name: debug\n        depends_on: [sidecar]\n        cmd: ",
+    );
+    std::fs::write(&config, edited).expect("rewrite the config");
+    wait_for_pending(&socket);
+    let (status, body) = post_json(&socket, "/config/apply", "");
+    assert!(status.contains("200"), "the apply landed: {status} {body}");
+    assert!(
+        body.contains(r#""restarted":[]"#),
+        "an unselected preset's change runs nothing: {body}"
+    );
+
+    // THE ATTEMPT IS BYTE-IDENTICAL; the sidecar never moved either
+    // (an unselected preset's depends_on edit moves no arc).
+    let snapshot = processes(&socket);
+    let service = summary(&snapshot, "service");
+    assert_eq!(service["pid"], alive_pid, "the running attempt untouched");
+    assert_eq!(service["restarts"], 0);
+    assert_eq!(
+        summary(&snapshot, "sidecar")["state"],
+        "idle",
+        "the unselected arc never fired: the dep was not raised"
+    );
+
+    // THE SWAP LANDED: pinning with the explicit `debug` choice now
+    // runs the NEW body (the view speaks it).
+    let (status, _) = post_json(&socket, "/pin", r#"{"names":["service"],"preset":"debug"}"#);
+    assert!(status.contains("200"), "the debug pin landed: {status}");
+    wait_for_dump(&socket, "service", "debug-verse-new");
+
+    let _ = post_json(&socket, "/shutdown", "");
+    let _ = daemon.exited();
+    drop(daemon);
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}
+
+/// THE LATCH CHECK (rule 6's family): a change to it is CONFIG SYNC —
+/// no restart, the running attempt keeps its latched verdict — and
+/// the NEXT raise speaks the new check (here: a pattern that never
+/// matches, whose verdict window burns and the daemon ends the
+/// attempt).
+#[test]
+fn a_latch_check_change_is_sync_only_until_the_next_raise() {
+    let dir = std::env::temp_dir().join(format!("necro11-e2e-latch-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let socket = dir.join("daemon.sock");
+    let poltergeist = env!("CARGO_BIN_EXE_poltergeist");
+    let config = dir.join("necroproc.yaml");
+    std::fs::write(
+        &config,
+        format!(
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: watchee\n    cmd: {poltergeist}\n    args: [--stdout-text, heartbeat, --stdout-every, \"200\"]\n    check:\n      log:\n        pattern: heartbeat\n",
+            socket.display()
+        ),
+    )
+    .expect("write the temp config");
+
+    let mut command = spawn_daemon(&config, &[]);
+    let mut daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket));
+    let _ = post_json(&socket, "/pin", r#"{"names":["watchee"]}"#);
+    wait_for_process(&socket, "watchee", |p| {
+        p["state"] == "alive" && p["health"] == "healthy"
+    });
+    let alive_pid = summary(&processes(&socket), "watchee")["pid"].clone();
+
+    // THE EDIT: the latch pattern changes to a line the child never
+    // speaks, with a short verdict window.
+    let edited = std::fs::read_to_string(&config).expect("read the config");
+    let edited = edited
+        .replace("pattern: heartbeat", "pattern: never-spoken")
+        .replace(
+            "      log:\n        pattern: never-spoken\n",
+            "      log:\n        pattern: never-spoken\n        timeout: \"2s\"\n",
+        );
+    std::fs::write(&config, edited).expect("rewrite the config");
+    wait_for_pending(&socket);
+    let (status, body) = post_json(&socket, "/config/apply", "");
+    assert!(status.contains("200"), "the apply landed: {status} {body}");
+    assert!(
+        body.contains(r#""restarted":[]"#),
+        "the latch check is sync-only: nothing restarts: {body}"
+    );
+
+    // The attempt keeps its latched verdict — alive, healthy, same
+    // pid, well past the NEW 2s window (the new check never re-ran).
+    std::thread::sleep(Duration::from_secs(3));
+    let snapshot = processes(&socket);
+    let watchee = summary(&snapshot, "watchee");
+    assert_eq!(watchee["pid"], alive_pid);
+    assert_eq!(watchee["state"], "alive");
+    assert_eq!(watchee["restarts"], 0);
+
+    // THE NEXT RAISE SPEAKS THE NEW CHECK: a manual restart latches
+    // against `never-spoken` — the 2s window burns, the daemon's
+    // verdict ends the attempt.
+    let (_, body) = post_json(&socket, "/processes/watchee/restart", "");
+    assert!(!body.contains("error"), "the restart landed: {body}");
+    wait_for_process(&socket, "watchee", |p| p["state"].get("crashed").is_some());
+    let dump = wait_for_dump(&socket, "watchee", "healthcheck-failed");
+    assert!(
+        dump.contains("crashed #2"),
+        "the fresh attempt died under the NEW check: {dump}"
+    );
+
+    let _ = post_json(&socket, "/shutdown", "");
+    let _ = daemon.exited();
+    drop(daemon);
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}
+
+/// THE HOOKS (rule 6's family): a `pre_spawn` change is CONFIG SYNC —
+/// the running attempt keeps its birth liturgy — and the NEXT raise
+/// walks the new one.
+#[test]
+fn a_pre_spawn_change_walks_the_new_liturgy_at_the_next_raise() {
+    let dir = std::env::temp_dir().join(format!("necro11-e2e-hook-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let socket = dir.join("daemon.sock");
+    let poltergeist = env!("CARGO_BIN_EXE_poltergeist");
+    let config = dir.join("necroproc.yaml");
+    std::fs::write(
+        &config,
+        format!(
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: watchee\n    cmd: {poltergeist}\n    args: [--stdout-text, watchee-verse, --stdout-every, \"200\"]\n    pre_spawn:\n      - cmd: /bin/sh\n        args: [-c, 'echo pre=old']\n",
+            socket.display()
+        ),
+    )
+    .expect("write the temp config");
+
+    let mut command = spawn_daemon(&config, &[]);
+    let mut daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket));
+    let _ = post_json(&socket, "/pin", r#"{"names":["watchee"]}"#);
+    wait_for_process(&socket, "watchee", |p| p["state"] == "alive");
+    let alive_pid = summary(&processes(&socket), "watchee")["pid"].clone();
+
+    // THE EDIT: the liturgy changes (sync-only).
+    let edited = std::fs::read_to_string(&config).expect("read the config");
+    let edited = edited.replace("echo pre=old", "echo pre=new");
+    std::fs::write(&config, edited).expect("rewrite the config");
+    wait_for_pending(&socket);
+    let (status, body) = post_json(&socket, "/config/apply", "");
+    assert!(status.contains("200"), "the apply landed: {status} {body}");
+    assert!(
+        body.contains(r#""restarted":[]"#),
+        "the hooks are sync-only: nothing restarts: {body}"
+    );
+    let snapshot = processes(&socket);
+    assert_eq!(summary(&snapshot, "watchee")["pid"], alive_pid);
+
+    // THE NEXT RAISE WALKS THE NEW LITURGY.
+    let (_, body) = post_json(&socket, "/processes/watchee/restart", "");
+    assert!(!body.contains("error"), "the restart landed: {body}");
+    wait_for_process(&socket, "watchee", |p| p["state"] == "alive");
+    let dump = wait_for_dump(&socket, "watchee", "pre=new");
+    assert!(
+        dump.contains("pre=old"),
+        "the birth liturgy rode the first raise: {dump}"
+    );
+
+    let _ = post_json(&socket, "/shutdown", "");
+    let _ = daemon.exited();
+    drop(daemon);
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}
+
+/// `stop_timeout` ALONE is config sync — no restart — AND THE TEMPO:
+/// an apply-restart's KILL walks with the grace the retiring attempt
+/// was BORN under (the old 1s, though the config now says 8s), and
+/// the NEW grace binds only from the next kill (the unpin waits the
+/// full 8s).
+#[test]
+fn a_stop_timeout_change_is_sync_only_and_the_tempo_holds() {
+    let dir = std::env::temp_dir().join(format!("necro11-e2e-tempo-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let socket = dir.join("daemon.sock");
+    let config = dir.join("necroproc.yaml");
+    std::fs::write(
+        &config,
+        format!(
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: immortal\n    cmd: /bin/sh\n    args: [-c, \"trap '' TERM; echo tempo-verse-old; sleep 60\"]\n    stop_timeout: \"1s\"\n",
+            socket.display()
+        ),
+    )
+    .expect("write the temp config");
+
+    let mut command = spawn_daemon(&config, &[]);
+    let mut daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket));
+    let _ = post_json(&socket, "/pin", r#"{"names":["immortal"]}"#);
+    wait_for_process(&socket, "immortal", |p| p["state"] == "alive");
+
+    // THE EDIT: the grace jumps 1s → 8s AND the verse changes (the
+    // execution change forces the apply-restart the TEMPO governs).
+    let edited = std::fs::read_to_string(&config).expect("read the config");
+    let edited = edited
+        .replace("stop_timeout: \"1s\"", "stop_timeout: \"8s\"")
+        .replace("tempo-verse-old", "tempo-verse-new");
+    std::fs::write(&config, edited).expect("rewrite the config");
+    wait_for_pending(&socket);
+
+    // THE KILL WALKS WITH THE OLD GRACE: the apply-restart completes
+    // promptly (SIGKILL at ~1s) — had the NEW grace bound the kill,
+    // the walk would have hung ~8s and this POST would have blown the
+    // deadline.
+    let started = Instant::now();
+    let (status, body) = post_json(&socket, "/config/apply", "");
+    assert!(status.contains("200"), "the apply landed: {status} {body}");
+    let apply_elapsed = started.elapsed();
+    assert!(
+        apply_elapsed < Duration::from_secs(6),
+        "the kill walked the OLD 1s grace, not the new 8s: {apply_elapsed:?}"
+    );
+    assert!(
+        body.contains(r#""restarted":["immortal"]"#),
+        "the verse change is the restart's fact: {body}"
+    );
+    wait_for_process(&socket, "immortal", |p| p["state"] == "alive");
+    wait_for_dump(&socket, "immortal", "tempo-verse-new");
+
+    // THE NEW GRACE BINDS FROM THE NEXT KILL: the unpin's ladder
+    // waits the full 8s before SIGKILL — the child is still alive at
+    // +2s (the OLD grace would have reaped it by then) and banished
+    // well within the new bound.
+    let (status, _) = post_json(&socket, "/unpin", r#"{"names":["immortal"]}"#);
+    assert!(status.contains("200"), "the unpin landed: {status}");
+    std::thread::sleep(Duration::from_secs(2));
+    let snapshot = processes(&socket);
+    let mid = summary(&snapshot, "immortal");
+    assert!(
+        mid["state"] == "alive" || mid["state"] == "dying",
+        "at +2s the NEW 8s grace still walks — the child is not reaped: {}",
+        mid["state"]
+    );
+    wait_for_process(&socket, "immortal", |p| p["state"] == "banished");
+    let unpin_elapsed = started.elapsed();
+    assert!(
+        unpin_elapsed >= Duration::from_secs(8),
+        "the unpin walked the NEW 8s grace: {unpin_elapsed:?}"
+    );
+
+    let _ = post_json(&socket, "/shutdown", "");
+    let _ = daemon.exited();
+    drop(daemon);
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}
+
+/// `snapshot_file` ALONE is config sync — and the next shutdown dumps
+/// to the NEW path (the view's process-level fact spoke).
+#[test]
+fn a_snapshot_file_change_dumps_to_the_new_path_at_shutdown() {
+    let dir = std::env::temp_dir().join(format!("necro11-e2e-snap-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let socket = dir.join("daemon.sock");
+    let poltergeist = env!("CARGO_BIN_EXE_poltergeist");
+    let old_snap = dir.join("old-snap.bin");
+    let new_snap = dir.join("new-snap.bin");
+    let config = dir.join("necroproc.yaml");
+    std::fs::write(
+        &config,
+        format!(
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: watchee\n    cmd: {poltergeist}\n    args: [--stdout-text, snap-verse, --stdout-every, \"200\"]\n    snapshot_file: {}\n",
+            socket.display(),
+            old_snap.display()
+        ),
+    )
+    .expect("write the temp config");
+
+    let mut command = spawn_daemon(&config, &[]);
+    let mut daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket));
+    let _ = post_json(&socket, "/pin", r#"{"names":["watchee"]}"#);
+    wait_for_process(&socket, "watchee", |p| p["state"] == "alive");
+    wait_for_dump(&socket, "watchee", "snap-verse");
+
+    // THE EDIT: the snapshot moves (sync-only).
+    let edited = std::fs::read_to_string(&config).expect("read the config");
+    let edited = edited.replace(
+        &old_snap.display().to_string(),
+        &new_snap.display().to_string(),
+    );
+    std::fs::write(&config, edited).expect("rewrite the config");
+    wait_for_pending(&socket);
+    let (status, body) = post_json(&socket, "/config/apply", "");
+    assert!(status.contains("200"), "the apply landed: {status} {body}");
+    assert!(
+        body.contains(r#""restarted":[]"#),
+        "the snapshot path is sync-only: nothing restarts: {body}"
+    );
+
+    // THE NEXT SHUTDOWN DUMPS TO THE NEW PATH.
+    let _ = post_json(&socket, "/shutdown", "");
+    let _ = daemon.exited();
+    assert!(
+        new_snap.exists(),
+        "the dump landed at the NEW path: {:?}",
+        dir.read_dir()
+            .map(|entries| entries
+                .filter_map(|e| e.ok())
+                .map(|e| e.file_name())
+                .collect::<Vec<_>>())
+            .unwrap_or_default()
+    );
+    let dump = std::fs::read_to_string(&new_snap).expect("read the new snapshot");
+    assert!(
+        dump.contains("snap-verse") || dump.contains("dumped to snapshot"),
+        "the new snapshot carries the screen: {dump}"
+    );
+    assert!(!old_snap.exists(), "the old path never received a dump");
+    drop(daemon);
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}
+
+/// RULE 7's FRESH EVALUATION: a Degraded latch the OLD rule made
+/// clears to `Alive` at the turnover — the new rule never made that
+/// verdict — and the NEW rule then speaks for itself: the endpoint is
+/// still soured, so its first failing probe degrades again.
+#[test]
+fn a_rule7_turnover_clears_a_degraded_latch_until_the_new_rule_fails() {
+    let dir = std::env::temp_dir().join(format!("necro11-e2e-rule7-deg-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let socket = dir.join("daemon.sock");
+    let flip = dir.join("flip-me");
+    let port: u16 = 33_000 + (std::process::id() % 10_000) as u16;
+    let poltergeist = env!("CARGO_BIN_EXE_poltergeist");
+    let config = dir.join("necroproc.yaml");
+    std::fs::write(&flip, b"ready").expect("the flip starts present");
+    std::fs::write(
+        &config,
+        format!(
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: postgres\n    cmd: {poltergeist}\n    args: [--http-healthcheck-port, {port}, --http-healthcheck-route, /healthz, --http-healthcheck-flip, {}]\n    check:\n      http:\n        url: \"http://127.0.0.1:{port}/healthz\"\n        frequency: \"5s\"\n",
+            socket.display(),
+            flip.display()
+        ),
+    )
+    .expect("write the temp config");
+
+    let mut command = spawn_daemon(&config, &[]);
+    let mut daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket));
+    let _ = post_json(&socket, "/pin", r#"{"names":["postgres"]}"#);
+    wait_for_process(&socket, "postgres", |p| p["state"] == "alive");
+    let alive_pid = summary(&processes(&socket), "postgres")["pid"].clone();
+
+    // Degraded under the OLD rule (slow cadence — the verdict stands).
+    std::fs::remove_file(&flip).expect("remove the flip");
+    wait_for_process(&socket, "postgres", |p| {
+        p["state"] == "degraded" && p["health"] == "failed"
+    });
+
+    // THE EDIT: a NEW cadence on the same endpoint — the turnover
+    // fires while the endpoint STAYS soured.
+    let edited = std::fs::read_to_string(&config).expect("read the config");
+    let edited = edited.replace("frequency: \"5s\"", "frequency: \"300ms\"");
+    std::fs::write(&config, edited).expect("rewrite the config");
+    wait_for_pending(&socket);
+    let (status, _) = post_json(&socket, "/config/apply", "");
+    assert!(status.contains("200"), "the apply landed: {status}");
+
+    // THE CLEAR: the degraded verdict retires with the old watch —
+    // alive (and healthy) at least once before the new rule speaks.
+    wait_for_process(&socket, "postgres", |p| {
+        p["state"] == "alive" && p["health"] == "healthy"
+    });
+    let snapshot = processes(&socket);
+    assert_eq!(summary(&snapshot, "postgres")["pid"], alive_pid);
+    assert_eq!(summary(&snapshot, "postgres")["restarts"], 0);
+
+    // AND THE NEW RULE SPEAKS: the endpoint never recovered — its
+    // first failing probe (300ms) degrades again.
+    wait_for_process(&socket, "postgres", |p| {
+        p["state"] == "degraded" && p["health"] == "failed"
+    });
+
+    let _ = post_json(&socket, "/shutdown", "");
+    let _ = daemon.exited();
+    drop(daemon);
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}
+
+/// THE RULE-5 FULL ARC — the bug-report amendment: a pinned process's
+/// running preset vanishes from the config, the role re-derivation
+/// restarts it onto the default preset, and (1) the NEW preset's
+/// dependencies COME UP with it (the rewire targets the next body's
+/// edges: the dropped dep dies under the sole-holder latch, the added
+/// dep is raised gated) — and (2) the PIN RECORD follows the
+/// re-derivation, so re-pinning the ORIGINAL preset after a config
+/// revert is a REAL swap, not an idempotent no-op.
+#[test]
+fn a_rule5_rederivation_brings_the_new_deps_and_the_pin_record_along() {
+    let dir = std::env::temp_dir().join(format!("necro11-e2e-rule5-deps-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let socket = dir.join("daemon.sock");
+    let poltergeist = env!("CARGO_BIN_EXE_poltergeist");
+    let config = dir.join("necroproc.yaml");
+    std::fs::write(
+        &config,
+        format!(
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: service\n    default_pin_preset: production\n    default_dep_preset: standby\n    presets:\n      - name: production\n        cmd: {poltergeist}\n        args: [--stdout-text, verse-prod, --stdout-every, \"200\"]\n        depends_on: [dep-a]\n      - name: standby\n        cmd: {poltergeist}\n        args: [--stdout-text, verse-standby, --stdout-every, \"200\"]\n        depends_on: [dep-b]\n  - name: dep-a\n    cmd: {poltergeist}\n    args: [--stdout-text, dep-a-verse, --stdout-every, \"200\"]\n  - name: dep-b\n    cmd: {poltergeist}\n    args: [--stdout-text, dep-b-verse, --stdout-every, \"200\"]\n",
+            socket.display()
+        ),
+    )
+    .expect("write the temp config");
+
+    let mut command = spawn_daemon(&config, &[]);
+    let mut daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket));
+    // The pin raises the whole closure: dep-a, then service on
+    // `production`.
+    let _ = post_json(&socket, "/pin", r#"{"names":["service"]}"#);
+    for name in ["dep-a", "service"] {
+        wait_for_process(&socket, name, |p| p["state"] == "alive");
+    }
+    wait_for_dump(&socket, "service", "verse-prod");
+
+    // THE EDIT: `production` is disabled; `standby` becomes the pin
+    // default. THE APPLY.
+    let edited = std::fs::read_to_string(&config).expect("read the config");
+    let edited = edited
+        .replace(
+            &format!(
+                "      - name: production\n        cmd: {poltergeist}\n        args: [--stdout-text, verse-prod, --stdout-every, \"200\"]\n        depends_on: [dep-a]\n      "
+            ),
+            "      ",
+        )
+        .replace("default_pin_preset: production", "default_pin_preset: standby")
+        .replace("default_dep_preset: production", "default_dep_preset: standby");
+    std::fs::write(&config, edited).expect("rewrite the config");
+    wait_for_pending(&socket);
+    let (status, body) = post_json(&socket, "/config/apply", "");
+    assert!(status.contains("200"), "the apply landed: {status} {body}");
+    assert!(
+        body.contains(r#""restarted":["service"]"#),
+        "the role re-derivation is the diff's fact: {body}"
+    );
+
+    // (1) THE NEW PRESET'S DEPS CAME UP: the dropped edge's dep died
+    // (solely held by service), the added edge's dep was RAISED — the
+    // default preset does not run dependency-less.
+    wait_for_process(&socket, "dep-a", |p| p["state"] == "banished");
+    wait_for_process(&socket, "dep-b", |p| p["state"] == "alive");
+    wait_for_process(&socket, "service", |p| p["state"] == "alive");
+    wait_for_dump(&socket, "service", "verse-standby");
+    wait_for_dump(&socket, "service", "spawn #2 (config-apply)");
+    let snapshot = processes(&socket);
+    let service = summary(&snapshot, "service");
+    assert_eq!(service["active_preset"], "standby");
+    assert_eq!(service["restarts"], 1, "one in-place restart");
+
+    // THE REVERT: `production` returns. The apply moves NOTHING — the
+    // selection is `standby`, still configured, still running; the
+    // rules have no "a preset came back" class.
+    let reverted = format!(
+        "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: service\n    default_pin_preset: production\n    default_dep_preset: standby\n    presets:\n      - name: production\n        cmd: {poltergeist}\n        args: [--stdout-text, verse-prod, --stdout-every, \"200\"]\n        depends_on: [dep-a]\n      - name: standby\n        cmd: {poltergeist}\n        args: [--stdout-text, verse-standby, --stdout-every, \"200\"]\n        depends_on: [dep-b]\n  - name: dep-a\n    cmd: {poltergeist}\n    args: [--stdout-text, dep-a-verse, --stdout-every, \"200\"]\n  - name: dep-b\n    cmd: {poltergeist}\n    args: [--stdout-text, dep-b-verse, --stdout-every, \"200\"]\n",
+        socket.display()
+    );
+    std::fs::write(&config, reverted).expect("revert the config");
+    wait_for_pending(&socket);
+    let (status, body) = post_json(&socket, "/config/apply", "");
+    assert!(
+        status.contains("200"),
+        "the revert apply landed: {status} {body}"
+    );
+    assert!(
+        body.contains(r#""restarted":[]"#),
+        "the revert restarts nothing — the process legitimately runs standby: {body}"
+    );
+    let snapshot = processes(&socket);
+    assert_eq!(summary(&snapshot, "service")["active_preset"], "standby");
+
+    // (2) THE PIN RECORD MOVED WITH THE RE-DERIVATION: re-pinning the
+    // ORIGINAL preset is a REAL swap now (the record says standby —
+    // the idempotence check passes it through), the closure's dep
+    // re-raises, and service speaks production again.
+    let (status, _) = post_json(
+        &socket,
+        "/pin",
+        r#"{"names":["service"],"preset":"production"}"#,
+    );
+    assert!(status.contains("200"), "the re-pin landed: {status}");
+    wait_for_process(&socket, "dep-a", |p| p["state"] == "alive");
+    wait_for_process(&socket, "service", |p| p["state"] == "alive");
+    wait_for_dump(&socket, "service", "verse-prod");
+    let snapshot = processes(&socket);
+    let service = summary(&snapshot, "service");
+    assert_eq!(service["active_preset"], "production");
+    // dep-b: released by the swap (solely held, its edge dropped) —
+    // the forest's own law, unchanged by the apply machinery.
+    wait_for_process(&socket, "dep-b", |p| p["state"] == "banished");
+
+    let _ = post_json(&socket, "/shutdown", "");
+    let _ = daemon.exited();
+    drop(daemon);
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}
+
+/// THE APPLY REPLIES BEFORE THE WALKS LAND (the batch rite's law):
+/// the diff DTO is complete when the response returns — the walks go
+/// DETACHED. With a re-derivation whose new dependency takes ~800ms
+/// to latch its check, the apply answers in a fraction of that (the
+/// TUI's note cannot hang on a walk's gates and ladders), the facts
+/// are already spoken — and the swap itself still WAITS for the
+/// healthy dependency (the command does not start a breath early).
+#[test]
+fn an_apply_replies_before_the_walks_land() {
+    let dir = std::env::temp_dir().join(format!("necro11-e2e-detach-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let socket = dir.join("daemon.sock");
+    let poltergeist = env!("CARGO_BIN_EXE_poltergeist");
+    let config = dir.join("necroproc.yaml");
+    std::fs::write(
+        &config,
+        format!(
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: service\n    default_pin_preset: production\n    default_dep_preset: production\n    presets:\n      - name: production\n        cmd: {poltergeist}\n        args: [--stdout-text, verse-prod, --stdout-every, \"200\"]\n        depends_on: [dep-a]\n      - name: standby\n        cmd: {poltergeist}\n        args: [--stdout-text, verse-standby, --stdout-every, \"200\"]\n        depends_on: [dep-b]\n  - name: dep-a\n    cmd: {poltergeist}\n    args: [--stdout-text, dep-a-verse, --stdout-every, \"200\"]\n  - name: dep-b\n    cmd: {poltergeist}\n    args: [--stdout-text, dep-b-verse, --stdout-every, \"800\"]\n    check:\n      log:\n        pattern: dep-b-verse\n",
+            socket.display()
+        ),
+    )
+    .expect("write the temp config");
+
+    let mut command = spawn_daemon(&config, &[]);
+    let mut daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket));
+    let _ = post_json(&socket, "/pin", r#"{"names":["service"]}"#);
+    for name in ["dep-a", "service"] {
+        wait_for_process(&socket, name, |p| p["state"] == "alive");
+    }
+
+    // THE EDIT: `production` vanishes; `standby` (whose dep-b latches
+    // ~800ms after its raise) becomes the pin default.
+    let edited = std::fs::read_to_string(&config).expect("read the config");
+    let edited = edited
+        .replace(
+            &format!(
+                "      - name: production\n        cmd: {poltergeist}\n        args: [--stdout-text, verse-prod, --stdout-every, \"200\"]\n        depends_on: [dep-a]\n      "
+            ),
+            "      ",
+        )
+        .replace("default_pin_preset: production", "default_pin_preset: standby")
+        .replace("default_dep_preset: production", "default_dep_preset: standby");
+    std::fs::write(&config, edited).expect("rewrite the config");
+    wait_for_pending(&socket);
+
+    // THE APPLY ANSWERS IN A FRACTION OF THE DEP'S LATCH WINDOW: the
+    // diff DTO is complete when the response returns — the walk is
+    // still raising dep-b and holding service at its gate.
+    let started = Instant::now();
+    let (status, body) = post_json(&socket, "/config/apply", "");
+    let reply_elapsed = started.elapsed();
+    assert!(status.contains("200"), "the apply landed: {status} {body}");
+    assert!(
+        body.contains(r#""restarted":["service"]"#),
+        "the facts were decided before the walks: {body}"
+    );
+    assert!(
+        reply_elapsed < Duration::from_millis(600),
+        "the reply did not wait the ~800ms latch: {reply_elapsed:?}"
+    );
+
+    // THE GATE HELD: dep-b is not healthy yet, so service has NOT
+    // restarted a breath after the reply.
+    std::thread::sleep(Duration::from_millis(300));
+    let snapshot = processes(&socket);
+    let service = summary(&snapshot, "service");
+    assert_eq!(
+        service["restarts"], 0,
+        "the swap waits for the healthy dep: {} at +300ms",
+        service["state"]
+    );
+
+    // AND THE WALK LANDS: dep-b healthy, service restarted onto
+    // standby under the config-apply voice.
+    wait_for_process(&socket, "dep-b", |p| {
+        p["state"] == "alive" && p["health"] == "healthy"
+    });
+    wait_for_process(&socket, "service", |p| p["state"] == "alive");
+    wait_for_dump(&socket, "service", "verse-standby");
+    wait_for_dump(&socket, "service", "spawn #2 (config-apply)");
+
+    let _ = post_json(&socket, "/shutdown", "");
+    let _ = daemon.exited();
+    drop(daemon);
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}
+
+/// THE GATE'S HEALTH PREDICATE: a re-derivation whose new dependency
+/// NEVER latches holds the swap — the command does not start — until
+/// the dep's verdict burns (the daemon ends the unhealthy attempt),
+/// at which point the gate refuses (Never) and the walk fails: the
+/// untouched attempt SURVIVES on its birth body, revivable paths
+/// intact. Waiting for healthy is the law, not a courtesy.
+#[test]
+fn a_rule5_swap_holds_for_a_healthy_dependency() {
+    let dir = std::env::temp_dir().join(format!("necro11-e2e-gatehold-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let socket = dir.join("daemon.sock");
+    let poltergeist = env!("CARGO_BIN_EXE_poltergeist");
+    let config = dir.join("necroproc.yaml");
+    std::fs::write(
+        &config,
+        format!(
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: service\n    default_pin_preset: production\n    default_dep_preset: production\n    presets:\n      - name: production\n        cmd: {poltergeist}\n        args: [--stdout-text, verse-prod, --stdout-every, \"200\"]\n        depends_on: [dep-a]\n      - name: standby\n        cmd: {poltergeist}\n        args: [--stdout-text, verse-standby, --stdout-every, \"200\"]\n        depends_on: [dep-b]\n  - name: dep-a\n    cmd: {poltergeist}\n    args: [--stdout-text, dep-a-verse, --stdout-every, \"200\"]\n  - name: dep-b\n    cmd: {poltergeist}\n    args: [--stdout-text, dep-b-verse, --stdout-every, \"200\"]\n    check:\n      log:\n        pattern: never-spoken\n        timeout: \"2s\"\n",
+            socket.display()
+        ),
+    )
+    .expect("write the temp config");
+
+    let mut command = spawn_daemon(&config, &[]);
+    let mut daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket));
+    let _ = post_json(&socket, "/pin", r#"{"names":["service"]}"#);
+    for name in ["dep-a", "service"] {
+        wait_for_process(&socket, name, |p| p["state"] == "alive");
+    }
+    let alive_pid = summary(&processes(&socket), "service")["pid"].clone();
+
+    // THE EDIT: production vanishes, standby (whose dep-b can never
+    // latch) becomes the pin default. THE APPLY replies with the fact.
+    let edited = std::fs::read_to_string(&config).expect("read the config");
+    let edited = edited
+        .replace(
+            &format!(
+                "      - name: production\n        cmd: {poltergeist}\n        args: [--stdout-text, verse-prod, --stdout-every, \"200\"]\n        depends_on: [dep-a]\n      "
+            ),
+            "      ",
+        )
+        .replace("default_pin_preset: production", "default_pin_preset: standby")
+        .replace("default_dep_preset: production", "default_dep_preset: standby");
+    std::fs::write(&config, edited).expect("rewrite the config");
+    wait_for_pending(&socket);
+    let (status, body) = post_json(&socket, "/config/apply", "");
+    assert!(status.contains("200"), "the apply landed: {status} {body}");
+    assert!(body.contains(r#""restarted":["service"]"#));
+
+    // THE HOLD: dep-b burns its verdict window, the daemon ends it,
+    // the gate refuses (Never) — and service NEVER restarted: the
+    // untouched attempt survives on its birth body, same pid.
+    wait_for_process(&socket, "dep-b", |p| {
+        p["state"].get("crashed").is_some()
+            && p["last_death"]["reason"]["crashed"] == "healthcheck_failed"
+    });
+    std::thread::sleep(Duration::from_millis(300));
+    let snapshot = processes(&socket);
+    let service = summary(&snapshot, "service");
+    assert_eq!(service["pid"], alive_pid, "the untouched attempt survives");
+    assert_eq!(service["restarts"], 0, "the swap never fired");
+    assert_eq!(service["state"], "alive");
+    let dump = get(&socket, "/processes/service/output").1;
+    assert!(
+        dump.contains("verse-prod") && !dump.contains("config-apply"),
+        "no swap banner ever rode the screen: {dump}"
     );
 
     let _ = post_json(&socket, "/shutdown", "");

@@ -3336,3 +3336,76 @@ fn the_config_note_gates_the_keyboard_until_the_acknowledge() {
     let _ = daemon.exited();
     std::fs::remove_dir_all(&dir).expect("clean the temp dir");
 }
+
+/// THE TARGETED REFRESH: the apply's diff moves the world and the
+/// window keeps its feet — the released row LEAVES the horde, the
+/// added row WARMS in, the kept rows ride untouched. No re-bootstrap:
+/// the window never blinks.
+#[test]
+fn the_apply_refresh_retargets_the_window() {
+    let dir = temp_dir("config-refresh");
+    let socket = dir.join("daemon.sock");
+    let config = write_config(&dir, &socket);
+    extend_with_catalog(&config, &socket);
+    let mut command = spawn_daemon(&config, &[]);
+    let mut daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket), "the daemon boots for the window");
+
+    let Window {
+        mut child,
+        captured,
+        master,
+        reader_thread,
+    } = spawn_tui(&dir, &[], &[]);
+    wait_until(&captured, &["api · idle", "q quit"]);
+
+    // THE EDIT (post-boot): `web` becomes `newcomer` — a release and
+    // an install. The note rises; the gate closes.
+    let edited = std::fs::read_to_string(&config).expect("read the config");
+    let edited = edited
+        .replace("  - name: web\n", "  - name: newcomer\n")
+        .replace("args: [30]", "args: [45]");
+    std::fs::write(&config, edited).expect("rewrite the config");
+    wait_footer(&captured, "config change pending");
+
+    // `a` — THE ACKNOWLEDGE: the diff runs (web released, newcomer
+    // installed, api untouched).
+    let mut writer = master.take_writer().expect("take the pty writer");
+    writer.write_all(b"a").expect("type a into the window");
+    wait_until_gone(&captured, "config change pending");
+
+    // THE ROW SET MOVED: the dropdown is the horde's face — the
+    // released name is gone, the added name sits in. The kept chosen
+    // strip rides untouched, and the window still stands (the chrome
+    // never left — no re-bootstrap).
+    writer.write_all(b"\t").expect("type tab into the window");
+    wait_until(&captured, &["newcomer"]);
+    let screen = screen_text(&captured);
+    assert!(
+        !screen.contains("web ·"),
+        "the released row left the horde: {screen:?}"
+    );
+    assert!(
+        screen.contains("api · idle"),
+        "the kept strip rides untouched: {screen:?}"
+    );
+    assert!(
+        screen.contains("q quit"),
+        "the window never re-bootstrapped: {screen:?}"
+    );
+
+    // THE ADDED PANE IS WARM: switching to the newcomer lands —
+    // `switch_to` refuses a name with no parser, so the switch IS the
+    // warmth proof.
+    writer
+        .write_all(b"\x1b[B")
+        .expect("type down into the window");
+    writer.write_all(b"\r").expect("type enter into the window");
+    wait_until(&captured, &["newcomer · idle"]);
+    let _ = child.kill();
+    let _ = child.wait();
+    let _ = master;
+    let _ = reader_thread.join();
+    let _ = daemon.exited();
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}

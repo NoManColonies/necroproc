@@ -20,7 +20,9 @@ pub const DEFAULT_STOP_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// A process's unique identity, as declared in `necroproc.yaml`. serde
 /// serializes the newtype transparently as its inner string (wire).
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[derive(
+    Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, schemars::JsonSchema,
+)]
 pub struct ProcessName(String);
 
 /// A preset's name within one process.
@@ -538,6 +540,30 @@ impl Check {
             Self::Port { timeout, .. } => timeout.unwrap_or(DEFAULT_CHECK_TIMEOUT),
             Self::Uds { timeout, .. } => timeout.unwrap_or(DEFAULT_CHECK_TIMEOUT),
         }
+    }
+
+    /// THE CONTINUOUS DIMENSION (Phase 11.2, rule 7): does this check
+    /// carry a `frequency` — a cadence the probe re-asks at for the
+    /// attempt's whole life? `http`/`port`/`uds` answer by their
+    /// `frequency`'s presence; `log` (edge-triggered forever) and
+    /// `timeout` (a one-shot deadline) are never continuous. A diff's
+    /// change to THIS dimension turns the attempt's watch over instead
+    /// of restarting it; a change to a non-continuous check is config
+    /// sync only (the latch spoke at raise; the next raise speaks new).
+    pub fn is_continuous(&self) -> bool {
+        matches!(
+            self,
+            Self::Http {
+                frequency: Some(_),
+                ..
+            } | Self::Port {
+                frequency: Some(_),
+                ..
+            } | Self::Uds {
+                frequency: Some(_),
+                ..
+            }
+        )
     }
 }
 

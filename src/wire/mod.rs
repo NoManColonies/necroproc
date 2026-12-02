@@ -194,14 +194,34 @@ pub struct PendingConfigResponse {
     pub pending: PendingConfig,
 }
 
+/// THE DIFF DTO — the apply's name-level facts, spoken on the apply
+/// response AND the `ConfigApplied` lifecycle event (one vocabulary:
+/// every client that did not initiate the apply learns the same
+/// facts). `released`: names the new config dropped — released
+/// surgically (unpin, kill ladder, metadata gone; the catalog no
+/// longer speaks them). `restarted`: names the apply restarted
+/// IN-PLACE (execution fields changed in a selected-and-running
+/// preset, or the running preset's name vanished — role-re-derived).
+/// `added`: names installed fresh `Idle` (never auto-pinned, never
+/// started by the apply itself — a kept dependent's added dep raises
+/// them through the standard machinery).
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, schemars::JsonSchema)]
+pub struct ConfigDiff {
+    pub released: Vec<ProcessName>,
+    pub restarted: Vec<ProcessName>,
+    pub added: Vec<ProcessName>,
+}
+
 /// `POST /config/apply` success — the pending change was ACCEPTED:
-/// the pointer moved, the catalog views synced (shape-stable — the
-/// world's processes, screens, pins, streams untouched; nothing
-/// runs). `digest` echoes what was applied. The take-effect path is
-/// manual: restart/revive/summon re-derive from the new catalog.
+/// the pointer moved, the DIFF ran over the catalog (the first real
+/// apply: removals released, additions installed, execution changes
+/// restarted in-place under the `config-apply` raise voice, the
+/// sync-only family swapped silently). `digest` echoes what was
+/// applied; `diff` names what the apply DID.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, schemars::JsonSchema)]
 pub struct ApplyConfigResponse {
     pub digest: String,
+    pub diff: ConfigDiff,
 }
 
 /// `POST /config/discard` success — the pending change was thrown
@@ -283,6 +303,14 @@ pub enum LifecycleEvent {
         /// `error`.
         message: Option<String>,
     },
+    /// A pending change was APPLIED: the diff ran and the catalog
+    /// moved. `diff` is the name-level fact sheet — released /
+    /// restarted / added — the same DTO the apply verb's response
+    /// carried. Every client re-targets from it: the TUI drops
+    /// released subscriptions, warms added parsers, re-syncs
+    /// summaries; a CLI `tail` on a released name meets its stream's
+    /// end.
+    ConfigApplied { diff: ConfigDiff },
 }
 
 /// `POST /resize`: the resize-seat holder's window speaking its

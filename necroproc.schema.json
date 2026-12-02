@@ -39,16 +39,55 @@
   "$defs": {
     "ApplyConfigResponse": {
       "title": "ApplyConfigResponse",
-      "description": "`POST /config/apply` success — the pending change was ACCEPTED:\nthe pointer moved, the catalog views synced (shape-stable — the\nworld's processes, screens, pins, streams untouched; nothing\nruns). `digest` echoes what was applied. The take-effect path is\nmanual: restart/revive/summon re-derive from the new catalog.",
+      "description": "`POST /config/apply` success — the pending change was ACCEPTED:\nthe pointer moved, the DIFF ran over the catalog (the first real\napply: removals released, additions installed, execution changes\nrestarted in-place under the `config-apply` raise voice, the\nsync-only family swapped silently). `digest` echoes what was\napplied; `diff` names what the apply DID.",
       "type": "object",
       "properties": {
+        "diff": {
+          "$ref": "#/$defs/ConfigDiff"
+        },
         "digest": {
           "type": "string"
         }
       },
       "required": [
-        "digest"
-      ]
+        "digest",
+        "diff"
+      ],
+      "$defs": {
+        "ConfigDiff": {
+          "description": "THE DIFF DTO — the apply's name-level facts, spoken on the apply\nresponse AND the `ConfigApplied` lifecycle event (one vocabulary:\nevery client that did not initiate the apply learns the same\nfacts). `released`: names the new config dropped — released\nsurgically (unpin, kill ladder, metadata gone; the catalog no\nlonger speaks them). `restarted`: names the apply restarted\nIN-PLACE (execution fields changed in a selected-and-running\npreset, or the running preset's name vanished — role-re-derived).\n`added`: names installed fresh `Idle` (never auto-pinned, never\nstarted by the apply itself — a kept dependent's added dep raises\nthem through the standard machinery).",
+          "type": "object",
+          "properties": {
+            "added": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/ProcessName"
+              }
+            },
+            "released": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/ProcessName"
+              }
+            },
+            "restarted": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/ProcessName"
+              }
+            }
+          },
+          "required": [
+            "released",
+            "restarted",
+            "added"
+          ]
+        },
+        "ProcessName": {
+          "description": "A process's unique identity, as declared in `necroproc.yaml`. serde\nserializes the newtype transparently as its inner string (wire).",
+          "type": "string"
+        }
+      }
     },
     "Check": {
       "description": "A preset's readiness check — the gate predicate beyond `Alive`:\nwhat makes an UP process READY (the banner printed, the port\nbound, the migration done). One method per variant; the daemon\nexecutes the probe (it is the localhost control plane). The union\nis the config author's surface AND the daemon's instruction — one\ndefinition, rendered into the YAML schema from here.\n\nEvaluation semantics: attempt-scoped. Evaluation begins when the\nattempt starts executing (`Rising`); the pass IS the `rising →\nalive` transition (the check GATES it — alive means READY, not\nmerely executing); a new attempt re-evaluates from scratch.\nLATCHED by default — once passed, the verdict stands for that\nattempt's life. The PROBE methods (`http`, `port`, `uds`) may\ndeclare a `frequency`, which extends the latch\ninto a continuous watch: the first success opens the gates (the\nlatch is the ENTRY) and the probe keeps re-running at that\ncadence for the attempt's life, degrading the attempt on a\nfailed probe (`degraded`, health `failed`) and self-recovering\non the next pass. `log` stays edge-triggered forever (a line\nsaid once stays said) and `timeout` is a one-shot deadline —\nneither accepts `frequency`. Every method carries its own\n`timeout` — the verdict window: an attempt whose check has not\npassed within it draws the daemon's verdict\n`healthcheck-failed`, and the daemon ends the attempt itself\n(`crashed #N (healthcheck-failed)`) rather than leave an unready\nprocess holding the world's gates shut. (On a probe with a\n`frequency`, the window governs the LATCH; past it, the same\nvalue bounds each probe — the dual role.)",
@@ -298,6 +337,42 @@
           ]
         }
       ]
+    },
+    "ConfigDiff": {
+      "title": "ConfigDiff",
+      "description": "THE DIFF DTO — the apply's name-level facts, spoken on the apply\nresponse AND the `ConfigApplied` lifecycle event (one vocabulary:\nevery client that did not initiate the apply learns the same\nfacts). `released`: names the new config dropped — released\nsurgically (unpin, kill ladder, metadata gone; the catalog no\nlonger speaks them). `restarted`: names the apply restarted\nIN-PLACE (execution fields changed in a selected-and-running\npreset, or the running preset's name vanished — role-re-derived).\n`added`: names installed fresh `Idle` (never auto-pinned, never\nstarted by the apply itself — a kept dependent's added dep raises\nthem through the standard machinery).",
+      "type": "object",
+      "properties": {
+        "added": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ProcessName"
+          }
+        },
+        "released": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ProcessName"
+          }
+        },
+        "restarted": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ProcessName"
+          }
+        }
+      },
+      "required": [
+        "released",
+        "restarted",
+        "added"
+      ],
+      "$defs": {
+        "ProcessName": {
+          "description": "A process's unique identity, as declared in `necroproc.yaml`. serde\nserializes the newtype transparently as its inner string (wire).",
+          "type": "string"
+        }
+      }
     },
     "ConfigPendingKind": {
       "title": "ConfigPendingKind",

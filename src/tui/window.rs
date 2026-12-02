@@ -332,17 +332,20 @@ pub(super) async fn window(
                     Ok(Settled::ConfigApplied(reply)) => {
                         // The acknowledge landed: the gate lifts, the
                         // note goes home — the pending is consumed,
-                        // nothing left to choose. The views synced but
-                        // NOTHING ran; the ring line names the
-                        // take-effect path.
+                        // nothing left to choose. The diff itself is
+                        // the ConfigApplied event's business (this
+                        // window is subscribed too — the refresh
+                        // happens there, once, for every window).
                         state.config_gate = false;
                         state.note = None;
                         state.advance_at = None;
                         tracing::info!(
                             target: LOG_TARGET,
-                            "config applied (digest {}) — nothing restarted; \
-                             a manual restart speaks the new body",
-                            reply.digest
+                            "config applied (digest {}) — {} released, {} restarted, {} added",
+                            reply.digest,
+                            reply.diff.released.len(),
+                            reply.diff.restarted.len(),
+                            reply.diff.added.len()
                         );
                     }
                     Ok(Settled::ConfigDiscarded(_)) => {
@@ -469,6 +472,31 @@ pub(super) async fn window(
                                 // `a` or `d` — every other keybind
                                 // swallowed until the acknowledge.
                                 state.config_gate = true;
+                            }
+                            // THE APPLY LANDED (ours or a rival's — the
+                            // event reaches every window): the diff
+                            // moves the world and the window keeps its
+                            // feet — released rows leave, added rows
+                            // warm, the chosen re-aims only if IT was
+                            // released. No re-bootstrap; the kept
+                            // subscriptions ride.
+                            Ok(crate::wire::LifecycleEvent::ConfigApplied { diff }) => {
+                                let facts: Vec<String> = [
+                                    (diff.released.len(), "released"),
+                                    (diff.restarted.len(), "restarted"),
+                                    (diff.added.len(), "added"),
+                                ]
+                                .iter()
+                                .filter(|(count, _)| *count > 0)
+                                .map(|(count, what)| format!("{count} {what}"))
+                                .collect();
+                                let prose = if facts.is_empty() {
+                                    String::from("config applied — nothing changed")
+                                } else {
+                                    format!("config applied — {}", facts.join(", "))
+                                };
+                                tracing::info!(target: LOG_TARGET, "{prose}");
+                                monitor.refresh_world(&diff).await;
                             }
                             // The seat's handovers re-arm through the
                             // shared ritual (hold_resize_seat parks on

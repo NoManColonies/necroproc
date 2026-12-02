@@ -167,6 +167,9 @@ pub struct Monitor {
     /// [`Monitor::switch_to`] sends, the claim task re-claims under
     /// the new name. Seeded with the boot aim (`chosen`).
     aim: watch::Sender<Option<ProcessName>>,
+    /// The ring handle, kept so a config apply's ADDED rows can open
+    /// subscriptions of their own (the boot fan-out's same task).
+    tee: RingTee,
 }
 
 impl Monitor {
@@ -252,8 +255,62 @@ impl Monitor {
             parsers,
             lifecycle,
             aim,
+            tee: tee.clone(),
             config_pending_prose,
         })
+    }
+
+    /// THE TARGETED REFRESH (Phase 11.2): the apply's diff moved the
+    /// world and the window keeps its feet. NO re-bootstrap — the
+    /// summaries re-sync from the daemon (released rows gone, added
+    /// rows in), the released parsers leave (their subscription tasks
+    /// end on their own: the server closed their streams), the added
+    /// names warm a parser and a subscription of their own, and the
+    /// chosen process re-aims ONLY if it was released (the boot rule:
+    /// same name else first). Existing subscriptions for surviving
+    /// processes stay AS IS — the server-side screens did not change.
+    pub async fn refresh_world(&mut self, diff: &crate::wire::ConfigDiff) {
+        let snapshot: ProcessesSnapshot = match self.client.get_json("/processes").await {
+            Ok(snapshot) => snapshot,
+            Err(err) => {
+                tracing::warn!("the post-apply refresh could not re-sync: {err}");
+                return;
+            }
+        };
+        // RELEASED: the parsers leave. (A released chosen re-aims
+        // below; a subscription task for the name ends by itself.)
+        for name in &diff.released {
+            self.parsers.remove(name);
+            tracing::info!("released {name} — its pane is gone");
+        }
+        // ADDED: fresh parser + subscription — the boot fan-out's
+        // same ritual, one row at a time.
+        for name in &diff.added {
+            let Some(summary) = snapshot.processes.iter().find(|row| &row.name == name) else {
+                continue;
+            };
+            let parser = Arc::new(parking_lot::Mutex::new(fresh_parser(&summary.geometry)));
+            let task = subscription(
+                name.clone(),
+                self.client.clone(),
+                Arc::clone(&parser),
+                self.tee.clone(),
+            );
+            tokio::spawn(task);
+            self.parsers.insert(name.clone(), parser);
+            tracing::info!("added {name} — its pane warmed");
+        }
+        // The chosen re-aims ONLY if it was released (same rule as
+        // boot: same name else first); the aim moves with the pane.
+        let released = self
+            .chosen
+            .as_ref()
+            .is_some_and(|chosen| diff.released.contains(chosen));
+        if released {
+            self.chosen = pick_chosen(None, &snapshot.processes).unwrap_or(None);
+            self.aim.send_replace(self.chosen.clone());
+        }
+        self.summaries = snapshot.processes;
     }
 
     /// The aim as the claim ritual reads it: a receiver seeded with
@@ -605,6 +662,7 @@ impl Monitor {
             parsers: HashMap::new(),
             lifecycle: None,
             aim: watch::channel(chosen.clone()).0,
+            tee: RingTee::new(1),
             chosen,
             config_pending_prose: None,
         }

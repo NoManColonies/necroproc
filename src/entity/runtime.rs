@@ -329,21 +329,28 @@ impl ProcessMetadata {
     /// THE RAISE HALF of the tempo: the fresh body a restart/revive
     /// raises with — the birth preset's CURRENT view body, not the
     /// birth capture itself. The birth's preset names the slot; the
-    /// view's body speaks new. Falls back to the birth body when the
-    /// view no longer holds the preset (defensive — a shape-stable
-    /// sync never drops a held preset).
+    /// view's body speaks new. When the view no longer holds the birth
+    /// preset (a rule-5 rename — the new config dropped the name), the
+    /// ROOT-role default answers (the default-pin preset, else its
+    /// deterministic fallback): a user-driven revive/restart is a root
+    /// action. The GRIMOIRE refines this with pin awareness (rule 5's
+    /// by-role choice: pinned → pin default, unpinned → dep default) —
+    /// the metadata alone cannot see the pin set.
     pub fn fresh_instruction(&self, birth: &ProcessInstruction) -> ProcessInstruction {
-        self.preset(&birth.preset).unwrap_or_else(|| birth.clone())
+        self.preset(&birth.preset)
+            .unwrap_or_else(|| self.default_pin())
     }
 
-    /// THE SYNC: a config apply's body swap for one kept process,
-    /// shape-stable by law — every preset the view already holds stays
-    /// (its body updates only when the incoming config still declares
-    /// it; a preset the new config dropped is carried as-is), an
-    /// added-only preset is NOT installed, and the role defaults store
-    /// AS WRITTEN (a dangling one falls back at raise). The selection
-    /// is untouched — the birth law: a live attempt keeps its birth
-    /// instruction until it retires.
+    /// THE SYNC (Phase 11.2): a config apply's body swap for one kept
+    /// process. The view's presets are REPLACED WHOLESALE by the fresh
+    /// config's — presets the new config dropped LEAVE the view, presets
+    /// it adds are INSTALLED — and the role defaults store AS WRITTEN
+    /// (a dangling one falls back at raise). The 11.1 shape-stable law
+    /// (merge-back + additions-drop) is RETIRED: 11.2's diff owns
+    /// removals (RELEASED) and additions (INSTALLED) at the PROCESS
+    /// level; within a kept process, the view is simply the new config's
+    /// vocabulary. The selection is untouched — the birth law: a live
+    /// attempt keeps its birth instruction until it retires.
     pub fn sync_config(
         &self,
         fresh_presets: &BTreeMap<PresetName, ProcessInstruction>,
@@ -351,11 +358,10 @@ impl ProcessMetadata {
         default_dep_preset: &PresetName,
     ) {
         let mut view = self.config_view.write();
-        for (name, instruction) in fresh_presets {
-            if let Some(slot) = view.presets.get_mut(name) {
-                *slot = instruction.clone();
-            }
-        }
+        view.presets = fresh_presets
+            .iter()
+            .map(|(k, v)| (k.clone(), v.clone()))
+            .collect();
         view.default_pin_preset = default_pin_preset.clone();
         view.default_dep_preset = default_dep_preset.clone();
     }
@@ -577,6 +583,14 @@ pub struct ProcessHandle {
     pub deps: Mutex<Vec<Arc<ProcessHandle>>>,
     /// Serializes action claims — sync section ONLY, never across `.await`.
     pub state_lock: Mutex<()>,
+    /// The live attempt's CONTINUOUS evaluator (a probe with a
+    /// `frequency` — http/port/uds): its task handle, so a config
+    /// apply's rule-7 turnover can ABORT it and start the new rule's
+    /// watch without touching the attempt (pid, screen, followers).
+    /// `None`: no continuous watch (a latch-only evaluator retires
+    /// itself; a stale finished handle aborts as a no-op). Stored by
+    /// the spawner at raise; swapped by the turnover.
+    pub probe: Mutex<Option<tokio::task::JoinHandle<()>>>,
 }
 
 impl Drop for ProcessHandle {
@@ -673,6 +687,7 @@ mod tests {
             watcher: thread::spawn(|| {}),
             deps: Mutex::new(deps),
             state_lock: Mutex::new(()),
+            probe: Mutex::new(None),
         };
         (handle, kill_rx, state_rx)
     }
@@ -966,12 +981,14 @@ mod tests {
         )
     }
 
-    /// THE SYNC LAW: shape-stable — kept presets update their bodies,
-    /// a preset the fresh config dropped is CARRIED as-is, an
-    /// added-only preset is NOT installed, and the role defaults
-    /// store AS WRITTEN.
+    /// THE SYNC LAW (11.2): the view is REPLACED WHOLESALE — the
+    /// fresh config's presets are the view's presets (dropped names
+    /// LEAVE, added names are INSTALLED), the role defaults store AS
+    /// WRITTEN. The 11.1 shape-stable law is retired: the diff owns
+    /// removals and additions at the PROCESS level; within a kept
+    /// process the view simply speaks the new config's vocabulary.
     #[test]
-    fn the_sync_is_shape_stable() {
+    fn the_sync_replaces_the_view_wholesale() {
         let meta = view_metadata(
             vec![("default", "old-default"), ("debug", "old-debug")],
             "default",
@@ -984,7 +1001,7 @@ mod tests {
                     PresetName::new("default"),
                     view_instruction("default", "new-default"),
                 ),
-                // added-only: dropped from the view.
+                // added: INSTALLED (11.1 dropped it from the view).
                 (PresetName::new("tuned"), view_instruction("tuned", "tuned")),
             ]
             .into_iter()
@@ -996,18 +1013,17 @@ mod tests {
         let names = meta.preset_names();
         assert_eq!(
             names,
-            vec![PresetName::new("debug"), PresetName::new("default"),],
-            "same shape: the added preset never installed"
+            vec![PresetName::new("default"), PresetName::new("tuned")],
+            "the view IS the fresh vocabulary: debug left it, tuned joined it"
         );
         assert_eq!(
             meta.preset(&PresetName::new("default")).expect("kept").cmd,
             "new-default",
             "the kept preset's body speaks the new config"
         );
-        assert_eq!(
-            meta.preset(&PresetName::new("debug")).expect("carried").cmd,
-            "old-debug",
-            "the dropped preset's body is the merge-back — carried as-is"
+        assert!(
+            meta.preset(&PresetName::new("gone")).is_none(),
+            "a preset the new config dropped LEAVES the view (no merge-back)"
         );
         let (pin, dep) = meta.default_names();
         assert_eq!(pin.as_str(), "debug", "role defaults store as written");

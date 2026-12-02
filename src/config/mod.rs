@@ -122,6 +122,7 @@ pub fn load(path: &Path) -> Result<Loaded, ConfigError> {
 /// surface documented where every client reads the protocol's shapes.
 pub fn schema_json() -> String {
     use crate::wire::ApplyConfigResponse;
+    use crate::wire::ConfigDiff;
     use crate::wire::ConfigPendingKind;
     use crate::wire::DiscardConfigResponse;
     use crate::wire::PendingConfig;
@@ -155,6 +156,11 @@ pub fn schema_json() -> String {
             (
                 "ApplyConfigResponse",
                 serde_json::to_value(schema_for!(ApplyConfigResponse))
+                    .expect("schema serialization cannot fail"),
+            ),
+            (
+                "ConfigDiff",
+                serde_json::to_value(schema_for!(ConfigDiff))
                     .expect("schema serialization cannot fail"),
             ),
             (

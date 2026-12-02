@@ -698,6 +698,78 @@ async fn connect_uds_once(path: &str, bound: Duration) -> bool {
     }
 }
 
+/// THE TURNOVER'S ENTRY (Phase 11.2, rule 7): a continuous watch over
+/// an attempt that is already PAST its latch — `Alive` (or freshly
+/// cleared from `Degraded` by the turnover). The raise path latches
+/// then watches ([`probe_http`] family); a config apply's rule-7
+/// turnover lands MID-attempt, where the latch is history: the new
+/// rule's watch starts IMMEDIATELY — no latch phase, no kill channel
+/// (a burn verdict belongs to a `Rising` attempt; this one is alive).
+/// The per-probe bound rides the dual role — the check's own
+/// `timeout` bounds each watch-probe, exactly as the raise path's
+/// watch does. A non-continuous check is refused by the caller; a
+/// latch-shaped check that slips through retires silently.
+pub async fn watch_continuous<S>(
+    state: watch::Receiver<State>,
+    state_tx: watch::Sender<State>,
+    health: watch::Sender<Health>,
+    check: Check,
+    speak: S,
+) where
+    S: FnMut(&str),
+{
+    match check {
+        Check::Http {
+            url,
+            status,
+            timeout,
+            frequency: Some(frequency),
+        } => {
+            let client = match reqwest::Client::builder().build() {
+                Ok(client) => client,
+                Err(_) => return,
+            };
+            let expected = status.unwrap_or(200);
+            let bound = timeout.unwrap_or(DEFAULT_CHECK_TIMEOUT);
+            run_watch_loop(state, state_tx, health, frequency, speak, || {
+                probe_once(&client, &url, expected, bound)
+            })
+            .await;
+        }
+        Check::Port {
+            host,
+            port,
+            timeout,
+            frequency: Some(frequency),
+        } => {
+            let address = format!("{host}:{port}");
+            let bound = timeout.unwrap_or(DEFAULT_CHECK_TIMEOUT);
+            run_watch_loop(state, state_tx, health, frequency, speak, || {
+                connect_once(&address, bound)
+            })
+            .await;
+        }
+        Check::Uds {
+            path,
+            timeout,
+            frequency: Some(frequency),
+        } => {
+            let bound = timeout.unwrap_or(DEFAULT_CHECK_TIMEOUT);
+            run_watch_loop(state, state_tx, health, frequency, speak, || {
+                connect_uds_once(&path, bound)
+            })
+            .await;
+        }
+        // The caller gates on continuity; a latch-shaped check that
+        // slips through has no watch to run — retire silently.
+        Check::Log { .. }
+        | Check::Timeout(_)
+        | Check::Http { .. }
+        | Check::Port { .. }
+        | Check::Uds { .. } => {}
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::collections::HashMap;

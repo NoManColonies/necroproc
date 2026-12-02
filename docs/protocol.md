@@ -31,7 +31,7 @@ Errors are non-2xx statuses with an `ApiError` body:
 | `POST /unpin` | `UnpinRequest { names }` | `UnpinResponse` — releases; death only when nothing else holds the process |
 | `POST /resize` | `ResizeRequest { rows, cols, token }` | `ResizeResponse` — the seat holder speaks the world's new geometry |
 | `GET /config/pending` | — | `PendingConfigResponse` — the pending state: `none`, `pending {digest}`, or `error {message}` (the loader's verdict verbatim) |
-| `POST /config/apply` | — | `ApplyConfigResponse { digest }` — the acknowledge: the pending swaps into CURRENT, the catalog views sync (shape-stable), NOTHING runs; 409 with nothing appliable pending |
+| `POST /config/apply` | — | `ApplyConfigResponse { digest, diff }` — the acknowledge: the pending swaps into CURRENT and the DIFF is classified — removals released, additions installed, the kept walks KICKED DETACHED (the reply does NOT wait a walk's gates and ladders; the walks answer with their own banners and lifecycle events); 409 with nothing appliable pending |
 | `POST /config/discard` | — | `DiscardConfigResponse` — the pending is thrown away, the file on disk untouched; 409 with nothing pending |
 | `POST /shutdown` | — | `ShutdownResponse` — release every pin, let children exit, exit |
 
@@ -173,6 +173,7 @@ One event name, `lifecycle`; the `data:` is a `LifecycleEvent` JSON:
 | `resized` | `rows`, `cols` | the seat holder resized the world — every window mirrors its parsers |
 | `resize_seat_freed` | — | the holder went away; the seat is claimable |
 | `config_changed` | `digest`, `kind` (`pending`/`error`), `message`? | the config file changed under the daemon — a new PENDING change exists (last one wins). Nothing runs on this event: the acknowledge is a deliberate apply (`a` in the TUI, `POST /config/apply`) or a discard (`d`, `POST /config/discard`). An `error` kind carries the loader's verdict verbatim — the daemon is unaffected |
+| `config_applied` | `diff` `{released, restarted, added}` | a pending change was APPLIED — the diff ran and the catalog moved. The SAME DTO the apply verb's response carried: every client re-targets from it (the TUI drops released subscriptions, warms added parsers, re-syncs summaries; a `tail` on a released name meets its stream's end) |
 
 States serialize snake_case (`"alive"`, `"degraded"`, `"summoning"`); `Crashed` as
 `{"crashed": <reason>}` with reasons `exited` (carrying `code`),
@@ -205,19 +206,50 @@ reflex). A window that boots into an EXISTING pending discovers it
 through `GET /config/pending` — the reconnector's audience — and
 opens gated.
 
-Apply is ACCOUNTING ONLY: the pointer moves to the new config and the
-catalog's views sync SHAPE-STABLY — same process names, same preset
-names; bodies the new config speaks are updated, a process/preset the
-new config DROPPED is merged back (carried as-is), a name it ADDS is
-dropped (never installed). NOTHING RUNS: every pid, screen, pin, and
-follower is untouched; `[server]` changes are warned (the socket
-cannot move mid-flight) and stored wholesale. The take-effect path is
-MANUAL — a restart, revive, or summon re-derives from the synced
-views, so "restart it manually" speaks the new body. THE BIRTH LAW: a
-live attempt keeps its BIRTH instruction at the death edge — its kill
-grace and its postmortem requiem speak what it was born under until it
-retires, whatever the applied config says. Discard throws the pending
-away — the file on disk stays exactly as the user wrote it.
+Apply runs THE DIFF over the catalog, keyed by process NAME, and each
+class gets its runtime action:
+
+- **Removed** (a name the new config drops): RELEASED — surgical:
+  unpin, kill ladder (under the grace the attempt was born under),
+  metadata gone. The catalog no longer speaks the name — a follower's
+  stream ends (the source is gone), the TUI drops the subscription.
+- **Added** (a name the new config brings): INSTALLED as fresh `Idle`
+  — never auto-pinned, never started by the apply itself; a kept
+  dependent's added dep raises it through the standard gated machinery
+  when the arc moves.
+- **Kept**: the view syncs (the new config's vocabulary), then the
+  classification runs — an execution change (`cmd`, `cwd`, `args`,
+  `env`, `env_file`) in the selected-and-running preset RESTARTS
+  IN-PLACE (`spawn #N (config-apply)`, no death banner, no
+  `LastDeath`; the screen persists, the tail stays, the pin survives);
+  a vanished running preset re-derives BY ROLE (the pin default for a
+  pinned root, the dep default for an unpinned one) and restarts; a
+  continuous-rule change (`frequency` on http/port/uds) TURNS THE
+  WATCH OVER — the attempt is byte-identical, a Degraded latch clears
+  to `Alive` (the new rule never made the old verdict), and the
+  turnover speaks `healthcheck turned over · <the new rule>`; a
+  `depends_on` change moves the arcs under the sole-holder latch (a
+  solely-held dropped dep dies; a co-held one survives; an added dep
+  is claimed or raised gated); everything else — `stop_timeout`,
+  `snapshot_file`, the latch check, `pre_spawn`, `postmortem`,
+  `default_*_preset` — is CONFIG SYNC ONLY: the layers update, the
+  next raise speaks new. The TEMPO governs every kill: kill-with-old
+  (the birth capture), raise-with-new.
+- `[server]` changes are warned (the socket cannot move mid-flight)
+  and stored wholesale.
+
+The response AND a `config_applied` lifecycle event carry the same
+`{released, restarted, added}` diff — name-level facts, the one
+vocabulary, DECIDED before any walk fires. THE REPLY DOES NOT WAIT
+THE WALKS: a swap whose new dependencies must be raised and latched
+healthy answers its client immediately (the facts are spoken; the
+walks land in their own time — a swap waits for HEALTHY deps and a
+gate refusal leaves the untouched attempt alive, the corpse
+revivable). THE BIRTH LAW stands: a live attempt keeps its BIRTH
+instruction at the death edge — its kill grace and its postmortem
+requiem speak what it was born under until it retires, whatever the
+applied config says. Discard throws the pending away — the file on
+disk stays exactly as the user wrote it.
 
 ## The separator grammar
 
@@ -242,7 +274,11 @@ default-pin preset.
 Bodies, all in the one vocabulary:
 
 - Raising: `spawn #N (spawn | respawn | manual-restart | preset-swap |
-  revive)` — why this attempt exists, and its attempt number.
+  revive | config-apply)` — why this attempt exists, and its attempt
+  number (`config-apply`: a config apply's in-place restart — an
+  execution change in the selected-and-running preset, or a vanished
+  running preset's role re-derivation; no death banner rides it — the
+  raise banner IS the boundary).
 - Death, witnessed: `crashed #N (<crash words>)`, `stopped #N (unpin)`,
   `killed by signal` — the same words the summary's `last_death` carries.
 - Geometry: `resized to R×C` — spoken on the new grid, right after it takes

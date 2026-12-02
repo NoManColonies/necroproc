@@ -271,6 +271,7 @@ async fn health() -> Json<serde_json::Value> {
 async fn processes(State(grimoire): State<Shared>) -> Json<ProcessesSnapshot> {
     let mut rows: Vec<ProcessSummary> = grimoire
         .metadata
+        .read()
         .iter()
         .map(|(name, meta)| {
             let selection = meta.selection.borrow().clone();
@@ -425,7 +426,7 @@ async fn sse_resize_seat(
 ) -> Response {
     // The conversation names a real process — the frozen unknown-name
     // grammar; the seat exists to serve a process's geometry.
-    if !grimoire.metadata.contains_key(&claim.process) {
+    if !grimoire.metadata.read().contains_key(&claim.process) {
         return Failure(
             ApiError::new(format!("no such process: {}", claim.process)),
             StatusCode::NOT_FOUND,
@@ -486,7 +487,7 @@ async fn resize(
     // Who are you talking about? The frozen unknown-name grammar
     // answers before any gate — an unknown process can never hold a
     // seat, so the token verdict would be meaningless noise.
-    if !grimoire.metadata.contains_key(&request.process) {
+    if !grimoire.metadata.read().contains_key(&request.process) {
         return Err(Failure(
             ApiError::new(format!("no such process: {}", request.process)),
             StatusCode::NOT_FOUND,
@@ -707,15 +708,17 @@ async fn config_pending(State(config): State<ConfigShared>) -> Json<PendingConfi
 }
 
 /// `POST /config/apply` — THE acknowledge: the pending change swaps
-/// into CURRENT and the grimoire's catalog views sync (shape-stable —
-/// same process names, same preset names; bodies updated, removals
-/// merged back, additions dropped). NOTHING RUNS: every process keeps
-/// its pid, screen, pin, and followers; the take-effect path is a
-/// manual restart/revive/summon, which re-derives from the synced
-/// views. `[server]` cannot hot-reload (the socket cannot move
-/// mid-flight) — the change is warned and stored wholesale.
-/// 409: nothing pending, or a pending ERROR (nothing appliable — the
-/// discard is the error's escape, the next edit supersedes it).
+/// into CURRENT and the DIFF runs over the catalog (Phase 11.2 — the
+/// first real apply: removals RELEASED surgically, additions
+/// INSTALLED fresh-Idle, execution changes in selected-and-running
+/// presets restarted IN-PLACE under the `config-apply` voice, rule 7
+/// turning continuous watches, the sync-only family swapping
+/// silently). The response AND a `ConfigApplied` lifecycle event
+/// carry the same diff DTO — every client re-targets from it.
+/// `[server]` cannot hot-reload (the socket cannot move mid-flight) —
+/// the change is warned and stored wholesale. 409: nothing pending,
+/// or a pending ERROR (nothing appliable — the discard is the error's
+/// escape, the next edit supersedes it).
 async fn config_apply(
     State(grimoire): State<Shared>,
     State(config): State<ConfigShared>,
@@ -734,13 +737,23 @@ async fn config_apply(
             "[server] changed in the applied config — server settings do not              hot-reload (the socket cannot move mid-flight); the change takes              effect at the next daemon restart"
         );
     }
-    grimoire.sync_catalog(&resolved);
+    let diff = grimoire.apply_diff(&resolved, GATE_TIMEOUT);
     config.store_applied(server, digest.clone());
+    // THE DIFF SPEAKS: the event reaches every client that did not
+    // initiate the apply — the TUI re-targets (subscriptions drop for
+    // released names, warm for added ones), a CLI `tail` on a released
+    // name meets its stream's end.
+    let _ = grimoire
+        .events
+        .send(LifecycleEvent::ConfigApplied { diff: diff.clone() });
     tracing::info!(
         digest = %digest,
-        "config applied — the catalog views synced; nothing was restarted"
+        released = diff.released.len(),
+        restarted = diff.restarted.len(),
+        added = diff.added.len(),
+        "config applied — the diff ran"
     );
-    Ok(Json(ApplyConfigResponse { digest }))
+    Ok(Json(ApplyConfigResponse { digest, diff }))
 }
 
 /// `POST /config/discard` — throw the pending change away; the FILE
@@ -1119,7 +1132,7 @@ mod tests {
         // tests' second process (per-process seats coexist).
         metadata.insert(ProcessName::new("web"), meta.clone());
         let grimoire = Arc::new(Grimoire {
-            metadata,
+            metadata: RwLock::new(metadata),
             handles: RwLock::new(HashMap::new()),
             pins: RwLock::new(Vec::new()),
             events: broadcast::channel(1024).0,

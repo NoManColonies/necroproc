@@ -9,6 +9,7 @@
 //! the current attempt on the SAME watcher (`WatchEvent::Retire`) and
 //! adopt a fresh one — never through the banishing `Kill`.
 
+use std::collections::BTreeMap;
 use std::collections::HashMap;
 use std::num::NonZeroU16;
 use std::path::Path;
@@ -33,6 +34,7 @@ use crate::config::EffectiveServer;
 use crate::config::ResolvedConfig;
 use crate::entity::Check;
 use crate::entity::CrashReason;
+use crate::entity::PresetName;
 use crate::entity::ProcessHandle;
 use crate::entity::ProcessInstruction;
 use crate::entity::ProcessMetadata;
@@ -55,6 +57,7 @@ use crate::error::spawn::UnknownSnafu as SpawnUnknownSnafu;
 use crate::supervisor::forest;
 use crate::supervisor::spawn::RaiseReason;
 use crate::supervisor::watcher;
+use crate::wire::ConfigDiff;
 use crate::wire::LifecycleEvent;
 use crate::wire::ScreenGeometry;
 
@@ -86,8 +89,14 @@ pub struct PinnedRoot {
 /// reference cycles; aliveness is a weak-ref upgrade.
 pub struct Grimoire {
     /// Catalog keyed by name; iteration feeds `/processes` (stable
-    /// client-visible ordering comes from the handler's sort).
-    pub metadata: HashMap<ProcessName, Arc<ProcessMetadata>>,
+    /// client-visible ordering comes from the handler's sort). Behind
+    /// a lock since Phase 11.2: the apply MUTATES the catalog
+    /// (additions installed, removals released) while handlers,
+    /// walkers, and the watcher read it — every access takes the lock,
+    /// holds it for the synchronous stretch only, and NEVER across an
+    /// `.await` (the walks run on cloned Arcs; the map itself is only
+    /// ever touched between awaits).
+    pub metadata: RwLock<HashMap<ProcessName, Arc<ProcessMetadata>>>,
     /// Summoned entities: entries created ON DEMAND at the first spawn
     /// attempt — the handle means "has been started" (success or not,
     /// pinned or as a dependency). Weak refs only: no strong Arc ⇒ dead or
@@ -206,7 +215,7 @@ impl Grimoire {
             );
         }
         let grimoire = Self {
-            metadata,
+            metadata: parking_lot::RwLock::new(metadata),
             handles: RwLock::new(HashMap::new()),
             pins: RwLock::new(Vec::new()),
             events: broadcast::channel(EVENT_CAPACITY).0,
@@ -256,10 +265,11 @@ impl Grimoire {
     pub fn restore_snapshots(&self) {
         // Name-sorted: the walk order is deterministic even though the
         // catalog's iteration is not.
-        let mut names: Vec<&ProcessName> = self.metadata.keys().collect();
+        let metadata = self.metadata.read();
+        let mut names: Vec<&ProcessName> = metadata.keys().collect();
         names.sort();
         for name in names {
-            let meta = &self.metadata[name];
+            let meta = &metadata[name];
             // Every preset's instruction carries the same PROCESS-level
             // path; any of them answers it.
             let Some(path) = meta.snapshot_file() else {
@@ -304,7 +314,7 @@ impl Grimoire {
 
     /// Look up a catalog entry by name — the SSE/output handlers' 404 line.
     pub fn metadata(&self, name: &ProcessName) -> Option<Arc<ProcessMetadata>> {
-        self.metadata.get(name).cloned()
+        self.metadata.read().get(name).cloned()
     }
 
     /// The resize verb's whole body: write the named process's geometry
@@ -316,7 +326,7 @@ impl Grimoire {
     /// empty `resized` and the apply task's own comparison (the
     /// separator's dedup rule) fires nothing at all.
     pub fn resize_one(&self, name: &ProcessName, rows: NonZeroU16, cols: NonZeroU16) -> bool {
-        let Some(meta) = self.metadata.get(name) else {
+        let Some(meta) = self.metadata.read().get(name).cloned() else {
             return false;
         };
         let stored = meta.geometry.borrow().clone();
@@ -331,7 +341,8 @@ impl Grimoire {
 
     /// The per-process geometry applies: one task per metadata, spawned
     /// once at serve (the runtime is up; the watchables exist from
-    /// construction). Each binds to its metadata and watches the
+    /// construction) — and once per ADDED process at a config apply.
+    /// Each binds to its metadata and watches the
     /// geometry at its own leisure, performing the whole apply when the
     /// value MOVES: the screen truth (`set_size` + the boundary
     /// separator through both mouths), the live PTY re-winsize +
@@ -341,20 +352,25 @@ impl Grimoire {
     /// re-speaking a geometry the process already stands at) is a
     /// SILENT no-op — no boundary, no PTY poke, no broadcast. The task
     /// lives as long as its metadata; the abort handle is banishment's
-    /// lever.
+    /// lever (and a release's).
     pub fn spawn_geometry_applies(self: &Arc<Self>) {
-        let mut applies = self.applies.lock();
-        for (name, meta) in &self.metadata {
-            // The receiver rises HERE, synchronously: a fresh receiver
-            // has seen the current value, so no write after spawn can
-            // slip past as a seed — every later send fires changed().
-            let watch = meta.geometry.subscribe();
-            let grimoire = Arc::clone(self);
-            let name = name.clone();
-            let meta = Arc::clone(meta);
-            let handle = tokio::spawn(geometry_apply(grimoire, name.clone(), meta, watch));
-            applies.insert(name.clone(), handle.abort_handle());
+        for (name, meta) in self.metadata.read().iter() {
+            self.spawn_geometry_apply_for(name, meta);
         }
+    }
+
+    /// One process's geometry apply task — the boot loop's unit and
+    /// the config apply's added-process install. The receiver rises
+    /// HERE, synchronously: a fresh receiver has seen the current
+    /// value, so no write after spawn can slip past as a seed — every
+    /// later send fires `changed()`.
+    fn spawn_geometry_apply_for(self: &Arc<Self>, name: &ProcessName, meta: &Arc<ProcessMetadata>) {
+        let watch = meta.geometry.subscribe();
+        let grimoire = Arc::clone(self);
+        let name = name.clone();
+        let meta = Arc::clone(meta);
+        let handle = tokio::spawn(geometry_apply(grimoire, name.clone(), meta, watch));
+        self.applies.lock().insert(name, handle.abort_handle());
     }
 
     /// Whether a pin holds this process (the forest root set).
@@ -377,7 +393,7 @@ impl Grimoire {
         if self.is_pinned(dep) {
             return false;
         }
-        !self.metadata.iter().any(|(other, _meta)| {
+        !self.metadata.read().iter().any(|(other, _meta)| {
             other != released_by
                 && self
                     .handle(other)
@@ -394,7 +410,7 @@ impl Grimoire {
     /// child is still a live child — the settle waits it out like
     /// any other run.
     pub fn at_rest(&self) -> bool {
-        self.metadata.values().all(|meta| {
+        self.metadata.read().values().all(|meta| {
             !matches!(
                 *meta.state.borrow(),
                 State::Summoning | State::Rising | State::Alive | State::Degraded | State::Dying
@@ -442,10 +458,11 @@ impl Grimoire {
     pub fn dump_snapshots(&self) {
         // Name-sorted: the walk order is deterministic even though the
         // catalog's iteration is not.
-        let mut names: Vec<&ProcessName> = self.metadata.keys().collect();
+        let metadata = self.metadata.read();
+        let mut names: Vec<&ProcessName> = metadata.keys().collect();
         names.sort();
         for name in names {
-            let meta = &self.metadata[name];
+            let meta = &metadata[name];
             // Every preset's instruction carries the same PROCESS-level
             // path; any of them answers it.
             let Some(path) = meta.snapshot_file() else {
@@ -581,6 +598,7 @@ impl Grimoire {
             },
             deps: parking_lot::Mutex::new(deps),
             state_lock: parking_lot::Mutex::new(()),
+            probe: parking_lot::Mutex::new(None),
         });
         self.record_handle(name, &handle);
         handle
@@ -739,7 +757,7 @@ impl Grimoire {
 
         // Phase ONE — selection: the full closure, validated (missing
         // deps, cycles with the chain) before anything spawns.
-        let plan = forest::plan_closure(&self.metadata, name, Some(&resolved))?;
+        let plan = forest::plan_closure(&self.metadata.read(), name, Some(&resolved))?;
 
         // Populate every closure selection watch NOW, while all nodes are
         // still Idle — clients see what each node WILL run. `touched`
@@ -757,14 +775,16 @@ impl Grimoire {
         let mut touched: Vec<ProcessName> = Vec::new();
         for node in &plan.order {
             let instruction = &plan.instructions[node];
-            let changed = self.metadata[node].selection.send_if_modified(|slot| {
-                if slot.as_ref() != Some(instruction) {
-                    *slot = Some(instruction.clone());
-                    true
-                } else {
-                    false
-                }
-            });
+            let changed = self.metadata.read()[node]
+                .selection
+                .send_if_modified(|slot| {
+                    if slot.as_ref() != Some(instruction) {
+                        *slot = Some(instruction.clone());
+                        true
+                    } else {
+                        false
+                    }
+                });
             if changed {
                 touched.push(node.clone());
             }
@@ -780,7 +800,7 @@ impl Grimoire {
         let execution = async {
             for node in &plan.order {
                 let instruction = plan.instructions[node].clone();
-                let node_meta = Arc::clone(&self.metadata[node]);
+                let node_meta = Arc::clone(&self.metadata.read()[node]);
                 let is_root = node == name;
                 let active = if is_root {
                     root_active.clone()
@@ -809,15 +829,27 @@ impl Grimoire {
                                 // Preset swap on a live root (a
                                 // degraded root swaps exactly like a
                                 // healthy one — the whitelist law).
-                                self.swap_root(&handle, &node_meta, name, &instruction)
-                                    .await?;
+                                self.swap_root(
+                                    &handle,
+                                    &node_meta,
+                                    name,
+                                    &instruction,
+                                    RaiseReason::PresetSwap,
+                                )
+                                .await?;
                                 root_handle = Some(handle);
                             }
                             State::Crashed(_) if is_root && active.as_ref() != Some(&resolved) => {
                                 // Corpse swap: restart-family machinery
                                 // with the new instruction.
-                                self.swap_root(&handle, &node_meta, name, &instruction)
-                                    .await?;
+                                self.swap_root(
+                                    &handle,
+                                    &node_meta,
+                                    name,
+                                    &instruction,
+                                    RaiseReason::PresetSwap,
+                                )
+                                .await?;
                                 root_handle = Some(handle);
                             }
                             State::Alive | State::Degraded => {
@@ -945,12 +977,26 @@ impl Grimoire {
         // config takes effect.
         let fresh = meta.fresh_instruction(&birth);
         let prior = claim_repose(&meta, name)?;
-        self.claimed_rite(&handle, &meta, &birth, &fresh, prior, gate)
-            .await
+        let reason = match prior {
+            State::Crashed(_) => RaiseReason::Revive,
+            _ => RaiseReason::ManualRestart,
+        };
+        self.claimed_rite(
+            Rite {
+                handle: &handle,
+                meta: &meta,
+                fresh: &fresh,
+                prior,
+                reason,
+            },
+            gate,
+        )
+        .await
     }
 
     /// The claimed half of the restart-family rites: the dep re-gate on
-    /// the BIRTH selection's deps, then the in-place retire + raise in
+    /// the FRESH body's deps (the body about to raise — the raise's own
+    /// preconditions), then the in-place retire + raise in
     /// TWO TEMPOS — the retiring attempt dies under the grace it was
     /// born under (the ladder reads the selection, still the birth
     /// capture when the retire fires), and the fresh attempt raises
@@ -958,39 +1004,35 @@ impl Grimoire {
     /// new catalog). The fresh selection is announced between the two
     /// halves — after the death, before the birth — so clients see the
     /// new body exactly when the new attempt exists.
+    ///
+    /// The gate speaks FRESH — not birth — because the two can now
+    /// DISAGREE: a config apply moves the arcs to the next body's
+    /// edges before the rite fires (a rule-3 edge change, a rule-5
+    /// role re-derivation), and a birth dep the new body dropped may
+    /// be dying under the sole-holder latch at gate time — gating on
+    /// it would fail a restart the new deps are perfectly ready for.
+    /// For the unchanged-config verbs the two lists are identical, so
+    /// the gate is byte-for-byte yesterday's; a corpse whose view-edges
+    /// name an un-raised dep refuses honestly (the body it would run
+    /// needs that dep alive — the graph law, at the raise).
     /// The claim (`Alive`/`Crashed` → `Summoning`) already happened —
     /// the caller owns its refusal path, this owns the rite and its
     /// failure paths: a gate failure leaves a `Crashed` corpse as
     /// `Crashed(RestartFailed)` and an untouched live attempt as
     /// `Alive`.
-    async fn claimed_rite(
-        &self,
-        handle: &Arc<ProcessHandle>,
-        meta: &Arc<ProcessMetadata>,
-        birth: &ProcessInstruction,
-        fresh: &ProcessInstruction,
-        prior: State,
-        gate: Duration,
-    ) -> Result<u32, ForestError> {
-        let reason = match prior {
-            State::Crashed(_) => RaiseReason::Revive,
-            _ => RaiseReason::ManualRestart,
-        };
+    async fn claimed_rite(&self, rite: Rite<'_>, gate: Duration) -> Result<u32, ForestError> {
+        let Rite {
+            handle,
+            meta,
+            fresh,
+            prior,
+            reason,
+        } = rite;
 
-        // Re-gate on the BIRTH selection's deps — the arcs as they
-        // stand. A corpse revive needs its deps back up; an Alive
-        // bounce passes instantly (a live process's deps are Alive by
-        // the lost-dependency invariant).
-        let mut deps = Vec::new();
-        for dep in &birth.depends_on {
-            if let Some(dep_meta) = self.metadata(dep) {
-                deps.push(forest::GateDep {
-                    waiting_for: waiting_for(dep, &dep_meta),
-                    state: dep_meta.state.subscribe(),
-                    health: dep_meta.health.subscribe(),
-                });
-            }
-        }
+        // Re-gate on the FRESH body's deps — the raise's preconditions
+        // (see the doc: the arcs stand where the apply's rewire put
+        // them, at the next body's edges).
+        let deps = self.closure_gates(&fresh.depends_on);
         if let Err(block) = forest::await_gates(deps, gate).await {
             meta.state.send_replace(match prior {
                 State::Alive => State::Alive, // the untouched attempt survives
@@ -1048,7 +1090,7 @@ impl Grimoire {
         // The catalog is boot-frozen, so the sweep reads a stable map;
         // the STATES are the only moving part and only the claim moves
         // one — atomically, per process, last thing before the kick.
-        let mut names: Vec<ProcessName> = self.metadata.keys().cloned().collect();
+        let mut names: Vec<ProcessName> = self.metadata.read().keys().cloned().collect();
         names.sort();
         let mut kicked = Vec::new();
         for name in names {
@@ -1081,8 +1123,21 @@ impl Grimoire {
             // with their banners.
             let grimoire = self.clone();
             tokio::spawn(async move {
+                let reason = match prior {
+                    State::Crashed(_) => RaiseReason::Revive,
+                    _ => RaiseReason::ManualRestart,
+                };
                 if let Err(err) = grimoire
-                    .claimed_rite(&handle, &meta, &instruction, &fresh, prior, gate)
+                    .claimed_rite(
+                        Rite {
+                            handle: &handle,
+                            meta: &meta,
+                            fresh: &fresh,
+                            prior,
+                            reason,
+                        },
+                        gate,
+                    )
                     .await
                 {
                     tracing::warn!(name = %name.as_str(), error = %err, "the batch walk failed");
@@ -1096,30 +1151,463 @@ impl Grimoire {
         }
     }
 
-    /// THE 11.1 APPLY's catalog swap — accounting only, shape-stable
-    /// by law. Every process the catalog holds AND the fresh config
-    /// still declares syncs its view: bodies the new config speaks,
-    /// presets the new config dropped carried as-is (the per-preset
-    /// merge-back), added-only presets NOT installed, role defaults
-    /// stored as written (a dangling one falls back at raise). A
-    /// process the fresh config dropped is the PROCESS-level
-    /// merge-back: untouched, carried whole. A name the fresh config
-    /// adds is DROPPED — no metadata is installed (additions surface
-    /// in 11.2's diff). The post-apply catalog is structurally
-    /// IDENTICAL to the old one — the TUI's summary rows never change
-    /// shape. Selections, screens, pins, handles, streams: untouched —
-    /// nothing runs; "restart it manually" is how the new bodies take
-    /// effect.
-    pub fn sync_catalog(&self, fresh: &ResolvedConfig) {
-        for (name, meta) in &self.metadata {
-            if let Some(node) = fresh.processes.get(name) {
-                meta.sync_config(
-                    &node.presets,
-                    &node.default_pin_preset,
-                    &node.default_dep_preset,
-                );
+    /// THE 11.2 APPLY — the diffing algorithm over the catalog, keyed
+    /// by process NAME. The FIRST real apply: 11.1's accounting swap
+    /// retires into it, and with it both 11.1 guards — the merge-back
+    /// (removals carried whole) and the additions-drop — are GONE:
+    ///
+    /// - **Removed** (a name the new config drops): RELEASED — unpin,
+    ///   kill ladder, metadata gone; the session rules finally bite
+    ///   (the tail's stream ends, the TUI drops the subscription).
+    /// - **Added** (a name the new config brings): INSTALLED as fresh
+    ///   `Idle` metadata — never auto-pinned, never started by the
+    ///   apply itself. A kept dependent's added dep raises it through
+    ///   the standard gated machinery when the arc moves.
+    /// - **Kept**: the view syncs WHOLESALE (the new config's
+    ///   vocabulary), then the classification runs — execution changes
+    ///   (`cmd`/`cwd`/`args`/`env`/`env_file`) in the
+    ///   selected-and-running preset RESTART IN-PLACE under the
+    ///   `config-apply` voice (rule 3); a vanished running preset
+    ///   re-derives by role and restarts (rule 5); a continuous-rule
+    ///   change TURNS THE WATCH OVER (rule 7); the sync-only family
+    ///   (`stop_timeout`, `snapshot_file`, the latch check,
+    ///   `pre_spawn`, `postmortem`, `default_*_preset`) swaps
+    ///   silently (rule 6); `depends_on` arcs move under the
+    ///   sole-holder latch (a solely-held dropped dep dies; a co-held
+    ///   one survives; an added dep is claimed or raised gated).
+    ///
+    /// The TEMPO governs every kill these rules cause: the retiring
+    /// attempt dies under the grace it was BORN under (the kill ladder
+    /// reads the birth capture), and only the START half reads the new
+    /// config. The birth law stands: a sync never touches a live
+    /// attempt's selection.
+    ///
+    /// THE REPLY DOES NOT WAIT THE WALKS (the batch rite's law): the
+    /// classification, the installs, and the releases are synchronous —
+    /// the diff DTO is complete when this returns — and the kept walks
+    /// KICK DETACHED, one task per process. The caller answers its
+    /// client immediately; the walks answer with their own banners and
+    /// lifecycle events. A walk's failure is warned and skipped (the
+    /// config IS applied — the pointer moved before any walk fired; a
+    /// failed restart leaves a revivable `Crashed(RestartFailed)`
+    /// corpse, exactly the restart family's refusal path). The map
+    /// itself is only ever touched in the brief synchronous stretches —
+    /// never across an `.await`.
+    pub fn apply_diff(self: &Arc<Self>, fresh: &ResolvedConfig, gate: Duration) -> ConfigDiff {
+        let mut diff = ConfigDiff::default();
+
+        // ---- the kept processes: views sync, walks classified ----
+        let mut walks = Vec::new();
+        {
+            let metadata = self.metadata.read();
+            for (name, meta) in metadata.iter() {
+                if let Some(node) = fresh.processes.get(name) {
+                    meta.sync_config(
+                        &node.presets,
+                        &node.default_pin_preset,
+                        &node.default_dep_preset,
+                    );
+                    // THE DIFF'S FACTS ARE DECIDED HERE — before any
+                    // walk fires (the walks are about to go detached;
+                    // nothing reports back). The classifier is the
+                    // walk's own decision function, so the DTO and the
+                    // walks can never disagree.
+                    if restarts_by_diff(meta, &node.presets) {
+                        diff.restarted.push(name.clone());
+                    }
+                    walks.push((
+                        name.clone(),
+                        Arc::clone(meta),
+                        node.presets.clone(),
+                        node.default_pin_preset.clone(),
+                        node.default_dep_preset.clone(),
+                    ));
+                }
             }
         }
+
+        // ---- the added processes: fresh Idle metadata ----
+        for (name, node) in &fresh.processes {
+            // A kept name's metadata is the LIVE one — its state,
+            // screen, pins, and streams survive; the view sync above
+            // already spoke the new vocabulary into it. Only a name
+            // the catalog has never heard gets a fresh entity.
+            if self.metadata.read().contains_key(name) {
+                continue;
+            }
+            let fresh_meta = Arc::new(ProcessMetadata::new(
+                node.presets.clone().into_iter().collect(),
+                node.default_pin_preset.clone(),
+                node.default_dep_preset.clone(),
+                std::num::NonZeroU16::new(self.boot_geometry.rows)
+                    .expect("the boot geometry's rows are non-zero"),
+                std::num::NonZeroU16::new(self.boot_geometry.cols)
+                    .expect("the boot geometry's cols are non-zero"),
+                usize::try_from(self.boot_geometry.scrollback)
+                    .expect("u32 scrollback fits usize on every unix target"),
+            ));
+            let raced = self
+                .metadata
+                .write()
+                .insert(name.clone(), Arc::clone(&fresh_meta))
+                .is_some();
+            if raced {
+                // A name the read-lock stretch saw as absent now has a
+                // live entity (a rival apply) — keep it, install
+                // nothing.
+                tracing::warn!(name = %name.as_str(), "an added name raced the catalog — the live entity stays");
+                continue;
+            }
+            // The geometry task rides every metadata — the added
+            // row resizes like any boot-time one. (The abort
+            // handle is release's lever.)
+            self.spawn_geometry_apply_for(name, &fresh_meta);
+            tracing::info!(name = %name.as_str(), "config apply installed an added process (Idle)");
+            diff.added.push(name.clone());
+        }
+
+        // ---- the kept walks: rules 3/5/7 + the dep arcs ----
+        // DETACHED — the batch rite's law: the apply REPLIES with the
+        // diff (the acknowledge must not wait a walk's gates and
+        // ladders), and the walks answer with their own banners and
+        // lifecycle events. A walk that loses its gate leaves a
+        // revivable `Crashed(RestartFailed)` corpse (or an untouched
+        // live attempt), exactly the restart family's refusal paths.
+        for (name, meta, presets, pin_default, dep_default) in walks {
+            let grimoire = Arc::clone(self);
+            tokio::spawn(async move {
+                if let Err(err) = grimoire
+                    .walk_kept(&name, &meta, &presets, &pin_default, &dep_default, gate)
+                    .await
+                {
+                    tracing::warn!(name = %name.as_str(), error = %err, "an apply walk failed");
+                }
+            });
+        }
+
+        // ---- the removed processes: RELEASED ----
+        // The walks are detached (the release here is synchronous, so
+        // it can race a kept dependent's rewire): a removed process a
+        // kept dependent still holds dies when THAT rewire lands and
+        // releases the ref — it converges, a breath later; one nobody
+        // holds dies right here, the ladder walking via the pin's
+        // dropped ref.
+        let removed: Vec<ProcessName> = self
+            .metadata
+            .read()
+            .keys()
+            .filter(|name| !fresh.processes.contains_key(name))
+            .cloned()
+            .collect();
+        for name in &removed {
+            self.release(name);
+            tracing::info!(name = %name.as_str(), "config apply released a removed process");
+        }
+        diff.released = removed;
+        diff
+    }
+
+    /// One kept process's apply walk — the classification and its
+    /// runtime actions. Everything is judged against the BIRTH
+    /// selection (the attempt's own instruction): the sync already
+    /// spoke the new vocabulary into the view. Returns the restarted
+    /// names (this walk restarts at most one process: itself).
+    ///
+    /// The rules in fire order:
+    /// 1. A RESTART covers rule 3 (an execution change) and rule 5
+    ///    (the running preset's name vanished — re-derived BY ROLE:
+    ///    the pin default for a pinned root, the dep default for an
+    ///    unpinned one). It walks THE PIN --PRESET RECIPE with the
+    ///    `config-apply` voice: claim → the closure's fresh deps come
+    ///    up (claimed or raised gated) → the gate →
+    ///    [`Self::swap_root`] (birth-grace retire → announce → raise
+    ///    → the arc swap with prune attribution). The fresh raise
+    ///    spawns the new rule's evaluator — no turnover on this path.
+    /// 2. Otherwise an edge-only change rewires the arcs (no retire).
+    /// 3. Otherwise rule 7: a continuous-rule change turns the watch
+    ///    over (attempt, pid, screen, followers untouched).
+    /// 4. Everything else is the sync-only family — the view speaks,
+    ///    nothing runs.
+    async fn walk_kept(
+        self: &Arc<Self>,
+        name: &ProcessName,
+        meta: &Arc<ProcessMetadata>,
+        presets: &BTreeMap<PresetName, ProcessInstruction>,
+        _pin_default: &PresetName,
+        _dep_default: &PresetName,
+        gate: Duration,
+    ) -> Result<(), ForestError> {
+        let Some(birth) = meta.selection.borrow().clone() else {
+            // Unselected: the layers synced; nothing runs — the next
+            // summon re-derives (rule 5's stale-Idle clause: no
+            // runtime action).
+            return Ok(());
+        };
+        // RUNNING means an attempt EXISTS (`Alive`/`Degraded`). An
+        // in-flight walk (`Summoning`/`Rising`/`Dying`) is neither:
+        // the layers sync under it, and the walk in flight completes
+        // on its own birth — the race window is the raise's
+        // milliseconds, and the next raise speaks new.
+        let running = matches!(*meta.state.borrow(), State::Alive | State::Degraded);
+        let fresh = presets.get(&birth.preset).cloned();
+
+        // THE SHARED DECISION: the same function that classified the
+        // diff DTO's `restarted` fact — the walk and the fact cannot
+        // disagree. NOT running (or not restarting) is the quiet half:
+        // an edge-only arc move and the rule-7 turnover are all that
+        // may remain.
+        if !running || !restarts_by_diff(meta, presets) {
+            return self.walk_quiet(name, meta, birth, fresh, gate).await;
+        }
+
+        // THE NEXT BODY — what the next attempt will run: rule 3 keeps
+        // the birth preset's slot (the view's current body); rule 5
+        // (the slot's name is gone from the config) re-derives BY ROLE
+        // — the pin default for a pinned root, the dep default for an
+        // unpinned one. A view is never empty (normalize guarantees a
+        // preset), so the role always answers.
+        let rule5 = fresh.is_none();
+        let next_body = match &fresh {
+            Some(fresh) => fresh.clone(),
+            None => {
+                if self.is_pinned(name) {
+                    meta.default_pin()
+                } else {
+                    meta.default_dep()
+                }
+            }
+        };
+
+        let handle = self
+            .handle(name)
+            .ok_or_else(|| NotSummonedSnafu { name: name.clone() }.build())?;
+        // THE PIN --PRESET RECIPE, config-apply voice — the same walk
+        // the preset swap speaks, a different separator. The claim
+        // first (rival rites serialize), then the closure's fresh deps
+        // COME UP (live ones claimed, missing ones raised gated) and
+        // the gate waits them HEALTHY — the command does not start a
+        // breath before its dependencies are ready — and the SWAP
+        // runs: new refs secured before the birth-grace retire, the
+        // fresh attempt rises, and only then do the old arcs release
+        // under the sole-holder latch — the abandoned deps die after
+        // the new attempt exists.
+        let prior = claim_repose(meta, name)?;
+        // THE KEEP: the freshly raised deps' strong refs ride this
+        // binding until the swap's deps vec takes them over (the pin
+        // walk's `keep` vec, same law) — dropped early, an unpinned
+        // un-held dep would die the instant its raise returned.
+        let _secured = self.secure_deps(name, &next_body.depends_on, gate).await?;
+        if let Err(block) =
+            forest::await_gates(self.closure_gates(&next_body.depends_on), gate).await
+        {
+            meta.state.send_replace(match prior {
+                State::Alive => State::Alive, // the untouched attempt survives
+                _ => State::Crashed(CrashReason::RestartFailed),
+            });
+            return match block {
+                forest::GateBlock::Timeout { pending } => GateTimeoutSnafu {
+                    name: name.clone(),
+                    detail: gate_detail(pending),
+                }
+                .fail(),
+                forest::GateBlock::Never { state } => ForestGateSnafu {
+                    name: name.clone(),
+                    state,
+                }
+                .fail(),
+            };
+        }
+        self.swap_root(&handle, meta, name, &next_body, RaiseReason::ConfigApply)
+            .await?;
+        // The swap's deps vec holds the new edges now — the keep's
+        // release at block end retires nothing.
+        // RULE 5 + PINNED: the pin RECORD follows the re-derivation —
+        // the pin's truth is what actually runs. Without this the
+        // record keeps naming the vanished preset, and re-pinning THAT
+        // preset after a config revert hits the idempotent-repin check
+        // and no-ops (the selection already moved — the record was the
+        // last voice still saying the old name).
+        if rule5 && self.is_pinned(name) {
+            let mut pins = self.pins.write();
+            if let Some(pin) = pins.iter_mut().find(|pin| &pin.name == name) {
+                pin.preset = next_body.preset.clone();
+            }
+        }
+        tracing::info!(
+            name = %name.as_str(),
+            preset = %next_body.preset.as_str(),
+            "config apply restarted the process in-place (the pin-swap recipe)"
+        );
+        Ok(())
+    }
+
+    /// The QUIET half of a kept walk — everything a walk may do when
+    /// the shared classifier said NO restart: an edge-only arc move
+    /// (a `depends_on` change without an execution change — the
+    /// dependent itself never restarts) and the rule-7 continuous
+    /// watch turnover (the attempt, pid, screen, followers untouched).
+    /// Everything else is the sync-only family — the view speaks,
+    /// nothing runs.
+    async fn walk_quiet(
+        self: &Arc<Self>,
+        name: &ProcessName,
+        meta: &Arc<ProcessMetadata>,
+        birth: ProcessInstruction,
+        fresh: Option<ProcessInstruction>,
+        gate: Duration,
+    ) -> Result<(), ForestError> {
+        let next_body = match &fresh {
+            Some(fresh) => fresh.clone(),
+            None => {
+                if self.is_pinned(name) {
+                    meta.default_pin()
+                } else {
+                    meta.default_dep()
+                }
+            }
+        };
+
+        // The selected edges still move under the live attempt (no
+        // retire — the dependent itself does not restart).
+        if next_body.depends_on != birth.depends_on {
+            self.rewire_deps(
+                name,
+                birth.depends_on.clone(),
+                next_body.depends_on.clone(),
+                gate,
+            )
+            .await?;
+        }
+
+        // RULE 7: the continuous watch turns over (only when NOT
+        // restarting — a restart's fresh raise arms the new evaluator
+        // anyway).
+        let old_continuous = birth.check.as_ref().is_some_and(Check::is_continuous);
+        let new_continuous = fresh
+            .as_ref()
+            .and_then(|fresh| fresh.check.as_ref())
+            .is_some_and(Check::is_continuous);
+        let watch_changed = old_continuous != new_continuous
+            || (old_continuous
+                && fresh.as_ref().and_then(|fresh| fresh.check.as_ref()) != birth.check.as_ref());
+        if watch_changed {
+            let handle = self
+                .handle(name)
+                .ok_or_else(|| NotSummonedSnafu { name: name.clone() }.build())?;
+            turn_watch_over(
+                &handle,
+                meta,
+                fresh.as_ref().and_then(|fresh| fresh.check.clone()),
+            );
+        }
+
+        // ---- the sync-only family: the view speaks, nothing runs ----
+        Ok(())
+    }
+
+    /// Secure one next body's dep handles — the pin walk's
+    /// topological-spawn step, alone: a LIVE dep is CLAIMED (a second
+    /// holder, no second raise), a not-running one is RAISED (gated on
+    /// its own closure by the standard machinery). Returns the
+    /// upgraded refs — the swap's precondition (one instantiation per
+    /// name; a vanished-preset re-derivation's new edges come UP with
+    /// it).
+    async fn secure_deps(
+        self: &Arc<Self>,
+        root: &ProcessName,
+        edges: &[ProcessName],
+        gate: Duration,
+    ) -> Result<Vec<Arc<ProcessHandle>>, ForestError> {
+        let mut secured = Vec::new();
+        for dep in edges {
+            if let Some(live) = self.handle(dep) {
+                secured.push(live);
+            } else {
+                let dep_meta = self.metadata(dep).ok_or_else(|| {
+                    MissingDepSnafu {
+                        node: root.clone(),
+                        dep: dep.clone(),
+                    }
+                    .build()
+                })?;
+                let instruction = dep_meta.default_dep();
+                let raised = self.raise_gated(dep, &instruction, gate).await?;
+                secured.push(raised);
+            }
+        }
+        Ok(secured)
+    }
+
+    /// The closure gate — every named dep must be `Alive` (and past
+    /// its check) within `gate`: the pin walk's precondition at the
+    /// swap, spoken by the apply's re-derivation too (a claimed dep
+    /// may still be rising elsewhere; the swap waits it out).
+    fn closure_gates(&self, edges: &[ProcessName]) -> Vec<forest::GateDep> {
+        edges
+            .iter()
+            .filter_map(|dep| {
+                self.metadata(dep).map(|dep_meta| forest::GateDep {
+                    waiting_for: waiting_for(dep, &dep_meta),
+                    state: dep_meta.state.subscribe(),
+                    health: dep_meta.health.subscribe(),
+                })
+            })
+            .collect()
+    }
+
+    /// The arc move for a NON-restarting change (the selected edges
+    /// moved under a live attempt that itself stays): secure the new
+    /// refs, swap the vecs under one lock hold — the abandoned refs
+    /// die at block end; solely-held ones are announced (`Pruned`) on
+    /// the hub, attributed via the structural holder query (symmetric
+    /// with the watcher's banish). THE RESTARTING path's arc move
+    /// lives inside [`Self::swap_root`] — the pin-swap recipe, where
+    /// the old deps survive until the fresh attempt exists.
+    async fn rewire_deps(
+        self: &Arc<Self>,
+        root: &ProcessName,
+        old_edges: Vec<ProcessName>,
+        new_edges: Vec<ProcessName>,
+        gate: Duration,
+    ) -> Result<(), ForestError> {
+        let handle = self
+            .handle(root)
+            .ok_or_else(|| NotSummonedSnafu { name: root.clone() }.build())?;
+        let new_deps = self.secure_deps(root, &new_edges, gate).await?;
+        let old = {
+            let mut deps = handle.deps.lock();
+            std::mem::replace(&mut *deps, new_deps)
+        };
+        for dep in &old {
+            if !new_edges.contains(&dep.name)
+                && old_edges.contains(&dep.name)
+                && self.solely_held(&dep.name, root)
+            {
+                let _ = self.events.send(LifecycleEvent::Pruned {
+                    name: dep.name.clone(),
+                });
+            }
+        }
+        drop(old);
+        Ok(())
+    }
+
+    /// RELEASE one removed process — the surgical unpin: the pin's
+    /// record leaves (its strong ref with it), the geometry task is
+    /// aborted (its metadata Arc would otherwise pin the corpse
+    /// forever), the catalog entry and the weak-map husk leave. The
+    /// last strong ref's drop IS the kill: `Drop` → the ladder (under
+    /// the birth grace — the kill reads the selection) → the
+    /// `stopped #N (unpin)` banner → `Banished`. The output channel
+    /// dies with the metadata, so a follower's stream ends — the
+    /// session rules bite.
+    fn release(&self, name: &ProcessName) {
+        self.pins.write().retain(|pin| &pin.name != name);
+        if let Some(abort) = self.applies.lock().remove(name) {
+            abort.abort();
+        }
+        self.metadata.write().remove(name);
+        self.handles.write().remove(name);
     }
 
     /// The preset-swap recipe on a live-or-corpse root: the two-tempo —
@@ -1142,6 +1630,7 @@ impl Grimoire {
         meta: &Arc<ProcessMetadata>,
         root: &ProcessName,
         instruction: &ProcessInstruction,
+        reason: RaiseReason,
     ) -> Result<(), ForestError> {
         // 1. Secure the new edges' refs while the old refs still hold
         //    everything alive (see the amendment above).
@@ -1153,12 +1642,15 @@ impl Grimoire {
         //    out) — strictly between the death and the fresh birth.
         meta.selection.send_replace(Some(instruction.clone()));
         // 4. Rise the fresh attempt — same watcher, same handle; the
-        //    fresh pty replaces the old master on the way.
+        //    fresh pty replaces the old master on the way. The VOICE
+        //    names the cause: `preset-swap` for the pin verb's swap,
+        //    `config-apply` for the config diff's rule-5
+        //    re-derivation (the same recipe, a different separator).
         raise_attempt(
             handle,
             meta,
             instruction,
-            RaiseReason::PresetSwap,
+            reason,
             CrashReason::RestartFailed,
         )
         .map_err(|err| {
@@ -1198,7 +1690,7 @@ impl Grimoire {
     /// the runtime). Sender-dropped (`Closed`) means the daemon is dying
     /// and the task winds down.
     pub fn relay_state_changes(self: &Arc<Self>) {
-        for (name, meta) in &self.metadata {
+        for (name, meta) in self.metadata.read().iter() {
             let mut state_rx = meta.state.subscribe();
             let events = self.events.clone();
             let grimoire = Arc::clone(self);
@@ -1251,7 +1743,7 @@ impl Grimoire {
     /// touched), and the LostDependency exclusion in the relay stops
     /// the cascade from propagating transitively.
     fn herald_lost_dependency(self: &Arc<Self>, lost: &ProcessName) {
-        for (dependent_name, dependent) in &self.metadata {
+        for (dependent_name, dependent) in self.metadata.read().iter() {
             if dependent_name == lost {
                 continue;
             }
@@ -1450,6 +1942,204 @@ fn claim_revive(meta: &ProcessMetadata) -> Option<State> {
 /// [`WatchEvent::Retire`]); only then does the fresh attempt rise, so the
 /// two never interleave on the screen. Never banishes: handle identity,
 /// selection, and dependents' Arc refs all survive.
+/// Arm one attempt's check evaluator — the raise path's dispatch and
+/// the rule-7 turnover's shared vocabulary. The method's own watcher
+/// is spawned (log against the feed, survival against the clock, the
+/// three probes against their endpoints); the CONTINUOUS watches
+/// (a `frequency` on http/port/uds) return their task handles so the
+/// probe slot can hold them — a config apply's rule-7 turnover aborts
+/// that task and starts the new rule's watch without touching the
+/// attempt. Latch-only evaluators are detached (`None`): they retire
+/// themselves at the attempt's end, and the slot clearing alongside
+/// them is just hygiene.
+fn spawn_evaluator(
+    handle: &Arc<ProcessHandle>,
+    meta: &Arc<ProcessMetadata>,
+    check: Option<Check>,
+    feed: Option<tokio::sync::broadcast::Receiver<crate::entity::OutputChunk>>,
+) -> Option<tokio::task::JoinHandle<()>> {
+    let check = check?;
+    match check {
+        Check::Log { .. } => {
+            let feed = feed.expect("armed with a feed only for a checked attempt");
+            tokio::spawn(crate::supervisor::health::watch_log(
+                feed,
+                meta.state.subscribe(),
+                meta.state.clone(),
+                meta.health.clone(),
+                handle.kill_tx.clone(),
+                check,
+            ));
+            None
+        }
+        // The survival proxy needs neither the feed (there
+        // is no line to watch) nor the kill channel (the
+        // pass fires at the deadline; a death before it is
+        // the crash path's ending). The raise-path
+        // subscription drops unused — the pump fans on
+        // regardless.
+        Check::Timeout(_) => {
+            drop(feed);
+            tokio::spawn(crate::supervisor::health::watch_survival(
+                meta.state.subscribe(),
+                meta.state.clone(),
+                meta.health.clone(),
+                check,
+            ));
+            None
+        }
+        // The three endpoint probes: no feed, kill channel rides the
+        // latch phase; with a `frequency` the probe never stops —
+        // the metadata's banner writer rides along, so each landed
+        // degrade/recovery speaks its separator line on the screen
+        // and the fan-out. THE HANDLE is the turnover's lever.
+        Check::Http { .. } => {
+            drop(feed);
+            let banner = meta.clone();
+            Some(tokio::spawn(crate::supervisor::health::probe_http(
+                meta.state.subscribe(),
+                meta.state.clone(),
+                meta.health.clone(),
+                handle.kill_tx.clone(),
+                check,
+                move |body| {
+                    banner.write_banner(body);
+                },
+            )))
+        }
+        Check::Port { .. } => {
+            drop(feed);
+            let banner = meta.clone();
+            Some(tokio::spawn(crate::supervisor::health::probe_port(
+                meta.state.subscribe(),
+                meta.state.clone(),
+                meta.health.clone(),
+                handle.kill_tx.clone(),
+                check,
+                move |body| {
+                    banner.write_banner(body);
+                },
+            )))
+        }
+        Check::Uds { .. } => {
+            drop(feed);
+            let banner = meta.clone();
+            Some(tokio::spawn(crate::supervisor::health::probe_uds(
+                meta.state.subscribe(),
+                meta.state.clone(),
+                meta.health.clone(),
+                handle.kill_tx.clone(),
+                check,
+                move |body| {
+                    banner.write_banner(body);
+                },
+            )))
+        }
+    }
+}
+
+/// RULE 7's turnover — a config apply changed the continuous rule
+/// under a live attempt. The attempt is untouched (pid, screen,
+/// followers): the WATCH is what turns over. The old evaluator is
+/// aborted mid-poll; the evaluation starts FRESH — a Degraded latch
+/// clears to `Alive` (the old rule's verdict retired with it; the new
+/// rule never made it), the health fact resets to the new rule's
+/// neutral; and the turnover SPEAKS: a daemon-stamped separator line
+/// naming the new rule, the screen's continuous history marking the
+/// seam. A continuous new rule starts its watch immediately — no
+/// latch phase (the attempt is past its latch; the burn verdict
+/// belongs to a rising attempt) — via the watch-only entry. A
+/// non-continuous new rule leaves NO watch: the check is
+/// sync-only from here, the next raise speaks it as a latch.
+fn turn_watch_over(
+    handle: &Arc<ProcessHandle>,
+    meta: &Arc<ProcessMetadata>,
+    new_check: Option<Check>,
+) {
+    // 1. The old evaluator stops mid-poll.
+    if let Some(old) = handle.probe.lock().take() {
+        old.abort();
+    }
+    // 2. Fresh evaluation: the Degraded latch clears (the old rule's
+    //    verdict retired with it; the new rule never made it), and the
+    //    health fact resets: a check still armed (continuous, or
+    //    demoted to latch-only — the attempt's latched verdict stands)
+    //    speaks healthy; a check REMOVED leaves no verdict at all.
+    if matches!(*meta.state.borrow(), State::Degraded) {
+        meta.state.send_replace(State::Alive);
+    }
+    meta.health.send_replace(match new_check.as_ref() {
+        Some(_) => crate::entity::Health::Healthy,
+        None => crate::entity::Health::None,
+    });
+    // 3. The turnover SPEAKS — the separator voice names the new rule
+    //    (or the watch's removal: any non-continuous new check means
+    //    the continuous watch is gone).
+    let body = match new_check.as_ref() {
+        Some(check) if check.is_continuous() => {
+            format!("healthcheck turned over · {}", check.describe())
+        }
+        _ => String::from("healthcheck turned over · watch removed"),
+    };
+    meta.write_banner(&body);
+    // 4. The new rule's watch starts immediately — no latch phase.
+    if let Some(check) = new_check.filter(Check::is_continuous) {
+        let banner = meta.clone();
+        *handle.probe.lock() = Some(tokio::spawn(crate::supervisor::health::watch_continuous(
+            meta.state.subscribe(),
+            meta.state.clone(),
+            meta.health.clone(),
+            check,
+            move |line| {
+                banner.write_banner(line);
+            },
+        )));
+    }
+}
+
+/// THE DIFF'S DECISION FUNCTION (pure over the metadata's watches —
+/// no runtime action): will this kept process RESTART under the
+/// apply's rules? Rule 5 (the running preset's name is gone from the
+/// fresh vocabulary) or a rule-3 execution change (`cmd`, `cwd`,
+/// `args`, `env`) on a RUNNING attempt. Shared by the diff DTO's
+/// `restarted` classification and the walk itself, so the fact the
+/// apply SPEAKS and the action the walks TAKE can never disagree.
+fn restarts_by_diff(
+    meta: &ProcessMetadata,
+    presets: &BTreeMap<PresetName, ProcessInstruction>,
+) -> bool {
+    let Some(birth) = meta.selection.borrow().clone() else {
+        return false; // unselected: nothing runs
+    };
+    if !matches!(*meta.state.borrow(), State::Alive | State::Degraded) {
+        return false; // an in-flight walk completes on its own birth
+    }
+    match presets.get(&birth.preset) {
+        Some(fresh) => {
+            fresh.cmd != birth.cmd
+                || fresh.cwd != birth.cwd
+                || fresh.args != birth.args
+                || fresh.env != birth.env
+        }
+        None => true, // rule 5: the body it would keep running is gone
+    }
+}
+
+/// The restart-family rite's bundle — the handles and facts one
+/// in-place retire-and-raise needs (the param-struct style; the rite
+/// takes more than seven words to say). The KILL half needs no
+/// instruction: the ladder reads the selection (still the birth
+/// capture when the retire fires).
+struct Rite<'a> {
+    handle: &'a Arc<ProcessHandle>,
+    meta: &'a Arc<ProcessMetadata>,
+    /// The fresh body — its deps gate the rite, its words announce
+    /// between the death and the birth.
+    fresh: &'a ProcessInstruction,
+    prior: State,
+    reason: RaiseReason,
+}
+
 async fn retire(
     handle: &Arc<ProcessHandle>,
     meta: &Arc<ProcessMetadata>,
@@ -1534,114 +2224,12 @@ fn raise_attempt(
             // The evaluator rides the attempt: it scans the feed from
             // its subscribed t=0, latches the verdict once, and ends
             // the attempt through the kill channel if the verdict
-            // window burns out first.
-            if let Some(feed) = feed {
-                let check = instruction
-                    .check
-                    .clone()
-                    .expect("armed with a feed only for a checked attempt");
-                // A CHECKED attempt stays `Rising`: the check GATES the
-                // rising → alive transition — alive means READY (the
-                // banner printed, the port bound), not merely
-                // executing. The evaluator's latch is the transition;
-                // its verdict window is the boot's bound.
-                match check {
-                    Check::Log { .. } => {
-                        tokio::spawn(crate::supervisor::health::watch_log(
-                            feed,
-                            meta.state.subscribe(),
-                            meta.state.clone(),
-                            meta.health.clone(),
-                            handle.kill_tx.clone(),
-                            check,
-                        ));
-                    }
-                    // The survival proxy needs neither the feed (there
-                    // is no line to watch) nor the kill channel (the
-                    // pass fires at the deadline; a death before it is
-                    // the crash path's ending). The raise-path
-                    // subscription drops unused — the pump fans on
-                    // regardless.
-                    Check::Timeout(_) => {
-                        drop(feed);
-                        tokio::spawn(crate::supervisor::health::watch_survival(
-                            meta.state.subscribe(),
-                            meta.state.clone(),
-                            meta.health.clone(),
-                            check,
-                        ));
-                    }
-                    // The http probe needs neither the feed (the
-                    // endpoint says nothing about the child's
-                    // output) nor the raise-path subscription beyond
-                    // the death watch — it needs the kill channel
-                    // (a never-conforming endpoint draws the
-                    // verdict). The probe fires at the shared
-                    // interval while the window is open; the first
-                    // conforming answer is the transition. With a
-                    // `frequency`, the probe never stops: the
-                    // metadata's banner writer rides along, so each
-                    // landed degrade/recovery speaks its separator
-                    // line on the screen and the fan-out.
-                    Check::Http { .. } => {
-                        drop(feed);
-                        let banner = meta.clone();
-                        tokio::spawn(crate::supervisor::health::probe_http(
-                            meta.state.subscribe(),
-                            meta.state.clone(),
-                            meta.health.clone(),
-                            handle.kill_tx.clone(),
-                            check,
-                            move |body| {
-                                banner.write_banner(body);
-                            },
-                        ));
-                    }
-                    // The port probe: the same daemon-side law — no
-                    // feed, kill channel rides; the first TCP
-                    // connect that lands is the transition. With a
-                    // `frequency`, the connect never stops: the
-                    // metadata's banner writer rides along, so each
-                    // landed degrade/recovery speaks its separator
-                    // line on the screen and the fan-out.
-                    Check::Port { .. } => {
-                        drop(feed);
-                        let banner = meta.clone();
-                        tokio::spawn(crate::supervisor::health::probe_port(
-                            meta.state.subscribe(),
-                            meta.state.clone(),
-                            meta.health.clone(),
-                            handle.kill_tx.clone(),
-                            check,
-                            move |body| {
-                                banner.write_banner(body);
-                            },
-                        ));
-                    }
-                    // The uds probe: the same daemon-side law — no
-                    // feed, kill channel rides; the first Unix-stream
-                    // connect that lands is the transition (the path
-                    // must ACCEPT it — existence alone never opens
-                    // the gate). With a `frequency`, the connect
-                    // never stops: the metadata's banner writer rides
-                    // along, so each landed degrade/recovery speaks
-                    // its separator line on the screen and the
-                    // fan-out.
-                    Check::Uds { .. } => {
-                        drop(feed);
-                        let banner = meta.clone();
-                        tokio::spawn(crate::supervisor::health::probe_uds(
-                            meta.state.subscribe(),
-                            meta.state.clone(),
-                            meta.health.clone(),
-                            handle.kill_tx.clone(),
-                            check,
-                            move |body| {
-                                banner.write_banner(body);
-                            },
-                        ));
-                    }
-                }
+            // window burns out first. The CONTINUOUS watch's handle
+            // lands in the probe slot — the rule-7 turnover's lever.
+            // A check-less attempt is ready the moment it executes:
+            // the flip here, no evaluator at all.
+            if let Some(check) = instruction.check.clone() {
+                *handle.probe.lock() = spawn_evaluator(handle, meta, Some(check), feed);
             } else {
                 meta.state.send_replace(State::Alive);
             }
@@ -1781,13 +2369,13 @@ processes:
         normalize(loaded, &crate::util::paths::home_dir()).expect("normalize")
     }
 
-    /// THE CATALOG SWAP's law (Phase 11.1): accounting only,
-    /// shape-stable. A changed process's view syncs; a dropped process
-    /// is the MERGE-BACK (untouched, carried whole); an added name is
-    /// DROPPED (no metadata installed). Same names in, same names out.
-    #[test]
-    fn the_catalog_swap_is_shape_stable() {
-        let grimoire = grimoire_from_yaml(TWO_PROCESSES);
+    /// THE APPLY's law (Phase 11.2): the diff runs over the catalog
+    /// keyed by NAME. A kept process's view syncs wholesale; a
+    /// dropped process is RELEASED (the catalog entry gone); an added
+    /// name is INSTALLED fresh `Idle`. The diff DTO names all three.
+    #[tokio::test]
+    async fn the_apply_diff_runs_over_the_catalog() {
+        let grimoire = Arc::new(grimoire_from_yaml(TWO_PROCESSES));
         let fresh = resolved_from_yaml(
             "
 processes:
@@ -1798,35 +2386,55 @@ processes:
 ",
         );
 
-        grimoire.sync_catalog(&fresh);
+        let diff = grimoire.apply_diff(&fresh, Duration::from_secs(1));
 
-        // Same names: the dropped `api` carried, the added never installed.
-        let mut names: Vec<_> = grimoire.metadata.keys().map(|n| n.as_str()).collect();
-        names.sort();
-        assert_eq!(names, vec!["api", "postgres"], "shape-stable");
+        // The name-level facts: api released, added installed, nothing
+        // running so nothing restarted.
+        let released: Vec<_> = diff.released.iter().map(|n| n.as_str()).collect();
+        let added: Vec<_> = diff.added.iter().map(|n| n.as_str()).collect();
+        assert_eq!(released, vec!["api"], "the removed name is released");
+        assert_eq!(added, vec!["added"], "the added name is installed");
+        assert!(diff.restarted.is_empty(), "nothing was running");
 
-        // The kept process's body speaks new.
+        // The removed process left the catalog entirely.
+        assert!(
+            !grimoire
+                .metadata
+                .read()
+                .contains_key(&ProcessName::new("api")),
+            "released: the catalog no longer speaks the name"
+        );
+
+        // The kept process's view speaks new.
         let postgres = grimoire
             .metadata
+            .read()
             .get(&ProcessName::new("postgres"))
-            .expect("kept");
+            .expect("kept")
+            .clone();
         assert_eq!(
             postgres.default_pin().cmd,
             "postgres-16",
             "the view synced to the new body"
         );
 
-        // The dropped process is the merge-back: untouched, carried whole.
-        let api = grimoire
+        // The added process sits fresh Idle — never pinned, never raised.
+        let newcomer = grimoire
             .metadata
-            .get(&ProcessName::new("api"))
-            .expect("carried");
+            .read()
+            .get(&ProcessName::new("added"))
+            .expect("installed")
+            .clone();
+        assert_eq!(*newcomer.state.borrow(), State::Idle, "born idle");
         assert_eq!(
-            api.default_pin().cmd,
-            "node",
-            "the dropped process keeps its boot-time bodies"
+            newcomer.default_pin().cmd,
+            "newcomer",
+            "its body is the new config's"
         );
-        assert_eq!(api.preset_names().len(), 2, "its presets carried whole");
+        assert!(
+            grimoire.handle(&ProcessName::new("added")).is_none(),
+            "no handle before the first attempt"
+        );
     }
 
     fn wait_for(mut predicate: impl FnMut() -> bool) {
@@ -1868,14 +2476,16 @@ processes:
         let grimoire = grimoire_from_yaml(TWO_PROCESSES);
 
         assert_eq!(
-            grimoire.metadata.len(),
+            grimoire.metadata.read().len(),
             2,
             "every configured process, spawned or not"
         );
         let api = grimoire
             .metadata
+            .read()
             .get(&ProcessName::new("api"))
-            .expect("api cataloged");
+            .expect("api cataloged")
+            .clone();
         assert_eq!(*api.state.borrow(), State::Idle, "born idle");
         assert_eq!(
             api.preset_names().len(),
@@ -1910,12 +2520,16 @@ processes:
         let mut events = grimoire.events.subscribe();
         let api = grimoire
             .metadata
+            .read()
             .get(&ProcessName::new("api"))
-            .expect("api cataloged");
+            .expect("api cataloged")
+            .clone();
         let postgres = grimoire
             .metadata
+            .read()
             .get(&ProcessName::new("postgres"))
-            .expect("postgres cataloged");
+            .expect("postgres cataloged")
+            .clone();
 
         // The write (the verb's whole body): api → 30×100.
         let changed = grimoire.resize_one(
@@ -2220,8 +2834,10 @@ processes:
 
         let api = grimoire
             .metadata
+            .read()
             .get(&ProcessName::new("api"))
-            .expect("api cataloged");
+            .expect("api cataloged")
+            .clone();
 
         // No initial event: states arrive via GET /processes; the relay
         // forwards changes only.
@@ -2970,7 +3586,7 @@ processes:
         let mut metadata = HashMap::new();
         metadata.insert(ProcessName::new("postgres"), meta.clone());
         let grimoire = Grimoire {
-            metadata,
+            metadata: parking_lot::RwLock::new(metadata),
             handles: parking_lot::RwLock::new(HashMap::new()),
             pins: parking_lot::RwLock::new(Vec::new()),
             events: tokio::sync::broadcast::channel(1024).0,
@@ -3328,6 +3944,7 @@ processes:
         let restored = grimoire_from_yaml(&yaml);
         let rmeta = restored
             .metadata
+            .read()
             .get(&ProcessName::new("postgres"))
             .expect("the catalog entry")
             .clone();
@@ -3432,6 +4049,7 @@ processes:
 
         let meta = grimoire
             .metadata
+            .read()
             .get(&ProcessName::new("postgres"))
             .expect("the catalog entry")
             .clone();

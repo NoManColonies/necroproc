@@ -193,17 +193,22 @@ accepts it (the response echoes the digest), `d` or `POST
 you wrote it). In the TUI the pending note OWNS THE KEYBOARD: while
 it is up, `a` and `d` are the only keys that answer — every other
 keybind is swallowed and the note cannot be dismissed any other way
-(ctrl-c alone keeps its reflex). Applying is accounting only: the catalog's views sync
-SHAPE-STABLY — a changed process's bodies update, a process/preset
-you REMOVED is merged back (carried as-is), a name you ADDED is
-dropped (unknown until a later phase) — and NOTHING runs: every pid,
-screen, pin, and follower stays untouched. The new bodies take effect
-when YOU restart: a manual restart, revive, or summon raises from the
-synced views; the birth law holds — a live attempt's own death edge
-(its kill grace, its postmortem requiem) speaks what it was BORN
-under until it retires. `[server]` changes cannot hot-reload (the
-socket cannot move mid-flight) — warned and applied to the stored
-copy only.
+(ctrl-c alone keeps its reflex). Applying runs THE DIFF over the
+catalog, keyed by process NAME: a process you REMOVED is RELEASED
+surgically (unpinned, killed under the grace it was born under, its
+`tail` ends); a name you ADDED is INSTALLED fresh `Idle` (pin it when
+you want it); a kept process's EXECUTION change (`cmd`, `cwd`,
+`args`, `env`, `env_file`) in the running preset restarts it
+IN-PLACE — `spawn #N (config-apply)`, the screen persists, followers
+stay — while a continuous healthcheck's cadence change just TURNS THE
+WATCH (the pid never moves; a stale `degraded` clears); grace
+windows, hooks, latch checks, and role defaults sync silently (the
+next raise speaks them). The response and a lifecycle event carry the
+same `{released, restarted, added}` diff. The birth law holds — a
+live attempt's own death edge (its kill grace, its postmortem
+requiem) speaks what it was BORN under until it retires. `[server]`
+changes cannot hot-reload (the socket cannot move mid-flight) —
+warned and applied to the stored copy only.
 
 A preset's `check` is its readiness test: the spawn gate holds the
 dependents until every dep is `alive` AND its check has passed — up is
@@ -311,7 +316,7 @@ only advertises verbs that can currently work.
 | `p` | pin / unpin — names the toggle's current action |
 | `r` | in-place restart: bounce when alive or degraded, revive when crashed |
 | `R` | batch rite: revive every crashed corpse (global; only advertised when corpses exist) |
-| `a` | config apply — accept the pending config change (global; the catalog views sync, nothing runs). While the pending note is up it owns the keyboard: `a`/`d` are the only keys that answer |
+| `a` | config apply — accept the pending config change (global; the DIFF runs: removals released, additions installed, execution changes restarted in-place, continuous watches turned). While the pending note is up it owns the keyboard: `a`/`d` are the only keys that answer |
 | `d` | config discard — throw the pending config change away (global; the file on disk is untouched) |
 | `L` | logging modal — the daemon's tracing diary |
 | `↑/↓` in the diary | scroll a row at a time; `PgUp`/`PgDn` a glassful; `G`/`End` release back to the live tail |

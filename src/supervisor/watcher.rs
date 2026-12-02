@@ -449,8 +449,8 @@ mod tests {
     /// of the test's meaning, not ceremony. Returned bare so a test can
     /// register extra processes before wrapping it for the thread.
     fn grimoire(meta: Arc<ProcessMetadata>) -> Grimoire {
-        let mut grimoire = Grimoire {
-            metadata: HashMap::new(),
+        let grimoire = Grimoire {
+            metadata: parking_lot::RwLock::new(HashMap::new()),
             handles: RwLock::new(HashMap::new()),
             pins: RwLock::new(Vec::new()),
             events: broadcast::channel(64).0,
@@ -461,7 +461,10 @@ mod tests {
             },
             applies: parking_lot::Mutex::new(HashMap::new()),
         };
-        grimoire.metadata.insert(ProcessName::new(NAME), meta);
+        grimoire
+            .metadata
+            .write()
+            .insert(ProcessName::new(NAME), meta);
         grimoire
     }
 
@@ -1145,11 +1148,12 @@ mod tests {
                 watcher: std::thread::spawn(|| {}),
                 deps: parking_lot::Mutex::new(Vec::new()),
                 state_lock: parking_lot::Mutex::new(()),
+                probe: parking_lot::Mutex::new(None),
             })
         }
 
         let meta = metadata();
-        let mut grimoire = grimoire(Arc::clone(&meta));
+        let grimoire = grimoire(Arc::clone(&meta));
         let mut hub_rx = grimoire.events.subscribe();
         // `sole` travels into the event as the registry's only known
         // holder; `shared` is ALSO held by a registered second process's
@@ -1158,7 +1162,7 @@ mod tests {
         let shared = bare_handle("shared");
         let other = bare_handle("other");
         *other.deps.lock() = vec![Arc::clone(&shared)];
-        grimoire.metadata.insert(
+        grimoire.metadata.write().insert(
             ProcessName::new("other"),
             Arc::new(ProcessMetadata::new(
                 HashMap::new(),

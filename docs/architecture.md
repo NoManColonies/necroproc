@@ -118,17 +118,36 @@ the dead attempt's `postmortem` liturgy right after its death banner,
 the walk continues — the lifecycle state is untouched. At shutdown
 the walks sit inside the settle (ladders → walks → at-rest →
 snapshot dump), so snapshots carry their lines. THE CONFIG LEDGER
-(Phase 11.1): the daemon holds CURRENT + PENDING under one lock
+(Phase 11.1/11.2): the daemon holds CURRENT + PENDING under one lock
 (`config/reload.rs`); a file event lands the pending (last one wins,
-broken files verbatim); apply is ACCOUNTING ONLY — the pointer swaps
-and the catalog views sync shape-stably (`Grimoire::sync_catalog`:
-kept processes' bodies update, dropped ones merge back, added names
-are dropped, the selection — the BIRTH INSTRUCTION — is never
-touched), nothing runs, `[server]` warned and stored wholesale;
-discard keeps the disk. Every raise is a new birth:
-restart/revive/summon re-derive from the synced views, so a manual
-restart speaks the new body — the kill half still walks the birth
-grace (the two-tempo).
+broken files verbatim); apply runs THE DIFF over the catalog keyed by
+NAME (`Grimoire::apply_diff`) — removals RELEASED surgically (unpin,
+ladder, metadata gone; the catalog MUTATES under its RwLock, the
+weak-map law unchanged), additions INSTALLED fresh-Idle (never
+auto-pinned; a kept dependent's added dep raises them), kept processes
+classified (a pure decision function the walk shares, so the facts
+spoken and the actions taken can never disagree): execution changes in
+selected-and-running presets restart IN-PLACE via the PIN --PRESET
+RECIPE (`swap_root` with the `config-apply` voice — the closure's
+fresh deps come up and the gate waits them HEALTHY before the
+birth-grace retire; the old arcs release after the fresh attempt
+exists), rule 7 turns continuous watches
+(the probe task's abort handle rides the handle's `probe` slot),
+`depends_on` arcs move under the sole-holder latch, and the
+sync-only family (`stop_timeout`, `snapshot_file`, the latch check,
+the hooks, `default_*_preset`) swaps silently — the selection, the
+BIRTH INSTRUCTION, is never touched. The response and a
+`config_applied` event carry the same `{released, restarted, added}`
+diff — and the REPLY DOES NOT WAIT THE WALKS: classification,
+installs, and releases are synchronous; the walks KICK DETACHED (the
+batch rite's law — a failed walk leaves a revivable corpse); the
+clients re-target on the event (the TUI's `refresh_world`: released
+parsers leave, added parsers warm, the chosen re-aims only if
+released). The TEMPO governs every kill: kill-with-old (the birth
+capture), raise-with-new. Discard keeps the disk. Every raise is a
+new birth: restart/revive/summon re-derive from the synced views, so
+a manual restart speaks the new body — the kill half still walks the
+birth grace (the two-tempo).
 
 The DEGRADED loop hangs off `Alive`: a continuous check (`frequency` on
 one of the three probe methods — `http`, `port`, `uds`) whose probe
