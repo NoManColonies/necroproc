@@ -176,7 +176,9 @@ States serialize snake_case (`"alive"`, `"degraded"`, `"summoning"`); `Crashed` 
 (a `pre_spawn` hook failed — non-zero exit, the script refusing to
 spawn, or its `timeout` group-killing it; the raise never exec'd the
 command, and a revive re-walks the hooks). The wire `State` IS the
-entity enum, not a mirror of it.
+entity enum, not a mirror of it. The death banner's own words ride
+the postmortem walk's hooks as `NECROPROC_DEATH_REASON` (screen-only —
+the wire itself gains nothing in Phase 10.2).
 
 ### `GET /sse/resize-seat` — the seat claim
 

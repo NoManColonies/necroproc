@@ -1,8 +1,10 @@
-//! The hook runner (Phase 10.1): the `pre_spawn` liturgy — the
-//! preset's own little scripts, exec'd before the command on the
-//! process's screen, between the daemon's stamped separators. A preset
-//! swap swaps the liturgy. The
-//! execution shape is the managed command's CARE with plain pipes: no
+//! The hook runner (Phases 10.1 + 10.2): the preset's liturgies — its
+//! own little scripts, exec'd on the process's screen between the
+//! daemon's stamped separators. The `pre_spawn` walk runs before the
+//! command on EVERY raise; the `postmortem` walk runs after every
+//! WITNESSED death (exactly the set that gets death banners — never a
+//! retire). A preset swap swaps both liturgies. The execution shape is
+//! the managed command's CARE with plain pipes: no
 //! PTY (the pty/session/pump machinery mirrors children's screens;
 //! hooks have none until this runner feeds their captured output to
 //! the separators), stdin dead (the no-input guarantee extends to
@@ -31,12 +33,23 @@
 //! separators and nothing is parsed.
 //!
 //! The hook's own run goes through the SAME env expansion process as
-//! any other instruction: the full Phase 9 agg (daemon ⊕ the plan's
-//! four expanded env maps) ⊕ the deltas so far ⊕ hook `env_file` ⊕
-//! hook `env` (file then map, map wins — the main command's own
-//! convention), built by exactly the Phase 9 merge law
-//! ([`super::spawn`]'s layer loaders); its launcher fields expand last
-//! against that same agg.
+//! any other instruction: the full Phase 9 agg (daemon ⊕ the walk's
+//! four expanded env maps — the raise's plan for pre-spawn, freshly
+//! re-loaded from the dead attempt's selection for postmortem) ⊕ the
+//! deltas so far ⊕ hook `env_file` ⊕ hook `env` (file then map, map
+//! wins — the main command's own convention), built by exactly the
+//! Phase 9 merge law ([`super::spawn`]'s layer loaders); its launcher
+//! fields expand last against that same agg.
+//!
+//! THE DEATH DIFFERENCE: a pre-spawn failure crashes the whole raise
+//! (`pre_spawn_failed`) and the state watch can abort the walk mid-hook
+//! (a kill landing while the raise walks — the group-kill escape
+//! hatch). A postmortem walk fires AFTER the death banner with the
+//! state already landed — nothing a hook does can move it — so no
+//! abort watches the state (a hook's `timeout` is its only bound), and
+//! a failure is warn-and-continue: the lifecycle state is untouched.
+//! Its context vars gain `NECROPROC_DEATH_REASON` — the hook that
+//! fires on a crash knows it is a crash.
 
 use std::collections::BTreeMap;
 use std::os::unix::process::CommandExt;
@@ -51,7 +64,8 @@ use std::sync::atomic::Ordering;
 use std::time::Duration;
 use std::time::Instant;
 
-use crate::entity::PreSpawnHook;
+use crate::entity::DeathReason;
+use crate::entity::HookScript;
 use crate::entity::ProcessInstruction;
 use crate::entity::ProcessMetadata;
 use crate::entity::ProcessName;
@@ -79,6 +93,15 @@ const POLL: Duration = Duration::from_millis(25);
 /// then the group goes. Far below any human-visible latency, far above
 /// a `sleep`'s TERM handling.
 const KILL_GRACE: Duration = Duration::from_secs(1);
+
+/// The walk's identity facts — the context vars' source and every
+/// hook build's first argument. `death_reason` is `Some` exactly for
+/// a postmortem walk (the death that triggered it).
+struct HookFacts<'a> {
+    name: &'a ProcessName,
+    attempt: u32,
+    death_reason: Option<&'a str>,
+}
 
 /// One hook, fully resolved: the exec vocabulary — every field
 /// expanded, every path anchored (or the process's resolved cwd
@@ -111,6 +134,21 @@ struct HookRun {
     stderr: Vec<u8>,
 }
 
+/// What the hook's wait loop watches the lifecycle state FOR — the
+/// two walks' different relationship to the state.
+#[derive(Clone, Copy)]
+enum Watch {
+    /// A raise's walk: the attempt holds `Rising`, and the state
+    /// LEAVING it (a kill landing mid-walk) aborts — the group-kill
+    /// escape hatch, the ending owned by the killer.
+    Rising,
+    /// A death's walk: the state has already landed (that is WHY the
+    /// walk is running) and nothing a hook does can move it — no
+    /// abort watches anything. A hook's own `timeout` is its only
+    /// bound, so a walk inside the shutdown settle finishes.
+    Detached,
+}
+
 /// Build one hook's exec vocabulary — the mini-instruction through the
 /// SAME expansion process as any other. The agg starts at the full
 /// Phase 9 base (daemon ⊕ the plan's four expanded env maps — the same
@@ -119,17 +157,23 @@ struct HookRun {
 /// hook's own file (path first — a file cannot feed its own path) and
 /// map (values sequential) load BY THE MAIN COMMAND'S OWN LAW; the
 /// launcher fields expand last against the fully-loaded agg. The
-/// context vars join topmost — the daemon's facts outrank every
-/// layer.
+/// context vars join topmost — in the agg (so a hook field may
+/// reference them like any daemon-env var) and in the delivered env —
+/// the daemon's facts outrank every layer.
 fn build_hook(
-    name: &ProcessName,
-    attempt: u32,
-    hook: &PreSpawnHook,
+    facts: &HookFacts,
+    hook: &HookScript,
     process_base: &BTreeMap<String, String>,
     deltas: &BTreeMap<String, String>,
     config_dir: &Path,
     default_cwd: Option<&Path>,
 ) -> Result<BuiltHook, SpawnError> {
+    let HookFacts {
+        name,
+        attempt,
+        death_reason,
+    } = facts;
+    let attempt = *attempt;
     let mut agg = process_base.clone();
     for (key, value) in deltas {
         agg.insert(key.clone(), value.clone());
@@ -139,12 +183,27 @@ fn build_hook(
     })?;
     let hook_env = expand_env_map(&hook.env, &mut agg)?;
 
+    // The daemon's facts join the EXPANSION vocabulary too, topmost —
+    // over the base, the deltas, and the hook's own layers (nothing a
+    // config layer says can rename the process or rewrite the death).
+    // A hook field may reference them like any daemon-env var.
+    agg.insert(String::from("NECROPROC_PROCESS"), name.to_string());
+    agg.insert(String::from("NECROPROC_ATTEMPT"), attempt.to_string());
+    if let Some(reason) = death_reason {
+        agg.insert(String::from("NECROPROC_DEATH_REASON"), reason.to_string());
+    }
+
     let mut env = process_base.clone();
     env.extend(deltas.iter().map(|(k, v)| (k.clone(), v.clone())));
     env.extend(hook_file);
     env.extend(hook_env);
     env.insert(String::from("NECROPROC_PROCESS"), name.to_string());
     env.insert(String::from("NECROPROC_ATTEMPT"), attempt.to_string());
+    // The death fact joins the context vars for a postmortem walk —
+    // the same words the death banner names in its parentheses.
+    if let Some(reason) = death_reason {
+        env.insert(String::from("NECROPROC_DEATH_REASON"), reason.to_string());
+    }
 
     Ok(BuiltHook {
         cmd: expand_field("cmd", &hook.cmd, &agg)?,
@@ -252,12 +311,16 @@ pub(super) fn run_pre_spawn(
         base.insert(key.clone(), value.clone());
     }
 
+    let facts = HookFacts {
+        name,
+        attempt,
+        death_reason: None,
+    };
     let mut deltas: BTreeMap<String, String> = BTreeMap::new();
     for (index, hook) in hooks.iter().enumerate() {
         let number = index + 1;
         let built = match build_hook(
-            name,
-            attempt,
+            &facts,
             hook,
             &base,
             &deltas,
@@ -280,7 +343,7 @@ pub(super) fn run_pre_spawn(
         // speaks between them.
         meta.write_banner(&format!("pre-spawn #{number}: {}", argv_line(&built)));
 
-        let run = run_one_hook(meta, &built, hook.timeout);
+        let run = run_one_hook(meta, &built, hook.timeout, Watch::Rising);
         match run.ending {
             HookEnding::Abandoned => {
                 meta.write_banner(&format!("pre-spawn #{number} aborted"));
@@ -300,38 +363,15 @@ pub(super) fn run_pre_spawn(
                 .build());
             }
             HookEnding::Exited(status) if status.success() => {
-                // The flag changes nothing about EXECUTION — only what
-                // happens to the captured stdout after.
-                let tail = if hook.stdout_as_env_bequest {
-                    // stdout is the env bequest: consumed as protocol,
-                    // never echoed; stderr stays the debugging channel.
-                    let text = String::from_utf8_lossy(&run.stdout);
-                    let (pairs, junk) = parse_bequest(&text);
-                    for line in &junk {
-                        tracing::warn!(
-                            %name,
-                            hook = number,
-                            "pre-spawn hook stdout line is not KEY=VALUE — skipped: {line}"
-                        );
-                    }
-                    let fresh = bequest_deltas(pairs, &built.env);
-                    for (key, value) in &fresh {
-                        deltas.insert(key.clone(), value.clone());
-                    }
-                    let count = fresh.len();
-                    format!(", +{count} env deltas")
-                } else {
-                    // A plain script: BOTH channels echo between its
-                    // separators; nothing is parsed.
-                    meta.write_output(&run.stdout);
-                    meta.write_output(&run.stderr);
-                    String::new()
-                };
-                let code = status
-                    .code()
-                    .map(|code| code.to_string())
-                    .unwrap_or_else(|| String::from("signal"));
-                meta.write_banner(&format!("pre-spawn #{number} ok (exit {code}{tail})"));
+                settle_ok_hook(
+                    &facts,
+                    meta,
+                    &format!("pre-spawn #{number}"),
+                    hook,
+                    &run,
+                    &built,
+                    &mut deltas,
+                );
             }
             HookEnding::Exited(status) => {
                 let detail = match status.code() {
@@ -355,6 +395,221 @@ pub(super) fn run_pre_spawn(
     Ok(deltas)
 }
 
+/// A SURVIVING hook's bookkeeping — the one ok-arm both walks share
+/// (the flag changes nothing about EXECUTION, only what happens to the
+/// captured stdout after): a bequest flag consumes stdout as protocol
+/// (parsed, diffed against what was sent, the deltas accumulated into
+/// the walk) while stderr stays the debugging channel; a plain script
+/// echoes BOTH channels; the ok separator speaks the walk's voice,
+/// the hook's number, the exit, and the delta tail.
+fn settle_ok_hook(
+    facts: &HookFacts,
+    meta: &Arc<ProcessMetadata>,
+    label: &str,
+    hook: &HookScript,
+    run: &HookRun,
+    built: &BuiltHook,
+    deltas: &mut BTreeMap<String, String>,
+) {
+    // The ok arm only: the caller matched a successful exit.
+    let HookEnding::Exited(status) = run.ending else {
+        unreachable!("settle_ok_hook runs only on a successful exit");
+    };
+    let name = facts.name;
+    let tail = if hook.stdout_as_env_bequest {
+        let text = String::from_utf8_lossy(&run.stdout);
+        let (pairs, junk) = parse_bequest(&text);
+        for line in &junk {
+            tracing::warn!(
+                %name,
+                hook = label,
+                "{label} stdout line is not KEY=VALUE — skipped: {line}"
+            );
+        }
+        let fresh = bequest_deltas(pairs, &built.env);
+        for (key, value) in &fresh {
+            deltas.insert(key.clone(), value.clone());
+        }
+        let count = fresh.len();
+        format!(", +{count} env deltas")
+    } else {
+        meta.write_output(&run.stdout);
+        meta.write_output(&run.stderr);
+        String::new()
+    };
+    let code = status
+        .code()
+        .map(|code| code.to_string())
+        .unwrap_or_else(|| String::from("signal"));
+    meta.write_banner(&format!("{label} ok (exit {code}{tail})"));
+}
+
+/// The postmortem walk's env prep: daemon ⊕ the dead attempt's four
+/// layers — the SAME merge law as any raise (file path, file contents,
+/// map; process before preset), re-loaded fresh from the selection's
+/// raw layers — plus the process's resolved cwd for hook cwd defaults.
+/// A failure here (an unreadable env_file, a bad cwd) is the walk's
+/// own ending: there is nothing left to continue into.
+fn postmortem_prep(
+    instruction: &ProcessInstruction,
+    daemon_env: BTreeMap<String, String>,
+) -> Result<(BTreeMap<String, String>, Option<PathBuf>), SpawnError> {
+    let mut agg = daemon_env;
+    let anchor = |field: &'static str,
+                  raw: &str,
+                  env: &BTreeMap<String, String>|
+     -> Result<PathBuf, SpawnError> {
+        expand_and_anchor(field, raw, env, &instruction.config_dir)
+    };
+    load_env_layer(
+        instruction.env.process_env_file.as_deref(),
+        &mut agg,
+        &anchor,
+    )?;
+    expand_env_map(&instruction.env.process_env, &mut agg)?;
+    load_env_layer(
+        instruction.env.preset_env_file.as_deref(),
+        &mut agg,
+        &anchor,
+    )?;
+    expand_env_map(&instruction.env.preset_env, &mut agg)?;
+    let cwd = instruction
+        .cwd
+        .as_deref()
+        .map(|raw| expand_and_anchor("cwd", &raw.to_string_lossy(), &agg, &instruction.config_dir))
+        .transpose()?;
+    Ok((agg, cwd))
+}
+
+/// THE POSTMORTEM WALK (Phase 10.2): the dead attempt's `postmortem`
+/// hooks, in order, after the death banner. The SAME runner as the
+/// pre-spawn walk — execution shape, channels, separators, expansion —
+/// with the death's own differences:
+///
+/// - The walk fires AFTER the death banner with the state already
+///   landed — nothing a hook does can move it (the caller owns the
+///   adjacency; every site passes the banner's own attempt number).
+/// - A failure is warn-and-continue: the walk goes on to the next
+///   hook, the lifecycle state is untouched.
+/// - No abort watches the state (`Detached`) — a hook's `timeout` is
+///   its only bound, so a walk inside the shutdown settle always
+///   finishes and the snapshots carry its lines.
+/// - The context vars gain `NECROPROC_DEATH_REASON` (the banner's own
+///   words).
+///
+/// The hook base is the FULL agg law rebuilt for a dead attempt: the
+/// daemon env ⊕ the dead attempt's own four layers (the selection is
+/// still the dead attempt's at every walk site — `banish` clears it
+/// after). The bequest flag keeps its channel semantics (flagged
+/// stdout is protocol, never echoed) but bequeaths nothing beyond the
+/// walk: the deltas feed later hooks' field expansion and die with the
+/// walk — the child is dead, there is no env left to deliver.
+pub(super) fn run_postmortem(
+    name: &ProcessName,
+    meta: &Arc<ProcessMetadata>,
+    attempt: u32,
+    death: DeathReason,
+    daemon_env: &BTreeMap<String, String>,
+) {
+    // The dead attempt's instruction — the selection survives the
+    // death at every walk site (a corpse keeps its revive target; a
+    // kill clears it only in `banish`, after this walk).
+    let Some(instruction) = meta.selection.borrow().clone() else {
+        return;
+    };
+    let hooks = &instruction.postmortem;
+    if hooks.is_empty() {
+        return;
+    }
+
+    let (base, default_cwd) = match postmortem_prep(&instruction, daemon_env.clone()) {
+        Ok(prep) => prep,
+        Err(err) => {
+            meta.write_banner(&format!("postmortem failed ({err})"));
+            tracing::warn!(
+                %name,
+                "the postmortem walk could not prepare its env — skipped: {err}"
+            );
+            return;
+        }
+    };
+
+    let reason = death.as_words();
+    let facts = HookFacts {
+        name,
+        attempt,
+        death_reason: Some(&reason),
+    };
+    let mut deltas: BTreeMap<String, String> = BTreeMap::new();
+    for (index, hook) in hooks.iter().enumerate() {
+        let number = index + 1;
+        let built = match build_hook(
+            &facts,
+            hook,
+            &base,
+            &deltas,
+            &instruction.config_dir,
+            default_cwd.as_deref(),
+        ) {
+            Ok(built) => built,
+            Err(err) => {
+                meta.write_banner(&format!("postmortem #{number} failed ({err})"));
+                tracing::warn!(
+                    %name,
+                    hook = number,
+                    "postmortem hook could not build — skipped: {err}"
+                );
+                continue;
+            }
+        };
+
+        // The start separator — the daemon signs the edges, the hook
+        // speaks between them.
+        meta.write_banner(&format!("postmortem #{number}: {}", argv_line(&built)));
+        let run = run_one_hook(meta, &built, hook.timeout, Watch::Detached);
+        match run.ending {
+            // Unreachable under `Detached` — nothing watches the state
+            // mid-walk. A warned skip anyway: never a crash over a
+            // hook.
+            HookEnding::Abandoned => {
+                meta.write_banner(&format!("postmortem #{number} failed (aborted)"));
+                tracing::warn!(%name, hook = number, "postmortem hook was aborted mid-run");
+                continue;
+            }
+            HookEnding::TimedOut(window) => {
+                let detail = format!("timeout after {}", humanize(window));
+                meta.write_banner(&format!("postmortem #{number} failed ({detail})"));
+                tracing::warn!(%name, hook = number, "postmortem hook timed out: {detail}");
+                continue;
+            }
+            HookEnding::Exited(status) if status.success() => {
+                settle_ok_hook(
+                    &facts,
+                    meta,
+                    &format!("postmortem #{number}"),
+                    hook,
+                    &run,
+                    &built,
+                    &mut deltas,
+                );
+            }
+            HookEnding::Exited(status) => {
+                let detail = match status.code() {
+                    Some(code) => format!("exit {code}"),
+                    None => String::from("killed by signal"),
+                };
+                // A failed hook's channels echo either way — failures
+                // are self-debugging.
+                meta.write_output(&run.stdout);
+                meta.write_output(&run.stderr);
+                meta.write_banner(&format!("postmortem #{number} failed ({detail})"));
+                tracing::warn!(%name, hook = number, "postmortem hook failed: {detail}");
+                continue;
+            }
+        }
+    }
+}
+
 /// The start separator's command words: the EXPANDED argv — the screen
 /// speaks what is about to exec.
 fn argv_line(built: &BuiltHook) -> String {
@@ -376,6 +631,7 @@ fn run_one_hook(
     meta: &Arc<ProcessMetadata>,
     built: &BuiltHook,
     timeout: Option<Duration>,
+    watch: Watch,
 ) -> HookRun {
     let mut command = Command::new(&built.cmd);
     command.args(&built.args);
@@ -474,10 +730,11 @@ fn run_one_hook(
         {
             break HookEnding::Exited(status);
         }
-        // The `Dying` abort: the state left `Rising` — a kill landed
-        // while the walk ran. Group-kill (the grandchild dies too) and
-        // end the walk; the killer owns the ending.
-        if !matches!(*meta.state.borrow(), State::Rising) {
+        // The abort: only a raise's walk watches for it — the state
+        // left `Rising`, a kill landed mid-walk. Group-kill (the
+        // grandchild dies too) and end the walk; the killer owns the
+        // ending. A death's walk never watches (`Detached`).
+        if matches!(watch, Watch::Rising) && !matches!(*meta.state.borrow(), State::Rising) {
             kill_group(&mut child, pgid);
             break HookEnding::Abandoned;
         }
@@ -582,15 +839,16 @@ mod tests {
             stop_timeout: Duration::from_secs(5),
             snapshot_file: None,
             pre_spawn: Vec::new(),
+            postmortem: Vec::new(),
             check: None,
         }
     }
 
-    fn make_hook(cmd: &str, args: &[&str]) -> PreSpawnHook {
-        PreSpawnHook {
+    fn make_hook(cmd: &str, args: &[&str]) -> HookScript {
+        HookScript {
             cmd: cmd.to_string(),
             args: args.iter().map(|arg| arg.to_string()).collect(),
-            ..PreSpawnHook::default()
+            ..HookScript::default()
         }
     }
 
@@ -616,6 +874,189 @@ mod tests {
             .iter()
             .map(|(k, v)| (k.to_string(), v.to_string()))
             .collect()
+    }
+
+    // ---- Phase 10.2: the postmortem walk's DRIVER law ----
+    // Same runner, different failure posture: warn-and-continue, the
+    // state untouched, the death reason in the hook's env, no state
+    // watch (a hook's timeout is its only bound).
+
+    /// A metadata whose selection carries the postmortem hooks under
+    /// test — the walk reads the dead attempt's instruction from the
+    /// selection (the corpse keeps its revive target).
+    fn selected_meta(hooks: Vec<HookScript>) -> Arc<ProcessMetadata> {
+        let meta = bare_meta();
+        let mut instruction = instruction();
+        instruction.postmortem = hooks;
+        meta.selection.send_replace(Some(instruction));
+        meta
+    }
+
+    fn echo_hook(script: &str) -> HookScript {
+        HookScript {
+            cmd: "/bin/sh".to_string(),
+            args: vec![String::from("-c"), script.to_string()],
+            ..HookScript::default()
+        }
+    }
+
+    #[test]
+    fn a_failing_postmortem_hook_warns_and_the_walk_continues() {
+        let meta = selected_meta(vec![
+            echo_hook("echo doomed; echo broken >&2; exit 7"),
+            echo_hook("echo survivor"),
+        ]);
+        let state_before = *meta.state.borrow();
+        run_postmortem(
+            &ProcessName::new("hooked"),
+            &meta,
+            1,
+            DeathReason::Crashed(crate::entity::CrashReason::Exited(Some(7))),
+            &BTreeMap::new(),
+        );
+        let screen = meta.screen.lock().screen().contents();
+        assert!(
+            screen.contains("postmortem #1 failed (exit 7)"),
+            "the failure speaks its separator: {screen}"
+        );
+        assert!(
+            screen.contains("doomed") && screen.contains("broken"),
+            "a failed hook's channels echo either way: {screen}"
+        );
+        assert!(
+            screen.contains("postmortem #2: /bin/sh -c echo survivor")
+                && screen.contains("postmortem #2 ok"),
+            "the walk continued past the failure to hook #2: {screen}"
+        );
+        assert_eq!(
+            *meta.state.borrow(),
+            state_before,
+            "the lifecycle state is untouched by any hook ending"
+        );
+    }
+
+    #[test]
+    fn the_death_reason_reaches_the_hook_env() {
+        // The banner's own words ride NECROPROC_DEATH_REASON — the
+        // hook that fires on a crash knows it is a crash.
+        let meta = selected_meta(vec![echo_hook(
+            "echo reason=\"$NECROPROC_DEATH_REASON\"; echo who=$NECROPROC_PROCESS/$NECROPROC_ATTEMPT",
+        )]);
+        meta.state.send_replace(State::Rising);
+        run_postmortem(
+            &ProcessName::new("hooked"),
+            &meta,
+            3,
+            DeathReason::Crashed(crate::entity::CrashReason::Exited(Some(7))),
+            &BTreeMap::new(),
+        );
+        let screen = meta.screen.lock().screen().contents();
+        assert!(
+            screen.contains("reason=exited (code 7)"),
+            "the crash verdict rides the env var: {screen}"
+        );
+        assert!(
+            screen.contains("who=hooked/3"),
+            "the context vars join the death var: {screen}"
+        );
+    }
+
+    #[test]
+    fn the_unpin_reason_reads_as_the_banner_names_it() {
+        let meta = selected_meta(vec![echo_hook("echo reason=\"$NECROPROC_DEATH_REASON\"")]);
+        run_postmortem(
+            &ProcessName::new("hooked"),
+            &meta,
+            2,
+            DeathReason::Unpin,
+            &BTreeMap::new(),
+        );
+        let screen = meta.screen.lock().screen().contents();
+        assert!(
+            screen.contains("reason=unpin"),
+            "a kill-owned ending reads `unpin`: {screen}"
+        );
+    }
+
+    #[test]
+    fn a_postmortem_hook_is_stdin_dead() {
+        // `cat` on a dead stdin reads EOF and exits at once — the
+        // no-input guarantee extends to the postmortem walk (a leaked
+        // pty would hang the walk, and with it the settle).
+        let meta = selected_meta(vec![HookScript {
+            cmd: "/bin/cat".to_string(),
+            ..HookScript::default()
+        }]);
+        run_postmortem(
+            &ProcessName::new("hooked"),
+            &meta,
+            1,
+            DeathReason::Unpin,
+            &BTreeMap::new(),
+        );
+        let screen = meta.screen.lock().screen().contents();
+        assert!(
+            screen.contains("postmortem #1 ok (exit 0)"),
+            "cat read EOF from the dead stdin: {screen}"
+        );
+    }
+
+    #[test]
+    fn no_postmortem_hooks_is_zero_work_and_no_separators() {
+        let meta = selected_meta(Vec::new());
+        run_postmortem(
+            &ProcessName::new("hooked"),
+            &meta,
+            1,
+            DeathReason::Unpin,
+            &BTreeMap::new(),
+        );
+        assert!(
+            !meta
+                .screen
+                .lock()
+                .screen()
+                .contents()
+                .contains("postmortem"),
+            "no separators without hooks"
+        );
+    }
+
+    #[test]
+    fn a_postmortem_hook_past_its_timeout_warns_and_the_walk_goes_on() {
+        // Detached: no state watch aborts the walk — the timeout is
+        // the only bound. The failure warns, the walk continues.
+        let mut sleeper = HookScript {
+            cmd: "/bin/sleep".to_string(),
+            args: vec![String::from("30")],
+            ..HookScript::default()
+        };
+        sleeper.timeout = Some(Duration::from_millis(300));
+        let meta = selected_meta(vec![sleeper, echo_hook("echo survivor")]);
+        let started = Instant::now();
+        run_postmortem(
+            &ProcessName::new("hooked"),
+            &meta,
+            1,
+            DeathReason::Unpin,
+            &BTreeMap::new(),
+        );
+        let elapsed = started.elapsed();
+        assert!(
+            elapsed < Duration::from_secs(10),
+            "the group-kill reaps promptly: {elapsed:?}"
+        );
+        let screen = meta.screen.lock().screen().contents();
+        assert!(
+            screen.contains("postmortem #1 failed (timeout after 300ms)")
+                && screen.contains("postmortem #2 ok"),
+            "the timeout warned, the walk continued: {screen}"
+        );
+        assert_eq!(
+            *meta.state.borrow(),
+            State::Idle,
+            "the state stays whatever the death landed it"
+        );
     }
 
     #[test]
@@ -693,8 +1134,11 @@ mod tests {
         deltas.insert("BEQUEATHED".to_string(), "yes".to_string());
 
         let built = build_hook(
-            &ProcessName::new("hooked"),
-            3,
+            &HookFacts {
+                name: &ProcessName::new("hooked"),
+                attempt: 3,
+                death_reason: None,
+            },
             &hook,
             &base,
             &deltas,
@@ -738,8 +1182,11 @@ mod tests {
         let mut hook = make_hook("/bin/echo", &[]);
         hook.cwd = Some(PathBuf::from("$NECRO10_DAEMON/relative"));
         let built = build_hook(
-            &ProcessName::new("hooked"),
-            1,
+            &HookFacts {
+                name: &ProcessName::new("hooked"),
+                attempt: 1,
+                death_reason: None,
+            },
             &hook,
             &base,
             &deltas,
@@ -771,8 +1218,11 @@ mod tests {
             .insert("NECRO10_FROM_PRESET_FILE".to_string(), "filed".to_string());
         let base = daemon(&[]);
         let built = build_hook(
-            &ProcessName::new("hooked"),
-            1,
+            &HookFacts {
+                name: &ProcessName::new("hooked"),
+                attempt: 1,
+                death_reason: None,
+            },
             &hook,
             &(base
                 .iter()

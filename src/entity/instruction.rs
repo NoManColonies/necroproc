@@ -616,17 +616,19 @@ pub struct EnvLayers {
     pub preset_env: EnvMap,
 }
 
-/// One `pre_spawn` hook script: a MINI-INSTRUCTION the daemon execs
-/// before (and, with 10.2, after) the process's own command — the
-/// process's little liturgy, run on its screen between the daemon's
-/// stamped separators. Ad-hoc by ruling: hooks live OUTSIDE the forest
-/// — no pinning, no deps, never summary rows. The launcher fields are
-/// config vocabulary exactly like the main command's (inline `$VAR`
-/// references expand at run time, `$$` escapes; relative paths anchor
-/// against the config dir), carried AS WRITTEN on the instruction.
+/// One hook script: a MINI-INSTRUCTION the daemon execs beside the
+/// process's own command — the unit of BOTH liturgies, the preset's
+/// `pre_spawn` walk (before the command) and its `postmortem` walk
+/// (after a witnessed death), run on the process's screen between the
+/// daemon's stamped separators. Ad-hoc by ruling: hooks live OUTSIDE
+/// the forest — no pinning, no deps, never summary rows. The launcher
+/// fields are config vocabulary exactly like the main command's
+/// (inline `$VAR` references expand at run time, `$$` escapes;
+/// relative paths anchor against the config dir), carried AS WRITTEN
+/// on the instruction.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
-pub struct PreSpawnHook {
+pub struct HookScript {
     /// Program to execute — no shell involved (a hook needing shell
     /// context invokes it itself: `{cmd: "zsh", args: ["-c", "…"]}` —
     /// the daemon never wraps and never sources). Inline `$VAR` /
@@ -659,8 +661,10 @@ pub struct PreSpawnHook {
     /// (`"2m"`, `"500ms"`). The deadline lands, the hook's whole
     /// process GROUP is killed (a daemonized pipe-holder dies with it)
     /// and the walk treats it as the hook's FAILURE: pre-spawn crashes
-    /// the raise as `pre_spawn_failed`. Absent: the hook is unbounded —
-    /// the kill of a dying process is the manual escape hatch.
+    /// the raise as `pre_spawn_failed`; postmortem warns and continues.
+    /// Absent: the hook is unbounded — for pre-spawn, the kill of a
+    /// dying process is the manual escape hatch (a postmortem walk is
+    /// never aborted mid-hook; its `timeout` is the only bound).
     #[serde(
         default,
         deserialize_with = "crate::entity::duration::deserialize_opt",
@@ -735,7 +739,17 @@ pub struct ProcessInstruction {
     /// forest, no pinning, no deps, never summary rows. A preset swap
     /// swaps the liturgy.
     #[serde(default)]
-    pub pre_spawn: Vec<PreSpawnHook>,
+    pub pre_spawn: Vec<HookScript>,
+    /// THIS preset's `postmortem` hook scripts, run in order after
+    /// EVERY WITNESSED death (the exact set that gets death banners —
+    /// a crash the death poll reaps, a kill ladder's ending, a
+    /// healthcheck verdict; never a retire). AFTER the death banner,
+    /// with the state already landed — nothing a hook does can move
+    /// it. Failure is warn-and-continue: the lifecycle state is
+    /// untouched. `NECROPROC_DEATH_REASON` names the ending. Ad-hoc:
+    /// outside the forest. A preset swap swaps the liturgy.
+    #[serde(default)]
+    pub postmortem: Vec<HookScript>,
 }
 
 #[cfg(test)]

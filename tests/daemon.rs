@@ -5817,3 +5817,121 @@ fn a_preset_swap_swaps_the_pre_spawn_liturgy() {
     drop(daemon);
     std::fs::remove_dir_all(&dir).expect("clean the temp dir");
 }
+
+/// A WITNESSED death walks the dead attempt's postmortem liturgy: the
+/// crash banner, then hook 1 — whose failure only WARNS (the walk
+/// continues) — then hook 2, which reads the death reason from its
+/// env. The lifecycle state stays `crashed`, untouched by any hook
+/// ending.
+#[test]
+fn a_crash_walks_the_postmortem_liturgy_and_the_reason_reaches_the_hook() {
+    let dir = std::env::temp_dir().join(format!("necro10-e2e-requiem-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let socket = dir.join("daemon.sock");
+    let poltergeist = env!("CARGO_BIN_EXE_poltergeist");
+    let config = dir.join("necroproc.yaml");
+    std::fs::write(
+        &config,
+        format!(
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: mortal\n    cmd: {poltergeist}\n    args: [--stdout-text, alive-verse, --stdout-every, \"200\", --exit-after, \"1\", --exit-code, \"3\"]\n    postmortem:\n      - cmd: /bin/sh\n        args: [-c, \"echo doomed-hook; exit 7\"]\n      - cmd: /bin/sh\n        args: [-c, \"echo requiem=\\\"$NECROPROC_DEATH_REASON\\\"\"]\n",
+            socket.display()
+        ),
+    )
+    .expect("write the temp config");
+
+    let mut command = spawn_daemon(&config, &[]);
+    let mut daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket));
+    let _ = post_json(&socket, "/pin", r#"{"names":["mortal"]}"#);
+    wait_for_process(&socket, "mortal", |p| p["state"] == "alive");
+    wait_for_dump(&socket, "mortal", "alive-verse");
+
+    // The crash, then the walk — the reason rides the second hook's
+    // env, past the first hook's failure. The wait anchors on the
+    // UNQUOTED echo: the separator itself carries the expanded argv
+    // (with quotes), so only the echo row proves the hook ran.
+    let dump = wait_for_dump(&socket, "mortal", "requiem=exited (code 3)");
+    assert!(
+        dump.contains("crashed #1 (exited (code 3))"),
+        "the death banner speaks the crash: {dump}"
+    );
+    assert!(
+        dump.contains("postmortem #1: /bin/sh -c echo doomed-hook; exit 7")
+            && dump.contains("postmortem #1 failed (exit 7)"),
+        "the failing hook's separators speak: {dump}"
+    );
+    assert!(
+        dump.contains("requiem=exited (code 3)"),
+        "NECROPROC_DEATH_REASON reached the hook — the banner's own words: {dump}"
+    );
+    assert!(
+        dump.contains("postmortem #2 ok"),
+        "the walk continued past the failure: {dump}"
+    );
+    wait_for_process(&socket, "mortal", |p| p["state"].is_object());
+    let snapshot = processes(&socket);
+    let mortal = summary(&snapshot, "mortal");
+    assert!(
+        mortal["state"].is_object() && mortal["state"].to_string().contains("exited"),
+        "the lifecycle state is untouched by the walk: {mortal}"
+    );
+
+    let _ = post_json(&socket, "/shutdown", "");
+    let _ = daemon.exited();
+    drop(daemon);
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}
+
+/// THE SHUTDOWN SETTLE runs through the walks: kill ladders, the
+/// postmortem walk (a kill-owned ending walks too), at-rest, THEN the
+/// snapshot dump — so the snapshot file carries the walk's lines
+/// between the spawn banner and the dump separator.
+#[test]
+fn a_shutdown_settles_through_the_walks_and_the_snapshot_carries_their_lines() {
+    let dir = std::env::temp_dir().join(format!("necro10-e2e-settle-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let socket = dir.join("daemon.sock");
+    let poltergeist = env!("CARGO_BIN_EXE_poltergeist");
+    let config = dir.join("necroproc.yaml");
+    std::fs::write(
+        &config,
+        format!(
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: settled\n    cmd: {poltergeist}\n    args: [--stdout-text, living-verse, --stdout-every, \"200\"]\n    snapshot_file: settled.snapshot\n    postmortem:\n      - cmd: /bin/sh\n        args: [-c, \"echo SHUTDOWN-WALK\"]\n",
+            socket.display()
+        ),
+    )
+    .expect("write the temp config");
+
+    let mut command = spawn_daemon(&config, &[]);
+    let mut daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket));
+    let _ = post_json(&socket, "/pin", r#"{"names":["settled"]}"#);
+    wait_for_process(&socket, "settled", |p| p["state"] == "alive");
+    wait_for_dump(&socket, "settled", "living-verse");
+
+    // The settle's tail is the dump: the reply leaves only after the
+    // walks AND the snapshots.
+    let (status, _) = post_json(&socket, "/shutdown", "");
+    assert!(status.starts_with("HTTP/1.1 200"), "{status}");
+
+    let content =
+        std::fs::read_to_string(dir.join("settled.snapshot")).expect("the snapshot exists");
+    assert!(
+        content.contains("SHUTDOWN-WALK") && content.contains("postmortem #1 ok"),
+        "the walk's lines are IN the snapshot: {content:?}"
+    );
+    let spawn_banner = content.find("spawn #1").expect("the raise banner");
+    let death_banner = content.find("stopped #1 (unpin)").expect("the kill banner");
+    let walk = content.find("postmortem #1:").expect("the walk separator");
+    let dump = content
+        .find("dumped to snapshot")
+        .expect("the dump separator");
+    assert!(
+        spawn_banner < death_banner && death_banner < walk && walk < dump,
+        "raise, kill, the walk between banner and at-rest, then the dump: {content:?}"
+    );
+
+    let _ = daemon.exited();
+    drop(daemon);
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}

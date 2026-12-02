@@ -269,7 +269,17 @@ pub struct Process {
     /// hooks; beside explicit `presets` the field is the same
     /// shorthand conflict every preset-owned field speaks.
     #[serde(default)]
-    pub pre_spawn: Vec<crate::entity::PreSpawnHook>,
+    pub pre_spawn: Vec<crate::entity::HookScript>,
+    /// Hook scripts run in order after EVERY witnessed death of this
+    /// process (a crash, a kill, a healthcheck verdict — never a
+    /// retire). Failure is warn-and-continue: the lifecycle state is
+    /// untouched. `NECROPROC_DEATH_REASON` names the ending. THE
+    /// IMPLICIT-DEFAULT SHORTHAND: without explicit `presets` these
+    /// are the implicit default preset's hooks; beside explicit
+    /// `presets` the field is the same shorthand conflict every
+    /// preset-owned field speaks.
+    #[serde(default)]
+    pub postmortem: Vec<crate::entity::HookScript>,
     /// Named spawn variants. Without any, the process's own launcher fields form the
     /// implicit `default` preset.
     #[serde(default)]
@@ -341,7 +351,15 @@ pub struct Preset {
     /// overlay the expanded, agg'ed env maps). Any hook failure crashes the
     /// whole raise (`pre_spawn_failed`). A preset swap swaps the liturgy.
     #[serde(default)]
-    pub pre_spawn: Vec<crate::entity::PreSpawnHook>,
+    pub pre_spawn: Vec<crate::entity::HookScript>,
+    /// THIS preset's postmortem hook scripts, run in order after every
+    /// WITNESSED death while this preset held the slot (a crash, a
+    /// kill, a healthcheck verdict — never a retire). Failure is
+    /// warn-and-continue: the lifecycle state is untouched.
+    /// `NECROPROC_DEATH_REASON` names the ending. A preset swap swaps
+    /// the liturgy.
+    #[serde(default)]
+    pub postmortem: Vec<crate::entity::HookScript>,
 }
 
 #[cfg(test)]

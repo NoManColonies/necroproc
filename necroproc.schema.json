@@ -301,8 +301,8 @@
         }
       ]
     },
-    "PreSpawnHook": {
-      "description": "One `pre_spawn` hook script: a MINI-INSTRUCTION the daemon execs\nbefore (and, with 10.2, after) the process's own command — the\nprocess's little liturgy, run on its screen between the daemon's\nstamped separators. Ad-hoc by ruling: hooks live OUTSIDE the forest\n— no pinning, no deps, never summary rows. The launcher fields are\nconfig vocabulary exactly like the main command's (inline `$VAR`\nreferences expand at run time, `$$` escapes; relative paths anchor\nagainst the config dir), carried AS WRITTEN on the instruction.",
+    "HookScript": {
+      "description": "One hook script: a MINI-INSTRUCTION the daemon execs beside the\nprocess's own command — the unit of BOTH liturgies, the preset's\n`pre_spawn` walk (before the command) and its `postmortem` walk\n(after a witnessed death), run on the process's screen between the\ndaemon's stamped separators. Ad-hoc by ruling: hooks live OUTSIDE\nthe forest — no pinning, no deps, never summary rows. The launcher\nfields are config vocabulary exactly like the main command's\n(inline `$VAR` references expand at run time, `$$` escapes;\nrelative paths anchor against the config dir), carried AS WRITTEN\non the instruction.",
       "type": "object",
       "properties": {
         "args": {
@@ -345,7 +345,7 @@
           "default": false
         },
         "timeout": {
-          "description": "Bound on the hook's run — bare seconds (`5`) or humanized\n(`\"2m\"`, `\"500ms\"`). The deadline lands, the hook's whole\nprocess GROUP is killed (a daemonized pipe-holder dies with it)\nand the walk treats it as the hook's FAILURE: pre-spawn crashes\nthe raise as `pre_spawn_failed`. Absent: the hook is unbounded —\nthe kill of a dying process is the manual escape hatch.",
+          "description": "Bound on the hook's run — bare seconds (`5`) or humanized\n(`\"2m\"`, `\"500ms\"`). The deadline lands, the hook's whole\nprocess GROUP is killed (a daemonized pipe-holder dies with it)\nand the walk treats it as the hook's FAILURE: pre-spawn crashes\nthe raise as `pre_spawn_failed`; postmortem warns and continues.\nAbsent: the hook is unbounded — for pre-spawn, the kill of a\ndying process is the manual escape hatch (a postmortem walk is\nnever aborted mid-hook; its `timeout` is the only bound).",
           "anyOf": [
             {
               "type": "null"
@@ -428,12 +428,20 @@
           "description": "Preset name — selectable via `necroproc pin --preset` and the `default_*_preset` keys.",
           "type": "string"
         },
+        "postmortem": {
+          "description": "THIS preset's postmortem hook scripts, run in order after every\nWITNESSED death while this preset held the slot (a crash, a\nkill, a healthcheck verdict — never a retire). Failure is\nwarn-and-continue: the lifecycle state is untouched.\n`NECROPROC_DEATH_REASON` names the ending. A preset swap swaps\nthe liturgy.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/HookScript"
+          }
+        },
         "pre_spawn": {
           "description": "THIS preset's hook scripts, run in order before EVERY raise of this\npreset (summon, restart, revive, preset-swap respawn — the walk re-runs\neach time). Ad-hoc: hooks live outside the forest — no pinning, no deps,\nnever summary rows. Each hook execs exactly its `{cmd, args}` (expand +\nanchor rules as everywhere), on the process's screen between the daemon's\nstamped separators; a hook with `stdout_as_env_bequest` has its stdout\nparsed as env lines and only the deltas bequeathed to the walk (they\noverlay the expanded, agg'ed env maps). Any hook failure crashes the\nwhole raise (`pre_spawn_failed`). A preset swap swaps the liturgy.",
           "type": "array",
           "default": [],
           "items": {
-            "$ref": "#/$defs/PreSpawnHook"
+            "$ref": "#/$defs/HookScript"
           }
         },
         "stop_timeout": {
@@ -538,12 +546,20 @@
           "description": "Unique process identity — clients pin, tail, and dump by it.",
           "type": "string"
         },
+        "postmortem": {
+          "description": "Hook scripts run in order after EVERY witnessed death of this\nprocess (a crash, a kill, a healthcheck verdict — never a\nretire). Failure is warn-and-continue: the lifecycle state is\nuntouched. `NECROPROC_DEATH_REASON` names the ending. THE\nIMPLICIT-DEFAULT SHORTHAND: without explicit `presets` these\nare the implicit default preset's hooks; beside explicit\n`presets` the field is the same shorthand conflict every\npreset-owned field speaks.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/HookScript"
+          }
+        },
         "pre_spawn": {
           "description": "Hook scripts run in order before EVERY raise of this process (summon, restart,\nrevive, preset-swap respawn — the walk re-runs each time). Ad-hoc: hooks live\noutside the forest — no pinning, no deps, never summary rows. Each hook execs\nexactly its `{cmd, args}` (expand + anchor rules as everywhere), on the process's\nscreen between the daemon's stamped separators; a hook with\n`stdout_as_env_bequest` has its stdout parsed as env lines and only the deltas\nbequeathed to the walk. Any hook failure crashes the whole raise\n(`pre_spawn_failed`). THE IMPLICIT-DEFAULT SHORTHAND: without\nexplicit `presets` these are the implicit default preset's\nhooks; beside explicit `presets` the field is the same\nshorthand conflict every preset-owned field speaks.",
           "type": "array",
           "default": [],
           "items": {
-            "$ref": "#/$defs/PreSpawnHook"
+            "$ref": "#/$defs/HookScript"
           }
         },
         "presets": {

@@ -15,7 +15,7 @@ pub use instruction::DEFAULT_CHECK_TIMEOUT;
 pub use instruction::DEFAULT_STOP_TIMEOUT;
 pub use instruction::EnvLayers;
 pub use instruction::Health;
-pub use instruction::PreSpawnHook;
+pub use instruction::HookScript;
 pub use instruction::PresetName;
 pub use instruction::ProcessInstruction;
 pub use instruction::ProcessName;

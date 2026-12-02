@@ -2852,6 +2852,7 @@ processes:
                 stop_timeout: crate::entity::DEFAULT_STOP_TIMEOUT,
                 snapshot_file: snapshot,
                 pre_spawn: Vec::new(),
+                postmortem: Vec::new(),
                 check: None,
             },
         );

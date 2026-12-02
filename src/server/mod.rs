@@ -1059,6 +1059,7 @@ mod tests {
             stop_timeout: crate::entity::DEFAULT_STOP_TIMEOUT,
             snapshot_file: None,
             pre_spawn: Vec::new(),
+            postmortem: Vec::new(),
             check: None,
         }
     }

@@ -32,6 +32,16 @@
 //! `Dying` the kill owns the ending), the `Kill` arm speaks the
 //! kill-owned endings, and `Retire`/`Cleanup` stay silent (the fresh
 //! raise banner / the death poll's own banner already spoke).
+//!
+//! And each witnessed death is WALKED: the dead attempt's `postmortem`
+//! hooks run right after the banner they belong to (Phase 10.2 — the
+//! same sites, the same once-per-death partition; `Retire`/`Cleanup`
+//! stay silent AND walk nothing). The kill arm's walk runs BEFORE
+//! `banish` — the selection is still the dead attempt's, and the
+//! settle (which waits for `Banished` everywhere) therefore waits for
+//! the walk: hooks are inside the settle, so shutdown snapshots carry
+//! their lines. A walk's failure warns and continues — it never moves
+//! the state.
 
 use std::sync::Arc;
 use std::sync::mpsc::Receiver;
@@ -51,6 +61,7 @@ use crate::entity::ProcessName;
 use crate::entity::State;
 use crate::entity::WatchEvent;
 use crate::supervisor::grimoire::Grimoire;
+use crate::supervisor::hooks::run_postmortem;
 use crate::supervisor::spawn::write_death_banner;
 use crate::util::signal::signal_group;
 use crate::wire::LifecycleEvent;
@@ -150,6 +161,21 @@ pub fn run(
                     meta.attempts.load(std::sync::atomic::Ordering::Relaxed),
                     DeathReason::Unpin,
                 );
+                // The walk after the banner, BEFORE the banish: the
+                // selection is still the dead attempt's, and `Banished`
+                // — what `at_rest` waits for — only lands once the walk
+                // is done. Hooks inside the settle.
+                {
+                    let daemon_env: std::collections::BTreeMap<String, String> =
+                        std::env::vars().collect();
+                    run_postmortem(
+                        &name,
+                        &meta,
+                        meta.attempts.load(std::sync::atomic::Ordering::Relaxed),
+                        DeathReason::Unpin,
+                        &daemon_env,
+                    );
+                }
                 banish(&name, &meta, &deps, &grimoire);
                 return;
             }
@@ -194,6 +220,19 @@ pub fn run(
                     %name,
                     "the readiness check never passed — the attempt is a corpse"
                 );
+                // The walk: after the banner, after the state has
+                // landed — nothing a hook does can move the verdict.
+                {
+                    let daemon_env: std::collections::BTreeMap<String, String> =
+                        std::env::vars().collect();
+                    run_postmortem(
+                        &name,
+                        &meta,
+                        meta.attempts.load(std::sync::atomic::Ordering::Relaxed),
+                        DeathReason::Crashed(CrashReason::HealthcheckFailed),
+                        &daemon_env,
+                    );
+                }
                 // NO banish, NO selection clear: a corpse like any
                 // self-exit — revivable, its deps held, its
                 // dependents heralded through the state watch. The
@@ -257,6 +296,16 @@ fn detect_death(
             meta,
             meta.attempts.load(std::sync::atomic::Ordering::Relaxed),
             DeathReason::Crashed(reason),
+        );
+        // The walk after the banner — adjacency pinned, the state
+        // already landed `Crashed`.
+        let daemon_env: std::collections::BTreeMap<String, String> = std::env::vars().collect();
+        run_postmortem(
+            name,
+            meta,
+            meta.attempts.load(std::sync::atomic::Ordering::Relaxed),
+            DeathReason::Crashed(reason),
+            &daemon_env,
         );
     }
 }
@@ -380,7 +429,9 @@ mod tests {
     use tokio::sync::broadcast;
 
     use super::run;
+    use crate::entity::CrashReason;
     use crate::entity::EnvLayers;
+    use crate::entity::HookScript;
     use crate::entity::PresetName;
     use crate::entity::ProcessHandle;
     use crate::entity::ProcessInstruction;
@@ -440,6 +491,7 @@ mod tests {
                 stop_timeout: Duration::from_millis(300),
                 snapshot_file: None,
                 pre_spawn: Vec::new(),
+                postmortem: Vec::new(),
                 check: None,
             },
         );
@@ -572,6 +624,7 @@ mod tests {
             stop_timeout: Duration::from_millis(300),
             snapshot_file: None,
             pre_spawn: Vec::new(),
+            postmortem: Vec::new(),
             check: None,
         }));
         meta.health.send_replace(crate::entity::Health::Pending);
@@ -759,6 +812,7 @@ mod tests {
             stop_timeout: Duration::from_secs(5),
             snapshot_file: None,
             pre_spawn: Vec::new(),
+            postmortem: Vec::new(),
             check: None,
         }));
         let tx = watcher(&meta);
@@ -819,6 +873,7 @@ mod tests {
             stop_timeout: Duration::from_millis(300),
             snapshot_file: None,
             pre_spawn: Vec::new(),
+            postmortem: Vec::new(),
             check: None,
         }));
         let tx = watcher(&meta);
@@ -904,6 +959,171 @@ mod tests {
             State::Crashed(crate::entity::CrashReason::Exited(Some(5))),
             "death detection continues across the retire"
         );
+    }
+
+    // ---- Phase 10.2: the postmortem walk's PLACEMENT law ----
+    // The walk fires at exactly the sites that speak death banners —
+    // the poll's crashes, the kill arm, the healthcheck verdict — and
+    // never at `Retire`/`Cleanup` (the fresh raise banner owns that
+    // boundary; the poll already walked the corpse's death).
+
+    /// A selection carrying one unflagged postmortem hook, so the
+    /// units can watch the screen for the walk's separators.
+    fn select_with_postmortem(meta: &Arc<ProcessMetadata>, script: &str) {
+        let mut instruction = ProcessInstruction {
+            process: ProcessName::new(NAME),
+            preset: PresetName::new("default"),
+            cmd: "/usr/bin/true".to_string(),
+            args: Vec::new(),
+            cwd: None,
+            config_dir: PathBuf::new(),
+            env: env_layers(),
+            depends_on: Vec::new(),
+            stop_timeout: Duration::from_millis(300),
+            snapshot_file: None,
+            pre_spawn: Vec::new(),
+            postmortem: Vec::new(),
+            check: None,
+        };
+        instruction.postmortem = vec![HookScript {
+            cmd: "/bin/sh".to_string(),
+            args: vec![String::from("-c"), script.to_string()],
+            ..HookScript::default()
+        }];
+        meta.selection.send_replace(Some(instruction));
+    }
+
+    #[test]
+    fn a_crash_walks_the_postmortem_liturgy_after_its_banner() {
+        let meta = metadata();
+        fake_attempt(&meta);
+        select_with_postmortem(&meta, "echo POSTMORTEM-SPOKEN");
+        let tx = watcher(&meta);
+        tx.send(adoptable(&meta, "exit 7")).expect("watcher alive");
+
+        wait_for(|| matches!(*meta.state.borrow(), State::Crashed(_)));
+        wait_for(|| screen_text(&meta).contains("POSTMORTEM-SPOKEN"));
+        wait_for(|| screen_text(&meta).contains("postmortem #1 ok"));
+        let text = screen_text(&meta);
+        let banner = text.find("crashed #1").expect("the death banner");
+        let walk = text.find("postmortem #1:").expect("the walk separator");
+        let ok = text.find("postmortem #1 ok").expect("the ok separator");
+        assert!(
+            banner < walk && walk < ok,
+            "banner, then the walk, then its ok: {text:?}"
+        );
+    }
+
+    #[test]
+    fn a_kill_walks_the_postmortem_liturgy_inside_the_settle() {
+        // The kill owns the ending: its banner, then the walk, THEN
+        // `Banished` — so whatever waits for at-rest (the shutdown
+        // settle) waits for the walk, and the snapshots carry its
+        // lines.
+        let meta = metadata();
+        fake_attempt(&meta);
+        select_with_postmortem(&meta, "echo POSTMORTEM-SPOKEN");
+        let tx = watcher(&meta);
+        tx.send(adoptable(&meta, "sleep 30"))
+            .expect("watcher alive");
+        std::thread::sleep(Duration::from_millis(200));
+
+        meta.state.send_replace(State::Alive);
+        drop_as_handle_would(&tx, &meta);
+        wait_for(|| matches!(*meta.state.borrow(), State::Banished));
+        // Banished implies the walk is done (banish runs after it).
+        let text = screen_text(&meta);
+        let banner = text.find("stopped #1 (unpin)").expect("the kill banner");
+        let walk = text.find("postmortem #1:").expect("the walk separator");
+        assert!(banner < walk, "banner, then the walk: {text:?}");
+        assert!(text.contains("postmortem #1 ok"), "{text:?}");
+    }
+
+    #[test]
+    fn a_retire_speaks_no_postmortem_walk() {
+        // A retire (restart / preset swap) is a transition, not a
+        // death: no banner, no walk — the fresh attempt's raise banner
+        // is the boundary.
+        let meta = metadata();
+        fake_attempt(&meta);
+        select_with_postmortem(&meta, "echo POSTMORTEM-SPOKEN");
+        let tx = watcher(&meta);
+        tx.send(adoptable(&meta, "sleep 30"))
+            .expect("watcher alive");
+        std::thread::sleep(Duration::from_millis(200));
+        meta.state.send_replace(State::Alive);
+
+        let (reply_tx, reply_rx) = tokio::sync::oneshot::channel();
+        tx.send(WatchEvent::Retire { reply: reply_tx })
+            .expect("watcher alive");
+        std::thread::spawn(move || {
+            let _ = tokio::runtime::Builder::new_current_thread()
+                .build()
+                .expect("runtime for the reply await")
+                .block_on(reply_rx);
+        })
+        .join()
+        .expect("the retire reply arrived");
+        std::thread::sleep(Duration::from_millis(300));
+
+        assert!(
+            !screen_text(&meta).contains("postmortem"),
+            "a retire walks nothing: {text:?}",
+            text = screen_text(&meta)
+        );
+    }
+
+    #[test]
+    fn a_cleanup_adds_no_second_walk() {
+        // The corpse's death was walked by the poll that spoke it; the
+        // subsequent Cleanup (the handle's drop verdict) must not walk
+        // it again — exactly one walk per witnessed death.
+        let meta = metadata();
+        fake_attempt(&meta);
+        select_with_postmortem(&meta, "echo POSTMORTEM-SPOKEN");
+        let tx = watcher(&meta);
+        tx.send(adoptable(&meta, "exit 3")).expect("watcher alive");
+        wait_for(|| matches!(*meta.state.borrow(), State::Crashed(_)));
+        wait_for(|| screen_text(&meta).contains("postmortem #1 ok"));
+
+        drop_as_handle_would(&tx, &meta);
+        wait_for(|| matches!(*meta.state.borrow(), State::Banished));
+        std::thread::sleep(Duration::from_millis(300));
+        assert_eq!(
+            screen_text(&meta).matches("postmortem #1:").count(),
+            1,
+            "one walk, the poll's: {text:?}",
+            text = screen_text(&meta)
+        );
+    }
+
+    #[test]
+    fn the_healthcheck_verdict_walks_the_postmortem_liturgy() {
+        // The daemon's own verdict is a witnessed death: banner, state
+        // landed, then the walk.
+        let meta = metadata();
+        fake_attempt(&meta);
+        select_with_postmortem(&meta, "echo POSTMORTEM-SPOKEN");
+        meta.health.send_replace(crate::entity::Health::Pending);
+        let tx = watcher(&meta);
+        tx.send(adoptable(&meta, "trap '' TERM; while :; do :; done"))
+            .expect("watcher alive");
+        meta.state.send_replace(State::Rising);
+
+        tx.send(WatchEvent::Healthcheck).expect("watcher alive");
+        wait_for(|| {
+            matches!(
+                *meta.state.borrow(),
+                State::Crashed(CrashReason::HealthcheckFailed)
+            )
+        });
+        wait_for(|| screen_text(&meta).contains("POSTMORTEM-SPOKEN"));
+        let text = screen_text(&meta);
+        let banner = text
+            .find("crashed #1 (healthcheck-failed)")
+            .expect("the verdict banner");
+        let walk = text.find("postmortem #1:").expect("the walk separator");
+        assert!(banner < walk, "banner, then the walk: {text:?}");
     }
 
     #[test]

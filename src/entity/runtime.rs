@@ -92,6 +92,18 @@ impl DeathReason {
             Self::Unpin => format!("stopped #{attempt} (unpin)"),
         }
     }
+
+    /// The reason's own words, without the banner's frame — the
+    /// `NECROPROC_DEATH_REASON` context var's value for a postmortem
+    /// hook. The same words `body` names inside its parentheses: one
+    /// death language, spoken at the banner and in the hook's env
+    /// alike.
+    pub fn as_words(&self) -> String {
+        match self {
+            Self::Crashed(reason) => reason.as_text(),
+            Self::Unpin => String::from("unpin"),
+        }
+    }
 }
 
 /// The daemon's record of the last ending it WITNESSED: the
@@ -540,6 +552,7 @@ mod tests {
             stop_timeout: crate::entity::DEFAULT_STOP_TIMEOUT,
             snapshot_file: None,
             pre_spawn: Vec::new(),
+            postmortem: Vec::new(),
             check: None,
         }
     }

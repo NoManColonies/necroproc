@@ -184,6 +184,10 @@ processes:
       - "1000"
       - --crash-after
       - "10"
+    postmortem:
+      - cmd: echo
+        args:
+          - "Cleaning up..."
 
   # Reports SIGTERM receipts but ignores them — only SIGKILL completes the
   # kill, making the SIGTERM → grace → SIGKILL ladder visible in `dump`.
@@ -205,3 +209,8 @@ processes:
     args:
       - --exit-after
       - "15"
+    postmortem:
+      - cmd: sh
+        args:
+          - -c
+          - "echo \"Opps!\"; exit 1"

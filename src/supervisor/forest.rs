@@ -278,6 +278,7 @@ mod tests {
             stop_timeout: Duration::from_secs(5),
             snapshot_file: None,
             pre_spawn: Vec::new(),
+            postmortem: Vec::new(),
             check: None,
         }
     }

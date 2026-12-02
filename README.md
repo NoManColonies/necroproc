@@ -111,7 +111,7 @@ YAML, validated against `necroproc.schema.json` (checked into the repo;
   `args`, `env`, `env_file`, `stop_timeout`, `depends_on`, `check`,
   `snapshot_file`, and
   `presets` — named spawn variants (`args`/`cmd`/`cwd`/`env`/`env_file`/
-  `depends_on`/`check`/`pre_spawn`) selectable at pin time. Durations (`stop_timeout`,
+  `depends_on`/`check`/`pre_spawn`/`postmortem`) selectable at pin time. Durations (`stop_timeout`,
   every check's `timeout`) speak one vocabulary: bare numbers are
   seconds, humanized strings (`"500ms"`, `"2m"`) the same words.
   `default_pin_preset` / `default_dep_preset` name which preset a pin
@@ -145,6 +145,22 @@ YAML, validated against `necroproc.schema.json` (checked into the repo;
   channels and parse nothing. Any hook failure — non-zero exit,
   the script refusing to spawn, its timeout — crashes the WHOLE raise
   as `pre_spawn_failed`, revivable (a revive re-walks the hooks).
+  `postmortem` is the SAME shape at the SAME layer — the preset's
+  postmortem liturgy (the process-level form is the implicit-default
+  shorthand; beside explicit presets it is the same shorthand
+  conflict) — run in order after every WITNESSED death while that
+  preset held the slot: a crash the death poll reaps, a kill ladder's
+  ending, a healthcheck verdict — never a retire (a restart or preset
+  swap is a transition, not a death). The walk starts right after the
+  death banner, with the state already landed — nothing a hook does
+  can move it — and its context vars gain `NECROPROC_DEATH_REASON`
+  (the banner's own words: `exited (code 7)`, `unpin`,
+  `healthcheck-failed` — quote the reference in shell scripts; the
+  words carry spaces). A failure here only WARNS: the walk continues
+  to the next hook and the lifecycle state is untouched. At shutdown
+  the walks run inside the settle — kill ladders, walks, at-rest,
+  snapshot dump — so a `snapshot_file` capture carries the walk's
+  lines.
   The launcher fields expand inline env references: `cmd`, every `args`
   element, `cwd`, and every `env_file` path may carry `$VAR` / `${VAR}`
   (`$$` escapes a literal `$`), expanded when the attempt SPAWNS against
