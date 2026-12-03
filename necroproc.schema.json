@@ -43,7 +43,7 @@
       "type": "object",
       "properties": {
         "diff": {
-          "$ref": "#/$defs/ConfigDiff"
+          "$ref": "#/$defs/ApplyConfigResponse/$defs/ConfigDiff"
         },
         "digest": {
           "type": "string"
@@ -61,19 +61,19 @@
             "added": {
               "type": "array",
               "items": {
-                "$ref": "#/$defs/ProcessName"
+                "$ref": "#/$defs/ApplyConfigResponse/$defs/ProcessName"
               }
             },
             "released": {
               "type": "array",
               "items": {
-                "$ref": "#/$defs/ProcessName"
+                "$ref": "#/$defs/ApplyConfigResponse/$defs/ProcessName"
               }
             },
             "restarted": {
               "type": "array",
               "items": {
-                "$ref": "#/$defs/ProcessName"
+                "$ref": "#/$defs/ApplyConfigResponse/$defs/ProcessName"
               }
             }
           },
@@ -346,19 +346,19 @@
         "added": {
           "type": "array",
           "items": {
-            "$ref": "#/$defs/ProcessName"
+            "$ref": "#/$defs/ConfigDiff/$defs/ProcessName"
           }
         },
         "released": {
           "type": "array",
           "items": {
-            "$ref": "#/$defs/ProcessName"
+            "$ref": "#/$defs/ConfigDiff/$defs/ProcessName"
           }
         },
         "restarted": {
           "type": "array",
           "items": {
-            "$ref": "#/$defs/ProcessName"
+            "$ref": "#/$defs/ConfigDiff/$defs/ProcessName"
           }
         }
       },
@@ -525,7 +525,7 @@
       "type": "object",
       "properties": {
         "pending": {
-          "$ref": "#/$defs/PendingConfig"
+          "$ref": "#/$defs/PendingConfigResponse/$defs/PendingConfig"
         }
       },
       "required": [
@@ -676,6 +676,14 @@
             }
           ],
           "default": null
+        },
+        "watchs": {
+          "description": "THIS preset's watchs paths — they join the process-level\n`watchs` while THIS preset holds the selection (a preset swap\nre-targets the watcher; an unselected preset's list watches\nnothing). Same law as the process-level field: env-resolvable\npaths (this preset's own env feeds the expansion — its layers\nsit beneath the preset fields), config-dir anchoring, the\n`file-change` voice on a settled change, and a field edit is a\nconfig sync, never a restart.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          }
         }
       },
       "additionalProperties": false,
@@ -809,6 +817,14 @@
             }
           ],
           "default": null
+        },
+        "watchs": {
+          "description": "File paths whose settled changes RESTART this process's running\nattempt in place — the dev loop's declaration (\"watch my app's\nconfig; the app restarts when it changes\"). The effective set is\nTHIS list ⊕ the SELECTED preset's `watchs`; an unselected\npreset's list watches nothing. Paths are env-resolvable (inline\n`$VAR` / `${VAR}` references expand against the daemon env and\nthe process's own env layers at watch time) and relative paths\nanchor against the config file's directory. Changes ride the\n`file-change` voice — no death banner, no `last_death` record.\nWatching is robustness, not liveness: a missing path never\nfails the boot or a spawn — the watcher watches what exists\n(each path's parent directory too, so a file created later\njoins the watch). Editing this field is a CONFIG SYNC (rule 6):\nno restart; the watcher re-targets onto the fresh set.\nPart of the implicit `default` preset.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          }
         }
       },
       "additionalProperties": false,

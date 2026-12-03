@@ -139,6 +139,8 @@ processes:
           - --stdout-every
           - "2000"
         env: { PORT: "8079" }           # the SAME port — the consumer can't tell
+        watchs:
+          - ./common.env
         pre_spawn:
           - cmd: echo
             args:

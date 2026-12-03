@@ -803,6 +803,7 @@ mod tests {
                     preset_env_file: None,
                     preset_env: Default::default(),
                 },
+                watchs: crate::entity::WatchLayers::default(),
                 depends_on: Vec::new(),
                 stop_timeout: crate::entity::DEFAULT_STOP_TIMEOUT,
                 snapshot_file: None,

@@ -113,10 +113,10 @@ YAML, validated against `necroproc.schema.json` (checked into the repo;
 - `ui` — `glyphs` (`nerd-font`/`ascii`), `ring_capacity` (the TUI logging
   window's line budget).
 - `processes` — the forest. Each process: `name` (required), `cmd`, `cwd`,
-  `args`, `env`, `env_file`, `stop_timeout`, `depends_on`, `check`,
+  `args`, `env`, `env_file`, `watchs`, `stop_timeout`, `depends_on`, `check`,
   `snapshot_file`, and
   `presets` — named spawn variants (`args`/`cmd`/`cwd`/`env`/`env_file`/
-  `depends_on`/`check`/`pre_spawn`/`postmortem`) selectable at pin time. Durations (`stop_timeout`,
+  `watchs`/`depends_on`/`check`/`pre_spawn`/`postmortem`) selectable at pin time. Durations (`stop_timeout`,
   every check's `timeout`) speak one vocabulary: bare numbers are
   seconds, humanized strings (`"500ms"`, `"2m"`) the same words.
   `default_pin_preset` / `default_dep_preset` name which preset a pin
@@ -128,7 +128,13 @@ YAML, validated against `necroproc.schema.json` (checked into the repo;
   running process restarts it in place (`restart #N (file-change)`, the
   fresh attempt re-reads the file at raise; rapid edits land one
   restart), while a file feeding only unselected presets does nothing
-  until the next swap or summon reads it naturally. A deleted file
+  until the next swap or summon reads it naturally. The `watchs` list
+  — process-level ⊕ the SELECTED preset's — joins the same watch (the
+  dev loop's declaration: watch the app's own config; an edit restarts
+  the app under the same `file-change` voice). A preset swap
+  re-targets the watcher onto the new selection's `watchs`; editing
+  the `watchs` field itself is a config sync — no restart, the
+  watcher re-targets onto the fresh set. A deleted file
   restarts nothing — the failure surfaces at the next raise, through
   the spawn-failure family. `snapshot_file`
   is PROCESS-level — one screen snapshot per process however many

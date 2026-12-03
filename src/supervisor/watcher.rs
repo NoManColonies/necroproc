@@ -753,6 +753,7 @@ mod tests {
                 pre_spawn: Vec::new(),
                 postmortem: Vec::new(),
                 check: None,
+                watchs: crate::entity::WatchLayers::default(),
             },
         );
         Arc::new(ProcessMetadata::new(
@@ -886,6 +887,7 @@ mod tests {
             pre_spawn: Vec::new(),
             postmortem: Vec::new(),
             check: None,
+            watchs: crate::entity::WatchLayers::default(),
         }));
         meta.health.send_replace(crate::entity::Health::Pending);
         let tx = watcher(&meta);
@@ -1074,6 +1076,7 @@ mod tests {
             pre_spawn: Vec::new(),
             postmortem: Vec::new(),
             check: None,
+            watchs: crate::entity::WatchLayers::default(),
         }));
         let tx = watcher(&meta);
         tx.send(adoptable(&meta, "sleep 30"))
@@ -1135,6 +1138,7 @@ mod tests {
             pre_spawn: Vec::new(),
             postmortem: Vec::new(),
             check: None,
+            watchs: crate::entity::WatchLayers::default(),
         }));
         let tx = watcher(&meta);
         tx.send(adoptable(&meta, "trap '' TERM; while :; do :; done"))
@@ -1247,6 +1251,7 @@ mod tests {
             pre_spawn: Vec::new(),
             postmortem: Vec::new(),
             check: None,
+            watchs: crate::entity::WatchLayers::default(),
         };
         instruction.postmortem = vec![HookScript {
             cmd: "/bin/sh".to_string(),

@@ -1,8 +1,13 @@
 //! The committed schema copy (a `.schema.json` in-repo for YAML
 //! LSP mapping) must never drift from the DTOs — this test regenerates the
-//! schema in memory and compares byte-for-byte.
+//! schema in memory and compares byte-for-byte — and every `$ref` in it
+//! must RESOLVE: the wire defs are spliced under the root's `$defs`, so
+//! each splice re-anchors its refs through the host document (a
+//! `cannot resolve $ref` from a YAML LSP means a splice forgot the
+//! anchor).
 
 use necroproc::config;
+use serde_json::Value;
 
 /// The repo copy, read at compile time.
 const COMMITTED: &str = include_str!("../necroproc.schema.json");
@@ -15,4 +20,56 @@ fn committed_schema_matches_the_dtos() {
         "necroproc.schema.json is stale — refresh the repo copy:\n  cargo run -- schema\n  cp {} necroproc.schema.json",
         necroproc::util::paths::schema_path().display(),
     );
+}
+
+/// EVERY `$ref` resolves: walk the whole document, follow each
+/// in-document fragment (`#/a/b` — JSON-pointer semantics, `~0`/`~1`
+/// escapes honored), and refuse any that dangles. This is the LSP's
+/// complaint as a test: a schema a YAML language server cannot
+/// resolve is a schema that does not document anything.
+#[test]
+fn every_schema_ref_resolves() {
+    let schema: Value = serde_json::from_str(COMMITTED).expect("the committed schema parses");
+    let mut refs = Vec::new();
+    collect_refs(&schema, "$", &mut refs);
+    assert!(
+        !refs.is_empty(),
+        "the schema carries refs — the walk must see them"
+    );
+    for (at, reference) in refs {
+        let Some(fragment) = reference.strip_prefix("#/") else {
+            panic!("a non-fragment ref at {at}: {reference} — the schema is self-contained");
+        };
+        let mut node = &schema;
+        for part in fragment.split('/') {
+            let part = part.replace("~1", "/").replace("~0", "~");
+            node = node
+                .get(&part)
+                .unwrap_or_else(|| panic!("the ref at {at} dangles: {reference}"));
+        }
+    }
+}
+
+/// Every `$ref` in the document, with its JSON path (for the failure
+/// message only).
+fn collect_refs(node: &Value, at: &str, refs: &mut Vec<(String, String)>) {
+    match node {
+        Value::Object(map) => {
+            for (key, child) in map {
+                if key == "$ref" {
+                    if let Some(reference) = child.as_str() {
+                        refs.push((at.to_string(), reference.to_string()));
+                    }
+                } else {
+                    collect_refs(child, &format!("{at}/{key}"), refs);
+                }
+            }
+        }
+        Value::Array(items) => {
+            for (index, item) in items.iter().enumerate() {
+                collect_refs(item, &format!("{at}/{index}"), refs);
+            }
+        }
+        _ => {}
+    }
 }

@@ -727,6 +727,25 @@ pub struct HookScript {
     pub stdout_as_env_bequest: bool,
 }
 
+/// The RAW watchs layers an instruction carries — file paths AS
+/// WRITTEN in the config (relative and `$VAR` forms intact), resolved
+/// by the file watcher (`crate::supervisor::file_watch`), never by the
+/// spawn path: a watchs path is not an env input. The resolution law
+/// is the spawn walk's OWN (one resolution law, two consumers): each
+/// layer position expands against the agg as of its position — the
+/// process-level paths see the daemon env and the process env layers,
+/// the preset-level paths see the preset's too.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+pub struct WatchLayers {
+    /// Process-level watchs paths — AS WRITTEN (the config's
+    /// vocabulary).
+    pub process: Vec<PathBuf>,
+    /// Preset-level watchs paths — AS WRITTEN; they join only while
+    /// THIS preset holds the selection (a preset swap re-targets the
+    /// watcher).
+    pub preset: Vec<PathBuf>,
+}
+
 /// One fully-resolved way to raise a process: what the spawn path
 /// borrows per attempt. One instruction per (process, preset) — the full
 /// catalog lives on the runtime node. The launcher fields (`cmd`,
@@ -759,6 +778,12 @@ pub struct ProcessInstruction {
     pub config_dir: PathBuf,
     /// RAW env layers — resolved fresh at EVERY spawn.
     pub env: EnvLayers,
+    /// RAW watchs layers — the files whose settled changes restart the
+    /// running attempt (Phase 11.5). AS WRITTEN; the file watcher
+    /// resolves them against the same layered walk the spawn builds.
+    /// NOT an execution field: a field edit is a config sync (rule 6),
+    /// never a restart.
+    pub watchs: WatchLayers,
     /// Preset-specific dependency graph edges; the gate requires each of
     /// these `Alive` before the spawn attempt.
     pub depends_on: Vec<ProcessName>,

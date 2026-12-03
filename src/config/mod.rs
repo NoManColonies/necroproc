@@ -174,6 +174,14 @@ pub fn schema_json() -> String {
             if let Some(object) = value.as_object_mut() {
                 object.remove("$schema");
             }
+            // THE RE-ANCHOR: schemars emitted each DTO as its OWN
+            // document — every `#/...` ref inside it was root-relative
+            // FOR THAT ROOT. After the splice the refs must point
+            // through the HOST document: `#/$defs/ProcessName` under
+            // `ConfigDiff` is `#/$defs/ConfigDiff/$defs/ProcessName`.
+            // Without this pass the spliced refs dangle — every YAML
+            // LSP refuses them (`cannot resolve $ref`).
+            anchor_refs(&mut value, name);
             defs.insert(name.to_string(), value);
         }
     }
@@ -181,6 +189,36 @@ pub fn schema_json() -> String {
         serde_json::to_string_pretty(&root).expect("JSON Schema serialization cannot fail");
     json.push('\n');
     json
+}
+
+/// Rewrite every in-document ref of a spliced def to point through the
+/// host document: fragment `#/a/b` under host `Name` becomes
+/// `#/$defs/Name/a/b` (the spliced root now lives at the host's
+/// `$defs.Name`). Plain fragments (`#`) anchor at the def itself.
+fn anchor_refs(value: &mut serde_json::Value, host: &str) {
+    match value {
+        serde_json::Value::Object(map) => {
+            for (key, child) in map.iter_mut() {
+                if key == "$ref" {
+                    if let Some(fragment) = child.as_str() {
+                        if let Some(rest) = fragment.strip_prefix("#/") {
+                            *child = serde_json::Value::String(format!("#/$defs/{host}/{rest}"));
+                        } else if fragment == "#" {
+                            *child = serde_json::Value::String(format!("#/$defs/{host}"));
+                        }
+                    }
+                } else {
+                    anchor_refs(child, host);
+                }
+            }
+        }
+        serde_json::Value::Array(items) => {
+            for item in items {
+                anchor_refs(item, host);
+            }
+        }
+        _ => {}
+    }
 }
 
 /// Write the schema into the config dir, creating it if needed;
@@ -297,6 +335,23 @@ pub struct Process {
     #[serde(default)]
     #[schemars(schema_with = "crate::config::env::schema_env_map")]
     pub env: EnvMap,
+    /// File paths whose settled changes RESTART this process's running
+    /// attempt in place — the dev loop's declaration ("watch my app's
+    /// config; the app restarts when it changes"). The effective set is
+    /// THIS list ⊕ the SELECTED preset's `watchs`; an unselected
+    /// preset's list watches nothing. Paths are env-resolvable (inline
+    /// `$VAR` / `${VAR}` references expand against the daemon env and
+    /// the process's own env layers at watch time) and relative paths
+    /// anchor against the config file's directory. Changes ride the
+    /// `file-change` voice — no death banner, no `last_death` record.
+    /// Watching is robustness, not liveness: a missing path never
+    /// fails the boot or a spawn — the watcher watches what exists
+    /// (each path's parent directory too, so a file created later
+    /// joins the watch). Editing this field is a CONFIG SYNC (rule 6):
+    /// no restart; the watcher re-targets onto the fresh set.
+    /// Part of the implicit `default` preset.
+    #[serde(default)]
+    pub watchs: Vec<PathBuf>,
     /// Process names that must be alive before this process spawns. Part of the implicit
     /// `default` preset; presets carry their own `depends_on` — edges change with preset choice.
     #[serde(default)]
@@ -394,6 +449,16 @@ pub struct Preset {
     #[serde(default)]
     #[schemars(schema_with = "crate::config::env::schema_env_map")]
     pub env: EnvMap,
+    /// THIS preset's watchs paths — they join the process-level
+    /// `watchs` while THIS preset holds the selection (a preset swap
+    /// re-targets the watcher; an unselected preset's list watches
+    /// nothing). Same law as the process-level field: env-resolvable
+    /// paths (this preset's own env feeds the expansion — its layers
+    /// sit beneath the preset fields), config-dir anchoring, the
+    /// `file-change` voice on a settled change, and a field edit is a
+    /// config sync, never a restart.
+    #[serde(default)]
+    pub watchs: Vec<PathBuf>,
     /// Process names that must be alive before this preset's spawn; edges change with
     /// preset choice.
     #[serde(default)]

@@ -141,6 +141,7 @@ mod tests {
                 pre_spawn: Vec::new(),
                 postmortem: Vec::new(),
                 check: None,
+                watchs: crate::entity::WatchLayers::default(),
             },
         );
         let meta = Arc::new(ProcessMetadata::new(

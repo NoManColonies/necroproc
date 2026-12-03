@@ -220,6 +220,11 @@ fn expand_presets(process: &Process) -> Vec<Preset> {
             // preset's liturgies.
             pre_spawn: process.pre_spawn.clone(),
             postmortem: process.postmortem.clone(),
+            // The watchs shorthand follows the env layers' law: the
+            // process-level list stays PROCESS-level (the instruction's
+            // `WatchLayers.process` slot alone) — copying it into the
+            // preset slot would re-watch the same paths twice.
+            watchs: Vec::new(),
         }]
     } else {
         process.presets.clone()
@@ -286,6 +291,15 @@ fn build_instruction(
             process_env: process.env.clone(),
             preset_env_file,
             preset_env: preset.env.clone(),
+        },
+        // The watchs layers ride AS WRITTEN (the config's vocabulary) —
+        // no load-time existence check (watching is robustness, not
+        // liveness: a missing path never fails the boot; the watcher's
+        // parent-dir watch catches a file created later). The file
+        // watcher owns the expansion.
+        watchs: crate::entity::WatchLayers {
+            process: process.watchs.clone(),
+            preset: preset.watchs.clone(),
         },
         depends_on: preset
             .depends_on

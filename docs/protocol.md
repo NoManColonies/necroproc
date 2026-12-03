@@ -205,7 +205,11 @@ handle — born at its first raise, retired at banishment): every
 `env_file` path the process declares —
 process-level and across its presets — watched at its RESOLVED form
 (the expansion inputs are the spawn path's; a config apply that moves
-a resolved path re-watches the new set). The classification is rule 3,
+a resolved path re-watches the new set), and the same for the
+`watchs` lists — process-level ⊕ the SELECTED preset's — at both
+config levels (a preset swap re-targets the watcher onto the new
+selection's set; an unselected preset's list watches nothing). The
+classification is rule 3,
 verbatim: a settled edit to a file feeding the SELECTED preset of a
 RUNNING process restarts in place under the `file-change` voice (the
 fresh attempt re-reads the file at raise — env resolution is
@@ -313,7 +317,8 @@ Bodies, all in the one vocabulary:
   `deps-failed` hold's deps came up and the gate opened; one token
   for every raise the cascade executes, the triggering verb's own and
   the flipped deps' alike. `file-change`: a watched file changed
-  under the running selection — an `env_file` feeding the selected
+  under the running selection — an `env_file` or a `watchs` path
+  feeding the selected
   preset of a running process was edited; one token for the whole
   watchable family, the separator does not distinguish which file
   kind tripped it).

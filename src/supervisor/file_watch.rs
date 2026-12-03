@@ -1,30 +1,44 @@
-//! The per-process file watcher (Phase 11.4): the process's `env_file`
-//! paths — process-level and across its presets — join the watched set,
-//! and the foundation every later watchable rides stands up here: one
-//! watcher task per HANDLE (the supervision family's shape), classifying
-//! every settled change by rule 3.
+//! The per-process file watcher (Phase 11.4, generalized in 11.5): the
+//! process's `env_file` paths — process-level and across its presets —
+//! join the watched set, and so do its `watchs` paths (process-level ⊕
+//! the SELECTED preset's). One watcher task per HANDLE (the supervision
+//! family's shape), classifying every settled change by rule 3.
 //!
 //! The rules the watch obeys:
 //!
-//! - RESOLVED PATHS, RE-RESOLVED: env_file paths are env-resolvable
-//!   (Phase 9), so the watcher watches the EXPANDED paths — never a
-//!   literal `$VAR` (an unresolvable one simply contributes nothing).
-//!   A config apply that changes the expansion inputs can move a
-//!   resolved path: the apply's rules 3/5 already handle the restart
-//!   itself, and the view's generation tick (bumped by every
-//!   `sync_config`) tells this watcher to re-derive the watch list
-//!   onto the newly resolved set.
-//! - THE CLASSIFICATION IS RULE 3, VERBATIM: a change to a file
-//!   feeding the SELECTED preset of a RUNNING process (the running
-//!   attempt's own birth instruction names its files) restarts in
-//!   place under the `file-change` voice; a file feeding only
-//!   UNSELECTED presets does nothing — env resolution is at-spawn, so
-//!   the next swap or summon reads the fresh file naturally.
-//! - THE TEMPO (rule 6): the fresh attempt re-reads the file at raise
-//!   (env resolution is spawn-time), so new values flow with no
-//!   further machinery; the retiring attempt dies under the grace it
-//!   was born under, writes no death banner, and records nothing in
-//!   `LastDeath` — the `(file-change)` raise banner IS the boundary.
+//! - RESOLVED PATHS, RE-RESOLVED: env_file and watchs paths are
+//!   env-resolvable (Phase 9), so the watcher watches the EXPANDED
+//!   paths — never a literal `$VAR` (an unresolvable one simply
+//!   contributes nothing). A config apply that changes the expansion
+//!   inputs can move a resolved path: the apply's rules 3/5 already
+//!   handle the env's own restart, and the view's generation tick
+//!   (bumped by every `sync_config`) tells this watcher to re-derive
+//!   the watch list onto the newly resolved set — rule 6 for the
+//!   watchs family: config sync only, the attempt untouched.
+//! - TWO FAMILIES, TWO SCOPING LAWS: env_file paths sit watched
+//!   across ALL presets (env resolution is at-spawn, so the
+//!   classification decides at event time which preset a change
+//!   feeds — and a later swap makes an unselected feeder live);
+//!   watchs paths follow the SELECTION — the effective set is
+//!   process-level ⊕ the selected preset's, an unselected preset's
+//!   list watches nothing, and a preset swap (the selection's move)
+//!   re-targets the watcher onto the new selection's set.
+//! - THE CLASSIFICATION IS RULE 3, VERBATIM, per family: an env_file
+//!   change restarts when the file feeds the running attempt's own
+//!   BIRTH instruction (the files it actually read at raise); a
+//!   watchs change restarts when the path is in the SELECTED preset's
+//!   CURRENT declaration — the view's vocabulary, not the birth
+//!   snapshot's, because a field edit re-targets without a restart
+//!   and the fresh declaration watches from now on. Either way the
+//!   voice is the same `file-change` family; a file feeding only
+//!   UNSELECTED presets does nothing — the next swap or summon reads
+//!   it naturally.
+//! - THE TEMPO (rule 6): the fresh attempt re-reads its env files at
+//!   raise (env resolution is spawn-time) and re-execs fresh code for
+//!   the watchs family, so new state flows with no further machinery;
+//!   the retiring attempt dies under the grace it was born under,
+//!   writes no death banner, and records nothing in `LastDeath` — the
+//!   `(file-change)` raise banner IS the boundary.
 //! - ONE EDIT = ONE CLASSIFICATION: editors write through rename-over
 //!   and in pieces — the parent directory is watched alongside each
 //!   file and the debounce settles the storm (the config watcher's
@@ -45,11 +59,13 @@
 //!   its watcher (the revive needs it); an Idle node that was never
 //!   raised has no watcher and needs none — the classification only
 //!   ever acts on a RUNNING process.
-//! - THE FAILURE POSTURE: a DELETED or unreadable env_file is not an
-//!   event the watcher acts on — the digest gate reads `None` for it,
-//!   so the failure surfaces only when it matters, at the
-//!   next raise, through the existing spawn-failure family. The
-//!   watcher never crashes the daemon over a missing file.
+//! - THE FAILURE POSTURE: a DELETED or unreadable watched file is not
+//!   an event the watcher acts on — the digest gate reads `None` for
+//!   it, so the failure surfaces only when it matters, at the
+//!   next raise, through the existing spawn-failure family (an
+//!   `env_file`'s case) or never (a `watchs` path is no input at
+//!   spawn — its absence is just nothing watched). The watcher never
+//!   crashes the daemon over a missing file.
 //! - WATCHING IS ROBUSTNESS, NOT LIVENESS: a watcher that cannot
 //!   start warns and the daemon runs on (the config watcher's law).
 
@@ -81,8 +97,10 @@ use crate::supervisor::spawn::expand_env_map;
 /// ONE restart.
 const DEBOUNCE: Duration = Duration::from_millis(250);
 
-/// One turn of the task's loop: a settled debouncer batch, or the
-/// view's generation tick (the apply's re-derive nudge).
+/// One turn of the task's loop: a settled debouncer batch, or a
+/// re-derive nudge — the view's generation tick (every apply's sync)
+/// or the selection's move (a preset swap re-targets the watcher; a
+/// plain respawn's replace is a no-op under the set-moved guard).
 enum Tick {
     Batch(DebounceEventResult),
     Rescan,
@@ -134,6 +152,11 @@ pub(super) async fn run(
         .collect();
 
     let mut generation = meta.watch_generation.subscribe();
+    // The selection watchable — the PRESET-SWAP arm: the effective
+    // watchs set follows the selection, so the selection's move (a
+    // swap's announce, or any raise walk's birth capture) re-derives
+    // the watch list onto the new selection's set.
+    let mut selection = meta.selection.subscribe();
     // The state watchable — the retirement arm's source (the probes'
     // law) and nothing else: the classification reads liveness fresh
     // per event through the metadata.
@@ -152,6 +175,10 @@ pub(super) async fn run(
                 None => Flow::Retire,
             },
             _ = generation.changed() => Flow::Tick(Tick::Rescan),
+            // THE SELECTION ARM: a preset swap moved the selection —
+            // the new selection's watchs take over (the set-moved
+            // guard below keeps an unchanged set's digests).
+            _ = selection.changed() => Flow::Tick(Tick::Rescan),
             // THE RETIREMENT ARM (the probes' law): the handle's
             // death is `Banished` — every path there lands it (the
             // Kill and Cleanup arms converge on `banish`). Any other
@@ -184,10 +211,12 @@ pub(super) async fn run(
         };
         match tick {
             Tick::Rescan => {
-                // The apply synced the view: the resolved set may have
-                // moved (an env change re-expands the paths).
-                // Wholesale re-attach — unwatch everything, watch the
-                // fresh set. An unchanged set costs one resolution and
+                // The apply synced the view or the selection moved:
+                // the resolved set may have moved (an env change
+                // re-expands the paths; a swap or a `watchs` field
+                // edit re-targets the selected set). Wholesale
+                // re-attach — unwatch everything, watch the fresh
+                // set. An unchanged set costs one resolution and
                 // keeps its digests (edits that settled during the
                 // apply stay classifiable).
                 let fresh = watch_set(&meta, &daemon_env);
@@ -215,7 +244,7 @@ pub(super) async fn run(
                             tracing::info!(
                                 process = %name.as_str(),
                                 file = %path.display(),
-                                "a watched env_file feeding the running \
+                                "a watched file feeding the running \
                                  selection changed — restarting in place"
                             );
                             // DETACHED (the batch rite's law): the
@@ -340,59 +369,132 @@ fn names_file(path: &std::path::Path, file: &std::path::Path) -> bool {
             && path.parent() == file.parent())
 }
 
-/// Every env_file path the process's VIEW declares — process-level and
-/// across its presets — resolved, deduped, sorted. The watcher's
-/// world: the classification decides AT EVENT TIME which preset (if
-/// any) a change feeds, so unselected presets' files sit watched too
-/// (a later swap makes one of them the feeder).
+/// Every file the process's view + selection declare watchable, all
+/// resolved, deduped, sorted. TWO FAMILIES, TWO SCOPING LAWS: the
+/// env_file paths of EVERY preset in the view (the classification
+/// decides at event time which preset a change feeds — a later swap
+/// makes an unselected feeder live), plus the SELECTED watchs set
+/// (process-level ⊕ the selected preset's — an unselected preset's
+/// list watches nothing, and a swap re-targets).
 fn watch_set(meta: &ProcessMetadata, daemon_env: &BTreeMap<String, String>) -> Vec<PathBuf> {
     let view = meta.config_view.read();
     let mut paths: Vec<PathBuf> = view
         .presets
         .values()
-        .flat_map(|instruction| resolved_env_files(instruction, daemon_env))
+        .flat_map(|instruction| resolved_layers(instruction, daemon_env).0)
         .collect();
     drop(view);
+    paths.extend(selected_watchs(meta, daemon_env));
     paths.sort();
     paths.dedup();
     paths
 }
 
-/// The env_file paths one instruction's spawn WOULD read, resolved
-/// exactly as the spawn path resolves them — the layered agg: the
-/// process file's path expands against the daemon env and its
-/// contents join, the process map joins, then the preset file's path
-/// expands against the lot. BEST-EFFORT by the failure posture: a
-/// layer whose path expansion fails (an unset variable — the watcher
-/// never watches a literal `$VAR`) or whose file cannot be read for
-/// the NEXT layer's inputs stops the walk; the spawn itself fails the
-/// same way at raise, and the watcher has nothing to watch.
-fn resolved_env_files(
+/// The SELECTED watchs set — process-level ⊕ the selected preset's
+/// paths, resolved from the CURRENT view. The birth law holds the
+/// attempt, but the DECLARATION is the view's: a `watchs` field edit
+/// is a config sync (rule 6 — no restart), so the watcher reads the
+/// fresh vocabulary, never the birth snapshot's. The preset name
+/// comes from the selection (the watcher only exists beside a raised
+/// attempt, whose walk captured the selection first); a preset the
+/// view no longer holds contributes nothing (the apply's own rules
+/// own the attempt).
+fn selected_watchs(meta: &ProcessMetadata, daemon_env: &BTreeMap<String, String>) -> Vec<PathBuf> {
+    let Some(selected) = meta.selection.borrow().clone() else {
+        return Vec::new(); // unselected: nothing to follow
+    };
+    let current = meta
+        .config_view
+        .read()
+        .presets
+        .get(&selected.preset)
+        .cloned();
+    let Some(current) = current else {
+        return Vec::new(); // the selected preset left the view
+    };
+    resolved_layers(&current, daemon_env).1
+}
+
+/// The ONE layered walk — exactly what an attempt's spawn builds and
+/// reads — yielding the env_file paths it would read (in order) and
+/// the watchs paths resolved at their layer positions: process-level
+/// paths expand against the agg as of the process level (daemon env +
+/// the process layers), preset-level against the completed agg (the
+/// preset's own env feeds its own fields). The spawn path's
+/// sequential law, two consumers. BEST-EFFORT by the failure posture:
+/// a layer whose path expansion fails (an unset variable — the
+/// watcher never watches a literal `$VAR`) or whose file cannot be
+/// read for the NEXT layer's inputs stops the walk; the spawn itself
+/// fails the same way at raise, and the watcher has nothing to watch.
+/// A watchs PATH that fails to expand simply contributes nothing.
+fn resolved_layers(
     instruction: &ProcessInstruction,
     daemon_env: &BTreeMap<String, String>,
-) -> Vec<PathBuf> {
+) -> (Vec<PathBuf>, Vec<PathBuf>) {
     let mut agg = daemon_env.clone();
-    let mut files = Vec::new();
+    let mut env_files = Vec::new();
+    let mut watchs = Vec::new();
     if !resolve_file_layer(
         instruction.env.process_env_file.as_deref(),
         &mut agg,
         &instruction.config_dir,
-        &mut files,
+        &mut env_files,
     ) {
-        return files;
+        return (env_files, watchs);
     }
-    // The process map joins before the preset file's path expands —
-    // the same order the spawn agg walks.
+    // The process map joins before both the preset file's path and
+    // the process-level watchs expand — the same order the spawn agg
+    // walks.
     if expand_env_map(&instruction.env.process_env, &mut agg).is_err() {
-        return files;
+        return (env_files, watchs);
     }
-    resolve_file_layer(
+    expand_watchs(
+        &instruction.watchs.process,
+        &agg,
+        &instruction.config_dir,
+        &mut watchs,
+    );
+    if !resolve_file_layer(
         instruction.env.preset_env_file.as_deref(),
         &mut agg,
         &instruction.config_dir,
-        &mut files,
+        &mut env_files,
+    ) {
+        return (env_files, watchs);
+    }
+    // The preset map joins last — the highest layer, feeding the
+    // preset-level watchs expansion exactly as it feeds the preset's
+    // own launcher fields. (The env_file yield above is complete
+    // before this joins, so a failing map value changes nothing for
+    // that family.)
+    if expand_env_map(&instruction.env.preset_env, &mut agg).is_err() {
+        return (env_files, watchs);
+    }
+    expand_watchs(
+        &instruction.watchs.preset,
+        &agg,
+        &instruction.config_dir,
+        &mut watchs,
     );
-    files
+    (env_files, watchs)
+}
+
+/// The watchs paths of one layer position: each expands and anchors
+/// (relative against the config dir) against the agg as of ITS
+/// position — the sequential law. BEST-EFFORT per path: an
+/// unresolvable one contributes nothing (the watcher never watches a
+/// literal `$VAR`).
+fn expand_watchs(
+    raws: &[PathBuf],
+    agg: &BTreeMap<String, String>,
+    config_dir: &std::path::Path,
+    into: &mut Vec<PathBuf>,
+) {
+    for raw in raws {
+        if let Ok(path) = expand_and_anchor("watchs", &raw.to_string_lossy(), agg, config_dir) {
+            into.push(path);
+        }
+    }
 }
 
 /// One env-FILE layer for WATCH purposes: the path expands and
@@ -428,14 +530,18 @@ fn resolve_file_layer(
     true
 }
 
-/// RULE 3, VERBATIM, for one observed file: does it feed the SELECTED
-/// preset of a RUNNING process? The running attempt's own BIRTH
-/// instruction names the files it actually read (env_file is an
-/// execution field — a post-apply selection and view can only
-/// disagree while a rule-3 walk is in flight, and an in-flight walk
-/// completes on its own birth). Callers pass the digest gate first:
-/// a vanished or unreadable file (digest `None`) never reaches here —
-/// the failure posture defers to the next raise.
+/// RULE 3, VERBATIM, per family, for one observed file. THE ENV-FILE
+/// FAMILY: the running attempt's own BIRTH instruction names the files
+/// it actually read at raise (env_file is an execution field — a
+/// post-apply selection and view can only disagree while a rule-3
+/// walk is in flight, and an in-flight walk completes on its own
+/// birth). THE WATCHS FAMILY: the SELECTED preset's CURRENT
+/// declaration — the view's vocabulary, because a field edit
+/// re-targets without a restart and the fresh declaration watches
+/// from now on (the new path's edit restarts; the old path's no
+/// longer does). Callers pass the digest gate first: a vanished or
+/// unreadable file (digest `None`) never reaches here — the failure
+/// posture defers to the next raise.
 fn restart_warranted(
     meta: &ProcessMetadata,
     daemon_env: &BTreeMap<String, String>,
@@ -447,10 +553,18 @@ fn restart_warranted(
     ) {
         return false; // not running: nothing to restart (rule 3's scope)
     }
-    let Some(birth) = meta.selection.borrow().clone() else {
-        return false; // unselected: nothing runs
-    };
-    resolved_env_files(&birth, daemon_env)
+    // The env-file family: the attempt's own birth files.
+    let env_files = meta
+        .selection
+        .borrow()
+        .clone()
+        .map(|birth| resolved_layers(&birth, daemon_env).0)
+        .unwrap_or_default();
+    if env_files.iter().any(|file| file == path) {
+        return true;
+    }
+    // The watchs family: the selected preset's current declaration.
+    selected_watchs(meta, daemon_env)
         .iter()
         .any(|file| file == path)
 }
