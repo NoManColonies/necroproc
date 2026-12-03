@@ -213,6 +213,13 @@ pub struct ProcessMetadata {
     pub geometry: watch::Sender<ScreenGeometry>,
     /// SSE fanout to clients.
     pub output_tx: broadcast::Sender<OutputChunk>,
+    /// The config view's generation (Phase 11.4): `sync_config` bumps
+    /// it on every apply. The per-process file watcher parks on it — a
+    /// bump means the view's bodies changed, so the RESOLVED watch set
+    /// (env_file paths re-expand against the fresh env maps) may have
+    /// moved and must be re-derived. A counter, not the set: the
+    /// watcher re-resolves cheaply on the tick.
+    pub watch_generation: tokio::sync::watch::Sender<u64>,
     /// Completed spawn attempts, INCLUDING the first (the summary's
     /// `restarts` is this minus one — derived on the wire).
     /// Touched by the spawner via the atomic — metadata is `Arc`-shared,
@@ -262,6 +269,7 @@ impl ProcessMetadata {
             })
             .0,
             output_tx: broadcast::channel(OUTPUT_CAPACITY).0,
+            watch_generation: tokio::sync::watch::channel(0).0,
             attempts: AtomicU32::new(0),
             last_death: Mutex::new(None),
             health: watch::channel(Health::None).0,
@@ -364,6 +372,14 @@ impl ProcessMetadata {
             .collect();
         view.default_pin_preset = default_pin_preset.clone();
         view.default_dep_preset = default_dep_preset.clone();
+        // THE WATCHER'S TICK (Phase 11.4): the view's bodies changed —
+        // the resolved env_file paths may have moved with them (an env
+        // map is an expansion input). The bump is unconditional: the
+        // per-process watcher re-derives its watch set on every apply,
+        // and a set that did not move costs one resolution.
+        self.watch_generation.send_modify(|generation| {
+            *generation = generation.wrapping_add(1);
+        });
     }
 
     /// The banner voice (the screen is THIS metadata's, and so

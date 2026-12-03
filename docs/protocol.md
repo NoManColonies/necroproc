@@ -200,6 +200,24 @@ wins; rapid successive edits leave one pending — the newest). An
 INVALID config is a pending state too (`error`, the message verbatim);
 the daemon keeps running on the old config without interruption.
 
+Each process's own files are watched too (one watcher per process
+handle — born at its first raise, retired at banishment): every
+`env_file` path the process declares —
+process-level and across its presets — watched at its RESOLVED form
+(the expansion inputs are the spawn path's; a config apply that moves
+a resolved path re-watches the new set). The classification is rule 3,
+verbatim: a settled edit to a file feeding the SELECTED preset of a
+RUNNING process restarts in place under the `file-change` voice (the
+fresh attempt re-reads the file at raise — env resolution is
+spawn-time — so new values flow with no further machinery; the
+retiring attempt writes no death banner and records nothing in
+`LastDeath`); a file feeding only UNSELECTED presets does nothing —
+the next swap or summon reads it naturally. Rapid successive edits
+fold to ONE restart (the debounce), and a DELETED file restarts
+nothing — the failure surfaces at the next raise, through the
+existing spawn-failure family; the watcher never crashes the daemon
+over a missing file.
+
 In the TUI the pending note owns the keyboard: while it is up, `a` and
 `d` are the only keys that answer — every other keybind is swallowed
 (the note cannot be dismissed any other way; ctrl-c alone keeps its
@@ -283,14 +301,19 @@ default-pin preset.
 Bodies, all in the one vocabulary:
 
 - Raising: `spawn #N (spawn | respawn | manual-restart | preset-swap |
-  revive | config-apply | deps-retry)` — why this attempt exists, and
-  its attempt number (`config-apply`: a config apply's in-place
-  restart — an execution change in the selected-and-running preset, or
-  a vanished running preset's role re-derivation; no death banner
-  rides it — the raise banner IS the boundary. `deps-retry`: the raise
-  the retry cascade performs — a `deps-failed` hold's deps came up and
-  the gate opened; one token for every raise the cascade executes,
-  the triggering verb's own and the flipped deps' alike).
+  revive | config-apply | deps-retry | file-change)` — why this
+  attempt exists, and its attempt number (`config-apply`: a config
+  apply's in-place restart — an execution change in the
+  selected-and-running preset, or a vanished running preset's role
+  re-derivation; no death banner rides it — the raise banner IS the
+  boundary. `deps-retry`: the raise the retry cascade performs — a
+  `deps-failed` hold's deps came up and the gate opened; one token
+  for every raise the cascade executes, the triggering verb's own and
+  the flipped deps' alike. `file-change`: a watched file changed
+  under the running selection — an `env_file` feeding the selected
+  preset of a running process was edited; one token for the whole
+  watchable family, the separator does not distinguish which file
+  kind tripped it).
 - Death, witnessed: `crashed #N (<crash words>)`, `stopped #N (unpin)`,
   `killed by signal` — the same words the summary's `last_death` carries.
 - Geometry: `resized to R×C` — spoken on the new grid, right after it takes

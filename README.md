@@ -121,7 +121,16 @@ YAML, validated against `necroproc.schema.json` (checked into the repo;
   seconds, humanized strings (`"500ms"`, `"2m"`) the same words.
   `default_pin_preset` / `default_dep_preset` name which preset a pin
   picks versus which a dependency-role spawn picks; with no explicit
-  presets the process has one implicit `default` preset. `snapshot_file`
+  presets the process has one implicit `default` preset. Every
+  `env_file` path a process declares — process-level and across its
+  presets — is WATCHED (resolved to its expanded form, never a literal
+  `$VAR`): a settled edit to a file feeding the selected preset of a
+  running process restarts it in place (`spawn #N (file-change)`, the
+  fresh attempt re-reads the file at raise; rapid edits land one
+  restart), while a file feeding only unselected presets does nothing
+  until the next swap or summon reads it naturally. A deleted file
+  restarts nothing — the failure surfaces at the next raise, through
+  the spawn-failure family. `snapshot_file`
   is PROCESS-level — one screen snapshot per process however many
   presets it declares; relative paths resolve against the config dir;
   the screen dumps there at shutdown and RESTORES from it at the next

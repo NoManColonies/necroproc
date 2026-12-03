@@ -8221,3 +8221,453 @@ fn a_pin_preset_swap_kills_under_the_birth_grace() {
     drop(daemon);
     std::fs::remove_dir_all(&dir).expect("clean the temp dir");
 }
+
+/// THE FILE-CHANGE VOICE (Phase 11.4): the process-level `env_file`
+/// feeds the running selection — a settled edit restarts IN PLACE,
+/// the fresh raise separator names the cause (`spawn #N
+/// (file-change)`), the fresh attempt RE-READS the file at raise (the
+/// child prints the NEW value — env resolution is spawn-time), and
+/// the retire ruling holds: no death banner, `last_death` untouched —
+/// the raise banner IS the boundary.
+#[test]
+fn an_env_file_edit_restarts_the_running_selection_under_the_file_change_voice() {
+    let dir = std::env::temp_dir().join(format!("necro114-voice-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let socket = dir.join("daemon.sock");
+    let config = dir.join("necroproc.yaml");
+    let env_file = dir.join("feeder.env");
+    std::fs::write(&env_file, "VERSE=old-verse\n").expect("write the env file");
+    let poltergeist = env!("CARGO_BIN_EXE_poltergeist");
+    std::fs::write(
+        &config,
+        format!(
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: feeder\n    cmd: {poltergeist}\n    args: [--stdout-text, \"$VERSE\", --stdout-every, \"200\"]\n    env_file: ./feeder.env\n",
+            socket.display()
+        ),
+    )
+    .expect("write the temp config");
+
+    let mut command = spawn_daemon(&config, &[]);
+    let mut daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket));
+    let _ = post_json(&socket, "/pin", r#"{"names":["feeder"]}"#);
+    wait_for_process(&socket, "feeder", |p| p["state"] == "alive");
+    wait_for_dump(&socket, "feeder", "old-verse");
+
+    // THE EDIT: the watched file changes under the running attempt.
+    std::fs::write(&env_file, "VERSE=new-verse\n").expect("rewrite the env file");
+    wait_for_process(&socket, "feeder", |p| {
+        p["state"] == "alive" && p["restarts"] == 1
+    });
+
+    // THE VOICE NAMES THE CAUSE, THE VALUE IS FRESH: the raise
+    // separator speaks `file-change`, the child prints the NEW verse
+    // (the re-read at raise).
+    let dump = wait_for_dump(&socket, "feeder", "new-verse");
+    assert!(
+        dump.contains("spawn #2 (file-change)"),
+        "the raise voice names the cause: {dump}"
+    );
+
+    // THE RETIRE RULING: the retiring attempt wrote no death banner
+    // and recorded nothing — `last_death` is still `null`.
+    let snapshot = processes(&socket);
+    let row = summary(&snapshot, "feeder");
+    assert_eq!(row["restarts"], 1, "exactly one in-place restart: {row}");
+    assert!(
+        row["last_death"].is_null(),
+        "the file-change retire records no death: {row}"
+    );
+
+    let _ = post_json(&socket, "/shutdown", "");
+    let _ = daemon.exited();
+    drop(daemon);
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}
+
+/// THE UNSELECTED FEEDER (rule 3's scope): an env_file feeding only
+/// UNSELECTED presets does NOTHING at edit time — env resolution is
+/// at-spawn, so no restart, the attempt byte-identical — and the
+/// later swap reads the fresh file naturally (a note, not even a
+/// swap... and not even that on the wire).
+#[test]
+fn an_unselected_preset_env_file_edit_does_nothing_until_a_swap() {
+    let dir = std::env::temp_dir().join(format!("necro114-unsel-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let socket = dir.join("daemon.sock");
+    let config = dir.join("necroproc.yaml");
+    let prod_env = dir.join("prod.env");
+    let stage_env = dir.join("staging.env");
+    std::fs::write(&prod_env, "VERSE=prod-one\n").expect("write prod's env");
+    std::fs::write(&stage_env, "VERSE=stage-one\n").expect("write staging's env");
+    let poltergeist = env!("CARGO_BIN_EXE_poltergeist");
+    std::fs::write(
+        &config,
+        format!(
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: split\n    default_pin_preset: prod\n    presets:\n      - name: prod\n        cmd: {poltergeist}\n        args: [--stdout-text, \"$VERSE\", --stdout-every, \"200\"]\n        env_file: ./prod.env\n      - name: staging\n        cmd: {poltergeist}\n        args: [--stdout-text, \"$VERSE\", --stdout-every, \"200\"]\n        env_file: ./staging.env\n",
+            socket.display()
+        ),
+    )
+    .expect("write the temp config");
+
+    let mut command = spawn_daemon(&config, &[]);
+    let mut daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket));
+    let _ = post_json(&socket, "/pin", r#"{"names":["split"]}"#);
+    wait_for_process(&socket, "split", |p| p["state"] == "alive");
+    wait_for_dump(&socket, "split", "prod-one");
+
+    // THE UNSELECTED EDIT: staging's file changes under prod's run.
+    std::fs::write(&stage_env, "VERSE=stage-two\n").expect("rewrite staging's env");
+    // Longer than the debounce window: nothing classifies.
+    std::thread::sleep(Duration::from_millis(900));
+    let snapshot = processes(&socket);
+    let row = summary(&snapshot, "split");
+    assert_eq!(
+        row["restarts"], 0,
+        "no restart from an unselected feed: {row}"
+    );
+    assert_eq!(row["state"], "alive");
+    let dump = get(&socket, "/processes/split/output").1;
+    assert!(
+        !dump.contains("stage-two"),
+        "the running attempt is byte-identical: {dump}"
+    );
+
+    // THE SWAP READS FRESH: the preset swap's raise re-resolves and
+    // re-reads — the new value flows with no further machinery.
+    let (status, _) = post_json(&socket, "/pin", r#"{"names":["split"],"preset":"staging"}"#);
+    assert!(status.contains("200"), "the swap landed: {status}");
+    wait_for_process(&socket, "split", |p| {
+        p["state"] == "alive" && p["restarts"] == 1 && p["active_preset"] == "staging"
+    });
+    let dump = wait_for_dump(&socket, "split", "stage-two");
+    assert!(
+        dump.contains("spawn #2 (preset-swap)"),
+        "the swap speaks its own voice, not file-change: {dump}"
+    );
+
+    let _ = post_json(&socket, "/shutdown", "");
+    let _ = daemon.exited();
+    drop(daemon);
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}
+
+/// THE FILE-CHANGE TEMPO (rule 6): the file-change restart is the
+/// restart family — the retiring attempt dies under the grace it was
+/// BORN under. A silent sync-only edit (stop_timeout 1s → 8s, no
+/// restart) moves the FUTURE grace; the first file-change kill still
+/// walks the old 1s (fast), and the fresh attempt's birth binds the
+/// new 8s — the second file-change kill walks it (slow). The grace
+/// never binds backwards.
+#[test]
+fn a_file_change_restart_kills_under_the_birth_grace() {
+    let dir = std::env::temp_dir().join(format!("necro114-tempo-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let socket = dir.join("daemon.sock");
+    let config = dir.join("necroproc.yaml");
+    let env_file = dir.join("tempo.env");
+    std::fs::write(&env_file, "EDITION=one\n").expect("write the env file");
+    std::fs::write(
+        &config,
+        format!(
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: immortal\n    cmd: /bin/sh\n    args: [-c, \"trap '' TERM; echo verse-$EDITION; sleep 60\"]\n    env_file: ./tempo.env\n    stop_timeout: \"1s\"\n",
+            socket.display()
+        ),
+    )
+    .expect("write the temp config");
+
+    let mut command = spawn_daemon(&config, &[]);
+    let mut daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket));
+    let _ = post_json(&socket, "/pin", r#"{"names":["immortal"]}"#);
+    wait_for_process(&socket, "immortal", |p| p["state"] == "alive");
+    wait_for_dump(&socket, "immortal", "verse-one");
+
+    // THE SILENT SYNC: stop_timeout 1s → 8s is rule 6's sync-only
+    // family — the apply restarts NOTHING.
+    let edited = std::fs::read_to_string(&config).expect("read the config");
+    std::fs::write(
+        &config,
+        edited.replace("stop_timeout: \"1s\"", "stop_timeout: \"8s\""),
+    )
+    .expect("rewrite the config");
+    wait_for_pending(&socket);
+    let (status, body) = post_json(&socket, "/config/apply", "");
+    assert!(status.contains("200"), "the apply landed: {status} {body}");
+    assert!(
+        body.contains(r#""restarted":[]"#),
+        "the sync-only family restarts nothing: {body}"
+    );
+
+    // THE FIRST FILE-CHANGE RESTART: the kill walks the OLD 1s grace
+    // (the child ignores TERM, so the ladder must escalate after it) —
+    // had the new 8s bound the kill, the restart would have hung ~8s.
+    let started = Instant::now();
+    std::fs::write(&env_file, "EDITION=two\n").expect("rewrite the env file");
+    wait_for_process(&socket, "immortal", |p| {
+        p["state"] == "alive" && p["restarts"] == 1
+    });
+    let first = started.elapsed();
+    assert!(
+        first < Duration::from_secs(6),
+        "the kill walked the OLD 1s grace, not the new 8s: {first:?}"
+    );
+    wait_for_dump(&socket, "immortal", "verse-two");
+
+    // THE NEW GRACE BINDS FROM THE NEXT KILL: the fresh attempt was
+    // born under 8s — the second file-change kill walks it (the child
+    // still ignores TERM; the ladder waits the full window).
+    let started = Instant::now();
+    std::fs::write(&env_file, "EDITION=three\n").expect("rewrite the env file");
+    let deadline = Instant::now() + Duration::from_secs(20);
+    let second;
+    loop {
+        let snapshot = processes(&socket);
+        let row = summary(&snapshot, "immortal");
+        if row["state"] == "alive" && row["restarts"] == 2 {
+            second = started.elapsed();
+            break;
+        }
+        assert!(Instant::now() < deadline, "the second restart never landed");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    assert!(
+        second >= Duration::from_secs(7),
+        "the kill walked the NEW 8s grace: {second:?}"
+    );
+    wait_for_dump(&socket, "immortal", "verse-three");
+
+    let _ = post_json(&socket, "/shutdown", "");
+    let _ = daemon.exited();
+    drop(daemon);
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}
+
+/// THE DEBOUNCE (one edit = one classification): rapid successive
+/// edits fold into ONE settled observe — ONE restart — and the raise
+/// re-reads the file at raise time, so the fresh attempt prints the
+/// NEWEST verse.
+#[test]
+fn rapid_env_file_edits_land_one_restart() {
+    let dir = std::env::temp_dir().join(format!("necro114-debounce-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let socket = dir.join("daemon.sock");
+    let config = dir.join("necroproc.yaml");
+    let env_file = dir.join("storm.env");
+    std::fs::write(&env_file, "VERSE=storm-zero\n").expect("write the env file");
+    let poltergeist = env!("CARGO_BIN_EXE_poltergeist");
+    std::fs::write(
+        &config,
+        format!(
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: storm\n    cmd: {poltergeist}\n    args: [--stdout-text, \"$VERSE\", --stdout-every, \"200\"]\n    env_file: ./storm.env\n",
+            socket.display()
+        ),
+    )
+    .expect("write the temp config");
+
+    let mut command = spawn_daemon(&config, &[]);
+    let mut daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket));
+    let _ = post_json(&socket, "/pin", r#"{"names":["storm"]}"#);
+    wait_for_process(&socket, "storm", |p| p["state"] == "alive");
+
+    // THE STORM: two edits inside the debounce window.
+    std::fs::write(&env_file, "VERSE=storm-one\n").expect("first edit");
+    std::thread::sleep(Duration::from_millis(80));
+    std::fs::write(&env_file, "VERSE=storm-two\n").expect("second edit");
+    wait_for_process(&socket, "storm", |p| {
+        p["state"] == "alive" && p["restarts"] == 1
+    });
+    // Past any second debounce: still exactly one restart.
+    std::thread::sleep(Duration::from_millis(700));
+    let snapshot = processes(&socket);
+    let row = summary(&snapshot, "storm");
+    assert_eq!(row["restarts"], 1, "one edit batch = one restart: {row}");
+    // THE RAISE READS THE NEWEST CONTENT: env resolution is at raise.
+    wait_for_dump(&socket, "storm", "storm-two");
+
+    let _ = post_json(&socket, "/shutdown", "");
+    let _ = daemon.exited();
+    drop(daemon);
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}
+
+/// THE FAILURE POSTURE: a DELETED env_file is not an event the
+/// watcher acts on — the running attempt is untouched (the deletion
+/// surfaces only when it matters, at the next raise) — and the next
+/// raise fails through the existing spawn-failure family, the daemon
+/// unbothered.
+#[test]
+fn a_deleted_env_file_surfaces_only_at_the_next_raise() {
+    let dir = std::env::temp_dir().join(format!("necro114-del-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let socket = dir.join("daemon.sock");
+    let config = dir.join("necroproc.yaml");
+    let env_file = dir.join("gone.env");
+    std::fs::write(&env_file, "VERSE=last-verse\n").expect("write the env file");
+    let poltergeist = env!("CARGO_BIN_EXE_poltergeist");
+    std::fs::write(
+        &config,
+        format!(
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: fragile\n    cmd: {poltergeist}\n    args: [--stdout-text, \"$VERSE\", --stdout-every, \"200\"]\n    env_file: ./gone.env\n",
+            socket.display()
+        ),
+    )
+    .expect("write the temp config");
+
+    let mut command = spawn_daemon(&config, &[]);
+    let mut daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket));
+    let _ = post_json(&socket, "/pin", r#"{"names":["fragile"]}"#);
+    wait_for_process(&socket, "fragile", |p| p["state"] == "alive");
+    wait_for_dump(&socket, "fragile", "last-verse");
+
+    // THE DELETION: no restart — the watcher classifies existing
+    // files only; the running attempt keeps its already-loaded env.
+    std::fs::remove_file(&env_file).expect("delete the env file");
+    std::thread::sleep(Duration::from_millis(900));
+    let snapshot = processes(&socket);
+    let row = summary(&snapshot, "fragile");
+    assert_eq!(row["restarts"], 0, "a deletion restarts nothing: {row}");
+    assert_eq!(row["state"], "alive");
+
+    // THE NEXT RAISE FAILS THROUGH THE EXISTING FAMILY: the user's
+    // restart retires the attempt, the raise fails (the unreadable
+    // env_file is a spawn error), the node lands a crashed corpse —
+    // the failed walk IS the verb's error reply, naming the file.
+    let (status, body) = post_json(&socket, "/processes/fragile/restart", "");
+    assert!(
+        !status.contains("200"),
+        "the failed raise is the verb's error reply: {status} {body}"
+    );
+    assert!(
+        body.contains("gone.env"),
+        "the spawn error names the missing file: {body}"
+    );
+    wait_for_process(&socket, "fragile", |p| p["state"].get("crashed").is_some());
+    let snapshot = processes(&socket);
+    let row = summary(&snapshot, "fragile");
+    assert_eq!(
+        row["state"]["crashed"], "restart_failed",
+        "the restart-family refusal is the corpse's reason: {row}"
+    );
+
+    // THE DAEMON IS UNBOTHERED: the surface still answers.
+    let (status, _) = get(&socket, "/processes");
+    assert!(status.contains("200"));
+
+    let _ = post_json(&socket, "/shutdown", "");
+    let _ = daemon.exited();
+    drop(daemon);
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}
+
+/// THE MOVED RESOLUTION: an apply that changes an expansion input
+/// (the process env map) moves a resolved env_file path — rules 3/5
+/// restart for the env change itself (the `config-apply` voice), the
+/// fresh attempt reads the NEW file (re-resolution at raise), AND the
+/// watcher follows: the newly resolved path's edits restart
+/// (`file-change`), the abandoned path's edits do nothing.
+#[test]
+fn an_apply_moving_a_resolved_env_file_path_moves_the_watch_with_it() {
+    let dir = std::env::temp_dir().join(format!("necro114-move-{}", std::process::id()));
+    let dir1 = dir.join("home-one");
+    let dir2 = dir.join("home-two");
+    std::fs::create_dir_all(&dir1).expect("create dir one");
+    std::fs::create_dir_all(&dir2).expect("create dir two");
+    let socket = dir.join("daemon.sock");
+    let config = dir.join("necroproc.yaml");
+    std::fs::write(dir1.join("live.env"), "VERSE=base-one\n").expect("write file one");
+    std::fs::write(dir2.join("live.env"), "VERSE=base-two\n").expect("write file two");
+    let poltergeist = env!("CARGO_BIN_EXE_poltergeist");
+    std::fs::write(
+        &config,
+        format!(
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: mover\n    presets:\n      - name: only\n        cmd: {poltergeist}\n        args: [--stdout-text, \"$VERSE\", --stdout-every, \"200\"]\n        env_file: $ENV_BASE/live.env\n    env:\n      ENV_BASE: {}\n",
+            socket.display(),
+            dir1.display()
+        ),
+    )
+    .expect("write the temp config");
+
+    let mut command = spawn_daemon(&config, &[]);
+    let mut daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket));
+    let _ = post_json(&socket, "/pin", r#"{"names":["mover"]}"#);
+    wait_for_process(&socket, "mover", |p| p["state"] == "alive");
+    wait_for_dump(&socket, "mover", "base-one");
+
+    // THE MOVE: ENV_BASE points at dir two — an env-map change is an
+    // execution change (rule 3): the apply restarts in place under
+    // its own voice, and the raise re-resolves the path (now dir
+    // two's file).
+    let edited = std::fs::read_to_string(&config).expect("read the config");
+    std::fs::write(
+        &config,
+        edited.replace("ENV_BASE: ", "ENV_BASE_MOVED: ").replace(
+            &format!("      ENV_BASE_MOVED: {}", dir1.display()),
+            &format!(
+                "      ENV_BASE_MOVED: {}\n      ENV_BASE: {}",
+                dir1.display(),
+                dir2.display()
+            ),
+        ),
+    )
+    .expect("rewrite the config");
+    wait_for_pending(&socket);
+    let (status, body) = post_json(&socket, "/config/apply", "");
+    assert!(status.contains("200"), "the apply landed: {status} {body}");
+    assert!(
+        body.contains(r#""restarted":["mover"]"#),
+        "the env change restarts per rule 3: {body}"
+    );
+    wait_for_process(&socket, "mover", |p| {
+        p["state"] == "alive" && p["restarts"] == 1
+    });
+    // THE RAISE RE-RESOLVED: the fresh attempt reads dir two's file.
+    // The apply's walk is detached — under full-suite load its raise
+    // can lag; this poll is generous.
+    let deadline = Instant::now() + Duration::from_secs(15);
+    loop {
+        let dump = get(&socket, "/processes/mover/output").1;
+        if dump.contains("base-two") {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "the re-resolved raise never read dir two's file"
+        );
+        std::thread::sleep(Duration::from_millis(50));
+    }
+
+    // THE WATCH FOLLOWED: the NEWLY resolved path's edit restarts
+    // under the file-change voice.
+    std::fs::write(dir2.join("live.env"), "VERSE=base-three\n").expect("edit the new path");
+    wait_for_process(&socket, "mover", |p| {
+        p["state"] == "alive" && p["restarts"] == 2
+    });
+    let dump = wait_for_dump(&socket, "mover", "base-three");
+    assert!(
+        dump.contains("spawn #3 (file-change)"),
+        "the followed watch speaks the file-change voice: {dump}"
+    );
+
+    // THE ABANDONED PATH IS UNWATCHED: dir one's file edits to
+    // nothing — the resolution no longer names it.
+    std::fs::write(dir1.join("live.env"), "VERSE=stale-verse\n").expect("edit the old path");
+    std::thread::sleep(Duration::from_millis(900));
+    let snapshot = processes(&socket);
+    let row = summary(&snapshot, "mover");
+    assert_eq!(row["restarts"], 2, "the abandoned path is unwatched: {row}");
+    let dump = get(&socket, "/processes/mover/output").1;
+    assert!(
+        !dump.contains("stale-verse"),
+        "no stale verse flowed: {dump}"
+    );
+
+    let _ = post_json(&socket, "/shutdown", "");
+    let _ = daemon.exited();
+    drop(daemon);
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}

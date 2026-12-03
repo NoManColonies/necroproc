@@ -54,6 +54,7 @@ use crate::error::forest::UnknownSnafu as ForestUnknownSnafu;
 use crate::error::spawn::GateSnafu as SpawnGateSnafu;
 use crate::error::spawn::SpawnError;
 use crate::error::spawn::UnknownSnafu as SpawnUnknownSnafu;
+use crate::supervisor::file_watch;
 use crate::supervisor::forest;
 use crate::supervisor::spawn::RaiseReason;
 use crate::supervisor::watcher;
@@ -573,13 +574,14 @@ impl Grimoire {
     }
 
     /// Create the on-demand entity: the handle + its ONE watcher
-    /// thread, entered into the weak map. `deps` are wired at construction
-    /// (the gate just proved they are alive) — a plain assignment later is
-    /// impossible through the shared `Arc`, so construction is the only
-    /// wiring point for a fresh handle. The watcher holds the metadata and
-    /// the REGISTRY (never the handle — Drop must stay able to fire; the
-    /// registry strongly holds only pinned handles, and a pinned handle
-    /// is exactly one that must stay alive) — that is what lets its
+    /// thread (+ the file watcher task), entered into the weak map.
+    /// `deps` are wired at construction (the gate just proved they are
+    /// alive) — a plain assignment later is impossible through the
+    /// shared `Arc`, so construction is the only wiring point for a
+    /// fresh handle. The watcher holds the metadata and the REGISTRY
+    /// (never the handle — Drop must stay able to fire; the registry
+    /// strongly holds only pinned handles, and a pinned handle is
+    /// exactly one that must stay alive) — that is what lets its
     /// prune-attribution consult the structural holder query instead of
     /// ref counts.
     fn materialize(
@@ -589,6 +591,24 @@ impl Grimoire {
         deps: Vec<Arc<ProcessHandle>>,
     ) -> Arc<ProcessHandle> {
         let (kill_tx, kill_rx) = mpsc::channel();
+        // THE FILE WATCHER (Phase 11.4) is born HERE, with the handle —
+        // the supervision family's shape (the child watchdog is a
+        // thread, the healthcheck probes are tasks, the file watcher is
+        // a task; all one-per-handle, all retired by the same ending).
+        // It holds the metadata and the registry exactly like the
+        // watchdog thread below, and retires ITSELF on `Banished` —
+        // every death path lands there (the Kill and Cleanup arms both
+        // converge on `banish`) — so no abort lever exists to forget.
+        // A hand-built fixture outside a runtime gets no watcher:
+        // watching is robustness, not liveness.
+        let runtime = tokio::runtime::Handle::try_current().ok();
+        if let Some(runtime) = &runtime {
+            runtime.spawn(file_watch::run(
+                Arc::clone(self),
+                name.clone(),
+                Arc::clone(meta),
+            ));
+        }
         let handle = Arc::new(ProcessHandle {
             name: name.clone(),
             state: meta.state.clone(),
@@ -608,7 +628,7 @@ impl Grimoire {
             deps: parking_lot::Mutex::new(deps),
             state_lock: parking_lot::Mutex::new(()),
             probe: parking_lot::Mutex::new(None),
-            rt: tokio::runtime::Handle::try_current().ok(),
+            rt: runtime,
         });
         self.record_handle(name, &handle);
         handle
@@ -1107,6 +1127,54 @@ impl Grimoire {
         .await
     }
 
+    /// THE FILE-CHANGE RESTART (Phase 11.4): the per-process file
+    /// watcher's rule-3 classification landed — a watched `env_file`
+    /// feeding the SELECTED preset of a RUNNING process changed. The
+    /// same in-place rite the restart verb walks, under the
+    /// `file-change` voice: the fresh body re-derives from the synced
+    /// view, the retiring attempt dies under the grace it was born
+    /// under (the TEMPO — the ladder reads the selection, still the
+    /// birth capture when the retire fires), writes no death banner,
+    /// records nothing in `LastDeath` — and the fresh attempt
+    /// RE-READS the file at raise (env resolution is spawn-time), so
+    /// the new values flow with no further machinery.
+    ///
+    /// The classification already proved the process live (rule 3's
+    /// scope) — but rites serialize on the claim: a rival rite that
+    /// won the race owns the walk, this one refuses honestly, and the
+    /// winner's raise re-reads the file anyway.
+    pub async fn restart_for_file(&self, name: &ProcessName) -> Result<u32, ForestError> {
+        let meta = self
+            .metadata(name)
+            .ok_or_else(|| ForestUnknownSnafu { name: name.clone() }.build())?;
+        let handle = self
+            .handle(name)
+            .ok_or_else(|| NotSummonedSnafu { name: name.clone() }.build())?;
+        let birth = meta.selection.borrow().clone().ok_or_else(|| {
+            ForestGateSnafu {
+                name: name.clone(),
+                state: *meta.state.borrow(),
+            }
+            .build()
+        })?;
+        // THE TEMPO's raise half: the fresh body re-derives from the
+        // synced view — the same rule the restart verb speaks (a
+        // post-apply file-change restart raises the newest catalog).
+        let fresh = meta.fresh_instruction(&birth);
+        let prior = claim_repose(&meta, name)?;
+        self.claimed_rite(
+            Rite {
+                handle: &handle,
+                meta: &meta,
+                fresh: &fresh,
+                prior,
+                reason: RaiseReason::FileChange,
+            },
+            crate::supervisor::GATE_TIMEOUT,
+        )
+        .await
+    }
+
     /// The claimed half of the restart-family rites: the dep re-gate on
     /// the FRESH body's deps (the body about to raise — the raise's own
     /// preconditions), then the in-place retire + raise in
@@ -1386,7 +1454,9 @@ impl Grimoire {
             }
             // The geometry task rides every metadata — the added
             // row resizes like any boot-time one. (The abort
-            // handle is release's lever.)
+            // handle is release's lever.) The file watcher, by
+            // contrast, is handle-born: it rises at the added
+            // process's first raise, with the supervision family.
             self.spawn_geometry_apply_for(name, &fresh_meta);
             tracing::info!(name = %name.as_str(), "config apply installed an added process (Idle)");
             diff.added.push(name.clone());

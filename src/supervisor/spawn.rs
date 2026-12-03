@@ -63,11 +63,22 @@ pub enum RaiseReason {
     /// cascade performs, the triggering verb's own and the flipped
     /// deps' alike — the mechanism, not the keypress.
     DepsRetry,
+    /// A watched file changed under a running attempt (Phase 11.4):
+    /// the per-process file watcher's rule-3 classification landed —
+    /// an `env_file` (or, from 11.5, a `watchs` entry) feeding the
+    /// SELECTED preset of a RUNNING process was edited. ONE token for
+    /// the whole watchable family — the separator does not
+    /// distinguish which file kind tripped it. The retire ruling
+    /// holds: the retiring attempt writes no death banner and records
+    /// nothing in `LastDeath` — this raise banner IS the boundary.
+    /// Screen content only: `RaiseReason` never rides the wire.
+    FileChange,
 }
 
 impl RaiseReason {
     /// The separator's reason token (`spawn | respawn |
-    /// manual-restart | preset-swap | revive | config-apply`).
+    /// manual-restart | preset-swap | revive | config-apply |
+    /// deps-retry | file-change`).
     pub fn as_str(&self) -> &'static str {
         match self {
             Self::Spawn => "spawn",
@@ -77,6 +88,7 @@ impl RaiseReason {
             Self::Revive => "revive",
             Self::ConfigApply => "config-apply",
             Self::DepsRetry => "deps-retry",
+            Self::FileChange => "file-change",
         }
     }
 }
@@ -653,6 +665,7 @@ mod tests {
         assert_eq!(RaiseReason::Revive.as_str(), "revive");
         assert_eq!(RaiseReason::ConfigApply.as_str(), "config-apply");
         assert_eq!(RaiseReason::DepsRetry.as_str(), "deps-retry");
+        assert_eq!(RaiseReason::FileChange.as_str(), "file-change");
     }
 
     #[test]

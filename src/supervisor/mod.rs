@@ -3,8 +3,10 @@
 //! hub + the summon/pin/restart orchestration), `forest.rs` (closure
 //! planning + spawn gates), `spawn.rs` (env-resolution call, portable_pty
 //! open, separators), `pump.rs` (per-attempt screen writer), `watcher.rs`
-//! (kill/retire/cleanup execution).
+//! (kill/retire/cleanup execution), `file_watch.rs` (the per-process
+//! watchable-files watcher, Phase 11.4).
 
+pub mod file_watch;
 pub mod forest;
 pub mod grimoire;
 pub mod health;

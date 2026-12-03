@@ -50,6 +50,19 @@ util · entity → error → config + schema + wire → supervisor → server �
   the daemon watches its resolved config path; every settled edit lands
   as THE pending config (last one wins; a broken file is a pending
   ERROR, verbatim) and announces `ConfigChanged` on the lifecycle hub.
+  The per-process watchables live in `supervisor/file_watch.rs`
+  (Phase 11.4): one watcher task per HANDLE — the supervision
+  family's shape, spawned at `materialize` beside the child watchdog
+  thread and self-retiring on `Banished` like the healthcheck
+  probes do (every death path lands there; no abort lever exists to
+  forget) — watching every `env_file` path the process declares at
+  its RESOLVED form and re-deriving the set whenever the apply
+  syncs the view (the metadata's watch generation tick). A settled
+  change classifies by rule 3 — a file feeding the selected preset
+  of a RUNNING process restarts in place under the `file-change`
+  voice (detached; the fresh attempt re-reads at raise), anything
+  else is a note. This is the foundation the `watchs` state (Phase
+  11.5) joins.
 - `rpc/` — the client transport: reqwest over `unix_socket`, JSON calls with
   per-call timeouts, hand-rolled SSE parsing (head + `data:` frames).
 - `cli/` — the verbs plus themed output (`anstyle` semantic roles adapted to
