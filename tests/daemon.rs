@@ -942,31 +942,25 @@ fn a_check_that_never_passes_kills_the_attempt_as_healthcheck_failed() {
         "the fact speaks only for a live attempt: {postgres}"
     );
 
-    // The dependent's gate aborted on the crash — the pin refused
-    // fast (no burn), api returned to its prior state, and the
-    // released corpse is not alive.
+    // THE RETENTION LAW: the pin ALWAYS succeeds — the failed gate is
+    // a hold, not a revert. api keeps its selection and HOLDS the
+    // crashed dep; restart is the retry verb that completes the arc.
     let (head, body) = pin_thread.join().expect("the pin thread");
-    assert!(head.starts_with("HTTP/1.1 409"), "{head}");
-    assert!(
-        body.contains("the gate refuses the rite"),
-        "the gate refuses on the crash: {body}"
-    );
+    assert!(head.starts_with("HTTP/1.1 200"), "{head} {body}");
     let snapshot = processes(&socket);
     let api = summary(&snapshot, "api");
-    assert_eq!(api["state"], "idle", "the failed pin unclaimed api: {api}");
-    let deadline = Instant::now() + Duration::from_secs(5);
-    while Instant::now() < deadline {
-        let snapshot = processes(&socket);
-        if summary(&snapshot, "postgres")["state"] != "alive" {
-            break;
-        }
-        std::thread::sleep(Duration::from_millis(50));
-    }
+    assert_eq!(api["state"], "deps-failed", "the hold, not a revert: {api}");
+    assert_eq!(
+        api["active_preset"], "production",
+        "the raise target is kept: {api}"
+    );
+    // The corpse is HELD, not released: it stays `crashed` — a released
+    // corpse would have banished the moment the walk's refs dropped.
     let snapshot = processes(&socket);
+    let postgres = summary(&snapshot, "postgres");
     assert!(
-        summary(&snapshot, "postgres")["state"] != "alive",
-        "the released corpse is not alive: {}",
-        summary(&snapshot, "postgres")
+        postgres["state"].get("crashed").is_some(),
+        "the held corpse stands: {postgres}"
     );
 
     drop(daemon);
@@ -1103,31 +1097,25 @@ fn a_death_before_the_survival_deadline_never_opens_the_gate() {
         "the fact speaks only for a live attempt: {postgres}"
     );
 
-    // The dependent's gate aborted on the crash — the pin refused
-    // fast (no ten-second burn), api returned to its prior state,
-    // and the gate never opened on the corpse.
+    // THE RETENTION LAW: the pin ALWAYS succeeds — the failed gate is
+    // a hold, not a revert. api keeps its selection and HOLDS the
+    // crashed dep; restart is the retry verb that completes the arc.
     let (head, body) = pin_thread.join().expect("the pin thread");
-    assert!(head.starts_with("HTTP/1.1 409"), "{head}");
-    assert!(
-        body.contains("the gate refuses the rite"),
-        "the gate refuses on the crash: {body}"
-    );
+    assert!(head.starts_with("HTTP/1.1 200"), "{head} {body}");
     let snapshot = processes(&socket);
     let api = summary(&snapshot, "api");
-    assert_eq!(api["state"], "idle", "the failed pin unclaimed api: {api}");
-    let deadline = Instant::now() + Duration::from_secs(5);
-    while Instant::now() < deadline {
-        let snapshot = processes(&socket);
-        if summary(&snapshot, "postgres")["state"] != "alive" {
-            break;
-        }
-        std::thread::sleep(Duration::from_millis(50));
-    }
+    assert_eq!(api["state"], "deps-failed", "the hold, not a revert: {api}");
+    assert_eq!(
+        api["active_preset"], "production",
+        "the raise target is kept: {api}"
+    );
+    // The corpse is HELD, not released: it stays `crashed` — a released
+    // corpse would have banished the moment the walk's refs dropped.
     let snapshot = processes(&socket);
+    let postgres = summary(&snapshot, "postgres");
     assert!(
-        summary(&snapshot, "postgres")["state"] != "alive",
-        "the released corpse is not alive: {}",
-        summary(&snapshot, "postgres")
+        postgres["state"].get("crashed").is_some(),
+        "the held corpse stands: {postgres}"
     );
 
     drop(daemon);
@@ -1776,8 +1764,19 @@ fn the_rpc_client_parses_the_lifecycle_stream_into_wire_events() {
                     saw_pin = true;
                 }
                 LifecycleEvent::State { name, state } if name == ProcessName::new("api") => {
-                    assert_eq!(state, State::Alive, "api ends alive");
-                    saw_alive = true;
+                    // A LATEST-VALUE channel: the relay legally coalesces
+                    // (an intermediate state can be swallowed) and
+                    // delivers whatever stood at its wake — any
+                    // lifecycle state may ride. The law the loop pins
+                    // is that ALIVE arrives; the closing assert holds it.
+                    assert!(
+                        matches!(
+                            state,
+                            State::Idle | State::Summoning | State::Rising | State::Alive
+                        ),
+                        "api's states are its own lifecycle: {state:?}"
+                    );
+                    saw_alive |= state == State::Alive;
                 }
                 _ => {}
             }
@@ -7546,24 +7545,31 @@ fn an_apply_replies_before_the_walks_land() {
     std::fs::remove_dir_all(&dir).expect("clean the temp dir");
 }
 
-/// THE GATE'S HEALTH PREDICATE: a re-derivation whose new dependency
-/// NEVER latches holds the swap — the command does not start — until
-/// the dep's verdict burns (the daemon ends the unhealthy attempt),
-/// at which point the gate refuses (Never) and the walk fails: the
-/// untouched attempt SURVIVES on its birth body, revivable paths
-/// intact. Waiting for healthy is the law, not a courtesy.
+/// THE RETENTION LAW, apply voice: a re-derivation whose new
+/// dependency NEVER latches holds the swap — the dep's verdict burns
+/// (the daemon ends the unhealthy attempt), the recipe's gate refuses
+/// (Never) — and the swap LANDS AS A HOLD: the previous attempt is
+/// killed under its birth grace, the new preset is CHOSEN (announced
+/// at the death boundary), the abandoned dep prunes away, the failed
+/// dep is HELD, and the node marks `deps-failed`. THE PRESET IS KEPT
+/// REGARDLESS OF OUTCOME — and the retry verb completes the arc: the
+/// cascade flips the held dep, its watchdog raises it (the flip file
+/// is present now — the check latches), and the gate opens the
+/// chosen preset's raise.
 #[test]
-fn a_rule5_swap_holds_for_a_healthy_dependency() {
+fn a_rule5_swap_keeps_the_preset_when_deps_fail() {
     let dir = std::env::temp_dir().join(format!("necro11-e2e-gatehold-{}", std::process::id()));
     std::fs::create_dir_all(&dir).expect("create the temp dir");
     let socket = dir.join("daemon.sock");
+    let flip = dir.join("flip-me");
     let poltergeist = env!("CARGO_BIN_EXE_poltergeist");
     let config = dir.join("necroproc.yaml");
     std::fs::write(
         &config,
         format!(
-            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: service\n    default_pin_preset: production\n    default_dep_preset: production\n    presets:\n      - name: production\n        cmd: {poltergeist}\n        args: [--stdout-text, verse-prod, --stdout-every, \"200\"]\n        depends_on: [dep-a]\n      - name: standby\n        cmd: {poltergeist}\n        args: [--stdout-text, verse-standby, --stdout-every, \"200\"]\n        depends_on: [dep-b]\n  - name: dep-a\n    cmd: {poltergeist}\n    args: [--stdout-text, dep-a-verse, --stdout-every, \"200\"]\n  - name: dep-b\n    cmd: {poltergeist}\n    args: [--stdout-text, dep-b-verse, --stdout-every, \"200\"]\n    check:\n      log:\n        pattern: never-spoken\n        timeout: \"2s\"\n",
-            socket.display()
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: service\n    default_pin_preset: production\n    default_dep_preset: production\n    presets:\n      - name: production\n        cmd: {poltergeist}\n        args: [--stdout-text, verse-prod, --stdout-every, \"200\"]\n        depends_on: [dep-a]\n      - name: standby\n        cmd: {poltergeist}\n        args: [--stdout-text, verse-standby, --stdout-every, \"200\"]\n        depends_on: [dep-b]\n  - name: dep-a\n    cmd: {poltergeist}\n    args: [--stdout-text, dep-a-verse, --stdout-every, \"200\"]\n  - name: dep-b\n    cmd: /bin/sh\n    args: [-c, \"until [ -f {flip_path} ]; do sleep 0.1; done; echo dep-b-ready; sleep 30\"]\n    check:\n      log:\n        pattern: dep-b-ready\n        timeout: \"2s\"\n",
+            socket.display(),
+            flip_path = flip.display()
         ),
     )
     .expect("write the temp config");
@@ -7575,10 +7581,10 @@ fn a_rule5_swap_holds_for_a_healthy_dependency() {
     for name in ["dep-a", "service"] {
         wait_for_process(&socket, name, |p| p["state"] == "alive");
     }
-    let alive_pid = summary(&processes(&socket), "service")["pid"].clone();
 
-    // THE EDIT: production vanishes, standby (whose dep-b can never
-    // latch) becomes the pin default. THE APPLY replies with the fact.
+    // THE EDIT: production vanishes, standby (whose dep-b cannot latch
+    // — the flip file is absent) becomes the pin default. THE APPLY
+    // replies with the fact; the recipe's gate then refuses.
     let edited = std::fs::read_to_string(&config).expect("read the config");
     let edited = edited
         .replace(
@@ -7596,23 +7602,604 @@ fn a_rule5_swap_holds_for_a_healthy_dependency() {
     assert!(body.contains(r#""restarted":["service"]"#));
 
     // THE HOLD: dep-b burns its verdict window, the daemon ends it,
-    // the gate refuses (Never) — and service NEVER restarted: the
-    // untouched attempt survives on its birth body, same pid.
+    // the recipe's gate refuses (Never) — the retention abort fires.
+    // dep-b stays a HELD corpse (the hold keeps it for the retry);
+    // dep-a pruned away; the previous attempt is gone.
     wait_for_process(&socket, "dep-b", |p| {
-        p["state"].get("crashed").is_some()
-            && p["last_death"]["reason"]["crashed"] == "healthcheck_failed"
+        p["state"] == "banished"
+            || (p["state"].get("crashed").is_some()
+                && p["last_death"]["reason"]["crashed"] == "healthcheck_failed")
     });
     std::thread::sleep(Duration::from_millis(300));
     let snapshot = processes(&socket);
     let service = summary(&snapshot, "service");
-    assert_eq!(service["pid"], alive_pid, "the untouched attempt survives");
-    assert_eq!(service["restarts"], 0, "the swap never fired");
-    assert_eq!(service["state"], "alive");
+    assert_eq!(
+        service["state"], "deps-failed",
+        "the swap holds as a retryable shape: {service}"
+    );
+    assert_eq!(
+        service["active_preset"], "standby",
+        "the preset is kept regardless of outcome: {service}"
+    );
+    assert_eq!(service["restarts"], 0, "no fresh attempt ever rose");
+    assert_eq!(
+        service["pid"],
+        Value::Null,
+        "the previous attempt was killed under its birth grace: {service}"
+    );
+    assert_eq!(
+        service["last_death"],
+        Value::Null,
+        "the retire speaks no death record — the mark is the boundary: {service}"
+    );
+    let dep_a = summary(&snapshot, "dep-a");
+    assert_eq!(
+        dep_a["state"], "banished",
+        "the abandoned dep pruned away: {dep_a}"
+    );
+    let dep_b = summary(&snapshot, "dep-b");
+    assert!(
+        dep_b["state"].get("crashed").is_some(),
+        "the failed new dep is HELD, not released: {dep_b}"
+    );
+    // The abort speaks no screen banner (the retire's silence holds —
+    // the state watch is the boundary voice).
     let dump = get(&socket, "/processes/service/output").1;
     assert!(
-        dump.contains("verse-prod") && !dump.contains("config-apply"),
-        "no swap banner ever rode the screen: {dump}"
+        !dump.contains("stopped #") && !dump.contains("crashed #"),
+        "the abort adds no banner of its own: {dump}"
     );
+
+    // THE ARC COMPLETES: the retry verb. The flip is atomic and
+    // DETACHED — the reply is immediate; the cascade flips dep-b
+    // (crashed → retrying-deps), its watchdog raises it (the flip
+    // file is present now — the check latches), and service's gate
+    // opens: it raises on the CHOSEN standby preset.
+    std::fs::write(&flip, b"ready").expect("the flip lands");
+    let started = Instant::now();
+    let (status, _) = post_json(&socket, "/processes/service/restart", "");
+    assert!(status.contains("200"), "the retry command landed: {status}");
+    assert!(
+        started.elapsed() < Duration::from_secs(2),
+        "the flip replies detached: {:?}",
+        started.elapsed()
+    );
+    wait_for_process(&socket, "dep-b", |p| p["state"] == "alive");
+    wait_for_process(&socket, "service", |p| {
+        p["state"] == "alive" && p["active_preset"] == "standby"
+    });
+    wait_for_dump(&socket, "service", "verse-standby");
+    // The raise voice names the mechanism: the deps-retry cascade.
+    let dump = get(&socket, "/processes/service/output").1;
+    assert!(
+        dump.contains("(deps-retry)"),
+        "the cascade's raise speaks its token: {dump}"
+    );
+
+    let _ = post_json(&socket, "/shutdown", "");
+    let _ = daemon.exited();
+    drop(daemon);
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}
+// ---- Phase 11.3: the process watchdog + the retention state machine ----
+
+/// The cascade fixture: root → middle → leaf, where leaf's readiness
+/// check latches only once `{flip}` exists — until then every attempt
+/// burns its 2s verdict window and the daemon ends it. Three depths,
+/// so the retry cascade has a middle to relay through.
+fn write_chain_config(dir: &Path, socket: &Path, flip: &Path) -> PathBuf {
+    let poltergeist = env!("CARGO_BIN_EXE_poltergeist");
+    let config = dir.join("necroproc.yaml");
+    std::fs::write(
+        &config,
+        format!(
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: leaf\n    cmd: /bin/sh\n    args: [-c, \"until [ -f {flip_path} ]; do sleep 0.1; done; echo leaf-ready; sleep 30\"]\n    check:\n      log:\n        pattern: leaf-ready\n        timeout: \"2s\"\n  - name: middle\n    cmd: {poltergeist}\n    args: [--stdout-text, middle-verse, --stdout-every, \"200\"]\n    depends_on: [leaf]\n  - name: root\n    cmd: {poltergeist}\n    args: [--stdout-text, root-verse, --stdout-every, \"200\"]\n    depends_on: [middle]\n",
+            socket.display(),
+            flip_path = flip.display()
+        ),
+    )
+    .expect("write the chain config");
+    config
+}
+
+/// One State event's word — the string states verbatim, the object
+/// dialects (crashed) by their method key.
+fn state_word(event: &Value) -> String {
+    if event["state"].is_string() {
+        event["state"].as_str().expect("state word").to_string()
+    } else {
+        event["state"]
+            .as_object()
+            .and_then(|object| object.keys().next())
+            .expect("the object dialect names its method")
+            .to_string()
+    }
+}
+
+/// Collect `State` events from an open `/sse/events` stream until the
+/// wanted sequence is complete (or the deadline passes): (name, state)
+/// pairs in arrival order — the strictly ordered hub as the cascade's
+/// tape.
+fn collect_state_frames(
+    stream: &mut UnixStream,
+    deadline: Duration,
+    wanted: &[(&str, &str)],
+) -> Vec<(String, String)> {
+    let mut frames: Vec<(String, String)> = Vec::new();
+    let end = Instant::now() + deadline;
+    while Instant::now() < end {
+        match read_frame_tolerant(stream) {
+            None => continue,                         // an idle gap — keep waiting
+            Some(frame) if frame.is_empty() => break, // the body ended
+            Some(frame) => {
+                let parsed: Value =
+                    serde_json::from_str(sse_data(&frame)).expect("the event parses");
+                if parsed["type"] == "state" {
+                    let name = parsed["name"].as_str().expect("name").to_string();
+                    let state = state_word(&parsed);
+                    frames.push((name, state));
+                    if holds_in_order(&frames, wanted) {
+                        break;
+                    }
+                }
+            }
+        }
+    }
+    frames
+}
+
+/// Does `frames` carry `wanted` as an (in-order, gappy) subsequence?
+fn holds_in_order(frames: &[(String, String)], wanted: &[(&str, &str)]) -> bool {
+    let mut cursor = 0;
+    for (name, state) in frames {
+        if cursor < wanted.len() && name == wanted[cursor].0 && state == wanted[cursor].1 {
+            cursor += 1;
+        }
+    }
+    cursor == wanted.len()
+}
+
+/// THE CASCADE (the headline): A(deps-failed)→B(deps-failed)→C(crashed)
+/// — the retry verb's atomic flip commands A's watchdog, which flips
+/// only its unsatisfied dep B, whose watchdog flips C, whose watchdog
+/// finds an open gate and raises. THE FLIP WAVE RUNS DOWN THE HUB; THE
+/// RAISE WAVE RUNS UP. The pin itself never refused: the closure sits
+/// in holds until the verb completes the arc.
+#[test]
+fn a_deps_retry_cascade_flips_down_and_raises_up() {
+    let dir = std::env::temp_dir().join(format!("necro113-cascade-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let socket = dir.join("daemon.sock");
+    let flip = dir.join("flip-me");
+    let config = write_chain_config(&dir, &socket, &flip);
+
+    let mut command = spawn_daemon(&config, &[]);
+    let mut daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket));
+
+    // THE PIN ALWAYS SUCCEEDS: leaf burns its verdict, the gate refuses
+    // Never down the chain, and every node lands a HOLD (each keeping
+    // its own failed closure), the pin intact.
+    let (status, body) = post_json(&socket, "/pin", r#"{"names":["root"]}"#);
+    assert!(
+        status.contains("200"),
+        "the pin never refuses: {status} {body}"
+    );
+    wait_for_process(&socket, "leaf", |p| {
+        p["state"].get("crashed").is_some()
+            && p["last_death"]["reason"]["crashed"] == "healthcheck_failed"
+    });
+    wait_for_process(&socket, "middle", |p| p["state"] == "deps-failed");
+    wait_for_process(&socket, "root", |p| p["state"] == "deps-failed");
+    let pinned = summary(&processes(&socket), "root")["pinned"].clone();
+    assert_eq!(pinned, true, "the pin holds regardless of outcome");
+
+    // THE RETRY: subscribe FIRST, then flip + restart — the ordered
+    // hub records the wave.
+    let (mut stream, _) = open_sse(&socket, "/sse/events");
+    std::fs::write(&flip, b"ready").expect("the flip lands");
+    let (status, _) = post_json(&socket, "/processes/root/restart", "");
+    assert!(
+        status.contains("200"),
+        "the retry command lands detached: {status}"
+    );
+
+    let frames = collect_state_frames(&mut stream, Duration::from_secs(10), &[("root", "alive")]);
+    assert!(
+        holds_in_order(
+            &frames,
+            &[
+                ("root", "retrying-deps"),
+                ("middle", "retrying-deps"),
+                ("leaf", "retrying-deps"),
+            ]
+        ),
+        "the flip wave runs down: {frames:?}"
+    );
+    assert!(
+        holds_in_order(
+            &frames,
+            &[("leaf", "alive"), ("middle", "alive"), ("root", "alive"),]
+        ),
+        "the raise wave runs up: {frames:?}"
+    );
+    for name in ["leaf", "middle", "root"] {
+        wait_for_process(&socket, name, |p| p["state"] == "alive");
+    }
+
+    let _ = post_json(&socket, "/shutdown", "");
+    let _ = daemon.exited();
+    drop(daemon);
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}
+
+/// THE BURN-BACK WAVE: a retry whose leaf still cannot latch refuses
+/// DOWNWARD — the leaf re-raises, burns again, and every ancestor's
+/// gate ends on the terminal dep: the whole chain reverts to holds
+/// within one poll of the refusal (fail fast; no window burned). The
+/// raises happened (the attempts counted); the holds stand again.
+#[test]
+fn a_failed_retry_burns_back_to_deps_failed() {
+    let dir = std::env::temp_dir().join(format!("necro113-burnback-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let socket = dir.join("daemon.sock");
+    let flip = dir.join("flip-me");
+    let config = write_chain_config(&dir, &socket, &flip);
+
+    let mut command = spawn_daemon(&config, &[]);
+    let mut daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket));
+
+    let (status, _) = post_json(&socket, "/pin", r#"{"names":["root"]}"#);
+    assert!(status.contains("200"), "{status}");
+    wait_for_process(&socket, "root", |p| p["state"] == "deps-failed");
+    let leaf_attempts = summary(&processes(&socket), "leaf")["restarts"].clone();
+
+    // THE RETRY — the flip file never lands: the leaf cannot latch.
+    let (mut stream, _) = open_sse(&socket, "/sse/events");
+    let (status, _) = post_json(&socket, "/processes/root/restart", "");
+    assert!(status.contains("200"), "{status}");
+
+    let frames = collect_state_frames(
+        &mut stream,
+        Duration::from_secs(10),
+        &[("root", "deps-failed")],
+    );
+    assert!(
+        holds_in_order(
+            &frames,
+            &[
+                ("root", "retrying-deps"),
+                ("middle", "retrying-deps"),
+                ("leaf", "retrying-deps"),
+                ("leaf", "crashed"),
+                ("middle", "deps-failed"),
+                ("root", "deps-failed"),
+            ]
+        ),
+        "the burn-back wave, in hub order: {frames:?}"
+    );
+    // The re-raise HAPPENED (the attempt counted) and the holds stand.
+    wait_for_process(&socket, "leaf", |p| {
+        p["state"].get("crashed").is_some() && p["restarts"] != leaf_attempts
+    });
+    wait_for_process(&socket, "middle", |p| p["state"] == "deps-failed");
+    wait_for_process(&socket, "root", |p| p["state"] == "deps-failed");
+
+    let _ = post_json(&socket, "/shutdown", "");
+    let _ = daemon.exited();
+    drop(daemon);
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}
+
+/// ONLY THE UNSATISFIED: a retry flips the direct deps that are
+/// `Crashed`/`deps-failed` — a HEALTHY dep is left untouched (it
+/// already opens the gate; flipping one would kill a working process).
+/// The healthy dep's pid never changes across the retry.
+#[test]
+fn a_retry_flips_only_the_unsatisfied_deps() {
+    let dir = std::env::temp_dir().join(format!("necro113-mixed-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let socket = dir.join("daemon.sock");
+    let flip = dir.join("flip-me");
+    let poltergeist = env!("CARGO_BIN_EXE_poltergeist");
+    let config = dir.join("necroproc.yaml");
+    std::fs::write(
+        &config,
+        format!(
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: healthy\n    cmd: {poltergeist}\n    args: [--stdout-text, healthy-verse, --stdout-every, \"200\"]\n  - name: dead\n    cmd: /bin/sh\n    args: [-c, \"until [ -f {flip_path} ]; do sleep 0.1; done; echo dead-ready; sleep 30\"]\n    check:\n      log:\n        pattern: dead-ready\n        timeout: \"2s\"\n  - name: root\n    cmd: {poltergeist}\n    args: [--stdout-text, root-verse, --stdout-every, \"200\"]\n    depends_on: [healthy, dead]\n",
+            socket.display(),
+            flip_path = flip.display()
+        ),
+    )
+    .expect("write the mixed config");
+
+    let mut command = spawn_daemon(&config, &[]);
+    let mut daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket));
+
+    let (status, _) = post_json(&socket, "/pin", r#"{"names":["root"]}"#);
+    assert!(status.contains("200"), "{status}");
+    wait_for_process(&socket, "healthy", |p| p["state"] == "alive");
+    wait_for_process(&socket, "root", |p| p["state"] == "deps-failed");
+    let healthy_pid = summary(&processes(&socket), "healthy")["pid"].clone();
+
+    std::fs::write(&flip, b"ready").expect("the flip lands");
+    let (status, _) = post_json(&socket, "/processes/root/restart", "");
+    assert!(status.contains("200"), "{status}");
+    wait_for_process(&socket, "dead", |p| p["state"] == "alive");
+    wait_for_process(&socket, "root", |p| p["state"] == "alive");
+
+    // THE HEALTHY DEP WAS NEVER TOUCHED: same pid, zero restarts.
+    let snapshot = processes(&socket);
+    let healthy = summary(&snapshot, "healthy");
+    assert_eq!(
+        healthy["pid"], healthy_pid,
+        "the healthy dep stands: {healthy}"
+    );
+    assert_eq!(healthy["restarts"], 0, "no bounce, no flap: {healthy}");
+
+    let _ = post_json(&socket, "/shutdown", "");
+    let _ = daemon.exited();
+    drop(daemon);
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}
+
+/// THE KILL PREEMPTS THE CASCADE: an unpin racing a running retry
+/// tears the whole closure down — the Dying claims reach every node
+/// mid-cascade, the retries abort before raising (or the fresh child
+/// is reaped by the raise's own post-exec check), and everything
+/// lands `banished`. No survivor, no zombie.
+#[test]
+fn an_unpin_preempts_a_retry_mid_cascade() {
+    let dir = std::env::temp_dir().join(format!("necro113-preempt-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let socket = dir.join("daemon.sock");
+    let flip = dir.join("flip-me");
+    let config = write_chain_config(&dir, &socket, &flip);
+
+    let mut command = spawn_daemon(&config, &[]);
+    let mut daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket));
+
+    let (status, _) = post_json(&socket, "/pin", r#"{"names":["root"]}"#);
+    assert!(status.contains("200"), "{status}");
+    wait_for_process(&socket, "root", |p| p["state"] == "deps-failed");
+
+    // The retry starts (no flip — the leaf cannot latch); the unpin
+    // lands MID-CASCADE, while the wave is in flight.
+    let (status, _) = post_json(&socket, "/processes/root/restart", "");
+    assert!(status.contains("200"), "{status}");
+    std::thread::sleep(Duration::from_millis(150));
+    let (status, _) = post_json(&socket, "/unpin", r#"{"names":["root"]}"#);
+    assert!(status.contains("200"), "{status}");
+
+    // EVERYTHING BANISHES — whatever stage the cascade stood at.
+    for name in ["leaf", "middle", "root"] {
+        wait_for_process(&socket, name, |p| p["state"] == "banished");
+    }
+
+    let _ = post_json(&socket, "/shutdown", "");
+    let _ = daemon.exited();
+    drop(daemon);
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}
+
+/// THE PIN ALWAYS SUCCEEDS, EVEN AGAINST ITS OWN CHECK: a root whose
+/// readiness check burns during the pin still answers 200 and stays
+/// pinned — the burn lands the standard `crashed` corpse, awaiting
+/// the manual restart (which completes it once the check can pass).
+#[test]
+fn a_pin_always_succeeds_even_when_its_own_check_burns() {
+    let dir = std::env::temp_dir().join(format!("necro113-loner-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let socket = dir.join("daemon.sock");
+    let flip = dir.join("flip-me");
+    let config = dir.join("necroproc.yaml");
+    std::fs::write(
+        &config,
+        format!(
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: loner\n    cmd: /bin/sh\n    args: [-c, \"until [ -f {flip_path} ]; do sleep 0.1; done; echo loner-ready; sleep 30\"]\n    check:\n      log:\n        pattern: loner-ready\n        timeout: \"2s\"\n",
+            socket.display(),
+            flip_path = flip.display()
+        ),
+    )
+    .expect("write the loner config");
+
+    let mut command = spawn_daemon(&config, &[]);
+    let mut daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket));
+
+    let (status, body) = post_json(&socket, "/pin", r#"{"names":["loner"]}"#);
+    assert!(
+        status.contains("200"),
+        "the pin never refuses: {status} {body}"
+    );
+    wait_for_process(&socket, "loner", |p| {
+        p["state"].get("crashed").is_some()
+            && p["last_death"]["reason"]["crashed"] == "healthcheck_failed"
+    });
+    let pinned = summary(&processes(&socket), "loner")["pinned"].clone();
+    assert_eq!(pinned, true, "pinned regardless of outcome");
+
+    // The manual restart completes it.
+    std::fs::write(&flip, b"ready").expect("the flip lands");
+    let (status, _) = post_json(&socket, "/processes/loner/restart", "");
+    assert!(status.contains("200"), "{status}");
+    wait_for_process(&socket, "loner", |p| p["state"] == "alive");
+
+    let _ = post_json(&socket, "/shutdown", "");
+    let _ = daemon.exited();
+    drop(daemon);
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}
+
+/// RE-PINNING A HOLD IS AN IDEMPOTENT NO-OP: the same-preset short
+/// circuit fires on a `deps-failed` hold exactly as on any pinned
+/// root — restart is the retry verb, the pin verb adds nothing.
+#[test]
+fn a_repin_on_a_deps_failed_hold_is_an_idempotent_no_op() {
+    let dir = std::env::temp_dir().join(format!("necro113-repin-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let socket = dir.join("daemon.sock");
+    let flip = dir.join("flip-me");
+    let config = dir.join("necroproc.yaml");
+    std::fs::write(
+        &config,
+        format!(
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: dead\n    cmd: /bin/sh\n    args: [-c, \"until [ -f {flip_path} ]; do sleep 0.1; done; echo dead-ready; sleep 30\"]\n    check:\n      log:\n        pattern: dead-ready\n        timeout: \"2s\"\n  - name: root\n    cmd: /usr/bin/true\n    depends_on: [dead]\n",
+            socket.display(),
+            flip_path = flip.display()
+        ),
+    )
+    .expect("write the repin config");
+
+    let mut command = spawn_daemon(&config, &[]);
+    let mut daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket));
+
+    let (status, _) = post_json(&socket, "/pin", r#"{"names":["root"]}"#);
+    assert!(status.contains("200"), "{status}");
+    wait_for_process(&socket, "root", |p| p["state"] == "deps-failed");
+    let dead_restarts = summary(&processes(&socket), "dead")["restarts"].clone();
+
+    // THE SAME-PRESET RE-PIN: nothing moves.
+    let (status, body) = post_json(&socket, "/pin", r#"{"names":["root"]}"#);
+    assert!(status.contains("200"), "{status} {body}");
+    std::thread::sleep(Duration::from_millis(700));
+    let snapshot = processes(&socket);
+    let root = summary(&snapshot, "root");
+    let dead = summary(&snapshot, "dead");
+    assert_eq!(root["state"], "deps-failed", "the hold stands: {root}");
+    assert!(
+        dead["state"].get("crashed").is_some(),
+        "the held corpse stands: {dead}"
+    );
+    assert_eq!(
+        dead["restarts"], dead_restarts,
+        "the re-pin raised nothing: {dead}"
+    );
+
+    // UNPINNING THE HOLD releases the closure: the hold's Drop is a
+    // Cleanup (nothing alive to signal), the ref cascade banishes the
+    // failed dep — the hold ends as any intentional death does.
+    let (status, _) = post_json(&socket, "/unpin", r#"{"names":["root"]}"#);
+    assert!(status.contains("200"), "{status}");
+    wait_for_process(&socket, "root", |p| p["state"] == "banished");
+    wait_for_process(&socket, "dead", |p| p["state"] == "banished");
+
+    let _ = post_json(&socket, "/shutdown", "");
+    let _ = daemon.exited();
+    drop(daemon);
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}
+
+/// THE BATCH RITE SWEEPS THE HOLDS TOO: `restart-crashed` kicks every
+/// `Crashed` corpse through the revive rite AND every `deps-failed`
+/// hold through the retry command — the holds' own watchdogs run the
+/// cascades, fully detached.
+#[test]
+fn the_batch_rite_sweeps_deps_failed_holds() {
+    let dir = std::env::temp_dir().join(format!("necro113-batch-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let socket = dir.join("daemon.sock");
+    let flip = dir.join("flip-me");
+    let config = dir.join("necroproc.yaml");
+    std::fs::write(
+        &config,
+        format!(
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: corpse\n    cmd: /bin/sh\n    args: [-c, \"exit 7\"]\n  - name: dead\n    cmd: /bin/sh\n    args: [-c, \"until [ -f {flip_path} ]; do sleep 0.1; done; echo dead-ready; sleep 30\"]\n    check:\n      log:\n        pattern: dead-ready\n        timeout: \"2s\"\n  - name: root\n    cmd: /usr/bin/true\n    depends_on: [dead]\n",
+            socket.display(),
+            flip_path = flip.display()
+        ),
+    )
+    .expect("write the batch config");
+
+    let mut command = spawn_daemon(&config, &[]);
+    let mut daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket));
+
+    // A pinned corpse (its child self-exits) and a pinned hold (its
+    // dep cannot latch).
+    let _ = post_json(&socket, "/pin", r#"{"names":["corpse"]}"#);
+    wait_for_process(&socket, "corpse", |p| p["state"].get("crashed").is_some());
+    let _ = post_json(&socket, "/pin", r#"{"names":["root"]}"#);
+    wait_for_process(&socket, "root", |p| p["state"] == "deps-failed");
+
+    // THE SWEEP — both legs kick; the flip lets both arcs complete.
+    std::fs::write(&flip, b"ready").expect("the flip lands");
+    let (status, body) = post_json(&socket, "/processes/restart-crashed", "");
+    assert!(status.contains("200"), "{status} {body}");
+    assert!(
+        body.contains("\"corpse\"") && body.contains("\"root\""),
+        "the receipt names both legs: {body}"
+    );
+    wait_for_process(&socket, "corpse", |p| p["state"] == "alive");
+    wait_for_process(&socket, "dead", |p| p["state"] == "alive");
+    wait_for_process(&socket, "root", |p| p["state"] == "alive");
+
+    let _ = post_json(&socket, "/shutdown", "");
+    let _ = daemon.exited();
+    drop(daemon);
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}
+
+/// THE PIN-PATH TEMPO (the populate-skip's observable): a preset swap
+/// kills under the grace the attempt was BORN under — Phase One never
+/// pre-populates the swapping root's selection (a pre-populated
+/// selection would bind the NEW grace to the kill) — so the retiring
+/// attempt's ladder walks the old 1s though the new preset says 8s,
+/// and the NEW grace binds only from the next kill.
+#[test]
+fn a_pin_preset_swap_kills_under_the_birth_grace() {
+    let dir = std::env::temp_dir().join(format!("necro113-ptempo-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let socket = dir.join("daemon.sock");
+    let config = dir.join("necroproc.yaml");
+    std::fs::write(
+        &config,
+        "server:\n  socket: {socket}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: immortal\n    default_pin_preset: old\n    presets:\n      - name: old\n        cmd: /bin/sh\n        args: [-c, \"trap '' TERM; echo tempo-verse-old; sleep 60\"]\n        stop_timeout: \"1s\"\n      - name: new\n        cmd: /bin/sh\n        args: [-c, \"trap '' TERM; echo tempo-verse-new; sleep 60\"]\n        stop_timeout: \"8s\"\n"
+            .replace("{socket}", &socket.display().to_string()),
+    )
+    .expect("write the temp config");
+
+    let mut command = spawn_daemon(&config, &[]);
+    let mut daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket));
+    let _ = post_json(&socket, "/pin", r#"{"names":["immortal"]}"#);
+    wait_for_process(&socket, "immortal", |p| p["state"] == "alive");
+
+    // THE SWAP: `pin --preset new`. The kill walks the OLD 1s grace —
+    // had the pre-populated selection bound the NEW grace to the kill,
+    // the swap would have hung ~8s and blown this bound.
+    let started = Instant::now();
+    let (status, _) = post_json(&socket, "/pin", r#"{"names":["immortal"],"preset":"new"}"#);
+    let swap_elapsed = started.elapsed();
+    assert!(status.contains("200"), "the swap landed: {status}");
+    assert!(
+        swap_elapsed < Duration::from_secs(6),
+        "the kill walked the OLD 1s grace, not the new 8s: {swap_elapsed:?}"
+    );
+    wait_for_process(&socket, "immortal", |p| {
+        p["state"] == "alive" && p["active_preset"] == "new"
+    });
+    wait_for_dump(&socket, "immortal", "tempo-verse-new");
+
+    // THE NEW GRACE BINDS FROM THE NEXT KILL: the unpin's ladder
+    // waits the full 8s before SIGKILL — the child is still alive at
+    // +2s (the OLD grace would have reaped it by then) and banished
+    // well within the new bound.
+    let (status, _) = post_json(&socket, "/unpin", r#"{"names":["immortal"]}"#);
+    assert!(status.contains("200"), "the unpin landed: {status}");
+    std::thread::sleep(Duration::from_secs(2));
+    let snapshot = processes(&socket);
+    let mid = summary(&snapshot, "immortal");
+    assert!(
+        mid["state"] == "alive" || mid["state"] == "dying",
+        "at +2s the NEW 8s grace still walks — the child is not reaped: {}",
+        mid["state"]
+    );
+    wait_for_process(&socket, "immortal", |p| p["state"] == "banished");
 
     let _ = post_json(&socket, "/shutdown", "");
     let _ = daemon.exited();

@@ -591,6 +591,14 @@ pub struct ProcessHandle {
     /// itself; a stale finished handle aborts as a no-op). Stored by
     /// the spawner at raise; swapped by the turnover.
     pub probe: Mutex<Option<tokio::task::JoinHandle<()>>>,
+    /// The daemon's tokio runtime handle, captured at materialize
+    /// (always on-runtime). The retry cascade's raise needs it: the
+    /// watchdog is a std thread, and the raise arms evaluator tasks —
+    /// a `tokio::spawn` that panics without a runtime context. The
+    /// raise dispatches through this handle (`spawn_blocking`) so the
+    /// evaluators land on the runtime. `None` only in hand-built test
+    /// fixtures.
+    pub rt: Option<tokio::runtime::Handle>,
 }
 
 impl Drop for ProcessHandle {
@@ -601,7 +609,17 @@ impl Drop for ProcessHandle {
         // `Dying` — nothing slips between check and claim.
         let mut was_dead = false;
         self.state.send_modify(|state| {
-            was_dead = matches!(*state, State::Crashed(_));
+            // A corpse, a deps-failed hold, and a retrying-deps command
+            // all mean NO live attempt: the teardown skips the signal
+            // phase (Cleanup). The retrying-deps window is childless by
+            // construction — the retry's raise flips the state to
+            // `Rising` before the child exec's — so a Cleanup here can
+            // only precede a raise; the watcher's Cleanup arm still
+            // escalates defensively should the race close anyway.
+            was_dead = matches!(
+                *state,
+                State::Crashed(_) | State::DepsFailed | State::RetryingDeps
+            );
             *state = State::Dying;
         });
         // Prune AFTER teardown: the deps leave only once the claim is made,
@@ -688,6 +706,7 @@ mod tests {
             deps: Mutex::new(deps),
             state_lock: Mutex::new(()),
             probe: Mutex::new(None),
+            rt: None,
         };
         (handle, kill_rx, state_rx)
     }

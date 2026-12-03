@@ -172,9 +172,9 @@ impl Styles {
         match state {
             State::Alive => self.alive,
             State::Degraded => self.degraded,
-            State::Crashed(_) => self.down,
+            State::Crashed(_) | State::DepsFailed => self.down,
             State::Idle | State::Banished => self.idle,
-            State::Summoning | State::Rising | State::Dying => self.transit,
+            State::Summoning | State::Rising | State::Dying | State::RetryingDeps => self.transit,
         }
     }
 
@@ -189,10 +189,10 @@ impl Styles {
         match state {
             State::Alive => self.icon_alive,
             State::Degraded => self.icon_degraded,
-            State::Crashed(_) => self.icon_down,
+            State::Crashed(_) | State::DepsFailed => self.icon_down,
             State::Idle => self.icon_idle,
             State::Banished => self.icon_stopped,
-            State::Summoning | State::Rising | State::Dying => self.transit,
+            State::Summoning | State::Rising | State::Dying | State::RetryingDeps => self.transit,
         }
     }
 

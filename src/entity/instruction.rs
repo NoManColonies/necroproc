@@ -87,6 +87,22 @@ pub enum State {
     Degraded,
     /// Unexpected death — needs user action.
     Crashed(CrashReason),
+    /// The healthy-deps gate refused: the node holds its closure's
+    /// deps and its (possibly swapped) preset, but never rose. A
+    /// retained, retryable shape — the restart verb's retry cascade
+    /// (flip to `RetryingDeps`) is the way out; the deps stay held
+    /// until unpin, exactly like a corpse. serde renames to the
+    /// hyphenated wire word.
+    #[serde(rename = "deps-failed")]
+    DepsFailed,
+    /// The retry cascade's command state (a `*-ing` state): entered
+    /// by the restart verb (or the batch rite, or a dependent's
+    /// cascade flip), consumed by the process's own watchdog — flip
+    /// unsatisfied deps, await the gate, raise. Transient: it lands
+    /// `Alive`, `Crashed`, or back to `DepsFailed`. serde renames to
+    /// the hyphenated wire word.
+    #[serde(rename = "retrying-deps")]
+    RetryingDeps,
     /// Intentional death (unpin / stop / prune); pin may re-summon later.
     Banished,
     /// Kill enqueued; transient.
@@ -806,6 +822,26 @@ mod tests {
             serde_json::json!("degraded"),
             "the wire word is the state's word"
         );
+        // THE NEW WORDS (Phase 11.3): the holds and the retry command
+        // ride the wire as the hyphenated strings beside `alive` —
+        // zero protocol shape change, the state watch → SSE →
+        // surfaces fan-out carries them untouched.
+        assert_eq!(
+            serde_json::to_value(State::DepsFailed).expect("serializes"),
+            serde_json::json!("deps-failed"),
+            "the hold's wire word is hyphenated"
+        );
+        assert_eq!(
+            serde_json::to_value(State::RetryingDeps).expect("serializes"),
+            serde_json::json!("retrying-deps"),
+            "the retry command's wire word is hyphenated"
+        );
+        let back: State =
+            serde_json::from_value(serde_json::json!("deps-failed")).expect("round-trips");
+        assert_eq!(back, State::DepsFailed);
+        let back: State =
+            serde_json::from_value(serde_json::json!("retrying-deps")).expect("round-trips");
+        assert_eq!(back, State::RetryingDeps);
         let back: State =
             serde_json::from_value(serde_json::json!("degraded")).expect("round-trips");
         assert_eq!(back, State::Degraded);

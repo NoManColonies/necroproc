@@ -25,8 +25,8 @@ Errors are non-2xx statuses with an `ApiError` body:
 | `GET /processes` | — | `ProcessesSnapshot` — every process's `ProcessSummary` |
 | `GET /screen` | — | `ScreenGeometry` — the world's current `rows`/`cols` |
 | `GET /processes/{name}/output` | — | the whole stored screen (screen + scrollback, ANSI-colored) |
-| `POST /processes/{name}/restart` | — | `RestartResponse` — kill, then a fresh attempt |
-| `POST /processes/restart-crashed` | — | `RestartCrashedResponse` — every crashed corpse revived, each rite its own walk |
+| `POST /processes/{name}/restart` | — | `RestartResponse` — kill, then a fresh attempt; on a `deps-failed` hold the verb is the RETRY COMMAND: an atomic flip to `retrying-deps`, the reply immediate and detached (the attempt number the cascade is expected to start), the process's own watchdog raising it |
+| `POST /processes/restart-crashed` | — | `RestartCrashedResponse` — every failed process kicked in one pass: `Crashed` corpses through the revive rite, `deps-failed` holds through the retry command, each its own detached walk |
 | `POST /pin` | `PinRequest { names, preset? }` | `PinResponse` — per-name outcomes; pins the dependency closure, topologically gated |
 | `POST /unpin` | `UnpinRequest { names }` | `UnpinResponse` — releases; death only when nothing else holds the process |
 | `POST /resize` | `ResizeRequest { rows, cols, token }` | `ResizeResponse` — the seat holder speaks the world's new geometry |
@@ -175,7 +175,8 @@ One event name, `lifecycle`; the `data:` is a `LifecycleEvent` JSON:
 | `config_changed` | `digest`, `kind` (`pending`/`error`), `message`? | the config file changed under the daemon — a new PENDING change exists (last one wins). Nothing runs on this event: the acknowledge is a deliberate apply (`a` in the TUI, `POST /config/apply`) or a discard (`d`, `POST /config/discard`). An `error` kind carries the loader's verdict verbatim — the daemon is unaffected |
 | `config_applied` | `diff` `{released, restarted, added}` | a pending change was APPLIED — the diff ran and the catalog moved. The SAME DTO the apply verb's response carried: every client re-targets from it (the TUI drops released subscriptions, warms added parsers, re-syncs summaries; a `tail` on a released name meets its stream's end) |
 
-States serialize snake_case (`"alive"`, `"degraded"`, `"summoning"`); `Crashed` as
+States serialize snake_case (`"alive"`, `"degraded"`, `"summoning"`,
+`"deps-failed"`, `"retrying-deps"`); `Crashed` as
 `{"crashed": <reason>}` with reasons `exited` (carrying `code`),
 `spawn-failed`, `restart-failed`, `dependency-died`, `pre_spawn_failed`
 (a `pre_spawn` hook failed — non-zero exit, the script refusing to
@@ -243,9 +244,13 @@ The response AND a `config_applied` lifecycle event carry the same
 vocabulary, DECIDED before any walk fires. THE REPLY DOES NOT WAIT
 THE WALKS: a swap whose new dependencies must be raised and latched
 healthy answers its client immediately (the facts are spoken; the
-walks land in their own time — a swap waits for HEALTHY deps and a
-gate refusal leaves the untouched attempt alive, the corpse
-revivable). THE BIRTH LAW stands: a live attempt keeps its BIRTH
+walks land in their own time). THE RETENTION LAW governs every swap
+outcome (Phase 11.3): the preset is KEPT REGARDLESS OF OUTCOME — a
+gate refusal lands the swap as a `deps-failed` HOLD: the new deps are
+kept, the old attempt is killed under its birth grace, the new
+selection announces at the death boundary, the abandoned deps prune,
+and the restart verb's retry cascade completes the arc later. THE
+BIRTH LAW stands: a live attempt keeps its BIRTH
 instruction at the death edge — its kill grace and its postmortem
 requiem speak what it was born under until it retires, whatever the
 applied config says. Discard throws the pending away — the file on
@@ -274,11 +279,14 @@ default-pin preset.
 Bodies, all in the one vocabulary:
 
 - Raising: `spawn #N (spawn | respawn | manual-restart | preset-swap |
-  revive | config-apply)` — why this attempt exists, and its attempt
-  number (`config-apply`: a config apply's in-place restart — an
-  execution change in the selected-and-running preset, or a vanished
-  running preset's role re-derivation; no death banner rides it — the
-  raise banner IS the boundary).
+  revive | config-apply | deps-retry)` — why this attempt exists, and
+  its attempt number (`config-apply`: a config apply's in-place
+  restart — an execution change in the selected-and-running preset, or
+  a vanished running preset's role re-derivation; no death banner
+  rides it — the raise banner IS the boundary. `deps-retry`: the raise
+  the retry cascade performs — a `deps-failed` hold's deps came up and
+  the gate opened; one token for every raise the cascade executes,
+  the triggering verb's own and the flipped deps' alike).
 - Death, witnessed: `crashed #N (<crash words>)`, `stopped #N (unpin)`,
   `killed by signal` — the same words the summary's `last_death` carries.
 - Geometry: `resized to R×C` — spoken on the new grid, right after it takes

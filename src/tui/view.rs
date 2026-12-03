@@ -181,7 +181,7 @@ fn footer_line(summary: Option<&ProcessSummary>, crashed: usize, width: u16) -> 
         legs.push(if summary.pinned { "p unpin" } else { "p pin" });
         if matches!(
             summary.state,
-            State::Alive | State::Degraded | State::Crashed(_)
+            State::Alive | State::Degraded | State::Crashed(_) | State::DepsFailed
         ) {
             legs.push("r restart");
         }
@@ -309,7 +309,7 @@ pub(super) fn draw(
                 }
                 None => Line::from(footer_line(
                     monitor.chosen_summary(),
-                    monitor.crashed_count(),
+                    monitor.failed_count(),
                     footer_area.width,
                 )),
             };

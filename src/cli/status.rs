@@ -136,9 +136,11 @@ fn health_digest(out: &mut String, processes: &[ProcessSummary], styles: &Styles
         match process.state {
             State::Alive => healthy += 1,
             State::Degraded => degraded += 1,
-            State::Crashed(_) => down += 1,
+            State::Crashed(_) | State::DepsFailed => down += 1,
             State::Idle | State::Banished => not_running += 1,
-            State::Summoning | State::Rising | State::Dying => in_transit += 1,
+            State::Summoning | State::Rising | State::Dying | State::RetryingDeps => {
+                in_transit += 1
+            }
         }
     }
     let mut first = true;
@@ -294,6 +296,8 @@ pub(crate) fn state_text(state: State) -> String {
         State::Alive => String::from("alive"),
         State::Degraded => String::from("degraded"),
         State::Crashed(reason) => format!("crashed — {}", reason.as_text()),
+        State::DepsFailed => String::from("deps-failed"),
+        State::RetryingDeps => String::from("retrying-deps"),
         State::Banished => String::from("stopped"),
         State::Dying => String::from("stopping"),
     }

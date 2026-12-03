@@ -171,7 +171,8 @@ impl<'a> Walk<'a> {
 /// check-less dep (`Health::None`) passes on `Alive` alone, byte-for-byte
 /// yesterday's gate; a checked dep passes only once its attempt's
 /// health latched [`Health::Healthy`]. A dep in
-/// `Crashed`/`Dying`/`Banished` can never open the gate on its own — the
+/// `Crashed`/`DepsFailed`/`Dying`/`Banished` can never open the gate on
+/// its own — the
 /// wait ends NOW with [`GateBlock::Never`] instead of burning the window;
 /// otherwise the deadline bounds the wait ([`GateBlock::Timeout`],
 /// naming the pending checks).
@@ -196,7 +197,10 @@ pub async fn await_gates(deps: Vec<GateDep>, timeout: Duration) -> Result<(), Ga
         if let Some(blocked) = pending.iter().find(|dep| {
             matches!(
                 *dep.state.borrow(),
-                State::Crashed(_) | State::Dying | State::Banished
+                // `DepsFailed` is terminal like a corpse: the node needs
+                // user action (the retry verb) before it can ever be
+                // ready — waiting out the window would be theater.
+                State::Crashed(_) | State::DepsFailed | State::Dying | State::Banished
             )
         }) {
             return Err(GateBlock::Never {

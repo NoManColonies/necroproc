@@ -72,7 +72,8 @@ util · entity → error → config + schema + wire → supervisor → server �
 One `ProcessMetadata` per configured process. It holds:
 
 - `state`: a `watch` channel of `State` — `Idle`, `Summoning`, `Rising`,
-  `Alive`, `Degraded`, `Crashed(reason)`, `Banished`, `Dying`. Born `Idle`,
+  `Alive`, `Degraded`, `Crashed(reason)`, `DepsFailed`, `RetryingDeps`,
+  `Banished`, `Dying`. Born `Idle`,
   metadata-only; the graph slot exists whether or not the process has ever
   spawned.
 - `selection`: a `watch` channel of `Option<PresetName>` — which preset's
@@ -103,7 +104,27 @@ All actions treat `Dying` as non-actionable.
 
 `Idle → Summoning → Rising → Alive`, death to `Crashed(reason)` (needs user
 action) or `Banished` (intentional — unpin, stop, prune; a pin may re-summon
-later), `Dying` as the transient kill-in-flight. Crash reasons: `exited
+later), `Dying` as the transient kill-in-flight. THE RETENTION LAW
+(Phase 11.3) adds the failed shapes: `deps-failed` — the healthy-deps
+gate refused (a pin whose closure could not come up; a preset swap
+whose new deps never latched) and the node KEEPS its selection and its
+closure's deps, marked and retryable, until unpin, exactly like a
+corpse; and `retrying-deps` — the retry cascade's command state, the
+`*-ing` mark the restart verb (or the batch rite, or a dependent's
+cascade flip) writes. THE PRESET IS KEPT REGARDLESS OF OUTCOME: a swap
+whose gate refuses still keeps the new preset (announced at the death
+boundary), kills the previous attempt, and lands the hold. THE
+WATCHDOG SUPERVISOR: each process's watcher thread also consumes its
+own state watch — a `retrying-deps` mark drives the retry cascade:
+flip ONLY the unsatisfied direct deps (`Crashed`/`DepsFailed`; healthy
+ones are never touched), await the gate (`Alive`+healthy, terminal
+deps refusing fast), raise via the standard machinery (dispatched onto
+the runtime — the evaluators need it). A gate refusal or a raise
+failure burns the node back to `deps-failed` (the leaf) or `crashed`;
+every ancestor's gate lands on the same refusal, so the burn wave
+reverts the whole chain — no timers, no auto-retry: the watchable
+states are the only command channel, and a kill (the unpin's `Dying`
+claim) preempts a running cascade before any raise. Crash reasons: `exited
 (code)` (any self-exit; no auto-respawn), `spawn-failed` (bad env file, cmd
 not found, PTY open failure), `restart-failed`, `dependency-died` (direct
 dependencies only — transitive dependents stay `Alive`),
@@ -127,11 +148,27 @@ weak-map law unchanged), additions INSTALLED fresh-Idle (never
 auto-pinned; a kept dependent's added dep raises them), kept processes
 classified (a pure decision function the walk shares, so the facts
 spoken and the actions taken can never disagree): execution changes in
-selected-and-running presets restart IN-PLACE via the PIN --PRESET
-RECIPE (`swap_root` with the `config-apply` voice — the closure's
-fresh deps come up and the gate waits them HEALTHY before the
-birth-grace retire; the old arcs release after the fresh attempt
-exists), rule 7 turns continuous watches
+selected-and-running presets restart IN-PLACE via THE PRESET-SWAP
+RECIPE (`swap_root` with the `config-apply` voice — ONE five-stage
+walk for every swap voice, the pin verb's and the apply's alike:
+(1) PICK UP the new preset's deps (live ones claimed, missing ones
+raised gated), (2) GATE them Alive+HEALTHY — nothing dies before its
+dependencies are ready, (3) GATE FAILED — THE RETENTION ABORT: the
+new deps are KEPT (the deps vec is the keep-alive), the previous
+attempt is killed under its BIRTH grace, the new selection announces
+AT THE DEATH BOUNDARY, the node marks `deps-failed`, and the
+abandoned deps prune (sole-holder cascade, after the mark — their
+herald must not strike a live node), (4) GATE PASSED — kill under the
+birth grace, announce, drop the previous deps (the teardown completes
+before the build), (5) RAISE the fresh attempt — a raise failure
+leaves the preset kept and the node `crashed`. The rule-5 pin record
+follows the selection on the abort path too — the record's truth is
+what is CHOSEN), rule 7 turns continuous watches
+(the probe task's abort handle rides the handle's `probe` slot),
+`depends_on` arcs move under the sole-holder latch, and the
+sync-only family (`stop_timeout`, `snapshot_file`, the latch check,
+the hooks, `default_*_preset`) swaps silently — the selection, the
+BIRTH INSTRUCTION, is never touched. The response and a
 (the probe task's abort handle rides the handle's `probe` slot),
 `depends_on` arcs move under the sole-holder latch, and the
 sync-only family (`stop_timeout`, `snapshot_file`, the latch check,
@@ -185,8 +222,13 @@ another pinned process keeps it alive). When a pin ends and its auto-raised
 dependencies are no longer wanted, the prune cascade reaps them (each
 announced as `Pruned`). Restart is in-place: kill, then a fresh attempt with
 a new attempt number; from `Crashed` it revives — and from `Degraded` it
-bounces exactly as from `Alive`. The batch rite revives
-every crashed corpse in one daemon pass, each rite its own walk.
+bounces exactly as from `Alive`; from `deps-failed` the verb is the
+RETRY COMMAND — an atomic flip to `retrying-deps`, an immediate
+detached reply, and the process's own watchdog running the cascade
+(flip the unsatisfied deps, gate, raise). The batch rite sweeps every
+failed process in one daemon pass — `Crashed` corpses through the
+revive rite, `deps-failed` holds through the retry command — each its
+own detached walk.
 
 ## The screen truth
 

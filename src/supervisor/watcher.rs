@@ -51,22 +51,28 @@ use std::time::Instant;
 
 use portable_pty::Child;
 use portable_pty::ExitStatus;
+use tokio::sync::watch;
 
 use crate::entity::AttemptPump;
 use crate::entity::CrashReason;
 use crate::entity::DeathReason;
+use crate::entity::Health;
 use crate::entity::ProcessHandle;
 use crate::entity::ProcessMetadata;
 use crate::entity::ProcessName;
 use crate::entity::State;
 use crate::entity::WatchEvent;
+use crate::supervisor::forest::GATE_TIMEOUT;
 use crate::supervisor::grimoire::Grimoire;
+use crate::supervisor::grimoire::raise_attempt;
 use crate::supervisor::hooks::run_postmortem;
+use crate::supervisor::spawn::RaiseReason;
 use crate::supervisor::spawn::write_death_banner;
 use crate::util::signal::signal_group;
 use crate::wire::LifecycleEvent;
 
-/// Death-poll interval while a child is unreaped.
+/// Death-poll interval while a child is unreaped — and the retry
+/// gate-wait's cadence; latency is invisible at supervisor timescales.
 const POLL: Duration = Duration::from_millis(150);
 
 /// Extra window granted to the pump AFTER the child group is confirmed
@@ -103,6 +109,18 @@ pub fn run(
 ) {
     let mut child: Option<Box<dyn Child + Send>> = None;
     let mut pump: Option<AttemptPump> = None;
+    // THE WATCHDOG'S COMMAND CHANNEL (Phase 11.3): the process's own
+    // state watch. A `retrying-deps` mark on it is the retry cascade's
+    // command — the restart verb (or the batch rite, or a dependent's
+    // cascade flip) flips the state and THIS thread does the work.
+    let mut state_rx = meta.state.subscribe();
+    // THE RE-ENTRY GUARD: the retry's raise is dispatched OFF-thread
+    // (spawn_blocking — the evaluators need the runtime), so the mark
+    // can still read `retrying-deps` after [`drive_retry`] returned.
+    // The guard holds the cycle closed until the mark moves (the raise
+    // landed `Rising`, or an abort wrote `deps-failed`): one mark, one
+    // raise.
+    let mut retry_in_progress = false;
 
     loop {
         let event = if child.is_some() {
@@ -118,12 +136,26 @@ pub fn run(
                 Err(RecvTimeoutError::Disconnected) => return,
             }
         } else {
-            // Parked: no unreaped child — `Crashed` awaits user
-            // action, or the handle was never adopted. Block until a
-            // command or the final drop.
-            match kill_rx.recv() {
+            // Parked: no unreaped child — `Crashed`/`DepsFailed` await
+            // user action. Poll the command channel AND the state watch:
+            // the retry mark is consumed here, between events.
+            match kill_rx.recv_timeout(POLL) {
                 Ok(event) => event,
-                Err(std::sync::mpsc::RecvError) => return,
+                Err(RecvTimeoutError::Timeout) => {
+                    if retry_in_progress {
+                        // The raise is in flight off-thread: the cycle
+                        // closes when the mark moves (Rising on a
+                        // landed raise; deps-failed on an abort).
+                        if !matches!(*state_rx.borrow_and_update(), State::RetryingDeps) {
+                            retry_in_progress = false;
+                        }
+                    } else if retry_marked(&mut state_rx) {
+                        retry_in_progress = true;
+                        drive_retry(&name, &meta, &grimoire);
+                    }
+                    continue;
+                }
+                Err(RecvTimeoutError::Disconnected) => return,
             }
         };
 
@@ -183,7 +215,37 @@ pub fn run(
                 // Already dead (reaped by the death poll): no signal phase.
                 // No death banner: the poll's `crashed #N` banner
                 // already spoke this ending — exactly one banner per death.
-                teardown(&meta, &mut child, &mut pump, Teardown::Quiet);
+                // DEFENSIVE ESCALATION: a Cleanup queued while the node
+                // stood `retrying-deps` (childless at Drop time) can race
+                // the retry's raise — a child here means the ending is
+                // kill-owned: the full ladder speaks for it.
+                let witnessed = child.is_some();
+                teardown(
+                    &meta,
+                    &mut child,
+                    &mut pump,
+                    if witnessed {
+                        Teardown::Signals
+                    } else {
+                        Teardown::Quiet
+                    },
+                );
+                if witnessed {
+                    write_death_banner(
+                        &meta,
+                        meta.attempts.load(std::sync::atomic::Ordering::Relaxed),
+                        DeathReason::Unpin,
+                    );
+                    let daemon_env: std::collections::BTreeMap<String, String> =
+                        std::env::vars().collect();
+                    run_postmortem(
+                        &name,
+                        &meta,
+                        meta.attempts.load(std::sync::atomic::Ordering::Relaxed),
+                        DeathReason::Unpin,
+                        &daemon_env,
+                    );
+                }
                 banish(&name, &meta, &deps, &grimoire);
                 return;
             }
@@ -410,6 +472,178 @@ fn banish(
     meta.health.send_replace(crate::entity::Health::None);
     meta.state.send_replace(State::Banished);
     tracing::info!(%name, deps = deps.len(), "laid to rest");
+}
+
+// ---- THE WATCHDOG SUPERVISOR (Phase 11.3) ----
+// The retry cascade's per-node executor. The state watch is the only
+// command channel: a `retrying-deps` mark (the restart verb's atomic
+// flip, the batch rite's, or a dependent's cascade flip) is consumed
+// by the parked loop above and drives [`drive_retry`] — flip the
+// unsatisfied deps, await the gate, raise. No timers, no auto-retry:
+// states command, the watchdog executes.
+
+/// Whether the state watch carries an unconsumed `retrying-deps`
+/// mark — the retry command.
+fn retry_marked(state_rx: &mut watch::Receiver<State>) -> bool {
+    matches!(*state_rx.borrow_and_update(), State::RetryingDeps)
+}
+
+/// The retry's refusal path: the command mark reverts to the hold —
+/// atomically, never overwriting a rival's `Dying`/`Banished` claim
+/// (a kill in flight owns the state; the queued event speaks for it).
+fn abort_retry(meta: &ProcessMetadata) {
+    meta.state.send_modify(|state| {
+        if matches!(state, State::RetryingDeps) {
+            *state = State::DepsFailed;
+        }
+    });
+}
+
+/// THE RETRY CASCADE, one node: the process stands `retrying-deps`
+/// (its dependent — or the restart verb — flipped it), the deps-failed
+/// hold kept its selection and its deps, and this node's watchdog
+/// completes the arc:
+///
+/// 1. THE FLIP: only UNSATISFIED direct deps — `Crashed`/`DepsFailed`
+///    — join the cascade (`retrying-deps`, the atomic send_modify:
+///    a rival rite that claimed first simply doesn't flip). Healthy
+///    deps are left untouched — they already open the gate; flipping
+///    one would kill a working process.
+/// 2. THE GATE: every direct dep `Alive`+healthy. A dep in a terminal
+///    state refuses NOW (the burn wave — every ancestor's gate lands
+///    here too, the whole chain back to `deps-failed` within one
+///    poll of the refusal); the window is bounded by
+///    [`GATE_TIMEOUT`]. The node's own state is re-checked every
+///    beat: a kill in flight (the unpin's `Dying` claim) aborts the
+///    retry before any raise — the queued event owns the flow.
+/// 3. THE RAISE: the fresh body re-derives from the selection (the
+///    synced view may have moved under the hold — a retry speaks
+///    new), the deps-retry voice, the standard machinery. A raise
+///    failure lands `crashed` — the preset kept, awaiting manual
+///    restart.
+fn drive_retry(name: &ProcessName, meta: &Arc<ProcessMetadata>, grimoire: &Arc<Grimoire>) {
+    // The hold's selection is the retry's truth — a deps-failed node
+    // always carries one (the pin populated it; the swap announced it).
+    // The raise half of the tempo: the body re-derives from the view.
+    let birth = match meta.selection.borrow().clone() {
+        Some(birth) => birth,
+        None => {
+            tracing::warn!(%name, "a retry mark without a selection — reverting to the hold");
+            abort_retry(meta);
+            return;
+        }
+    };
+    let fresh = meta.fresh_instruction(&birth);
+
+    // 1. THE FLIP — unsatisfied direct deps only.
+    for dep in &fresh.depends_on {
+        if let Some(dep_meta) = grimoire.metadata(dep) {
+            dep_meta.state.send_modify(|state| {
+                if matches!(state, State::Crashed(_) | State::DepsFailed) {
+                    *state = State::RetryingDeps;
+                }
+            });
+        }
+    }
+
+    // 2. THE GATE — sync poll (this is a std thread; the machinery's
+    // async gate is the same predicate).
+    let mut gate_deps = Vec::new();
+    for dep in &fresh.depends_on {
+        if let Some(dep_meta) = grimoire.metadata(dep) {
+            gate_deps.push((dep_meta.state.subscribe(), dep_meta.health.subscribe()));
+        }
+    }
+    let deadline = Instant::now() + GATE_TIMEOUT;
+    loop {
+        // The command state is exclusive: a rival claim (the unpin's
+        // `Dying`, a banish) aborts before any raise.
+        if !matches!(*meta.state.borrow(), State::RetryingDeps) {
+            tracing::debug!(%name, "the retry was preempted — the kill owns the flow");
+            return;
+        }
+        let mut unsatisfied = false;
+        for (state_rx, health_rx) in &gate_deps {
+            let state = *state_rx.borrow();
+            let healthy = matches!(*health_rx.borrow(), Health::None | Health::Healthy);
+            if matches!(state, State::Alive) && healthy {
+                continue;
+            }
+            if matches!(
+                state,
+                State::Crashed(_) | State::DepsFailed | State::Dying | State::Banished
+            ) {
+                // Terminal refusal — fail fast, no window burned.
+                tracing::info!(%name, "the retry's gate refused — back to the hold");
+                abort_retry(meta);
+                return;
+            }
+            unsatisfied = true;
+        }
+        if !unsatisfied {
+            break; // the gate opened — every direct dep is ready
+        }
+        if Instant::now() >= deadline {
+            abort_retry(meta);
+            tracing::warn!(%name, "the retry's gate timed out — back to the hold");
+            return;
+        }
+        std::thread::sleep(POLL);
+    }
+
+    // 3. THE RAISE — the weak map is the handle's home (the watcher
+    // never holds a strong ref; Drop must stay able to fire). The
+    // outcome is the state vocabulary: the raise landed `Alive`, or a
+    // corpse (`crashed`, the preset kept, awaiting manual restart) —
+    // the dependents' gates read it either way; the Err's detail rides
+    // the log inside `raise_attempt`.
+    let Some(handle) = grimoire.handle(name) else {
+        tracing::warn!(%name, "the retry's handle is gone — back to the hold");
+        abort_retry(meta);
+        return;
+    };
+    // THE RAISE lands on the runtime: the watcher is a std thread, and
+    // the raise arms evaluator tasks — a bare `tokio::spawn` here would
+    // panic without a context (found by the first cascade test: the
+    // child rose, the watcher died, the attempt sat Rising forever).
+    // The state vocabulary carries the outcome back; the Adopt event
+    // rides the kill channel into the loop above.
+    //
+    // THE PREEMPTION RACE: a kill claiming `Dying` in the dispatch→exec
+    // window queues behind the raise — the Adopt would land on a watcher
+    // that already banished (or never runs: the child would leak). The
+    // closure re-checks after the exec: a kill in flight claims the
+    // fresh child HERE (group SIGKILL; the master/pump die with the
+    // handle refs the banish released).
+    let raise = {
+        let handle = Arc::clone(&handle);
+        let meta = Arc::clone(meta);
+        let fresh = fresh.clone();
+        move || {
+            let attempt = raise_attempt(
+                &handle,
+                &meta,
+                &fresh,
+                RaiseReason::DepsRetry,
+                CrashReason::SpawnFailed,
+            );
+            if attempt.is_ok() && matches!(*meta.state.borrow(), State::Dying | State::Banished) {
+                let pid = handle.pid.load(std::sync::atomic::Ordering::Acquire);
+                if pid != 0 {
+                    crate::util::signal::signal_group(pid, libc::SIGKILL);
+                }
+                tracing::warn!(name = %handle.name.as_str(), "the retry's raise lost a kill race — the fresh child is reaped");
+            }
+        }
+    };
+    match &handle.rt {
+        Some(rt) => {
+            rt.spawn_blocking(raise);
+        }
+        None => {
+            std::thread::spawn(raise);
+        }
+    };
 }
 
 #[cfg(test)]
@@ -1149,6 +1383,7 @@ mod tests {
                 deps: parking_lot::Mutex::new(Vec::new()),
                 state_lock: parking_lot::Mutex::new(()),
                 probe: parking_lot::Mutex::new(None),
+                rt: None,
             })
         }
 

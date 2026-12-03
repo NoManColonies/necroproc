@@ -57,6 +57,12 @@ pub enum RaiseReason {
     /// vanished (rule 5's role re-derivation). The cause is the apply,
     /// whatever diffing rule tripped.
     ConfigApply,
+    /// The deps-retry cascade (Phase 11.3): the raise the retry
+    /// machinery performs — the node's deps came up (its gate opened)
+    /// and the attempt executes. One token for every raise the
+    /// cascade performs, the triggering verb's own and the flipped
+    /// deps' alike — the mechanism, not the keypress.
+    DepsRetry,
 }
 
 impl RaiseReason {
@@ -70,6 +76,7 @@ impl RaiseReason {
             Self::PresetSwap => "preset-swap",
             Self::Revive => "revive",
             Self::ConfigApply => "config-apply",
+            Self::DepsRetry => "deps-retry",
         }
     }
 }
@@ -635,6 +642,8 @@ mod tests {
         );
     }
 
+    /// The reasons render as the separator's tokens (the roster, one
+    /// per raise family).
     #[test]
     fn reasons_render_as_the_separator_tokens() {
         assert_eq!(RaiseReason::Spawn.as_str(), "spawn");
@@ -642,6 +651,8 @@ mod tests {
         assert_eq!(RaiseReason::ManualRestart.as_str(), "manual-restart");
         assert_eq!(RaiseReason::PresetSwap.as_str(), "preset-swap");
         assert_eq!(RaiseReason::Revive.as_str(), "revive");
+        assert_eq!(RaiseReason::ConfigApply.as_str(), "config-apply");
+        assert_eq!(RaiseReason::DepsRetry.as_str(), "deps-retry");
     }
 
     #[test]

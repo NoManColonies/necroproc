@@ -23,6 +23,11 @@ From there the daemon keeps the horde honest:
 - **Crashes are witnessed, not lost.** The corpse holds its place until you
   revive it — one key in the UI, one verb on the CLI, or a batch rite for
   every corpse at once.
+- **Failed swaps are holds, not reverts.** A preset swap keeps the new
+  preset regardless of outcome: if its dependencies never came healthy,
+  the swap lands as a `deps-failed` hold (the new deps kept, the old
+  process killed) and a plain restart runs the retry cascade — flipping
+  the failed deps, then raising.
 - **Context switches are preset swaps, not edits.** Re-pin onto another
   variant and the process respawns with it.
 - **Restarts are in-place** — same screen, same scrollback, a fresh attempt
@@ -84,7 +89,7 @@ cargo run -- tui              # the terminal UI
 cargo run -- tail api         # follow a child's live PTY output
 cargo run -- dump api         # whole stored screen, ANSI-colored
 cargo run -- attach api       # raw full-screen render, no chrome
-cargo run -- restart-crashed  # revive every crashed corpse in one pass
+cargo run -- restart-crashed  # kick every failed corpse and hold in one pass
 cargo run -- unpin api        # release the pin (dies only when nothing holds it)
 cargo run -- shutdown         # release every pin, let children exit, exit
 ```
@@ -314,8 +319,8 @@ only advertises verbs that can currently work.
 | `Tab` | process dropdown (toggles; live — rows repaint while it's up) |
 | `space` | preset picker modal (toggles) |
 | `p` | pin / unpin — names the toggle's current action |
-| `r` | in-place restart: bounce when alive or degraded, revive when crashed |
-| `R` | batch rite: revive every crashed corpse (global; only advertised when corpses exist) |
+| `r` | in-place restart: bounce when alive or degraded, revive when crashed, run the retry cascade when deps-failed |
+| `R` | batch rite: kick every crashed corpse and deps-failed hold (global; only advertised when failed processes exist) |
 | `a` | config apply — accept the pending config change (global; the DIFF runs: removals released, additions installed, execution changes restarted in-place, continuous watches turned). While the pending note is up it owns the keyboard: `a`/`d` are the only keys that answer |
 | `d` | config discard — throw the pending config change away (global; the file on disk is untouched) |
 | `L` | logging modal — the daemon's tracing diary |

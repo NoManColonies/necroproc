@@ -413,7 +413,16 @@ impl Grimoire {
         self.metadata.read().values().all(|meta| {
             !matches!(
                 *meta.state.borrow(),
-                State::Summoning | State::Rising | State::Alive | State::Degraded | State::Dying
+                State::Summoning
+                    | State::Rising
+                    | State::Alive
+                    | State::Degraded
+                    | State::Dying
+                    // The retry cascade's command state is a `*-ing`
+                    // state: a shutdown racing a retry waits it out
+                    // (the flip settles within the gate's window or
+                    // the kill claims first).
+                    | State::RetryingDeps
             )
         })
     }
@@ -599,6 +608,7 @@ impl Grimoire {
             deps: parking_lot::Mutex::new(deps),
             state_lock: parking_lot::Mutex::new(()),
             probe: parking_lot::Mutex::new(None),
+            rt: tokio::runtime::Handle::try_current().ok(),
         });
         self.record_handle(name, &handle);
         handle
@@ -627,9 +637,13 @@ impl Grimoire {
 
     /// One GATED raise — the spawn walk's fresh-node step. Claims
     /// `Summoning` first (waiting nodes are visible), then holds the gate
-    /// until every direct dep reports `Alive`; on gate failure the claim
-    /// reverts to the prior state and nothing was spawned. On success the
-    /// node is `Alive` with its dep edges wired at construction.
+    /// until every direct dep reports `Alive`. THE RETENTION LAW: a gate
+    /// refusal does NOT revert the claim — the node keeps its selection,
+    /// holds its closure's deps, and marks `deps-failed` (the restart
+    /// verb's retry cascade is the way out). The handle comes back
+    /// EITHER WAY — the state vocabulary IS the outcome; only the
+    /// race-guard refusals (a rival's claim, a missing dep name) are
+    /// `Err`.
     async fn raise_gated(
         self: &Arc<Self>,
         name: &ProcessName,
@@ -651,6 +665,14 @@ impl Grimoire {
             }
         };
 
+        // Selection strictly before anything waits or spawns — same law
+        // as `summon`: clients see what this node WILL run while it is
+        // gated, the banner and the death edge speak the right preset,
+        // and (Phase 11.3) the retry verb's raise target EXISTS for
+        // every raised node — a hold raised by an apply's `secure_deps`
+        // keeps its raise target like a pin-walked one.
+        meta.selection.send_replace(Some(instruction.clone()));
+
         // The gate: one dep per direct edge — state + health receivers
         // and the pending check's phrase (metadata watches live for
         // the daemon's whole life, so subscriptions always exist).
@@ -669,29 +691,48 @@ impl Grimoire {
                 health: dep_meta.health.subscribe(),
             });
         }
-        match forest::await_gates(deps, gate).await {
-            Ok(()) => {}
+        let handle = match forest::await_gates(deps, gate).await {
+            Ok(()) => {
+                // Deps wired at construction: the gate just proved they
+                // are alive.
+                let wired = self.upgrade_deps(name, instruction);
+                self.materialize(name, &meta, wired)
+            }
             Err(forest::GateBlock::Timeout { pending }) => {
-                meta.state.send_replace(prior);
-                return GateTimeoutSnafu {
-                    name: name.clone(),
-                    detail: gate_detail(pending),
-                }
-                .fail();
+                // THE RETENTION ABORT (fresh-node shape): no attempt to
+                // kill (the claim never rose) — the node keeps the
+                // populated selection and holds its closure's handles,
+                // marked `deps-failed`. The refusal's detail rides the
+                // log; the walk itself SUCCEEDS — the state is the
+                // outcome.
+                let wired = self.upgrade_deps(name, instruction);
+                let handle = self.materialize(name, &meta, wired);
+                meta.state.send_replace(State::DepsFailed);
+                tracing::warn!(
+                    name = %name.as_str(),
+                    detail = %gate_detail(pending),
+                    "the deps gate refused — the node holds its closure (deps-failed)"
+                );
+                return Ok(handle);
             }
             Err(forest::GateBlock::Never { state }) => {
-                meta.state.send_replace(prior);
-                return ForestGateSnafu {
-                    name: name.clone(),
-                    state,
-                }
-                .fail();
+                // The same hold: the terminal dep needs user action
+                // before this node can ever rise — deps-failed, fail
+                // fast, the closure held.
+                let wired = self.upgrade_deps(name, instruction);
+                let handle = self.materialize(name, &meta, wired);
+                meta.state.send_replace(State::DepsFailed);
+                tracing::warn!(
+                    name = %name.as_str(),
+                    dep_state = format!("{state:?}"),
+                    "the deps gate refused (terminal dep) — the node holds its closure (deps-failed)"
+                );
+                return Ok(handle);
             }
-        }
+        };
 
-        // Deps wired at construction: the gate just proved they are alive.
-        let deps = self.upgrade_deps(name, instruction);
-        let handle = self.materialize(name, &meta, deps);
+        // The gate opened: raise. `prior` was `Idle`/`Banished` — the
+        // raise reason follows it.
         let reason = match prior {
             State::Banished => RaiseReason::Respawn,
             _ => RaiseReason::Spawn,
@@ -759,12 +800,7 @@ impl Grimoire {
         // deps, cycles with the chain) before anything spawns.
         let plan = forest::plan_closure(&self.metadata.read(), name, Some(&resolved))?;
 
-        // Populate every closure selection watch NOW, while all nodes are
-        // still Idle — clients see what each node WILL run. `touched`
-        // records the watches this walk actually changed (a reused node
-        // with an identical selection fires nothing and is not ours to
-        // clear on rollback).
-        // The root's ACTIVE preset is captured BEFORE that population: it
+        // The root's ACTIVE preset is captured BEFORE any population: it
         // decides reuse-vs-swap in the execution loop (the populated
         // selection must never influence that verdict).
         let root_active = meta
@@ -772,8 +808,35 @@ impl Grimoire {
             .borrow()
             .as_ref()
             .map(|selected| selected.preset.clone());
+        // THE SWAP-SKIP: when the root is about to SWAP (a live attempt,
+        // a corpse, or a deps-failed hold — anything holding a selection
+        // whose preset differs), its selection is NOT populated here.
+        // The swap announces at the death boundary — a pre-populated
+        // selection would bind the NEW kill grace to the kill (the
+        // TEMPO violation unique to the pin path). A `retrying-deps`
+        // root is skipped too: the mark protects an in-flight retry's
+        // raise target from being rewritten under it.
+        let root_swap_pending = {
+            let state = *meta.state.borrow();
+            matches!(
+                state,
+                State::Alive
+                    | State::Degraded
+                    | State::Crashed(_)
+                    | State::DepsFailed
+                    | State::RetryingDeps
+            ) && root_active.as_ref() != Some(&resolved)
+        };
+        // Populate every closure selection watch NOW, while all nodes are
+        // still Idle — clients see what each node WILL run. `touched`
+        // records the watches this walk actually changed (a reused node
+        // with an identical selection fires nothing and is not ours to
+        // clear on rollback).
         let mut touched: Vec<ProcessName> = Vec::new();
         for node in &plan.order {
+            if root_swap_pending && node == name {
+                continue;
+            }
             let instruction = &plan.instructions[node];
             let changed = self.metadata.read()[node]
                 .selection
@@ -823,32 +886,34 @@ impl Grimoire {
                     Some(handle) => {
                         let state = *node_meta.state.borrow();
                         match state {
-                            State::Alive | State::Degraded
+                            State::Alive
+                            | State::Degraded
+                            | State::Crashed(_)
+                            | State::DepsFailed
                                 if is_root && active.as_ref() != Some(&resolved) =>
                             {
-                                // Preset swap on a live root (a
-                                // degraded root swaps exactly like a
-                                // healthy one — the whitelist law).
-                                self.swap_root(
-                                    &handle,
-                                    &node_meta,
-                                    name,
-                                    &instruction,
-                                    RaiseReason::PresetSwap,
-                                )
-                                .await?;
-                                root_handle = Some(handle);
-                            }
-                            State::Crashed(_) if is_root && active.as_ref() != Some(&resolved) => {
-                                // Corpse swap: restart-family machinery
-                                // with the new instruction.
-                                self.swap_root(
-                                    &handle,
-                                    &node_meta,
-                                    name,
-                                    &instruction,
-                                    RaiseReason::PresetSwap,
-                                )
+                                // THE PRESET-SWAP RECIPE — all four
+                                // start shapes, one walk: two live
+                                // states, a corpse, a deps-failed
+                                // hold (the latter two have no child
+                                // to kill; the retire's teardown
+                                // finds nothing). The claim first
+                                // (rival rites serialize); the recipe
+                                // gates, aborts-retention or raises.
+                                // The claim rode only — the recipe
+                                // owns both outcome paths.
+                                let _prior = claim_repose(&node_meta, node)?;
+                                let secured = self.upgrade_deps(node, &instruction);
+                                self.swap_root(Swap {
+                                    handle: &handle,
+                                    meta: &node_meta,
+                                    root: node,
+                                    instruction: &instruction,
+                                    secured,
+                                    reason: RaiseReason::PresetSwap,
+                                    gate,
+                                    move_record: false,
+                                })
                                 .await?;
                                 root_handle = Some(handle);
                             }
@@ -860,9 +925,35 @@ impl Grimoire {
                                     root_handle = Some(handle);
                                 }
                             }
+                            State::Crashed(_) | State::DepsFailed | State::RetryingDeps => {
+                                // A corpse or a hold in the closure is
+                                // LEFT AS IT STANDS — the pin never
+                                // revives one (restart is the retry
+                                // verb); the dependent's gate reads
+                                // the terminal state and marks the
+                                // DEPENDENT deps-failed (retention,
+                                // downward). A `retrying-deps` member
+                                // settles on its own — the gate waits
+                                // it out.
+                                if is_root {
+                                    // Unreachable except one race: a
+                                    // `retrying-deps` root with a
+                                    // different preset (the in-flight
+                                    // retry owns the node — swapping
+                                    // under it would swap the record
+                                    // while the retry lands the old
+                                    // body). Refuse honestly.
+                                    return ForestGateSnafu {
+                                        name: node.clone(),
+                                        state,
+                                    }
+                                    .fail();
+                                }
+                            }
                             _ => {
-                                // Crashed (restart it first) or transient
-                                // (busy) — the state whitelist refuses.
+                                // Transient busy (`Summoning`/`Rising`/
+                                // `Dying`) — the state whitelist
+                                // refuses (a rival walk's race guard).
                                 return ForestGateSnafu {
                                     name: node.clone(),
                                     state,
@@ -950,12 +1041,18 @@ impl Grimoire {
         Ok(())
     }
 
-    /// The corrective rite: revive a `Crashed` process or bounce an
-    /// `Alive` one, IN PLACE (same handle, same Arc slot; dependents
-    /// unaffected). Re-gates on the current selection's deps; a gate
-    /// failure leaves a `Crashed` corpse as `Crashed(RestartFailed)` and
-    /// an untouched live attempt as `Alive`. Returns the attempt number
-    /// that just started.
+    /// The corrective rite: revive a `Crashed` process, bounce an
+    /// `Alive` one, or RETRY a `deps-failed` one — IN PLACE (same
+    /// handle, same Arc slot; dependents unaffected). Two behaviors:
+    /// on `deps-failed` the verb is the retry cascade's COMMAND — an
+    /// atomic flip to `retrying-deps` (the process's own watchdog
+    /// flips the unsatisfied deps, awaits the gate, raises; the reply
+    /// is immediate and detached, the attempt number the cascade is
+    /// expected to start). On `crashed`/`alive` the regular rite:
+    /// re-gate on the current selection's deps; a gate failure leaves
+    /// a `Crashed` corpse as `Crashed(RestartFailed)` and an untouched
+    /// live attempt as `Alive`. Returns the attempt number that just
+    /// started (or is about to).
     pub async fn restart(&self, name: &ProcessName, gate: Duration) -> Result<u32, ForestError> {
         let meta = self
             .metadata(name)
@@ -963,6 +1060,22 @@ impl Grimoire {
         let handle = self
             .handle(name)
             .ok_or_else(|| NotSummonedSnafu { name: name.clone() }.build())?;
+        // THE RETRY COMMAND (Phase 11.3): a deps-failed hold restarts
+        // through the cascade — the atomic flip is the whole verb; the
+        // watchdog does the rest detached. A rival that claimed first
+        // loses the flip (`send_modify`'s condition) and the regular
+        // path below refuses on the busy state.
+        let mut commanded = false;
+        meta.state.send_modify(|state| {
+            if matches!(state, State::DepsFailed) {
+                *state = State::RetryingDeps;
+                commanded = true;
+            }
+        });
+        if commanded {
+            tracing::info!(name = %name.as_str(), "the retry command landed — the cascade is running");
+            return Ok(meta.attempts.load(Ordering::Relaxed) + 1);
+        }
         // The birth capture: the kill half and the dep re-gate speak
         // it — the attempt dies under the grace it was born under.
         let birth = meta.selection.borrow().clone().ok_or_else(|| {
@@ -1036,6 +1149,7 @@ impl Grimoire {
         if let Err(block) = forest::await_gates(deps, gate).await {
             meta.state.send_replace(match prior {
                 State::Alive => State::Alive, // the untouched attempt survives
+                State::DepsFailed => State::DepsFailed, // the hold stands (defensive: the retry verb intercepts before this rite)
                 _ => State::Crashed(CrashReason::RestartFailed),
             });
             return match block {
@@ -1072,17 +1186,20 @@ impl Grimoire {
         })
     }
 
-    /// The batch rite: claim EVERY `Crashed` process in one
-    /// sweep and kick each rite as its own background walk. `Alive`,
-    /// `Idle` and `Banished` are untouched; the in-flight states skip
-    /// themselves (the claim's atomic step matches corpses only — a
-    /// rival rite's `Summoning` is invisible to it). The walks are
-    /// detached: each speaks its own death banners and lifecycle
-    /// events, and a walk that loses its gate leaves the corpse
-    /// `Crashed(RestartFailed)` — exactly what the single rite leaves,
-    /// still revivable. Returns the claimed names in catalog order
-    /// (sorted — the reply is stable); zero corpses refuses
-    /// (the server's 409 feeds the TUI's footer note).
+    /// The batch rite: claim EVERY `Crashed` corpse AND every
+    /// `deps-failed` hold in one sweep and kick each as its own
+    /// detached walk — corpses through the rite, holds through the
+    /// retry command (the atomic flip; the holds' own watchdogs run
+    /// the cascades). `Alive`, `Idle` and `Banished` are untouched;
+    /// the in-flight states skip themselves (the claims' atomic steps
+    /// match their states only — a rival rite's `Summoning` is
+    /// invisible to them). The walks are detached: each speaks its own
+    /// death banners and lifecycle events, and a walk that loses its
+    /// gate leaves the corpse `Crashed(RestartFailed)` / the hold
+    /// `deps-failed` — exactly what the single rites leave, still
+    /// retryable. Returns the claimed names in catalog order (sorted —
+    /// the reply is stable); zero targets refuses (the server's 409
+    /// feeds the TUI's footer note).
     pub fn restart_crashed(
         self: &Arc<Self>,
         gate: Duration,
@@ -1094,10 +1211,10 @@ impl Grimoire {
         names.sort();
         let mut kicked = Vec::new();
         for name in names {
-            // A corpse always carries its handle and selection (both
-            // are retained through `Crashed` — the restart target), so
-            // the lookups below only ever skip what the claim would
-            // have refused anyway; they stand before it so a skip
+            // A corpse or a hold always carries its handle, selection,
+            // and deps (all retained through the failed shapes), so the
+            // lookups below only ever skip what a claim would have
+            // refused anyway; they stand before the claims so a skip
             // never leaves a claimed state stranded in `Summoning`.
             let Some(meta) = self.metadata(&name) else {
                 continue;
@@ -1108,6 +1225,14 @@ impl Grimoire {
             let Some(instruction) = meta.selection.borrow().clone() else {
                 continue;
             };
+            // THE HOLD FIRST: deps-failed joins the sweep through the
+            // retry command — the flip IS the kick; the hold's own
+            // watchdog runs the cascade (flip unsatisfied deps, gate,
+            // raise), fully detached, nothing to spawn here.
+            if claim_retry(&meta) {
+                kicked.push(name.clone());
+                continue;
+            }
             // The corpse's selection is the revive TARGET — its preset
             // names the slot; the raise re-derives the body from the
             // synced view (a post-apply revive speaks new). The rite's
@@ -1381,62 +1506,36 @@ impl Grimoire {
         let handle = self
             .handle(name)
             .ok_or_else(|| NotSummonedSnafu { name: name.clone() }.build())?;
-        // THE PIN --PRESET RECIPE, config-apply voice — the same walk
-        // the preset swap speaks, a different separator. The claim
+        // THE PRESET-SWAP RECIPE, config-apply voice — the same walk
+        // every swap voice speaks, a different separator. The claim
         // first (rival rites serialize), then the closure's fresh deps
-        // COME UP (live ones claimed, missing ones raised gated) and
-        // the gate waits them HEALTHY — the command does not start a
-        // breath before its dependencies are ready — and the SWAP
-        // runs: new refs secured before the birth-grace retire, the
-        // fresh attempt rises, and only then do the old arcs release
-        // under the sole-holder latch — the abandoned deps die after
-        // the new attempt exists.
+        // COME UP (live ones claimed, missing ones raised gated — the
+        // KEEP: their strong refs ride this binding until the recipe's
+        // deps vec takes them over) and the recipe gates them HEALTHY.
+        // On a refusal the recipe's retention abort fires: the preset
+        // is kept, the old attempt killed, the node marked deps-failed
+        // — the restart verb's retry cascade completes the arc later.
         let prior = claim_repose(meta, name)?;
-        // THE KEEP: the freshly raised deps' strong refs ride this
-        // binding until the swap's deps vec takes them over (the pin
-        // walk's `keep` vec, same law) — dropped early, an unpinned
-        // un-held dep would die the instant its raise returned.
-        let _secured = self.secure_deps(name, &next_body.depends_on, gate).await?;
-        if let Err(block) =
-            forest::await_gates(self.closure_gates(&next_body.depends_on), gate).await
-        {
-            meta.state.send_replace(match prior {
-                State::Alive => State::Alive, // the untouched attempt survives
-                _ => State::Crashed(CrashReason::RestartFailed),
-            });
-            return match block {
-                forest::GateBlock::Timeout { pending } => GateTimeoutSnafu {
-                    name: name.clone(),
-                    detail: gate_detail(pending),
-                }
-                .fail(),
-                forest::GateBlock::Never { state } => ForestGateSnafu {
-                    name: name.clone(),
-                    state,
-                }
-                .fail(),
-            };
-        }
-        self.swap_root(&handle, meta, name, &next_body, RaiseReason::ConfigApply)
-            .await?;
-        // The swap's deps vec holds the new edges now — the keep's
-        // release at block end retires nothing.
-        // RULE 5 + PINNED: the pin RECORD follows the re-derivation —
-        // the pin's truth is what actually runs. Without this the
-        // record keeps naming the vanished preset, and re-pinning THAT
-        // preset after a config revert hits the idempotent-repin check
-        // and no-ops (the selection already moved — the record was the
-        // last voice still saying the old name).
-        if rule5 && self.is_pinned(name) {
-            let mut pins = self.pins.write();
-            if let Some(pin) = pins.iter_mut().find(|pin| &pin.name == name) {
-                pin.preset = next_body.preset.clone();
-            }
-        }
+        let secured = self.secure_deps(name, &next_body.depends_on, gate).await?;
+        self.swap_root(Swap {
+            handle: &handle,
+            meta,
+            root: name,
+            instruction: &next_body,
+            secured,
+            reason: RaiseReason::ConfigApply,
+            gate,
+            move_record: rule5,
+        })
+        .await?;
+        // The swap's deps vec holds the new edges now — the secured
+        // refs' ownership moved into it (or into the hold, on the
+        // abort path). `prior` rode the claim only.
+        let _ = prior;
         tracing::info!(
             name = %name.as_str(),
             preset = %next_body.preset.as_str(),
-            "config apply restarted the process in-place (the pin-swap recipe)"
+            "config apply restarted the process in-place (the preset-swap recipe)"
         );
         Ok(())
     }
@@ -1610,42 +1709,122 @@ impl Grimoire {
         self.handles.write().remove(name);
     }
 
-    /// The preset-swap recipe on a live-or-corpse root: the two-tempo —
-    /// the retiring attempt dies under the grace it was BORN under
-    /// (the ladder reads the selection, still the birth capture when
-    /// the retire fires), THEN the new selection announces and the
-    /// fresh attempt raises from it, bypassing the Arc lock (the
-    /// [`WatchEvent::Retire`] — dependents' refs and handle identity
-    /// untouched).
+    /// THE PRESET-SWAP RECIPE (Phase 11.3) — one walk for EVERY swap
+    /// voice: `pin <name> --preset`, the config apply's re-derivation,
+    /// the corpse swap, the deps-failed-hold swap. The unpin-and-re-pin
+    /// shape, done in place; the preset is KEPT REGARDLESS OF OUTCOME.
+    /// Stage 1 is the caller's pickup (`secured` — the new deps' refs,
+    /// one instantiation per name); this method owns stages 2–5:
     ///
-    /// Amendment: the new closure's dep handles are UPGRADED BEFORE the
-    /// old deps vec is released, so a dep the new edges need — even one
-    /// whose only strong ref was the old deps vec — survives on the
-    /// upgraded refs instead of being killed and identically respawned
-    /// (one instantiation per name). The old vec's release then prunes
-    /// only what the new edges abandoned.
-    async fn swap_root(
-        &self,
-        handle: &Arc<ProcessHandle>,
-        meta: &Arc<ProcessMetadata>,
-        root: &ProcessName,
-        instruction: &ProcessInstruction,
-        reason: RaiseReason,
-    ) -> Result<(), ForestError> {
-        // 1. Secure the new edges' refs while the old refs still hold
-        //    everything alive (see the amendment above).
-        let new_deps = self.upgrade_deps(root, instruction);
-        // 2. Retire under the birth grace — the swap announces only
-        //    after the death the old grace walked.
+    /// 2. **The gate** — the deps must be `Alive`+healthy. Nothing dies
+    ///    before its dependencies are ready.
+    /// 3. **Gate failed — the retention abort**: the new deps are KEPT
+    ///    (the deps vec is the keep-alive — the hold), the previous
+    ///    attempt is killed under its BIRTH grace, the new selection
+    ///    announces AT THE DEATH BOUNDARY, the node marks `deps-failed`,
+    ///    and the old deps drop (sole-holder cascade, `Pruned`
+    ///    attribution) once the mark is down (the dying deps' herald
+    ///    must not strike the not-yet-dead node). The walk SUCCEEDS —
+    ///    the outcome is the state, spoken on the hub.
+    /// 4. **Gate passed** — kill the previous attempt under the birth
+    ///    grace, announce the new selection, drop the previous deps
+    ///    (the teardown completes before the build).
+    /// 5. **Raise** the fresh attempt — a raise failure leaves the
+    ///    preset kept and the node `crashed` ([`raise_attempt`]'s own
+    ///    marking).
+    ///
+    /// The announce's place is NOT negotiable: `signal_ladder` reads the
+    /// grace from `meta.selection`, so announcing before the kill would
+    /// make the retiring attempt die under the NEW grace — the birth
+    /// law and the TEMPO hold on both outcome paths.
+    async fn swap_root(&self, swap: Swap<'_>) -> Result<(), ForestError> {
+        let Swap {
+            handle,
+            meta,
+            root,
+            instruction,
+            secured,
+            reason,
+            gate,
+            move_record,
+        } = swap;
+
+        // STAGE 2 — the gate. The secured refs hold the closure alive
+        // while it proves itself.
+        if let Err(block) =
+            forest::await_gates(self.closure_gates(&instruction.depends_on), gate).await
+        {
+            // STAGE 3 — the retention abort. KEEP the new deps (the vec
+            // swap below is the keep-alive) and take the old refs out;
+            // kill previous under the birth grace; announce at the
+            // death boundary; mark the hold; THEN drop the old refs —
+            // their cascade (and its LostDependency herald) must not
+            // strike a node still marked live.
+            let old = {
+                let mut deps = handle.deps.lock();
+                std::mem::replace(&mut *deps, secured)
+            };
+            retire(handle, meta, CrashReason::RestartFailed).await?;
+            meta.selection.send_replace(Some(instruction.clone()));
+            // THE MARK: the retire's teardown deliberately leaves the
+            // state to the raise that normally follows — the abort has
+            // no raise, so the hold is marked here.
+            meta.state.send_replace(State::DepsFailed);
+            for dep in &old {
+                if self.solely_held(&dep.name, root) {
+                    let _ = self.events.send(LifecycleEvent::Pruned {
+                        name: dep.name.clone(),
+                    });
+                }
+            }
+            drop(old);
+            // HERALD PARITY: the previous attempt's death is a
+            // dependency loss for every live dependent — the same
+            // verdict any witnessed death speaks (deterministic here;
+            // the relay's DepsFailed arm is the idempotent safety net).
+            self.herald_lost_dependency(root);
+            if move_record {
+                let mut pins = self.pins.write();
+                if let Some(pin) = pins.iter_mut().find(|pin| &pin.name == root) {
+                    pin.preset = instruction.preset.clone();
+                }
+            }
+            tracing::warn!(
+                name = %root.as_str(),
+                preset = %instruction.preset.as_str(),
+                block = %match &block {
+                    forest::GateBlock::Timeout { pending } => gate_detail(pending.clone()),
+                    forest::GateBlock::Never { state } => format!("{state:?}"),
+                },
+                "the preset swap holds — its deps never came healthy (deps-failed)"
+            );
+            return Ok(());
+        }
+
+        // STAGE 4 — the birth-grace kill, THEN the announce (the
+        // TEMPO: a pre-announce would bind the NEW grace to the kill).
         retire(handle, meta, CrashReason::RestartFailed).await?;
-        // 3. Announce the selection (the swap intent; the relay fans it
-        //    out) — strictly between the death and the fresh birth.
         meta.selection.send_replace(Some(instruction.clone()));
-        // 4. Rise the fresh attempt — same watcher, same handle; the
-        //    fresh pty replaces the old master on the way. The VOICE
-        //    names the cause: `preset-swap` for the pin verb's swap,
-        //    `config-apply` for the config diff's rule-5
-        //    re-derivation (the same recipe, a different separator).
+        // The previous deps drop between the death and the build —
+        // the abandoned deps die before the fresh attempt exists
+        // (sole-held ones attributed on the hub; the new vec already
+        // holds its share, so a shared dep is never "sole").
+        {
+            let mut deps = handle.deps.lock();
+            let old = std::mem::take(&mut *deps);
+            for dep in &old {
+                if self.solely_held(&dep.name, root) {
+                    let _ = self.events.send(LifecycleEvent::Pruned {
+                        name: dep.name.clone(),
+                    });
+                }
+            }
+            *deps = secured;
+            let _ = old;
+        }
+        // STAGE 5 — the fresh attempt, same watcher, same handle; the
+        // VOICE names the cause: `preset-swap` for the pin verb's
+        // swap, `config-apply` for the config diff's re-derivation.
         raise_attempt(
             handle,
             meta,
@@ -1659,23 +1838,11 @@ impl Grimoire {
             }
             .into_error(err)
         })?;
-        // 5. Swap the deps vecs under one lock hold: the abandoned refs
-        //    die at block end — old deps the new edges abandoned (and
-        //    nobody else structurally holds) cascade away. Sole-held ones
-        //    are attributed on the hub via the structural holder query
-        //    (symmetric with the watcher's banish).
-        {
-            let mut deps = handle.deps.lock();
-            let old = std::mem::take(&mut *deps);
-            for dep in &old {
-                if self.solely_held(&dep.name, root) {
-                    let _ = self.events.send(LifecycleEvent::Pruned {
-                        name: dep.name.clone(),
-                    });
-                }
+        if move_record {
+            let mut pins = self.pins.write();
+            if let Some(pin) = pins.iter_mut().find(|pin| &pin.name == root) {
+                pin.preset = instruction.preset.clone();
             }
-            *deps = new_deps;
-            let _ = old;
         }
         Ok(())
     }
@@ -1705,10 +1872,18 @@ impl Grimoire {
                         name: state_name.clone(),
                         state,
                     });
-                    if matches!(
-                        &state,
-                        State::Crashed(reason) if !matches!(reason, CrashReason::LostDependency)
-                    ) {
+                    // THE HERALD: a crash (any cause but an already-lost
+                    // dependency) — and, since the retention law, a
+                    // deps-failed hold too (the swap abort's kill is a
+                    // dependency loss for every live dependent). The
+                    // LostDependency exclusion stops the cascade from
+                    // propagating transitively.
+                    let herald = match &state {
+                        State::Crashed(reason) => !matches!(reason, CrashReason::LostDependency),
+                        State::DepsFailed => true,
+                        _ => false,
+                    };
+                    if herald {
                         grimoire.herald_lost_dependency(&state_name);
                     }
                 }
@@ -1736,13 +1911,14 @@ impl Grimoire {
     }
 
     /// Mark every LIVE direct dependent (per the ACTIVE selections'
-    /// edges) of a just-crashed process as `Crashed(LostDependency)`.
+    /// edges) of a just-crashed — or just-held (`deps-failed`, the
+    /// swap abort's kill) — process as `Crashed(LostDependency)`.
     /// Live means `Alive` OR `Degraded` — a degraded dependent is
     /// still a running child, and the dependency's death is its
     /// ending too. Idempotent under replays (only live nodes are
     /// touched), and the LostDependency exclusion in the relay stops
     /// the cascade from propagating transitively.
-    fn herald_lost_dependency(self: &Arc<Self>, lost: &ProcessName) {
+    fn herald_lost_dependency(&self, lost: &ProcessName) {
         for (dependent_name, dependent) in self.metadata.read().iter() {
             if dependent_name == lost {
                 continue;
@@ -1895,16 +2071,23 @@ fn claim_spawn(meta: &ProcessMetadata, name: &ProcessName) -> Result<State, Spaw
     Ok(prior)
 }
 
-/// The restart-family claim: `Alive`/`Degraded`/`Crashed` →
-/// `Summoning` (the state machine's restart path passes back through
+/// The restart-family claim: `Alive`/`Degraded`/`Crashed`/`DepsFailed`
+/// → `Summoning` (the state machine's restart path passes back through
 /// Summoning → Rising; a degraded process restarts exactly like a
-/// healthy one — the whitelist law). Same atomic-step semantics as
+/// healthy one — the whitelist law). The deps-failed hold claims too:
+/// the swap voices re-ride it (a hold swapped onto a different preset
+/// is the same walk, minus the child to kill). The retry VERB never
+/// gets here — `restart` intercepts deps-failed into the atomic
+/// `retrying-deps` flip first. Same atomic-step semantics as
 /// [`claim_spawn`].
 fn claim_repose(meta: &ProcessMetadata, name: &ProcessName) -> Result<State, ForestError> {
     let mut prior = State::Alive;
     let mut claimed = false;
     meta.state.send_modify(|state| {
-        if matches!(state, State::Alive | State::Degraded | State::Crashed(_)) {
+        if matches!(
+            state,
+            State::Alive | State::Degraded | State::Crashed(_) | State::DepsFailed
+        ) {
             prior = *state;
             *state = State::Summoning;
             claimed = true;
@@ -1918,6 +2101,22 @@ fn claim_repose(meta: &ProcessMetadata, name: &ProcessName) -> Result<State, For
         .fail();
     }
     Ok(prior)
+}
+
+/// The retry-cascade claim: `DepsFailed → RetryingDeps`, the atomic
+/// command flip — the restart verb's second behavior and the batch
+/// rite's deps-failed leg both speak through it. The process's own
+/// watchdog consumes the mark. `false` = lost (a rival claimed, a kill
+/// intervened): the caller's refusal path applies.
+fn claim_retry(meta: &ProcessMetadata) -> bool {
+    let mut claimed = false;
+    meta.state.send_modify(|state| {
+        if matches!(state, State::DepsFailed) {
+            *state = State::RetryingDeps;
+            claimed = true;
+        }
+    });
+    claimed
 }
 
 /// The batch's corpse-only claim: `Crashed → Summoning`, the
@@ -2140,6 +2339,27 @@ struct Rite<'a> {
     reason: RaiseReason,
 }
 
+/// THE PRESET-SWAP RECIPE's bundle ([`Grimoire::swap_root`]): the
+/// caller's stage-1 pickup (`secured` — the new deps' refs, one
+/// instantiation per name) plus everything stages 2–5 read. More than
+/// seven words to say — the param-struct style, same as [`Rite`].
+struct Swap<'a> {
+    handle: &'a Arc<ProcessHandle>,
+    meta: &'a Arc<ProcessMetadata>,
+    root: &'a ProcessName,
+    /// The body about to be chosen — its deps gate (stage 2), its
+    /// selection announces at the death boundary (stage 3/4).
+    instruction: &'a ProcessInstruction,
+    secured: Vec<Arc<ProcessHandle>>,
+    reason: RaiseReason,
+    gate: Duration,
+    /// Rule-5 re-derivations move the pin RECORD with the selection —
+    /// on the abort path too (the record's truth is what is CHOSEN,
+    /// not what runs). The pin verb passes `false`: its own Ok path
+    /// writes the record for every outcome.
+    move_record: bool,
+}
+
 async fn retire(
     handle: &Arc<ProcessHandle>,
     meta: &Arc<ProcessMetadata>,
@@ -2177,7 +2397,9 @@ async fn retire(
 /// (spawn-family failures land `SpawnFailed`, restart-family
 /// `RestartFailed`). Returns the attempt number that started (the
 /// summary's `restarts` + 1 — every attempt beyond the first bumps it).
-fn raise_attempt(
+/// `pub(crate)`: the retry cascade's watchdog raises through the same
+/// machinery (the state vocabulary IS its outcome).
+pub(crate) fn raise_attempt(
     handle: &Arc<ProcessHandle>,
     meta: &Arc<ProcessMetadata>,
     instruction: &ProcessInstruction,
@@ -3418,10 +3640,11 @@ processes:
     }
 
     #[tokio::test]
-    async fn a_pin_over_a_crashed_dependency_is_refused_and_leaves_nothing_spawned() {
+    async fn a_pin_over_a_crashed_dependency_holds_and_marks_deps_failed() {
         // A third root that also needs postgres: pinning it while
-        // postgres is a HELD corpse must refuse the walk (restart the dep
-        // first) — and leave web Idle and unselected.
+        // postgres is a HELD corpse does NOT refuse — the pin always
+        // succeeds, and the retention law lands web `deps-failed`
+        // holding the crashed dep (restart is the retry verb).
         let yaml = format!(
             "{FOREST}\n  - name: web\n    cmd: /bin/sh\n    args: [-c, 'sleep 30']\n    depends_on: [postgres]\n"
         );
@@ -3437,22 +3660,37 @@ processes:
         crate::util::signal::signal_group(pid_of(&grimoire, "postgres"), libc::SIGKILL);
         wait_for(|| matches!(state_of(&grimoire, "postgres"), State::Crashed(_)));
 
-        let err = match grimoire.pin(&ProcessName::new("web"), None, GATE).await {
-            Err(err) => err,
-            Ok(_) => panic!("a crashed dep must refuse the walk"),
-        };
-        assert!(
-            matches!(err, ForestError::Gate { ref state, .. } if matches!(state, State::Crashed(_))),
-            "{err}"
+        // THE PIN SUCCEEDS — the outcome is the state, not the verb.
+        let resolved = grimoire
+            .pin(&ProcessName::new("web"), None, GATE)
+            .await
+            .expect("the pin always lands");
+        assert_eq!(resolved.as_str(), "default");
+        let web_handle = grimoire
+            .handle(&ProcessName::new("web"))
+            .expect("the hold materialized the handle");
+        assert_eq!(
+            *web_handle.state.borrow(),
+            State::DepsFailed,
+            "the failed gate is a hold, not a revert"
         );
-        // Nothing half-spawned: web never rose, and its fresh selection
-        // was rolled back.
-        assert!(grimoire.handle(&ProcessName::new("web")).is_none());
-        let web = grimoire
+        // The selection is kept (the retry's raise target) and the
+        // crashed dep is HELD (the deps vec is the keep-alive — no
+        // cascade touched the corpse).
+        let web_meta = grimoire
             .metadata(&ProcessName::new("web"))
             .expect("cataloged");
-        assert_eq!(*web.state.borrow(), State::Idle);
-        assert!(web.selection.borrow().is_none(), "rolled back");
+        assert!(
+            web_meta.selection.borrow().is_some(),
+            "the hold keeps its raise target"
+        );
+        assert_eq!(
+            web_handle.deps.lock().len(),
+            1,
+            "the hold keeps its closure"
+        );
+        assert_eq!(*web_handle.state.borrow(), State::DepsFailed);
+        assert!(matches!(state_of(&grimoire, "postgres"), State::Crashed(_)));
     }
 
     #[tokio::test]

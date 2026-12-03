@@ -147,7 +147,9 @@ pub struct RestartResponse {
 }
 
 /// `POST /processes/restart-crashed` success — the batch rite
-/// kicked one walk per `Crashed` process found in its single pass.
+/// kicked one walk per failed process found in its single pass
+/// (`Crashed` corpses through the rite; `deps-failed` holds through
+/// the retry command — their own watchdogs run the cascades).
 /// The walks proceed independently (each writes its own death
 /// banners); this list is only the keypress's receipt. Server-sorted,
 /// so the order is stable.

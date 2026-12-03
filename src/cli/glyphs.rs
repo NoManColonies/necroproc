@@ -84,6 +84,8 @@ impl Glyphs {
             State::Alive => self.alive,
             State::Degraded => self.degraded,
             State::Crashed(_) => self.crashed,
+            State::DepsFailed => self.crashed,
+            State::RetryingDeps => self.summoning,
             State::Banished => self.stopped,
             State::Dying => self.stopping,
         }

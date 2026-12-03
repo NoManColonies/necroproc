@@ -504,15 +504,17 @@ impl Monitor {
         }
     }
 
-    /// How many summaries sit in a `Crashed` state — the top
-    /// rule's global segment and the footer's `R batch` leg. Client-side
+    /// How many summaries sit in a failed state (`Crashed` or the
+    /// `deps-failed` hold) — the top
+    /// rule's global segment and the footer's `R batch` leg. The batch
+    /// rite sweeps both. Client-side
     /// arithmetic over the synced summaries: the states already ride
     /// the wire, so the batch rite costs no schema (the wire law satisfied by
     /// construction).
-    pub fn crashed_count(&self) -> usize {
+    pub fn failed_count(&self) -> usize {
         self.summaries
             .iter()
-            .filter(|summary| matches!(summary.state, State::Crashed(_)))
+            .filter(|summary| matches!(summary.state, State::Crashed(_) | State::DepsFailed))
             .count()
     }
 
@@ -616,10 +618,11 @@ pub(super) fn horde_spans(summaries: &[ProcessSummary]) -> Vec<Span<'static>> {
             // Degraded keeps the ALIVE bucket: running is running —
             // the horde row's arithmetic is unchanged (the
             // degradation rides the row's glyph and its word, not a
-            // new bucket).
+            // new bucket). A deps-failed hold is corpse-like: the
+            // CRASHED bucket speaks for it.
             State::Alive | State::Degraded => alive += 1,
-            State::Summoning | State::Rising | State::Dying => busy += 1,
-            State::Crashed(_) => crashed += 1,
+            State::Summoning | State::Rising | State::Dying | State::RetryingDeps => busy += 1,
+            State::Crashed(_) | State::DepsFailed => crashed += 1,
             State::Idle | State::Banished => idle += 1,
         }
     }
@@ -880,8 +883,11 @@ fn strip(summary: &ProcessSummary) -> Vec<Span<'static>> {
 pub(super) fn state_style(state: State) -> Style {
     match state {
         State::Alive => Style::new().fg(Color::Green),
-        State::Summoning | State::Rising => Style::new().fg(Color::Cyan),
-        State::Degraded | State::Crashed(_) => Style::new().fg(Color::Yellow),
+        // The retry cascade's command state rides with the other
+        // `*-ing` states (cyan): work in progress.
+        State::Summoning | State::Rising | State::RetryingDeps => Style::new().fg(Color::Cyan),
+        // The deps-failed hold is corpse-like: the failed palette.
+        State::Degraded | State::Crashed(_) | State::DepsFailed => Style::new().fg(Color::Yellow),
         State::Idle | State::Banished | State::Dying => Style::new().add_modifier(Modifier::DIM),
     }
 }
