@@ -167,7 +167,7 @@ pub fn run(
                 child = Some(new_child);
                 pump = Some(new_pump);
             }
-            WatchEvent::Retire { reply } => {
+            WatchEvent::Retire { reply, grace } => {
                 // Attempt-scoped teardown: the ladder runs, the
                 // pump joins — but the watcher STAYS: no banish, no
                 // selection clear, no deps release. The grimoire adopts a
@@ -175,7 +175,11 @@ pub fn run(
                 // semantics; the handle identity is preserved). No death
                 // banner: the fresh attempt's raise banner IS the
                 // boundary — two daemon lines back-to-back is noise.
-                teardown(&meta, &mut child, &mut pump, Teardown::Signals);
+                // The grace rides the event: the swap voices announce
+                // their preset BEFORE this teardown, so the ladder
+                // walks the grace captured at the decision, never the
+                // rewritten selection.
+                teardown_with_grace(&meta, &mut child, &mut pump, Teardown::Signals, grace);
                 tracing::info!(%name, "old attempt exited — restarting");
                 let _ = reply.send(());
             }
@@ -392,8 +396,21 @@ fn teardown(
     pump: &mut Option<AttemptPump>,
     mode: Teardown,
 ) {
+    teardown_with_grace(meta, child, pump, mode, None);
+}
+
+/// [`teardown`] with the ladder's grace override — the swap voices'
+/// birth-grace capture rides here (`Some`), every other caller reads
+/// the selection (`None`).
+fn teardown_with_grace(
+    meta: &Arc<ProcessMetadata>,
+    child: &mut Option<Box<dyn Child + Send>>,
+    pump: &mut Option<AttemptPump>,
+    mode: Teardown,
+    grace: Option<Duration>,
+) {
     if let (Teardown::Signals, Some(child)) = (mode, child.as_mut()) {
-        signal_ladder(meta, child.as_mut());
+        signal_ladder(meta, child.as_mut(), grace);
     }
     // Reap whatever remains (no-op when the death poll got there first).
     if let Some(child) = child.as_mut() {
@@ -406,21 +423,27 @@ fn teardown(
     }
 }
 
-/// SIGTERM → grace (`stop_timeout` from the CURRENT selection) → SIGKILL,
+/// SIGTERM → grace (`stop_timeout` from the CURRENT selection — or the
+/// caller's captured birth grace, `override`) → SIGKILL,
 /// each aimed at the process group and only while our child is still
 /// unreaped (the signal guard — a kill racing a self-exit resolves safely:
 /// the
 /// group is already gone, and the reap confirms nothing is left to signal).
-fn signal_ladder(meta: &Arc<ProcessMetadata>, child: &mut (dyn Child + Send)) {
+fn signal_ladder(
+    meta: &Arc<ProcessMetadata>,
+    child: &mut (dyn Child + Send),
+    grace_override: Option<Duration>,
+) {
     let Some(pid) = child.process_id() else {
         return;
     };
-    let grace = meta
-        .selection
-        .borrow()
-        .as_ref()
-        .map(|instruction| instruction.stop_timeout)
-        .unwrap_or(crate::entity::DEFAULT_STOP_TIMEOUT);
+    let grace = grace_override.unwrap_or_else(|| {
+        meta.selection
+            .borrow()
+            .as_ref()
+            .map(|instruction| instruction.stop_timeout)
+            .unwrap_or(crate::entity::DEFAULT_STOP_TIMEOUT)
+    });
 
     let reaped =
         |child: &mut (dyn Child + Send)| child.try_wait().is_ok_and(|status| status.is_some());
@@ -1171,8 +1194,11 @@ mod tests {
         meta.state.send_replace(State::Alive);
 
         let (reply_tx, reply_rx) = tokio::sync::oneshot::channel();
-        tx.send(WatchEvent::Retire { reply: reply_tx })
-            .expect("watcher alive");
+        tx.send(WatchEvent::Retire {
+            reply: reply_tx,
+            grace: None,
+        })
+        .expect("watcher alive");
         std::thread::spawn(move || {
             let _ = tokio::runtime::Builder::new_current_thread()
                 .build()
@@ -1291,8 +1317,11 @@ mod tests {
         meta.state.send_replace(State::Alive);
 
         let (reply_tx, reply_rx) = tokio::sync::oneshot::channel();
-        tx.send(WatchEvent::Retire { reply: reply_tx })
-            .expect("watcher alive");
+        tx.send(WatchEvent::Retire {
+            reply: reply_tx,
+            grace: None,
+        })
+        .expect("watcher alive");
         std::thread::spawn(move || {
             let _ = tokio::runtime::Builder::new_current_thread()
                 .build()

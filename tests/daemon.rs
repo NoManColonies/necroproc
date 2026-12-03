@@ -7584,7 +7584,8 @@ fn a_rule5_swap_keeps_the_preset_when_deps_fail() {
 
     // THE EDIT: production vanishes, standby (whose dep-b cannot latch
     // — the flip file is absent) becomes the pin default. THE APPLY
-    // replies with the fact; the recipe's gate then refuses.
+    // replies with the fact; the walk then announces the preset and
+    // gates.
     let edited = std::fs::read_to_string(&config).expect("read the config");
     let edited = edited
         .replace(
@@ -7600,6 +7601,19 @@ fn a_rule5_swap_keeps_the_preset_when_deps_fail() {
     let (status, body) = post_json(&socket, "/config/apply", "");
     assert!(status.contains("200"), "the apply landed: {status} {body}");
     assert!(body.contains(r#""restarted":["service"]"#));
+
+    // THE EARLY ANNOUNCE: the chosen preset is named the moment the
+    // walk decides — BEFORE any attempt moves (the gate is still
+    // waiting on dep-b; no fresh attempt has risen, restarts still 0).
+    // The separator banner waits for the raise; the announcement does
+    // not.
+    wait_for_process(&socket, "service", |p| p["active_preset"] == "standby");
+    let snapshot = processes(&socket);
+    let early = summary(&snapshot, "service");
+    assert_eq!(
+        early["restarts"], 0,
+        "the announcement preceded any raise: {early}"
+    );
 
     // THE HOLD: dep-b burns its verdict window, the daemon ends it,
     // the recipe's gate refuses (Never) — the retention abort fires.
@@ -8144,12 +8158,13 @@ fn the_batch_rite_sweeps_deps_failed_holds() {
     std::fs::remove_dir_all(&dir).expect("clean the temp dir");
 }
 
-/// THE PIN-PATH TEMPO (the populate-skip's observable): a preset swap
-/// kills under the grace the attempt was BORN under — Phase One never
-/// pre-populates the swapping root's selection (a pre-populated
-/// selection would bind the NEW grace to the kill) — so the retiring
-/// attempt's ladder walks the old 1s though the new preset says 8s,
-/// and the NEW grace binds only from the next kill.
+/// THE PIN-PATH TEMPO (the birth-grace capture's observable): the
+/// preset announcement lands right after the validation — Phase One
+/// populates the swapping root's selection with every other node —
+/// but the retiring attempt's ladder walks the grace CAPTURED at that
+/// announce (carried by the Retire event), so the kill walks the old
+/// 1s though the new preset says 8s, and the NEW grace binds only
+/// from the next kill. The announce never binds a grace to a kill.
 #[test]
 fn a_pin_preset_swap_kills_under_the_birth_grace() {
     let dir = std::env::temp_dir().join(format!("necro113-ptempo-{}", std::process::id()));

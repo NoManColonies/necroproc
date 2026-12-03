@@ -111,9 +111,14 @@ whose new deps never latched) and the node KEEPS its selection and its
 closure's deps, marked and retryable, until unpin, exactly like a
 corpse; and `retrying-deps` — the retry cascade's command state, the
 `*-ing` mark the restart verb (or the batch rite, or a dependent's
-cascade flip) writes. THE PRESET IS KEPT REGARDLESS OF OUTCOME: a swap
-whose gate refuses still keeps the new preset (announced at the death
-boundary), kills the previous attempt, and lands the hold. THE
+cascade flip) writes. THE PRESET IS KEPT REGARDLESS OF OUTCOME: the announcement rides the
+decision — the selection is rewritten right after the walk validates
+(the user sees the chosen preset immediately; the separator banner
+still waits for the raise attempt) — and the birth grace is captured
+at that announce, carried by the Retire event, so every kill walks
+what the attempt was born under. A swap whose gate refuses still
+keeps the new preset, kills the previous attempt under the captured
+grace, and lands the hold. THE
 WATCHDOG SUPERVISOR: each process's watcher thread also consumes its
 own state watch — a `retrying-deps` mark drives the retry cascade:
 flip ONLY the unsatisfied direct deps (`Crashed`/`DepsFailed`; healthy
@@ -151,19 +156,23 @@ spoken and the actions taken can never disagree): execution changes in
 selected-and-running presets restart IN-PLACE via THE PRESET-SWAP
 RECIPE (`swap_root` with the `config-apply` voice — ONE five-stage
 walk for every swap voice, the pin verb's and the apply's alike:
-(1) PICK UP the new preset's deps (live ones claimed, missing ones
-raised gated), (2) GATE them Alive+HEALTHY — nothing dies before its
-dependencies are ready, (3) GATE FAILED — THE RETENTION ABORT: the
-new deps are KEPT (the deps vec is the keep-alive), the previous
-attempt is killed under its BIRTH grace, the new selection announces
-AT THE DEATH BOUNDARY, the node marks `deps-failed`, and the
-abandoned deps prune (sole-holder cascade, after the mark — their
-herald must not strike a live node), (4) GATE PASSED — kill under the
-birth grace, announce, drop the previous deps (the teardown completes
-before the build), (5) RAISE the fresh attempt — a raise failure
-leaves the preset kept and the node `crashed`. The rule-5 pin record
-follows the selection on the abort path too — the record's truth is
-what is CHOSEN), rule 7 turns continuous watches
+(0) ANNOUNCE — the selection is rewritten at the walk's entry (for
+the pin voice, in the closure population right after the validation):
+the user sees the chosen preset immediately, and the BIRTH GRACE is
+captured before that rewrite, (1) PICK UP the new preset's deps (live
+ones claimed, missing ones raised gated), (2) GATE them Alive+HEALTHY
+— nothing dies before its dependencies are ready, (3) GATE FAILED —
+THE RETENTION ABORT: the new deps are KEPT (the deps vec is the
+keep-alive), the previous attempt is killed under the CAPTURED grace
+(Retire carries it — the ladder never reads the rewritten selection
+for a swap), the node marks `deps-failed`, and the abandoned deps
+prune (sole-holder cascade, after the mark — their herald must not
+strike a live node), (4) GATE PASSED — kill under the captured grace,
+drop the previous deps (the teardown completes before the build),
+(5) RAISE the fresh attempt — a raise failure leaves the preset kept
+and the node `crashed`. The rule-5 pin record follows the selection
+on the abort path too — the record's truth is what is CHOSEN), rule 7
+turns continuous watches
 (the probe task's abort handle rides the handle's `probe` slot),
 `depends_on` arcs move under the sole-holder latch, and the
 sync-only family (`stop_timeout`, `snapshot_file`, the latch check,

@@ -245,11 +245,15 @@ vocabulary, DECIDED before any walk fires. THE REPLY DOES NOT WAIT
 THE WALKS: a swap whose new dependencies must be raised and latched
 healthy answers its client immediately (the facts are spoken; the
 walks land in their own time). THE RETENTION LAW governs every swap
-outcome (Phase 11.3): the preset is KEPT REGARDLESS OF OUTCOME — a
-gate refusal lands the swap as a `deps-failed` HOLD: the new deps are
-kept, the old attempt is killed under its birth grace, the new
-selection announces at the death boundary, the abandoned deps prune,
-and the restart verb's retry cascade completes the arc later. THE
+outcome (Phase 11.3): the preset is KEPT REGARDLESS OF OUTCOME — the
+announcement rides the DECISION (the chosen preset is named the
+moment the walk validates, before any kill — the user is never left
+guessing; the separator banner still waits for the raise attempt),
+with the birth grace captured at that announce so the kill still
+walks what the attempt was born under. A gate refusal lands the swap
+as a `deps-failed` HOLD: the new deps are kept, the old attempt is
+killed under the captured grace, the abandoned deps prune, and the
+restart verb's retry cascade completes the arc later. THE
 BIRTH LAW stands: a live attempt keeps its BIRTH
 instruction at the death edge — its kill grace and its postmortem
 requiem speak what it was born under until it retires, whatever the

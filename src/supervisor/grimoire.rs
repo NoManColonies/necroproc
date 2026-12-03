@@ -802,30 +802,26 @@ impl Grimoire {
 
         // The root's ACTIVE preset is captured BEFORE any population: it
         // decides reuse-vs-swap in the execution loop (the populated
-        // selection must never influence that verdict).
-        let root_active = meta
-            .selection
-            .borrow()
-            .as_ref()
-            .map(|selected| selected.preset.clone());
-        // THE SWAP-SKIP: when the root is about to SWAP (a live attempt,
-        // a corpse, or a deps-failed hold — anything holding a selection
-        // whose preset differs), its selection is NOT populated here.
-        // The swap announces at the death boundary — a pre-populated
-        // selection would bind the NEW kill grace to the kill (the
-        // TEMPO violation unique to the pin path). A `retrying-deps`
-        // root is skipped too: the mark protects an in-flight retry's
-        // raise target from being rewritten under it.
+        // selection must never influence that verdict) — and its whole
+        // BIRTH instruction rides along: THE BIRTH GRACE the swap's
+        // kills walk. THE EARLY ANNOUNCE (user ruling): the preset
+        // announcement lands right after the validation — this
+        // population IS that announce for the pin voice — so the user
+        // sees the chosen preset immediately; the swap's kills then
+        // walk the captured grace (carried by the Retire event), never
+        // the rewritten selection.
+        let root_birth = meta.selection.borrow().clone();
+        let root_active = root_birth.as_ref().map(|selected| selected.preset.clone());
+        // THE RETRY-PROTECTION SKIP: a `retrying-deps` root holds an
+        // IN-FLIGHT retry whose raise target is the selection — a
+        // different-preset pin would rewrite that target under the
+        // running cascade (the execution loop refuses the pin, but the
+        // rewrite would already have landed). Every other swapping
+        // root — live, corpse, hold — is populated RIGHT HERE: the
+        // announce, straight after the validation.
         let root_swap_pending = {
             let state = *meta.state.borrow();
-            matches!(
-                state,
-                State::Alive
-                    | State::Degraded
-                    | State::Crashed(_)
-                    | State::DepsFailed
-                    | State::RetryingDeps
-            ) && root_active.as_ref() != Some(&resolved)
+            matches!(state, State::RetryingDeps) && root_active.as_ref() != Some(&resolved)
         };
         // Populate every closure selection watch NOW, while all nodes are
         // still Idle — clients see what each node WILL run. `touched`
@@ -910,6 +906,10 @@ impl Grimoire {
                                     root: node,
                                     instruction: &instruction,
                                     secured,
+                                    birth_grace: root_birth
+                                        .as_ref()
+                                        .map(|birth| birth.stop_timeout)
+                                        .unwrap_or(crate::entity::DEFAULT_STOP_TIMEOUT),
                                     reason: RaiseReason::PresetSwap,
                                     gate,
                                     move_record: false,
@@ -1167,9 +1167,10 @@ impl Grimoire {
         }
 
         // THE TEMPO: retire under the birth grace (the ladder reads
-        // the selection — still the birth capture), announce the fresh
-        // body, raise it.
-        retire(handle, meta, CrashReason::RestartFailed).await?;
+        // the selection — still the birth capture on this rite: the
+        // fresh body announces only between the death and the birth),
+        // announce the fresh body, raise it.
+        retire(handle, meta, CrashReason::RestartFailed, None).await?;
         meta.selection.send_if_modified(|slot| {
             if slot.as_ref() != Some(fresh) {
                 *slot = Some(fresh.clone());
@@ -1523,6 +1524,10 @@ impl Grimoire {
             root: name,
             instruction: &next_body,
             secured,
+            // THE BIRTH GRACE: captured at the walk's top — before the
+            // recipe's early announce rewrites the selection. The kill
+            // walks the grace the attempt was born under.
+            birth_grace: birth.stop_timeout,
             reason: RaiseReason::ConfigApply,
             gate,
             move_record: rule5,
@@ -1716,27 +1721,31 @@ impl Grimoire {
     /// Stage 1 is the caller's pickup (`secured` — the new deps' refs,
     /// one instantiation per name); this method owns stages 2–5:
     ///
+    /// 0. **THE ANNOUNCE, at the entry** (user ruling — the preset
+    ///    announcement lands right after the validation, before any
+    ///    kill, so the user sees the chosen preset immediately; the
+    ///    separator banner still waits for the raise attempt): the
+    ///    selection is rewritten HERE, and the caller's `birth_grace`
+    ///    — captured before that rewrite — is what every kill below
+    ///    walks. THE ANNOUNCE RIDES THE DECISION; THE GRACE RIDES THE
+    ///    DEATH BOUNDARY (carried by the `Retire` event — the ladder
+    ///    never reads the rewritten selection for a swap).
     /// 2. **The gate** — the deps must be `Alive`+healthy. Nothing dies
     ///    before its dependencies are ready.
     /// 3. **Gate failed — the retention abort**: the new deps are KEPT
     ///    (the deps vec is the keep-alive — the hold), the previous
-    ///    attempt is killed under its BIRTH grace, the new selection
-    ///    announces AT THE DEATH BOUNDARY, the node marks `deps-failed`,
-    ///    and the old deps drop (sole-holder cascade, `Pruned`
+    ///    attempt is killed under the CAPTURED birth grace, the node
+    ///    marks `deps-failed` (the selection already announced), and
+    ///    the old deps drop (sole-holder cascade, `Pruned`
     ///    attribution) once the mark is down (the dying deps' herald
     ///    must not strike the not-yet-dead node). The walk SUCCEEDS —
     ///    the outcome is the state, spoken on the hub.
     /// 4. **Gate passed** — kill the previous attempt under the birth
-    ///    grace, announce the new selection, drop the previous deps
+    ///    grace, drop the previous deps
     ///    (the teardown completes before the build).
     /// 5. **Raise** the fresh attempt — a raise failure leaves the
     ///    preset kept and the node `crashed` ([`raise_attempt`]'s own
     ///    marking).
-    ///
-    /// The announce's place is NOT negotiable: `signal_ladder` reads the
-    /// grace from `meta.selection`, so announcing before the kill would
-    /// make the retiring attempt die under the NEW grace — the birth
-    /// law and the TEMPO hold on both outcome paths.
     async fn swap_root(&self, swap: Swap<'_>) -> Result<(), ForestError> {
         let Swap {
             handle,
@@ -1744,10 +1753,24 @@ impl Grimoire {
             root,
             instruction,
             secured,
+            birth_grace,
             reason,
             gate,
             move_record,
         } = swap;
+
+        // STAGE 0 — THE EARLY ANNOUNCE (the decision spoken the moment
+        // it is made; `send_if_modified` so the pin voice — whose Phase
+        // One already populated this selection — fires no duplicate
+        // event).
+        meta.selection.send_if_modified(|slot| {
+            if slot.as_ref() != Some(instruction) {
+                *slot = Some(instruction.clone());
+                true
+            } else {
+                false
+            }
+        });
 
         // STAGE 2 — the gate. The secured refs hold the closure alive
         // while it proves itself.
@@ -1756,16 +1779,16 @@ impl Grimoire {
         {
             // STAGE 3 — the retention abort. KEEP the new deps (the vec
             // swap below is the keep-alive) and take the old refs out;
-            // kill previous under the birth grace; announce at the
-            // death boundary; mark the hold; THEN drop the old refs —
-            // their cascade (and its LostDependency herald) must not
-            // strike a node still marked live.
+            // kill previous under the CAPTURED birth grace (the
+            // selection already names the new preset — the announce
+            // rode the decision); mark the hold; THEN drop the old
+            // refs — their cascade (and its LostDependency herald)
+            // must not strike a node still marked live.
             let old = {
                 let mut deps = handle.deps.lock();
                 std::mem::replace(&mut *deps, secured)
             };
-            retire(handle, meta, CrashReason::RestartFailed).await?;
-            meta.selection.send_replace(Some(instruction.clone()));
+            retire(handle, meta, CrashReason::RestartFailed, Some(birth_grace)).await?;
             // THE MARK: the retire's teardown deliberately leaves the
             // state to the raise that normally follows — the abort has
             // no raise, so the hold is marked here.
@@ -1801,10 +1824,13 @@ impl Grimoire {
             return Ok(());
         }
 
-        // STAGE 4 — the birth-grace kill, THEN the announce (the
-        // TEMPO: a pre-announce would bind the NEW grace to the kill).
-        retire(handle, meta, CrashReason::RestartFailed).await?;
-        meta.selection.send_replace(Some(instruction.clone()));
+        // STAGE 4 — the birth-grace kill (the captured grace — the
+        // selection already announced at the entry), THEN the previous
+        // deps drop between the death and the build — the abandoned
+        // deps die before the fresh attempt exists (sole-held ones
+        // attributed on the hub; the new vec already holds its share,
+        // so a shared dep is never "sole").
+        retire(handle, meta, CrashReason::RestartFailed, Some(birth_grace)).await?;
         // The previous deps drop between the death and the build —
         // the abandoned deps die before the fresh attempt exists
         // (sole-held ones attributed on the hub; the new vec already
@@ -2348,9 +2374,15 @@ struct Swap<'a> {
     meta: &'a Arc<ProcessMetadata>,
     root: &'a ProcessName,
     /// The body about to be chosen — its deps gate (stage 2), its
-    /// selection announces at the death boundary (stage 3/4).
+    /// selection announces at the recipe's entry (the early announce).
     instruction: &'a ProcessInstruction,
     secured: Vec<Arc<ProcessHandle>>,
+    /// THE BIRTH GRACE, captured by the caller BEFORE any selection
+    /// rewrite — the retiring attempt dies under the grace it was
+    /// born under, though the selection it reads now names the new
+    /// preset (the announce rides the decision; the grace rides the
+    /// death boundary).
+    birth_grace: Duration,
     reason: RaiseReason,
     gate: Duration,
     /// Rule-5 re-derivations move the pin RECORD with the selection —
@@ -2364,12 +2396,16 @@ async fn retire(
     handle: &Arc<ProcessHandle>,
     meta: &Arc<ProcessMetadata>,
     fail_reason: CrashReason,
+    grace: Option<Duration>,
 ) -> Result<(), ForestError> {
     let name = &handle.name;
     let (reply_tx, reply_rx) = oneshot::channel();
     if handle
         .kill_tx
-        .send(WatchEvent::Retire { reply: reply_tx })
+        .send(WatchEvent::Retire {
+            reply: reply_tx,
+            grace,
+        })
         .is_err()
     {
         // The watcher is gone — the handle is a husk (only reachable by

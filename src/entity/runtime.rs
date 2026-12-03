@@ -527,8 +527,16 @@ pub enum WatchEvent {
     /// attempt underneath them. Restart and preset swap both ride it, and
     /// write NO death banner: the fresh attempt's raise banner is
     /// the boundary.
+    ///
+    /// `grace` is THE BIRTH GRACE, captured by the caller before any
+    /// selection rewrite (Phase 11.3's early announce: the swap
+    /// announces its preset right after the decision — the ladder must
+    /// never read that rewritten selection for the retiring attempt).
+    /// `None` keeps the old source: the ladder reads the selection
+    /// (still the birth capture on every other rite).
     Retire {
         reply: tokio::sync::oneshot::Sender<()>,
+        grace: Option<Duration>,
     },
     /// From the health evaluator: the attempt's readiness check never
     /// passed within the check's own timeout. The signal ladder ends
