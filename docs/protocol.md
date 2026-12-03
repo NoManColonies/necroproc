@@ -75,7 +75,7 @@ methods land:
 | `uds` | `uds: { path: /tmp/pg.sock, frequency: "300ms" }` | a Unix-stream connect to `path` succeeds — the socket is served |
 
 The probes are the DAEMON's — the daemon asks the endpoint (the
-localhost control plane; plain HTTP in v1) and re-asks at the shared
+localhost control plane; `http` speaks plain HTTP) and re-asks at the shared
 probe interval while the window is open, so the pass lands on the
 first conforming answer, not the first ask. `http` reads the STATUS
 (default 200 — the wrong status, a refusal, or a hung endpoint keeps
@@ -194,7 +194,7 @@ spawn, or its `timeout` group-killing it; the raise never exec'd the
 command, and a revive re-walks the hooks). The wire `State` IS the
 entity enum, not a mirror of it. The death banner's own words ride
 the postmortem walk's hooks as `NECROPROC_DEATH_REASON` (screen-only —
-the wire itself gains nothing in Phase 10.2).
+the wire itself gains nothing).
 
 ### `GET /sse/resize-seat` — the seat claim
 
@@ -225,8 +225,7 @@ a resolved path re-watches the new set), and the same for the
 `watchs` lists — process-level ⊕ the SELECTED preset's — at both
 config levels (a preset swap re-targets the watcher onto the new
 selection's set; an unselected preset's list watches nothing). The
-classification is rule 3,
-verbatim: a settled edit to a file feeding the SELECTED preset of a
+restart classification, verbatim: a settled edit to a file feeding the SELECTED preset of a
 RUNNING process restarts in place under the `file-change` voice (the
 fresh attempt re-reads the file at raise — env resolution is
 spawn-time — so new values flow with no further machinery; the
@@ -283,7 +282,7 @@ vocabulary, DECIDED before any walk fires. THE REPLY DOES NOT WAIT
 THE WALKS: a swap whose new dependencies must be raised and latched
 healthy answers its client immediately (the facts are spoken; the
 walks land in their own time). THE RETENTION LAW governs every swap
-outcome (Phase 11.3): the preset is KEPT REGARDLESS OF OUTCOME — the
+outcome: the preset is KEPT REGARDLESS OF OUTCOME — the
 announcement rides the DECISION (the chosen preset is named the
 moment the walk validates, before any kill — the user is never left
 guessing; the separator banner still waits for the raise attempt),
@@ -358,7 +357,7 @@ Bodies, all in the one vocabulary:
   everything-before-the-line. The screen-persistence rule spans daemon
   restarts for snapshot processes: the first `status` / dump / TUI pane
   of a fresh boot already holds the previous life, the process still
-  `Idle` with fresh counters (v1 restores SCREEN CONTENT only —
+  `Idle` with fresh counters (the restore brings back SCREEN CONTENT only —
   `restarts` counts THIS daemon's attempts). A file that carries no
   dump separator is not ours: warned, skipped, the screen boots fresh —
   a snapshot is runtime data and never bricks the boot. Across a

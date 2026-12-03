@@ -85,7 +85,8 @@ pub(super) enum Payload {
 /// view state: the title (built at open, naming the monitored
 /// process) and the cursor — anchored by NAME, not index, so a state
 /// flip under the cursor moves the icon, never the selection (rows
-/// are keyed by process; membership is stable in v1, but the name is
+/// are keyed by process; membership is stable (the catalog is
+/// config-defined), but the name is
 /// the honest identity regardless). Its rows render from the synced
 /// summaries every frame. The picker is the snapshot: the preset
 /// catalog's rows, payloads, and index cursor owned from open (the
@@ -140,7 +141,8 @@ impl Kind {
     ) -> Option<Self> {
         let first = summaries.first()?.name.clone();
         // The cursor rests on the monitored process — unless the
-        // catalog does not carry it (a ghost never happens in v1, but
+        // catalog does not carry it (a ghost never happens — the
+        // catalog is config-defined — but
         // the fallback is the first row, the old index-0 law).
         let cursor = chosen
             .cloned()
@@ -246,7 +248,7 @@ impl Kind {
 
     /// The cursor's position in the LIVE list: the cursor name's
     /// place in the synced summaries, falling back to the first row
-    /// if the name is somehow absent (a ghost never happens in v1 —
+    /// if the name is somehow absent (a ghost never happens —
     /// the catalog is config-defined and stable).
     fn processes_cursor_index(&self, summaries: &[ProcessSummary]) -> usize {
         let Self::Processes { cursor, .. } = self else {

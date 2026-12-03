@@ -54,18 +54,18 @@ pub enum RaiseReason {
     Revive,
     /// A config apply's in-place restart — an execution change in the
     /// selected-and-running preset, or the running preset's name
-    /// vanished (rule 5's role re-derivation). The cause is the apply,
+    /// vanished (the role re-derivation). The cause is the apply,
     /// whatever diffing rule tripped.
     ConfigApply,
-    /// The deps-retry cascade (Phase 11.3): the raise the retry
+    /// The deps-retry cascade: the raise the retry
     /// machinery performs — the node's deps came up (its gate opened)
     /// and the attempt executes. One token for every raise the
     /// cascade performs, the triggering verb's own and the flipped
     /// deps' alike — the mechanism, not the keypress.
     DepsRetry,
-    /// A watched file changed under a running attempt (Phase 11.4):
-    /// the per-process file watcher's rule-3 classification landed —
-    /// an `env_file` (or, from 11.5, a `watchs` entry) feeding the
+    /// A watched file changed under a running attempt:
+    /// the per-process file watcher's restart classification landed —
+    /// an `env_file` (or a `watchs` entry) feeding the
     /// SELECTED preset of a RUNNING process was edited. ONE token for
     /// the whole watchable family — the separator does not
     /// distinguish which file kind tripped it. The retire ruling
@@ -120,7 +120,7 @@ pub fn raise(
     attempt: u32,
     reason: RaiseReason,
 ) -> Result<Raised, SpawnError> {
-    // THE INLINE EXPANSION (Phase 9, the layered amendment) — the one
+    // THE INLINE EXPANSION — the one
     // moment the config's vocabulary becomes exec vocabulary. Every
     // launcher field's `$VAR`/`${VAR}` references resolve against the
     // layered agg (the env layers load in the child-env merge order, so
@@ -139,7 +139,7 @@ pub fn raise(
         .fail();
     }
 
-    // THE PRE-SPAWN WALK (Phase 10.1, amended): the process's hook
+    // THE PRE-SPAWN WALK: the process's hook
     // liturgy runs before EVERY raise — bare summon, restart, revive,
     // preset-swap root respawn — and its banners land BEFORE this
     // attempt's spawn separator. The walk returns the bequeathed
@@ -154,8 +154,8 @@ pub fn raise(
         &std::env::vars().collect(),
     )?;
 
-    // THE DELIVERED ENV (the amendment): the deltas OVERLAY the
-    // expanded, agg'ed env maps — the full Phase 9 base rule's env ⊕
+    // THE DELIVERED ENV: the deltas OVERLAY the
+    // expanded, agg'ed env maps — the full spawn-time env ⊕
     // deltas, deltas overriding on shared keys — and THAT runs the
     // final spawn. No displacing: the config's env layers always
     // stand beneath the hooks' contributions, and empty deltas leave
@@ -250,8 +250,7 @@ pub(super) struct SpawnPlan {
     pub(super) preset_env: BTreeMap<String, String>,
 }
 
-/// Expand the launcher fields (Phase 9, the user's layered amendment).
-/// The expansion env is built IN THE CHILD-ENV MERGE ORDER — each layer
+/// Expand the launcher fields. The expansion env is built IN THE CHILD-ENV MERGE ORDER — each layer
 /// joins the agg as it loads, so the env a field sees is the env the
 /// child will receive:
 ///
@@ -685,7 +684,7 @@ mod tests {
         drop(raised);
     }
 
-    // ---- Phase 9: the inline env expansion at the spawn boundary ----
+    // ---- the inline env expansion at the spawn boundary ----
 
     use super::spawn_plan_with;
     use crate::config::EnvMap;
@@ -698,11 +697,11 @@ mod tests {
             .collect()
     }
 
-    /// THE LAYERED EXPANSION (the user's amendment): each layer joins
+    /// THE LAYERED EXPANSION: each layer joins
     /// the agg in the child-env merge order, so the env a field sees is
     /// the env the child receives. A preset's own env feeds its own
     /// fields (`$RESPONSE_MSG` in a preset arg resolves from that
-    /// preset's env — the case that motivated the amendment), each map
+    /// preset's env), each map
     /// outranks the layers beneath it, and a process env FILE's
     /// contents feed every later expansion.
     #[test]
@@ -722,8 +721,8 @@ mod tests {
         let plan = spawn_plan_with(&layered, daemon).expect("the plan builds");
         assert_eq!(plan.cmd, "from-process/preset/preset/daemon-own");
 
-        // THE AMENDMENT'S CASE: a variable defined ONLY in the preset
-        // env now resolves — under the old rule this refused.
+        // THE PRESET-ONLY CASE: a variable defined ONLY in the preset
+        // env resolves — the layered expansion's whole point.
         let mut preset_only = instruction("$NECRO9_PRESET_ONLY", &[]);
         preset_only
             .env

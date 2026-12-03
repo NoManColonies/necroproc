@@ -715,8 +715,7 @@ fn pending_body(config: &ConfigLedger) -> PendingConfigResponse {
     }
 }
 
-/// `POST /config/rescan` — the watcher's stroke ON DEMAND (Phase
-/// 11.6): read the file → the ledger's observe (the no-op gate, the
+/// `POST /config/rescan` — the watcher's stroke ON DEMAND: read the file → the ledger's observe (the no-op gate, the
 /// broken-file verdict, the unreadable verdict — every law a settled
 /// edit obeys) → the lifecycle announcement. The watcher's own body,
 /// minus the debounce; the reply is the POST-scan pending state, the
@@ -734,11 +733,12 @@ async fn config_rescan(
 }
 
 /// `POST /config/apply` — THE acknowledge: the pending change swaps
-/// into CURRENT and the DIFF runs over the catalog (Phase 11.2 — the
-/// first real apply: removals RELEASED surgically, additions
+/// into CURRENT and the DIFF runs over the catalog: removals
+/// RELEASED surgically, additions
 /// INSTALLED fresh-Idle, execution changes in selected-and-running
-/// presets restarted IN-PLACE under the `config-apply` voice, rule 7
-/// turning continuous watches, the sync-only family swapping
+/// presets restarted IN-PLACE under the `config-apply` voice,
+/// continuous watches turning over instead of restarting, the
+/// sync-only family swapping
 /// silently). The response AND a `ConfigApplied` lifecycle event
 /// carry the same diff DTO — every client re-targets from it.
 /// `[server]` cannot hot-reload (the socket cannot move mid-flight) —

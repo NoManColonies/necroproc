@@ -134,7 +134,7 @@ impl LastDeath {
 }
 
 /// The sync-only half of one process's catalog — what a raise
-/// re-derives from (Phase 11.1). A config-apply swaps bodies here IN
+/// re-derives from. A config-apply swaps bodies here IN
 /// PLACE, under the metadata's lock; the selection (the birth
 /// instruction) is deliberately NOT part of this view.
 pub struct ConfigView {
@@ -189,7 +189,7 @@ pub struct ProcessMetadata {
     /// postmortem walk) keeps speaking what the attempt was born
     /// under until it retires. Every raise is a new birth.
     pub selection: watch::Sender<Option<ProcessInstruction>>,
-    /// The sync-only half of the catalog (Phase 11.1): the preset
+    /// The sync-only half of the catalog: the preset
     /// bodies and role defaults a raise re-derives from, behind one
     /// lock. A config apply swaps bodies IN PLACE here — same
     /// metadata, same screens, same selections — while the selection
@@ -213,7 +213,7 @@ pub struct ProcessMetadata {
     pub geometry: watch::Sender<ScreenGeometry>,
     /// SSE fanout to clients.
     pub output_tx: broadcast::Sender<OutputChunk>,
-    /// The config view's generation (Phase 11.4): `sync_config` bumps
+    /// The config view's generation: `sync_config` bumps
     /// it on every apply. The per-process file watcher parks on it — a
     /// bump means the view's bodies changed, so the RESOLVED watch set
     /// (env_file paths re-expand against the fresh env maps) may have
@@ -338,23 +338,22 @@ impl ProcessMetadata {
     /// raises with — the birth preset's CURRENT view body, not the
     /// birth capture itself. The birth's preset names the slot; the
     /// view's body speaks new. When the view no longer holds the birth
-    /// preset (a rule-5 rename — the new config dropped the name), the
+    /// preset (a role re-derivation — the new config dropped the name), the
     /// ROOT-role default answers (the default-pin preset, else its
     /// deterministic fallback): a user-driven revive/restart is a root
-    /// action. The GRIMOIRE refines this with pin awareness (rule 5's
-    /// by-role choice: pinned → pin default, unpinned → dep default) —
+    /// action. The GRIMOIRE refines this with pin awareness (the
+    /// re-derivation's by-role choice: pinned → pin default, unpinned → dep default) —
     /// the metadata alone cannot see the pin set.
     pub fn fresh_instruction(&self, birth: &ProcessInstruction) -> ProcessInstruction {
         self.preset(&birth.preset)
             .unwrap_or_else(|| self.default_pin())
     }
 
-    /// THE SYNC (Phase 11.2): a config apply's body swap for one kept
+    /// THE SYNC: a config apply's body swap for one kept
     /// process. The view's presets are REPLACED WHOLESALE by the fresh
     /// config's — presets the new config dropped LEAVE the view, presets
     /// it adds are INSTALLED — and the role defaults store AS WRITTEN
-    /// (a dangling one falls back at raise). The 11.1 shape-stable law
-    /// (merge-back + additions-drop) is RETIRED: 11.2's diff owns
+    /// (a dangling one falls back at raise). The diff owns
     /// removals (RELEASED) and additions (INSTALLED) at the PROCESS
     /// level; within a kept process, the view is simply the new config's
     /// vocabulary. The selection is untouched — the birth law: a live
@@ -372,7 +371,7 @@ impl ProcessMetadata {
             .collect();
         view.default_pin_preset = default_pin_preset.clone();
         view.default_dep_preset = default_dep_preset.clone();
-        // THE WATCHER'S TICK (Phase 11.4): the view's bodies changed —
+        // THE WATCHER'S TICK: the view's bodies changed —
         // the resolved env_file paths may have moved with them (an env
         // map is an expansion input). The bump is unconditional: the
         // per-process watcher re-derives its watch set on every apply,
@@ -545,7 +544,7 @@ pub enum WatchEvent {
     /// the boundary.
     ///
     /// `grace` is THE BIRTH GRACE, captured by the caller before any
-    /// selection rewrite (Phase 11.3's early announce: the swap
+    /// selection rewrite (the early announce: the swap
     /// announces its preset right after the decision — the ladder must
     /// never read that rewritten selection for the retiring attempt).
     /// `None` keeps the old source: the ladder reads the selection
@@ -609,7 +608,7 @@ pub struct ProcessHandle {
     pub state_lock: Mutex<()>,
     /// The live attempt's CONTINUOUS evaluator (a probe with a
     /// `frequency` — http/port/uds): its task handle, so a config
-    /// apply's rule-7 turnover can ABORT it and start the new rule's
+    /// apply's continuous turnover can ABORT it and start the new watch's
     /// watch without touching the attempt (pid, screen, followers).
     /// `None`: no continuous watch (a latch-only evaluator retires
     /// itself; a stale finished handle aborts as a no-op). Stored by
@@ -1026,10 +1025,10 @@ mod tests {
         )
     }
 
-    /// THE SYNC LAW (11.2): the view is REPLACED WHOLESALE — the
+    /// THE SYNC LAW: the view is REPLACED WHOLESALE — the
     /// fresh config's presets are the view's presets (dropped names
     /// LEAVE, added names are INSTALLED), the role defaults store AS
-    /// WRITTEN. The 11.1 shape-stable law is retired: the diff owns
+    /// WRITTEN. The diff owns
     /// removals and additions at the PROCESS level; within a kept
     /// process the view simply speaks the new config's vocabulary.
     #[test]
@@ -1046,7 +1045,7 @@ mod tests {
                     PresetName::new("default"),
                     view_instruction("default", "new-default"),
                 ),
-                // added: INSTALLED (11.1 dropped it from the view).
+                // added: INSTALLED.
                 (PresetName::new("tuned"), view_instruction("tuned", "tuned")),
             ]
             .into_iter()

@@ -34,7 +34,7 @@
 //! raise banner / the death poll's own banner already spoke).
 //!
 //! And each witnessed death is WALKED: the dead attempt's `postmortem`
-//! hooks run right after the banner they belong to (Phase 10.2 — the
+//! hooks run right after the banner they belong to (the
 //! same sites, the same once-per-death partition; `Retire`/`Cleanup`
 //! stay silent AND walk nothing). The kill arm's walk runs BEFORE
 //! `banish` — the selection is still the dead attempt's, and the
@@ -109,7 +109,7 @@ pub fn run(
 ) {
     let mut child: Option<Box<dyn Child + Send>> = None;
     let mut pump: Option<AttemptPump> = None;
-    // THE WATCHDOG'S COMMAND CHANNEL (Phase 11.3): the process's own
+    // THE WATCHDOG'S COMMAND CHANNEL: the process's own
     // state watch. A `retrying-deps` mark on it is the retry cascade's
     // command — the restart verb (or the batch rite, or a dependent's
     // cascade flip) flips the state and THIS thread does the work.
@@ -497,7 +497,7 @@ fn banish(
     tracing::info!(%name, deps = deps.len(), "laid to rest");
 }
 
-// ---- THE WATCHDOG SUPERVISOR (Phase 11.3) ----
+// ---- THE WATCHDOG SUPERVISOR ----
 // The retry cascade's per-node executor. The state watch is the only
 // command channel: a `retrying-deps` mark (the restart verb's atomic
 // flip, the batch rite's, or a dependent's cascade flip) is consumed
@@ -1228,7 +1228,7 @@ mod tests {
         );
     }
 
-    // ---- Phase 10.2: the postmortem walk's PLACEMENT law ----
+    // ---- the postmortem walk's PLACEMENT law ----
     // The walk fires at exactly the sites that speak death banners —
     // the poll's crashes, the kill arm, the healthcheck verdict — and
     // never at `Retire`/`Cleanup` (the fresh raise banner owns that

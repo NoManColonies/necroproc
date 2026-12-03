@@ -22,8 +22,8 @@
 //! The key mechanics live in the window loop ([`super`]): `z` enters,
 //! every keypress re-enters the coven (alt screen, raw mode, mouse), and SSE
 //! consumption never pauses — the parsers keep eating bytes while the
-//! page is out, so the redraw on re-entry is current. V1 hardcopies
-//! the pane only; a full-scrollback dump stays backlogged.
+//! page is out, so the redraw on re-entry is current. The hardcopy
+//! lifts the visible pane only; a full-scrollback dump stays backlogged.
 
 use jiff::Timestamp;
 use vt100::Parser;

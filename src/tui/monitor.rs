@@ -260,7 +260,7 @@ impl Monitor {
         })
     }
 
-    /// THE TARGETED REFRESH (Phase 11.2): the apply's diff moved the
+    /// THE TARGETED REFRESH: the apply's diff moved the
     /// world and the window keeps its feet. NO re-bootstrap — the
     /// summaries re-sync from the daemon (released rows gone, added
     /// rows in), the released parsers leave (their subscription tasks

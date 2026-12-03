@@ -755,8 +755,8 @@ fn wait_for_failure(child: &mut Box<dyn Child + Send + Sync>) {
 /// succeeds (no summon, no retry), and the pane carries the proof: the
 /// answers line names the socket the connection came up on. The temp
 /// path is longer than the pane, so the line WRAPS — and the path's
-/// tail riding its own wrapped row is the amendment's proof (the old
-/// renderer clipped it away). The needle is the tail FRAGMENT `.sock`:
+/// tail riding its own wrapped row is the wrapping's proof: the
+/// needle is the tail FRAGMENT `.sock`:
 /// the exact chunk boundary shifts with the temp path's pid digits, but
 /// the last row always carries the socket name's ending.
 #[test]
@@ -1507,7 +1507,7 @@ fn wheel(writer: &mut impl std::io::Write, notches: usize, up: bool) {
     }
 }
 
-/// The wheel amendment: the mouse wheel is the monitor pane's
+/// THE WHEEL: the mouse wheel is the monitor pane's
 /// scrollback control. The monk chants thirty verses — more than the
 /// daemon's 24-row viewport holds — and sleeps, so the parser holds
 /// history the pane cannot show. Up-notches walk the pane back through
@@ -2826,7 +2826,7 @@ fn the_r_key_revives_a_crashed_process() {
 /// batch rite's census counts the UNCHOSEN process's state, whose
 /// strip never renders, so the E2E needs the wire's own truth.
 /// A raw POST over the socket — the config verbs' acknowledge in the
-/// integration tests (the CLI verbs land in Phase 11.5).
+/// integration tests.
 fn http_post(socket: &Path, route: &str) {
     let mut stream =
         std::os::unix::net::UnixStream::connect(socket).expect("connect to the daemon socket");

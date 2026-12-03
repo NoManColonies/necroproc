@@ -91,7 +91,7 @@ pub struct PinnedRoot {
 pub struct Grimoire {
     /// Catalog keyed by name; iteration feeds `/processes` (stable
     /// client-visible ordering comes from the handler's sort). Behind
-    /// a lock since Phase 11.2: the apply MUTATES the catalog
+    /// a lock: the apply MUTATES the catalog
     /// (additions installed, removals released) while handlers,
     /// walkers, and the watcher read it — every access takes the lock,
     /// holds it for the synchronous stretch only, and NEVER across an
@@ -234,7 +234,8 @@ impl Grimoire {
     /// The construction's tail, the dump's mirror: seed every
     /// snapshot-configured process's fresh screen from its file. The
     /// screen-persistence rule (never reset across attempts) spans daemon
-    /// restarts for snapshot processes; v1 restores SCREEN CONTENT only —
+    /// restarts for snapshot processes; a restore brings back SCREEN
+    /// CONTENT only —
     /// the attempt counter and `last_death` stay fresh, the restored
     /// history visibly the previous life, the summary's `restarts`
     /// counting THIS daemon's attempts.
@@ -308,7 +309,7 @@ impl Grimoire {
             meta.screen.lock().process(&raw);
             // THE EDGE: after the content — the previous life reads as
             // everything-before-the-line. Idle process, no selection:
-            // the default-pin preset speaks (Phase 3's ruling).
+            // the default-pin preset speaks (the default-pin ruling).
             meta.write_banner("restored from snapshot");
         }
     }
@@ -591,7 +592,7 @@ impl Grimoire {
         deps: Vec<Arc<ProcessHandle>>,
     ) -> Arc<ProcessHandle> {
         let (kill_tx, kill_rx) = mpsc::channel();
-        // THE FILE WATCHER (Phase 11.4) is born HERE, with the handle —
+        // THE FILE WATCHER is born HERE, with the handle —
         // the supervision family's shape (the child watchdog is a
         // thread, the healthcheck probes are tasks, the file watcher is
         // a task; all one-per-handle, all retired by the same ending).
@@ -688,7 +689,7 @@ impl Grimoire {
         // Selection strictly before anything waits or spawns — same law
         // as `summon`: clients see what this node WILL run while it is
         // gated, the banner and the death edge speak the right preset,
-        // and (Phase 11.3) the retry verb's raise target EXISTS for
+        // and the retry verb's raise target EXISTS for
         // every raised node — a hold raised by an apply's `secure_deps`
         // keeps its raise target like a pin-walked one.
         meta.selection.send_replace(Some(instruction.clone()));
@@ -1080,7 +1081,7 @@ impl Grimoire {
         let handle = self
             .handle(name)
             .ok_or_else(|| NotSummonedSnafu { name: name.clone() }.build())?;
-        // THE RETRY COMMAND (Phase 11.3): a deps-failed hold restarts
+        // THE RETRY COMMAND: a deps-failed hold restarts
         // through the cascade — the atomic flip is the whole verb; the
         // watchdog does the rest detached. A rival that claimed first
         // loses the flip (`send_modify`'s condition) and the regular
@@ -1127,8 +1128,8 @@ impl Grimoire {
         .await
     }
 
-    /// THE FILE-CHANGE RESTART (Phase 11.4): the per-process file
-    /// watcher's rule-3 classification landed — a watched `env_file`
+    /// THE FILE-CHANGE RESTART: the per-process file
+    /// watcher's restart classification landed — a watched `env_file`
     /// feeding the SELECTED preset of a RUNNING process changed. The
     /// same in-place rite the restart verb walks, under the
     /// `file-change` voice: the fresh body re-derives from the synced
@@ -1139,7 +1140,8 @@ impl Grimoire {
     /// RE-READS the file at raise (env resolution is spawn-time), so
     /// the new values flow with no further machinery.
     ///
-    /// The classification already proved the process live (rule 3's
+    /// The classification already proved the process live (the
+    /// restart classification's
     /// scope) — but rites serialize on the claim: a rival rite that
     /// won the race owns the walk, this one refuses honestly, and the
     /// winner's raise re-reads the file anyway.
@@ -1188,7 +1190,7 @@ impl Grimoire {
     ///
     /// The gate speaks FRESH — not birth — because the two can now
     /// DISAGREE: a config apply moves the arcs to the next body's
-    /// edges before the rite fires (a rule-3 edge change, a rule-5
+    /// edges before the rite fires (an execution-change edge move, a
     /// role re-derivation), and a birth dep the new body dropped may
     /// be dying under the sole-holder latch at gate time — gating on
     /// it would fail a restart the new deps are perfectly ready for.
@@ -1345,10 +1347,10 @@ impl Grimoire {
         }
     }
 
-    /// THE 11.2 APPLY — the diffing algorithm over the catalog, keyed
-    /// by process NAME. The FIRST real apply: 11.1's accounting swap
-    /// retires into it, and with it both 11.1 guards — the merge-back
-    /// (removals carried whole) and the additions-drop — are GONE:
+    /// THE APPLY — the diffing algorithm over the catalog, keyed
+    /// by process NAME. The diff owns removals and additions whole —
+    /// the early shape-stable guards (the merge-back
+    /// of removals, the additions-drop) are GONE:
     ///
     /// - **Removed** (a name the new config drops): RELEASED — unpin,
     ///   kill ladder, metadata gone; the session rules finally bite
@@ -1361,12 +1363,15 @@ impl Grimoire {
     ///   vocabulary), then the classification runs — execution changes
     ///   (`cmd`/`cwd`/`args`/`env`/`env_file`) in the
     ///   selected-and-running preset RESTART IN-PLACE under the
-    ///   `config-apply` voice (rule 3); a vanished running preset
-    ///   re-derives by role and restarts (rule 5); a continuous-rule
-    ///   change TURNS THE WATCH OVER (rule 7); the sync-only family
+    ///   `config-apply` voice (the restart classification); a vanished
+    ///   running preset
+    ///   re-derives by role and restarts (the role re-derivation); a
+    ///   continuous-check
+    ///   change TURNS THE WATCH OVER (the continuous turnover); the
+    ///   sync-only family
     ///   (`stop_timeout`, `snapshot_file`, the latch check,
     ///   `pre_spawn`, `postmortem`, `default_*_preset`) swaps
-    ///   silently (rule 6); `depends_on` arcs move under the
+    ///   silently (config sync); `depends_on` arcs move under the
     ///   sole-holder latch (a solely-held dropped dep dies; a co-held
     ///   one survives; an added dep is claimed or raised gated).
     ///
@@ -1462,7 +1467,7 @@ impl Grimoire {
             diff.added.push(name.clone());
         }
 
-        // ---- the kept walks: rules 3/5/7 + the dep arcs ----
+        // ---- the kept walks: restarts, turnovers, + the dep arcs ----
         // DETACHED — the batch rite's law: the apply REPLIES with the
         // diff (the acknowledge must not wait a walk's gates and
         // ladders), and the walks answer with their own banners and
@@ -1509,8 +1514,9 @@ impl Grimoire {
     /// spoke the new vocabulary into the view. Returns the restarted
     /// names (this walk restarts at most one process: itself).
     ///
-    /// The rules in fire order:
-    /// 1. A RESTART covers rule 3 (an execution change) and rule 5
+    /// The classification in fire order:
+    /// 1. A RESTART covers the restart classification (an execution
+    ///    change) and the role re-derivation
     ///    (the running preset's name vanished — re-derived BY ROLE:
     ///    the pin default for a pinned root, the dep default for an
     ///    unpinned one). It walks THE PIN --PRESET RECIPE with the
@@ -1518,9 +1524,10 @@ impl Grimoire {
     ///    up (claimed or raised gated) → the gate →
     ///    [`Self::swap_root`] (birth-grace retire → announce → raise
     ///    → the arc swap with prune attribution). The fresh raise
-    ///    spawns the new rule's evaluator — no turnover on this path.
+    ///    spawns the new check's evaluator — no turnover on this path.
     /// 2. Otherwise an edge-only change rewires the arcs (no retire).
-    /// 3. Otherwise rule 7: a continuous-rule change turns the watch
+    /// 3. Otherwise the continuous turnover: a continuous-check change
+    ///    turns the watch
     ///    over (attempt, pid, screen, followers untouched).
     /// 4. Everything else is the sync-only family — the view speaks,
     ///    nothing runs.
@@ -1535,7 +1542,7 @@ impl Grimoire {
     ) -> Result<(), ForestError> {
         let Some(birth) = meta.selection.borrow().clone() else {
             // Unselected: the layers synced; nothing runs — the next
-            // summon re-derives (rule 5's stale-Idle clause: no
+            // summon re-derives (the stale-Idle clause: no
             // runtime action).
             return Ok(());
         };
@@ -1550,19 +1557,20 @@ impl Grimoire {
         // THE SHARED DECISION: the same function that classified the
         // diff DTO's `restarted` fact — the walk and the fact cannot
         // disagree. NOT running (or not restarting) is the quiet half:
-        // an edge-only arc move and the rule-7 turnover are all that
+        // an edge-only arc move and the continuous turnover are all that
         // may remain.
         if !running || !restarts_by_diff(meta, presets) {
             return self.walk_quiet(name, meta, birth, fresh, gate).await;
         }
 
-        // THE NEXT BODY — what the next attempt will run: rule 3 keeps
-        // the birth preset's slot (the view's current body); rule 5
-        // (the slot's name is gone from the config) re-derives BY ROLE
+        // THE NEXT BODY — what the next attempt will run: an execution
+        // change keeps
+        // the birth preset's slot (the view's current body); a vanished
+        // slot (the slot's name is gone from the config) re-derives BY ROLE
         // — the pin default for a pinned root, the dep default for an
         // unpinned one. A view is never empty (normalize guarantees a
         // preset), so the role always answers.
-        let rule5 = fresh.is_none();
+        let vanished = fresh.is_none();
         let next_body = match &fresh {
             Some(fresh) => fresh.clone(),
             None => {
@@ -1600,7 +1608,7 @@ impl Grimoire {
             birth_grace: birth.stop_timeout,
             reason: RaiseReason::ConfigApply,
             gate,
-            move_record: rule5,
+            move_record: vanished,
         })
         .await?;
         // The swap's deps vec holds the new edges now — the secured
@@ -1618,7 +1626,7 @@ impl Grimoire {
     /// The QUIET half of a kept walk — everything a walk may do when
     /// the shared classifier said NO restart: an edge-only arc move
     /// (a `depends_on` change without an execution change — the
-    /// dependent itself never restarts) and the rule-7 continuous
+    /// dependent itself never restarts) and the continuous
     /// watch turnover (the attempt, pid, screen, followers untouched).
     /// Everything else is the sync-only family — the view speaks,
     /// nothing runs.
@@ -1653,7 +1661,7 @@ impl Grimoire {
             .await?;
         }
 
-        // RULE 7: the continuous watch turns over (only when NOT
+        // THE CONTINUOUS TURNOVER: the continuous watch turns over (only when NOT
         // restarting — a restart's fresh raise arms the new evaluator
         // anyway).
         let old_continuous = birth.check.as_ref().is_some_and(Check::is_continuous);
@@ -1784,7 +1792,7 @@ impl Grimoire {
         self.handles.write().remove(name);
     }
 
-    /// THE PRESET-SWAP RECIPE (Phase 11.3) — one walk for EVERY swap
+    /// THE PRESET-SWAP RECIPE — one walk for EVERY swap
     /// voice: `pin <name> --preset`, the config apply's re-derivation,
     /// the corpse swap, the deps-failed-hold swap. The unpin-and-re-pin
     /// shape, done in place; the preset is KEPT REGARDLESS OF OUTCOME.
@@ -2238,12 +2246,12 @@ fn claim_revive(meta: &ProcessMetadata) -> Option<State> {
 /// two never interleave on the screen. Never banishes: handle identity,
 /// selection, and dependents' Arc refs all survive.
 /// Arm one attempt's check evaluator — the raise path's dispatch and
-/// the rule-7 turnover's shared vocabulary. The method's own watcher
+/// the continuous turnover's shared vocabulary. The method's own watcher
 /// is spawned (log against the feed, survival against the clock, the
 /// three probes against their endpoints); the CONTINUOUS watches
 /// (a `frequency` on http/port/uds) return their task handles so the
-/// probe slot can hold them — a config apply's rule-7 turnover aborts
-/// that task and starts the new rule's watch without touching the
+/// probe slot can hold them — a config apply's continuous turnover aborts
+/// that task and starts the new check's watch without touching the
 /// attempt. Latch-only evaluators are detached (`None`): they retire
 /// themselves at the attempt's end, and the slot clearing alongside
 /// them is just hygiene.
@@ -2333,14 +2341,14 @@ fn spawn_evaluator(
     }
 }
 
-/// RULE 7's turnover — a config apply changed the continuous rule
+/// THE CONTINUOUS TURNOVER — a config apply changed the continuous check
 /// under a live attempt. The attempt is untouched (pid, screen,
 /// followers): the WATCH is what turns over. The old evaluator is
 /// aborted mid-poll; the evaluation starts FRESH — a Degraded latch
-/// clears to `Alive` (the old rule's verdict retired with it; the new
-/// rule never made it), the health fact resets to the new rule's
+/// clears to `Alive` (the old check's verdict retired with it; the new
+/// check never made it), the health fact resets to the new check's
 /// neutral; and the turnover SPEAKS: a daemon-stamped separator line
-/// naming the new rule, the screen's continuous history marking the
+/// naming the new check, the screen's continuous history marking the
 /// seam. A continuous new rule starts its watch immediately — no
 /// latch phase (the attempt is past its latch; the burn verdict
 /// belongs to a rising attempt) — via the watch-only entry. A
@@ -2355,8 +2363,8 @@ fn turn_watch_over(
     if let Some(old) = handle.probe.lock().take() {
         old.abort();
     }
-    // 2. Fresh evaluation: the Degraded latch clears (the old rule's
-    //    verdict retired with it; the new rule never made it), and the
+    // 2. Fresh evaluation: the Degraded latch clears (the old check's
+    //    verdict retired with it; the new check never made it), and the
     //    health fact resets: a check still armed (continuous, or
     //    demoted to latch-only — the attempt's latched verdict stands)
     //    speaks healthy; a check REMOVED leaves no verdict at all.
@@ -2394,8 +2402,9 @@ fn turn_watch_over(
 
 /// THE DIFF'S DECISION FUNCTION (pure over the metadata's watches —
 /// no runtime action): will this kept process RESTART under the
-/// apply's rules? Rule 5 (the running preset's name is gone from the
-/// fresh vocabulary) or a rule-3 execution change (`cmd`, `cwd`,
+/// apply's classification? The role re-derivation (the running preset's
+/// name is gone from the
+/// fresh vocabulary) or a restart-classified execution change (`cmd`, `cwd`,
 /// `args`, `env`) on a RUNNING attempt. Shared by the diff DTO's
 /// `restarted` classification and the walk itself, so the fact the
 /// apply SPEAKS and the action the walks TAKE can never disagree.
@@ -2416,7 +2425,7 @@ fn restarts_by_diff(
                 || fresh.args != birth.args
                 || fresh.env != birth.env
         }
-        None => true, // rule 5: the body it would keep running is gone
+        None => true, // the body it would keep running is gone
     }
 }
 
@@ -2455,7 +2464,7 @@ struct Swap<'a> {
     birth_grace: Duration,
     reason: RaiseReason,
     gate: Duration,
-    /// Rule-5 re-derivations move the pin RECORD with the selection —
+    /// Role re-derivations move the pin RECORD with the selection —
     /// on the abort path too (the record's truth is what is CHOSEN,
     /// not what runs). The pin verb passes `false`: its own Ok path
     /// writes the record for every outcome.
@@ -2553,7 +2562,7 @@ pub(crate) fn raise_attempt(
             // its subscribed t=0, latches the verdict once, and ends
             // the attempt through the kill channel if the verdict
             // window burns out first. The CONTINUOUS watch's handle
-            // lands in the probe slot — the rule-7 turnover's lever.
+            // lands in the probe slot — the continuous turnover's lever.
             // A check-less attempt is ready the moment it executes:
             // the flip here, no evaluator at all.
             if let Some(check) = instruction.check.clone() {
@@ -2697,7 +2706,7 @@ processes:
         normalize(loaded, &crate::util::paths::home_dir()).expect("normalize")
     }
 
-    /// THE APPLY's law (Phase 11.2): the diff runs over the catalog
+    /// THE APPLY's law: the diff runs over the catalog
     /// keyed by NAME. A kept process's view syncs wholesale; a
     /// dropped process is RELEASED (the catalog entry gone); an added
     /// name is INSTALLED fresh `Idle`. The diff DTO names all three.
@@ -4074,8 +4083,8 @@ processes:
     /// known screen; a FRESH parser processing the file lands on the
     /// original grid AND cursor exactly; then a fresh grimoire's
     /// construction-tail restore seeds its screen, speaks the edge
-    /// AFTER the content, and keeps the counters fresh (v1 restores
-    /// SCREEN CONTENT only).
+    /// AFTER the content, and keeps the counters fresh (a restore brings
+    /// back SCREEN CONTENT only).
     #[test]
     fn the_restore_rebuilds_the_dumped_screen_byte_faithfully() {
         let dir =
@@ -4185,7 +4194,7 @@ processes:
         assert_eq!(
             rmeta.attempts.load(std::sync::atomic::Ordering::Relaxed),
             0,
-            "v1 restores the SCREEN only — the attempt counter stays fresh"
+            "a restore brings back the SCREEN only — the attempt counter stays fresh"
         );
         assert!(
             rmeta.last_death.lock().is_none(),

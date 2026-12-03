@@ -1,20 +1,23 @@
-//! The per-process file watcher (Phase 11.4, generalized in 11.5): the
+//! The per-process file watcher: the
 //! process's `env_file` paths — process-level and across its presets —
 //! join the watched set, and so do its `watchs` paths (process-level ⊕
 //! the SELECTED preset's). One watcher task per HANDLE (the supervision
-//! family's shape), classifying every settled change by rule 3.
+//! family's shape), classifying every settled change by the restart
+//! classification.
 //!
 //! The rules the watch obeys:
 //!
 //! - RESOLVED PATHS, RE-RESOLVED: env_file and watchs paths are
-//!   env-resolvable (Phase 9), so the watcher watches the EXPANDED
+//!   env-resolvable, so the watcher watches the EXPANDED
 //!   paths — never a literal `$VAR` (an unresolvable one simply
 //!   contributes nothing). A config apply that changes the expansion
-//!   inputs can move a resolved path: the apply's rules 3/5 already
-//!   handle the env's own restart, and the view's generation tick
+//!   inputs can move a resolved path: the apply's classification
+//!   already restarts the attempt for the env's own change, and the
+//!   view's generation tick
 //!   (bumped by every `sync_config`) tells this watcher to re-derive
-//!   the watch list onto the newly resolved set — rule 6 for the
-//!   watchs family: config sync only, the attempt untouched.
+//!   the watch list onto the newly resolved set — for the
+//!   watchs family a field edit is config sync only, the attempt
+//!   untouched.
 //! - TWO FAMILIES, TWO SCOPING LAWS: env_file paths sit watched
 //!   across ALL presets (env resolution is at-spawn, so the
 //!   classification decides at event time which preset a change
@@ -23,7 +26,7 @@
 //!   process-level ⊕ the selected preset's, an unselected preset's
 //!   list watches nothing, and a preset swap (the selection's move)
 //!   re-targets the watcher onto the new selection's set.
-//! - THE CLASSIFICATION IS RULE 3, VERBATIM, per family: an env_file
+//! - THE CLASSIFICATION, VERBATIM, per family: an env_file
 //!   change restarts when the file feeds the running attempt's own
 //!   BIRTH instruction (the files it actually read at raise); a
 //!   watchs change restarts when the path is in the SELECTED preset's
@@ -33,7 +36,7 @@
 //!   voice is the same `file-change` family; a file feeding only
 //!   UNSELECTED presets does nothing — the next swap or summon reads
 //!   it naturally.
-//! - THE TEMPO (rule 6): the fresh attempt re-reads its env files at
+//! - THE TEMPO: the fresh attempt re-reads its env files at
 //!   raise (env resolution is spawn-time) and re-execs fresh code for
 //!   the watchs family, so new state flows with no further machinery;
 //!   the retiring attempt dies under the grace it was born under,
@@ -393,12 +396,13 @@ fn watch_set(meta: &ProcessMetadata, daemon_env: &BTreeMap<String, String>) -> V
 /// The SELECTED watchs set — process-level ⊕ the selected preset's
 /// paths, resolved from the CURRENT view. The birth law holds the
 /// attempt, but the DECLARATION is the view's: a `watchs` field edit
-/// is a config sync (rule 6 — no restart), so the watcher reads the
+/// is a config sync (no restart), so the watcher reads the
 /// fresh vocabulary, never the birth snapshot's. The preset name
 /// comes from the selection (the watcher only exists beside a raised
 /// attempt, whose walk captured the selection first); a preset the
-/// view no longer holds contributes nothing (the apply's own rules
-/// own the attempt).
+/// view no longer holds contributes nothing (the apply's own
+/// classification
+/// owns the attempt).
 fn selected_watchs(meta: &ProcessMetadata, daemon_env: &BTreeMap<String, String>) -> Vec<PathBuf> {
     let Some(selected) = meta.selection.borrow().clone() else {
         return Vec::new(); // unselected: nothing to follow
@@ -530,10 +534,10 @@ fn resolve_file_layer(
     true
 }
 
-/// RULE 3, VERBATIM, per family, for one observed file. THE ENV-FILE
+/// THE RESTART CLASSIFICATION, VERBATIM, per family, for one observed file. THE ENV-FILE
 /// FAMILY: the running attempt's own BIRTH instruction names the files
 /// it actually read at raise (env_file is an execution field — a
-/// post-apply selection and view can only disagree while a rule-3
+/// post-apply selection and view can only disagree while a classified
 /// walk is in flight, and an in-flight walk completes on its own
 /// birth). THE WATCHS FAMILY: the SELECTED preset's CURRENT
 /// declaration — the view's vocabulary, because a field edit
@@ -551,7 +555,7 @@ fn restart_warranted(
         *meta.state.borrow(),
         crate::entity::State::Alive | crate::entity::State::Degraded
     ) {
-        return false; // not running: nothing to restart (rule 3's scope)
+        return false; // not running: nothing to restart (the classification's scope)
     }
     // The env-file family: the attempt's own birth files.
     let env_files = meta

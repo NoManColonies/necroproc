@@ -50,8 +50,8 @@ util · entity → error → config + schema + wire → supervisor → server �
   the daemon watches its resolved config path; every settled edit lands
   as THE pending config (last one wins; a broken file is a pending
   ERROR, verbatim) and announces `ConfigChanged` on the lifecycle hub.
-  The per-process watchables live in `supervisor/file_watch.rs`
-  (Phase 11.4, generalized in 11.5): one watcher task per HANDLE —
+  The per-process watchables live in `supervisor/file_watch.rs`:
+  one watcher task per HANDLE —
   the supervision
   family's shape, spawned at `materialize` beside the child watchdog
   thread and self-retiring on `Banished` like the healthcheck
@@ -62,7 +62,7 @@ util · entity → error → config + schema + wire → supervisor → server �
   watcher) and re-deriving the set whenever the apply
   syncs the view (the metadata's watch generation tick) or the
   selection moves. A settled
-  change classifies by rule 3 per family — a file feeding the
+  change classifies by the restart classification per family — a file feeding the
   selected preset
   of a RUNNING process restarts in place under the `file-change`
   voice (detached; the fresh attempt re-reads at raise), anything
@@ -122,7 +122,7 @@ All actions treat `Dying` as non-actionable.
 `Idle → Summoning → Rising → Alive`, death to `Crashed(reason)` (needs user
 action) or `Banished` (intentional — unpin, stop, prune; a pin may re-summon
 later), `Dying` as the transient kill-in-flight. THE RETENTION LAW
-(Phase 11.3) adds the failed shapes: `deps-failed` — the healthy-deps
+adds the failed shapes: `deps-failed` — the healthy-deps
 gate refused (a pin whose closure could not come up; a preset swap
 whose new deps never latched) and the node KEEPS its selection and its
 closure's deps, marked and retryable, until unpin, exactly like a
@@ -160,8 +160,8 @@ the dead attempt's `postmortem` liturgy right after its death banner,
 `NECROPROC_DEATH_REASON` in the hook env; a hook failure warns and
 the walk continues — the lifecycle state is untouched. At shutdown
 the walks sit inside the settle (ladders → walks → at-rest →
-snapshot dump), so snapshots carry their lines. THE CONFIG LEDGER
-(Phase 11.1/11.2): the daemon holds CURRENT + PENDING under one lock
+snapshot dump), so snapshots carry their lines. THE CONFIG LEDGER:
+the daemon holds CURRENT + PENDING under one lock
 (`config/reload.rs`); a file event lands the pending (last one wins,
 broken files verbatim); apply runs THE DIFF over the catalog keyed by
 NAME (`Grimoire::apply_diff`) — removals RELEASED surgically (unpin,
@@ -187,14 +187,9 @@ prune (sole-holder cascade, after the mark — their herald must not
 strike a live node), (4) GATE PASSED — kill under the captured grace,
 drop the previous deps (the teardown completes before the build),
 (5) RAISE the fresh attempt — a raise failure leaves the preset kept
-and the node `crashed`. The rule-5 pin record follows the selection
-on the abort path too — the record's truth is what is CHOSEN), rule 7
-turns continuous watches
-(the probe task's abort handle rides the handle's `probe` slot),
-`depends_on` arcs move under the sole-holder latch, and the
-sync-only family (`stop_timeout`, `snapshot_file`, the latch check,
-the hooks, `default_*_preset`) swaps silently — the selection, the
-BIRTH INSTRUCTION, is never touched. The response and a
+and the node `crashed`. The pin record follows the selection
+on the abort path too — the record's truth is what is CHOSEN),
+continuous watches turn over
 (the probe task's abort handle rides the handle's `probe` slot),
 `depends_on` arcs move under the sole-holder latch, and the
 sync-only family (`stop_timeout`, `snapshot_file`, the latch check,
@@ -277,7 +272,7 @@ configured `snapshot_file` that exists is replayed into the fresh screen
 and the restore edge speaks after it — the first dump or TUI pane of a
 new boot already holds the previous life. A file without the dump
 separator (the snapshot's signature) is warned and skipped: a snapshot
-is runtime data, never worth failing a boot over. v1 restores screen
+is runtime data, never worth failing a boot over. The restore brings back screen
 content only — attempt counters and `last_death` stay fresh.
 
 ## The server surface

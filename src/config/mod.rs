@@ -92,9 +92,8 @@ pub(crate) fn config_anchor(path: &Path) -> Result<PathBuf, ConfigError> {
 /// Parse config TEXT into the raw DTO — as written, with no
 /// normalization: tilde expansion, env-file anchoring, and preset
 /// defaults all happen in [`normalize`]. The shared pipeline: the
-/// boot's [`load`] and the config ledger's pending parses (Phase 11.1)
-/// speak it, so a pending config is exactly as trustworthy as a
-/// booted one.
+/// boot's [`load`] and the config ledger's pending parses speak it,
+/// so a pending config is exactly as trustworthy as a booted one.
 pub fn parse_loaded(text: &str, path: &Path) -> Result<Loaded, ConfigError> {
     let config = yaml_serde::from_str(text).context(ParseSnafu {
         path: path.to_path_buf(),
@@ -117,7 +116,7 @@ pub fn load(path: &Path) -> Result<Loaded, ConfigError> {
 
 /// Emit the JSON Schema for `necroproc.yaml`, pretty-printed with a
 /// trailing newline. The wire's config-verb family (the pending status,
-/// the apply/discard receipts, the pending KIND — Phase 11.1) rides in
+/// the apply/discard receipts, the pending KIND) rides in
 /// `$defs` beside the config vocabulary: the daemon's hot-reload
 /// surface documented where every client reads the protocol's shapes.
 pub fn schema_json() -> String {
@@ -347,7 +346,7 @@ pub struct Process {
     /// Watching is robustness, not liveness: a missing path never
     /// fails the boot or a spawn — the watcher watches what exists
     /// (each path's parent directory too, so a file created later
-    /// joins the watch). Editing this field is a CONFIG SYNC (rule 6):
+    /// joins the watch). Editing this field is a CONFIG SYNC:
     /// no restart; the watcher re-targets onto the fresh set.
     /// Part of the implicit `default` preset.
     #[serde(default)]
@@ -659,7 +658,7 @@ processes:
             "processes:\n  - name: api\n    cmd: top\n    check:\n      log:\n        regex: x\n";
         assert!(
             yaml_serde::from_str::<Config>(bad_field).is_err(),
-            "the log watch takes a pattern, not a regex (v1)"
+            "the log watch takes a pattern, not a regex"
         );
         // The edge-triggered refusal: `log` is a line said once — a
         // `frequency` on it means nothing, and the payload struct's

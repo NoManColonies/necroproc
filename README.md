@@ -250,7 +250,7 @@ warned and applied to the stored copy only.
 A preset's `check` is its readiness test: the spawn gate holds the
 dependents until every dep is `alive` AND its check has passed — up is
 not ready (a process still binding, still migrating, still printing its
-banner does not open its dependents' gates). v1's methods are `log`, a
+banner does not open its dependents' gates). The methods are `log`, a
 substring the attempt's output must grow; `timeout`, the survival
 proxy — still running at the deadline is ready; `http`, the
 daemon-side probe — the daemon GETs the URL and readiness is the

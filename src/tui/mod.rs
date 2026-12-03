@@ -13,7 +13,7 @@
 //! Screen law: everything happens on the **alternate screen**
 //! under raw mode, restored on every exit path — quit, key, or error —
 //! so a failed vision never strands the shell. Mouse capture rides with
-//! it (the wheel amendment): the wheel is the pane's
+//! it: the wheel is the pane's
 //! scrollback control — the diary's while its glass is up — so
 //! the terminal's own wheel-scroll is taken over for the window's life
 //! and handed back on every exit. The loop is a

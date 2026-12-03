@@ -635,7 +635,7 @@ mod tests {
         );
     }
 
-    /// Phase 10.2: the postmortem hooks inherit the SAME placement law
+    /// The postmortem hooks inherit the SAME placement law
     /// — the process-level list is the implicit default preset's
     /// liturgy; explicit presets carry their own (a swap swaps it);
     /// a process-level list beside explicit presets is the conflict.

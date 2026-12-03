@@ -1,4 +1,4 @@
-//! The config watcher (Phase 11.1): the daemon watches its resolved
+//! The config watcher: the daemon watches its resolved
 //! config path — the file it booted from — and every settled edit
 //! becomes THE pending config. The rules the watch obeys:
 //!

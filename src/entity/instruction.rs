@@ -131,7 +131,7 @@ pub enum CrashReason {
     /// raise crashed before the command ever exec'd. The corpse is
     /// revivable: a revive re-walks the hooks.
     PreSpawnFailed,
-    /// The child exited on its own — any exit, no auto-respawn in v1.
+    /// The child exited on its own — any exit, no auto-respawn.
     Exited(Option<i32>),
 }
 
@@ -193,8 +193,8 @@ pub const DEFAULT_CHECK_TIMEOUT: Duration = Duration::from_secs(10);
 pub enum Check {
     /// The attempt's output feed grows a line containing this text —
     /// evaluated against the PTY-merged feed the pump already fans
-    /// out, no new taps. A literal substring (v1); a pattern dialect
-    /// is a later amendment.
+    /// out, no new taps. A literal substring; a pattern dialect
+    /// stays backlogged.
     Log {
         /// The substring an output line must contain for the attempt
         /// to count as ready (e.g. postgres's `database system is
@@ -274,7 +274,7 @@ pub enum Check {
     /// the verdict window is open: an endpoint that answers the
     /// wrong status (or nothing) keeps the check pending until the
     /// daemon declares it (`healthcheck-failed`). Localhost is the
-    /// intended surface; v1 probes plain HTTP only.
+    /// intended surface; the probe speaks plain HTTP only.
     ///
     /// CONTINUOUS MODE: `frequency` present means the check never
     /// latches and falls silent — the first success opens the gates
@@ -558,7 +558,7 @@ impl Check {
         }
     }
 
-    /// THE CONTINUOUS DIMENSION (Phase 11.2, rule 7): does this check
+    /// THE CONTINUOUS DIMENSION: does this check
     /// carry a `frequency` — a cadence the probe re-asks at for the
     /// attempt's whole life? `http`/`port`/`uds` answer by their
     /// `frequency`'s presence; `log` (edge-triggered forever) and
@@ -751,7 +751,7 @@ pub struct WatchLayers {
 /// catalog lives on the runtime node. The launcher fields (`cmd`,
 /// `args`, `cwd`, `env`'s file paths) carry the CONFIG's vocabulary —
 /// inline `$VAR` references and relative paths intact — and are
-/// expanded + anchored at spawn time (Phase 9); the wire speaks the
+/// expanded + anchored at spawn time; the wire speaks the
 /// same raw forms.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct ProcessInstruction {
@@ -779,9 +779,9 @@ pub struct ProcessInstruction {
     /// RAW env layers — resolved fresh at EVERY spawn.
     pub env: EnvLayers,
     /// RAW watchs layers — the files whose settled changes restart the
-    /// running attempt (Phase 11.5). AS WRITTEN; the file watcher
+    /// running attempt. AS WRITTEN; the file watcher
     /// resolves them against the same layered walk the spawn builds.
-    /// NOT an execution field: a field edit is a config sync (rule 6),
+    /// NOT an execution field: a field edit is a config sync,
     /// never a restart.
     pub watchs: WatchLayers,
     /// Preset-specific dependency graph edges; the gate requires each of
@@ -847,7 +847,7 @@ mod tests {
             serde_json::json!("degraded"),
             "the wire word is the state's word"
         );
-        // THE NEW WORDS (Phase 11.3): the holds and the retry command
+        // THE HOLD WORDS: the holds and the retry command
         // ride the wire as the hyphenated strings beside `alive` —
         // zero protocol shape change, the state watch → SSE →
         // surfaces fan-out carries them untouched.
@@ -1244,7 +1244,7 @@ mod tests {
         assert!(
             serde_json::from_str::<Check>(r#"{"port": {"host": "h", "port": 1, "udp": true}}"#)
                 .is_err(),
-            "v1 connects TCP, not UDP"
+            "the check connects TCP, not UDP"
         );
         assert!(
             serde_json::from_str::<Check>(r#"{"port": {"port": 1}}"#).is_err(),

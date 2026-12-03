@@ -1,4 +1,4 @@
-//! The hook runner (Phases 10.1 + 10.2): the preset's liturgies — its
+//! The hook runner: the preset's liturgies — its
 //! own little scripts, exec'd on the process's screen between the
 //! daemon's stamped separators. The `pre_spawn` walk runs before the
 //! command on EVERY raise; the `postmortem` walk runs after every
@@ -18,13 +18,13 @@
 //! `timeout` uses. `timeout` and `Dying` race harmlessly — whichever
 //! lands first group-kills.
 //!
-//! THE ENV CONTRACT (the amendment): a hook with `stdout_as_env_bequest`
+//! THE ENV CONTRACT: a hook with `stdout_as_env_bequest`
 //! declares its stdout is the env bequest — consumed as protocol (env
 //! lines: plain `KEY=VALUE` or `export KEY=VALUE` forms), diffed
 //! against the env the hook was actually SENT, and only the DELTAS
 //! bequeathed. Deltas accumulate across the walk (hook N sees hook
 //! N−1's deltas in its env); the main command then runs on the FULL
-//! Phase 9 env ⊕ the accumulated deltas — the deltas OVERLAY the
+//! spawn-time env ⊕ the accumulated deltas — the deltas OVERLAY the
 //! expanded, agg'ed env maps, never displacing them (the config's env
 //! layers always stand beneath the hooks' contributions; empty deltas
 //! leave the base rule untouched — base ⊕ {} is the base rule). Junk
@@ -33,12 +33,12 @@
 //! separators and nothing is parsed.
 //!
 //! The hook's own run goes through the SAME env expansion process as
-//! any other instruction: the full Phase 9 agg (daemon ⊕ the walk's
+//! any other instruction: the full spawn agg (daemon ⊕ the walk's
 //! four expanded env maps — the raise's plan for pre-spawn, freshly
 //! re-loaded from the dead attempt's selection for postmortem) ⊕ the
 //! deltas so far ⊕ hook `env_file` ⊕ hook `env` (file then map, map
 //! wins — the main command's own convention), built by exactly the
-//! Phase 9 merge law ([`super::spawn`]'s layer loaders); its launcher
+//! env merge law ([`super::spawn`]'s layer loaders); its launcher
 //! fields expand last against that same agg.
 //!
 //! THE DEATH DIFFERENCE: a pre-spawn failure crashes the whole raise
@@ -151,7 +151,7 @@ enum Watch {
 
 /// Build one hook's exec vocabulary — the mini-instruction through the
 /// SAME expansion process as any other. The agg starts at the full
-/// Phase 9 base (daemon ⊕ the plan's four expanded env maps — the same
+/// spawn-time base (daemon ⊕ the plan's four expanded env maps — the same
 /// agg the main command's launcher fields expanded against), the
 /// deltas so far join (hook N sees hook N−1's deltas), then the
 /// hook's own file (path first — a file cannot feed its own path) and
@@ -291,7 +291,7 @@ pub(super) fn run_pre_spawn(
         return Ok(BTreeMap::new());
     }
 
-    // The hook base: THE FULL PHASE 9 AGG — daemon ⊕ the plan's four
+    // The hook base: THE FULL SPAWN-TIME AGG — daemon ⊕ the plan's four
     // expanded env maps (process file, process map, preset file,
     // preset map, in merge order). A hook is any other instruction:
     // its fields expand against the same agg the main command's
@@ -481,7 +481,7 @@ fn postmortem_prep(
     Ok((agg, cwd))
 }
 
-/// THE POSTMORTEM WALK (Phase 10.2): the dead attempt's `postmortem`
+/// THE POSTMORTEM WALK: the dead attempt's `postmortem`
 /// hooks, in order, after the death banner. The SAME runner as the
 /// pre-spawn walk — execution shape, channels, separators, expansion —
 /// with the death's own differences:
@@ -877,7 +877,7 @@ mod tests {
             .collect()
     }
 
-    // ---- Phase 10.2: the postmortem walk's DRIVER law ----
+    // ---- the postmortem walk's DRIVER law ----
     // Same runner, different failure posture: warn-and-continue, the
     // state untouched, the death reason in the hook's env, no state
     // watch (a hook's timeout is its only bound).
@@ -1205,8 +1205,8 @@ mod tests {
     }
 
     #[test]
-    fn the_hook_expansion_base_is_the_full_phase_nine_agg() {
-        // THE AMENDMENT: a hook is any other instruction — its fields
+    fn the_hook_expansion_base_is_the_full_spawn_agg() {
+        // THE LAW: a hook is any other instruction — its fields
         // expand against the FULL layered agg (daemon ⊕ process ⊕
         // preset), exactly the map the main command's launcher fields
         // expanded against. A hook arg referencing a PRESET-env var

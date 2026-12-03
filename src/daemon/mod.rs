@@ -41,8 +41,8 @@ use crate::util::paths;
 pub struct Prepared {
     server: EffectiveServer,
     grimoire: Arc<Grimoire>,
-    /// CURRENT + PENDING under one lock — the hot-reload foundation
-    /// (Phase 11.1). The watcher task feeds it; the config verbs
+    /// CURRENT + PENDING under one lock — the hot-reload foundation.
+    /// The watcher task feeds it; the config verbs
     /// speak it.
     ledger: Arc<ConfigLedger>,
     _log_guard: WorkerGuard,
@@ -187,7 +187,7 @@ pub async fn serve(prepared: Prepared) -> Result<(), DaemonError> {
     // t=0 — the resize verb writes, these land the screen/PTY truth.
     prepared.grimoire.spawn_geometry_applies();
     // The config watcher: the daemon notices its own config changing
-    // (Phase 11.1) — every settled edit lands as the PENDING config
+    // — every settled edit lands as the PENDING config
     // and announces on the lifecycle hub.
     config_watch::spawn_config_watcher(prepared.ledger.clone(), prepared.grimoire.events.clone());
     tracing::info!("listening on {}", socket.display());

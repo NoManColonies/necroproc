@@ -3145,7 +3145,7 @@ fn a_follower_ends_when_the_daemon_shuts_down() {
     );
 }
 
-/// The tty amendment, first half — the flags are the ladder's default
+/// THE GEOMETRY LADDER, first half — the flags are the ladder's default
 /// rung. Boot A: a bare config (no rows/cols) plus the launcher's flags
 /// serves 17×100. Boot B: a config pinning `rows: 24` beats the flag ON
 /// THAT FIELD ONLY — the columns still fall through to the flag's 100.
@@ -3202,7 +3202,7 @@ fn the_launchers_flags_fill_the_unconfigured_ladder() {
     std::fs::remove_dir_all(&dir).expect("clean the temp dir");
 }
 
-/// The tty amendment's second half — the auto-exec'er chain: the
+/// THE GEOMETRY LADDER'S SECOND HALF — the auto-exec'er chain: the
 /// client verb (`status`, auto-summoning on first use) runs under a
 /// REAL 30×100 pty with no daemon up. The summoner scans ITS OWN
 /// terminal, subtracts the window's 3-row chrome (borders +
@@ -4957,7 +4957,8 @@ fn a_shutdown_dumps_each_summoned_screen_to_its_snapshot_file() {
 /// shutdown; life 2 boots with the previous life ALREADY on the screen —
 /// `dumped to snapshot` and then `restored from snapshot`, the previous
 /// life reading as everything-before-the-line — while the process stays
-/// IDLE with fresh counters (v1 restores SCREEN CONTENT only: no pin,
+/// IDLE with fresh counters (a restore brings back SCREEN CONTENT
+/// only: no pin,
 /// no attempts). The pin's spawn separator continues BELOW the restored
 /// content. Life 3 proves the stack accumulates honestly: two dumped
 /// separators, two restored separators, ordered.
@@ -5006,7 +5007,7 @@ fn a_restored_screen_spans_daemon_restarts_and_the_separators_stack() {
     );
     assert_eq!(
         idle["restarts"], 0,
-        "v1 restores the SCREEN only — this daemon's attempts are its own: {idle}"
+        "a restore brings back the SCREEN only — this daemon's attempts are its own: {idle}"
     );
     let dump = wait_for_dump(&socket, "postgres", "restored from snapshot");
     assert!(
@@ -5284,8 +5285,7 @@ fn a_missing_variable_refuses_the_attempt_and_the_daemon_stays_up() {
     std::fs::remove_dir_all(&dir).expect("clean the temp dir");
 }
 
-/// THE PRESET'S OWN ENV FEEDS ITS OWN FIELDS, end to end (the layered
-/// amendment): a preset whose `env` defines the variable its own args
+/// THE PRESET'S OWN ENV FEEDS ITS OWN FIELDS, end to end: a preset whose `env` defines the variable its own args
 /// reference resolves it at spawn — the child receives the RESOLVED
 /// text. The preset `env_file` sits beneath the map: its contents feed
 /// too, and the map outranks them on the shared key. The map's own
@@ -5333,7 +5333,7 @@ fn a_preset_env_feeds_its_own_instruction() {
     std::fs::remove_dir_all(&dir).expect("clean the temp dir");
 }
 
-/// THE HOOK CONTRACT (Phase 10.1, the overlay amendment): a flagged
+/// THE HOOK CONTRACT: a flagged
 /// `pre_spawn` hook's stdout is the env bequest — parsed as env lines,
 /// diffed against what the hook was sent, the DELTAS bequeathed; the
 /// deltas OVERLAY the expanded, agg'ed env maps — the config's env
@@ -5701,7 +5701,7 @@ fn chatty_junk_stdout_warns_without_poisoning_the_deltas() {
 }
 
 /// Empty stdout on a flagged hook → no deltas → THE BASE RULE STANDS:
-/// the child runs on the full Phase 9 env (process layers included),
+/// the child runs on the full spawn-time env (process layers included),
 /// not on a deltas-only contract.
 #[test]
 fn an_empty_bequest_keeps_the_base_rule() {
@@ -5795,7 +5795,7 @@ fn a_hook_past_its_timeout_is_group_killed_and_the_raise_crashes() {
     std::fs::remove_dir_all(&dir).expect("clean the temp dir");
 }
 
-/// A PRESET SWAP SWAPS THE LITURGY (the preset-layer amendment): each
+/// A PRESET SWAP SWAPS THE LITURGY: each
 /// preset carries its own `pre_spawn` list; raising under `development`
 /// walks development's hooks, swapping to `staging` walks staging's —
 /// the old preset's hooks never run again for the new attempt.
@@ -5968,14 +5968,16 @@ fn a_shutdown_settles_through_the_walks_and_the_snapshot_carries_their_lines() {
     std::fs::remove_dir_all(&dir).expect("clean the temp dir");
 }
 
-// ── Phase 11.1 — the config ledger: the watcher, pending, apply, discard ──
+// ── the config ledger: the watcher, pending, apply, discard ──
 //
-// The amended law: apply is ACCOUNTING ONLY — the pointer swaps, the
-// catalog views sync shape-stable (removals merged back, additions
-// dropped), and NOTHING runs. The take-effect path is a manual
-// restart/revive/summon, which re-derives from the synced views. The
-// birth law: an alive attempt keeps its birth instruction — its
-// postmortem requiem and its kill grace speak birth until it retires.
+// The law: apply swaps the pointer and runs THE DIFF over the catalog
+// (removals RELEASED, additions INSTALLED, kept processes classified —
+// execution changes restart IN-PLACE, the sync-only family swaps
+// silently); nothing beyond the diff's named actions runs. The manual
+// take-effect paths — restart/revive/summon — re-derive from the
+// synced views. The birth law: an alive attempt keeps its birth
+// instruction — its postmortem requiem and its kill grace speak birth
+// until it retires.
 
 /// Poll `GET /config/pending` until it leaves `none` (the watcher's
 /// debounce is sub-second, but the fs latency is not ours to assume).
@@ -6101,7 +6103,7 @@ fn a_config_edit_becomes_pending_and_the_event_fires() {
     std::fs::remove_dir_all(&dir).expect("clean the temp dir");
 }
 
-/// THE APPLY's teeth (Phase 11.2) — the diff runs over the catalog,
+/// THE APPLY's teeth — the diff runs over the catalog,
 /// keyed by NAME, and every class gets its runtime action: a running
 /// process's execution change restarts IN-PLACE under the
 /// `config-apply` voice (screen persists, tail stays, pin survives);
@@ -6542,15 +6544,15 @@ fn discard_keeps_the_old_config_and_the_disk_untouched() {
     std::fs::remove_dir_all(&dir).expect("clean the temp dir");
 }
 
-/// RULE 7 (Phase 11.2): a change to the selected-and-running preset's
+/// THE CONTINUOUS TURNOVER: a change to the selected-and-running preset's
 /// CONTINUOUS healthcheck turns the WATCH over — the attempt is
 /// byte-identical (same pid, zero restarts), the turnover speaks its
-/// separator line naming the new rule, and the NEW cadence is the
+/// separator line naming the turnover, and the NEW cadence is the
 /// live one: a flip that sours the endpoint degrades at the new
 /// probe's pace, and a flip back recovers — through the new watch.
 #[test]
-fn a_rule7_turnover_swaps_the_watch_in_place() {
-    let dir = std::env::temp_dir().join(format!("necro11-e2e-rule7-{}", std::process::id()));
+fn a_continuous_turnover_swaps_the_watch_in_place() {
+    let dir = std::env::temp_dir().join(format!("necro11-e2e-turnover-{}", std::process::id()));
     std::fs::create_dir_all(&dir).expect("create the temp dir");
     let socket = dir.join("daemon.sock");
     let flip = dir.join("flip-me");
@@ -6599,7 +6601,7 @@ fn a_rule7_turnover_swaps_the_watch_in_place() {
     assert_eq!(after["restarts"], 0, "no attempt rode the turnover");
     assert_eq!(after["state"], "alive");
 
-    // THE TURNOVER SPEAKS: the separator line names the new rule.
+    // THE TURNOVER SPEAKS: the separator line names the turnover.
     wait_for_dump(&socket, "postgres", "healthcheck turned over");
 
     // THE NEW CADENCE IS THE LIVE ONE: sour the endpoint — under the
@@ -6626,14 +6628,14 @@ fn a_rule7_turnover_swaps_the_watch_in_place() {
     std::fs::remove_dir_all(&dir).expect("clean the temp dir");
 }
 
-/// RULE 7: the continuous dimension REMOVED stops the watch. A
-/// Degraded latch the old rule made CLEARS to `Alive` at the turnover
-/// (the new rule never made that verdict) — and stays: no watch runs,
+/// THE CONTINUOUS DIMENSION REMOVED stops the watch. A
+/// Degraded latch the old check made CLEARS to `Alive` at the turnover
+/// (the new check never made that verdict) — and stays: no watch runs,
 /// so a soured endpoint degrades NOTHING. The next raise speaks the
 /// latch-only check.
 #[test]
-fn a_rule7_removal_stops_the_watch_and_clears_the_verdict() {
-    let dir = std::env::temp_dir().join(format!("necro11-e2e-rule7-off-{}", std::process::id()));
+fn a_continuous_removal_stops_the_watch_and_clears_the_verdict() {
+    let dir = std::env::temp_dir().join(format!("necro11-e2e-turnover-off-{}", std::process::id()));
     std::fs::create_dir_all(&dir).expect("create the temp dir");
     let socket = dir.join("daemon.sock");
     let flip = dir.join("flip-me");
@@ -6658,7 +6660,7 @@ fn a_rule7_removal_stops_the_watch_and_clears_the_verdict() {
     wait_for_process(&socket, "postgres", |p| p["state"] == "alive");
     let alive_pid = summary(&processes(&socket), "postgres")["pid"].clone();
 
-    // Degraded under the OLD rule.
+    // Degraded under the OLD check.
     std::fs::remove_file(&flip).expect("remove the flip");
     wait_for_process(&socket, "postgres", |p| {
         p["state"] == "degraded" && p["health"] == "failed"
@@ -6672,7 +6674,7 @@ fn a_rule7_removal_stops_the_watch_and_clears_the_verdict() {
     let (status, _) = post_json(&socket, "/config/apply", "");
     assert!(status.contains("200"), "the apply landed: {status}");
 
-    // THE VERDICT CLEARS: alive, healthy — the old rule's degraded
+    // THE VERDICT CLEARS: alive, healthy — the old check's degraded
     // retired with the watch. The child never moved.
     wait_for_process(&socket, "postgres", |p| {
         p["state"] == "alive" && p["health"] == "healthy"
@@ -6703,7 +6705,7 @@ fn a_rule7_removal_stops_the_watch_and_clears_the_verdict() {
     std::fs::remove_dir_all(&dir).expect("clean the temp dir");
 }
 
-/// THE DEP ARCS MOVE (Phase 11.2): a kept dependent whose selected
+/// THE DEP ARCS MOVE: a kept dependent whose selected
 /// edges dropped a dep releases it under the sole-holder latch — a
 /// SOLELY-held dep dies (banished), a CO-held dep survives for its
 /// other holder. The dependent itself never restarts.
@@ -6844,13 +6846,13 @@ fn an_added_dep_is_raised_gated_or_claimed_live() {
     std::fs::remove_dir_all(&dir).expect("clean the temp dir");
 }
 
-/// RULE 5 — the running preset's NAME vanished: the process restarts
+/// THE VANISHED PRESET — the running preset's NAME vanished: the process restarts
 /// IN-PLACE re-deriving BY ROLE — `default_pin_preset` for a pinned
 /// root, `default_dep_preset` for an unpinned dep-role spawn. Both
 /// voices speak `config-apply`.
 #[test]
 fn a_vanished_running_preset_re_derives_by_role() {
-    let dir = std::env::temp_dir().join(format!("necro11-e2e-rule5-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("necro11-e2e-rederive-{}", std::process::id()));
     std::fs::create_dir_all(&dir).expect("create the temp dir");
     let socket = dir.join("daemon.sock");
     let poltergeist = env!("CARGO_BIN_EXE_poltergeist");
@@ -6996,7 +6998,7 @@ fn an_unselected_preset_change_swaps_only() {
     std::fs::remove_dir_all(&dir).expect("clean the temp dir");
 }
 
-/// THE LATCH CHECK (rule 6's family): a change to it is CONFIG SYNC —
+/// THE LATCH CHECK (the sync-only family): a change to it is CONFIG SYNC —
 /// no restart, the running attempt keeps its latched verdict — and
 /// the NEXT raise speaks the new check (here: a pattern that never
 /// matches, whose verdict window burns and the daemon ends the
@@ -7071,7 +7073,7 @@ fn a_latch_check_change_is_sync_only_until_the_next_raise() {
     std::fs::remove_dir_all(&dir).expect("clean the temp dir");
 }
 
-/// THE HOOKS (rule 6's family): a `pre_spawn` change is CONFIG SYNC —
+/// THE HOOKS (the sync-only family): a `pre_spawn` change is CONFIG SYNC —
 /// the running attempt keeps its birth liturgy — and the NEXT raise
 /// walks the new one.
 #[test]
@@ -7274,13 +7276,13 @@ fn a_snapshot_file_change_dumps_to_the_new_path_at_shutdown() {
     std::fs::remove_dir_all(&dir).expect("clean the temp dir");
 }
 
-/// RULE 7's FRESH EVALUATION: a Degraded latch the OLD rule made
-/// clears to `Alive` at the turnover — the new rule never made that
-/// verdict — and the NEW rule then speaks for itself: the endpoint is
+/// THE TURNOVER'S FRESH EVALUATION: a Degraded latch the OLD check made
+/// clears to `Alive` at the turnover — the new check never made that
+/// verdict — and the NEW check then speaks for itself: the endpoint is
 /// still soured, so its first failing probe degrades again.
 #[test]
-fn a_rule7_turnover_clears_a_degraded_latch_until_the_new_rule_fails() {
-    let dir = std::env::temp_dir().join(format!("necro11-e2e-rule7-deg-{}", std::process::id()));
+fn a_continuous_turnover_clears_a_degraded_latch_until_the_new_check_fails() {
+    let dir = std::env::temp_dir().join(format!("necro11-e2e-turnover-deg-{}", std::process::id()));
     std::fs::create_dir_all(&dir).expect("create the temp dir");
     let socket = dir.join("daemon.sock");
     let flip = dir.join("flip-me");
@@ -7305,7 +7307,7 @@ fn a_rule7_turnover_clears_a_degraded_latch_until_the_new_rule_fails() {
     wait_for_process(&socket, "postgres", |p| p["state"] == "alive");
     let alive_pid = summary(&processes(&socket), "postgres")["pid"].clone();
 
-    // Degraded under the OLD rule (slow cadence — the verdict stands).
+    // Degraded under the OLD check (slow cadence — the verdict stands).
     std::fs::remove_file(&flip).expect("remove the flip");
     wait_for_process(&socket, "postgres", |p| {
         p["state"] == "degraded" && p["health"] == "failed"
@@ -7321,7 +7323,7 @@ fn a_rule7_turnover_clears_a_degraded_latch_until_the_new_rule_fails() {
     assert!(status.contains("200"), "the apply landed: {status}");
 
     // THE CLEAR: the degraded verdict retires with the old watch —
-    // alive (and healthy) at least once before the new rule speaks.
+    // alive (and healthy) at least once before the new check speaks.
     wait_for_process(&socket, "postgres", |p| {
         p["state"] == "alive" && p["health"] == "healthy"
     });
@@ -7341,7 +7343,7 @@ fn a_rule7_turnover_clears_a_degraded_latch_until_the_new_rule_fails() {
     std::fs::remove_dir_all(&dir).expect("clean the temp dir");
 }
 
-/// THE RULE-5 FULL ARC — the bug-report amendment: a pinned process's
+/// THE VANISHED-PRESET ARC: a pinned process's
 /// running preset vanishes from the config, the role re-derivation
 /// restarts it onto the default preset, and (1) the NEW preset's
 /// dependencies COME UP with it (the rewire targets the next body's
@@ -7350,8 +7352,9 @@ fn a_rule7_turnover_clears_a_degraded_latch_until_the_new_rule_fails() {
 /// re-derivation, so re-pinning the ORIGINAL preset after a config
 /// revert is a REAL swap, not an idempotent no-op.
 #[test]
-fn a_rule5_rederivation_brings_the_new_deps_and_the_pin_record_along() {
-    let dir = std::env::temp_dir().join(format!("necro11-e2e-rule5-deps-{}", std::process::id()));
+fn a_role_re_derivation_brings_the_new_deps_and_the_pin_record_along() {
+    let dir =
+        std::env::temp_dir().join(format!("necro11-e2e-rederive-deps-{}", std::process::id()));
     std::fs::create_dir_all(&dir).expect("create the temp dir");
     let socket = dir.join("daemon.sock");
     let poltergeist = env!("CARGO_BIN_EXE_poltergeist");
@@ -7557,7 +7560,7 @@ fn an_apply_replies_before_the_walks_land() {
 /// is present now — the check latches), and the gate opens the
 /// chosen preset's raise.
 #[test]
-fn a_rule5_swap_keeps_the_preset_when_deps_fail() {
+fn a_vanished_preset_swap_keeps_the_preset_when_deps_fail() {
     let dir = std::env::temp_dir().join(format!("necro11-e2e-gatehold-{}", std::process::id()));
     std::fs::create_dir_all(&dir).expect("create the temp dir");
     let socket = dir.join("daemon.sock");
@@ -7695,7 +7698,7 @@ fn a_rule5_swap_keeps_the_preset_when_deps_fail() {
     drop(daemon);
     std::fs::remove_dir_all(&dir).expect("clean the temp dir");
 }
-// ---- Phase 11.3: the process watchdog + the retention state machine ----
+// ---- the process watchdog + the retention state machine ----
 
 /// The cascade fixture: root → middle → leaf, where leaf's readiness
 /// check latches only once `{flip}` exists — until then every attempt
@@ -8222,7 +8225,7 @@ fn a_pin_preset_swap_kills_under_the_birth_grace() {
     std::fs::remove_dir_all(&dir).expect("clean the temp dir");
 }
 
-/// THE FILE-CHANGE VOICE (Phase 11.4): the process-level `env_file`
+/// THE FILE-CHANGE VOICE: the process-level `env_file`
 /// feeds the running selection — a settled edit restarts IN PLACE,
 /// the fresh raise separator names the cause (`spawn #N
 /// (file-change)`), the fresh attempt RE-READS the file at raise (the
@@ -8285,7 +8288,7 @@ fn an_env_file_edit_restarts_the_running_selection_under_the_file_change_voice()
     std::fs::remove_dir_all(&dir).expect("clean the temp dir");
 }
 
-/// THE UNSELECTED FEEDER (rule 3's scope): an env_file feeding only
+/// THE UNSELECTED FEEDER (the classification's scope): an env_file feeding only
 /// UNSELECTED presets does NOTHING at edit time — env resolution is
 /// at-spawn, so no restart, the attempt byte-identical — and the
 /// later swap reads the fresh file naturally (a note, not even a
@@ -8353,7 +8356,7 @@ fn an_unselected_preset_env_file_edit_does_nothing_until_a_swap() {
     std::fs::remove_dir_all(&dir).expect("clean the temp dir");
 }
 
-/// THE FILE-CHANGE TEMPO (rule 6): the file-change restart is the
+/// THE FILE-CHANGE TEMPO: the file-change restart is the
 /// restart family — the retiring attempt dies under the grace it was
 /// BORN under. A silent sync-only edit (stop_timeout 1s → 8s, no
 /// restart) moves the FUTURE grace; the first file-change kill still
@@ -8384,7 +8387,7 @@ fn a_file_change_restart_kills_under_the_birth_grace() {
     wait_for_process(&socket, "immortal", |p| p["state"] == "alive");
     wait_for_dump(&socket, "immortal", "verse-one");
 
-    // THE SILENT SYNC: stop_timeout 1s → 8s is rule 6's sync-only
+    // THE SILENT SYNC: stop_timeout 1s → 8s is the sync-only
     // family — the apply restarts NOTHING.
     let edited = std::fs::read_to_string(&config).expect("read the config");
     std::fs::write(
@@ -8564,8 +8567,8 @@ fn a_deleted_env_file_surfaces_only_at_the_next_raise() {
 }
 
 /// THE MOVED RESOLUTION: an apply that changes an expansion input
-/// (the process env map) moves a resolved env_file path — rules 3/5
-/// restart for the env change itself (the `config-apply` voice), the
+/// (the process env map) moves a resolved env_file path — the
+/// classification restarts for the env change itself (the `config-apply` voice), the
 /// fresh attempt reads the NEW file (re-resolution at raise), AND the
 /// watcher follows: the newly resolved path's edits restart
 /// (`file-change`), the abandoned path's edits do nothing.
@@ -8599,7 +8602,7 @@ fn an_apply_moving_a_resolved_env_file_path_moves_the_watch_with_it() {
     wait_for_dump(&socket, "mover", "base-one");
 
     // THE MOVE: ENV_BASE points at dir two — an env-map change is an
-    // execution change (rule 3): the apply restarts in place under
+    // execution change (the restart classification): the apply restarts in place under
     // its own voice, and the raise re-resolves the path (now dir
     // two's file).
     let edited = std::fs::read_to_string(&config).expect("read the config");
@@ -8620,7 +8623,7 @@ fn an_apply_moving_a_resolved_env_file_path_moves_the_watch_with_it() {
     assert!(status.contains("200"), "the apply landed: {status} {body}");
     assert!(
         body.contains(r#""restarted":["mover"]"#),
-        "the env change restarts per rule 3: {body}"
+        "the env change restarts per the classification: {body}"
     );
     wait_for_process(&socket, "mover", |p| {
         p["state"] == "alive" && p["restarts"] == 1
@@ -8672,7 +8675,7 @@ fn an_apply_moving_a_resolved_env_file_path_moves_the_watch_with_it() {
     std::fs::remove_dir_all(&dir).expect("clean the temp dir");
 }
 
-// ---- Phase 11.5: the `watchs` field (generic watchables) ----
+// ---- the `watchs` field (generic watchables) ----
 
 /// THE DEV LOOP (the point of the watchs family): a process-level
 /// `watchs` path feeds the running selection — a settled edit to the
@@ -8805,7 +8808,7 @@ fn an_unselected_preset_watchs_edit_does_nothing_until_a_swap() {
     std::fs::remove_dir_all(&dir).expect("clean the temp dir");
 }
 
-/// THE FIELD EDIT IS A CONFIG SYNC (rule 6): editing the `watchs`
+/// THE FIELD EDIT IS A CONFIG SYNC: editing the `watchs`
 /// field itself restarts NOTHING — the running attempt is untouched —
 /// and the watcher RE-TARGETS: the new path's edit now restarts under
 /// the voice, the old path's no longer does.
@@ -8846,7 +8849,7 @@ fn a_watchs_field_edit_retargets_the_watcher_without_a_restart() {
     assert!(status.contains("200"), "the apply landed: {status} {body}");
     assert!(
         body.contains(r#""restarted":[]"#),
-        "a watchs field edit restarts nothing (rule 6): {body}"
+        "a watchs field edit restarts nothing (config sync): {body}"
     );
     std::thread::sleep(Duration::from_millis(900));
     let snapshot = processes(&socket);
@@ -9027,11 +9030,11 @@ fn a_watchs_path_expands_its_env_references_at_both_levels() {
     std::fs::remove_dir_all(&dir).expect("clean the temp dir");
 }
 
-/// THE MOVED RESOLUTION (rule 3 and rule 6 in one apply, each on its
+/// THE MOVED RESOLUTION (a restart and a config sync in one apply, each on its
 /// own subject): an env change that moves a RESOLVED watchs path
-/// carries ITS OWN rule-3 restart (the env is an execution field —
+/// carries ITS OWN classified restart (the env is an execution field —
 /// the `config-apply` voice), and the watcher re-targets onto the
-/// newly resolved set with no restart of its own (rule 6): the new
+/// newly resolved set with no restart of its own (config sync): the new
 /// path's edit now restarts, the old path's no longer does.
 #[test]
 fn an_env_change_moving_a_resolved_watchs_path_retargets_through_the_apply() {
@@ -9063,9 +9066,9 @@ fn an_env_change_moving_a_resolved_watchs_path_retargets_through_the_apply() {
     wait_for_dump(&socket, "wmover", "wm-verse");
 
     // THE MOVE: BASE points at dir two — an env-map change is an
-    // execution change (rule 3): the apply restarts in place under
+    // execution change (the restart classification): the apply restarts in place under
     // its own voice. The WATCHS subject moves silently alongside
-    // (rule 6): no restart of its own, the watcher re-derives onto
+    // (config sync): no restart of its own, the watcher re-derives onto
     // dir two's file with the raise's fresh resolution.
     let edited = std::fs::read_to_string(&config).expect("read the config");
     std::fs::write(
@@ -9081,7 +9084,7 @@ fn an_env_change_moving_a_resolved_watchs_path_retargets_through_the_apply() {
     assert!(status.contains("200"), "the apply landed: {status} {body}");
     assert!(
         body.contains(r#""restarted":["wmover"]"#),
-        "the env change restarts per rule 3: {body}"
+        "the env change restarts per the classification: {body}"
     );
     wait_for_process(&socket, "wmover", |p| {
         p["state"] == "alive" && p["restarts"] == 1
@@ -9122,10 +9125,10 @@ fn an_env_change_moving_a_resolved_watchs_path_retargets_through_the_apply() {
     std::fs::remove_dir_all(&dir).expect("clean the temp dir");
 }
 
-// ── Phase 11.6 — the config verb family: verify, apply, discard, rescan ──
+// ── the config verb family: verify, apply, discard, rescan ──
 //
 // The verbs ride the REAL binary as a child process against the REAL
-// daemon (the 11.1 endpoints' client face). The daemon-bound four
+// daemon (the config endpoints' client face). The daemon-bound four
 // share the does-nothing posture: one probe, no summon — no daemon,
 // the note, exit 0, nothing rose. `verify` is the family's one
 // fallback (the file alone is judged by the boot pipeline). The
@@ -9503,7 +9506,7 @@ fn the_family_and_shutdown_without_a_daemon_summon_nothing() {
             "{args:?} does nothing, themed: {stdout}"
         );
     }
-    // The same shape for shutdown — the v1 amendment's fourth verb.
+    // The same shape for shutdown — the verb family's fourth member.
     let output = run_cli(
         &dir,
         &["shutdown", "--config", config.to_str().expect("utf-8")],

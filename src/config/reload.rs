@@ -1,5 +1,5 @@
-//! The config ledger — CURRENT vs PENDING under one lock (Phase 11.1,
-//! the hot-reload foundation). The daemon watches its resolved config
+//! The config ledger — CURRENT vs PENDING under one lock, the daemon's
+//! hot-reload foundation. The daemon watches its resolved config
 //! path; a file event re-reads → parses → validates → lands as the
 //! PENDING state (LAST ONE WINS: rapid successive edits leave one
 //! pending — the newest content — never a queue). An INVALID new
@@ -167,7 +167,7 @@ impl ConfigLedger {
 
     /// The CURRENT config — what the daemon has been respecting since
     /// boot or the last apply. The apply's sync installs a taken
-    /// pending into the grimoire's views; 11.2's diff will consume
+    /// pending into the grimoire's views; the diff consumes
     /// this copy beside it.
     pub fn current(&self) -> Arc<ResolvedConfig> {
         Arc::clone(&self.inner.lock().current)

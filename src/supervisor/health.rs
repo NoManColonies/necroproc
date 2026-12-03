@@ -62,15 +62,15 @@ use crate::entity::WatchEvent;
 /// the daemon re-asks its endpoint every quarter second — fast
 /// enough that a booting endpoint's flip is caught within a tick,
 /// slow enough that a refusing endpoint never spins the loop. The
-/// shared knob for every probe method (http today; port and uds as
-/// they land); the config-visible cadence waits for Phase 7's
-/// `frequency` and its duration format. Tune here, one place.
+/// shared knob for every probe method's gate poll (http, port, uds);
+/// a continuous check's re-ask cadence is the config-visible
+/// `frequency`. Tune here, one place.
 const PROBE_INTERVAL: Duration = Duration::from_millis(250);
 
 /// One probe's own deadline — how long a single request may take
 /// before it counts as a failed probe. A hung endpoint must not eat
 /// the whole verdict window in one parked request; the shared knob
-/// for every probe method (Phase 7 names the config-visible field).
+/// bounding every probe method's single ask.
 /// Tune here, one place.
 const PROBE_REQUEST_TIMEOUT: Duration = Duration::from_secs(2);
 
@@ -101,8 +101,8 @@ pub async fn watch_log(
     // The line fragments: a chunk boundary can split the pattern (or
     // any line) mid-way, so the scan carries the tail after the last
     // newline into the next chunk. Lossy UTF-8 per chunk — a pattern
-    // straddling a split multi-byte char is v1's known blind spot
-    // (the regex amendment revisits the decoding).
+    // straddling a split multi-byte char is the known blind spot
+    // (a pattern dialect revisits the decoding).
     let mut carry = String::new();
     // The verdict window: an ABSOLUTE deadline armed once, at the
     // attempt's Alive (this task's birth) — the beat_deadline
@@ -423,7 +423,7 @@ where
 /// `Latched` latch is the ONLY handoff — a burned window or a
 /// retired watch never starts a lifetime watch over a dying
 /// attempt. Absent `frequency` the evaluator returns after the
-/// latch — Phase 6's latch-once behavior, byte-for-byte.
+/// latch — the latch-once behavior, byte-for-byte.
 ///
 /// The `speak` closure rides into the watch: the metadata's
 /// [`ProcessMetadata::write_banner`], so each landed transition is
@@ -528,7 +528,7 @@ async fn probe_once(client: &reqwest::Client, url: &str, expected: u16, bound: D
 /// `Latched` latch is the ONLY handoff — a burned window or a
 /// retired watch never starts a lifetime watch over a dying
 /// attempt. Absent `frequency` the evaluator returns after the
-/// latch — Phase 6's latch-once behavior, byte-for-byte.
+/// latch — the latch-once behavior, byte-for-byte.
 ///
 /// The `speak` closure rides into the watch: the metadata's
 /// [`ProcessMetadata::write_banner`], so each landed transition is
@@ -611,7 +611,7 @@ pub async fn probe_port<S>(
 /// the pending grace). A `Latched` latch is the ONLY handoff — a
 /// burned window or a retired watch never starts a lifetime watch
 /// over a dying attempt. Absent `frequency` the evaluator returns
-/// after the latch — Phase 6's latch-once behavior, byte-for-byte.
+/// after the latch — the latch-once behavior, byte-for-byte.
 ///
 /// The `speak` closure rides into the watch: the metadata's
 /// [`ProcessMetadata::write_banner`], so each landed transition is
@@ -698,12 +698,12 @@ async fn connect_uds_once(path: &str, bound: Duration) -> bool {
     }
 }
 
-/// THE TURNOVER'S ENTRY (Phase 11.2, rule 7): a continuous watch over
+/// THE TURNOVER'S ENTRY: a continuous watch over
 /// an attempt that is already PAST its latch — `Alive` (or freshly
 /// cleared from `Degraded` by the turnover). The raise path latches
-/// then watches ([`probe_http`] family); a config apply's rule-7
-/// turnover lands MID-attempt, where the latch is history: the new
-/// rule's watch starts IMMEDIATELY — no latch phase, no kill channel
+/// then watches ([`probe_http`] family); a config apply's turnover
+/// lands MID-attempt, where the latch is history: the new
+/// watch starts IMMEDIATELY — no latch phase, no kill channel
 /// (a burn verdict belongs to a `Rising` attempt; this one is alive).
 /// The per-probe bound rides the dual role — the check's own
 /// `timeout` bounds each watch-probe, exactly as the raise path's

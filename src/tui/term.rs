@@ -11,8 +11,8 @@
 //! the child's cursor — its bottom rides the line being written, the
 //! way a follow-tail viewer does — and clamps into the viewport when
 //! the child has barely printed, so a young process's first lines are
-//! visible before any scrolling has ever happened. Scrolling (the
-//! wheel amendment) adjusts vt100's OWN scrollback offset —
+//! visible before any scrolling has ever happened. Mouse-wheel
+//! scrolling adjusts vt100's OWN scrollback offset —
 //! `Screen::cell` speaks already-scrolled coordinates — so the window
 //! math is untouched; only the cursor needs care, because
 //! `Screen::cursor_position` is the LIVE row and knows nothing of the
