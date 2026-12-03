@@ -8224,8 +8224,9 @@ fn a_pin_preset_swap_kills_under_the_birth_grace() {
 
 /// THE FILE-CHANGE VOICE (Phase 11.4): the process-level `env_file`
 /// feeds the running selection — a settled edit restarts IN PLACE,
-/// the fresh raise separator names the cause (`spawn #N
-/// (file-change)`), the fresh attempt RE-READS the file at raise (the
+/// the fresh raise separator names the cause (`restart #N
+/// (file-change)` — the verb says what happened), the fresh attempt
+/// RE-READS the file at raise (the
 /// child prints the NEW value — env resolution is spawn-time), and
 /// the retire ruling holds: no death banner, `last_death` untouched —
 /// the raise banner IS the boundary.
@@ -8265,7 +8266,7 @@ fn an_env_file_edit_restarts_the_running_selection_under_the_file_change_voice()
     // (the re-read at raise).
     let dump = wait_for_dump(&socket, "feeder", "new-verse");
     assert!(
-        dump.contains("spawn #2 (file-change)"),
+        dump.contains("restart #2 (file-change)"),
         "the raise voice names the cause: {dump}"
     );
 
@@ -8649,7 +8650,7 @@ fn an_apply_moving_a_resolved_env_file_path_moves_the_watch_with_it() {
     });
     let dump = wait_for_dump(&socket, "mover", "base-three");
     assert!(
-        dump.contains("spawn #3 (file-change)"),
+        dump.contains("restart #3 (file-change)"),
         "the followed watch speaks the file-change voice: {dump}"
     );
 

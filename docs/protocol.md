@@ -300,9 +300,12 @@ default-pin preset.
 
 Bodies, all in the one vocabulary:
 
-- Raising: `spawn #N (spawn | respawn | manual-restart | preset-swap |
-  revive | config-apply | deps-retry | file-change)` — why this
-  attempt exists, and its attempt number (`config-apply`: a config
+- Raising: `<verb> #N (reason)` — the verb is `spawn` for every raise
+  family except the file-change one, which speaks `restart` (what
+  happened is a restart; the banner says the thing that happened).
+  The reason token (`spawn | respawn | manual-restart | preset-swap |
+  revive | config-apply | deps-retry | file-change`) names why this
+  attempt exists, and `#N` its attempt number (`config-apply`: a config
   apply's in-place restart — an execution change in the
   selected-and-running preset, or a vanished running preset's role
   re-derivation; no death banner rides it — the raise banner IS the

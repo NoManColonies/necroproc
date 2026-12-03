@@ -125,7 +125,7 @@ YAML, validated against `necroproc.schema.json` (checked into the repo;
   `env_file` path a process declares — process-level and across its
   presets — is WATCHED (resolved to its expanded form, never a literal
   `$VAR`): a settled edit to a file feeding the selected preset of a
-  running process restarts it in place (`spawn #N (file-change)`, the
+  running process restarts it in place (`restart #N (file-change)`, the
   fresh attempt re-reads the file at raise; rapid edits land one
   restart), while a file feeding only unselected presets does nothing
   until the next swap or summon reads it naturally. A deleted file
