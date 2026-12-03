@@ -2615,6 +2615,232 @@ fn status_summons_the_daemon_when_none_answers() {
     assert!(!socket.exists(), "the summoned daemon unlinked its socket");
 }
 
+// === The auto-exec guard: the summon pre-flight and the boot-death
+// === watch. A config fault the discovery peek cannot see is judged
+// === before anything execs; a daemon that died before serving fails
+// === fast instead of burning the window.
+
+/// No daemon + a broken catalog: the summon pre-flight is the judge.
+/// The catalog fault (duplicate names — parses for the peek, invisible
+/// to discovery) kills the summon BEFORE the exec: the verdict rides
+/// the error surface verbatim, exit non-zero, and fast — no burned
+/// window, no `daemon starting` in the log, no socket, no pid file.
+#[test]
+fn a_broken_catalog_refuses_the_summon_with_the_verdict_and_fast() {
+    let dir = std::env::temp_dir().join(format!(
+        "necroproc-e2e-guard-verdict-{}",
+        std::process::id()
+    ));
+    let config_dir = dir.join(".config").join("necroproc");
+    std::fs::create_dir_all(&config_dir).expect("create the xdg config dir");
+    // No [server] section: the socket is the home-anchored default, and
+    // the duplicate catalog is invisible to the peek (it reads only the
+    // socket and ui fields) — the pre-flight is the only judge that
+    // sees it.
+    std::fs::write(
+        config_dir.join("necroproc.yaml"),
+        "processes:\n  - name: twice\n    cmd: /bin/true\n  - name: twice\n    cmd: /bin/true\n",
+    )
+    .expect("write the broken catalog");
+
+    let started = Instant::now();
+    let output = run_cli(&dir, &["status"]);
+    let elapsed = started.elapsed();
+
+    assert!(!output.status.success(), "the verdict fails the verb");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.contains("declared more than once"),
+        "the verdict, verbatim: {stderr}"
+    );
+    assert!(
+        elapsed < Duration::from_secs(5),
+        "the window must not burn on a verdict: {elapsed:?}"
+    );
+    let runtime = dir.join(".necroproc");
+    assert!(
+        !runtime.join("daemon.log").exists(),
+        "nothing was exec'd — no daemon log"
+    );
+    assert!(
+        !runtime.join("daemon.pid").exists(),
+        "nothing was exec'd — no pid file"
+    );
+    assert!(
+        !runtime.join("daemon.sock").exists(),
+        "nothing was exec'd — no socket"
+    );
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}
+
+/// The gate law: a RUNNING daemon is the authority. The on-disk catalog
+/// breaking after a daemon stands must not block connecting — status
+/// still succeeds (the pre-flight is summon-gated; it only judges when
+/// a summon is about to exec).
+#[test]
+fn a_running_daemon_is_the_authority_over_a_broken_catalog() {
+    let dir = std::env::temp_dir().join(format!("necroproc-e2e-guard-gate-{}", std::process::id()));
+    let config_dir = dir.join(".config").join("necroproc");
+    std::fs::create_dir_all(&config_dir).expect("create the xdg config dir");
+    let socket = dir.join(".necroproc").join("daemon.sock");
+    let config = config_dir.join("necroproc.yaml");
+    std::fs::write(
+        &config,
+        format!(
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses: []\n",
+            socket.display()
+        ),
+    )
+    .expect("write the good config");
+
+    let mut command = spawn_daemon(&config, &[]);
+    let _daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket));
+
+    // Break the on-disk catalog: the daemon's watcher will record a
+    // pending ERROR, CURRENT stands, and a client verb must neither
+    // care nor re-judge the file.
+    std::fs::write(
+        &config,
+        format!(
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: twice\n    cmd: /bin/true\n  - name: twice\n    cmd: /bin/true\n",
+            socket.display()
+        ),
+    )
+    .expect("break the on-disk catalog");
+
+    let output = run_cli(&dir, &["status"]);
+    assert!(
+        output.status.success(),
+        "the daemon outranks the file: {output:?}"
+    );
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("No processes configured"), "{stdout}");
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}
+
+/// The boot-death watch: the socket path occupied by a NON-socket —
+/// the summoned daemon refuses at the bind and exits before serving.
+/// The connect loop spots the death per retry tick, takes its one
+/// final probe (silent — the death is real), and fails fast with the
+/// log-pointing line instead of burning the window on a socket that
+/// will never answer.
+#[test]
+fn a_summon_that_dies_at_the_bind_fails_fast_with_the_death_line() {
+    let dir =
+        std::env::temp_dir().join(format!("necroproc-e2e-guard-death-{}", std::process::id()));
+    let config_dir = dir.join(".config").join("necroproc");
+    std::fs::create_dir_all(&config_dir).expect("create the xdg config dir");
+    let runtime = dir.join(".necroproc");
+    let socket = runtime.join("daemon.sock");
+    std::fs::write(
+        config_dir.join("necroproc.yaml"),
+        format!(
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses: []\n",
+            socket.display()
+        ),
+    )
+    .expect("write the good config");
+    // The occupier: a regular file where the socket must bind.
+    std::fs::create_dir_all(&runtime).expect("create the runtime dir");
+    std::fs::write(&socket, "not a socket").expect("occupy the socket path");
+
+    let started = Instant::now();
+    let output = run_cli(&dir, &["status"]);
+    let elapsed = started.elapsed();
+
+    assert!(!output.status.success(), "the death fails the verb");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.contains("the daemon exited during boot") && stderr.contains("daemon.log"),
+        "the death line points at the log: {stderr}"
+    );
+    assert!(
+        elapsed < Duration::from_secs(5),
+        "the window must not burn on a dead daemon: {elapsed:?}"
+    );
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}
+
+/// The rival-bind race stays harmless: two clients racing a summon, one
+/// winner. Both clients finish FAST (no burned window — the death watch
+/// reads the loser's bind refusal as either the rival's win or the fast
+/// death line), at least one verb succeeds, and a daemon stands
+/// afterward for a follow-up verb.
+#[test]
+fn racing_summons_stay_harmless() {
+    let dir = std::env::temp_dir().join(format!("necroproc-e2e-guard-race-{}", std::process::id()));
+    let config_dir = dir.join(".config").join("necroproc");
+    std::fs::create_dir_all(&config_dir).expect("create the xdg config dir");
+    let runtime = dir.join(".necroproc");
+    let socket = runtime.join("daemon.sock");
+    std::fs::write(
+        config_dir.join("necroproc.yaml"),
+        format!(
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses: []\n",
+            socket.display()
+        ),
+    )
+    .expect("write the good config");
+
+    let mut first = spawn_cli(&dir, &["status"], &[])
+        .spawn()
+        .expect("spawn the first status");
+    let mut second = spawn_cli(&dir, &["status"], &[])
+        .spawn()
+        .expect("spawn the second status");
+    // Harmless means nobody burns the window: the 5s bound IS the burn
+    // detector — a panic here is the regression.
+    let first_status = wait_exit(&mut first, 5);
+    let second_status = wait_exit(&mut second, 5);
+
+    // At least one client connected to the winner; any that failed did
+    // so honestly and fast — the death line (the loser's bind refusal,
+    // its final probe silent), never the window timeout.
+    assert!(
+        first_status.success() || second_status.success(),
+        "at least one client connected to the winner"
+    );
+    for (child, status, name) in [
+        (&mut first, &first_status, "first"),
+        (&mut second, &second_status, "second"),
+    ] {
+        if !status.success() {
+            let mut stderr = Vec::new();
+            child
+                .stderr
+                .take()
+                .expect("piped stderr")
+                .read_to_end(&mut stderr)
+                .expect("read the stderr");
+            let stderr = String::from_utf8_lossy(&stderr);
+            assert!(
+                stderr.contains("the daemon exited during boot"),
+                "{name} client fails fast with the death line: {stderr}"
+            );
+        }
+    }
+
+    // A daemon stands: a follow-up verb answers.
+    let output = run_cli(&dir, &["status"]);
+    assert!(output.status.success(), "the winner serves: {output:?}");
+
+    // Lay the winner to rest via its published handle.
+    let pid_path = runtime.join("daemon.pid");
+    let pid: u32 = std::fs::read_to_string(&pid_path)
+        .expect("the winner published its pid")
+        .trim()
+        .parse()
+        .expect("the pid file holds a pid");
+    necroproc::util::signal::signal_group(pid, libc::SIGINT);
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while Instant::now() < deadline && socket.exists() {
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    assert!(!socket.exists(), "the winner unlinked its socket");
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}
+
 #[test]
 fn the_client_finds_a_daemon_on_a_custom_socket() {
     let dir = std::env::temp_dir().join(format!("necroproc-e2e-cli-custom-{}", std::process::id()));

@@ -114,6 +114,24 @@ pub fn load(path: &Path) -> Result<Loaded, ConfigError> {
     parse_loaded(&text, path)
 }
 
+/// The boot pipeline over a found config file — `load → normalize →
+/// resolve_server` with the geometry ladder's floor `(None, None)` —
+/// exactly the strokes a daemon boot's sync pass runs in `prepare`
+/// (minus the env seed, the log init, and the catalog build: the
+/// client's concerns stop at the verdict). A passing verdict here is a
+/// config a daemon can boot by. The client's two judges of a file —
+/// `config verify`'s no-daemon fallback and the summon pre-flight
+/// ([`crate::rpc::summon`]) — speak this ONE pipeline, so neither can
+/// drift from what a boot actually accepts.
+pub fn boot_pipeline(path: &Path) -> Result<(), ConfigError> {
+    let home = paths::home_dir();
+    let loaded = load(path)?;
+    let dir = loaded.dir.clone();
+    let resolved = normalize(loaded, &home)?;
+    resolve_server(resolved.server.as_ref(), &dir, &home, (None, None))?;
+    Ok(())
+}
+
 /// Emit the JSON Schema for `necroproc.yaml`, pretty-printed with a
 /// trailing newline. The wire's config-verb family (the pending status,
 /// the apply/discard receipts, the pending KIND) rides in
@@ -721,5 +739,48 @@ processes:
         assert_eq!(loaded.config.processes.len(), 2);
         assert_eq!(loaded.dir, path.parent().expect("temp file has a parent"));
         std::fs::remove_file(&path).ok();
+    }
+
+    /// The pre-flight's law, both directions: a bootable file passes,
+    /// and every catalog fault a boot would die on is the verdict —
+    /// the same pipeline, the same refusals.
+    #[test]
+    fn the_boot_pipeline_passes_a_bootable_file_and_judges_the_faults() {
+        let dir = std::env::temp_dir().join(format!("necroproc-bootpipe-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("create the temp dir");
+
+        let good = dir.join("good.yaml");
+        std::fs::write(
+            &good,
+            "server:\n  rows: 24\n  cols: 80\n\nprocesses:\n  - name: web\n    cmd: /bin/true\n",
+        )
+        .expect("write the good config");
+        boot_pipeline(&good).expect("a bootable file passes the pipeline");
+
+        let duplicate = dir.join("duplicate.yaml");
+        std::fs::write(
+            &duplicate,
+            "processes:\n  - name: web\n    cmd: /bin/true\n  - name: web\n    cmd: /bin/true\n",
+        )
+        .expect("write the duplicate catalog");
+        let err = boot_pipeline(&duplicate).expect_err("a duplicate name is a boot fault");
+        assert!(
+            err.to_string().contains("declared more than once"),
+            "the verdict names the fault: {err}"
+        );
+
+        let zero = dir.join("zero.yaml");
+        std::fs::write(
+            &zero,
+            "server:\n  rows: 0\n  cols: 80\n\nprocesses:\n  - name: web\n    cmd: /bin/true\n",
+        )
+        .expect("write the zero geometry");
+        let err = boot_pipeline(&zero).expect_err("a zero setting is a boot fault");
+        assert!(
+            err.to_string().contains("`server.rows` must be at least 1"),
+            "the verdict names the setting: {err}"
+        );
+
+        std::fs::remove_dir_all(&dir).ok();
     }
 }

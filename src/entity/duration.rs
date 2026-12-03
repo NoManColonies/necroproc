@@ -17,7 +17,9 @@
 use std::time::Duration;
 
 use serde::Deserialize;
-use serde::de::{self, Deserializer, Visitor};
+use serde::de::Deserializer;
+use serde::de::Visitor;
+use serde::de;
 use serde::ser::Serializer;
 
 use schemars::Schema;

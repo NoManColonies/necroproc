@@ -9,6 +9,8 @@ use std::path::PathBuf;
 
 use snafu::Snafu;
 
+use crate::error::config::ConfigError;
+
 /// Everything the rpc transport can raise against a caller (CLI verb,
 /// TUI, the E2E suite).
 #[derive(Debug, Snafu)]
@@ -117,6 +119,27 @@ pub enum ClientError {
     #[snafu(display("could not start the daemon: {source}"))]
     Summon {
         source: std::io::Error,
+        backtrace: snafu::Backtrace,
+    },
+
+    /// The summon pre-flight's verdict: the config file would kill the
+    /// daemon's boot (a catalog fault, a server setting at zero) — raised
+    /// BEFORE the exec, so nothing was started. Transparent: the verdict
+    /// rides verbatim, the very words `config verify`'s ERROR face shows.
+    #[snafu(transparent)]
+    SummonConfig { source: ConfigError },
+
+    /// The summoned daemon exited before serving its first probe — a
+    /// boot fault (a bind refusal, a crash in the async half). The real
+    /// verdict is in the daemon log; the connect window is not burned on
+    /// a socket that will never answer. (A rival-bind race is ruled out
+    /// first: the caller probes once before raising this.)
+    #[snafu(display(
+        "the daemon exited during boot — see {}",
+        log.display()
+    ))]
+    BootDeath {
+        log: PathBuf,
         backtrace: snafu::Backtrace,
     },
 }

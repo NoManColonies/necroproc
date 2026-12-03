@@ -10,7 +10,8 @@ use std::time::Duration;
 use serde::Deserialize;
 use serde::Serialize;
 
-use super::duration::{RawDuration, humanize};
+use super::duration::RawDuration;
+use super::duration::humanize;
 use crate::config::EnvMap;
 
 /// The grace window between SIGTERM and SIGKILL when a preset leaves

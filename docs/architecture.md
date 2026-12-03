@@ -68,7 +68,10 @@ util · entity → error → config + schema + wire → supervisor → server �
   voice (detached; the fresh attempt re-reads at raise), anything
   else is a note.
 - `rpc/` — the client transport: reqwest over `unix_socket`, JSON calls with
-  per-call timeouts, hand-rolled SSE parsing (head + `data:` frames).
+  per-call timeouts, hand-rolled SSE parsing (head + `data:` frames), and the
+  connect ritual's two guards — the summon pre-flight (the config judged by
+  the boot pipeline before anything execs) and the boot-death watch
+  (`try_wait` per retry tick, one final probe before declaring the death).
 - `cli/` — the verbs plus themed output (`anstyle` semantic roles adapted to
   the terminal by `anstream` — honors `NO_COLOR`/`CLICOLOR`/`TERM=dumb`,
   strips codes when piped).
@@ -303,7 +306,12 @@ claim).
   stored screen; claims the seat when it has a terminal), dump, attach
   (alternate-screen raw render), schema, shutdown. One discovery rule: a
   client finding no daemon re-executes `necroproc daemon` detached, handing
-  its own terminal size down as the default geometry rungs.
+  its own terminal size down as the default geometry rungs — but only
+  after the summon pre-flight judges the config file by the boot
+  pipeline (a boot-fatal fault refuses the exec, the verdict verbatim),
+  and the connect ritual watches the child so a boot that dies before
+  serving fails fast with the log-pointing line. A daemon that answers
+  outranks its on-disk file.
 - **TUI** — ratatui chrome around a tui-term pane rendering the chosen
   process's parser. The horde strip carries every process's summary; modals
   cover the process dropdown (live — its rows repaint from the synced

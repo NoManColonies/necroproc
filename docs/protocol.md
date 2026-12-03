@@ -11,6 +11,18 @@ overridable by `NECROPROC_SOCKET` or `server.socket` in the config. Bodies
 are JSON (`serde_json`); SSE frames carry `data:` lines only. Clients use
 `reqwest` pinned to the socket; there is no TCP listener.
 
+A client that finds no daemon raises one: the connect ritual probes
+`/health` on a doubling, jittered backoff, and on the first failed probe
+re-executes `necroproc daemon` detached with the discovered config file.
+The raise is guarded twice: the summon pre-flight judges that file with
+the boot pipeline — a config the daemon's boot would die on is named
+verbatim, exit non-zero, nothing exec'd (summon-gated: a running daemon
+outranks its on-disk file) — and the boot-death watch `try_wait`s the
+child per retry tick, so a daemon that exits before serving fails fast
+with `the daemon exited during boot — see ~/.necroproc/daemon.log` (one
+final probe first, so the loser of two racing summons reads the bind
+refusal as the rival's win and connects).
+
 Errors are non-2xx statuses with an `ApiError` body:
 
 ```json

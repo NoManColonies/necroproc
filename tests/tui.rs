@@ -911,6 +911,57 @@ fn a_failed_ritual_fails_on_the_ordinary_terminal() {
     std::fs::remove_dir_all(&dir).expect("clean the temp dir");
 }
 
+/// The pre-flight's face in the window: a catalog fault the discovery
+/// peek cannot see (duplicate names — they parse, the socket field is
+/// clean) stops the ritual at the summon, BEFORE the exec. The verdict
+/// rides the ordinary terminal verbatim (`main`'s styled error line),
+/// the window never opens, and nothing was exec'd — no daemon log, no
+/// socket, no pid file.
+#[test]
+fn a_broken_catalog_refuses_the_window_on_the_ordinary_terminal() {
+    let dir = temp_dir("guard-tui");
+    let config_dir = dir.join(".config").join("necroproc");
+    std::fs::create_dir_all(&config_dir).expect("create the xdg config dir");
+    std::fs::write(
+        config_dir.join("necroproc.yaml"),
+        "processes:\n  - name: twice\n    cmd: /bin/true\n  - name: twice\n    cmd: /bin/true\n",
+    )
+    .expect("write the broken catalog");
+    let Window {
+        mut child,
+        captured,
+        master: _master,
+        reader_thread,
+    } = spawn_tui(&dir, &[], &[]);
+
+    wait_for_failure(&mut child);
+    reader_thread
+        .join()
+        .expect("the reader thread survives the run");
+
+    // The verdict on the ordinary terminal — the same words the CLI's
+    // error line carries.
+    let decoded = screen_text(&captured);
+    assert!(
+        decoded.contains("declared more than once"),
+        "the verdict renders on the ordinary terminal: {decoded:?}"
+    );
+    let guard = captured
+        .lock()
+        .expect("the capture lock cannot be poisoned");
+    let raw = String::from_utf8_lossy(&guard);
+    assert!(
+        !raw.contains("\u{1b}[?1049h"),
+        "the window must never open on a refused summon: {raw:?}"
+    );
+    let runtime = dir.join(".necroproc");
+    assert!(
+        !runtime.join("daemon.log").exists() && !runtime.join("daemon.pid").exists(),
+        "nothing was exec'd — the pre-flight stopped the summon"
+    );
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}
+
 /// The dir's config, extended with the two-process catalog (`api` then
 /// `web`, none started): the SAME server section preserved — the
 /// harness lesson, never drop it — plus ABSOLUTE cmds (the config-cwd

@@ -89,7 +89,11 @@ use crate::wire::sse::decode_output;
 /// explicit `--config` pins the whole story (daemon parity): that file
 /// is both the discovery answer and the summon's boot file — and like
 /// `daemon --config`, a file that cannot be read fails the surface.
-/// Clients never parse the catalog themselves.
+/// The catalog stays server-owned: the summoner judges the file ONCE,
+/// as a boot pre-flight (the shared pipeline, nothing read out of it) —
+/// a fault the daemon would die on is named before anything execs, and
+/// once a daemon answers, it is the authority (a broken on-disk catalog
+/// never blocks connecting).
 ///
 /// The error is the shared [`ConnectError`] pair — the verbs' `?` maps it
 /// through the `From` beside `cli::Error`, and the TUI rides
@@ -316,24 +320,20 @@ pub async fn config_verify(config: Option<&Path>) -> Result<(), Error> {
     }
 }
 
-/// The no-daemon verdict: the boot pipeline (load → normalize →
-/// resolve `[server]`) over the file discovery found — exactly the
-/// strokes a daemon boot runs, so a passing verdict here is a config a
-/// daemon can boot by. No file exists anywhere in the search? The
-/// daemon would boot the defaults — the clean face stands. The
-/// `[server]` parser defaults are absent for a pre-flight (no flags,
-/// no auto-exec'er) — the ladder's floor rules, as an unscanned boot
-/// would.
+/// The no-daemon verdict: the boot pipeline over the file discovery
+/// found — the shared [`config::boot_pipeline`], the ONE pipeline the
+/// summon pre-flight speaks too, so the client's two judges of a config
+/// file are literally the same strokes a daemon boot runs. No file
+/// exists anywhere in the search? The daemon would boot the defaults —
+/// the clean face stands. The `[server]` parser defaults are absent for
+/// a pre-flight (no flags, no auto-exec'er) — the ladder's floor rules,
+/// as an unscanned boot would.
 fn verify_file(config: Option<&Path>) -> Result<(), Error> {
     let target = config::resolve_client_target(config)?;
     let Some(path) = target.config else {
         return render_pending(PendingConfig::None);
     };
-    let home = crate::util::paths::home_dir();
-    let loaded = config::load(&path)?;
-    let dir = loaded.dir.clone();
-    let resolved = config::normalize(loaded, &home)?;
-    config::resolve_server(resolved.server.as_ref(), &dir, &home, (None, None))?;
+    config::boot_pipeline(&path)?;
     render_pending(PendingConfig::None)
 }
 

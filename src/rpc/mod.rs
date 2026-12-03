@@ -9,11 +9,18 @@
 //! [`SummonSpec`] is configured and the first probe finds nothing, raise
 //! the daemon by re-execing the same binary's `daemon` subcommand
 //! detached (the server then owns `--config`/`--env-file`; clients
-//! never read the YAML themselves). Every transport failure inside the
-//! window is retried — a daemon mid-boot is indistinguishable from an
-//! absent one, and both fix themselves. A daemon that ANSWERS with an
-//! error status is up but sick: no retry fixes that, so it surfaces
-//! immediately as [`ClientError::Api`].
+//! never read the YAML's catalog themselves — the summon pre-flight
+//! judges the file once, exactly as a boot would, before anything
+//! execs). Two guards watch the raise: the pre-flight refuses a config
+//! that would kill the boot (`SummonConfig` — the verdict verbatim,
+//! nothing exec'd), and the boot-death watch (`try_wait` per retry
+//! tick) fails fast when the daemon died before serving
+//! (`BootDeath` — one final probe first, so a rival-bind race reads as
+//! a win, not a death). Every transport failure inside the window is
+//! retried — a daemon mid-boot is indistinguishable from an absent one,
+//! and both fix themselves. A daemon that ANSWERS with an error status
+//! is up but sick: no retry fixes that, so it surfaces immediately as
+//! [`ClientError::Api`].
 
 pub mod sse;
 
@@ -33,6 +40,7 @@ use snafu::prelude::*;
 use sse::SseStream;
 
 use crate::error::client::ApiSnafu;
+use crate::error::client::BootDeathSnafu;
 use crate::error::client::BuildSnafu;
 use crate::error::client::CallTimeoutSnafu;
 use crate::error::client::ClientError;
@@ -289,11 +297,20 @@ async fn probe(client: &Client) -> Result<Result<(), ClientError>, ProbeFailure>
 /// Open a connection, retrying on the backoff schedule until the daemon
 /// answers or the window closes. With a [`SummonSpec`], the first failed
 /// probe raises the daemon (detached — it outlives this process) and the
-/// loop keeps probing while it boots.
+/// loop keeps probing while it boots. The raise is guarded twice: the
+/// pre-flight refuses a config that would kill the boot before anything
+/// execs ([`ClientError::SummonConfig`]), and the loop `try_wait()`s the
+/// child per retry tick — a daemon that died before serving fails fast
+/// ([`ClientError::BootDeath`], one final probe first so the rival-bind
+/// race reads as a win) instead of burning the window.
 pub async fn connect(socket: &Path, options: &ConnectOptions) -> Result<Client, ClientError> {
     let client = Client::bind(socket)?;
     let deadline = Instant::now() + options.window;
-    let mut summoned = false;
+    // The child handle from the summon — the boot-death watch's subject.
+    // `None` until a summon has run. Dropping it un-waited (the ritual's
+    // success path) changes nothing about the detachment; a dead child
+    // was already reaped by the `try_wait` that spotted it.
+    let mut child: Option<std::process::Child> = None;
     let mut attempt = 0u32;
     loop {
         match probe(&client).await {
@@ -310,9 +327,38 @@ pub async fn connect(socket: &Path, options: &ConnectOptions) -> Result<Client, 
                     }
                     .into_error(retryable));
                 }
-                if let (false, Some(spec)) = (summoned, options.summon.as_ref()) {
-                    summoned = true;
-                    summon(spec)?;
+                match options.summon.as_ref() {
+                    // One summon per ritual: the child handle then
+                    // carries the boot-death watch below.
+                    Some(spec) if child.is_none() => child = Some(summon(spec)?),
+                    _ => {}
+                }
+                // THE BOOT-DEATH WATCH, per retry tick: a daemon that
+                // died before serving must not burn the window — the
+                // verdict is in the log, and the error says so.
+                let boot_death = match child.as_mut() {
+                    Some(handle) => handle.try_wait().context(SummonSnafu)?.is_some(),
+                    None => false,
+                };
+                if boot_death {
+                    // ONE final probe first — the rival-bind dance.
+                    // Two clients racing a summon: the loser's boot
+                    // refuses at the bind and exits, and its client
+                    // must read that as the rival's win, not a death.
+                    match probe(&client).await {
+                        // The socket answers: the rival won — connect.
+                        Ok(Ok(())) => return Ok(client),
+                        // A rival answers, sick as ever — the loop's
+                        // own law for answered daemons.
+                        Ok(Err(sick)) => return Err(sick),
+                        // Silent socket: the death is real.
+                        Err(_) => {
+                            return Err(BootDeathSnafu {
+                                log: paths::log_path(),
+                            }
+                            .build());
+                        }
+                    }
                 }
                 tokio::time::sleep(backoff(attempt, entropy())).await;
                 attempt += 1;
@@ -324,15 +370,31 @@ pub async fn connect(socket: &Path, options: &ConnectOptions) -> Result<Client, 
 /// Raise the daemon detached: re-exec `exe daemon` with stdout/stderr
 /// appended to `~/.necroproc/daemon.log` (the compact format suits a
 /// file), stdin closed, own process group (a ctrl-c on the caller's
-/// terminal must not reach it). The child is intentionally never waited —
-/// it is the daemon's whole life now; init reaps it. Two clients racing a
-/// summon are harmless: the loser's boot refuses at the bind
+/// terminal must not reach it). Two clients racing a summon are
+/// harmless: the loser's boot refuses at the bind
 /// ([`crate::error::daemon::DaemonError::AlreadyRunning`]) and exits,
 /// while both clients connect to the winner.
 ///
-/// Returns the spawned pid — the caller's only handle on the new daemon
-/// until it writes its pid file.
-pub fn summon(spec: &SummonSpec) -> Result<u32, ClientError> {
+/// THE PRE-FLIGHT runs first: when the spec carries a config file, it is
+/// judged exactly as a boot would be (the shared
+/// [`crate::config::boot_pipeline`] — the same strokes `prepare` runs).
+/// A failing verdict execs NOTHING and rides out verbatim
+/// ([`ClientError::SummonConfig`]): a fault the daemon would die on is
+/// named before anything starts, instead of a silent socket burning the
+/// connect window while the real error sits unread in the log.
+/// Summon-gated by construction — a daemon already up is the authority,
+/// and a broken on-disk catalog never blocks connecting to it (the
+/// pre-flight runs only when a summon is actually about to exec).
+///
+/// Returns the child handle — the caller's boot-death watch (the
+/// connect loop `try_wait()`s it per retry tick). The detachment never
+/// changes: the handle is never `wait()`ed, a death is reaped right
+/// there by `try_wait`, and on success the handle drops un-waited while
+/// the daemon outlives its summoner.
+pub fn summon(spec: &SummonSpec) -> Result<std::process::Child, ClientError> {
+    if let Some(config) = &spec.config {
+        crate::config::boot_pipeline(config)?;
+    }
     paths::ensure_data_dir().context(SummonSnafu)?;
     let log = std::fs::OpenOptions::new()
         .create(true)
@@ -373,7 +435,7 @@ pub fn summon(spec: &SummonSpec) -> Result<u32, ClientError> {
         .stderr(log)
         .process_group(0);
     let child = command.spawn().context(SummonSnafu)?;
-    Ok(child.id())
+    Ok(child)
 }
 
 /// The delay before retry `attempt` (0-based): exponential from
@@ -404,7 +466,10 @@ fn entropy() -> u64 {
 
 #[cfg(test)]
 mod tests {
+    use super::SummonSpec;
     use super::backoff;
+    use super::summon;
+    use std::path::PathBuf;
     use std::time::Duration;
 
     #[test]
@@ -439,5 +504,39 @@ mod tests {
         // guard must keep the sequence alive.
         assert_ne!(backoff(0, 0), Duration::ZERO);
         assert_ne!(backoff(0, 0), backoff(1, 0));
+    }
+
+    /// The pre-flight's ordering proof: a broken catalog + an exe that
+    /// does not exist — the error is the VERDICT (the catalog's words),
+    /// never the spawn failure. If the exec came first, the missing
+    /// binary would be the story; the verdict speaking means the judge
+    /// ran before anything was exec'd (and `ensure_data_dir` after it —
+    /// the summon leaves no artifacts on this path).
+    #[test]
+    fn the_pre_flight_refuses_a_broken_catalog_before_any_exec() {
+        let dir = std::env::temp_dir().join(format!("necroproc-preflight-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("create the temp dir");
+        let config = dir.join("broken.yaml");
+        std::fs::write(
+            &config,
+            "processes:\n  - name: twice\n    cmd: /bin/true\n  - name: twice\n    cmd: /bin/true\n",
+        )
+        .expect("write the broken catalog");
+        let spec = SummonSpec {
+            exe: PathBuf::from("/nonexistent/necroproc-binary"),
+            config: Some(config),
+            env_files: Vec::new(),
+        };
+        let err = summon(&spec).expect_err("the verdict refuses the summon");
+        let message = err.to_string();
+        assert!(
+            message.contains("declared more than once"),
+            "the verdict, not the spawn failure: {message}"
+        );
+        assert!(
+            !message.contains("could not start the daemon"),
+            "the exec never happened: {message}"
+        );
+        std::fs::remove_dir_all(&dir).ok();
     }
 }
