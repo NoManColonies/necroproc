@@ -41,9 +41,22 @@ util · entity → error → config + schema + wire → supervisor → server �
   walk after every witnessed death; plain-pipe hook execution between
   the separators, the env-bequest contract),
   `pump` (the per-attempt screen writer thread),
-  `watcher` (kill ladder, cleanup, death detection).
+  `watcher` (kill ladder, cleanup, death detection, the retry
+  cascade's watchdog), `progress` (the verb progress streams'
+  emitter: one broadcast channel per operation, a walk clone writing
+  each stage as it passes the seam — the grimoire's validation, the
+  forest's dep gates, the spawn's pre-spawn liturgy and attempt
+  window, the watcher's kill ladder — and the terminal carrying the
+  verb's own reply; `None` is the plain POST face, byte for byte
+  yesterday).
 - `server/` — the axum router over the UDS listener: REST handlers, SSE
-  streams, the resize seat.
+  streams, the resize seat — and the control verbs' two faces: the plain
+  POST's JSON reply and, under `Accept: text/event-stream`, the walk's
+  progress stream (the walk task owns the emitter, the relay renders the
+  frames, the terminal ends the body). The batch rite's streamed face
+  tracks the walks it kicked (the corpse rites as tasks, the flipped
+  holds settled on their state watches — the cascades' emitters ride the
+  command through the grimoire's per-name slot).
 - `daemon/` — boot: config load, socket bind, auto-summon re-exec (a client
   finding no daemon re-executes `necroproc daemon` detached), signals,
   graceful shutdown — and the config watcher (`daemon/config_watch.rs`):

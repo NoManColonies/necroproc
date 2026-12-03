@@ -119,6 +119,7 @@ pub fn raise(
     instruction: &ProcessInstruction,
     attempt: u32,
     reason: RaiseReason,
+    progress: Option<&crate::supervisor::progress::Emitter>,
 ) -> Result<Raised, SpawnError> {
     // THE INLINE EXPANSION — the one
     // moment the config's vocabulary becomes exec vocabulary. Every
@@ -145,6 +146,13 @@ pub fn raise(
     // attempt's spawn separator. The walk returns the bequeathed
     // deltas (empty with no hooks — zero work); a hook failure crashes
     // the whole raise as `PreSpawn`, the `Dying` abort as `Abandoned`.
+    // THE SEAM: the liturgy is a streamed walk's `waiting-pre-spawn`
+    // stage — a stage the DEP closures never report (their raises run
+    // under the merged dep stage; the emitter only rides the target's
+    // own raise).
+    if let Some(emitter) = progress {
+        emitter.waiting_pre_spawn();
+    }
     let deltas = super::hooks::run_pre_spawn(
         name,
         meta,
@@ -183,6 +191,11 @@ pub fn raise(
         cmd.cwd(dir);
     }
 
+    // The spawn stage: the exec window opens — the pty, the separator,
+    // the child, the adoption, the check's proof beginning.
+    if let Some(emitter) = progress {
+        emitter.waiting_spawn();
+    }
     let (rows, cols) = {
         // The summon-time inheritance: the process's OWN stored geometry
         // (the watchable the resize verb writes) — a process that has
@@ -561,6 +574,7 @@ mod tests {
             &instruction,
             1,
             RaiseReason::Spawn,
+            None,
         )
         .expect("the attempt rises");
 
@@ -594,6 +608,7 @@ mod tests {
             &instruction,
             1,
             RaiseReason::Spawn,
+            None,
         ) {
             Err(err) => err,
             Ok(_) => panic!("missing cwd must fail the attempt"),
@@ -621,6 +636,7 @@ mod tests {
             &instruction,
             1,
             RaiseReason::Spawn,
+            None,
         )
         .expect("the attempt rises");
         wait_for(|| {
@@ -644,6 +660,7 @@ mod tests {
             &instruction,
             1,
             RaiseReason::Spawn,
+            None,
         ) {
             Err(err) => err,
             Ok(_) => panic!("missing env_file must fail the attempt"),
@@ -678,6 +695,7 @@ mod tests {
             &instruction,
             3,
             RaiseReason::Respawn,
+            None,
         )
         .expect("the attempt rises");
         wait_for(|| meta.screen.lock().screen().contents().contains("spawn #3"));
@@ -860,6 +878,7 @@ mod tests {
             &instruction,
             1,
             RaiseReason::Spawn,
+            None,
         ) {
             Err(err) => err,
             Ok(_) => panic!("the undefined variable must refuse the attempt"),

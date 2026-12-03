@@ -11,6 +11,7 @@ pub mod forest;
 pub mod grimoire;
 pub mod health;
 pub mod hooks;
+pub mod progress;
 pub mod pump;
 pub mod spawn;
 pub mod watcher;

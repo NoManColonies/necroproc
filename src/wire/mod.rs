@@ -112,7 +112,7 @@ pub struct PinRequest {
 
 /// One pinned root and the preset the pin RESOLVED to (explicit or the
 /// default-pin preset).
-#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, schemars::JsonSchema)]
 pub struct PinOutcome {
     pub name: ProcessName,
     pub preset: PresetName,
@@ -120,7 +120,7 @@ pub struct PinOutcome {
 
 /// `POST /pin` success. Names are processed in request order and fail
 /// fast: a refused name aborts the rest (earlier names stay pinned).
-#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, schemars::JsonSchema)]
 pub struct PinResponse {
     pub pinned: Vec<PinOutcome>,
 }
@@ -140,7 +140,7 @@ pub struct UnpinResponse {
 
 /// `POST /processes/{name}/restart` success — the attempt number that
 /// just started (the summary's `restarts` + 1).
-#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, schemars::JsonSchema)]
 pub struct RestartResponse {
     pub name: ProcessName,
     pub attempt: u32,
@@ -153,7 +153,7 @@ pub struct RestartResponse {
 /// The walks proceed independently (each writes its own death
 /// banners); this list is only the keypress's receipt. Server-sorted,
 /// so the order is stable.
-#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, schemars::JsonSchema)]
 pub struct RestartCrashedResponse {
     pub kicked: Vec<ProcessName>,
 }
@@ -165,6 +165,88 @@ pub struct RestartCrashedResponse {
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct ShutdownResponse {
     pub unpinned: usize,
+}
+
+// ---- THE PROGRESS STREAM ----
+// The control verbs' second face: the same POST with
+// `Accept: text/event-stream` streams the walk instead of holding it —
+// intermediate frames while the walk runs, the conclusion as the terminal
+// frame. The conclusion payload IS the verb's reply DTO (one definition,
+// two faces); the plain JSON reply is untouched.
+
+/// One frame of a control verb's progress stream. The dialect follows
+/// `State`'s house shape (externally tagged): the walk's stages are bare
+/// kebab-case strings (`"waiting-kill"`), and the terminals carry their
+/// payloads as objects (`{"failure": {...}}`) — a stage names no node
+/// because the steps concern the operation's directly-affected set as a
+/// whole, while a failure names the node that actually failed, dep or not.
+///
+/// [`WalkProgress::Validated`] is the one stage with a payload: the
+/// operation's DIRECTLY-AFFECTED set — the processes the verb itself
+/// targets (the pinned names for `pin` and the preset swap, the restarted
+/// name for `restart`, the kicked corpses and holds for
+/// `restart-crashed`) — so a client can render the operation's rows
+/// before anything waits. Every target's dependency closure rides the
+/// snapshot's dep edges, never this stream: the closure's own spawns,
+/// checks, and hooks merge into the target's single dep stage, and the
+/// per-process truth stays with the lifecycle stream.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, schemars::JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum WalkProgress {
+    /// The walk validated and named its targets — the first frame of
+    /// every streamed operation.
+    Validated(Vec<ProcessName>),
+    /// The walk is waiting for a dependency closure to prove itself
+    /// healthy — ONE stage no matter how deep the closure runs or how
+    /// many nodes raise beneath it. `pin`'s closure stage.
+    WaitingHealthyDeps,
+    /// The same merged dep stage, for a preset swap's NEW closure: the
+    /// fresh preset's dependencies proving themselves while the swap
+    /// walks. `pin --preset`'s closure stage.
+    WaitingNewDeps,
+    /// The kill ladder is walking a live attempt (signals → grace →
+    /// reap). Emitted only when there is a live child to take down — a
+    /// corpse's rite skips the stage.
+    WaitingKill,
+    /// The death settled: the retiring attempt is dead and reaped, the
+    /// walk stands between death and rebirth.
+    WaitingPostmortem,
+    /// The pre-spawn hook liturgy is walking before a raise.
+    WaitingPreSpawn,
+    /// The attempt window is opening: the exec, the adoption, the
+    /// check's proof beginning.
+    WaitingSpawn,
+    /// The walk concluded in success; the payload is the verb's own
+    /// reply DTO — the same JSON the plain POST face returns.
+    Success(WalkReceipt),
+    /// The walk concluded in failure. `node` names the process that
+    /// actually failed (a dependency of the targets when a closure node
+    /// fell); `reason` is the verdict verbatim.
+    Failure { node: ProcessName, reason: String },
+}
+
+impl WalkProgress {
+    /// Whether the frame ends the stream — the emitter writes exactly
+    /// one terminal per operation, and the stream body stops on it.
+    pub fn is_terminal(&self) -> bool {
+        matches!(
+            self,
+            WalkProgress::Success(_) | WalkProgress::Failure { .. }
+        )
+    }
+}
+
+/// A streamed operation's success payload: the verb's reply DTO, wrapped
+/// so one frame vocabulary carries all three streamed verbs.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, schemars::JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum WalkReceipt {
+    /// `POST /pin`'s reply (the preset swap rides it too).
+    Pin(PinResponse),
+    /// `POST /processes/{name}/restart`'s reply.
+    Restart(RestartResponse),
+    /// `POST /processes/restart-crashed`'s reply — the kicked receipt.
+    RestartCrashed(RestartCrashedResponse),
 }
 
 /// The pending config's KIND — the [`LifecycleEvent::ConfigChanged`]

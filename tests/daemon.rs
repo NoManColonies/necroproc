@@ -779,6 +779,574 @@ fn pin_walks_the_dependency_closure_gated() {
     wait_for_dump(&socket, "api", "server-up");
 }
 
+// === The verb progress streams: the control verbs' streamed face. ===
+// The same POST with `Accept: text/event-stream` follows the walk —
+// `validated` names the targets, the stages land as the walk passes
+// them, and the terminal carries the verb's own reply (or the failure's
+// verdict). The plain JSON faces above are untouched.
+
+/// Open a control verb's streamed face: `POST` + the stream Accept, the
+/// head consumed, the body left open for frames.
+fn open_progress(socket: &Path, route: &str, body: &str) -> (UnixStream, String) {
+    let mut stream = UnixStream::connect(socket).expect("connect for the progress stream");
+    let request = format!(
+        "POST {route} HTTP/1.1\r\nHost: necroproc\r\nContent-Type: application/json\r\nAccept: text/event-stream\r\nContent-Length: {}\r\n\r\n{body}",
+        body.len()
+    );
+    stream
+        .write_all(request.as_bytes())
+        .expect("write the request");
+    stream
+        .set_read_timeout(Some(Duration::from_secs(10)))
+        .expect("set the read timeout");
+    let mut head = Vec::new();
+    let mut byte = [0u8; 1];
+    loop {
+        stream.read_exact(&mut byte).expect("head byte");
+        head.push(byte[0]);
+        if head.ends_with(b"\r\n\r\n") {
+            break;
+        }
+    }
+    let head = String::from_utf8_lossy(&head).into_owned();
+    (stream, head)
+}
+
+/// One progress frame decoded to its wire WORD: the stage frames are
+/// bare hyphenated strings (`"waiting-kill"`), the payload frames are
+/// objects keyed by their variant (`{"validated": …}` / `{"success": …}`
+/// / `{"failure": …}`) — the house dialect.
+fn progress_word(frame: &str) -> String {
+    let data = sse_data(frame);
+    let value: Value = serde_json::from_str(data).expect("the frame's payload parses as JSON");
+    if let Some(word) = value.as_str() {
+        return word.to_owned();
+    }
+    if let Some(object) = value.as_object() {
+        for key in ["validated", "success", "failure"] {
+            if object.contains_key(key) {
+                return key.to_owned();
+            }
+        }
+    }
+    panic!("unrecognizable progress frame: {data}");
+}
+
+/// The `validated` frame's directly-affected set, in request order.
+fn progress_targets(frame: &str) -> Vec<String> {
+    let data = sse_data(frame);
+    let value: Value = serde_json::from_str(data).expect("the frame's payload parses as JSON");
+    value["validated"]
+        .as_array()
+        .expect("validated carries the target list")
+        .iter()
+        .map(|name| name.as_str().expect("a target name").to_owned())
+        .collect()
+}
+
+/// The terminal frame's payload object (`{"success": …}` /
+/// `{"failure": {node, reason}}`), parsed.
+fn progress_terminal(frame: &str) -> Value {
+    let data = sse_data(frame);
+    let value: Value = serde_json::from_str(data).expect("the frame's payload parses as JSON");
+    value
+        .as_object()
+        .filter(|object| object.contains_key("success") || object.contains_key("failure"))
+        .map(|object| Value::Object(object.clone()))
+        .expect("the terminal frame carries its payload object")
+}
+
+/// Read progress frames until the terminal, returning the wire words in
+/// order (the terminal included) and the terminal frame itself (its
+/// payload decodes to the verb's receipt).
+fn read_to_terminal(stream: &mut UnixStream) -> (Vec<String>, String) {
+    let mut words = Vec::new();
+    loop {
+        let frame = read_one_sse_frame(stream);
+        let word = progress_word(&frame);
+        let terminal = word == "success" || word == "failure";
+        words.push(word);
+        if terminal {
+            return (words, frame);
+        }
+    }
+}
+
+/// The pin walk, streamed: the golden transition sequence — validated
+/// (the target named), ONE merged dep stage (postgres gates beneath it,
+/// silently), the root's pre-spawn and spawn, then the terminal whose
+/// payload IS the pin reply. The head speaks the stream face.
+#[test]
+fn pin_streams_the_golden_from_validated_to_the_receipt() {
+    let dir = std::env::temp_dir().join(format!("necroproc-e2e-stream-pin-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let socket = dir.join("daemon.sock");
+    let config = write_forest_config(&dir, &socket);
+
+    let mut command = spawn_daemon(&config, &[]);
+    let _daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket));
+
+    let (mut stream, head) = open_progress(&socket, "/pin", r#"{"names":["api"]}"#);
+    assert!(
+        head.contains("200") && head.contains("text/event-stream"),
+        "the streamed face answers with the stream content type: {head}"
+    );
+
+    let first = read_one_sse_frame(&mut stream);
+    assert_eq!(progress_word(&first), "validated", "{first}");
+    assert_eq!(progress_targets(&first), vec!["api".to_owned()]);
+
+    let (mut words, terminal_frame) = read_to_terminal(&mut stream);
+    words.insert(0, "validated".to_owned());
+    assert_eq!(
+        words,
+        vec![
+            "validated".to_owned(),
+            "waiting-healthy-deps".to_owned(),
+            "waiting-pre-spawn".to_owned(),
+            "waiting-spawn".to_owned(),
+            "success".to_owned(),
+        ],
+        "the golden sequence, the dep stage merged to one frame: {words:?}"
+    );
+    // The terminal carries the verb's own reply — one definition, two
+    // faces: the success payload is the pin response, receipt-shaped.
+    let terminal = progress_terminal(&terminal_frame);
+    assert_eq!(
+        terminal,
+        serde_json::json!({
+            "success": { "pin": { "pinned": [
+                { "name": "api", "preset": "production" }
+            ]}}
+        }),
+        "the receipt IS the reply DTO: {terminal}"
+    );
+    std::mem::drop(stream);
+
+    wait_for_process(&socket, "postgres", |p| p["state"] == "alive");
+    wait_for_process(&socket, "api", |p| p["state"] == "alive");
+    let snapshot = processes(&socket);
+    assert_eq!(summary(&snapshot, "api")["pinned"], true);
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}
+
+/// The restart rite, streamed: kill, postmortem, pre-spawn, spawn,
+/// receipt — the walk's whole tempo, the attempt number arriving as the
+/// terminal's payload.
+#[test]
+fn restart_streams_the_rite_from_the_kill_to_the_receipt() {
+    let dir = std::env::temp_dir().join(format!(
+        "necroproc-e2e-stream-restart-{}",
+        std::process::id()
+    ));
+    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let socket = dir.join("daemon.sock");
+    let config = write_forest_config(&dir, &socket);
+
+    let mut command = spawn_daemon(&config, &[]);
+    let _daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket));
+
+    // The plain face stands the world up; the stream face walks the rite.
+    let (head, _) = post_json(&socket, "/pin", r#"{"names":["api"]}"#);
+    assert!(head.starts_with("HTTP/1.1 200"), "{head}");
+    wait_for_process(&socket, "api", |p| p["state"] == "alive");
+
+    let (mut stream, head) = open_progress(&socket, "/processes/api/restart", "{}");
+    assert!(
+        head.contains("200") && head.contains("text/event-stream"),
+        "{head}"
+    );
+    let first = read_one_sse_frame(&mut stream);
+    assert_eq!(progress_word(&first), "validated", "{first}");
+    assert_eq!(progress_targets(&first), vec!["api".to_owned()]);
+
+    let (mut words, terminal_frame) = read_to_terminal(&mut stream);
+    words.insert(0, "validated".to_owned());
+    assert_eq!(
+        words,
+        vec![
+            "validated".to_owned(),
+            "waiting-kill".to_owned(),
+            "waiting-postmortem".to_owned(),
+            "waiting-pre-spawn".to_owned(),
+            "waiting-spawn".to_owned(),
+            "success".to_owned(),
+        ],
+        "the rite's tempo, frame by frame: {words:?}"
+    );
+    let terminal = progress_terminal(&terminal_frame);
+    assert_eq!(
+        terminal,
+        serde_json::json!({ "success": { "restart": { "name": "api", "attempt": 2 } } }),
+        "the receipt IS the reply DTO: {terminal}"
+    );
+    drop(stream);
+
+    wait_for_process(&socket, "api", |p| p["state"] == "alive");
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}
+
+/// The preset swap, streamed: the NEW preset's closure proves itself
+/// (the merged `waiting-new-deps` — redis rises beneath it, silently),
+/// then the kill takes the old attempt, the postmortem settles it, and
+/// the fresh body raises. THE WALK'S OWN ORDER: the swap recipe's
+/// closure rises under the walk's topological loop BEFORE the root's
+/// swap fires, so the new-deps stage leads the kill — the stream
+/// reports the walk as it passes each point.
+#[test]
+fn the_preset_swap_streams_the_new_closure_then_the_kill() {
+    let dir =
+        std::env::temp_dir().join(format!("necroproc-e2e-stream-swap-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let socket = dir.join("daemon.sock");
+    let config = write_forest_config(&dir, &socket);
+
+    let mut command = spawn_daemon(&config, &[]);
+    let _daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket));
+
+    let (head, _) = post_json(&socket, "/pin", r#"{"names":["api"]}"#);
+    assert!(head.starts_with("HTTP/1.1 200"), "{head}");
+    wait_for_process(&socket, "api", |p| p["state"] == "alive");
+
+    let (mut stream, head) =
+        open_progress(&socket, "/pin", r#"{"names":["api"],"preset":"debug"}"#);
+    assert!(
+        head.contains("200") && head.contains("text/event-stream"),
+        "{head}"
+    );
+    let first = read_one_sse_frame(&mut stream);
+    assert_eq!(progress_word(&first), "validated", "{first}");
+
+    let (mut words, terminal_frame) = read_to_terminal(&mut stream);
+    words.insert(0, "validated".to_owned());
+    assert_eq!(
+        words,
+        vec![
+            "validated".to_owned(),
+            "waiting-new-deps".to_owned(),
+            "waiting-kill".to_owned(),
+            "waiting-postmortem".to_owned(),
+            "waiting-pre-spawn".to_owned(),
+            "waiting-spawn".to_owned(),
+            "success".to_owned(),
+        ],
+        "the swap's walk: the new closure, then the kill's tempo: {words:?}"
+    );
+    let terminal = progress_terminal(&terminal_frame);
+    assert_eq!(
+        terminal,
+        serde_json::json!({ "success": { "pin": { "pinned": [
+            { "name": "api", "preset": "debug" }
+        ]}}}),
+        "the swap's receipt resolves the NEW preset: {terminal}"
+    );
+    drop(stream);
+
+    wait_for_process(&socket, "redis", |p| p["state"] == "alive");
+    wait_for_process(&socket, "api", |p| p["state"] == "alive");
+    assert_eq!(
+        summary(&processes(&socket), "api")["active_preset"],
+        "debug",
+        "the swap took"
+    );
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}
+
+/// The batch rite, streamed: the kicked set named at `validated`, then
+/// the walks' stages MERGED — the corpse's rite (pre-spawn, spawn) and
+/// the hold's cascade (one `waiting-healthy-deps`, the failed dep's own
+/// raise silent beneath it) interleave as independent walks, and the
+/// batch's terminal is the receipt once every walk lands. The kill
+/// family's stages never appear: a revive takes down nothing, and a
+/// hold has no child.
+#[test]
+fn restart_crashed_streams_the_batch_to_the_receipt() {
+    let dir =
+        std::env::temp_dir().join(format!("necroproc-e2e-stream-batch-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let socket = dir.join("daemon.sock");
+    let poltergeist = env!("CARGO_BIN_EXE_poltergeist");
+    // The crash-once wrapper: postgres's FIRST attempt dies instantly
+    // (the corpse the sweep claims); its REVIVE takes the marker branch
+    // and runs the real service — the hold's cascade has something to
+    // gate on.
+    let marker = dir.join("postgres-lived");
+    let marker_display = marker.display();
+    let config = dir.join("necroproc.yaml");
+    std::fs::write(
+        &config,
+        format!(
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: postgres\n    cmd: /bin/sh\n    args: [-c, \"if [ -e {marker_display} ]; then exec {poltergeist} --stdout-text wal-now --stdout-every 200; else touch {marker_display}; exit 1; fi\"]\n  - name: api\n    presets:\n      - name: production\n        cmd: {poltergeist}\n        args: [--stdout-text, server-up, --stdout-every, 200]\n        depends_on: [postgres]\n",
+            socket.display()
+        ),
+    )
+    .expect("write the temp config");
+
+    let mut command = spawn_daemon(&config, &[]);
+    let _daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket));
+
+    // The corpse FIRST: pin postgres, whose first attempt dies instantly
+    // (the crash-once wrapper touches its marker and exits 1) — a held
+    // corpse on the record before anything depends on it, so no crash
+    // herald can race the hold into a lost-dependency corpse.
+    let (head, _) = post_json(&socket, "/pin", r#"{"names":["postgres"]}"#);
+    assert!(head.starts_with("HTTP/1.1 200"), "{head}");
+    wait_for_process(&socket, "postgres", |p| p["state"].get("crashed").is_some());
+
+    // Then the pin over the corpse: it SUCCEEDS — the outcome is the
+    // state — and api holds deps-failed (the retry verb's shape).
+    let (head, _) = post_json(&socket, "/pin", r#"{"names":["api"]}"#);
+    assert!(head.starts_with("HTTP/1.1 200"), "{head}");
+    wait_for_process(&socket, "api", |p| p["state"] == "deps-failed");
+
+    let (mut stream, head) = open_progress(&socket, "/processes/restart-crashed", "{}");
+    assert!(
+        head.contains("200") && head.contains("text/event-stream"),
+        "{head}"
+    );
+    let first = read_one_sse_frame(&mut stream);
+    assert_eq!(progress_word(&first), "validated", "{first}");
+    assert_eq!(
+        progress_targets(&first),
+        vec!["api".to_owned(), "postgres".to_owned()],
+        "the kicked set, catalog order"
+    );
+
+    let (words, terminal_frame) = read_to_terminal(&mut stream);
+    // The anchors are deterministic; the two walks' stages interleave
+    // freely between them (independent walks, one merged stream): the
+    // corpse's rite runs on its own task while the hold's cascade wakes
+    // on the watchdog's poll, so their pre-spawn frames race. What IS
+    // pinned: the cascade's stage precedes the HOLD's own raise (its
+    // gate cannot open before the corpse's rite lands the dep alive —
+    // a wait the stage beats by the watchdog's poll).
+    assert_eq!(
+        words
+            .iter()
+            .filter(|word| *word == "waiting-healthy-deps")
+            .count(),
+        1,
+        "the hold's cascade stage, merged once: {words:?}"
+    );
+    let prespawn_positions: Vec<usize> = words
+        .iter()
+        .enumerate()
+        .filter(|(_, word)| *word == "waiting-pre-spawn")
+        .map(|(index, _)| index)
+        .collect();
+    assert_eq!(
+        prespawn_positions.len(),
+        2,
+        "the corpse's rite and the hold's raise each speak their liturgy: {words:?}"
+    );
+    let deps_position = words
+        .iter()
+        .position(|word| word == "waiting-healthy-deps")
+        .expect("the cascade's stage");
+    assert!(
+        deps_position < prespawn_positions[1],
+        "the cascade's stage leads the hold's own raise: {words:?}"
+    );
+    assert_eq!(
+        words.iter().filter(|word| *word == "waiting-spawn").count(),
+        2,
+        "two attempt windows: {words:?}"
+    );
+    for absent in ["waiting-kill", "waiting-postmortem", "waiting-new-deps"] {
+        assert!(
+            !words.contains(&absent.to_owned()),
+            "{absent} never appears in a batch of revives and holds: {words:?}"
+        );
+    }
+    let terminal = progress_terminal(&terminal_frame);
+    assert_eq!(
+        terminal,
+        serde_json::json!({ "success": { "restart-crashed": {
+            "kicked": ["api", "postgres"]
+        }}}),
+        "the receipt IS the reply DTO: {terminal}"
+    );
+    drop(stream);
+
+    // Every walk landed: the corpse revived, the hold's retry rose.
+    wait_for_process(&socket, "postgres", |p| p["state"] == "alive");
+    wait_for_process(&socket, "api", |p| p["state"] == "alive");
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}
+
+/// The failure transition, mid-walk: a dep whose exec never lives fails
+/// the pin walk, and the failure frame names THE DEP — the node that
+/// actually failed, dep or not — with the verdict verbatim.
+#[test]
+fn the_pin_failure_names_the_dep_that_fell() {
+    let dir = std::env::temp_dir().join(format!(
+        "necroproc-e2e-stream-faildep-{}",
+        std::process::id()
+    ));
+    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let socket = dir.join("daemon.sock");
+    let poltergeist = env!("CARGO_BIN_EXE_poltergeist");
+    let config = dir.join("necroproc.yaml");
+    std::fs::write(
+        &config,
+        format!(
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: broken\n    cmd: /nonexistent/definitely-missing\n  - name: api\n    presets:\n      - name: production\n        cmd: {poltergeist}\n        args: [--stdout-text, server-up, --stdout-every, 200]\n        depends_on: [broken]\n",
+            socket.display()
+        ),
+    )
+    .expect("write the temp config");
+
+    let mut command = spawn_daemon(&config, &[]);
+    let _daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket));
+
+    let (mut stream, head) = open_progress(&socket, "/pin", r#"{"names":["api"]}"#);
+    assert!(head.contains("200"), "{head}");
+    let first = read_one_sse_frame(&mut stream);
+    assert_eq!(progress_word(&first), "validated", "{first}");
+
+    let (mut words, terminal_frame) = read_to_terminal(&mut stream);
+    words.insert(0, "validated".to_owned());
+    assert_eq!(
+        words,
+        vec!["validated".to_owned(), "failure".to_owned()],
+        "the walk refused before its first wait — the dep died at its own raise, \
+         so no dep stage ever named: {words:?}"
+    );
+    let terminal = progress_terminal(&terminal_frame);
+    let failure = &terminal["failure"];
+    assert_eq!(
+        failure["node"], "broken",
+        "the failure names the dep: {terminal}"
+    );
+    let reason = failure["reason"].as_str().expect("the verdict rides");
+    assert!(
+        reason.contains("could not be raised"),
+        "the verdict verbatim: {reason}"
+    );
+    drop(stream);
+
+    // The walk's rollback is the story: nothing half-spawned, nobody
+    // pinned.
+    let snapshot = processes(&socket);
+    assert_eq!(summary(&snapshot, "api")["pinned"], false);
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}
+
+/// The other failure transition: a pre-spawn hook that fails crashes
+/// the raise, and the stream's failure names the node with the hook's
+/// verdict — after the pre-spawn stage it died in.
+#[test]
+fn the_failing_pre_spawn_hook_fails_the_stream_at_the_liturgy() {
+    let dir = std::env::temp_dir().join(format!(
+        "necroproc-e2e-stream-failhook-{}",
+        std::process::id()
+    ));
+    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let socket = dir.join("daemon.sock");
+    let poltergeist = env!("CARGO_BIN_EXE_poltergeist");
+    let config = dir.join("necroproc.yaml");
+    std::fs::write(
+        &config,
+        format!(
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: mortal\n    cmd: {poltergeist}\n    args: [--stdout-text, alive-now, --stdout-every, \"200\"]\n    pre_spawn:\n      - cmd: /bin/sh\n        args: [-c, \"exit 7\"]\n",
+            socket.display()
+        ),
+    )
+    .expect("write the temp config");
+
+    let mut command = spawn_daemon(&config, &[]);
+    let _daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket));
+
+    let (mut stream, head) = open_progress(&socket, "/pin", r#"{"names":["mortal"]}"#);
+    assert!(head.contains("200"), "{head}");
+    let first = read_one_sse_frame(&mut stream);
+    assert_eq!(progress_word(&first), "validated", "{first}");
+
+    let (mut words, terminal_frame) = read_to_terminal(&mut stream);
+    words.insert(0, "validated".to_owned());
+    assert_eq!(
+        words,
+        vec![
+            "validated".to_owned(),
+            "waiting-pre-spawn".to_owned(),
+            "failure".to_owned()
+        ],
+        "the walk died in the liturgy: {words:?}"
+    );
+    let terminal = progress_terminal(&terminal_frame);
+    let failure = &terminal["failure"];
+    assert_eq!(failure["node"], "mortal", "{terminal}");
+    let reason = failure["reason"].as_str().expect("the verdict rides");
+    assert!(
+        reason.contains("pre-spawn"),
+        "the verdict names the liturgy: {reason}"
+    );
+    drop(stream);
+
+    // The corpse stands — the rollback's prune cascade banished the
+    // fresh spawn (the walk's rollback is the story) — and nothing
+    // pinned.
+    wait_for_process(&socket, "mortal", |p| p["state"] == "banished");
+    assert_eq!(summary(&processes(&socket), "mortal")["pinned"], false);
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}
+
+/// A client that disconnects mid-walk changes nothing for the daemon:
+/// the walk concludes anyway (the kill ladder finishes, the fresh
+/// attempt rises), and the world speaks it through the ordinary
+/// surfaces — the snapshot's attempt counter.
+#[test]
+fn a_client_that_disconnects_mid_walk_leaves_the_walk_concluding() {
+    let dir = std::env::temp_dir().join(format!(
+        "necroproc-e2e-stream-disconnect-{}",
+        std::process::id()
+    ));
+    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let socket = dir.join("daemon.sock");
+    let config = write_forest_config(&dir, &socket);
+
+    let mut command = spawn_daemon(&config, &[]);
+    let _daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket));
+
+    let (head, _) = post_json(&socket, "/pin", r#"{"names":["api"]}"#);
+    assert!(head.starts_with("HTTP/1.1 200"), "{head}");
+    wait_for_process(&socket, "api", |p| p["state"] == "alive");
+
+    // Drop the stream the moment the rite is truly underway — inside
+    // the kill ladder.
+    let (mut stream, head) = open_progress(&socket, "/processes/api/restart", "{}");
+    assert!(head.contains("200"), "{head}");
+    let mut words = Vec::new();
+    loop {
+        let frame = read_one_sse_frame(&mut stream);
+        let word = progress_word(&frame);
+        let mid_walk = word == "waiting-kill";
+        words.push(word);
+        if mid_walk {
+            break;
+        }
+    }
+    assert!(
+        words.contains(&"validated".to_owned()) && words.contains(&"waiting-kill".to_owned()),
+        "the walk was underway: {words:?}"
+    );
+    drop(stream);
+
+    // The walk never noticed: the rite concluded, the fresh attempt
+    // stands (attempt 2 — the counter says the bounce happened).
+    wait_for_process(&socket, "api", |p| {
+        p["state"] == "alive" && p["restarts"] == 1
+    });
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}
+
 /// The checked forest: postgres echoes the magic line one second into
 /// its attempt; api depends on it. The gate holds api's pin until the
 /// line LANDS — spawned-is-not-ready, the whole point of the check.

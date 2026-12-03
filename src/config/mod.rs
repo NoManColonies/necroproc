@@ -144,6 +144,12 @@ pub fn schema_json() -> String {
     use crate::wire::DiscardConfigResponse;
     use crate::wire::PendingConfig;
     use crate::wire::PendingConfigResponse;
+    use crate::wire::PinOutcome;
+    use crate::wire::PinResponse;
+    use crate::wire::RestartCrashedResponse;
+    use crate::wire::RestartResponse;
+    use crate::wire::WalkProgress;
+    use crate::wire::WalkReceipt;
 
     let mut root = schema_for!(Config);
     {
@@ -183,6 +189,36 @@ pub fn schema_json() -> String {
             (
                 "DiscardConfigResponse",
                 serde_json::to_value(schema_for!(DiscardConfigResponse))
+                    .expect("schema serialization cannot fail"),
+            ),
+            (
+                "PinResponse",
+                serde_json::to_value(schema_for!(PinResponse))
+                    .expect("schema serialization cannot fail"),
+            ),
+            (
+                "PinOutcome",
+                serde_json::to_value(schema_for!(PinOutcome))
+                    .expect("schema serialization cannot fail"),
+            ),
+            (
+                "RestartResponse",
+                serde_json::to_value(schema_for!(RestartResponse))
+                    .expect("schema serialization cannot fail"),
+            ),
+            (
+                "RestartCrashedResponse",
+                serde_json::to_value(schema_for!(RestartCrashedResponse))
+                    .expect("schema serialization cannot fail"),
+            ),
+            (
+                "WalkReceipt",
+                serde_json::to_value(schema_for!(WalkReceipt))
+                    .expect("schema serialization cannot fail"),
+            ),
+            (
+                "WalkProgress",
+                serde_json::to_value(schema_for!(WalkProgress))
                     .expect("schema serialization cannot fail"),
             ),
         ] {

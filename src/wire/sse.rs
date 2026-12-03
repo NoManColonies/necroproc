@@ -20,6 +20,11 @@ pub const OUTPUT_EVENT: &str = "output";
 /// `LifecycleEvent`.
 pub const LIFECYCLE_EVENT: &str = "lifecycle";
 
+/// The (single) event name of a streamed control verb (`POST` with
+/// `Accept: text/event-stream`); `data:` carries the JSON of a
+/// `WalkProgress` frame.
+pub const PROGRESS_EVENT: &str = "progress";
+
 /// First event of a `/sse/resize-seat` claim: the seat is yours. `data:`
 /// carries [`ResizeSeatGrant`] — the only delivery of the token anywhere
 /// on the wire (the holder must echo it back on `POST /resize`; nobody

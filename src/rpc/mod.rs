@@ -154,6 +154,37 @@ impl Client {
         self.finish_json(route, response).await
     }
 
+    /// `POST` a JSON body and take the SSE stream back — the control
+    /// verbs' progress face (`Accept: text/event-stream` names it).
+    /// Only a non-2xx handshake drains the body (the refusal is plain
+    /// JSON, the same `ApiError` any POST would meet); a success flows
+    /// into the parser like any subscription, frames and terminal to
+    /// the consumer.
+    pub async fn post_sse<B: Serialize>(
+        &self,
+        route: &str,
+        body: &B,
+    ) -> Result<SseStream, ClientError> {
+        let payload = serde_json::to_vec(body).context(EncodeSnafu {
+            route: route.to_owned(),
+        })?;
+        let request = self
+            .http
+            .post(format!("{BASE}{route}"))
+            .header(reqwest::header::CONTENT_TYPE, "application/json")
+            .header(reqwest::header::ACCEPT, "text/event-stream")
+            .body(payload);
+        let response = self.send(route, request, PROBE_TIMEOUT).await?;
+        let status = response.status();
+        if !status.is_success() {
+            let body = response.bytes().await.context(RequestSnafu {
+                route: route.to_owned(),
+            })?;
+            return Err(api_error(route, status, &body));
+        }
+        Ok(SseStream::new(route.to_owned(), response.bytes_stream()))
+    }
+
     /// Open an SSE subscription: headers must arrive promptly, then the
     /// stream stays open for the daemon's lifetime (output streams are
     /// immune to restarts) until the consumer drops it. Only a

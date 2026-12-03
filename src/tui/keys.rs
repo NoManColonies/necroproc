@@ -191,9 +191,10 @@ pub(super) fn handle_key(
                         let pinning = monitor.pin_chosen(Some(preset));
                         state.modal = None;
                         match pinning {
-                            Some(pinning) => Flow::Control(Box::pin(async move {
-                                pinning.await.map(Settled::Pinned)
-                            })),
+                            // The streamed pin resolves itself: the
+                            // future detaches at `validated` (or speaks
+                            // the pre-walk refusal itself).
+                            Some(pinning) => Flow::Control(pinning),
                             None => Flow::Continue,
                         }
                     }
@@ -277,9 +278,7 @@ pub(super) fn handle_key(
                         }));
                     }
                 } else if let Some(pinning) = monitor.pin_chosen(None) {
-                    return Flow::Control(Box::pin(
-                        async move { pinning.await.map(Settled::Pinned) },
-                    ));
+                    return Flow::Control(pinning);
                 }
                 Flow::Continue
             }
@@ -291,9 +290,7 @@ pub(super) fn handle_key(
             // attempt's separator.
             crossterm::event::KeyCode::Char('r') => {
                 if let Some(restarting) = monitor.restart_chosen() {
-                    return Flow::Control(Box::pin(async move {
-                        restarting.await.map(Settled::Restarted)
-                    }));
+                    return Flow::Control(restarting);
                 }
                 Flow::Continue
             }
@@ -303,13 +300,10 @@ pub(super) fn handle_key(
             // — no chosen dependence, so no `if let` gate:
             // even an empty catalog holds the client. Zero
             // corpses refuses 409; the footer note speaks
-            // the refusal (the carousel feeds on it).
-            crossterm::event::KeyCode::Char('R') => {
-                let batch = monitor.restart_crashed();
-                Flow::Control(Box::pin(
-                    async move { batch.await.map(Settled::BatchRestarted) },
-                ))
-            }
+            // the refusal (the carousel feeds on it). The
+            // streamed face: the future detaches at
+            // `validated`, the pump follows the walks.
+            crossterm::event::KeyCode::Char('R') => Flow::Control(monitor.restart_crashed()),
             // The config acknowledge (`a`):
             // apply the PENDING change — the
             // pointer swaps, the catalog views

@@ -2533,22 +2533,20 @@ fn the_picker_pins_the_chosen_preset_and_the_keys_pin_and_unpin() {
 
     let mut writer = master.take_writer().expect("take the pty writer");
 
-    // `r` on the never-summoned choir: the daemon refuses (the
-    // frozen statuses — no handle, nothing to restart) and the refusal
-    // SPEAKS in the footer, in red. The strip is untouched. The
-    // footer-specific proof matters: the ring's WARN line below
-    // carries the same words forever, so the needle alone could pass
-    // on the ring's copy — `wait_footer` reads only the decode's LAST
-    // row. The note is a carousel: the prose is 94 cells
-    // against a 78-cell window, so it WALKS — the mid fragment rides
-    // the whole first cycle (phase-robust, never an exact offset),
-    // and the TAIL — clamped away in the old static world — surfaces
-    // when the walk reaches the end.
+    // `r` on the never-summoned choir: the daemon refuses (no handle,
+    // nothing to restart) and the refusal SPEAKS in the footer, in
+    // red — the streamed walk's verdict verbatim (the failure frame's
+    // reason, no route or status prose around it). The strip is
+    // untouched. The footer-specific proof matters: the ring's WARN
+    // line below carries the same words forever, so the needle alone
+    // could pass on the ring's copy — `wait_footer` reads only the
+    // decode's LAST row. The note is a carousel: the prose is long
+    // against a 78-cell window, so it WALKS — the head fragment rides
+    // the whole first cycle (phase-robust, never an exact offset), and
+    // the TAIL — clamped away in the old static world — surfaces when
+    // the walk reaches the end.
     writer.write_all(b"r").expect("type r into the window");
-    wait_footer(
-        &captured,
-        "/processes/choir/restart (409): choir has never been",
-    );
+    wait_footer(&captured, "choir has never been started —");
     // The walk's proof: the tail the row once lost now has its day.
     wait_footer(&captured, "pin it first");
 
@@ -2737,18 +2735,27 @@ fn the_r_key_bounces_the_chosen_process() {
     );
 
     // The key is repeatable, not a one-shot: the second bounce climbs
-    // the counter and retires attempt 2's screen the same way.
+    // the counter and retires attempt 2's screen the same way. The
+    // third opening line lands a beat behind its separator (the child
+    // must speak), so the ECHO COUNT is the needle — a separator can
+    // render while its attempt's words are still in flight.
     writer.write_all(b"r").expect("type r again");
     wait_until(&captured, &["attempt #3", "spawn #3 (manual-restart)"]);
-    let twice = screen_text(&captured);
+    let start = Instant::now();
+    let twice = loop {
+        let screen = screen_text(&captured);
+        if screen.matches("api-ready").count() == 3 {
+            break screen;
+        }
+        assert!(
+            start.elapsed() < Duration::from_secs(10),
+            "the third attempt's opening line never rendered — screen so far: {screen:?}"
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    };
     assert!(
         twice.contains("spawn #1 (spawn)") && twice.contains("spawn #2 (manual-restart)"),
         "three attempts, one continuous pane — nothing ever wiped: {twice:?}"
-    );
-    assert_eq!(
-        twice.matches("api-ready").count(),
-        3,
-        "every attempt's opening line still stands: {twice:?}"
     );
 
     writer.write_all(b"q").expect("type q into the window");

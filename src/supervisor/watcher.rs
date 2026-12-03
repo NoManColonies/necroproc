@@ -545,6 +545,13 @@ fn abort_retry(meta: &ProcessMetadata) {
 ///    failure lands `crashed` — the preset kept, awaiting manual
 ///    restart.
 fn drive_retry(name: &ProcessName, meta: &Arc<ProcessMetadata>, grimoire: &Arc<Grimoire>) {
+    // THE STREAM'S SLOT, consumed first: a streamed batch installed an
+    // emitter here before flipping this hold — the command is spent
+    // whether the cascade lands or aborts, so the take is unconditional.
+    // `None` for every unstreamed command (the single retry command's
+    // reply is the flip; the cascade's own dep flips install nothing —
+    // the failed deps' raises merge into the target's dep stage).
+    let progress = grimoire.take_progress(name);
     // The hold's selection is the retry's truth — a deps-failed node
     // always carries one (the pin populated it; the swap announced it).
     // The raise half of the tempo: the body re-derives from the view.
@@ -570,7 +577,13 @@ fn drive_retry(name: &ProcessName, meta: &Arc<ProcessMetadata>, grimoire: &Arc<G
     }
 
     // 2. THE GATE — sync poll (this is a std thread; the machinery's
-    // async gate is the same predicate).
+    // async gate is the same predicate). THE SEAM: the gate wait is
+    // the streamed cascade's `waiting-healthy-deps` — the failed deps'
+    // own raises (each flipped dep's watchdog running its own cascade,
+    // emitter-less) merge beneath it.
+    if let Some(emitter) = &progress {
+        emitter.waiting_healthy_deps();
+    }
     let mut gate_deps = Vec::new();
     for dep in &fresh.depends_on {
         if let Some(dep_meta) = grimoire.metadata(dep) {
@@ -649,6 +662,7 @@ fn drive_retry(name: &ProcessName, meta: &Arc<ProcessMetadata>, grimoire: &Arc<G
                 &fresh,
                 RaiseReason::DepsRetry,
                 CrashReason::SpawnFailed,
+                progress.as_ref(),
             );
             if attempt.is_ok() && matches!(*meta.state.borrow(), State::Dying | State::Banished) {
                 let pid = handle.pid.load(std::sync::atomic::Ordering::Acquire);
@@ -717,6 +731,7 @@ mod tests {
                 scrollback: 1000,
             },
             applies: parking_lot::Mutex::new(HashMap::new()),
+            progress: parking_lot::Mutex::new(HashMap::new()),
         };
         grimoire
             .metadata

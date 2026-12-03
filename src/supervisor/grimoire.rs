@@ -56,6 +56,8 @@ use crate::error::spawn::SpawnError;
 use crate::error::spawn::UnknownSnafu as SpawnUnknownSnafu;
 use crate::supervisor::file_watch;
 use crate::supervisor::forest;
+use crate::supervisor::progress;
+use crate::supervisor::progress::Emitter;
 use crate::supervisor::spawn::RaiseReason;
 use crate::supervisor::watcher;
 use crate::wire::ConfigDiff;
@@ -126,6 +128,17 @@ pub struct Grimoire {
     /// The task lives as long as its metadata; banishment ends it (the
     /// handle is the ending's lever).
     pub applies: Mutex<HashMap<ProcessName, tokio::task::AbortHandle>>,
+    /// The progress stream's emitter slot, by name: a streamed retry
+    /// command installs its emitter HERE before flipping the hold to
+    /// `retrying-deps`, and the hold's own watchdog consumes it when it
+    /// wakes — the emitter travels with the command even though the
+    /// command itself (a bare state mark) carries no payload. One slot
+    /// per process, take-once: the cascade's own dep flips install
+    /// nothing, so the failed deps' raises stay merged into the
+    /// target's single dep stage. Only `restart-crashed`'s batch walk
+    /// installs (the single retry command's reply is the flip — no
+    /// stream follows its detached cascade).
+    pub progress: Mutex<HashMap<ProcessName, progress::Emitter>>,
 }
 
 /// The atomic snapshot write: a hidden tmp SIBLING of the target, then
@@ -226,9 +239,39 @@ impl Grimoire {
                 scrollback: server.scrollback,
             },
             applies: Mutex::new(HashMap::new()),
+            progress: Mutex::new(HashMap::new()),
         };
         grimoire.restore_snapshots();
         grimoire
+    }
+
+    /// Install a streamed retry command's emitter for `name` — the
+    /// batch walk's preparation for the flip that wakes the hold's
+    /// watchdog. The caller uninstalls on a lost flip (`retract_progress`),
+    /// and the watchdog consumes the slot when it wakes
+    /// ([`Grimoire::take_progress`]).
+    pub fn install_progress(&self, name: &ProcessName, emitter: progress::Emitter) {
+        self.progress.lock().insert(name.clone(), emitter);
+    }
+
+    /// Undo an install whose flip lost its race (a rival claimed the
+    /// node first) — a stale emitter must never fire into a stranger's
+    /// operation.
+    pub fn retract_progress(&self, name: &ProcessName, emitter: &progress::Emitter) {
+        let mut slots = self.progress.lock();
+        if slots
+            .get(name)
+            .is_some_and(|installed| std::ptr::eq(installed, emitter))
+        {
+            slots.remove(name);
+        }
+    }
+
+    /// The watchdog's consumption stroke: the slot taken when a
+    /// `retrying-deps` mark is executed. Take-once — the emitter's
+    /// command is spent, whoever installed it owns the stream now.
+    pub fn take_progress(&self, name: &ProcessName) -> Option<progress::Emitter> {
+        self.progress.lock().remove(name)
     }
 
     /// The construction's tail, the dump's mirror: seed every
@@ -560,6 +603,7 @@ impl Grimoire {
             &instruction,
             reason,
             CrashReason::SpawnFailed,
+            None,
         )
         .map(|_| ());
         Ok(Summoned { handle, outcome })
@@ -670,6 +714,7 @@ impl Grimoire {
         name: &ProcessName,
         instruction: &ProcessInstruction,
         gate: Duration,
+        progress: Option<&Emitter>,
     ) -> Result<Arc<ProcessHandle>, ForestError> {
         let meta = self
             .metadata(name)
@@ -764,6 +809,7 @@ impl Grimoire {
             instruction,
             reason,
             CrashReason::SpawnFailed,
+            progress,
         )
         .map_err(|err| SpawnSnafu { name: name.clone() }.into_error(err))?;
         Ok(handle)
@@ -786,6 +832,7 @@ impl Grimoire {
         name: &ProcessName,
         choice: Option<&crate::entity::PresetName>,
         gate: Duration,
+        progress: Option<&Emitter>,
     ) -> Result<crate::entity::PresetName, ForestError> {
         let meta = self
             .metadata(name)
@@ -833,6 +880,13 @@ impl Grimoire {
         // the rewritten selection.
         let root_birth = meta.selection.borrow().clone();
         let root_active = root_birth.as_ref().map(|selected| selected.preset.clone());
+        // THE STREAM'S STAGE NAME, chosen upfront: a divergent root
+        // swap runs the swap recipe later in the loop (kill, postmortem,
+        // the NEW preset's closure already proven before it), so its
+        // closure stage is `waiting-new-deps`; every other walk's
+        // closure stage is `waiting-healthy-deps`. The closure itself
+        // walks identically either way — only the name differs.
+        let swap_ahead = root_active.is_some() && root_active.as_ref() != Some(&resolved);
         // THE RETRY-PROTECTION SKIP: a `retrying-deps` root holds an
         // IN-FLIGHT retry whose raise target is the selection — a
         // different-preset pin would rewrite that target under the
@@ -934,6 +988,8 @@ impl Grimoire {
                                     reason: RaiseReason::PresetSwap,
                                     gate,
                                     move_record: false,
+                                    progress,
+                                    was_live: matches!(state, State::Alive | State::Degraded),
                                 })
                                 .await?;
                                 root_handle = Some(handle);
@@ -984,7 +1040,33 @@ impl Grimoire {
                         }
                     }
                     None => {
-                        let handle = self.raise_gated(node, &instruction, gate).await?;
+                        // THE DEP STAGE: the closure's gate is the walk's
+                        // first real wait — named once (the emitter
+                        // collapses consecutive identical stages) no
+                        // matter how deep the closure runs, and the
+                        // closure nodes' own spawns stay silent (their
+                        // truth rides the lifecycle stream; only the
+                        // TARGET's raise reports pre-spawn/spawn — the
+                        // emitter passes to the root's raise alone).
+                        // A node with no edges has no gate to wait in —
+                        // no stage.
+                        if let Some(emitter) = progress
+                            && !instruction.depends_on.is_empty()
+                        {
+                            if swap_ahead {
+                                emitter.waiting_new_deps();
+                            } else {
+                                emitter.waiting_healthy_deps();
+                            }
+                        }
+                        let handle = self
+                            .raise_gated(
+                                node,
+                                &instruction,
+                                gate,
+                                if is_root { progress } else { None },
+                            )
+                            .await?;
                         if is_root {
                             // The fresh root's keep-alive until the pins
                             // entry takes over at the end of the walk.
@@ -1074,7 +1156,12 @@ impl Grimoire {
     /// a `Crashed` corpse as `Crashed(RestartFailed)` and an untouched
     /// live attempt as `Alive`. Returns the attempt number that just
     /// started (or is about to).
-    pub async fn restart(&self, name: &ProcessName, gate: Duration) -> Result<u32, ForestError> {
+    pub async fn restart(
+        &self,
+        name: &ProcessName,
+        gate: Duration,
+        progress: Option<&Emitter>,
+    ) -> Result<u32, ForestError> {
         let meta = self
             .metadata(name)
             .ok_or_else(|| ForestUnknownSnafu { name: name.clone() }.build())?;
@@ -1117,13 +1204,14 @@ impl Grimoire {
         };
         self.claimed_rite(
             Rite {
-                handle: &handle,
-                meta: &meta,
-                fresh: &fresh,
+                handle: Arc::clone(&handle),
+                meta: Arc::clone(&meta),
+                fresh: fresh.clone(),
                 prior,
                 reason,
             },
             gate,
+            progress,
         )
         .await
     }
@@ -1166,13 +1254,14 @@ impl Grimoire {
         let prior = claim_repose(&meta, name)?;
         self.claimed_rite(
             Rite {
-                handle: &handle,
-                meta: &meta,
-                fresh: &fresh,
+                handle: Arc::clone(&handle),
+                meta: Arc::clone(&meta),
+                fresh: fresh.clone(),
                 prior,
                 reason: RaiseReason::FileChange,
             },
             crate::supervisor::GATE_TIMEOUT,
+            None,
         )
         .await
     }
@@ -1203,7 +1292,12 @@ impl Grimoire {
     /// failure paths: a gate failure leaves a `Crashed` corpse as
     /// `Crashed(RestartFailed)` and an untouched live attempt as
     /// `Alive`.
-    async fn claimed_rite(&self, rite: Rite<'_>, gate: Duration) -> Result<u32, ForestError> {
+    pub async fn claimed_rite(
+        &self,
+        rite: Rite,
+        gate: Duration,
+        progress: Option<&Emitter>,
+    ) -> Result<u32, ForestError> {
         let Rite {
             handle,
             meta,
@@ -1214,7 +1308,11 @@ impl Grimoire {
 
         // Re-gate on the FRESH body's deps — the raise's preconditions
         // (see the doc: the arcs stand where the apply's rewire put
-        // them, at the next body's edges).
+        // them, at the next body's edges). The gate is the walk's own
+        // precondition check — deliberately UNREPORTED: the deps of a
+        // restart are already up (the gate opens in a breath), the
+        // stream's stages name the waits a client actually sits in,
+        // and a gate that refuses surfaces as the walk's failure.
         let deps = self.closure_gates(&fresh.depends_on);
         if let Err(block) = forest::await_gates(deps, gate).await {
             meta.state.send_replace(match prior {
@@ -1239,17 +1337,35 @@ impl Grimoire {
         // THE TEMPO: retire under the birth grace (the ladder reads
         // the selection — still the birth capture on this rite: the
         // fresh body announces only between the death and the birth),
-        // announce the fresh body, raise it.
-        retire(handle, meta, CrashReason::RestartFailed, None).await?;
+        // announce the fresh body, raise it. The kill/postmortem
+        // stages fire only when a LIVE attempt dies — a corpse's rite
+        // has nothing to take down, and its stream runs
+        // pre-spawn/spawn directly.
+        let was_live = matches!(prior, State::Alive | State::Degraded);
+        if was_live && let Some(emitter) = progress {
+            emitter.waiting_kill();
+        }
+        retire(&handle, &meta, CrashReason::RestartFailed, None).await?;
+        if was_live && let Some(emitter) = progress {
+            emitter.waiting_postmortem();
+        }
         meta.selection.send_if_modified(|slot| {
-            if slot.as_ref() != Some(fresh) {
+            if slot.as_ref() != Some(&fresh) {
                 *slot = Some(fresh.clone());
                 true
             } else {
                 false
             }
         });
-        raise_attempt(handle, meta, fresh, reason, CrashReason::RestartFailed).map_err(|err| {
+        raise_attempt(
+            &handle,
+            &meta,
+            &fresh,
+            reason,
+            CrashReason::RestartFailed,
+            progress,
+        )
+        .map_err(|err| {
             SpawnSnafu {
                 name: handle.name.clone(),
             }
@@ -1275,12 +1391,38 @@ impl Grimoire {
         self: &Arc<Self>,
         gate: Duration,
     ) -> Result<Vec<ProcessName>, ForestError> {
+        let claims = self.restart_crashed_claims()?;
+        for corpse in claims.corpses {
+            // The kick: the rite runs outside the caller's request —
+            // the daemon answers with the receipt, the walks answer
+            // with their banners.
+            let grimoire = self.clone();
+            let rite = corpse.rite;
+            let name = rite.handle.name.clone();
+            tokio::spawn(async move {
+                if let Err(err) = grimoire.claimed_rite(rite, gate, None).await {
+                    tracing::warn!(name = %name.as_str(), error = %err, "the batch walk failed");
+                }
+            });
+        }
+        Ok(claims.kicked)
+    }
+
+    /// The batch sweep's CLAIM half — shared verbatim by both faces:
+    /// the plain POST kicks the claimed walks detached
+    /// ([`Grimoire::restart_crashed`]), the streamed face runs them
+    /// tracked so its frames follow the walks to their conclusion.
+    /// The claims are atomic per process (the flip or the revive
+    /// claim IS the kick); `holds` names the flipped holds (their
+    /// cascades run in their own watchdogs), `corpses` carries the
+    /// claimed rites ready to run. Zero claims refuses.
+    pub fn restart_crashed_claims(self: &Arc<Self>) -> Result<BatchClaims, ForestError> {
         // The catalog is boot-frozen, so the sweep reads a stable map;
         // the STATES are the only moving part and only the claim moves
         // one — atomically, per process, last thing before the kick.
         let mut names: Vec<ProcessName> = self.metadata.read().keys().cloned().collect();
         names.sort();
-        let mut kicked = Vec::new();
+        let mut claims = BatchClaims::default();
         for name in names {
             // A corpse or a hold always carries its handle, selection,
             // and deps (all retained through the failed shapes), so the
@@ -1301,7 +1443,8 @@ impl Grimoire {
             // watchdog runs the cascade (flip unsatisfied deps, gate,
             // raise), fully detached, nothing to spawn here.
             if claim_retry(&meta) {
-                kicked.push(name.clone());
+                claims.kicked.push(name.clone());
+                claims.holds.push(name);
                 continue;
             }
             // The corpse's selection is the revive TARGET — its preset
@@ -1313,37 +1456,25 @@ impl Grimoire {
             let Some(prior) = claim_revive(&meta) else {
                 continue;
             };
-            kicked.push(name.clone());
-            // The kick: the rite runs outside the caller's request —
-            // the daemon answers with the receipt, the walks answer
-            // with their banners.
-            let grimoire = self.clone();
-            tokio::spawn(async move {
-                let reason = match prior {
-                    State::Crashed(_) => RaiseReason::Revive,
-                    _ => RaiseReason::ManualRestart,
-                };
-                if let Err(err) = grimoire
-                    .claimed_rite(
-                        Rite {
-                            handle: &handle,
-                            meta: &meta,
-                            fresh: &fresh,
-                            prior,
-                            reason,
-                        },
-                        gate,
-                    )
-                    .await
-                {
-                    tracing::warn!(name = %name.as_str(), error = %err, "the batch walk failed");
-                }
+            claims.kicked.push(name.clone());
+            let reason = match prior {
+                State::Crashed(_) => RaiseReason::Revive,
+                _ => RaiseReason::ManualRestart,
+            };
+            claims.corpses.push(CorpseClaim {
+                rite: Rite {
+                    handle,
+                    meta,
+                    fresh,
+                    prior,
+                    reason,
+                },
             });
         }
-        if kicked.is_empty() {
+        if claims.kicked.is_empty() {
             NothingCrashedSnafu.fail()
         } else {
-            Ok(kicked)
+            Ok(claims)
         }
     }
 
@@ -1609,6 +1740,10 @@ impl Grimoire {
             reason: RaiseReason::ConfigApply,
             gate,
             move_record: vanished,
+            // The apply diff has no verb progress stream (its receipt is
+            // the ConfigApplied event); the kill stages stay silent.
+            progress: None,
+            was_live: matches!(prior, State::Alive | State::Degraded),
         })
         .await?;
         // The swap's deps vec holds the new edges now — the secured
@@ -1713,7 +1848,7 @@ impl Grimoire {
                     .build()
                 })?;
                 let instruction = dep_meta.default_dep();
-                let raised = self.raise_gated(dep, &instruction, gate).await?;
+                let raised = self.raise_gated(dep, &instruction, gate, None).await?;
                 secured.push(raised);
             }
         }
@@ -1835,6 +1970,8 @@ impl Grimoire {
             reason,
             gate,
             move_record,
+            progress,
+            was_live,
         } = swap;
 
         // STAGE 0 — THE EARLY ANNOUNCE (the decision spoken the moment
@@ -1851,7 +1988,13 @@ impl Grimoire {
         });
 
         // STAGE 2 — the gate. The secured refs hold the closure alive
-        // while it proves itself.
+        // while it proves itself. THE STAGE: this gate IS the swap's
+        // closure wait — the new preset's deps proving themselves, the
+        // merged `waiting-new-deps` named once (the closure members'
+        // own raises beneath it are the loop's, silent).
+        if let (Some(emitter), false) = (progress, instruction.depends_on.is_empty()) {
+            emitter.waiting_new_deps();
+        }
         if let Err(block) =
             forest::await_gates(self.closure_gates(&instruction.depends_on), gate).await
         {
@@ -1866,7 +2009,13 @@ impl Grimoire {
                 let mut deps = handle.deps.lock();
                 std::mem::replace(&mut *deps, secured)
             };
+            if was_live && let Some(emitter) = progress {
+                emitter.waiting_kill();
+            }
             retire(handle, meta, CrashReason::RestartFailed, Some(birth_grace)).await?;
+            if was_live && let Some(emitter) = progress {
+                emitter.waiting_postmortem();
+            }
             // THE MARK: the retire's teardown deliberately leaves the
             // state to the raise that normally follows — the abort has
             // no raise, so the hold is marked here.
@@ -1908,7 +2057,13 @@ impl Grimoire {
         // deps die before the fresh attempt exists (sole-held ones
         // attributed on the hub; the new vec already holds its share,
         // so a shared dep is never "sole").
+        if was_live && let Some(emitter) = progress {
+            emitter.waiting_kill();
+        }
         retire(handle, meta, CrashReason::RestartFailed, Some(birth_grace)).await?;
+        if was_live && let Some(emitter) = progress {
+            emitter.waiting_postmortem();
+        }
         // The previous deps drop between the death and the build —
         // the abandoned deps die before the fresh attempt exists
         // (sole-held ones attributed on the hub; the new vec already
@@ -1935,6 +2090,7 @@ impl Grimoire {
             instruction,
             reason,
             CrashReason::RestartFailed,
+            progress,
         )
         .map_err(|err| {
             SpawnSnafu {
@@ -2433,15 +2589,36 @@ fn restarts_by_diff(
 /// in-place retire-and-raise needs (the param-struct style; the rite
 /// takes more than seven words to say). The KILL half needs no
 /// instruction: the ladder reads the selection (still the birth
-/// capture when the retire fires).
-struct Rite<'a> {
-    handle: &'a Arc<ProcessHandle>,
-    meta: &'a Arc<ProcessMetadata>,
+/// capture when the retire fires). OWNED — the batch rite's streamed
+/// face hands each claimed rite to its own spawned task, and a task
+/// needs `'static`. `pub` (with `claimed_rite`): the server's streamed
+/// batch face runs the claimed rites itself.
+pub struct Rite {
+    pub handle: Arc<ProcessHandle>,
+    pub meta: Arc<ProcessMetadata>,
     /// The fresh body — its deps gate the rite, its words announce
     /// between the death and the birth.
-    fresh: &'a ProcessInstruction,
-    prior: State,
-    reason: RaiseReason,
+    pub fresh: ProcessInstruction,
+    pub prior: State,
+    pub reason: RaiseReason,
+}
+
+/// One claimed corpse of the batch sweep: the rite ready to run —
+/// detached (the plain POST face) or tracked (the streamed face).
+pub struct CorpseClaim {
+    /// The claimed rite, owned — a spawned task takes it whole.
+    pub rite: Rite,
+}
+
+/// The batch sweep's claims: the kicked receipt (`kicked`, catalog
+/// order), the claimed corpse rites, and the flipped holds (their
+/// names — the cascades run in the holds' own watchdogs; the streamed
+/// face settles on their state watches).
+#[derive(Default)]
+pub struct BatchClaims {
+    pub kicked: Vec<ProcessName>,
+    pub corpses: Vec<CorpseClaim>,
+    pub holds: Vec<ProcessName>,
 }
 
 /// THE PRESET-SWAP RECIPE's bundle ([`Grimoire::swap_root`]): the
@@ -2469,6 +2646,13 @@ struct Swap<'a> {
     /// not what runs). The pin verb passes `false`: its own Ok path
     /// writes the record for every outcome.
     move_record: bool,
+    /// The streamed operation's emitter (`None`: the plain POST face,
+    /// or a walk without a verb — the apply's re-derivations).
+    progress: Option<&'a Emitter>,
+    /// Whether the retiring attempt holds a LIVE child — only then do
+    /// the kill/postmortem stages fire (a corpse's or a hold's swap
+    /// has nothing to take down, and its stream skips both stages).
+    was_live: bool,
 }
 
 async fn retire(
@@ -2520,6 +2704,7 @@ pub(crate) fn raise_attempt(
     instruction: &ProcessInstruction,
     reason: RaiseReason,
     fail_reason: CrashReason,
+    progress: Option<&Emitter>,
 ) -> Result<u32, SpawnError> {
     let name = &handle.name;
 
@@ -2541,7 +2726,7 @@ pub(crate) fn raise_attempt(
     });
     meta.state.send_replace(State::Rising);
 
-    match crate::supervisor::spawn::raise(name, meta, instruction, attempt, reason) {
+    match crate::supervisor::spawn::raise(name, meta, instruction, attempt, reason, progress) {
         Ok(raised) => {
             // The fresh pty replaces the old one in place — the old
             // master's drop (SIGHUP to a session that is already gone
@@ -3257,7 +3442,7 @@ processes:
         grimoire.relay_state_changes();
 
         let resolved = grimoire
-            .pin(&ProcessName::new("api"), None, GATE)
+            .pin(&ProcessName::new("api"), None, GATE, None)
             .await
             .expect("the pin succeeds");
         assert_eq!(resolved.as_str(), "production", "the default-pin preset");
@@ -3291,7 +3476,7 @@ processes:
         tokio::time::sleep(Duration::from_millis(50)).await;
 
         grimoire
-            .pin(&ProcessName::new("api"), None, GATE)
+            .pin(&ProcessName::new("api"), None, GATE, None)
             .await
             .expect("first pin");
         wait_for(|| state_of(&grimoire, "api") == State::Alive);
@@ -3310,7 +3495,7 @@ processes:
         // Second pin, same resolved preset: no respawn, no new Pinned
         // event (watch fires on change; the pin vec is untouched).
         grimoire
-            .pin(&ProcessName::new("api"), None, GATE)
+            .pin(&ProcessName::new("api"), None, GATE, None)
             .await
             .expect("idempotent re-pin");
         assert_eq!(pid_of(&grimoire, "api"), pid, "the attempt was reused");
@@ -3330,7 +3515,7 @@ processes:
         grimoire.relay_state_changes();
 
         grimoire
-            .pin(&ProcessName::new("api"), None, GATE)
+            .pin(&ProcessName::new("api"), None, GATE, None)
             .await
             .expect("api pin raises the closure");
         wait_for(|| state_of(&grimoire, "postgres") == State::Alive);
@@ -3338,7 +3523,7 @@ processes:
 
         // Promotion: pinning the dep directly reuses the instantiation.
         grimoire
-            .pin(&ProcessName::new("postgres"), None, GATE)
+            .pin(&ProcessName::new("postgres"), None, GATE, None)
             .await
             .expect("the promotion");
         assert!(
@@ -3359,11 +3544,11 @@ processes:
         grimoire.relay_state_changes();
 
         grimoire
-            .pin(&ProcessName::new("api"), None, GATE)
+            .pin(&ProcessName::new("api"), None, GATE, None)
             .await
             .expect("api pin");
         grimoire
-            .pin(&ProcessName::new("postgres"), None, GATE)
+            .pin(&ProcessName::new("postgres"), None, GATE, None)
             .await
             .expect("postgres pin");
         wait_for(|| state_of(&grimoire, "postgres") == State::Alive);
@@ -3401,7 +3586,7 @@ processes:
         tokio::time::sleep(Duration::from_millis(50)).await;
 
         grimoire
-            .pin(&ProcessName::new("api"), None, GATE)
+            .pin(&ProcessName::new("api"), None, GATE, None)
             .await
             .expect("the pin");
         wait_for(|| state_of(&grimoire, "postgres") == State::Alive);
@@ -3442,7 +3627,7 @@ processes:
         tokio::time::sleep(Duration::from_millis(50)).await;
 
         grimoire
-            .pin(&ProcessName::new("api"), None, GATE)
+            .pin(&ProcessName::new("api"), None, GATE, None)
             .await
             .expect("production pin");
         wait_for(|| state_of(&grimoire, "postgres") == State::Alive);
@@ -3455,6 +3640,7 @@ processes:
                 &ProcessName::new("api"),
                 Some(&crate::entity::PresetName::new("debug")),
                 GATE,
+                None,
             )
             .await
             .expect("the swap");
@@ -3512,7 +3698,7 @@ processes:
         grimoire.relay_state_changes();
 
         grimoire
-            .pin(&ProcessName::new("api"), None, GATE)
+            .pin(&ProcessName::new("api"), None, GATE, None)
             .await
             .expect("the pin");
         wait_for(|| state_of(&grimoire, "api") == State::Alive);
@@ -3520,7 +3706,7 @@ processes:
         let postgres_pid = pid_of(&grimoire, "postgres");
 
         let attempt = grimoire
-            .restart(&ProcessName::new("api"), GATE)
+            .restart(&ProcessName::new("api"), GATE, None)
             .await
             .expect("the bounce");
         assert_eq!(attempt, 2, "the second attempt");
@@ -3581,7 +3767,10 @@ processes:
         grimoire.relay_state_changes();
         let name = ProcessName::new("doomed");
 
-        grimoire.pin(&name, None, GATE).await.expect("the pin");
+        grimoire
+            .pin(&name, None, GATE, None)
+            .await
+            .expect("the pin");
         wait_for(|| state_of(&grimoire, "doomed") == State::Alive);
 
         // The child dies on its own: the corpse awaits user action.
@@ -3600,7 +3789,10 @@ processes:
                 .contains("crashed #1 (killed by signal)")
         });
 
-        let attempt = grimoire.restart(&name, GATE).await.expect("the revive");
+        let attempt = grimoire
+            .restart(&name, GATE, None)
+            .await
+            .expect("the revive");
         assert_eq!(attempt, 2);
         wait_for(|| state_of(&grimoire, "doomed") == State::Alive);
         assert_ne!(pid_of(&grimoire, "doomed"), pid);
@@ -3664,7 +3856,10 @@ processes:
         wait_for(|| state_of(&grimoire, "sleeper") == State::Alive);
         let sleeper_pid = pid_of(&grimoire, "sleeper");
 
-        grimoire.pin(&doomed, None, GATE).await.expect("the pin");
+        grimoire
+            .pin(&doomed, None, GATE, None)
+            .await
+            .expect("the pin");
         wait_for(|| state_of(&grimoire, "doomed") == State::Alive);
 
         // The crash: the child dies on its own — the corpse awaits
@@ -3713,7 +3908,7 @@ processes:
         tokio::time::sleep(Duration::from_millis(50)).await;
 
         grimoire
-            .pin(&ProcessName::new("api"), None, GATE)
+            .pin(&ProcessName::new("api"), None, GATE, None)
             .await
             .expect("the pin");
         wait_for(|| state_of(&grimoire, "api") == State::Alive);
@@ -3738,7 +3933,7 @@ processes:
 
         // Restarting api now re-gates on a dead dep — the gate refuses
         // fast and the corpse stays Crashed(RestartFailed).
-        let err = match grimoire.restart(&ProcessName::new("api"), GATE).await {
+        let err = match grimoire.restart(&ProcessName::new("api"), GATE, None).await {
             Err(err) => err,
             Ok(_) => panic!("the gate must refuse a restart over a dead dep"),
         };
@@ -3768,7 +3963,7 @@ processes:
 
         // postgres: pinned directly, then crashed — a held corpse.
         grimoire
-            .pin(&ProcessName::new("postgres"), None, GATE)
+            .pin(&ProcessName::new("postgres"), None, GATE, None)
             .await
             .expect("postgres pin");
         wait_for(|| state_of(&grimoire, "postgres") == State::Alive);
@@ -3777,7 +3972,7 @@ processes:
 
         // THE PIN SUCCEEDS — the outcome is the state, not the verb.
         let resolved = grimoire
-            .pin(&ProcessName::new("web"), None, GATE)
+            .pin(&ProcessName::new("web"), None, GATE, None)
             .await
             .expect("the pin always lands");
         assert_eq!(resolved.as_str(), "default");
@@ -3827,7 +4022,10 @@ processes:
         let grimoire = Arc::new(grimoire_from_yaml(yaml));
         grimoire.relay_state_changes();
 
-        let err = match grimoire.pin(&ProcessName::new("api"), None, GATE).await {
+        let err = match grimoire
+            .pin(&ProcessName::new("api"), None, GATE, None)
+            .await
+        {
             Err(err) => err,
             Ok(_) => panic!("a failing dep raise must fail the pin"),
         };
@@ -3854,13 +4052,16 @@ processes:
         grimoire.relay_state_changes();
         let name = ProcessName::new("sleeper");
 
-        grimoire.pin(&name, None, GATE).await.expect("first pin");
+        grimoire
+            .pin(&name, None, GATE, None)
+            .await
+            .expect("first pin");
         wait_for(|| state_of(&grimoire, "sleeper") == State::Alive);
         let first_pid = pid_of(&grimoire, "sleeper");
         grimoire.unpin(&name).expect("release");
         wait_for(|| state_of(&grimoire, "sleeper") == State::Banished);
 
-        grimoire.pin(&name, None, GATE).await.expect("re-pin");
+        grimoire.pin(&name, None, GATE, None).await.expect("re-pin");
         wait_for(|| state_of(&grimoire, "sleeper") == State::Alive);
         assert_ne!(pid_of(&grimoire, "sleeper"), first_pid, "a fresh entity");
         assert_eq!(
@@ -3892,7 +4093,7 @@ processes:
     #[tokio::test]
     async fn restart_refuses_a_never_summoned_slot() {
         let grimoire = grimoire_from_yaml(FOREST);
-        let err = match grimoire.restart(&ProcessName::new("api"), GATE).await {
+        let err = match grimoire.restart(&ProcessName::new("api"), GATE, None).await {
             Err(err) => err,
             Ok(_) => panic!("an Idle slot has nothing to restart"),
         };
@@ -3950,6 +4151,7 @@ processes:
                 scrollback: 1000,
             },
             applies: parking_lot::Mutex::new(HashMap::new()),
+            progress: parking_lot::Mutex::new(HashMap::new()),
         };
         (grimoire, meta)
     }

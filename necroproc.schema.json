@@ -583,6 +583,75 @@
         }
       }
     },
+    "PinOutcome": {
+      "title": "PinOutcome",
+      "description": "One pinned root and the preset the pin RESOLVED to (explicit or the\ndefault-pin preset).",
+      "type": "object",
+      "properties": {
+        "name": {
+          "$ref": "#/$defs/PinOutcome/$defs/ProcessName"
+        },
+        "preset": {
+          "$ref": "#/$defs/PinOutcome/$defs/PresetName"
+        }
+      },
+      "required": [
+        "name",
+        "preset"
+      ],
+      "$defs": {
+        "PresetName": {
+          "description": "A preset's name within one process.",
+          "type": "string"
+        },
+        "ProcessName": {
+          "description": "A process's unique identity, as declared in `necroproc.yaml`. serde\nserializes the newtype transparently as its inner string (wire).",
+          "type": "string"
+        }
+      }
+    },
+    "PinResponse": {
+      "title": "PinResponse",
+      "description": "`POST /pin` success. Names are processed in request order and fail\nfast: a refused name aborts the rest (earlier names stay pinned).",
+      "type": "object",
+      "properties": {
+        "pinned": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PinResponse/$defs/PinOutcome"
+          }
+        }
+      },
+      "required": [
+        "pinned"
+      ],
+      "$defs": {
+        "PinOutcome": {
+          "description": "One pinned root and the preset the pin RESOLVED to (explicit or the\ndefault-pin preset).",
+          "type": "object",
+          "properties": {
+            "name": {
+              "$ref": "#/$defs/PinResponse/$defs/ProcessName"
+            },
+            "preset": {
+              "$ref": "#/$defs/PinResponse/$defs/PresetName"
+            }
+          },
+          "required": [
+            "name",
+            "preset"
+          ]
+        },
+        "PresetName": {
+          "description": "A preset's name within one process.",
+          "type": "string"
+        },
+        "ProcessName": {
+          "description": "A process's unique identity, as declared in `necroproc.yaml`. serde\nserializes the newtype transparently as its inner string (wire).",
+          "type": "string"
+        }
+      }
+    },
     "Preset": {
       "description": "One named way to raise a process: the full spawn instruction, including its\nown dependencies.",
       "type": "object",
@@ -832,6 +901,53 @@
         "name"
       ]
     },
+    "RestartCrashedResponse": {
+      "title": "RestartCrashedResponse",
+      "description": "`POST /processes/restart-crashed` success — the batch rite\nkicked one walk per failed process found in its single pass\n(`Crashed` corpses through the rite; `deps-failed` holds through\nthe retry command — their own watchdogs run the cascades).\nThe walks proceed independently (each writes its own death\nbanners); this list is only the keypress's receipt. Server-sorted,\nso the order is stable.",
+      "type": "object",
+      "properties": {
+        "kicked": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/RestartCrashedResponse/$defs/ProcessName"
+          }
+        }
+      },
+      "required": [
+        "kicked"
+      ],
+      "$defs": {
+        "ProcessName": {
+          "description": "A process's unique identity, as declared in `necroproc.yaml`. serde\nserializes the newtype transparently as its inner string (wire).",
+          "type": "string"
+        }
+      }
+    },
+    "RestartResponse": {
+      "title": "RestartResponse",
+      "description": "`POST /processes/{name}/restart` success — the attempt number that\njust started (the summary's `restarts` + 1).",
+      "type": "object",
+      "properties": {
+        "attempt": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "name": {
+          "$ref": "#/$defs/RestartResponse/$defs/ProcessName"
+        }
+      },
+      "required": [
+        "name",
+        "attempt"
+      ],
+      "$defs": {
+        "ProcessName": {
+          "description": "A process's unique identity, as declared in `necroproc.yaml`. serde\nserializes the newtype transparently as its inner string (wire).",
+          "type": "string"
+        }
+      }
+    },
     "Server": {
       "description": "Flat daemon settings (the `[server]` section).",
       "type": "object",
@@ -901,6 +1017,333 @@
         }
       },
       "additionalProperties": false
+    },
+    "WalkProgress": {
+      "title": "WalkProgress",
+      "description": "One frame of a control verb's progress stream. The dialect follows\n`State`'s house shape (externally tagged): the walk's stages are bare\nkebab-case strings (`\"waiting-kill\"`), and the terminals carry their\npayloads as objects (`{\"failure\": {...}}`) — a stage names no node\nbecause the steps concern the operation's directly-affected set as a\nwhole, while a failure names the node that actually failed, dep or not.\n\n[`WalkProgress::Validated`] is the one stage with a payload: the\noperation's DIRECTLY-AFFECTED set — the processes the verb itself\ntargets (the pinned names for `pin` and the preset swap, the restarted\nname for `restart`, the kicked corpses and holds for\n`restart-crashed`) — so a client can render the operation's rows\nbefore anything waits. Every target's dependency closure rides the\nsnapshot's dep edges, never this stream: the closure's own spawns,\nchecks, and hooks merge into the target's single dep stage, and the\nper-process truth stays with the lifecycle stream.",
+      "oneOf": [
+        {
+          "description": "The walk validated and named its targets — the first frame of\nevery streamed operation.",
+          "type": "object",
+          "properties": {
+            "validated": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/WalkProgress/$defs/ProcessName"
+              }
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "validated"
+          ]
+        },
+        {
+          "description": "The walk is waiting for a dependency closure to prove itself\nhealthy — ONE stage no matter how deep the closure runs or how\nmany nodes raise beneath it. `pin`'s closure stage.",
+          "type": "string",
+          "const": "waiting-healthy-deps"
+        },
+        {
+          "description": "The same merged dep stage, for a preset swap's NEW closure: the\nfresh preset's dependencies proving themselves while the swap\nwalks. `pin --preset`'s closure stage.",
+          "type": "string",
+          "const": "waiting-new-deps"
+        },
+        {
+          "description": "The kill ladder is walking a live attempt (signals → grace →\nreap). Emitted only when there is a live child to take down — a\ncorpse's rite skips the stage.",
+          "type": "string",
+          "const": "waiting-kill"
+        },
+        {
+          "description": "The death settled: the retiring attempt is dead and reaped, the\nwalk stands between death and rebirth.",
+          "type": "string",
+          "const": "waiting-postmortem"
+        },
+        {
+          "description": "The pre-spawn hook liturgy is walking before a raise.",
+          "type": "string",
+          "const": "waiting-pre-spawn"
+        },
+        {
+          "description": "The attempt window is opening: the exec, the adoption, the\ncheck's proof beginning.",
+          "type": "string",
+          "const": "waiting-spawn"
+        },
+        {
+          "description": "The walk concluded in success; the payload is the verb's own\nreply DTO — the same JSON the plain POST face returns.",
+          "type": "object",
+          "properties": {
+            "success": {
+              "$ref": "#/$defs/WalkProgress/$defs/WalkReceipt"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "success"
+          ]
+        },
+        {
+          "description": "The walk concluded in failure. `node` names the process that\nactually failed (a dependency of the targets when a closure node\nfell); `reason` is the verdict verbatim.",
+          "type": "object",
+          "properties": {
+            "failure": {
+              "type": "object",
+              "properties": {
+                "node": {
+                  "$ref": "#/$defs/WalkProgress/$defs/ProcessName"
+                },
+                "reason": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "node",
+                "reason"
+              ]
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "failure"
+          ]
+        }
+      ],
+      "$defs": {
+        "PinOutcome": {
+          "description": "One pinned root and the preset the pin RESOLVED to (explicit or the\ndefault-pin preset).",
+          "type": "object",
+          "properties": {
+            "name": {
+              "$ref": "#/$defs/WalkProgress/$defs/ProcessName"
+            },
+            "preset": {
+              "$ref": "#/$defs/WalkProgress/$defs/PresetName"
+            }
+          },
+          "required": [
+            "name",
+            "preset"
+          ]
+        },
+        "PinResponse": {
+          "description": "`POST /pin` success. Names are processed in request order and fail\nfast: a refused name aborts the rest (earlier names stay pinned).",
+          "type": "object",
+          "properties": {
+            "pinned": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/WalkProgress/$defs/PinOutcome"
+              }
+            }
+          },
+          "required": [
+            "pinned"
+          ]
+        },
+        "PresetName": {
+          "description": "A preset's name within one process.",
+          "type": "string"
+        },
+        "ProcessName": {
+          "description": "A process's unique identity, as declared in `necroproc.yaml`. serde\nserializes the newtype transparently as its inner string (wire).",
+          "type": "string"
+        },
+        "RestartCrashedResponse": {
+          "description": "`POST /processes/restart-crashed` success — the batch rite\nkicked one walk per failed process found in its single pass\n(`Crashed` corpses through the rite; `deps-failed` holds through\nthe retry command — their own watchdogs run the cascades).\nThe walks proceed independently (each writes its own death\nbanners); this list is only the keypress's receipt. Server-sorted,\nso the order is stable.",
+          "type": "object",
+          "properties": {
+            "kicked": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/WalkProgress/$defs/ProcessName"
+              }
+            }
+          },
+          "required": [
+            "kicked"
+          ]
+        },
+        "RestartResponse": {
+          "description": "`POST /processes/{name}/restart` success — the attempt number that\njust started (the summary's `restarts` + 1).",
+          "type": "object",
+          "properties": {
+            "attempt": {
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            },
+            "name": {
+              "$ref": "#/$defs/WalkProgress/$defs/ProcessName"
+            }
+          },
+          "required": [
+            "name",
+            "attempt"
+          ]
+        },
+        "WalkReceipt": {
+          "description": "A streamed operation's success payload: the verb's reply DTO, wrapped\nso one frame vocabulary carries all three streamed verbs.",
+          "oneOf": [
+            {
+              "description": "`POST /pin`'s reply (the preset swap rides it too).",
+              "type": "object",
+              "properties": {
+                "pin": {
+                  "$ref": "#/$defs/WalkProgress/$defs/PinResponse"
+                }
+              },
+              "additionalProperties": false,
+              "required": [
+                "pin"
+              ]
+            },
+            {
+              "description": "`POST /processes/{name}/restart`'s reply.",
+              "type": "object",
+              "properties": {
+                "restart": {
+                  "$ref": "#/$defs/WalkProgress/$defs/RestartResponse"
+                }
+              },
+              "additionalProperties": false,
+              "required": [
+                "restart"
+              ]
+            },
+            {
+              "description": "`POST /processes/restart-crashed`'s reply — the kicked receipt.",
+              "type": "object",
+              "properties": {
+                "restart-crashed": {
+                  "$ref": "#/$defs/WalkProgress/$defs/RestartCrashedResponse"
+                }
+              },
+              "additionalProperties": false,
+              "required": [
+                "restart-crashed"
+              ]
+            }
+          ]
+        }
+      }
+    },
+    "WalkReceipt": {
+      "title": "WalkReceipt",
+      "description": "A streamed operation's success payload: the verb's reply DTO, wrapped\nso one frame vocabulary carries all three streamed verbs.",
+      "oneOf": [
+        {
+          "description": "`POST /pin`'s reply (the preset swap rides it too).",
+          "type": "object",
+          "properties": {
+            "pin": {
+              "$ref": "#/$defs/WalkReceipt/$defs/PinResponse"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "pin"
+          ]
+        },
+        {
+          "description": "`POST /processes/{name}/restart`'s reply.",
+          "type": "object",
+          "properties": {
+            "restart": {
+              "$ref": "#/$defs/WalkReceipt/$defs/RestartResponse"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "restart"
+          ]
+        },
+        {
+          "description": "`POST /processes/restart-crashed`'s reply — the kicked receipt.",
+          "type": "object",
+          "properties": {
+            "restart-crashed": {
+              "$ref": "#/$defs/WalkReceipt/$defs/RestartCrashedResponse"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "restart-crashed"
+          ]
+        }
+      ],
+      "$defs": {
+        "PinOutcome": {
+          "description": "One pinned root and the preset the pin RESOLVED to (explicit or the\ndefault-pin preset).",
+          "type": "object",
+          "properties": {
+            "name": {
+              "$ref": "#/$defs/WalkReceipt/$defs/ProcessName"
+            },
+            "preset": {
+              "$ref": "#/$defs/WalkReceipt/$defs/PresetName"
+            }
+          },
+          "required": [
+            "name",
+            "preset"
+          ]
+        },
+        "PinResponse": {
+          "description": "`POST /pin` success. Names are processed in request order and fail\nfast: a refused name aborts the rest (earlier names stay pinned).",
+          "type": "object",
+          "properties": {
+            "pinned": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/WalkReceipt/$defs/PinOutcome"
+              }
+            }
+          },
+          "required": [
+            "pinned"
+          ]
+        },
+        "PresetName": {
+          "description": "A preset's name within one process.",
+          "type": "string"
+        },
+        "ProcessName": {
+          "description": "A process's unique identity, as declared in `necroproc.yaml`. serde\nserializes the newtype transparently as its inner string (wire).",
+          "type": "string"
+        },
+        "RestartCrashedResponse": {
+          "description": "`POST /processes/restart-crashed` success — the batch rite\nkicked one walk per failed process found in its single pass\n(`Crashed` corpses through the rite; `deps-failed` holds through\nthe retry command — their own watchdogs run the cascades).\nThe walks proceed independently (each writes its own death\nbanners); this list is only the keypress's receipt. Server-sorted,\nso the order is stable.",
+          "type": "object",
+          "properties": {
+            "kicked": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/WalkReceipt/$defs/ProcessName"
+              }
+            }
+          },
+          "required": [
+            "kicked"
+          ]
+        },
+        "RestartResponse": {
+          "description": "`POST /processes/{name}/restart` success — the attempt number that\njust started (the summary's `restarts` + 1).",
+          "type": "object",
+          "properties": {
+            "attempt": {
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            },
+            "name": {
+              "$ref": "#/$defs/WalkReceipt/$defs/ProcessName"
+            }
+          },
+          "required": [
+            "name",
+            "attempt"
+          ]
+        }
+      }
     }
   }
 }

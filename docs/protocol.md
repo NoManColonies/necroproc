@@ -56,6 +56,60 @@ judging the local config file alone with the boot pipeline (a broken
 file's verdict verbatim, exit non-zero). The 409 refusals render as the
 daemon's own words.
 
+## The verb progress streams
+
+The streamed control verbs — `POST /pin`, `POST /processes/{name}/restart`,
+`POST /processes/restart-crashed` — have two faces. The plain POST holds
+until the walk concludes and replies the JSON DTO, exactly as always. The
+same POST with `Accept: text/event-stream` streams the walk instead: the
+daemon answers `200` + `text/event-stream` at once, each `data:` frame
+carries one `WalkProgress` event (named `progress`), and the walk runs in
+its own task — a client dying mid-walk never interrupts it, the reply DTO
+lands as the terminal frame (`{"success": <the reply DTO>}`), and a walk
+that fails ends the stream with `{"failure": {"node": …, "reason": …}}`
+naming the process that actually failed (a dependency of the targets when
+a closure node fell), the verdict verbatim.
+
+The frames follow the `State` dialect: the walk's stages are bare
+hyphenated strings, and the payload frames are objects. `validated` is the
+one stage with a payload — the operation's DIRECTLY-AFFECTED set (the
+pinned names for `pin` and the preset swap, the restarted name, the
+kicked corpses and holds), so a client can render the operation's rows
+before anything waits. Every target's dependency closure rides the
+snapshot's dep edges, never this stream: the closure's own spawns,
+checks, and hooks merge into the target's single dep stage
+(`waiting-healthy-deps` — or `waiting-new-deps` for a preset swap's fresh
+closure), reported once no matter how deep the closure runs. The
+per-process truth stays with the lifecycle stream.
+
+Per verb (the full walk; a walk that reuses or skips a stage simply
+omits its frame — a stage only names a wait the walk actually sat in):
+
+- `pin`: `validated` → `waiting-healthy-deps` → `waiting-pre-spawn` →
+  `waiting-spawn` → `success`.
+- `restart`: `validated` → `waiting-kill` → `waiting-postmortem` →
+  `waiting-pre-spawn` → `waiting-spawn` → `success`. On a `deps-failed`
+  hold the verb is the retry command (the flip) — the stream is
+  `validated` → `success` at once, the cascade detached as always.
+- `pin --preset` (the preset swap): `validated` → `waiting-new-deps` →
+  `waiting-kill` → `waiting-postmortem` → `waiting-pre-spawn` →
+  `waiting-spawn` → `success` — the swap recipe's closure rises under
+  the walk's topological loop before the root's swap fires, so the
+  new-deps stage leads the kill: the stream reports the walk as it
+  passes each point.
+- `restart-crashed`: `validated` (the kicked set) → the walks' stages
+  MERGED — the corpse rites' `waiting-pre-spawn`/`waiting-spawn`, the
+  holds' cascades' single `waiting-healthy-deps` — then `success` with
+  the kicked receipt once every walk lands. A batch that fails ends at
+  the first failure's node; the remaining walks keep walking (the walks
+  proceed independently, as ever).
+
+`shutdown` and `unpin` stay plain POSTs (unpin blocks on nothing past
+validation; shutdown's reply arrives at the settle). One operation is
+one channel: every frame a walk writes reaches every reader of that
+operation's stream, in order — but there is no registry to attach to a
+stranger's operation; a stream belongs to its POST.
+
 A `ProcessSummary` is the fact sheet the wire law promises: `name`, `state`,
 `health` (the current attempt's readiness verdict: `none` — no check
 configured, the implicit default — `pending`, `healthy`, `failed`),

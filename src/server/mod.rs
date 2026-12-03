@@ -695,6 +695,107 @@ impl IntoResponse for Failure {
     }
 }
 
+// ---- THE PROGRESS STREAM ----
+// The control verbs' streamed face: the same routes under
+// `Accept: text/event-stream` stream the walk's frames from one
+// `tokio::sync::watch` per operation. The walk task owns the emitter and
+// writes the terminal last; the stream body relays frames and ends on the
+// terminal (or when the walk task — and its emitter — is gone). The plain
+// JSON replies are byte-for-byte unchanged: the face is the client's
+// choice, and the conclusion payload IS the reply DTO.
+
+/// The streamed operation's failure fold: the node that actually failed
+/// and the verdict verbatim — the terminal frame's payload.
+struct BatchFailure {
+    node: ProcessName,
+    reason: String,
+}
+
+/// `ForestError` → the failure frame's node: the process the verdict is
+/// ABOUT (a closure node's fall names that node, dep or not; a cycle
+/// names the chain's first member). `NothingCrashed` carries no node —
+/// the handler refuses it before any stream exists.
+fn failure_node(err: &ForestError) -> Option<ProcessName> {
+    match err {
+        ForestError::Unknown { name, .. }
+        | ForestError::UnknownPreset { name, .. }
+        | ForestError::Gate { name, .. }
+        | ForestError::GateTimeout { name, .. }
+        | ForestError::NotSummoned { name, .. }
+        | ForestError::NotPinned { name, .. }
+        | ForestError::Spawn { name, .. } => Some(name.clone()),
+        ForestError::MissingDep { node, .. } => Some(node.clone()),
+        ForestError::Cycle { chain, .. } => chain.first().map(ProcessName::new),
+        ForestError::NothingCrashed { .. } => None,
+    }
+}
+
+/// The broadcast relay behind `POST`-with-`text/event-stream`: every
+/// walk frame renders as one named `progress` event, in order; the
+/// terminal frame is the last (`done` stops the poll — the emitter's
+/// drop then just retires the body). A lagged catch-up error is the
+/// subscriber falling the ring behind — skip it and take the next
+/// frame (the walk's truth moves on).
+struct ProgressSseStream {
+    rx: BroadcastStream<crate::wire::WalkProgress>,
+    done: bool,
+}
+
+impl Stream for ProgressSseStream {
+    type Item = Result<Event, Infallible>;
+
+    fn poll_next(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {
+        loop {
+            if self.done {
+                return Poll::Ready(None);
+            }
+            match Pin::new(&mut self.rx).poll_next(cx) {
+                Poll::Ready(Some(Ok(frame))) => {
+                    let data = serde_json::to_string(&frame).expect("a wire DTO always serializes");
+                    if frame.is_terminal() {
+                        self.done = true;
+                    }
+                    return Poll::Ready(Some(Ok(Event::default()
+                        .event(crate::wire::sse::PROGRESS_EVENT)
+                        .data(data))));
+                }
+                // The subscriber fell the ring behind — the walk's
+                // truth moved on; take the next frame.
+                Poll::Ready(Some(Err(BroadcastStreamRecvError::Lagged(_)))) => continue,
+                // The walk task (and its emitter) is gone without a
+                // terminal — a walk cannot do that, but a dead body is
+                // better than a hanging one.
+                Poll::Ready(None) => return Poll::Ready(None),
+                Poll::Pending => return Poll::Pending,
+            }
+        }
+    }
+}
+
+/// The face choice: the streamed face is an explicit client statement —
+/// the Accept header naming `text/event-stream`. Anything else (a bare
+/// POST, `*/*`, a browser's default) keeps today's JSON reply.
+fn wants_stream(headers: &axum::http::HeaderMap) -> bool {
+    headers
+        .get(axum::http::header::ACCEPT)
+        .and_then(|value| value.to_str().ok())
+        .is_some_and(|accept| {
+            accept
+                .split(',')
+                .any(|part| part.trim().starts_with("text/event-stream"))
+        })
+}
+
+/// The streamed face's response: the keep-alive body over the relay.
+fn progress_response(rx: tokio::sync::broadcast::Receiver<crate::wire::WalkProgress>) -> Response {
+    Sse::new(ProgressSseStream {
+        rx: BroadcastStream::new(rx),
+        done: false,
+    })
+    .keep_alive(KeepAlive::default())
+    .into_response()
+}
+
 /// `GET /config/pending` — the pending state's three faces: `none`,
 /// `pending {digest}`, or `error {message}` (the loader's verdict
 /// verbatim). For pollers and reconnectors; stream clients learn
@@ -815,30 +916,78 @@ async fn config_discard(
     Ok(Json(DiscardConfigResponse {}))
 }
 
+/// The pin walk, shared verbatim by both faces: pre-validate every name
+/// (a typo fails the whole request before anything applies), then pin in
+/// request order, fail fast. The emitter (`Some` on the streamed face)
+/// hears each walk's stages; the conclusion is the caller's (the JSON
+/// face replies, the streamed task writes the terminal frame).
+async fn run_pin(
+    grimoire: &std::sync::Arc<Grimoire>,
+    names: Vec<ProcessName>,
+    preset: Option<crate::entity::PresetName>,
+    progress: Option<&crate::supervisor::progress::Emitter>,
+) -> Result<PinResponse, ForestError> {
+    let mut pinned = Vec::new();
+    for name in names {
+        let preset = grimoire
+            .pin(&name, preset.as_ref(), GATE_TIMEOUT, progress)
+            .await?;
+        pinned.push(PinOutcome { name, preset });
+    }
+    Ok(PinResponse { pinned })
+}
+
 /// `POST /pin` — THE preset-selection verb: pin each named process
 /// and auto-start its transitive closure. Names are validated before the
 /// first mutation, then processed in request order and fail fast: a
 /// refused name aborts the rest (earlier names stay pinned — closures are
 /// independent).
+///
+/// TWO FACES: the plain POST holds and replies the JSON; `Accept:
+/// text/event-stream` streams the walk instead — `validated` names the
+/// request's targets, the stages land as the walk passes them, and the
+/// terminal frame carries the same reply (or the failure that refused a
+/// name mid-loop). The walk runs in its own task either way: a client
+/// dying mid-walk never interrupts the daemon.
 async fn pin(
     State(grimoire): State<Shared>,
+    headers: axum::http::HeaderMap,
     Json(request): Json<PinRequest>,
-) -> Result<Json<PinResponse>, Failure> {
+) -> Response {
     // Pre-validate every name before touching the first pin, so a typo
-    // fails the whole request instead of half-applying it.
+    // fails the whole request instead of half-applying it — on both
+    // faces (nothing has streamed yet, so the plain HTTP error stands).
     for name in &request.names {
         if grimoire.metadata(name).is_none() {
-            return Err(ForestUnknownSnafu { name: name.clone() }.build().into());
+            return Failure::from(ForestUnknownSnafu { name: name.clone() }.build())
+                .into_response();
         }
     }
-    let mut pinned = Vec::new();
-    for name in request.names {
-        let preset = grimoire
-            .pin(&name, request.preset.as_ref(), GATE_TIMEOUT)
-            .await?;
-        pinned.push(PinOutcome { name, preset });
+    if wants_stream(&headers) {
+        let (emitter, rx) = crate::supervisor::progress::Emitter::channel();
+        let task_grimoire = Arc::clone(&grimoire);
+        let names = request.names.clone();
+        let preset = request.preset.clone();
+        tokio::spawn(async move {
+            // The validated frame names the operation's
+            // directly-affected set — the processes the verb itself
+            // targets.
+            emitter.validated(names.clone());
+            match run_pin(&task_grimoire, names, preset, Some(&emitter)).await {
+                Ok(reply) => emitter.success(crate::wire::WalkReceipt::Pin(reply)),
+                Err(err) => {
+                    let node = failure_node(&err).unwrap_or_else(|| ProcessName::new(""));
+                    emitter.failure(node, err.to_string());
+                }
+            }
+        });
+        progress_response(rx)
+    } else {
+        match run_pin(&grimoire, request.names, request.preset, None).await {
+            Ok(reply) => Json(reply).into_response(),
+            Err(err) => Failure::from(err).into_response(),
+        }
     }
-    Ok(Json(PinResponse { pinned }))
 }
 
 /// `POST /unpin` — release each named process's pin (the unpin latch: the
@@ -856,27 +1005,225 @@ async fn unpin(
 }
 
 /// `POST /processes/{name}/restart` — the corrective rite: revive a
-/// `Crashed` process or bounce an `Alive` one, in place.
+/// `Crashed` process or bounce an `Alive` one, in place. TWO FACES: the
+/// plain POST holds for the rite and replies the attempt number; the
+/// streamed face names the target at `validated`, then follows the
+/// rite — kill, postmortem, pre-spawn, spawn — to its terminal. An
+/// unknown name refuses as plain 404 on both faces (nothing streamed
+/// yet); every other refusal rides the face the client chose.
 async fn restart(
     State(grimoire): State<Shared>,
+    headers: axum::http::HeaderMap,
     Path(name): Path<String>,
-) -> Result<Json<RestartResponse>, Failure> {
+) -> Response {
     let name = ProcessName::new(name);
-    let attempt = grimoire.restart(&name, GATE_TIMEOUT).await?;
-    Ok(Json(RestartResponse { name, attempt }))
+    if grimoire.metadata(&name).is_none() {
+        return Failure::from(ForestUnknownSnafu { name: name.clone() }.build()).into_response();
+    }
+    if wants_stream(&headers) {
+        let (emitter, rx) = crate::supervisor::progress::Emitter::channel();
+        let task_grimoire = Arc::clone(&grimoire);
+        let target = name.clone();
+        tokio::spawn(async move {
+            emitter.validated(vec![target.clone()]);
+            match task_grimoire
+                .restart(&target, GATE_TIMEOUT, Some(&emitter))
+                .await
+            {
+                Ok(attempt) => {
+                    emitter.success(crate::wire::WalkReceipt::Restart(RestartResponse {
+                        name: target,
+                        attempt,
+                    }))
+                }
+                Err(err) => {
+                    let node = failure_node(&err).unwrap_or_else(|| ProcessName::new(""));
+                    emitter.failure(node, err.to_string());
+                }
+            }
+        });
+        progress_response(rx)
+    } else {
+        match grimoire.restart(&name, GATE_TIMEOUT, None).await {
+            Ok(attempt) => Json(crate::wire::RestartResponse { name, attempt }).into_response(),
+            Err(err) => Failure::from(err).into_response(),
+        }
+    }
 }
 
 /// `POST /processes/restart-crashed` — the batch rite: every
 /// `Crashed` process claimed in ONE sweep, each rite kicked as its own
-/// walk. The reply is the receipt, not the outcome — the walks speak
-/// their own death banners and lifecycle events as they land. Zero
-/// corpses refuses (409): the TUI's footer note speaks it, and the
+/// walk. The plain reply is the receipt, not the outcome — the walks
+/// speak their own death banners and lifecycle events as they land.
+/// Zero corpses refuses (409): the TUI's footer note speaks it, and the
 /// picker's carousel feeds on the refusal.
+///
+/// The streamed face follows the walks: the sweep claims synchronously
+/// (the refusal is a plain 409 on both faces), then the tracked walk
+/// task reports `validated` (the kicked set), the stages as the corpse
+/// rites and hold cascades pass them, and the terminal — the receipt
+/// when every walk lands, the first failure's node otherwise.
 async fn restart_crashed(
     State(grimoire): State<Shared>,
-) -> Result<Json<RestartCrashedResponse>, Failure> {
-    let kicked = grimoire.restart_crashed(GATE_TIMEOUT)?;
-    Ok(Json(RestartCrashedResponse { kicked }))
+    headers: axum::http::HeaderMap,
+) -> Response {
+    // The claims are the refusal surface: zero targets refuses BEFORE
+    // the face split, so both faces speak the same plain 409.
+    let claims = match grimoire.restart_crashed_claims() {
+        Ok(claims) => claims,
+        Err(err) => return Failure::from(err).into_response(),
+    };
+    if wants_stream(&headers) {
+        let (emitter, rx) = crate::supervisor::progress::Emitter::channel();
+        let task_grimoire = Arc::clone(&grimoire);
+        tokio::spawn(async move {
+            run_batch_streamed(task_grimoire, claims, emitter).await;
+        });
+        progress_response(rx)
+    } else {
+        // The plain face's law stands: the walks kick detached, the
+        // receipt answers immediately.
+        for corpse in claims.corpses {
+            let walk_grimoire = Arc::clone(&grimoire);
+            let rite = corpse.rite;
+            let name = rite.handle.name.clone();
+            tokio::spawn(async move {
+                if let Err(err) = walk_grimoire.claimed_rite(rite, GATE_TIMEOUT, None).await {
+                    tracing::warn!(name = %name.as_str(), error = %err, "the batch walk failed");
+                }
+            });
+        }
+        Json(RestartCrashedResponse {
+            kicked: claims.kicked,
+        })
+        .into_response()
+    }
+}
+
+/// The streamed batch operation: the sweep's claimed walks, tracked to
+/// their conclusion. The corpse rites run as their own tasks (the walks
+/// proceed independently — a first failure ends the stream, never the
+/// walks); the flipped holds settle on their state watches (their
+/// cascades run in the holds' own watchdogs, the emitter riding the
+/// command through the grimoire's slot). The terminal is the receipt
+/// when every walk lands — or the first failure's node.
+async fn run_batch_streamed(
+    grimoire: Shared,
+    claims: crate::supervisor::grimoire::BatchClaims,
+    emitter: crate::supervisor::progress::Emitter,
+) {
+    emitter.validated(claims.kicked.clone());
+    // The holds' emitters ride their flip: the watchdog consumes the
+    // slot when it wakes and speaks the cascade's stages.
+    for hold in &claims.holds {
+        grimoire.install_progress(hold, emitter.clone());
+    }
+    let mut failed: Option<BatchFailure> = None;
+    // The corpse rites, tracked: a first failure wins the terminal, the
+    // remaining tasks keep walking (detached — the daemon's law).
+    let mut rites = tokio::task::JoinSet::new();
+    for corpse in claims.corpses {
+        let walk_grimoire = Arc::clone(&grimoire);
+        let walk_emitter = emitter.clone();
+        rites.spawn(async move {
+            walk_grimoire
+                .claimed_rite(corpse.rite, GATE_TIMEOUT, Some(&walk_emitter))
+                .await
+                .map(|_| ())
+        });
+    }
+    while let Some(settled) = rites.join_next().await {
+        match settled {
+            Ok(Ok(())) => {}
+            Ok(Err(err)) => {
+                failed = Some(BatchFailure {
+                    node: failure_node(&err).unwrap_or_else(|| ProcessName::new("")),
+                    reason: err.to_string(),
+                });
+                break;
+            }
+            Err(join_error) => {
+                // A rite task panicked — the walk's own war is warned by
+                // the runtime; the batch names the walk that vanished.
+                failed = Some(BatchFailure {
+                    node: ProcessName::new(""),
+                    reason: format!("a batch walk task failed: {join_error}"),
+                });
+                break;
+            }
+        }
+    }
+    // The holds settle: the cascade is bounded by the gate window —
+    // the settle watch rides it with slack. A first failure wins.
+    if failed.is_none() {
+        for hold in claims.holds {
+            match settle_hold(&grimoire, &hold).await {
+                Ok(()) => {}
+                Err(reason) => {
+                    failed = Some(BatchFailure { node: hold, reason });
+                    break;
+                }
+            }
+        }
+    }
+    match failed {
+        Some(failure) => emitter.failure(failure.node, failure.reason),
+        None => emitter.success(crate::wire::WalkReceipt::RestartCrashed(
+            RestartCrashedResponse {
+                kicked: claims.kicked,
+            },
+        )),
+    }
+}
+
+/// One flipped hold's settle watch: the cascade (flip unsatisfied deps,
+/// gate, raise) is bounded by the gate window — the watch rides the
+/// hold's state with slack for the raise. The landed state IS the
+/// outcome: alive stands, a corpse or a returned hold is the failure's
+/// verdict.
+async fn settle_hold(grimoire: &Grimoire, name: &ProcessName) -> Result<(), String> {
+    let Some(meta) = grimoire.metadata(name) else {
+        return Err("the hold vanished mid-retry".to_owned());
+    };
+    let mut rx = meta.state.subscribe();
+    // The cascade's own gate window plus slack for the raise and the
+    // watchdog's poll beat.
+    let deadline = Instant::now() + GATE_TIMEOUT + Duration::from_secs(10);
+    loop {
+        let state = *rx.borrow_and_update();
+        // The walk's transients (`Rising` mid-raise, `Summoning`
+        // mid-claim) are the retry STILL WORKING — only a settled
+        // state concludes the wait.
+        if matches!(
+            state,
+            EntityState::RetryingDeps | EntityState::Summoning | EntityState::Rising
+        ) {
+            if Instant::now() >= deadline {
+                return Err("the retry cascade did not settle in time".to_owned());
+            }
+            let _ = tokio::time::timeout(Duration::from_millis(200), rx.changed()).await;
+            continue;
+        }
+        return match state {
+            EntityState::Alive | EntityState::Degraded => Ok(()),
+            EntityState::DepsFailed => {
+                Err("the retry's gate refused — the hold stands (deps-failed)".to_owned())
+            }
+            other => Err(format!(
+                "the retry landed {} — the corpse stands, still retryable",
+                state_word(&other)
+            )),
+        };
+    }
+}
+
+/// A state's wire word (the snake_case face the summary speaks) — for
+/// the batch failure's verdict lines.
+fn state_word(state: &EntityState) -> String {
+    serde_json::to_string(state)
+        .ok()
+        .map(|quoted| quoted.trim_matches('"').to_owned())
+        .unwrap_or_else(|| format!("{state:?}"))
 }
 
 /// `POST /shutdown` — lay the whole crypt to rest through the
@@ -1176,6 +1523,7 @@ mod tests {
                 scrollback: 1000,
             },
             applies: Mutex::new(HashMap::new()),
+            progress: Mutex::new(HashMap::new()),
         });
         (grimoire, meta)
     }

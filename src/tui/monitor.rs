@@ -58,6 +58,8 @@ use crate::entity::PresetName;
 use crate::entity::ProcessName;
 use crate::entity::State;
 use crate::error::client::ClientError;
+use crate::error::client::DecodeSnafu;
+use crate::error::client::StreamEndedSnafu;
 use crate::error::tui;
 use crate::rpc::Client;
 use crate::rpc::sse::SseStream;
@@ -68,38 +70,28 @@ use crate::wire::DiscardConfigResponse;
 use crate::wire::PendingConfig;
 use crate::wire::PendingConfigResponse;
 use crate::wire::PinRequest;
-use crate::wire::PinResponse;
 use crate::wire::ProcessSummary;
 use crate::wire::ProcessesSnapshot;
-use crate::wire::RestartCrashedResponse;
-use crate::wire::RestartResponse;
 use crate::wire::ScreenGeometry;
 use crate::wire::UnpinRequest;
 use crate::wire::UnpinResponse;
 use crate::wire::sse::OUTPUT_EVENT;
 use crate::wire::sse::SNAPSHOT_EVENT;
 use crate::wire::sse::decode_output;
-
-/// A control verb as a READY future: the call packed so the
-/// window loop can hand it to its own select arm and keep living while
-/// the daemon's gate runs.
-pub(crate) type ReadyCall = Pin<Box<dyn Future<Output = Result<PinResponse, ClientError>> + Send>>;
+use snafu::IntoError;
 
 /// The unpin call's own alias — the reply type differs from the pin's,
-/// so [`ReadyCall`] can't carry both.
+/// so the streamed verbs' one shape can't carry both.
 pub(crate) type UnpinCall =
     Pin<Box<dyn Future<Output = Result<UnpinResponse, ClientError>> + Send>>;
 
-/// The restart call's own alias — a third reply type, a
-/// third alias; the loop's control slot speaks [`Settled`], not the
-/// wire.
-pub(crate) type RestartCall =
-    Pin<Box<dyn Future<Output = Result<RestartResponse, ClientError>> + Send>>;
-
-/// The batch-restart call's own alias — a fourth reply type, a
-/// fourth alias.
-pub(crate) type BatchRestartCall =
-    Pin<Box<dyn Future<Output = Result<RestartCrashedResponse, ClientError>> + Send>>;
+/// The streamed control verb's READY future: the POST rides the stream
+/// face, the future resolves at `validated` — the detached pump owns the
+/// walk's story from there ([`Settled::Streaming`]) — or earlier at a
+/// refusal ([`Settled::StreamFailed`], the verdict verbatim) or the
+/// transport's death (`Err`). Pin, restart, and the batch rite share
+/// the one shape.
+pub(crate) type StreamCall = Pin<Box<dyn Future<Output = Result<Settled, ClientError>> + Send>>;
 
 /// The config-apply call's alias — the acknowledge's reply type.
 pub(crate) type ConfigApplyCall =
@@ -117,11 +109,26 @@ pub(crate) type ConfigDiscardCall =
 /// lifecycle stream re-syncs it as the state flips; a restart's new
 /// attempt rides the separator into the pane; each batch walk speaks
 /// its own banners); the footer note speaks the refusals.
+/// What a settled control verb reports. The streamed verbs (pin,
+/// restart, the batch rite) resolve early — at `validated`, or the
+/// refusal that stopped the walk — and their conclusions land as ring
+/// lines from the detached pump (`conclude_stream`, the settled arms'
+/// own words). The rest settle whole: the unpin's released names, and
+/// the config verbs' receipts. The strip speaks the successes (the
+/// lifecycle stream re-syncs it as the state flips; a restart's new
+/// attempt rides the separator into the pane; each batch walk speaks
+/// its own banners); the footer note speaks the refusals.
 pub(crate) enum Settled {
-    Pinned(PinResponse),
     Unpinned(UnpinResponse),
-    Restarted(RestartResponse),
-    BatchRestarted(RestartCrashedResponse),
+    /// The streamed walk DETACHED: the daemon named the operation's
+    /// targets (`validated`) and the walk runs — the pump task owns
+    /// the story from here, each stage and the conclusion landing as
+    /// ring lines. The control slot is free for the next verb.
+    Streaming,
+    /// The streamed walk FAILED before it could detach (a validation
+    /// verdict — a cycle, an unknown preset — arrived as the first
+    /// frame): the verdict, verbatim, for the footer note.
+    StreamFailed(String),
     /// The pending config was ACCEPTED (nothing runs; the views
     /// synced — a manual restart speaks the new body).
     ConfigApplied(ApplyConfigResponse),
@@ -133,6 +140,164 @@ pub(crate) enum Settled {
     /// means the pending is gone lifts it; an invalid-pending refusal
     /// keeps it — `d` is the escape).
     ConfigRefused(ClientError),
+}
+
+/// One decoded progress frame off a streamed verb's body. `Decode`:
+/// the frame lied about the wire — the daemon and this client disagree.
+async fn next_progress(
+    stream: &mut SseStream,
+    route: &str,
+) -> Result<crate::wire::WalkProgress, ClientError> {
+    let Some(event) = stream.next().await else {
+        return Err(StreamEndedSnafu {
+            route: route.to_owned(),
+        }
+        .build());
+    };
+    let event = event?;
+    serde_json::from_str(&event.data).map_err(|source| {
+        DecodeSnafu {
+            route: route.to_owned(),
+        }
+        .into_error(source)
+    })
+}
+
+/// The stage's ring word — the wire's own hyphenated vocabulary, so the
+/// diary and the protocol doc never disagree about the names.
+fn stage_word(frame: &crate::wire::WalkProgress) -> Option<&'static str> {
+    match frame {
+        crate::wire::WalkProgress::WaitingHealthyDeps => Some("waiting-healthy-deps"),
+        crate::wire::WalkProgress::WaitingNewDeps => Some("waiting-new-deps"),
+        crate::wire::WalkProgress::WaitingKill => Some("waiting-kill"),
+        crate::wire::WalkProgress::WaitingPostmortem => Some("waiting-postmortem"),
+        crate::wire::WalkProgress::WaitingPreSpawn => Some("waiting-pre-spawn"),
+        crate::wire::WalkProgress::WaitingSpawn => Some("waiting-spawn"),
+        _ => None,
+    }
+}
+
+/// The control future's half of the stream pump: read the walk's
+/// opening — `validated`, then the walk's first real move. A refusal
+/// before that move (a cycle, a never-summoned name, a busy state —
+/// the walk died before its first stage) resolves
+/// [`Settled::StreamFailed`], the verdict verbatim for the footer
+/// note. An instant conclusion (the idempotent re-pin) speaks its
+/// receipt right here. Otherwise the first stage is the detach beat:
+/// the tail pump takes the stream and the story (spawned; it lives to
+/// the terminal regardless of this future), the future resolves
+/// [`Settled::Streaming`], and the control slot is free. A transport
+/// death propagates as the `Err` the footer note speaks.
+async fn detach_at_validated(verb: &str, mut stream: SseStream) -> Result<Settled, ClientError> {
+    // Frame one: the operation named — or the handshake's refusal.
+    let frame = next_progress(&mut stream, verb).await?;
+    match &frame {
+        crate::wire::WalkProgress::Failure { reason, .. } => {
+            return Ok(Settled::StreamFailed(reason.clone()));
+        }
+        crate::wire::WalkProgress::Success(receipt) => {
+            conclude_stream(verb, receipt);
+            return Ok(Settled::Streaming);
+        }
+        _ => {}
+    }
+    // Frame two: the walk's first move — the last beat the control
+    // slot holds (the daemon's stages flow from here). A verdict in
+    // this frame is still a pre-walk refusal: the footer speaks it.
+    let frame = next_progress(&mut stream, verb).await?;
+    match &frame {
+        crate::wire::WalkProgress::Failure { reason, .. } => {
+            return Ok(Settled::StreamFailed(reason.clone()));
+        }
+        crate::wire::WalkProgress::Success(receipt) => {
+            conclude_stream(verb, receipt);
+            return Ok(Settled::Streaming);
+        }
+        _ => {}
+    }
+    let verb = verb.to_owned();
+    tokio::spawn(async move { pump_stream_tail(verb, frame, stream).await });
+    Ok(Settled::Streaming)
+}
+
+/// The detached tail of a streamed control verb: the walk's story,
+/// ring-line by ring-line, opening on the stage the future already
+/// carried. Every stage lands as the wire names it (`pin api:
+/// waiting-kill`); the conclusion lands in the settled arm's own words
+/// — the pinned/restarted/batch lines the diary always spoke — and a
+/// failure names the verdict verbatim. The pump owns the stream to the
+/// terminal; the window never waits on it.
+async fn pump_stream_tail(verb: String, first: crate::wire::WalkProgress, mut stream: SseStream) {
+    // The stage the future already carried opens the story; the rest
+    // flow off the stream.
+    let mut pending = Some(first);
+    loop {
+        let frame = match pending.take() {
+            Some(frame) => frame,
+            None => match next_progress(&mut stream, &verb).await {
+                Ok(frame) => frame,
+                Err(err) => {
+                    tracing::warn!(target: super::LOG_TARGET, "{verb}: the walk's stream broke: {err}");
+                    return;
+                }
+            },
+        };
+        match frame {
+            crate::wire::WalkProgress::Validated(_) => {}
+            crate::wire::WalkProgress::Success(receipt) => {
+                conclude_stream(&verb, &receipt);
+                return;
+            }
+            crate::wire::WalkProgress::Failure { reason, .. } => {
+                tracing::warn!(target: super::LOG_TARGET, "{verb} failed: {reason}");
+                return;
+            }
+            step => {
+                if let Some(word) = stage_word(&step) {
+                    tracing::info!(target: super::LOG_TARGET, "{verb}: {word}");
+                }
+            }
+        }
+    }
+}
+
+/// The streamed conclusion's ring lines — the settled arms' own words,
+/// so the diary reads identically whichever way a verb's story arrives.
+fn conclude_stream(verb: &str, receipt: &crate::wire::WalkReceipt) {
+    let _ = verb;
+    match receipt {
+        crate::wire::WalkReceipt::Pin(reply) => {
+            for outcome in &reply.pinned {
+                tracing::info!(
+                    target: super::LOG_TARGET,
+                    "{} pinned (preset {}",
+                    outcome.name,
+                    outcome.preset
+                );
+            }
+        }
+        crate::wire::WalkReceipt::Restart(reply) => {
+            tracing::info!(
+                target: super::LOG_TARGET,
+                "{} restarted (attempt {}",
+                reply.name,
+                reply.attempt
+            );
+        }
+        crate::wire::WalkReceipt::RestartCrashed(reply) => {
+            let names = reply
+                .kicked
+                .iter()
+                .map(|name| name.as_str())
+                .collect::<Vec<_>>()
+                .join(", ");
+            tracing::info!(
+                target: super::LOG_TARGET,
+                "batch restart: {} kicked ({names})",
+                reply.kicked.len()
+            );
+        }
+    }
 }
 
 /// The monitor's whole world: one parser per configured process, the
@@ -375,27 +540,30 @@ impl Monitor {
 
     /// The chosen process's pin as a READY future (the
     /// state-adaptive `p` on an unpinned process, and the picker's
-    /// Enter): `POST /pin` — THE preset-selection verb.
-    /// `preset` is the picker's choice; `None` is the default-pin
-    /// preset. The future runs OUTSIDE the loop — the daemon's health
-    /// gate can outlast a keystroke's patience, and the window keeps
-    /// every trigger (SSE bytes, ring lines, the beat) alive while it
-    /// settles; the outcome surfaces when it does. `None` with no
-    /// chosen process (an empty catalog — the key is unmapped, like
+    /// Enter): `POST /pin` — THE preset-selection verb, on the stream
+    /// face: the future resolves when the daemon names the operation's
+    /// targets (`validated`) — the detached pump speaks the stages and
+    /// the conclusion into the ring from there, and the control slot
+    /// is free for the next keystroke. A verdict that refuses the walk
+    /// before anything waits (a cycle, an unknown preset) resolves the
+    /// future itself — the footer note speaks it. `preset` is the
+    /// picker's choice; `None` is the default-pin preset. `None` with
+    /// no chosen process (an empty catalog — the key is unmapped, like
     /// `z`).
-    pub fn pin_chosen(&self, preset: Option<PresetName>) -> Option<ReadyCall> {
+    pub fn pin_chosen(&self, preset: Option<PresetName>) -> Option<StreamCall> {
         let name = self.chosen.clone()?;
         let client = self.client.clone();
         Some(Box::pin(async move {
-            client
-                .post_json(
+            let stream = client
+                .post_sse(
                     "/pin",
                     &PinRequest {
-                        names: vec![name],
+                        names: vec![name.clone()],
                         preset,
                     },
                 )
-                .await
+                .await?;
+            detach_at_validated("pin", stream).await
         }))
     }
 
@@ -416,34 +584,37 @@ impl Monitor {
     }
 
     /// The chosen process's in-place restart as a READY future (
-    /// `r`): `POST /processes/{name}/restart` — the corrective rite
-    /// (the corrective rite), a bounce when alive, a revive when crashed. Like the pin's
-    /// and the unpin's, the future runs OUTSIDE the loop — the daemon's
-    /// dep gate can outlast a keystroke's patience — and the outcome
-    /// surfaces when it does: the strip re-speaks the attempt number as
-    /// the lifecycle lands, the pane opens on the fresh attempt's
-    /// separator (the subscription retires the stale screen). `None`
-    /// with no chosen process (an empty catalog — the key is unmapped).
-    pub fn restart_chosen(&self) -> Option<RestartCall> {
+    /// `r`): `POST /processes/{name}/restart` on the stream face — the
+    /// corrective rite (a bounce when alive, a revive when crashed),
+    /// followed by the detached pump: the kill and postmortem stages,
+    /// the pre-spawn liturgy, the attempt window, the conclusion —
+    /// each a ring line as the walk passes it. `None` with no chosen
+    /// process (an empty catalog — the key is unmapped).
+    pub fn restart_chosen(&self) -> Option<StreamCall> {
         let name = self.chosen.clone()?;
         let client = self.client.clone();
         Some(Box::pin(async move {
-            client
-                .post_json(&format!("/processes/{name}/restart"), &())
-                .await
+            let stream = client
+                .post_sse(&format!("/processes/{name}/restart"), &())
+                .await?;
+            detach_at_validated("restart", stream).await
         }))
     }
 
     /// The batch rite as a READY future (`R`): `POST
-    /// /processes/restart-crashed` — the daemon claims every `Crashed`
-    /// process in ONE sweep and kicks each rite as its own walk. GLOBAL:
-    /// no chosen dependence — the call carries no name, so even an
-    /// empty-catalog window (the parsers' client is all it needs) can
-    /// send it; zero corpses refuses 409 and the footer note speaks the
-    /// refusal.
-    pub fn restart_crashed(&self) -> BatchRestartCall {
+    /// /processes/restart-crashed` on the stream face — the daemon
+    /// claims every crashed corpse and hold in ONE sweep and the pump
+    /// follows the walks (the corpse rites' stages, the holds'
+    /// cascades) to the batch's terminal. GLOBAL: no chosen dependence
+    /// — the call carries no name, so even an empty-catalog window
+    /// (the parsers' client is all it needs) can send it; zero corpses
+    /// refuses 409 and the footer note speaks the refusal.
+    pub fn restart_crashed(&self) -> StreamCall {
         let client = self.client.clone();
-        Box::pin(async move { client.post_json("/processes/restart-crashed", &()).await })
+        Box::pin(async move {
+            let stream = client.post_sse("/processes/restart-crashed", &()).await?;
+            detach_at_validated("batch restart", stream).await
+        })
     }
 
     /// The config acknowledge as a READY future (`a`): `POST

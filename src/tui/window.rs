@@ -36,8 +36,8 @@ use crate::wire::ResizeResponse;
 use super::CHROME_ROWS;
 use super::LOG_TARGET;
 use super::SeatToken;
-use super::keys::Flow;
 use super::keys;
+use super::keys::Flow;
 use super::monitor::Monitor;
 use super::monitor::Settled;
 use super::monitor::beat_deadline;
@@ -290,45 +290,29 @@ pub(super) async fn window(
             // line is that keypress's only feedback.
             settled = &mut state.control => {
                 match settled {
-                    Ok(Settled::Pinned(reply)) => {
-                        for outcome in &reply.pinned {
-                            tracing::info!(
-                                target: LOG_TARGET,
-                                "{} pinned (preset {}",
-                                outcome.name,
-                                outcome.preset
-                            );
-                        }
-                    }
                     Ok(Settled::Unpinned(reply)) => {
                         for name in &reply.unpinned {
                             tracing::info!(target: LOG_TARGET, "{name} unpinned");
                         }
                     }
-                    Ok(Settled::Restarted(reply)) => {
-                        tracing::info!(
-                            target: LOG_TARGET,
-                            "{} restarted (attempt {}",
-                            reply.name,
-                            reply.attempt
-                        );
+                    Ok(Settled::Streaming) => {
+                        // The streamed walk detached at `validated`: the
+                        // pump task owns the story from here — the
+                        // stages and the conclusion land as ring lines
+                        // on their own schedule. The control slot is
+                        // already free for the next verb.
                     }
-                    Ok(Settled::BatchRestarted(reply)) => {
-                        // The walks speak for themselves (each fires its
-                        // own death banners and lifecycle events — the
-                        // strips re-sync as the revivals land); the ring
-                        // line is the keypress's own receipt.
-                        let names = reply
-                            .kicked
-                            .iter()
-                            .map(|name| name.as_str())
-                            .collect::<Vec<_>>()
-                            .join(", ");
-                        tracing::info!(
-                            target: LOG_TARGET,
-                            "batch restart: {} kicked ({names})",
-                            reply.kicked.len()
-                        );
+                    Ok(Settled::StreamFailed(reason)) => {
+                        // The walk refused before anything waited: the
+                        // verdict verbatim, the footer note speaks it
+                        // (latest-wins, like every refusal).
+                        state.note = Some(Note::new(
+                            reason,
+                            tokio::time::Instant::now(),
+                        ));
+                        state.advance_at = state.note.as_ref().and_then(|walk| {
+                            walk.next_wake(state.cols.saturating_sub(2) as usize)
+                        });
                     }
                     Ok(Settled::ConfigApplied(reply)) => {
                         // The acknowledge landed: the gate lifts, the

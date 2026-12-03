@@ -67,16 +67,16 @@ use crate::wire::DiscardConfigResponse;
 use crate::wire::PendingConfig;
 use crate::wire::PendingConfigResponse;
 use crate::wire::PinRequest;
-use crate::wire::PinResponse;
 use crate::wire::ProcessesSnapshot;
 use crate::wire::ResizeRequest;
 use crate::wire::ResizeResponse;
-use crate::wire::RestartCrashedResponse;
-use crate::wire::RestartResponse;
 use crate::wire::ShutdownResponse;
 use crate::wire::UnpinRequest;
 use crate::wire::UnpinResponse;
+use crate::wire::WalkProgress;
+use crate::wire::WalkReceipt;
 use crate::wire::sse::OUTPUT_EVENT;
+use crate::wire::sse::PROGRESS_EVENT;
 use crate::wire::sse::SNAPSHOT_EVENT;
 use crate::wire::sse::decode_output;
 
@@ -126,12 +126,14 @@ pub async fn status(glyphs: &'static Glyphs, config: Option<&Path>) -> Result<()
 }
 
 /// `pin <names…> [--preset]` — the preset-selection verb: pin each
-/// root, and the daemon walks the whole gated topological raise before
-/// the reply arrives. When the lines print, the circle is already
-/// standing — hence the plain per-root lines and one finish line; the
-/// per-node throbber view of the walk is unshipped craft. The lines
-/// ride the styled stream (names bold, resolved presets italic); the
-/// tally has no roles and stays plain.
+/// root, and the daemon walks the whole gated topological raise. The
+/// verb rides the progress stream: the walk's stages print as plain
+/// dim lines as it passes them (the closure's merged dep stage once,
+/// no matter how deep), and the conclusion carries the per-root lines —
+/// the preset the pin RESOLVED to — plus one finish line. When the
+/// lines print, the circle is already standing. A walk that fails
+/// mid-air ends the verb on its verdict (exit non-zero); the per-node
+/// throbber view of the walk is 2.3's craft.
 pub async fn pin(
     names: Vec<String>,
     preset: Option<String>,
@@ -143,9 +145,13 @@ pub async fn pin(
         names: names.into_iter().map(ProcessName::new).collect(),
         preset: preset.map(PresetName::new),
     };
-    let reply: PinResponse = client.post_json("/pin", &request).await?;
     let styles = Styles::STYLED;
     let mut out = anstream::stdout();
+    let mut stream = client.post_sse("/pin", &request).await?;
+    let receipt = pump_progress(&mut stream, "/pin", &mut out, styles).await?;
+    let WalkReceipt::Pin(reply) = receipt else {
+        return Err(wrong_receipt("/pin"));
+    };
     for pinned in &reply.pinned {
         emit(
             &mut out,
@@ -193,7 +199,9 @@ pub async fn unpin(
 /// `restart <names…>` — the corrective rite per name: kill, then
 /// raise again with a fresh attempt on the same slot. Names run in
 /// order and fail fast: a refused name ends the walk, earlier revivals
-/// stand. The lines ride the styled stream (names bold, the attempt
+/// stand. Each rite rides its progress stream — the stages (kill,
+/// postmortem, pre-spawn, spawn) print as plain dim lines as the walk
+/// passes them, then the attempt line (names bold, the attempt
 /// parenthetical dim as a fact annotation).
 pub async fn restart(
     names: Vec<String>,
@@ -205,7 +213,11 @@ pub async fn restart(
     let mut out = anstream::stdout();
     for name in names {
         let route = format!("/processes/{name}/restart");
-        let reply: RestartResponse = client.post_json(&route, &()).await?;
+        let mut stream = client.post_sse(&route, &()).await?;
+        let receipt = pump_progress(&mut stream, &route, &mut out, styles).await?;
+        let WalkReceipt::Restart(reply) = receipt else {
+            return Err(wrong_receipt(&route));
+        };
         emit(
             &mut out,
             styles
@@ -216,15 +228,22 @@ pub async fn restart(
     Ok(())
 }
 
-/// `restart-crashed` — the batch rite: revive every `Crashed`
-/// corpse in ONE daemon pass, each rite its own walk. The reply is the
-/// receipt (the kicked list); a world with no corpses refuses 409 and
-/// the error speaks it.
+/// `restart-crashed` — the batch rite: revive every failed process in
+/// ONE daemon pass, each rite its own walk. The verb rides the
+/// progress stream: `validated` names the kicked set, the walks'
+/// stages print as they pass, and the batch's terminal carries the
+/// kicked receipt's lines. A world with no corpses refuses 409 before
+/// anything streams, and the error speaks it.
 pub async fn restart_crashed(glyphs: &'static Glyphs, config: Option<&Path>) -> Result<(), Error> {
     let client = connect(config).await?;
-    let reply: RestartCrashedResponse = client.post_json("/processes/restart-crashed", &()).await?;
     let styles = Styles::STYLED;
     let mut out = anstream::stdout();
+    let route = "/processes/restart-crashed";
+    let mut stream = client.post_sse(route, &()).await?;
+    let receipt = pump_progress(&mut stream, route, &mut out, styles).await?;
+    let WalkReceipt::RestartCrashed(reply) = receipt else {
+        return Err(wrong_receipt(route));
+    };
     for name in &reply.kicked {
         emit(&mut out, styles.kicked_line(glyphs, name).as_bytes())?;
     }
@@ -233,6 +252,84 @@ pub async fn restart_crashed(glyphs: &'static Glyphs, config: Option<&Path>) -> 
         &mut out,
         format!("{count} walk{} kicked\n", plural(count)).as_bytes(),
     )
+}
+
+/// The streamed verb's raw pump: progress frames print as plain dim
+/// lines (the wire's own stage words — the protocol doc is the
+/// vocabulary's home) until the terminal lands. The receipt goes back
+/// to the verb (its own reply DTO — the conclusion payload IS the
+/// reply); a failure ends the verb on its verdict (the exit line,
+/// non-zero). A stream that ends WITHOUT a terminal is the daemon
+/// going dark mid-walk — the same story `tail` speaks.
+async fn pump_progress(
+    stream: &mut rpc::sse::SseStream,
+    route: &str,
+    out: &mut anstream::Stdout,
+    styles: Styles,
+) -> Result<WalkReceipt, Error> {
+    loop {
+        let Some(event) = stream.next().await else {
+            return Err(StreamEndedSnafu {
+                route: route.to_owned(),
+            }
+            .build()
+            .into());
+        };
+        let event = event?;
+        if event.name != PROGRESS_EVENT {
+            continue; // unknown names ride for forward compatibility
+        }
+        let frame: WalkProgress = serde_json::from_str(&event.data).map_err(|err| {
+            VerdictSnafu {
+                message: format!("the daemon sent a malformed progress frame: {err}"),
+            }
+            .build()
+        })?;
+        match frame {
+            WalkProgress::Validated(targets) => {
+                let names = targets
+                    .iter()
+                    .map(|name| name.as_str())
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                emit(
+                    out,
+                    styles.note_line(format!("validated: {names}")).as_bytes(),
+                )?;
+            }
+            WalkProgress::Success(receipt) => return Ok(receipt),
+            WalkProgress::Failure { reason, .. } => {
+                return Err(VerdictSnafu { message: reason }.build());
+            }
+            step => {
+                if let Some(word) = stage_word(&step) {
+                    emit(out, styles.note_line(word).as_bytes())?;
+                }
+            }
+        }
+    }
+}
+
+/// The stage's word — the wire's hyphenated vocabulary, verbatim.
+fn stage_word(frame: &WalkProgress) -> Option<&'static str> {
+    match frame {
+        WalkProgress::WaitingHealthyDeps => Some("waiting-healthy-deps"),
+        WalkProgress::WaitingNewDeps => Some("waiting-new-deps"),
+        WalkProgress::WaitingKill => Some("waiting-kill"),
+        WalkProgress::WaitingPostmortem => Some("waiting-postmortem"),
+        WalkProgress::WaitingPreSpawn => Some("waiting-pre-spawn"),
+        WalkProgress::WaitingSpawn => Some("waiting-spawn"),
+        _ => None,
+    }
+}
+
+/// A terminal receipt the route could not have promised — a wire bug,
+/// fail loud.
+fn wrong_receipt(route: &str) -> Error {
+    VerdictSnafu {
+        message: format!("the daemon sent the wrong receipt for {route}"),
+    }
+    .build()
 }
 
 /// The daemon-bound family's probe: resolve the target, then ONE
