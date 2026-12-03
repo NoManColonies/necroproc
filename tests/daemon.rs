@@ -8711,9 +8711,9 @@ fn a_watchs_edit_restarts_the_running_app_under_the_file_change_voice() {
     });
 
     // THE VOICE NAMES THE CAUSE; THE RETIRE RULING HOLDS.
-    let dump = wait_for_dump(&socket, "app", "restart #2 (file-change)");
+    let dump = wait_for_dump(&socket, "app", "spawn #2 (file-change)");
     assert!(
-        dump.contains("restart #2 (file-change)"),
+        dump.contains("spawn #2 (file-change)"),
         "the dev-loop restart speaks the file-change voice: {dump}"
     );
     let snapshot = processes(&socket);
@@ -8793,9 +8793,9 @@ fn an_unselected_preset_watchs_edit_does_nothing_until_a_swap() {
     wait_for_process(&socket, "split", |p| {
         p["state"] == "alive" && p["restarts"] == 2
     });
-    let dump = wait_for_dump(&socket, "split", "restart #3 (file-change)");
+    let dump = wait_for_dump(&socket, "split", "spawn #3 (file-change)");
     assert!(
-        dump.contains("restart #3 (file-change)"),
+        dump.contains("spawn #3 (file-change)"),
         "the swapped-in selection's watchs feed the voice: {dump}"
     );
 
@@ -8860,9 +8860,9 @@ fn a_watchs_field_edit_retargets_the_watcher_without_a_restart() {
     wait_for_process(&socket, "retarget", |p| {
         p["state"] == "alive" && p["restarts"] == 1
     });
-    let dump = wait_for_dump(&socket, "retarget", "restart #2 (file-change)");
+    let dump = wait_for_dump(&socket, "retarget", "spawn #2 (file-change)");
     assert!(
-        dump.contains("restart #2 (file-change)"),
+        dump.contains("spawn #2 (file-change)"),
         "the new path's edit restarts: {dump}"
     );
 
@@ -8875,7 +8875,7 @@ fn a_watchs_field_edit_retargets_the_watcher_without_a_restart() {
     assert_eq!(row["restarts"], 1, "the abandoned path is unwatched: {row}");
     let dump = get(&socket, "/processes/retarget/output").1;
     assert!(
-        !dump.contains("restart #3"),
+        !dump.contains("spawn #3"),
         "no restart from the old path: {dump}"
     );
 
@@ -8929,9 +8929,9 @@ fn a_preset_swap_retargets_the_watcher_to_the_new_selection() {
     wait_for_process(&socket, "swapper", |p| {
         p["state"] == "alive" && p["restarts"] == 1
     });
-    let dump = wait_for_dump(&socket, "swapper", "restart #2 (file-change)");
+    let dump = wait_for_dump(&socket, "swapper", "spawn #2 (file-change)");
     assert!(
-        dump.contains("restart #2 (file-change)"),
+        dump.contains("spawn #2 (file-change)"),
         "the process-level list feeds every selection: {dump}"
     );
 
@@ -8951,9 +8951,9 @@ fn a_preset_swap_retargets_the_watcher_to_the_new_selection() {
     wait_for_process(&socket, "swapper", |p| {
         p["state"] == "alive" && p["restarts"] == 3
     });
-    let dump = wait_for_dump(&socket, "swapper", "restart #4 (file-change)");
+    let dump = wait_for_dump(&socket, "swapper", "spawn #4 (file-change)");
     assert!(
-        dump.contains("restart #4 (file-change)"),
+        dump.contains("spawn #4 (file-change)"),
         "the new selection's list feeds the voice: {dump}"
     );
 
@@ -9003,9 +9003,9 @@ fn a_watchs_path_expands_its_env_references_at_both_levels() {
     wait_for_process(&socket, "expand", |p| {
         p["state"] == "alive" && p["restarts"] == 1
     });
-    let dump = wait_for_dump(&socket, "expand", "restart #2 (file-change)");
+    let dump = wait_for_dump(&socket, "expand", "spawn #2 (file-change)");
     assert!(
-        dump.contains("restart #2 (file-change)"),
+        dump.contains("spawn #2 (file-change)"),
         "the process-level path resolved and restarts: {dump}"
     );
 
@@ -9015,9 +9015,9 @@ fn a_watchs_path_expands_its_env_references_at_both_levels() {
     wait_for_process(&socket, "expand", |p| {
         p["state"] == "alive" && p["restarts"] == 2
     });
-    let dump = wait_for_dump(&socket, "expand", "restart #3 (file-change)");
+    let dump = wait_for_dump(&socket, "expand", "spawn #3 (file-change)");
     assert!(
-        dump.contains("restart #3 (file-change)"),
+        dump.contains("spawn #3 (file-change)"),
         "the preset-level path resolved and restarts: {dump}"
     );
 
@@ -9097,9 +9097,9 @@ fn an_env_change_moving_a_resolved_watchs_path_retargets_through_the_apply() {
     wait_for_process(&socket, "wmover", |p| {
         p["state"] == "alive" && p["restarts"] == 2
     });
-    let dump = wait_for_dump(&socket, "wmover", "restart #3 (file-change)");
+    let dump = wait_for_dump(&socket, "wmover", "spawn #3 (file-change)");
     assert!(
-        dump.contains("restart #3 (file-change)"),
+        dump.contains("spawn #3 (file-change)"),
         "the moved-to path's edit restarts: {dump}"
     );
 
@@ -9112,7 +9112,7 @@ fn an_env_change_moving_a_resolved_watchs_path_retargets_through_the_apply() {
     assert_eq!(row["restarts"], 2, "the abandoned path is unwatched: {row}");
     let dump = get(&socket, "/processes/wmover/output").1;
     assert!(
-        !dump.contains("restart #4"),
+        !dump.contains("spawn #4"),
         "no restart from the old path: {dump}"
     );
 
