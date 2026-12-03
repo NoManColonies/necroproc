@@ -91,19 +91,6 @@ impl RaiseReason {
             Self::FileChange => "file-change",
         }
     }
-
-    /// The separator's VERB — the word before the attempt number.
-    /// Every raise family speaks `spawn` (the mechanism: a fresh
-    /// attempt spawns); the file-change family speaks `restart`
-    /// (user ruling): what happened is a restart — a watched file
-    /// changed and the daemon restarted the attempt — and the banner
-    /// says the thing that happened, not the mechanism under it.
-    pub fn verb(&self) -> &'static str {
-        match self {
-            Self::FileChange => "restart",
-            _ => "spawn",
-        }
-    }
 }
 
 /// One completed raise: everything the summon path wires together — the
@@ -473,11 +460,7 @@ fn resolve_attempt_env(plan: &SpawnPlan) -> Result<BTreeMap<String, String>, Spa
 /// (the screen is the metadata's, and so is the speech
 /// onto it — the resize edge speaks through the same mouth).
 fn write_separator(meta: &Arc<ProcessMetadata>, attempt: u32, reason: RaiseReason) {
-    meta.write_banner(&format!(
-        "{} #{attempt} ({})",
-        reason.verb(),
-        reason.as_str()
-    ));
+    meta.write_banner(&format!("spawn #{attempt} ({})", reason.as_str()));
 }
 
 /// The death banner: the daemon's closing edge for an attempt
@@ -684,25 +667,6 @@ mod tests {
         assert_eq!(RaiseReason::ConfigApply.as_str(), "config-apply");
         assert_eq!(RaiseReason::DepsRetry.as_str(), "deps-retry");
         assert_eq!(RaiseReason::FileChange.as_str(), "file-change");
-    }
-
-    /// The separator's verb: `spawn` for every family, `restart` for
-    /// the file-change one (user ruling — the banner says what
-    /// happened).
-    #[test]
-    fn the_file_change_family_speaks_the_restart_verb() {
-        for reason in [
-            RaiseReason::Spawn,
-            RaiseReason::Respawn,
-            RaiseReason::ManualRestart,
-            RaiseReason::PresetSwap,
-            RaiseReason::Revive,
-            RaiseReason::ConfigApply,
-            RaiseReason::DepsRetry,
-        ] {
-            assert_eq!(reason.verb(), "spawn", "{reason:?} keeps the spawn verb");
-        }
-        assert_eq!(RaiseReason::FileChange.verb(), "restart");
     }
 
     #[test]
