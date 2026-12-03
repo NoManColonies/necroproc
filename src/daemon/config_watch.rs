@@ -129,8 +129,10 @@ fn is_rename_of(path: &Path, config: &Path) -> bool {
 
 /// One settled edit: re-read → the ledger's pending (last one wins) →
 /// the lifecycle announcement. The read failure (a file deleted
-/// mid-edit) is a pending ERROR like any other.
-fn announce(ledger: &ConfigLedger, events: &broadcast::Sender<LifecycleEvent>) {
+/// mid-edit) is a pending ERROR like any other. This is also THE
+/// MANUAL RESCAN's body: `POST /config/rescan` runs this exact stroke
+/// on demand (minus the debounce) — the accidental-discard rescue.
+pub(crate) fn announce(ledger: &ConfigLedger, events: &broadcast::Sender<LifecycleEvent>) {
     // A no-op write (the digest matches what the daemon respects) is
     // not a change: nothing lands, nothing announces.
     let Some(announcement) = (match std::fs::read(ledger.path()) {

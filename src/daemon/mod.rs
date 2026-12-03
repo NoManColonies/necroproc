@@ -17,7 +17,7 @@ use snafu::prelude::*;
 use tokio::sync::watch;
 use tracing_appender::non_blocking::WorkerGuard;
 
-mod config_watch;
+pub(crate) mod config_watch;
 
 use crate::config::EffectiveServer;
 use crate::config::reload::ConfigLedger;

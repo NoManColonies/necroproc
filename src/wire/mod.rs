@@ -313,6 +313,14 @@ pub enum LifecycleEvent {
     /// summaries; a CLI `tail` on a released name meets its stream's
     /// end.
     ConfigApplied { diff: ConfigDiff },
+    /// A pending change was THROWN AWAY (the `d` key,
+    /// `POST /config/discard` — ours or a rival's): the daemon keeps
+    /// respecting the old config; the file on disk is untouched.
+    /// `digest` names the discarded pending. Every window lifts the
+    /// config gate and retires the pending note — nothing is left to
+    /// choose (the apply's twin: an acknowledge is a world fact, not
+    /// a private one).
+    ConfigDiscarded { digest: String },
 }
 
 /// `POST /resize`: the resize-seat holder's window speaking its

@@ -420,6 +420,33 @@ mod tests {
         assert_eq!(ledger.state(), PendingState::None);
     }
 
+    /// THE RESCAN'S LAW: the discard never moves the no-op gate's
+    /// baseline — a discarded pending RE-DERIVES when the same bytes
+    /// are observed again (the manual rescan's rescue; only the apply
+    /// moves the baseline, the test above).
+    #[test]
+    fn a_discarded_pending_is_re_derived_by_a_fresh_observe() {
+        let (ledger, _path) = ledger_with(GOOD);
+        let first = ledger
+            .observe(GOOD_OTHER.as_bytes())
+            .expect("the edit lands");
+        assert_eq!(first.kind, AnnouncementKind::Pending);
+        let PendingState::Pending { digest } = ledger.state() else {
+            panic!("pending before the discard");
+        };
+        let _ = ledger.take_any().expect("the discard takes it");
+        assert_eq!(ledger.state(), PendingState::None, "discarded");
+
+        // THE RESCUE: the same bytes observed again — a pending, the
+        // SAME digest (the manual rescan re-derives exactly what was
+        // dropped).
+        let again = ledger
+            .observe(GOOD_OTHER.as_bytes())
+            .expect("the discarded pending re-derives");
+        assert_eq!(again.kind, AnnouncementKind::Pending);
+        assert_eq!(again.digest, digest, "the same content, the same digest");
+    }
+
     #[test]
     fn apply_takes_only_an_appliable_pending() {
         let (ledger, _path) = ledger_with(GOOD);

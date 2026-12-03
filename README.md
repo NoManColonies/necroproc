@@ -91,8 +91,25 @@ cargo run -- dump api         # whole stored screen, ANSI-colored
 cargo run -- attach api       # raw full-screen render, no chrome
 cargo run -- restart-crashed  # kick every failed corpse and hold in one pass
 cargo run -- unpin api        # release the pin (dies only when nothing holds it)
+cargo run -- config verify    # is the edited config valid? is anything pending?
+cargo run -- config apply     # accept the pending change — the diff runs
+cargo run -- config discard   # throw the pending change away (file untouched)
+cargo run -- config rescan    # re-scan on demand — rescue a discarded pending
 cargo run -- shutdown         # release every pin, let children exit, exit
 ```
+
+The config verbs and `shutdown` are daemon-bound: with no daemon running they
+do nothing (one probe, no auto-summon — a themed note, exit 0). `config
+verify` is the exception: without a daemon it judges the local config file
+alone with the same loaders a daemon boots by — a broken file's verdict
+prints verbatim and exits non-zero, so `config verify` is scriptable
+pre-flight. With a daemon it reports the pending state's three faces:
+nothing pending, a change awaits (the digest), or the pending change is
+invalid (the loader's verdict verbatim, exit non-zero). `config apply`
+prints the applied digest and the diff's classes (`released`/`restarted`/
+`added`); `config rescan` re-runs the daemon's config scan on demand — the
+rescue when the last pending change was discarded by accident (the same
+pending, the same digest, appliable again).
 
 Config search order: `--config PATH` → `./necroproc.yaml` → the XDG config
 dir's `necroproc.yaml`. Environment overrides: `NECROPROC_SOCKET`,

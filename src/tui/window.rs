@@ -497,6 +497,36 @@ pub(super) async fn window(
                                 };
                                 tracing::info!(target: LOG_TARGET, "{prose}");
                                 monitor.refresh_world(&diff).await;
+                                // THE RIVAL'S ACKNOWLEDGE REACHES THIS
+                                // WINDOW TOO: the gate lifts, the note
+                                // speaks the receipt (the operator
+                                // didn't initiate it — the prose says
+                                // what happened), the keys answer
+                                // again. The refresh already ran above.
+                                state.config_gate = false;
+                                state.note =
+                                    Some(Note::new(prose, tokio::time::Instant::now()));
+                                state.advance_at = state.note.as_ref().and_then(|walk| {
+                                    walk.next_wake(state.cols.saturating_sub(2) as usize)
+                                });
+                            }
+                            // THE RIVAL'S DISCARD: the pending is gone —
+                            // the gate lifts, the note retires (nothing
+                            // is left to choose); the daemon keeps the
+                            // old config, the file on disk untouched.
+                            Ok(crate::wire::LifecycleEvent::ConfigDiscarded { digest }) => {
+                                tracing::info!(
+                                    target: LOG_TARGET,
+                                    "config discarded ({digest}) — the daemon keeps the old config"
+                                );
+                                state.config_gate = false;
+                                state.note = Some(Note::new(
+                                    String::from("config discarded — the daemon keeps the old config"),
+                                    tokio::time::Instant::now(),
+                                ));
+                                state.advance_at = state.note.as_ref().and_then(|walk| {
+                                    walk.next_wake(state.cols.saturating_sub(2) as usize)
+                                });
                             }
                             // The seat's handovers re-arm through the
                             // shared ritual (hold_resize_seat parks on

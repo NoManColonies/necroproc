@@ -332,6 +332,30 @@ fn get(socket: &Path, route: &str) -> (String, String) {
     (head.to_string(), body.to_string())
 }
 
+/// A full POST that closes the connection; returns (status line, body).
+/// The rival-acknowledge tests' window onto the daemon: the config
+/// endpoints, driven from the test while the window holds the gate.
+fn post_json(socket: &Path, route: &str, body: &str) -> (String, String) {
+    let mut stream = UnixStream::connect(socket).expect("connect to the daemon socket");
+    let request = format!(
+        "POST {route} HTTP/1.1\r\nHost: necroproc\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        body.len()
+    );
+    stream
+        .write_all(request.as_bytes())
+        .expect("write the request");
+    let mut raw = Vec::new();
+    stream
+        .set_read_timeout(Some(Duration::from_secs(15)))
+        .expect("set a read timeout");
+    stream.read_to_end(&mut raw).expect("read the response");
+    let text = String::from_utf8_lossy(&raw).into_owned();
+    let (head, body) = text
+        .split_once("\r\n\r\n")
+        .expect("HTTP response has a header/body split");
+    (head.to_string(), body.to_string())
+}
+
 /// Open a raw SSE claim and read its FIRST frame; returns the stream
 /// (its drop is the release — the holder's lease), the head, and the
 /// frame. The seat tests' way to hold a seat from the test process.
@@ -3327,6 +3351,112 @@ fn the_config_note_gates_the_keyboard_until_the_acknowledge() {
     writer.write_all(b"L").expect("type L into the window");
     wait_until(&captured, &["logging (capacity", "config applied"]);
 
+    writer.write_all(b"L").expect("type L to close the diary");
+
+    let _ = child.kill();
+    let _ = child.wait();
+    let _ = master;
+    let _ = reader_thread.join();
+    let _ = daemon.exited();
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}
+
+/// THE OUT-OF-BAND ACKNOWLEDGE: a rival client (a CLI verb, another
+/// window) APPLIES the pending change while this window's gate is up.
+/// The `ConfigApplied` event reaches every window: the stale note
+/// retires, the receipt speaks in its place, and the gate lifts — the
+/// keys answer again.
+#[test]
+fn a_rival_apply_lifts_the_gate_and_retires_the_stale_note() {
+    let dir = temp_dir("rival-apply");
+    let socket = dir.join("daemon.sock");
+    let config = write_config(&dir, &socket);
+    extend_with_catalog(&config, &socket);
+    let mut command = spawn_daemon(&config, &[]);
+    let mut daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket), "the daemon boots for the window");
+
+    let Window {
+        mut child,
+        captured,
+        master,
+        reader_thread,
+    } = spawn_tui(&dir, &[], &[]);
+    wait_until(&captured, &["api · idle", "q quit"]);
+
+    // THE EDIT (post-boot): the note rises, the gate closes.
+    let edited = std::fs::read_to_string(&config).expect("read the config");
+    let edited = edited.replace("echo api-ready", "echo api-ready-2");
+    std::fs::write(&config, edited).expect("rewrite the config");
+    wait_footer(&captured, "config change pending");
+
+    // THE RIVAL'S `a`: the pending is consumed out-of-band.
+    let (status, body) = post_json(&socket, "/config/apply", "");
+    assert!(
+        status.contains("200"),
+        "the rival apply landed: {status} {body}"
+    );
+
+    // The stale note retires — the receipt speaks in its place.
+    wait_until_gone(&captured, "config change pending");
+    wait_until(&captured, &["config applied"]);
+
+    // THE GATE LIFTED: the diary answers again.
+    let mut writer = master.take_writer().expect("take the pty writer");
+    writer.write_all(b"L").expect("type L into the window");
+    wait_until(&captured, &["logging (capacity"]);
+    writer.write_all(b"L").expect("type L to close the diary");
+
+    let _ = child.kill();
+    let _ = child.wait();
+    let _ = master;
+    let _ = reader_thread.join();
+    let _ = daemon.exited();
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}
+
+/// THE OUT-OF-BAND DISCARD (the apply's twin): a rival client throws
+/// the pending change away — the `ConfigDiscarded` event reaches every
+/// window: the stale note retires, the prose speaks, the gate lifts.
+#[test]
+fn a_rival_discard_lifts_the_gate_and_retires_the_stale_note() {
+    let dir = temp_dir("rival-discard");
+    let socket = dir.join("daemon.sock");
+    let config = write_config(&dir, &socket);
+    extend_with_catalog(&config, &socket);
+    let mut command = spawn_daemon(&config, &[]);
+    let mut daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket), "the daemon boots for the window");
+
+    let Window {
+        mut child,
+        captured,
+        master,
+        reader_thread,
+    } = spawn_tui(&dir, &[], &[]);
+    wait_until(&captured, &["api · idle", "q quit"]);
+
+    // THE EDIT (post-boot): the note rises, the gate closes.
+    let edited = std::fs::read_to_string(&config).expect("read the config");
+    let edited = edited.replace("echo api-ready", "echo api-ready-2");
+    std::fs::write(&config, edited).expect("rewrite the config");
+    wait_footer(&captured, "config change pending");
+
+    // THE RIVAL'S `d`: the pending is thrown away out-of-band.
+    let (status, body) = post_json(&socket, "/config/discard", "");
+    assert!(
+        status.contains("200"),
+        "the rival discard landed: {status} {body}"
+    );
+
+    // The stale note retires — the prose speaks in its place.
+    wait_until_gone(&captured, "config change pending");
+    wait_until(&captured, &["config discarded"]);
+
+    // THE GATE LIFTED: the diary answers again.
+    let mut writer = master.take_writer().expect("take the pty writer");
+    writer.write_all(b"L").expect("type L into the window");
+    wait_until(&captured, &["logging (capacity"]);
     writer.write_all(b"L").expect("type L to close the diary");
 
     let _ = child.kill();

@@ -57,6 +57,7 @@ use vt100::capture::BasicFormattedCaptureState;
 
 use crate::config::reload::ConfigLedger;
 use crate::config::reload::PendingState;
+use crate::daemon::config_watch;
 use crate::entity::OutputChunk;
 use crate::entity::ProcessMetadata;
 use crate::entity::ProcessName;
@@ -252,6 +253,7 @@ pub fn router(state: ApiState) -> Router {
         .route("/config/pending", get(config_pending))
         .route("/config/apply", post(config_apply))
         .route("/config/discard", post(config_discard))
+        .route("/config/rescan", post(config_rescan))
         .route("/pin", post(pin))
         .route("/unpin", post(unpin))
         .route("/shutdown", post(shutdown_endpoint))
@@ -698,13 +700,37 @@ impl IntoResponse for Failure {
 /// verbatim). For pollers and reconnectors; stream clients learn
 /// changes from the `ConfigChanged` lifecycle event.
 async fn config_pending(State(config): State<ConfigShared>) -> Json<PendingConfigResponse> {
-    Json(PendingConfigResponse {
+    Json(pending_body(&config))
+}
+
+/// The pending state's reply shape — the pending GET's and the rescan's
+/// shared face builder.
+fn pending_body(config: &ConfigLedger) -> PendingConfigResponse {
+    PendingConfigResponse {
         pending: match config.state() {
             PendingState::None => PendingConfig::None,
             PendingState::Pending { digest } => PendingConfig::Pending { digest },
             PendingState::Error { message } => PendingConfig::Error { message },
         },
-    })
+    }
+}
+
+/// `POST /config/rescan` — the watcher's stroke ON DEMAND (Phase
+/// 11.6): read the file → the ledger's observe (the no-op gate, the
+/// broken-file verdict, the unreadable verdict — every law a settled
+/// edit obeys) → the lifecycle announcement. The watcher's own body,
+/// minus the debounce; the reply is the POST-scan pending state, the
+/// same three faces the pending GET speaks. THE ACCIDENTAL-DISCARD
+/// RESCUE: the discard never moves the no-op gate's baseline (only
+/// the apply does), so re-observing the same bytes RE-DERIVES the
+/// pending — while a re-observe of what the daemon respects is
+/// silent (`none` = in sync, nothing announced).
+async fn config_rescan(
+    State(grimoire): State<Shared>,
+    State(config): State<ConfigShared>,
+) -> Json<PendingConfigResponse> {
+    config_watch::announce(&config, &grimoire.events);
+    Json(pending_body(&config))
 }
 
 /// `POST /config/apply` — THE acknowledge: the pending change swaps
@@ -762,6 +788,7 @@ async fn config_apply(
 /// pending alike (the discard is the error's escape). 409: nothing
 /// pending.
 async fn config_discard(
+    State(grimoire): State<Shared>,
     State(config): State<ConfigShared>,
 ) -> Result<Json<DiscardConfigResponse>, Failure> {
     let Some(taken) = config.take_any() else {
@@ -778,6 +805,13 @@ async fn config_discard(
         digest = %digest,
         "the pending config change was discarded — the daemon keeps          respecting the old config; the file on disk is untouched"
     );
+    // THE DISCARD SPEAKS: every window hears it — the config gate
+    // lifts, the pending note retires (nothing is left to choose).
+    // The apply's twin: a rival's `d` is a world fact, not a private
+    // one.
+    let _ = grimoire.events.send(LifecycleEvent::ConfigDiscarded {
+        digest: digest.clone(),
+    });
     Ok(Json(DiscardConfigResponse {}))
 }
 

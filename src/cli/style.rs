@@ -267,6 +267,16 @@ impl Styles {
         out.push('\n');
         out
     }
+
+    /// One dim sentence, no glyph prefix — the does-nothing family's
+    /// note (no daemon answered; the verb raised nothing) and the
+    /// apply receipt's diff-class annotations. The tree role carries
+    /// annotations, and a note IS one.
+    pub fn note_line(self, message: impl fmt::Display) -> String {
+        let mut out = String::new();
+        styled(&mut out, self.tree, &format!("{message}\n"));
+        out
+    }
 }
 
 /// Append one styled segment: the open codes, the text, the reset. A
@@ -492,6 +502,21 @@ mod tests {
         assert_eq!(
             styles.kicked_line(&glyphs, &ProcessName::new("doomed")),
             "^ doomed kicked (reviving)\n"
+        );
+    }
+
+    /// The note line is the whole output: one sentence, no glyph, dim
+    /// on a canvas and plain in a pipe — the does-nothing family's
+    /// note and the apply receipt's annotations.
+    #[test]
+    fn the_note_line_is_a_bare_dim_sentence() {
+        assert_eq!(
+            Styles::PLAIN.note_line("no daemon is running — nothing to apply"),
+            "no daemon is running — nothing to apply\n"
+        );
+        assert_eq!(
+            Styles::STYLED.note_line("released: third"),
+            "\u{1b}[2mreleased: third\n\u{1b}[0m"
         );
     }
 }

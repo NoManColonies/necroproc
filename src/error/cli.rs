@@ -40,6 +40,18 @@ pub enum Error {
         source: base64::DecodeError,
         backtrace: snafu::Backtrace,
     },
+
+    /// A failure whose message IS the whole story — the pending
+    /// config's verdict (the config family's ERROR face; the same text
+    /// the `ConfigChanged` event carried) or the daemon's refusal (the
+    /// config verbs' 409s, the daemon's own words). Printed verbatim:
+    /// the glyph-prefixed error line carries the words alone, no route
+    /// or status prose around them.
+    #[snafu(display("{message}"))]
+    Verdict {
+        message: String,
+        backtrace: snafu::Backtrace,
+    },
 }
 
 /// The shared connect story speaks through this enum's own Config

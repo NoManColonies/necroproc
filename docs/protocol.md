@@ -33,7 +33,16 @@ Errors are non-2xx statuses with an `ApiError` body:
 | `GET /config/pending` | — | `PendingConfigResponse` — the pending state: `none`, `pending {digest}`, or `error {message}` (the loader's verdict verbatim) |
 | `POST /config/apply` | — | `ApplyConfigResponse { digest, diff }` — the acknowledge: the pending swaps into CURRENT and the DIFF is classified — removals released, additions installed, the kept walks KICKED DETACHED (the reply does NOT wait a walk's gates and ladders; the walks answer with their own banners and lifecycle events); 409 with nothing appliable pending |
 | `POST /config/discard` | — | `DiscardConfigResponse` — the pending is thrown away, the file on disk untouched; 409 with nothing pending |
+| `POST /config/rescan` | — | `PendingConfigResponse` — the watcher's scan re-run on demand (the watcher's own body, minus the debounce; the `ConfigChanged` announcement fires like any settled edit): the POST-scan pending state — the rescue when the last pending change was discarded by accident (the same bytes re-derive the same digest; what the daemon respects stays silent `none`) |
 | `POST /shutdown` | — | `ShutdownResponse` — release every pin, let children exit, exit |
+
+The client verbs over these endpoints (`necroproc config verify/apply/
+discard/rescan`, `necroproc shutdown`) share the daemon-bound law: one
+probe, no auto-summon — with no daemon running, apply/discard/rescan/
+shutdown do nothing (a themed note, exit 0), while `verify` falls back to
+judging the local config file alone with the boot pipeline (a broken
+file's verdict verbatim, exit non-zero). The 409 refusals render as the
+daemon's own words.
 
 A `ProcessSummary` is the fact sheet the wire law promises: `name`, `state`,
 `health` (the current attempt's readiness verdict: `none` — no check
@@ -173,7 +182,8 @@ One event name, `lifecycle`; the `data:` is a `LifecycleEvent` JSON:
 | `resized` | `rows`, `cols` | the seat holder resized the world — every window mirrors its parsers |
 | `resize_seat_freed` | — | the holder went away; the seat is claimable |
 | `config_changed` | `digest`, `kind` (`pending`/`error`), `message`? | the config file changed under the daemon — a new PENDING change exists (last one wins). Nothing runs on this event: the acknowledge is a deliberate apply (`a` in the TUI, `POST /config/apply`) or a discard (`d`, `POST /config/discard`). An `error` kind carries the loader's verdict verbatim — the daemon is unaffected |
-| `config_applied` | `diff` `{released, restarted, added}` | a pending change was APPLIED — the diff ran and the catalog moved. The SAME DTO the apply verb's response carried: every client re-targets from it (the TUI drops released subscriptions, warms added parsers, re-syncs summaries; a `tail` on a released name meets its stream's end) |
+| `config_applied` | `diff` `{released, restarted, added}` | a pending change was APPLIED — the diff ran and the catalog moved. The SAME DTO the apply verb's response carried: every client re-targets from it (the TUI drops released subscriptions, warms added parsers, re-syncs summaries; a `tail` on a released name meets its stream's end) — and every window's config gate lifts, the receipt speaking in the pending note's place |
+| `config_discarded` | `digest` | a pending change was THROWN AWAY (the `d` key, `POST /config/discard` — ours or a rival's): the daemon keeps respecting the old config, the file on disk untouched. Every window lifts the config gate and retires the pending note — nothing is left to choose |
 
 States serialize snake_case (`"alive"`, `"degraded"`, `"summoning"`,
 `"deps-failed"`, `"retrying-deps"`); `Crashed` as
@@ -192,13 +202,19 @@ First event `granted`, payload `ResizeSeatGrant { token }`. The stream then
 rides open and silent until the holder goes away — the server's drop of it
 is the seat's release.
 
-### The config ledger — pending, apply, discard (the hot-reload foundation)
+### The config ledger — pending, apply, discard, rescan (the hot-reload foundation)
 
 The daemon watches its resolved config path. A file event re-reads,
 parses, and validates — the result becomes THE pending state (last one
 wins; rapid successive edits leave one pending — the newest). An
 INVALID config is a pending state too (`error`, the message verbatim);
-the daemon keeps running on the old config without interruption.
+the daemon keeps running on the old config without interruption. The
+same scan can be run by hand: `POST /config/rescan` re-runs the
+watcher's stroke on demand — the rescue when the last pending change
+was discarded by accident (the file on disk still speaks the new
+config; the re-scan re-derives the same pending, the same digest, and
+it is appliable again). A re-scan of what the daemon already respects
+is silent — nothing pending, nothing announced.
 
 Each process's own files are watched too (one watcher per process
 handle — born at its first raise, retired at banishment): every

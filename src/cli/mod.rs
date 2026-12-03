@@ -1,7 +1,11 @@
 //! Client verbs: connect (auto-summoning on first use), the
 //! read-only surface — `status`, `tail [--history]`,
-//! `dump`, `attach` — and the control verbs — `pin`, `unpin`,
-//! `restart`, `shutdown` — thin rides over the rpc client. Every line
+//! `dump`, `attach` — the control verbs — `pin`, `unpin`,
+//! `restart`, `shutdown` — and the config family — `config
+//! verify/apply/discard/rescan`, the daemon-bound four sharing the
+//! does-nothing posture (a one-probe connection, no summon: nothing
+//! to act on without a daemon, exit 0) while `verify` falls back to
+//! judging the file alone — thin rides over the rpc client. Every line
 //! is plain English; the only decoration is the
 //! glyph palette (`glyphs.rs`: ASCII by default, `--nerd-font` opt-in)
 //! on state icons, pin markers, per-name verb lines, and the error
@@ -31,6 +35,7 @@ use std::io::Write;
 use std::io::stdout;
 use std::path::Path;
 use std::sync::Arc;
+use std::time::Duration;
 
 use crossterm::execute;
 use crossterm::terminal::EnterAlternateScreen;
@@ -48,6 +53,8 @@ use crate::entity::ProcessName;
 use crate::error::cli::Error;
 use crate::error::cli::FrameSnafu;
 use crate::error::cli::IoSnafu;
+use crate::error::cli::VerdictSnafu;
+use crate::error::client::ClientError;
 use crate::error::client::StreamEndedSnafu;
 use crate::error::client::SummonSnafu;
 use crate::error::connect::ConnectError;
@@ -55,6 +62,10 @@ use crate::rpc;
 use crate::rpc::Client;
 use crate::rpc::ConnectOptions;
 use crate::rpc::SummonSpec;
+use crate::wire::ApplyConfigResponse;
+use crate::wire::DiscardConfigResponse;
+use crate::wire::PendingConfig;
+use crate::wire::PendingConfigResponse;
 use crate::wire::PinRequest;
 use crate::wire::PinResponse;
 use crate::wire::ProcessesSnapshot;
@@ -220,12 +231,194 @@ pub async fn restart_crashed(glyphs: &'static Glyphs, config: Option<&Path>) -> 
     )
 }
 
+/// The daemon-bound family's probe: resolve the target, then ONE
+/// health probe with NO summon and NO retry window — a daemon answers
+/// or the verb has nothing to act on. `Ok(None)`: nothing is
+/// listening; `Ok(Some(client))`: the daemon, live.
+///
+/// This is the does-nothing shape's foundation: `apply`, `discard`,
+/// `rescan`, and `shutdown` skip the auto-summon — there is no pending
+/// change without a daemon to hold one, and raising a daemon just to
+/// no-op it would be absurd. `verify` probes the same way (its
+/// fallback IS its no-daemon face): a pre-flight raising a daemon
+/// could only ever hear "nothing pending" back.
+async fn probe(config: Option<&Path>) -> Result<Option<Client>, Error> {
+    let target = config::resolve_client_target(config)?;
+    let options = ConnectOptions {
+        window: Duration::ZERO,
+        summon: None,
+    };
+    match rpc::connect(&target.socket, &options).await {
+        Ok(client) => Ok(Some(client)),
+        Err(ClientError::Connect { .. }) => Ok(None),
+        Err(source) => Err(source.into()),
+    }
+}
+
+/// The does-nothing face: one dim note on stdout, exit 0. The verb had
+/// nothing to act on, and raised nothing to act on.
+fn no_daemon(what: &str) -> Result<(), Error> {
+    let mut out = anstream::stdout();
+    emit(
+        &mut out,
+        Styles::STYLED
+            .note_line(format!("no daemon is running — {what}"))
+            .as_bytes(),
+    )
+}
+
+/// The config family's refusal face: an Api refusal's message alone
+/// rides the error line — the daemon's own words, no route or status
+/// prose. Any other transport failure rides through unchanged.
+fn refusal(error: ClientError) -> Error {
+    match error {
+        ClientError::Api { message, .. } => VerdictSnafu { message }.build(),
+        other => other.into(),
+    }
+}
+
+/// The pending story's three faces — `verify`'s and `rescan`'s shared
+/// verdict renderer. NONE and PENDING print one plain line (exit 0 —
+/// the scriptable law: valid, whatever the pending); ERROR is the
+/// loader's verdict VERBATIM riding the error line, exit non-zero.
+fn render_pending(pending: PendingConfig) -> Result<(), Error> {
+    let mut out = anstream::stdout();
+    match pending {
+        PendingConfig::None => emit(&mut out, "config ok — nothing pending\n".as_bytes()),
+        PendingConfig::Pending { digest } => emit(
+            &mut out,
+            format!("config ok — a change is pending (digest {digest})\n").as_bytes(),
+        ),
+        PendingConfig::Error { message } => Err(VerdictSnafu { message }.build()),
+    }
+}
+
+/// A diff class's names, comma-joined for the receipt line.
+fn joined(names: &[ProcessName]) -> String {
+    names
+        .iter()
+        .map(|name| name.as_str())
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+/// `config verify` — the pre-flight: is the edited config valid, and
+/// is anything pending? With a daemon, the pending story's three
+/// faces. Without one, the verdict covers the file alone (see
+/// [`verify_file`]) — the family's one fallback.
+pub async fn config_verify(config: Option<&Path>) -> Result<(), Error> {
+    match probe(config).await? {
+        Some(client) => {
+            let reply: PendingConfigResponse = client.get_json("/config/pending").await?;
+            render_pending(reply.pending)
+        }
+        None => verify_file(config),
+    }
+}
+
+/// The no-daemon verdict: the boot pipeline (load → normalize →
+/// resolve `[server]`) over the file discovery found — exactly the
+/// strokes a daemon boot runs, so a passing verdict here is a config a
+/// daemon can boot by. No file exists anywhere in the search? The
+/// daemon would boot the defaults — the clean face stands. The
+/// `[server]` parser defaults are absent for a pre-flight (no flags,
+/// no auto-exec'er) — the ladder's floor rules, as an unscanned boot
+/// would.
+fn verify_file(config: Option<&Path>) -> Result<(), Error> {
+    let target = config::resolve_client_target(config)?;
+    let Some(path) = target.config else {
+        return render_pending(PendingConfig::None);
+    };
+    let home = crate::util::paths::home_dir();
+    let loaded = config::load(&path)?;
+    let dir = loaded.dir.clone();
+    let resolved = config::normalize(loaded, &home)?;
+    config::resolve_server(resolved.server.as_ref(), &dir, &home, (None, None))?;
+    render_pending(PendingConfig::None)
+}
+
+/// `config apply` — the acknowledgement: the pending change swaps into
+/// CURRENT and the diff runs over the catalog. The receipt is the
+/// digest's finish line, then the diff's classes — a class line only
+/// when it has names, so a sync-only apply is one line. 409 with
+/// nothing pending (or a pending ERROR) renders as the themed
+/// refusal. NO daemon → does nothing: no auto-summon, the note, exit 0.
+pub async fn config_apply(config: Option<&Path>) -> Result<(), Error> {
+    let Some(client) = probe(config).await? else {
+        return no_daemon("there is no pending change to apply");
+    };
+    let reply: ApplyConfigResponse = client
+        .post_json("/config/apply", &())
+        .await
+        .map_err(refusal)?;
+    let diff = reply.diff;
+    let mut out = anstream::stdout();
+    emit(
+        &mut out,
+        format!("config applied (digest {})\n", reply.digest).as_bytes(),
+    )?;
+    for (label, names) in [
+        ("released", &diff.released),
+        ("restarted", &diff.restarted),
+        ("added", &diff.added),
+    ] {
+        if names.is_empty() {
+            continue;
+        }
+        emit(
+            &mut out,
+            Styles::STYLED
+                .note_line(format!("{label}: {}", joined(names)))
+                .as_bytes(),
+        )?;
+    }
+    Ok(())
+}
+
+/// `config discard` — the rejection: the pending change is thrown away
+/// (the file on disk untouched; the daemon keeps respecting the old
+/// config). 409 with nothing pending → the themed refusal. NO daemon →
+/// the does-nothing shape.
+pub async fn config_discard(config: Option<&Path>) -> Result<(), Error> {
+    let Some(client) = probe(config).await? else {
+        return no_daemon("there is no pending change to discard");
+    };
+    client
+        .post_json::<_, DiscardConfigResponse>("/config/discard", &())
+        .await
+        .map_err(refusal)?;
+    emit(&mut stdout(), "config change discarded\n".as_bytes())
+}
+
+/// `config rescan` — the manual stroke: the daemon re-runs the
+/// watcher's scan on demand — the accidental-discard rescue (the
+/// pending was dropped from the daemon's memory; the file on disk
+/// still speaks the new config). The reply is the POST-scan pending
+/// state, rendered as verify's three faces. NO daemon → the
+/// does-nothing shape: there is nothing to rescan but the daemon's own
+/// memory of the file.
+pub async fn config_rescan(config: Option<&Path>) -> Result<(), Error> {
+    let Some(client) = probe(config).await? else {
+        return no_daemon("there is nothing to rescan");
+    };
+    let reply: PendingConfigResponse = client
+        .post_json("/config/rescan", &())
+        .await
+        .map_err(refusal)?;
+    render_pending(reply.pending)
+}
+
 /// `shutdown` — the polite goodbye: the daemon releases every pin,
 /// lets the cascade run to its end (every child dead and reaped), then
 /// exits. The reply's arrival IS the settle — the finish line is true
-/// the moment it prints.
+/// the moment it prints. NO daemon → the daemon-bound family's
+/// does-nothing shape: you cannot shut down what does not exist, and
+/// raising a daemon to lay it to rest would be the same absurdity
+/// twice.
 pub async fn shutdown(config: Option<&Path>) -> Result<(), Error> {
-    let client = connect(config).await?;
+    let Some(client) = probe(config).await? else {
+        return no_daemon("there is nothing to shut down");
+    };
     let reply: ShutdownResponse = client.post_json("/shutdown", &()).await?;
     let line = match reply.unpinned {
         0 => String::from("daemon shut down\n"),

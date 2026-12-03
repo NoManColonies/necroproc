@@ -97,6 +97,12 @@ enum Command {
         #[command(flatten)]
         client: ClientArgs,
     },
+    /// The config ledger's verbs: the pre-flight, the acknowledge,
+    /// the rejection, the manual rescan
+    Config {
+        #[command(subcommand)]
+        command: ConfigCommand,
+    },
     /// Emit the config JSON Schema (for the YAML LSP mapping)
     Schema {
         #[command(flatten)]
@@ -150,6 +156,40 @@ enum Command {
         /// process picker.)
         #[arg(long, value_name = "NAME")]
         process: Option<String>,
+        #[command(flatten)]
+        client: ClientArgs,
+    },
+}
+
+/// The `config` verb family's subcommands. All four share the family's
+/// connect law: one probe, no summon — with no daemon, `verify` judges
+/// the file alone and the other three do nothing (the note, exit 0).
+/// The client flags ride each subcommand (`config verify --config …`
+/// reads left to right).
+#[derive(Debug, Subcommand)]
+enum ConfigCommand {
+    /// The pre-flight: is the edited config valid, and is anything
+    /// pending? Three faces — nothing pending, a change awaits (the
+    /// digest), or the broken file's verdict verbatim (exit non-zero)
+    Verify {
+        #[command(flatten)]
+        client: ClientArgs,
+    },
+    /// Apply the pending config change — the diff runs: removals
+    /// released, additions installed, execution changes restarted
+    /// in place
+    Apply {
+        #[command(flatten)]
+        client: ClientArgs,
+    },
+    /// Throw the pending config change away (the file on disk stays)
+    Discard {
+        #[command(flatten)]
+        client: ClientArgs,
+    },
+    /// Re-run the daemon's config scan on demand — the rescue when
+    /// the last pending change was discarded by accident
+    Rescan {
         #[command(flatten)]
         client: ClientArgs,
     },
@@ -239,6 +279,34 @@ fn main() -> ExitCode {
         Command::Attach { name, client } => {
             let glyphs = glyphs::resolve_theme(client.nerd_font, client.config.as_deref());
             client_verb(glyphs, cli::attach(name, client.config.as_deref()))
+        }
+        Command::Config { command } => {
+            // The flags ride each subcommand; the owned pair pulls out
+            // first (the theme and the dispatch both read it). Then
+            // the dispatch — one erased future type, the four verbs'
+            // opaque futures unify only under the trait object.
+            let (config_flag, nerd_font) = match &command {
+                ConfigCommand::Verify { client }
+                | ConfigCommand::Apply { client }
+                | ConfigCommand::Discard { client }
+                | ConfigCommand::Rescan { client } => (client.config.clone(), client.nerd_font),
+            };
+            let glyphs = glyphs::resolve_theme(nerd_font, config_flag.as_deref());
+            let future: std::pin::Pin<
+                Box<dyn std::future::Future<Output = Result<(), necroproc::error::cli::Error>>>,
+            > = match command {
+                ConfigCommand::Verify { .. } => {
+                    Box::pin(cli::config_verify(config_flag.as_deref()))
+                }
+                ConfigCommand::Apply { .. } => Box::pin(cli::config_apply(config_flag.as_deref())),
+                ConfigCommand::Discard { .. } => {
+                    Box::pin(cli::config_discard(config_flag.as_deref()))
+                }
+                ConfigCommand::Rescan { .. } => {
+                    Box::pin(cli::config_rescan(config_flag.as_deref()))
+                }
+            };
+            client_verb(glyphs, future)
         }
         Command::Schema { client } => {
             let glyphs = glyphs::resolve_theme(client.nerd_font, client.config.as_deref());
