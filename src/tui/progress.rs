@@ -12,22 +12,25 @@
 //! batch's validated set already names the corpses, holds, and failed
 //! deps beside each other). The live state/pid read the same synced
 //! summaries the strip and the dropdown read — one fact, every
-//! surface, zero drift — so the rows track the hub frame by frame.
+//! surface, zero drift — so the rows track the hub frame by frame,
+//! live ALL the way: the conclusion changes nothing about the rows
+//! (no frame is ever captured, so there is no race to lose — a
+//! summary that lands a beat late simply repaints on the next draw).
 //!
 //! A throbber rides the dialog's border title while the walk runs —
 //! the spinner's realization, [`throb`]'s tick → glyph pure function
-//! — and disappears at the conclusion, where the content FREEZES: the
-//! last frame's rows are kept against the world's further motion
-//! elsewhere (the lifecycle relay keeps flowing; the dialog stops
-//! reading it). Esc closes at any time and aborts nothing — the pump
-//! owns the walk to its terminal regardless, and dropping the dialog
-//! (its conclusion receiver with it) is the whole gesture.
+//! — and stills at the conclusion: the pump fires its watch, the
+//! glyph and the pulse leave, and the glass stays live. Esc closes at
+//! any time and aborts nothing (the bottom border hints it, `esc
+//! close`) — the pump owns the walk to its
+//! terminal regardless, and dropping the dialog (its conclusion
+//! receiver with it) is the whole gesture.
 //!
 //! The pulse is a stored-deadline trigger, not a constant tick: the
 //! window loop arms [`THROB_STEP`] only while a live dialog is up,
-//! and `advance` answers whether it still is — the loop disarms the
-//! moment the freeze or a close retires the glass. A quiet world
-//! still draws nothing.
+//! and `advance` answers whether the walk still runs — the loop
+//! disarms the moment the conclusion lands or a close retires the
+//! glass. A quiet world still draws nothing.
 
 use std::collections::HashSet;
 use std::time::Duration;
@@ -54,8 +57,13 @@ use crate::wire::ProcessSummary;
 
 /// The throbber's cadence — one pulse per step while the walk runs.
 /// The stored-deadline discipline arms exactly this far ahead at the
-/// dialog's rise and re-arms at every pulse; the freeze disarms.
+/// dialog's rise and re-arms at every pulse; the conclusion disarms.
 pub(super) const THROB_STEP: Duration = Duration::from_millis(120);
+
+/// The close hint riding the bottom border's right corner — the
+/// dialog's one key, spoken where the hand rests. Constant: Esc
+/// closes and aborts nothing, live walk or concluded one.
+const ESC_HINT: &str = " esc close ";
 
 /// The rows' nesting shape: the pin family renders the dependency
 /// tree, the restart rite and the batch rite render flat rows.
@@ -82,24 +90,25 @@ impl Shape {
 /// on the detach beat: the verb (the title and the rows' shape), the
 /// operation's directly-affected set (`validated` — the tree's
 /// roots), and the conclusion watch — the pump fires it at the walk's
-/// terminal (or a broken stream), and the dialog freezes on it.
+/// terminal (or a broken stream), and the dialog's throbber stills on
+/// it. The rows never read it: they stay live throughout.
 pub(crate) struct ProgressSeed {
     pub(crate) verb: String,
     pub(crate) roots: Vec<ProcessName>,
     pub(crate) concluded: watch::Receiver<bool>,
 }
 
-/// The progress dialog's state: the seed's facts, the last-built rows
-/// (the frozen content once the conclusion latched), the latch, and
-/// the throbber's tick. Nothing else — the rows are a pure function
-/// of the synced summaries while live.
+/// The progress dialog's state: the seed's facts, the last-built
+/// rows, and the throbber's tick. Nothing else — the rows are a pure
+/// function of the synced summaries, live from the rise to the close;
+/// the conclusion watch answers one question only (does the walk
+/// still run?) and nothing is ever captured from it.
 pub(super) struct Dialog {
     verb: String,
     roots: Vec<ProcessName>,
     shape: Shape,
     concluded: watch::Receiver<bool>,
     rows: Vec<Line<'static>>,
-    frozen: bool,
     tick: usize,
 }
 
@@ -114,43 +123,42 @@ impl Dialog {
             shape,
             concluded: seed.concluded,
             rows: Vec::new(),
-            frozen: false,
             tick: 0,
         }
     }
 
+    /// Whether the walk is over. The watch is read by VALUE — it is
+    /// monotonic (`false → true`, exactly once, at the walk's
+    /// terminal), and the value survives the pump's sender retiring,
+    /// where tokio's `has_changed` would answer `Err(dropped)` over
+    /// the unseen `true` (`has_changed` serves here only as the
+    /// closed-sentinel — a pump that died without its terminal stills
+    /// the glass; it is never the truth). No latch, no capture: a
+    /// send that lands mid-draw costs this render one beat of
+    /// throbber and nothing else — the next draw repaints, live.
+    fn concluded_yet(&self) -> bool {
+        *self.concluded.borrow() || self.concluded.has_changed().is_err()
+    }
+
     /// One throbber pulse. `true` while the dialog is live (the walk
-    /// still runs) — the loop re-arms on it; `false` once the freeze
-    /// latched (the loop disarms). The conclusion itself is read —
-    /// and latched — only at the render, where the synced summaries
-    /// are at hand to build the final frame; a pulse never consumes
-    /// the watch.
+    /// still runs) — the loop re-arms on it; `false` once the walk
+    /// concluded (the loop disarms).
     pub(super) fn advance(&mut self) -> bool {
-        if self.frozen {
+        if self.concluded_yet() {
             return false;
         }
         self.tick += 1;
         true
     }
 
-    /// Whether the walk's conclusion has fired but the dialog has not
-    /// frozen yet — the window loop's cue to re-sync the summaries
-    /// BEFORE the draw that will latch the freeze (the pump fires the
-    /// watch and the ring lines together, and the relay can lag the
-    /// receipt by a beat: without this, the frozen frame would capture
-    /// the pre-conclusion truth and hold it forever). A read — the
-    /// render's own latch consumes the watch.
-    pub(super) fn conclusion_pending(&self) -> bool {
-        !self.frozen && *self.concluded.borrow()
-    }
-
-    /// Paint the glass. Live, the rows rebuild from the synced
-    /// summaries every frame (the live law — the same truth the strip
-    /// and the dropdown read); the conclusion latches the freeze and
-    /// builds ONE final frame from the truth at that instant, and the
-    /// frozen rows stand against the world's further motion. The
-    /// glass is content-fit and centered — the choosers' arithmetic,
-    /// minus the highlight gutter (the dialog has no cursor).
+    /// Paint the glass. The rows rebuild from the synced summaries
+    /// every frame — the live law, before and after the conclusion
+    /// (the same truth the strip and the dropdown read; the dialog
+    /// keeps tracking the hub until Esc retires it, and a summary
+    /// that lands a beat late repaints on the next draw — nothing is
+    /// ever captured). The glass is content-fit and centered — the
+    /// choosers' arithmetic, minus the highlight gutter (the dialog
+    /// has no cursor).
     pub(super) fn render(
         &mut self,
         frame: &mut Frame,
@@ -158,18 +166,13 @@ impl Dialog {
         summaries: &[ProcessSummary],
         glyphs: &Glyphs,
     ) {
-        if !self.frozen {
-            match self.concluded.has_changed() {
-                Ok(true) | Err(_) => self.frozen = true,
-                Ok(false) => {}
-            }
-            self.rows = rows(summaries, &self.roots, self.shape, glyphs);
-        }
+        self.rows = rows(summaries, &self.roots, self.shape, glyphs);
         let title = self.title();
         let rows_width = self.rows.iter().map(|row| row.width()).max().unwrap_or(0) as u16;
         let width = rows_width
             .saturating_add(2) // borders — no highlight gutter, no cursor
             .max(title.width() as u16 + 2)
+            .max(ESC_HINT.width() as u16 + 2)
             .min(area.width);
         let height = (self.rows.len() as u16 + 2).min(area.height);
         let glass = Rect {
@@ -179,13 +182,24 @@ impl Dialog {
             height,
         };
         frame.render_widget(Clear, glass);
-        let pane = Paragraph::new(self.rows.to_vec())
-            .block(Block::default().borders(Borders::ALL).title(title));
+        let pane = Paragraph::new(self.rows.to_vec()).block(
+            Block::default()
+                .borders(Borders::ALL)
+                .title(title)
+                // The close hint: the bottom border's right corner,
+                // dim like the rows' facts — the glass's one constant
+                // affordance.
+                .title_bottom(
+                    Line::from(ESC_HINT)
+                        .style(Style::new().add_modifier(Modifier::DIM))
+                        .right_aligned(),
+                ),
+        );
         frame.render_widget(pane, glass);
     }
 
     /// The border title: the verb and the operation's targets, the
-    /// throbber glyph riding first while the walk runs and gone at
+    /// throbber glyph riding first while the walk runs and stilled at
     /// the conclusion.
     fn title(&self) -> String {
         let names = self
@@ -194,7 +208,7 @@ impl Dialog {
             .map(|name| name.to_string())
             .collect::<Vec<_>>()
             .join(", ");
-        if self.frozen {
+        if self.concluded_yet() {
             format!(" {} · {} ", self.verb, names)
         } else {
             format!(
@@ -329,6 +343,18 @@ mod tests {
         line.spans
             .iter()
             .map(|span| span.content.to_string())
+            .collect()
+    }
+
+    /// The whole screen as rows of symbols — the drawn truth.
+    fn screen(terminal: &Terminal<TestBackend>) -> Vec<String> {
+        let area = terminal.backend().buffer().area;
+        (0..area.height)
+            .map(|y| {
+                (0..area.width)
+                    .map(|x| terminal.backend().buffer()[(x, y)].symbol())
+                    .collect()
+            })
             .collect()
     }
 
@@ -494,7 +520,7 @@ mod tests {
 
     /// The title: the verb and the targets while the walk runs (the
     /// throbber glyph riding first and MOVING with each pulse), the
-    /// glyph gone at the freeze.
+    /// glyph gone at the conclusion.
     #[test]
     fn the_title_names_the_operation_and_the_throbber_disappears_at_the_end() {
         let (dialog_seed, sender) = seed("pin", &["api", "web"]);
@@ -526,98 +552,82 @@ mod tests {
             "the pulse moves the glyph: {pulsed:?}"
         );
 
-        // The conclusion: the glyph is gone, the verb and targets stay.
+        // The conclusion: the glyph is gone, the verb and targets
+        // stay — and the glass stays live (the next test pins that).
         sender.send(true).expect("the pump fires the watch");
-        let frozen = title_row(&mut dialog, &mut terminal);
+        let stilled = title_row(&mut dialog, &mut terminal);
         assert!(
-            frozen.contains(" pin · api, web "),
-            "the frozen title: {frozen:?}"
+            stilled.contains(" pin · api, web "),
+            "the stilled title: {stilled:?}"
         );
         assert!(
-            !frozen.contains("- pin")
-                && !frozen.contains("\\ pin")
-                && !frozen.contains("| pin")
-                && !frozen.contains("/ pin"),
-            "the throbber disappeared at the conclusion: {frozen:?}"
+            !stilled.contains("- pin")
+                && !stilled.contains("\\ pin")
+                && !stilled.contains("| pin")
+                && !stilled.contains("/ pin"),
+            "the throbber disappeared at the conclusion: {stilled:?}"
         );
     }
 
-    /// THE FREEZE: the rows track the hub while live — and at the
-    /// conclusion the last frame stands against the world's further
-    /// motion: changed summaries never repaint the frozen glass.
+    /// THE LIVE LAW: the rows track the hub — before AND after the
+    /// conclusion. No frame is captured at the walk's terminal; the
+    /// world's further motion repaints the glass like any other beat.
     #[test]
-    fn the_rows_track_the_hub_then_the_conclusion_freezes_them() {
+    fn the_rows_track_the_hub_before_and_after_the_conclusion() {
         let (dialog_seed, sender) = seed("pin", &["api"]);
         let mut dialog = Dialog::new(dialog_seed);
         let mut terminal = Terminal::new(TestBackend::new(60, 12)).expect("the test terminal");
 
         // Live: api idle, the row says so.
         let idle = vec![summary("api", State::Idle)];
-        let frame = terminal
+        terminal
             .draw(|frame| dialog.render(frame, frame.area(), &idle, &Glyphs::ASCII))
             .expect("the live dialog renders");
-        let screen: Vec<String> = (0..frame.buffer.area.height)
-            .map(|y| {
-                (0..frame.buffer.area.width)
-                    .map(|x| frame.buffer[(x, y)].symbol())
-                    .collect()
-            })
-            .collect();
+        let live = screen(&terminal);
         assert!(
-            screen.iter().any(|row| row.contains(". api · idle")),
-            "the live row tracks the hub: {screen:?}"
+            live.iter().any(|row| row.contains(". api · idle")),
+            "the live row tracks the hub: {live:?}"
         );
 
-        // The hub moves (api rises), then the walk concludes: the
-        // freeze builds ONE final frame from the truth at that
-        // instant — the risen row is what stands.
+        // The conclusion lands, then the hub moves (api rises): the
+        // risen row repaints the glass — the conclusion captured
+        // nothing.
         let mut alive = summary("api", State::Alive);
         alive.pid = Some(99);
         alive.active_preset = Some(PresetName::new("default"));
         sender.send(true).expect("the pump fires the watch");
-        let frame = terminal
-            .draw(|frame| dialog.render(frame, frame.area(), &[alive], &Glyphs::ASCII))
-            .expect("the freeze frame renders");
-        let screen: Vec<String> = (0..frame.buffer.area.height)
-            .map(|y| {
-                (0..frame.buffer.area.width)
-                    .map(|x| frame.buffer[(x, y)].symbol())
-                    .collect()
-            })
-            .collect();
+        let risen = vec![alive];
+        terminal
+            .draw(|frame| dialog.render(frame, frame.area(), &risen, &Glyphs::ASCII))
+            .expect("the risen dialog renders");
+        let risen_screen = screen(&terminal);
         assert!(
-            screen
+            risen_screen
                 .iter()
                 .any(|row| row.contains("+ api · preset default · alive · pid 99")),
-            "the frozen frame speaks the conclusion instant: {screen:?}"
+            "the rows kept tracking past the conclusion: {risen_screen:?}"
         );
 
-        // The world moves elsewhere (a death, a resync): the frozen
-        // glass never repaints.
-        let corpse = vec![summary("api", State::Idle)];
-        let frame = terminal
+        // And the world keeps moving: a death repaints too.
+        let corpse = vec![summary(
+            "api",
+            State::Crashed(crate::entity::CrashReason::Exited(Some(1))),
+        )];
+        terminal
             .draw(|frame| dialog.render(frame, frame.area(), &corpse, &Glyphs::ASCII))
-            .expect("the frozen dialog renders");
-        let screen: Vec<String> = (0..frame.buffer.area.height)
-            .map(|y| {
-                (0..frame.buffer.area.width)
-                    .map(|x| frame.buffer[(x, y)].symbol())
-                    .collect()
-            })
-            .collect();
+            .expect("the corpse dialog renders");
+        let corpse_row = screen(&terminal);
         assert!(
-            screen
-                .iter()
-                .any(|row| row.contains("+ api · preset default · alive · pid 99")),
-            "the frozen rows stand against the world's motion: {screen:?}"
+            corpse_row.iter().any(|row| row.contains("api · crashed")),
+            "the rows speak the world's further motion: {corpse_row:?}"
         );
     }
 
-    /// The pulse: `advance` counts while live and reports the live
-    /// truth; once the freeze latched (at the render), it reports
-    /// done — the loop disarms and the quiet world draws nothing.
+    /// The pulse: `advance` counts while the walk runs and reports
+    /// done the moment the conclusion lands — the loop disarms and
+    /// the quiet world draws nothing.
     #[test]
-    fn the_pulse_counts_while_live_and_stops_at_the_freeze() {
+    fn the_pulse_counts_while_live_and_stills_at_the_conclusion() {
         assert_eq!(
             THROB_STEP.as_millis(),
             120,
@@ -628,13 +638,8 @@ mod tests {
         assert!(dialog.advance(), "live");
         assert!(dialog.advance(), "live");
 
-        let mut terminal = Terminal::new(TestBackend::new(40, 8)).expect("the test terminal");
-        let summaries = vec![summary("api", State::Idle)];
         sender.send(true).expect("the pump fires the watch");
-        terminal
-            .draw(|frame| dialog.render(frame, frame.area(), &summaries, &Glyphs::ASCII))
-            .expect("the freeze frame renders");
-        assert!(!dialog.advance(), "the freeze disarms the pulse");
+        assert!(!dialog.advance(), "the conclusion disarms the pulse");
     }
 
     /// The glass: content-fit and centered — the choosers'
@@ -665,19 +670,63 @@ mod tests {
         );
     }
 
+    /// The close hint: `esc close` rides the bottom border's right
+    /// corner, dim like the rows' facts — and stays through the
+    /// conclusion (Esc is the close, live walk or not).
+    #[test]
+    fn the_bottom_border_hints_esc_close() {
+        let (dialog_seed, sender) = seed("pin", &["api"]);
+        let mut dialog = Dialog::new(dialog_seed);
+        let mut terminal = Terminal::new(TestBackend::new(40, 8)).expect("the test terminal");
+        let summaries = vec![summary("api", State::Idle)];
+
+        let hint_row = |dialog: &mut Dialog, terminal: &mut Terminal<TestBackend>| {
+            terminal
+                .draw(|frame| dialog.render(frame, frame.area(), &summaries, &Glyphs::ASCII))
+                .expect("the dialog renders");
+            let screen = screen(terminal);
+            let y = screen
+                .iter()
+                .position(|row| row.contains('└'))
+                .expect("the bottom border row");
+            (screen[y].clone(), y)
+        };
+
+        let (row, y) = hint_row(&mut dialog, &mut terminal);
+        assert!(
+            row.trim_end().ends_with("esc close ┘"),
+            "the hint rides the bottom border's right corner: {row:?}"
+        );
+        // Dim, like the facts — the hint guides, it does not shout.
+        let x = row.find("esc close").expect("the hint's first cell");
+        assert!(
+            terminal.backend().buffer()[(x as u16, y as u16)]
+                .style()
+                .add_modifier
+                .contains(Modifier::DIM),
+            "the hint is dim: {:?}",
+            terminal.backend().buffer()[(x as u16, y as u16)].style()
+        );
+
+        // The conclusion stills the throbber, not the hint.
+        sender.send(true).expect("the pump fires the watch");
+        let (row, _) = hint_row(&mut dialog, &mut terminal);
+        assert!(
+            row.trim_end().ends_with("esc close ┘"),
+            "the hint outlives the conclusion: {row:?}"
+        );
+    }
+
     /// A dropped conclusion sender (a pump that died without its
-    /// terminal) is a story that will never continue: the dialog
-    /// freezes on it rather than throbbing forever.
+    /// terminal) is a story that will never continue: the throbber
+    /// stills rather than spinning over a dead walk. (`has_changed`
+    /// serves as the closed-sentinel only — the value read beside it
+    /// is the truth.)
     #[tokio::test]
-    async fn a_dropped_pump_freezes_the_dialog() {
+    async fn a_dropped_pump_stills_the_throbber() {
         let (dialog_seed, sender) = seed("pin", &["api"]);
         let mut dialog = Dialog::new(dialog_seed);
         drop(sender);
-        let mut terminal = Terminal::new(TestBackend::new(40, 8)).expect("the test terminal");
-        let summaries = vec![summary("api", State::Idle)];
-        terminal
-            .draw(|frame| dialog.render(frame, frame.area(), &summaries, &Glyphs::ASCII))
-            .expect("the dialog renders");
-        assert!(!dialog.advance(), "the dropped pump froze the dialog");
+        assert!(!dialog.advance(), "the dropped pump stilled the pulse");
     }
 }

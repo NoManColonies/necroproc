@@ -65,9 +65,9 @@ pub(super) struct Session {
     // The progress dialog's throbber pulse: the stored deadline, the
     // note arm's own discipline — armed when the dialog rises,
     // re-derived ONLY at the pulse (and disarmed by it the moment the
-    // dialog froze or closed), so unrelated wakeups never restart the
-    // cadence. `None` is the disarmed gate: no live dialog, no pulse,
-    // no wake.
+    // walk concluded or the dialog closed), so unrelated wakeups never
+    // restart the cadence. `None` is the disarmed gate: no live
+    // dialog, no pulse, no wake.
     pub(super) throb_at: Option<tokio::time::Instant>,
     // The window's live width, for the gate's printable-space
     // arithmetic. Seeded once at the loop's start and kept fresh by

@@ -3713,12 +3713,12 @@ fn the_apply_refresh_retargets_the_window() {
 /// dependency closure NESTED beneath its dependent, live from the
 /// synced summaries — the dep's pid lands while the dialog still
 /// throbs (api's pre-spawn liturgy holds the walk open for two
-/// seconds) — until the conclusion freezes them: the frozen glass
-/// then stands against the world's further motion (a kill outside
-/// the window never repaints it), and Esc closes it, aborting
-/// nothing — the receipt's own frame is the walk's conclusion.
+/// seconds) — and live ALL the way: the conclusion only stills the
+/// throbber, the glass keeps tracking the hub, so a kill outside the
+/// window (the herald taking the dependent down with its dep) repaints
+/// the dialog like any other beat. Esc closes it, aborting nothing.
 #[test]
-fn the_pin_dialog_rises_the_tree_tracks_the_hub_and_the_freeze_holds() {
+fn the_pin_dialog_rises_the_tree_tracks_the_hub_live() {
     let dir = temp_dir("progress-dialog");
     let socket = dir.join("daemon.sock");
     let config = write_config(&dir, &socket);
@@ -3746,6 +3746,9 @@ fn the_pin_dialog_rises_the_tree_tracks_the_hub_and_the_freeze_holds() {
         throbbed(&title, "pin"),
         "the throbber rides the border while the walk runs: {title:?}"
     );
+    // The close hint rides the bottom border's right corner — the
+    // dialog's one key, spoken where the hand rests.
+    wait_until(&captured, &["esc close"]);
 
     // THE TREE, LIVE: the rows nest the closure and track the hub —
     // postgres's pid lands in its (indented) row while the title
@@ -3773,42 +3776,40 @@ fn the_pin_dialog_rises_the_tree_tracks_the_hub_and_the_freeze_holds() {
         "the dep's row nested under its dependent, alive icon and all: {live:?}"
     );
 
-    // THE FREEZE: the receipt concluded the walk — the throbber left
-    // the title, and the frame is the conclusion instant's truth: the
-    // walk raised its whole cast, both rows carrying their pids.
+    // THE CONCLUSION: the receipt stills the throbber — and the rows,
+    // live throughout, carry the whole risen cast (both rows with
+    // their pids; the dialog row's vocabulary — `name · preset X ·
+    // state` — only ever speaks here, the strip's is `name · state ·
+    // … · preset X`). Nothing is captured: this is convergence, not
+    // a frame.
     let start = Instant::now();
-    let frozen_postgres = loop {
+    loop {
         let screen = screen_text(&captured);
         let title = screen.lines().find(|line| line.contains("pin · api"));
+        let postgres = screen
+            .lines()
+            .find(|line| line.contains("postgres · preset default") && line.contains(" · pid "));
+        let api = screen
+            .lines()
+            .find(|line| line.contains("+ api · preset default") && line.contains(" · pid "));
         if let Some(title) = title
+            && postgres.is_some()
+            && api.is_some()
             && !throbbed(title, "pin")
         {
-            let row = screen.lines().find(|line| {
-                line.contains("postgres · preset default") && line.contains(" · pid ")
-            });
-            if let Some(row) = row {
-                break row.to_owned();
-            }
+            break;
         }
         assert!(
             start.elapsed() < Duration::from_secs(8),
-            "the freeze never landed — screen so far: {screen:?}"
+            "the walk never concluded — screen so far: {screen:?}"
         );
         std::thread::sleep(Duration::from_millis(20));
-    };
-    let screen = screen_text(&captured);
-    assert!(
-        screen
-            .lines()
-            .any(|line| line.contains("api · preset default")),
-        "the root's own row froze with its facts: {screen:?}"
-    );
+    }
 
-    // THE FREEZE HOLDS: postgres dies OUTSIDE the window and the
-    // herald takes api down with it — the horde panel counts both
-    // corpses — while the dialog keeps the frame it froze at the
-    // conclusion: the same row, the same pid, the world moved
-    // elsewhere.
+    // THE LIVE GLASS: postgres dies OUTSIDE the window and the herald
+    // takes api down with it — the horde counts both corpses, and the
+    // open dialog repaints the deaths like any other beat: both rows
+    // speak `crashed`.
     let pg_pid = processes_json(&socket)["processes"]
         .as_array()
         .expect("processes array")
@@ -3819,17 +3820,26 @@ fn the_pin_dialog_rises_the_tree_tracks_the_hub_and_the_freeze_holds() {
         .expect("the alive dep's pid");
     necroproc::util::signal::signal_group(pg_pid as u32, libc::SIGKILL);
     wait_until(&captured, &["2 crashed"]);
-    std::thread::sleep(Duration::from_millis(900));
-    let screen = screen_text(&captured);
-    assert!(
-        screen
+    let start = Instant::now();
+    loop {
+        let screen = screen_text(&captured);
+        let pg_dead = screen
             .lines()
-            .any(|line| line.trim_end() == frozen_postgres.trim_end()),
-        "the frozen glass kept its frame while the world moved: {frozen_postgres:?} against {screen:?}"
-    );
+            .any(|line| line.contains("postgres · preset default") && line.contains(" · crashed"));
+        let api_dead = screen
+            .lines()
+            .any(|line| line.contains("api · preset default") && line.contains(" · crashed"));
+        if pg_dead && api_dead {
+            break;
+        }
+        assert!(
+            start.elapsed() < Duration::from_secs(8),
+            "the dialog never repainted the deaths — screen so far: {screen:?}"
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
 
-    // ESC: closes and aborts nothing — the walk's conclusion was the
-    // frozen frame itself.
+    // ESC: closes and aborts nothing — the walk was long concluded.
     writer.write_all(b"\x1b").expect("tap escape");
     wait_until_gone(&captured, "pin · api");
 

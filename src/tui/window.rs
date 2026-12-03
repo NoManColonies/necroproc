@@ -297,8 +297,9 @@ pub(super) async fn window(
             // The progress dialog's throbber pulse: one tick per
             // [`THROB_STEP`] while the walk runs. The deadline
             // re-derives HERE — nowhere else fires this arm — and
-            // disarms the moment the dialog froze (the conclusion) or
-            // closed: the quiet world draws nothing again.
+            // disarms the moment the walk concluded (`advance`
+            // answers false) or the dialog closed: the quiet world
+            // draws nothing again.
             _ = throb => {
                 state.throb_at = match state.modal.as_mut() {
                     Some(Kind::Progress(dialog)) => {
@@ -333,8 +334,8 @@ pub(super) async fn window(
                         // summaries, the throbber pulse armed — and
                         // the pump task owns the story from here (the
                         // stages as ring lines, the terminal the
-                        // freeze). The control slot is already free
-                        // for the next verb.
+                        // throbber's still). The control slot is
+                        // already free for the next verb.
                         state.modal = Some(Kind::Progress(Dialog::new(seed)));
                         state.throb_at = Some(tokio::time::Instant::now() + progress::THROB_STEP);
                     }
@@ -582,20 +583,6 @@ pub(super) async fn window(
                     }
                 }
             }
-        }
-        // THE FREEZE'S LAST SYNC: the progress walk's conclusion may
-        // have landed on THIS wake (the pump fires the watch beside
-        // the ring lines), and the relay can lag the receipt by a
-        // beat — whatever arm woke the loop, the freeze's final frame
-        // re-syncs first, so the frozen rows are the conclusion
-        // instant's truth and not the beat-old relay. The borrow of
-        // the modal drops before the await.
-        let conclusion_pending = match state.modal.as_mut() {
-            Some(Kind::Progress(dialog)) => dialog.conclusion_pending(),
-            _ => false,
-        };
-        if conclusion_pending {
-            monitor.sync().await;
         }
         // While the freeze page is out, the world keeps spinning but
         // the painting pauses — there is no alt screen to paint on.

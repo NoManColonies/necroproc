@@ -108,9 +108,9 @@ pub(super) enum Kind {
     /// The diary: the ring's live source and its scroll seat.
     Logs(Diary),
     /// The verb progress dialog: the streamed control verbs' story —
-    /// LIVE while the walk runs (rows rebuilt from the synced
-    /// summaries every frame), frozen at the walk's conclusion, no
-    /// cursor, no seat. Esc closes it and aborts nothing.
+    /// LIVE throughout (rows rebuilt from the synced summaries every
+    /// frame, the conclusion included), no cursor, no seat. Esc closes
+    /// it and aborts nothing.
     Progress(Dialog),
 }
 
@@ -433,8 +433,8 @@ impl Kind {
             } => Self::render_list(frame, area, title, rows, *cursor),
             Self::Logs(diary) => Self::render_diary(diary, frame, area),
             // The progress dialog paints itself — its rows read the
-            // synced summaries (live) or the frozen frame, its title
-            // carries the throbber, and the conclusion latches inside.
+            // synced summaries (live throughout, conclusion included),
+            // its title carries the throbber while the walk runs.
             Self::Progress(dialog) => dialog.render(frame, area, summaries, glyphs),
         }
     }

@@ -366,8 +366,10 @@ Pin, restart, and the batch rite stream their walk: a **progress dialog**
 rises as soon as the daemon names the operation's targets — the affected
 processes as rows (name · preset · state · pid, the dependency closure
 nested beneath its dependents for pins and preset swaps; flat rows for the
-restarts), live while the walk runs with a throbber riding its border,
-frozen at the conclusion. `Esc` closes it at any time and aborts nothing.
+restarts), live while the walk runs with a throbber riding its border — and
+still live after: the conclusion only stills the throbber, the rows keep
+tracking the hub. The bottom border hints the one key (`esc close`). `Esc`
+closes it at any time and aborts nothing.
 
 Terminal resize: the focused window claims the daemon's **resize seat** and
 becomes the geometry's holder — its window (minus chrome) becomes every

@@ -9,8 +9,8 @@
 //! pane, any key re-enters), the restart (`r` bounces the alive,
 //! revives the crashed), the modals — including the streamed verbs'
 //! progress dialog (`pin`/`r`/`R` rise it at `validated`; rows track
-//! the hub while the walk runs, the throbber rides the border, the
-//! conclusion freezes the content, Esc aborts nothing) — and the
+//! the hub live throughout, the throbber rides the border and stills
+//! at the conclusion, Esc aborts nothing) — and the
 //! adaptive footer.
 //!
 //! Screen law: everything happens on the **alternate screen**

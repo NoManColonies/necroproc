@@ -97,9 +97,9 @@ util · entity → error → config + schema + wire → supervisor → server �
   pump: the futures detach at `validated`, the tail task speaks the
   stages into the ring and fires the dialog's conclusion watch),
   `modal.rs` the modal kinds, `progress.rs` the verb progress dialog
-  (the streamed verbs' tree of rows — live from the synced summaries,
-  frozen at the walk's conclusion, `cli::throb`'s tick → glyph pulse
-  riding the border title), `term.rs` the pane decode, `freeze.rs` the
+  (the streamed verbs' tree of rows — live from the synced summaries
+  throughout, the conclusion only stilling `cli::throb`'s tick → glyph
+  pulse on the border title), `term.rs` the pane decode, `freeze.rs` the
   hardcopy. `tui-term` renders
   the chosen process's `vt100::Screen` through its trait seam,
   implemented for the crate's own parser so exactly one vt100 lives in

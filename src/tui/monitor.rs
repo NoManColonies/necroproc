@@ -106,7 +106,7 @@ pub(crate) type ConfigDiscardCall =
 /// restart, the batch rite) resolve early — at `validated`, or the
 /// refusal that stopped the walk — and their conclusions land as ring
 /// lines from the detached pump (`conclude_stream`, the settled arms'
-/// own words), the terminal doubling as the dialog's freeze. The rest
+/// own words), the terminal stilling the dialog's throbber. The rest
 /// settle whole: the unpin's released names, and the config verbs'
 /// receipts. The strip speaks the successes (the lifecycle stream
 /// re-syncs it as the state flips; a restart's new attempt rides the
@@ -120,7 +120,7 @@ pub(crate) enum Settled {
     /// The streamed walk DETACHED mid-flight: the dialog rises on the
     /// seed (the daemon named the operation's targets), and the pump
     /// task owns the story from here — each stage a ring line, the
-    /// terminal the dialog's freeze. The control slot is free for the
+    /// terminal the throbber's still. The control slot is free for the
     /// next verb.
     Streaming(ProgressSeed),
     /// The streamed walk concluded BEFORE it could detach (the
@@ -190,7 +190,8 @@ fn stage_word(frame: &crate::wire::WalkProgress) -> Option<&'static str> {
 /// nothing left to watch, no dialog. Otherwise the first stage is
 /// the detach beat: the tail pump takes the stream AND the dialog's
 /// conclusion watch (spawned; it lives to the terminal regardless of
-/// this future, firing the watch so the dialog freezes), the future
+/// this future, firing the watch so the dialog's throbber stills),
+/// the future
 /// resolves [`Settled::Streaming`] carrying the dialog's seed, and
 /// the control slot is free. A transport death propagates as the
 /// `Err` the footer note speaks.
@@ -244,11 +245,10 @@ async fn detach_at_validated(verb: &str, mut stream: SseStream) -> Result<Settle
 /// — the pinned/restarted/batch lines the diary always spoke — and a
 /// failure names the verdict verbatim. The terminal (and a stream
 /// that broke mid-walk — the story is unknowable from here, the
-/// daemon logs the outcome) fires the dialog's conclusion watch AHEAD
-/// of the ring lines: the lines' redraw bump wakes the loop, and the
-/// render that answers it must already see the terminal to build the
-/// freeze's final frame from it. The pump owns the stream to the
-/// terminal; the window never waits on it.
+/// daemon logs the outcome) fires the dialog's conclusion watch, so
+/// the throbber stills; every exit fires it, the send riding the
+/// last frame. The pump owns the stream to the terminal; the window
+/// never waits on it.
 async fn pump_stream_tail(
     verb: String,
     first: crate::wire::WalkProgress,
