@@ -52,6 +52,7 @@ use unicode_truncate::UnicodeTruncateStr;
 use vt100::Parser;
 
 use super::freeze;
+use super::progress::ProgressSeed;
 use crate::cli::glyphs::Glyphs;
 use crate::cli::status;
 use crate::entity::PresetName;
@@ -101,30 +102,32 @@ pub(crate) type ConfigApplyCall =
 pub(crate) type ConfigDiscardCall =
     Pin<Box<dyn Future<Output = Result<DiscardConfigResponse, ClientError>> + Send>>;
 
-/// What a settled control verb reports: the pin's
-/// outcomes (name + the preset the pin RESOLVED to — explicit or the
-/// default-pin preset), the unpin's released names, the restart's
-/// fresh attempt number, the batch rite's kicked receipt, or the
-/// config verbs' receipts. The strip speaks the successes (the
-/// lifecycle stream re-syncs it as the state flips; a restart's new
-/// attempt rides the separator into the pane; each batch walk speaks
-/// its own banners); the footer note speaks the refusals.
 /// What a settled control verb reports. The streamed verbs (pin,
 /// restart, the batch rite) resolve early — at `validated`, or the
 /// refusal that stopped the walk — and their conclusions land as ring
 /// lines from the detached pump (`conclude_stream`, the settled arms'
-/// own words). The rest settle whole: the unpin's released names, and
-/// the config verbs' receipts. The strip speaks the successes (the
-/// lifecycle stream re-syncs it as the state flips; a restart's new
-/// attempt rides the separator into the pane; each batch walk speaks
-/// its own banners); the footer note speaks the refusals.
+/// own words), the terminal doubling as the dialog's freeze. The rest
+/// settle whole: the unpin's released names, and the config verbs'
+/// receipts. The strip speaks the successes (the lifecycle stream
+/// re-syncs it as the state flips; a restart's new attempt rides the
+/// separator into the pane; each batch walk speaks its own banners);
+/// the footer note speaks the refusals. The dialog seed the detach
+/// beat carries — verb, targets, conclusion watch — lives with the
+/// dialog ([`super::progress::ProgressSeed`]); the monitor only
+/// produces it.
 pub(crate) enum Settled {
     Unpinned(UnpinResponse),
-    /// The streamed walk DETACHED: the daemon named the operation's
-    /// targets (`validated`) and the walk runs — the pump task owns
-    /// the story from here, each stage and the conclusion landing as
-    /// ring lines. The control slot is free for the next verb.
-    Streaming,
+    /// The streamed walk DETACHED mid-flight: the dialog rises on the
+    /// seed (the daemon named the operation's targets), and the pump
+    /// task owns the story from here — each stage a ring line, the
+    /// terminal the dialog's freeze. The control slot is free for the
+    /// next verb.
+    Streaming(ProgressSeed),
+    /// The streamed walk concluded BEFORE it could detach (the
+    /// instant conclusion — an idempotent re-pin): the receipt's ring
+    /// lines already spoke, and there is nothing left to watch — no
+    /// dialog.
+    StreamConcluded,
     /// The streamed walk FAILED before it could detach (a validation
     /// verdict — a cycle, an unknown preset — arrived as the first
     /// frame): the verdict, verbatim, for the footer note.
@@ -183,22 +186,28 @@ fn stage_word(frame: &crate::wire::WalkProgress) -> Option<&'static str> {
 /// the walk died before its first stage) resolves
 /// [`Settled::StreamFailed`], the verdict verbatim for the footer
 /// note. An instant conclusion (the idempotent re-pin) speaks its
-/// receipt right here. Otherwise the first stage is the detach beat:
-/// the tail pump takes the stream and the story (spawned; it lives to
-/// the terminal regardless of this future), the future resolves
-/// [`Settled::Streaming`], and the control slot is free. A transport
-/// death propagates as the `Err` the footer note speaks.
+/// receipt right here and resolves [`Settled::StreamConcluded`] —
+/// nothing left to watch, no dialog. Otherwise the first stage is
+/// the detach beat: the tail pump takes the stream AND the dialog's
+/// conclusion watch (spawned; it lives to the terminal regardless of
+/// this future, firing the watch so the dialog freezes), the future
+/// resolves [`Settled::Streaming`] carrying the dialog's seed, and
+/// the control slot is free. A transport death propagates as the
+/// `Err` the footer note speaks.
 async fn detach_at_validated(verb: &str, mut stream: SseStream) -> Result<Settled, ClientError> {
     // Frame one: the operation named — or the handshake's refusal.
+    // The named targets are the dialog's tree roots.
     let frame = next_progress(&mut stream, verb).await?;
+    let mut roots = Vec::new();
     match &frame {
         crate::wire::WalkProgress::Failure { reason, .. } => {
             return Ok(Settled::StreamFailed(reason.clone()));
         }
         crate::wire::WalkProgress::Success(receipt) => {
             conclude_stream(verb, receipt);
-            return Ok(Settled::Streaming);
+            return Ok(Settled::StreamConcluded);
         }
+        crate::wire::WalkProgress::Validated(named) => roots = named.clone(),
         _ => {}
     }
     // Frame two: the walk's first move — the last beat the control
@@ -211,13 +220,21 @@ async fn detach_at_validated(verb: &str, mut stream: SseStream) -> Result<Settle
         }
         crate::wire::WalkProgress::Success(receipt) => {
             conclude_stream(verb, receipt);
-            return Ok(Settled::Streaming);
+            return Ok(Settled::StreamConcluded);
         }
         _ => {}
     }
+    // THE DETACH: the dialog's seed rides out — verb, targets,
+    // conclusion watch — and the pump owns the story from here.
+    let (sender, concluded) = watch::channel(false);
     let verb = verb.to_owned();
-    tokio::spawn(async move { pump_stream_tail(verb, frame, stream).await });
-    Ok(Settled::Streaming)
+    let pump_verb = verb.clone();
+    tokio::spawn(async move { pump_stream_tail(pump_verb, frame, stream, sender).await });
+    Ok(Settled::Streaming(ProgressSeed {
+        verb,
+        roots,
+        concluded,
+    }))
 }
 
 /// The detached tail of a streamed control verb: the walk's story,
@@ -225,9 +242,19 @@ async fn detach_at_validated(verb: &str, mut stream: SseStream) -> Result<Settle
 /// carried. Every stage lands as the wire names it (`pin api:
 /// waiting-kill`); the conclusion lands in the settled arm's own words
 /// — the pinned/restarted/batch lines the diary always spoke — and a
-/// failure names the verdict verbatim. The pump owns the stream to the
+/// failure names the verdict verbatim. The terminal (and a stream
+/// that broke mid-walk — the story is unknowable from here, the
+/// daemon logs the outcome) fires the dialog's conclusion watch AHEAD
+/// of the ring lines: the lines' redraw bump wakes the loop, and the
+/// render that answers it must already see the terminal to build the
+/// freeze's final frame from it. The pump owns the stream to the
 /// terminal; the window never waits on it.
-async fn pump_stream_tail(verb: String, first: crate::wire::WalkProgress, mut stream: SseStream) {
+async fn pump_stream_tail(
+    verb: String,
+    first: crate::wire::WalkProgress,
+    mut stream: SseStream,
+    concluded: watch::Sender<bool>,
+) {
     // The stage the future already carried opens the story; the rest
     // flow off the stream.
     let mut pending = Some(first);
@@ -238,6 +265,7 @@ async fn pump_stream_tail(verb: String, first: crate::wire::WalkProgress, mut st
                 Ok(frame) => frame,
                 Err(err) => {
                     tracing::warn!(target: super::LOG_TARGET, "{verb}: the walk's stream broke: {err}");
+                    let _ = concluded.send(true);
                     return;
                 }
             },
@@ -245,10 +273,12 @@ async fn pump_stream_tail(verb: String, first: crate::wire::WalkProgress, mut st
         match frame {
             crate::wire::WalkProgress::Validated(_) => {}
             crate::wire::WalkProgress::Success(receipt) => {
+                let _ = concluded.send(true);
                 conclude_stream(&verb, &receipt);
                 return;
             }
             crate::wire::WalkProgress::Failure { reason, .. } => {
+                let _ = concluded.send(true);
                 tracing::warn!(target: super::LOG_TARGET, "{verb} failed: {reason}");
                 return;
             }

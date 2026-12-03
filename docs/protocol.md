@@ -79,7 +79,9 @@ before anything waits. Every target's dependency closure rides the
 snapshot's dep edges, never this stream: the closure's own spawns,
 checks, and hooks merge into the target's single dep stage
 (`waiting-healthy-deps` — or `waiting-new-deps` for a preset swap's fresh
-closure), reported once no matter how deep the closure runs. The
+closure), spoken when the walk ENTERS the closure (its first member about
+to raise) and reported once no matter how deep the closure runs — so a
+client acting on the walk's first move sees the whole of the wait. The
 per-process truth stays with the lifecycle stream.
 
 Per verb (the full walk; a walk that reuses or skips a stage simply

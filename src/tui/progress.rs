@@ -1,0 +1,683 @@
+//! The verb progress dialog: the streamed control verbs' story as a
+//! centered modal. It rises when the walk names its targets
+//! (`validated` — the seed the control future carries out on the
+//! detach beat), shows the operation's cast as rows — name · preset ·
+//! state · pid, the selection dialog's prefix icon colored by the
+//! strip's own state palette — and nests the rows as a tree of the
+//! snapshot's dep edges rooted at the validated set. Only the pin
+//! family walks a closure (the preset swap rides the same verb — its
+//! rows can vanish as the old preset drops them, the live rebuild
+//! simply follows the changed edges); `restart` and the batch rite
+//! render flat rows (a restart's rite touches no deps, and the
+//! batch's validated set already names the corpses, holds, and failed
+//! deps beside each other). The live state/pid read the same synced
+//! summaries the strip and the dropdown read — one fact, every
+//! surface, zero drift — so the rows track the hub frame by frame.
+//!
+//! A throbber rides the dialog's border title while the walk runs —
+//! the spinner's realization, [`throb`]'s tick → glyph pure function
+//! — and disappears at the conclusion, where the content FREEZES: the
+//! last frame's rows are kept against the world's further motion
+//! elsewhere (the lifecycle relay keeps flowing; the dialog stops
+//! reading it). Esc closes at any time and aborts nothing — the pump
+//! owns the walk to its terminal regardless, and dropping the dialog
+//! (its conclusion receiver with it) is the whole gesture.
+//!
+//! The pulse is a stored-deadline trigger, not a constant tick: the
+//! window loop arms [`THROB_STEP`] only while a live dialog is up,
+//! and `advance` answers whether it still is — the loop disarms the
+//! moment the freeze or a close retires the glass. A quiet world
+//! still draws nothing.
+
+use std::collections::HashSet;
+use std::time::Duration;
+
+use ratatui::Frame;
+use ratatui::layout::Rect;
+use ratatui::style::Modifier;
+use ratatui::style::Style;
+use ratatui::text::Line;
+use ratatui::text::Span;
+use ratatui::widgets::Block;
+use ratatui::widgets::Borders;
+use ratatui::widgets::Clear;
+use ratatui::widgets::Paragraph;
+use tokio::sync::watch;
+use unicode_width::UnicodeWidthStr;
+
+use super::monitor::state_style;
+use crate::cli::glyphs::Glyphs;
+use crate::cli::status;
+use crate::cli::throb;
+use crate::entity::ProcessName;
+use crate::wire::ProcessSummary;
+
+/// The throbber's cadence — one pulse per step while the walk runs.
+/// The stored-deadline discipline arms exactly this far ahead at the
+/// dialog's rise and re-arms at every pulse; the freeze disarms.
+pub(super) const THROB_STEP: Duration = Duration::from_millis(120);
+
+/// The rows' nesting shape: the pin family renders the dependency
+/// tree, the restart rite and the batch rite render flat rows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Shape {
+    Tree,
+    Flat,
+}
+
+impl Shape {
+    /// The verb's shape: only `pin` walks a dependency closure (the
+    /// preset swap rides the same verb). The verb strings are the
+    /// control futures' own names — `pin`, `restart`, `batch restart`.
+    fn for_verb(verb: &str) -> Self {
+        if verb == "pin" {
+            Self::Tree
+        } else {
+            Self::Flat
+        }
+    }
+}
+
+/// The streamed walk's dialog seed, carried out of the control future
+/// on the detach beat: the verb (the title and the rows' shape), the
+/// operation's directly-affected set (`validated` — the tree's
+/// roots), and the conclusion watch — the pump fires it at the walk's
+/// terminal (or a broken stream), and the dialog freezes on it.
+pub(crate) struct ProgressSeed {
+    pub(crate) verb: String,
+    pub(crate) roots: Vec<ProcessName>,
+    pub(crate) concluded: watch::Receiver<bool>,
+}
+
+/// The progress dialog's state: the seed's facts, the last-built rows
+/// (the frozen content once the conclusion latched), the latch, and
+/// the throbber's tick. Nothing else — the rows are a pure function
+/// of the synced summaries while live.
+pub(super) struct Dialog {
+    verb: String,
+    roots: Vec<ProcessName>,
+    shape: Shape,
+    concluded: watch::Receiver<bool>,
+    rows: Vec<Line<'static>>,
+    frozen: bool,
+    tick: usize,
+}
+
+impl Dialog {
+    /// The dialog from the detach beat's seed: live, empty until the
+    /// first render builds the rows from the synced summaries.
+    pub(super) fn new(seed: ProgressSeed) -> Self {
+        let shape = Shape::for_verb(&seed.verb);
+        Self {
+            verb: seed.verb,
+            roots: seed.roots,
+            shape,
+            concluded: seed.concluded,
+            rows: Vec::new(),
+            frozen: false,
+            tick: 0,
+        }
+    }
+
+    /// One throbber pulse. `true` while the dialog is live (the walk
+    /// still runs) — the loop re-arms on it; `false` once the freeze
+    /// latched (the loop disarms). The conclusion itself is read —
+    /// and latched — only at the render, where the synced summaries
+    /// are at hand to build the final frame; a pulse never consumes
+    /// the watch.
+    pub(super) fn advance(&mut self) -> bool {
+        if self.frozen {
+            return false;
+        }
+        self.tick += 1;
+        true
+    }
+
+    /// Whether the walk's conclusion has fired but the dialog has not
+    /// frozen yet — the window loop's cue to re-sync the summaries
+    /// BEFORE the draw that will latch the freeze (the pump fires the
+    /// watch and the ring lines together, and the relay can lag the
+    /// receipt by a beat: without this, the frozen frame would capture
+    /// the pre-conclusion truth and hold it forever). A read — the
+    /// render's own latch consumes the watch.
+    pub(super) fn conclusion_pending(&self) -> bool {
+        !self.frozen && *self.concluded.borrow()
+    }
+
+    /// Paint the glass. Live, the rows rebuild from the synced
+    /// summaries every frame (the live law — the same truth the strip
+    /// and the dropdown read); the conclusion latches the freeze and
+    /// builds ONE final frame from the truth at that instant, and the
+    /// frozen rows stand against the world's further motion. The
+    /// glass is content-fit and centered — the choosers' arithmetic,
+    /// minus the highlight gutter (the dialog has no cursor).
+    pub(super) fn render(
+        &mut self,
+        frame: &mut Frame,
+        area: Rect,
+        summaries: &[ProcessSummary],
+        glyphs: &Glyphs,
+    ) {
+        if !self.frozen {
+            match self.concluded.has_changed() {
+                Ok(true) | Err(_) => self.frozen = true,
+                Ok(false) => {}
+            }
+            self.rows = rows(summaries, &self.roots, self.shape, glyphs);
+        }
+        let title = self.title();
+        let rows_width = self.rows.iter().map(|row| row.width()).max().unwrap_or(0) as u16;
+        let width = rows_width
+            .saturating_add(2) // borders — no highlight gutter, no cursor
+            .max(title.width() as u16 + 2)
+            .min(area.width);
+        let height = (self.rows.len() as u16 + 2).min(area.height);
+        let glass = Rect {
+            x: area.x + (area.width.saturating_sub(width)) / 2,
+            y: area.y + (area.height.saturating_sub(height)) / 2,
+            width,
+            height,
+        };
+        frame.render_widget(Clear, glass);
+        let pane = Paragraph::new(self.rows.to_vec())
+            .block(Block::default().borders(Borders::ALL).title(title));
+        frame.render_widget(pane, glass);
+    }
+
+    /// The border title: the verb and the operation's targets, the
+    /// throbber glyph riding first while the walk runs and gone at
+    /// the conclusion.
+    fn title(&self) -> String {
+        let names = self
+            .roots
+            .iter()
+            .map(|name| name.to_string())
+            .collect::<Vec<_>>()
+            .join(", ");
+        if self.frozen {
+            format!(" {} · {} ", self.verb, names)
+        } else {
+            format!(
+                " {} {} · {} ",
+                throb::throb_glyph(self.tick),
+                self.verb,
+                names
+            )
+        }
+    }
+}
+
+/// The dialog's rows: the validated set as roots, each nested per the
+/// snapshot's dep edges in the tree shape (flat rows in the flat
+/// shape — no children walked). Render-once: a root renders at its
+/// own top level, and a dep already rendered — as a root or under an
+/// earlier root — is never repeated; each process appears exactly
+/// once. Children sort by name; the roots keep the daemon's own
+/// order. Pure, so the words stay unit-tested.
+fn rows(
+    summaries: &[ProcessSummary],
+    roots: &[ProcessName],
+    shape: Shape,
+    glyphs: &Glyphs,
+) -> Vec<Line<'static>> {
+    let mut lines = Vec::new();
+    let mut seen = HashSet::new();
+    for root in roots {
+        push_row(&mut lines, &mut seen, summaries, root, 0, shape, glyphs);
+    }
+    lines
+}
+
+/// One depth-first visit: the row (if new), then the children in the
+/// tree shape.
+fn push_row(
+    lines: &mut Vec<Line<'static>>,
+    seen: &mut HashSet<ProcessName>,
+    summaries: &[ProcessSummary],
+    name: &ProcessName,
+    depth: usize,
+    shape: Shape,
+    glyphs: &Glyphs,
+) {
+    if !seen.insert(name.clone()) {
+        return;
+    }
+    let Some(summary) = summaries.iter().find(|summary| &summary.name == name) else {
+        return;
+    };
+    lines.push(row(summary, depth, glyphs));
+    if shape == Shape::Tree {
+        let mut children = summary.depends_on.clone();
+        children.sort();
+        for child in children {
+            push_row(lines, seen, summaries, &child, depth + 1, shape, glyphs);
+        }
+    }
+}
+
+/// One row — the horde table's own vocabulary grown a fact chain: the
+/// state icon colored by the strip's palette, the name, then the
+/// facts the summary carries (`preset`, the state word, `pid`), the
+/// absent ones simply spent no cells. The tree's nesting is a
+/// two-space indent before the icon.
+fn row(summary: &ProcessSummary, depth: usize, glyphs: &Glyphs) -> Line<'static> {
+    let dim = Style::new().add_modifier(Modifier::DIM);
+    let mut spans = vec![
+        Span::raw("  ".repeat(depth)),
+        Span::styled(
+            glyphs.for_state(summary.state).to_string(),
+            state_style(summary.state),
+        ),
+        Span::raw(summary.name.to_string()),
+    ];
+    if let Some(preset) = &summary.active_preset {
+        spans.push(Span::raw(" · "));
+        spans.push(Span::styled(format!("preset {preset}"), dim));
+    }
+    spans.push(Span::raw(" · "));
+    spans.push(Span::styled(status::state_text(summary.state), dim));
+    if let Some(pid) = summary.pid {
+        spans.push(Span::raw(" · "));
+        spans.push(Span::styled(format!("pid {pid}"), dim));
+    }
+    Line::from(spans)
+}
+
+#[cfg(test)]
+mod tests {
+    use ratatui::Terminal;
+    use ratatui::backend::TestBackend;
+    use ratatui::style::Color;
+    use ratatui::style::Modifier;
+
+    use super::Dialog;
+    use super::ProgressSeed;
+    use super::Shape;
+    use super::THROB_STEP;
+    use super::rows;
+    use crate::cli::glyphs::Glyphs;
+    use crate::entity::PresetName;
+    use crate::entity::ProcessName;
+    use crate::entity::State;
+    use crate::wire::ProcessSummary;
+
+    fn summary(name: &str, state: State) -> ProcessSummary {
+        ProcessSummary {
+            name: ProcessName::new(name),
+            state,
+            health: crate::entity::Health::None,
+            geometry: crate::wire::ScreenGeometry {
+                rows: 24,
+                cols: 80,
+                scrollback: 1000,
+            },
+            pid: None,
+            uptime_ms: None,
+            restarts: 0,
+            last_death: None,
+            pinned: false,
+            active_preset: None,
+            default_pin_preset: PresetName::new("default"),
+            default_dep_preset: PresetName::new("default"),
+            presets: vec![PresetName::new("default")],
+            depends_on: Vec::new(),
+            cwd: None,
+        }
+    }
+
+    fn name(line: &ratatui::text::Line<'_>) -> String {
+        line.spans
+            .iter()
+            .map(|span| span.content.to_string())
+            .collect()
+    }
+
+    fn seed(verb: &str, roots: &[&str]) -> (ProgressSeed, tokio::sync::watch::Sender<bool>) {
+        let (sender, concluded) = tokio::sync::watch::channel(false);
+        (
+            ProgressSeed {
+                verb: verb.to_owned(),
+                roots: roots.iter().map(|name| ProcessName::new(*name)).collect(),
+                concluded,
+            },
+            sender,
+        )
+    }
+
+    /// The tree shape: the root's row, then its dependency nested one
+    /// indent deep — the prefix icon colored by the strip's state
+    /// palette, the facts dim, the absent facts spending no cells.
+    #[test]
+    fn the_tree_nests_the_closure_and_the_facts_dim() {
+        let mut api = summary("api", State::Alive);
+        api.active_preset = Some(PresetName::new("production"));
+        api.pid = Some(52);
+        api.depends_on = vec![ProcessName::new("postgres")];
+        let mut postgres = summary("postgres", State::Alive);
+        postgres.active_preset = Some(PresetName::new("default"));
+        postgres.pid = Some(7);
+        let summaries = vec![api, postgres];
+
+        let lines = rows(
+            &summaries,
+            &[ProcessName::new("api")],
+            Shape::Tree,
+            &Glyphs::ASCII,
+        );
+
+        assert_eq!(lines.len(), 2, "root and dep: {lines:?}");
+        assert_eq!(
+            name(&lines[0]),
+            "+ api · preset production · alive · pid 52"
+        );
+        assert_eq!(
+            name(&lines[1]),
+            "  + postgres · preset default · alive · pid 7",
+            "one indent per depth: {:?}",
+            name(&lines[1])
+        );
+        // The icon speaks the strip's palette (alive green); the name
+        // carries no style; the facts are dim (spans: indent, icon,
+        // name, separator, fact).
+        assert_eq!(lines[0].spans[1].style.fg, Some(Color::Green));
+        assert_eq!(lines[0].spans[2].style, ratatui::style::Style::new());
+        assert_eq!(
+            lines[0].spans[4].style.add_modifier,
+            Modifier::DIM,
+            "every fact after the name is dim"
+        );
+    }
+
+    /// An idle cast member: no preset, no pid — the row is the icon,
+    /// the name, the state word, nothing else.
+    #[test]
+    fn an_idle_row_spends_no_cells_on_absent_facts() {
+        let api = summary("api", State::Idle);
+        let lines = rows(
+            &[api],
+            &[ProcessName::new("api")],
+            Shape::Flat,
+            &Glyphs::ASCII,
+        );
+        assert_eq!(name(&lines[0]), ". api · idle");
+    }
+
+    /// Render-once: a dep shared by two roots renders under the first
+    /// root only, and a validated root that is also another root's
+    /// dep renders at its own top level — each process exactly once.
+    #[test]
+    fn a_process_appears_exactly_once() {
+        let mut api = summary("api", State::Idle);
+        api.depends_on = vec![ProcessName::new("postgres")];
+        let mut web = summary("web", State::Idle);
+        web.depends_on = vec![ProcessName::new("postgres")];
+        let mut postgres = summary("postgres", State::Idle);
+        postgres.depends_on = vec![ProcessName::new("api")];
+        let summaries = vec![api, postgres, web];
+
+        let lines = rows(
+            &summaries,
+            &[ProcessName::new("api"), ProcessName::new("web")],
+            Shape::Tree,
+            &Glyphs::ASCII,
+        );
+
+        let text = lines.iter().map(|line| name(line)).collect::<Vec<_>>();
+        assert_eq!(
+            text,
+            vec![
+                ". api · idle",
+                "  . postgres · idle", // api's dep — the shared closure
+                ". web · idle",        // second root; postgres not repeated
+            ],
+            "postgres renders once, as the first root's child; the root beats the nested mention: {text:?}"
+        );
+    }
+
+    /// The swap's vanish law, pinned at the pure layer: the same
+    /// roots over CHANGED dep edges rebuild different rows — the old
+    /// preset's dropped dep simply leaves (the live render follows
+    /// without a close or a reopen).
+    #[test]
+    fn changed_edges_rebuild_the_rows() {
+        let mut api = summary("api", State::Alive);
+        api.depends_on = vec![ProcessName::new("postgres")];
+        let postgres = summary("postgres", State::Alive);
+        let mut swapped = summary("api", State::Alive);
+        swapped.depends_on = vec![ProcessName::new("redis")];
+        let redis = summary("redis", State::Alive);
+        let roots = [ProcessName::new("api")];
+
+        let before = rows(&[api, postgres], &roots, Shape::Tree, &Glyphs::ASCII);
+        let after = rows(&[swapped, redis], &roots, Shape::Tree, &Glyphs::ASCII);
+
+        assert!(name(&before[1]).contains("postgres"));
+        assert!(
+            name(&after[1]).contains("redis"),
+            "the old dep's row vanished: {:?}",
+            name(&after[1])
+        );
+        assert!(!name(&after[1]).contains("postgres"));
+    }
+
+    /// The flat shape: `restart` and the batch rite walk no closure —
+    /// the roots' own rows, nothing nested.
+    #[test]
+    fn the_flat_shape_walks_no_closure() {
+        let mut api = summary(
+            "api",
+            State::Crashed(crate::entity::CrashReason::Exited(Some(1))),
+        );
+        api.depends_on = vec![ProcessName::new("postgres")];
+        let postgres = summary("postgres", State::DepsFailed);
+        let lines = rows(
+            &[api, postgres],
+            &[ProcessName::new("api")],
+            Shape::Flat,
+            &Glyphs::ASCII,
+        );
+        assert_eq!(lines.len(), 1, "flat rows: no children: {lines:?}");
+        let text = name(&lines[0]);
+        assert!(
+            text.contains("api") && text.contains("crashed"),
+            "the corpse's row speaks its state word: {text:?}"
+        );
+    }
+
+    /// The verb's shape: the pin family trees, the rites stay flat.
+    #[test]
+    fn the_verb_carries_the_shape() {
+        assert_eq!(Shape::for_verb("pin"), Shape::Tree);
+        assert_eq!(Shape::for_verb("restart"), Shape::Flat);
+        assert_eq!(Shape::for_verb("batch restart"), Shape::Flat);
+    }
+
+    /// The title: the verb and the targets while the walk runs (the
+    /// throbber glyph riding first and MOVING with each pulse), the
+    /// glyph gone at the freeze.
+    #[test]
+    fn the_title_names_the_operation_and_the_throbber_disappears_at_the_end() {
+        let (dialog_seed, sender) = seed("pin", &["api", "web"]);
+        let mut dialog = Dialog::new(dialog_seed);
+
+        let mut terminal = Terminal::new(TestBackend::new(60, 12)).expect("the test terminal");
+        let summaries = vec![summary("api", State::Idle), summary("web", State::Idle)];
+        // Two body rows + borders = 4 rows, centered in 12 → glass
+        // rows 4..8, the title riding row 4.
+        let title_row = |dialog: &mut Dialog, terminal: &mut Terminal<TestBackend>| {
+            let frame = terminal
+                .draw(|frame| dialog.render(frame, frame.area(), &summaries, &Glyphs::ASCII))
+                .expect("the dialog renders");
+            (0..frame.buffer.area.width)
+                .map(|x| frame.buffer[(x, 4)].symbol())
+                .collect::<String>()
+        };
+
+        let still = title_row(&mut dialog, &mut terminal);
+        assert!(
+            still.contains("- pin · api, web"),
+            "the glyph rides first: {still:?}"
+        );
+        // One pulse: the glyph moves — the title is the walk's pulse.
+        dialog.advance();
+        let pulsed = title_row(&mut dialog, &mut terminal);
+        assert!(
+            pulsed.contains("\\ pin · api, web") && !pulsed.contains("- pin"),
+            "the pulse moves the glyph: {pulsed:?}"
+        );
+
+        // The conclusion: the glyph is gone, the verb and targets stay.
+        sender.send(true).expect("the pump fires the watch");
+        let frozen = title_row(&mut dialog, &mut terminal);
+        assert!(
+            frozen.contains(" pin · api, web "),
+            "the frozen title: {frozen:?}"
+        );
+        assert!(
+            !frozen.contains("- pin")
+                && !frozen.contains("\\ pin")
+                && !frozen.contains("| pin")
+                && !frozen.contains("/ pin"),
+            "the throbber disappeared at the conclusion: {frozen:?}"
+        );
+    }
+
+    /// THE FREEZE: the rows track the hub while live — and at the
+    /// conclusion the last frame stands against the world's further
+    /// motion: changed summaries never repaint the frozen glass.
+    #[test]
+    fn the_rows_track_the_hub_then_the_conclusion_freezes_them() {
+        let (dialog_seed, sender) = seed("pin", &["api"]);
+        let mut dialog = Dialog::new(dialog_seed);
+        let mut terminal = Terminal::new(TestBackend::new(60, 12)).expect("the test terminal");
+
+        // Live: api idle, the row says so.
+        let idle = vec![summary("api", State::Idle)];
+        let frame = terminal
+            .draw(|frame| dialog.render(frame, frame.area(), &idle, &Glyphs::ASCII))
+            .expect("the live dialog renders");
+        let screen: Vec<String> = (0..frame.buffer.area.height)
+            .map(|y| {
+                (0..frame.buffer.area.width)
+                    .map(|x| frame.buffer[(x, y)].symbol())
+                    .collect()
+            })
+            .collect();
+        assert!(
+            screen.iter().any(|row| row.contains(". api · idle")),
+            "the live row tracks the hub: {screen:?}"
+        );
+
+        // The hub moves (api rises), then the walk concludes: the
+        // freeze builds ONE final frame from the truth at that
+        // instant — the risen row is what stands.
+        let mut alive = summary("api", State::Alive);
+        alive.pid = Some(99);
+        alive.active_preset = Some(PresetName::new("default"));
+        sender.send(true).expect("the pump fires the watch");
+        let frame = terminal
+            .draw(|frame| dialog.render(frame, frame.area(), &[alive], &Glyphs::ASCII))
+            .expect("the freeze frame renders");
+        let screen: Vec<String> = (0..frame.buffer.area.height)
+            .map(|y| {
+                (0..frame.buffer.area.width)
+                    .map(|x| frame.buffer[(x, y)].symbol())
+                    .collect()
+            })
+            .collect();
+        assert!(
+            screen
+                .iter()
+                .any(|row| row.contains("+ api · preset default · alive · pid 99")),
+            "the frozen frame speaks the conclusion instant: {screen:?}"
+        );
+
+        // The world moves elsewhere (a death, a resync): the frozen
+        // glass never repaints.
+        let corpse = vec![summary("api", State::Idle)];
+        let frame = terminal
+            .draw(|frame| dialog.render(frame, frame.area(), &corpse, &Glyphs::ASCII))
+            .expect("the frozen dialog renders");
+        let screen: Vec<String> = (0..frame.buffer.area.height)
+            .map(|y| {
+                (0..frame.buffer.area.width)
+                    .map(|x| frame.buffer[(x, y)].symbol())
+                    .collect()
+            })
+            .collect();
+        assert!(
+            screen
+                .iter()
+                .any(|row| row.contains("+ api · preset default · alive · pid 99")),
+            "the frozen rows stand against the world's motion: {screen:?}"
+        );
+    }
+
+    /// The pulse: `advance` counts while live and reports the live
+    /// truth; once the freeze latched (at the render), it reports
+    /// done — the loop disarms and the quiet world draws nothing.
+    #[test]
+    fn the_pulse_counts_while_live_and_stops_at_the_freeze() {
+        assert_eq!(
+            THROB_STEP.as_millis(),
+            120,
+            "the cadence is the dialog's own"
+        );
+        let (dialog_seed, sender) = seed("restart", &["api"]);
+        let mut dialog = Dialog::new(dialog_seed);
+        assert!(dialog.advance(), "live");
+        assert!(dialog.advance(), "live");
+
+        let mut terminal = Terminal::new(TestBackend::new(40, 8)).expect("the test terminal");
+        let summaries = vec![summary("api", State::Idle)];
+        sender.send(true).expect("the pump fires the watch");
+        terminal
+            .draw(|frame| dialog.render(frame, frame.area(), &summaries, &Glyphs::ASCII))
+            .expect("the freeze frame renders");
+        assert!(!dialog.advance(), "the freeze disarms the pulse");
+    }
+
+    /// The glass: content-fit and centered — the choosers'
+    /// arithmetic, no highlight gutter — and the world outside it
+    /// untouched.
+    #[test]
+    fn the_glass_is_content_fit_and_centered() {
+        let (dialog_seed, _sender) = seed("pin", &["api"]);
+        let mut dialog = Dialog::new(dialog_seed);
+        let mut terminal = Terminal::new(TestBackend::new(40, 8)).expect("the test terminal");
+        let summaries = vec![summary("api", State::Idle)];
+        let frame = terminal
+            .draw(|frame| dialog.render(frame, frame.area(), &summaries, &Glyphs::ASCII))
+            .expect("the dialog renders");
+        let screen = frame.buffer;
+
+        // One row of body + borders = 3 rows, centered in 8 → glass
+        // rows 2..5: the title rides row 2, the topmost and
+        // bottommost rows stay bare.
+        assert_eq!(screen[(0, 0)].symbol(), " ");
+        assert_eq!(screen[(0, 7)].symbol(), " ");
+        let title: String = (0..screen.area.width)
+            .map(|x| screen[(x, 2)].symbol())
+            .collect();
+        assert!(
+            title.contains("┌") && title.contains("┐") && title.contains("- pin · api"),
+            "the glass fits its content, the throbber in the border: {title:?}"
+        );
+    }
+
+    /// A dropped conclusion sender (a pump that died without its
+    /// terminal) is a story that will never continue: the dialog
+    /// freezes on it rather than throbbing forever.
+    #[tokio::test]
+    async fn a_dropped_pump_freezes_the_dialog() {
+        let (dialog_seed, sender) = seed("pin", &["api"]);
+        let mut dialog = Dialog::new(dialog_seed);
+        drop(sender);
+        let mut terminal = Terminal::new(TestBackend::new(40, 8)).expect("the test terminal");
+        let summaries = vec![summary("api", State::Idle)];
+        terminal
+            .draw(|frame| dialog.render(frame, frame.area(), &summaries, &Glyphs::ASCII))
+            .expect("the dialog renders");
+        assert!(!dialog.advance(), "the dropped pump froze the dialog");
+    }
+}

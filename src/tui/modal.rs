@@ -62,6 +62,7 @@ use unicode_width::UnicodeWidthStr;
 use ratatui::style::Color;
 
 use super::monitor::state_style;
+use super::progress::Dialog;
 use super::view::diary_rows;
 use super::view::tail_rows;
 use super::view::wrap_chunks;
@@ -106,6 +107,11 @@ pub(super) enum Kind {
     },
     /// The diary: the ring's live source and its scroll seat.
     Logs(Diary),
+    /// The verb progress dialog: the streamed control verbs' story —
+    /// LIVE while the walk runs (rows rebuilt from the synced
+    /// summaries every frame), frozen at the walk's conclusion, no
+    /// cursor, no seat. Esc closes it and aborts nothing.
+    Progress(Dialog),
 }
 
 /// The log modal's live source and its scrollback seat: the
@@ -222,7 +228,9 @@ impl Kind {
             Self::Presets {
                 payloads, cursor, ..
             } => payloads.get(*cursor).cloned(),
-            Self::Logs(_) => None,
+            // The diary is not a chooser; neither is the progress
+            // dialog.
+            Self::Logs(_) | Self::Progress(_) => None,
         }
     }
 
@@ -244,6 +252,14 @@ impl Kind {
     /// no-op while it is up: the diary is not a chooser.
     pub(super) fn is_logs(&self) -> bool {
         matches!(self, Self::Logs(_))
+    }
+
+    /// The progress dialog's own test: cursorless and seatless like
+    /// the diary — Enter no-ops on it (it is not a chooser) — but it
+    /// has no toggle key and no scroll seat either; only Esc closes
+    /// it.
+    pub(super) fn is_progress(&self) -> bool {
+        matches!(self, Self::Progress(_))
     }
 
     /// The cursor's position in the LIVE list: the cursor name's
@@ -289,7 +305,9 @@ impl Kind {
                 }
                 *cursor = (*cursor + len - 1) % len;
             }
-            Self::Logs(_) => {}
+            // The diary has no cursor and neither has the progress
+            // dialog — the arrows are swallowed on both.
+            Self::Logs(_) | Self::Progress(_) => {}
         }
     }
 
@@ -315,7 +333,7 @@ impl Kind {
                 }
                 *cursor = (*cursor + 1) % len;
             }
-            Self::Logs(_) => {}
+            Self::Logs(_) | Self::Progress(_) => {}
         }
     }
 
@@ -414,6 +432,10 @@ impl Kind {
                 ..
             } => Self::render_list(frame, area, title, rows, *cursor),
             Self::Logs(diary) => Self::render_diary(diary, frame, area),
+            // The progress dialog paints itself — its rows read the
+            // synced summaries (live) or the frozen frame, its title
+            // carries the throbber, and the conclusion latches inside.
+            Self::Progress(dialog) => dialog.render(frame, area, summaries, glyphs),
         }
     }
 

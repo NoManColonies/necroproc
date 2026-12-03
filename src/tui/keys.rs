@@ -177,10 +177,12 @@ pub(super) fn handle_key(
                 Flow::Continue
             }
             // Enter acts only where a cursor
-            // acts: the log modal has none, so
+            // acts: the log modal and the
+            // progress dialog have none, so
             // Enter no-ops there (the
-            // diary is not a chooser).
-            crossterm::event::KeyCode::Enter if !kind.is_logs() => {
+            // diary is not a chooser; the
+            // dialog is not either).
+            crossterm::event::KeyCode::Enter if !kind.is_logs() && !kind.is_progress() => {
                 match kind.selected() {
                     Some(Payload::Process(name)) => {
                         monitor.switch_to(&name);
@@ -716,5 +718,48 @@ mod tests {
             state.modal.as_ref().is_some_and(|kind| kind.is_logs()),
             "the diary stays up — the key was swallowed"
         );
+    }
+
+    /// The progress dialog: cursorless and seatless — Enter no-ops on
+    /// it (it is not a chooser), the verb keys are swallowed while it
+    /// is up (a modal owns the keyboard), and Esc alone closes it.
+    #[test]
+    fn the_progress_dialog_owns_the_keyboard_until_esc() {
+        let (mut monitor, mut state, tee) = world();
+        let (_sender, concluded) = tokio::sync::watch::channel(false);
+        state.modal = Some(Kind::Progress(super::super::progress::Dialog::new(
+            super::super::progress::ProgressSeed {
+                verb: String::from("pin"),
+                roots: vec![ProcessName::new("api")],
+                concluded,
+            },
+        )));
+
+        // Enter no-ops — the dialog is not a chooser — and the modal
+        // stays.
+        assert!(matches!(
+            handle_key(key(KeyCode::Enter), &mut state, &mut monitor, &tee),
+            Flow::Continue
+        ));
+        assert!(
+            state.modal.as_ref().is_some_and(|kind| kind.is_progress()),
+            "Enter never closed the dialog"
+        );
+        // The verb keys are swallowed: `r` inside the dialog is
+        // swallowed, never a restart.
+        assert!(matches!(
+            handle_key(key(KeyCode::Char('r')), &mut state, &mut monitor, &tee),
+            Flow::Continue
+        ));
+        assert!(
+            state.modal.as_ref().is_some_and(|kind| kind.is_progress()),
+            "the dialog stays up — the key was swallowed"
+        );
+        // Esc closes it — the whole gesture, aborting nothing.
+        assert!(matches!(
+            handle_key(key(KeyCode::Esc), &mut state, &mut monitor, &tee),
+            Flow::Continue
+        ));
+        assert!(state.modal.is_none(), "Esc closed the dialog");
     }
 }

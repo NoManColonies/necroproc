@@ -30,6 +30,7 @@
 pub mod glyphs;
 pub mod status;
 pub mod style;
+pub mod throb;
 
 use std::io::Write;
 use std::io::stdout;

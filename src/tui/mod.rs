@@ -7,8 +7,11 @@
 //! state, subscriptions fanned out to every process at startup), the
 //! freeze (`z` freezes the view onto a hardcopy page of the
 //! pane, any key re-enters), the restart (`r` bounces the alive,
-//! revives the crashed), the modals, and the adaptive
-//! footer.
+//! revives the crashed), the modals — including the streamed verbs'
+//! progress dialog (`pin`/`r`/`R` rise it at `validated`; rows track
+//! the hub while the walk runs, the throbber rides the border, the
+//! conclusion freezes the content, Esc aborts nothing) — and the
+//! adaptive footer.
 //!
 //! Screen law: everything happens on the **alternate screen**
 //! under raw mode, restored on every exit path — quit, key, or error —
@@ -19,15 +22,17 @@
 //! and handed back on every exit. The loop is a
 //! tokio select with NO constant tick — deferred rendering: an
 //! iteration runs only when content can have changed.
-//! The four triggers: an input event — key, resize, or wheel tick
+//! The triggers: an input event — key, resize, or wheel tick
 //! (crossterm's [`EventStream`]) —, new bytes in a parser or a fresh
 //! line in the ring (both bump the ring's redraw `watch` — one
 //! channel, one arm, bursts coalesce), a lifecycle transition (the
-//! daemon's `/sse/events`), and the uptime beat, which sleeps to the
+//! daemon's `/sse/events`), the uptime beat, which sleeps to the
 //! exact instant a humanized form next changes (`up 15s` → `up 16s`,
-//! `up 1m` → `up 2m`) instead of ticking every second. A quiet world
-//! draws nothing. Every iteration redraws, which makes resize handling
-//! free.
+//! `up 1m` → `up 2m`) instead of ticking every second — and the two
+//! ANIMATIONS' stored-deadline pulses, armed only while their subject
+//! runs (the note carousel's walk, the progress dialog's throbber): a
+//! quiet world still draws nothing. Every iteration redraws, which
+//! makes resize handling free.
 //!
 //! Boundary: the styled chrome stream wraps ONLY the CLI's
 //! line writes. The TUI owns its screen — ratatui renders cells
@@ -41,6 +46,7 @@ mod keys;
 mod modal;
 mod monitor;
 mod note;
+mod progress;
 mod session;
 mod term;
 mod view;

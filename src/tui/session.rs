@@ -62,6 +62,13 @@ pub(super) struct Session {
     // a static-width note owes no wake, and the loop falls back to
     // the ordinary idle tick.
     pub(super) advance_at: Option<tokio::time::Instant>,
+    // The progress dialog's throbber pulse: the stored deadline, the
+    // note arm's own discipline — armed when the dialog rises,
+    // re-derived ONLY at the pulse (and disarmed by it the moment the
+    // dialog froze or closed), so unrelated wakeups never restart the
+    // cadence. `None` is the disarmed gate: no live dialog, no pulse,
+    // no wake.
+    pub(super) throb_at: Option<tokio::time::Instant>,
     // The window's live width, for the gate's printable-space
     // arithmetic. Seeded once at the loop's start and kept fresh by
     // the resize arm — the only thing that can move it.
@@ -102,6 +109,7 @@ impl Session {
             modal: None,
             note: None,
             advance_at: None,
+            throb_at: None,
             cols: size().map_or(80, |(found, _)| found),
             control: Box::pin(std::future::pending()),
             seat_token,

@@ -1213,9 +1213,13 @@ fn the_pin_failure_names_the_dep_that_fell() {
     words.insert(0, "validated".to_owned());
     assert_eq!(
         words,
-        vec!["validated".to_owned(), "failure".to_owned()],
-        "the walk refused before its first wait — the dep died at its own raise, \
-         so no dep stage ever named: {words:?}"
+        vec![
+            "validated".to_owned(),
+            "waiting-healthy-deps".to_owned(),
+            "failure".to_owned(),
+        ],
+        "the walk entered the closure (the stage names the wait at its entry), \
+         and the dep died inside it — the failure names the dep: {words:?}"
     );
     let terminal = progress_terminal(&terminal_frame);
     let failure = &terminal["failure"];

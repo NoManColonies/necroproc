@@ -38,10 +38,13 @@ use super::LOG_TARGET;
 use super::SeatToken;
 use super::keys;
 use super::keys::Flow;
+use super::modal::Kind;
 use super::monitor::Monitor;
 use super::monitor::Settled;
 use super::monitor::beat_deadline;
 use super::note::Note;
+use super::progress;
+use super::progress::Dialog;
 use super::session::Session;
 use super::view::draw;
 
@@ -121,6 +124,17 @@ pub(super) async fn window(
         let advance_at = state.advance_at;
         let advance = async move {
             match advance_at {
+                Some(at) => tokio::time::sleep_until(at).await,
+                None => std::future::pending::<()>().await,
+            }
+        };
+        // The progress dialog's throbber pulse: the same
+        // stored-deadline discipline; `None` — no live dialog up — is
+        // a future that never completes, the PULSE GATE handing the
+        // loop back to the ordinary idle tick.
+        let throb_at = state.throb_at;
+        let throb = async move {
+            match throb_at {
                 Some(at) => tokio::time::sleep_until(at).await,
                 None => std::future::pending::<()>().await,
             }
@@ -280,6 +294,23 @@ pub(super) async fn window(
                     .as_ref()
                     .and_then(|walk| walk.next_wake(state.cols.saturating_sub(2) as usize));
             }
+            // The progress dialog's throbber pulse: one tick per
+            // [`THROB_STEP`] while the walk runs. The deadline
+            // re-derives HERE — nowhere else fires this arm — and
+            // disarms the moment the dialog froze (the conclusion) or
+            // closed: the quiet world draws nothing again.
+            _ = throb => {
+                state.throb_at = match state.modal.as_mut() {
+                    Some(Kind::Progress(dialog)) => {
+                        if dialog.advance() {
+                            Some(tokio::time::Instant::now() + progress::THROB_STEP)
+                        } else {
+                            None
+                        }
+                    }
+                    _ => None,
+                };
+            }
             // A control verb settled: the footer note speaks
             // the refusals, the ring keeps the permanent line, and the
             // successes ride the lifecycle stream's own sync (a pin
@@ -295,12 +326,23 @@ pub(super) async fn window(
                             tracing::info!(target: LOG_TARGET, "{name} unpinned");
                         }
                     }
-                    Ok(Settled::Streaming) => {
-                        // The streamed walk detached at `validated`: the
-                        // pump task owns the story from here — the
-                        // stages and the conclusion land as ring lines
-                        // on their own schedule. The control slot is
-                        // already free for the next verb.
+                    Ok(Settled::Streaming(seed)) => {
+                        // The streamed walk detached at `validated`:
+                        // the dialog rises on the daemon's named
+                        // targets — rows live from the synced
+                        // summaries, the throbber pulse armed — and
+                        // the pump task owns the story from here (the
+                        // stages as ring lines, the terminal the
+                        // freeze). The control slot is already free
+                        // for the next verb.
+                        state.modal = Some(Kind::Progress(Dialog::new(seed)));
+                        state.throb_at = Some(tokio::time::Instant::now() + progress::THROB_STEP);
+                    }
+                    Ok(Settled::StreamConcluded) => {
+                        // The walk concluded before it could detach
+                        // (the instant conclusion — an idempotent
+                        // re-pin): the receipt's ring lines already
+                        // spoke; nothing left to watch, no dialog.
                     }
                     Ok(Settled::StreamFailed(reason)) => {
                         // The walk refused before anything waited: the
@@ -540,6 +582,20 @@ pub(super) async fn window(
                     }
                 }
             }
+        }
+        // THE FREEZE'S LAST SYNC: the progress walk's conclusion may
+        // have landed on THIS wake (the pump fires the watch beside
+        // the ring lines), and the relay can lag the receipt by a
+        // beat — whatever arm woke the loop, the freeze's final frame
+        // re-syncs first, so the frozen rows are the conclusion
+        // instant's truth and not the beat-old relay. The borrow of
+        // the modal drops before the await.
+        let conclusion_pending = match state.modal.as_mut() {
+            Some(Kind::Progress(dialog)) => dialog.conclusion_pending(),
+            _ => false,
+        };
+        if conclusion_pending {
+            monitor.sync().await;
         }
         // While the freeze page is out, the world keeps spinning but
         // the painting pauses — there is no alt screen to paint on.

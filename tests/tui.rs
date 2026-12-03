@@ -262,6 +262,35 @@ fn wait_footer(captured: &Arc<Mutex<Vec<u8>>>, needle: &str) {
     }
 }
 
+/// Poll the decode until some line carries `needle`, returning that
+/// line — the progress dialog title's reader (whether the throbber
+/// glyph still rides it is the caller's assertion).
+fn wait_line(captured: &Arc<Mutex<Vec<u8>>>, needle: &str) -> String {
+    let start = Instant::now();
+    loop {
+        let screen = screen_text(captured);
+        if let Some(line) = screen.lines().find(|line| line.contains(needle)) {
+            return line.to_owned();
+        }
+        assert!(
+            start.elapsed() < Duration::from_secs(8),
+            "the needle never surfaced: {needle:?} — screen so far: {screen:?}"
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+/// Whether the line still carries the throbber — one of the cycle's
+/// four glyphs riding immediately before the verb (`- pin · …`). The
+/// caller cannot know which beat the poll caught; the cycle is the
+/// assertion.
+fn throbbed(title: &str, verb: &str) -> bool {
+    let needle = format!(" {verb} · ");
+    ["-", "\\", "|", "/"]
+        .iter()
+        .any(|glyph| title.contains(&format!("{glyph}{needle}")))
+}
+
 /// Wait for the child to exit, asserting a clean success; a hung window
 /// is killed after a grace period so the failure names the screen, not a
 /// silent timeout.
@@ -1203,7 +1232,12 @@ fn the_p_key_toggles_the_pin_state_adaptively_and_the_retired_keys_stay_dead() {
     );
 
     // `p` on the unpinned process: the pin leg, through the daemon.
+    // The streamed walk rises the dialog; Esc retires it (the footer
+    // assertions below read around it, and the unpin leg needs the
+    // keyboard back).
     writer.write_all(b"p").expect("type p into the window");
+    wait_line(&captured, "pin · api");
+    writer.write_all(b"\x1b").expect("tap escape");
     wait_until(&captured, &["api · alive", "· preset default", "api-ready"]);
 
     // The footer follows the daemon: pinned names `p unpin`, and the
@@ -1302,8 +1336,15 @@ fn the_d_key_opens_the_live_log_modal_and_toggles_it_shut() {
     let mut writer = master.take_writer().expect("take the pty writer");
 
     // The pin starts a daemon walk (summon + health gate) that
-    // outlasts the keystroke; `d` opens the glass right behind it.
+    // outlasts the keystroke; the streamed walk rises the progress
+    // dialog first — Esc retires it — and `L` opens the glass right
+    // behind it, the walk still running.
     writer.write_all(b"p").expect("type p into the window");
+    wait_line(&captured, "pin · api");
+    writer.write_all(b"\x1b").expect("tap escape");
+    // A beat before the next key: a bare ESC chased too closely by a
+    // byte parses as Alt+that-byte, and the dialog would swallow it.
+    std::thread::sleep(Duration::from_millis(120));
     writer.write_all(b"L").expect("type L into the window");
     wait_until(&captured, &[" logging (capacity ", "the logging window"]);
 
@@ -2238,6 +2279,39 @@ fn extend_with_choir(config: &Path, socket: &Path) {
     .expect("extend the config with the choir");
 }
 
+/// The forest: api depends on postgres — the pin family's tree dialog
+/// needs a closure to nest. API's pre-spawn hook sleeps two seconds,
+/// so the walk (and the dialog's live window) outlasts the test's own
+/// poll by a wide margin — the closure rises in the first moments
+/// (postgres's pid lands while the dialog lives) and the receipt
+/// waits on api's liturgy. A no-check raise concludes within
+/// milliseconds and nothing would be catchable.
+fn extend_with_forest(config: &Path, socket: &Path) {
+    std::fs::write(
+        config,
+        format!(
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\n\
+             processes:\n\
+             \x20 - name: api\n\
+             \x20   presets:\n\
+             \x20     - name: default\n\
+             \x20       cmd: /bin/sh\n\
+             \x20       args: [-c, \"echo api-ready; sleep 30\"]\n\
+             \x20       depends_on: [postgres]\n\
+             \x20       pre_spawn:\n\
+             \x20         - cmd: /bin/sh\n\
+             \x20           args: [-c, \"sleep 2\"]\n\
+             \x20 - name: postgres\n\
+             \x20   presets:\n\
+             \x20     - name: default\n\
+             \x20       cmd: /bin/sh\n\
+             \x20       args: [-c, \"echo pg-ready; sleep 30\"]\n",
+            socket.display()
+        ),
+    )
+    .expect("extend the config with the forest");
+}
+
 /// The dropdown (Tab — the `o` alias retired): a centered modal
 /// over the horde vocabulary — the theme's state icon, the pin glyph,
 /// the active preset — whose Enter switches the monitored process. The switch is LOCAL
@@ -2589,9 +2663,13 @@ fn the_picker_pins_the_chosen_preset_and_the_keys_pin_and_unpin() {
 
     // Down to `hum`, Enter: the pin RESOLVES to the chosen preset —
     // the choir summons with hum's instruction, and its opening line
-    // rides the warm subscription into the pane.
+    // rides the warm subscription into the pane. The streamed walk
+    // rises the dialog first; Esc retires it (aborts nothing — the
+    // needles are the walk's own conclusion).
     writer.write_all(b"\x1b[B").expect("arrow down to hum");
     writer.write_all(b"\r").expect("Enter on hum");
+    wait_line(&captured, "pin · choir");
+    writer.write_all(b"\x1b").expect("tap escape");
     wait_until(&captured, &["choir · alive", "· preset hum", "hum-begin"]);
 
     // `p` on the pinned choir: the unpin leg. Nothing else holds the
@@ -2620,8 +2698,12 @@ fn the_picker_pins_the_chosen_preset_and_the_keys_pin_and_unpin() {
 
     // `p` on the now-unpinned choir: the pin leg — the default-pin
     // preset (first in the list, `chant`, no modal): a fresh summon
-    // speaks chant's opening line.
+    // speaks chant's opening line. The dialog rises with the walk;
+    // Esc retires it before `q` (a modal owns the keyboard — `q`
+    // waits behind it).
     writer.write_all(b"p").expect("type p into the window");
+    wait_line(&captured, "pin · choir");
+    writer.write_all(b"\x1b").expect("tap escape");
     wait_until(
         &captured,
         &["choir · alive", "· preset chant", "chant-begin"],
@@ -2714,6 +2796,18 @@ fn the_r_key_bounces_the_chosen_process() {
     // attempt, the pane opens on the new separator, and the FIRST
     // attempt's words are gone in the same breath.
     writer.write_all(b"r").expect("type r into the window");
+    // THE DIALOG: rises at `validated` — the rite's target as a flat
+    // row, the throbber riding the border while the rite runs. Esc
+    // mid-walk is the whole gesture: the glass closes and aborts
+    // nothing — the needles below are the walk's own conclusion,
+    // reached without the dialog.
+    let title = wait_line(&captured, "restart · api");
+    assert!(
+        throbbed(&title, "restart"),
+        "the throbber rides the border while the rite runs: {title:?}"
+    );
+    writer.write_all(b"\x1b").expect("tap escape");
+    wait_until_gone(&captured, "restart · api");
     wait_until(
         &captured,
         &[
@@ -2738,8 +2832,11 @@ fn the_r_key_bounces_the_chosen_process() {
     // the counter and retires attempt 2's screen the same way. The
     // third opening line lands a beat behind its separator (the child
     // must speak), so the ECHO COUNT is the needle — a separator can
-    // render while its attempt's words are still in flight.
+    // render while its attempt's words are still in flight. The
+    // dialog rises again with the verb; Esc retires it first.
     writer.write_all(b"r").expect("type r again");
+    wait_line(&captured, "restart · api");
+    writer.write_all(b"\x1b").expect("tap escape");
     wait_until(&captured, &["attempt #3", "spawn #3 (manual-restart)"]);
     let start = Instant::now();
     let twice = loop {
@@ -2832,9 +2929,15 @@ fn the_r_key_revives_a_crashed_process() {
     // pump drains and the banner feeds), so the banner waits its own gate.
     wait_until(&captured, &["crashed #1 (killed by signal)"]);
 
-    // `r` on the corpse: the revive — same handle, fresh attempt.
+    // `r` on the corpse: the revive — same handle, fresh attempt. The
+    // dialog rises at `validated` (the corpse its flat row); Esc
+    // mid-rite retires the glass and aborts nothing — the needles are
+    // the rite's own conclusion.
     let mut writer = master.take_writer().expect("take the pty writer");
     writer.write_all(b"r").expect("type r into the window");
+    wait_line(&captured, "restart · api");
+    writer.write_all(b"\x1b").expect("tap escape");
+    wait_until_gone(&captured, "restart · api");
     wait_until(
         &captured,
         &[
@@ -3083,8 +3186,13 @@ fn the_r_key_walks_an_unchosen_corpse_and_the_refusal_speaks() {
 
     // `R`: the batch walks the corpse back — the receipt in the diary,
     // then the bucket empties and the leg leaves. Only the daemon
-    // could have flipped web; the window never aimed at it.
+    // could have flipped web; the window never aimed at it. The
+    // dialog rises GLOBAL like the verb — the unchosen corpse is its
+    // row; Esc retires it (the wire waits below are the walks' own
+    // conclusion).
     writer.write_all(b"R").expect("type R into the window");
+    wait_line(&captured, "batch restart · web");
+    writer.write_all(b"\x1b").expect("tap escape");
     wait_process(&socket, "web", |row| row["state"] == "alive");
     wait_until_gone(&captured, "1 crashed");
     wait_until_gone(&captured, "R batch");
@@ -3595,5 +3703,141 @@ fn the_apply_refresh_retargets_the_window() {
     let _ = master;
     let _ = reader_thread.join();
     let _ = daemon.exited();
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}
+
+/// The verb progress dialog (the pin family, the TREE shape): `p`
+/// streams the walk and the dialog rises at `validated` — the title
+/// naming the verb and the target, the throbber riding the border
+/// while the walk runs. The rows are the operation's cast with the
+/// dependency closure NESTED beneath its dependent, live from the
+/// synced summaries — the dep's pid lands while the dialog still
+/// throbs (api's pre-spawn liturgy holds the walk open for two
+/// seconds) — until the conclusion freezes them: the frozen glass
+/// then stands against the world's further motion (a kill outside
+/// the window never repaints it), and Esc closes it, aborting
+/// nothing — the receipt's own frame is the walk's conclusion.
+#[test]
+fn the_pin_dialog_rises_the_tree_tracks_the_hub_and_the_freeze_holds() {
+    let dir = temp_dir("progress-dialog");
+    let socket = dir.join("daemon.sock");
+    let config = write_config(&dir, &socket);
+    extend_with_forest(&config, &socket);
+    let mut command = spawn_daemon(&config, &[]);
+    let daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket), "the daemon boots for the window");
+
+    let Window {
+        mut child,
+        captured,
+        master,
+        reader_thread,
+    } = spawn_tui(&dir, &[], &[]);
+    wait_until(&captured, &["api · idle", "q quit"]);
+
+    let mut writer = master.take_writer().expect("take the pty writer");
+    writer.write_all(b"p").expect("type p into the window");
+
+    // THE DIALOG: the title names the verb and the target — and the
+    // throbber rides it while the walk runs (the poll cannot know
+    // which beat it caught; the cycle is the assertion).
+    let title = wait_line(&captured, "pin · api");
+    assert!(
+        throbbed(&title, "pin"),
+        "the throbber rides the border while the walk runs: {title:?}"
+    );
+
+    // THE TREE, LIVE: the rows nest the closure and track the hub —
+    // postgres's pid lands in its (indented) row while the title
+    // STILL THROBS (api's liturgy holds the walk open around it).
+    let start = Instant::now();
+    let live = loop {
+        let screen = screen_text(&captured);
+        let row = screen
+            .lines()
+            .find(|line| line.contains("postgres · preset default") && line.contains(" · pid "));
+        let title = screen.lines().find(|line| line.contains("pin · api"));
+        if let (Some(row), Some(title)) = (row, title)
+            && throbbed(title, "pin")
+        {
+            break row.to_owned();
+        }
+        assert!(
+            start.elapsed() < Duration::from_secs(8),
+            "the dep's pid never landed while the walk lived — screen so far: {screen:?}"
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    };
+    assert!(
+        live.contains("+ postgres"),
+        "the dep's row nested under its dependent, alive icon and all: {live:?}"
+    );
+
+    // THE FREEZE: the receipt concluded the walk — the throbber left
+    // the title, and the frame is the conclusion instant's truth: the
+    // walk raised its whole cast, both rows carrying their pids.
+    let start = Instant::now();
+    let frozen_postgres = loop {
+        let screen = screen_text(&captured);
+        let title = screen.lines().find(|line| line.contains("pin · api"));
+        if let Some(title) = title
+            && !throbbed(title, "pin")
+        {
+            let row = screen.lines().find(|line| {
+                line.contains("postgres · preset default") && line.contains(" · pid ")
+            });
+            if let Some(row) = row {
+                break row.to_owned();
+            }
+        }
+        assert!(
+            start.elapsed() < Duration::from_secs(8),
+            "the freeze never landed — screen so far: {screen:?}"
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    };
+    let screen = screen_text(&captured);
+    assert!(
+        screen
+            .lines()
+            .any(|line| line.contains("api · preset default")),
+        "the root's own row froze with its facts: {screen:?}"
+    );
+
+    // THE FREEZE HOLDS: postgres dies OUTSIDE the window and the
+    // herald takes api down with it — the horde panel counts both
+    // corpses — while the dialog keeps the frame it froze at the
+    // conclusion: the same row, the same pid, the world moved
+    // elsewhere.
+    let pg_pid = processes_json(&socket)["processes"]
+        .as_array()
+        .expect("processes array")
+        .iter()
+        .find(|row| row["name"] == "postgres")
+        .expect("postgres on the wire")["pid"]
+        .as_u64()
+        .expect("the alive dep's pid");
+    necroproc::util::signal::signal_group(pg_pid as u32, libc::SIGKILL);
+    wait_until(&captured, &["2 crashed"]);
+    std::thread::sleep(Duration::from_millis(900));
+    let screen = screen_text(&captured);
+    assert!(
+        screen
+            .lines()
+            .any(|line| line.trim_end() == frozen_postgres.trim_end()),
+        "the frozen glass kept its frame while the world moved: {frozen_postgres:?} against {screen:?}"
+    );
+
+    // ESC: closes and aborts nothing — the walk's conclusion was the
+    // frozen frame itself.
+    writer.write_all(b"\x1b").expect("tap escape");
+    wait_until_gone(&captured, "pin · api");
+
+    writer.write_all(b"q").expect("type q into the window");
+    wait_for_exit(&mut child, &captured);
+    reader_thread
+        .join()
+        .expect("the reader thread survives the run");
+    drop(daemon);
     std::fs::remove_dir_all(&dir).expect("clean the temp dir");
 }

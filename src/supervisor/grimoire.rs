@@ -931,6 +931,13 @@ impl Grimoire {
         // what this walk spawned.
         let mut keep: Vec<Arc<ProcessHandle>> = Vec::new();
         let mut root_handle: Option<Arc<ProcessHandle>> = None;
+        // The closure's stage speaks ONCE per walk, at the walk's
+        // ENTRY into the closure — the first closure node about to
+        // raise — not at the root's own gate: the stage names the
+        // wait, and the wait is the closure's rising, however long it
+        // runs (a client detaching at the walk's first move must catch
+        // the whole of it).
+        let mut closure_stage_spoken = false;
         let execution = async {
             for node in &plan.order {
                 let instruction = plan.instructions[node].clone();
@@ -1040,19 +1047,23 @@ impl Grimoire {
                         }
                     }
                     None => {
-                        // THE DEP STAGE: the closure's gate is the walk's
-                        // first real wait — named once (the emitter
-                        // collapses consecutive identical stages) no
+                        // THE DEP STAGE: spoken when the walk ENTERS
+                        // the closure — the first closure node about
+                        // to raise — once per walk (the emitter's
+                        // dedupe would collapse repeats anyway), no
                         // matter how deep the closure runs, and the
                         // closure nodes' own spawns stay silent (their
                         // truth rides the lifecycle stream; only the
                         // TARGET's raise reports pre-spawn/spawn — the
                         // emitter passes to the root's raise alone).
-                        // A node with no edges has no gate to wait in —
-                        // no stage.
+                        // A walk whose closure raises nothing (every
+                        // member reused or left as it stands) sat in
+                        // no wait — no stage.
                         if let Some(emitter) = progress
-                            && !instruction.depends_on.is_empty()
+                            && !is_root
+                            && !closure_stage_spoken
                         {
+                            closure_stage_spoken = true;
                             if swap_ahead {
                                 emitter.waiting_new_deps();
                             } else {
