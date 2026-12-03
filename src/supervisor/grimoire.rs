@@ -1184,11 +1184,14 @@ impl Grimoire {
         // watchdog does the rest detached. A rival that claimed first
         // loses the flip (`send_modify`'s condition) and the regular
         // path below refuses on the busy state.
-        let mut commanded = false;
-        meta.state.send_modify(|state| {
+        // send_if_modified: a lost flip bumps nothing (the ghost-notify
+        // wedge — see claim_spawn).
+        let commanded = meta.state.send_if_modified(|state| {
             if matches!(state, State::DepsFailed) {
                 *state = State::RetryingDeps;
-                commanded = true;
+                true
+            } else {
+                false
             }
         });
         if commanded {
@@ -2324,12 +2327,19 @@ async fn apply_geometry(
 
 fn claim_spawn(meta: &ProcessMetadata, name: &ProcessName) -> Result<State, SpawnError> {
     let mut prior = State::Idle;
-    let mut claimed = false;
-    meta.state.send_modify(|state| {
+    // send_if_modified, never send_modify: a refused claim must not
+    // bump the watch's version — the notify IS a transition to every
+    // receiver, and an armed attempt evaluator retires on any
+    // transition (the ghost-notify wedge: a skipped claim that still
+    // announced a change stood down a fresh `rising` attempt's verdict
+    // watch, leaving the attempt `Rising` forever).
+    let claimed = meta.state.send_if_modified(|state| {
         if matches!(state, State::Idle | State::Banished) {
             prior = *state;
             *state = State::Summoning;
-            claimed = true;
+            true
+        } else {
+            false
         }
     });
     if !claimed {
@@ -2353,15 +2363,18 @@ fn claim_spawn(meta: &ProcessMetadata, name: &ProcessName) -> Result<State, Spaw
 /// [`claim_spawn`].
 fn claim_repose(meta: &ProcessMetadata, name: &ProcessName) -> Result<State, ForestError> {
     let mut prior = State::Alive;
-    let mut claimed = false;
-    meta.state.send_modify(|state| {
+    // send_if_modified: a refused claim bumps nothing (the ghost-notify
+    // wedge — see claim_spawn).
+    let claimed = meta.state.send_if_modified(|state| {
         if matches!(
             state,
             State::Alive | State::Degraded | State::Crashed(_) | State::DepsFailed
         ) {
             prior = *state;
             *state = State::Summoning;
-            claimed = true;
+            true
+        } else {
+            false
         }
     });
     if !claimed {
@@ -2380,14 +2393,16 @@ fn claim_repose(meta: &ProcessMetadata, name: &ProcessName) -> Result<State, For
 /// watchdog consumes the mark. `false` = lost (a rival claimed, a kill
 /// intervened): the caller's refusal path applies.
 fn claim_retry(meta: &ProcessMetadata) -> bool {
-    let mut claimed = false;
-    meta.state.send_modify(|state| {
+    // send_if_modified: a lost claim bumps nothing (the ghost-notify
+    // wedge — see claim_spawn).
+    meta.state.send_if_modified(|state| {
         if matches!(state, State::DepsFailed) {
             *state = State::RetryingDeps;
-            claimed = true;
+            true
+        } else {
+            false
         }
-    });
-    claimed
+    })
 }
 
 /// The batch's corpse-only claim: `Crashed → Summoning`, the
@@ -2397,10 +2412,15 @@ fn claim_retry(meta: &ProcessMetadata) -> bool {
 /// rite's `Summoning` included) passes untouched.
 fn claim_revive(meta: &ProcessMetadata) -> Option<State> {
     let mut prior = None;
-    meta.state.send_modify(|state| {
+    // send_if_modified: a refused claim bumps nothing (the ghost-notify
+    // wedge — see claim_spawn).
+    meta.state.send_if_modified(|state| {
         if let State::Crashed(reason) = *state {
             prior = Some(State::Crashed(reason));
             *state = State::Summoning;
+            true
+        } else {
+            false
         }
     });
     prior
@@ -2840,6 +2860,9 @@ mod tests {
     use std::time::Instant;
 
     use super::Grimoire;
+    use super::claim_repose;
+    use super::claim_retry;
+    use super::claim_revive;
     use crate::config::EffectiveServer;
     use crate::config::normalize;
     use crate::entity::CrashReason;
@@ -3002,6 +3025,56 @@ processes:
             .expect("configured");
         meta.preset(&meta.default_pin_name())
             .expect("catalog complete")
+    }
+
+    /// THE GHOST-NOTIFY LAW: a refused claim (or a skipped cascade
+    /// flip) bumps NOTHING. `send_modify` notifies even when its
+    /// closure changes nothing — and to a receiver the notify IS a
+    /// transition: an armed attempt's verdict evaluator retires on
+    /// any transition, so a ghost bump from a rival's refused claim
+    /// stood down a fresh `rising` attempt's watch and left the
+    /// attempt `Rising` forever (the restart-crashed wedge). Every
+    /// claim speaks through `send_if_modified`.
+    #[test]
+    fn a_refused_claim_bumps_nothing_the_notify_is_the_transition() {
+        let grimoire = grimoire_from_yaml(
+            "processes:\n  - name: sleeper\n    cmd: /bin/sh\n    args: [-c, 'sleep 30']\n",
+        );
+        let meta = grimoire
+            .metadata(&ProcessName::new("sleeper"))
+            .expect("configured");
+        let mut rx = meta.state.subscribe();
+
+        // Idle: every claim but claim_spawn refuses — and each refusal
+        // must leave the watch untouched.
+        assert!(!claim_retry(&meta), "Idle is not a hold");
+        assert!(
+            !rx.has_changed().expect("the watch is open"),
+            "a refused claim_retry bumped the watch"
+        );
+        assert!(claim_revive(&meta).is_none(), "Idle is not a corpse");
+        assert!(
+            !rx.has_changed().expect("the watch is open"),
+            "a refused claim_revive bumped the watch"
+        );
+        assert!(claim_repose(&meta, &ProcessName::new("sleeper")).is_err());
+        assert!(
+            !rx.has_changed().expect("the watch is open"),
+            "a refused claim_repose bumped the watch"
+        );
+
+        // A landed claim DOES notify — the positive control.
+        meta.state.send_replace(State::DepsFailed);
+        assert!(
+            rx.has_changed().expect("the watch is open"),
+            "the hold landed"
+        );
+        rx.borrow_and_update();
+        assert!(claim_retry(&meta), "the hold claims");
+        assert!(
+            rx.has_changed().expect("the watch is open"),
+            "the claim spoke"
+        );
     }
 
     #[test]

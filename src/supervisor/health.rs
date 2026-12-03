@@ -144,12 +144,15 @@ pub async fn watch_log(
             // match and the flip, and a `Dying` claim must never be
             // overwritten (the counterpart of Drop's atomic claim).
             // Losing the race retires the watch silently — the
-            // attempt's ending owns the fact.
-            let mut ready = false;
-            state_tx.send_modify(|attempt_state| {
+            // attempt's ending owns the fact. send_if_modified: the
+            // losing branch must bump nothing — the killer's write
+            // already spoke.
+            let ready = state_tx.send_if_modified(|attempt_state| {
                 if matches!(attempt_state, State::Rising) {
                     *attempt_state = State::Alive;
-                    ready = true;
+                    true
+                } else {
+                    false
                 }
             });
             if ready {
@@ -198,12 +201,14 @@ pub async fn watch_survival(
         // Survived to the deadline: the same guarded flip as the log
         // watch — only a `Rising` attempt moves, and a `Dying` claim
         // (a stop landing in the deadline's instant) latches nothing.
+        // send_if_modified: the losing branch bumps nothing.
         _ = tokio::time::sleep_until(deadline) => {
-            let mut ready = false;
-            state_tx.send_modify(|attempt_state| {
+            let ready = state_tx.send_if_modified(|attempt_state| {
                 if matches!(attempt_state, State::Rising) {
                     *attempt_state = State::Alive;
-                    ready = true;
+                    true
+                } else {
+                    false
                 }
             });
             if ready {
@@ -284,19 +289,26 @@ async fn run_watch_loop<F, Fut, S>(
                 let passed = probe_once().await;
                 let mut degraded = false;
                 let mut recovered = false;
-                state_tx.send_modify(|attempt_state| match (passed, *attempt_state) {
+                // send_if_modified: the no-stroke branches must bump
+                // nothing — a passing probe while alive lands here
+                // every tick, and a version bump per tick would fan a
+                // ghost `State` event into the relay per tick (the
+                // ghost-notify wedge — see [`Grimoire::claim_spawn`]).
+                state_tx.send_if_modified(|attempt_state| match (passed, *attempt_state) {
                     (false, State::Alive) => {
                         *attempt_state = State::Degraded;
                         degraded = true;
+                        true
                     }
                     (true, State::Degraded) => {
                         *attempt_state = State::Alive;
                         recovered = true;
+                        true
                     }
                     // A failing probe twice in a row (already
                     // degraded), a passing probe while alive, or any
                     // probe against a shape we don't own: no stroke.
-                    _ => {}
+                    _ => false,
                 });
                 if degraded {
                     health.send_replace(Health::Failed);
@@ -377,11 +389,14 @@ where
                     // late pass after the kill channel already named
                     // the verdict is equally impotent — the watcher's
                     // kill moves the state out of `Rising` first.
-                    let mut ready = false;
-                    state_tx.send_modify(|attempt_state| {
+                    // send_if_modified: the losing branch bumps
+                    // nothing.
+                    let ready = state_tx.send_if_modified(|attempt_state| {
                         if matches!(attempt_state, State::Rising) {
                             *attempt_state = State::Alive;
-                            ready = true;
+                            true
+                        } else {
+                            false
                         }
                     });
                     if ready {

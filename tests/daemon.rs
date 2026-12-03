@@ -8959,6 +8959,89 @@ fn the_batch_rite_sweeps_deps_failed_holds() {
     std::fs::remove_dir_all(&dir).expect("clean the temp dir");
 }
 
+/// THE GHOST-NOTIFY WEDGE, end to end: a checked dep whose verdict the
+/// retry's re-raise must be able to speak. `restart-crashed` claims the
+/// hold (api) AND the corpse (postgres, through the rite); api's
+/// watchdog's cascade flip then finds postgres already `Summoning` and
+/// SKIPS — and a skipped `send_modify` still bumped postgres's state
+/// version, so the rite's just-armed verdict evaluator saw a
+/// "transition", retired, and postgres sat `rising` forever with api's
+/// gate burning its whole window behind it. The skip must bump nothing:
+/// the verdict burns on schedule and both legs settle.
+#[test]
+fn a_skipped_cascade_flip_never_stands_down_the_dep_verdict() {
+    let dir = std::env::temp_dir().join(format!("necro113-ghost-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let socket = dir.join("daemon.sock");
+    let config = dir.join("necroproc.yaml");
+    std::fs::write(
+        &config,
+        format!(
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\n\
+             processes:\n\
+             \x20 - name: api\n\
+             \x20   presets:\n\
+             \x20     - name: default\n\
+             \x20       cmd: /bin/sh\n\
+             \x20       args: [-c, \"echo api-ready; sleep 30\"]\n\
+             \x20       depends_on: [postgres]\n\
+             \x20 - name: postgres\n\
+             \x20   presets:\n\
+             \x20     - name: default\n\
+             \x20       cmd: /bin/sh\n\
+             \x20       args: [-c, \"sleep 30\"]\n\
+             \x20       check:\n\
+             \x20         log:\n\
+             \x20           pattern: never-appears-anywhere\n\
+             \x20           timeout: \"2s\"\n",
+            socket.display()
+        ),
+    )
+    .expect("write the ghost config");
+
+    let mut command = spawn_daemon(&config, &[]);
+    let mut daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket));
+
+    // The pin: postgres rises and its verdict burns (2s) → crashed;
+    // api's gate refuses on the terminal dep → deps-failed.
+    let _ = post_json(&socket, "/pin", r#"{"names":["api"]}"#);
+    wait_for_process(&socket, "postgres", |p| p["state"].get("crashed").is_some());
+    wait_for_process(&socket, "api", |p| p["state"] == "deps-failed");
+
+    // THE SWEEP: both legs claim; api's flip skips the already-claimed
+    // dep; postgres re-raises through the rite and its verdict must
+    // burn AGAIN (2s) instead of standing down.
+    let (status, body) = post_json(&socket, "/processes/restart-crashed", "");
+    assert!(status.contains("200"), "{status} {body}");
+
+    // The pair may NEVER outlive the verdict window plus a poll-beat
+    // of slack: `rising` held past ~8s means the evaluator retired.
+    let deadline = Instant::now() + Duration::from_secs(8);
+    loop {
+        let snapshot = processes(&socket);
+        let postgres = summary(&snapshot, "postgres");
+        let rising = postgres["state"] == "rising";
+        if !rising {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "postgres sat `rising` past its verdict window — the ghost \
+             notify stood the evaluator down: {}",
+            serde_json::to_string(&snapshot).expect("the snapshot prints")
+        );
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    wait_for_process(&socket, "postgres", |p| p["state"].get("crashed").is_some());
+    wait_for_process(&socket, "api", |p| p["state"] == "deps-failed");
+
+    let _ = post_json(&socket, "/shutdown", "");
+    let _ = daemon.exited();
+    drop(daemon);
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}
+
 /// THE PIN-PATH TEMPO (the birth-grace capture's observable): the
 /// preset announcement lands right after the validation — Phase One
 /// populates the swapping root's selection with every other node —

@@ -334,12 +334,17 @@ fn detect_death(
     // slot also ends the poll — never signal a reaped pid.
     *child = None;
     let reason = crash_reason(&status);
+    // send_if_modified: the Dying branch writes nothing and must bump
+    // nothing — the killer's own write already spoke (the ghost-notify
+    // wedge — see [`Grimoire::claim_spawn`]).
     let mut dying = false;
-    meta.state.send_modify(|state| {
+    meta.state.send_if_modified(|state| {
         if matches!(state, State::Dying) {
             dying = true;
+            false
         } else {
             *state = State::Crashed(reason);
+            true
         }
     });
     // The attempt ended: its health fact retires with it — the fact
@@ -514,10 +519,15 @@ fn retry_marked(state_rx: &mut watch::Receiver<State>) -> bool {
 /// The retry's refusal path: the command mark reverts to the hold —
 /// atomically, never overwriting a rival's `Dying`/`Banished` claim
 /// (a kill in flight owns the state; the queued event speaks for it).
+/// send_if_modified: a lost revert bumps nothing (the ghost-notify
+/// wedge — see [`claim_spawn`]).
 fn abort_retry(meta: &ProcessMetadata) {
-    meta.state.send_modify(|state| {
+    meta.state.send_if_modified(|state| {
         if matches!(state, State::RetryingDeps) {
             *state = State::DepsFailed;
+            true
+        } else {
+            false
         }
     });
 }
@@ -565,12 +575,22 @@ fn drive_retry(name: &ProcessName, meta: &Arc<ProcessMetadata>, grimoire: &Arc<G
     };
     let fresh = meta.fresh_instruction(&birth);
 
-    // 1. THE FLIP — unsatisfied direct deps only.
+    // 1. THE FLIP — unsatisfied direct deps only. send_if_modified,
+    //    never send_modify: a dep already claimed by a rival rite (its
+    //    `Summoning`/`Rising` matching nothing) must not bump the
+    //    dep's state version — the notify IS a transition to every
+    //    receiver, and the fresh attempt's verdict evaluator retires
+    //    on any transition (THE GHOST-NOTIFY WEDGE: the skipped flip
+    //    stood down the rite's just-armed watch and the dep sat
+    //    `rising` forever, its dependent's gate with it).
     for dep in &fresh.depends_on {
         if let Some(dep_meta) = grimoire.metadata(dep) {
-            dep_meta.state.send_modify(|state| {
+            dep_meta.state.send_if_modified(|state| {
                 if matches!(state, State::Crashed(_) | State::DepsFailed) {
                     *state = State::RetryingDeps;
+                    true
+                } else {
+                    false
                 }
             });
         }
@@ -699,6 +719,7 @@ mod tests {
     use portable_pty::native_pty_system;
     use tokio::sync::broadcast;
 
+    use super::abort_retry;
     use super::run;
     use crate::entity::CrashReason;
     use crate::entity::EnvLayers;
@@ -789,6 +810,38 @@ mod tests {
         let grimoire = Arc::new(grimoire(Arc::clone(&meta)));
         std::thread::spawn(move || run(name, meta, rx, grimoire));
         tx
+    }
+
+    /// THE GHOST-NOTIFY LAW, the retry's own half: `abort_retry` on a
+    /// non-command state bumps nothing (a refusal's notify IS a
+    /// transition to every receiver — see the grimoire claims' test),
+    /// while the real revert speaks.
+    #[test]
+    fn abort_retry_bumps_only_on_a_real_revert() {
+        let meta = metadata();
+        let mut rx = meta.state.subscribe();
+
+        meta.state.send_replace(State::Alive);
+        rx.borrow_and_update();
+        abort_retry(&meta);
+        assert!(
+            !rx.has_changed().expect("the watch is open"),
+            "abort_retry on a live attempt bumped the watch"
+        );
+        assert_eq!(
+            *meta.state.borrow(),
+            State::Alive,
+            "the live attempt stands"
+        );
+
+        meta.state.send_replace(State::RetryingDeps);
+        rx.borrow_and_update();
+        abort_retry(&meta);
+        assert!(
+            rx.has_changed().expect("the watch is open"),
+            "the abort's revert is a real write and spoke"
+        );
+        assert_eq!(*meta.state.borrow(), State::DepsFailed, "back to the hold");
     }
 
     /// An `Adopt` payload the way the spawner builds it: a real child on a
