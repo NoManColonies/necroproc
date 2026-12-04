@@ -37,7 +37,7 @@ Errors are non-2xx statuses with an `ApiError` body:
 | `GET /processes` | — | `ProcessesSnapshot` — every process's `ProcessSummary` |
 | `GET /screen` | — | `ScreenGeometry` — the world's current `rows`/`cols` |
 | `GET /processes/{name}/output` | — | the whole stored screen (screen + scrollback, ANSI-colored) |
-| `POST /processes/{name}/restart` | — | `RestartResponse` — kill, then a fresh attempt; on a `deps-failed` hold the verb is the RETRY COMMAND: an atomic flip to `retrying-deps`, the reply immediate and detached (the attempt number the cascade is expected to start), the process's own watchdog raising it |
+| `POST /processes/{name}/restart` | — | `RestartResponse` — kill, then a fresh attempt; on a `deps-failed` hold the verb is the RETRY COMMAND: an atomic flip to `retrying-deps`, the process's own watchdog raising it (the plain face replies at the flip — the attempt number the cascade is expected to start; the streamed face settles on the hold's state watch, the receipt the verdict) |
 | `POST /processes/restart-crashed` | — | `RestartCrashedResponse` — every failed process kicked in one pass: `Crashed` corpses through the revive rite, `deps-failed` holds through the retry command, each its own detached walk |
 | `POST /pin` | `PinRequest { names, preset? }` | `PinResponse` — per-name outcomes; pins the dependency closure, topologically gated |
 | `POST /unpin` | `UnpinRequest { names }` | `UnpinResponse` — releases; death only when nothing else holds the process |
@@ -73,8 +73,10 @@ a closure node fell), the verdict verbatim.
 The frames follow the `State` dialect: the walk's stages are bare
 hyphenated strings, and the payload frames are objects. `validated` is the
 one stage with a payload — the operation's DIRECTLY-AFFECTED set (the
-pinned names for `pin` and the preset swap, the restarted name, the
-kicked corpses and holds), so a client can render the operation's rows
+pinned names for `pin` and the preset swap, the restarted name — beside
+it, for a `deps-failed` hold, the affected closure its cascade will
+flip — the kicked corpses and holds), so a client can render the
+operation's rows
 before anything waits. Every target's dependency closure rides the
 snapshot's dep edges, never this stream: the closure's own spawns,
 checks, and hooks merge into the target's single dep stage
@@ -91,8 +93,12 @@ omits its frame — a stage only names a wait the walk actually sat in):
   `waiting-spawn` → `success`.
 - `restart`: `validated` → `waiting-kill` → `waiting-postmortem` →
   `waiting-pre-spawn` → `waiting-spawn` → `success`. On a `deps-failed`
-  hold the verb is the retry command (the flip) — the stream is
-  `validated` → `success` at once, the cascade detached as always.
+  hold the verb is the retry command (the flip) and the stream follows
+  the cascade it starts: `validated` (the target beside the deps its
+  cascade flips) → `waiting-healthy-deps` → the target's own raise
+  stages → the terminal, shaped by the hold's landed state — `success`
+  when the hold settles alive, `failure` naming the target with the
+  settle watch's verdict (a gate refusal or a corpse) otherwise.
 - `pin --preset` (the preset swap): `validated` → `waiting-new-deps` →
   `waiting-kill` → `waiting-postmortem` → `waiting-pre-spawn` →
   `waiting-spawn` → `success` — the swap recipe's closure rises under

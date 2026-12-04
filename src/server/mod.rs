@@ -1007,10 +1007,14 @@ async fn unpin(
 /// `POST /processes/{name}/restart` — the corrective rite: revive a
 /// `Crashed` process or bounce an `Alive` one, in place. TWO FACES: the
 /// plain POST holds for the rite and replies the attempt number; the
-/// streamed face names the target at `validated`, then follows the
-/// rite — kill, postmortem, pre-spawn, spawn — to its terminal. An
-/// unknown name refuses as plain 404 on both faces (nothing streamed
-/// yet); every other refusal rides the face the client chose.
+/// streamed face names the affected cast at `validated` (the target,
+/// plus for a `deps-failed` hold the closure its cascade will flip),
+/// then follows the walk to its terminal — the rite's kill,
+/// postmortem, pre-spawn, spawn; a hold's cascade via the settle watch
+/// (the emitter riding the flip through the grimoire's slot), the
+/// landed state the verdict. An unknown name refuses as plain 404 on
+/// both faces (nothing streamed yet); every other refusal rides the
+/// face the client chose.
 async fn restart(
     State(grimoire): State<Shared>,
     headers: axum::http::HeaderMap,
@@ -1024,17 +1028,35 @@ async fn restart(
         let (emitter, rx) = crate::supervisor::progress::Emitter::channel();
         let task_grimoire = Arc::clone(&grimoire);
         let target = name.clone();
+        // THE CAST, at the pre-flip truth: exactly the set the walk
+        // will put to work — a crashed rite's cast is one, a hold's
+        // names the deps its cascade will flip.
+        let cast = grimoire.retry_closure(&target);
         tokio::spawn(async move {
-            emitter.validated(vec![target.clone()]);
+            emitter.validated(cast);
             match task_grimoire
                 .restart(&target, GATE_TIMEOUT, Some(&emitter))
                 .await
             {
-                Ok(attempt) => {
+                Ok(crate::supervisor::grimoire::RestartOutcome::Rite(attempt)) => {
                     emitter.success(crate::wire::WalkReceipt::Restart(RestartResponse {
                         name: target,
                         attempt,
                     }))
+                }
+                Ok(crate::supervisor::grimoire::RestartOutcome::Commanded(attempt)) => {
+                    // THE FLIP: the cascade runs detached in the hold's
+                    // own watchdog — the settle watch rides it to the
+                    // verdict, the landed state shaping the terminal.
+                    match settle_hold(&task_grimoire, &target).await {
+                        Ok(()) => {
+                            emitter.success(crate::wire::WalkReceipt::Restart(RestartResponse {
+                                name: target,
+                                attempt,
+                            }))
+                        }
+                        Err(reason) => emitter.failure(target, reason),
+                    }
                 }
                 Err(err) => {
                     let node = failure_node(&err).unwrap_or_else(|| ProcessName::new(""));
@@ -1045,7 +1067,11 @@ async fn restart(
         progress_response(rx)
     } else {
         match grimoire.restart(&name, GATE_TIMEOUT, None).await {
-            Ok(attempt) => Json(crate::wire::RestartResponse { name, attempt }).into_response(),
+            Ok(outcome) => Json(crate::wire::RestartResponse {
+                name,
+                attempt: outcome.attempt(),
+            })
+            .into_response(),
             Err(err) => Failure::from(err).into_response(),
         }
     }

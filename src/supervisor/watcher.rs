@@ -555,12 +555,14 @@ fn abort_retry(meta: &ProcessMetadata) {
 ///    failure lands `crashed` — the preset kept, awaiting manual
 ///    restart.
 fn drive_retry(name: &ProcessName, meta: &Arc<ProcessMetadata>, grimoire: &Arc<Grimoire>) {
-    // THE STREAM'S SLOT, consumed first: a streamed batch installed an
-    // emitter here before flipping this hold — the command is spent
-    // whether the cascade lands or aborts, so the take is unconditional.
-    // `None` for every unstreamed command (the single retry command's
-    // reply is the flip; the cascade's own dep flips install nothing —
-    // the failed deps' raises merge into the target's dep stage).
+    // THE STREAM'S SLOT, consumed first: a streamed walk installed an
+    // emitter here before flipping this hold — the batch's install and
+    // the single retry verb's streamed face both speak — and the
+    // command is spent whether the cascade lands or aborts, so the
+    // take is unconditional. `None` for every unstreamed command (the
+    // plain face's reply is the flip; the cascade's own dep flips
+    // install nothing — the failed deps' raises merge into the
+    // target's dep stage).
     let progress = grimoire.take_progress(name);
     // The hold's selection is the retry's truth — a deps-failed node
     // always carries one (the pin populated it; the swap announced it).

@@ -4,13 +4,15 @@
 //! detach beat), shows the operation's cast as rows — name · preset ·
 //! state · pid, the selection dialog's prefix icon colored by the
 //! strip's own state palette — and nests the rows as a tree of the
-//! snapshot's dep edges rooted at the validated set. Only the pin
-//! family walks a closure (the preset swap rides the same verb — its
-//! rows can vanish as the old preset drops them, the live rebuild
-//! simply follows the changed edges); `restart` and the batch rite
-//! render flat rows (a restart's rite touches no deps, and the
-//! batch's validated set already names the corpses, holds, and failed
-//! deps beside each other). The live state/pid read the same synced
+//! snapshot's dep edges rooted at the validated set. The rows' shape
+//! is the cast's (decided per frame, `shape_for`): `pin` and the
+//! preset swap ride the closure walk — their tree unconditional, the
+//! rows free to vanish as the old preset drops them; every other
+//! dialog reads dep edges among its own validated names — a
+//! `deps-failed` hold's restart nests the deps its cascade flips and
+//! the batch nests its holds' failed deps, while a crashed rite's
+//! single name and a batch of unrelated corpses stay flat. The live
+//! state/pid read the same synced
 //! summaries the strip and the dropdown read — one fact, every
 //! surface, zero drift — so the rows track the hub frame by frame,
 //! live ALL the way: the conclusion changes nothing about the rows
@@ -65,29 +67,42 @@ pub(super) const THROB_STEP: Duration = Duration::from_millis(120);
 /// closes and aborts nothing, live walk or concluded one.
 const ESC_HINT: &str = " esc close ";
 
-/// The rows' nesting shape: the pin family renders the dependency
-/// tree, the restart rite and the batch rite render flat rows.
+/// The rows' nesting shape, decided per frame from the cast — see
+/// [`shape_for`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Shape {
     Tree,
     Flat,
 }
 
-impl Shape {
-    /// The verb's shape: only `pin` walks a dependency closure (the
-    /// preset swap rides the same verb). The verb strings are the
-    /// control futures' own names — `pin`, `restart`, `batch restart`.
-    fn for_verb(verb: &str) -> Self {
-        if verb == "pin" {
-            Self::Tree
-        } else {
-            Self::Flat
-        }
+/// The cast decides the shape. `pin` (the preset swap riding it) is
+/// unconditional: its walk IS a dependency closure — the tree is its
+/// story, whatever the snapshot's edges say about the named roots.
+/// Every other dialog reads its own cast: dep edges among the
+/// validated names render the hierarchy (a hold's restart nests the
+/// deps its cascade flips, the batch nests its holds' failed deps),
+/// while a cast that is only roots — the restarted rite's single
+/// name, a batch of unrelated corpses — stays flat (the rite touches
+/// no deps; nesting a bystander would cast it in a walk it has no
+/// part in). The verb strings are the control futures' own names —
+/// `pin`, `restart`, `batch restart`. Pure, so the law stays
+/// unit-tested.
+fn shape_for(verb: &str, summaries: &[ProcessSummary], roots: &[ProcessName]) -> Shape {
+    if verb == "pin" {
+        return Shape::Tree;
     }
+    let cast: HashSet<&ProcessName> = roots.iter().collect();
+    let nested = roots.iter().any(|root| {
+        summaries
+            .iter()
+            .find(|summary| &summary.name == root)
+            .is_some_and(|summary| summary.depends_on.iter().any(|dep| cast.contains(dep)))
+    });
+    if nested { Shape::Tree } else { Shape::Flat }
 }
 
 /// The streamed walk's dialog seed, carried out of the control future
-/// on the detach beat: the verb (the title and the rows' shape), the
+/// on the detach beat: the verb (the title's word), the
 /// operation's directly-affected set (`validated` — the tree's
 /// roots), and the conclusion watch — the pump fires it at the walk's
 /// terminal (or a broken stream), and the dialog's throbber stills on
@@ -106,7 +121,6 @@ pub(crate) struct ProgressSeed {
 pub(super) struct Dialog {
     verb: String,
     roots: Vec<ProcessName>,
-    shape: Shape,
     concluded: watch::Receiver<bool>,
     rows: Vec<Line<'static>>,
     tick: usize,
@@ -114,13 +128,13 @@ pub(super) struct Dialog {
 
 impl Dialog {
     /// The dialog from the detach beat's seed: live, empty until the
-    /// first render builds the rows from the synced summaries.
+    /// first render builds the rows from the synced summaries. The
+    /// shape is nobody's at construction time — the cast decides it
+    /// per frame, from the same summaries the rows read.
     pub(super) fn new(seed: ProgressSeed) -> Self {
-        let shape = Shape::for_verb(&seed.verb);
         Self {
             verb: seed.verb,
             roots: seed.roots,
-            shape,
             concluded: seed.concluded,
             rows: Vec::new(),
             tick: 0,
@@ -166,7 +180,12 @@ impl Dialog {
         summaries: &[ProcessSummary],
         glyphs: &Glyphs,
     ) {
-        self.rows = rows(summaries, &self.roots, self.shape, glyphs);
+        self.rows = rows(
+            summaries,
+            &self.roots,
+            shape_for(&self.verb, summaries, &self.roots),
+            glyphs,
+        );
         let title = self.title();
         let rows_width = self.rows.iter().map(|row| row.width()).max().unwrap_or(0) as u16;
         let width = rows_width
@@ -309,6 +328,7 @@ mod tests {
     use super::Shape;
     use super::THROB_STEP;
     use super::rows;
+    use super::shape_for;
     use crate::cli::glyphs::Glyphs;
     use crate::entity::PresetName;
     use crate::entity::ProcessName;
@@ -368,6 +388,56 @@ mod tests {
             },
             sender,
         )
+    }
+
+    /// The cast law: dep edges among the validated names render the
+    /// tree — the hold's restart (target + the dep its cascade flips)
+    /// and the batch (holds + their failed deps) nest; the crashed
+    /// rite's single name and a batch of unrelated corpses stay flat,
+    /// whatever deps the members carry into the snapshot; `pin`'s
+    /// closure walk is the tree unconditionally; a vanished root is
+    /// flat, never a panic.
+    #[test]
+    fn the_cast_decides_the_shape() {
+        let mut api = summary("api", State::DepsFailed);
+        api.depends_on = vec![ProcessName::new("postgres")];
+        let postgres = summary("postgres", State::Alive);
+        let redis = summary("redis", State::Alive);
+        let summaries = vec![api, postgres, redis];
+
+        assert_eq!(
+            shape_for(
+                "restart",
+                &summaries,
+                &[ProcessName::new("api"), ProcessName::new("postgres")]
+            ),
+            Shape::Tree,
+            "the hold's cast carries the edge its cascade will walk"
+        );
+        assert_eq!(
+            shape_for("restart", &summaries, &[ProcessName::new("api")]),
+            Shape::Flat,
+            "the crashed rite's cast is one — the rite touches no deps"
+        );
+        assert_eq!(
+            shape_for(
+                "batch restart",
+                &summaries,
+                &[ProcessName::new("postgres"), ProcessName::new("redis")]
+            ),
+            Shape::Flat,
+            "unrelated corpses stay beside each other"
+        );
+        assert_eq!(
+            shape_for("restart", &summaries, &[ProcessName::new("ghost")]),
+            Shape::Flat,
+            "a root the snapshot lost is flat, never a panic"
+        );
+        assert_eq!(
+            shape_for("pin", &summaries, &[ProcessName::new("api")]),
+            Shape::Tree,
+            "the closure walk's tree is unconditional"
+        );
     }
 
     /// The tree shape: the root's row, then its dependency nested one
@@ -508,14 +578,6 @@ mod tests {
             text.contains("api") && text.contains("crashed"),
             "the corpse's row speaks its state word: {text:?}"
         );
-    }
-
-    /// The verb's shape: the pin family trees, the rites stay flat.
-    #[test]
-    fn the_verb_carries_the_shape() {
-        assert_eq!(Shape::for_verb("pin"), Shape::Tree);
-        assert_eq!(Shape::for_verb("restart"), Shape::Flat);
-        assert_eq!(Shape::for_verb("batch restart"), Shape::Flat);
     }
 
     /// The title: the verb and the targets while the walk runs (the

@@ -11,6 +11,8 @@
 
 use std::collections::BTreeMap;
 use std::collections::HashMap;
+use std::collections::HashSet;
+use std::collections::VecDeque;
 use std::num::NonZeroU16;
 use std::path::Path;
 use std::path::PathBuf;
@@ -72,6 +74,31 @@ const EVENT_CAPACITY: usize = 1024;
 /// One summon's result: the handle (alive or corpse — the caller keeps it)
 /// plus whether the attempt actually executed. `outcome: Err` means the
 /// process is `Crashed(SpawnFailed)` with the wreckage on record.
+/// The restart verb's two shapes, told apart for the caller: the
+/// rite CONCLUDED (the receipt speaks at once — the attempt it
+/// landed), the command was ACCEPTED (the hold's own watchdog is
+/// doing the work detached — the streamed face follows it on the
+/// state watch, the emitter riding the flip through the progress
+/// slot). The plain face maps both to the same reply.
+#[derive(Debug, PartialEq, Eq)]
+pub enum RestartOutcome {
+    /// The in-place rite walked to its end — the attempt it landed.
+    Rite(u32),
+    /// The retry command landed — the hold's cascade is the work, the
+    /// number the attempt it is expected to start.
+    Commanded(u32),
+}
+
+impl RestartOutcome {
+    /// The reply's attempt number — the rite's landed attempt, or the
+    /// number the cascade is expected to start.
+    pub fn attempt(&self) -> u32 {
+        match self {
+            Self::Rite(attempt) | Self::Commanded(attempt) => *attempt,
+        }
+    }
+}
+
 pub struct Summoned {
     pub handle: Arc<ProcessHandle>,
     pub outcome: Result<(), SpawnError>,
@@ -135,9 +162,10 @@ pub struct Grimoire {
     /// command itself (a bare state mark) carries no payload. One slot
     /// per process, take-once: the cascade's own dep flips install
     /// nothing, so the failed deps' raises stay merged into the
-    /// target's single dep stage. Only `restart-crashed`'s batch walk
-    /// installs (the single retry command's reply is the flip — no
-    /// stream follows its detached cascade).
+    /// target's single dep stage. Two installers: `restart-crashed`'s
+    /// batch walk and the single `restart` verb's streamed face (the
+    /// plain face installs nothing — its reply is the flip, no stream
+    /// follows its detached cascade).
     pub progress: Mutex<HashMap<ProcessName, progress::Emitter>>,
 }
 
@@ -255,13 +283,14 @@ impl Grimoire {
     }
 
     /// Undo an install whose flip lost its race (a rival claimed the
-    /// node first) — a stale emitter must never fire into a stranger's
-    /// operation.
+    /// node first) — the walk's OWN emitter is removed (channel
+    /// identity: the clone it seated matches, a stranger's seat never
+    /// does), a rival walk's install stays seated.
     pub fn retract_progress(&self, name: &ProcessName, emitter: &progress::Emitter) {
         let mut slots = self.progress.lock();
         if slots
             .get(name)
-            .is_some_and(|installed| std::ptr::eq(installed, emitter))
+            .is_some_and(|seated| seated.same_channel(emitter))
         {
             slots.remove(name);
         }
@@ -1155,30 +1184,81 @@ impl Grimoire {
         Ok(())
     }
 
+    /// The retry's affected closure: `root` plus every `Crashed |
+    /// DepsFailed` node reachable over the selections' dep edges —
+    /// satisfied middles are traversed, never collected (a healthy or
+    /// idle middle can still gate a crashed leaf). The selections ARE
+    /// the cascade's own truth — the flips and the gate read each
+    /// node's fresh body from its selection — so this walk reaches
+    /// exactly the set the cascade will put to work. Read BEFORE the
+    /// flip, it is the streamed dialog's cast. BFS order: the root
+    /// first, each depth beneath it.
+    pub fn retry_closure(&self, root: &ProcessName) -> Vec<ProcessName> {
+        let mut closure = vec![root.clone()];
+        let mut seen: HashSet<ProcessName> = HashSet::from([root.clone()]);
+        let mut queue = VecDeque::from([root.clone()]);
+        while let Some(name) = queue.pop_front() {
+            let Some(meta) = self.metadata(&name) else {
+                continue;
+            };
+            let deps = meta
+                .selection
+                .borrow()
+                .as_ref()
+                .map(|instruction| instruction.depends_on.clone())
+                .unwrap_or_default();
+            for dep in deps {
+                if seen.insert(dep.clone()) {
+                    if let Some(dep_meta) = self.metadata(&dep)
+                        && matches!(
+                            *dep_meta.state.borrow(),
+                            State::Crashed(_) | State::DepsFailed
+                        )
+                    {
+                        closure.push(dep.clone());
+                    }
+                    queue.push_back(dep);
+                }
+            }
+        }
+        closure
+    }
+
     /// The corrective rite: revive a `Crashed` process, bounce an
     /// `Alive` one, or RETRY a `deps-failed` one — IN PLACE (same
-    /// handle, same Arc slot; dependents unaffected). Two behaviors:
-    /// on `deps-failed` the verb is the retry cascade's COMMAND — an
+    /// handle, same Arc slot; dependents unaffected). Two behaviors,
+    /// told apart for the caller ([`RestartOutcome`]): on
+    /// `deps-failed` the verb is the retry cascade's COMMAND — an
     /// atomic flip to `retrying-deps` (the process's own watchdog
     /// flips the unsatisfied deps, awaits the gate, raises; the reply
     /// is immediate and detached, the attempt number the cascade is
-    /// expected to start). On `crashed`/`alive` the regular rite:
-    /// re-gate on the current selection's deps; a gate failure leaves
-    /// a `Crashed` corpse as `Crashed(RestartFailed)` and an untouched
-    /// live attempt as `Alive`. Returns the attempt number that just
-    /// started (or is about to).
+    /// expected to start) and a streamed face's emitter rides the
+    /// flip through the progress slot, the watchdog speaking the
+    /// cascade's stages into it. On `crashed`/`alive` the regular
+    /// rite: re-gate on the current selection's deps; a gate failure
+    /// leaves a `Crashed` corpse as `Crashed(RestartFailed)` and an
+    /// untouched live attempt as `Alive`. The attempt number that
+    /// just started (or is about to).
     pub async fn restart(
         &self,
         name: &ProcessName,
         gate: Duration,
         progress: Option<&Emitter>,
-    ) -> Result<u32, ForestError> {
+    ) -> Result<RestartOutcome, ForestError> {
         let meta = self
             .metadata(name)
             .ok_or_else(|| ForestUnknownSnafu { name: name.clone() }.build())?;
         let handle = self
             .handle(name)
             .ok_or_else(|| NotSummonedSnafu { name: name.clone() }.build())?;
+        // THE STREAM'S SLOT, seated before the flip: the waking
+        // watchdog consumes the slot when it drives the cascade, so
+        // the emitter must be in place before the mark it follows. A
+        // flip that loses its race retracts the seat (channel
+        // identity — a rival walk's install stays).
+        if let Some(emitter) = progress {
+            self.install_progress(name, emitter.clone());
+        }
         // THE RETRY COMMAND: a deps-failed hold restarts
         // through the cascade — the atomic flip is the whole verb; the
         // watchdog does the rest detached. A rival that claimed first
@@ -1196,7 +1276,15 @@ impl Grimoire {
         });
         if commanded {
             tracing::info!(name = %name.as_str(), "the retry command landed — the cascade is running");
-            return Ok(meta.attempts.load(Ordering::Relaxed) + 1);
+            return Ok(RestartOutcome::Commanded(
+                meta.attempts.load(Ordering::Relaxed) + 1,
+            ));
+        }
+        // THE FLIP LOST: a rival's claim owned the state — the slot
+        // must not hold this walk's emitter for some later command's
+        // cascade. The rite below streams through its own parameter.
+        if let Some(emitter) = progress {
+            self.retract_progress(name, emitter);
         }
         // The birth capture: the kill half and the dep re-gate speak
         // it — the attempt dies under the grace it was born under.
@@ -1228,6 +1316,7 @@ impl Grimoire {
             progress,
         )
         .await
+        .map(RestartOutcome::Rite)
     }
 
     /// THE FILE-CHANGE RESTART: the per-process file
@@ -2860,6 +2949,7 @@ mod tests {
     use std::time::Instant;
 
     use super::Grimoire;
+    use super::RestartOutcome;
     use super::claim_repose;
     use super::claim_retry;
     use super::claim_revive;
@@ -3793,7 +3883,7 @@ processes:
             .restart(&ProcessName::new("api"), GATE, None)
             .await
             .expect("the bounce");
-        assert_eq!(attempt, 2, "the second attempt");
+        assert_eq!(attempt, RestartOutcome::Rite(2), "the second attempt");
 
         wait_for(|| state_of(&grimoire, "api") == State::Alive);
         assert_ne!(pid_of(&grimoire, "api"), api_pid, "a fresh child");
@@ -3877,7 +3967,7 @@ processes:
             .restart(&name, GATE, None)
             .await
             .expect("the revive");
-        assert_eq!(attempt, 2);
+        assert_eq!(attempt, RestartOutcome::Rite(2));
         wait_for(|| state_of(&grimoire, "doomed") == State::Alive);
         assert_ne!(pid_of(&grimoire, "doomed"), pid);
         wait_for(|| {
@@ -4182,6 +4272,161 @@ processes:
             Ok(_) => panic!("an Idle slot has nothing to restart"),
         };
         assert!(matches!(err, ForestError::NotSummoned { .. }), "{err:?}");
+    }
+
+    /// The restart verb's two shapes and the stream's seat: a crashed
+    /// target walks the rite (`Rite` — the slot never seated, the
+    /// stages riding the emitter parameter), a hold's flip is the
+    /// whole verb (`Commanded`) and seats the streamed emitter for
+    /// the hold's own watchdog to consume, and a flip that loses its
+    /// race (a rival's claim owns the state) retracts the seat — the
+    /// busy state refusing, the slot empty.
+    #[tokio::test]
+    async fn restart_tells_the_rite_from_the_command_and_seats_the_stream() {
+        let grimoire = Arc::new(grimoire_from_yaml(FOREST));
+        let postgres = ProcessName::new("postgres");
+        let api = ProcessName::new("api");
+
+        // THE STAGING: postgres rises and dies (the corpse), and api's
+        // pin holds over it — api never rose, and postgres stays a
+        // corpse for now. The pin summons api's own parked watcher,
+        // so the flip's assertions below run in microseconds against
+        // a 150ms poll.
+        grimoire
+            .pin(&postgres, None, GATE, None)
+            .await
+            .expect("the pin");
+        wait_for(|| state_of(&grimoire, "postgres") == State::Alive);
+        crate::util::signal::signal_group(pid_of(&grimoire, "postgres"), libc::SIGKILL);
+        wait_for(|| matches!(state_of(&grimoire, "postgres"), State::Crashed(_)));
+        grimoire
+            .pin(&api, None, GATE, None)
+            .await
+            .expect("the pin's outcome is the state");
+        wait_for(|| state_of(&grimoire, "api") == State::DepsFailed);
+
+        // THE RITE SHAPE: the corpse revives in place — `Rite`, and
+        // no slot ever seated (the stages ride the emitter parameter;
+        // a corpse drives no retry cascade to consume one).
+        let (emitter, _rx) = crate::supervisor::progress::Emitter::channel();
+        let outcome = grimoire
+            .restart(&postgres, GATE, Some(&emitter))
+            .await
+            .expect("the revive");
+        assert_eq!(outcome, RestartOutcome::Rite(2), "the rite's shape");
+        assert!(
+            grimoire.take_progress(&postgres).is_none(),
+            "the rite seats no slot"
+        );
+
+        // THE COMMAND SHAPE: the streamed flip lands (`Commanded` —
+        // the attempt the cascade is expected to start) and seats
+        // this walk's emitter for the watchdog. The cascade itself is
+        // free to run (postgres is alive again — the gate opens);
+        // these assertions hold within the poll beat.
+        let outcome = grimoire
+            .restart(&api, GATE, Some(&emitter))
+            .await
+            .expect("the flip");
+        assert_eq!(
+            outcome,
+            RestartOutcome::Commanded(1),
+            "the attempt the cascade is expected to start"
+        );
+        let seated = grimoire
+            .take_progress(&api)
+            .expect("the flip seats the stream");
+        assert!(
+            seated.same_channel(&emitter),
+            "the seat IS this walk's emitter"
+        );
+        assert_eq!(
+            state_of(&grimoire, "api"),
+            State::RetryingDeps,
+            "the mark stands — the command is spent"
+        );
+
+        // THE LOST FLIP: a rival's rite owns the state (`Summoning` —
+        // the atomic claim no flip can beat) — the verb refuses on
+        // the busy state and the slot stays empty (the retract's
+        // channel identity took this walk's seat back; a stranger's
+        // would have stayed).
+        grimoire
+            .metadata(&api)
+            .expect("configured")
+            .state
+            .send_replace(State::Summoning);
+        let outcome = grimoire.restart(&api, GATE, Some(&emitter)).await;
+        assert!(
+            outcome.is_err(),
+            "a busy hold refuses the rite path: {outcome:?}"
+        );
+        assert!(
+            grimoire.take_progress(&api).is_none(),
+            "the lost flip retracts its seat"
+        );
+    }
+
+    /// The affected closure: the chain's crashed leaf joins its
+    /// dependents' cast transitively (each hold carries its selection
+    /// — the same edges the cascade's flips themselves read), and a
+    /// satisfied middle is traversed — never collected — so the
+    /// revived world's cast shrinks to the root alone.
+    #[tokio::test]
+    async fn the_retry_closure_names_the_affected_cast() {
+        let grimoire = Arc::new(grimoire_from_yaml(
+            "processes:\n  - name: leaf\n    cmd: /bin/sh\n    args: [-c, 'sleep 30']\n  - name: middle\n    cmd: /bin/sh\n    args: [-c, 'sleep 30']\n    depends_on: [leaf]\n  - name: root\n    cmd: /bin/sh\n    args: [-c, 'sleep 30']\n    depends_on: [middle]\n",
+        ));
+        let leaf = ProcessName::new("leaf");
+        let middle = ProcessName::new("middle");
+        let root = ProcessName::new("root");
+
+        // The corpse and the holds: leaf rises and dies, middle holds
+        // over it, root holds over middle — each hold selected (the
+        // pin populated it) and never risen.
+        grimoire
+            .pin(&leaf, None, GATE, None)
+            .await
+            .expect("the leaf rises");
+        wait_for(|| state_of(&grimoire, "leaf") == State::Alive);
+        crate::util::signal::signal_group(pid_of(&grimoire, "leaf"), libc::SIGKILL);
+        wait_for(|| matches!(state_of(&grimoire, "leaf"), State::Crashed(_)));
+        grimoire
+            .pin(&middle, None, GATE, None)
+            .await
+            .expect("the middle's pin holds");
+        wait_for(|| state_of(&grimoire, "middle") == State::DepsFailed);
+        grimoire
+            .pin(&root, None, GATE, None)
+            .await
+            .expect("the root's pin holds");
+        wait_for(|| state_of(&grimoire, "root") == State::DepsFailed);
+
+        assert_eq!(
+            grimoire.retry_closure(&root),
+            vec![root.clone(), middle.clone(), leaf.clone()],
+            "BFS: the root, its hold, the corpse beneath — the full affected cast"
+        );
+
+        // THE SATISFIED MIDDLE: the leaf revives (the rite), the
+        // middle's flip cascade raises it (its own parked watchdog) —
+        // and root's cast shrinks to itself: the alive middle is
+        // traversed for its edges, collected by nobody.
+        grimoire
+            .restart(&leaf, GATE, None)
+            .await
+            .expect("the leaf's revive");
+        wait_for(|| state_of(&grimoire, "leaf") == State::Alive);
+        grimoire
+            .restart(&middle, GATE, None)
+            .await
+            .expect("the middle's flip");
+        wait_for(|| state_of(&grimoire, "middle") == State::Alive);
+        assert_eq!(
+            grimoire.retry_closure(&root),
+            vec![root.clone()],
+            "a satisfied world is a cast of one"
+        );
     }
 
     /// One bare grimoire with ONE process whose instruction carries the

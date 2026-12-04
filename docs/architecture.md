@@ -56,7 +56,9 @@ util · entity → error → config + schema + wire → supervisor → server �
   frames, the terminal ends the body). The batch rite's streamed face
   tracks the walks it kicked (the corpse rites as tasks, the flipped
   holds settled on their state watches — the cascades' emitters ride the
-  command through the grimoire's per-name slot).
+  command through the grimoire's per-name slot); the single restart's
+  streamed face follows its hold's cascade the same way, the rite's
+  walk riding the emitter parameter.
 - `daemon/` — boot: config load, socket bind, auto-summon re-exec (a client
   finding no daemon re-executes `necroproc daemon` detached), signals,
   graceful shutdown — and the config watcher (`daemon/config_watch.rs`):
@@ -266,9 +268,12 @@ dependencies are no longer wanted, the prune cascade reaps them (each
 announced as `Pruned`). Restart is in-place: kill, then a fresh attempt with
 a new attempt number; from `Crashed` it revives — and from `Degraded` it
 bounces exactly as from `Alive`; from `deps-failed` the verb is the
-RETRY COMMAND — an atomic flip to `retrying-deps`, an immediate
-detached reply, and the process's own watchdog running the cascade
-(flip the unsatisfied deps, gate, raise). The batch rite sweeps every
+RETRY COMMAND — an atomic flip to `retrying-deps`, and the process's own
+watchdog running the cascade
+(flip the unsatisfied deps, gate, raise); the plain face replies at the
+flip, while the streamed face seats its emitter in the grimoire's
+per-name slot before the flip and settles on the hold's state watch —
+the landed state the verdict, the emitter speaking the cascade's stages. The batch rite sweeps every
 failed process in one daemon pass — `Crashed` corpses through the
 revive rite, `deps-failed` holds through the retry command — each its
 own detached walk.

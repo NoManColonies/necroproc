@@ -65,6 +65,14 @@ impl Emitter {
         )
     }
 
+    /// Whether two emitters speak the same channel — the slot's
+    /// reclaim identity: a walk's clone of its emitter matches the
+    /// seat it installed (clones share the channel), a stranger's
+    /// never does.
+    pub(crate) fn same_channel(&self, other: &Self) -> bool {
+        self.tx.same_channel(&other.tx)
+    }
+
     /// Append one frame — unless it is byte-identical to the previous
     /// one. The collapse is what makes the merged dep stage honest:
     /// every closure node's gate re-emits the same stage and the

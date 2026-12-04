@@ -988,6 +988,162 @@ fn restart_streams_the_rite_from_the_kill_to_the_receipt() {
     std::fs::remove_dir_all(&dir).expect("clean the temp dir");
 }
 
+/// The hold's restart, streamed: the flip is the verb, but the stream
+/// follows the cascade — `validated` names the affected cast (the
+/// target AND the dep its cascade will flip), the merged dep stage
+/// speaks, the target's own raise speaks its stages, and the receipt
+/// lands only once both legs settle. A flip-only receipt (today's
+/// shape) would still the dialog before a single cascade frame.
+#[test]
+fn restart_streams_the_holds_cascade_from_validated_to_the_verdict() {
+    let dir =
+        std::env::temp_dir().join(format!("necroproc-e2e-stream-hold-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let socket = dir.join("daemon.sock");
+    let poltergeist = env!("CARGO_BIN_EXE_poltergeist");
+    // The crash-once wrapper (the batch rite's own fixture): the first
+    // attempt dies instantly, the revive runs the real service.
+    let marker = dir.join("postgres-lived");
+    let marker_display = marker.display();
+    let config = dir.join("necroproc.yaml");
+    std::fs::write(
+        &config,
+        format!(
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: postgres\n    cmd: /bin/sh\n    args: [-c, \"if [ -e {marker_display} ]; then exec {poltergeist} --stdout-text wal-now --stdout-every 200; else touch {marker_display}; exit 1; fi\"]\n  - name: api\n    presets:\n      - name: production\n        cmd: {poltergeist}\n        args: [--stdout-text, server-up, --stdout-every, 200]\n        depends_on: [postgres]\n",
+            socket.display()
+        ),
+    )
+    .expect("write the temp config");
+
+    let mut command = spawn_daemon(&config, &[]);
+    let _daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket));
+
+    // The corpse first, then the pin over it: api holds deps-failed
+    // and postgres stays a corpse (a pin's gate over a corpse refuses;
+    // nothing revives on its own).
+    let (head, _) = post_json(&socket, "/pin", r#"{"names":["postgres"]}"#);
+    assert!(head.starts_with("HTTP/1.1 200"), "{head}");
+    wait_for_process(&socket, "postgres", |p| p["state"].get("crashed").is_some());
+    let (head, _) = post_json(&socket, "/pin", r#"{"names":["api"]}"#);
+    assert!(head.starts_with("HTTP/1.1 200"), "{head}");
+    wait_for_process(&socket, "api", |p| p["state"] == "deps-failed");
+
+    let (mut stream, head) = open_progress(&socket, "/processes/api/restart", "{}");
+    assert!(
+        head.contains("200") && head.contains("text/event-stream"),
+        "{head}"
+    );
+    let first = read_one_sse_frame(&mut stream);
+    assert_eq!(progress_word(&first), "validated", "{first}");
+    assert_eq!(
+        progress_targets(&first),
+        vec!["api".to_owned(), "postgres".to_owned()],
+        "the affected cast: the target and the dep its cascade flips"
+    );
+
+    let (mut words, terminal_frame) = read_to_terminal(&mut stream);
+    words.insert(0, "validated".to_owned());
+    assert_eq!(
+        words,
+        vec![
+            "validated".to_owned(),
+            "waiting-healthy-deps".to_owned(),
+            "waiting-pre-spawn".to_owned(),
+            "waiting-spawn".to_owned(),
+            "success".to_owned(),
+        ],
+        "the cascade's tempo, frame by frame: {words:?}"
+    );
+    let terminal = progress_terminal(&terminal_frame);
+    assert_eq!(
+        terminal,
+        serde_json::json!({ "success": { "restart": { "name": "api", "attempt": 1 } } }),
+        "the receipt IS the reply DTO — attempt 1: api had never risen before the flip"
+    );
+    drop(stream);
+
+    wait_for_process(&socket, "postgres", |p| p["state"] == "alive");
+    wait_for_process(&socket, "api", |p| p["state"] == "alive");
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}
+
+/// The hold's restart, streamed, the gate's refusal: the dep's check
+/// never passes — the cascade flips it, its attempt rises and burns
+/// the verdict, the gate refuses, the hold stands. The stream speaks
+/// the dep stage and then the failure frame naming the TARGET with
+/// the settle watch's own verdict words; the world is back where it
+/// started (both retryable).
+#[test]
+fn restart_streams_the_holds_gate_refusal_as_the_failure() {
+    let dir = std::env::temp_dir().join(format!(
+        "necroproc-e2e-stream-refusal-{}",
+        std::process::id()
+    ));
+    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let socket = dir.join("daemon.sock");
+    let poltergeist = env!("CARGO_BIN_EXE_poltergeist");
+    let config = dir.join("necroproc.yaml");
+    std::fs::write(
+        &config,
+        format!(
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: postgres\n    presets:\n      - name: default\n        cmd: /bin/sh\n        args: [-c, \"sleep 30\"]\n        check:\n          log:\n            pattern: never-appears-anywhere\n            timeout: \"2s\"\n  - name: api\n    presets:\n      - name: production\n        cmd: {poltergeist}\n        args: [--stdout-text, server-up, --stdout-every, 200]\n        depends_on: [postgres]\n",
+            socket.display()
+        ),
+    )
+    .expect("write the temp config");
+
+    let mut command = spawn_daemon(&config, &[]);
+    let _daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket));
+
+    // The corpse by verdict (the check burns), then the hold.
+    let (head, _) = post_json(&socket, "/pin", r#"{"names":["postgres"]}"#);
+    assert!(head.starts_with("HTTP/1.1 200"), "{head}");
+    wait_for_process(&socket, "postgres", |p| p["state"].get("crashed").is_some());
+    let (head, _) = post_json(&socket, "/pin", r#"{"names":["api"]}"#);
+    assert!(head.starts_with("HTTP/1.1 200"), "{head}");
+    wait_for_process(&socket, "api", |p| p["state"] == "deps-failed");
+
+    let (mut stream, head) = open_progress(&socket, "/processes/api/restart", "{}");
+    assert!(
+        head.contains("200") && head.contains("text/event-stream"),
+        "{head}"
+    );
+    let first = read_one_sse_frame(&mut stream);
+    assert_eq!(progress_word(&first), "validated", "{first}");
+    assert_eq!(
+        progress_targets(&first),
+        vec!["api".to_owned(), "postgres".to_owned()],
+    );
+
+    let (mut words, terminal_frame) = read_to_terminal(&mut stream);
+    words.insert(0, "validated".to_owned());
+    assert_eq!(
+        words,
+        vec![
+            "validated".to_owned(),
+            "waiting-healthy-deps".to_owned(),
+            "failure".to_owned(),
+        ],
+        "the gate's tempo: the dep stage, then the refusal: {words:?}"
+    );
+    let terminal = progress_terminal(&terminal_frame);
+    assert_eq!(
+        terminal,
+        serde_json::json!({ "failure": {
+            "node": "api",
+            "reason": "the retry's gate refused — the hold stands (deps-failed)"
+        }}),
+        "the failure names the target with the settle watch's verdict: {terminal}"
+    );
+    drop(stream);
+
+    wait_for_process(&socket, "api", |p| p["state"] == "deps-failed");
+    wait_for_process(&socket, "postgres", |p| p["state"].get("crashed").is_some());
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}
+
 /// The preset swap, streamed: the NEW preset's closure proves itself
 /// (the merged `waiting-new-deps` — redis rises beneath it, silently),
 /// then the kill takes the old attempt, the postmortem settles it, and
