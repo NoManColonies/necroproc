@@ -146,7 +146,7 @@ impl Repose {
         *self
             .once
             .get_or_init(|| async {
-                let unpinned = lay_to_rest(grimoire);
+                let unpinned = lay_to_rest(grimoire).await;
                 await_settled(grimoire).await;
                 grimoire.dump_snapshots();
                 unpinned
@@ -998,7 +998,10 @@ async fn unpin(
 ) -> Result<Json<UnpinResponse>, Failure> {
     let mut unpinned = Vec::new();
     for name in request.names {
-        grimoire.unpin(&name)?;
+        // The reply lands at rest: the kill ladder walked to its end,
+        // the child reaped (the unpin latch keeps a co-held node alive —
+        // no mark, no wait).
+        grimoire.unpin(&name).await?;
         unpinned.push(name);
     }
     Ok(Json(UnpinResponse { unpinned }))
@@ -1093,22 +1096,40 @@ async fn restart_crashed(
     State(grimoire): State<Shared>,
     headers: axum::http::HeaderMap,
 ) -> Response {
-    // The claims are the refusal surface: zero targets refuses BEFORE
-    // the face split, so both faces speak the same plain 409.
-    let claims = match grimoire.restart_crashed_claims() {
-        Ok(claims) => claims,
-        Err(err) => return Failure::from(err).into_response(),
-    };
+    // The refusal surface is a DRY sweep: zero candidates refuses
+    // BEFORE the face split, so both faces speak the same plain 409 —
+    // and the streamed face's `validated` can lead its dialog (the
+    // claims flip inside the streamed task, with the hold seats down
+    // first: the waking drive consumes the slot on the notify).
+    if grimoire.restart_crashed_candidates().is_empty() {
+        return Failure::from(crate::error::forest::NothingCrashedSnafu.build()).into_response();
+    }
     if wants_stream(&headers) {
         let (emitter, rx) = crate::supervisor::progress::Emitter::channel();
         let task_grimoire = Arc::clone(&grimoire);
+        let candidates = grimoire.restart_crashed_candidates();
         tokio::spawn(async move {
+            // THE CAST, at the pre-flip truth: the dialog leads with the
+            // affected set — the claims (and their flips) follow.
+            emitter.validated(candidates.clone());
+            let claims = match task_grimoire.restart_crashed_claims(Some(&emitter)) {
+                Ok(claims) => claims,
+                Err(err) => {
+                    let node = failure_node(&err).unwrap_or_else(|| ProcessName::new(""));
+                    emitter.failure(node, err.to_string());
+                    return;
+                }
+            };
             run_batch_streamed(task_grimoire, claims, emitter).await;
         });
         progress_response(rx)
     } else {
         // The plain face's law stands: the walks kick detached, the
         // receipt answers immediately.
+        let claims = match grimoire.restart_crashed_claims(None) {
+            Ok(claims) => claims,
+            Err(err) => return Failure::from(err).into_response(),
+        };
         for corpse in claims.corpses {
             let walk_grimoire = Arc::clone(&grimoire);
             let rite = corpse.rite;
@@ -1138,9 +1159,9 @@ async fn run_batch_streamed(
     claims: crate::supervisor::grimoire::BatchClaims,
     emitter: crate::supervisor::progress::Emitter,
 ) {
-    emitter.validated(claims.kicked.clone());
-    // The holds' emitters ride their flip: the watchdog consumes the
-    // slot when it wakes and speaks the cascade's stages.
+    // The holds' emitters rode their flip (seated before the claim —
+    // the waking drive consumes the slot on the notify); the dialog's
+    // `validated` already led the stream.
     for hold in &claims.holds {
         grimoire.install_progress(hold, emitter.clone());
     }
@@ -1272,23 +1293,37 @@ async fn shutdown_endpoint(
     Json(ShutdownResponse { unpinned })
 }
 
-/// Release every pin, in pin order. The names come from the pins vec
-/// itself, so `unpin` cannot refuse its own inventory — a `NotPinned`
-/// here would mean a racing goodbye, warned and skipped. Each release
-/// may cascade: solely-held handles die via their watcher threads.
-fn lay_to_rest(grimoire: &Grimoire) -> usize {
-    let names: Vec<ProcessName> = grimoire
-        .pins
-        .read()
-        .iter()
-        .map(|pin| pin.name.clone())
-        .collect();
-    for name in &names {
-        if let Err(err) = grimoire.unpin(name) {
-            tracing::warn!(name = %name.as_str(), error = %err, "pin vanished mid-shutdown");
+/// Lay the running horde to rest. Only LIVE nodes flip their `dying`
+/// mark — the watchdogs (whose lifetime is their handles') walk the
+/// ladders, the banners, the walks, and the cascades. `Idle` nodes
+/// never lived: no handle, no watchdog, already at rest — a `dying`
+/// mark on one would sit unconsumed and hold the settle open. Corpses
+/// (`crashed`/`deps-failed`, seat alive under their pin) get the clean
+/// banish. `await_settled` waits for the rest. The pin entries leave
+/// (bookkeeping; the marks already command every death), and the
+/// reply counts them.
+async fn lay_to_rest(grimoire: &Grimoire) -> usize {
+    let all: Vec<ProcessName> = grimoire.metadata.read().keys().cloned().collect();
+    for name in &all {
+        if let Some(meta) = grimoire.metadata(name) {
+            meta.state.send_if_modified(|state| {
+                if matches!(
+                    state,
+                    crate::entity::State::Idle
+                        | crate::entity::State::Dying
+                        | crate::entity::State::Banished
+                ) {
+                    false
+                } else {
+                    *state = crate::entity::State::Dying;
+                    true
+                }
+            });
         }
     }
-    names.len()
+    let unpinned = grimoire.pins.read().len();
+    grimoire.pins.write().clear();
+    unpinned
 }
 
 /// The cascade's settle window. Kill ladders run in watcher threads
@@ -1548,7 +1583,7 @@ mod tests {
                 cols: 80,
                 scrollback: 1000,
             },
-            applies: Mutex::new(HashMap::new()),
+            watchdogs: Mutex::new(HashMap::new()),
             progress: Mutex::new(HashMap::new()),
         });
         (grimoire, meta)
@@ -1878,6 +1913,9 @@ mod tests {
             .collect();
         assert_eq!(names, ["api", "web"], "every configured process, sorted");
         let api = &snapshot.processes[0];
+        // The lazy law: the catalog births `idle` — nothing runs until
+        // a verb claims it. The pre-raise facts: unselected, uncounted,
+        // unpinned.
         assert_eq!(api.state, State::Idle, "born idle");
         assert_eq!(api.restarts, 0);
         assert!(!api.pinned, "born unpinned");
@@ -2102,6 +2140,8 @@ mod tests {
 
         let (head, body) = post(&path, "/shutdown", "").await;
         assert!(head.starts_with("HTTP/1.1 200"), "{head}");
+        // The running horde lays down: the count is the PINS the rest
+        // cleared (an idle world pins nothing).
         assert_eq!(body, r#"{"unpinned":0}"#, "the frozen shape");
 
         // The trigger resolved with the going-down verdict.

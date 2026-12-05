@@ -111,4 +111,16 @@ pub enum SpawnError {
         name: ProcessName,
         backtrace: snafu::Backtrace,
     },
+
+    /// The raise landed a corpse — the state vocabulary carries the
+    /// verdict (`Crashed(SpawnFailed)` / `Crashed(PreSpawnFailed)`);
+    /// this is the flip-and-await faces' `Err` shape, whose detailed
+    /// spawn error rode the raising task's log. The corpse is
+    /// revivable, its selection kept.
+    #[snafu(display("{name} failed to rise — landed {reason:?}"))]
+    Landed {
+        name: ProcessName,
+        reason: crate::entity::CrashReason,
+        backtrace: snafu::Backtrace,
+    },
 }

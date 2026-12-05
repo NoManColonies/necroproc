@@ -1,15 +1,29 @@
-//! The kill/death watcher thread: ONE per handle, for the handle's
-//! whole life. It serializes every death over the handle's sync channel,
-//! owns the current attempt's child outright (sole signer and reaper — the
-//! signal guard is exact: `try_wait` on a child WE own sees our zombie, so
-//! a reaped pid can never be signaled), and exits after `Banished`.
+//! The watchdog task: ONE per configured process, from metadata birth to
+//! banishment. It owns every form of PTY manipulation for its node —
+//! raise, kill, adopt, death-watch, resize, and every gate verdict in
+//! between — consuming two channels plus its own death poll with
+//! `tokio::select!{}`:
 //!
-//! Death detection is the watcher's own poll: while a child is unreaped it
-//! waits on the command channel with a timeout and `try_wait`s on expiry.
-//! This replaces the plan's blocking-`wait()` helper — std threads cannot
-//! select over a blocking wait and a command channel, and owning the child
-//! (not lending it to a helper) is what makes the signal guard airtight.
-//! Poll latency (≤ [`POLL`]) is invisible at supervisor timescales.
+//! 1. **The lifecycle state watch** — the command channel for commands
+//!    whose conclusion changes the state: `dying` (kill),
+//!    `retrying-deps` (the retry cascade), `summoning` (the raise — the
+//!    birth mark, or a respawn claim). The callsite's flip is the whole
+//!    command; the landing state is the reply.
+//! 2. **The command channel** — fire-and-forget PTY work that never
+//!    claims the state: `Adopt` (the raise arm's child handoff),
+//!    `Retire` (the attempt-scoped teardown the restart family rides),
+//!    `Healthcheck` (the evaluator's verdict), `Resize` (the geometry
+//!    fact landed — no state change ever).
+//! 3. plus the death-poll tick while a child is unreaped.
+//!
+//! The task IS the mutex: a drive body excludes every other drive for
+//! the node, and channel commands serialize behind whatever drive is in
+//! flight. The mark-drain order per wake is `dying > retrying-deps >
+//! summoning` — kill preempts everything — and the channel commands sit
+//! behind all of them. The `summoning` mark drives only a HANDLE-LESS
+//! node: handles are born inside this task (the raise arms them), so a
+//! summoning state over an existing handle is an in-place rite's claim,
+//! whose raise the rite itself performs.
 //!
 //! Signals go to the process GROUP (`kill(-pid)`): the child is a session
 //! leader (setsid in portable-pty's pre_exec), so pgid == child pid. That
@@ -19,24 +33,25 @@
 //! group; the bounded pump join absorbs that corner instead of stalling
 //! the cascade behind a `JoinHandle::join` with no timeout.)
 //!
-//! The event set covers the spawn paths (`Adopt`, death, `Kill`,
-//! `Cleanup`) and the restart verb's attempt-scoped teardown —
-//! "kill the old attempt, then `Adopt` on the SAME watcher" — which must
-//! NOT route through the banishing [`WatchEvent::Kill`].
+//! The no-orphan law rides the frame: the current attempt's child lives
+//! in a [`ChildGuard`], whose `Drop` kills the group and reaps — an
+//! unwind, a task abort, or the runtime's shutdown can never orphan a
+//  child; the guard's kill is idempotent beside the drives' careful
+//! ladders (a dead group ignores the signal, a reaped pid confirms it).
 //!
 //! The daemon also SPEAKS each ending it witnesses — the death
 //! banner (`crashed #N (detail)` / `stopped #N (unpin)`) lands
 //! AFTER the pump drains, so it sits below the last child byte in the
 //! continuous history. Exactly one banner per death: `detect_death`
 //! speaks the self-exits (only when the state lands `Crashed` — under
-//! `Dying` the kill owns the ending), the `Kill` arm speaks the
-//! kill-owned endings, and `Retire`/`Cleanup` stay silent (the fresh
-//! raise banner / the death poll's own banner already spoke).
+//! `Dying` the kill owns the ending), the kill drive speaks the
+//! kill-owned endings, and `Retire`/`Resize` stay silent (the fresh
+//! raise banner / the boundary's own silence already spoke).
 //!
 //! And each witnessed death is WALKED: the dead attempt's `postmortem`
 //! hooks run right after the banner they belong to (the
-//! same sites, the same once-per-death partition; `Retire`/`Cleanup`
-//! stay silent AND walk nothing). The kill arm's walk runs BEFORE
+//! same sites, the same once-per-death partition; `Retire`/`Resize`
+//! stay silent AND walk nothing). The kill drive's walk runs BEFORE
 //! `banish` — the selection is still the dead attempt's, and the
 //! settle (which waits for `Banished` everywhere) therefore waits for
 //! the walk: hooks are inside the settle, so shutdown snapshots carry
@@ -44,13 +59,13 @@
 //! the state.
 
 use std::sync::Arc;
-use std::sync::mpsc::Receiver;
-use std::sync::mpsc::RecvTimeoutError;
 use std::time::Duration;
 use std::time::Instant;
 
 use portable_pty::Child;
 use portable_pty::ExitStatus;
+use portable_pty::PtySize;
+use tokio::sync::mpsc::UnboundedReceiver;
 use tokio::sync::watch;
 
 use crate::entity::AttemptPump;
@@ -71,8 +86,8 @@ use crate::supervisor::spawn::write_death_banner;
 use crate::util::signal::signal_group;
 use crate::wire::LifecycleEvent;
 
-/// Death-poll interval while a child is unreaped — and the retry
-/// gate-wait's cadence; latency is invisible at supervisor timescales.
+/// Death-poll interval while a child is unreaped — and the gates'
+/// re-check cadence; latency is invisible at supervisor timescales.
 const POLL: Duration = Duration::from_millis(150);
 
 /// Extra window granted to the pump AFTER the child group is confirmed
@@ -80,351 +95,675 @@ const POLL: Duration = Duration::from_millis(150);
 /// up on a wedged (grandchild-held) feed.
 const PUMP_DRAIN: Duration = Duration::from_secs(2);
 
-/// How far past SIGKILL the watcher waits for the final reap before
+/// How far past SIGKILL the watchdog waits for the final reap before
 /// giving up (SIGKILL cannot be caught; this bounds only a pathological
 /// kernel-stuck exit).
 const REAP_LIMIT: Duration = Duration::from_secs(5);
 
-/// How the teardown phase signals — `Kill` runs the ladder, `Cleanup`
-/// trusts the `Crashed` verdict and never signals.
+/// How the teardown phase signals — the kill runs the ladder, the
+/// quiet pass trusts the corpse verdict and never signals.
 #[derive(Clone, Copy)]
 enum Teardown {
     Signals,
     Quiet,
 }
 
-/// Run the watcher until its handle is banished (or dropped pre-adoption).
-/// The `Arc<ProcessMetadata>` and the REGISTRY are the only strong refs
-/// the thread holds — never the handle itself (no strong handle refs
-/// outside pins and dependents' deps vecs, or `Drop` could never fire;
-/// the registry strongly holds only pinned handles, which must stay
-/// alive anyway). The registry is what makes prune attribution a
-/// structural query ([`Grimoire::solely_held`]) instead of a ref-count
-/// read.
-pub fn run(
-    name: ProcessName,
-    meta: Arc<ProcessMetadata>,
-    kill_rx: Receiver<WatchEvent>,
-    grimoire: Arc<Grimoire>,
-) {
-    let mut child: Option<Box<dyn Child + Send>> = None;
-    let mut pump: Option<AttemptPump> = None;
-    // THE WATCHDOG'S COMMAND CHANNEL: the process's own
-    // state watch. A `retrying-deps` mark on it is the retry cascade's
-    // command — the restart verb (or the batch rite, or a dependent's
-    // cascade flip) flips the state and THIS thread does the work.
-    let mut state_rx = meta.state.subscribe();
-    // THE RE-ENTRY GUARD: the retry's raise is dispatched OFF-thread
-    // (spawn_blocking — the evaluators need the runtime), so the mark
-    // can still read `retrying-deps` after [`drive_retry`] returned.
-    // The guard holds the cycle closed until the mark moves (the raise
-    // landed `Rising`, or an abort wrote `deps-failed`): one mark, one
-    // raise.
-    let mut retry_in_progress = false;
+/// THE NO-ORPHAN GUARD: the current attempt's child, wrapped so its
+/// life is bounded by this task's frame. Every normal ending takes the
+/// child out (teardown reaps it); an ABNORMAL one — a panic unwinding
+/// the drive, a task abort landing mid-ladder, the runtime dropping the
+/// task at shutdown — drops the guard, and the group dies with it. The
+/// guard's kill is deliberately blunt (SIGKILL, no grace): it exists
+/// for the paths the careful ladders never reached.
+struct ChildGuard(Option<Box<dyn Child + Send>>);
 
-    loop {
-        let event = if child.is_some() {
-            // A live (unreaped) attempt: multiplex commands with the death
-            // poll. A command arriving early just resets the wait — events
-            // are rare and the poll resumes.
-            match kill_rx.recv_timeout(POLL) {
-                Ok(event) => event,
-                Err(RecvTimeoutError::Timeout) => {
-                    detect_death(&name, &meta, &mut child, &mut pump);
-                    continue;
-                }
-                Err(RecvTimeoutError::Disconnected) => return,
-            }
-        } else {
-            // Parked: no unreaped child — `Crashed`/`DepsFailed` await
-            // user action. Poll the command channel AND the state watch:
-            // the retry mark is consumed here, between events.
-            match kill_rx.recv_timeout(POLL) {
-                Ok(event) => event,
-                Err(RecvTimeoutError::Timeout) => {
-                    if retry_in_progress {
-                        // The raise is in flight off-thread: the cycle
-                        // closes when the mark moves (Rising on a
-                        // landed raise; deps-failed on an abort).
-                        if !matches!(*state_rx.borrow_and_update(), State::RetryingDeps) {
-                            retry_in_progress = false;
-                        }
-                    } else if retry_marked(&mut state_rx) {
-                        retry_in_progress = true;
-                        drive_retry(&name, &meta, &grimoire);
+impl ChildGuard {
+    fn new(child: Box<dyn Child + Send>) -> Self {
+        Self(Some(child))
+    }
+
+    fn is_some(&self) -> bool {
+        self.0.is_some()
+    }
+
+    fn as_mut(&mut self) -> Option<&mut Box<dyn Child + Send>> {
+        self.0.as_mut()
+    }
+
+    fn take(&mut self) -> Option<Box<dyn Child + Send>> {
+        self.0.take()
+    }
+}
+
+impl Drop for ChildGuard {
+    fn drop(&mut self) {
+        if let Some(mut child) = self.0.take() {
+            if let Some(pid) = child.process_id() {
+                signal_group(pid, libc::SIGKILL);
+                // SIGKILL delivery is asynchronous: the reap WAITS it out
+                // (bounded), or the zombie outlives the frame — exactly
+                // the leak this guard exists to close.
+                let deadline = Instant::now() + REAP_LIMIT;
+                while Instant::now() < deadline {
+                    match child.try_wait() {
+                        Ok(Some(_)) => break, // reaped
+                        Ok(None) => std::thread::sleep(Duration::from_millis(10)),
+                        Err(_) => break, // nothing left to reap
                     }
-                    continue;
                 }
-                Err(RecvTimeoutError::Disconnected) => return,
-            }
-        };
-
-        match event {
-            WatchEvent::Adopt {
-                child: new_child,
-                pump: new_pump,
-            } => {
-                child = Some(new_child);
-                pump = Some(new_pump);
-            }
-            WatchEvent::Retire { reply, grace } => {
-                // Attempt-scoped teardown: the ladder runs, the
-                // pump joins — but the watcher STAYS: no banish, no
-                // selection clear, no deps release. The grimoire adopts a
-                // fresh attempt right after the reply (manual-restart
-                // semantics; the handle identity is preserved). No death
-                // banner: the fresh attempt's raise banner IS the
-                // boundary — two daemon lines back-to-back is noise.
-                // The grace rides the event: the swap voices announce
-                // their preset BEFORE this teardown, so the ladder
-                // walks the grace captured at the decision, never the
-                // rewritten selection.
-                teardown_with_grace(&meta, &mut child, &mut pump, Teardown::Signals, grace);
-                tracing::info!(%name, "old attempt exited — restarting");
-                let _ = reply.send(());
-            }
-            WatchEvent::Kill { deps } => {
-                teardown(&meta, &mut child, &mut pump, Teardown::Signals);
-                // The kill owns the ending, so its banner speaks
-                // even when the child self-exited mid-kill (the poll
-                // reaped under `Dying` and wrote nothing). The teardown's
-                // pump join guarantees the banner lands after the last
-                // child byte. One token for the whole unpin family —
-                // the last holder's drop and the prune cascade's released
-                // deps arrive here identically.
-                write_death_banner(
-                    &meta,
-                    meta.attempts.load(std::sync::atomic::Ordering::Relaxed),
-                    DeathReason::Unpin,
-                );
-                // The walk after the banner, BEFORE the banish: the
-                // selection is still the dead attempt's, and `Banished`
-                // — what `at_rest` waits for — only lands once the walk
-                // is done. Hooks inside the settle.
-                {
-                    let daemon_env: std::collections::BTreeMap<String, String> =
-                        std::env::vars().collect();
-                    run_postmortem(
-                        &name,
-                        &meta,
-                        meta.attempts.load(std::sync::atomic::Ordering::Relaxed),
-                        DeathReason::Unpin,
-                        &daemon_env,
-                    );
-                }
-                banish(&name, &meta, &deps, &grimoire);
-                return;
-            }
-            WatchEvent::Cleanup { deps } => {
-                // Already dead (reaped by the death poll): no signal phase.
-                // No death banner: the poll's `crashed #N` banner
-                // already spoke this ending — exactly one banner per death.
-                // DEFENSIVE ESCALATION: a Cleanup queued while the node
-                // stood `retrying-deps` (childless at Drop time) can race
-                // the retry's raise — a child here means the ending is
-                // kill-owned: the full ladder speaks for it.
-                let witnessed = child.is_some();
-                teardown(
-                    &meta,
-                    &mut child,
-                    &mut pump,
-                    if witnessed {
-                        Teardown::Signals
-                    } else {
-                        Teardown::Quiet
-                    },
-                );
-                if witnessed {
-                    write_death_banner(
-                        &meta,
-                        meta.attempts.load(std::sync::atomic::Ordering::Relaxed),
-                        DeathReason::Unpin,
-                    );
-                    let daemon_env: std::collections::BTreeMap<String, String> =
-                        std::env::vars().collect();
-                    run_postmortem(
-                        &name,
-                        &meta,
-                        meta.attempts.load(std::sync::atomic::Ordering::Relaxed),
-                        DeathReason::Unpin,
-                        &daemon_env,
-                    );
-                }
-                banish(&name, &meta, &deps, &grimoire);
-                return;
-            }
-            WatchEvent::Healthcheck => {
-                // The daemon's verdict: the check never passed within
-                // its window. The verdict owns a LIVE attempt —
-                // `Rising` (a checked attempt waits there; alive
-                // means ready and a checked attempt never reached it)
-                // or `Alive` (the belt for any future path). If the
-                // poll already reaped a self-exit (or a kill claimed
-                // `Dying`), the ending is spoken and this verdict
-                // retires silently (exactly one banner per death; the
-                // single-threaded watcher closes the race).
-                if !matches!(*meta.state.borrow(), State::Alive | State::Rising) {
-                    tracing::debug!(
-                        %name,
-                        "the healthcheck verdict arrived late — the ending was already spoken"
-                    );
-                    continue;
-                }
-                // The same ladder a kill runs, the same banner grammar
-                // a self-exit speaks — but the reason is the daemon's
-                // own: `crashed #N (healthcheck-failed)`.
-                teardown(&meta, &mut child, &mut pump, Teardown::Signals);
-                write_death_banner(
-                    &meta,
-                    meta.attempts.load(std::sync::atomic::Ordering::Relaxed),
-                    DeathReason::Crashed(CrashReason::HealthcheckFailed),
-                );
-                meta.health.send_replace(crate::entity::Health::None);
-                meta.state
-                    .send_replace(State::Crashed(CrashReason::HealthcheckFailed));
-                tracing::warn!(
-                    %name,
-                    "the readiness check never passed — the attempt is a corpse"
-                );
-                // The walk: after the banner, after the state has
-                // landed — nothing a hook does can move the verdict.
-                {
-                    let daemon_env: std::collections::BTreeMap<String, String> =
-                        std::env::vars().collect();
-                    run_postmortem(
-                        &name,
-                        &meta,
-                        meta.attempts.load(std::sync::atomic::Ordering::Relaxed),
-                        DeathReason::Crashed(CrashReason::HealthcheckFailed),
-                        &daemon_env,
-                    );
-                }
-                // NO banish, NO selection clear: a corpse like any
-                // self-exit — revivable, its deps held, its
-                // dependents heralded through the state watch. The
-                // loop parks, awaiting a revive or the final drop.
+            } else {
+                // Never exec'd (or already reaped): nothing to signal.
+                let _ = child.try_wait();
             }
         }
     }
 }
 
-/// The watcher's own death detection: reap an exited child and mark the
-/// wreckage. `Dying` must never be overwritten back to `Crashed` — a kill
-/// is in flight and owns the ending (the counterpart of Drop's atomic
-/// claim). When the state lands `Crashed`, the daemon speaks the
-/// death banner — but only after the pump DRAINS: the poll can
-/// reap while trailing bytes are still in flight (the pump ends on the
-/// pty's EOF on its own), so the join here is what puts the banner
-/// strictly below the last child byte in the continuous history. The
-/// pump is taken, so the kill path's later join becomes a no-op.
-fn detect_death(
+/// Which mark a drive is currently working — the re-entry guard: a
+/// drive that dispatched its raise off-thread leaves the mark readable
+/// until the raise lands (`Rising`/the verdict), and every intervening
+/// wake must not re-drive it. One mark, one drive.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum InFlight {
+    Raise,
+    Retry,
+}
+
+/// Run the watchdog until its handle is banished (or the channels
+/// close). The `Arc<ProcessMetadata>` and the REGISTRY are the only
+/// strong refs the task holds — never the handle itself (no strong
+/// handle refs outside pins and dependents' deps vecs, or `Drop` could
+/// never fire; the registry strongly holds only pinned handles, which
+/// must stay alive anyway). The registry is what makes prune attribution
+/// a structural query ([`Grimoire::solely_held`]) instead of a ref-count
+/// read.
+pub async fn run(
+    name: ProcessName,
+    meta: Arc<ProcessMetadata>,
+    mut cmd_rx: UnboundedReceiver<WatchEvent>,
+    grimoire: Arc<Grimoire>,
+) {
+    let mut child = ChildGuard(None);
+    let mut pump: Option<AttemptPump> = None;
+    // THE KEEPER: the task holds the strong ref to ITS handle — the
+    // watchdog's lifetime is the handle's. The drive materializes and
+    // hands the Arc here; the banish ends the task and the drop is the
+    // handle's ending. Pins and dependents' deps vecs hold their own
+    // refs beside it; nobody else keeps a birth ref.
+    let mut keeper: Option<Arc<ProcessHandle>> = None;
+    // The state watch: the command marks' channel. Subscribing consumes
+    // the seed — the birth mark (`summoning` at construction, or a
+    // claim that raced this task's spawn) never fires `changed()`, so
+    // it is drained explicitly before the loop parks.
+    let mut state_rx = meta.state.subscribe();
+    let mut in_flight: Option<InFlight> = None;
+    // The dispatched raise, still running on the blocking pool: a kill
+    // landing mid-raise AWAITS it before tearing down, so the fresh
+    // attempt lands IN THIS FRAME (its Adopt drained from the channel)
+    // and the ladder walks over the child that IS — never stranding an
+    // orphan outside the frame, never letting the raise's unconditional
+    // `Rising` write resurrect a banished state.
+    let mut raise_in_flight: Option<tokio::task::JoinHandle<()>> = None;
+
+    consume_marks(
+        &mut state_rx,
+        &mut cmd_rx,
+        &mut in_flight,
+        &name,
+        &meta,
+        &grimoire,
+        &mut child,
+        &mut pump,
+        &mut raise_in_flight,
+        &mut keeper,
+    )
+    .await;
+
+    loop {
+        tokio::select! {
+            // THE COMMAND CHANNEL: fire-and-forget PTY work, serialized
+            // behind whatever drive is in flight (the task is
+            // sequential — a command queued during a drive waits for it).
+            command = cmd_rx.recv() => {
+                let Some(event) = command else {
+                    // The channel's senders are gone — the metadata is
+                    // being torn down around this task; wind down.
+                    return;
+                };
+                match event {
+                    WatchEvent::Adopt {
+                        child: new_child,
+                        pump: new_pump,
+                    } => {
+                        child = ChildGuard::new(new_child);
+                        pump = Some(new_pump);
+                    }
+                    WatchEvent::Retire { reply, grace } => {
+                        // Attempt-scoped teardown: the ladder runs, the
+                        // pump joins — but the watchdog STAYS: no
+                        // banish, no selection clear, no deps release.
+                        // The grimoire adopts a fresh attempt right
+                        // after the reply (manual-restart semantics;
+                        // the handle identity is preserved). No death
+                        // banner: the fresh attempt's raise banner IS
+                        // the boundary. The grace rides the event: the
+                        // swap voices announce their preset BEFORE this
+                        // teardown, so the ladder walks the grace
+                        // captured at the decision, never the rewritten
+                        // selection.
+                        teardown_with_grace(
+                            &meta,
+                            &mut child,
+                            &mut pump,
+                            Teardown::Signals,
+                            grace,
+                        )
+                        .await;
+                        tracing::info!(%name, "old attempt exited — restarting");
+                        let _ = reply.send(());
+                    }
+                    WatchEvent::Healthcheck => {
+                        // The daemon's verdict: the check never passed
+                        // within its window. The verdict owns a LIVE
+                        // attempt — `Rising` (a checked attempt waits
+                        // there; alive means ready and a checked
+                        // attempt never reached it) or `Alive` (the
+                        // belt for any future path). If the poll
+                        // already reaped a self-exit (or a kill
+                        // claimed `Dying`), the ending is spoken and
+                        // this verdict retires silently (exactly one
+                        // banner per death; the single-threaded task
+                        // closes the race).
+                        if !matches!(*meta.state.borrow(), State::Alive | State::Rising) {
+                            tracing::debug!(
+                                %name,
+                                "the healthcheck verdict arrived late — the ending was already spoken"
+                            );
+                            continue;
+                        }
+                        // The same ladder a kill runs, the same banner
+                        // grammar a self-exit speaks — but the reason
+                        // is the daemon's own:
+                        // `crashed #N (healthcheck-failed)`.
+                        teardown(&meta, &mut child, &mut pump, Teardown::Signals).await;
+                        write_death_banner(
+                            &meta,
+                            meta.attempts.load(std::sync::atomic::Ordering::Relaxed),
+                            DeathReason::Crashed(CrashReason::HealthcheckFailed),
+                        );
+                        meta.health.send_replace(crate::entity::Health::None);
+                        meta.state
+                            .send_replace(State::Crashed(CrashReason::HealthcheckFailed));
+                        tracing::warn!(
+                            %name,
+                            "the readiness check never passed — the attempt is a corpse"
+                        );
+                        // The walk: after the banner, after the state has
+                        // landed — nothing a hook does can move the verdict.
+                        {
+                            let daemon_env: std::collections::BTreeMap<String, String> =
+                                std::env::vars().collect();
+                            run_postmortem(
+                                &name,
+                                &meta,
+                                meta.attempts.load(std::sync::atomic::Ordering::Relaxed),
+                                DeathReason::Crashed(CrashReason::HealthcheckFailed),
+                                &daemon_env,
+                            );
+                        }
+                        // NO banish, NO selection clear: a corpse like any
+                        // self-exit — revivable, its deps held, its
+                        // dependents heralded through the state watch. The
+                        // loop parks, awaiting a revive or the final drop.
+                    }
+                    WatchEvent::Resize => {
+                        // The geometry fact landed (the verb wrote it):
+                        // screen truth first, the live PTY + SIGWINCH when
+                        // an attempt is live, the `Resized` broadcast.
+                        // Fire-and-forget — no state change, no banner
+                        // beyond the resize boundary itself.
+                        drive_resize(&grimoire, &name, &meta);
+                    }
+                }
+            }
+            // THE STATE WATCH: the command marks. Drained by priority
+            // per wake; a mark whose drive dispatched a detached raise
+            // stays guarded until the mark moves.
+            changed = state_rx.changed() => {
+                if changed.is_err() {
+                    // The state sender is gone — the metadata's death.
+                    return;
+                }
+                let terminate = consume_marks(
+                    &mut state_rx,
+                    &mut cmd_rx,
+                    &mut in_flight,
+                    &name,
+                    &meta,
+                    &grimoire,
+                    &mut child,
+                    &mut pump,
+                    &mut raise_in_flight,
+                    &mut keeper,
+                )
+                .await;
+                if terminate {
+                    return;
+                }
+            }
+            // THE DEATH POLL: while a child is unreaped, reap self-exits
+            // between commands. A command arriving early just resets the
+            // wait — events are rare and the poll resumes.
+            _ = tokio::time::sleep(POLL), if child.is_some() => {
+                detect_death(&name, &meta, &mut child, &mut pump);
+            }
+        }
+    }
+}
+
+/// Drain the state watch's current mark, highest priority first: `dying`
+/// preempts everything (and terminates the task once its banish drive
+/// lands); `retrying-deps` and `summoning` drive their cascades — each
+/// guarded against re-entry while its detached raise is in flight. The
+/// `summoning` mark only drives a HANDLE-LESS node (the birth law:
+/// handles are born inside [`drive_raise`]); a summoning state over an
+/// existing handle is an in-place rite's claim, and the rite raises.
+///
+/// Returns whether the task should terminate (the banish drive ran).
+#[allow(clippy::too_many_arguments)]
+async fn consume_marks(
+    state_rx: &mut watch::Receiver<State>,
+    cmd_rx: &mut UnboundedReceiver<WatchEvent>,
+    in_flight: &mut Option<InFlight>,
     name: &ProcessName,
     meta: &Arc<ProcessMetadata>,
-    child: &mut Option<Box<dyn Child + Send>>,
+    grimoire: &Arc<Grimoire>,
+    child: &mut ChildGuard,
+    pump: &mut Option<AttemptPump>,
+    raise_in_flight: &mut Option<tokio::task::JoinHandle<()>>,
+    keeper: &mut Option<Arc<ProcessHandle>>,
+) -> bool {
+    // Close a finished cycle: a drive that dispatched its raise leaves
+    // the mark readable until the mark moves (the raise lands `Rising`
+    // or an abort writes its landing) — the guard holds until then.
+    if let Some(kind) = in_flight {
+        let still = match kind {
+            InFlight::Raise => matches!(*state_rx.borrow(), State::Summoning),
+            InFlight::Retry => matches!(*state_rx.borrow(), State::RetryingDeps),
+        };
+        if !still {
+            *in_flight = None;
+        }
+    }
+    let state = *state_rx.borrow_and_update();
+    if name.as_str() == "service" {
+        eprintln!(
+            "PROBE consume service state={:?} handle={}",
+            state,
+            grimoire.handle(name).is_some()
+        );
+    }
+    // THE DRAIN ORDER: kill first — a killer's claim owns the flow no
+    // matter what else is pending.
+    if matches!(state, State::Dying) {
+        *in_flight = None;
+        // THE KILL WAITS THE RAISE: a dispatched raise concludes first
+        // (its post-exec abandon check owns the fresh child's fate up
+        // to this point), then the channel is drained — the fresh
+        // attempt's Adopt arms THIS frame, and the ladder walks over
+        // the child that IS. Without the await, the drive would
+        // terminate a task whose raise is still writing states (the
+        // unconditional `Rising` resurrecting the banish) and whose
+        // child leaks outside the frame.
+        if let Some(raise) = raise_in_flight.take() {
+            let _ = raise.await;
+            while let Ok(event) = cmd_rx.try_recv() {
+                if let WatchEvent::Adopt {
+                    child: fresh,
+                    pump: fresh_pump,
+                } = event
+                {
+                    *child = ChildGuard::new(fresh);
+                    *pump = Some(fresh_pump);
+                }
+                // A verdict/retire racing the kill: the kill owns
+                // the ending — the queued event drops.
+            }
+        }
+        drive_kill(name, meta, grimoire, child, pump).await;
+        return true; // banished — the task's work is done
+    }
+    if matches!(state, State::RetryingDeps) && *in_flight != Some(InFlight::Retry) {
+        *in_flight = Some(InFlight::Retry);
+        drive_retry(name, meta, grimoire, raise_in_flight).await;
+        return false;
+    }
+    if matches!(state, State::Summoning)
+        && *in_flight != Some(InFlight::Raise)
+        && grimoire.handle(name).is_none()
+    {
+        *in_flight = Some(InFlight::Raise);
+        if let Some(handle) = drive_raise(name, meta, grimoire, child, pump, raise_in_flight).await
+        {
+            // The drive birthed the handle: the keeper's grip is the
+            // handle's life support beside the holders' own refs.
+            *keeper = Some(handle);
+        }
+        return false;
+    }
+    false
+}
+
+/// THE KILL — consumed on a `dying` mark (the Drop's verdict, an unpin,
+/// a release, a prune). Dead is dead: the distinction between the signal
+/// ladder and the quiet pass lives HERE, in the frame — a live child
+/// gets the ladder and the kill-owned banner (`stopped #N (unpin)`, one
+/// token for the whole unpin family); a corpse gets the quiet pass and
+/// adds no second banner (the death poll already spoke its ending and
+/// walked its liturgy). Then `Banished`, then the deps release — the
+/// prune cascade, across the registry's structural query.
+async fn drive_kill(
+    name: &ProcessName,
+    meta: &Arc<ProcessMetadata>,
+    grimoire: &Arc<Grimoire>,
+    child: &mut ChildGuard,
     pump: &mut Option<AttemptPump>,
 ) {
-    let Some(slot) = child.as_mut() else {
-        return;
-    };
-    let Some(status) = slot.try_wait().expect("try_wait on our own child") else {
-        return; // still alive
-    };
-    // Reaped: the attempt is over. The pump may still be draining trailing
-    // bytes; it ends on its own and is joined at teardown. Clearing the
-    // slot also ends the poll — never signal a reaped pid.
-    *child = None;
-    let reason = crash_reason(&status);
-    // send_if_modified: the Dying branch writes nothing and must bump
-    // nothing — the killer's own write already spoke (the ghost-notify
-    // wedge — see [`Grimoire::claim_spawn`]).
-    let mut dying = false;
-    meta.state.send_if_modified(|state| {
-        if matches!(state, State::Dying) {
-            dying = true;
-            false
+    // Witnessed = an attempt's wreckage sits in the frame: a live child
+    // (the ladder owns it), or the pump the death poll LEFT for this
+    // drive (a self-exit reaped under `Dying` — the poll spoke nothing,
+    // so the kill owns the ending and must speak it). A fully drained
+    // corpse (poll spoke its `crashed` banner and walked its liturgy)
+    // takes the quiet pass and adds no second banner.
+    let witnessed = child.is_some() || pump.is_some();
+    teardown(
+        meta,
+        child,
+        pump,
+        if witnessed {
+            Teardown::Signals
         } else {
-            *state = State::Crashed(reason);
-            true
-        }
-    });
-    // The attempt ended: its health fact retires with it — the fact
-    // speaks only for a live attempt (death unhealthies trivially; the
-    // state machine owns life and death).
-    meta.health.send_replace(crate::entity::Health::None);
-    if dying {
-        tracing::debug!(%name, "self-exit observed while dying — the kill owns the ending");
-        // No banner here: the kill's `stopped #N (unpin)` speaks
-        // for this attempt. The pump is left for the kill path's
-        // teardown join, which keeps the banner below the last byte.
-    } else {
-        tracing::warn!(%name, reason = ?reason, "child exited on its own");
-        // The ending is ours to speak: drain the pump, then the
-        // death banner.
-        if let Some(pump) = pump.take() {
-            pump.join_bounded(PUMP_DRAIN);
-        }
+            Teardown::Quiet
+        },
+    )
+    .await;
+    if witnessed {
+        // The kill owns the ending, so its banner speaks even when the
+        // child self-exited mid-kill (the poll reaped under `Dying` and
+        // wrote nothing). The teardown's pump join guarantees the banner
+        // lands after the last child byte.
         write_death_banner(
             meta,
             meta.attempts.load(std::sync::atomic::Ordering::Relaxed),
-            DeathReason::Crashed(reason),
+            DeathReason::Unpin,
         );
-        // The walk after the banner — adjacency pinned, the state
-        // already landed `Crashed`.
+        // The walk after the banner, BEFORE the banish: the selection is
+        // still the dead attempt's, and `Banished` — what `at_rest` waits
+        // for — only lands once the walk is done. Hooks inside the settle.
         let daemon_env: std::collections::BTreeMap<String, String> = std::env::vars().collect();
         run_postmortem(
             name,
             meta,
             meta.attempts.load(std::sync::atomic::Ordering::Relaxed),
-            DeathReason::Crashed(reason),
+            DeathReason::Unpin,
             &daemon_env,
         );
     }
+    banish(name, meta, grimoire);
 }
 
-/// Map the portable-pty status onto the `CrashReason`: a signal death has
-/// no exit code (the `None` arm); a clean exit carries its code.
-fn crash_reason(status: &ExitStatus) -> CrashReason {
-    if status.signal().is_some() {
-        CrashReason::Exited(None)
-    } else {
-        CrashReason::Exited(Some(status.exit_code() as i32))
-    }
-}
-
-/// Kill's ladder or Cleanup's quiet pass, then the caller's epilogue.
-/// Order: signals (Kill only) → reap → join pump. The selection
-/// clear and `Banished` belong to [`banish`] — a `Retire` shares this
-/// teardown but keeps both the watcher and the restart target alive.
-fn teardown(
+/// THE RAISE — consumed on a `summoning` mark over a handle-less node:
+/// the birth law's first raise, or a respawn claim over a banished node.
+/// The callsite (or the constructor) already claimed the state; this
+/// drive is the work:
+///
+/// 1. THE BODY: the selection is the truth — a populated one (a pin's
+///    plan, an apply's install) raises as-is; the birth mark derives the
+///    default-pin body and announces it (the selection populate IS the
+///    announce — the SSE fan carries the preset).
+/// 2. THE GATE: every direct dep `Alive`+healthy, the node's own mark
+///    re-checked each beat (a killer's `dying` claim preempts before any
+///    raise). A refusal — terminal dep, timeout — lands the
+///    initial-raise hold: the handle materializes with its closure's
+///    deps wired (the keep-alive), the state marks `deps-failed`, and
+///    the retry cascade is the way out. Nothing reverts.
+/// 3. THE RAISE: the handle materializes (alive or corpse — the state
+///    IS the outcome), and the attempt dispatches off-thread
+///    (`spawn_blocking` — the pre-spawn liturgy and the exec never
+///    block the worker); the `Adopt` rides the command channel back
+///    into this task, the evaluator arms, the verdict lands.
+///
+/// Returns the freshly materialized handle — the caller (the run
+/// loop) keeps it: the watchdog's lifetime is the handle's. `None`
+/// means a preempted drive (a kill owns the flow; nothing was born).
+async fn drive_raise(
+    name: &ProcessName,
     meta: &Arc<ProcessMetadata>,
-    child: &mut Option<Box<dyn Child + Send>>,
+    grimoire: &Arc<Grimoire>,
+    _child: &mut ChildGuard,
+    _pump: &mut Option<AttemptPump>,
+    raise_in_flight: &mut Option<tokio::task::JoinHandle<()>>,
+) -> Option<Arc<ProcessHandle>> {
+    // THE STREAM'S SLOT, consumed first: a streamed walk installed an
+    // emitter here before the mark it follows — the stages of THIS
+    // raise speak into it.
+    let progress = grimoire.take_progress(name);
+    // Bound OUTSIDE the match: an edition-2024 match scrutinee's
+    // temporaries (the watch's read guard among them) live until the
+    // match ends, and the None arm writes this very watch — the guard
+    // must be gone by then.
+    let announced = meta.selection.borrow().clone();
+    let instruction = match announced {
+        Some(existing) => existing,
+        None => {
+            // The birth mark with no plan: the default-pin body, announced
+            // by the selection populate (clients see what this node WILL
+            // run before it runs).
+            let derived = meta.default_pin();
+            meta.selection.send_replace(Some(derived.clone()));
+            derived
+        }
+    };
+
+    // 1. THE GATE — one receiver pair per direct edge.
+    let mut gate_deps = Vec::new();
+    let mut missing = false;
+    for dep in &instruction.depends_on {
+        match grimoire.metadata(dep) {
+            Some(dep_meta) => {
+                gate_deps.push((dep_meta.state.subscribe(), dep_meta.health.subscribe()))
+            }
+            None => {
+                tracing::warn!(
+                    name = %name.as_str(),
+                    dep = %dep.as_str(),
+                    "the raise's gate names a dep the catalog does not hold"
+                );
+                missing = true;
+            }
+        }
+    }
+    if missing {
+        return land_raise_hold(
+            name,
+            meta,
+            grimoire,
+            &instruction,
+            "a dep is not configured",
+        )
+        .await;
+    }
+    let deadline = Instant::now() + GATE_TIMEOUT;
+    loop {
+        // The command state is exclusive: a rival claim (the unpin's
+        // `dying`, a release) aborts before any raise — the queued kill
+        // owns the flow.
+        if !matches!(*meta.state.borrow(), State::Summoning) {
+            tracing::debug!(%name, "the raise was preempted — the kill owns the flow");
+            return None;
+        }
+        let mut unsatisfied = false;
+        for (state_rx, health_rx) in &gate_deps {
+            let dep_state = *state_rx.borrow();
+            let healthy = matches!(*health_rx.borrow(), Health::None | Health::Healthy);
+            if matches!(dep_state, State::Alive) && healthy {
+                continue;
+            }
+            if matches!(
+                dep_state,
+                State::Crashed(_) | State::DepsFailed | State::Dying | State::Banished
+            ) {
+                // Terminal refusal — fail fast, no window burned.
+                return land_raise_hold(
+                    name,
+                    meta,
+                    grimoire,
+                    &instruction,
+                    "a dep cannot become ready",
+                )
+                .await;
+            }
+            unsatisfied = true;
+        }
+        if !unsatisfied {
+            break; // the gate opened — every direct dep is ready
+        }
+        if Instant::now() >= deadline {
+            return land_raise_hold(
+                name,
+                meta,
+                grimoire,
+                &instruction,
+                "the deps gate timed out",
+            )
+            .await;
+        }
+        tokio::time::sleep(POLL).await;
+    }
+
+    // 2. THE HANDLE: born here — alive or corpse, the state IS the
+    //    outcome. The keep-alive edges wire at materialization; a dep
+    //    whose handle is already gone (banished mid-gate) wires nothing —
+    //    there is nothing left to keep alive.
+    let wired: Vec<_> = instruction
+        .depends_on
+        .iter()
+        .filter_map(|dep| match grimoire.handle(dep) {
+            Some(handle) => Some(handle),
+            None => {
+                tracing::warn!(
+                    name = %name.as_str(),
+                    dep = %dep.as_str(),
+                    "the gate opened but the dep's handle is gone — no keep-alive edge"
+                );
+                None
+            }
+        })
+        .collect();
+    let handle = grimoire.materialize(name, meta, wired);
+
+    // 3. THE RAISE — off-thread. THE PREEMPTION RACE: a kill claiming
+    //    `dying` in the dispatch→exec window queues behind the raise —
+    //    the Adopt would land on a watchdog that already banished (or
+    //    never runs: the child would leak). The closure re-checks after
+    //    the exec: a kill in flight claims the fresh child HERE (group
+    //    SIGKILL; the master/pump die with the handle refs the banish
+    //    released).
+    let reason = if meta.attempts.load(std::sync::atomic::Ordering::Relaxed) == 0 {
+        RaiseReason::Spawn
+    } else {
+        RaiseReason::Respawn
+    };
+    let raise = {
+        let handle = Arc::clone(&handle);
+        let meta = Arc::clone(meta);
+        let instruction = instruction.clone();
+        let progress = progress.clone();
+        move || {
+            let attempt = raise_attempt(
+                &handle,
+                &meta,
+                &instruction,
+                reason,
+                CrashReason::SpawnFailed,
+                progress.as_ref(),
+            );
+            if attempt.is_ok() && matches!(*meta.state.borrow(), State::Dying | State::Banished) {
+                let pid = handle.pid.load(std::sync::atomic::Ordering::Acquire);
+                if pid != 0 {
+                    crate::util::signal::signal_group(pid, libc::SIGKILL);
+                }
+                tracing::warn!(name = %handle.name.as_str(), "the raise lost a kill race — the fresh child is reaped");
+            }
+        }
+    };
+    // The dispatch rides the frame's slot: a kill landing mid-raise
+    // awaits THIS handle before tearing down.
+    *raise_in_flight = Some(tokio::task::spawn_blocking(raise));
+    Some(handle)
+}
+
+/// THE RAISE'S REFUSAL LANDING — the initial-raise hold: the handle
+/// materializes with its closure's deps wired (the keep-alive — the
+/// failed dep included), the state marks `deps-failed`, and the retry
+/// cascade is the way out. Nothing reverts: the announced selection
+/// stands.
+async fn land_raise_hold(
+    name: &ProcessName,
+    meta: &Arc<ProcessMetadata>,
+    grimoire: &Arc<Grimoire>,
+    instruction: &crate::entity::ProcessInstruction,
+    detail: &str,
+) -> Option<Arc<ProcessHandle>> {
+    let wired: Vec<_> = instruction
+        .depends_on
+        .iter()
+        .filter_map(|dep| grimoire.handle(dep))
+        .collect();
+    let handle = grimoire.materialize(name, meta, wired);
+    meta.state.send_replace(State::DepsFailed);
+    tracing::warn!(
+        name = %name.as_str(),
+        detail,
+        "the deps gate refused — the node holds its closure (deps-failed)"
+    );
+    Some(handle)
+}
+
+/// The kill's ladder or the quiet pass, then the caller's epilogue.
+/// Order: signals (kill only) → reap → join pump. The selection
+/// clear and `Banished` belong to [`banish`] — a `Retire` shares this
+/// teardown but keeps both the watchdog and the restart target alive.
+async fn teardown(
+    meta: &Arc<ProcessMetadata>,
+    child: &mut ChildGuard,
     pump: &mut Option<AttemptPump>,
     mode: Teardown,
 ) {
-    teardown_with_grace(meta, child, pump, mode, None);
+    teardown_with_grace(meta, child, pump, mode, None).await;
 }
 
 /// [`teardown`] with the ladder's grace override — the swap voices'
 /// birth-grace capture rides here (`Some`), every other caller reads
 /// the selection (`None`).
-fn teardown_with_grace(
+async fn teardown_with_grace(
     meta: &Arc<ProcessMetadata>,
-    child: &mut Option<Box<dyn Child + Send>>,
+    child: &mut ChildGuard,
     pump: &mut Option<AttemptPump>,
     mode: Teardown,
     grace: Option<Duration>,
 ) {
-    if let (Teardown::Signals, Some(child)) = (mode, child.as_mut()) {
-        signal_ladder(meta, child.as_mut(), grace);
+    if let (Teardown::Signals, Some(slot)) = (mode, child.as_mut()) {
+        signal_ladder(meta, &mut **slot, grace).await;
     }
     // Reap whatever remains (no-op when the death poll got there first).
     if let Some(child) = child.as_mut() {
         let _ = child.try_wait();
     }
-    *child = None;
+    *child = ChildGuard(None);
 
     if let Some(pump) = pump.take() {
-        pump.join_bounded(PUMP_DRAIN);
+        join_pump(pump).await;
     }
 }
 
@@ -434,7 +773,7 @@ fn teardown_with_grace(
 /// unreaped (the signal guard — a kill racing a self-exit resolves safely:
 /// the
 /// group is already gone, and the reap confirms nothing is left to signal).
-fn signal_ladder(
+async fn signal_ladder(
     meta: &Arc<ProcessMetadata>,
     child: &mut (dyn Child + Send),
     grace_override: Option<Duration>,
@@ -461,7 +800,7 @@ fn signal_ladder(
         if reaped(child) {
             return;
         }
-        std::thread::sleep(Duration::from_millis(20));
+        tokio::time::sleep(Duration::from_millis(20)).await;
     }
     if !reaped(child) {
         signal_group(pid, libc::SIGKILL);
@@ -469,68 +808,233 @@ fn signal_ladder(
         // kernel-stuck exit only.
         let deadline = Instant::now() + REAP_LIMIT;
         while Instant::now() < deadline && !reaped(child) {
-            std::thread::sleep(Duration::from_millis(20));
+            tokio::time::sleep(Duration::from_millis(20)).await;
         }
     }
 }
 
-/// The shared epilogue: `Banished` on the shared watch, then the deps go —
-/// those `Arc` drops fire each dep's `Drop` → `Kill` into its own watcher
-/// (the prune cascade, across threads, no recursion). An intentional death
-/// clears the restart target. A dep this banish is about to release
-/// — the STRUCTURAL holder query runs before the release, asking the
-/// registry the structural way: no pin holds it and no other live deps
-/// vec holds
-/// it — gets a `Pruned` event: it was auto-raised and the cascade is
-/// taking it down.
-fn banish(
+/// Wait up to [`PUMP_DRAIN`] for the feed to end, then drop the ticket:
+/// joining a finished thread reaps it; a wedged one detaches.
+async fn join_pump(pump: AttemptPump) {
+    let deadline = Instant::now() + PUMP_DRAIN;
+    while !pump.finished() && Instant::now() < deadline {
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+}
+
+/// The watchdog's own death detection: reap an exited child and mark the
+/// wreckage. `Dying` must never be overwritten back to `Crashed` — a kill
+/// is in flight and owns the ending (the counterpart of Drop's atomic
+/// claim). When the state lands `Crashed`, the daemon speaks the
+/// death banner — but only after the pump DRAINS: the poll can
+/// reap while trailing bytes are still in flight (the pump ends on the
+/// pty's EOF on its own), so the join here is what puts the banner
+/// strictly below the last child byte in the continuous history. The
+/// pump is taken, so the kill path's later join becomes a no-op.
+fn detect_death(
     name: &ProcessName,
     meta: &Arc<ProcessMetadata>,
-    deps: &[Arc<ProcessHandle>],
-    grimoire: &Arc<Grimoire>,
+    child: &mut ChildGuard,
+    pump: &mut Option<AttemptPump>,
 ) {
-    for dep in deps {
-        if grimoire.solely_held(&dep.name, name) {
-            let _ = grimoire.events.send(LifecycleEvent::Pruned {
-                name: dep.name.clone(),
-            });
+    let Some(slot) = child.as_mut() else {
+        return;
+    };
+    let Some(status) = slot.try_wait().expect("try_wait on our own child") else {
+        return; // still alive
+    };
+    // Reaped: the attempt is over. The pump may still be draining trailing
+    // bytes; it ends on its own and is joined at teardown. Clearing the
+    // slot also ends the poll — never signal a reaped pid.
+    let _ = child.take();
+    let reason = crash_reason(&status);
+    // send_if_modified: the Dying branch writes nothing and must bump
+    // nothing — the killer's own write already spoke (the ghost-notify
+    // wedge — see [`Grimoire::claim_spawn`]).
+    let mut dying = false;
+    meta.state.send_if_modified(|state| {
+        if matches!(state, State::Dying | State::RetryingDeps) {
+            // A kill in flight, or a retry mark: the COMMAND owns the
+            // flow — the wreckage report must not eat it. Write nothing,
+            // bump nothing.
+            dying = true;
+            false
+        } else {
+            *state = State::Crashed(reason);
+            true
         }
+    });
+    // The attempt ended: its health fact retires with it — the fact
+    // speaks only for a live attempt (death unhealthies trivially; the
+    // state machine owns life and death).
+    meta.health.send_replace(crate::entity::Health::None);
+    if dying {
+        tracing::debug!(%name, "self-exit observed while dying — the kill owns the ending");
+        // No banner here: the kill's `stopped #N (unpin)` speaks
+        // for this attempt. The pump is left for the kill path's
+        // teardown join, which keeps the banner below the last byte.
+    } else {
+        tracing::warn!(%name, reason = ?reason, "child exited on its own");
+        // The ending is ours to speak: drain the pump, then the
+        // death banner.
+        if let Some(pump) = pump.take() {
+            join_pump_blocking(pump);
+        }
+        write_death_banner(
+            meta,
+            meta.attempts.load(std::sync::atomic::Ordering::Relaxed),
+            DeathReason::Crashed(reason),
+        );
+        // The walk after the banner — adjacency pinned, the state
+        // already landed `Crashed`.
+        let daemon_env: std::collections::BTreeMap<String, String> = std::env::vars().collect();
+        run_postmortem(
+            name,
+            meta,
+            meta.attempts.load(std::sync::atomic::Ordering::Relaxed),
+            DeathReason::Crashed(reason),
+            &daemon_env,
+        );
+    }
+}
+
+/// The poll's pump drain — the tick branch is sync (a bare `try_wait`
+/// probe), so the bounded wait spins its short sleeps inline. The bound
+/// keeps a wedged pump from stalling the task past its drain window.
+fn join_pump_blocking(pump: AttemptPump) {
+    let deadline = Instant::now() + PUMP_DRAIN;
+    while !pump.finished() && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+/// Map the portable-pty status onto the `CrashReason`: a signal death has
+/// no exit code (the `None` arm); a clean exit carries its code.
+fn crash_reason(status: &ExitStatus) -> CrashReason {
+    if status.signal().is_some() {
+        CrashReason::Exited(None)
+    } else {
+        CrashReason::Exited(Some(status.exit_code() as i32))
+    }
+}
+
+/// The shared epilogue: `Banished` on the shared watch, then the deps go —
+/// the catalog entry's keep-alive vec drains, and those `Arc` drops fire
+/// each dep's `Drop` → its own `dying` mark → its own watchdog (the prune
+/// cascade, across tasks, no recursion). An intentional death clears the
+/// restart target. A dep this banish is about to release — the STRUCTURAL
+/// holder query runs before the release, asking the registry the
+/// structural way: no pin holds it and no other live deps vec holds
+/// it — gets a `Pruned` event: it was auto-raised and the cascade is
+/// taking it down.
+fn banish(name: &ProcessName, meta: &Arc<ProcessMetadata>, grimoire: &Arc<Grimoire>) {
+    // Attribution BEFORE the release: the vec still names every edge this
+    // node kept alive.
+    let deps = std::mem::take(&mut *meta.deps.lock());
+    for dep in &deps {
+        grimoire.release_mark(dep, name);
     }
     meta.selection.send_replace(None);
     meta.health.send_replace(crate::entity::Health::None);
     meta.state.send_replace(State::Banished);
     tracing::info!(%name, deps = deps.len(), "laid to rest");
+    // The release: the cascading drops fire AFTER the mark lands — each
+    // dep's watchdog sees `Banished` on its parent, never a half-state.
+    // The handle itself leaves with its last holder's drop — the seat's
+    // self-cleanup (the spawn wrapper) takes the map entry when this
+    // task returns.
+    drop(deps);
+}
+
+/// THE RESIZE DRIVE — the geometry fact landed on the watchable (the
+/// verb wrote it, then sent the command): apply it. The comparison
+/// against the parser's LIVE grid runs HERE — the separator's own write
+/// rule: an unchanged write (or a burst coalescing into one command) is
+/// SILENT — no boundary, no PTY poke, no SIGWINCH, no broadcast. Screen
+/// truth FIRST (parsers before PTYs — bytes at the new size must land
+/// in a parser that already fits), then the live child's PTY + SIGWINCH,
+/// then the `Resized` broadcast — the IT-LANDED signal clients and E2Es
+/// await. NO state change: a fresh attempt inherits the fact at
+/// summon-time anyway.
+fn drive_resize(grimoire: &Grimoire, name: &ProcessName, meta: &Arc<ProcessMetadata>) {
+    let geometry = meta.geometry.borrow().clone();
+    apply_geometry(grimoire, name, meta, &geometry);
+}
+
+/// One resize apply: the body the per-process geometry tasks used to
+/// walk, now a drive of the watchdog.
+/// The geometry application, shared by the drive (the living handle's
+/// serialized path) and the unborn verb (the seatless node's inline
+/// path — parser only, the pty comes at the raise).
+pub(crate) fn apply_geometry(
+    grimoire: &Grimoire,
+    name: &ProcessName,
+    meta: &Arc<ProcessMetadata>,
+    geometry: &crate::wire::ScreenGeometry,
+) {
+    let Some(rows) = std::num::NonZeroU16::new(geometry.rows) else {
+        return;
+    };
+    let Some(cols) = std::num::NonZeroU16::new(geometry.cols) else {
+        return;
+    };
+    // THE comparison — the separator's own write rule, at the apply
+    // site: the process's live grid is what "stored" means.
+    if meta.screen.lock().screen().size() == (rows, cols) {
+        return;
+    }
+    meta.resize_screen(rows, cols);
+    // The live child: only a live attempt has a master to resize.
+    let mut applied = false;
+    if let Some(handle) = grimoire.handle(name)
+        && matches!(
+            *handle.state.subscribe().borrow(),
+            State::Alive | State::Degraded
+        )
+    {
+        let mut master = handle.master.lock();
+        if let Some(master) = master.as_mut() {
+            match master.resize(PtySize {
+                rows: rows.get(),
+                cols: cols.get(),
+                pixel_width: 0,
+                pixel_height: 0,
+            }) {
+                Ok(()) => {
+                    // SIGWINCH to the child's own process group —
+                    // spawn made it a session leader, so pgid ==
+                    // pid; a corpse between the state read and
+                    // here makes the signal a harmless ESRCH.
+                    let pid = handle.pid.load(std::sync::atomic::Ordering::SeqCst);
+                    if pid != 0 {
+                        signal_group(pid, libc::SIGWINCH);
+                    }
+                    applied = true;
+                }
+                Err(err) => tracing::warn!("{name} refused the resize: {err}"),
+            }
+        }
+    }
+    let _ = grimoire.events.send(LifecycleEvent::Resized {
+        process: name.clone(),
+        rows: rows.get(),
+        cols: cols.get(),
+    });
+    // The applied truth, in the boot line's own vocabulary.
+    tracing::info!(
+        screen = %format!("{}×{}", rows.get(), cols.get()),
+        child = applied,
+        "{name}'s geometry moved"
+    );
 }
 
 // ---- THE WATCHDOG SUPERVISOR ----
 // The retry cascade's per-node executor. The state watch is the only
 // command channel: a `retrying-deps` mark (the restart verb's atomic
 // flip, the batch rite's, or a dependent's cascade flip) is consumed
-// by the parked loop above and drives [`drive_retry`] — flip the
+// by the mark drain above and drives [`drive_retry`] — flip the
 // unsatisfied deps, await the gate, raise. No timers, no auto-retry:
 // states command, the watchdog executes.
-
-/// Whether the state watch carries an unconsumed `retrying-deps`
-/// mark — the retry command.
-fn retry_marked(state_rx: &mut watch::Receiver<State>) -> bool {
-    matches!(*state_rx.borrow_and_update(), State::RetryingDeps)
-}
-
-/// The retry's refusal path: the command mark reverts to the hold —
-/// atomically, never overwriting a rival's `Dying`/`Banished` claim
-/// (a kill in flight owns the state; the queued event speaks for it).
-/// send_if_modified: a lost revert bumps nothing (the ghost-notify
-/// wedge — see [`claim_spawn`]).
-fn abort_retry(meta: &ProcessMetadata) {
-    meta.state.send_if_modified(|state| {
-        if matches!(state, State::RetryingDeps) {
-            *state = State::DepsFailed;
-            true
-        } else {
-            false
-        }
-    });
-}
 
 /// THE RETRY CASCADE, one node: the process stands `retrying-deps`
 /// (its dependent — or the restart verb — flipped it), the deps-failed
@@ -538,23 +1042,28 @@ fn abort_retry(meta: &ProcessMetadata) {
 /// completes the arc:
 ///
 /// 1. THE FLIP: only UNSATISFIED direct deps — `Crashed`/`DepsFailed`
-///    — join the cascade (`retrying-deps`, the atomic send_modify:
+///    — join the cascade (`retrying-deps`, the atomic send_if_modified:
 ///    a rival rite that claimed first simply doesn't flip). Healthy
 ///    deps are left untouched — they already open the gate; flipping
 ///    one would kill a working process.
 /// 2. THE GATE: every direct dep `Alive`+healthy. A dep in a terminal
 ///    state refuses NOW (the burn wave — every ancestor's gate lands
-///    here too, the whole chain back to `deps-failed` within one
-///    poll of the refusal); the window is bounded by
-///    [`GATE_TIMEOUT`]. The node's own state is re-checked every
-///    beat: a kill in flight (the unpin's `Dying` claim) aborts the
-///    retry before any raise — the queued event owns the flow.
+///    here too, the whole chain back to `deps-failed` within one poll
+///    of the refusal); the window is bounded by [`GATE_TIMEOUT`]. The
+///    node's own state is re-checked every beat: a kill in flight (the
+///    unpin's `dying` claim) aborts the retry before any raise — the
+///    queued kill owns the flow.
 /// 3. THE RAISE: the fresh body re-derives from the selection (the
 ///    synced view may have moved under the hold — a retry speaks
 ///    new), the deps-retry voice, the standard machinery. A raise
 ///    failure lands `crashed` — the preset kept, awaiting manual
 ///    restart.
-fn drive_retry(name: &ProcessName, meta: &Arc<ProcessMetadata>, grimoire: &Arc<Grimoire>) {
+async fn drive_retry(
+    name: &ProcessName,
+    meta: &Arc<ProcessMetadata>,
+    grimoire: &Arc<Grimoire>,
+    raise_in_flight: &mut Option<tokio::task::JoinHandle<()>>,
+) {
     // THE STREAM'S SLOT, consumed first: a streamed walk installed an
     // emitter here before flipping this hold — the batch's install and
     // the single retry verb's streamed face both speak — and the
@@ -598,11 +1107,11 @@ fn drive_retry(name: &ProcessName, meta: &Arc<ProcessMetadata>, grimoire: &Arc<G
         }
     }
 
-    // 2. THE GATE — sync poll (this is a std thread; the machinery's
-    // async gate is the same predicate). THE SEAM: the gate wait is
-    // the streamed cascade's `waiting-healthy-deps` — the failed deps'
-    // own raises (each flipped dep's watchdog running its own cascade,
-    // emitter-less) merge beneath it.
+    // 2. THE GATE — the awaited watches (this task sleeps, never
+    //    blocks a worker). THE SEAM: the gate wait is the streamed
+    //    cascade's `waiting-healthy-deps` — the failed deps' own
+    //    raises (each flipped dep's watchdog running its own cascade,
+    //    emitter-less) merge beneath it.
     if let Some(emitter) = &progress {
         emitter.waiting_healthy_deps();
     }
@@ -615,7 +1124,7 @@ fn drive_retry(name: &ProcessName, meta: &Arc<ProcessMetadata>, grimoire: &Arc<G
     let deadline = Instant::now() + GATE_TIMEOUT;
     loop {
         // The command state is exclusive: a rival claim (the unpin's
-        // `Dying`, a banish) aborts before any raise.
+        // `dying`, a banish) aborts before any raise.
         if !matches!(*meta.state.borrow(), State::RetryingDeps) {
             tracing::debug!(%name, "the retry was preempted — the kill owns the flow");
             return;
@@ -646,33 +1155,31 @@ fn drive_retry(name: &ProcessName, meta: &Arc<ProcessMetadata>, grimoire: &Arc<G
             tracing::warn!(%name, "the retry's gate timed out — back to the hold");
             return;
         }
-        std::thread::sleep(POLL);
+        tokio::time::sleep(POLL).await;
     }
 
-    // 3. THE RAISE — the weak map is the handle's home (the watcher
-    // never holds a strong ref; Drop must stay able to fire). The
-    // outcome is the state vocabulary: the raise landed `Alive`, or a
-    // corpse (`crashed`, the preset kept, awaiting manual restart) —
-    // the dependents' gates read it either way; the Err's detail rides
-    // the log inside `raise_attempt`.
+    // 3. THE RAISE — the weak map is the handle's home (the watchdog
+    //    never holds a strong ref; Drop must stay able to fire). The
+    //    outcome is the state vocabulary: the raise landed `Alive`, or a
+    //    corpse (`crashed`, the preset kept, awaiting manual restart) —
+    //    the dependents' gates read it either way; the Err's detail rides
+    //    the log inside `raise_attempt`.
     let Some(handle) = grimoire.handle(name) else {
         tracing::warn!(%name, "the retry's handle is gone — back to the hold");
         abort_retry(meta);
         return;
     };
-    // THE RAISE lands on the runtime: the watcher is a std thread, and
-    // the raise arms evaluator tasks — a bare `tokio::spawn` here would
-    // panic without a context (found by the first cascade test: the
-    // child rose, the watcher died, the attempt sat Rising forever).
-    // The state vocabulary carries the outcome back; the Adopt event
-    // rides the kill channel into the loop above.
+    // THE RAISE lands off-thread: the pre-spawn liturgy and the exec
+    // never block this task (or the worker under it). The state
+    // vocabulary carries the outcome back; the Adopt event rides the
+    // command channel into the loop above.
     //
     // THE PREEMPTION RACE: a kill claiming `Dying` in the dispatch→exec
-    // window queues behind the raise — the Adopt would land on a watcher
-    // that already banished (or never runs: the child would leak). The
-    // closure re-checks after the exec: a kill in flight claims the
-    // fresh child HERE (group SIGKILL; the master/pump die with the
-    // handle refs the banish released).
+    // window queues behind the raise — the Adopt would land on a
+    // watchdog that already banished (or never runs: the child would
+    // leak). The closure re-checks after the exec: a kill in flight
+    // claims the fresh child HERE (group SIGKILL; the master/pump die
+    // with the handle refs the banish released).
     let raise = {
         let handle = Arc::clone(&handle);
         let meta = Arc::clone(meta);
@@ -695,14 +1202,26 @@ fn drive_retry(name: &ProcessName, meta: &Arc<ProcessMetadata>, grimoire: &Arc<G
             }
         }
     };
-    match &handle.rt {
-        Some(rt) => {
-            rt.spawn_blocking(raise);
+    // The dispatch rides the frame's slot (a hold's drive_retry may be
+    // the FIRST dispatch — the birth gate refused before any exec — so
+    // the slot is unconditional).
+    *raise_in_flight = Some(tokio::task::spawn_blocking(raise));
+}
+
+/// The retry's refusal path: the command mark reverts to the hold —
+/// atomically, never overwriting a rival's `Dying`/`Banished` claim
+/// (a kill in flight owns the state; the queued kill owns the flow).
+/// send_if_modified: a lost revert bumps nothing (the ghost-notify
+/// wedge — see [`claim_spawn`]).
+fn abort_retry(meta: &ProcessMetadata) {
+    meta.state.send_if_modified(|state| {
+        if matches!(state, State::RetryingDeps) {
+            *state = State::DepsFailed;
+            true
+        } else {
+            false
         }
-        None => {
-            std::thread::spawn(raise);
-        }
-    };
+    });
 }
 
 #[cfg(test)]
@@ -710,19 +1229,15 @@ mod tests {
     use std::collections::HashMap;
     use std::path::PathBuf;
     use std::sync::Arc;
-    use std::sync::mpsc;
-    use std::sync::mpsc::Sender;
     use std::time::Duration;
     use std::time::Instant;
 
-    use parking_lot::RwLock;
     use portable_pty::CommandBuilder;
     use portable_pty::PtySize;
     use portable_pty::native_pty_system;
-    use tokio::sync::broadcast;
+    use tokio::sync::mpsc::UnboundedSender;
 
     use super::abort_retry;
-    use super::run;
     use crate::entity::CrashReason;
     use crate::entity::EnvLayers;
     use crate::entity::HookScript;
@@ -738,22 +1253,22 @@ mod tests {
 
     const NAME: &str = "testling";
 
-    /// A real registry housing `meta` — the watcher consults it for prune
-    /// attribution (the structural holder query), so the fixture IS part
+    /// A real registry housing `meta` — the watchdog consults it for
+    /// prune attribution and materialization, so the fixture IS part
     /// of the test's meaning, not ceremony. Returned bare so a test can
-    /// register extra processes before wrapping it for the thread.
+    /// register extra processes before wrapping it.
     fn grimoire(meta: Arc<ProcessMetadata>) -> Grimoire {
         let grimoire = Grimoire {
             metadata: parking_lot::RwLock::new(HashMap::new()),
-            handles: RwLock::new(HashMap::new()),
-            pins: RwLock::new(Vec::new()),
-            events: broadcast::channel(64).0,
+            handles: parking_lot::RwLock::new(HashMap::new()),
+            pins: parking_lot::RwLock::new(Vec::new()),
+            events: tokio::sync::broadcast::channel(64).0,
             boot_geometry: crate::wire::ScreenGeometry {
                 rows: 24,
                 cols: 80,
                 scrollback: 1000,
             },
-            applies: parking_lot::Mutex::new(HashMap::new()),
+            watchdogs: parking_lot::Mutex::new(HashMap::new()),
             progress: parking_lot::Mutex::new(HashMap::new()),
         };
         grimoire
@@ -772,28 +1287,32 @@ mod tests {
         }
     }
 
-    /// The watcher's metadata: grace window short enough for fast tests.
+    fn instruction(cmd: &str) -> ProcessInstruction {
+        ProcessInstruction {
+            process: ProcessName::new(NAME),
+            preset: PresetName::new("default"),
+            cmd: cmd.to_string(),
+            args: Vec::new(),
+            cwd: None,
+            config_dir: PathBuf::new(),
+            env: env_layers(),
+            depends_on: Vec::new(),
+            stop_timeout: Duration::from_millis(300),
+            snapshot_file: None,
+            pre_spawn: Vec::new(),
+            postmortem: Vec::new(),
+            check: None,
+            watchs: crate::entity::WatchLayers::default(),
+        }
+    }
+
+    /// The watchdog's metadata: grace window short enough for fast
+    /// tests; the preset's command exits instantly, so the birth raise
+    /// (every seat's first wake) settles into a fast, deterministic
+    /// corpse.
     fn metadata() -> Arc<ProcessMetadata> {
         let mut presets = HashMap::new();
-        presets.insert(
-            PresetName::new("default"),
-            ProcessInstruction {
-                process: ProcessName::new(NAME),
-                preset: PresetName::new("default"),
-                cmd: "/usr/bin/true".to_string(),
-                args: Vec::new(),
-                cwd: None,
-                config_dir: PathBuf::new(),
-                env: env_layers(),
-                depends_on: Vec::new(),
-                stop_timeout: Duration::from_millis(300),
-                snapshot_file: None,
-                pre_spawn: Vec::new(),
-                postmortem: Vec::new(),
-                check: None,
-                watchs: crate::entity::WatchLayers::default(),
-            },
-        );
+        presets.insert(PresetName::new("default"), instruction("/usr/bin/true"));
         Arc::new(ProcessMetadata::new(
             presets,
             PresetName::new("default"),
@@ -804,14 +1323,36 @@ mod tests {
         ))
     }
 
-    /// Start the real watcher thread over a real channel.
-    fn watcher(meta: &Arc<ProcessMetadata>) -> Sender<WatchEvent> {
-        let (tx, rx) = mpsc::channel();
+    /// The verb's shape in the fixtures: the CLAIM (`idle` →
+    /// `summoning`) kick-starts the seat, and its drive raises — every
+    /// adopt-based test runs on the settled corpse — the raise spoke
+    /// its separator and its `crashed #1` banner before the test's
+    /// choreography begins.
+    async fn watcher(
+        grimoire: &Arc<Grimoire>,
+        meta: &Arc<ProcessMetadata>,
+    ) -> UnboundedSender<WatchEvent> {
         let name = ProcessName::new(NAME);
-        let meta = Arc::clone(meta);
-        let grimoire = Arc::new(grimoire(Arc::clone(&meta)));
-        std::thread::spawn(move || run(name, meta, rx, grimoire));
-        tx
+        meta.state.send_replace(State::Summoning);
+        grimoire.ensure_watchdog(&name, Arc::clone(meta));
+        let tx = grimoire
+            .watchdogs
+            .lock()
+            .get(&name)
+            .expect("the seat")
+            .cmd
+            .clone();
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while Instant::now() < deadline {
+            if matches!(
+                *meta.state.borrow(),
+                State::Crashed(_) | State::Alive | State::DepsFailed | State::Banished
+            ) {
+                return tx;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        panic!("the birth raise never landed within 3s");
     }
 
     /// THE GHOST-NOTIFY LAW, the retry's own half: `abort_retry` on a
@@ -846,9 +1387,10 @@ mod tests {
         assert_eq!(*meta.state.borrow(), State::DepsFailed, "back to the hold");
     }
 
-    /// An `Adopt` payload the way the spawner builds it: a real child on a
-    /// real pty with a real pump ticket.
-    fn adoptable(meta: &Arc<ProcessMetadata>, script: &str) -> WatchEvent {
+    /// An `Adopt` payload the way the raise arm builds it: a real child
+    /// on a real pty with a real pump ticket — plus the child's pid, so
+    /// a test can probe its reap.
+    fn adoptable(meta: &Arc<ProcessMetadata>, script: &str) -> (WatchEvent, u32) {
         let pair = native_pty_system()
             .openpty(PtySize {
                 rows: 24,
@@ -860,10 +1402,11 @@ mod tests {
         let mut cmd = CommandBuilder::new("/bin/sh");
         cmd.args(["-c", script]);
         let child = pair.slave.spawn_command(cmd).expect("spawn the child");
+        let pid = child.process_id().expect("a spawned child has a pid");
         let reader = pair.master.try_clone_reader().expect("clone the reader");
         let pump =
             crate::supervisor::pump::start(&ProcessName::new(NAME), reader, Arc::clone(meta));
-        WatchEvent::Adopt { child, pump }
+        (WatchEvent::Adopt { child, pump }, pid)
     }
 
     /// The plain text of the attempt's screen — what the wire would carry.
@@ -871,47 +1414,26 @@ mod tests {
         meta.screen.lock().screen().contents()
     }
 
-    /// Fake the raise's counter bump: the fixture's [`adoptable`] skips
-    /// the spawner, so death banners would otherwise read `#0` — the
-    /// tests pin attempt #1 to speak the daemon's dialect.
-    fn fake_attempt(meta: &Arc<ProcessMetadata>) {
-        meta.attempts.store(1, std::sync::atomic::Ordering::Relaxed);
-    }
-
-    /// Mirror `ProcessHandle::drop`'s verdict: a `Crashed` state sends
-    /// `Cleanup`, anything else sends `Kill` — with the atomic `Dying`
-    /// claim in between.
-    fn drop_as_handle_would(tx: &Sender<WatchEvent>, meta: &Arc<ProcessMetadata>) {
-        let was_dead = matches!(*meta.state.borrow(), State::Crashed(_));
-        meta.state.send_replace(State::Dying);
-        let event = if was_dead {
-            WatchEvent::Cleanup { deps: Vec::new() }
-        } else {
-            WatchEvent::Kill { deps: Vec::new() }
-        };
-        tx.send(event).expect("watcher alive");
-    }
-
-    fn wait_for(mut predicate: impl FnMut() -> bool) {
+    async fn wait_for_async(mut predicate: impl FnMut() -> bool) {
         let deadline = Instant::now() + Duration::from_secs(3);
         while Instant::now() < deadline {
             if predicate() {
                 return;
             }
-            std::thread::sleep(Duration::from_millis(10));
+            tokio::time::sleep(Duration::from_millis(10)).await;
         }
         panic!("predicate never held within 3s");
     }
 
-    #[test]
-    fn a_clean_self_exit_lands_crashed_with_the_exit_code() {
+    #[tokio::test]
+    async fn a_clean_self_exit_lands_crashed_with_the_exit_code() {
         let meta = metadata();
-        fake_attempt(&meta);
-        let tx = watcher(&meta);
-        tx.send(adoptable(&meta, "echo doomed-out; exit 7"))
-            .expect("watcher alive");
+        let grimoire = Arc::new(grimoire(Arc::clone(&meta)));
+        let tx = watcher(&grimoire, &meta).await;
+        let (event, _) = adoptable(&meta, "echo doomed-out; exit 7");
+        tx.send(event).expect("watchdog alive");
 
-        wait_for(|| matches!(*meta.state.borrow(), State::Crashed(_)));
+        wait_for_async(|| matches!(*meta.state.borrow(), State::Crashed(_))).await;
         assert_eq!(
             *meta.state.borrow(),
             State::Crashed(crate::entity::CrashReason::Exited(Some(7))),
@@ -920,7 +1442,7 @@ mod tests {
 
         // The death banner speaks the ending, BELOW the last child
         // byte — the pump drain before the banner is the ordering.
-        wait_for(|| {
+        wait_for_async(|| {
             let text = screen_text(&meta);
             match (
                 text.find("doomed-out"),
@@ -929,11 +1451,12 @@ mod tests {
                 (Some(out), Some(banner)) => out < banner,
                 _ => false,
             }
-        });
+        })
+        .await;
     }
 
-    #[test]
-    fn the_healthcheck_verdict_ends_a_live_attempt_as_a_corpse() {
+    #[tokio::test]
+    async fn the_healthcheck_verdict_ends_a_live_attempt_as_a_corpse() {
         // The check never passed within its window: the evaluator's
         // verdict arrives at a RISING attempt — the checked attempt
         // waits there, since alive means ready and the check never
@@ -942,36 +1465,22 @@ mod tests {
         // everything a self-exit's corpse keeps: the selection (revive
         // target), the deps, the handle.
         let meta = metadata();
-        fake_attempt(&meta);
-        meta.selection.send_replace(Some(ProcessInstruction {
-            process: ProcessName::new(NAME),
-            preset: PresetName::new("default"),
-            cmd: "/bin/sh".to_string(),
-            args: Vec::new(),
-            cwd: None,
-            config_dir: PathBuf::new(),
-            env: env_layers(),
-            depends_on: Vec::new(),
-            stop_timeout: Duration::from_millis(300),
-            snapshot_file: None,
-            pre_spawn: Vec::new(),
-            postmortem: Vec::new(),
-            check: None,
-            watchs: crate::entity::WatchLayers::default(),
-        }));
+        let grimoire = Arc::new(grimoire(Arc::clone(&meta)));
+        meta.selection.send_replace(Some(instruction("/bin/sh")));
         meta.health.send_replace(crate::entity::Health::Pending);
-        let tx = watcher(&meta);
-        tx.send(adoptable(&meta, "trap '' TERM; while :; do :; done"))
-            .expect("watcher alive");
+        let tx = watcher(&grimoire, &meta).await;
+        let (event, _) = adoptable(&meta, "trap '' TERM; while :; do :; done");
+        tx.send(event).expect("watchdog alive");
         meta.state.send_replace(State::Rising);
 
-        tx.send(WatchEvent::Healthcheck).expect("watcher alive");
-        wait_for(|| {
+        tx.send(WatchEvent::Healthcheck).expect("watchdog alive");
+        wait_for_async(|| {
             matches!(
                 *meta.state.borrow(),
                 State::Crashed(crate::entity::CrashReason::HealthcheckFailed)
             )
-        });
+        })
+        .await;
         assert_eq!(
             *meta.state.borrow(),
             State::Crashed(crate::entity::CrashReason::HealthcheckFailed),
@@ -988,7 +1497,7 @@ mod tests {
         );
         // The banner: the shared vocabulary composes the daemon's
         // verdict into the death grammar.
-        wait_for(|| screen_text(&meta).contains("crashed #1 (healthcheck-failed)"));
+        wait_for_async(|| screen_text(&meta).contains("crashed #1 (healthcheck-failed)")).await;
         // The twin record: the summary row can never disagree with
         // the banner.
         let death = *meta.last_death.lock();
@@ -1006,25 +1515,21 @@ mod tests {
         );
     }
 
-    #[test]
-    fn a_late_healthcheck_verdict_is_silent() {
+    #[tokio::test]
+    async fn a_late_healthcheck_verdict_is_silent() {
         // The verdict only owns a LIVE attempt: if the poll already
         // reaped a self-exit, the ending is spoken — a second banner
         // would be noise (exactly one banner per death).
         let meta = metadata();
-        fake_attempt(&meta);
-        let tx = watcher(&meta);
-        tx.send(adoptable(&meta, "exit 3")).expect("watcher alive");
+        let grimoire = Arc::new(grimoire(Arc::clone(&meta)));
+        let tx = watcher(&grimoire, &meta).await;
+        let (event, _) = adoptable(&meta, "exit 3");
+        tx.send(event).expect("watchdog alive");
 
-        wait_for(|| matches!(*meta.state.borrow(), State::Crashed(_)));
-        let spoken = screen_text(&meta);
-        assert!(
-            spoken.contains("crashed #1 (exited (code 3))"),
-            "{spoken:?}"
-        );
+        wait_for_async(|| screen_text(&meta).contains("crashed #1 (exited (code 3))")).await;
 
-        tx.send(WatchEvent::Healthcheck).expect("watcher alive");
-        std::thread::sleep(Duration::from_millis(200));
+        tx.send(WatchEvent::Healthcheck).expect("watchdog alive");
+        tokio::time::sleep(Duration::from_millis(200)).await;
         let text = screen_text(&meta);
         assert!(
             !text.contains("healthcheck-failed"),
@@ -1037,189 +1542,164 @@ mod tests {
         );
     }
 
-    #[test]
-    fn a_signal_death_is_crashed_without_a_code() {
+    #[tokio::test]
+    async fn a_signal_death_is_crashed_without_a_code() {
         let meta = metadata();
-        fake_attempt(&meta);
-        let tx = watcher(&meta);
+        let grimoire = Arc::new(grimoire(Arc::clone(&meta)));
+        let tx = watcher(&grimoire, &meta).await;
         // The child kills ITSELF with SIGKILL — the status reports the
         // signal, not a code.
-        tx.send(adoptable(&meta, "kill -9 $$"))
-            .expect("watcher alive");
+        let (event, _) = adoptable(&meta, "kill -9 $$");
+        tx.send(event).expect("watchdog alive");
 
-        wait_for(|| matches!(*meta.state.borrow(), State::Crashed(_)));
-        assert_eq!(
-            *meta.state.borrow(),
-            State::Crashed(crate::entity::CrashReason::Exited(None)),
-            "signal deaths have no exit code"
-        );
-        wait_for(|| screen_text(&meta).contains("crashed #1 (killed by signal)"));
+        wait_for_async(|| {
+            matches!(
+                *meta.state.borrow(),
+                State::Crashed(CrashReason::Exited(None))
+            )
+        })
+        .await;
+        wait_for_async(|| screen_text(&meta).contains("crashed #1 (killed by signal)")).await;
     }
 
-    #[test]
-    fn kill_runs_the_ladder_and_banishes() {
+    #[tokio::test]
+    async fn kill_runs_the_ladder_and_banishes() {
         let meta = metadata();
-        fake_attempt(&meta);
-        let tx = watcher(&meta);
-        // Adopt first (channel FIFO — the watcher processes it before the
-        // Kill), a child that would outlive the test un-killed.
-        tx.send(adoptable(&meta, "sleep 30"))
-            .expect("watcher alive");
-        std::thread::sleep(Duration::from_millis(200));
+        let grimoire = Arc::new(grimoire(Arc::clone(&meta)));
+        let tx = watcher(&grimoire, &meta).await;
+        // Adopt a child that would outlive the test un-killed.
+        let (event, _) = adoptable(&meta, "sleep 30");
+        tx.send(event).expect("watchdog alive");
+        tokio::time::sleep(Duration::from_millis(200)).await;
 
         meta.state.send_replace(State::Alive);
-        drop_as_handle_would(&tx, &meta);
+        // THE KILL IS THE MARK: the state flip is the whole command.
+        meta.state.send_replace(State::Dying);
 
-        wait_for(|| matches!(*meta.state.borrow(), State::Banished));
+        wait_for_async(|| matches!(*meta.state.borrow(), State::Banished)).await;
         // The kill owns the ending and its banner speaks it — one
         // token for the whole unpin family.
-        wait_for(|| screen_text(&meta).contains("stopped #1 (unpin)"));
+        wait_for_async(|| screen_text(&meta).contains("stopped #1 (unpin)")).await;
     }
 
-    #[test]
-    fn cleanup_from_crashed_skips_the_signal_phase() {
+    #[tokio::test]
+    async fn a_kill_of_a_corpse_takes_the_quiet_pass() {
         let meta = metadata();
-        fake_attempt(&meta);
-        let tx = watcher(&meta);
-        tx.send(adoptable(&meta, "exit 3")).expect("watcher alive");
-        wait_for(|| matches!(*meta.state.borrow(), State::Crashed(_)));
-        // The poll spoke the ending.
-        wait_for(|| screen_text(&meta).contains("crashed #1 (exited (code 3))"));
+        let grimoire = Arc::new(grimoire(Arc::clone(&meta)));
+        let _tx = watcher(&grimoire, &meta).await;
+        // The birth raise settled into a corpse; its ending was already
+        // spoken by the death poll.
+        wait_for_async(|| matches!(*meta.state.borrow(), State::Crashed(_))).await;
 
-        drop_as_handle_would(&tx, &meta);
-        wait_for(|| matches!(*meta.state.borrow(), State::Banished));
-        // Exactly ONE banner per death: the cleanup stays silent —
-        // the corpse's ending was already spoken by the death poll.
+        meta.state.send_replace(State::Dying);
+        wait_for_async(|| matches!(*meta.state.borrow(), State::Banished)).await;
+        // Exactly ONE banner per death: the quiet pass stays silent —
+        // the corpse's ending was already spoken by the death poll. The
+        // birth raise's separator is the only OTHER daemon line.
         let text = screen_text(&meta);
         assert!(
             !text.contains("stopped #"),
-            "the cleanup adds no second banner: {text:?}"
+            "the quiet pass adds no banner: {text:?}"
         );
         assert_eq!(
-            text.matches("· default ·").count(),
+            text.matches("crashed #1").count(),
             1,
-            "one banner, the poll's — the unselected fixture speaks the \
-             default preset: {text:?}"
+            "one banner, the poll's: {text:?}"
         );
     }
 
-    #[test]
-    fn a_self_exit_while_dying_leaves_the_ending_to_the_kill() {
+    #[tokio::test]
+    async fn a_self_exit_while_dying_leaves_the_ending_to_the_kill() {
         let meta = metadata();
-        fake_attempt(&meta);
-        let tx = watcher(&meta);
-        // The `Dying` claim lands BEFORE the adopt: when the child self-
-        // exits mid-kill, the poll reaps under `Dying` and must write
-        // NOTHING — the kill owns the ending and speaks it alone.
-        meta.state.send_replace(State::Dying);
-        tx.send(adoptable(&meta, "sleep 0.3"))
-            .expect("watcher alive");
-        std::thread::sleep(Duration::from_millis(600));
+        let grimoire = Arc::new(grimoire(Arc::clone(&meta)));
+        let tx = watcher(&grimoire, &meta).await;
+        // Adopted, then the kill lands while the child is still alive:
+        // whether the ladder TERMs it or the child self-exits first, the
+        // kill owns the ending — the poll must write NOTHING under
+        // `Dying`, and exactly one banner speaks.
+        let (event, _) = adoptable(&meta, "sleep 0.3");
+        tx.send(event).expect("watchdog alive");
+        tokio::time::sleep(Duration::from_millis(200)).await;
 
-        drop_as_handle_would(&tx, &meta);
-        wait_for(|| matches!(*meta.state.borrow(), State::Banished));
+        meta.state.send_replace(State::Dying);
+        wait_for_async(|| matches!(*meta.state.borrow(), State::Banished)).await;
+        tokio::time::sleep(Duration::from_millis(300)).await;
         let text = screen_text(&meta);
         assert!(
             text.contains("stopped #1 (unpin)"),
             "the kill's banner speaks the ending: {text:?}"
         );
         assert!(
-            !text.contains("crashed #"),
+            !text.contains("crashed #1 (exited (code 0))")
+                && !text.contains("crashed #1 (killed by signal)"),
             "the poll stayed silent under `Dying` — one banner per death: {text:?}"
         );
     }
 
-    #[test]
-    fn an_intentional_death_clears_the_selection() {
+    #[tokio::test]
+    async fn an_intentional_death_clears_the_selection() {
         let meta = metadata();
-        meta.selection.send_replace(Some(ProcessInstruction {
-            process: ProcessName::new(NAME),
-            preset: PresetName::new("default"),
-            cmd: "/usr/bin/true".to_string(),
-            args: Vec::new(),
-            cwd: None,
-            config_dir: PathBuf::new(),
-            env: env_layers(),
-            depends_on: Vec::new(),
-            stop_timeout: Duration::from_secs(5),
-            snapshot_file: None,
-            pre_spawn: Vec::new(),
-            postmortem: Vec::new(),
-            check: None,
-            watchs: crate::entity::WatchLayers::default(),
-        }));
-        let tx = watcher(&meta);
-        tx.send(adoptable(&meta, "sleep 30"))
-            .expect("watcher alive");
-        std::thread::sleep(Duration::from_millis(200));
+        meta.selection
+            .send_replace(Some(instruction("/usr/bin/true")));
+        let grimoire = Arc::new(grimoire(Arc::clone(&meta)));
+        let tx = watcher(&grimoire, &meta).await;
+        let (event, _) = adoptable(&meta, "sleep 30");
+        tx.send(event).expect("watchdog alive");
+        tokio::time::sleep(Duration::from_millis(200)).await;
 
         meta.state.send_replace(State::Alive);
-        drop_as_handle_would(&tx, &meta);
-        wait_for(|| matches!(*meta.state.borrow(), State::Banished));
+        meta.state.send_replace(State::Dying);
+        wait_for_async(|| matches!(*meta.state.borrow(), State::Banished)).await;
         assert!(
             meta.selection.borrow().is_none(),
             "Banished clears the target"
         );
     }
 
-    #[test]
-    fn a_dying_state_is_never_overwritten_back_to_crashed() {
+    #[tokio::test]
+    async fn a_dying_state_is_never_overwritten_back_to_crashed() {
         // Death racing a claim: the child dies while `Dying` — the kill
         // owns the ending; the wreckage must not resurrect as `Crashed`.
         let meta = metadata();
-        let tx = watcher(&meta);
-        tx.send(adoptable(&meta, "sleep 0.4"))
-            .expect("watcher alive");
-        std::thread::sleep(Duration::from_millis(200)); // adopted, alive
+        let grimoire = Arc::new(grimoire(Arc::clone(&meta)));
+        let tx = watcher(&grimoire, &meta).await;
+        let (event, _) = adoptable(&meta, "sleep 0.4");
+        tx.send(event).expect("watchdog alive");
+        tokio::time::sleep(Duration::from_millis(200)).await; // adopted, alive
 
         meta.state.send_replace(State::Dying);
-        // Wait out the child's natural death AND the poll that reaps it
-        // (POLL = 150ms) — then the Cleanup teardown finds no child.
-        std::thread::sleep(Duration::from_millis(800));
-        tx.send(WatchEvent::Cleanup { deps: Vec::new() })
-            .expect("watcher alive");
-
-        wait_for(|| matches!(*meta.state.borrow(), State::Banished));
+        wait_for_async(|| matches!(*meta.state.borrow(), State::Banished)).await;
         assert_eq!(
             *meta.state.borrow(),
             State::Banished,
             "no Crashed resurrection after the Dying claim"
         );
+        assert!(
+            !screen_text(&meta).contains("crashed #1 (exited (code 0))"),
+            "the poll wrote nothing under Dying: {text:?}",
+            text = screen_text(&meta)
+        );
     }
 
-    #[test]
-    fn the_grace_ladder_escalates_to_sigkill() {
+    #[tokio::test]
+    async fn the_grace_ladder_escalates_to_sigkill() {
         // The group leader ignores SIGTERM and has no children that would
         // die on its behalf — only the SIGKILL escalation ends it.
         let meta = metadata();
         // The ladder reads the grace from the CURRENT selection (as the
-        // summon path always guarantees one by kill time).
-        meta.selection.send_replace(Some(ProcessInstruction {
-            process: ProcessName::new(NAME),
-            preset: PresetName::new("default"),
-            cmd: "/bin/true".to_string(),
-            args: Vec::new(),
-            cwd: None,
-            config_dir: PathBuf::new(),
-            env: env_layers(),
-            depends_on: Vec::new(),
-            stop_timeout: Duration::from_millis(300),
-            snapshot_file: None,
-            pre_spawn: Vec::new(),
-            postmortem: Vec::new(),
-            check: None,
-            watchs: crate::entity::WatchLayers::default(),
-        }));
-        let tx = watcher(&meta);
-        tx.send(adoptable(&meta, "trap '' TERM; while :; do :; done"))
-            .expect("watcher alive");
-        std::thread::sleep(Duration::from_millis(200));
+        // raise path always guarantees one by kill time).
+        meta.selection.send_replace(Some(instruction("/bin/true")));
+        let grimoire = Arc::new(grimoire(Arc::clone(&meta)));
+        let tx = watcher(&grimoire, &meta).await;
+        let (event, _) = adoptable(&meta, "trap '' TERM; while :; do :; done");
+        tx.send(event).expect("watchdog alive");
+        tokio::time::sleep(Duration::from_millis(200)).await;
 
         meta.state.send_replace(State::Alive);
         let started = Instant::now();
-        drop_as_handle_would(&tx, &meta);
+        meta.state.send_replace(State::Dying);
 
-        wait_for(|| matches!(*meta.state.borrow(), State::Banished));
+        wait_for_async(|| matches!(*meta.state.borrow(), State::Banished)).await;
         let elapsed = started.elapsed();
         assert!(
             elapsed >= Duration::from_millis(300),
@@ -1231,40 +1711,33 @@ mod tests {
         );
     }
 
-    #[test]
-    fn the_watcher_thread_exits_after_banishing() {
+    #[tokio::test]
+    async fn the_watchdog_task_ends_after_banishing() {
         let meta = metadata();
-        let (tx, rx) = mpsc::channel();
-        let name = ProcessName::new(NAME);
-        let thread_meta = Arc::clone(&meta);
         let grimoire = Arc::new(grimoire(Arc::clone(&meta)));
-        let handle = std::thread::spawn(move || run(name, thread_meta, rx, grimoire));
+        let name = ProcessName::new(NAME);
+        // Settle the claim's raise first.
+        watcher(&grimoire, &meta).await;
 
-        tx.send(adoptable(&meta, "sleep 30"))
-            .expect("watcher alive");
-        std::thread::sleep(Duration::from_millis(200));
-        meta.state.send_replace(State::Alive);
         meta.state.send_replace(State::Dying);
-        tx.send(WatchEvent::Kill { deps: Vec::new() })
-            .expect("watcher alive");
-        drop(tx);
-
-        wait_for(|| matches!(*meta.state.borrow(), State::Banished));
-        handle
-            .join()
-            .expect("the watcher exits after its work is done");
+        wait_for_async(|| matches!(*meta.state.borrow(), State::Banished)).await;
+        // THE LIFETIME LAW: the watchdog's seat leaves the map with the
+        // banish that ended its handle — the task's own cleanup, not
+        // the caller's.
+        wait_for_async(|| grimoire.watchdogs.lock().get(&name).is_none()).await;
     }
 
-    #[test]
-    fn a_retire_tears_down_the_attempt_but_keeps_the_watcher_parked() {
+    #[tokio::test]
+    async fn a_retire_tears_down_the_attempt_but_keeps_the_watcher_parked() {
         // The restart rite: the attempt-scoped teardown replies and
         // RETURNS TO PARKED — no `Banished`, no selection clear — so the
-        // same watcher can adopt the fresh attempt.
+        // same watchdog can adopt the fresh attempt.
         let meta = metadata();
-        let tx = watcher(&meta);
-        tx.send(adoptable(&meta, "sleep 30"))
-            .expect("watcher alive");
-        std::thread::sleep(Duration::from_millis(200));
+        let grimoire = Arc::new(grimoire(Arc::clone(&meta)));
+        let tx = watcher(&grimoire, &meta).await;
+        let (event, _) = adoptable(&meta, "sleep 30");
+        tx.send(event).expect("watchdog alive");
+        tokio::time::sleep(Duration::from_millis(200)).await;
         meta.state.send_replace(State::Alive);
 
         let (reply_tx, reply_rx) = tokio::sync::oneshot::channel();
@@ -1272,15 +1745,11 @@ mod tests {
             reply: reply_tx,
             grace: None,
         })
-        .expect("watcher alive");
-        std::thread::spawn(move || {
-            let _ = tokio::runtime::Builder::new_current_thread()
-                .build()
-                .expect("runtime for the reply await")
-                .block_on(reply_rx);
-        })
-        .join()
-        .expect("the retire reply arrived — the ladder already ran");
+        .expect("watchdog alive");
+        tokio::time::timeout(Duration::from_secs(2), reply_rx)
+            .await
+            .expect("the retire reply arrived — the ladder already ran")
+            .expect("the reply channel");
 
         assert_ne!(
             *meta.state.borrow(),
@@ -1288,9 +1757,10 @@ mod tests {
             "a retire never banishes"
         );
 
-        // The same watcher adopts a fresh attempt and keeps working.
-        tx.send(adoptable(&meta, "exit 5")).expect("watcher alive");
-        wait_for(|| matches!(*meta.state.borrow(), State::Crashed(_)));
+        // The same watchdog adopts a fresh attempt and keeps working.
+        let (event, _) = adoptable(&meta, "exit 5");
+        tx.send(event).expect("watchdog alive");
+        wait_for_async(|| matches!(*meta.state.borrow(), State::Crashed(_))).await;
         assert_eq!(
             *meta.state.borrow(),
             State::Crashed(crate::entity::CrashReason::Exited(Some(5))),
@@ -1300,29 +1770,14 @@ mod tests {
 
     // ---- the postmortem walk's PLACEMENT law ----
     // The walk fires at exactly the sites that speak death banners —
-    // the poll's crashes, the kill arm, the healthcheck verdict — and
-    // never at `Retire`/`Cleanup` (the fresh raise banner owns that
-    // boundary; the poll already walked the corpse's death).
+    // the poll's crashes, the kill drive, the healthcheck verdict — and
+    // never at `Retire` (the fresh raise banner owns that boundary; the
+    // poll already walked the corpse's death).
 
     /// A selection carrying one unflagged postmortem hook, so the
     /// units can watch the screen for the walk's separators.
     fn select_with_postmortem(meta: &Arc<ProcessMetadata>, script: &str) {
-        let mut instruction = ProcessInstruction {
-            process: ProcessName::new(NAME),
-            preset: PresetName::new("default"),
-            cmd: "/usr/bin/true".to_string(),
-            args: Vec::new(),
-            cwd: None,
-            config_dir: PathBuf::new(),
-            env: env_layers(),
-            depends_on: Vec::new(),
-            stop_timeout: Duration::from_millis(300),
-            snapshot_file: None,
-            pre_spawn: Vec::new(),
-            postmortem: Vec::new(),
-            check: None,
-            watchs: crate::entity::WatchLayers::default(),
-        };
+        let mut instruction = instruction("/usr/bin/true");
         instruction.postmortem = vec![HookScript {
             cmd: "/bin/sh".to_string(),
             args: vec![String::from("-c"), script.to_string()],
@@ -1331,17 +1786,18 @@ mod tests {
         meta.selection.send_replace(Some(instruction));
     }
 
-    #[test]
-    fn a_crash_walks_the_postmortem_liturgy_after_its_banner() {
+    #[tokio::test]
+    async fn a_crash_walks_the_postmortem_liturgy_after_its_banner() {
         let meta = metadata();
-        fake_attempt(&meta);
         select_with_postmortem(&meta, "echo POSTMORTEM-SPOKEN");
-        let tx = watcher(&meta);
-        tx.send(adoptable(&meta, "exit 7")).expect("watcher alive");
+        let grimoire = Arc::new(grimoire(Arc::clone(&meta)));
+        let tx = watcher(&grimoire, &meta).await;
+        let (event, _) = adoptable(&meta, "exit 7");
+        tx.send(event).expect("watchdog alive");
 
-        wait_for(|| matches!(*meta.state.borrow(), State::Crashed(_)));
-        wait_for(|| screen_text(&meta).contains("POSTMORTEM-SPOKEN"));
-        wait_for(|| screen_text(&meta).contains("postmortem #1 ok"));
+        wait_for_async(|| matches!(*meta.state.borrow(), State::Crashed(_))).await;
+        wait_for_async(|| screen_text(&meta).contains("POSTMORTEM-SPOKEN")).await;
+        wait_for_async(|| screen_text(&meta).contains("postmortem #1 ok")).await;
         let text = screen_text(&meta);
         let banner = text.find("crashed #1").expect("the death banner");
         let walk = text.find("postmortem #1:").expect("the walk separator");
@@ -1352,23 +1808,23 @@ mod tests {
         );
     }
 
-    #[test]
-    fn a_kill_walks_the_postmortem_liturgy_inside_the_settle() {
+    #[tokio::test]
+    async fn a_kill_walks_the_postmortem_liturgy_inside_the_settle() {
         // The kill owns the ending: its banner, then the walk, THEN
         // `Banished` — so whatever waits for at-rest (the shutdown
         // settle) waits for the walk, and the snapshots carry its
         // lines.
         let meta = metadata();
-        fake_attempt(&meta);
         select_with_postmortem(&meta, "echo POSTMORTEM-SPOKEN");
-        let tx = watcher(&meta);
-        tx.send(adoptable(&meta, "sleep 30"))
-            .expect("watcher alive");
-        std::thread::sleep(Duration::from_millis(200));
+        let grimoire = Arc::new(grimoire(Arc::clone(&meta)));
+        let tx = watcher(&grimoire, &meta).await;
+        let (event, _) = adoptable(&meta, "sleep 30");
+        tx.send(event).expect("watchdog alive");
+        tokio::time::sleep(Duration::from_millis(200)).await;
 
         meta.state.send_replace(State::Alive);
-        drop_as_handle_would(&tx, &meta);
-        wait_for(|| matches!(*meta.state.borrow(), State::Banished));
+        meta.state.send_replace(State::Dying);
+        wait_for_async(|| matches!(*meta.state.borrow(), State::Banished)).await;
         // Banished implies the walk is done (banish runs after it).
         let text = screen_text(&meta);
         let banner = text.find("stopped #1 (unpin)").expect("the kill banner");
@@ -1377,18 +1833,18 @@ mod tests {
         assert!(text.contains("postmortem #1 ok"), "{text:?}");
     }
 
-    #[test]
-    fn a_retire_speaks_no_postmortem_walk() {
+    #[tokio::test]
+    async fn a_retire_speaks_no_postmortem_walk() {
         // A retire (restart / preset swap) is a transition, not a
         // death: no banner, no walk — the fresh attempt's raise banner
         // is the boundary.
         let meta = metadata();
-        fake_attempt(&meta);
         select_with_postmortem(&meta, "echo POSTMORTEM-SPOKEN");
-        let tx = watcher(&meta);
-        tx.send(adoptable(&meta, "sleep 30"))
-            .expect("watcher alive");
-        std::thread::sleep(Duration::from_millis(200));
+        let grimoire = Arc::new(grimoire(Arc::clone(&meta)));
+        let tx = watcher(&grimoire, &meta).await;
+        let (event, _) = adoptable(&meta, "sleep 30");
+        tx.send(event).expect("watchdog alive");
+        tokio::time::sleep(Duration::from_millis(200)).await;
         meta.state.send_replace(State::Alive);
 
         let (reply_tx, reply_rx) = tokio::sync::oneshot::channel();
@@ -1396,16 +1852,12 @@ mod tests {
             reply: reply_tx,
             grace: None,
         })
-        .expect("watcher alive");
-        std::thread::spawn(move || {
-            let _ = tokio::runtime::Builder::new_current_thread()
-                .build()
-                .expect("runtime for the reply await")
-                .block_on(reply_rx);
-        })
-        .join()
-        .expect("the retire reply arrived");
-        std::thread::sleep(Duration::from_millis(300));
+        .expect("watchdog alive");
+        tokio::time::timeout(Duration::from_secs(2), reply_rx)
+            .await
+            .expect("the retire reply arrived")
+            .expect("the reply channel");
+        tokio::time::sleep(Duration::from_millis(300)).await;
 
         assert!(
             !screen_text(&meta).contains("postmortem"),
@@ -1414,22 +1866,29 @@ mod tests {
         );
     }
 
-    #[test]
-    fn a_cleanup_adds_no_second_walk() {
+    #[tokio::test]
+    async fn a_kill_of_a_corpse_adds_no_second_walk() {
         // The corpse's death was walked by the poll that spoke it; the
-        // subsequent Cleanup (the handle's drop verdict) must not walk
-        // it again — exactly one walk per witnessed death.
+        // subsequent kill must not walk it again — exactly one walk per
+        // witnessed death.
         let meta = metadata();
-        fake_attempt(&meta);
         select_with_postmortem(&meta, "echo POSTMORTEM-SPOKEN");
-        let tx = watcher(&meta);
-        tx.send(adoptable(&meta, "exit 3")).expect("watcher alive");
-        wait_for(|| matches!(*meta.state.borrow(), State::Crashed(_)));
-        wait_for(|| screen_text(&meta).contains("postmortem #1 ok"));
+        let grimoire = Arc::new(grimoire(Arc::clone(&meta)));
+        watcher(&grimoire, &meta).await;
+        let (event, _) = adoptable(&meta, "exit 3");
+        grimoire
+            .watchdogs
+            .lock()
+            .get(&ProcessName::new(NAME))
+            .expect("the seat")
+            .cmd
+            .send(event)
+            .expect("watchdog alive");
+        wait_for_async(|| screen_text(&meta).contains("postmortem #1 ok")).await;
 
-        drop_as_handle_would(&tx, &meta);
-        wait_for(|| matches!(*meta.state.borrow(), State::Banished));
-        std::thread::sleep(Duration::from_millis(300));
+        meta.state.send_replace(State::Dying);
+        wait_for_async(|| matches!(*meta.state.borrow(), State::Banished)).await;
+        tokio::time::sleep(Duration::from_millis(300)).await;
         assert_eq!(
             screen_text(&meta).matches("postmortem #1:").count(),
             1,
@@ -1438,27 +1897,28 @@ mod tests {
         );
     }
 
-    #[test]
-    fn the_healthcheck_verdict_walks_the_postmortem_liturgy() {
+    #[tokio::test]
+    async fn the_healthcheck_verdict_walks_the_postmortem_liturgy() {
         // The daemon's own verdict is a witnessed death: banner, state
         // landed, then the walk.
         let meta = metadata();
-        fake_attempt(&meta);
         select_with_postmortem(&meta, "echo POSTMORTEM-SPOKEN");
         meta.health.send_replace(crate::entity::Health::Pending);
-        let tx = watcher(&meta);
-        tx.send(adoptable(&meta, "trap '' TERM; while :; do :; done"))
-            .expect("watcher alive");
+        let grimoire = Arc::new(grimoire(Arc::clone(&meta)));
+        let tx = watcher(&grimoire, &meta).await;
+        let (event, _) = adoptable(&meta, "trap '' TERM; while :; do :; done");
+        tx.send(event).expect("watchdog alive");
         meta.state.send_replace(State::Rising);
 
-        tx.send(WatchEvent::Healthcheck).expect("watcher alive");
-        wait_for(|| {
+        tx.send(WatchEvent::Healthcheck).expect("watchdog alive");
+        wait_for_async(|| {
             matches!(
                 *meta.state.borrow(),
                 State::Crashed(CrashReason::HealthcheckFailed)
             )
-        });
-        wait_for(|| screen_text(&meta).contains("POSTMORTEM-SPOKEN"));
+        })
+        .await;
+        wait_for_async(|| screen_text(&meta).contains("POSTMORTEM-SPOKEN")).await;
         let text = screen_text(&meta);
         let banner = text
             .find("crashed #1 (healthcheck-failed)")
@@ -1467,14 +1927,15 @@ mod tests {
         assert!(banner < walk, "banner, then the walk: {text:?}");
     }
 
-    #[test]
-    fn a_pruned_sole_held_dep_is_attributed_on_the_hub() {
+    #[tokio::test]
+    async fn a_pruned_sole_held_dep_is_attributed_on_the_hub() {
         // The cascade's victim: at banish, a dep the STRUCTURAL query says
         // is sole-held (no pin, no other live deps vec) gets a Pruned
         // event; a dep another registered process holds does not. The
         // second holder must be visible to the GRAPH — a bare extra Arc in
         // the test would be invisible to it, which is exactly the
-        // strong-count-blindness this query buys.
+        // strong-count-blindness this query buys. The keep-alive vecs
+        // live on the catalog entries.
         fn bare_handle(name: &str) -> Arc<ProcessHandle> {
             Arc::new(ProcessHandle {
                 name: ProcessName::new(name),
@@ -1482,60 +1943,56 @@ mod tests {
                 pid: std::sync::atomic::AtomicU32::new(0),
                 spawned_at_ms: std::sync::atomic::AtomicU64::new(0),
                 master: parking_lot::Mutex::new(None),
-                kill_tx: mpsc::channel().0,
-                watcher: std::thread::spawn(|| {}),
-                deps: parking_lot::Mutex::new(Vec::new()),
+                kill_tx: tokio::sync::mpsc::unbounded_channel().0,
                 state_lock: parking_lot::Mutex::new(()),
                 probe: parking_lot::Mutex::new(None),
-                rt: None,
             })
         }
 
         let meta = metadata();
         let grimoire = grimoire(Arc::clone(&meta));
         let mut hub_rx = grimoire.events.subscribe();
-        // `sole` travels into the event as the registry's only known
-        // holder; `shared` is ALSO held by a registered second process's
-        // deps vec (its live handle stays in the map).
+        // `sole` travels into the metadata's keep-alive vec as the
+        // registry's only known holder; `shared` is ALSO held by a
+        // registered second process's deps vec.
         let sole = bare_handle("sole");
         let shared = bare_handle("shared");
         let other = bare_handle("other");
-        *other.deps.lock() = vec![Arc::clone(&shared)];
-        grimoire.metadata.write().insert(
-            ProcessName::new("other"),
-            Arc::new(ProcessMetadata::new(
-                HashMap::new(),
-                PresetName::new("default"),
-                PresetName::new("default"),
-                std::num::NonZeroU16::new(24).unwrap(),
-                std::num::NonZeroU16::new(80).unwrap(),
-                1000,
-            )),
-        );
+        let other_meta = Arc::new(ProcessMetadata::new(
+            HashMap::new(),
+            PresetName::new("default"),
+            PresetName::new("default"),
+            std::num::NonZeroU16::new(24).unwrap(),
+            std::num::NonZeroU16::new(80).unwrap(),
+            1000,
+        ));
+        *other_meta.deps.lock() = vec![Arc::clone(&shared)];
+        grimoire
+            .metadata
+            .write()
+            .insert(ProcessName::new("other"), Arc::clone(&other_meta));
         grimoire
             .handles
             .write()
             .insert(ProcessName::new("other"), Arc::downgrade(&other));
         let grimoire = Arc::new(grimoire);
 
-        let (tx, rx) = mpsc::channel();
         let name = ProcessName::new(NAME);
-        let thread_meta = Arc::clone(&meta);
-        let thread_grimoire = Arc::clone(&grimoire);
-        std::thread::spawn(move || run(name, thread_meta, rx, thread_grimoire));
+        grimoire.ensure_watchdog(&name, Arc::clone(&meta));
+        watcher(&grimoire, &meta).await; // settle the birth raise first
 
+        // Wire the keep-alive edges AFTER the settle — materialization
+        // is the wiring point, and the birth raise owns it.
+        *meta.deps.lock() = vec![sole, shared];
         meta.state.send_replace(State::Dying);
-        tx.send(WatchEvent::Kill {
-            deps: vec![sole, shared],
-        })
-        .expect("watcher alive");
 
-        wait_for(|| {
+        wait_for_async(|| {
             hub_rx.try_recv().is_ok_and(|event| {
                 matches!(event, LifecycleEvent::Pruned { ref name } if name.as_str() == "sole")
             })
-        });
-        std::thread::sleep(Duration::from_millis(100));
+        })
+        .await;
+        tokio::time::sleep(Duration::from_millis(100)).await;
         assert!(
             !hub_rx
                 .try_recv()
@@ -1543,5 +2000,318 @@ mod tests {
             "a dep with another STRUCTURAL holder is not pruned"
         );
         let _ = other;
+    }
+
+    // ---- the watchdog mono's own laws ----
+
+    #[tokio::test]
+    async fn dying_preempts_a_mid_gate_retry() {
+        // The retry cascade's gate is the kill's inferior: a `dying`
+        // claim landing mid-gate aborts the retry before any raise —
+        // the queued kill owns the flow, and the unsatisfied dep was
+        // never flipped into the cascade.
+        let mut with_dep = instruction("/usr/bin/true");
+        with_dep.depends_on = vec![ProcessName::new("dep")];
+        let mut presets = HashMap::new();
+        presets.insert(PresetName::new("default"), with_dep);
+        let meta = Arc::new(ProcessMetadata::new(
+            presets,
+            PresetName::new("default"),
+            PresetName::new("default"),
+            std::num::NonZeroU16::new(24).unwrap(),
+            std::num::NonZeroU16::new(80).unwrap(),
+            1000,
+        ));
+        let grimoire = Arc::new(grimoire(Arc::clone(&meta)));
+        // A dep parked mid-gate forever: no seat of its own, so its
+        // summoning claim is never consumed and no verdict ever lands.
+        let dep_meta = Arc::new(ProcessMetadata::new(
+            HashMap::new(),
+            PresetName::new("default"),
+            PresetName::new("default"),
+            std::num::NonZeroU16::new(24).unwrap(),
+            std::num::NonZeroU16::new(80).unwrap(),
+            1000,
+        ));
+        grimoire
+            .metadata
+            .write()
+            .insert(ProcessName::new("dep"), Arc::clone(&dep_meta));
+
+        // THE BIRTH RAISE drives into its gate and HOLDS there (the dep
+        // never satisfies): the state stands `summoning`, the mark is
+        // being driven.
+        let name = ProcessName::new(NAME);
+        meta.state.send_replace(State::Summoning);
+        grimoire.ensure_watchdog(&name, Arc::clone(&meta));
+        let tx = grimoire
+            .watchdogs
+            .lock()
+            .get(&name)
+            .expect("the seat")
+            .cmd
+            .clone();
+        tokio::time::sleep(Duration::from_millis(150)).await;
+        assert_eq!(
+            *meta.state.borrow(),
+            State::Summoning,
+            "the birth gate is holding on the parked dep"
+        );
+
+        // THE COMMAND: the retry mark flips mid-gate — the birth gate
+        // yields (its re-check reads the mark) and the retry's own gate
+        // waits on the same parked dep.
+        meta.state.send_replace(State::RetryingDeps);
+        tokio::time::sleep(Duration::from_millis(150)).await;
+        assert_eq!(
+            *dep_meta.state.borrow(),
+            State::Idle,
+            "an unsatisfied-but-not-terminal dep is never flipped"
+        );
+        assert_eq!(
+            *meta.state.borrow(),
+            State::RetryingDeps,
+            "the retry's gate is holding — no terminal dep to fail fast on"
+        );
+
+        // THE PREEMPTION: the kill lands mid-gate.
+        meta.state.send_replace(State::Dying);
+        wait_for_async(|| matches!(*meta.state.borrow(), State::Banished)).await;
+        assert_eq!(
+            *dep_meta.state.borrow(),
+            State::Idle,
+            "the aborted cascade left the dep untouched"
+        );
+        assert_eq!(
+            meta.attempts.load(std::sync::atomic::Ordering::Relaxed),
+            0,
+            "no raise ever executed — the birth gate and the retry gate              both held, and the kill took the flow"
+        );
+        assert!(
+            !screen_text(&meta).contains("spawn #"),
+            "no attempt spoke: {text:?}",
+            text = screen_text(&meta)
+        );
+        let _ = tx;
+    }
+
+    #[tokio::test]
+    async fn the_no_orphan_guard_reaps_an_abandoned_child() {
+        // THE NO-ORPHAN LAW: the child lives in a guard whose Drop kills
+        // the group and reaps — aborting the task mid-flight (a runtime
+        // collapse, a cancelled drive) can never orphan a child.
+        let meta = metadata();
+        let grimoire = Arc::new(grimoire(Arc::clone(&meta)));
+        let name = ProcessName::new(NAME);
+        grimoire.ensure_watchdog(&name, Arc::clone(&meta));
+        let tx = grimoire
+            .watchdogs
+            .lock()
+            .get(&name)
+            .expect("the seat")
+            .cmd
+            .clone();
+        // Settle the birth raise on THIS task.
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while Instant::now() < deadline
+            && !matches!(*meta.state.borrow(), State::Crashed(_) | State::Alive)
+        {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+
+        let (event, pid) = adoptable(&meta, "sleep 30");
+        tx.send(event).expect("watchdog alive");
+        tokio::time::sleep(Duration::from_millis(200)).await;
+
+        // THE ABORT: the frame drops — the guard fires.
+        let seat = grimoire
+            .watchdogs
+            .lock()
+            .remove(&name)
+            .expect("the seat for the abort");
+        seat.task.abort();
+        wait_for_async(|| !crate::util::signal::pid_alive(pid)).await;
+    }
+
+    #[tokio::test]
+    async fn the_birth_raise_lands_alive_and_announces_its_body() {
+        // THE BIRTH LAW: the constructor claims `summoning`; the
+        // watchdog's first wake derives the default-pin body, announces
+        // it through the selection, and raises — the state IS the
+        // outcome, and the handle exists from here on.
+        let mut presets = HashMap::new();
+        let mut sleeper = instruction("/bin/sh");
+        sleeper.args = vec![String::from("-c"), String::from("sleep 30")];
+        presets.insert(PresetName::new("default"), sleeper);
+        let meta = Arc::new(ProcessMetadata::new(
+            presets,
+            PresetName::new("default"),
+            PresetName::new("default"),
+            std::num::NonZeroU16::new(24).unwrap(),
+            std::num::NonZeroU16::new(80).unwrap(),
+            1000,
+        ));
+        let registry = Arc::new(grimoire(Arc::clone(&meta)));
+        let name = ProcessName::new(NAME);
+
+        assert!(meta.selection.borrow().is_none(), "no body yet");
+        watcher(&registry, &meta).await; // settle: the claim's raise lands
+
+        assert_eq!(*meta.state.borrow(), State::Alive, "the first raise");
+        let handle = registry
+            .handle(&name)
+            .expect("the watchdog materialized the handle");
+        assert!(
+            handle.pid.load(std::sync::atomic::Ordering::Acquire) > 0,
+            "a live child"
+        );
+        let selection = meta.selection.borrow().clone().expect("announced");
+        assert_eq!(selection.preset.as_str(), "default");
+        assert_eq!(
+            meta.attempts.load(std::sync::atomic::Ordering::Relaxed),
+            1,
+            "the birth raise was attempt #1"
+        );
+        assert!(screen_text(&meta).contains("spawn #1 (spawn)"));
+        // The keep-alive edge set wires at materialization (none here).
+        assert!(meta.deps.lock().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_birth_gate_refusal_lands_the_initial_hold() {
+        // The raise's gate refuses on a terminal dep: the initial-raise
+        // hold — the handle materializes with its closure's deps wired
+        // (the keep-alive, the failed dep included), the state marks
+        // `deps-failed`, and nothing reverts.
+        let dep_meta = Arc::new(ProcessMetadata::new(
+            HashMap::new(),
+            PresetName::new("default"),
+            PresetName::new("default"),
+            std::num::NonZeroU16::new(24).unwrap(),
+            std::num::NonZeroU16::new(80).unwrap(),
+            1000,
+        ));
+        dep_meta
+            .state
+            .send_replace(State::Crashed(CrashReason::Exited(Some(1))));
+        let dep_handle = Arc::new(ProcessHandle {
+            name: ProcessName::new("ghost-dep"),
+            state: dep_meta.state.clone(),
+            pid: std::sync::atomic::AtomicU32::new(0),
+            spawned_at_ms: std::sync::atomic::AtomicU64::new(0),
+            master: parking_lot::Mutex::new(None),
+            kill_tx: tokio::sync::mpsc::unbounded_channel().0,
+            state_lock: parking_lot::Mutex::new(()),
+            probe: parking_lot::Mutex::new(None),
+        });
+        // The birth body declares the dep edge.
+        let mut with_dep = instruction("/usr/bin/true");
+        with_dep.depends_on = vec![ProcessName::new("ghost-dep")];
+        let mut presets = HashMap::new();
+        presets.insert(PresetName::new("default"), with_dep);
+        let meta = Arc::new(ProcessMetadata::new(
+            presets,
+            PresetName::new("default"),
+            PresetName::new("default"),
+            std::num::NonZeroU16::new(24).unwrap(),
+            std::num::NonZeroU16::new(80).unwrap(),
+            1000,
+        ));
+        let registry = Arc::new(grimoire(Arc::clone(&meta)));
+        registry
+            .metadata
+            .write()
+            .insert(ProcessName::new("ghost-dep"), Arc::clone(&dep_meta));
+        registry
+            .handles
+            .write()
+            .insert(ProcessName::new("ghost-dep"), Arc::downgrade(&dep_handle));
+        let name = ProcessName::new(NAME);
+
+        meta.state.send_replace(State::Summoning);
+        registry.ensure_watchdog(&name, Arc::clone(&meta));
+        wait_for_async(|| matches!(*meta.state.borrow(), State::DepsFailed)).await;
+
+        let handle = registry
+            .handle(&name)
+            .expect("the hold materialized the handle");
+        assert_eq!(
+            meta.deps.lock().len(),
+            1,
+            "the hold keeps its closure — the failed dep included"
+        );
+        let _ = handle;
+        assert!(
+            !screen_text(&meta).contains("spawn #1"),
+            "no attempt ever executed: {text:?}",
+            text = screen_text(&meta)
+        );
+    }
+
+    #[tokio::test]
+    async fn a_resize_command_lands_the_screen_truth_and_broadcast() {
+        // The verb writes the geometry fact, then sends the command; the
+        // drive applies it — screen first, then the `Resized` broadcast.
+        // No live attempt: no PTY to poke.
+        let meta = metadata();
+        let registry = Arc::new(grimoire(Arc::clone(&meta)));
+        let tx = watcher(&registry, &meta).await;
+        let mut events = registry.events.subscribe();
+        // Drain the birth raise's chatter.
+        tokio::time::sleep(Duration::from_millis(50)).await;
+
+        meta.geometry.send_replace(crate::wire::ScreenGeometry {
+            rows: 30,
+            cols: 100,
+            scrollback: 1000,
+        });
+        tx.send(WatchEvent::Resize).expect("watchdog alive");
+
+        wait_for_async(|| {
+            meta.screen.lock().screen().size()
+                == (
+                    std::num::NonZeroU16::new(30).unwrap(),
+                    std::num::NonZeroU16::new(100).unwrap(),
+                )
+        })
+        .await;
+        let mut resized = None;
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while resized.is_none() && Instant::now() < deadline {
+            if let Ok(event) = events.try_recv()
+                && let LifecycleEvent::Resized { .. } = event
+            {
+                resized = Some(event);
+            } else if events.is_empty() {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        }
+        assert!(
+            matches!(
+                resized,
+                Some(LifecycleEvent::Resized { ref process, rows: 30, cols: 100 })
+                    if process == &ProcessName::new(NAME)
+            ),
+            "the broadcast names the moved process: {resized:?}"
+        );
+        assert!(
+            screen_text(&meta).contains("resized to 30×100"),
+            "the boundary speaks on the new grid"
+        );
+
+        // THE SILENT NO-OP: the same geometry again — the drive's
+        // comparison fires nothing.
+        tx.send(WatchEvent::Resize).expect("watchdog alive");
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        let mut spoke = false;
+        while let Ok(event) = events.try_recv() {
+            if matches!(event, LifecycleEvent::Resized { .. }) {
+                spoke = true;
+            }
+        }
+        assert!(
+            !spoke,
+            "an unchanged write fires nothing — no boundary, no broadcast"
+        );
     }
 }

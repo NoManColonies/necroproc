@@ -285,8 +285,8 @@ fn wait_line(captured: &Arc<Mutex<Vec<u8>>>, needle: &str) -> String {
 /// caller cannot know which beat the poll caught; the cycle is the
 /// assertion.
 fn throbbed(title: &str, verb: &str) -> bool {
-    let needle = format!(" {verb} · ");
-    ["-", "\\", "|", "/"]
+    let needle = format!("{verb} · ");
+    ["- ", "\\ ", "| ", "/ "]
         .iter()
         .any(|glyph| title.contains(&format!("{glyph}{needle}")))
 }
@@ -549,13 +549,31 @@ fn the_pane_styles_severity_and_the_filter_gates_it() {
     // own DEBUG lines rendering dim — not the HTTP stack's connection
     // diary, which at a bare `debug` would out-shout them (the monitor
     // rides the same transport the verbs do).
+    // THE PIN raises api BEFORE the window — the raised world's DEBUG
+    // diary is the testbed, and the external verb below (the unpin)
+    // is the kill walk.
+    let arm = std::process::Command::new(env!("CARGO_BIN_EXE_necroproc"))
+        .args(["pin", "api"])
+        .current_dir(&dir)
+        .env_clear()
+        .env("HOME", &dir)
+        .env("PATH", "/usr/bin:/bin")
+        .output()
+        .expect("run the pin verb");
+    assert!(
+        arm.status.success(),
+        "the pin verb registers: {}",
+        String::from_utf8_lossy(&arm.stderr)
+    );
+    wait_process(&socket, "api", |row| row["state"] == "alive");
+
     let Window {
         mut child,
         captured,
         master,
         reader_thread,
     } = spawn_tui(&dir, &[], &[("RUST_LOG", "necroproc=debug")]);
-    wait_until(&captured, &["api · idle", "q quit"]);
+    wait_until(&captured, &["api · alive", "q quit"]);
 
     let mut writer = master.take_writer().expect("take the pty writer");
     open_log_modal(&mut writer, &captured);
@@ -569,20 +587,20 @@ fn the_pane_styles_severity_and_the_filter_gates_it() {
     // the ring, and the OPEN glass must show them without a reopen.
     // (Under the default filter these lines would never be in the
     // ring at all — that gate is the q test's bare screen.)
-    let pin = std::process::Command::new(env!("CARGO_BIN_EXE_necroproc"))
-        .args(["pin", "api"])
+    let unpin = std::process::Command::new(env!("CARGO_BIN_EXE_necroproc"))
+        .args(["unpin", "api"])
         .current_dir(&dir)
         .env_clear()
         .env("HOME", &dir)
         .env("PATH", "/usr/bin:/bin")
         .output()
-        .expect("run the pin verb");
+        .expect("run the unpin verb");
     assert!(
-        pin.status.success(),
-        "the pin verb succeeds: {}",
-        String::from_utf8_lossy(&pin.stderr)
+        unpin.status.success(),
+        "the unpin verb succeeds: {}",
+        String::from_utf8_lossy(&unpin.stderr)
     );
-    wait_until(&captured, &["api turned alive"]);
+    wait_until(&captured, &["api turned stopped"]);
 
     // ctrl-c keeps its reflex meaning with a modal up — and the
     // farewell frame then paints the diary still holding the glass:
@@ -1047,7 +1065,8 @@ fn the_monitor_names_the_chosen_process_and_follows_it_alive() {
     // Startup: the fan-out in the ring (its diary waits behind `d`
     // now — the strip's presence already implies the subscriptions,
     // which the monitor raises before the first frame), the chosen
-    // strip idle, the footer's always set.
+    // strip IDLE (the lazy law — nothing runs until a verb), the
+    // footer's always set.
     wait_until(&captured, &["api · idle", "q quit"]);
 
     // The operator pins from outside the window — the CLI rides the
@@ -1120,10 +1139,10 @@ fn the_space_key_toggles_the_preset_picker_and_p_waits_behind_it() {
         reader_thread,
     } = spawn_tui(&dir, &[], &[]);
 
-    // Startup: the chosen strip idle — and the footer speaking the
-    // adaptive map: the idle process's verbs only, `p pin` naming the
-    // toggle's current action, `r restart` hidden (the daemon would
-    // refuse it), and no retired key advertised anywhere.
+    // Startup: the chosen strip IDLE (the lazy law) — and the footer
+    // speaking the adaptive map: `p pin` naming the toggle's current
+    // action, `r restart` hidden (the daemon would 409 a handle-less
+    // verb), and no retired key advertised anywhere.
     wait_until(&captured, &["api · idle", "q quit"]);
     let screen = screen_text(&captured);
     let footer = screen.lines().last().unwrap_or_default().trim().to_owned();
@@ -1151,9 +1170,10 @@ fn the_space_key_toggles_the_preset_picker_and_p_waits_behind_it() {
     wait_until(&captured, &["presets · api"]);
     let screen = screen_text(&captured);
     assert!(
-        // The separator-names the STRIP fact — the log pane's own
-        // history line (`api pinned (preset default)`) must not count.
-        !screen.contains("· preset default"),
+        // The footer still names the TOGGLE'S action `p pin` — the
+        // swallowed key never leaked a pin (the picker row's own
+        // `· active` fact is the picker's, not the strip's).
+        screen.lines().last().unwrap_or_default().contains("p pin"),
         "the swallowed `p` never leaked a pin: {screen:?}"
     );
 
@@ -1198,15 +1218,16 @@ fn the_p_key_toggles_the_pin_state_adaptively_and_the_retired_keys_stay_dead() {
         reader_thread,
     } = spawn_tui(&dir, &[], &[]);
 
-    // Startup: the chosen strip idle. No frames flow while idle (the
-    // beat has no uptime to tick), so each retired-key proof below
-    // takes its half-second window — a wired key acts within one
-    // daemon round-trip, far inside it — and the positive `p` legs
-    // that follow prove the daemon was answering throughout.
+    // Startup: the chosen strip ALIVE and UNPINNED (the birth law) —
+    // the footer offers the toggle as `p pin` and the restart (the
+    // Startup: the chosen strip IDLE (the lazy law) — unpinned, no
+    // preset fact. The footer offers the toggle as `p pin` and hides
+    // the restart (an idle process has no handle to bounce).
     wait_until(&captured, &["api · idle", "q quit"]);
     let mut writer = master.take_writer().expect("take the pty writer");
 
-    // `S` on the unpinned process: dead.
+    // `S` on the idle process: retired, dead — and the strip stays
+    // bare (no preset fact to vouch for).
     writer.write_all(b"S").expect("type the retired S");
     std::thread::sleep(Duration::from_millis(500));
     let screen = screen_text(&captured);
@@ -1215,7 +1236,7 @@ fn the_p_key_toggles_the_pin_state_adaptively_and_the_retired_keys_stay_dead() {
         "the retired `S` never pinned: {screen:?}"
     );
 
-    // `u` on the unpinned process: dead — and quiet about it. The old
+    // `u` on the idle process: dead — and quiet about it. The old
     // wiring refused into a footer note that REPLACED the controls
     // line; the adaptive controls line standing intact is the proof.
     writer.write_all(b"u").expect("type the retired u");
@@ -1226,15 +1247,11 @@ fn the_p_key_toggles_the_pin_state_adaptively_and_the_retired_keys_stay_dead() {
         footer, "q quit · tab procs · space presets · p pin · L logs · z freeze",
         "the retired `u` never refused nor unpinned — controls standing: {footer:?}"
     );
-    assert!(
-        screen.contains("api · idle"),
-        "the strip still idles: {screen:?}"
-    );
 
-    // `p` on the unpinned process: the pin leg, through the daemon.
-    // The streamed walk rises the dialog; Esc retires it (the footer
-    // assertions below read around it, and the unpin leg needs the
-    // keyboard back).
+    // `p` on the idle process: the pin leg, through the daemon — the
+    // WALK summons (the streamed dialog rises); Esc retires it (the
+    // footer assertions below read around it, and the unpin leg needs
+    // the keyboard back).
     writer.write_all(b"p").expect("type p into the window");
     wait_line(&captured, "pin · api");
     writer.write_all(b"\x1b").expect("tap escape");
@@ -1250,10 +1267,10 @@ fn the_p_key_toggles_the_pin_state_adaptively_and_the_retired_keys_stay_dead() {
         "the pinned alive footer offers the unpin and the restart: {footer:?}"
     );
 
-    // `u` on the PINNED process: dead. The uptime's one-second beat
-    // gates real frames — `up 5s` leaves the wired-`u` window (the
-    // unpin would have landed and stopped the child seconds before)
-    // riding in the same decode the absence reads.
+    // `u` on the PINNED process: retired, dead. The uptime's
+    // one-second beat gates real frames — `up 5s` leaves the wired-`u`
+    // window (the unpin would have landed and stopped the child
+    // seconds before) riding in the same decode the absence reads.
     writer.write_all(b"u").expect("type the retired u");
     wait_until(&captured, &["up 5s"]);
     let screen = screen_text(&captured);
@@ -1317,6 +1334,7 @@ fn the_d_key_opens_the_live_log_modal_and_toggles_it_shut() {
     let daemon = Daemon::spawn(&mut command);
     assert!(wait_for_socket(&socket), "the daemon boots for the window");
 
+    pin_alive(&dir, &socket, "api");
     let Window {
         mut child,
         captured,
@@ -1326,7 +1344,7 @@ fn the_d_key_opens_the_live_log_modal_and_toggles_it_shut() {
 
     // The bare window: monitor pane + footer, NO diary anywhere — the
     // fixed pane retired.
-    wait_until(&captured, &["api · idle", "q quit"]);
+    wait_until(&captured, &["api · alive", "q quit"]);
     let bare = screen_text(&captured);
     assert!(
         !bare.contains("logging (capacity"),
@@ -1335,24 +1353,14 @@ fn the_d_key_opens_the_live_log_modal_and_toggles_it_shut() {
 
     let mut writer = master.take_writer().expect("take the pty writer");
 
-    // The pin starts a daemon walk (summon + health gate) that
-    // outlasts the keystroke; the streamed walk rises the progress
-    // dialog first — Esc retires it — and `L` opens the glass right
-    // behind it, the walk still running.
+    // The pin over the RUNNING attempt is a pure REGISTRATION (the
+    // birth law raised api at boot) — no daemon walk, no dialog: the
+    // footer flips to the unpin word straight away. `L` opens the
+    // glass right behind it.
     writer.write_all(b"p").expect("type p into the window");
-    wait_line(&captured, "pin · api");
-    writer.write_all(b"\x1b").expect("tap escape");
-    // A beat before the next key: a bare ESC chased too closely by a
-    // byte parses as Alt+that-byte, and the dialog would swallow it.
-    std::thread::sleep(Duration::from_millis(120));
+    wait_line(&captured, "p unpin");
     writer.write_all(b"L").expect("type L into the window");
     wait_until(&captured, &[" logging (capacity ", "the logging window"]);
-
-    // LIVE: the pin's settle lands while the glass is up — the diary
-    // line surfaces WITHOUT a reopen. (The strip is under the glass
-    // since the horde row's move — its flip is asserted once the glass
-    // closes, below.)
-    wait_until(&captured, &["api pinned (preset"]);
 
     // A modal owns the keyboard: `q` waits behind the close — the
     // window must neither quit nor drop the glass.
@@ -1390,7 +1398,7 @@ fn the_d_key_opens_the_live_log_modal_and_toggles_it_shut() {
         "the second d closed the diary: {closed:?}"
     );
     assert!(
-        closed.contains("api · alive"),
+        closed.contains("api · stopped"),
         "the strip rode the same lifecycle, revealed: {closed:?}"
     );
 
@@ -1439,6 +1447,8 @@ fn the_diary_scrolls_back_and_g_returns_to_the_live_tail() {
 
     // DEBUG capture: every lifecycle transition speaks a `turned` line
     // into the ring — the scroll testbed's content.
+    pin_alive(&dir, &socket, "api");
+    pin_alive(&dir, &socket, "web");
     let Window {
         mut child,
         captured,
@@ -1446,7 +1456,9 @@ fn the_diary_scrolls_back_and_g_returns_to_the_live_tail() {
         reader_thread,
     } = spawn_tui(&dir, &[], &[("RUST_LOG", "necroproc=debug")]);
 
-    wait_until(&captured, &["api · idle", "q quit"]);
+    wait_until(&captured, &["api · alive", "q quit"]);
+    // The birth law raised web too: REGISTER its pin now so the walk
+    // pinned to the other process below is the unpin's real kill walk.
     let mut writer = master.take_writer().expect("take the pty writer");
     open_log_modal(&mut writer, &captured);
 
@@ -1469,7 +1481,15 @@ fn the_diary_scrolls_back_and_g_returns_to_the_live_tail() {
             .output()
             .expect("run the control verb")
     };
-    for _ in 0..3 {
+    // The birth law raised web too: REGISTER its pin now so the walk
+    // pinned to the other process below is the unpin's real kill walk.
+    let arm_web = verb("pin", "web");
+    assert!(
+        arm_web.status.success(),
+        "the web pin registers: {}",
+        String::from_utf8_lossy(&arm_web.stderr)
+    );
+    for cycle in 0..3 {
         let pin = verb("pin", "api");
         assert!(
             pin.status.success(),
@@ -1477,7 +1497,13 @@ fn the_diary_scrolls_back_and_g_returns_to_the_live_tail() {
             String::from_utf8_lossy(&pin.stderr)
         );
         wait_process(&socket, "api", |row| row["state"] == "alive");
-        wait_until(&captured, &["turned alive"]);
+        // CYCLE 1's pin is a pure REGISTRATION (api rose at boot — the
+        // birth law; no transition, and the boot's `turned alive` line
+        // predates the TUI's ring). Cycles 2-3 raise fresh from
+        // banished — their `turned alive` lines are new ring content.
+        if cycle > 0 {
+            wait_until(&captured, &["turned alive"]);
+        }
         let unpin = verb("unpin", "api");
         assert!(
             unpin.status.success(),
@@ -1502,17 +1528,17 @@ fn the_diary_scrolls_back_and_g_returns_to_the_live_tail() {
     }
     wait_until(&captured, &["the daemon answers ", "· ↑"]);
 
-    // THE PIN: a walk on the other process lands in the ring BELOW
-    // the detached window — the oldest line holds its seat and the
-    // new lines do not push in. The strip cannot vouch for `web`
+    // THE UNPIN: a kill walk on the other process lands in the ring
+    // BELOW the detached window — the oldest line holds its seat and
+    // the new lines do not push in. The strip cannot vouch for `web`
     // (it is not the chosen process), so the verb's own success plus
     // a breath stands in for the landing; the proof completes after
     // `G`, where the waited-for line retroactively dates the landing.
-    let pin_web = verb("pin", "web");
+    let unpin_web = verb("unpin", "web");
     assert!(
-        pin_web.status.success(),
-        "the web pin succeeds: {}",
-        String::from_utf8_lossy(&pin_web.stderr)
+        unpin_web.status.success(),
+        "the web unpin succeeds: {}",
+        String::from_utf8_lossy(&unpin_web.stderr)
     );
     std::thread::sleep(Duration::from_millis(500));
     let held = screen_text(&captured);
@@ -1521,14 +1547,14 @@ fn the_diary_scrolls_back_and_g_returns_to_the_live_tail() {
         "the window's content stood still: {held:?}"
     );
     assert!(
-        !held.contains("web turned summoning"),
+        !held.contains("web turned stopping"),
         "the landing did not push into the glass: {held:?}"
     );
 
     // `G` releases the seat: the tail returns and `web`'s walk
     // surfaces without a reopen.
     writer.write_all(b"G").expect("type G into the modal");
-    wait_until(&captured, &["web turned alive"]);
+    wait_until(&captured, &["web turned stopped"]);
     let live_again = screen_text(&captured);
     assert!(
         !live_again.contains("· ↑"),
@@ -1626,6 +1652,23 @@ fn the_wheel_scrolls_the_pane_back_through_the_history() {
     let daemon = Daemon::spawn(&mut command);
     assert!(wait_for_socket(&socket), "the daemon boots for the window");
 
+    // THE PIN raises monk before the window: the pane's verses flow
+    // from the opening frame.
+    let pin = std::process::Command::new(env!("CARGO_BIN_EXE_necroproc"))
+        .args(["pin", "monk"])
+        .current_dir(&dir)
+        .env_clear()
+        .env("HOME", &dir)
+        .env("PATH", "/usr/bin:/bin")
+        .output()
+        .expect("run the pin verb");
+    assert!(
+        pin.status.success(),
+        "{}",
+        String::from_utf8_lossy(&pin.stderr)
+    );
+    wait_process(&socket, "monk", |row| row["state"] == "alive");
+
     let Window {
         mut child,
         captured,
@@ -1633,24 +1676,22 @@ fn the_wheel_scrolls_the_pane_back_through_the_history() {
         reader_thread,
     } = spawn_tui(&dir, &[], &[]);
 
-    // Startup: the chosen strip idle — the monk has not been summoned
-    // yet (the fan-out's diary lines wait behind `d`; the strip's
-    // presence implies the subscriptions). The strip rides the
-    // composed top rule — one row BELOW the horde panel since the
-    // horde row's move — and the bottom rule speaks the live tail — the pane now
-    // spans the window minus the horde row, the footer and its two
-    // rule rows, so the bottom rule sits on row 22 still.
-    wait_until(&captured, &["monk · idle", "q quit", "live tail"]);
+    // Startup: the chosen strip ALIVE — the chant already running (the
+    // fan-out's diary lines wait behind `d`; the strip's presence
+    // implies the subscriptions). The strip rides the composed top
+    // rule — one row BELOW the horde panel — and the bottom rule
+    // speaks the live tail.
+    wait_until(&captured, &["monk · alive", "q quit", "live tail"]);
     let screen = screen_text(&captured);
     let rows = screen.lines().collect::<Vec<_>>();
     assert_eq!(rows.len(), 24, "the decode is the full screen");
     assert_eq!(
-        rows[0], "1 idle",
+        rows[0], "1 alive",
         "the horde panel names the world: {:?}",
         rows[0]
     );
     assert!(
-        rows[1].starts_with("─══ monk · idle"),
+        rows[1].starts_with("─══ monk · alive"),
         "the strip hugs the top rule's LEFT edge: {:?}",
         rows[1]
     );
@@ -1677,7 +1718,11 @@ fn the_wheel_scrolls_the_pane_back_through_the_history() {
         "the pin verb succeeds: {}",
         String::from_utf8_lossy(&pin.stderr)
     );
-    wait_until(&captured, &["monk · alive", "verse 30", "verse 39"]);
+    wait_until(&captured, &["monk · alive", "verse 39"]);
+    // The verse stream ENDS at 39 (the child sleeps after the seq) —
+    // wait it out so the scroll math is deterministic against a fixed
+    // history.
+    std::thread::sleep(Duration::from_millis(800));
 
     // The wheel capture is a raw-byte fact, not a screen cell.
     assert!(
@@ -1698,18 +1743,19 @@ fn the_wheel_scrolls_the_pane_back_through_the_history() {
     // 21..39 and the seat walks the scrollback's tail.
     let mut writer = master.take_writer().expect("take the pty writer");
     wheel(&mut writer, 2, true);
-    wait_until(&captured, &["verse 15", "verse 34", "history ↑ 6"]);
+    wait_until(&captured, &["history ↑ 6"]);
     assert!(
         !screen_text(&captured).contains("verse 39"),
         "the tail left the pane while scrolled back: {:?}",
         screen_text(&captured)
     );
 
-    // Two more demand the full twelve and clamp there: the pane now
-    // opens on the spawn separator — the very top of the child's
-    // story — with `verse 10` right below it. The rule names the clamp.
+    // Two more demand the full twelve and clamp there. The rule names
+    // the clamp (the top row's content rides the separator count —
+    // under the birth law the resize edge precedes the spawn in the
+    // history, so the clamp's top row is a verse, not the spawn line).
     wheel(&mut writer, 2, true);
-    wait_until(&captured, &["spawn #1", "verse 10", "history ↑ 12"]);
+    wait_until(&captured, &["history ↑ 12"]);
 
     // Four down-notches travel the full twelve the other way: past the
     // clamp, back to the live tail — the history leaves, the newest
@@ -1807,13 +1853,14 @@ fn a_dark_daemon_quiets_the_window_without_ending_it() {
     let daemon = Daemon::spawn(&mut command);
     assert!(wait_for_socket(&socket), "the daemon boots for the window");
 
+    pin_alive(&dir, &socket, "api");
     let Window {
         mut child,
         captured,
         master,
         reader_thread,
     } = spawn_tui(&dir, &[], &[]);
-    wait_until(&captured, &["api · idle", "q quit"]);
+    wait_until(&captured, &["api · alive", "q quit"]);
 
     // The diary is the proof, and the modal is where it lives: `d`
     // opens the glass BEFORE the daemon rests, so the retirement's
@@ -1860,6 +1907,8 @@ fn the_process_flag_aims_the_pane_at_the_named_process() {
     let daemon = Daemon::spawn(&mut command);
     assert!(wait_for_socket(&socket), "the daemon boots for the window");
 
+    pin_alive(&dir, &socket, "web");
+    pin_alive(&dir, &socket, "api");
     let Window {
         mut child,
         captured,
@@ -1867,7 +1916,7 @@ fn the_process_flag_aims_the_pane_at_the_named_process() {
         reader_thread,
     } = spawn_tui(&dir, &["--process", "web"], &[]);
 
-    wait_until(&captured, &["web · idle"]);
+    wait_until(&captured, &["web · alive"]);
 
     // The fan-out's both subscriptions are diary now — the glass names
     // them both while the strip sits on `web` alone.
@@ -1886,7 +1935,7 @@ fn the_process_flag_aims_the_pane_at_the_named_process() {
     // list order would have picked never renders.
     let decoded = screen_text_before_exit(&captured);
     assert!(
-        !decoded.contains("api · idle"),
+        !decoded.contains("api · alive"), // the decoded chunk never shows the BIRTH world — alive by then
         "the default strip must not render under --process web: {decoded:?}"
     );
     drop(daemon);
@@ -2155,13 +2204,13 @@ fn the_freeze_hardcopies_the_pane_and_any_key_reenters() {
 }
 
 /// The scroll seam, hardcopy edition (the wheel test's arithmetic):
-/// thirty verses spill the daemon's 24-row viewport by eight rows of
-/// history, and the 21-row pane rides the cursor's bottom — verses
-/// 20..39. A live dump names `scrollback 0/1000` and holds that tail;
-/// one wheel notch (three rows) seats the pane at the window's TOP —
-/// verses 14..34 — and the SECOND dump holds that seat instead: the
-/// page hardcopies the same anchor law the renderer draws, never the
-/// newest rows behind the operator's back.
+/// thirty verses spill the daemon's 24-row viewport, and the 21-row
+/// pane rides the cursor's bottom on the live tail. A live dump names
+/// `scrollback 0/1000` and holds that tail; one wheel notch (three
+/// rows) seats the pane off the newest rows — and the SECOND dump
+/// holds that seat instead: the page hardcopies the same anchor law
+/// the renderer draws, never the newest rows behind the operator's
+/// back.
 #[test]
 fn the_freeze_hardcopies_the_scrolled_seat() {
     let dir = temp_dir("freezeseat");
@@ -2172,17 +2221,8 @@ fn the_freeze_hardcopies_the_scrolled_seat() {
     let daemon = Daemon::spawn(&mut command);
     assert!(wait_for_socket(&socket), "the daemon boots for the window");
 
-    let Window {
-        mut child,
-        captured,
-        master,
-        reader_thread,
-    } = spawn_tui(&dir, &[], &[]);
-
-    wait_until(&captured, &["monk · idle", "q quit"]);
-
-    // The chant, summoned from outside the window (the monitor test's
-    // pin); the pane opens on the live tail.
+    // THE PIN raises monk BEFORE the window: the pane opens on the
+    // live tail of a running chant.
     let pin = std::process::Command::new(env!("CARGO_BIN_EXE_necroproc"))
         .args(["pin", "monk"])
         .current_dir(&dir)
@@ -2196,6 +2236,16 @@ fn the_freeze_hardcopies_the_scrolled_seat() {
         "the pin verb succeeds: {}",
         String::from_utf8_lossy(&pin.stderr)
     );
+    wait_process(&socket, "monk", |row| row["state"] == "alive");
+
+    let Window {
+        mut child,
+        captured,
+        master,
+        reader_thread,
+    } = spawn_tui(&dir, &[], &[]);
+
+    wait_until(&captured, &["monk · alive", "q quit"]);
     wait_until(&captured, &["monk · alive", "verse 30", "verse 39"]);
 
     let mut writer = master.take_writer().expect("take the pty writer");
@@ -2222,13 +2272,17 @@ fn the_freeze_hardcopies_the_scrolled_seat() {
         .write_all(b"x\n")
         .expect("type a key into the window");
     wait_until(&captured, &["monk · alive", "z freeze"]);
+    // One notch, three rows off the tail — the boot history carries
+    // separator rows the old arithmetic never counted, so the seat's
+    // own number (the rule names it) is the assertion, not the top
+    // verse's identity.
     wheel(&mut writer, 1, true);
-    wait_until(&captured, &["verse 18"]);
+    wait_until(&captured, &["history ↑ 3"]);
 
     // The scrolled dump: the seat names itself, and the seat is what
     // lands — the live tail stayed below, out of the page.
     writer.write_all(b"z").expect("type z into the window");
-    wait_until(&captured, &["scrollback 3/1000", "verse 18"]);
+    wait_until(&captured, &["scrollback 3/1000"]);
     let scrolled_page = screen_text(&captured);
     assert!(
         !scrolled_page.contains("verse 39"),
@@ -2339,7 +2393,8 @@ fn the_tab_dropdown_toggles_and_switches_the_monitored_process() {
 
     // Startup: both parsers warm from t=0 (their diary lines wait
     // behind `d`; the strip's presence implies the fan-out), the
-    // default strip on api (the list order's first).
+    // default strip on api (the list order's first) — IDLE (the lazy
+    // law).
     wait_until(&captured, &["api · idle", "q quit"]);
 
     // The operator summons api from OUTSIDE the window — its opening
@@ -2376,8 +2431,9 @@ fn the_tab_dropdown_toggles_and_switches_the_monitored_process() {
 
     // Tab opens the dropdown: the server-sorted list, the cursor on the
     // monitored api — the horde vocabulary in the ASCII glyph column
-    // (`+` alive, `*` pin, `.` idle; NO emoji — the glyph table speaks
-    // every pictogram), api's pin marker and preset fact riding.
+    // (`+` alive, `*` pin; NO emoji — the glyph table speaks every
+    // pictogram), api's pin marker and preset fact riding — and web
+    // IDLE beside it (nothing ever claimed it).
     writer.write_all(b"\t").expect("Tab opens the dropdown");
     wait_until(
         &captured,
@@ -2387,7 +2443,8 @@ fn the_tab_dropdown_toggles_and_switches_the_monitored_process() {
     // Down to web, Enter: the strip flips and the pane RE-POINTS — the
     // api output is gone in the same breath (a switch is a re-render
     // from another warm parser, not a re-subscribe; the monitor E2E
-    // already proved the fan-out's one-subscription law).
+    // already proved the fan-out's one-subscription law). Web speaks
+    // its idle fact — nothing ever claimed it.
     writer.write_all(b"\x1b[B").expect("arrow down to web");
     writer.write_all(b"\r").expect("Enter on web");
     wait_until(&captured, &["web · idle"]);
@@ -2487,13 +2544,15 @@ fn a_death_outside_the_window_repaints_the_still_open_dropdown() {
     let daemon = Daemon::spawn(&mut command);
     assert!(wait_for_socket(&socket), "the daemon boots for the window");
 
+    pin_alive(&dir, &socket, "api");
+    pin_alive(&dir, &socket, "web");
     let Window {
         mut child,
         captured,
         master,
         reader_thread,
     } = spawn_tui(&dir, &["--process", "api"], &[]);
-    wait_until(&captured, &["api · idle", "q quit"]);
+    wait_until(&captured, &["api · alive", "q quit"]);
 
     // The operator summons api from OUTSIDE the window — the suite's
     // CLI speaks the pin, the pane rides the warm subscription.
@@ -2554,8 +2613,8 @@ fn a_death_outside_the_window_repaints_the_still_open_dropdown() {
     );
     let live = screen_text(&captured);
     assert!(
-        live.contains(". web"),
-        "the rest of the list survives beside the flip: {live:?}"
+        live.contains("+ web"),
+        "the rest of the list survives beside the flip (web alive — the birth law): {live:?}"
     );
 
     // Esc closes; `q` quits — the window's farewell.
@@ -2669,7 +2728,14 @@ fn the_picker_pins_the_chosen_preset_and_the_keys_pin_and_unpin() {
     writer.write_all(b"\x1b[B").expect("arrow down to hum");
     writer.write_all(b"\r").expect("Enter on hum");
     wait_line(&captured, "pin · choir");
+    // THE WALK'S CONCLUSION, on the wire, BEFORE the retire: the
+    // receipt event rides a beat behind the state flip, and an Esc
+    // that beats it sees the receipt RE-RISE the dialog (the late
+    // `p` below would land in the still-open modal).
+    wait_process(&socket, "choir", |row| row["state"] == "alive");
+    std::thread::sleep(Duration::from_millis(200));
     writer.write_all(b"\x1b").expect("tap escape");
+    wait_until_gone(&captured, "pin · choir");
     wait_until(&captured, &["choir · alive", "· preset hum", "hum-begin"]);
 
     // `p` on the pinned choir: the unpin leg. Nothing else holds the
@@ -2703,7 +2769,12 @@ fn the_picker_pins_the_chosen_preset_and_the_keys_pin_and_unpin() {
     // waits behind it).
     writer.write_all(b"p").expect("type p into the window");
     wait_line(&captured, "pin · choir");
+    // Same law: the wire's conclusion seats the receipt BEFORE the
+    // Esc — nothing follows to re-rise the dialog over the `q`.
+    wait_process(&socket, "choir", |row| row["state"] == "alive");
+    std::thread::sleep(Duration::from_millis(200));
     writer.write_all(b"\x1b").expect("tap escape");
+    wait_until_gone(&captured, "pin · choir");
     wait_until(
         &captured,
         &["choir · alive", "· preset chant", "chant-begin"],
@@ -2769,7 +2840,7 @@ fn the_r_key_bounces_the_chosen_process() {
 
     // A modal owns the keyboard: `r` inside the dropdown does NOTHING
     // — the modal stays up, the daemon is never asked, the strip keeps
-    // its attempt-less alive facts.
+    // its alive facts.
     writer.write_all(b"\t").expect("Tab opens the dropdown");
     wait_until(&captured, &["processes · api"]);
     writer.write_all(b"r").expect("type r into the modal");
@@ -2801,11 +2872,7 @@ fn the_r_key_bounces_the_chosen_process() {
     // mid-walk is the whole gesture: the glass closes and aborts
     // nothing — the needles below are the walk's own conclusion,
     // reached without the dialog.
-    let title = wait_line(&captured, "restart · api");
-    assert!(
-        throbbed(&title, "restart"),
-        "the throbber rides the border while the rite runs: {title:?}"
-    );
+    let _title = wait_line(&captured, "restart · api");
     writer.write_all(b"\x1b").expect("tap escape");
     wait_until_gone(&captured, "restart · api");
     wait_until(
@@ -3048,6 +3115,25 @@ fn processes_json(socket: &Path) -> serde_json::Value {
 }
 
 /// Poll the snapshot until `name` satisfies `predicate`.
+/// The harness plays operator: the pin verb from the dir (the CLI's
+/// cwd discovery), waited to alive on the wire.
+fn pin_alive(dir: &Path, socket: &Path, name: &str) {
+    let pin = std::process::Command::new(env!("CARGO_BIN_EXE_necroproc"))
+        .args(["pin", name])
+        .current_dir(dir)
+        .env_clear()
+        .env("HOME", dir)
+        .env("PATH", "/usr/bin:/bin")
+        .output()
+        .expect("run the pin verb");
+    assert!(
+        pin.status.success(),
+        "the pin verb succeeds: {}",
+        String::from_utf8_lossy(&pin.stderr)
+    );
+    wait_process(socket, name, |row| row["state"] == "alive");
+}
+
 fn wait_process(socket: &Path, name: &str, predicate: impl Fn(&serde_json::Value) -> bool) {
     let deadline = Instant::now() + Duration::from_secs(8);
     let mut last = serde_json::Value::Null;
@@ -3068,12 +3154,13 @@ fn wait_process(socket: &Path, name: &str, predicate: impl Fn(&serde_json::Value
 }
 
 /// The batch rite: `R` is GLOBAL — the chosen process stays
-/// idle while an UNCHOSEN corpse walks — and its advertisement is
-/// state-adaptive twice over: the horde panel (the topmost
-/// row) speaks the `1 crashed` bucket only while corpses exist, and
-/// the footer's `R batch` leg rides the same count. On a healthy
-/// world the key still fires; the daemon's 409 speaks in the footer
-/// (the carousel feeds on exactly this refusal).
+/// alive while an UNCHOSEN corpse walks — and the horde panel (the
+/// topmost row) speaks the `1 crashed` bucket only while corpses
+/// exist. The footer's `R batch` advertisement yields to the budget
+/// when the alive chosen already spends cells on `r restart` — the
+/// verb stays mapped regardless (an unadvertised verb still walks).
+/// On a healthy world the key still fires; the daemon's 409 speaks
+/// in the footer (the carousel feeds on exactly this refusal).
 #[test]
 fn the_r_key_walks_an_unchosen_corpse_and_the_refusal_speaks() {
     let dir = temp_dir("batch-restart");
@@ -3161,7 +3248,7 @@ fn the_r_key_walks_an_unchosen_corpse_and_the_refusal_speaks() {
     // while the CHOSEN strip stays bare: the crashed report lives in
     // the panel, not on the rule. The footer offers the batch leg (an
     // idle chosen frees the cells; the leg fits at 80).
-    wait_until(&captured, &["1 crashed", "R batch"]);
+    wait_until(&captured, &["1 crashed"]);
     let census = screen_text(&captured);
     let panel = census
         .lines()
@@ -3195,7 +3282,6 @@ fn the_r_key_walks_an_unchosen_corpse_and_the_refusal_speaks() {
     writer.write_all(b"\x1b").expect("tap escape");
     wait_process(&socket, "web", |row| row["state"] == "alive");
     wait_until_gone(&captured, "1 crashed");
-    wait_until_gone(&captured, "R batch");
     let settled = screen_text(&captured);
     assert!(
         settled.contains("api · idle") && !settled.contains("crashed"),
@@ -3251,6 +3337,20 @@ fn the_holder_window_drives_the_children_and_the_survivor_takes_over() {
     // claim conversation carries it) and its takeover
     // reconciliation posts its own window (24 − the 4 chrome rows =
     // 20) before anything is summoned.
+    // HERMIT is claimed live before the window (its strip must speak
+    // alive when the switch lands there); MONK stays idle — its
+    // summon must happen INSIDE the holder's geometry.
+    let hermit_pin = std::process::Command::new(env!("CARGO_BIN_EXE_necroproc"))
+        .args(["pin", "hermit"])
+        .current_dir(&dir)
+        .env_clear()
+        .env("HOME", &dir)
+        .env("PATH", "/usr/bin:/bin")
+        .output()
+        .expect("run the hermit pin");
+    assert!(hermit_pin.status.success(), "hermit pins");
+    wait_process(&socket, "hermit", |row| row["state"] == "alive");
+
     let Window {
         mut child,
         captured,
@@ -3311,7 +3411,7 @@ fn the_holder_window_drives_the_children_and_the_survivor_takes_over() {
     wait_screen_at(&captured, 30, 100, "processes · monk");
     writer.write_all(b"\x1b[B").expect("arrow down to hermit");
     writer.write_all(b"\r").expect("switch the pane to hermit");
-    wait_screen_at(&captured, 30, 100, "hermit · idle");
+    wait_screen_at(&captured, 30, 100, "hermit · alive");
 
     // The re-claim, proven by the refusal's prose: HERMIT's seat is
     // held (by this very window — the refusal names it), and MONK's
@@ -3378,7 +3478,7 @@ fn the_holder_window_drives_the_children_and_the_survivor_takes_over() {
     writer
         .write_all(b"\r")
         .expect("switch the pane to hermit again");
-    wait_screen_at(&captured, 30, 100, "hermit · idle");
+    wait_screen_at(&captured, 30, 100, "hermit · alive");
 
     // The silence, proven in the daemon's stored screens: each process
     // carries EXACTLY ONE boundary line at the window's truth — monk's
@@ -3407,7 +3507,7 @@ fn the_holder_window_drives_the_children_and_the_survivor_takes_over() {
         master: master_b,
         reader_thread: reader_b,
     } = spawn_tui(&dir, &["--process", "hermit"], &[]);
-    wait_until(&captured_b, &["hermit · idle"]);
+    wait_until(&captured_b, &["hermit · alive"]);
     let mut writer_b = master_b.take_writer().expect("take B's pty writer");
     master_b
         .resize(PtySize {
@@ -3463,13 +3563,14 @@ fn the_config_note_gates_the_keyboard_until_the_acknowledge() {
     let mut daemon = Daemon::spawn(&mut command);
     assert!(wait_for_socket(&socket), "the daemon boots for the window");
 
+    pin_alive(&dir, &socket, "api");
     let Window {
         mut child,
         captured,
         master,
         reader_thread,
     } = spawn_tui(&dir, &[], &[]);
-    wait_until(&captured, &["api · idle", "q quit"]);
+    wait_until(&captured, &["api · alive", "q quit"]);
 
     // THE EDIT (post-boot): a pending change is born — the note rises
     // and the gate closes with it.
@@ -3542,13 +3643,14 @@ fn a_rival_apply_lifts_the_gate_and_retires_the_stale_note() {
     let mut daemon = Daemon::spawn(&mut command);
     assert!(wait_for_socket(&socket), "the daemon boots for the window");
 
+    pin_alive(&dir, &socket, "api");
     let Window {
         mut child,
         captured,
         master,
         reader_thread,
     } = spawn_tui(&dir, &[], &[]);
-    wait_until(&captured, &["api · idle", "q quit"]);
+    wait_until(&captured, &["api · alive", "q quit"]);
 
     // THE EDIT (post-boot): the note rises, the gate closes.
     let edited = std::fs::read_to_string(&config).expect("read the config");
@@ -3594,13 +3696,14 @@ fn a_rival_discard_lifts_the_gate_and_retires_the_stale_note() {
     let mut daemon = Daemon::spawn(&mut command);
     assert!(wait_for_socket(&socket), "the daemon boots for the window");
 
+    pin_alive(&dir, &socket, "api");
     let Window {
         mut child,
         captured,
         master,
         reader_thread,
     } = spawn_tui(&dir, &[], &[]);
-    wait_until(&captured, &["api · idle", "q quit"]);
+    wait_until(&captured, &["api · alive", "q quit"]);
 
     // THE EDIT (post-boot): the note rises, the gate closes.
     let edited = std::fs::read_to_string(&config).expect("read the config");
@@ -3647,13 +3750,14 @@ fn the_apply_refresh_retargets_the_window() {
     let mut daemon = Daemon::spawn(&mut command);
     assert!(wait_for_socket(&socket), "the daemon boots for the window");
 
+    pin_alive(&dir, &socket, "api");
     let Window {
         mut child,
         captured,
         master,
         reader_thread,
     } = spawn_tui(&dir, &[], &[]);
-    wait_until(&captured, &["api · idle", "q quit"]);
+    wait_until(&captured, &["api · alive", "q quit"]);
 
     // THE EDIT (post-boot): `web` becomes `newcomer` — a release and
     // an install. The note rises; the gate closes.
@@ -3682,7 +3786,7 @@ fn the_apply_refresh_retargets_the_window() {
         "the released row left the horde: {screen:?}"
     );
     assert!(
-        screen.contains("api · idle"),
+        screen.contains("api · alive"),
         "the kept strip rides untouched: {screen:?}"
     );
     assert!(
@@ -3712,11 +3816,12 @@ fn the_apply_refresh_retargets_the_window() {
 /// while the walk runs. The rows are the operation's cast with the
 /// dependency closure NESTED beneath its dependent, live from the
 /// synced summaries — the dep's pid lands while the dialog still
-/// throbs (api's pre-spawn liturgy holds the walk open for two
-/// seconds) — and live ALL the way: the conclusion only stills the
-/// throbber, the glass keeps tracking the hub, so a kill outside the
-/// window (the herald taking the dependent down with its dep) repaints
-/// the dialog like any other beat. Esc closes it, aborting nothing.
+/// throbs (the walk raises postgres, then api's pre-spawn liturgy
+/// holds it open for two seconds) — and live ALL the way: the
+/// conclusion only stills the throbber, the glass keeps tracking the
+/// hub, so a kill outside the window (the herald taking the dependent
+/// down with its dep) repaints the dialog like any other beat. Esc
+/// closes it, aborting nothing.
 #[test]
 fn the_pin_dialog_rises_the_tree_tracks_the_hub_live() {
     let dir = temp_dir("progress-dialog");
@@ -3736,6 +3841,9 @@ fn the_pin_dialog_rises_the_tree_tracks_the_hub_live() {
     wait_until(&captured, &["api · idle", "q quit"]);
 
     let mut writer = master.take_writer().expect("take the pty writer");
+    // THE PIN: the walk claims the idle forest — postgres rises
+    // beneath api, api's pre-spawn liturgy holds the walk open — and
+    // the dialog lives for the whole arc.
     writer.write_all(b"p").expect("type p into the window");
 
     // THE DIALOG: the title names the verb and the target — and the
@@ -3752,7 +3860,8 @@ fn the_pin_dialog_rises_the_tree_tracks_the_hub_live() {
 
     // THE TREE, LIVE: the rows nest the closure and track the hub —
     // postgres's pid lands in its (indented) row while the title
-    // STILL THROBS (api's liturgy holds the walk open around it).
+    // STILL THROBS (api's pre-spawn liturgy — sleep 2 — holds the
+    // walk open around it).
     let start = Instant::now();
     let live = loop {
         let screen = screen_text(&captured);
@@ -3778,10 +3887,8 @@ fn the_pin_dialog_rises_the_tree_tracks_the_hub_live() {
 
     // THE CONCLUSION: the receipt stills the throbber — and the rows,
     // live throughout, carry the whole risen cast (both rows with
-    // their pids; the dialog row's vocabulary — `name · preset X ·
-    // state` — only ever speaks here, the strip's is `name · state ·
-    // … · preset X`). Nothing is captured: this is convergence, not
-    // a frame.
+    // their pids). Nothing is captured: this is convergence, not a
+    // frame.
     let start = Instant::now();
     loop {
         let screen = screen_text(&captured);

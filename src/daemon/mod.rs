@@ -179,13 +179,10 @@ pub async fn serve(prepared: Prepared) -> Result<(), DaemonError> {
     let listener = bind_socket(&socket)?;
     let pid_path = write_pid_file()?;
     // State-watch → lifecycle-hub relays: from here on, any state change
-    // (the supervisor's summon path, tests' direct sends) flows to
+    // (the watchdog drives, the walks, tests' direct sends) flows to
     // /sse/events, and a crash heralds LostDependency to direct
-    // dependents. Processes rise when the first `POST /pin` arrives.
+    // dependents.
     prepared.grimoire.relay_state_changes();
-    // The per-process geometry applies: one watcher per metadata, from
-    // t=0 — the resize verb writes, these land the screen/PTY truth.
-    prepared.grimoire.spawn_geometry_applies();
     // The config watcher: the daemon notices its own config changing
     // — every settled edit lands as the PENDING config
     // and announces on the lifecycle hub.

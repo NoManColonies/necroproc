@@ -45,7 +45,6 @@
 //! (`crashed #N (healthcheck-failed)`).
 
 use std::future::Future;
-use std::sync::mpsc;
 use std::time::Duration;
 
 use tokio::sync::broadcast;
@@ -87,7 +86,7 @@ pub async fn watch_log(
     mut state: watch::Receiver<State>,
     state_tx: watch::Sender<State>,
     health: watch::Sender<Health>,
-    kill_tx: mpsc::Sender<WatchEvent>,
+    kill_tx: tokio::sync::mpsc::UnboundedSender<WatchEvent>,
     check: Check,
 ) {
     let timeout = check.timeout();
@@ -359,7 +358,7 @@ async fn run_probe_loop<F, Fut>(
     mut state: watch::Receiver<State>,
     state_tx: watch::Sender<State>,
     health: watch::Sender<Health>,
-    kill_tx: mpsc::Sender<WatchEvent>,
+    kill_tx: tokio::sync::mpsc::UnboundedSender<WatchEvent>,
     window: Duration,
     mut probe_once: F,
 ) -> LatchOutcome
@@ -449,7 +448,7 @@ pub async fn probe_http<S>(
     state: watch::Receiver<State>,
     state_tx: watch::Sender<State>,
     health: watch::Sender<Health>,
-    kill_tx: mpsc::Sender<WatchEvent>,
+    kill_tx: tokio::sync::mpsc::UnboundedSender<WatchEvent>,
     check: Check,
     speak: S,
 ) where
@@ -554,7 +553,7 @@ pub async fn probe_port<S>(
     state: watch::Receiver<State>,
     state_tx: watch::Sender<State>,
     health: watch::Sender<Health>,
-    kill_tx: mpsc::Sender<WatchEvent>,
+    kill_tx: tokio::sync::mpsc::UnboundedSender<WatchEvent>,
     check: Check,
     speak: S,
 ) where
@@ -637,7 +636,7 @@ pub async fn probe_uds<S>(
     state: watch::Receiver<State>,
     state_tx: watch::Sender<State>,
     health: watch::Sender<Health>,
-    kill_tx: mpsc::Sender<WatchEvent>,
+    kill_tx: tokio::sync::mpsc::UnboundedSender<WatchEvent>,
     check: Check,
     speak: S,
 ) where
@@ -855,10 +854,10 @@ mod tests {
     /// destination (the same std unbounded channel the handle uses,
     /// sync-send Drop-safe).
     fn kill_channel() -> (
-        std::sync::mpsc::Sender<crate::entity::WatchEvent>,
-        std::sync::mpsc::Receiver<crate::entity::WatchEvent>,
+        tokio::sync::mpsc::UnboundedSender<crate::entity::WatchEvent>,
+        tokio::sync::mpsc::UnboundedReceiver<crate::entity::WatchEvent>,
     ) {
-        std::sync::mpsc::channel()
+        tokio::sync::mpsc::unbounded_channel()
     }
 
     /// Wait until the predicate holds or the deadline passes — the
@@ -1007,7 +1006,7 @@ mod tests {
         let state = meta.state.subscribe();
         let health = meta.health.clone();
         let check = log_check("never spoken");
-        let (kill_tx, kill_rx) = kill_channel();
+        let (kill_tx, mut kill_rx) = kill_channel();
         let task = tokio::spawn(super::watch_log(
             feed,
             state,
@@ -1048,7 +1047,10 @@ mod tests {
             "the task flipped nothing — the ending stands"
         );
         assert!(
-            kill_rx.recv_timeout(Duration::from_millis(50)).is_err(),
+            {
+                tokio::time::sleep(Duration::from_millis(100)).await;
+                kill_rx.try_recv().is_err()
+            },
             "a death retirement names no verdict — the ending was not ours"
         );
     }
@@ -1066,7 +1068,7 @@ mod tests {
         let feed = meta.output_tx.subscribe();
         let state = meta.state.subscribe();
         let health = meta.health.clone();
-        let (kill_tx, kill_rx) = kill_channel();
+        let (kill_tx, mut kill_rx) = kill_channel();
         let check = log_check_with_timeout("never spoken", 0);
         let task = tokio::spawn(super::watch_log(
             feed,
@@ -1395,7 +1397,7 @@ mod tests {
         let port = flip_status_server(healthy.clone()).await;
         let state = meta.state.subscribe();
         let health = meta.health.clone();
-        let (kill_tx, kill_rx) = kill_channel();
+        let (kill_tx, mut kill_rx) = kill_channel();
         let check = Check::Http {
             url: format!("http://127.0.0.1:{port}/healthz"),
             status: None,
@@ -1447,7 +1449,10 @@ mod tests {
 
         // No verdict, no new attempt: Degraded is not death.
         assert!(
-            kill_rx.recv_timeout(Duration::from_millis(100)).is_err(),
+            {
+                tokio::time::sleep(Duration::from_millis(100)).await;
+                kill_rx.try_recv().is_err()
+            },
             "a failing probe never names the verdict"
         );
         assert_eq!(
@@ -1481,7 +1486,7 @@ mod tests {
         let port = flip_listener_server(serving.clone()).await;
         let state = meta.state.subscribe();
         let health = meta.health.clone();
-        let (kill_tx, kill_rx) = kill_channel();
+        let (kill_tx, mut kill_rx) = kill_channel();
         let check = Check::Port {
             host: String::from("127.0.0.1"),
             port,
@@ -1534,7 +1539,10 @@ mod tests {
 
         // No verdict, no new attempt: Degraded is not death.
         assert!(
-            kill_rx.recv_timeout(Duration::from_millis(100)).is_err(),
+            {
+                tokio::time::sleep(Duration::from_millis(100)).await;
+                kill_rx.try_recv().is_err()
+            },
             "a refused connect never names the verdict"
         );
         assert_eq!(
@@ -1570,7 +1578,7 @@ mod tests {
         let path = flip_socket_server(serving.clone()).await;
         let state = meta.state.subscribe();
         let health = meta.health.clone();
-        let (kill_tx, kill_rx) = kill_channel();
+        let (kill_tx, mut kill_rx) = kill_channel();
         let check = Check::Uds {
             path: path.display().to_string(),
             timeout: Some(Duration::from_secs(2)),
@@ -1645,7 +1653,10 @@ mod tests {
 
         // No verdict, no new attempt: Degraded is not death.
         assert!(
-            kill_rx.recv_timeout(Duration::from_millis(100)).is_err(),
+            {
+                tokio::time::sleep(Duration::from_millis(100)).await;
+                kill_rx.try_recv().is_err()
+            },
             "a failing connect never names the verdict"
         );
         assert_eq!(
@@ -1749,7 +1760,7 @@ mod tests {
         let port = stalling_status_server(stalled.clone()).await;
         let state = meta.state.subscribe();
         let health = meta.health.clone();
-        let (kill_tx, kill_rx) = kill_channel();
+        let (kill_tx, mut kill_rx) = kill_channel();
         let check = Check::Http {
             url: format!("http://127.0.0.1:{port}/healthz"),
             status: None,
@@ -1780,7 +1791,10 @@ mod tests {
             "a timed-out probe degrades with its fact"
         );
         assert!(
-            kill_rx.recv_timeout(Duration::from_millis(100)).is_err(),
+            {
+                tokio::time::sleep(Duration::from_millis(100)).await;
+                kill_rx.try_recv().is_err()
+            },
             "a stalled endpoint in the watch degrades — it never verdicts"
         );
     }
@@ -1798,7 +1812,7 @@ mod tests {
         let port = canned_status_server("HTTP/1.1 200 OK", "OK").await;
         let state = meta.state.subscribe();
         let health = meta.health.clone();
-        let (kill_tx, kill_rx) = kill_channel();
+        let (kill_tx, mut kill_rx) = kill_channel();
         let check = Check::Http {
             url: format!("http://127.0.0.1:{port}/healthz"),
             status: None,
@@ -1822,7 +1836,10 @@ mod tests {
         );
         wait_for(|| task.is_finished()).await;
         assert!(
-            kill_rx.recv_timeout(Duration::from_millis(50)).is_err(),
+            {
+                tokio::time::sleep(Duration::from_millis(100)).await;
+                kill_rx.try_recv().is_err()
+            },
             "a passing probe names no verdict"
         );
     }
@@ -1840,7 +1857,7 @@ mod tests {
         let port = canned_status_server("HTTP/1.1 500 Internal Server Error", "nope").await;
         let state = meta.state.subscribe();
         let health = meta.health.clone();
-        let (kill_tx, kill_rx) = kill_channel();
+        let (kill_tx, mut kill_rx) = kill_channel();
         let check = Check::Http {
             url: format!("http://127.0.0.1:{port}/healthz"),
             status: None,
@@ -1891,7 +1908,7 @@ mod tests {
         let port = listener.local_addr().expect("the bound address").port();
         let state = meta.state.subscribe();
         let health = meta.health.clone();
-        let (kill_tx, kill_rx) = kill_channel();
+        let (kill_tx, mut kill_rx) = kill_channel();
         let check = Check::Port {
             host: String::from("127.0.0.1"),
             port,
@@ -1915,7 +1932,10 @@ mod tests {
         );
         wait_for(|| task.is_finished()).await;
         assert!(
-            kill_rx.recv_timeout(Duration::from_millis(50)).is_err(),
+            {
+                tokio::time::sleep(Duration::from_millis(100)).await;
+                kill_rx.try_recv().is_err()
+            },
             "a passing probe names no verdict"
         );
         drop(listener);
@@ -1942,7 +1962,7 @@ mod tests {
         };
         let state = meta.state.subscribe();
         let health = meta.health.clone();
-        let (kill_tx, kill_rx) = kill_channel();
+        let (kill_tx, mut kill_rx) = kill_channel();
         let check = Check::Port {
             host: String::from("127.0.0.1"),
             port,
@@ -1994,7 +2014,7 @@ mod tests {
         let path_string = path.display().to_string();
         let state = meta.state.subscribe();
         let health = meta.health.clone();
-        let (kill_tx, kill_rx) = kill_channel();
+        let (kill_tx, mut kill_rx) = kill_channel();
         let check = Check::Uds {
             path: path_string.clone(),
             timeout: None,
@@ -2017,7 +2037,10 @@ mod tests {
         );
         wait_for(|| task.is_finished()).await;
         assert!(
-            kill_rx.recv_timeout(Duration::from_millis(50)).is_err(),
+            {
+                tokio::time::sleep(Duration::from_millis(100)).await;
+                kill_rx.try_recv().is_err()
+            },
             "a passing probe names no verdict"
         );
         drop(listener);
@@ -2041,7 +2064,7 @@ mod tests {
         std::fs::write(&path, b"not a socket").expect("the plain file");
         let state = meta.state.subscribe();
         let health = meta.health.clone();
-        let (kill_tx, kill_rx) = kill_channel();
+        let (kill_tx, mut kill_rx) = kill_channel();
         let check = Check::Uds {
             path: path.display().to_string(),
             timeout: Some(Duration::from_secs(1)),

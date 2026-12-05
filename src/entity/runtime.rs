@@ -2,8 +2,8 @@
 //! survives handle drops ([`ProcessMetadata`]) and the on-demand entity
 //! whose drop IS death ([`ProcessHandle`]). The state & selection
 //! `tokio::sync::watch` channels live here; [`WatchEvent`] names what
-//! travels the handle's kill channel — the watcher thread that *consumes*
-//! it is `supervisor/watcher.rs`. Structures only — the registry
+//! travels the command channel — the watchdog task that *consumes* it is
+//! `supervisor/watcher.rs`. Structures only — the registry
 //! (`Grimoire`/`PinnedRoot`) is the supervisor's.
 
 use std::collections::BTreeMap;
@@ -14,7 +14,6 @@ use std::sync::atomic::AtomicBool;
 use std::sync::atomic::AtomicU32;
 use std::sync::atomic::AtomicU64;
 use std::sync::atomic::Ordering;
-use std::sync::mpsc;
 use std::thread::JoinHandle;
 use std::time::Duration;
 use std::time::Instant;
@@ -238,12 +237,29 @@ pub struct ProcessMetadata {
     /// fact speaks only for a live attempt. One channel per process,
     /// birth to banishment.
     pub health: watch::Sender<Health>,
+    /// Strong refs to DIRECT dependencies — the forest's keep-alive,
+    /// held by the catalog entry rather than the handle: the kill is a
+    /// state mark (`dying`) the process's own watchdog consumes, and a
+    /// handle's Drop must not race it with the prune cascade — the
+    /// watchdog takes the deps when it lands the death, so the cascade
+    /// fires strictly after the teardown. Mutex because the preset swap
+    /// rewires a LIVE node's edges (a plain `Vec` is unassignable
+    /// through the shared `Arc`); brief sync holds only — populated at
+    /// materialization, replaced only by a swap, drained by the
+    /// watchdog at banishment. THE KEEP-ALIVE LAW: a handle lives
+    /// exactly as long as somebody holds it — a pin, or a dependent's
+    /// entry here. The catalog holds no ref of its own: unheld means
+    /// unpinned and unneeded, and the handle's drop is the ending.
+    pub deps: Mutex<Vec<Arc<ProcessHandle>>>,
 }
 
 impl ProcessMetadata {
-    /// Birth state invariants: `Idle`, unselected, fresh empty
+    /// Birth state invariants: `idle` (nothing runs until a verb says
+    /// so — the handle is constructed by the `pin` verb or the
+    /// cascading deps gate, and THAT construction's `summoning` claim
+    /// kick-starts the process's watchdog), unselected, fresh empty
     /// screen, fanout channel open from the start (subscribers may exist
-    /// before the first spawn), zero restarts.
+    /// before the first spawn), zero restarts, no deps wired.
     pub fn new(
         presets: HashMap<PresetName, ProcessInstruction>,
         default_pin_preset: PresetName,
@@ -273,6 +289,7 @@ impl ProcessMetadata {
             attempts: AtomicU32::new(0),
             last_death: Mutex::new(None),
             health: watch::channel(Health::None).0,
+            deps: Mutex::new(Vec::new()),
         }
     }
 
@@ -506,40 +523,33 @@ impl AttemptPump {
     }
 }
 
-/// What travels a handle's kill channel into its watcher thread —
-/// the events serialize every death; `Adopt` swaps in a fresh attempt on a
-/// restart. Definition lives here, beside [`ProcessHandle::kill_tx`] (the
-/// bottom layer must never import `supervisor` upward); the consuming
-/// thread is `supervisor/watcher.rs`.
+/// What travels a process's command channel into its watchdog task.
+/// The channel is the fire-and-forget PTY-work line: commands that
+/// never touch the lifecycle state as a CLAIM ride here, serialized
+/// behind whatever state-mark drive the task is currently executing
+/// (the task is sequential). The commands whose conclusion changes the
+/// state (`dying`, `retrying-deps`, `summoning` — and the restart
+/// family's marks) travel the STATE watch instead; the state is their
+/// reply. Definition lives here, beside [`ProcessHandle::kill_tx`]
+/// (the bottom layer must never import `supervisor` upward); the
+/// consuming task is `supervisor/watcher.rs`.
 pub enum WatchEvent {
-    /// Per attempt, from the spawner: the watcher takes ownership of the new
-    /// child + the pump thread (joined at teardown). Restart = Kill the old
-    /// attempt → Adopt the new one on the SAME watcher. Death itself is NOT
-    /// an event: the watcher polls `try_wait` between commands (std
-    /// threads cannot select over a blocking `wait` and a command channel,
-    /// so the watcher owns the child outright and never signals a reaped
-    /// pid).
+    /// Per attempt, from the raise arm (the spawn runs off-thread on
+    /// `spawn_blocking`): the watchdog takes ownership of the new
+    /// child + the pump thread (joined at teardown). Death itself is
+    /// NOT an event: the watchdog polls `try_wait` on a tick between
+    /// commands, owning the child outright and never signaling a
+    /// reaped pid.
     Adopt {
         child: Box<dyn Child + Send>,
         pump: AttemptPump,
     },
-    /// From `Drop` on a LIVE handle: SIGTERM → grace → SIGKILL → reap →
-    /// close master → join pump → the death banner `stopped #N
-    /// (unpin)` (the kill owns the ending and speaks it; one token
-    /// for the whole unpin family, the prune cascade's released deps
-    /// included) → `Banished` → prune deps.
-    Kill { deps: Vec<Arc<ProcessHandle>> },
-    /// From `Drop` when the state check saw `Crashed`: teardown without the
-    /// signal phase (nothing alive to signal). Silent: the death
-    /// poll's `crashed #N` banner already spoke this ending — exactly one
-    /// banner per death.
-    Cleanup { deps: Vec<Arc<ProcessHandle>> },
     /// The attempt-scoped teardown: run the signal
     /// ladder + reap + join the pump, then resolve the reply and return to
-    /// parked-awaiting-`Adopt`. This is NOT the banishing `Kill`: no
+    /// parked-awaiting-`Adopt`. This is NOT the banishing kill: no
     /// `Banished`, no selection clear, no deps release — the handle (and
     /// its dependents' Arc refs) stay intact while the grimoire swaps the
-    /// attempt underneath them. Restart and preset swap both ride it, and
+    /// attempt underneath it. Restart and preset swap both ride it, and
     /// write NO death banner: the fresh attempt's raise banner is
     /// the boundary.
     ///
@@ -564,14 +574,23 @@ pub enum WatchEvent {
     /// `Dying`), the ending is spoken and this verdict retires
     /// silently (exactly one banner per death).
     Healthcheck,
+    /// The resize fact landed on the geometry watch (the verb writes
+    /// the fact, then sends this): apply it — the screen truth (parser
+    /// resize + the boundary banner), the live PTY re-winsize +
+    /// SIGWINCH when an attempt is live, the `Resized` broadcast.
+    /// The comparison against the parser's live grid lives in the
+    /// drive: an unchanged write fires nothing at all. Fire-and-forget,
+    /// NO state change.
+    Resize,
 }
 
 /// The runtime handle — the `Arc`'d entity whose drop = death. Created ON
-/// DEMAND at the first spawn attempt (`Idle`/`Banished` are metadata-only:
-/// no handle, no threads). Lives across restarts until a kill completes
-/// (`Banished`). The last strong `Arc` dropped fires [`Drop`].
+/// DEMAND by the process's own watchdog at its first raise (`Banished`
+/// is metadata-only: no handle, no threads). Lives across restarts until
+/// a kill completes (`Banished`). The last strong `Arc` dropped fires
+/// [`Drop`].
 pub struct ProcessHandle {
-    /// For logging & watcher wiring.
+    /// For logging & watchdog wiring.
     pub name: ProcessName,
     /// CLONE of the metadata channel — one shared state broadcast, many
     /// writers, atomic claims.
@@ -591,19 +610,10 @@ pub struct ProcessHandle {
     /// corpse — there is nothing to resize). NOT `RefCell` — `!Sync` in a
     /// multithreaded daemon. Never held across `.await`.
     pub master: Mutex<Option<Box<dyn MasterPty + Send>>>,
-    /// Drop/actions → watcher (SYNC send on an unbounded channel —
-    /// Drop-safe).
-    pub kill_tx: mpsc::Sender<WatchEvent>,
-    /// Kill/death thread — ONE per handle, for its whole life; parks only
-    /// while `Crashed` (awaiting user action).
-    pub watcher: JoinHandle<()>,
-    /// Strong refs to DIRECT dependencies — the forest's keep-alive: while
-    /// any pinned dependent holds these, the dep stays alive even unpinned
-    /// (the unpin latch). Mutex because the preset swap rewires a LIVE
-    /// handle's edges (a plain `Vec` is unassignable through the shared
-    /// `Arc`); brief sync holds only — populated at construction, replaced
-    /// only by a swap, drained by `Drop`.
-    pub deps: Mutex<Vec<Arc<ProcessHandle>>>,
+    /// Commands → the watchdog task (tokio unbounded — `send` is sync,
+    /// so even a Drop path could use it; today's Drop speaks the state
+    /// mark instead).
+    pub kill_tx: tokio::sync::mpsc::UnboundedSender<WatchEvent>,
     /// Serializes action claims — sync section ONLY, never across `.await`.
     pub state_lock: Mutex<()>,
     /// The live attempt's CONTINUOUS evaluator (a probe with a
@@ -612,51 +622,30 @@ pub struct ProcessHandle {
     /// watch without touching the attempt (pid, screen, followers).
     /// `None`: no continuous watch (a latch-only evaluator retires
     /// itself; a stale finished handle aborts as a no-op). Stored by
-    /// the spawner at raise; swapped by the turnover.
+    /// the raise arm at raise; swapped by the turnover.
     pub probe: Mutex<Option<tokio::task::JoinHandle<()>>>,
-    /// The daemon's tokio runtime handle, captured at materialize
-    /// (always on-runtime). The retry cascade's raise needs it: the
-    /// watchdog is a std thread, and the raise arms evaluator tasks —
-    /// a `tokio::spawn` that panics without a runtime context. The
-    /// raise dispatches through this handle (`spawn_blocking`) so the
-    /// evaluators land on the runtime. `None` only in hand-built test
-    /// fixtures.
-    pub rt: Option<tokio::runtime::Handle>,
 }
 
 impl Drop for ProcessHandle {
     fn drop(&mut self) {
-        // The dead-check and the `Dying` claim are ONE atomic step under the
-        // watch's internal lock: other writers (the watcher's `SelfExited`)
-        // block for the duration and readers see either the old state or
-        // `Dying` — nothing slips between check and claim.
-        let mut was_dead = false;
-        self.state.send_modify(|state| {
-            // A corpse, a deps-failed hold, and a retrying-deps command
-            // all mean NO live attempt: the teardown skips the signal
-            // phase (Cleanup). The retrying-deps window is childless by
-            // construction — the retry's raise flips the state to
-            // `Rising` before the child exec's — so a Cleanup here can
-            // only precede a raise; the watcher's Cleanup arm still
-            // escalates defensively should the race close anyway.
-            was_dead = matches!(
-                *state,
-                State::Crashed(_) | State::DepsFailed | State::RetryingDeps
-            );
-            *state = State::Dying;
+        // THE KILL IS THE MARK: the last strong ref's drop flips `Dying`
+        // on the shared watch — one atomic step under the watch's
+        // internal lock — and the process's own watchdog consumes it:
+        // teardown (the ladder when a live child sits in its frame, the
+        // quiet pass over a corpse), the ending's banner, the
+        // postmortem walk, `Banished`, then the deps release (the prune
+        // cascade — the deps live on the metadata, so this drop cannot
+        // race the teardown with them). Idempotent by predicate: a kill
+        // already claimed (`Dying`) or a state already at rest
+        // (`Banished`) bumps nothing — the ghost-notify law.
+        self.state.send_if_modified(|state| {
+            if matches!(*state, State::Dying | State::Banished) {
+                false
+            } else {
+                *state = State::Dying;
+                true
+            }
         });
-        // Prune AFTER teardown: the deps leave only once the claim is made,
-        // so cascading drops see `Dying`, not a half-state.
-        let deps = std::mem::take(&mut *self.deps.lock());
-        let event = if was_dead {
-            WatchEvent::Cleanup { deps } // already dead: NO signals
-        } else {
-            WatchEvent::Kill { deps }
-        };
-        // SYNC send — Drop-safe. An `Err` would mean the watcher is already
-        // gone (it cannot outlive the handle that owns its JoinHandle); a
-        // Drop must never panic, so the result is deliberately dropped.
-        let _ = self.kill_tx.send(event);
     }
 }
 
@@ -680,11 +669,8 @@ mod tests {
     use portable_pty::MasterPty;
     use std::collections::HashMap;
     use std::path::PathBuf;
-    use std::sync::Arc;
     use std::sync::atomic::AtomicU32;
     use std::sync::atomic::AtomicU64;
-    use std::sync::mpsc;
-    use std::thread;
     use std::time::Duration;
     use tokio::sync::watch;
 
@@ -703,18 +689,18 @@ mod tests {
     }
 
     /// A handle in the given state, plus the two receivers a test asserts
-    /// against: the kill channel (Drop's verdict) and the state watch.
+    /// against: the command channel (unconsumed sends would linger) and
+    /// the state watch.
     fn test_handle(
         name: &str,
         state: State,
-        deps: Vec<Arc<ProcessHandle>>,
     ) -> (
         ProcessHandle,
-        mpsc::Receiver<WatchEvent>,
+        tokio::sync::mpsc::UnboundedReceiver<WatchEvent>,
         watch::Receiver<State>,
     ) {
-        let (kill_tx, kill_rx) = mpsc::channel();
-        let (state_tx, state_rx) = watch::channel(State::Idle);
+        let (kill_tx, kill_rx) = tokio::sync::mpsc::unbounded_channel();
+        let (state_tx, state_rx) = watch::channel(State::Summoning);
         state_tx.send_replace(state);
         let handle = ProcessHandle {
             name: ProcessName::new(name),
@@ -723,13 +709,8 @@ mod tests {
             spawned_at_ms: AtomicU64::new(0),
             master: Mutex::new(Some(test_master())),
             kill_tx,
-            // A completed thread is a valid JoinHandle; the REAL watcher
-            // thread is supervisor machinery (tested there).
-            watcher: thread::spawn(|| {}),
-            deps: Mutex::new(deps),
             state_lock: Mutex::new(()),
             probe: Mutex::new(None),
-            rt: None,
         };
         (handle, kill_rx, state_rx)
     }
@@ -782,16 +763,25 @@ mod tests {
     }
 
     #[test]
-    fn metadata_starts_idle_unselected_with_open_fanout() {
+    fn metadata_births_idle_unselected_with_open_fanout() {
         let metadata = sample_metadata();
 
-        assert_eq!(*metadata.state.borrow(), State::Idle);
+        assert_eq!(
+            *metadata.state.borrow(),
+            State::Idle,
+            "the lazy law: the constructor births idle — nothing runs \
+             until a verb claims it"
+        );
         assert!(metadata.selection.borrow().is_none());
         assert!(metadata.screen.lock().screen().contents().is_empty());
         assert_eq!(
             metadata.attempts.load(std::sync::atomic::Ordering::Relaxed),
             0,
             "no attempts at birth"
+        );
+        assert!(
+            metadata.deps.lock().is_empty(),
+            "no keep-alive edges at birth"
         );
 
         // The fanout channel is open from birth: subscribe before the first
@@ -825,65 +815,73 @@ mod tests {
     }
 
     #[test]
-    fn dropping_a_live_handle_claims_dying_and_sends_kill() {
-        let (handle, kill_rx, state_rx) = test_handle("api", State::Alive, Vec::new());
+    fn dropping_a_live_handle_claims_dying_and_sends_nothing() {
+        let (handle, mut kill_rx, state_rx) = test_handle("api", State::Alive);
         let name = handle.name.clone();
         drop(handle);
 
         assert_eq!(*state_rx.borrow(), State::Dying, "the claim is atomic");
         assert_eq!(name.as_str(), "api");
+        // THE COMMAND CHANNEL CARRIES NO KILL: the mark is the whole
+        // command — the watchdog consumes it from the state watch.
         assert!(
-            matches!(kill_rx.recv(), Ok(WatchEvent::Kill { deps }) if deps.is_empty()),
-            "a live drop kills"
+            kill_rx.try_recv().is_err(),
+            "the drop sends nothing — the kill rides the state mark"
         );
     }
 
     #[test]
-    fn dropping_a_crashed_handle_sends_cleanup_without_signals() {
-        let (handle, kill_rx, state_rx) = test_handle(
-            "api",
-            State::Crashed(CrashReason::Exited(Some(1))),
-            Vec::new(),
-        );
+    fn dropping_a_corpse_handle_claims_dying_the_same_way() {
+        // Dead is dead: the distinction (ladder vs quiet pass) belongs to
+        // the watchdog's own frame — it knows whether a child exists.
+        // The Drop speaks one mark either way.
+        let (handle, mut kill_rx, state_rx) =
+            test_handle("api", State::Crashed(CrashReason::Exited(Some(1))));
         drop(handle);
 
         assert_eq!(*state_rx.borrow(), State::Dying);
         assert!(
-            matches!(kill_rx.recv(), Ok(WatchEvent::Cleanup { deps }) if deps.is_empty()),
-            "an already-dead drop skips the signal phase"
+            kill_rx.try_recv().is_err(),
+            "no cleanup event — the watchdog reads its own frame"
         );
     }
 
     #[test]
-    fn deps_leave_with_the_watcher_event_not_before() {
-        // A pinned dependent keeps its dep alive via the deps vec (the
-        // unpin latch):
-        // the dep Arc must travel INSIDE the event, proving the take happens
-        // after the claim and the dep is not dropped alongside the parent.
-        let (_, dep_kill_rx, dep_state_rx) = test_handle("postgres", State::Alive, Vec::new());
-        let dep = Arc::new({
-            let (handle, _, _) = test_handle("postgres", State::Alive, Vec::new());
-            handle
-        });
-        drop(dep_kill_rx);
-        drop(dep_state_rx);
+    fn a_dying_claim_is_idempotent_the_second_drop_bumps_nothing() {
+        // Two handles sharing ONE state watch (the metadata's channel,
+        // cloned): the first drop claims `Dying`; the second drop's
+        // predicate sees the claim and bumps nothing — no ghost notify
+        // on an already-owned kill.
+        let (first, _rx, mut state_rx) = test_handle("api", State::Alive);
+        // A sender held past both drops: the watch must stay open for
+        // the has_changed probe below.
+        let _keeper = first.state.clone();
+        let shared = first.state.clone();
+        let second = ProcessHandle {
+            name: ProcessName::new("api"),
+            state: shared,
+            pid: AtomicU32::new(0),
+            spawned_at_ms: AtomicU64::new(0),
+            master: Mutex::new(Some(test_master())),
+            kill_tx: tokio::sync::mpsc::unbounded_channel().0,
+            state_lock: Mutex::new(()),
+            probe: Mutex::new(None),
+        };
+        state_rx.borrow_and_update();
 
-        let (handle, kill_rx, _) = test_handle("api", State::Alive, vec![dep]);
-        drop(handle);
+        drop(first);
+        assert_eq!(
+            *state_rx.borrow_and_update(),
+            State::Dying,
+            "the first claim spoke"
+        );
 
-        match kill_rx.recv() {
-            Ok(WatchEvent::Kill { deps }) => {
-                assert_eq!(deps.len(), 1);
-                assert_eq!(deps[0].name.as_str(), "postgres");
-                assert_eq!(
-                    *deps[0].state.borrow(),
-                    State::Alive,
-                    "the dep was NOT dropped"
-                );
-            }
-            Ok(_) => panic!("expected Kill, got a Cleanup variant"),
-            Err(err) => panic!("kill channel closed before the event: {err}"),
-        }
+        drop(second);
+        assert!(
+            !state_rx.has_changed().expect("the watch is open"),
+            "the second drop bumped nothing — the predicate refused the \
+             already-claimed kill"
+        );
     }
 
     #[test]
