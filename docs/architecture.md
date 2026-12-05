@@ -91,7 +91,13 @@ util · entity → error → config + schema + wire → supervisor → server �
   (`try_wait` per retry tick, one final probe before declaring the death).
 - `cli/` — the verbs plus themed output (`anstyle` semantic roles adapted to
   the terminal by `anstream` — honors `NO_COLOR`/`CLICOLOR`/`TERM=dumb`,
-  strips codes when piped).
+  strips codes when piped). `progress.rs` is the streamed verbs' progress
+  face: plain dim lines under a pipe; on a terminal the walk's tree on
+  stderr — one throbber per validated target (nested per the dep edges
+  among them), the dependency closure beneath as static rows fed by the
+  lifecycle hub, the stages annotating every bar together, and the
+  connect ritual's single throbber — the two-stream mirror of the TUI
+  dialog, `indicatif` rendering the plan.
 - `tui/` — the ratatui dashboard, one responsibility per file: `mod.rs` is
   the thin face (the tour, the `run` entry, the resize-seat ritual),
   `window.rs` the render loop, `keys.rs` the keybinding table, `view.rs`

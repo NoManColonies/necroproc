@@ -111,6 +111,17 @@ prints the applied digest and the diff's classes (`released`/`restarted`/
 rescue when the last pending change was discarded by accident (the same
 pending, the same digest, appliable again).
 
+The walk verbs — `pin`, `restart`, `restart-crashed` — stream their walk.
+On a terminal the walk draws as a tree on stderr: one throbber per affected
+process (nested when an affected process depends on another), the
+dependency closure beneath as live rows — name · preset · state · pid, fed
+by the daemon's lifecycle hub — every bar carrying the walk's stage word
+(`waiting-kill`, `waiting-spawn`, …). The tree clears at the conclusion and
+the receipt lines print on stdout; a walk that fails abandons its process's
+line and the verdict exits non-zero. Piped to a file or CI, the same verbs
+degrade to plain dim lines — the wire's own stage words — with stdout
+untouched either way.
+
 Config search order: `--config PATH` → `./necroproc.yaml` → the XDG config
 dir's `necroproc.yaml`. Environment overrides: `NECROPROC_SOCKET`,
 `NECROPROC_ROWS`, `NECROPROC_COLS` (server side, layered over `[server]`);

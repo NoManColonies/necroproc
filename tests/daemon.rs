@@ -3497,6 +3497,10 @@ fn spawn_cli_pty(home: &Path, args: &[&str], rows: u16, cols: u16) -> PtyRun {
     command.env("HOME", home);
     command.env("PATH", "/usr/bin:/bin");
     command.env("TMPDIR", home);
+    // A real terminal always speaks its type — the scrubbed env leaves
+    // TERM unset, and a TERM-less pty is the one thing a terminal
+    // detector (indicatif's bars) reads as "no terminal".
+    command.env("TERM", "xterm-256color");
     let child = pair
         .slave
         .spawn_command(command)
@@ -3671,6 +3675,370 @@ fn dump_prints_the_screen_and_names_unknown_spirits() {
     assert!(output.stdout.is_empty());
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(stderr.contains("no such process: ghost"), "{stderr}");
+}
+
+// === The streamed verbs' tree face — the REAL binary on a REAL
+// === terminal (the pty): the two-stream mirror end to end. The bars
+// === ride stderr while stdout stays chrome-free; the same verbs
+// === under PIPES meet the plain face (the degradation law).
+
+/// Poll the rendered pty screen until `needle` is GONE — the tree
+/// clears at the conclusion, and the poll waits out the clear.
+fn wait_pty_gone(captured: &Arc<Mutex<Vec<u8>>>, rows: u16, cols: u16, needle: &str) {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        let screen = pty_text(captured, rows, cols);
+        if !screen.contains(needle) {
+            return;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "the screen never cleared {needle:?} — still: {screen:?}"
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+/// Poll the RAW capture until every needle has been DRAWN — the bars'
+/// own bytes are the ground truth of what the terminal received. (The
+/// vt100 decode of a spinner's relative-move redraws drifts across the
+/// padded lines; the bytes never lie, and the conclusion's decoded
+/// screen — after the bars clear — decodes clean.)
+fn wait_pty_raw(captured: &Arc<Mutex<Vec<u8>>>, needles: &[&str]) {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        let bytes = captured.lock().expect("the capture lock").clone();
+        let raw = String::from_utf8_lossy(&bytes).into_owned();
+        if needles.iter().all(|needle| raw.contains(needle)) {
+            return;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "the pty never received {needles:?} — so far: {raw:?}"
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+/// The tree cast: web depends on postgres (a plain poltergeist that
+/// lives forever); web itself holds the kill ladder open
+/// (`--ignore-term` + the grace) so a restart's `waiting-kill` stage
+/// is a real second-and-a-half on the terminal.
+fn write_tree_config(dir: &Path, socket: &Path) -> PathBuf {
+    let poltergeist = env!("CARGO_BIN_EXE_poltergeist");
+    let path = dir.join("necroproc.yaml");
+    std::fs::write(
+        &path,
+        format!(
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: postgres\n    cmd: {poltergeist}\n    args: [--stdout-text, dep-up, --stdout-every, 500]\n  - name: web\n    cmd: {poltergeist}\n    args: [--ignore-term]\n    depends_on: [postgres]\n    stop_timeout: 1500ms\n",
+            socket.display()
+        ),
+    )
+    .expect("write the temp config");
+    path
+}
+
+/// The gated cast: postgres holds its TCP bind back 1200ms behind a
+/// port check, so a pin of web holds `waiting-healthy-deps` for a
+/// real second-plus while the row's live truth stands beneath.
+fn write_gated_config(dir: &Path, socket: &Path, port: u16) -> PathBuf {
+    let poltergeist = env!("CARGO_BIN_EXE_poltergeist");
+    let path = dir.join("necroproc.yaml");
+    std::fs::write(
+        &path,
+        format!(
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: postgres\n    cmd: {poltergeist}\n    args: [--tcp-bind-port, {port}, --tcp-bind-delay, 1200]\n    check:\n      port:\n        host: 127.0.0.1\n        port: {port}\n  - name: web\n    cmd: {poltergeist}\n    args: [--stdout-text, web-up, --stdout-every, 500]\n    depends_on: [postgres]\n",
+            socket.display()
+        ),
+    )
+    .expect("write the temp config");
+    path
+}
+
+/// The restart's tree, on a REAL terminal: the bar annotates its
+/// stage through the dying window while the hub's live row stands
+/// beneath it, the receipt lands once the tree clears, and the verb
+/// exits clean. The tree is the walk's face; the receipt is the
+/// verb's.
+#[test]
+fn restart_draws_the_tree_and_concludes_on_a_real_terminal() {
+    let dir =
+        std::env::temp_dir().join(format!("necroproc-e2e-tree-restart-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let socket = dir.join("daemon.sock");
+    let config = write_tree_config(&dir, &socket);
+
+    let mut command = spawn_daemon(&config, &[]);
+    let _daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket));
+
+    // The pin (under pipes — the plain face) stands the cast up: web
+    // alive, its dependency alive beneath it. The config rides
+    // explicitly — the socket's path is the test's own.
+    let config_arg = config.to_string_lossy().into_owned();
+    let pinned = run_cli(&dir, &["pin", "web", "--config", &config_arg]);
+    assert!(pinned.status.success(), "{:?}", pinned.status);
+    wait_for_process(&socket, "web", |p| p["state"] == "alive");
+
+    let PtyRun {
+        mut child,
+        captured,
+        master,
+        reader_thread,
+    } = spawn_cli_pty(&dir, &["restart", "web"], 30, 100);
+    // THE TREE: the bar carries the walk's stage; the closure's row
+    // rides the hub's live truth — the operation plus its living
+    // context.
+    wait_pty_raw(
+        &captured,
+        &[
+            "restarting web (waiting-kill)",
+            "postgres · preset default · alive · pid",
+        ],
+    );
+
+    let status = child.wait().expect("the verb exits");
+    assert_eq!(status.exit_code(), 0, "the restart succeeds");
+    // The receipt landed AFTER the tree cleared — the terminal
+    // belongs to the receipt at the conclusion.
+    let screen = pty_text(&captured, 30, 100);
+    assert!(
+        screen.contains("web restarted (attempt 2)"),
+        "the receipt: {screen:?}"
+    );
+    assert!(
+        !screen.contains("waiting-kill") && !screen.contains("postgres ·"),
+        "the tree cleared at the conclusion: {screen:?}"
+    );
+
+    let _ = child.kill();
+    reader_thread
+        .join()
+        .expect("the reader thread survives the run");
+    drop(master);
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}
+
+/// The pin's tree, gated: `waiting-healthy-deps` holds the bar while
+/// postgres's row stands live beneath it — the hub feeding the rows'
+/// truth while the walk waits, the receipt landing at the conclusion.
+#[test]
+fn pin_draws_the_tree_while_the_closure_gates_on_a_real_terminal() {
+    let dir = std::env::temp_dir().join(format!("necroproc-e2e-tree-pin-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let socket = dir.join("daemon.sock");
+    let port = std::net::TcpListener::bind("127.0.0.1:0")
+        .expect("pick a port")
+        .local_addr()
+        .expect("the port")
+        .port();
+    let config = write_gated_config(&dir, &socket, port);
+
+    let mut command = spawn_daemon(&config, &[]);
+    let _daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket));
+
+    let PtyRun {
+        mut child,
+        captured,
+        master,
+        reader_thread,
+    } = spawn_cli_pty(&dir, &["pin", "web"], 30, 100);
+    // The tree: the bar annotated by the walk's gate, the closure's
+    // row live beneath it.
+    wait_pty_raw(
+        &captured,
+        &["pinning web", "waiting-healthy-deps", "postgres ·"],
+    );
+
+    let status = child.wait().expect("the verb exits");
+    assert_eq!(status.exit_code(), 0, "the pin succeeds");
+    let screen = pty_text(&captured, 30, 100);
+    assert!(
+        screen.contains("pinned (") && screen.contains("1 process pinned"),
+        "the receipt: {screen:?}"
+    );
+    wait_pty_gone(&captured, 30, 100, "pinning web");
+
+    let _ = child.kill();
+    reader_thread
+        .join()
+        .expect("the reader thread survives the run");
+    drop(master);
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}
+
+/// The degradation law: the same verb under PIPES meets the plain
+/// face — the plain dim lines on stdout, the receipt, and NOT A LINE
+/// of tree on stderr.
+#[test]
+fn the_tree_degrades_to_plain_lines_under_a_pipe() {
+    let dir = std::env::temp_dir().join(format!("necroproc-e2e-tree-pipe-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let socket = dir.join("daemon.sock");
+    let port = std::net::TcpListener::bind("127.0.0.1:0")
+        .expect("pick a port")
+        .local_addr()
+        .expect("the port")
+        .port();
+    let config = write_gated_config(&dir, &socket, port);
+
+    let mut command = spawn_daemon(&config, &[]);
+    let _daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket));
+
+    let config_arg = config.to_string_lossy().into_owned();
+    let output = run_cli(&dir, &["pin", "web", "--config", &config_arg]);
+    assert!(output.status.success(), "{:?}", output.status);
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    for expected in [
+        "validated: web",
+        "waiting-healthy-deps",
+        "pinned (",
+        "1 process pinned",
+    ] {
+        assert!(
+            stdout.contains(expected),
+            "the plain face speaks {expected:?}: {stdout:?}"
+        );
+    }
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.is_empty(), "a pipe never sees the tree: {stderr:?}");
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}
+
+/// The disconnect law, on the tree: the daemon ripped away mid-walk
+/// clears the bars (a dead walk must not keep spinning) and the verb
+/// speaks the same dark story `tail` does, exit non-zero.
+#[test]
+fn a_dead_daemon_clears_the_tree_and_names_the_dark() {
+    let dir = std::env::temp_dir().join(format!("necroproc-e2e-tree-dark-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let socket = dir.join("daemon.sock");
+    let config = write_tree_config(&dir, &socket);
+
+    let mut command = spawn_daemon(&config, &[]);
+    let daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket));
+
+    // The pin (under pipes — the plain face) stands the cast up: web
+    // alive, its dependency alive beneath it. The config rides
+    // explicitly — the socket's path is the test's own.
+    let config_arg = config.to_string_lossy().into_owned();
+    let pinned = run_cli(&dir, &["pin", "web", "--config", &config_arg]);
+    assert!(pinned.status.success(), "{:?}", pinned.status);
+    wait_for_process(&socket, "web", |p| p["state"] == "alive");
+    // The cast's pids — the walk's group-mates, orphaned the moment
+    // the daemon dies without its goodbye; the test takes them at the
+    // end so nothing leaks.
+    let snapshot = processes(&socket);
+    let pid_of = |name: &str| -> u32 {
+        summary_opt(&snapshot, name).expect("the cast member")["pid"]
+            .as_u64()
+            .expect("the pid") as u32
+    };
+    let web_pid = pid_of("web");
+    let postgres_pid = pid_of("postgres");
+
+    let PtyRun {
+        mut child,
+        captured,
+        master,
+        reader_thread,
+    } = spawn_cli_pty(&dir, &["restart", "web"], 30, 100);
+    wait_pty_raw(&captured, &["restarting web (waiting-kill)"]);
+
+    // The daemon ripped away mid-kill — SIGKILL, no goodbye.
+    necroproc::util::signal::signal_group(daemon.pid(), libc::SIGKILL);
+
+    let status = child.wait().expect("the verb exits");
+    assert_ne!(status.exit_code(), 0, "the dark ends the verb");
+    let screen = pty_text(&captured, 30, 100);
+    assert!(
+        !screen.contains("restarting web"),
+        "the tree cleared at the dark: {screen:?}"
+    );
+    // The dark story: SIGKILL rips the body mid-frame — no goodbye, no
+    // clean EOF — so the follower speaks the transport's own death
+    // (the broke stream, the route named), exit non-zero.
+    assert!(
+        screen.contains("broke") && screen.contains("/processes/web/restart"),
+        "the dark story: {screen:?}"
+    );
+
+    // The orphaned cast: the daemon died without its goodbye, so the
+    // test takes the children's groups itself.
+    for pid in [web_pid, postgres_pid] {
+        necroproc::util::signal::signal_group(pid, libc::SIGKILL);
+    }
+
+    reader_thread
+        .join()
+        .expect("the reader thread survives the run");
+    drop(master);
+    drop(daemon);
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}
+
+/// The failure's shape, on the tree: a walk that fails mid-air
+/// ABANDONS its bar — the line stays where it stood — and the verdict
+/// names the liturgy, exit non-zero. The hook holds the walk a full
+/// second (`waiting-pre-spawn`), so the bar draws before the verdict.
+#[test]
+fn a_failed_walk_abandons_the_bar_and_names_the_verdict() {
+    let dir = std::env::temp_dir().join(format!("necroproc-e2e-tree-fail-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let socket = dir.join("daemon.sock");
+    let poltergeist = env!("CARGO_BIN_EXE_poltergeist");
+    let config = dir.join("necroproc.yaml");
+    std::fs::write(
+        &config,
+        format!(
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: doomed\n    cmd: {poltergeist}\n    args: [--stdout-text, doomed-up, --stdout-every, 500]\n    pre_spawn:\n      - cmd: /bin/sh\n        args: [-c, \"sleep 1; exit 7\"]\n",
+            socket.display()
+        ),
+    )
+    .expect("write the temp config");
+
+    let mut command = spawn_daemon(&config, &[]);
+    let _daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket));
+
+    // The first raise dies IN THE LITURGY — but the pin itself lands
+    // (the raise is the supervisor's own arc; the selection succeeded)
+    // and doomed stands as a corpse the corrective rite can target.
+    let config_arg = config.to_string_lossy().into_owned();
+    let pinned = run_cli(&dir, &["pin", "doomed", "--config", &config_arg]);
+    assert!(pinned.status.success(), "the pin lands: {:?}", pinned);
+    wait_for_process(&socket, "doomed", |p| {
+        p["state"]["crashed"] == "pre_spawn_failed"
+    });
+
+    let PtyRun {
+        mut child,
+        captured,
+        master,
+        reader_thread,
+    } = spawn_cli_pty(&dir, &["restart", "doomed"], 30, 100);
+    // The bar draws through the liturgy's whole second — then the
+    // hook refuses again and the walk fails mid-air.
+    wait_pty_raw(&captured, &["restarting doomed (waiting-pre-spawn)"]);
+
+    let status = child.wait().expect("the verb exits");
+    assert_ne!(status.exit_code(), 0, "the verdict ends the verb");
+    let bytes = captured.lock().expect("the capture lock").clone();
+    let raw = String::from_utf8_lossy(&bytes).into_owned();
+    assert!(
+        raw.contains("pre-spawn"),
+        "the verdict names the liturgy: {raw:?}"
+    );
+
+    let _ = child.kill();
+    reader_thread
+        .join()
+        .expect("the reader thread survives the run");
+    drop(master);
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
 }
 
 #[test]

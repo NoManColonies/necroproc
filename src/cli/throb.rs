@@ -5,14 +5,27 @@
 //! they grow a face onto exactly this function. Single-width ASCII
 //! holds already: the cycle is the classic four-stroke spinner.
 
+use std::time::Duration;
+
 /// The cycle — each glyph single-width, the palette law's own
 /// constraint, honored before the palette exists.
 const CYCLE: [&str; 4] = ["-", "\\", "|", "/"];
+
+/// The beat — one pulse per step, the cadence the TUI dialog's title
+/// and the CLI tree's bars share.
+pub const STEP: Duration = Duration::from_millis(120);
 
 /// The glyph for a tick: every count lands — the modulo wraps the
 /// cycle, so a caller need only count its own pulses.
 pub fn throb_glyph(tick: usize) -> &'static str {
     CYCLE[tick % CYCLE.len()]
+}
+
+/// The cycle for renderers that tick themselves — indicatif's
+/// `tick_strings` speak the same four strokes as [`throb_glyph`], so
+/// every throbber in the crate walks one dialect.
+pub fn cycle() -> &'static [&'static str] {
+    &CYCLE
 }
 
 #[cfg(test)]

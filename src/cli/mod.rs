@@ -14,7 +14,10 @@
 //! carry the role styles (`style.rs`), written through an
 //! `anstream::AutoStream` that adapts to the terminal's conventions and
 //! strips the codes when the destination is a pipe or file. The
-//! streamed verbs' progress face lives in `progress.rs`.
+//! streamed verbs' progress face lives in `progress.rs` — plain dim
+//! lines under a pipe; on a terminal, the walk's tree on stderr (one
+//! throbber per validated target, the closure beneath as the
+//! lifecycle hub's live rows).
 //!
 //! Verbs are async and return [`cli::Error`]; `main` owns the runtime and
 //! maps the result onto the exit code (main stays a dispatcher).
@@ -47,6 +50,7 @@ use snafu::prelude::*;
 use tokio_stream::StreamExt;
 
 use crate::cli::glyphs::Glyphs;
+use crate::cli::progress::connect_streaming;
 use crate::cli::progress::pump_progress;
 use crate::cli::style::Styles;
 use crate::config;
@@ -128,9 +132,9 @@ pub async fn status(glyphs: &'static Glyphs, config: Option<&Path>) -> Result<()
 
 /// `pin <names…> [--preset]` — the preset-selection verb: pin each
 /// root, and the daemon walks the whole gated topological raise. The
-/// verb rides the progress stream: the walk's stages print as plain
-/// dim lines as it passes them (the closure's merged dep stage once,
-/// no matter how deep), and the conclusion carries the per-root lines —
+/// verb rides the progress stream: the walk's stages annotate its
+/// face as it passes them (the closure's merged dep stage once, no
+/// matter how deep), and the conclusion carries the per-root lines —
 /// the preset the pin RESOLVED to — plus one finish line. When the
 /// lines print, the circle is already standing. A walk that fails
 /// mid-air ends the verb on its verdict (exit non-zero).
@@ -140,7 +144,7 @@ pub async fn pin(
     glyphs: &'static Glyphs,
     config: Option<&Path>,
 ) -> Result<(), Error> {
-    let client = connect(config).await?;
+    let client = connect_streaming(config).await?;
     let request = PinRequest {
         names: names.into_iter().map(ProcessName::new).collect(),
         preset: preset.map(PresetName::new),
@@ -148,7 +152,7 @@ pub async fn pin(
     let styles = Styles::STYLED;
     let mut out = anstream::stdout();
     let mut stream = client.post_sse("/pin", &request).await?;
-    let receipt = pump_progress(&mut stream, "/pin", &mut out, styles).await?;
+    let receipt = pump_progress(&mut stream, &client, "pin", "/pin", &mut out, styles).await?;
     let WalkReceipt::Pin(reply) = receipt else {
         return Err(wrong_receipt("/pin"));
     };
@@ -200,21 +204,22 @@ pub async fn unpin(
 /// raise again with a fresh attempt on the same slot. Names run in
 /// order and fail fast: a refused name ends the walk, earlier revivals
 /// stand. Each rite rides its progress stream — the stages (kill,
-/// postmortem, pre-spawn, spawn) print as plain dim lines as the walk
-/// passes them, then the attempt line (names bold, the attempt
-/// parenthetical dim as a fact annotation).
+/// postmortem, pre-spawn, spawn) annotate its face as the walk passes
+/// them, then the attempt line (names bold, the attempt parenthetical
+/// dim as a fact annotation).
 pub async fn restart(
     names: Vec<String>,
     glyphs: &'static Glyphs,
     config: Option<&Path>,
 ) -> Result<(), Error> {
-    let client = connect(config).await?;
+    let client = connect_streaming(config).await?;
     let styles = Styles::STYLED;
     let mut out = anstream::stdout();
     for name in names {
         let route = format!("/processes/{name}/restart");
         let mut stream = client.post_sse(&route, &()).await?;
-        let receipt = pump_progress(&mut stream, &route, &mut out, styles).await?;
+        let receipt =
+            pump_progress(&mut stream, &client, "restart", &route, &mut out, styles).await?;
         let WalkReceipt::Restart(reply) = receipt else {
             return Err(wrong_receipt(&route));
         };
@@ -231,16 +236,24 @@ pub async fn restart(
 /// `restart-crashed` — the batch rite: revive every failed process in
 /// ONE daemon pass, each rite its own walk. The verb rides the
 /// progress stream: `validated` names the kicked set, the walks'
-/// stages print as they pass, and the batch's terminal carries the
-/// kicked receipt's lines. A world with no corpses refuses 409 before
-/// anything streams, and the error speaks it.
+/// stages annotate its face as they pass, and the batch's terminal
+/// carries the kicked receipt's lines. A world with no corpses refuses
+/// 409 before anything streams, and the error speaks it.
 pub async fn restart_crashed(glyphs: &'static Glyphs, config: Option<&Path>) -> Result<(), Error> {
-    let client = connect(config).await?;
+    let client = connect_streaming(config).await?;
     let styles = Styles::STYLED;
     let mut out = anstream::stdout();
     let route = "/processes/restart-crashed";
     let mut stream = client.post_sse(route, &()).await?;
-    let receipt = pump_progress(&mut stream, route, &mut out, styles).await?;
+    let receipt = pump_progress(
+        &mut stream,
+        &client,
+        "batch restart",
+        route,
+        &mut out,
+        styles,
+    )
+    .await?;
     let WalkReceipt::RestartCrashed(reply) = receipt else {
         return Err(wrong_receipt(route));
     };

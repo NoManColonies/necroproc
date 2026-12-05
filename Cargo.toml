@@ -94,4 +94,8 @@ tui-term = { version = "0.3", default-features = false }
 # Both ride the lock already (via crossterm); no new crates.
 anstream = "1"
 anstyle = "1"
+# The streamed verbs' tree face (`cli/progress.rs`): the walk's bars on
+# stderr — one throbber per validated target, the closure beneath as
+# the lifecycle hub's static rows. Pipes and CI keep the plain lines.
+indicatif = "0.18"
 notify-debouncer-full = { version = "0.8.0", features = ["tokio"] }

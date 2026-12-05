@@ -60,7 +60,9 @@ use crate::wire::ProcessSummary;
 /// The throbber's cadence — one pulse per step while the walk runs.
 /// The stored-deadline discipline arms exactly this far ahead at the
 /// dialog's rise and re-arms at every pulse; the conclusion disarms.
-pub(super) const THROB_STEP: Duration = Duration::from_millis(120);
+/// The value is the shared throbber's beat (`cli::throb::STEP`) — one
+/// cadence for every throbber in the crate.
+pub(super) const THROB_STEP: Duration = crate::cli::throb::STEP;
 
 /// The close hint riding the bottom border's right corner — the
 /// dialog's one key, spoken where the hand rests. Constant: Esc
