@@ -1,0 +1,469 @@
+//! The runtime structures (docs/architecture.md): the catalog entry that
+//! survives handle drops ([`ProcessMetadata`]) and the on-demand entity
+//! whose drop IS death ([`ProcessHandle`]). The state & selection
+//! `tokio::sync::watch` channels live here; [`WatchEvent`] names what
+//! travels the command channel — the watchdog task that *consumes* it is
+//! `supervisor/watcher/`. Structures only — the registry
+//! (`Grimoire`/`PinnedRoot`) is the supervisor's.
+
+mod output;
+mod watch;
+
+pub use output::AttemptPump;
+pub use output::OutputChunk;
+pub use watch::ProcessHandle;
+pub use watch::WatchEvent;
+
+use std::collections::BTreeMap;
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::atomic::AtomicU32;
+
+use parking_lot::Mutex;
+use parking_lot::RwLock;
+use serde::Deserialize;
+use serde::Serialize;
+use tokio::sync::broadcast;
+
+use crate::wire::ScreenGeometry;
+
+use crate::entity::instruction::CrashReason;
+use crate::entity::instruction::Health;
+use crate::entity::instruction::PresetName;
+use crate::entity::instruction::ProcessInstruction;
+use crate::entity::instruction::State;
+
+#[cfg(test)]
+mod tests;
+
+/// tokio broadcast capacity of one process's output fanout: a slow SSE
+/// client hits `RecvError::Lagged`, resyncs from a fresh screen snapshot, and
+/// daemon memory stays bounded.
+const OUTPUT_CAPACITY: usize = 1024;
+
+/// Why an attempt ENDED — the death banner's closing edge.
+/// The daemon witnesses every ending and speaks the FAMILY, not the
+/// syscall: a self-exit carries its crash verdict in the shared
+/// [`CrashReason`] vocabulary (the same words the status tree and the
+/// monitor strip speak); a kill-owned ending is the unpin family —
+/// the last holder's drop AND the prune cascade's released deps arrive
+/// at the watcher as the same `Kill` event, so one token speaks for
+/// both (an unpin is what took the closure down either way). The same
+/// vocabulary is the summary row's
+/// `last death` fact, riding the wire verbatim — one death language,
+/// spoken at the banner and on the read surface alike.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DeathReason {
+    /// The watcher's death poll reaped a self-exit.
+    Crashed(CrashReason),
+    /// The kill ladder owned the ending (unpin drop / pruned dep).
+    Unpin,
+}
+
+impl DeathReason {
+    /// The banner body — `crashed #N (exited (code 7))` /
+    /// `stopped #N (unpin)`. Pure, so the vocabulary stays unit-tested
+    /// beside [`CrashReason::as_text`]'s.
+    pub fn body(&self, attempt: u32) -> String {
+        match self {
+            Self::Crashed(reason) => format!("crashed #{attempt} ({})", reason.as_text()),
+            Self::Unpin => format!("stopped #{attempt} (unpin)"),
+        }
+    }
+
+    /// The reason's own words, without the banner's frame — the
+    /// `NECROPROC_DEATH_REASON` context var's value for a postmortem
+    /// hook. The same words `body` names inside its parentheses: one
+    /// death language, spoken at the banner and in the hook's env
+    /// alike.
+    pub fn as_words(&self) -> String {
+        match self {
+            Self::Crashed(reason) => reason.as_text(),
+            Self::Unpin => String::from("unpin"),
+        }
+    }
+}
+
+/// The daemon's record of the last ending it WITNESSED: the
+/// summary row's `last death` fact. Written exactly where
+/// `write_death_banner` speaks (the two are one law — the row can
+/// never disagree with the pane's banner), so a restart or a preset
+/// swap — a transition, not a death — records NOTHING: the fresh
+/// attempt's raise banner owns that boundary. A failed raise, silent
+/// today, records nothing either. Persists across later attempts: a
+/// revived process stays honest about what killed it before.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub struct LastDeath {
+    /// The attempt number that ended (the strip's
+    /// `attempt #N` while it lived).
+    pub attempt: u32,
+    pub reason: DeathReason,
+}
+
+impl LastDeath {
+    /// The banner's own words — `stopped #3 (unpin)`.
+    pub fn as_text(&self) -> String {
+        self.reason.body(self.attempt)
+    }
+}
+
+/// The sync-only half of one process's catalog — what a raise
+/// re-derives from. A config-apply swaps bodies here IN
+/// PLACE, under the metadata's lock; the selection (the birth
+/// instruction) is deliberately NOT part of this view.
+pub struct ConfigView {
+    /// The preset catalog — same shape as [`Config`] declared it, one
+    /// entry per configured preset (TUI dropdown, preset swap).
+    pub presets: HashMap<PresetName, ProcessInstruction>,
+    /// Post-resolution: explicit or first-in-list.
+    pub default_pin_preset: PresetName,
+    /// Preset used when the process is raised as a dependency.
+    pub default_dep_preset: PresetName,
+}
+
+impl ConfigView {
+    /// The role-default preset's instruction — the named default if
+    /// the view still holds it, else the view's first (sorted) preset.
+    /// The fallback exists for the post-apply world: a sync stores a
+    /// role default AS WRITTEN, and a default naming an added-only
+    /// preset (dropped from a shape-stable view) falls back by role at
+    /// raise instead of panicking on the old "normalize guarantees"
+    /// assumption.
+    fn role_instruction(&self, default: &PresetName) -> ProcessInstruction {
+        self.presets
+            .get(default)
+            .cloned()
+            .or_else(|| {
+                // Deterministic fallback: the alphabetically first preset
+                // the view holds (HashMap iteration order is arbitrary).
+                let mut names: Vec<PresetName> = self.presets.keys().cloned().collect();
+                names.sort();
+                names.first().map(|name| self.presets[name].clone())
+            })
+            .expect("a config view is never empty (normalize guarantees at least one preset)")
+    }
+}
+
+/// The catalog entry for one configured process — present for EVERY process
+/// in the grimoire, regardless of run state, and `Arc`-shared with pump &
+/// watcher threads and SSE handlers. Owns everything that must survive
+/// handle drops (the persistence rule): the authoritative screen (never
+/// reset across restarts) and the output fanout channel (constant for the
+/// daemon's lifetime — a restart never touches subscribers).
+pub struct ProcessMetadata {
+    /// Watchable state lives HERE — one channel per process, birth to
+    /// banishment.
+    pub state: watch::Sender<State>,
+    /// The chosen preset's instruction — `None` while unselected
+    /// (`Idle`-but-selected is valid; `None` means unselected, not
+    /// not-running). Retained through `Crashed` (the restart target).
+    /// THE BIRTH INSTRUCTION: resolved once at raise, never rewritten
+    /// under a live attempt's feet — a config-apply sync updates the
+    /// view below but skips this, so the death edge (kill grace,
+    /// postmortem walk) keeps speaking what the attempt was born
+    /// under until it retires. Every raise is a new birth.
+    pub selection: watch::Sender<Option<ProcessInstruction>>,
+    /// The sync-only half of the catalog: the preset
+    /// bodies and role defaults a raise re-derives from, behind one
+    /// lock. A config apply swaps bodies IN PLACE here — same
+    /// metadata, same screens, same selections — while the selection
+    /// above stays the birth capture. Shape-stable by law: a sync
+    /// keeps every preset the view already holds (a preset the new
+    /// config dropped is carried as-is), updates only the bodies the
+    /// new config still declares, and never installs an added one.
+    pub config_view: RwLock<ConfigView>,
+    /// The authoritative terminal — the pump thread is its SOLE writer;
+    /// snapshots (`contents_formatted()`) seed SSE and dumps. Geometry comes
+    /// from the layered `[server]` settings (allocated eagerly at config
+    /// load, so subscriptions work from t=0).
+    pub screen: Arc<Mutex<vt100::Parser>>,
+    /// The stored size, watchable: the ONE geometry fact — the resize
+    /// verb writes it, the per-process apply task follows it (screen
+    /// set_size + boundary, the live PTY, the `Resized` broadcast), and
+    /// the spawner reads it when raising (the summon-time inheritance).
+    /// Seeded from the layered `[server]` settings at construction so
+    /// subscribers work from t=0, exactly like the screen parser's
+    /// eager allocation. One channel per process, birth to banishment.
+    pub geometry: watch::Sender<ScreenGeometry>,
+    /// SSE fanout to clients.
+    pub output_tx: broadcast::Sender<OutputChunk>,
+    /// The config view's generation: `sync_config` bumps
+    /// it on every apply. The per-process file watcher parks on it — a
+    /// bump means the view's bodies changed, so the RESOLVED watch set
+    /// (env_file paths re-expand against the fresh env maps) may have
+    /// moved and must be re-derived. A counter, not the set: the
+    /// watcher re-resolves cheaply on the tick.
+    pub watch_generation: tokio::sync::watch::Sender<u64>,
+    /// Completed spawn attempts, INCLUDING the first (the summary's
+    /// `restarts` is this minus one — derived on the wire).
+    /// Touched by the spawner via the atomic — metadata is `Arc`-shared,
+    /// no lock needed for a counter.
+    pub attempts: AtomicU32,
+    /// The last ending the daemon WITNESSED ([`LastDeath`]) —
+    /// written by the same stroke that speaks the death banner,
+    /// so the summary row and the pane's banner can never disagree.
+    /// `None` until a first death; never reset after.
+    pub last_death: Mutex<Option<LastDeath>>,
+    /// The CURRENT attempt's health fact ([`Health`]) — the check's
+    /// verdict, watchable so the spawn gates poll it beside the state.
+    /// Reset at every attempt's start (pending when a check is
+    /// configured, none otherwise), latched healthy by the evaluator
+    /// task, and returned to none whenever the attempt ends — the
+    /// fact speaks only for a live attempt. One channel per process,
+    /// birth to banishment.
+    pub health: watch::Sender<Health>,
+    /// Strong refs to DIRECT dependencies — the forest's keep-alive,
+    /// held by the catalog entry rather than the handle: the kill is a
+    /// state mark (`dying`) the process's own watchdog consumes, and a
+    /// handle's Drop must not race it with the prune cascade — the
+    /// watchdog takes the deps when it lands the death, so the cascade
+    /// fires strictly after the teardown. Mutex because the preset swap
+    /// rewires a LIVE node's edges (a plain `Vec` is unassignable
+    /// through the shared `Arc`); brief sync holds only — populated at
+    /// materialization, replaced only by a swap, drained by the
+    /// watchdog at banishment. THE KEEP-ALIVE LAW: a handle lives
+    /// exactly as long as somebody holds it — a pin, or a dependent's
+    /// entry here. The catalog holds no ref of its own: unheld means
+    /// unpinned and unneeded, and the handle's drop is the ending.
+    pub deps: Mutex<Vec<Arc<ProcessHandle>>>,
+}
+
+impl ProcessMetadata {
+    /// Birth state invariants: `idle` (nothing runs until a verb says
+    /// so — the handle is constructed by the `pin` verb or the
+    /// cascading deps gate, and THAT construction's `summoning` claim
+    /// kick-starts the process's watchdog), unselected, fresh empty
+    /// screen, fanout channel open from the start (subscribers may exist
+    /// before the first spawn), zero restarts, no deps wired.
+    pub fn new(
+        presets: HashMap<PresetName, ProcessInstruction>,
+        default_pin_preset: PresetName,
+        default_dep_preset: PresetName,
+        rows: std::num::NonZeroU16,
+        cols: std::num::NonZeroU16,
+        scrollback: usize,
+    ) -> Self {
+        Self {
+            state: watch::channel(State::Idle).0,
+            selection: watch::channel(None).0,
+            config_view: RwLock::new(ConfigView {
+                presets,
+                default_pin_preset,
+                default_dep_preset,
+            }),
+            screen: Arc::new(Mutex::new(vt100::Parser::new(rows, cols, scrollback))),
+            geometry: watch::channel(ScreenGeometry {
+                rows: rows.get(),
+                cols: cols.get(),
+                scrollback: u32::try_from(scrollback)
+                    .expect("a screen scrollback fits u32 on every target"),
+            })
+            .0,
+            output_tx: broadcast::channel(OUTPUT_CAPACITY).0,
+            watch_generation: tokio::sync::watch::channel(0).0,
+            attempts: AtomicU32::new(0),
+            last_death: Mutex::new(None),
+            health: watch::channel(Health::None).0,
+            deps: Mutex::new(Vec::new()),
+        }
+    }
+
+    /// The role-default preset NAMES — the summary row's vocabulary.
+    pub fn default_names(&self) -> (PresetName, PresetName) {
+        let view = self.config_view.read();
+        (
+            view.default_pin_preset.clone(),
+            view.default_dep_preset.clone(),
+        )
+    }
+
+    /// The default-PIN preset's instruction (the named default, or the
+    /// deterministic fallback — see [`ConfigView::role_instruction`]).
+    pub fn default_pin(&self) -> ProcessInstruction {
+        let view = self.config_view.read();
+        view.role_instruction(&view.default_pin_preset)
+    }
+
+    /// The default-DEP preset's instruction (a dependency-role spawn's
+    /// body).
+    pub fn default_dep(&self) -> ProcessInstruction {
+        let view = self.config_view.read();
+        view.role_instruction(&view.default_dep_preset)
+    }
+
+    /// The default-pin preset's name, verbatim — even when the view no
+    /// longer holds it (a post-apply dangling default falls back at
+    /// raise, not here).
+    pub fn default_pin_name(&self) -> PresetName {
+        self.config_view.read().default_pin_preset.clone()
+    }
+
+    /// Does the view hold this preset? (A pin's explicit choice
+    /// resolves against the synced view.)
+    pub fn contains_preset(&self, name: &PresetName) -> bool {
+        self.config_view.read().presets.contains_key(name)
+    }
+
+    /// The preset's body — `None` when the view doesn't hold it.
+    pub fn preset(&self, name: &PresetName) -> Option<ProcessInstruction> {
+        self.config_view.read().presets.get(name).cloned()
+    }
+
+    /// The view's preset names, sorted (the summary row's list).
+    pub fn preset_names(&self) -> Vec<PresetName> {
+        let mut names: Vec<PresetName> = self.config_view.read().presets.keys().cloned().collect();
+        names.sort();
+        names
+    }
+
+    /// The PROCESS-level snapshot destination — every preset's
+    /// instruction carries the same path; the first sorted preset
+    /// answers.
+    pub fn snapshot_file(&self) -> Option<PathBuf> {
+        self.preset_names().into_iter().find_map(|name| {
+            self.preset(&name)
+                .and_then(|instruction| instruction.snapshot_file)
+        })
+    }
+
+    /// THE RAISE HALF of the tempo: the fresh body a restart/revive
+    /// raises with — the birth preset's CURRENT view body, not the
+    /// birth capture itself. The birth's preset names the slot; the
+    /// view's body speaks new. When the view no longer holds the birth
+    /// preset (a role re-derivation — the new config dropped the name), the
+    /// ROOT-role default answers (the default-pin preset, else its
+    /// deterministic fallback): a user-driven revive/restart is a root
+    /// action. The GRIMOIRE refines this with pin awareness (the
+    /// re-derivation's by-role choice: pinned → pin default, unpinned → dep default) —
+    /// the metadata alone cannot see the pin set.
+    pub fn fresh_instruction(&self, birth: &ProcessInstruction) -> ProcessInstruction {
+        self.preset(&birth.preset)
+            .unwrap_or_else(|| self.default_pin())
+    }
+
+    /// THE SYNC: a config apply's body swap for one kept
+    /// process. The view's presets are REPLACED WHOLESALE by the fresh
+    /// config's — presets the new config dropped LEAVE the view, presets
+    /// it adds are INSTALLED — and the role defaults store AS WRITTEN
+    /// (a dangling one falls back at raise). The diff owns
+    /// removals (RELEASED) and additions (INSTALLED) at the PROCESS
+    /// level; within a kept process, the view is simply the new config's
+    /// vocabulary. The selection is untouched — the birth law: a live
+    /// attempt keeps its birth instruction until it retires.
+    pub fn sync_config(
+        &self,
+        fresh_presets: &BTreeMap<PresetName, ProcessInstruction>,
+        default_pin_preset: &PresetName,
+        default_dep_preset: &PresetName,
+    ) {
+        let mut view = self.config_view.write();
+        view.presets = fresh_presets
+            .iter()
+            .map(|(k, v)| (k.clone(), v.clone()))
+            .collect();
+        view.default_pin_preset = default_pin_preset.clone();
+        view.default_dep_preset = default_dep_preset.clone();
+        // THE WATCHER'S TICK: the view's bodies changed —
+        // the resolved env_file paths may have moved with them (an env
+        // map is an expansion input). The bump is unconditional: the
+        // per-process watcher re-derives its watch set on every apply,
+        // and a set that did not move costs one resolution.
+        self.watch_generation.send_modify(|generation| {
+            *generation = generation.wrapping_add(1);
+        });
+    }
+
+    /// The banner voice (the screen is THIS metadata's, and so
+    /// is the speech onto it): the dim
+    /// boundary line at the edges of an attempt, spoken through the
+    /// screen + fanout under one lock hold. `attach` and the TUI see it
+    /// with zero protocol change. Returns the line's exact bytes — the
+    /// same words the screen received — so a caller that must PERSIST
+    /// the banner (the settle ritual's snapshot stamp) speaks and keeps
+    /// the bytes in one stroke, never re-building (and re-timestamping)
+    /// a second copy.
+    ///
+    /// The line's middle token speaks the attempt's PRESET — the same
+    /// selection watchable every other consumer reads, so the line
+    /// cannot disagree with the summary row's preset: the raise
+    /// separator reads the NEW attempt (selection is populated strictly
+    /// before the spawner writes the separator), a death banner reads
+    /// the dying attempt (the selection is stable across a non-swap
+    /// death, and a swap's retire writes no banner — an old preset's
+    /// name can never leak onto a new attempt's edge), and the
+    /// unselected edge (a resize boundary on an idle process) speaks
+    /// the default-pin preset. The daemon still signs its tracing logs;
+    /// this is the SCREEN's voice, and the screen speaks the process's
+    /// preset world.
+    pub fn write_banner(&self, body: &str) -> String {
+        let line = self.banner_line(body);
+        let mut screen = self.screen.lock();
+        screen.process(line.as_bytes());
+        let _ = self
+            .output_tx
+            .send(crate::entity::OutputChunk::from(line.as_bytes().to_vec()));
+        line
+    }
+
+    /// One banner line's raw bytes — the dim boundary with the
+    /// timestamp and the preset in the middle, exactly what
+    /// [`Self::write_banner`] processes into the screen and fans out.
+    fn banner_line(&self, body: &str) -> String {
+        // Cloned out of the watch guard — the guard's borrow ends with
+        // this statement, and a preset name is a one-string newtype.
+        let preset = match self.selection.borrow().as_ref() {
+            Some(instruction) => instruction.preset.clone(),
+            None => self.default_pin_name(),
+        };
+        format!(
+            "\x1b[2m─── {} · {preset} · {body} ───\x1b[0m\r\n",
+            crate::util::time::iso8601_utc(jiff::Timestamp::now()),
+        )
+    }
+
+    /// The hook walk's echo: a hook's own captured bytes (its stderr —
+    /// and its stdout too when the hook is unflagged) land on the
+    /// screen and the fanout RAW, between the daemon's stamped
+    /// separators — the hook speaks in its own voice, the daemon only
+    /// signs the edges. The hook's pipes are PLAIN pipes — no tty
+    /// driver — so its line feeds stay bare, and a bare LF on a vt100
+    /// moves down KEEPING THE COLUMN: the next separator would start
+    /// mid-row and wrap mangled. This echo does the tty driver's
+    /// ONLCR work itself: every bare `\n` becomes `\r\n`, every line
+    /// commits to column 0, and a trailing line ending is ensured so a
+    /// final partial line still lands. Same feed path as
+    /// [`Self::write_banner`]: screen + broadcast under one lock
+    /// hold, zero protocol change.
+    pub fn write_output(&self, bytes: &[u8]) {
+        let mut echo = Vec::with_capacity(bytes.len() + 2);
+        let mut after_cr = false;
+        for &b in bytes {
+            if b == b'\n' && !after_cr {
+                echo.push(b'\r');
+            }
+            echo.push(b);
+            after_cr = b == b'\r';
+        }
+        if !echo.ends_with(b"\r\n") {
+            echo.extend_from_slice(b"\r\n");
+        }
+        let mut screen = self.screen.lock();
+        screen.process(&echo);
+        let _ = self.output_tx.send(crate::entity::OutputChunk::from(echo));
+    }
+
+    /// The seat's geometry moving: THIS screen resizes and speaks
+    /// the boundary. The resize lands first (vt100 re-wraps the old
+    /// grid's history), then the separator writes on the NEW grid — the
+    /// first line of the new epoch, `resized to R×C` in the boot line's
+    /// own rows×cols order. Every edge the operator sees gets the same
+    /// dim grammar: spawn, death, resize — and (via the continuous
+    /// watch, the one mid-attempt voice) `degraded`/`recovered`.
+    pub fn resize_screen(&self, rows: std::num::NonZeroU16, cols: std::num::NonZeroU16) {
+        self.screen.lock().set_size(rows, cols);
+        self.write_banner(&format!("resized to {}×{}", rows, cols));
+    }
+}
