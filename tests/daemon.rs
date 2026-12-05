@@ -2318,6 +2318,98 @@ fn a_preset_swap_respawns_the_root_and_prunes_the_abandoned_dep() {
     }
 }
 
+/// THE BANISHED-DEP LAW, raced — the swap-back shape: A depends on B &
+/// C; swapping A to a DEP-LESS preset prunes both (B's kill ladder
+/// hangs on the ignored TERM — the `dying` window is real), and
+/// swapping A BACK lands while that ladder is still in flight. The
+/// parent's initialization WAITS THE LADDER OUT and RE-RAISES the deps
+/// fresh: the swap-back completes, all alive, no `deps-failed`
+/// anywhere, no hold to retry out of. The dep-LESS intermediate is the
+/// sharp edge: the swap-away must swap the keep-alive vec to EMPTY (a
+/// stale Arc would husk past its own banish and poison every later
+/// acquisition).
+#[test]
+fn a_swap_back_over_dying_deps_awaits_the_ladder_and_reraises_them() {
+    let dir = std::env::temp_dir().join(format!("necroproc-e2e-swapback-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let socket = dir.join("daemon.sock");
+    let poltergeist = env!("CARGO_BIN_EXE_poltergeist");
+    let config = dir.join("necroproc.yaml");
+    std::fs::write(
+        &config,
+        format!(
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: dep-b\n    cmd: /bin/sh\n    args: [-c, \"trap '' TERM; echo b-verse; sleep 60\"]\n    stop_timeout: \"1s\"\n  - name: dep-c\n    cmd: {poltergeist}\n    args: [--stdout-text, c-verse, --stdout-every, 200]\n  - name: svc\n    presets:\n      - name: production\n        cmd: {poltergeist}\n        args: [--stdout-text, server-up, --stdout-every, 200]\n        depends_on: [dep-b, dep-c]\n      - name: bare\n        cmd: {poltergeist}\n        args: [--stdout-text, bare-verse, --stdout-every, 200]\n",
+            socket.display()
+        ),
+    )
+    .expect("write the temp config");
+
+    let mut command = spawn_daemon(&config, &[]);
+    let mut daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket));
+
+    let (head, _) = post_json(&socket, "/pin", r#"{"names":["svc"]}"#);
+    assert!(head.starts_with("HTTP/1.1 200"), "{head}");
+    wait_for_process(&socket, "svc", |p| p["state"] == "alive");
+    wait_for_process(&socket, "dep-b", |p| p["state"] == "alive");
+    wait_for_process(&socket, "dep-c", |p| p["state"] == "alive");
+    let b_attempts_before = summary(&processes(&socket), "dep-b")["restarts"]
+        .as_u64()
+        .expect("attempts");
+
+    // THE SWAP AWAY, onto the DEP-LESS preset: both deps prune (dep-b's
+    // ladder hangs on the ignored TERM for its full 1s grace). The
+    // reply lands when the walk does — the deps are `dying` or freshly
+    // `banished` here.
+    let (head, _) = post_json(&socket, "/pin", r#"{"names":["svc"],"preset":"bare"}"#);
+    assert!(head.starts_with("HTTP/1.1 200"), "{head}");
+    wait_for_process(&socket, "svc", |p| p["state"] == "alive");
+    wait_for_process(&socket, "dep-b", |p| p["state"] == "banished");
+    wait_for_process(&socket, "dep-c", |p| p["state"] == "banished");
+
+    // THE SWAP BACK: production's closure needs both deps again. The
+    // acquisition awaits any in-flight ladder, constructs the deps
+    // fresh, gates on their real verdicts, and raises. The reply
+    // carries the whole arc.
+    let (head, body) = post_json(
+        &socket,
+        "/pin",
+        r#"{"names":["svc"],"preset":"production"}"#,
+    );
+    assert!(head.starts_with("HTTP/1.1 200"), "{head} {body}");
+    wait_for_process(&socket, "svc", |p| p["state"] == "alive");
+    wait_for_process(&socket, "dep-b", |p| p["state"] == "alive");
+    wait_for_process(&socket, "dep-c", |p| p["state"] == "alive");
+
+    let snapshot = processes(&socket);
+    let svc = summary(&snapshot, "svc");
+    let dep_b = summary(&snapshot, "dep-b");
+    let dep_c = summary(&snapshot, "dep-c");
+    assert_eq!(
+        svc["active_preset"], "production",
+        "the swap-back took: {svc}"
+    );
+    assert_eq!(
+        svc["state"], "alive",
+        "the swap-back never landed the hold: {svc}"
+    );
+    for dep in [dep_b, dep_c] {
+        assert_eq!(
+            dep["state"], "alive",
+            "the dep was re-raised fresh, never refused as failed: {dep}"
+        );
+    }
+    assert!(
+        dep_b["restarts"].as_u64().expect("attempts") > b_attempts_before,
+        "the re-raise is a fresh attempt on the reconstructed dep: {dep_b}"
+    );
+
+    let _ = post_json(&socket, "/shutdown", "");
+    let _ = daemon.exited();
+    drop(daemon);
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}
+
 /// The corrective rite over the wire: the child crashes on its own →
 /// `POST /processes/{name}/restart` revives it in place — new pid,
 /// restarts bumped, `revive` separator, the pin intact.

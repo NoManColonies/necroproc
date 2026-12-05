@@ -653,8 +653,14 @@ async fn drive_raise(
     //    claims holds its Arc from the first beat (the catalog entry's
     //    vec, replaced wholesale in edge order) — a preempted root's
     //    banish cascades exactly what it claimed, nothing else, and no
-    //    constructed dep ever floats unheld.
-    if !instruction.depends_on.is_empty() {
+    //    constructed dep ever floats unheld. THE INSTALL IS
+    //    UNCONDITIONAL — an empty closure swaps the vec to empty too
+    //    (a stale vec would keep a removed edge's husk alive past its
+    //    banish; the registry invariant: every strong ref lives in
+    //    exactly one of {the pins, a live deps vec}).
+    let wired: Vec<Arc<ProcessHandle>> = if instruction.depends_on.is_empty() {
+        Vec::new()
+    } else {
         if let Some(emitter) = &progress {
             emitter.waiting_healthy_deps();
         }
@@ -663,7 +669,7 @@ async fn drive_raise(
             let grimoire = Arc::clone(grimoire);
             let dep = dep.clone();
             kicks.spawn(async move {
-                let acquired = grimoire.acquire(&dep);
+                let acquired = grimoire.acquire(&dep).await;
                 (dep, acquired)
             });
         }
@@ -681,7 +687,7 @@ async fn drive_raise(
                 landed.push((dep, handle));
             }
         }
-        let wired: Vec<Arc<ProcessHandle>> = instruction
+        instruction
             .depends_on
             .iter()
             .filter_map(|dep| {
@@ -690,9 +696,9 @@ async fn drive_raise(
                     .find(|(landed_name, _)| landed_name == dep)
                     .map(|(_, handle)| Arc::clone(handle))
             })
-            .collect();
-        *meta.deps.lock() = wired;
-    }
+            .collect()
+    };
+    *meta.deps.lock() = wired;
 
     // 1. THE GATE — the shared walk gate; the refusal lands the
     //    initial-raise hold.
@@ -1448,14 +1454,22 @@ async fn drive_restart(
 
     // (The acquisition tolerates non-kickable shapes; a missing NAME
     // is the gate's discovery below.)
-    let wired: Vec<Arc<ProcessHandle>>;
-    if !fresh.depends_on.is_empty() {
+    // THE KEEP-ALIVE INSTALLS — ALWAYS, the empty closure included: a
+    // swap to a DEP-LESS body must swap the vec to empty HERE, or the
+    // abandoned edges' Arcs stay held past their banish (live husks a
+    // later acquisition would reuse and gate-refuse on forever — the
+    // registry invariant: every strong ref lives in exactly one of
+    // {the pins, a live deps vec}). The removed edges' Arcs survive in
+    // `retired` until the controlled prune below.
+    let wired: Vec<Arc<ProcessHandle>> = if fresh.depends_on.is_empty() {
+        Vec::new()
+    } else {
         let mut kicks = tokio::task::JoinSet::new();
         for dep in &fresh.depends_on {
             let grimoire = Arc::clone(grimoire);
             let dep = dep.clone();
             kicks.spawn(async move {
-                let acquired = grimoire.acquire(&dep);
+                let acquired = grimoire.acquire(&dep).await;
                 (dep, acquired)
             });
         }
@@ -1465,9 +1479,9 @@ async fn drive_restart(
             match acquired {
                 Some(handle) => landed.push((dep, handle)),
                 // Nothing to kick: a corpse or a hold (the gate judges
-                // it), a claim in flight (the gate waits it out), or a
-                // mid-teardown husk. A name the catalog never held is
-                // the gate-builder's discovery below.
+                // it), a claim in flight (the gate waits it out). A
+                // name the catalog never held is the gate-builder's
+                // discovery below.
                 None => tracing::debug!(
                     name = %name.as_str(),
                     dep = %dep.as_str(),
@@ -1475,7 +1489,7 @@ async fn drive_restart(
                 ),
             }
         }
-        wired = fresh
+        fresh
             .depends_on
             .iter()
             .filter_map(|dep| {
@@ -1484,11 +1498,9 @@ async fn drive_restart(
                     .find(|(landed_name, _)| landed_name == dep)
                     .map(|(_, handle)| Arc::clone(handle))
             })
-            .collect();
-        // THE KEEP-ALIVE INSTALLS: the fresh closure holds from this
-        // beat — a refused gate keeps it, the failed dep included.
-        *meta.deps.lock() = wired;
-    }
+            .collect()
+    };
+    *meta.deps.lock() = wired;
     // 3. THE KILL-IF-LIVE — the child dies BEFORE the gate (the
     //    previously-pinned stage order). A live attempt takes the
     //    ladder under the birth grace; a corpse takes the quiet pass.
@@ -1625,14 +1637,20 @@ fn prune_retired(grimoire: &Grimoire, name: &ProcessName, retired: Vec<Arc<Proce
 ///    one would kill a working process. THIS is the mark's own dep
 ///    policy — the leg that keeps the retry its own walk (the restart
 ///    and the raise never flip a dep).
-/// 2. THE GATE: the shared walk gate — every direct dep `Alive`+
+/// 2. THE DEPS SECURE: what nothing holds any more is REACQUIRED —
+///    a `banished` dep (the old shape's prune raced this hold into
+///    existence) or a never-raised idle one is constructed and raised
+///    fresh. THE BANISHED-DEP LAW: a `banished` dep never counts as
+///    `deps-failed` — the parent initializing it restarts it, and the
+///    hold is never stuck refusing on a dep it can re-raise.
+/// 3. THE GATE: the shared walk gate — every direct dep `Alive`+
 ///    healthy. A dep in a terminal state refuses NOW (the burn wave —
 ///    every ancestor's gate lands here too, the whole chain back to
 ///    `deps-failed` within one poll of the refusal); the window is
 ///    bounded by [`GATE_TIMEOUT`]. The node's own mark is re-checked
 ///    every beat: a kill in flight (the unpin's `dying` claim) aborts
 ///    the retry before any raise — the queued kill owns the flow.
-/// 3. THE RAISE: the shared handle wait, then the shared dispatch —
+/// 4. THE RAISE: the shared handle wait, then the shared dispatch —
 ///    the fresh body re-derives from the selection (the synced view
 ///    may have moved under the hold — a retry speaks new), the
 ///    deps-retry voice, the standard machinery. A raise failure lands
@@ -1714,7 +1732,58 @@ async fn drive_retry(
         }
     }
 
-    // 2. THE GATE — the shared walk gate (this task sleeps, never
+    // 2. THE DEPS SECURE — the hold's closure re-proved BEFORE the
+    //    gate. The flip above commands the HELD corpses (their cascades
+    //    run in their own watchdogs); this leg picks up what nothing
+    //    holds any more: a BANISHED dep (the old shape's prune raced
+    //    this hold into existence) or a never-raised idle one is
+    //    REACQUIRED — constructed and raised fresh, the parent
+    //    initializing it, never inheriting the old shape's refusal.
+    //    THE BANISHED-DEP LAW: a `banished` dep never counts as
+    //    `deps-failed`. The wired set IS the keep-alive (the held
+    //    corpses' Arcs re-grade through the same acquire) — and the
+    //    INSTALL IS UNCONDITIONAL: an empty closure swaps the vec to
+    //    empty too, so no stale Arc can husk past its own banish.
+    let wired: Vec<Arc<ProcessHandle>> = if fresh.depends_on.is_empty() {
+        Vec::new()
+    } else {
+        let mut kicks = tokio::task::JoinSet::new();
+        for dep in &fresh.depends_on {
+            let grimoire = Arc::clone(grimoire);
+            let dep = dep.clone();
+            kicks.spawn(async move {
+                let acquired = grimoire.acquire(&dep).await;
+                (dep, acquired)
+            });
+        }
+        let mut landed: Vec<(ProcessName, Arc<ProcessHandle>)> = Vec::new();
+        while let Some(joined) = kicks.join_next().await {
+            let (dep, acquired) = joined.expect("the acquisition task never panics");
+            if acquired.is_none() {
+                tracing::debug!(
+                    name = %name.as_str(),
+                    dep = %dep.as_str(),
+                    "nothing to kick — the gate judges or waits it out"
+                );
+            }
+            if let Some(handle) = acquired {
+                landed.push((dep, handle));
+            }
+        }
+        fresh
+            .depends_on
+            .iter()
+            .filter_map(|dep| {
+                landed
+                    .iter()
+                    .find(|(landed_name, _)| landed_name == dep)
+                    .map(|(_, handle)| Arc::clone(handle))
+            })
+            .collect()
+    };
+    *meta.deps.lock() = wired;
+
+    // 3. THE GATE — the shared walk gate (this task sleeps, never
     //    blocks a worker). THE SEAM: the gate wait is the streamed
     //    cascade's `waiting-healthy-deps` — the failed deps' own
     //    raises (each flipped dep's watchdog running its own cascade,
@@ -1732,7 +1801,7 @@ async fn drive_retry(
         }
     }
 
-    // 3. THE RAISE — the shared handle wait (a hold's handle already
+    // 4. THE RAISE — the shared handle wait (a hold's handle already
     //    exists; the wait only bounds the preempt window) and the
     //    shared dispatch. The outcome is the state vocabulary: the
     //    raise landed `Alive`, or a corpse (`crashed`, the preset

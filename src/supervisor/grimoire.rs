@@ -917,16 +917,35 @@ impl Grimoire {
     /// gate judges it terminal), a rival's claim is already in flight
     /// (the gate waits it out), or the name is not configured (the
     /// gate's missing path).
-    pub(crate) fn acquire(self: &Arc<Self>, name: &ProcessName) -> Option<Arc<ProcessHandle>> {
+    pub(crate) async fn acquire(
+        self: &Arc<Self>,
+        name: &ProcessName,
+    ) -> Option<Arc<ProcessHandle>> {
         if let Some(live) = self.handle(name) {
             return Some(live);
         }
         let meta = self.metadata(name)?;
+        // THE MID-TEARDOWN HUSK: a kill walk is in flight — the old
+        // shape's prune, its ladder still walking the grace. THIS
+        // walk's selection wants the dep back (a parent initializing a
+        // dep never inherits the old shape's prune), so the banish is
+        // AWAITED (bounded) and the construct below restarts the dep
+        // fresh — the banished-dep law: a parent's initialization
+        // never refuses on a dep it can re-raise. A release that
+        // removed the catalog entry ends the wait early (the name is
+        // the gate's discovery).
+        let deadline = std::time::Instant::now() + LANDING_LIMIT;
+        while matches!(*meta.state.borrow(), State::Dying) {
+            if self.metadata(name).is_none() || std::time::Instant::now() >= deadline {
+                return None;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
         let birth_state = meta.state.borrow().clone();
         if !matches!(birth_state, State::Idle | State::Banished) {
-            // A corpse or a hold (the gate judges it), a claim already in
-            // flight (the gate waits it out), or a mid-teardown husk
-            // (the queued kill owns it) — nothing to kick.
+            // A corpse or a hold (the gate judges it), or a claim
+            // already in flight (the gate waits it out) — nothing to
+            // kick.
             return None;
         }
         self.ensure_watchdog(name, Arc::clone(&meta));
@@ -1565,9 +1584,13 @@ impl Grimoire {
     }
 
     /// The retry's affected closure: `root` plus every `Crashed |
-    /// DepsFailed` node reachable over the selections' dep edges —
-    /// satisfied middles are traversed, never collected (a healthy or
-    /// idle middle can still gate a crashed leaf). The selections ARE
+    /// DepsFailed | Banished` node reachable over the selections' dep
+    /// edges — satisfied middles are traversed, never collected (a
+    /// healthy or idle middle can still gate a crashed leaf). The
+    /// banished join the crashed and the held: the cascade RE-RAISES
+    /// them (the banished-dep law — the parent initializes what it can
+    /// re-raise), so the dialog names them among the affected. The
+    /// selections ARE
     /// the cascade's own truth — the flips and the gate read each
     /// node's fresh body from its selection — so this walk reaches
     /// exactly the set the cascade will put to work. Read BEFORE the
@@ -1592,7 +1615,7 @@ impl Grimoire {
                     if let Some(dep_meta) = self.metadata(&dep)
                         && matches!(
                             *dep_meta.state.borrow(),
-                            State::Crashed(_) | State::DepsFailed
+                            State::Crashed(_) | State::DepsFailed | State::Banished
                         )
                     {
                         closure.push(dep.clone());
@@ -2294,6 +2317,37 @@ async fn secure_one(
         }
         .build()
     })?;
+    // THE MID-TEARDOWN HUSK: a kill walk is in flight (the old shape's
+    // prune — its ladder still walking the grace). THIS walk's edge
+    // list wants the dep back, so the banish is awaited (bounded) and
+    // the fresh raise below restarts it — a parent initializing a dep
+    // never inherits the old shape's prune, and a `banished` dep never
+    // counts as a refusal here.
+    {
+        let mut rx = dep_meta.state.subscribe();
+        let deadline = std::time::Instant::now() + LANDING_LIMIT;
+        loop {
+            let seen = rx.borrow_and_update().clone();
+            if !matches!(seen, State::Dying) {
+                break;
+            }
+            if grimoire.metadata(dep).is_none() {
+                return Err(MissingDepSnafu {
+                    node: root.clone(),
+                    dep: dep.clone(),
+                }
+                .build());
+            }
+            if std::time::Instant::now() >= deadline {
+                return GateTimeoutSnafu {
+                    name: dep.clone(),
+                    detail: String::from("its kill ladder never landed"),
+                }
+                .fail();
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    }
     let birth_state = dep_meta.state.borrow().clone();
     match birth_state {
         State::Summoning | State::Rising => {
