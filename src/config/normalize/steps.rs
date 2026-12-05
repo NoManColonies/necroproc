@@ -1,0 +1,412 @@
+//! The validation steps behind [`super::normalize`]: unique names,
+//! the shorthand's implicit-preset expansion, default resolution,
+//! the instruction build (raw carriers, the env_file existence gate),
+//! the dependency + cycle sanity passes, and the path anchoring the
+//! rest of the config shares.
+
+use std::collections::BTreeMap;
+use std::collections::HashMap;
+use std::collections::HashSet;
+use std::path::Path;
+use std::path::PathBuf;
+
+use snafu::prelude::*;
+
+use super::ResolvedProcess;
+
+use crate::config::EnvMap;
+use crate::config::Preset;
+use crate::config::Process;
+use crate::config::env;
+use crate::entity::DEFAULT_STOP_TIMEOUT;
+use crate::entity::EnvLayers;
+use crate::entity::PresetName;
+use crate::entity::ProcessInstruction;
+use crate::entity::ProcessName;
+use crate::error::config::ConfigError;
+use crate::error::config::CycleSnafu;
+use crate::error::config::DuplicatePresetSnafu;
+use crate::error::config::DuplicateProcessSnafu;
+use crate::error::config::EnvFileSnafu;
+use crate::error::config::NoSpawnInstructionSnafu;
+use crate::error::config::ShorthandConflictSnafu;
+use crate::error::config::UnknownDefaultPresetSnafu;
+use crate::error::config::UnknownDependencySnafu;
+
+/// The preset name the process-level launcher shorthand expands to.
+const IMPLICIT_PRESET: &str = "default";
+
+/// Unique process names — identity would otherwise be ambiguous for
+/// pins, tails, and every graph edge.
+pub(super) fn check_unique_names(processes: &[Process]) -> Result<(), ConfigError> {
+    let mut seen = HashSet::new();
+    for process in processes {
+        if !seen.insert(process.name.as_str()) {
+            return DuplicateProcessSnafu {
+                name: ProcessName::new(process.name.clone()),
+            }
+            .fail();
+        }
+    }
+    Ok(())
+}
+
+/// Validate one process and map it to its resolved node.
+pub(super) fn normalize_process(
+    process: &Process,
+    config_dir: &Path,
+    home: &Path,
+) -> Result<ResolvedProcess, ConfigError> {
+    let name = ProcessName::new(process.name.clone());
+
+    // Preset names must be unique within the process.
+    let mut seen = HashSet::new();
+    for preset in &process.presets {
+        if !seen.insert(preset.name.as_str()) {
+            return DuplicatePresetSnafu {
+                process: name.clone(),
+                preset: PresetName::new(preset.name.clone()),
+            }
+            .fail();
+        }
+    }
+
+    // The launcher shorthand only applies without explicit presets; the env
+    // layers are exempt — they sit in `EnvLayers` alongside every preset.
+    if !process.presets.is_empty() {
+        for (field, present) in [
+            ("cmd", process.cmd.is_some()),
+            ("args", !process.args.is_empty()),
+            ("cwd", process.cwd.is_some()),
+            ("depends_on", !process.depends_on.is_empty()),
+            ("stop_timeout", process.stop_timeout.is_some()),
+            ("check", process.check.is_some()),
+            ("pre_spawn", !process.pre_spawn.is_empty()),
+            ("postmortem", !process.postmortem.is_empty()),
+        ] {
+            if present {
+                return ShorthandConflictSnafu {
+                    process: name.clone(),
+                    field,
+                }
+                .fail();
+            }
+        }
+    } else if process.cmd.is_none() {
+        // Shorthand with no cmd: the implicit preset would have nothing to run.
+        return NoSpawnInstructionSnafu {
+            process: name.clone(),
+        }
+        .fail();
+    }
+
+    let expanded = expand_presets(process);
+
+    let default_pin_preset = resolve_default(
+        &name,
+        "default_pin_preset",
+        process.default_pin_preset.as_ref(),
+        &expanded,
+    )?;
+    let default_dep_preset = resolve_default(
+        &name,
+        "default_dep_preset",
+        process.default_dep_preset.as_ref(),
+        &expanded,
+    )?;
+
+    let presets = expanded
+        .iter()
+        .map(|preset| {
+            Ok((
+                PresetName::new(preset.name.clone()),
+                build_instruction(process, preset, config_dir, home)?,
+            ))
+        })
+        .collect::<Result<BTreeMap<_, _>, ConfigError>>()?;
+
+    Ok(ResolvedProcess {
+        default_pin_preset,
+        default_dep_preset,
+        presets,
+    })
+}
+
+/// The process's presets, with the implicit `default` synthesized from the
+/// launcher shorthand when no explicit presets are declared. Always
+/// yields at least one preset.
+fn expand_presets(process: &Process) -> Vec<Preset> {
+    if process.presets.is_empty() {
+        vec![Preset {
+            name: IMPLICIT_PRESET.to_string(),
+            cmd: process
+                .cmd
+                .clone()
+                .expect("shorthand cmd is checked before expansion"),
+            args: process.args.clone(),
+            cwd: process.cwd.clone(),
+            // The process-level env layers stay PROCESS-level: they are
+            // the instruction's `EnvLayers.process_*` slots alone. The
+            // child env is unchanged (the old copy here merged the same
+            // values twice); the SEQUENTIAL expansion needs the single
+            // carriage — each layer loads once, path before contents,
+            // and a copied layer would re-expand the same env_file path
+            // against a larger agg.
+            env_file: None,
+            env: EnvMap::default(),
+            depends_on: process.depends_on.clone(),
+            stop_timeout: process.stop_timeout,
+            check: process.check.clone(),
+            // The hook shorthands ride the same route as the check:
+            // the process-level lists ARE the implicit default
+            // preset's liturgies.
+            pre_spawn: process.pre_spawn.clone(),
+            postmortem: process.postmortem.clone(),
+            // The watchs shorthand follows the env layers' law: the
+            // process-level list stays PROCESS-level (the instruction's
+            // `WatchLayers.process` slot alone) — copying it into the
+            // preset slot would re-watch the same paths twice.
+            watchs: Vec::new(),
+        }]
+    } else {
+        process.presets.clone()
+    }
+}
+
+/// Preset-default resolution: an explicit reference must name a
+/// declared preset (the implicit `default` included); unset falls back to
+/// the first preset in declaration order.
+fn resolve_default(
+    process: &ProcessName,
+    field: &'static str,
+    explicit: Option<&String>,
+    expanded: &[Preset],
+) -> Result<PresetName, ConfigError> {
+    if let Some(chosen) = explicit {
+        if expanded.iter().any(|preset| preset.name == *chosen) {
+            return Ok(PresetName::new(chosen.clone()));
+        }
+        return UnknownDefaultPresetSnafu {
+            process: process.clone(),
+            field,
+            preset: PresetName::new(chosen.clone()),
+        }
+        .fail();
+    }
+    let first = expanded
+        .first()
+        .map(|preset| PresetName::new(preset.name.clone()))
+        .expect("expand_presets always yields at least one preset");
+    Ok(first)
+}
+
+/// Map one (process, preset) pair to its instruction — launcher
+/// fields carried RAW (the config's vocabulary: relative paths and
+/// inline `$VAR` references intact; the spawn path expands + anchors
+/// them per attempt), edges typed, the grace window defaulted.
+fn build_instruction(
+    process: &Process,
+    preset: &Preset,
+    config_dir: &Path,
+    home: &Path,
+) -> Result<ProcessInstruction, ConfigError> {
+    let process_env_file = resolve_env_file(process.env_file.as_deref(), config_dir, home)?;
+    let preset_env_file = resolve_env_file(preset.env_file.as_deref(), config_dir, home)?;
+    // The hooks' env_file paths follow the same law: a path with no
+    // inline `$VAR` reference is existence-checked HERE (a typo fails
+    // the boot), while a `$VAR`-bearing path is re-expanded + re-read
+    // fresh at every walk. Either way the RAW form rides the
+    // instruction — the spawn path owns the expansion.
+    for hook in preset.pre_spawn.iter().chain(&preset.postmortem) {
+        resolve_env_file(hook.env_file.as_deref(), config_dir, home)?;
+    }
+
+    Ok(ProcessInstruction {
+        process: ProcessName::new(process.name.clone()),
+        preset: PresetName::new(preset.name.clone()),
+        cmd: preset.cmd.clone(),
+        args: preset.args.clone(),
+        cwd: preset.cwd.clone(),
+        config_dir: config_dir.to_path_buf(),
+        env: EnvLayers {
+            process_env_file,
+            process_env: process.env.clone(),
+            preset_env_file,
+            preset_env: preset.env.clone(),
+        },
+        // The watchs layers ride AS WRITTEN (the config's vocabulary) —
+        // no load-time existence check (watching is robustness, not
+        // liveness: a missing path never fails the boot; the watcher's
+        // parent-dir watch catches a file created later). The file
+        // watcher owns the expansion.
+        watchs: crate::entity::WatchLayers {
+            process: process.watchs.clone(),
+            preset: preset.watchs.clone(),
+        },
+        depends_on: preset
+            .depends_on
+            .iter()
+            .map(|dep| ProcessName::new(dep.clone()))
+            .collect(),
+        stop_timeout: preset.stop_timeout.unwrap_or(DEFAULT_STOP_TIMEOUT),
+        // The PROCESS-level snapshot path, resolved vs the config dir
+        // at load — the `cwd`/`env_file` convention — and carried by
+        // EVERY preset's instruction: one file per process, whatever
+        // the preset count. Unchecked here: a snapshot is runtime
+        // data, not config — a missing parent fails the dump (warned),
+        // never the boot. (The snapshot path takes no `$VAR` expansion:
+        // it is the daemon's own plumbing, not a launcher field.)
+        snapshot_file: process
+            .snapshot_file
+            .as_deref()
+            .map(|path| resolve_path(path, config_dir, home)),
+        // THIS preset's hook scripts, carried AS WRITTEN — a preset
+        // swap swaps the liturgy (the check's own law).
+        pre_spawn: preset.pre_spawn.clone(),
+        postmortem: preset.postmortem.clone(),
+        check: preset.check.clone(),
+    })
+}
+
+/// env_file paths are carried RAW (the spawn path re-expands and
+/// re-reads them fresh every attempt) — but a path with no inline
+/// `$VAR` reference is still existence-checked HERE, anchored: a typo
+/// fails the daemon start, not every later spawn attempt. A
+/// `$VAR`-bearing path cannot be checked at load (the variable may
+/// legitimately be unset for THIS boot) — its failures land at spawn
+/// time, in the attempt: a missing variable named, or the existing
+/// unreadable-env-file attempt failure.
+fn resolve_env_file(
+    path: Option<&Path>,
+    config_dir: &Path,
+    home: &Path,
+) -> Result<Option<PathBuf>, ConfigError> {
+    let Some(path) = path else {
+        return Ok(None);
+    };
+    let raw = path.to_path_buf();
+    if path.to_string_lossy().contains('$') {
+        return Ok(Some(raw));
+    }
+    let absolute = resolve_path(path, config_dir, home);
+    env::read_env_file(&absolute).context(EnvFileSnafu {
+        path: absolute.clone(),
+    })?;
+    Ok(Some(raw))
+}
+
+/// Tilde-expand, then anchor relative paths against the config dir.
+/// Already-absolute paths pass through untouched. `.` components are
+/// dropped so an anchored `./common.env` reads `/cfg/common.env`.
+/// `pub(crate)`: the `[server]` env-layer resolution (`server_env`) anchors
+/// socket paths with the same convention.
+pub(crate) fn resolve_path(path: &Path, config_dir: &Path, home: &Path) -> PathBuf {
+    let expanded = expand_tilde(path, home);
+    if expanded.is_absolute() {
+        return expanded;
+    }
+    config_dir.join(expanded).components().collect()
+}
+
+/// Expand a leading `~` / `~/…` against the given home dir; `~user` is left
+/// untouched (other users' homes are out of scope). Config paths are YAML
+/// strings, so the lossy text conversion loses nothing in practice.
+/// `pub(crate)`: shared with `server_env`'s socket resolution.
+pub(crate) fn expand_tilde(path: &Path, home: &Path) -> PathBuf {
+    let text = path.to_string_lossy();
+    if text == "~" {
+        return home.to_path_buf();
+    }
+    if let Some(rest) = text.strip_prefix("~/") {
+        return home.join(rest);
+    }
+    path.to_path_buf()
+}
+
+/// Every `depends_on` edge must name a declared process — across ALL
+/// presets, since any preset can become live through a pin or dep role.
+pub(super) fn check_dependencies(
+    processes: &BTreeMap<ProcessName, ResolvedProcess>,
+) -> Result<(), ConfigError> {
+    for (name, node) in processes {
+        for instruction in node.presets.values() {
+            for dep in &instruction.depends_on {
+                if !processes.contains_key(dep) {
+                    return UnknownDependencySnafu {
+                        process: name.clone(),
+                        dep: dep.clone(),
+                    }
+                    .fail();
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Cycle sanity pass over the default-resolution graph: DFS with
+/// three-color marking; the first back-edge reports the full chain
+/// (`A → B → C → A`). Deterministic — processes iterate in name order.
+pub(super) fn check_cycles(
+    processes: &BTreeMap<ProcessName, ResolvedProcess>,
+) -> Result<(), ConfigError> {
+    #[derive(Clone, Copy, PartialEq)]
+    enum Mark {
+        Unvisited,
+        InProgress,
+        Done,
+    }
+
+    fn visit<'a>(
+        name: &'a ProcessName,
+        processes: &'a BTreeMap<ProcessName, ResolvedProcess>,
+        marks: &mut HashMap<&'a ProcessName, Mark>,
+        stack: &mut Vec<&'a ProcessName>,
+    ) -> Result<(), ConfigError> {
+        match marks.get(name).copied().unwrap_or(Mark::Unvisited) {
+            Mark::Done => return Ok(()),
+            Mark::InProgress => {
+                let start = stack
+                    .iter()
+                    .position(|on_stack| *on_stack == name)
+                    .expect("an in-progress node is always on the current stack");
+                let mut chain: Vec<ProcessName> = stack[start..]
+                    .iter()
+                    .map(|on_stack| (*on_stack).clone())
+                    .collect();
+                chain.push(name.clone());
+                return CycleSnafu { chain }.fail();
+            }
+            Mark::Unvisited => {}
+        }
+
+        marks.insert(name, Mark::InProgress);
+        stack.push(name);
+        let node = &processes[name];
+        for dep in default_edges(node) {
+            visit(dep, processes, marks, stack)?;
+        }
+        stack.pop();
+        marks.insert(name, Mark::Done);
+        Ok(())
+    }
+
+    let mut marks: HashMap<&ProcessName, Mark> = processes
+        .keys()
+        .map(|name| (name, Mark::Unvisited))
+        .collect();
+    let mut stack = Vec::new();
+    for name in processes.keys() {
+        visit(name, processes, &mut marks, &mut stack)?;
+    }
+    Ok(())
+}
+
+/// A process's edges for the sanity graph: the union of its default pin
+/// preset's and default dep preset's `depends_on` — both roles a node can
+/// take at pin time (the exact per-closure check is the forest's).
+fn default_edges(node: &ResolvedProcess) -> impl Iterator<Item = &ProcessName> {
+    let pin = &node.presets[&node.default_pin_preset];
+    let dep = &node.presets[&node.default_dep_preset];
+    pin.depends_on.iter().chain(dep.depends_on.iter())
+}
