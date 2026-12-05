@@ -560,6 +560,61 @@ async fn drive_raise(
         }
     };
 
+    // 0. THE ACQUISITION — the closure's edges, upgraded-or-constructed
+    //    ALL AT ONCE (the JoinSet). The construction itself is one sync
+    //    stroke per edge — seat, token, `idle`/`banished` → `summoning`
+    //    flip, handle — so a claimed edge never shows `idle`; each
+    //    construct seats the dep's OWN watchdog, whose drive recursively
+    //    acquires ITS closure, and the forest rises breadth-parallel,
+    //    ordered by the health gate below, never by a walk's topo steps.
+    //    REUSE never re-claims: an alive dep is the instantiation; a
+    //    corpse or a hold stands for the gate to judge; a rival's
+    //    in-flight claim is awaited by the same gate.
+    //    THE KEEP-ALIVE WIRES AT ACQUISITION: every edge this attempt
+    //    claims holds its Arc from the first beat (the catalog entry's
+    //    vec, replaced wholesale in edge order) — a preempted root's
+    //    banish cascades exactly what it claimed, nothing else, and no
+    //    constructed dep ever floats unheld.
+    if !instruction.depends_on.is_empty() {
+        if let Some(emitter) = &progress {
+            emitter.waiting_healthy_deps();
+        }
+        let mut kicks = tokio::task::JoinSet::new();
+        for dep in &instruction.depends_on {
+            let grimoire = Arc::clone(grimoire);
+            let dep = dep.clone();
+            kicks.spawn(async move {
+                let acquired = grimoire.acquire(&dep);
+                (dep, acquired)
+            });
+        }
+        let mut landed: Vec<(ProcessName, Arc<ProcessHandle>)> = Vec::new();
+        while let Some(joined) = kicks.join_next().await {
+            let (dep, acquired) = joined.expect("the acquisition task never panics");
+            if acquired.is_none() {
+                tracing::debug!(
+                    name = %name.as_str(),
+                    dep = %dep.as_str(),
+                    "nothing to kick — the gate judges or waits it out"
+                );
+            }
+            if let Some(handle) = acquired {
+                landed.push((dep, handle));
+            }
+        }
+        let wired: Vec<Arc<ProcessHandle>> = instruction
+            .depends_on
+            .iter()
+            .filter_map(|dep| {
+                landed
+                    .iter()
+                    .find(|(landed_name, _)| landed_name == dep)
+                    .map(|(_, handle)| Arc::clone(handle))
+            })
+            .collect();
+        *meta.deps.lock() = wired;
+    }
+
     // 1. THE GATE — one receiver pair per direct edge.
     let mut gate_deps = Vec::new();
     let mut missing = false;
@@ -639,30 +694,13 @@ async fn drive_raise(
     // 2. THE HANDLE: constructed at the claim (the registry law) — this
     //    drive UPGRADES it transiently and keeps NOTHING; the claimer
     //    (the walking verb) is the holder. The claim→construct gap is
-    //    microseconds; the wait is bounded nonetheless. The keep-alive
-    //    edges wire HERE (the gate's survivors, onto the catalog
-    //    entry — the watchdog drains them at banish, strictly after the
-    //    teardown); a dep whose handle is already gone (banished
-    //    mid-gate) wires nothing — there is nothing left to keep alive.
+    //    microseconds; the wait is bounded nonetheless. THE KEEP-ALIVE
+    //    ALREADY WIRED at acquisition — the gate's survivors hold their
+    //    edges from the first beat; the watchdog drains the vec at
+    //    banish, strictly after the teardown.
     let Some(handle) = wait_handle(grimoire, name, meta).await else {
         return;
     };
-    let wired: Vec<_> = instruction
-        .depends_on
-        .iter()
-        .filter_map(|dep| match grimoire.handle(dep) {
-            Some(handle) => Some(handle),
-            None => {
-                tracing::warn!(
-                    name = %name.as_str(),
-                    dep = %dep.as_str(),
-                    "the gate opened but the dep's handle is gone — no keep-alive edge"
-                );
-                None
-            }
-        })
-        .collect();
-    *meta.deps.lock() = wired;
 
     // 3. THE RAISE — off-thread. THE PREEMPTION RACE: a kill claiming
     //    `dying` in the dispatch→exec window queues behind the raise —
@@ -731,13 +769,12 @@ async fn wait_handle(
     }
 }
 
-/// THE RAISE'S REFUSAL LANDING — the initial-raise hold: the handle
-/// (the claim's own construct) keeps its closure's deps wired on the
-/// catalog entry (the keep-alive — the failed dep included), the state
-/// marks `deps-failed`, and the retry cascade is the way out. Nothing
-/// reverts: the announced selection stands. A kill racing the refusal
-/// (the state no longer `summoning`) is stood down — the queued kill
-/// owns the flow.
+/// THE RAISE'S REFUSAL LANDING — the initial-raise hold: the closure's
+/// edges ALREADY WIRE at acquisition (the keep-alive — the failed dep
+/// included), the state marks `deps-failed`, and the retry cascade is
+/// the way out. Nothing reverts: the announced selection stands. A kill
+/// racing the refusal (the state no longer `summoning`) is stood down —
+/// the queued kill owns the flow.
 async fn land_raise_hold(
     name: &ProcessName,
     meta: &Arc<ProcessMetadata>,
@@ -749,21 +786,18 @@ async fn land_raise_hold(
         tracing::debug!(%name, "the hold landing was preempted — the kill owns the flow");
         return;
     }
-    let wired: Vec<_> = instruction
-        .depends_on
-        .iter()
-        .filter_map(|dep| grimoire.handle(dep))
-        .collect();
-    // THE KEEP-ALIVE wires whether or not this drive can see the handle:
-    // the claimer holds the Arc (the registry law), so the upgrade below
-    // is observational — the edges live on the metadata either way.
-    if grimoire.handle(name).is_none() {
-        tracing::warn!(
-            name = %name.as_str(),
-            "the hold's handle was not visible — the claimer dropped it mid-raise"
-        );
+    // THE CLOSURE STANDS AS CLAIMED: the acquisition wired every edge
+    // this attempt named; a name the catalog never held left nothing
+    // behind (the warn names the gap for the walk's own log).
+    for dep in &instruction.depends_on {
+        if grimoire.metadata(dep).is_none() {
+            tracing::warn!(
+                name = %name.as_str(),
+                dep = %dep.as_str(),
+                "the hold names a dep the catalog does not hold"
+            );
+        }
     }
-    *meta.deps.lock() = wired;
     meta.state.send_replace(State::DepsFailed);
     tracing::warn!(
         name = %name.as_str(),
@@ -2072,10 +2106,22 @@ mod tests {
             1000,
         ));
         let grimoire = Arc::new(grimoire(Arc::clone(&meta)));
-        // A dep parked mid-gate forever: no seat of its own, so its
-        // summoning claim is never consumed and no verdict ever lands.
+        // A dep parked mid-gate forever: THE ACQUISITION kicks it (its
+        // own watchdog claims, constructs, raises), and its check pends
+        // on a pattern that never lands (a 30s window the test never
+        // waits out) — the attempt sits `rising`/pending, so the root's
+        // gate holds unsatisfied-but-never-terminal.
+        let mut parked = instruction("/bin/sh");
+        parked.args = vec![String::from("-c"), String::from("sleep 30")];
+        parked.process = ProcessName::new("dep");
+        parked.check = Some(crate::entity::Check::Log {
+            pattern: String::from("never-lands-anywhere"),
+            timeout: Some(std::time::Duration::from_secs(30)),
+        });
+        let mut dep_presets = HashMap::new();
+        dep_presets.insert(PresetName::new("default"), parked);
         let dep_meta = Arc::new(ProcessMetadata::new(
-            HashMap::new(),
+            dep_presets,
             PresetName::new("default"),
             PresetName::new("default"),
             std::num::NonZeroU16::new(24).unwrap(),
@@ -2108,16 +2154,27 @@ mod tests {
             State::Summoning,
             "the birth gate is holding on the parked dep"
         );
+        // THE ACQUISITION KICKED the dep: its own watchdog claimed,
+        // constructed, and raised it — the attempt parks `rising` under
+        // its never-landing check, and the keep-alive edge wired at
+        // acquisition (the catalog entry's vec holds the dep's Arc).
+        wait_for_async(|| matches!(*dep_meta.state.borrow(), State::Rising | State::Summoning))
+            .await;
+        assert_eq!(
+            meta.deps.lock().len(),
+            1,
+            "the edge wired at acquisition — the dep is held from the first beat"
+        );
 
         // THE COMMAND: the retry mark flips mid-gate — the birth gate
         // yields (its re-check reads the mark) and the retry's own gate
         // waits on the same parked dep.
         meta.state.send_replace(State::RetryingDeps);
         tokio::time::sleep(Duration::from_millis(150)).await;
-        assert_eq!(
-            *dep_meta.state.borrow(),
-            State::Idle,
-            "an unsatisfied-but-not-terminal dep is never flipped"
+        assert!(
+            !matches!(*dep_meta.state.borrow(), State::RetryingDeps),
+            "an unsatisfied-but-not-terminal dep is never flipped: {:?}",
+            *dep_meta.state.borrow()
         );
         assert_eq!(
             *meta.state.borrow(),
@@ -2125,18 +2182,17 @@ mod tests {
             "the retry's gate is holding — no terminal dep to fail fast on"
         );
 
-        // THE PREEMPTION: the kill lands mid-gate.
+        // THE PREEMPTION: the kill lands mid-gate — and the CASCADE
+        // proves itself: the root's banish drains the wired vec, the
+        // dep's last ref drops, its `dying` mark fires, and its own
+        // watchdog reaps the parked attempt down to `banished`.
         meta.state.send_replace(State::Dying);
         wait_for_async(|| matches!(*meta.state.borrow(), State::Banished)).await;
-        assert_eq!(
-            *dep_meta.state.borrow(),
-            State::Idle,
-            "the aborted cascade left the dep untouched"
-        );
+        wait_for_async(|| matches!(*dep_meta.state.borrow(), State::Banished)).await;
         assert_eq!(
             meta.attempts.load(std::sync::atomic::Ordering::Relaxed),
             0,
-            "no raise ever executed — the birth gate and the retry gate              both held, and the kill took the flow"
+            "no raise ever executed — the birth gate and the retry gate both held, and the kill took the flow"
         );
         assert!(
             !screen_text(&meta).contains("spawn #"),

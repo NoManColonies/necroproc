@@ -1352,6 +1352,89 @@ fn restart_crashed_streams_the_batch_to_the_receipt() {
     std::fs::remove_dir_all(&dir).expect("clean the temp dir");
 }
 
+/// THE CLOSURE RISES IN PARALLEL, AND NEVER SHOWS IDLE: a pin's drive
+/// acquires every direct edge in one stroke (the JoinSet — each
+/// construct is the claim's immediate flip) and each constructed dep's
+/// own watchdog raises it concurrently. Three deps each needing 600ms
+/// of readiness land in ONE raise's worth of time (the sequential floor
+/// is three), and the whole closure has left `idle` a beat after the
+/// pin — long before the first landing could ever occur.
+#[test]
+fn the_closure_rises_in_parallel_and_never_shows_idle() {
+    let dir = std::env::temp_dir().join(format!("necroproc-e2e-parallel-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let socket = dir.join("daemon.sock");
+    let poltergeist = env!("CARGO_BIN_EXE_poltergeist");
+    let config = dir.join("necroproc.yaml");
+    let dep = |name: &str, verse: &str| {
+        format!(
+            "  - name: {name}\n    cmd: /bin/sh\n    args: [-c, \"sleep 0.6; exec {poltergeist} --stdout-text {verse} --stdout-every 200\"]\n    check:\n      log:\n        pattern: \"{verse}\"\n        timeout: \"5s\"\n"
+        )
+    };
+    std::fs::write(
+        &config,
+        format!(
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: root\n    cmd: {poltergeist}\n    args: [--stdout-text, root-up, --stdout-every, 200]\n    depends_on: [dep-a, dep-b, dep-c]\n{}{}{}",
+            socket.display(),
+            dep("dep-a", "a-up"),
+            dep("dep-b", "b-up"),
+            dep("dep-c", "c-up"),
+        ),
+    )
+    .expect("write the temp config");
+
+    let mut command = spawn_daemon(&config, &[]);
+    let _daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket));
+
+    // THE PIN, off-thread (the reply is the settled arc): the root's
+    // claim flips the moment the verb runs, the root's drive acquires
+    // all three edges in one stroke, and the three raises overlap.
+    let started = Instant::now();
+    let pin_socket = socket.clone();
+    let pin = std::thread::spawn(move || {
+        let _ = post_json(&pin_socket, "/pin", r#"{"names":["root"]}"#);
+    });
+
+    // THE NEVER-IDLE LAW: poll the snapshot — every closure member has
+    // left `idle` within the first beat, half a second before the
+    // EARLIEST possible landing (the deps need 600ms to become ready).
+    let mut flipped_at: Option<Duration> = None;
+    let mut alive_at: Option<Duration> = None;
+    let deadline = Instant::now() + Duration::from_secs(8);
+    while alive_at.is_none() && Instant::now() < deadline {
+        let snapshot = processes(&socket);
+        let all_risen = ["root", "dep-a", "dep-b", "dep-c"]
+            .iter()
+            .all(|name| summary(&snapshot, name)["state"] != "idle");
+        if all_risen && flipped_at.is_none() {
+            flipped_at = Some(started.elapsed());
+        }
+        if summary_opt(&snapshot, "root").is_some_and(|p| p["state"] == "alive") {
+            alive_at = Some(started.elapsed());
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    pin.join().expect("the pin thread");
+    let flips = flipped_at.expect("the closure left idle under the pin");
+    let alive = alive_at.expect("the root landed alive");
+    assert!(
+        flips < Duration::from_millis(400),
+        "the whole closure flipped within a beat of the pin — never a          visible `idle`: {flips:?}"
+    );
+    assert!(
+        alive < Duration::from_millis(1500),
+        "three 600ms readinesses overlapped into one raise's worth of          time (the sequential floor is 1.9s): {alive:?}"
+    );
+    wait_for_process(&socket, "root", |p| {
+        p["state"] == "alive" && p["health"] == "none"
+    });
+
+    let _ = post_json(&socket, "/shutdown", "");
+    let _daemon = _daemon;
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}
+
 /// THE PIN SUCCEEDS AGAINST ITS OWN CLOSURE'S FAILURE: the dep whose
 /// exec never lives lands its spawn-failed corpse, the root's gate
 /// refuses into the hold — and the walk SUCCEEDS (the pin law: the

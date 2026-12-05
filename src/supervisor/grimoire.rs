@@ -831,6 +831,53 @@ impl Grimoire {
         handles.insert(name.clone(), Arc::downgrade(handle));
     }
 
+    /// THE DEP FLOW, watchdog-side — the registry's second construction
+    /// path. Upgrade the weak map: a live instantiation is REUSED as-is
+    /// (never re-claimed); nothing living under the name means CONSTRUCT
+    /// — the full claim in one immediate stroke: seat the watchdog, seat
+    /// the birth token, flip `idle`/`banished` → `summoning`, construct
+    /// the handle. THE CONSTRUCT MARKS THE STATE: a claimed edge never
+    /// shows `idle` — the flip and the construct are one stroke, and the
+    /// dep's own drive raises it and recursively acquires ITS closure.
+    /// `None`: nothing to kick — a corpse or a hold stands (the parent's
+    /// gate judges it terminal), a rival's claim is already in flight
+    /// (the gate waits it out), or the name is not configured (the
+    /// gate's missing path).
+    pub(crate) fn acquire(self: &Arc<Self>, name: &ProcessName) -> Option<Arc<ProcessHandle>> {
+        if let Some(live) = self.handle(name) {
+            return Some(live);
+        }
+        let meta = self.metadata(name)?;
+        let birth_state = *meta.state.borrow();
+        if !matches!(birth_state, State::Idle | State::Banished) {
+            // A corpse or a hold (the gate judges it), a claim already in
+            // flight (the gate waits it out), or a mid-teardown husk
+            // (the queued kill owns it) — nothing to kick.
+            return None;
+        }
+        self.ensure_watchdog(name, Arc::clone(&meta));
+        let token = self.request_raise(name);
+        if claim_spawn(&meta, name).is_err() {
+            // A rival's flip won — its claim owns the raise. OUR token
+            // never consumed theirs; retract ours by identity.
+            self.retract_raise(name, &token);
+            return None;
+        }
+        // THE DEP ROLE'S BODY: a dep raised without a walk's plan
+        // announces its default-dep body (a walk's populate wins — this
+        // write fires only on an unselected node, and it lands BEFORE
+        // the drive's first wake reads the selection).
+        meta.selection.send_if_modified(|slot| {
+            if slot.is_none() {
+                *slot = Some(meta.default_dep());
+                true
+            } else {
+                false
+            }
+        });
+        Some(self.ensure_handle(name, &meta))
+    }
+
     /// THE REGISTRY'S CONSTRUCT-OR-UPGRADE ENTRY — the only handle
     /// birth site. The claim's act, in the registry law's order:
     /// upgrade the weak map's entry when one still lives (a rival's
@@ -875,6 +922,14 @@ impl Grimoire {
             state_lock: parking_lot::Mutex::new(()),
             probe: parking_lot::Mutex::new(None),
         });
+        // THE CONSTRUCT MARKS THE STATE: a handle never births over an
+        // unclaimed node — the claim's flip precedes this stroke (the
+        // caller's discipline; asserted here so a future caller cannot
+        // silently resurrect `idle` under a live weak entry).
+        debug_assert!(
+            matches!(*meta.state.borrow(), State::Summoning | State::Rising),
+            "the construct claims: flip `summoning` before constructing"
+        );
         Self::record_handle_locked(&mut handles, name, &handle);
         drop(handles);
         // THE FILE WATCHER is born HERE, with the handle —
@@ -896,27 +951,6 @@ impl Grimoire {
             ));
         }
         handle
-    }
-
-    /// Wire the strong dep refs for one raised node (the forest's
-    /// keep-alive). Only ever called after the node's gate opened — every
-    /// dep is `Alive` and instantiated, so the upgrades cannot fail; a
-    /// breach is a walk bug and panics loudly rather than silently
-    /// dropping a keep-alive edge.
-    fn upgrade_deps(
-        &self,
-        node: &ProcessName,
-        instruction: &ProcessInstruction,
-    ) -> Vec<Arc<ProcessHandle>> {
-        instruction
-            .depends_on
-            .iter()
-            .map(|dep| {
-                self.handle(dep).unwrap_or_else(|| {
-                    panic!("walk invariant breached: dep {dep} of {node} is not instantiated")
-                })
-            })
-            .collect()
     }
 
     /// One GATED raise — the spawn walk's fresh-node step, under the
@@ -952,17 +986,18 @@ impl Grimoire {
         // seat's sender, and the seated task is what consumes the mark
         // (idempotent — a live seat is kept).
         self.ensure_watchdog(name, Arc::clone(&meta));
+        // THE ANNOUNCE precedes the flip: the waking drive reads the
+        // selection at its very first wake — the body must stand before
+        // the mark it raises under. Clients see what this node WILL run
+        // while it is gated; the banner and the death edge speak the
+        // right preset.
+        meta.selection.send_replace(Some(instruction.clone()));
         // THE BIRTH TOKEN, seated strictly before the flip — the waking
         // drive's license (a rite's claim seats none; the drive stands
         // down). Retracted on a lost race, OUR token only.
         let token = self.request_raise(name);
         match claim_spawn(&meta, name) {
-            Ok(_prior) => {
-                // Selection strictly before anything waits or spawns —
-                // clients see what this node WILL run while it is gated,
-                // the banner and the death edge speak the right preset.
-                meta.selection.send_replace(Some(instruction.clone()));
-            }
+            Ok(_prior) => {}
             // claim_spawn refuses with `Gate` only; anything else would be
             // a spawn-machinery error surfacing early.
             Err(SpawnError::Gate {
@@ -979,7 +1014,6 @@ impl Grimoire {
                     if let Some(emitter) = progress {
                         self.retract_progress(name, emitter);
                     }
-                    meta.selection.send_replace(Some(instruction.clone()));
                 } else {
                     if let Some(emitter) = progress {
                         self.retract_progress(name, emitter);
@@ -1000,12 +1034,12 @@ impl Grimoire {
             }
         }
 
-        // CONSTRUCT AT CLAIM — the registry law's order: the handle
-        // exists BEFORE the wait, and THIS walk's Arc is the life
-        // support across the awaited landing ("create, insert, THEN
-        // subscribe" — the walk can never lose the raise to a dropped
-        // handle). The watchdog's drive upgrades the same handle
-        // transiently; it keeps nothing.
+        // CONSTRUCT AT CLAIM — adjacent to the flip, the registry law's
+        // order: the handle exists the beat after the state moved, and
+        // THIS walk's Arc is the life support across the awaited landing
+        // ("create, insert, THEN subscribe" — the walk can never lose
+        // the raise to a dropped handle). The watchdog's drive upgrades
+        // the same handle transiently; it keeps nothing.
         let handle = self.ensure_handle(name, &meta);
 
         // THE LANDING: the state this walk commanded, and EVERY stable
@@ -1097,26 +1131,15 @@ impl Grimoire {
         // walk the captured grace (carried by the Retire event), never
         // the rewritten selection.
         let root_birth = meta.selection.borrow().clone();
-        // THE STREAM'S STAGE NAME, chosen upfront: a divergent root
-        // swap runs the swap recipe later in the loop (kill, postmortem,
-        // the NEW preset's closure already proven before it), so its
-        // closure stage is `waiting-new-deps`; every other walk's
-        // closure stage is `waiting-healthy-deps`. The closure itself
-        // walks identically either way — only the name differs.
-        // THE ENTRY-TIME ACTIVE PRESET — the retry-protection guard's
-        // truth: a `retrying-deps` root holds an IN-FLIGHT retry whose
-        // raise target is the selection, read before any rewrite.
+        // THE ENTRY-TIME ACTIVE PRESET — the swap verdict's and the
+        // retry-protection guard's truth: a `retrying-deps` root holds an
+        // IN-FLIGHT retry whose raise target is the selection, read
+        // before any rewrite.
         let root_active_at_entry = meta
             .selection
             .borrow()
             .as_ref()
             .map(|selected| selected.preset.clone());
-        // THE STREAM'S STAGE NAME, chosen upfront: a divergent root swap
-        // runs the swap recipe later in the loop (kill, postmortem, the
-        // NEW preset's closure proven before it), so its closure stage is
-        // `waiting-new-deps`; every other walk's is `waiting-healthy-deps`.
-        let swap_ahead =
-            root_active_at_entry.is_some() && root_active_at_entry.as_ref() != Some(&resolved);
         // THE RETRY-PROTECTION SKIP: a `retrying-deps` root holds an
         // IN-FLIGHT retry whose raise target is the selection — a
         // different-preset pin would rewrite that target under the
@@ -1154,232 +1177,124 @@ impl Grimoire {
             }
         }
 
-        // Phase TWO — gated topological spawn. `keep` holds every freshly
-        // raised Arc until its dependent's deps vec (or the pins entry)
-        // takes over: between raise and wiring nothing else holds it, and
-        // dropping the set on failure runs the prune cascade over exactly
-        // what this walk spawned.
-        let mut keep: Vec<Arc<ProcessHandle>> = Vec::new();
-        let mut root_handle: Option<Arc<ProcessHandle>> = None;
-        // The closure's stage speaks ONCE per walk, at the walk's
-        // ENTRY into the closure — the first closure node about to
-        // raise — not at the root's own gate: the stage names the
-        // wait, and the wait is the closure's rising, however long it
-        // runs (a client detaching at the walk's first move must catch
-        // the whole of it).
-        let mut closure_stage_spoken = false;
+        // Phase TWO — THE ROOT, straight-line. THE CLOSURE IS THE
+        // WATCHDOGS' now: the root's drive acquires the edges ALL AT
+        // ONCE (the JoinSet; a construct is the claim's immediate flip —
+        // never a visible `idle`), and each constructed dep's own drive
+        // recursively acquires ITS closure — the forest rises
+        // breadth-parallel, ordered by health gates, not by this walk's
+        // topo steps. The walk owns only the ROOT's verdict: the
+        // preset-swap recipe, the reuse, or the fresh claim.
         let execution = async {
-            for node in &plan.order {
-                let instruction = plan.instructions[node].clone();
-                let node_meta = Arc::clone(&self.metadata.read()[node]);
-                let is_root = node == name;
-                // A raise in flight (the birth mark's drive — the handle
-                // may already exist while the exec still runs): await its
-                // landing, then re-evaluate this node against the landed
-                // state. One node, possibly several beats. THE ACTIVE
-                // PRESET reads AFTER the landing: under the birth law the
-                // birth drive announces the body into the selection — the
-                // landing-time selection IS what the current attempt was
-                // born under, and the reuse-vs-swap verdict reads it,
-                // never a pre-birth capture.
-                let existing = {
-                    let state = *node_meta.state.borrow();
-                    if matches!(state, State::Summoning | State::Rising) {
-                        // The seat must exist for the in-flight mark to
-                        // ever be consumed — a birth-claimed node in a
-                        // hand-built grimoire has none until this call.
-                        self.ensure_watchdog(node, Arc::clone(&node_meta));
-                        let mut rx = node_meta.state.subscribe();
-                        let deadline = std::time::Instant::now() + LANDING_LIMIT;
-                        loop {
-                            let seen = *rx.borrow_and_update();
-                            if !matches!(seen, State::Summoning | State::Rising) {
-                                break self.handle(node).filter(|_| {
-                                    !matches!(
-                                        *node_meta.state.borrow(),
-                                        State::Banished | State::Dying
-                                    )
-                                });
-                            }
-                            if std::time::Instant::now() >= deadline {
-                                return ForestGateSnafu {
-                                    name: node.clone(),
-                                    state: seen,
-                                }
-                                .fail();
-                            }
-                            tokio::time::sleep(Duration::from_millis(50)).await;
-                        }
-                    } else if matches!(state, State::Banished | State::Dying) {
-                        None // stale husk (or mid-teardown): spawn-family
-                    } else {
-                        self.handle(node)
-                    }
-                };
-                match existing {
-                    Some(handle) => {
-                        let state = *node_meta.state.borrow();
-                        match state {
-                            State::Alive
-                            | State::Degraded
-                            | State::Crashed(_)
-                            | State::DepsFailed
-                                if is_root
-                                    && root_active_at_entry.is_some()
-                                    && root_active_at_entry.as_ref() != Some(&resolved) =>
-                            {
-                                // THE PRESET-SWAP RECIPE — all four
-                                // start shapes, one walk: two live
-                                // states, a corpse, a deps-failed
-                                // hold (the latter two have no child
-                                // to kill; the retire's teardown
-                                // finds nothing). The claim first
-                                // (rival rites serialize); the recipe
-                                // gates, aborts-retention or raises.
-                                // The claim rode only — the recipe
-                                // owns both outcome paths.
-                                let _prior = claim_repose(&node_meta, node)?;
-                                let secured = self.upgrade_deps(node, &instruction);
-                                self.swap_root(Swap {
-                                    handle: &handle,
-                                    meta: &node_meta,
-                                    root: node,
-                                    instruction: &instruction,
-                                    secured,
-                                    birth_grace: root_birth
-                                        .as_ref()
-                                        .map(|birth| birth.stop_timeout)
-                                        .unwrap_or(crate::entity::DEFAULT_STOP_TIMEOUT),
-                                    reason: RaiseReason::PresetSwap,
-                                    gate,
-                                    move_record: false,
-                                    progress,
-                                    was_live: matches!(state, State::Alive | State::Degraded),
-                                })
-                                .await?;
-                                root_handle = Some(handle);
-                            }
-                            State::Alive | State::Degraded => {
-                                // Reuse — the instantiation stays. The
-                                // root's Arc is kept for the pins entry;
-                                // a reused dep's holder is its dependent.
-                                if is_root {
-                                    root_handle = Some(handle);
-                                }
-                            }
-                            State::Crashed(_) | State::DepsFailed => {
-                                // A corpse or a hold in the closure is
-                                // LEFT AS IT STANDS — the pin never
-                                // revives one (restart is the retry
-                                // verb); the dependent's gate reads
-                                // the terminal state and marks the
-                                // DEPENDENT deps-failed (retention,
-                                // downward). THE ROOT TOO — the pin
-                                // law: successful beside validation
-                                // failure, so pinning a crashed or
-                                // deps-failed process DOES NOTHING:
-                                // same preset, the entry installs, the
-                                // state is the outcome. A different
-                                // preset never reaches this arm (the
-                                // swap recipe above took it — the
-                                // corpse swap, no pty to kill).
-                                if is_root {
-                                    root_handle = Some(handle);
-                                }
-                            }
-                            State::RetryingDeps => {
-                                // An in-flight retry owns the node: its
-                                // raise target is the selection, read
-                                // before any rewrite. Same preset — the
-                                // member settles on its own (the gate
-                                // waits it out) and the root's entry
-                                // installs. A DIFFERENT-preset root
-                                // would swap the record while the
-                                // retry lands the old body — the one
-                                // non-validation refusal left, spoken
-                                // honestly.
-                                if is_root && root_active_at_entry.as_ref() != Some(&resolved) {
-                                    return ForestGateSnafu {
-                                        name: node.clone(),
-                                        state,
-                                    }
-                                    .fail();
-                                }
-                                if is_root {
-                                    root_handle = Some(handle);
-                                }
-                            }
-                            _ => {
-                                // Transient busy (`Summoning`/`Rising`/
-                                // `Dying`) — the state whitelist
-                                // refuses (a rival walk's race guard).
-                                return ForestGateSnafu {
-                                    name: node.clone(),
-                                    state,
-                                }
-                                .fail();
-                            }
-                        }
-                    }
-                    None => {
-                        // THE DEP STAGE: spoken when the walk ENTERS
-                        // the closure — the first closure node about
-                        // to raise — once per walk (the emitter's
-                        // dedupe would collapse repeats anyway), no
-                        // matter how deep the closure runs, and the
-                        // closure nodes' own spawns stay silent (their
-                        // truth rides the lifecycle stream; only the
-                        // TARGET's raise reports pre-spawn/spawn — the
-                        // emitter passes to the root's raise alone).
-                        // A walk whose closure raises nothing (every
-                        // member reused or left as it stands) sat in
-                        // no wait — no stage.
-                        if let Some(emitter) = progress
-                            && !is_root
-                            && !closure_stage_spoken
-                        {
-                            closure_stage_spoken = true;
-                            if swap_ahead {
-                                emitter.waiting_new_deps();
-                            } else {
-                                emitter.waiting_healthy_deps();
-                            }
-                        }
-                        let handle = self
-                            .raise_gated(
-                                node,
-                                &instruction,
-                                gate,
-                                if is_root { progress } else { None },
-                            )
-                            .await?;
-                        if is_root {
-                            // The fresh root's keep-alive until the pins
-                            // entry takes over at the end of the walk.
-                            root_handle = Some(handle);
-                        } else {
-                            // A fresh dep is kept until its dependent's
-                            // deps vec takes over (later in topo order).
-                            keep.push(handle);
-                        }
-                    }
+            let node_meta = Arc::clone(&self.metadata.read()[name]);
+            let instruction = plan.instructions[name].clone();
+            let state = *node_meta.state.borrow();
+            let swap_shape = root_active_at_entry.is_some()
+                && root_active_at_entry.as_ref() != Some(&resolved)
+                && matches!(
+                    state,
+                    State::Alive | State::Degraded | State::Crashed(_) | State::DepsFailed
+                );
+            // The arms answer the root's hold; a refusal RETURNS the
+            // walk's error — the block's tail is that answer, wrapped.
+            Ok(match state {
+                State::Alive | State::Degraded | State::Crashed(_) | State::DepsFailed
+                    if swap_shape =>
+                {
+                    // THE PRESET-SWAP RECIPE — all four start shapes,
+                    // one walk: two live states, a corpse, a
+                    // deps-failed hold (the latter two have no child
+                    // to kill; the retire's teardown finds nothing).
+                    // The claim first (rival rites serialize); the NEW
+                    // closure's deps secure IN PARALLEL (each missing
+                    // one raises on its own watchdog); the recipe
+                    // gates, aborts-retention or raises. The claim rode
+                    // only — the recipe owns both outcome paths.
+                    let handle = self.handle(name).expect("a settled state names its handle");
+                    let _prior = claim_repose(&node_meta, name)?;
+                    let secured = self
+                        .secure_deps(name, &instruction.depends_on, gate)
+                        .await?;
+                    self.swap_root(Swap {
+                        handle: &handle,
+                        meta: &node_meta,
+                        root: name,
+                        instruction: &instruction,
+                        secured,
+                        birth_grace: root_birth
+                            .as_ref()
+                            .map(|birth| birth.stop_timeout)
+                            .unwrap_or(crate::entity::DEFAULT_STOP_TIMEOUT),
+                        reason: RaiseReason::PresetSwap,
+                        gate,
+                        move_record: false,
+                        progress,
+                        was_live: matches!(state, State::Alive | State::Degraded),
+                    })
+                    .await?;
+                    Some(handle)
                 }
-            }
-            Ok(())
+                State::Alive | State::Degraded | State::Crashed(_) | State::DepsFailed => {
+                    // REUSE — the instantiation stays (the pin law: a
+                    // corpse or a hold is LEFT AS IT STANDS — restart
+                    // is the retry verb; same preset, the entry
+                    // installs, the state is the outcome). A different
+                    // preset never reaches this arm (the swap recipe
+                    // above took it).
+                    Some(self.handle(name).expect("a settled state names its handle"))
+                }
+                State::RetryingDeps => {
+                    // An in-flight retry owns the node: its raise
+                    // target is the selection, read before any
+                    // rewrite. Same preset — the entry installs over
+                    // the settling member. A DIFFERENT-preset pin
+                    // would swap the record while the retry lands the
+                    // old body — the one non-validation refusal left,
+                    // spoken honestly.
+                    if root_active_at_entry.as_ref() != Some(&resolved) {
+                        return ForestGateSnafu {
+                            name: name.clone(),
+                            state,
+                        }
+                        .fail();
+                    }
+                    Some(self.handle(name).expect("a settled state names its handle"))
+                }
+                State::Summoning | State::Rising => {
+                    // A raise already in flight — a rival's birth
+                    // claim. Same preset: await its landing (the
+                    // landing IS the outcome). A DIFFERENT preset
+                    // would rewrite a claimed raise's target under it
+                    // — refused honestly.
+                    if root_active_at_entry.as_ref() != Some(&resolved) {
+                        return ForestGateSnafu {
+                            name: name.clone(),
+                            state,
+                        }
+                        .fail();
+                    }
+                    Some(self.raise_gated(name, &instruction, gate, progress).await?)
+                }
+                _ => {
+                    // FRESH — no handle (`Idle`, or a `Banished` node
+                    // whose weak died at its banish) — or a
+                    // mid-teardown husk (`Dying`: the claim refuses
+                    // honestly): the birth path. THE FLIP AND THE
+                    // CONSTRUCT ARE ONE IMMEDIATE STROKE inside — the
+                    // pin never leaves `idle` showing.
+                    Some(self.raise_gated(name, &instruction, gate, progress).await?)
+                }
+            })
         };
 
         match execution.await {
-            Ok(()) => {
+            Ok(root_handle) => {
                 let root = root_handle.expect("the walk always settles the root");
-                // The root's edges, (re)wired onto the catalog entry:
-                // identical content for a reuse (a refresh, nothing
-                // cascades), the new closure for a swap — the swap's old
-                // vec was already released there.
-                *self
-                    .metadata(name)
-                    .expect("the pinned root is cataloged")
-                    .deps
-                    .lock() = self.upgrade_deps(name, &plan.instructions[name]);
+                // THE PINS ENTRY: the root's Arc — held by this walk
+                // throughout — is the forest root's keep-alive. The
+                // closure's edges wired where they were claimed (the
+                // drive at its acquisition, the swap at its recipe); a
+                // reuse keeps the vec it already held.
                 let mut pins = self.pins.write();
                 match pins.iter_mut().find(|pin| &pin.name == name) {
                     Some(entry) => entry.preset = resolved.clone(),
@@ -1396,11 +1311,11 @@ impl Grimoire {
                 Ok(resolved)
             }
             Err(err) => {
-                // Rollback: spawned nodes die via the cascade when `keep`
-                // drops at scope end (their banishes clear their own
-                // selections); a swap root is intentionally left with its
-                // NEW selection (restart targets the new preset). Fresh
-                // selections on never-raised nodes clear here.
+                // Rollback: a swap root is intentionally left with its
+                // NEW selection (restart targets the new preset); the
+                // drive-claimed closure keeps its own selections (their
+                // raises judge themselves). Fresh selections on
+                // never-touched nodes clear here.
                 for node in touched {
                     if let Some(meta) = self.metadata(&node).filter(|meta| {
                         matches!(*meta.state.borrow(), State::Idle | State::Banished)
@@ -2291,76 +2206,122 @@ impl Grimoire {
         edges: &[ProcessName],
         gate: Duration,
     ) -> Result<Vec<Arc<ProcessHandle>>, ForestError> {
-        let mut secured = Vec::new();
+        // THE CLOSURE SECURES IN PARALLEL: every missing dep's raise
+        // kicks on its own watchdog AT ONCE (the JoinSet — each
+        // construct is the claim's immediate flip, each drive acquires
+        // ITS closure recursively), and the swap's gate then judges the
+        // landings together. A three-dep swap waits ONE raise's worth of
+        // time, not three. The vec keeps the EDGE ORDER (the deps vec is
+        // the keep-alive record).
+        let mut kicks = tokio::task::JoinSet::new();
         for dep in edges {
-            let handle = match self.handle(dep) {
-                Some(live) => live,
-                None => {
-                    let dep_meta = self.metadata(dep).ok_or_else(|| {
-                        MissingDepSnafu {
-                            node: root.clone(),
-                            dep: dep.clone(),
-                        }
-                        .build()
-                    })?;
-                    let birth_state = *dep_meta.state.borrow();
-                    match birth_state {
-                        State::Summoning | State::Rising => {
-                            // The birth raise is in flight: the handle
-                            // lands with its verdict (alive, corpse, or
-                            // hold — every landing keeps the claim's
-                            // construct). Await
-                            // it, bounded by the gate. The seat must
-                            // exist for the mark to ever be consumed.
-                            self.ensure_watchdog(dep, Arc::clone(&dep_meta));
-                            let mut rx = dep_meta.state.subscribe();
-                            let deadline = std::time::Instant::now() + LANDING_LIMIT;
-                            loop {
-                                if let Some(live) = self.handle(dep) {
-                                    break live;
-                                }
-                                let seen = *rx.borrow_and_update();
-                                if matches!(seen, State::Banished | State::Idle) {
-                                    return ForestGateSnafu {
-                                        name: dep.clone(),
-                                        state: seen,
-                                    }
-                                    .fail();
-                                }
-                                if std::time::Instant::now() >= deadline {
-                                    return GateTimeoutSnafu {
-                                        name: dep.clone(),
-                                        detail: String::from("its birth raise never landed"),
-                                    }
-                                    .fail();
-                                }
-                                tokio::time::sleep(Duration::from_millis(50)).await;
-                            }
-                        }
-                        State::Banished | State::Idle => {
-                            // No live instantiation: claim + await like
-                            // any fresh raise (the lazy law — a config
-                            // node is a fact, not a command; the walk
-                            // that needs it is the command).
-                            let instruction = dep_meta.default_dep();
-                            self.raise_gated(dep, &instruction, gate, None).await?
-                        }
-                        state => {
-                            return ForestGateSnafu {
-                                name: dep.clone(),
-                                state,
-                            }
-                            .fail();
-                        }
-                    }
-                }
-            };
-            secured.push(handle);
+            let grimoire = Arc::clone(self);
+            let root = root.clone();
+            let dep = dep.clone();
+            kicks.spawn(async move {
+                let secured = secure_one(&grimoire, &root, &dep, gate).await;
+                (dep, secured)
+            });
         }
-        Ok(secured)
+        let mut landed: Vec<(ProcessName, Arc<ProcessHandle>)> = Vec::new();
+        let mut first_err: Option<ForestError> = None;
+        while let Some(joined) = kicks.join_next().await {
+            let (dep, result) = joined.expect("the securing task never panics");
+            match result {
+                Ok(handle) => landed.push((dep, handle)),
+                Err(err) if first_err.is_none() => first_err = Some(err),
+                Err(_) => {}
+            }
+        }
+        if let Some(err) = first_err {
+            return Err(err);
+        }
+        Ok(edges
+            .iter()
+            .map(|dep| {
+                landed
+                    .iter()
+                    .find(|(name, _)| name == dep)
+                    .map(|(_, handle)| Arc::clone(handle))
+                    .expect("every edge landed or the walk refused")
+            })
+            .collect())
     }
+}
 
-    /// The closure gate — every named dep must be `Alive` (and past
+/// One edge's securing — the upgrade-or-raise per dep, run on its own
+/// JoinSet task ([`Grimoire::secure_deps`]). A live instantiation is
+/// reused as-is; a claim in flight is awaited (bounded); a fresh or
+/// banished dep raises through the gated birth path; anything settled
+/// elsewhere refuses.
+async fn secure_one(
+    grimoire: &Arc<Grimoire>,
+    root: &ProcessName,
+    dep: &ProcessName,
+    gate: Duration,
+) -> Result<Arc<ProcessHandle>, ForestError> {
+    if let Some(live) = grimoire.handle(dep) {
+        return Ok(live);
+    }
+    let dep_meta = grimoire.metadata(dep).ok_or_else(|| {
+        MissingDepSnafu {
+            node: root.clone(),
+            dep: dep.clone(),
+        }
+        .build()
+    })?;
+    let birth_state = *dep_meta.state.borrow();
+    match birth_state {
+        State::Summoning | State::Rising => {
+            // The birth raise is in flight: the handle
+            // lands with its verdict (alive, corpse, or
+            // hold — every landing keeps the claim's
+            // construct). Await it, bounded by the gate.
+            // The seat must exist for the mark to ever be
+            // consumed.
+            grimoire.ensure_watchdog(dep, Arc::clone(&dep_meta));
+            let mut rx = dep_meta.state.subscribe();
+            let deadline = std::time::Instant::now() + LANDING_LIMIT;
+            loop {
+                if let Some(live) = grimoire.handle(dep) {
+                    break Ok(live);
+                }
+                let seen = *rx.borrow_and_update();
+                if matches!(seen, State::Banished | State::Idle) {
+                    break ForestGateSnafu {
+                        name: dep.clone(),
+                        state: seen,
+                    }
+                    .fail();
+                }
+                if std::time::Instant::now() >= deadline {
+                    break GateTimeoutSnafu {
+                        name: dep.clone(),
+                        detail: String::from("its birth raise never landed"),
+                    }
+                    .fail();
+                }
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+        }
+        State::Banished | State::Idle => {
+            // No live instantiation: claim + await like
+            // any fresh raise (the lazy law — a config
+            // node is a fact, not a command; the walk
+            // that needs it is the command).
+            let instruction = dep_meta.default_dep();
+            grimoire.raise_gated(dep, &instruction, gate, None).await
+        }
+        state => ForestGateSnafu {
+            name: dep.clone(),
+            state,
+        }
+        .fail(),
+    }
+}
+
+impl Grimoire {
+    /// The closure gate — every named dep must be `Alive` (and past    /// The closure gate — every named dep must be `Alive` (and past
     /// its check) within `gate`: the pin walk's precondition at the
     /// swap, spoken by the apply's re-derivation too (a claimed dep
     /// may still be rising elsewhere; the swap waits it out).
