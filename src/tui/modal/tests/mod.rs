@@ -1,0 +1,294 @@
+use std::io::Write as _;
+
+use ratatui::Terminal;
+use ratatui::backend::TestBackend;
+use ratatui::style::Color;
+use ratatui::style::Modifier;
+use ratatui::text::Line;
+use tracing_subscriber::fmt::MakeWriter as _;
+
+use super::Kind;
+use super::Payload;
+use crate::cli::glyphs::Glyphs;
+use crate::entity::CrashReason;
+use crate::entity::PresetName;
+use crate::entity::ProcessName;
+use crate::entity::State;
+use crate::util::logging::RingTee;
+use crate::wire::ProcessSummary;
+
+mod diary;
+mod rows;
+
+fn summary(name: &str, state: State) -> ProcessSummary {
+    ProcessSummary {
+        name: ProcessName::new(name),
+        state,
+        health: crate::entity::Health::None,
+        geometry: crate::wire::ScreenGeometry {
+            rows: 24,
+            cols: 80,
+            scrollback: 1000,
+        },
+        pid: None,
+        uptime_ms: None,
+        restarts: 0,
+        last_death: None,
+        pinned: false,
+        active_preset: None,
+        default_pin_preset: PresetName::new("default"),
+        default_dep_preset: PresetName::new("default"),
+        presets: vec![PresetName::new("default")],
+        depends_on: Vec::new(),
+        cwd: None,
+    }
+}
+
+fn name(line: &Line<'_>) -> String {
+    line.spans
+        .iter()
+        .map(|span| span.content.to_string())
+        .collect()
+}
+
+/// A whole-screen read of a TestBackend frame: one string per row,
+/// the loop the diary units compare their frames with. The title
+/// row (1) and the glass interior (2..21 of the 72×21 glass at
+/// (4,1)) are asserted separately — the title MOVES with the seat
+/// by design, the interior is where the pin law holds.
+fn rows_of(kind: &mut Kind, terminal: &mut Terminal<TestBackend>) -> Vec<String> {
+    rows_of_in(kind, &[], terminal)
+}
+
+/// The same read with the LIVE summaries the dropdown renders
+/// from.
+fn rows_of_in(
+    kind: &mut Kind,
+    summaries: &[ProcessSummary],
+    terminal: &mut Terminal<TestBackend>,
+) -> Vec<String> {
+    let frame = terminal
+        .draw(|frame| kind.render(frame, frame.area(), summaries, &Glyphs::ASCII))
+        .expect("the modal renders");
+    let screen = &frame.buffer;
+    (0..screen.area.height)
+        .map(|y| {
+            (0..screen.area.width)
+                .map(|x| screen[(x, y)].symbol())
+                .collect::<String>()
+        })
+        .collect()
+}
+
+/// The cursor's mark (the operator's ruling): a yellow `>` in the
+/// gutter, the rows' own styles untouched — and no cell of the
+/// modal inverts foreground/background.
+#[test]
+fn the_cursor_is_a_yellow_arrow_and_nothing_inverts() {
+    let mut kind = Kind::presets(
+        &[PresetName::new("chant"), PresetName::new("hum")],
+        None,
+        Some(&ProcessName::new("choir")),
+    )
+    .expect("the catalog opens");
+    let mut terminal = Terminal::new(TestBackend::new(40, 8)).expect("the test terminal");
+    let frame = terminal
+        .draw(|frame| kind.render(frame, frame.area(), &[], &Glyphs::ASCII))
+        .expect("the modal renders");
+    let screen = frame.buffer;
+
+    // Exactly one cursor arrow, and it speaks yellow, bare of any
+    // modifier.
+    let arrows: Vec<(u16, u16)> = (0..screen.area.height)
+        .flat_map(|y| (0..screen.area.width).map(move |x| (x, y)))
+        .filter(|&(x, y)| screen[(x, y)].symbol() == ">")
+        .collect();
+    assert_eq!(arrows.len(), 1, "one cursor arrow: {arrows:?}");
+    let (x, y) = arrows[0];
+    let arrow = screen[(x, y)].style();
+    assert_eq!(arrow.fg, Some(Color::Yellow));
+    assert_eq!(arrow.add_modifier, Modifier::empty());
+
+    // The rows keep their own styles: the cursor row's name wears
+    // exactly what the sibling row's name wears (the gutter is two
+    // cells, so the names open two cells past the arrow).
+    let name_at = |row: u16| screen[(x + 2, row)].style();
+    assert_eq!(name_at(y), name_at(y + 1));
+
+    // Nothing anywhere inverts.
+    for row in 0..screen.area.height {
+        for col in 0..screen.area.width {
+            assert!(
+                !screen[(col, row)]
+                    .style()
+                    .add_modifier
+                    .contains(Modifier::REVERSED),
+                "no cell inverts at ({col}, {row})"
+            );
+        }
+    }
+}
+
+#[test]
+fn an_empty_catalog_never_opens() {
+    let summaries: Vec<ProcessSummary> = Vec::new();
+    assert!(Kind::processes(&summaries, None).is_none());
+    assert!(Kind::presets(&[], None, None).is_none());
+}
+
+#[test]
+fn the_dropdown_opens_on_the_chosen_process() {
+    let summaries = vec![summary("api", State::Idle), summary("web", State::Idle)];
+    let chosen = Some(ProcessName::new("web"));
+    let kind = Kind::processes(&summaries, chosen.as_ref()).expect("opens");
+
+    let Kind::Processes { title, cursor } = &kind else {
+        panic!("the dropdown is the Processes kind");
+    };
+    assert_eq!(cursor.as_str(), "web");
+    assert_eq!(
+        kind.selected(),
+        Some(Payload::Process(ProcessName::new("web")))
+    );
+    assert_eq!(title, " processes · web ");
+}
+
+#[test]
+fn the_picker_opens_on_the_active_preset() {
+    let presets = vec![PresetName::new("chant"), PresetName::new("hum")];
+    let active = Some(PresetName::new("hum"));
+    let kind =
+        Kind::presets(&presets, active.as_ref(), Some(&ProcessName::new("choir"))).expect("opens");
+
+    let Kind::Presets { cursor, .. } = &kind else {
+        panic!("the picker is the Presets kind");
+    };
+    assert_eq!(*cursor, 1);
+    assert_eq!(
+        kind.selected(),
+        Some(Payload::Preset(PresetName::new("hum")))
+    );
+}
+
+#[test]
+fn the_cursor_walks_and_clamps_at_both_ends() {
+    let summaries = vec![
+        summary("api", State::Idle),
+        summary("web", State::Idle),
+        summary("job", State::Idle),
+    ];
+    let mut kind = Kind::processes(&summaries, None).expect("opens");
+    let name = |kind: &Kind| match kind {
+        Kind::Processes { cursor, .. } => cursor.as_str().to_string(),
+        _ => panic!("the dropdown is the Processes kind"),
+    };
+
+    // The arrows are a carousel: past either end wraps around.
+    kind.up(&summaries); // wraps: top → last
+    assert_eq!(name(&kind), "job");
+    kind.down(&summaries);
+    kind.down(&summaries);
+    assert_eq!(name(&kind), "web");
+    kind.down(&summaries); // job
+    kind.down(&summaries); // wraps: last → first
+    assert_eq!(name(&kind), "api");
+    kind.down(&summaries);
+    kind.down(&summaries);
+    kind.down(&summaries); // web, job, one wrap back to api
+    assert_eq!(name(&kind), "api");
+    kind.up(&summaries); // wraps: top → last
+    kind.up(&summaries);
+    kind.up(&summaries); // web, api, one wrap back to api
+    assert_eq!(name(&kind), "api");
+}
+
+#[test]
+fn a_one_row_modal_wraps_in_place() {
+    let summaries = vec![summary("api", State::Idle)];
+    let mut kind = Kind::processes(&summaries, None).expect("opens");
+
+    kind.up(&summaries);
+    kind.down(&summaries);
+    kind.up(&summaries);
+    let Kind::Processes { cursor, .. } = &kind else {
+        panic!("the dropdown is the Processes kind");
+    };
+    assert_eq!(cursor.as_str(), "api");
+}
+
+/// The log modal's kind facts: it is ITS OWN toggle target
+/// (`d`), and no chooser — no cursor for Enter to act on, no
+/// dropdown/picker identity for the other toggle keys to close.
+/// The loop's arrow arms route to the scroll seat, but the
+/// cursor methods themselves stay defensive no-ops on a
+/// cursorless kind.
+#[test]
+fn the_log_modal_is_a_kind_without_a_cursor() {
+    let kind = Kind::logs(RingTee::new(8));
+    assert!(kind.is_logs());
+    assert!(!kind.is_processes());
+    assert!(!kind.is_presets());
+    assert!(kind.selected().is_none());
+    // The carousel arms must no-op, not panic, on a cursorless kind.
+    let mut kind = kind;
+    kind.up(&[]);
+    kind.down(&[]);
+}
+
+/// THE DROPDOWN'S LIVE LAW, part one: the same summaries render
+/// the same rows — the render is a pure function of the synced
+/// truth, frame over frame.
+#[test]
+fn the_dropdown_renders_the_same_rows_from_the_same_summaries() {
+    let summaries = vec![summary("api", State::Alive), summary("web", State::Idle)];
+    let mut kind = Kind::processes(&summaries, Some(&ProcessName::new("api"))).expect("opens");
+    let mut terminal = Terminal::new(TestBackend::new(80, 24)).expect("the test terminal");
+
+    let first = rows_of_in(&mut kind, &summaries, &mut terminal);
+    let again = rows_of_in(&mut kind, &summaries, &mut terminal);
+    assert_eq!(
+        &first[10..14] as &[String],
+        &again[10..14],
+        "identical truth, identical glass"
+    );
+    assert!(
+        first.iter().any(|row| row.contains("> + api")),
+        "the cursor rides api's row at open: {first:?}"
+    );
+}
+
+/// THE DROPDOWN'S LIVE LAW, part two — the plan's pin: two
+/// DIFFERENT summary sets with the SAME names render different
+/// state icons while the cursor stays anchored on the same NAME.
+/// The state flip moves the icon, never the selection.
+#[test]
+fn a_state_flip_moves_the_icon_and_never_the_cursor() {
+    let alive = vec![summary("api", State::Alive), summary("web", State::Idle)];
+    let mut kind = Kind::processes(&alive, Some(&ProcessName::new("api"))).expect("opens");
+    let mut terminal = Terminal::new(TestBackend::new(80, 24)).expect("the test terminal");
+
+    let before = rows_of_in(&mut kind, &alive, &mut terminal);
+    assert!(
+        before.iter().any(|row| row.contains("> + api")),
+        "api alive under the cursor: {before:?}"
+    );
+
+    // The daemon's truth moves OUTSIDE the modal: api crashes.
+    // Same names, flipped state — the next frame repaints the
+    // truth with no close and no reopen.
+    let crashed = vec![summary("api", State::Crashed(CrashReason::Exited(None)))];
+    let after = rows_of_in(&mut kind, &crashed, &mut terminal);
+    assert!(
+        after.iter().any(|row| row.contains("> x api")),
+        "the icon flipped under a STILL-ANCHORED cursor: {after:?}"
+    );
+    assert!(
+        !after.iter().any(|row| row.contains("> + api")),
+        "no stale alive icon survives the resync: {after:?}"
+    );
+    assert_eq!(
+        kind.selected(),
+        Some(Payload::Process(ProcessName::new("api"))),
+        "the cursor is the NAME — the selection never moved"
+    );
+}
