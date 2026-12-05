@@ -258,7 +258,7 @@ pub(super) async fn run(
                             let walker = Arc::clone(&grimoire);
                             let walk_name = name.clone();
                             tokio::spawn(async move {
-                                if let Err(error) = walker.restart_for_file(&walk_name).await {
+                                if let Err(error) = walker.restart_for_file(&walk_name) {
                                     tracing::warn!(
                                         process = %walk_name.as_str(),
                                         error = %error,

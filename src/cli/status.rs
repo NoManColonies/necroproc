@@ -133,14 +133,17 @@ fn health_digest(out: &mut String, processes: &[ProcessSummary], styles: &Styles
     let mut not_running = 0usize;
     let mut in_transit = 0usize;
     for process in processes {
-        match process.state {
+        match &process.state {
             State::Alive => healthy += 1,
             State::Degraded => degraded += 1,
             State::Crashed(_) | State::DepsFailed => down += 1,
             State::Idle | State::Banished => not_running += 1,
-            State::Summoning | State::Rising | State::Dying | State::RetryingDeps => {
-                in_transit += 1
-            }
+            State::Summoning
+            | State::Rising
+            | State::Dying
+            | State::RetryingDeps
+            | State::Restarting
+            | State::SwappingPreset(_) => in_transit += 1,
         }
     }
     let mut first = true;
@@ -244,15 +247,15 @@ fn describe(out: &mut String, process: &ProcessSummary, glyphs: &Glyphs, styles:
     // and blanks in one write.
     styled(
         out,
-        styles.for_icon(process.state),
-        glyphs.for_state(process.state),
+        styles.for_icon(process.state.clone()),
+        glyphs.for_state(process.state.clone()),
     );
     styled(out, styles.name, process.name.as_str());
     out.push_str(" · ");
     styled(
         out,
-        styles.for_state(process.state),
-        &state_text(process.state),
+        styles.for_state(process.state.clone()),
+        &state_text(process.state.clone()),
     );
     if let Some(pid) = process.pid {
         out.push_str(" · ");
@@ -298,6 +301,8 @@ pub(crate) fn state_text(state: State) -> String {
         State::Crashed(reason) => format!("crashed — {}", reason.as_text()),
         State::DepsFailed => String::from("deps-failed"),
         State::RetryingDeps => String::from("retrying-deps"),
+        State::Restarting => String::from("restarting"),
+        State::SwappingPreset(_) => String::from("swapping-preset"),
         State::Banished => String::from("stopped"),
         State::Dying => String::from("stopping"),
     }

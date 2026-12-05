@@ -1155,7 +1155,7 @@ fn restart_streams_the_holds_gate_refusal_as_the_failure() {
         terminal,
         serde_json::json!({ "failure": {
             "node": "api",
-            "reason": "the retry's gate refused — the hold stands (deps-failed)"
+            "reason": "the walk landed deps-failed — the prior shape stands, still retryable"
         }}),
         "the failure names the target with the settle watch's verdict: {terminal}"
     );
@@ -1349,6 +1349,174 @@ fn restart_crashed_streams_the_batch_to_the_receipt() {
     // Every walk landed: the corpse revived, the hold's retry rose.
     wait_for_process(&socket, "postgres", |p| p["state"] == "alive");
     wait_for_process(&socket, "api", |p| p["state"] == "alive");
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}
+
+/// `restarting` IS A WIRE WORD, VISIBLE MID-WALK: a live bounce whose
+/// stop ladder takes the grace window (the child traps TERM, the
+/// stop_timeout holds the kill stage) leaves the walk's command state
+/// ON the snapshot between the verb's receipt and the fresh attempt's
+/// verdict — then the walk lands alive and the receipt's attempt
+/// number proves to be the truth.
+#[test]
+fn restarting_is_visible_mid_walk_on_the_wire() {
+    let dir = std::env::temp_dir().join(format!(
+        "necroproc-e2e-restarting-word-{}",
+        std::process::id()
+    ));
+    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let socket = dir.join("daemon.sock");
+    let poltergeist = env!("CARGO_BIN_EXE_poltergeist");
+    let config = dir.join("necroproc.yaml");
+    std::fs::write(
+        &config,
+        format!(
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: stubborn\n    cmd: {poltergeist}\n    args: [--ignore-term]\n    stop_timeout: 1500ms\n",
+            socket.display()
+        ),
+    )
+    .expect("write the temp config");
+
+    let mut command = spawn_daemon(&config, &[]);
+    let _daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket));
+
+    post_json(&socket, "/pin", r#"{"names":["stubborn"]}"#);
+    wait_for_process(&socket, "stubborn", |p| p["state"] == "alive");
+    // THE CHILD SETTLES: the signal handlers register within the
+    // process's first milliseconds — the verb's TERM must hit a child
+    // whose ignore is installed, never a startup race.
+    std::thread::sleep(Duration::from_millis(300));
+
+    // THE VERB COMMANDS: the receipt answers at once; the walk's kill
+    // stage holds `restarting` for the grace window.
+    let (head, body) = post_json(&socket, "/processes/stubborn/restart", "");
+    assert!(head.starts_with("HTTP/1.1 200"), "{head}");
+    assert!(body.contains("\"attempt\":2"), "{body}");
+
+    // THE WORD ON THE WIRE: the snapshot speaks `restarting` while the
+    // kill ladder holds the walk (the trapped TERM burns the grace).
+    let mut saw_restarting = false;
+    let deadline = Instant::now() + Duration::from_secs(6);
+    while Instant::now() < deadline {
+        let snapshot = processes(&socket);
+        let state = summary(&snapshot, "stubborn")["state"]
+            .as_str()
+            .unwrap_or_default()
+            .to_owned();
+        if state == "restarting" {
+            saw_restarting = true;
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert!(
+        saw_restarting,
+        "the command state is visible mid-walk — the grace window is the          snapshot's window"
+    );
+    // The walk lands: alive, the second attempt, the `manual-restart`
+    // voice on the screen.
+    wait_for_process(&socket, "stubborn", |p| p["state"] == "alive");
+    let snapshot = processes(&socket);
+    let row = summary(&snapshot, "stubborn");
+    assert_eq!(row["restarts"], 1, "{row}");
+    wait_for_dump(&socket, "stubborn", "spawn #2 (manual-restart)");
+
+    let _ = post_json(&socket, "/shutdown", "");
+    let _daemon = _daemon;
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}
+
+/// THE LIVE ROW, END TO END: a live bounce whose dep dies MID-WALK
+/// (the kill stage holds the walk while the dep's group is signalled)
+/// lands the hold — `deps-failed`, the killed dep's keep-alive intact —
+/// and the retry cascade COMPLETES THE ARC: the hold's restart flips
+/// the cascade, the dep re-raises, the root lands alive. Nothing ever
+/// reverted: the walk killed the old child, kept the fresh closure,
+/// and the retry finished what the refusal started.
+#[test]
+fn a_live_bounce_over_a_killed_dep_lands_the_hold_and_the_retry_completes_it() {
+    let dir = std::env::temp_dir().join(format!("necroproc-e2e-live-hold-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let socket = dir.join("daemon.sock");
+    let poltergeist = env!("CARGO_BIN_EXE_poltergeist");
+    let config = dir.join("necroproc.yaml");
+    std::fs::write(
+        &config,
+        format!(
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: dep\n    cmd: {poltergeist}\n    args: [--stdout-text, dep-up, --stdout-every, \"200\"]\n  - name: root\n    cmd: {poltergeist}\n    args: [--ignore-term]\n    depends_on: [dep]\n    stop_timeout: 1500ms\n",
+            socket.display()
+        ),
+    )
+    .expect("write the temp config");
+
+    let mut command = spawn_daemon(&config, &[]);
+    let mut daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket));
+
+    post_json(&socket, "/pin", r#"{"names":["root"]}"#);
+    wait_for_process(&socket, "dep", |p| p["state"] == "alive");
+    wait_for_process(&socket, "root", |p| p["state"] == "alive");
+    // THE CHILD SETTLES (see the stubborn test — the verb's TERM must
+    // hit an installed ignore, never a startup race).
+    std::thread::sleep(Duration::from_millis(300));
+    let snapshot = processes(&socket);
+    let root_pid = summary(&snapshot, "root")["pid"]
+        .as_u64()
+        .expect("the live child");
+
+    // THE COMMAND, THEN THE MID-WALK KILL: the walk holds `restarting`
+    // through its own kill ladder; the dep's group dies inside that
+    // window — the gate (stage 4) will see a corpse.
+    let (head, _) = post_json(&socket, "/processes/root/restart", "");
+    assert!(head.starts_with("HTTP/1.1 200"), "{head}");
+    let snapshot = processes(&socket);
+    let dep_pid = summary(&snapshot, "dep")["pid"]
+        .as_u64()
+        .expect("the dep child");
+    necroproc::util::signal::signal_group(dep_pid as u32, libc::SIGKILL);
+
+    // THE REFUSAL TABLE'S LIVE ROW: killed (stage 3) → `deps-failed`.
+    // The old child is gone (a fresh pid when the retry lands), the
+    // fresh closure stays wired.
+    wait_for_process(&socket, "root", |p| p["state"] == "deps-failed");
+    wait_for_process(&socket, "dep", |p| {
+        p["state"].is_object() && p["state"]["crashed"]["exited"].is_null()
+    });
+    let snapshot = processes(&socket);
+    let held = summary(&snapshot, "root");
+    // NO RAISE EVER SPOKE: the walk killed the live attempt (the old
+    // child is gone, pid null) and the gate refused before any raise —
+    // the counter still says one lived attempt.
+    assert_eq!(held["restarts"], 0, "{held}");
+    assert_eq!(
+        held["pid"].as_u64(),
+        None,
+        "the walk's kill took the old child; nothing was adopted: {held}"
+    );
+
+    // THE RETRY COMPLETES THE ARC: the hold's restart flips the
+    // cascade — the dep re-raises, the gate opens, the root lands
+    // alive on the same slot (the receipt predicts attempt 2 — the
+    // only raise of the whole story beyond the first).
+    let (head, body) = post_json(&socket, "/processes/root/restart", "");
+    assert!(head.starts_with("HTTP/1.1 200"), "{head}");
+    assert!(body.contains("\"attempt\":2"), "{body}");
+    wait_for_process(&socket, "dep", |p| p["state"] == "alive");
+    wait_for_process(&socket, "root", |p| p["state"] == "alive");
+    let snapshot = processes(&socket);
+    let row = summary(&snapshot, "root");
+    assert_eq!(row["restarts"], 1, "{row}");
+    assert_ne!(
+        row["pid"].as_u64(),
+        Some(root_pid),
+        "a fresh child on the same slot: {row}"
+    );
+    wait_for_dump(&socket, "root", "spawn #2 (deps-retry)");
+
+    let _ = post_json(&socket, "/shutdown", "");
+    let _ = daemon.exited();
+    drop(daemon);
     std::fs::remove_dir_all(&dir).expect("clean the temp dir");
 }
 
@@ -2473,10 +2641,13 @@ fn a_killed_dependency_heralds_lost_dependency_and_gates_the_restart() {
         "the herald marks the state, never the screen: {api_dump:?}"
     );
 
-    // The dependent's restart gates on the dead dep: refused, and the
-    // corpse keeps its verdict.
-    let (head, _) = post_json(&socket, "/processes/api/restart", "");
-    assert!(head.starts_with("HTTP/1.1 409"), "{head}");
+    // The dependent's restart gates on the dead dep: the verb
+    // COMMANDS (the receipt answers at once), the walk on the
+    // watchdog refuses, and the refusal table lands the corpse row —
+    // the verdict keeps its record.
+    let (head, body) = post_json(&socket, "/processes/api/restart", "");
+    assert!(head.starts_with("HTTP/1.1 200"), "{head}");
+    assert!(body.contains("attempt"), "{body}");
     wait_for_process(&socket, "api", |p| {
         p["state"].is_object() && p["state"]["crashed"] == "restart_failed"
     });
@@ -6366,11 +6537,11 @@ fn a_missing_variable_refuses_the_attempt_and_the_daemon_stays_up() {
     wait_for_dump(&socket, "healthy", "still-fine");
 
     // THE RESTART RE-RUNS THE EXPANSION (env resolution is spawn-time):
-    // still undefined, still a corpse — the restart family's own
-    // verdict on the wire.
+    // still undefined, still a corpse — the refusal table's spawn row
+    // is the walk's own verdict on the wire.
     let _ = post_json(&socket, "/processes/refused/restart", "");
     wait_for_process(&socket, "refused", |p| {
-        p["state"].get("crashed") == Some(&serde_json::json!("restart_failed"))
+        p["state"].get("crashed") == Some(&serde_json::json!("spawn_failed"))
     });
 
     // The pattern is named as written in the daemon's own narration.
@@ -6598,11 +6769,11 @@ fn a_failing_hook_crashes_the_raise_as_pre_spawn_failed_and_revive_rewalks() {
     // The jinx lands; the restart's re-walk hits it. The rite refuses,
     // naming the hook; the corpse is `pre_spawn_failed`.
     std::fs::write(&jinx, b"").expect("lay the jinx");
-    let (_, body) = post_json(&socket, "/processes/mortal/restart", "");
-    assert!(
-        body.contains("pre-spawn hook #1"),
-        "the restart refusal names the hook: {body}"
-    );
+    // The verb commands (the receipt answers at once); the re-walk's
+    // hook failure lands on the state — the screen names the hook.
+    let (head, body) = post_json(&socket, "/processes/mortal/restart", "");
+    assert!(head.starts_with("HTTP/1.1 200"), "{head}");
+    assert!(body.contains("attempt"), "the receipt: {body}");
     wait_for_process(&socket, "mortal", |p| {
         p["state"]["crashed"] == "pre_spawn_failed"
     });
@@ -9811,32 +9982,38 @@ fn a_deleted_env_file_surfaces_only_at_the_next_raise() {
     assert_eq!(row["state"], "alive");
 
     // THE NEXT RAISE FAILS THROUGH THE EXISTING FAMILY: the user's
-    // restart retires the attempt, the raise fails (the unreadable
-    // env_file is a spawn error), the node lands a crashed corpse —
-    // the failed walk IS the verb's error reply, naming the file.
+    // restart commands the walk, the raise fails (the unreadable
+    // env_file is a spawn error), and the refusal table's spawn row
+    // lands the corpse. The receipt answers at once; the file's name
+    // rides the daemon's own narration (asserted at the tail).
     let (status, body) = post_json(&socket, "/processes/fragile/restart", "");
     assert!(
-        !status.contains("200"),
-        "the failed raise is the verb's error reply: {status} {body}"
+        status.contains("200"),
+        "the verb commands — the receipt answers: {status} {body}"
     );
-    assert!(
-        body.contains("gone.env"),
-        "the spawn error names the missing file: {body}"
-    );
-    wait_for_process(&socket, "fragile", |p| p["state"].get("crashed").is_some());
-    let snapshot = processes(&socket);
-    let row = summary(&snapshot, "fragile");
-    assert_eq!(
-        row["state"]["crashed"], "restart_failed",
-        "the restart-family refusal is the corpse's reason: {row}"
-    );
+    wait_for_process(&socket, "fragile", |p| {
+        p["state"].get("crashed") == Some(&serde_json::json!("spawn_failed"))
+    });
 
     // THE DAEMON IS UNBOTHERED: the surface still answers.
     let (status, _) = get(&socket, "/processes");
     assert!(status.contains("200"));
 
+    // The spawn error's own narration names the file.
     let _ = post_json(&socket, "/shutdown", "");
-    let _ = daemon.exited();
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while !daemon.exited() {
+        assert!(Instant::now() < deadline, "the daemon never exited");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let mut log = Vec::new();
+    std::io::Read::read_to_end(&mut daemon.stderr(), &mut log).expect("read the daemon log");
+    std::io::Read::read_to_end(&mut daemon.stdout(), &mut log).expect("read the daemon log");
+    let log = String::from_utf8_lossy(&log).into_owned();
+    assert!(
+        log.contains("gone.env"),
+        "the spawn error names the missing file in the log: {log}"
+    );
     drop(daemon);
     std::fs::remove_dir_all(&dir).expect("clean the temp dir");
 }

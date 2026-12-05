@@ -293,7 +293,7 @@ async fn run_watch_loop<F, Fut, S>(
                 // every tick, and a version bump per tick would fan a
                 // ghost `State` event into the relay per tick (the
                 // ghost-notify wedge — see [`Grimoire::claim_spawn`]).
-                state_tx.send_if_modified(|attempt_state| match (passed, *attempt_state) {
+                state_tx.send_if_modified(|attempt_state| match (passed, &*attempt_state) {
                     (false, State::Alive) => {
                         *attempt_state = State::Degraded;
                         degraded = true;

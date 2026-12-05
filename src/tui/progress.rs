@@ -298,8 +298,8 @@ fn row(summary: &ProcessSummary, depth: usize, glyphs: &Glyphs) -> Line<'static>
     let mut spans = vec![
         Span::raw("  ".repeat(depth)),
         Span::styled(
-            glyphs.for_state(summary.state).to_string(),
-            state_style(summary.state),
+            glyphs.for_state(summary.state.clone()).to_string(),
+            state_style(summary.state.clone()),
         ),
         Span::raw(summary.name.to_string()),
     ];
@@ -308,7 +308,7 @@ fn row(summary: &ProcessSummary, depth: usize, glyphs: &Glyphs) -> Line<'static>
         spans.push(Span::styled(format!("preset {preset}"), dim));
     }
     spans.push(Span::raw(" · "));
-    spans.push(Span::styled(status::state_text(summary.state), dim));
+    spans.push(Span::styled(status::state_text(summary.state.clone()), dim));
     if let Some(pid) = summary.pid {
         spans.push(Span::raw(" · "));
         spans.push(Span::styled(format!("pid {pid}"), dim));

@@ -88,23 +88,18 @@ const LANDING_LIMIT: Duration = Duration::from_secs(60);
 /// doing the work detached — the streamed face follows it on the
 /// state watch, the emitter riding the flip through the progress
 /// slot). The plain face maps both to the same reply.
-#[derive(Debug, PartialEq, Eq)]
-pub enum RestartOutcome {
-    /// The in-place rite walked to its end — the attempt it landed.
-    Rite(u32),
-    /// The retry command landed — the hold's cascade is the work, the
-    /// number the attempt it is expected to start.
-    Commanded(u32),
-}
-
-impl RestartOutcome {
-    /// The reply's attempt number — the rite's landed attempt, or the
-    /// number the cascade is expected to start.
-    pub fn attempt(&self) -> u32 {
-        match self {
-            Self::Rite(attempt) | Self::Commanded(attempt) => *attempt,
-        }
-    }
+/// The one restart walk's seated plan — the callside classification's
+/// verdict, carried to the consuming drive. The mark (`restarting`)
+/// is payload-less (the wire law); the details ride the grimoire's
+/// slot, installed strictly BEFORE the flip (the emitter-slot law:
+/// seat before flip, take first thing) and taken once at consumption.
+/// `prior` names the refusal table's landing row; `reason` is the
+/// fresh raise's separator voice (`manual-restart` / `revive` /
+/// `file-change`).
+#[derive(Debug, Clone)]
+pub struct RestartPlan {
+    pub prior: State,
+    pub reason: RaiseReason,
 }
 
 pub struct Summoned {
@@ -187,11 +182,19 @@ pub struct Grimoire {
     /// raise. THE DISCRIMINATOR, construct-at-claim edition: a
     /// `summoning` state with a token seated is a birth/respawn claim
     /// (the drive raises); one without is an in-place rite's claim —
-    /// `claim_repose`/`claim_revive` seat nothing — and the rite raises
-    /// callside (`claimed_rite`/`swap_root`). The emitter-slot law:
+    /// an in-place walk seats no birth token — that walk raises
+    /// itself. The emitter-slot law:
     /// install-then-flip, consume-on-drive, retract-on-lost-race
     /// (pointer identity — a stranger's token is never removed).
     pub pending_raises: Mutex<HashMap<ProcessName, Arc<()>>>,
+    /// The `restarting` marks' seated plans ([`RestartPlan`]) — the
+    /// same slot law: the verb seats the callside classification's
+    /// verdict strictly before the flip, the drive takes it once at
+    /// consumption, a flip that lost its race retracts by pointer
+    /// identity. A `restarting` mark without a seat is a wedged walk —
+    /// the drive lands the refusal table's conservative row rather
+    /// than leave the state wedged.
+    pub pending_restarts: Mutex<HashMap<ProcessName, Arc<RestartPlan>>>,
 }
 
 /// One process's watchdog seat: the command channel's sender (the
@@ -302,6 +305,7 @@ impl Grimoire {
             watchdogs: Mutex::new(HashMap::new()),
             progress: Mutex::new(HashMap::new()),
             pending_raises: Mutex::new(HashMap::new()),
+            pending_restarts: Mutex::new(HashMap::new()),
         };
         grimoire.restore_snapshots();
         grimoire
@@ -370,10 +374,43 @@ impl Grimoire {
     }
 
     /// The drive's license check: a birth/respawn claim's token, taken
-    /// once. `false` = a rite's claim (`claim_repose`/`claim_revive`
-    /// seat nothing) — the drive stands down; the rite raises callside.
+    /// once. `false` = a rite's claim (an in-place walk seats no birth
+    /// token) — the drive stands down; the walk raises itself.
     pub fn take_raise_request(&self, name: &ProcessName) -> bool {
         self.pending_raises.lock().remove(name).is_some()
+    }
+
+    /// Seat the `restarting` mark's plan — strictly BEFORE the flip, so
+    /// the waking drive finds its verdict in place. FIRST-COME like the
+    /// birth tokens: a rival restart's seat never overwrites a seated
+    /// plan. The returned seat is the caller's OWN for a lost-race
+    /// retraction ([`Grimoire::retract_restart`]); over a stranger's
+    /// seated plan the seat is not in the map and the retraction is a
+    /// no-op by pointer identity.
+    pub fn seat_restart(&self, name: &ProcessName, plan: Arc<RestartPlan>) -> Arc<RestartPlan> {
+        self.pending_restarts
+            .lock()
+            .entry(name.clone())
+            .or_insert(plan)
+            .clone()
+    }
+
+    /// Undo an install whose flip lost its race — the caller's OWN seat
+    /// is removed (pointer identity; a stranger's plan stays seated for
+    /// its own drive).
+    pub fn retract_restart(&self, name: &ProcessName, seat: &Arc<RestartPlan>) {
+        let mut slots = self.pending_restarts.lock();
+        if slots
+            .get(name)
+            .is_some_and(|seated| Arc::ptr_eq(seated, seat))
+        {
+            slots.remove(name);
+        }
+    }
+
+    /// The drive's plan, taken once at consumption.
+    pub fn take_restart(&self, name: &ProcessName) -> Option<Arc<RestartPlan>> {
+        self.pending_restarts.lock().remove(name)
     }
 
     /// The construction's tail, the dump's mirror: seed every
@@ -722,7 +759,7 @@ impl Grimoire {
         // temporaries (the watch's read guard among them) live until the
         // match ends, and the claim arm writes this very watch — the
         // guard must be gone by then.
-        let prior_state = *meta.state.borrow();
+        let prior_state = meta.state.borrow().clone();
         match prior_state {
             State::Idle | State::Banished => {
                 // THE BIRTH TOKEN seats strictly before the flip (the
@@ -763,7 +800,7 @@ impl Grimoire {
             }
             .build()
         })?;
-        let outcome = match *meta.state.borrow() {
+        let outcome = match meta.state.borrow().clone() {
             State::Alive | State::Degraded | State::DepsFailed => Ok(()),
             State::Crashed(reason) => Err(SpawnLandedSnafu {
                 name: name.clone(),
@@ -797,7 +834,7 @@ impl Grimoire {
         let mut rx = meta.state.subscribe();
         let deadline = std::time::Instant::now() + LANDING_LIMIT;
         loop {
-            let state = *rx.borrow_and_update();
+            let state = rx.borrow_and_update().clone();
             match state {
                 State::Alive | State::Degraded | State::DepsFailed | State::Crashed(_) => {
                     return Ok(());
@@ -814,7 +851,7 @@ impl Grimoire {
                 return Err(state);
             }
             if rx.changed().await.is_err() {
-                return Err(*rx.borrow());
+                return Err(rx.borrow().clone());
             }
         }
     }
@@ -848,7 +885,7 @@ impl Grimoire {
             return Some(live);
         }
         let meta = self.metadata(name)?;
-        let birth_state = *meta.state.borrow();
+        let birth_state = meta.state.borrow().clone();
         if !matches!(birth_state, State::Idle | State::Banished) {
             // A corpse or a hold (the gate judges it), a claim already in
             // flight (the gate waits it out), or a mid-teardown husk
@@ -1056,7 +1093,7 @@ impl Grimoire {
             }
             .build()
         })?;
-        let state = *meta.state.borrow();
+        let state = meta.state.borrow().clone();
         match state {
             State::Alive | State::Degraded | State::DepsFailed | State::Crashed(_) => Ok(handle),
             state => ForestGateSnafu {
@@ -1147,10 +1184,8 @@ impl Grimoire {
         // rewrite would already have landed). Every other swapping
         // root — live, corpse, hold — is populated RIGHT HERE: the
         // announce, straight after the validation.
-        let root_swap_pending = {
-            let state = *meta.state.borrow();
-            matches!(state, State::RetryingDeps) && root_active_at_entry.as_ref() != Some(&resolved)
-        };
+        let root_swap_pending = matches!(*meta.state.borrow(), State::RetryingDeps)
+            && root_active_at_entry.as_ref() != Some(&resolved);
         // Populate every closure selection watch NOW, while all nodes are
         // still Idle — clients see what each node WILL run. `touched`
         // records the watches this walk actually changed (a reused node
@@ -1188,7 +1223,7 @@ impl Grimoire {
         let execution = async {
             let node_meta = Arc::clone(&self.metadata.read()[name]);
             let instruction = plan.instructions[name].clone();
-            let state = *node_meta.state.borrow();
+            let state = node_meta.state.borrow().clone();
             let swap_shape = root_active_at_entry.is_some()
                 && root_active_at_entry.as_ref() != Some(&resolved)
                 && matches!(
@@ -1211,7 +1246,27 @@ impl Grimoire {
                     // gates, aborts-retention or raises. The claim rode
                     // only — the recipe owns both outcome paths.
                     let handle = self.handle(name).expect("a settled state names its handle");
-                    let _prior = claim_repose(&node_meta, name)?;
+                    // THE CLAIM, atomic and whitelisted — a rival walk
+                    // or a kill that moved the state first refuses here
+                    // (the busy state's honest word). The recipe below
+                    // walks callside (R4 moves it onto the mark).
+                    if !node_meta.state.send_if_modified(|state| {
+                        if matches!(
+                            state,
+                            State::Alive | State::Degraded | State::Crashed(_) | State::DepsFailed
+                        ) {
+                            *state = State::Summoning;
+                            true
+                        } else {
+                            false
+                        }
+                    }) {
+                        return ForestGateSnafu {
+                            name: name.clone(),
+                            state: node_meta.state.borrow().clone(),
+                        }
+                        .fail();
+                    }
                     let secured = self
                         .secure_deps(name, &instruction.depends_on, gate)
                         .await?;
@@ -1372,7 +1427,7 @@ impl Grimoire {
             let mut rx = meta.state.subscribe();
             let deadline = std::time::Instant::now() + LANDING_LIMIT;
             loop {
-                let current = *rx.borrow_and_update();
+                let current = rx.borrow_and_update().clone();
                 if matches!(current, State::Banished) {
                     break;
                 }
@@ -1428,301 +1483,171 @@ impl Grimoire {
         closure
     }
 
-    /// The corrective rite: revive a `Crashed` process, bounce an
-    /// `Alive` one, or RETRY a `deps-failed` one — IN PLACE (same
-    /// handle, same Arc slot; dependents unaffected). Two behaviors,
-    /// told apart for the caller ([`RestartOutcome`]): on
-    /// `deps-failed` the verb is the retry cascade's COMMAND — an
-    /// atomic flip to `retrying-deps` (the process's own watchdog
-    /// flips the unsatisfied deps, awaits the gate, raises; the reply
-    /// is immediate and detached, the attempt number the cascade is
-    /// expected to start) and a streamed face's emitter rides the
-    /// flip through the progress slot, the watchdog speaking the
-    /// cascade's stages into it. On `crashed`/`alive` the regular
-    /// rite: re-gate on the current selection's deps; a gate failure
-    /// leaves a `Crashed` corpse as `Crashed(RestartFailed)` and an
-    /// untouched live attempt as `Alive`. The attempt number that
-    /// just started (or is about to).
-    pub async fn restart(
+    /// THE CORRECTIVE VERB, COMMANDED: classify the prior, seat the
+    /// plan, flip `restarting` (a hold commands its cascade — the
+    /// `retrying-deps` flip) — the process's own watchdog does the
+    /// walk (secure the fresh body's deps, kill-if-live under the
+    /// birth grace, gate, raise; the refusal table lands every
+    /// outcome). The reply is immediate: the number the walk is
+    /// EXPECTED to start — the receipt, not the outcome. The landing
+    /// speaks itself on the state watch; the streamed face's emitter
+    /// rides the flip through the progress slot (seated strictly
+    /// before the flip — the waking drive consumes it first thing).
+    pub fn restart(
         &self,
         name: &ProcessName,
-        gate: Duration,
         progress: Option<&Emitter>,
-    ) -> Result<RestartOutcome, ForestError> {
+    ) -> Result<u32, ForestError> {
         let meta = self
             .metadata(name)
             .ok_or_else(|| ForestUnknownSnafu { name: name.clone() }.build())?;
-        let handle = self
-            .handle(name)
-            .ok_or_else(|| NotSummonedSnafu { name: name.clone() }.build())?;
-        // THE STREAM'S SLOT, seated before the flip: the waking
-        // watchdog consumes the slot when it drives the cascade, so
-        // the emitter must be in place before the mark it follows. A
-        // flip that loses its race retracts the seat (channel
-        // identity — a rival walk's install stays).
+        // The verb's scope is an INSTANTIATION — a never-summoned slot
+        // has no attempt to correct (the birth paths are the pin's).
+        if self.handle(name).is_none() {
+            return NotSummonedSnafu { name: name.clone() }.fail();
+        }
+        // THE STREAM'S SLOT, seated before any flip: the waking drive
+        // consumes the slot when it walks, so the emitter must be in
+        // place before the mark it follows. A flip that loses its race
+        // retracts the seat (channel identity — a rival walk's install
+        // stays).
         if let Some(emitter) = progress {
             self.install_progress(name, emitter.clone());
         }
-        // THE RETRY COMMAND: a deps-failed hold restarts
-        // through the cascade — the atomic flip is the whole verb; the
-        // watchdog does the rest detached. A rival that claimed first
-        // loses the flip (`send_modify`'s condition) and the regular
-        // path below refuses on the busy state.
-        // send_if_modified: a lost flip bumps nothing (the ghost-notify
-        // wedge — see claim_spawn).
-        let commanded = meta.state.send_if_modified(|state| {
-            if matches!(state, State::DepsFailed) {
-                *state = State::RetryingDeps;
-                true
-            } else {
-                false
+        // THE CLASSIFICATION, at the read: a `deps-failed` hold is the
+        // retry cascade's command (the atomic flip IS the verb — the
+        // watchdog flips the unsatisfied deps, awaits the gate, raises,
+        // detached); a live attempt or a corpse seats its plan and
+        // flips `restarting` for the walk.
+        let prior = meta.state.borrow().clone();
+        match prior {
+            State::DepsFailed => {
+                if !claim_retry(&meta) {
+                    if let Some(emitter) = progress {
+                        self.retract_progress(name, emitter);
+                    }
+                    return ForestGateSnafu {
+                        name: name.clone(),
+                        state: meta.state.borrow().clone(),
+                    }
+                    .fail();
+                }
+                tracing::info!(
+                    name = %name.as_str(),
+                    "the retry command landed — the cascade is running"
+                );
             }
-        });
-        if commanded {
-            tracing::info!(name = %name.as_str(), "the retry command landed — the cascade is running");
-            return Ok(RestartOutcome::Commanded(
-                meta.attempts.load(Ordering::Relaxed) + 1,
-            ));
-        }
-        // THE FLIP LOST: a rival's claim owned the state — the slot
-        // must not hold this walk's emitter for some later command's
-        // cascade. The rite below streams through its own parameter.
-        if let Some(emitter) = progress {
-            self.retract_progress(name, emitter);
-        }
-        // The birth capture: the kill half and the dep re-gate speak
-        // it — the attempt dies under the grace it was born under.
-        let birth = meta.selection.borrow().clone().ok_or_else(|| {
-            ForestGateSnafu {
-                name: name.clone(),
-                state: *meta.state.borrow(),
+            State::Alive | State::Degraded | State::Crashed(_) => {
+                let plan = Arc::new(RestartPlan {
+                    prior: prior.clone(),
+                    reason: match prior {
+                        State::Crashed(_) => RaiseReason::Revive,
+                        _ => RaiseReason::ManualRestart,
+                    },
+                });
+                let seat = self.seat_restart(name, Arc::clone(&plan));
+                // THE FLIP: atomic, whitelisted — a rival that claimed
+                // first (or a kill) loses this flip and the verb
+                // refuses on the busy state. send_if_modified: a lost
+                // flip bumps nothing (the ghost-notify wedge).
+                let flipped = meta.state.send_if_modified(|state| {
+                    if matches!(state, State::Alive | State::Degraded | State::Crashed(_)) {
+                        *state = State::Restarting;
+                        true
+                    } else {
+                        false
+                    }
+                });
+                if !flipped {
+                    self.retract_restart(name, &seat);
+                    if let Some(emitter) = progress {
+                        self.retract_progress(name, emitter);
+                    }
+                    return ForestGateSnafu {
+                        name: name.clone(),
+                        state: meta.state.borrow().clone(),
+                    }
+                    .fail();
+                }
+                tracing::info!(
+                    name = %name.as_str(),
+                    "the restart command landed — the walk is running"
+                );
             }
-            .build()
-        })?;
-        // THE TEMPO's raise half: the fresh body re-derives from the
-        // synced view — "restart it manually" is how a post-apply
-        // config takes effect.
-        let fresh = meta.fresh_instruction(&birth);
-        let prior = claim_repose(&meta, name)?;
-        let reason = match prior {
-            State::Crashed(_) => RaiseReason::Revive,
-            _ => RaiseReason::ManualRestart,
-        };
-        self.claimed_rite(
-            Rite {
-                handle: Arc::clone(&handle),
-                meta: Arc::clone(&meta),
-                fresh: fresh.clone(),
-                prior,
-                reason,
-            },
-            gate,
-            progress,
-        )
-        .await
-        .map(RestartOutcome::Rite)
+            state => {
+                if let Some(emitter) = progress {
+                    self.retract_progress(name, emitter);
+                }
+                return ForestGateSnafu {
+                    name: name.clone(),
+                    state,
+                }
+                .fail();
+            }
+        }
+        Ok(meta.attempts.load(Ordering::Relaxed) + 1)
     }
 
-    /// THE FILE-CHANGE RESTART: the per-process file
+    /// THE FILE-CHANGE RESTART, COMMANDED: the per-process file
     /// watcher's restart classification landed — a watched `env_file`
-    /// feeding the SELECTED preset of a RUNNING process changed. The
-    /// same in-place rite the restart verb walks, under the
-    /// `file-change` voice: the fresh body re-derives from the synced
-    /// view, the retiring attempt dies under the grace it was born
-    /// under (the TEMPO — the ladder reads the selection, still the
-    /// birth capture when the retire fires), writes no death banner,
-    /// records nothing in `LastDeath` — and the fresh attempt
+    /// (or a `watchs` entry) feeding the SELECTED preset of a RUNNING
+    /// process changed. The same `restarting` flip the restart verb
+    /// speaks, under the `file-change` voice: the plan seats the
+    /// reason (the fresh raise's separator token), the fresh attempt
     /// RE-READS the file at raise (env resolution is spawn-time), so
-    /// the new values flow with no further machinery.
-    ///
-    /// The classification already proved the process live (the
-    /// restart classification's
-    /// scope) — but rites serialize on the claim: a rival rite that
-    /// won the race owns the walk, this one refuses honestly, and the
-    /// winner's raise re-reads the file anyway.
-    pub async fn restart_for_file(&self, name: &ProcessName) -> Result<u32, ForestError> {
+    /// the new values flow with no further machinery. The
+    /// classification already proved the process live — but commands
+    /// serialize on the flip: a rival that moved the state first
+    /// refuses honestly, and the winner's raise re-reads the file
+    /// anyway. The reply is the expected attempt number, immediate.
+    pub fn restart_for_file(&self, name: &ProcessName) -> Result<u32, ForestError> {
         let meta = self
             .metadata(name)
             .ok_or_else(|| ForestUnknownSnafu { name: name.clone() }.build())?;
-        let handle = self
-            .handle(name)
-            .ok_or_else(|| NotSummonedSnafu { name: name.clone() }.build())?;
-        let birth = meta.selection.borrow().clone().ok_or_else(|| {
-            ForestGateSnafu {
-                name: name.clone(),
-                state: *meta.state.borrow(),
-            }
-            .build()
-        })?;
-        // THE TEMPO's raise half: the fresh body re-derives from the
-        // synced view — the same rule the restart verb speaks (a
-        // post-apply file-change restart raises the newest catalog).
-        let fresh = meta.fresh_instruction(&birth);
-        let prior = claim_repose(&meta, name)?;
-        self.claimed_rite(
-            Rite {
-                handle: Arc::clone(&handle),
-                meta: Arc::clone(&meta),
-                fresh: fresh.clone(),
-                prior,
-                reason: RaiseReason::FileChange,
-            },
-            crate::supervisor::GATE_TIMEOUT,
-            None,
-        )
-        .await
-    }
-
-    /// The claimed half of the restart-family rites: the dep re-gate on
-    /// the FRESH body's deps (the body about to raise — the raise's own
-    /// preconditions), then the in-place retire + raise in
-    /// TWO TEMPOS — the retiring attempt dies under the grace it was
-    /// born under (the ladder reads the selection, still the birth
-    /// capture when the retire fires), and the fresh attempt raises
-    /// from the synced view's body (a post-apply restart speaks the
-    /// new catalog). The fresh selection is announced between the two
-    /// halves — after the death, before the birth — so clients see the
-    /// new body exactly when the new attempt exists.
-    ///
-    /// The gate speaks FRESH — not birth — because the two can now
-    /// DISAGREE: a config apply moves the arcs to the next body's
-    /// edges before the rite fires (an execution-change edge move, a
-    /// role re-derivation), and a birth dep the new body dropped may
-    /// be dying under the sole-holder latch at gate time — gating on
-    /// it would fail a restart the new deps are perfectly ready for.
-    /// For the unchanged-config verbs the two lists are identical, so
-    /// the gate is byte-for-byte yesterday's; a corpse whose view-edges
-    /// name an un-raised dep refuses honestly (the body it would run
-    /// needs that dep alive — the graph law, at the raise).
-    /// The claim (`Alive`/`Crashed` → `Summoning`) already happened —
-    /// the caller owns its refusal path, this owns the rite and its
-    /// failure paths: a gate failure leaves a `Crashed` corpse as
-    /// `Crashed(RestartFailed)` and an untouched live attempt as
-    /// `Alive`.
-    pub async fn claimed_rite(
-        &self,
-        rite: Rite,
-        gate: Duration,
-        progress: Option<&Emitter>,
-    ) -> Result<u32, ForestError> {
-        let Rite {
-            handle,
-            meta,
-            fresh,
-            prior,
-            reason,
-        } = rite;
-
-        // Re-gate on the FRESH body's deps — the raise's preconditions
-        // (see the doc: the arcs stand where the apply's rewire put
-        // them, at the next body's edges). The gate is the walk's own
-        // precondition check — deliberately UNREPORTED: the deps of a
-        // restart are already up (the gate opens in a breath), the
-        // stream's stages name the waits a client actually sits in,
-        // and a gate that refuses surfaces as the walk's failure.
-        let deps = self.closure_gates(&fresh.depends_on);
-        if let Err(block) = forest::await_gates(deps, gate).await {
-            meta.state.send_replace(match prior {
-                State::Alive => State::Alive, // the untouched attempt survives
-                State::DepsFailed => State::DepsFailed, // the hold stands (defensive: the retry verb intercepts before this rite)
-                _ => State::Crashed(CrashReason::RestartFailed),
-            });
-            return match block {
-                forest::GateBlock::Timeout { pending } => GateTimeoutSnafu {
-                    name: handle.name.clone(),
-                    detail: gate_detail(pending),
-                }
-                .fail(),
-                forest::GateBlock::Never { state } => ForestGateSnafu {
-                    name: handle.name.clone(),
-                    state,
-                }
-                .fail(),
-            };
+        if self.handle(name).is_none() {
+            return NotSummonedSnafu { name: name.clone() }.fail();
         }
-
-        // THE TEMPO: retire under the birth grace (the ladder reads
-        // the selection — still the birth capture on this rite: the
-        // fresh body announces only between the death and the birth),
-        // announce the fresh body, raise it. The kill/postmortem
-        // stages fire only when a LIVE attempt dies — a corpse's rite
-        // has nothing to take down, and its stream runs
-        // pre-spawn/spawn directly.
-        let was_live = matches!(prior, State::Alive | State::Degraded);
-        if was_live && let Some(emitter) = progress {
-            emitter.waiting_kill();
-        }
-        retire(&handle, &meta, CrashReason::RestartFailed, None).await?;
-        if was_live && let Some(emitter) = progress {
-            emitter.waiting_postmortem();
-        }
-        meta.selection.send_if_modified(|slot| {
-            if slot.as_ref() != Some(&fresh) {
-                *slot = Some(fresh.clone());
+        let prior = meta.state.borrow().clone();
+        let plan = Arc::new(RestartPlan {
+            prior: prior.clone(),
+            reason: RaiseReason::FileChange,
+        });
+        let seat = self.seat_restart(name, Arc::clone(&plan));
+        let flipped = meta.state.send_if_modified(|state| {
+            if matches!(state, State::Alive | State::Degraded) {
+                *state = State::Restarting;
                 true
             } else {
                 false
             }
         });
-        // THE RAISE off-thread: the pre-spawn liturgy and the exec
-        // never block the walking task's worker (the hooks run on a
-        // blocking thread; this task stays free).
-        let rite_name = handle.name.clone();
-        let attempt = {
-            let handle = Arc::clone(&handle);
-            let meta = Arc::clone(&meta);
-            let fresh = fresh.clone();
-            let progress = progress.cloned();
-            tokio::task::spawn_blocking(move || {
-                raise_attempt(
-                    &handle,
-                    &meta,
-                    &fresh,
-                    reason,
-                    CrashReason::RestartFailed,
-                    progress.as_ref(),
-                )
-            })
-            .await
-            .expect("the raise task never panics")
-            .map_err(|err| SpawnSnafu { name: rite_name }.into_error(err))?
-        };
-        Ok(attempt)
+        if !flipped {
+            self.retract_restart(name, &seat);
+            return ForestGateSnafu {
+                name: name.clone(),
+                state: meta.state.borrow().clone(),
+            }
+            .fail();
+        }
+        Ok(meta.attempts.load(Ordering::Relaxed) + 1)
     }
 
-    /// The batch rite: claim EVERY `Crashed` corpse AND every
-    /// `deps-failed` hold in one sweep and kick each as its own
-    /// detached walk — corpses through the rite, holds through the
-    /// retry command (the atomic flip; the holds' own watchdogs run
-    /// the cascades). `Alive`, `Idle` and `Banished` are untouched;
-    /// the in-flight states skip themselves (the claims' atomic steps
-    /// match their states only — a rival rite's `Summoning` is
-    /// invisible to them). The walks are detached: each speaks its own
-    /// death banners and lifecycle events, and a walk that loses its
-    /// gate leaves the corpse `Crashed(RestartFailed)` / the hold
-    /// `deps-failed` — exactly what the single rites leave, still
-    /// retryable. Returns the claimed names in catalog order (sorted —
-    /// the reply is stable); zero targets refuses (the server's 409
-    /// feeds the TUI's footer note).
-    pub fn restart_crashed(
-        self: &Arc<Self>,
-        gate: Duration,
-    ) -> Result<Vec<ProcessName>, ForestError> {
-        let claims = self.restart_crashed_claims(None)?;
-        for corpse in claims.corpses {
-            // The kick: the rite runs outside the caller's request —
-            // the daemon answers with the receipt, the walks answer
-            // with their banners.
-            let grimoire = self.clone();
-            let rite = corpse.rite;
-            let name = rite.handle.name.clone();
-            tokio::spawn(async move {
-                if let Err(err) = grimoire.claimed_rite(rite, gate, None).await {
-                    tracing::warn!(name = %name.as_str(), error = %err, "the batch walk failed");
-                }
-            });
-        }
-        Ok(claims.kicked)
+    /// The batch sweep: every `Crashed` corpse AND every `deps-failed`
+    /// hold claimed in one pass — each flipped to its command mark
+    /// (`restarting` with a seated plan, or `retrying-deps`) and left
+    /// to its own watchdog. `Alive`, `Idle` and `Banished` are
+    /// untouched; the in-flight states skip themselves (the flips'
+    /// atomic steps match their states only — a rival walk's
+    /// `Summoning`/`Rising`/`Restarting` is invisible to them). The
+    /// walks are detached: each speaks its own death banners and
+    /// lifecycle events, and a walk that loses its gate lands the
+    /// refusal table's row for its prior — exactly the single verb's
+    /// shape, still retryable. Returns the kicked names in catalog
+    /// order (sorted — the reply is stable); zero targets refuses (the
+    /// server's 409 feeds the TUI's footer note).
+    pub fn restart_crashed(self: &Arc<Self>) -> Result<Vec<ProcessName>, ForestError> {
+        self.restart_crashed_claims(None)
+            .map(|claims| claims.kicked)
     }
 
     /// The batch sweep's DRY half: the candidate names, claimed by
@@ -1744,20 +1669,18 @@ impl Grimoire {
     }
 
     /// The batch sweep's CLAIM half — shared verbatim by both faces:
-    /// the plain POST kicks the claimed walks detached
-    /// ([`Grimoire::restart_crashed`]), the streamed face runs them
-    /// tracked so its frames follow the walks to their conclusion.
-    /// The claims are atomic per process (the flip or the revive
-    /// claim IS the kick); `holds` names the flipped holds (their
-    /// cascades run in their own watchdogs), `corpses` carries the
-    /// claimed rites ready to run. Zero claims refuses.
+    /// the plain POST kicks the walks detached and answers the
+    /// receipt; the streamed face seats its emitter per claim and
+    /// follows every walk to its landing on the state watches. The
+    /// claims are atomic per process (the flip IS the kick). Zero
+    /// claims refuses.
     ///
     /// `pre_seat` — the streamed face's emitter, seated into the
-    /// progress slot BEFORE each hold's flip: the waking drive consumes
-    /// the slot on the mark's very notify, so the seat must precede the
-    /// claim (a seat after the flip races the drive and loses — the
-    /// cascade runs emitter-less). A claim that is NOT a hold retracts
-    /// the seat (channel identity).
+    /// progress slot BEFORE each claim's flip: the waking drive
+    /// consumes the slot on the mark's very notify, so the seat must
+    /// precede the claim (a seat after the flip races the drive and
+    /// loses — the walk runs emitter-less). A claim that is NOT a hold
+    /// retracts the seat (channel identity).
     pub fn restart_crashed_claims(
         self: &Arc<Self>,
         pre_seat: Option<&Emitter>,
@@ -1772,62 +1695,67 @@ impl Grimoire {
             // A corpse or a hold always carries its handle, selection,
             // and deps (all retained through the failed shapes), so the
             // lookups below only ever skip what a claim would have
-            // refused anyway; they stand before the claims so a skip
-            // never leaves a claimed state stranded in `Summoning`.
+            // refused anyway; they stand before the flips so a skip
+            // never leaves a claimed state stranded mid-command.
             let Some(meta) = self.metadata(&name) else {
                 continue;
             };
-            let Some(handle) = self.handle(&name) else {
+            if self.handle(&name).is_none() {
                 continue;
-            };
-            let Some(instruction) = meta.selection.borrow().clone() else {
+            }
+            if meta.selection.borrow().is_none() {
                 continue;
-            };
+            }
+            let prior = meta.state.borrow().clone();
             // THE HOLD FIRST: deps-failed joins the sweep through the
             // retry command — the flip IS the kick; the hold's own
             // watchdog runs the cascade (flip unsatisfied deps, gate,
-            // raise), fully detached, nothing to spawn here. The
-            // streamed face's seat goes down BEFORE the flip (the
-            // waking drive consumes the slot on the notify).
+            // raise), fully detached, nothing to spawn here.
+            if matches!(prior, State::DepsFailed) {
+                if let Some(emitter) = pre_seat {
+                    self.install_progress(&name, emitter.clone());
+                }
+                if claim_retry(&meta) {
+                    claims.kicked.push(name);
+                } else if let Some(emitter) = pre_seat {
+                    self.retract_progress(&name, emitter);
+                }
+                continue;
+            }
+            // THE CORPSE ALONE: the sweep's scope is the crashed
+            // family — a live attempt is nobody's corpse (the single
+            // verb owns the live bounce). The plan seats the prior and
+            // the raise's voice; the flip is the kick. A corpse's
+            // selection is the revive TARGET — its preset names the
+            // slot; the walk re-derives the body from the synced view
+            // (a post-apply revive speaks new).
+            let State::Crashed(_) = prior else {
+                continue;
+            };
+            let plan = Arc::new(RestartPlan {
+                prior: prior.clone(),
+                reason: RaiseReason::Revive,
+            });
+            let seat = self.seat_restart(&name, Arc::clone(&plan));
             if let Some(emitter) = pre_seat {
                 self.install_progress(&name, emitter.clone());
             }
-            if claim_retry(&meta) {
-                claims.kicked.push(name.clone());
-                claims.holds.push(name);
-                continue;
-            }
-            if pre_seat.is_some() {
-                // Not a hold — the seat would linger for a name whose
-                // walk takes the emitter as a parameter instead.
-                let seat = self.progress.lock().get(&name).cloned();
-                if let Some(seated) = seat {
-                    self.retract_progress(&name, &seated);
+            let flipped = meta.state.send_if_modified(|state| {
+                if matches!(state, State::Crashed(_)) {
+                    *state = State::Restarting;
+                    true
+                } else {
+                    false
+                }
+            });
+            if flipped {
+                claims.kicked.push(name);
+            } else {
+                self.retract_restart(&name, &seat);
+                if let Some(emitter) = pre_seat {
+                    self.retract_progress(&name, emitter);
                 }
             }
-            // The corpse's selection is the revive TARGET — its preset
-            // names the slot; the raise re-derives the body from the
-            // synced view (a post-apply revive speaks new). The rite's
-            // kill half is a no-op on a corpse; the birth capture still
-            // gates the deps.
-            let fresh = meta.fresh_instruction(&instruction);
-            let Some(prior) = claim_revive(&meta) else {
-                continue;
-            };
-            claims.kicked.push(name.clone());
-            let reason = match prior {
-                State::Crashed(_) => RaiseReason::Revive,
-                _ => RaiseReason::ManualRestart,
-            };
-            claims.corpses.push(CorpseClaim {
-                rite: Rite {
-                    handle,
-                    meta,
-                    fresh,
-                    prior,
-                    reason,
-                },
-            });
         }
         if claims.kicked.is_empty() {
             NothingCrashedSnafu.fail()
@@ -2083,7 +2011,30 @@ impl Grimoire {
         // On a refusal the recipe's retention abort fires: the preset
         // is kept, the old attempt killed, the node marked deps-failed
         // — the restart verb's retry cascade completes the arc later.
-        let prior = claim_repose(meta, name)?;
+        // THE CLAIM, atomic and whitelisted — a rival walk or a kill
+        // that moved the state first refuses here (the busy state's
+        // honest word). The prior is captured FOR the rollback: the
+        // recipe below still walks callside (R4 moves it onto the
+        // mark), so its failure reverts the claim.
+        let prior = meta.state.borrow().clone();
+        let claimed = meta.state.send_if_modified(|state| {
+            if matches!(
+                state,
+                State::Alive | State::Degraded | State::Crashed(_) | State::DepsFailed
+            ) {
+                *state = State::Summoning;
+                true
+            } else {
+                false
+            }
+        });
+        if !claimed {
+            return ForestGateSnafu {
+                name: name.clone(),
+                state: meta.state.borrow().clone(),
+            }
+            .fail();
+        }
         let secured = match self.secure_deps(name, &next_body.depends_on, gate).await {
             Ok(secured) => secured,
             Err(err) => {
@@ -2270,7 +2221,7 @@ async fn secure_one(
         }
         .build()
     })?;
-    let birth_state = *dep_meta.state.borrow();
+    let birth_state = dep_meta.state.borrow().clone();
     match birth_state {
         State::Summoning | State::Rising => {
             // The birth raise is in flight: the handle
@@ -2286,7 +2237,7 @@ async fn secure_one(
                 if let Some(live) = grimoire.handle(dep) {
                     break Ok(live);
                 }
-                let seen = *rx.borrow_and_update();
+                let seen = rx.borrow_and_update().clone();
                 if matches!(seen, State::Banished | State::Idle) {
                     break ForestGateSnafu {
                         name: dep.clone(),
@@ -2621,10 +2572,10 @@ impl Grimoire {
                     if state_rx.changed().await.is_err() {
                         break;
                     }
-                    let state = *state_rx.borrow_and_update();
+                    let state = state_rx.borrow_and_update().clone();
                     let _ = events.send(LifecycleEvent::State {
                         name: state_name.clone(),
-                        state,
+                        state: state.clone(),
                     });
                     // THE HERALD: a crash (any cause but an already-lost
                     // dependency) — and, since the retention law, a
@@ -2714,7 +2665,7 @@ fn claim_spawn(meta: &ProcessMetadata, name: &ProcessName) -> Result<State, Spaw
     // watch, leaving the attempt `Rising` forever).
     let claimed = meta.state.send_if_modified(|state| {
         if matches!(state, State::Idle | State::Banished) {
-            prior = *state;
+            prior = state.clone();
             *state = State::Summoning;
             true
         } else {
@@ -2724,7 +2675,7 @@ fn claim_spawn(meta: &ProcessMetadata, name: &ProcessName) -> Result<State, Spaw
     if !claimed {
         return SpawnGateSnafu {
             name: name.clone(),
-            state: *meta.state.borrow(),
+            state: meta.state.borrow().clone(),
         }
         .fail();
     }
@@ -2737,35 +2688,6 @@ fn claim_spawn(meta: &ProcessMetadata, name: &ProcessName) -> Result<State, Spaw
 /// healthy one — the whitelist law). The deps-failed hold claims too:
 /// the swap voices re-ride it (a hold swapped onto a different preset
 /// is the same walk, minus the child to kill). The retry VERB never
-/// gets here — `restart` intercepts deps-failed into the atomic
-/// `retrying-deps` flip first. Same atomic-step semantics as
-/// [`claim_spawn`].
-fn claim_repose(meta: &ProcessMetadata, name: &ProcessName) -> Result<State, ForestError> {
-    let mut prior = State::Alive;
-    // send_if_modified: a refused claim bumps nothing (the ghost-notify
-    // wedge — see claim_spawn).
-    let claimed = meta.state.send_if_modified(|state| {
-        if matches!(
-            state,
-            State::Alive | State::Degraded | State::Crashed(_) | State::DepsFailed
-        ) {
-            prior = *state;
-            *state = State::Summoning;
-            true
-        } else {
-            false
-        }
-    });
-    if !claimed {
-        return ForestGateSnafu {
-            name: name.clone(),
-            state: *meta.state.borrow(),
-        }
-        .fail();
-    }
-    Ok(prior)
-}
-
 /// The retry-cascade claim: `DepsFailed → RetryingDeps`, the atomic
 /// command flip — the restart verb's second behavior and the batch
 /// rite's deps-failed leg both speak through it. The process's own
@@ -2782,27 +2704,6 @@ fn claim_retry(meta: &ProcessMetadata) -> bool {
             false
         }
     })
-}
-
-/// The batch's corpse-only claim: `Crashed → Summoning`, the
-/// same atomic step as [`claim_repose`] narrowed to `Crashed` — the
-/// single rite's whitelist, applied per process with nobody to name a
-/// refusal to. `None` = not claimed: every non-corpse state (a rival
-/// rite's `Summoning` included) passes untouched.
-fn claim_revive(meta: &ProcessMetadata) -> Option<State> {
-    let mut prior = None;
-    // send_if_modified: a refused claim bumps nothing (the ghost-notify
-    // wedge — see claim_spawn).
-    meta.state.send_if_modified(|state| {
-        if let State::Crashed(reason) = *state {
-            prior = Some(State::Crashed(reason));
-            *state = State::Summoning;
-            true
-        } else {
-            false
-        }
-    });
-    prior
 }
 
 /// Attempt-scoped retire + fresh raise — the manual-restart machinery
@@ -2995,31 +2896,6 @@ fn restarts_by_diff(
     }
 }
 
-/// The restart-family rite's bundle — the handles and facts one
-/// in-place retire-and-raise needs (the param-struct style; the rite
-/// takes more than seven words to say). The KILL half needs no
-/// instruction: the ladder reads the selection (still the birth
-/// capture when the retire fires). OWNED — the batch rite's streamed
-/// face hands each claimed rite to its own spawned task, and a task
-/// needs `'static`. `pub` (with `claimed_rite`): the server's streamed
-/// batch face runs the claimed rites itself.
-pub struct Rite {
-    pub handle: Arc<ProcessHandle>,
-    pub meta: Arc<ProcessMetadata>,
-    /// The fresh body — its deps gate the rite, its words announce
-    /// between the death and the birth.
-    pub fresh: ProcessInstruction,
-    pub prior: State,
-    pub reason: RaiseReason,
-}
-
-/// One claimed corpse of the batch sweep: the rite ready to run —
-/// detached (the plain POST face) or tracked (the streamed face).
-pub struct CorpseClaim {
-    /// The claimed rite, owned — a spawned task takes it whole.
-    pub rite: Rite,
-}
-
 /// The batch sweep's claims: the kicked receipt (`kicked`, catalog
 /// order), the claimed corpse rites, and the flipped holds (their
 /// names — the cascades run in the holds' own watchdogs; the streamed
@@ -3027,8 +2903,6 @@ pub struct CorpseClaim {
 #[derive(Default)]
 pub struct BatchClaims {
     pub kicked: Vec<ProcessName>,
-    pub corpses: Vec<CorpseClaim>,
-    pub holds: Vec<ProcessName>,
 }
 
 /// THE PRESET-SWAP RECIPE's bundle ([`Grimoire::swap_root`]): the
@@ -3300,10 +3174,8 @@ mod tests {
     use std::time::Instant;
 
     use super::Grimoire;
-    use super::RestartOutcome;
-    use super::claim_repose;
+    use super::RestartPlan;
     use super::claim_retry;
-    use super::claim_revive;
     use crate::config::EffectiveServer;
     use crate::config::normalize;
     use crate::entity::CrashReason;
@@ -3474,6 +3346,121 @@ processes:
     /// transition: an armed attempt's verdict evaluator retires on
     /// any transition, so a ghost bump from a rival's refused claim
     /// stood down a fresh `rising` attempt's watch and left the
+    /// THE RESTART SEAT'S SLOT LAW: first-come seating (a rival's seat
+    /// never overwrites), take-once at consumption, and a retraction
+    /// that removes the caller's OWN seat only (pointer identity — a
+    /// stranger's stays for its own drive).
+    #[test]
+    fn the_restart_seat_installs_takes_once_and_retracts_by_identity() {
+        let grimoire = grimoire_from_yaml(
+            "processes:\n  - name: api\n    cmd: /bin/sh\n    args: [-c, 'sleep 30']\n",
+        );
+        let name = ProcessName::new("api");
+        let mine = Arc::new(RestartPlan {
+            prior: State::Alive,
+            reason: RaiseReason::ManualRestart,
+        });
+        let seated = grimoire.seat_restart(&name, Arc::clone(&mine));
+        assert!(Arc::ptr_eq(&seated, &mine), "first come: ours is seated");
+        // A rival's install never overwrites a seated plan.
+        let rival = Arc::new(RestartPlan {
+            prior: State::Crashed(CrashReason::Exited(None)),
+            reason: RaiseReason::Revive,
+        });
+        let rival_seat = grimoire.seat_restart(&name, Arc::clone(&rival));
+        assert!(
+            !Arc::ptr_eq(&rival_seat, &rival),
+            "the rival's seat is not in the map — ours stands"
+        );
+        // Take-once.
+        let taken = grimoire.take_restart(&name).expect("the drive takes");
+        assert!(Arc::ptr_eq(&taken, &mine), "ours is what the drive got");
+        assert!(grimoire.take_restart(&name).is_none(), "take-once");
+        // The retraction is by pointer identity: ours (never seated over
+        // the empty map now) is a no-op, and a stranger's seat survives.
+        let re_seated = grimoire.seat_restart(&name, Arc::clone(&rival));
+        assert!(Arc::ptr_eq(&re_seated, &rival));
+        grimoire.retract_restart(&name, &mine);
+        assert!(
+            grimoire.take_restart(&name).is_some(),
+            "the stranger's seat survives our retraction"
+        );
+        grimoire.retract_restart(&name, &rival);
+        assert!(grimoire.take_restart(&name).is_none());
+    }
+
+    /// THE VERB'S SERIALIZATION, the losing rows: a rival walk's
+    /// in-flight mark (`Restarting` — the atomic flip beat this verb)
+    /// and a killer's claim (`Dying`) both refuse the command honestly,
+    /// the busy state's word, the seat retracted.
+    #[tokio::test]
+    async fn the_restart_flip_refuses_the_busy_states() {
+        let grimoire = Arc::new(grimoire_from_yaml(
+            "processes:\n  - name: api\n    cmd: /usr/bin/true\n",
+        ));
+        let name = ProcessName::new("api");
+        let meta = grimoire.metadata(&name).expect("configured");
+
+        // A settled instantiation is the verb's scope: the summon
+        // runs its raise on the seated watchdog — the settled corpse
+        // names its handle (the summon's own return is the keep-alive).
+        let summoned = grimoire
+            .summon(&name, meta.default_pin(), RaiseReason::Spawn)
+            .await
+            .expect("the summon");
+        let handle = summoned.handle;
+        wait_for(|| matches!(*meta.state.borrow(), State::Crashed(_))).await;
+
+        // THE RIVAL'S WALK OWNS THE NODE: a `restarting` mark (a
+        // rival's flip won) refuses this verb, the seat retracted.
+        grimoire.seat_restart(
+            &name,
+            Arc::new(RestartPlan {
+                prior: State::Alive,
+                reason: RaiseReason::ManualRestart,
+            }),
+        );
+        meta.state.send_replace(State::Restarting);
+        let (emitter, _rx) = crate::supervisor::progress::Emitter::channel();
+        let err = grimoire
+            .restart(&name, Some(&emitter))
+            .expect_err("a restarting node refuses");
+        assert!(
+            matches!(
+                &err,
+                ForestError::Gate {
+                    state: State::Restarting,
+                    ..
+                }
+            ),
+            "the busy state's honest word: {err:?}"
+        );
+        // THE SLOT LAW AT THE LOSS: the verb's seat never entered the
+        // map (first-come — ours was seated first) and its retraction
+        // is a no-op; the pre-seated plan STAYS for its own drive.
+        assert!(
+            grimoire.take_restart(&name).is_some(),
+            "the first-come seat survives the losing verb"
+        );
+        let _ = handle;
+
+        // THE KILLER'S CLAIM: `dying` refuses too.
+        meta.state.send_replace(State::Dying);
+        let err = grimoire
+            .restart(&name, None)
+            .expect_err("a dying node refuses");
+        assert!(
+            matches!(
+                &err,
+                ForestError::Gate {
+                    state: State::Dying,
+                    ..
+                }
+            ),
+            "{err:?}"
+        );
+    }
+
     /// attempt `Rising` forever (the restart-crashed wedge). Every
     /// claim speaks through `send_if_modified`.
     #[test]
@@ -3486,22 +3473,26 @@ processes:
             .expect("configured");
         let mut rx = meta.state.subscribe();
 
-        // Idle: every claim but claim_spawn refuses — and each refusal
-        // must leave the watch untouched.
+        // Idle: every command flip refuses — and each refusal must
+        // leave the watch untouched. The restart flip's whitelist
+        // (live shapes only) is the rite family's atomic step now.
         assert!(!claim_retry(&meta), "Idle is not a hold");
         assert!(
             !rx.has_changed().expect("the watch is open"),
             "a refused claim_retry bumped the watch"
         );
-        assert!(claim_revive(&meta).is_none(), "Idle is not a corpse");
+        let idle_flip = meta.state.send_if_modified(|state| {
+            if matches!(state, State::Alive | State::Degraded | State::Crashed(_)) {
+                *state = State::Restarting;
+                true
+            } else {
+                false
+            }
+        });
+        assert!(!idle_flip, "Idle is not a restart's shape");
         assert!(
             !rx.has_changed().expect("the watch is open"),
-            "a refused claim_revive bumped the watch"
-        );
-        assert!(claim_repose(&meta, &ProcessName::new("sleeper")).is_err());
-        assert!(
-            !rx.has_changed().expect("the watch is open"),
-            "a refused claim_repose bumped the watch"
+            "a refused restart flip bumped the watch"
         );
 
         // A landed claim DOES notify — the positive control.
@@ -3767,7 +3758,7 @@ processes:
         let states: Vec<_> = seen
             .iter()
             .filter_map(|event| match event {
-                LifecycleEvent::State { state, .. } => Some(*state),
+                LifecycleEvent::State { state, .. } => Some(state.clone()),
                 _ => None,
             })
             .collect();
@@ -3788,7 +3779,12 @@ processes:
     }
 
     fn meta_state(grimoire: &Grimoire, name: &ProcessName) -> State {
-        *grimoire.metadata(name).expect("configured").state.borrow()
+        grimoire
+            .metadata(name)
+            .expect("configured")
+            .state
+            .borrow()
+            .clone()
     }
 
     /// The str-keyed variant the forest tests use.
@@ -4334,10 +4330,9 @@ processes:
         let postgres_pid = pid_of(&grimoire, "postgres");
 
         let attempt = grimoire
-            .restart(&ProcessName::new("api"), GATE, None)
-            .await
+            .restart(&ProcessName::new("api"), None)
             .expect("the bounce");
-        assert_eq!(attempt, RestartOutcome::Rite(2), "the second attempt");
+        assert_eq!(attempt, 2, "the receipt predicts the second attempt");
 
         wait_for_named("api alive", || state_of(&grimoire, "api") == State::Alive).await;
         assert_ne!(pid_of(&grimoire, "api"), api_pid, "a fresh child");
@@ -4419,11 +4414,8 @@ processes:
         })
         .await;
 
-        let attempt = grimoire
-            .restart(&name, GATE, None)
-            .await
-            .expect("the revive");
-        assert_eq!(attempt, RestartOutcome::Rite(2));
+        let attempt = grimoire.restart(&name, None).expect("the revive");
+        assert_eq!(attempt, 2, "the receipt predicts the second attempt");
         wait_for(|| state_of(&grimoire, "doomed") == State::Alive).await;
         assert_ne!(pid_of(&grimoire, "doomed"), pid);
         wait_for(|| {
@@ -4501,7 +4493,7 @@ processes:
         wait_for(|| matches!(state_of(&grimoire, "doomed"), State::Crashed(_))).await;
 
         // THE SWEEP: one pass, the corpse alone claimed.
-        let kicked = grimoire.restart_crashed(GATE).expect("the corpse kickable");
+        let kicked = grimoire.restart_crashed().expect("the corpse kickable");
         assert_eq!(
             kicked,
             vec![doomed.clone()],
@@ -4528,7 +4520,7 @@ processes:
 
         // A settled world refuses: zero corpses, nothing to kick.
         let err = grimoire
-            .restart_crashed(GATE)
+            .restart_crashed()
             .expect_err("nothing is crashed anymore");
         assert!(matches!(err, ForestError::NothingCrashed { .. }), "{err:?}");
     }
@@ -4565,21 +4557,21 @@ processes:
         })
         .await;
 
-        // Restarting api now re-gates on a dead dep — the gate refuses
-        // fast and the corpse stays Crashed(RestartFailed).
-        let err = match grimoire.restart(&ProcessName::new("api"), GATE, None).await {
-            Err(err) => err,
-            Ok(_) => panic!("the gate must refuse a restart over a dead dep"),
-        };
-        assert!(
-            matches!(err, ForestError::Gate { .. }),
-            "the blocking dep is reported: {err}"
-        );
-        assert_eq!(
-            state_of(&grimoire, "api"),
-            State::Crashed(CrashReason::RestartFailed),
-            "the failed rite is on record"
-        );
+        // Restarting api now re-gates on a dead dep — the verb
+        // COMMANDS (the receipt predicts the attempt), the walk on the
+        // watchdog refuses, and the refusal table lands the corpse
+        // row: Crashed(RestartFailed), still revivable.
+        let attempt = grimoire
+            .restart(&ProcessName::new("api"), None)
+            .expect("the flip — the walk owns the refusal now");
+        assert_eq!(attempt, 2, "the receipt predicts the second attempt");
+        wait_for(|| {
+            matches!(
+                state_of(&grimoire, "api"),
+                State::Crashed(CrashReason::RestartFailed)
+            )
+        })
+        .await;
         let _ = &mut events;
     }
 
@@ -4746,7 +4738,7 @@ processes:
     #[tokio::test]
     async fn restart_refuses_a_never_summoned_slot() {
         let grimoire = grimoire_from_yaml(FOREST);
-        let err = match grimoire.restart(&ProcessName::new("api"), GATE, None).await {
+        let err = match grimoire.restart(&ProcessName::new("api"), None) {
             Err(err) => err,
             Ok(_) => panic!("an Idle slot has nothing to restart"),
         };
@@ -4796,36 +4788,32 @@ processes:
         })
         .await;
 
-        // THE RITE SHAPE: the corpse revives in place — `Rite`, and
-        // no slot ever seated (the stages ride the emitter parameter;
-        // a corpse drives no retry cascade to consume one).
+        // THE CORPSE SHAPE: the flip lands (the receipt predicts the
+        // attempt) and the walk on the watchdog CONSUMES the seat —
+        // the raise's stages speak into this walk's channel.
         let (emitter, _rx) = crate::supervisor::progress::Emitter::channel();
         let outcome = grimoire
-            .restart(&postgres, GATE, Some(&emitter))
-            .await
-            .expect("the revive");
-        assert_eq!(outcome, RestartOutcome::Rite(2), "the rite's shape");
+            .restart(&postgres, Some(&emitter))
+            .expect("the revive's flip");
+        assert_eq!(outcome, 2, "the receipt predicts the second attempt");
+        wait_for_named("postgres alive", || {
+            state_of(&grimoire, "postgres") == State::Alive
+        })
+        .await;
         assert!(
             grimoire.take_progress(&postgres).is_none(),
-            "the rite seats no slot"
+            "the walk consumed the seat — take-once"
         );
 
-        // THE COMMAND SHAPE: the streamed flip lands (`Commanded` —
-        // the attempt the cascade is expected to start). The seat is
-        // consumed by the waking watchdog the instant the mark lands —
-        // that is the design, so the assertion is on the STREAM: the
-        // cascade's dep stage speaks into this walk's channel (a
-        // stranger's emitter would never carry these frames).
+        // THE HOLD SHAPE: the streamed flip lands (the attempt the
+        // cascade is expected to start). The seat is consumed by the
+        // waking watchdog the instant the mark lands — that is the
+        // design, so the assertion is on the STREAM: the cascade's
+        // dep stage speaks into this walk's channel (a stranger's
+        // emitter would never carry these frames).
         let (stream, mut stream_rx) = crate::supervisor::progress::Emitter::channel();
-        let outcome = grimoire
-            .restart(&api, GATE, Some(&stream))
-            .await
-            .expect("the flip");
-        assert_eq!(
-            outcome,
-            RestartOutcome::Commanded(1),
-            "the attempt the cascade is expected to start"
-        );
+        let outcome = grimoire.restart(&api, Some(&stream)).expect("the flip");
+        assert_eq!(outcome, 1, "the attempt the cascade is expected to start");
         // THE MARK WAS THE COMMAND: the cascade runs (postgres is alive
         // again — the gate opens in a breath) and lands the hold's raise.
         wait_for_named("api alive", || state_of(&grimoire, "api") == State::Alive).await;
@@ -4855,10 +4843,10 @@ processes:
             .expect("configured")
             .state
             .send_replace(State::Summoning);
-        let outcome = grimoire.restart(&api, GATE, Some(&emitter)).await;
+        let outcome = grimoire.restart(&api, Some(&emitter));
         assert!(
             outcome.is_err(),
-            "a busy hold refuses the rite path: {outcome:?}"
+            "a busy hold refuses the command: {outcome:?}"
         );
         assert!(
             grimoire.take_progress(&api).is_none(),
@@ -4923,15 +4911,9 @@ processes:
         // middle's flip cascade raises it (its own parked watchdog) —
         // and root's cast shrinks to itself: the alive middle is
         // traversed for its edges, collected by nobody.
-        grimoire
-            .restart(&leaf, GATE, None)
-            .await
-            .expect("the leaf's revive");
+        grimoire.restart(&leaf, None).expect("the leaf's revive");
         wait_for_named("leaf alive", || state_of(&grimoire, "leaf") == State::Alive).await;
-        grimoire
-            .restart(&middle, GATE, None)
-            .await
-            .expect("the middle's flip");
+        grimoire.restart(&middle, None).expect("the middle's flip");
         wait_for_named("middle alive", || {
             state_of(&grimoire, "middle") == State::Alive
         })
@@ -4996,6 +4978,7 @@ processes:
             watchdogs: parking_lot::Mutex::new(HashMap::new()),
             progress: parking_lot::Mutex::new(HashMap::new()),
             pending_raises: parking_lot::Mutex::new(HashMap::new()),
+            pending_restarts: parking_lot::Mutex::new(HashMap::new()),
         };
         (grimoire, meta)
     }

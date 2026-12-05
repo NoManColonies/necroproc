@@ -174,7 +174,12 @@ impl Styles {
             State::Degraded => self.degraded,
             State::Crashed(_) | State::DepsFailed => self.down,
             State::Idle | State::Banished => self.idle,
-            State::Summoning | State::Rising | State::Dying | State::RetryingDeps => self.transit,
+            State::Summoning
+            | State::Rising
+            | State::Dying
+            | State::RetryingDeps
+            | State::Restarting
+            | State::SwappingPreset(_) => self.transit,
         }
     }
 
@@ -192,7 +197,12 @@ impl Styles {
             State::Crashed(_) | State::DepsFailed => self.icon_down,
             State::Idle => self.icon_idle,
             State::Banished => self.icon_stopped,
-            State::Summoning | State::Rising | State::Dying | State::RetryingDeps => self.transit,
+            State::Summoning
+            | State::Rising
+            | State::Dying
+            | State::RetryingDeps
+            | State::Restarting
+            | State::SwappingPreset(_) => self.transit,
         }
     }
 

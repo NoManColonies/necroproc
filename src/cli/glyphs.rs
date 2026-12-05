@@ -85,7 +85,7 @@ impl Glyphs {
             State::Degraded => self.degraded,
             State::Crashed(_) => self.crashed,
             State::DepsFailed => self.crashed,
-            State::RetryingDeps => self.summoning,
+            State::RetryingDeps | State::Restarting | State::SwappingPreset(_) => self.summoning,
             State::Banished => self.stopped,
             State::Dying => self.stopping,
         }
@@ -263,7 +263,7 @@ mod tests {
             State::Dying,
         ];
         for theme in [&Glyphs::NERD, &Glyphs::ASCII] {
-            let glyphs: Vec<_> = states.iter().map(|s| theme.for_state(*s)).collect();
+            let glyphs: Vec<_> = states.iter().map(|s| theme.for_state(s.clone())).collect();
             for glyph in &glyphs {
                 assert!(!glyph.is_empty(), "{theme:?} has an empty glyph");
             }

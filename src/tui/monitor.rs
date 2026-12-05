@@ -815,14 +815,19 @@ pub(super) fn horde_spans(summaries: &[ProcessSummary]) -> Vec<Span<'static>> {
     let mut crashed = 0usize;
     let mut idle = 0usize;
     for summary in summaries {
-        match summary.state {
+        match &summary.state {
             // Degraded keeps the ALIVE bucket: running is running —
             // the horde row's arithmetic is unchanged (the
             // degradation rides the row's glyph and its word, not a
             // new bucket). A deps-failed hold is corpse-like: the
             // CRASHED bucket speaks for it.
             State::Alive | State::Degraded => alive += 1,
-            State::Summoning | State::Rising | State::Dying | State::RetryingDeps => busy += 1,
+            State::Summoning
+            | State::Rising
+            | State::Dying
+            | State::RetryingDeps
+            | State::Restarting
+            | State::SwappingPreset(_) => busy += 1,
             State::Crashed(_) | State::DepsFailed => crashed += 1,
             State::Idle | State::Banished => idle += 1,
         }
@@ -1041,8 +1046,8 @@ fn strip(summary: &ProcessSummary) -> Vec<Span<'static>> {
         ),
         Span::raw(" · "),
         Span::styled(
-            status::state_text(summary.state),
-            state_style(summary.state),
+            status::state_text(summary.state.clone()),
+            state_style(summary.state.clone()),
         ),
     ];
     let mut fact = |text: String| {
@@ -1086,7 +1091,11 @@ pub(super) fn state_style(state: State) -> Style {
         State::Alive => Style::new().fg(Color::Green),
         // The retry cascade's command state rides with the other
         // `*-ing` states (cyan): work in progress.
-        State::Summoning | State::Rising | State::RetryingDeps => Style::new().fg(Color::Cyan),
+        State::Summoning
+        | State::Rising
+        | State::RetryingDeps
+        | State::Restarting
+        | State::SwappingPreset(_) => Style::new().fg(Color::Cyan),
         // The deps-failed hold is corpse-like: the failed palette.
         State::Degraded | State::Crashed(_) | State::DepsFailed => Style::new().fg(Color::Yellow),
         State::Idle | State::Banished | State::Dying => Style::new().add_modifier(Modifier::DIM),

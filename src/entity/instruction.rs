@@ -65,13 +65,16 @@ impl fmt::Display for PresetName {
 }
 
 /// Lifecycle states: `Idle, Summoning, Rising, Alive, Degraded,
-/// Crashed(reason), Banished, Dying`. (`Perished` dropped; `Restless` deferred
-/// with auto-restart.) The state
+/// Crashed(reason), DepsFailed, RetryingDeps, Restarting,
+/// SwappingPreset(preset), Banished, Dying`. (`Perished` dropped;
+/// `Restless` deferred with auto-restart.) The state
 /// `watch` that stores it arrives with the runtime structures.
 /// serde: unit variants serialize as snake_case strings
 /// (`"alive"`); `Crashed` as `{"crashed": <reason>}` — the wire `State`
 /// IS this enum, not a mirror (the wire sits just above entity).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+/// NOT `Copy`: `SwappingPreset` carries a `PresetName` — receivers
+/// match by ref (`borrow_and_update` discipline).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum State {
     /// Registered, configured, not yet spawned — metadata-only graph slot.
@@ -106,6 +109,24 @@ pub enum State {
     /// the hyphenated wire word.
     #[serde(rename = "retrying-deps")]
     RetryingDeps,
+    /// The one restart walk's command state: entered by the restart
+    /// verb (or the batch sweep, or the file watcher's restart
+    /// classification — every commanded voice), consumed by the
+    /// process's own watchdog — capture the prior, secure the fresh
+    /// body's deps, kill-if-live under the birth grace, gate, raise.
+    /// Every outcome lands per the refusal table (`deps-failed`,
+    /// `crashed(restart-failed)`, `crashed(spawn-failed)` — nothing
+    /// reverts, dead is dead). serde renames to the hyphenated wire
+    /// word.
+    #[serde(rename = "restarting")]
+    Restarting,
+    /// The preset-swap walk's command state — the SAME walk body as
+    /// `restarting`, the mark carrying the target preset (the swap
+    /// voice's announce rides the mark plus the walk's entry rewrite).
+    /// Entered by the pin verb's preset change. serde renames to the
+    /// hyphenated wire word.
+    #[serde(rename = "swapping-preset")]
+    SwappingPreset(PresetName),
     /// Intentional death (unpin / stop / prune); pin may re-summon later.
     Banished,
     /// Kill enqueued; transient.

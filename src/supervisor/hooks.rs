@@ -907,7 +907,7 @@ mod tests {
             echo_hook("echo doomed; echo broken >&2; exit 7"),
             echo_hook("echo survivor"),
         ]);
-        let state_before = *meta.state.borrow();
+        let state_before = meta.state.borrow().clone();
         run_postmortem(
             &ProcessName::new("hooked"),
             &meta,

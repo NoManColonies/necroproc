@@ -204,7 +204,7 @@ pub async fn await_gates(deps: Vec<GateDep>, timeout: Duration) -> Result<(), Ga
             )
         }) {
             return Err(GateBlock::Never {
-                state: *blocked.state.borrow(),
+                state: blocked.state.borrow().clone(),
             });
         }
         if pending.is_empty() {

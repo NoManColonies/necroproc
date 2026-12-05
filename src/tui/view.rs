@@ -415,7 +415,7 @@ mod tests {
             State::Rising,
             State::Banished,
         ] {
-            let quiet = summary("api", state);
+            let quiet = summary("api", state.clone());
             assert_eq!(
                 footer_line(Some(&quiet), 0, 80),
                 " q quit · tab procs · space presets · p pin · L logs · z freeze ",

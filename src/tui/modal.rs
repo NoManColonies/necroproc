@@ -571,8 +571,8 @@ fn process_rows(summaries: &[ProcessSummary], glyphs: &Glyphs) -> Vec<Line<'stat
         .map(|summary| {
             let mut spans = vec![
                 Span::styled(
-                    glyphs.for_state(summary.state).to_string(),
-                    state_style(summary.state),
+                    glyphs.for_state(summary.state.clone()).to_string(),
+                    state_style(summary.state.clone()),
                 ),
                 Span::raw(summary.name.to_string()),
             ];

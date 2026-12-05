@@ -314,7 +314,7 @@ async fn processes(State(grimoire): State<Shared>) -> Json<ProcessesSnapshot> {
             let (default_pin_preset, default_dep_preset) = meta.default_names();
             ProcessSummary {
                 name: name.clone(),
-                state: *meta.state.borrow(),
+                state: meta.state.borrow().clone(),
                 health: *meta.health.borrow(),
                 geometry: meta.geometry.borrow().clone(),
                 pid,
@@ -1037,21 +1037,13 @@ async fn restart(
         let cast = grimoire.retry_closure(&target);
         tokio::spawn(async move {
             emitter.validated(cast);
-            match task_grimoire
-                .restart(&target, GATE_TIMEOUT, Some(&emitter))
-                .await
-            {
-                Ok(crate::supervisor::grimoire::RestartOutcome::Rite(attempt)) => {
-                    emitter.success(crate::wire::WalkReceipt::Restart(RestartResponse {
-                        name: target,
-                        attempt,
-                    }))
-                }
-                Ok(crate::supervisor::grimoire::RestartOutcome::Commanded(attempt)) => {
-                    // THE FLIP: the cascade runs detached in the hold's
+            match task_grimoire.restart(&target, Some(&emitter)) {
+                Ok(attempt) => {
+                    // THE FLIP: the walk runs detached in the process's
                     // own watchdog — the settle watch rides it to the
-                    // verdict, the landed state shaping the terminal.
-                    match settle_hold(&task_grimoire, &target).await {
+                    // landing, the refusal table's word shaping the
+                    // terminal.
+                    match settle_walk(&task_grimoire, &target).await {
                         Ok(()) => {
                             emitter.success(crate::wire::WalkReceipt::Restart(RestartResponse {
                                 name: target,
@@ -1069,12 +1061,8 @@ async fn restart(
         });
         progress_response(rx)
     } else {
-        match grimoire.restart(&name, GATE_TIMEOUT, None).await {
-            Ok(outcome) => Json(crate::wire::RestartResponse {
-                name,
-                attempt: outcome.attempt(),
-            })
-            .into_response(),
+        match grimoire.restart(&name, None) {
+            Ok(attempt) => Json(crate::wire::RestartResponse { name, attempt }).into_response(),
             Err(err) => Failure::from(err).into_response(),
         }
     }
@@ -1124,22 +1112,12 @@ async fn restart_crashed(
         });
         progress_response(rx)
     } else {
-        // The plain face's law stands: the walks kick detached, the
-        // receipt answers immediately.
+        // The plain face's law stands: the walks kick detached (their
+        // own watchdogs own them), the receipt answers immediately.
         let claims = match grimoire.restart_crashed_claims(None) {
             Ok(claims) => claims,
             Err(err) => return Failure::from(err).into_response(),
         };
-        for corpse in claims.corpses {
-            let walk_grimoire = Arc::clone(&grimoire);
-            let rite = corpse.rite;
-            let name = rite.handle.name.clone();
-            tokio::spawn(async move {
-                if let Err(err) = walk_grimoire.claimed_rite(rite, GATE_TIMEOUT, None).await {
-                    tracing::warn!(name = %name.as_str(), error = %err, "the batch walk failed");
-                }
-            });
-        }
         Json(RestartCrashedResponse {
             kicked: claims.kicked,
         })
@@ -1159,57 +1137,38 @@ async fn run_batch_streamed(
     claims: crate::supervisor::grimoire::BatchClaims,
     emitter: crate::supervisor::progress::Emitter,
 ) {
-    // The holds' emitters rode their flip (seated before the claim —
-    // the waking drive consumes the slot on the notify); the dialog's
-    // `validated` already led the stream.
-    for hold in &claims.holds {
-        grimoire.install_progress(hold, emitter.clone());
-    }
-    let mut failed: Option<BatchFailure> = None;
-    // The corpse rites, tracked: a first failure wins the terminal, the
-    // remaining tasks keep walking (detached — the daemon's law).
-    let mut rites = tokio::task::JoinSet::new();
-    for corpse in claims.corpses {
+    // Every walk is DETACHED on its own watchdog — the emitters rode
+    // their flips (seated before each claim, the waking drive consumes
+    // the slot on the notify) and the dialog's `validated` already led
+    // the stream. The batch's task only OBSERVES: each kicked name's
+    // settle watch rides its walk to the landing. A first failure wins
+    // the terminal; the remaining walks keep walking (detached — the
+    // daemon's law).
+    let mut settles = tokio::task::JoinSet::new();
+    for name in &claims.kicked {
         let walk_grimoire = Arc::clone(&grimoire);
-        let walk_emitter = emitter.clone();
-        rites.spawn(async move {
-            walk_grimoire
-                .claimed_rite(corpse.rite, GATE_TIMEOUT, Some(&walk_emitter))
-                .await
-                .map(|_| ())
+        let name = name.clone();
+        settles.spawn(async move {
+            let outcome = settle_walk(&walk_grimoire, &name).await;
+            (name, outcome)
         });
     }
-    while let Some(settled) = rites.join_next().await {
+    let mut failed: Option<BatchFailure> = None;
+    while let Some(settled) = settles.join_next().await {
         match settled {
-            Ok(Ok(())) => {}
-            Ok(Err(err)) => {
-                failed = Some(BatchFailure {
-                    node: failure_node(&err).unwrap_or_else(|| ProcessName::new("")),
-                    reason: err.to_string(),
-                });
+            Ok((_, Ok(()))) => {}
+            Ok((name, Err(reason))) => {
+                failed = Some(BatchFailure { node: name, reason });
                 break;
             }
             Err(join_error) => {
-                // A rite task panicked — the walk's own war is warned by
-                // the runtime; the batch names the walk that vanished.
+                // A settle task panicked — the walk's own war is warned
+                // by the runtime; the batch names the watch that died.
                 failed = Some(BatchFailure {
                     node: ProcessName::new(""),
-                    reason: format!("a batch walk task failed: {join_error}"),
+                    reason: format!("a batch settle task failed: {join_error}"),
                 });
                 break;
-            }
-        }
-    }
-    // The holds settle: the cascade is bounded by the gate window —
-    // the settle watch rides it with slack. A first failure wins.
-    if failed.is_none() {
-        for hold in claims.holds {
-            match settle_hold(&grimoire, &hold).await {
-                Ok(()) => {}
-                Err(reason) => {
-                    failed = Some(BatchFailure { node: hold, reason });
-                    break;
-                }
             }
         }
     }
@@ -1223,54 +1182,45 @@ async fn run_batch_streamed(
     }
 }
 
-/// One flipped hold's settle watch: the cascade (flip unsatisfied deps,
-/// gate, raise) is bounded by the gate window — the watch rides the
-/// hold's state with slack for the raise. The landed state IS the
-/// outcome: alive stands, a corpse or a returned hold is the failure's
-/// verdict.
-async fn settle_hold(grimoire: &Grimoire, name: &ProcessName) -> Result<(), String> {
+/// One commanded walk's settle watch — THE UNIVERSAL SETTLE. The walk
+/// (a restart, a revive, a retry cascade) runs detached in the
+/// process's own watchdog; this watch rides the state to its landing.
+/// The `*-ing` transients (`restarting`, `retrying-deps`, the raise's
+/// `summoning`/`rising`) are the walk STILL WORKING — only a settled
+/// state concludes the wait. The landed state IS the outcome: alive or
+/// degraded stands; any refusal table word (`deps-failed`, a
+/// `crashed`) is the failure's verdict, still retryable.
+async fn settle_walk(grimoire: &Grimoire, name: &ProcessName) -> Result<(), String> {
     let Some(meta) = grimoire.metadata(name) else {
-        return Err("the hold vanished mid-retry".to_owned());
+        return Err("the process vanished mid-walk".to_owned());
     };
     let mut rx = meta.state.subscribe();
-    // The cascade's own gate window plus slack for the raise and the
+    // The walk's own gate window plus slack for the raise and the
     // watchdog's poll beat.
     let deadline = Instant::now() + GATE_TIMEOUT + Duration::from_secs(10);
     loop {
-        let state = *rx.borrow_and_update();
-        // The walk's transients (`Rising` mid-raise, `Summoning`
-        // mid-claim) are the retry STILL WORKING — only a settled
-        // state concludes the wait.
+        let state = rx.borrow_and_update().clone();
         if matches!(
             state,
-            EntityState::RetryingDeps | EntityState::Summoning | EntityState::Rising
+            EntityState::Restarting
+                | EntityState::RetryingDeps
+                | EntityState::Summoning
+                | EntityState::Rising
         ) {
             if Instant::now() >= deadline {
-                return Err("the retry cascade did not settle in time".to_owned());
+                return Err("the walk did not settle in time".to_owned());
             }
             let _ = tokio::time::timeout(Duration::from_millis(200), rx.changed()).await;
             continue;
         }
         return match state {
             EntityState::Alive | EntityState::Degraded => Ok(()),
-            EntityState::DepsFailed => {
-                Err("the retry's gate refused — the hold stands (deps-failed)".to_owned())
-            }
             other => Err(format!(
-                "the retry landed {} — the corpse stands, still retryable",
-                state_word(&other)
+                "the walk landed {} — the prior shape stands, still retryable",
+                crate::cli::status::state_text(other)
             )),
         };
     }
-}
-
-/// A state's wire word (the snake_case face the summary speaks) — for
-/// the batch failure's verdict lines.
-fn state_word(state: &EntityState) -> String {
-    serde_json::to_string(state)
-        .ok()
-        .map(|quoted| quoted.trim_matches('"').to_owned())
-        .unwrap_or_else(|| format!("{state:?}"))
 }
 
 /// `POST /shutdown` — lay the whole crypt to rest through the
@@ -1586,6 +1536,7 @@ mod tests {
             watchdogs: Mutex::new(HashMap::new()),
             progress: Mutex::new(HashMap::new()),
             pending_raises: Mutex::new(HashMap::new()),
+            pending_restarts: Mutex::new(HashMap::new()),
         });
         (grimoire, meta)
     }
