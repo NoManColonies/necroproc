@@ -1,0 +1,470 @@
+//! The dashboard's tests: the membership predicate, the root rule,
+//! the tree's nesting and centering, the table's widget face (the
+//! exact strings are the E2Es' needles' law), the breathing columns,
+//! the rules' far-cap arithmetic, and the strip's click rects — the
+//! whole model without a terminal.
+
+use super::*;
+
+use ratatui::Terminal;
+use ratatui::backend::TestBackend;
+use ratatui::style::Modifier;
+use ratatui::widgets::Row;
+use ratatui::widgets::Table;
+use ratatui::widgets::TableState;
+
+use crate::entity::CrashReason;
+use crate::entity::PresetName;
+use crate::entity::ProcessName;
+use crate::entity::State;
+use crate::wire::ProcessSummary;
+
+use super::DashboardDriver;
+use super::Tab;
+use super::is_member;
+use super::member_roots;
+use super::render;
+use super::tab_label;
+use super::table_header;
+use super::table_row;
+use super::tree_rows;
+use crate::wire::ProcessStats;
+use crate::wire::StatsFrame;
+
+fn summary(name: &str, state: State) -> ProcessSummary {
+    ProcessSummary {
+        name: ProcessName::new(name),
+        state,
+        health: crate::entity::Health::None,
+        geometry: crate::wire::ScreenGeometry {
+            rows: 24,
+            cols: 80,
+            scrollback: 1000,
+        },
+        pid: None,
+        uptime_ms: None,
+        restarts: 0,
+        last_death: None,
+        pinned: false,
+        active_preset: None,
+        default_pin_preset: PresetName::new("default"),
+        default_dep_preset: PresetName::new("default"),
+        presets: vec![PresetName::new("default")],
+        depends_on: Vec::new(),
+        cwd: None,
+    }
+}
+
+fn stats_row(name: &str, cpu: f32, memory: u64, disk: u64) -> ProcessStats {
+    ProcessStats {
+        name: ProcessName::new(name),
+        pid: 1,
+        cpu_percent: cpu,
+        memory_bytes: memory,
+        disk_bytes: disk,
+    }
+}
+
+/// The membership predicate: the never-summoned and the
+/// laid-to-rest are out; the corpses show (they are revivable);
+/// every live and transit state is in.
+#[test]
+fn the_tree_is_the_living_story() {
+    assert!(!is_member(&State::Idle), "Idle is out");
+    assert!(!is_member(&State::Banished), "Banished is out");
+    assert!(is_member(&State::Alive));
+    assert!(is_member(&State::Degraded));
+    assert!(
+        is_member(&State::Crashed(CrashReason::Exited(Some(1)))),
+        "the corpse shows — it is revivable"
+    );
+    assert!(is_member(&State::DepsFailed), "the held deps show");
+    assert!(is_member(&State::RetryingDeps));
+    assert!(is_member(&State::Summoning));
+    assert!(is_member(&State::Restarting));
+}
+
+/// The root rule: a member nested under another MEMBER is not
+/// repeated as a root; a member whose only parent is EXCLUDED
+/// stands as a root of its own.
+#[test]
+fn a_nested_member_is_never_a_root() {
+    let mut api = summary("api", State::Alive);
+    api.depends_on = vec![ProcessName::new("postgres")];
+    let postgres = summary("postgres", State::Alive);
+    let mut orphan = summary("orphan", State::Alive);
+    orphan.depends_on = vec![ProcessName::new("idler")];
+    let idler = summary("idler", State::Idle);
+    let world = [api, postgres, orphan, idler];
+
+    let roots: Vec<String> = member_roots(&world)
+        .into_iter()
+        .map(|root| root.name.to_string())
+        .collect();
+    assert_eq!(
+        roots,
+        vec![String::from("api"), String::from("orphan")],
+        "postgres nests under api; idler is excluded so orphan's dep claims nothing"
+    );
+}
+
+/// The tree: the closure nests beneath each root, children sorted
+/// by name, every member exactly once, the excluded never — and
+/// the rows are the dialog's own face, pid-less where the truth
+/// has no pid.
+#[test]
+fn the_tree_nests_each_member_exactly_once() {
+    let mut api = summary("api", State::Alive);
+    api.pid = Some(4211);
+    api.active_preset = Some(PresetName::new("default"));
+    api.depends_on = vec![ProcessName::new("postgres"), ProcessName::new("queue")];
+    let mut postgres = summary("postgres", State::Alive);
+    postgres.pid = Some(77);
+    let mut queue = summary("queue", State::Alive);
+    queue.pid = Some(9);
+    let corpse = summary("corpse", State::Crashed(CrashReason::Exited(Some(1))));
+    let idler = summary("idler", State::Idle);
+    let rested = summary("rested", State::Banished);
+    // The daemon's own order: name-sorted.
+    let world = [api, corpse, idler, postgres, queue, rested];
+
+    let lines = tree_rows(&world, &crate::cli::glyphs::Glyphs::ASCII);
+    let text: Vec<String> = lines.iter().map(|line| line.to_string()).collect();
+    assert_eq!(
+        text,
+        vec![
+            String::from("+ api · preset default · alive · pid 4211"),
+            String::from("  + postgres · alive · pid 77"),
+            String::from("  + queue · alive · pid 9"),
+            String::from("x corpse · crashed — exited (code 1)"),
+        ],
+        "roots in name order, the closure nested, each member exactly once"
+    );
+}
+
+/// The table face decoded line by line — the exact strings are
+/// the E2Es' needles' law, so they are read off the widget's own
+/// layout (a `Table` over [`super::columns`], the header pinned),
+/// not off the rows' `Display`.
+fn table_screen(rows: Vec<Row<'static>>, width: u16) -> Vec<String> {
+    let backend = TestBackend::new(width, rows.len() as u16 + 1);
+    let mut terminal = Terminal::new(backend).expect("the test terminal");
+    terminal
+        .draw(|frame| {
+            let (air, widths) = super::columns(width);
+            let table = Table::new(rows, widths)
+                .header(table_header())
+                .column_spacing(air);
+            frame.render_stateful_widget(table, frame.area(), &mut TableState::new());
+        })
+        .expect("the draw");
+    screen(&terminal)
+}
+
+/// The whole test frame, decoded line by line.
+fn screen(terminal: &Terminal<TestBackend>) -> Vec<String> {
+    let area = terminal.backend().buffer().area;
+    (0..area.height)
+        .map(|y| {
+            (0..area.width)
+                .map(|x| terminal.backend().buffer()[(x, y)].symbol())
+                .collect::<String>()
+        })
+        .collect()
+}
+
+/// The table's row model: the columns over their budgets — the
+/// name taking the slack (13 cells at the E2Es' 80-column window;
+/// the fixed budgets sum to 67) — and `—` wherever the frame
+/// carries no row. The exact strings are the E2Es' needles' law.
+#[test]
+fn the_table_row_joins_the_frame_by_name() {
+    let mut api = summary("api", State::Alive);
+    api.pid = Some(4211);
+    api.uptime_ms = Some(5_000);
+    api.restarts = 2;
+    api.active_preset = Some(PresetName::new("default"));
+    let idler = summary("idler", State::Idle);
+    let corpse = summary("corpse", State::Crashed(CrashReason::Exited(Some(1))));
+
+    let stats = StatsFrame {
+        sampled_at_ms: 1,
+        processes: vec![stats_row("api", 1.3, 5 * 1024 * 1024 + 300_000, 0)],
+    };
+
+    let rows = vec![
+        table_row(&api, stats.processes.first()),
+        table_row(&idler, None),
+        table_row(&corpse, None),
+    ];
+    let screen = table_screen(rows, 80);
+
+    // THE JOINED ROW: telemetry where the frame carries it.
+    assert_eq!(
+        screen[1],
+        "api          defaultalive          4211   5s    2       1.3%  5.3 MiB  0 B      ",
+        "name(13) preset(7) state(15) pid(7) uptime(6) attempts(8) cpu(6) memory(9) disk(9)"
+    );
+    // The idle process: `—` wherever nothing lives, `—` where the
+    // frame carries no row.
+    assert_eq!(
+        screen[2],
+        "idler        —      idle           —      —     0       —     —        —        ",
+    );
+    // The corpse: no pid, no uptime, no telemetry — but its
+    // attempts count stands.
+    assert_eq!(
+        screen[3],
+        "corpse       —      crashed        —      —     0       —     —        —        ",
+    );
+}
+
+/// The header speaks the columns' names over the same budgets (the
+/// widget pins it to the body's first row), so the columns never
+/// shift between the header and the rows.
+#[test]
+fn the_table_header_pins_the_columns() {
+    let screen = table_screen(Vec::new(), 80);
+    assert_eq!(
+        screen[0],
+        "name         preset state          pid    uptimeattemptscpu   memory   disk     ",
+    );
+}
+
+/// The state cell elides the crash reason — the column's budget
+/// holds every state word whole.
+#[test]
+fn the_state_cell_elides_the_reason() {
+    assert_eq!(
+        super::state_cell(&State::Crashed(CrashReason::Exited(Some(1)))),
+        "crashed"
+    );
+    assert_eq!(super::state_cell(&State::DepsFailed), "deps-failed");
+    assert_eq!(super::state_cell(&State::Banished), "stopped");
+}
+
+/// The strip's labels: self-naming tabs, the aimed monitor's
+/// name riding its label — `—` when the catalog aims at nothing.
+#[test]
+fn the_tab_labels_name_their_screens() {
+    assert_eq!(tab_label(Tab::Dashboard, None), "[1] dashboard");
+    assert_eq!(
+        tab_label(Tab::Monitor, Some(&ProcessName::new("api"))),
+        "[2] monitor: api"
+    );
+    assert_eq!(tab_label(Tab::Monitor, None), "[2] monitor: —");
+}
+
+/// The strip's spans and click rects: the active tab bold, the
+/// other dim, one hit rect per label — exactly the cells the
+/// label spends, so a MouseDown routes by label.
+#[test]
+fn the_strip_highlights_the_active_tab_and_names_its_clicks() {
+    let area = ratatui::layout::Rect {
+        x: 0,
+        y: 0,
+        width: 80,
+        height: 1,
+    };
+    let (spans, hits) = super::strip(Tab::Dashboard, Some(&ProcessName::new("api")), area);
+    let text: Vec<String> = spans.iter().map(|span| span.to_string()).collect();
+    assert_eq!(
+        text.join(""),
+        " [1] dashboard · [2] monitor: api",
+        "the strip is the two labels and their join"
+    );
+    assert_eq!(hits.len(), 2, "one click rect per label");
+    // The active tab's span carries BOLD; the other carries DIM.
+    let active = &spans[1];
+    assert!(active.style.add_modifier.contains(Modifier::BOLD));
+    let inactive = &spans[3];
+    assert!(inactive.style.add_modifier.contains(Modifier::DIM));
+    // The hit rects sit where the labels sit: label 1 right after
+    // the leading space, label 2 after the three-cell join.
+    assert_eq!(hits[0].0.x, 1);
+    assert_eq!(hits[0].0.width, "[1] dashboard".width() as u16);
+    assert_eq!(
+        hits[1].0.x,
+        1 + "[1] dashboard".width() as u16 + 3,
+        "one space of air before the join, three cells of join"
+    );
+    assert_eq!(hits[1].1, Tab::Monitor);
+}
+
+/// The clamp law at the render: an offset stranded past the last
+/// row settles to the honest window; the halves' geometry rides
+/// back to the driver for the wheel's routing.
+#[test]
+fn the_render_clamps_the_scroll_and_reports_the_halves() {
+    let mut api = summary("api", State::Alive);
+    api.pid = Some(1);
+    let world = [api];
+    let mut driver = DashboardDriver::new(Box::pin(tokio_stream::pending()), &world);
+    driver.tree_scroll = 100;
+    driver.table_scroll = 100;
+
+    let backend = TestBackend::new(80, 20);
+    let mut terminal = Terminal::new(backend).expect("the test terminal");
+    terminal
+        .draw(|frame| {
+            render(
+                frame,
+                frame.area(),
+                &world,
+                &StatsFrame::unsampled(),
+                &crate::cli::glyphs::Glyphs::ASCII,
+                &mut driver,
+            )
+        })
+        .expect("the draw");
+
+    // 20 rows: strip+horde are the window's chrome above this
+    // area — here the halves split 10/10; the tree's single row
+    // cannot scroll, the table's 2 cannot either.
+    assert_eq!(driver.tree_scroll, 0);
+    assert_eq!(driver.table_scroll, 0);
+    assert!(driver.tree_area.height > 0, "the halves report back");
+    assert!(driver.table_area.height > 0);
+}
+
+/// THE CENTERING: the tree block centers in its half — every row
+/// carrying the same left pad, measured against the widest row of
+/// ALL rows (the nesting's left edge stays a left edge) — while
+/// the table keeps its own left edge.
+#[test]
+fn the_tree_centers_its_block_in_the_half() {
+    let mut api = summary("api", State::Alive);
+    api.pid = Some(1);
+    let mut widescreen = summary("a-long-named-process", State::Alive);
+    widescreen.pid = Some(2);
+    let world = [api, widescreen];
+    let mut driver = DashboardDriver::new(Box::pin(tokio_stream::pending()), &world);
+
+    let backend = TestBackend::new(80, 20);
+    let mut terminal = Terminal::new(backend).expect("the test terminal");
+    terminal
+        .draw(|frame| {
+            render(
+                frame,
+                frame.area(),
+                &world,
+                &StatsFrame::unsampled(),
+                &crate::cli::glyphs::Glyphs::ASCII,
+                &mut driver,
+            )
+        })
+        .expect("the draw");
+
+    // The expected pad: the block's width is the widest row's.
+    let rows = tree_rows(&world, &crate::cli::glyphs::Glyphs::ASCII);
+    let block = rows.iter().map(|row| row.width()).max().unwrap_or(0) as u16;
+    let pad = ((80 - block) / 2) as usize;
+    assert!(pad > 0, "the world is narrow enough to need centering");
+
+    // The halves split 10/10: the tree's top rule is row 0, its
+    // body rows 1..9 (eight rows). Two tree rows fit — THE
+    // VERTICAL AIR opens three blank rows under the rule, and the
+    // block floats mid-panel. Every body row carries the SAME pad.
+    let screen = screen(&terminal);
+    let lead = |line: &str| line.len() - line.trim_start().len();
+    assert!(
+        screen[1].trim().is_empty() && screen[2].trim().is_empty() && screen[3].trim().is_empty(),
+        "the fitting tree floats: the body opens with the vertical air: {:?}",
+        screen[1]
+    );
+    assert_eq!(
+        lead(&screen[4]),
+        pad,
+        "the short row carries the block's pad"
+    );
+    assert_eq!(
+        lead(&screen[5]),
+        pad,
+        "the widest row carries the same pad — one block, one left edge"
+    );
+    // And the table keeps its own left edge: its header (row 11,
+    // under its top rule at row 10) starts at column 0.
+    assert_eq!(lead(&screen[11]), 0, "the table is not centered");
+}
+
+/// THE RULES REACH THE FAR CAP: the composed grammar spends six
+/// cells of chrome around its information, so the `═` body runs
+/// exactly to the width and the trailing `─` cap lands on the last
+/// column — never clipped off the edge. The scrolled half's
+/// needle hugs that same far cap.
+#[test]
+fn the_rules_reach_the_far_cap() {
+    let world: [ProcessSummary; 10] = std::array::from_fn(|index| {
+        let mut summary = summary(&format!("p{index:02}"), State::Alive);
+        summary.pid = Some(index as u32 + 1);
+        summary
+    });
+    let mut driver = DashboardDriver::new(Box::pin(tokio_stream::pending()), &world);
+    driver.tree_scroll = 5;
+
+    let backend = TestBackend::new(80, 20);
+    let mut terminal = Terminal::new(backend).expect("the test terminal");
+    terminal
+        .draw(|frame| {
+            render(
+                frame,
+                frame.area(),
+                &world,
+                &StatsFrame::unsampled(),
+                &crate::cli::glyphs::Glyphs::ASCII,
+                &mut driver,
+            )
+        })
+        .expect("the draw");
+    let screen = screen(&terminal);
+
+    // Ten roots in an eight-row body: the clamp settles the
+    // offset at 2 and the bottom rule grows the needle.
+    assert_eq!(driver.tree_scroll, 2, "the clamp held");
+    assert!(
+        screen[0].ends_with('─'),
+        "the tree's top rule reaches the far cap: {:?}",
+        screen[0]
+    );
+    assert!(
+        screen[9].ends_with(" ↑ 2 ══─"),
+        "the needle hugs the right cap: {:?}",
+        screen[9]
+    );
+    assert!(
+        screen[10].ends_with('─'),
+        "the table's top rule reaches the far cap: {:?}",
+        screen[10]
+    );
+    assert!(
+        screen[19].ends_with("══─"),
+        "the needle-less bottom rule closes at the far cap: {:?}",
+        screen[19]
+    );
+}
+
+/// THE COLUMNS BREATHE: beyond the fixed budgets and the name's
+/// floor, the eight gaps widen — one cell, then two, never more —
+/// and the name spends the rest of the slack. At the E2Es' 80
+/// columns the budget cannot afford air (the pins above stay
+/// tight); at 100 the gaps ride two cells and the name grows to
+/// 17.
+#[test]
+fn the_columns_breathe_when_the_width_affords_it() {
+    let mut api = summary("api", State::Alive);
+    api.pid = Some(4211);
+    api.uptime_ms = Some(5_000);
+    api.restarts = 2;
+    api.active_preset = Some(PresetName::new("default"));
+
+    let stats = StatsFrame {
+        sampled_at_ms: 1,
+        processes: vec![stats_row("api", 1.3, 5 * 1024 * 1024 + 300_000, 0)],
+    };
+    let screen = table_screen(vec![table_row(&api, stats.processes.first())], 100);
+    assert_eq!(
+        screen[1],
+        "api                default  alive            4211     5s      2         1.3%    5.3 MiB    0 B      ",
+        "name(17) 2-air preset(7) 2-air state(15) 2-air pid(7) 2-air uptime(6) 2-air attempts(8) 2-air cpu(6) 2-air memory(9) 2-air disk(9)",
+    );
+}

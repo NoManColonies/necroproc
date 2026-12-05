@@ -368,13 +368,15 @@ every configured process except `Idle` and `Banished`, the corpses
 (`Crashed`, `DepsFailed`) included: they are revivable, their deps are
 held. Each root's dependency closure nests beneath it; a process already
 nested as a dependency is never repeated as a root. The block centers
-in its half (one pad for every row, so the nesting's left edge stays a
-left edge). The bottom half is the flat table of the FULL catalog (the
-rested and never-summoned included): name · preset (`—` unselected) ·
-state · pid · uptime · attempts · cpu · memory · disk — ratatui's own
-table widget, fixed budgets per fact and the name taking the slack, the
-last three columns joined by name against the daemon's telemetry stream,
-`—` wherever no live child answers.
+in its half — one pad for every row (the nesting's left edge stays a
+left edge), and vertically too while the tree fits; the scroll takes
+over the moment it doesn't. The bottom half is the flat table of the
+FULL catalog (the rested and never-summoned included): name · preset
+(`—` unselected) · state · pid · uptime · attempts · cpu · memory ·
+disk — ratatui's own table widget, fixed budgets per fact, the columns
+breathing one-to-two cells apart when the width affords it, and the
+name taking the slack; the last three columns joined by name against
+the daemon's telemetry stream, `—` wherever no live child answers.
 
 **The monitor** is a chosen process pane (live PTY render through a real
 terminal emulator) wrapped in chrome: the horde strip (one row per
