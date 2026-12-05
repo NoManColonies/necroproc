@@ -16,6 +16,7 @@
 mod common;
 
 mod config;
+mod dashboard;
 mod dialog;
 mod helpers;
 mod logging;

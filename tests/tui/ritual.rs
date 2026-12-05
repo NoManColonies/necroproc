@@ -29,9 +29,11 @@ fn the_window_connects_through_the_shared_story_and_names_the_socket() {
         reader_thread,
     } = spawn_tui(&dir, &[], &[]);
 
-    wait_until(&captured, &["no processes configured", "q quit"]);
+    // The first frame: the dashboard (the no-flag landing) and its
+    // footer — the connect story's proof of paint.
+    wait_until(&captured, &["[1] dashboard", "q quit"]);
 
-    // The answers line is diary — `d` opens the glass it rides in.
+    // The answers line is diary — `L` opens the glass it rides in.
     let mut writer = master.take_writer().expect("take the pty writer");
     open_log_modal(&mut writer, &captured);
     wait_until(&captured, &["the daemon answers ", ".sock"]);
@@ -77,7 +79,9 @@ fn the_window_summons_the_daemon_when_none_answers() {
         reader_thread,
     } = spawn_tui(&dir, &[], &[]);
 
-    wait_until(&captured, &["no processes configured", "q quit"]);
+    // The first frame: the dashboard's strip and footer — the
+    // summoned daemon's window proof of paint.
+    wait_until(&captured, &["[1] dashboard", "q quit"]);
 
     // The answers line rides the diary; the artifacts land on disk
     // before the glass could name the socket.

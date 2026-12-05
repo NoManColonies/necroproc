@@ -1,8 +1,11 @@
-//! The render loop: one terminal, one select. The four content
-//! triggers (input events, ring redraws, the lifecycle stream, the
-//! uptime beat), the freeze gate around painting, and the dispatch
-//! delegation — the keybinding table lives in
-//! [`super::keys`], the state in [`super::session`].
+//! The render loop: one terminal, one select. The GLOBAL arms (input
+//! events, the lifecycle stream, the note carousel's advance, the
+//! control verbs' settle) and ONE driver arm — the active screen's
+//! own triggers ([`super::driver`]: the monitor's ring wake, beat and
+//! throb; the dashboard's stats stream and beat), rebuilt per pass so
+//! a hidden screen's futures are never even built. The freeze gate
+//! around painting, and the dispatch delegation — the keybinding
+//! table lives in [`super::keys`], the state in [`super::session`].
 
 use std::pin::Pin;
 
@@ -21,7 +24,6 @@ use futures_core::Stream;
 use ratatui::Terminal;
 use ratatui::backend::CrosstermBackend;
 use snafu::ResultExt;
-use tokio::sync::watch;
 use tokio_stream::StreamExt;
 
 use crate::cli::status;
@@ -36,6 +38,13 @@ use crate::wire::ResizeResponse;
 use super::CHROME_ROWS;
 use super::LOG_TARGET;
 use super::SeatToken;
+use super::dashboard_beat_deadline;
+use super::driver::DashboardDriver;
+use super::driver::DashboardWake;
+use super::driver::MonitorDriver;
+use super::driver::MonitorWake;
+use super::driver::Tab;
+use super::driver::Wake;
 use super::keys;
 use super::keys::Flow;
 use super::modal::Kind;
@@ -49,20 +58,24 @@ use super::session::Session;
 use super::view::draw;
 
 /// The window proper: one terminal, one select loop. Kept separate from
-/// the entry ([`super::run`]) so the restore sequencing lives in exactly one place. The
-/// arms — all of them content triggers, none of them a constant tick
-/// (the deferred-render law): keys and resizes, the ring's redraw wake
-/// (fresh log lines and fresh parser bytes arrive through it), the
-/// uptime beat (sleeping to the humanize boundary), and the daemon's
-/// lifecycle stream — retired into a pending future once it ends, so a
-/// dark daemon quiets the arm without ending the window (the ring
-/// carries the news; `q` remains the exit).
+/// the entry ([`super::run`]) so the restore sequencing lives in exactly one place.
+/// The GLOBAL arms — all of them content triggers, none of them a
+/// constant tick (the deferred-render law): keys and resizes, the
+/// daemon's lifecycle stream (retired into a pending future once it
+/// ends, so a dark daemon quiets the arm without ending the window —
+/// the ring carries the news; `q` remains the exit), the note
+/// carousel's advance (the note is global chrome), the control verbs'
+/// settle — and ONE DRIVER ARM for the active screen (the monitor's
+/// ring wake, beat and throb; the dashboard's stats stream and beat):
+/// the drivers swap by the active tab, and a hidden page's tick
+/// computation is never invoked — its futures are not even built.
 pub(super) async fn window(
     tee: &RingTee,
-    mut redraw: watch::Receiver<u64>,
+    redraw: tokio::sync::watch::Receiver<u64>,
     mut monitor: Monitor,
     client: Client,
     seat_token: SeatToken,
+    aimed: bool,
 ) -> Result<(), tui::Error> {
     let backend = CrosstermBackend::new(std::io::stdout());
     let mut terminal = Terminal::new(backend).context(tui::IoSnafu {
@@ -78,8 +91,29 @@ pub(super) async fn window(
             .take()
             .expect("the monitor raises with its lifecycle stream"),
     );
+    // THE STATS STREAM: subscribed at the raise beside the lifecycle
+    // stream, owned by the dashboard's driver. A refusal to open it
+    // (a daemon that died between the raise and now) is a warn and a
+    // retirement, never a dead window — the same discipline the ended
+    // stream follows below.
+    let stats: Pin<Box<dyn Stream<Item = Result<SseEvent, ClientError>> + Send>> =
+        match client.sse("/sse/stats").await {
+            Ok(stream) => Box::pin(stream),
+            Err(err) => {
+                tracing::warn!(target: LOG_TARGET, "the stats stream did not open: {err}");
+                Box::pin(tokio_stream::pending())
+            }
+        };
 
-    let mut state = Session::new(seat_token, &monitor.summaries);
+    // THE LANDING: the dashboard unless `--process` aimed one (the
+    // aimed landing keeps today's screen; its unknown-name refusal
+    // already failed the raise). The drivers construct with their
+    // beats derived from the boot summaries — the activation rule's
+    // same arithmetic at first light.
+    let landing = if aimed { Tab::Monitor } else { Tab::Dashboard };
+    let mut state = Session::new(seat_token, landing);
+    let mut monitor_driver = MonitorDriver::new(redraw, &monitor.summaries);
+    let mut dashboard_driver = DashboardDriver::new(stats, &monitor.summaries);
 
     // THE BOOT DISCOVERY: a pending change that predates the window
     // (the reconnector's GET /config/pending) opens the gate with the
@@ -96,27 +130,11 @@ pub(super) async fn window(
 
     // The first frame rides the setup: a quiet world — an empty
     // catalog, an idle daemon — has no wake coming to paint it.
-    draw(
-        &mut terminal,
-        &monitor,
-        state.modal.as_mut(),
-        state.note.as_ref(),
-    )
-    .context(tui::IoSnafu {
+    draw(&mut terminal, &monitor, &mut dashboard_driver, &mut state).context(tui::IoSnafu {
         action: "draw the first frame",
     })?;
 
     loop {
-        // Rebuilt each pass armed with the SAME absolute deadline, so
-        // wakeups from other arms never restart the countdown; `None`
-        // (an idle world) is a future that never completes.
-        let beat_at = state.beat_at;
-        let beat = async move {
-            match beat_at {
-                Some(at) => tokio::time::sleep_until(at).await,
-                None => std::future::pending::<()>().await,
-            }
-        };
         // The carousel's wake: the same stored-deadline
         // discipline; `None` — note-free or a static-width note — is
         // a future that never completes, the ADVANCE GATE handing the
@@ -128,15 +146,18 @@ pub(super) async fn window(
                 None => std::future::pending::<()>().await,
             }
         };
-        // The progress dialog's throbber pulse: the same
-        // stored-deadline discipline; `None` — no live dialog up — is
-        // a future that never completes, the PULSE GATE handing the
-        // loop back to the ordinary idle tick.
-        let throb_at = state.throb_at;
-        let throb = async move {
-            match throb_at {
-                Some(at) => tokio::time::sleep_until(at).await,
-                None => std::future::pending::<()>().await,
+        // THE DRIVER ARM: only the ACTIVE screen's futures exist this
+        // pass — the match runs at future construction, so a hidden
+        // page's deadline arithmetic and wake assembly never run (its
+        // state persists in its driver struct; the streams simply wait
+        // in their buffers — watch semantics carry the gaps). The tab
+        // is copied out: the future borrows the drivers, never the
+        // session.
+        let active = state.active;
+        let wake = async {
+            match active {
+                Tab::Monitor => Wake::Monitor(monitor_driver.wait().await),
+                Tab::Dashboard => Wake::Dashboard(dashboard_driver.wait().await),
             }
         };
         tokio::select! {
@@ -191,7 +212,14 @@ pub(super) async fn window(
                                 })?;
                             state.frozen = false;
                         } else {
-                            match keys::handle_key(key, &mut state, &mut monitor, tee) {
+                            match keys::handle_key(
+                                key,
+                                &mut state,
+                                &mut monitor,
+                                &mut monitor_driver,
+                                &mut dashboard_driver,
+                                tee,
+                            ) {
                                 Flow::Continue => {}
                                 Flow::Quit => break,
                                 // The freeze handover: raw mode off,
@@ -223,7 +251,13 @@ pub(super) async fn window(
                         }
                     }
                     Some(Event::Mouse(mouse)) => {
-                        keys::handle_mouse(mouse, &mut state, &monitor);
+                        keys::handle_mouse(
+                            mouse,
+                            &mut state,
+                            &monitor,
+                            &mut monitor_driver,
+                            &mut dashboard_driver,
+                        );
                     }
                     // A resize moves the gate's printable space: a
                     // static note can start walking on a shrink, a
@@ -267,18 +301,6 @@ pub(super) async fn window(
                     _ => {}
                 }
             }
-            // Fresh content: a completed log line or fed parser bytes
-            // bumped the tee's channel. A burst coalesces into one
-            // wake — the sender can never drop (the tee outlives the
-            // loop), so the arm's error case never fires.
-            _ = redraw.changed() => {}
-            // The uptime beat: exactly when a humanized form next
-            // changes. The sync refreshes the strip's other facts too
-            // (drift repair), then re-arms from the fresh truth.
-            _ = beat => {
-                monitor.sync().await;
-                state.beat_at = beat_deadline(&monitor.summaries);
-            }
             // The carousel's step: one char per
             // [`CAROUSEL_STEP`] while a WIDE note walks; the holds'
             // boundaries — head and tail, the walk's two breaths —
@@ -293,24 +315,6 @@ pub(super) async fn window(
                     .note
                     .as_ref()
                     .and_then(|walk| walk.next_wake(state.cols.saturating_sub(2) as usize));
-            }
-            // The progress dialog's throbber pulse: one tick per
-            // [`THROB_STEP`] while the walk runs. The deadline
-            // re-derives HERE — nowhere else fires this arm — and
-            // disarms the moment the walk concluded (`advance`
-            // answers false) or the dialog closed: the quiet world
-            // draws nothing again.
-            _ = throb => {
-                state.throb_at = match state.modal.as_mut() {
-                    Some(Kind::Progress(dialog)) => {
-                        if dialog.advance() {
-                            Some(tokio::time::Instant::now() + progress::THROB_STEP)
-                        } else {
-                            None
-                        }
-                    }
-                    _ => None,
-                };
             }
             // A control verb settled: the footer note speaks
             // the refusals, the ring keeps the permanent line, and the
@@ -331,13 +335,16 @@ pub(super) async fn window(
                         // The streamed walk detached at `validated`:
                         // the dialog rises on the daemon's named
                         // targets — rows live from the synced
-                        // summaries, the throbber pulse armed — and
-                        // the pump task owns the story from here (the
-                        // stages as ring lines, the terminal the
-                        // throbber's still). The control slot is
+                        // summaries, the throbber pulse armed (the
+                        // MONITOR driver's arm — a switch can never
+                        // fire under a live dialog, a modal gates the
+                        // tabs). The pump task owns the story from
+                        // here (the stages as ring lines, the terminal
+                        // the throbber's still). The control slot is
                         // already free for the next verb.
                         state.modal = Some(Kind::Progress(Dialog::new(seed, monitor.glyphs)));
-                        state.throb_at = Some(tokio::time::Instant::now() + progress::THROB_STEP);
+                        monitor_driver.throb_at =
+                            Some(tokio::time::Instant::now() + progress::THROB_STEP);
                     }
                     Ok(Settled::StreamConcluded) => {
                         // The walk concluded before it could detach
@@ -566,10 +573,21 @@ pub(super) async fn window(
                             }
                         }
                         monitor.sync().await;
-                        // A transition re-arms the beat: a spawn makes
-                        // the uptime start ticking (the deadline was
-                        // None), a death retires it.
-                        state.beat_at = beat_deadline(&monitor.summaries);
+                        // A transition re-arms the ACTIVE driver's
+                        // beat only: a spawn makes the uptime start
+                        // ticking (the deadline was None), a death
+                        // retires it — and the hidden side derives at
+                        // its own activation, so its stale value never
+                        // matters.
+                        match state.active {
+                            Tab::Monitor => {
+                                monitor_driver.beat_at = beat_deadline(&monitor.summaries);
+                            }
+                            Tab::Dashboard => {
+                                dashboard_driver.beat_at =
+                                    dashboard_beat_deadline(&monitor.summaries);
+                            }
+                        }
                     }
                     // The transport died mid-stream — same retirement,
                     // a different line in the diary.
@@ -583,19 +601,72 @@ pub(super) async fn window(
                     }
                 }
             }
+            // THE ACTIVE SCREEN'S ARMS: whichever driver is up answers.
+            wake = wake => match wake {
+                // — THE MONITOR'S —
+                // Fresh content: a completed log line or fed parser
+                // bytes bumped the tee's channel. A burst coalesces
+                // into one wake.
+                Wake::Monitor(MonitorWake::Redraw) => {}
+                // The uptime beat: exactly when a humanized form next
+                // changes. The sync refreshes the strip's other facts
+                // too (drift repair), then re-arms from the fresh
+                // truth.
+                Wake::Monitor(MonitorWake::Beat) => {
+                    monitor.sync().await;
+                    monitor_driver.beat_at = beat_deadline(&monitor.summaries);
+                }
+                // The progress dialog's throbber pulse: one tick per
+                // [`THROB_STEP`] while the walk runs. The deadline
+                // re-derives HERE — nowhere else fires this arm — and
+                // disarms the moment the walk concluded (`advance`
+                // answers false) or the dialog closed: the quiet world
+                // draws nothing again.
+                Wake::Monitor(MonitorWake::Throb) => {
+                    monitor_driver.throb_at = match state.modal.as_mut() {
+                        Some(Kind::Progress(dialog)) => {
+                            if dialog.advance() {
+                                Some(tokio::time::Instant::now() + progress::THROB_STEP)
+                            } else {
+                                None
+                            }
+                        }
+                        _ => None,
+                    };
+                }
+                // — THE DASHBOARD'S —
+                // A fresh frame: the sampler's latest telemetry. The
+                // table joins it by name against the synced summaries
+                // at the draw; the frame itself is the whole update.
+                Wake::Dashboard(DashboardWake::Frame(frame)) => {
+                    dashboard_driver.latest = frame;
+                }
+                // The table's uptime beat: the same drift repair the
+                // monitor's beat runs — sync, then re-arm from the
+                // fresh truth (the dashboard's own rule: every attempt
+                // that renders an uptime).
+                Wake::Dashboard(DashboardWake::Beat) => {
+                    monitor.sync().await;
+                    dashboard_driver.beat_at = dashboard_beat_deadline(&monitor.summaries);
+                }
+                // The stream ended — a dark daemon: retire into
+                // pending and quiet (the lifecycle's own discipline).
+                // The last frame stays on the glass; the next `1`
+                // press renders `—` stats against the ring's carried
+                // news.
+                Wake::Dashboard(DashboardWake::Ended) => {
+                    dashboard_driver.retire();
+                }
+            }
         }
         // While the freeze page is out, the world keeps spinning but
         // the painting pauses — there is no alt screen to paint on.
         if !state.frozen {
-            draw(
-                &mut terminal,
-                &monitor,
-                state.modal.as_mut(),
-                state.note.as_ref(),
-            )
-            .context(tui::IoSnafu {
-                action: "draw the panes",
-            })?;
+            draw(&mut terminal, &monitor, &mut dashboard_driver, &mut state).context(
+                tui::IoSnafu {
+                    action: "draw the panes",
+                },
+            )?;
         }
     }
     // The farewell rides one last frame — and at DEBUG it doubles as the
@@ -606,13 +677,7 @@ pub(super) async fn window(
     // modal up at the farewell; `q` closes its modal first, ctrl-c
     // does not).
     tracing::debug!(target: LOG_TARGET, "the logging window closes");
-    draw(
-        &mut terminal,
-        &monitor,
-        state.modal.as_mut(),
-        state.note.as_ref(),
-    )
-    .context(tui::IoSnafu {
+    draw(&mut terminal, &monitor, &mut dashboard_driver, &mut state).context(tui::IoSnafu {
         action: "draw the farewell frame",
     })?;
     Ok(())

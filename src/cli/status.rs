@@ -346,9 +346,32 @@ pub(crate) fn next_uptime_step_ms(ms: u64) -> u64 {
     }
 }
 
+/// Bytes, compactly: binary units (`B`, `KiB`, `MiB`, `GiB`, `TiB`),
+/// one decimal once the units grow past bytes — the dashboard table's
+/// telemetry vocabulary, shared with any future client surface that
+/// carries the stats frame's byte counts.
+pub(crate) fn humanize_bytes(bytes: u64) -> String {
+    const KI: f64 = 1024.0;
+    let value = bytes as f64;
+    if value < KI {
+        return format!("{bytes} B");
+    }
+    for (divisor, unit) in [
+        (KI * KI * KI * KI, "TiB"),
+        (KI * KI * KI, "GiB"),
+        (KI * KI, "MiB"),
+    ] {
+        if value >= divisor {
+            return format!("{:.1} {}", value / divisor, unit);
+        }
+    }
+    format!("{:.1} KiB", value / KI)
+}
+
 #[cfg(test)]
 mod tests {
     use super::describe;
+    use super::humanize_bytes;
     use super::humanize_uptime;
     use super::next_uptime_step_ms;
     use super::render;
@@ -395,6 +418,17 @@ mod tests {
     /// once continuous checks land, failed) suffixes the row in the
     /// fact style; none and healthy are the quiet defaults — no news,
     /// no cells. The same word the TUI strip speaks.
+    #[test]
+    fn the_byte_vocabulary_climbs_the_binary_ladder() {
+        assert_eq!(humanize_bytes(0), "0 B");
+        assert_eq!(humanize_bytes(512), "512 B");
+        assert_eq!(humanize_bytes(1024), "1.0 KiB");
+        assert_eq!(humanize_bytes(1024 * 1024), "1.0 MiB");
+        assert_eq!(humanize_bytes(5 * 1024 * 1024 + 300_000), "5.3 MiB");
+        assert_eq!(humanize_bytes(3 * 1024 * 1024 * 1024), "3.0 GiB");
+        assert_eq!(humanize_bytes(2u64 * 1024 * 1024 * 1024 * 1024), "2.0 TiB");
+    }
+
     #[test]
     fn the_row_suffixes_the_health_fact_only_when_it_is_news() {
         let mut api = summary("api", State::Alive);

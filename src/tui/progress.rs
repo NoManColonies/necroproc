@@ -326,7 +326,7 @@ fn push_row(
     let Some(summary) = summaries.iter().find(|summary| &summary.name == name) else {
         return;
     };
-    lines.push(row(summary, depth, glyphs));
+    lines.push(summary_row(summary, depth, glyphs));
     if shape == Shape::Tree {
         let mut children = summary.depends_on.clone();
         children.sort();
@@ -340,8 +340,14 @@ fn push_row(
 /// state icon colored by the strip's palette, the name, then the
 /// facts the summary carries (`preset`, the state word, `pid`), the
 /// absent ones simply spent no cells. The tree's nesting is a
-/// two-space indent before the icon.
-fn row(summary: &ProcessSummary, depth: usize, glyphs: &Glyphs) -> Line<'static> {
+/// two-space indent before the icon. Shared with the dashboard's
+/// top half ([`super::dashboard`]) — the dialog's craft grown into a
+/// screen region is the SAME rows, one vocabulary.
+pub(super) fn summary_row(
+    summary: &ProcessSummary,
+    depth: usize,
+    glyphs: &Glyphs,
+) -> Line<'static> {
     let dim = Style::new().add_modifier(Modifier::DIM);
     let mut spans = vec![
         Span::raw("  ".repeat(depth)),

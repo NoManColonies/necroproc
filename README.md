@@ -358,24 +358,47 @@ env-file shapes.
 
 ## The terminal UI
 
-A chosen process pane (live PTY render through a real terminal emulator)
-wrapped in chrome: the horde strip (one row per process, states and uptime),
-the chosen process's rule line, and a state-adaptive keybinding footer that
-only advertises verbs that can currently work.
+Two landing screens under one tab strip — `[1] dashboard · [2] monitor:
+<aimed>`, the active tab lit, every label a click target, `1`/`2`
+selecting directly. Without `--process` the window opens on the
+**dashboard**; `--process <name>` keeps the aimed landing.
+
+**The dashboard** splits the screen. The top half is the living tree —
+every configured process except `Idle` and `Banished`, the corpses
+(`Crashed`, `DepsFailed`) included: they are revivable, their deps are
+held. Each root's dependency closure nests beneath it; a process already
+nested as a dependency is never repeated as a root. The bottom half is
+the flat table of the FULL catalog (the rested and never-summoned
+included): name · preset (`—` unselected) · state · pid · uptime ·
+attempts · cpu · memory · disk — the last three joined by name against
+the daemon's telemetry stream, `—` wherever no live child answers.
+
+**The monitor** is a chosen process pane (live PTY render through a real
+terminal emulator) wrapped in chrome: the horde strip (one row per
+process, states and uptime), the chosen process's rule line, and a
+state-adaptive keybinding footer that only advertises verbs that can
+currently work. The dashboard's footer speaks its read-only set.
+
+Each dashboard half scrolls independently: the wheel scrolls the half
+under the cursor, `↑/↓` scroll the focused half, and the dashboard's own
+`Tab` toggles which half that is (the dropdown is monitor-scoped).
 
 | Key | Action |
 |---|---|
-| `Tab` | process dropdown (toggles; live — rows repaint while it's up) |
-| `space` | preset picker modal (toggles) |
-| `p` | pin / unpin — names the toggle's current action |
-| `r` | in-place restart: bounce when alive or degraded, revive when crashed, run the retry cascade when deps-failed |
+| `1` / `2` (or a strip click) | dashboard / the aimed monitor (global) |
+| `Tab` on the monitor | process dropdown (toggles; live — rows repaint while it's up) |
+| `Tab` on the dashboard | toggle which half owns `↑/↓` |
+| `space` | preset picker modal (toggles; monitor) |
+| `p` | pin / unpin — names the toggle's current action (monitor) |
+| `r` | in-place restart: bounce when alive or degraded, revive when crashed, run the retry cascade when deps-failed (monitor) |
 | `R` | batch rite: kick every crashed corpse and deps-failed hold (global; only advertised when failed processes exist) |
 | `a` | config apply — accept the pending config change (global; the DIFF runs: removals released, additions installed, execution changes restarted in-place, continuous watches turned). While the pending note is up it owns the keyboard: `a`/`d` are the only keys that answer |
 | `d` | config discard — throw the pending config change away (global; the file on disk is untouched) |
 | `L` | logging modal — the daemon's tracing diary |
 | `↑/↓` in the diary | scroll a row at a time; `PgUp`/`PgDn` a glassful; `G`/`End` release back to the live tail |
-| `z` | freeze the live pane to inspect its history (any key re-enters) |
-| wheel | scroll the chosen pane through its history |
+| `↑/↓` on the dashboard | scroll the focused half |
+| `z` | freeze the live pane to inspect its history (any key re-enters; monitor) |
+| wheel | scroll the chosen pane's history (monitor), or the half under the cursor (dashboard) |
 | `↑/↓`, `Enter`, `Esc` | navigate / select / close modals |
 | `q` / `Ctrl-c` | quit |
 

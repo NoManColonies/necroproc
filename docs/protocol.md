@@ -307,7 +307,9 @@ The frame carries ONLY live rows, the same gate as a summary's `pid`
 (`alive`/`degraded`): a corpse or a rested name has no row, and absence
 is the `None`. `sampled_at_ms` makes a frozen stream distinguishable
 from a quiet one. `GET /processes` stays untouched — lifecycle and
-config facts at their own cadence; join frame ⊕ summaries by name.
+config facts at their own cadence; join frame ⊕ summaries by name (the
+TUI's dashboard table is the in-house reader: its bottom half is that
+join rendered).
 
 ### The config ledger — pending, apply, discard, rescan (the hot-reload foundation)
 

@@ -2,29 +2,34 @@
 //! into one struct — DISTINCT from [`super::monitor::Monitor`], which
 //! stays the daemon's mirror. The loop owns the machinery (the
 //! terminal, the event stream, the lifecycle stream); this owns the
-//! meaning.
+//! meaning. What is NOT here: the screens' own deadline arms — those
+//! live in the drivers ([`super::driver`]), one per landing screen,
+//! swapped by the active tab below.
 
 use std::future::Future;
 use std::pin::Pin;
 
 use crossterm::terminal::size;
+use ratatui::layout::Rect;
 
 use crate::error::client::ClientError;
-use crate::wire::ProcessSummary;
 
 use super::SeatToken;
+use super::driver::Tab;
 use super::modal::Kind;
 use super::monitor::Settled;
-use super::monitor::beat_deadline;
 use super::note::Note;
 
 /// The window's application state: what one open window means, as
 /// distinct from what the daemon is doing (the monitor's charge) and
 /// how a frame is painted (the drawer's).
 pub(super) struct Session {
-    // The uptime beat's stored deadline, re-derived from the fresh
-    // truth at every sync and every lifecycle transition.
-    pub(super) beat_at: Option<tokio::time::Instant>,
+    /// WHICH LANDING SCREEN is up: the dashboard or the monitor. The
+    /// no-flag landing is the dashboard; `--process` keeps the aimed
+    /// landing. The loop's single driver arm matches on it — a hidden
+    /// page's tick computation is never invoked (its futures are not
+    /// even built), and a modal gates the swap like any other key.
+    pub(super) active: Tab,
     // The freeze: true while the hardcopy page is on
     // the real screen. The loop keeps consuming every trigger — SSE
     // bytes, ring lines, the beat, lifecycle transitions — but paints
@@ -62,13 +67,11 @@ pub(super) struct Session {
     // a static-width note owes no wake, and the loop falls back to
     // the ordinary idle tick.
     pub(super) advance_at: Option<tokio::time::Instant>,
-    // The progress dialog's throbber pulse: the stored deadline, the
-    // note arm's own discipline — armed when the dialog rises,
-    // re-derived ONLY at the pulse (and disarmed by it the moment the
-    // walk concluded or the dialog closed), so unrelated wakeups never
-    // restart the cadence. `None` is the disarmed gate: no live
-    // dialog, no pulse, no wake.
-    pub(super) throb_at: Option<tokio::time::Instant>,
+    // THE TAB STRIP'S CLICK TARGETS: one rect per label, written at
+    // every render (the scroll math settles inside the render, the
+    // one site that always runs) — a MouseDown routes by label. Empty
+    // before the first frame (a click routed nowhere).
+    pub(super) strip_hits: Vec<(Rect, Tab)>,
     // The window's live width, for the gate's printable-space
     // arithmetic. Seeded once at the loop's start and kept fresh by
     // the resize arm — the only thing that can move it.
@@ -98,18 +101,20 @@ pub(super) struct Session {
 }
 
 impl Session {
-    /// The loop's opening state: the beat armed from the boot
-    /// summaries, the width from the live terminal (80 when the size
-    /// read fails), and everything else at its idle value — no modal,
-    /// no note, no verb in flight, unfrozen.
-    pub(super) fn new(seat_token: SeatToken, summaries: &[ProcessSummary]) -> Self {
+    /// The loop's opening state: the landing screen (the dashboard
+    /// unless `--process` aimed one), the width from the live terminal
+    /// (80 when the size read fails), and everything else at its idle
+    /// value — no modal, no note, no verb in flight, unfrozen. The
+    /// screens' beat deadlines are the drivers' business (each derives
+    /// fresh at its construction and its activation).
+    pub(super) fn new(seat_token: SeatToken, landing: Tab) -> Self {
         Self {
-            beat_at: beat_deadline(summaries),
+            active: landing,
             frozen: false,
             modal: None,
             note: None,
             advance_at: None,
-            throb_at: None,
+            strip_hits: Vec::new(),
             cols: size().map_or(80, |(found, _)| found),
             control: Box::pin(std::future::pending()),
             seat_token,

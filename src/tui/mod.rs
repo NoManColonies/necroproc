@@ -1,10 +1,15 @@
 //! The TUI scrying glass (ratatui + tui-term). Landed: the
-//! logging window (`d` summons the ring as a near-full live overlay),
+//! logging window (`L` summons the ring as a near-full live overlay),
 //! the daemon connection (the connect story
 //! reused whole: discovery, retry/backoff, auto-summon, before the
 //! alternate screen so a failed ritual fails on the ordinary terminal),
 //! the read-only monitor (one chosen process's screen and live
 //! state, subscriptions fanned out to every process at startup), the
+//! DASHBOARD landing screen (the living tree over the full catalog
+//! table, the stats frame joined by name), the tab strip (`1`/`2` and
+//! label clicks trading the screens; each screen owns its loop DRIVER
+//! — a hidden page's tick computation is never invoked, its state
+//! persists the round-trip), the
 //! freeze (`z` freezes the view onto a hardcopy page of the
 //! pane, any key re-enters), the restart (`r` bounces the alive,
 //! revives the crashed), the modals — including the streamed verbs'
@@ -17,22 +22,29 @@
 //! under raw mode, restored on every exit path — quit, key, or error —
 //! so a failed vision never strands the shell. Mouse capture rides with
 //! it: the wheel is the pane's
-//! scrollback control — the diary's while its glass is up — so
+//! scrollback control on the monitor and the half-under-the-cursor's
+//! on the dashboard — the diary's while its glass is up — so
 //! the terminal's own wheel-scroll is taken over for the window's life
 //! and handed back on every exit. The loop is a
 //! tokio select with NO constant tick — deferred rendering: an
 //! iteration runs only when content can have changed.
-//! The triggers: an input event — key, resize, or wheel tick
-//! (crossterm's [`EventStream`]) —, new bytes in a parser or a fresh
-//! line in the ring (both bump the ring's redraw `watch` — one
-//! channel, one arm, bursts coalesce), a lifecycle transition (the
-//! daemon's `/sse/events`), the uptime beat, which sleeps to the
-//! exact instant a humanized form next changes (`up 15s` → `up 16s`,
-//! `up 1m` → `up 2m`) instead of ticking every second — and the two
-//! ANIMATIONS' stored-deadline pulses, armed only while their subject
-//! runs (the note carousel's walk, the progress dialog's throbber): a
-//! quiet world still draws nothing. Every iteration redraws, which
-//! makes resize handling free.
+//! The GLOBAL triggers: an input event — key, resize, wheel tick, or
+//! strip click (crossterm's [`EventStream`]) —, a lifecycle
+//! transition (the daemon's `/sse/events`), the note carousel's
+//! stored-deadline advance, and a control verb's settle. The screens'
+//! OWN triggers live in their drivers ([`driver`]): the monitor's
+//! ring redraw wake, uptime beat and dialog throb; the dashboard's
+//! stats stream (`/sse/stats`, latest-value) and its own uptime beat
+//! — rebuilt per pass from the stored deadlines, so the hidden
+//! screen's futures are never even built (its streams wait in their
+//! buffers and land on return; watch semantics carry the gaps).
+//! The uptime beats sleep to the exact instant a humanized form next
+//! changes (`up 15s` → `up 16s`, `up 1m` → `up 2m`) instead of
+//! ticking every second — and the two
+//! ANIMATIONS' stored-deadline pulses (the note carousel's walk, the
+//! progress dialog's throbber) arm only while their subject
+//! runs: a quiet world still draws nothing. Every iteration redraws,
+//! which makes resize handling free.
 //!
 //! Boundary: the styled chrome stream wraps ONLY the CLI's
 //! line writes. The TUI owns its screen — ratatui renders cells
@@ -41,6 +53,8 @@
 //! nothing the TUI prints can ever be mistaken for PTY passthrough.
 
 mod capacity;
+mod dashboard;
+mod driver;
 mod freeze;
 mod keys;
 mod modal;
@@ -55,6 +69,7 @@ mod window;
 pub use self::capacity::resolve_capacity;
 pub use self::view::CHROME_ROWS;
 
+use self::driver::dashboard_beat_deadline;
 use self::monitor::Monitor;
 use self::window::window;
 
@@ -296,7 +311,7 @@ pub async fn run(
         Some(Arc::clone(&seat_token)),
     ));
 
-    let outcome = window(&tee, redraw, monitor, client, seat_token).await;
+    let outcome = window(&tee, redraw, monitor, client, seat_token, process.is_some()).await;
 
     // The shell gets its view back no matter how the window ended; after
     // a vanished terminal even the restore fails — best effort from here

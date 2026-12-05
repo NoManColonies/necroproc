@@ -31,7 +31,7 @@ fn the_uptime_keeps_ticking_while_the_child_says_nothing() {
         captured,
         master,
         reader_thread,
-    } = spawn_tui(&dir, &[], &[]);
+    } = spawn_tui(&dir, &["--process", "api"], &[]);
 
     // The chosen process rises from OUTSIDE the window (the monitor
     // test's pin), its opening `echo` lands once, and then: silence —
@@ -91,7 +91,7 @@ fn a_dark_daemon_quiets_the_window_without_ending_it() {
         captured,
         master,
         reader_thread,
-    } = spawn_tui(&dir, &[], &[]);
+    } = spawn_tui(&dir, &["--process", "api"], &[]);
     wait_until(&captured, &["api · alive", "q quit"]);
 
     // The diary is the proof, and the modal is where it lives: `d`
@@ -295,7 +295,7 @@ fn a_reopened_window_replays_the_history_row_aligned() {
         captured,
         master,
         reader_thread,
-    } = spawn_tui(&dir, &[], &[]);
+    } = spawn_tui(&dir, &["--process", "wal"], &[]);
     wait_until(&captured, &["wal · alive"]);
     master
         .take_writer()
@@ -314,7 +314,7 @@ fn a_reopened_window_replays_the_history_row_aligned() {
         captured,
         master,
         reader_thread,
-    } = spawn_tui(&dir, &[], &[]);
+    } = spawn_tui(&dir, &["--process", "wal"], &[]);
     wait_until(&captured, &["wal · alive"]);
     let decoded = screen_text(&captured);
     let aligned = decoded
@@ -364,7 +364,7 @@ fn the_freeze_hardcopies_the_pane_and_any_key_reenters() {
         captured,
         master,
         reader_thread,
-    } = spawn_tui(&dir, &[], &[]);
+    } = spawn_tui(&dir, &["--process", "monk"], &[]);
 
     // Startup: the chosen strip idle — the monk has not been summoned
     // yet.
@@ -475,7 +475,7 @@ fn the_freeze_hardcopies_the_scrolled_seat() {
         captured,
         master,
         reader_thread,
-    } = spawn_tui(&dir, &[], &[]);
+    } = spawn_tui(&dir, &["--process", "monk"], &[]);
 
     wait_until(&captured, &["monk · alive", "q quit"]);
     wait_until(&captured, &["monk · alive", "verse 30", "verse 39"]);

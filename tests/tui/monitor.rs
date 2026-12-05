@@ -33,7 +33,7 @@ fn the_monitor_names_the_chosen_process_and_follows_it_alive() {
         captured,
         master,
         reader_thread,
-    } = spawn_tui(&dir, &[], &[]);
+    } = spawn_tui(&dir, &["--process", "api"], &[]);
 
     // Startup: the fan-out in the ring (its diary waits behind `d`
     // now — the strip's presence already implies the subscriptions,
@@ -110,7 +110,7 @@ fn the_space_key_toggles_the_preset_picker_and_p_waits_behind_it() {
         captured,
         master,
         reader_thread,
-    } = spawn_tui(&dir, &[], &[]);
+    } = spawn_tui(&dir, &["--process", "api"], &[]);
 
     // Startup: the chosen strip IDLE (the lazy law) — and the footer
     // speaking the adaptive map: `p pin` naming the toggle's current
@@ -189,7 +189,7 @@ fn the_p_key_toggles_the_pin_state_adaptively_and_the_retired_keys_stay_dead() {
         captured,
         master,
         reader_thread,
-    } = spawn_tui(&dir, &[], &[]);
+    } = spawn_tui(&dir, &["--process", "api"], &[]);
 
     // Startup: the chosen strip ALIVE and UNPINNED (the birth law) —
     // the footer offers the toggle as `p pin` and the restart (the
@@ -313,7 +313,7 @@ fn the_d_key_opens_the_live_log_modal_and_toggles_it_shut() {
         captured,
         master,
         reader_thread,
-    } = spawn_tui(&dir, &[], &[]);
+    } = spawn_tui(&dir, &["--process", "api"], &[]);
 
     // The bare window: monitor pane + footer, NO diary anywhere — the
     // fixed pane retired.
@@ -609,7 +609,7 @@ fn the_wheel_scrolls_the_pane_back_through_the_history() {
         captured,
         master,
         reader_thread,
-    } = spawn_tui(&dir, &[], &[]);
+    } = spawn_tui(&dir, &["--process", "monk"], &[]);
 
     // Startup: the chosen strip ALIVE — the chant already running (the
     // fan-out's diary lines wait behind `d`; the strip's presence

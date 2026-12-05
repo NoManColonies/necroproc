@@ -18,6 +18,10 @@ use crate::error::client::ClientError;
 use crate::util::logging::RingTee;
 
 use super::CHROME_ROWS;
+use super::driver::DashboardDriver;
+use super::driver::Half;
+use super::driver::MonitorDriver;
+use super::driver::Tab;
 use super::modal::Kind;
 use super::modal::Payload;
 use super::monitor::Monitor;
@@ -42,14 +46,20 @@ pub(super) enum Flow {
 }
 
 /// The keypress's dispatch: the acknowledge first (every key
-/// clears the last refusal), the ctrl-c reflex, then the modal remaps
-/// or the verb keys. The screen sequencing (the freeze handover's
+/// clears the last refusal), the ctrl-c reflex, then the modal remaps,
+/// the GLOBAL keys (quit, the tab digits, the world verbs, the
+/// diary), then the screen-scoped sets — the monitor's verbs (the
+/// dropdown, the picker, pin, restart, freeze) and the dashboard's
+/// navigation (the half focus, the focused half's scroll). The screen
+/// sequencing (the freeze handover's
 /// raw-mode dance) stays with the loop — [`Flow::Freeze`] carries the
 /// framed page.
 pub(super) fn handle_key(
     key: KeyEvent,
     state: &mut Session,
     monitor: &mut Monitor,
+    monitor_driver: &mut MonitorDriver,
+    dashboard_driver: &mut DashboardDriver,
     tee: &RingTee,
 ) -> Flow {
     // Ctrl-c stays the reflex exit everywhere —
@@ -211,91 +221,25 @@ pub(super) fn handle_key(
         },
         None => match key.code {
             crossterm::event::KeyCode::Char('q') => Flow::Quit,
-            // The freeze: the hardcopy
-            // mode under its operator's name —
-            // the hardcopy. The pane's size at THIS
-            // instant is the layout minus its
-            // chrome; the page frames exactly
-            // the window the operator was
-            // looking at, live tail or scrolled
-            // seat alike. The world keeps
-            // spinning while the page is out —
-            // raw mode off, main screen, the
-            // mouse handed back — and only the
-            // painting pauses (the gate below).
-            crossterm::event::KeyCode::Char('z') => {
-                let (cols, rows) = size().unwrap_or((0, 0));
-                let body_rows = rows.saturating_sub(CHROME_ROWS);
-                match monitor.freeze_page(body_rows, cols) {
-                    Some(page) => Flow::Freeze(page),
-                    None => Flow::Continue,
-                }
-            }
-            // The dropdown (Tab — the `o`
-            // alias retired): the horde table as
-            // a centered modal — the theme's
-            // state icon, the pin glyph, the
-            // active preset. An empty catalog
-            // never opens one. Tab TOGGLES: the
-            // second press closes.
-            crossterm::event::KeyCode::Tab => {
-                if let Some(kind) = Kind::processes(&monitor.summaries, monitor.chosen.as_ref()) {
-                    state.modal = Some(kind);
-                }
-                Flow::Continue
-            }
-            // The picker (the remap —
-            // `space` took the toggle; the
-            // verb key took the letter): the
-            // monitored process's presets;
-            // Enter pins the chosen one (
-            // the pin API IS the
-            // preset-selection API). `space`
-            // TOGGLES: the second press closes.
-            crossterm::event::KeyCode::Char(' ') => {
-                if let Some((presets, active)) = monitor.chosen_presets()
-                    && let Some(kind) = Kind::presets(presets, active, monitor.chosen.as_ref())
-                {
-                    state.modal = Some(kind);
-                }
-                Flow::Continue
-            }
-            // Pin and unpin under ONE
-            // state-adaptive key (one
-            // verb, one key): unpinned pins the
-            // default-pin preset (no modal),
-            // pinned unpins. The future
-            // settles in its own select arm
-            // either way; the strip speaks the
-            // outcome as the lifecycle events
-            // land (the `preset …` fact grows,
-            // then drops; a running child's
-            // unpin rides its death
-            // banner into the pane).
-            crossterm::event::KeyCode::Char('p') => {
-                if monitor.chosen_is_pinned() {
-                    if let Some(unpinning) = monitor.unpin_chosen() {
-                        return Flow::Control(Box::pin(async move {
-                            unpinning.await.map(Settled::Unpinned)
-                        }));
-                    }
-                } else if let Some(pinning) = monitor.pin_chosen(None) {
-                    return Flow::Control(pinning);
-                }
-                Flow::Continue
-            }
-            // The restart: the corrective rite
-            // — a bounce when alive, a revive when crashed. The future settles in
-            // its own select arm; the strip speaks
-            // the attempt number as the lifecycle
-            // lands, the pane opens on the fresh
-            // attempt's separator.
-            crossterm::event::KeyCode::Char('r') => {
-                if let Some(restarting) = monitor.restart_chosen() {
-                    return Flow::Control(restarting);
-                }
-                Flow::Continue
-            }
+            // THE TAB DIGITS: direct selection — `1` home,
+            // `2` the aimed monitor's screen. Global chrome (the strip
+            // is both screens'), gated like any key (the config gate
+            // above swallows it; a modal above that — drivers swap on
+            // no-modal passes only).
+            crossterm::event::KeyCode::Char('1') => switch_tab(
+                state,
+                monitor,
+                monitor_driver,
+                dashboard_driver,
+                Tab::Dashboard,
+            ),
+            crossterm::event::KeyCode::Char('2') => switch_tab(
+                state,
+                monitor,
+                monitor_driver,
+                dashboard_driver,
+                Tab::Monitor,
+            ),
             // The batch rite (the capital of
             // `r`): revive EVERY crashed corpse in one
             // daemon pass, each rite its own walk. GLOBAL
@@ -346,24 +290,206 @@ pub(super) fn handle_key(
             // from it every frame; only the
             // old pane's render site moved
             // into it. `L` TOGGLES: the
-            // second press closes.
+            // second press closes. GLOBAL
+            // chrome — the diary floats over
+            // either screen.
             crossterm::event::KeyCode::Char('L') => {
                 state.modal = Some(Kind::logs(tee.clone()));
                 Flow::Continue
             }
-            _ => Flow::Continue,
+            // THE SCREEN-SCOPED SETS: the monitor's verbs act on the
+            // chosen pane (which the dashboard doesn't show — the
+            // read-only screen's navigation takes its place), so each
+            // key answers only on its own screen.
+            key_code => match state.active {
+                // THE MONITOR: the dropdown, the picker, pin, restart,
+                // freeze — exactly today's set.
+                Tab::Monitor => match key_code {
+                    // The freeze: the hardcopy
+                    // mode under its operator's name —
+                    // the hardcopy. The pane's size at THIS
+                    // instant is the layout minus its
+                    // chrome; the page frames exactly
+                    // the window the operator was
+                    // looking at, live tail or scrolled
+                    // seat alike. The world keeps
+                    // spinning while the page is out —
+                    // raw mode off, main screen, the
+                    // mouse handed back — and only the
+                    // painting pauses (the gate below).
+                    crossterm::event::KeyCode::Char('z') => {
+                        let (cols, rows) = size().unwrap_or((0, 0));
+                        let body_rows = rows.saturating_sub(CHROME_ROWS);
+                        match monitor.freeze_page(body_rows, cols) {
+                            Some(page) => Flow::Freeze(page),
+                            None => Flow::Continue,
+                        }
+                    }
+                    // The dropdown (Tab — the `o`
+                    // alias retired): the horde table as
+                    // a centered modal — the theme's
+                    // state icon, the pin glyph, the
+                    // active preset. An empty catalog
+                    // never opens one. Tab TOGGLES: the
+                    // second press closes. MONITOR-SCOPED
+                    // now: the dashboard's own Tab toggles
+                    // its halves' focus.
+                    crossterm::event::KeyCode::Tab => {
+                        if let Some(kind) =
+                            Kind::processes(&monitor.summaries, monitor.chosen.as_ref())
+                        {
+                            state.modal = Some(kind);
+                        }
+                        Flow::Continue
+                    }
+                    // The picker (the remap —
+                    // `space` took the toggle; the
+                    // verb key took the letter): the
+                    // monitored process's presets;
+                    // Enter pins the chosen one (
+                    // the pin API IS the
+                    // preset-selection API). `space`
+                    // TOGGLES: the second press closes.
+                    crossterm::event::KeyCode::Char(' ') => {
+                        if let Some((presets, active)) = monitor.chosen_presets()
+                            && let Some(kind) =
+                                Kind::presets(presets, active, monitor.chosen.as_ref())
+                        {
+                            state.modal = Some(kind);
+                        }
+                        Flow::Continue
+                    }
+                    // Pin and unpin under ONE
+                    // state-adaptive key (one
+                    // verb, one key): unpinned pins the
+                    // default-pin preset (no modal),
+                    // pinned unpins. The future
+                    // settles in its own select arm
+                    // either way; the strip speaks the
+                    // outcome as the lifecycle events
+                    // land (the `preset …` fact grows,
+                    // then drops; a running child's
+                    // unpin rides its death
+                    // banner into the pane).
+                    crossterm::event::KeyCode::Char('p') => {
+                        if monitor.chosen_is_pinned() {
+                            if let Some(unpinning) = monitor.unpin_chosen() {
+                                return Flow::Control(Box::pin(async move {
+                                    unpinning.await.map(Settled::Unpinned)
+                                }));
+                            }
+                        } else if let Some(pinning) = monitor.pin_chosen(None) {
+                            return Flow::Control(pinning);
+                        }
+                        Flow::Continue
+                    }
+                    // The restart: the corrective rite
+                    // — a bounce when alive, a revive when crashed. The future settles in
+                    // its own select arm; the strip speaks
+                    // the attempt number as the lifecycle
+                    // lands, the pane opens on the fresh
+                    // attempt's separator.
+                    crossterm::event::KeyCode::Char('r') => {
+                        if let Some(restarting) = monitor.restart_chosen() {
+                            return Flow::Control(restarting);
+                        }
+                        Flow::Continue
+                    }
+                    _ => Flow::Continue,
+                },
+                // THE DASHBOARD: read-only navigation — Tab toggles
+                // the halves' focus (the dropdown is monitor-scoped),
+                // Up/Down scroll the FOCUSED half (the wheel ignores
+                // focus and scrolls the half under the cursor).
+                Tab::Dashboard => match key_code {
+                    crossterm::event::KeyCode::Tab => {
+                        dashboard_driver.focus = match dashboard_driver.focus {
+                            Half::Tree => Half::Table,
+                            Half::Table => Half::Tree,
+                        };
+                        Flow::Continue
+                    }
+                    crossterm::event::KeyCode::Up => {
+                        scroll_half(dashboard_driver, -1);
+                        Flow::Continue
+                    }
+                    crossterm::event::KeyCode::Down => {
+                        scroll_half(dashboard_driver, 1);
+                        Flow::Continue
+                    }
+                    _ => Flow::Continue,
+                },
+            },
         },
     }
 }
 
-/// The wheel (the second
-/// seat): the DIARY owns it while its modal is up —
+/// THE SCREEN SWITCH: the incoming side derives its deadlines fresh
+/// from the current summaries (its activation rule); the outgoing
+/// side's stored state — scroll offsets, half focus, the latest
+/// frame — persists in its struct untouched, so the round-trip loses
+/// nothing. A no-op on the tab already up. Gated like any key by the
+/// caller: the config gate swallows it, a modal owns the keyboard.
+fn switch_tab(
+    state: &mut Session,
+    monitor: &Monitor,
+    monitor_driver: &mut MonitorDriver,
+    dashboard_driver: &mut DashboardDriver,
+    to: Tab,
+) -> Flow {
+    if state.active == to {
+        return Flow::Continue;
+    }
+    state.active = to;
+    match to {
+        Tab::Monitor => monitor_driver.activate(&monitor.summaries),
+        Tab::Dashboard => dashboard_driver.activate(&monitor.summaries),
+    }
+    Flow::Continue
+}
+
+/// The focused half's scroll: one row per press (the diary arrows'
+/// step), saturating at both ends — the render clamps the top against
+/// the real content, this saturates the bottom.
+fn scroll_half(driver: &mut DashboardDriver, lines: isize) {
+    match driver.focus {
+        Half::Tree => {
+            driver.tree_scroll = step_scroll(driver.tree_scroll, lines);
+        }
+        Half::Table => {
+            driver.table_scroll = step_scroll(driver.table_scroll, lines);
+        }
+    }
+}
+
+/// One scroll step, saturating: down (positive) never wraps past the
+/// last row's neighborhood — the render is the final clamp; up stops
+/// at the top.
+fn step_scroll(offset: usize, lines: isize) -> usize {
+    if lines < 0 {
+        offset.saturating_sub(lines.unsigned_abs())
+    } else {
+        offset.saturating_add(lines as usize)
+    }
+}
+
+/// The mouse: the DIARY owns the wheel while its modal is up —
 /// up toward older diary lines, down toward the live
-/// tail — and the chosen pane keeps it otherwise.
-/// Everything else a mouse can do (clicks, drags,
-/// motion) is unmapped; the arm falls through to the
-/// redraw.
-pub(super) fn handle_mouse(mouse: MouseEvent, state: &mut Session, monitor: &Monitor) {
+/// tail. Otherwise the wheel follows the screen: the chosen pane on
+/// the monitor, the half under the CURSOR on the dashboard (the
+/// halves' geometry written back at render — before the first frame
+/// a wheel lands nowhere). A MouseDown on a tab-strip label selects
+/// that tab (the strip's click rects land in the session at render;
+/// a modal owns the clicks as it owns the keys). Everything else a
+/// mouse can do (drags, motion) is unmapped; the arm falls through to
+/// the redraw.
+pub(super) fn handle_mouse(
+    mouse: MouseEvent,
+    state: &mut Session,
+    monitor: &Monitor,
+    monitor_driver: &mut MonitorDriver,
+    dashboard_driver: &mut DashboardDriver,
+) {
     if let Some(lines) = wheel_delta(mouse.kind) {
         match state.modal.as_mut() {
             Some(kind) if kind.is_logs() => {
@@ -373,9 +499,51 @@ pub(super) fn handle_mouse(mouse: MouseEvent, state: &mut Session, monitor: &Mon
                     kind.scroll_down(lines.unsigned_abs());
                 }
             }
-            _ => monitor.scroll_chosen(lines),
+            // The monitor's pane: the wheel is its scrollback seat.
+            _ if state.active == Tab::Monitor => monitor.scroll_chosen(lines),
+            // The dashboard's halves: the half UNDER THE CURSOR —
+            // focus plays no part (the wheel is a pointing gesture).
+            // The wheel's sign flips here: the halves are top-anchored
+            // views, so wheel-up (positive, toward older/first rows)
+            // STEPS THE OFFSET DOWN — the pane's own seat scrolls from
+            // the bottom and keeps the raw sign.
+            _ => {
+                let over_tree = rect_covers(&dashboard_driver.tree_area, mouse.column, mouse.row);
+                let over_table = rect_covers(&dashboard_driver.table_area, mouse.column, mouse.row);
+                if over_tree {
+                    dashboard_driver.tree_scroll =
+                        step_scroll(dashboard_driver.tree_scroll, -lines);
+                } else if over_table {
+                    dashboard_driver.table_scroll =
+                        step_scroll(dashboard_driver.table_scroll, -lines);
+                }
+            }
+        }
+        return;
+    }
+    // THE TAB STRIP'S CLICKS: a press inside a label's rect selects
+    // that tab. A modal owns the clicks as it owns the keys; the
+    // switch itself is [`switch_tab`]'s (gated, fresh-deriving).
+    if let MouseEventKind::Down(crossterm::event::MouseButton::Left) = mouse.kind
+        && state.modal.is_none()
+    {
+        for (rect, tab) in &state.strip_hits {
+            if rect_covers(rect, mouse.column, mouse.row) {
+                switch_tab(state, monitor, monitor_driver, dashboard_driver, *tab);
+                return;
+            }
         }
     }
+}
+
+/// Whether the cell at (column, row) sits inside the rect — the
+/// half-area and strip-hit routing's one test (right/bottom edges
+/// exclusive, the ratatui geometry).
+fn rect_covers(rect: &ratatui::layout::Rect, column: u16, row: u16) -> bool {
+    column >= rect.x
+        && column < rect.x.saturating_add(rect.width)
+        && row >= rect.y
+        && row < rect.y.saturating_add(rect.height)
 }
 
 /// Rows one wheel notch travels — the terminal convention of a few
@@ -394,373 +562,4 @@ fn wheel_delta(kind: MouseEventKind) -> Option<isize> {
 }
 
 #[cfg(test)]
-mod tests {
-    use std::sync::Arc;
-
-    use crossterm::event::KeyCode;
-    use crossterm::event::KeyEvent;
-    use crossterm::event::KeyEventKind;
-    use crossterm::event::KeyEventState;
-    use crossterm::event::KeyModifiers;
-
-    use crate::entity::ProcessName;
-    use crate::entity::State;
-    use crate::tui::SeatToken;
-    use crate::tui::modal::Kind;
-    use crate::tui::monitor::Monitor;
-    use crate::tui::note::Note;
-    use crate::tui::session::Session;
-    use crate::util::logging::RingTee;
-    use crate::wire::ProcessSummary;
-
-    use super::Flow;
-    use super::handle_key;
-
-    fn key(code: KeyCode) -> KeyEvent {
-        KeyEvent {
-            code,
-            modifiers: KeyModifiers::NONE,
-            kind: KeyEventKind::Press,
-            state: KeyEventState::NONE,
-        }
-    }
-
-    fn summary(name: &str, state: State) -> ProcessSummary {
-        ProcessSummary {
-            name: ProcessName::new(name),
-            state,
-            health: crate::entity::Health::None,
-            geometry: crate::wire::ScreenGeometry {
-                rows: 24,
-                cols: 80,
-                scrollback: 1000,
-            },
-            pid: None,
-            uptime_ms: None,
-            restarts: 0,
-            last_death: None,
-            pinned: false,
-            active_preset: None,
-            default_pin_preset: crate::entity::PresetName::new("default"),
-            default_dep_preset: crate::entity::PresetName::new("default"),
-            presets: vec![crate::entity::PresetName::new("default")],
-            depends_on: Vec::new(),
-            cwd: None,
-        }
-    }
-
-    /// A raised-looking monitor (no daemon behind it) and the session
-    /// that would ride the loop — the dispatch's stand-ins.
-    fn world() -> (Monitor, Session, RingTee) {
-        let summaries = vec![summary("api", State::Idle), summary("web", State::Idle)];
-        let monitor = Monitor::fixture(summaries, Some(ProcessName::new("api")));
-        let seat: SeatToken = Arc::new(parking_lot::Mutex::new(None));
-        let session = Session::new(seat, &monitor.summaries);
-        (monitor, session, RingTee::new(8))
-    }
-
-    fn cursor_of(state: &Session) -> Option<String> {
-        match state.modal.as_ref() {
-            Some(Kind::Processes { cursor, .. }) => Some(cursor.as_str().to_string()),
-            _ => None,
-        }
-    }
-
-    /// `q` quits the open world; under a modal it is swallowed — a
-    /// stray quit from inside a list being browsed is how windows
-    /// lose work.
-    #[test]
-    fn q_quits_the_open_world_and_waits_behind_a_modal() {
-        let (mut monitor, mut state, tee) = world();
-
-        assert!(matches!(
-            handle_key(key(KeyCode::Char('q')), &mut state, &mut monitor, &tee),
-            Flow::Quit
-        ));
-
-        state.modal = Kind::processes(&monitor.summaries, monitor.chosen.as_ref());
-        assert!(matches!(
-            handle_key(key(KeyCode::Char('q')), &mut state, &mut monitor, &tee),
-            Flow::Continue
-        ));
-        assert!(state.modal.is_some(), "the modal stays up behind `q`");
-    }
-
-    /// Ctrl-c is the reflex exit everywhere — raw mode swallows the
-    /// terminal's own SIGINT, and a modal up is no reason to trap a
-    /// panicking operator.
-    #[test]
-    fn ctrl_c_quits_even_under_a_modal() {
-        let (mut monitor, mut state, tee) = world();
-        state.modal = Kind::processes(&monitor.summaries, monitor.chosen.as_ref());
-
-        let ctrl_c = KeyEvent {
-            code: KeyCode::Char('c'),
-            modifiers: KeyModifiers::CONTROL,
-            kind: KeyEventKind::Press,
-            state: KeyEventState::NONE,
-        };
-        assert!(matches!(
-            handle_key(ctrl_c, &mut state, &mut monitor, &tee),
-            Flow::Quit
-        ));
-    }
-
-    /// The acknowledge law: any keypress clears the last refusal and
-    /// disarms the carousel's ADVANCE GATE — acknowledgement, not a
-    /// timer.
-    #[test]
-    fn a_fresh_keypress_acknowledges_the_refusal() {
-        let (mut monitor, mut state, tee) = world();
-        state.note = Some(crate::tui::note::Note::new(
-            "the gate refused".to_owned(),
-            tokio::time::Instant::now(),
-        ));
-        state.advance_at = Some(tokio::time::Instant::now());
-
-        handle_key(key(KeyCode::Char('x')), &mut state, &mut monitor, &tee);
-        assert!(state.note.is_none(), "the note is a flag, not a timer");
-        assert!(state.advance_at.is_none(), "the advance gate disarms");
-    }
-
-    /// The toggles: each modal closes on its own key's second press,
-    /// and the OTHER toggle keys are swallowed while a modal is up —
-    /// a modal owns the keyboard. Esc closes any.
-    #[test]
-    fn the_toggles_close_only_their_own_modal() {
-        let (mut monitor, mut state, tee) = world();
-        let picker = || {
-            Kind::presets(
-                &[crate::entity::PresetName::new("chant")],
-                None,
-                Some(&ProcessName::new("api")),
-            )
-            .expect("the catalog opens")
-        };
-
-        // Tab closes the dropdown (its own key's second press)…
-        state.modal = Kind::processes(&monitor.summaries, monitor.chosen.as_ref());
-        assert!(matches!(
-            handle_key(key(KeyCode::Tab), &mut state, &mut monitor, &tee),
-            Flow::Continue
-        ));
-        assert!(state.modal.is_none(), "Tab toggled the dropdown shut");
-
-        // …but over the picker Tab is swallowed: the picker stays.
-        state.modal = Some(picker());
-        handle_key(key(KeyCode::Tab), &mut state, &mut monitor, &tee);
-        assert!(state.modal.is_some(), "a modal owns the keyboard");
-
-        // Esc closes any.
-        assert!(matches!(
-            handle_key(key(KeyCode::Esc), &mut state, &mut monitor, &tee),
-            Flow::Continue
-        ));
-        assert!(state.modal.is_none());
-    }
-
-    /// Every verb key is swallowed inside a modal — `p` inside a
-    /// modal is swallowed, never a pin.
-    #[test]
-    fn a_verb_key_inside_a_modal_is_swallowed() {
-        let (mut monitor, mut state, tee) = world();
-        state.modal = Kind::processes(&monitor.summaries, monitor.chosen.as_ref());
-
-        assert!(matches!(
-            handle_key(key(KeyCode::Char('p')), &mut state, &mut monitor, &tee),
-            Flow::Continue
-        ));
-        assert!(state.modal.is_some(), "the modal stays up");
-    }
-
-    /// The arrows walk the LIVE dropdown (the cursor anchored by
-    /// name) and are swallowed when no modal holds them.
-    #[test]
-    fn the_arrows_walk_the_dropdown_and_fall_through_without_one() {
-        let (mut monitor, mut state, tee) = world();
-        state.modal = Kind::processes(&monitor.summaries, monitor.chosen.as_ref());
-
-        assert!(matches!(
-            handle_key(key(KeyCode::Down), &mut state, &mut monitor, &tee),
-            Flow::Continue
-        ));
-        assert_eq!(cursor_of(&state).as_deref(), Some("web"), "api → web");
-
-        state.modal = None;
-        assert!(matches!(
-            handle_key(key(KeyCode::Up), &mut state, &mut monitor, &tee),
-            Flow::Continue
-        ));
-        assert!(state.modal.is_none(), "no modal, no chooser to walk");
-    }
-
-    /// The diary opens under `L` and the arrows route to its scroll
-    /// seat, not to a chooser.
-    #[test]
-    fn l_opens_the_diary_and_the_arrows_scroll_it() {
-        let (mut monitor, mut state, tee) = world();
-
-        assert!(matches!(
-            handle_key(key(KeyCode::Char('L')), &mut state, &mut monitor, &tee),
-            Flow::Continue
-        ));
-        assert!(state.modal.as_ref().is_some_and(|kind| kind.is_logs()));
-
-        handle_key(key(KeyCode::Up), &mut state, &mut monitor, &tee);
-        assert!(
-            state.modal.as_ref().is_some_and(|kind| kind.is_logs()),
-            "the diary stays up — the arrow scrolled its seat"
-        );
-    }
-
-    /// The config acknowledge (`a`) and refusal (`d`) are GLOBAL
-    /// control verbs — the call is handed to the loop's control slot
-    /// regardless of the world's state (nothing-pending refuses 409 in
-    /// the daemon; the footer note speaks it). The future is never
-    /// polled here — the assertion is the Flow, not the reply.
-    #[test]
-    fn a_and_d_are_the_config_verbs_control_calls() {
-        let (mut monitor, mut state, tee) = world();
-
-        assert!(matches!(
-            handle_key(key(KeyCode::Char('a')), &mut state, &mut monitor, &tee),
-            Flow::Control(_)
-        ));
-        state.control = Box::pin(std::future::pending());
-        assert!(matches!(
-            handle_key(key(KeyCode::Char('d')), &mut state, &mut monitor, &tee),
-            Flow::Control(_)
-        ));
-    }
-
-    /// THE CONFIG GATE: with the pending note up, EVERY keybind
-    /// except `a`/`d` is swallowed — no verb, no modal, no freeze, no
-    /// quit (`q` is a keybind; ctrl-c alone keeps the reflex) — and
-    /// the note cannot be dismissed by any of them. The gate lifts
-    /// only in the settle arms (not the keys' business).
-    #[test]
-    fn the_config_gate_swallows_every_keybind_but_a_and_d() {
-        let (mut monitor, mut state, tee) = world();
-        state.config_gate = true;
-        state.note = Some(Note::new(
-            "config change pending (abc) — a apply · d discard".to_string(),
-            tokio::time::Instant::now(),
-        ));
-
-        // The verbs: swallowed.
-        assert!(matches!(
-            handle_key(key(KeyCode::Char('p')), &mut state, &mut monitor, &tee),
-            Flow::Continue
-        ));
-        assert!(matches!(
-            handle_key(key(KeyCode::Char('r')), &mut state, &mut monitor, &tee),
-            Flow::Continue
-        ));
-        // The diary: swallowed (`L` never opens it under the gate).
-        assert!(matches!(
-            handle_key(key(KeyCode::Char('L')), &mut state, &mut monitor, &tee),
-            Flow::Continue
-        ));
-        assert!(state.modal.is_none(), "no modal rises under the gate");
-        // `q` is a keybind — swallowed too.
-        assert!(matches!(
-            handle_key(key(KeyCode::Char('q')), &mut state, &mut monitor, &tee),
-            Flow::Continue
-        ));
-        // The note SURVIVED every swallow (it cannot be dismissed any
-        // other way).
-        assert!(
-            state.note.is_some(),
-            "the pending note stays up until a or d"
-        );
-
-        // The acknowledges: the ONLY keys that act.
-        assert!(matches!(
-            handle_key(key(KeyCode::Char('a')), &mut state, &mut monitor, &tee),
-            Flow::Control(_)
-        ));
-        state.control = Box::pin(std::future::pending());
-        assert!(matches!(
-            handle_key(key(KeyCode::Char('d')), &mut state, &mut monitor, &tee),
-            Flow::Control(_)
-        ));
-    }
-
-    /// Ctrl-c keeps the reflex under the gate — the panicking-operator
-    /// law holds in every state.
-    #[test]
-    fn ctrl_c_quits_even_under_the_config_gate() {
-        let (mut monitor, mut state, tee) = world();
-        state.config_gate = true;
-
-        let mut ctrl_c = key(KeyCode::Char('c'));
-        ctrl_c
-            .modifiers
-            .insert(crossterm::event::KeyModifiers::CONTROL);
-        assert!(matches!(
-            handle_key(ctrl_c, &mut state, &mut monitor, &tee),
-            Flow::Quit
-        ));
-    }
-
-    /// The config verbs stay verbs with a modal up? No — a modal owns
-    /// the keyboard: `a` inside a modal is swallowed, never an apply.
-    #[test]
-    fn a_is_swallowed_while_a_modal_is_up() {
-        let (mut monitor, mut state, tee) = world();
-        state.modal = Some(Kind::logs(tee.clone()));
-
-        assert!(matches!(
-            handle_key(key(KeyCode::Char('a')), &mut state, &mut monitor, &tee),
-            Flow::Continue
-        ));
-        assert!(
-            state.modal.as_ref().is_some_and(|kind| kind.is_logs()),
-            "the diary stays up — the key was swallowed"
-        );
-    }
-
-    /// The progress dialog: cursorless and seatless — Enter no-ops on
-    /// it (it is not a chooser), the verb keys are swallowed while it
-    /// is up (a modal owns the keyboard), and Esc alone closes it.
-    #[test]
-    fn the_progress_dialog_owns_the_keyboard_until_esc() {
-        let (mut monitor, mut state, tee) = world();
-        let (_sender, concluded) = tokio::sync::watch::channel(false);
-        state.modal = Some(Kind::Progress(super::super::progress::Dialog::new(
-            super::super::progress::ProgressSeed {
-                verb: String::from("pin"),
-                roots: vec![ProcessName::new("api")],
-                concluded,
-            },
-            &crate::cli::glyphs::Glyphs::ASCII,
-        )));
-
-        // Enter no-ops — the dialog is not a chooser — and the modal
-        // stays.
-        assert!(matches!(
-            handle_key(key(KeyCode::Enter), &mut state, &mut monitor, &tee),
-            Flow::Continue
-        ));
-        assert!(
-            state.modal.as_ref().is_some_and(|kind| kind.is_progress()),
-            "Enter never closed the dialog"
-        );
-        // The verb keys are swallowed: `r` inside the dialog is
-        // swallowed, never a restart.
-        assert!(matches!(
-            handle_key(key(KeyCode::Char('r')), &mut state, &mut monitor, &tee),
-            Flow::Continue
-        ));
-        assert!(
-            state.modal.as_ref().is_some_and(|kind| kind.is_progress()),
-            "the dialog stays up — the key was swallowed"
-        );
-        // Esc closes it — the whole gesture, aborting nothing.
-        assert!(matches!(
-            handle_key(key(KeyCode::Esc), &mut state, &mut monitor, &tee),
-            Flow::Continue
-        ));
-        assert!(state.modal.is_none(), "Esc closed the dialog");
-    }
-}
+mod tests;

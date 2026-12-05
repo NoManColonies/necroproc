@@ -30,7 +30,7 @@ fn the_tab_dropdown_toggles_and_switches_the_monitored_process() {
         captured,
         master,
         reader_thread,
-    } = spawn_tui(&dir, &[], &[]);
+    } = spawn_tui(&dir, &["--process", "api"], &[]);
 
     // Startup: both parsers warm from t=0 (their diary lines wait
     // behind `d`; the strip's presence implies the fan-out), the

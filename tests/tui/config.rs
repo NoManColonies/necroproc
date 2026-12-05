@@ -29,7 +29,7 @@ fn the_config_note_gates_the_keyboard_until_the_acknowledge() {
         captured,
         master,
         reader_thread,
-    } = spawn_tui(&dir, &[], &[]);
+    } = spawn_tui(&dir, &["--process", "api"], &[]);
     wait_until(&captured, &["api · alive", "q quit"]);
 
     // THE EDIT (post-boot): a pending change is born — the note rises
@@ -109,7 +109,7 @@ fn a_rival_apply_lifts_the_gate_and_retires_the_stale_note() {
         captured,
         master,
         reader_thread,
-    } = spawn_tui(&dir, &[], &[]);
+    } = spawn_tui(&dir, &["--process", "api"], &[]);
     wait_until(&captured, &["api · alive", "q quit"]);
 
     // THE EDIT (post-boot): the note rises, the gate closes.
@@ -162,7 +162,7 @@ fn a_rival_discard_lifts_the_gate_and_retires_the_stale_note() {
         captured,
         master,
         reader_thread,
-    } = spawn_tui(&dir, &[], &[]);
+    } = spawn_tui(&dir, &["--process", "api"], &[]);
     wait_until(&captured, &["api · alive", "q quit"]);
 
     // THE EDIT (post-boot): the note rises, the gate closes.
@@ -216,7 +216,7 @@ fn the_apply_refresh_retargets_the_window() {
         captured,
         master,
         reader_thread,
-    } = spawn_tui(&dir, &[], &[]);
+    } = spawn_tui(&dir, &["--process", "api"], &[]);
     wait_until(&captured, &["api · alive", "q quit"]);
 
     // THE EDIT (post-boot): `web` becomes `newcomer` — a release and

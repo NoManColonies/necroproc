@@ -115,10 +115,19 @@ util · entity → error → config + schema + wire → supervisor → server �
   connect ritual's single throbber on the walk's own rolled face — the
   two-stream mirror of the TUI
   dialog, `indicatif` rendering the plan.
-- `tui/` — the ratatui dashboard, one responsibility per file: `mod.rs` is
+- `tui/` — the ratatui scrying glass, one responsibility per file: `mod.rs` is
   the thin face (the tour, the `run` entry, the resize-seat ritual),
-  `window.rs` the render loop, `keys.rs` the keybinding table, `view.rs`
-  the widget drawer, `session.rs` the window's application state,
+  `window.rs` the render loop (the GLOBAL arms — input, lifecycle,
+  note, control verbs — and ONE driver arm for the active screen),
+  `driver.rs` the screen drivers (the monitor's ring wake, beat and
+  throb; the dashboard's stats stream and beat — swapped by the
+  active tab, the hidden side's futures never built, its state
+  persisting the round-trip), `dashboard.rs` the landing screen's
+  model and halves (the membership predicate, the root rule, the
+  table's stats join, the tab strip, the per-half scroll),
+  `keys.rs` the keybinding table, `view.rs`
+  the widget drawer (strip, horde, screen branch, footers),
+  `session.rs` the window's application state,
   `note.rs` the footer-note carousel, `capacity.rs` the ring-capacity
   knob, `monitor/` the daemon mirror (`mod.rs` the raise, the parsers,
   and the verbs' READY futures; `stream.rs` the control verbs' stream

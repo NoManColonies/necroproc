@@ -21,17 +21,17 @@ fn the_logging_window_opens_on_the_alt_screen_and_q_closes_it() {
         reader_thread,
     } = spawn_tui(&dir, &[], &[]);
 
-    // The first frame: the monitor pane and the footer — and, the
-    // retirement, NO ring content anywhere: the fixed pane is gone,
-    // the diary waits behind `d`.
-    wait_until(&captured, &["no processes configured", "q quit"]);
+    // The first frame: the dashboard (the no-flag landing) and the
+    // footer — and, the retirement, NO ring content anywhere: the
+    // fixed pane is gone, the diary waits behind `L`.
+    wait_until(&captured, &["[1] dashboard", "q quit"]);
     let bare = screen_text(&captured);
     assert!(
         !bare.contains("logging (capacity"),
         "the fixed pane retired — the bare screen carries no diary: {bare:?}"
     );
 
-    // `d` opens the diary: the startup event carried through the ring
+    // `L` opens the diary: the startup event carried through the ring
     // tee into the overlay, exactly as the pane once carried it.
     let mut writer = master.take_writer().expect("take the pty writer");
     open_log_modal(&mut writer, &captured);
@@ -55,7 +55,7 @@ fn the_logging_window_opens_on_the_alt_screen_and_q_closes_it() {
     let closed = screen_text(&captured);
     assert!(
         !closed.contains("logging (capacity"),
-        "the second d closed the diary: {closed:?}"
+        "the second L closed the diary: {closed:?}"
     );
     writer.write_all(b"q").expect("type q into the window");
     wait_for_exit(&mut child, &captured);
@@ -129,7 +129,11 @@ fn the_pane_styles_severity_and_the_filter_gates_it() {
         captured,
         master,
         reader_thread,
-    } = spawn_tui(&dir, &[], &[("RUST_LOG", "necroproc=debug")]);
+    } = spawn_tui(
+        &dir,
+        &["--process", "api"],
+        &[("RUST_LOG", "necroproc=debug")],
+    );
     wait_until(&captured, &["api · alive", "q quit"]);
 
     let mut writer = master.take_writer().expect("take the pty writer");
@@ -303,7 +307,9 @@ fn ctrl_c_stays_the_reflex_exit() {
         master,
         reader_thread,
     } = spawn_tui(&dir, &[], &[]);
-    wait_until(&captured, &["no processes configured", "q quit"]);
+    // The first frame: the dashboard's strip and the footer — the
+    // ctrl-c reflex holds under every state, the landing included.
+    wait_until(&captured, &["[1] dashboard", "q quit"]);
 
     // Raw mode swallows the terminal's own SIGINT, so the window maps
     // the literal ctrl-c keypress itself.

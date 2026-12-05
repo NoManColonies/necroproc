@@ -34,7 +34,7 @@ fn the_picker_pins_the_chosen_preset_and_the_keys_pin_and_unpin() {
         captured,
         master,
         reader_thread,
-    } = spawn_tui(&dir, &[], &[]);
+    } = spawn_tui(&dir, &["--process", "choir"], &[]);
 
     wait_until(&captured, &["choir · idle"]);
 
@@ -188,7 +188,7 @@ fn the_r_key_bounces_the_chosen_process() {
         captured,
         master,
         reader_thread,
-    } = spawn_tui(&dir, &[], &[]);
+    } = spawn_tui(&dir, &["--process", "api"], &[]);
 
     wait_until(&captured, &["api · idle"]);
 
@@ -326,7 +326,7 @@ fn the_r_key_revives_a_crashed_process() {
         captured,
         master,
         reader_thread,
-    } = spawn_tui(&dir, &[], &[]);
+    } = spawn_tui(&dir, &["--process", "api"], &[]);
 
     wait_until(&captured, &["api · idle"]);
 
@@ -447,7 +447,7 @@ fn the_r_key_walks_an_unchosen_corpse_and_the_refusal_speaks() {
         captured,
         master,
         reader_thread,
-    } = spawn_tui(&dir, &[], &[]);
+    } = spawn_tui(&dir, &["--process", "api"], &[]);
     wait_until(&captured, &["api · idle", "q quit"]);
 
     // The healthy world: no census on the top rule, no batch leg in

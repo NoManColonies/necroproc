@@ -35,7 +35,7 @@ fn the_pin_dialog_rises_the_tree_tracks_the_hub_live() {
         captured,
         master,
         reader_thread,
-    } = spawn_tui(&dir, &[], &[]);
+    } = spawn_tui(&dir, &["--process", "api"], &[]);
     wait_until(&captured, &["api · idle", "q quit"]);
 
     let mut writer = master.take_writer().expect("take the pty writer");

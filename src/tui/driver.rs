@@ -1,0 +1,519 @@
+//! The screen drivers: each landing screen owns its loop arms in one
+//! long-lived struct, and the loop selects over ONLY the active
+//! screen's arms — a hidden page's tick computation is never
+//! invoked; not skipped, UNPOLLED. The [`MonitorDriver`] carries
+//! exactly the monitor arms that were the loop's own (the ring's
+//! redraw wake, the uptime beat, the progress dialog's throb); the
+//! [`DashboardDriver`] carries the stats stream and the dashboard's
+//! own uptime beat (the table's uptime column). Both follow the
+//! house deadline discipline — an ABSOLUTE instant stored on the
+//! struct, re-derived only at the mutation moments, copied into the
+//! future at each pass — so wakeups from other arms never restart a
+//! countdown, and `None` is a future that never completes (the
+//! deferred-render law: none of these arms is a constant tick).
+//!
+//! The swap: the loop keeps one driver arm, matched on the active
+//! tab — the outgoing side's pending futures simply drop (they are
+//! rebuilt per pass, so a hidden screen's deadline arithmetic and
+//! wake assembly never run), while its STATE — scroll offsets, half
+//! focus, the stored latest frame — persists in the struct, so the
+//! round-trip loses nothing. Activation derives the incoming side's
+//! deadlines fresh from the current truth; watch semantics carry the
+//! gaps (a ring wake arriving while the dashboard is up lands in the
+//! unpolled receiver, and the monitor's first paint on return catches
+//! up; a stats frame arriving while the monitor is up waits in its
+//! stream's buffers until the dashboard returns — no arm wakes for a
+//! hidden screen).
+
+use std::pin::Pin;
+use std::time::Duration;
+
+use futures_core::Stream;
+use ratatui::layout::Rect;
+use tokio::sync::watch;
+use tokio_stream::StreamExt;
+
+use crate::error::client::ClientError;
+use crate::rpc::sse::SseEvent;
+use crate::wire::ProcessSummary;
+use crate::wire::StatsFrame;
+
+use super::LOG_TARGET;
+use super::monitor::beat_deadline;
+
+/// Which landing screen is up. The no-flag landing is the dashboard;
+/// `--process` keeps today's aimed landing (tab 2 active).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Tab {
+    Dashboard,
+    Monitor,
+}
+
+/// Which dashboard half owns Up/Down. Focus starts at the tree and
+/// toggles with the dashboard's own Tab (the dropdown is
+/// monitor-scoped); the wheel ignores it — the wheel always scrolls
+/// the half under the cursor.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Half {
+    Tree,
+    Table,
+}
+
+/// What the monitor screen's arms woke for — exactly the loop's three
+/// former triggers, moved behind the driver.
+#[derive(Debug, PartialEq, Eq)]
+pub(super) enum MonitorWake {
+    /// Fresh content in a parser or the ring (the tee's channel
+    /// bumped — bursts coalesce).
+    Redraw,
+    /// A humanized uptime next changes (the beat).
+    Beat,
+    /// The progress dialog's throbber pulse.
+    Throb,
+}
+
+/// What the dashboard screen's arms woke for.
+#[derive(Debug)]
+pub(super) enum DashboardWake {
+    /// A decoded stats frame landed (a change on the watch — the
+    /// sampler's cadence, never a backlog).
+    Frame(StatsFrame),
+    /// The table's uptime column next changes (the dashboard's own
+    /// beat).
+    Beat,
+    /// The stats stream ended — a dark daemon. The arm retires into
+    /// pending and quiets without ending the window (the lifecycle
+    /// stream's own retirement discipline).
+    Ended,
+}
+
+/// The union the loop's single driver arm selects over: which screen
+/// woke and why. The arm's handler re-derives only the ACTIVE
+/// driver's deadlines — the hidden side derives at its activation.
+#[derive(Debug)]
+pub(super) enum Wake {
+    Monitor(MonitorWake),
+    Dashboard(DashboardWake),
+}
+
+/// The MONITOR screen's driver: the ring redraw wake, the uptime
+/// beat, the dialog throb — exactly today's arms, moved behind one
+/// struct.
+pub(super) struct MonitorDriver {
+    /// The tee's redraw watch (fresh log lines and fed parser bytes
+    /// bump it). The sender can never drop — the tee outlives the
+    /// loop — so the arm's error case never fires.
+    redraw: watch::Receiver<u64>,
+    /// The strip's uptime beat: the stored ABSOLUTE deadline,
+    /// re-derived only at the mutation moments (the beat firing, a
+    /// sync, a lifecycle transition, an activation).
+    pub(super) beat_at: Option<tokio::time::Instant>,
+    /// The progress dialog's throbber pulse: armed when the dialog
+    /// rises, re-derived ONLY at the pulse (and disarmed by it the
+    /// moment the walk concluded or the dialog closed).
+    pub(super) throb_at: Option<tokio::time::Instant>,
+}
+
+impl MonitorDriver {
+    /// The monitor's driver at the raise: the beat armed from the
+    /// boot summaries, no dialog up.
+    pub(super) fn new(redraw: watch::Receiver<u64>, summaries: &[ProcessSummary]) -> Self {
+        Self {
+            redraw,
+            beat_at: beat_deadline(summaries),
+            throb_at: None,
+        }
+    }
+
+    /// ACTIVATION — the incoming side derives its deadlines fresh
+    /// from the current summaries. The throb is deliberately not
+    /// re-derived: a modal gates the switch, and the progress dialog
+    /// is a modal, so a switch can never fire under a live dialog —
+    /// the pulse is always disarmed here.
+    pub(super) fn activate(&mut self, summaries: &[ProcessSummary]) {
+        self.beat_at = beat_deadline(summaries);
+    }
+
+    /// One pass's arms: the redraw wake, the beat, the throb — none a
+    /// constant tick. Rebuilt every loop pass from the STORED
+    /// deadlines (copied in — wakeups from other arms never restart
+    /// the countdown), selected to the first.
+    pub(super) async fn wait(&mut self) -> MonitorWake {
+        let redraw = async {
+            // A senders-gone error would mean the tee died before the
+            // loop — cannot happen; the arm completes either way and
+            // the pass repaints (today's own semantics, moved).
+            let _ = self.redraw.changed().await;
+            MonitorWake::Redraw
+        };
+        let beat_at = self.beat_at;
+        let beat = async {
+            match beat_at {
+                Some(at) => tokio::time::sleep_until(at).await,
+                None => std::future::pending::<()>().await,
+            }
+            MonitorWake::Beat
+        };
+        let throb_at = self.throb_at;
+        let throb = async {
+            match throb_at {
+                Some(at) => tokio::time::sleep_until(at).await,
+                None => std::future::pending::<()>().await,
+            }
+            MonitorWake::Throb
+        };
+        tokio::select! {
+            wake = redraw => wake,
+            wake = beat => wake,
+            wake = throb => wake,
+        }
+    }
+}
+
+/// The DASHBOARD screen's driver: the stats stream, the table's
+/// uptime beat, and the halves' view state — everything the
+/// round-trip must preserve.
+pub(super) struct DashboardDriver {
+    /// The stats stream, subscribed at the window's raise beside the
+    /// lifecycle stream. Ended by a dark daemon, it retires into a
+    /// pending future ([`DashboardDriver::retire`]) and quiets without
+    /// ending the window — the next `1` press renders `—` stats
+    /// against the ring's carried news; `q` remains the exit.
+    stats: Pin<Box<dyn Stream<Item = Result<SseEvent, ClientError>> + Send>>,
+    /// The latest frame — persists across tab switches, so the
+    /// round-trip loses nothing (a frame arriving while the monitor
+    /// is up waits in the stream's buffers and lands on return).
+    pub(super) latest: StatsFrame,
+    /// The table's uptime beat: the stored ABSOLUTE deadline, the
+    /// monitor beat's own discipline with the table's rule — every
+    /// attempt with an uptime (alive | degraded) renders the column,
+    /// so the beat waits for the nearest boundary among them all.
+    pub(super) beat_at: Option<tokio::time::Instant>,
+    /// Each half's scroll offset, clamped at render (the scroll math
+    /// settles inside the render, the one site that always runs).
+    pub(super) tree_scroll: usize,
+    pub(super) table_scroll: usize,
+    /// Which half owns Up/Down.
+    pub(super) focus: Half,
+    /// The halves' screen geometry, written back at render — the
+    /// wheel's under-cursor routing reads it. Zero until the first
+    /// dashboard frame (the wheel routed nowhere before that).
+    pub(super) tree_area: Rect,
+    pub(super) table_area: Rect,
+}
+
+impl DashboardDriver {
+    /// The dashboard's driver at the raise: the stream in, the beat
+    /// armed from the boot summaries, the view at its defaults.
+    pub(super) fn new(
+        stats: Pin<Box<dyn Stream<Item = Result<SseEvent, ClientError>> + Send>>,
+        summaries: &[ProcessSummary],
+    ) -> Self {
+        Self {
+            stats,
+            latest: StatsFrame::unsampled(),
+            beat_at: dashboard_beat_deadline(summaries),
+            tree_scroll: 0,
+            table_scroll: 0,
+            focus: Half::Tree,
+            tree_area: Rect::default(),
+            table_area: Rect::default(),
+        }
+    }
+
+    /// ACTIVATION — the same fresh-derivation rule as the monitor's,
+    /// with the dashboard's own beat rule. Every other field is
+    /// deliberately untouched: scrolls, focus, and the stored latest
+    /// frame persist the round-trip.
+    pub(super) fn activate(&mut self, summaries: &[ProcessSummary]) {
+        self.beat_at = dashboard_beat_deadline(summaries);
+    }
+
+    /// The retirement: a dark daemon's stream becomes a future that
+    /// never completes — the arm quiets, the last frame stays on the
+    /// glass (the lifecycle stream's own discipline).
+    pub(super) fn retire(&mut self) {
+        self.stats = Box::pin(tokio_stream::pending());
+    }
+
+    /// One pass's arms: the stats stream's next frame and the beat —
+    /// none a constant tick. Undecodable frames are warned and
+    /// skipped INSIDE the wake (a lying frame never wakes the loop);
+    /// a transport death or a stream end comes back as
+    /// [`DashboardWake::Ended`].
+    pub(super) async fn wait(&mut self) -> DashboardWake {
+        let stats = async {
+            loop {
+                match self.stats.next().await {
+                    Some(Ok(event)) => match serde_json::from_str::<StatsFrame>(&event.data) {
+                        Ok(frame) => return DashboardWake::Frame(frame),
+                        Err(err) => tracing::warn!(
+                            target: LOG_TARGET,
+                            "a stats frame lied about the wire: {err}"
+                        ),
+                    },
+                    Some(Err(err)) => {
+                        tracing::warn!(target: LOG_TARGET, "the stats stream failed: {err}");
+                        return DashboardWake::Ended;
+                    }
+                    None => {
+                        tracing::warn!(
+                            target: LOG_TARGET,
+                            "stream to /sse/stats ended — the daemon shut down"
+                        );
+                        return DashboardWake::Ended;
+                    }
+                }
+            }
+        };
+        let beat_at = self.beat_at;
+        let beat = async {
+            match beat_at {
+                Some(at) => tokio::time::sleep_until(at).await,
+                None => std::future::pending::<()>().await,
+            }
+            DashboardWake::Beat
+        };
+        tokio::select! {
+            wake = stats => wake,
+            wake = beat => wake,
+        }
+    }
+}
+
+/// The dashboard beat's rule: the nearest [`status::next_uptime_step_ms`]
+/// boundary among every attempt that RENDERS an uptime — alive and
+/// degraded alike (the table's column speaks both, where the monitor's
+/// strip beat waits only on the alive; the dashboard's rule is the
+/// honest one for its own surface). `None` when nothing is live: the
+/// beat goes silent entirely — no timer wakeups.
+pub(super) fn dashboard_beat_after(summaries: &[ProcessSummary]) -> Option<Duration> {
+    summaries
+        .iter()
+        .filter_map(|summary| summary.uptime_ms)
+        .map(|ms| Duration::from_millis(crate::cli::status::next_uptime_step_ms(ms)))
+        .min()
+}
+
+/// The beat's absolute deadline — [`dashboard_beat_after`] measured
+/// from now.
+pub(super) fn dashboard_beat_deadline(
+    summaries: &[ProcessSummary],
+) -> Option<tokio::time::Instant> {
+    dashboard_beat_after(summaries).map(|delay| tokio::time::Instant::now() + delay)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::pin::Pin;
+    use std::sync::Arc;
+    use std::sync::atomic::AtomicUsize;
+    use std::sync::atomic::Ordering;
+    use std::task::Context;
+    use std::task::Poll;
+
+    use futures_core::Stream;
+    use tokio::sync::watch;
+
+    use crate::entity::ProcessName;
+    use crate::entity::State;
+    use crate::error::client::ClientError;
+    use crate::rpc::sse::SseEvent;
+    use crate::wire::ProcessStats;
+    use crate::wire::ProcessSummary;
+
+    use super::DashboardDriver;
+    use super::DashboardWake;
+    use super::MonitorDriver;
+    use super::MonitorWake;
+
+    fn summary(name: &str, state: State, uptime_ms: Option<u64>) -> ProcessSummary {
+        ProcessSummary {
+            name: ProcessName::new(name),
+            state,
+            health: crate::entity::Health::None,
+            geometry: crate::wire::ScreenGeometry {
+                rows: 24,
+                cols: 80,
+                scrollback: 1000,
+            },
+            pid: None,
+            uptime_ms,
+            restarts: 0,
+            last_death: None,
+            pinned: false,
+            active_preset: None,
+            default_pin_preset: crate::entity::PresetName::new("default"),
+            default_dep_preset: crate::entity::PresetName::new("default"),
+            presets: vec![crate::entity::PresetName::new("default")],
+            depends_on: Vec::new(),
+            cwd: None,
+        }
+    }
+
+    /// A stream that counts its polls — the unpolled arm's witness.
+    #[derive(Clone)]
+    struct ProbeStream(Arc<AtomicUsize>);
+
+    impl ProbeStream {
+        fn new() -> (Self, Self) {
+            let counter = Arc::new(AtomicUsize::new(0));
+            (Self(Arc::clone(&counter)), Self(counter))
+        }
+
+        fn polls(&self) -> usize {
+            self.0.load(Ordering::SeqCst)
+        }
+    }
+
+    impl Stream for ProbeStream {
+        type Item = Result<SseEvent, ClientError>;
+
+        fn poll_next(self: Pin<&mut Self>, _cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {
+            self.0.fetch_add(1, Ordering::SeqCst);
+            Poll::Pending
+        }
+    }
+
+    fn stats_row(name: &str) -> ProcessStats {
+        ProcessStats {
+            name: ProcessName::new(name),
+            pid: 42,
+            cpu_percent: 1.5,
+            memory_bytes: 1024,
+            disk_bytes: 0,
+        }
+    }
+
+    /// ACTIVATION derives the deadlines fresh: a driver standing at
+    /// the idle-world silence arms its beat the moment an alive
+    /// summary arrives, and a stale deadline is replaced, not kept.
+    #[test]
+    fn activation_derives_the_beat_fresh() {
+        let (tx, rx) = watch::channel(0u64);
+        let mut monitor = MonitorDriver::new(rx, &[]);
+        assert_eq!(monitor.beat_at, None, "an idle world owes no beat");
+
+        let alive = [summary("api", State::Alive, Some(0))];
+        monitor.activate(&alive);
+        assert!(monitor.beat_at.is_some(), "the fresh truth arms the beat");
+
+        let mut dashboard = DashboardDriver::new(Box::pin(tokio_stream::pending()), &[]);
+        assert_eq!(dashboard.beat_at, None);
+        dashboard.activate(&alive);
+        assert!(dashboard.beat_at.is_some());
+        let _ = tx;
+    }
+
+    /// THE ROUND-TRIP LOSES NOTHING: activation re-derives the beat
+    /// and nothing else — the stored latest frame, the scroll offsets
+    /// and the half focus persist untouched.
+    #[test]
+    fn activation_keeps_the_dashboard_state() {
+        let mut dashboard = DashboardDriver::new(
+            Box::pin(tokio_stream::pending()),
+            &[summary("api", State::Alive, Some(0))],
+        );
+        dashboard.latest.processes.push(stats_row("api"));
+        dashboard.latest.sampled_at_ms = 7;
+        dashboard.tree_scroll = 3;
+        dashboard.table_scroll = 5;
+        dashboard.focus = super::Half::Table;
+
+        dashboard.activate(&[]);
+
+        assert_eq!(dashboard.latest.sampled_at_ms, 7);
+        assert_eq!(dashboard.latest.processes.len(), 1);
+        assert_eq!(dashboard.tree_scroll, 3);
+        assert_eq!(dashboard.table_scroll, 5);
+        assert_eq!(dashboard.focus, super::Half::Table);
+    }
+
+    /// THE HIDDEN SIDE'S ARMS STAND UNPOLLED: the monitor's wait
+    /// returns on its own trigger while the dashboard's stats stream
+    /// is never touched — not skipped, unpolled.
+    #[tokio::test]
+    async fn the_monitor_wake_polls_no_dashboard_arm() {
+        let (_tx, rx) = watch::channel(1u64);
+        let (probe, witness) = ProbeStream::new();
+        let mut monitor = MonitorDriver::new(rx, &[]);
+        let mut dashboard = DashboardDriver::new(Box::pin(probe), &[]);
+
+        let wake = monitor.wait().await;
+        assert_eq!(wake, MonitorWake::Redraw, "the armed watch fires first");
+        assert_eq!(witness.polls(), 0, "the hidden stream stood unpolled");
+        let _ = &mut dashboard;
+    }
+
+    /// And the mirror: the dashboard's wait answers with a decoded
+    /// frame (the transport delivering full SSE events) while the
+    /// monitor's arms are simply not IN the future — the structure is
+    /// the guarantee; the frame's decode is the proof the arm works.
+    /// A lying frame is warned and skipped INSIDE the wake, and the
+    /// stream's end surfaces as the retirement.
+    #[tokio::test]
+    async fn the_dashboard_wake_decodes_a_frame_and_skips_a_lying_one() {
+        // The SSE wire shape, exactly as the daemon writes it — a
+        // good frame, then one the wire lies with (undecodable), then
+        // the end.
+        let frame_stream = tokio_stream::iter(vec![
+            Ok::<SseEvent, ClientError>(SseEvent {
+                name: String::from("stats"),
+                data: String::from(
+                    r#"{"sampled_at_ms":11,"processes":[{"name":"api","pid":42,"cpu_percent":1.5,"memory_bytes":1024,"disk_bytes":0}]}"#,
+                ),
+            }),
+            Ok(SseEvent {
+                name: String::from("stats"),
+                data: String::from("{not json"),
+            }),
+        ]);
+        let mut dashboard = DashboardDriver::new(Box::pin(frame_stream), &[]);
+
+        let wake = dashboard.wait().await;
+        let DashboardWake::Frame(frame) = wake else {
+            panic!("expected a frame, got {wake:?}");
+        };
+        assert_eq!(frame.sampled_at_ms, 11);
+        assert_eq!(frame.processes.len(), 1);
+
+        let wake = dashboard.wait().await;
+        assert!(
+            matches!(wake, DashboardWake::Ended),
+            "end of stream retires: {wake:?}"
+        );
+    }
+
+    /// The dashboard beat's rule: every attempt that renders an
+    /// uptime — alive AND degraded — counts; the rested, the dead and
+    /// the never-summoned do not, and a world without live attempts
+    /// owes no beat at all.
+    #[test]
+    fn the_dashboard_beat_counts_every_live_attempt() {
+        let alive = summary("api", State::Alive, Some(30_000));
+        let degraded = summary("pg", State::Degraded, Some(90_000));
+        let corpse = summary(
+            "corpse",
+            State::Crashed(crate::entity::CrashReason::Exited(Some(1))),
+            None,
+        );
+        let rested = summary("rested", State::Banished, None);
+        let never = summary("never", State::Idle, None);
+
+        // The alive child's boundary: 60s − 30s = 30s to the minute
+        // mark; the degraded's: 60s − 90s%60s = 30s too — the nearest
+        // of the two RENDERS, so the beat exists.
+        let both = super::dashboard_beat_after(&[alive.clone(), degraded]);
+        assert!(both.is_some(), "degraded renders an uptime: {both:?}");
+
+        // Only alive, half a minute in: 30s to the boundary.
+        assert_eq!(
+            super::dashboard_beat_after(&[alive]),
+            Some(std::time::Duration::from_secs(30)),
+        );
+
+        // No live attempt anywhere: the beat is silent.
+        let quiet = super::dashboard_beat_after(&[corpse, rested, never]);
+        assert_eq!(quiet, None, "the rested and dead owe no beat");
+    }
+}
