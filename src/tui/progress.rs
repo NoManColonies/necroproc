@@ -336,10 +336,25 @@ fn push_row(
     }
 }
 
+/// The pin's suffix face: the palette's thumbtack after one space of
+/// air, in the CLI pin vocabulary's blue — the same glyph the status
+/// tree's pinned roots and the pin/unpin lines speak. A SUFFIX, not a
+/// prefix: the name stays first where the eye lands. The row face
+/// ([`summary_row`]) suffixes the tree's names with it; the
+/// dashboard's table name cell composes the same.
+pub(super) fn pin_suffix(glyphs: &Glyphs) -> Span<'static> {
+    Span::styled(
+        format!(" {}", glyphs.pin.trim_end()),
+        Style::new().fg(Color::Blue),
+    )
+}
+
 /// One row — the horde table's own vocabulary grown a fact chain: the
 /// state icon colored by the strip's palette, the name, then the
 /// facts the summary carries (`preset`, the state word, `pid`), the
-/// absent ones simply spent no cells. The tree's nesting is a
+/// absent ones simply spent no cells — and a pinned process's name
+/// wearing the pin suffix ([`pin_suffix`]) before the chain joins.
+/// The tree's nesting is a
 /// two-space indent before the icon. Shared with the dashboard's
 /// top half ([`super::dashboard`]) — the dialog's craft grown into a
 /// screen region is the SAME rows, one vocabulary.
@@ -357,6 +372,12 @@ pub(super) fn summary_row(
         ),
         Span::raw(summary.name.to_string()),
     ];
+    // THE PIN hugs the name — a suffix, before the fact chain joins
+    // in (a pinned process reads `api * · alive · pid 1`, never the
+    // glyph stranded after the tail).
+    if summary.pinned {
+        spans.push(pin_suffix(glyphs));
+    }
     if let Some(preset) = &summary.active_preset {
         spans.push(Span::raw(" · "));
         spans.push(Span::styled(format!("preset {preset}"), dim));

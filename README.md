@@ -370,10 +370,13 @@ held. Each root's dependency closure nests beneath it; a process already
 nested as a dependency is never repeated as a root. The block centers
 in its half — one pad for every row (the nesting's left edge stays a
 left edge), and vertically too while the tree fits; the scroll takes
-over the moment it doesn't. The bottom half is the flat table of the
+over the moment it doesn't. A pinned process's name wears the
+palette's pin glyph as a suffix, in the pin vocabulary's blue — the
+tree's rows and the table's name cell both. The bottom half is the
+flat table of the
 FULL catalog (the rested and never-summoned included): name · preset
-(`—` unselected) · state · pid · uptime · runs · cpu · memory · disk
-(the accumulated read/write pair, `5.3MiB/1.2GiB`) — ratatui's own
+(`—` unselected) · state · pid · uptime · restarts · cpu · memory ·
+disk (the accumulated read/write pair, `5.3MiB/1.2GiB`) — ratatui's own
 table widget, fixed budgets per fact, the columns breathing
 one-to-two cells apart when the width affords it, and the name taking
 the slack; the rows striped between two greys, each stripe one

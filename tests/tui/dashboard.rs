@@ -161,7 +161,7 @@ fn the_no_flag_landing_is_the_dashboard() {
     let (tree, table) = loop {
         let (tree, table) = wait_halves(&captured);
         let joined = tree.join("\n");
-        if joined.contains("api · preset default · alive")
+        if joined.contains("api * · preset default · alive")
             && joined.contains("crashed — exited (code 1)")
         {
             break (tree, table);
@@ -179,8 +179,20 @@ fn the_no_flag_landing_is_the_dashboard() {
     // excluded NEVER do.
     let tree_text = tree.join("\n");
     assert!(
-        tree_text.contains("api · preset default · alive"),
+        tree_text.contains("api * · preset default · alive"),
         "the root's fact chain rides the dialog's face: {tree_text:?}"
+    );
+    // THE PIN'S SUFFIX: api rides pinned — its tree row (and table
+    // name cell) wear the ASCII thumbtack; the ASCII theme reserves
+    // `*` for the pin alone, so the needle is exact, and it hugs the
+    // NAME — the fact chain after it, never the line's tail.
+    let api_tree_row = tree
+        .iter()
+        .find(|row| row.contains("api * · preset"))
+        .expect("api's tree row");
+    assert!(
+        api_tree_row.contains("api * · preset"),
+        "the pinned root wears the pin suffix beside its name: {api_tree_row:?}"
     );
     assert!(
         tree_text.contains("  + postgres"),
@@ -243,6 +255,10 @@ fn the_no_flag_landing_is_the_dashboard() {
             assert!(
                 !row.contains("—"),
                 "a joined row spends no absence cell: {row:?}"
+            );
+            assert!(
+                row.contains("api *"),
+                "the pinned name wears the suffix in the table too: {row:?}"
             );
             let corpse_row = table
                 .iter()

@@ -96,7 +96,7 @@ fn the_pin_dialog_rises_the_tree_tracks_the_hub_live() {
             .find(|line| line.contains("postgres · preset default") && line.contains(" · pid "));
         let api = screen
             .lines()
-            .find(|line| line.contains("+ api · preset default") && line.contains(" · pid "));
+            .find(|line| line.contains("+ api * · preset default") && line.contains(" · pid "));
         if let Some(title) = title
             && postgres.is_some()
             && api.is_some()
@@ -133,7 +133,7 @@ fn the_pin_dialog_rises_the_tree_tracks_the_hub_live() {
             .any(|line| line.contains("postgres · preset default") && line.contains(" · crashed"));
         let api_dead = screen
             .lines()
-            .any(|line| line.contains("api · preset default") && line.contains(" · crashed"));
+            .any(|line| line.contains("api * · preset default") && line.contains(" · crashed"));
         if pg_dead && api_dead {
             break;
         }

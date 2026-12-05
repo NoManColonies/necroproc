@@ -18,15 +18,19 @@
 //! of all of them (not the visible window, so scrolling never shifts
 //! the block sideways), the nesting's left edge kept — and vertically
 //! when the tree fits, the block floating mid-panel until overflow
-//! hands the glass to the scroll.
+//! hands the glass to the scroll. THE PIN: a pinned process's name
+//! wears the palette's thumbtack as a SUFFIX, in the CLI pin
+//! vocabulary's blue — the ROW FACE's own ([`progress::summary_row`],
+//! so the verb dialog speaks it alike), and the table's name cell
+//! composes the same; the fact lived nowhere on the dashboard before.
 //!
 //! THE BOTTOM HALF is the flat table of ALL configured processes —
 //! including the `Banished` and `Idle` the tree leaves out — name ·
-//! preset (`—` when unselected) · state · pid · uptime · runs (the
-//! summary's `restarts`) · cpu · memory · disk (the accumulated
-//! read/write PAIR, slash-joined, spaces dropped), name-sorted, human
-//! units, `—` wherever the stats frame carries no row (the same live
-//! gate as `pid`: absence IS the `None`). The frame is joined by NAME
+//! preset (`—` when unselected) · state · pid · uptime · restarts ·
+//! cpu · memory · disk (the accumulated read/write PAIR, slash-joined,
+//! spaces dropped), name-sorted, human units, `—` wherever the stats
+//! frame carries no row (the same live gate as `pid`: absence IS the
+//! `None`). The frame is joined by NAME
 //! against the summaries — telemetry rides its own channel, the truth
 //! its own; the table is where the two meet. The face is ratatui's
 //! own [`Table`]: the header pinned to its row, the rows scrolling
@@ -160,9 +164,9 @@ const PRESET_CELLS: u16 = 7;
 const STATE_CELLS: u16 = 15;
 const PID_CELLS: u16 = 7;
 const UPTIME_CELLS: u16 = 6;
-/// The runs column — the header's own 4 cells and one spare for a
-/// 5-digit count (the summary's `restarts`).
-const RUNS_CELLS: u16 = 5;
+/// The restarts column — the header names the summary's own count of
+/// completed attempts (`restarts`, 8 cells whole).
+const RESTARTS_CELLS: u16 = 8;
 const CPU_CELLS: u16 = 6;
 const MEMORY_CELLS: u16 = 9;
 /// The disk pair: two compacted human counts joined by `/`
@@ -172,7 +176,7 @@ const FIXED_CELLS: u16 = PRESET_CELLS
     + STATE_CELLS
     + PID_CELLS
     + UPTIME_CELLS
-    + RUNS_CELLS
+    + RESTARTS_CELLS
     + CPU_CELLS
     + MEMORY_CELLS
     + DISK_CELLS;
@@ -214,7 +218,7 @@ fn columns(table_width: u16) -> (u16, [Constraint; 9]) {
             Constraint::Length(STATE_CELLS),
             Constraint::Length(PID_CELLS),
             Constraint::Length(UPTIME_CELLS),
-            Constraint::Length(RUNS_CELLS),
+            Constraint::Length(RESTARTS_CELLS),
             Constraint::Length(CPU_CELLS),
             Constraint::Length(MEMORY_CELLS),
             Constraint::Length(DISK_CELLS),
@@ -250,7 +254,7 @@ pub(super) fn table_header() -> Row<'static> {
         dim_cell("state"),
         dim_cell("pid"),
         dim_cell("uptime"),
-        dim_cell("runs"),
+        dim_cell("restarts"),
         dim_cell("cpu"),
         dim_cell("memory"),
         dim_cell("disk"),
@@ -263,10 +267,26 @@ pub(super) fn table_header() -> Row<'static> {
 /// state palette. The summaries arrive name-sorted from the server;
 /// the rows keep that order (the table is name-sorted by
 /// construction).
-pub(super) fn table_row(summary: &ProcessSummary, stats: Option<&ProcessStats>) -> Row<'static> {
+pub(super) fn table_row(
+    summary: &ProcessSummary,
+    stats: Option<&ProcessStats>,
+    glyphs: &Glyphs,
+) -> Row<'static> {
     let dash = || String::from("—");
+    let name_cell = if summary.pinned {
+        // ONE line, two spans — `Cell` from a span slice would make
+        // each span its own row-tall line (the first would be all the
+        // glass shows). The suffix is the row face's own
+        // ([`progress::pin_suffix`]).
+        Cell::from(Line::from(vec![
+            Span::raw(summary.name.to_string()),
+            progress::pin_suffix(glyphs),
+        ]))
+    } else {
+        Cell::from(Span::raw(summary.name.to_string()))
+    };
     Row::new([
-        Cell::from(Span::raw(summary.name.to_string())),
+        name_cell,
         dim_cell(
             summary
                 .active_preset
@@ -312,7 +332,11 @@ pub(super) fn table_row(summary: &ProcessSummary, stats: Option<&ProcessStats>) 
 /// one unbroken band; the base shows only where no row sits (the
 /// header's row, the below-last-row glass — the half paints it under
 /// everything).
-pub(super) fn table_rows(summaries: &[ProcessSummary], stats: &StatsFrame) -> Vec<Row<'static>> {
+pub(super) fn table_rows(
+    summaries: &[ProcessSummary],
+    stats: &StatsFrame,
+    glyphs: &Glyphs,
+) -> Vec<Row<'static>> {
     summaries
         .iter()
         .enumerate()
@@ -323,7 +347,7 @@ pub(super) fn table_rows(summaries: &[ProcessSummary], stats: &StatsFrame) -> Ve
             } else {
                 SHADE_BASE
             };
-            table_row(summary, row).style(Style::new().bg(shade))
+            table_row(summary, row, glyphs).style(Style::new().bg(shade))
         })
         .collect()
 }
@@ -410,7 +434,7 @@ pub(super) fn render(
     );
 
     let header = table_header();
-    let rows = table_rows(summaries, stats);
+    let rows = table_rows(summaries, stats, glyphs);
     render_table_half(
         frame,
         table_area,
