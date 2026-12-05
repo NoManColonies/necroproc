@@ -1,0 +1,92 @@
+use super::*;
+
+use std::collections::HashMap;
+use std::path::Path;
+use std::time::Instant;
+
+use crate::entity::HookScript;
+use crate::entity::PresetName;
+use crate::entity::ProcessInstruction;
+use crate::entity::State;
+
+use super::build::bequest_deltas;
+use super::build::parse_bequest;
+
+mod build;
+mod run;
+
+/// A bare metadata for the walk's banner voice + state watch:
+/// `Idle` by birth — the walk polls for `Rising`, so tests SET the
+/// state they need before running.
+fn bare_meta() -> Arc<ProcessMetadata> {
+    let instruction = instruction();
+    let mut presets = HashMap::new();
+    presets.insert(PresetName::new("default"), instruction);
+    Arc::new(ProcessMetadata::new(
+        presets,
+        PresetName::new("default"),
+        PresetName::new("default"),
+        std::num::NonZeroU16::new(24).expect("24 rows"),
+        std::num::NonZeroU16::new(80).expect("80 cols"),
+        1000,
+    ))
+}
+
+/// A minimal instruction carrying the hooks under test. The plan
+/// facts (`cmd`/`cwd`) are never exec'd by the runner — only the
+/// hooks are — so dummies suffice.
+fn instruction() -> ProcessInstruction {
+    ProcessInstruction {
+        process: ProcessName::new("hooked"),
+        preset: PresetName::new("default"),
+        cmd: String::from("/usr/bin/true"),
+        args: Vec::new(),
+        cwd: None,
+        config_dir: std::env::temp_dir(),
+        env: crate::entity::EnvLayers {
+            process_env_file: None,
+            process_env: crate::config::EnvMap::default(),
+            preset_env_file: None,
+            preset_env: crate::config::EnvMap::default(),
+        },
+        depends_on: Vec::new(),
+        stop_timeout: Duration::from_secs(5),
+        snapshot_file: None,
+        pre_spawn: Vec::new(),
+        postmortem: Vec::new(),
+        check: None,
+        watchs: crate::entity::WatchLayers::default(),
+    }
+}
+
+fn make_hook(cmd: &str, args: &[&str]) -> HookScript {
+    HookScript {
+        cmd: cmd.to_string(),
+        args: args.iter().map(|arg| arg.to_string()).collect(),
+        ..HookScript::default()
+    }
+}
+
+/// A spawn plan carrying only what the walk reads: the process
+/// base layers and the resolved cwd.
+fn plan_with(process_env: &[(&str, &str)], cwd: Option<&str>) -> SpawnPlan {
+    SpawnPlan {
+        cmd: String::from("/usr/bin/true"),
+        args: Vec::new(),
+        cwd: cwd.map(PathBuf::from),
+        process_file: BTreeMap::new(),
+        process_env: process_env
+            .iter()
+            .map(|(k, v)| (k.to_string(), v.to_string()))
+            .collect(),
+        preset_file: BTreeMap::new(),
+        preset_env: BTreeMap::new(),
+    }
+}
+
+fn daemon(pairs: &[(&str, &str)]) -> BTreeMap<String, String> {
+    pairs
+        .iter()
+        .map(|(k, v)| (k.to_string(), v.to_string()))
+        .collect()
+}
