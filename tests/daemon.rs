@@ -1166,13 +1166,14 @@ fn restart_streams_the_holds_gate_refusal_as_the_failure() {
     std::fs::remove_dir_all(&dir).expect("clean the temp dir");
 }
 
-/// The preset swap, streamed: the NEW preset's closure proves itself
-/// (the merged `waiting-new-deps` — redis rises beneath it, silently),
-/// then the kill takes the old attempt, the postmortem settles it, and
-/// the fresh body raises. THE WALK'S OWN ORDER: the swap recipe's
-/// closure rises under the walk's topological loop BEFORE the root's
-/// swap fires, so the new-deps stage leads the kill — the stream
-/// reports the walk as it passes each point.
+/// The preset swap, streamed: the OLD attempt dies first (the kill
+/// under the seated birth grace, the postmortem settling it), the NEW
+/// preset's closure proves itself (the merged `waiting-new-deps` —
+/// redis rises beneath it, silently), and the fresh body raises.
+/// THE WALK'S OWN ORDER — the previously-pinned shape, the shared
+/// body's stages: kill → gate the new deps → drop the old deps →
+/// spawn the new child. The stream reports the walk as it passes each
+/// point.
 #[test]
 fn the_preset_swap_streams_the_new_closure_then_the_kill() {
     let dir =
@@ -1204,14 +1205,14 @@ fn the_preset_swap_streams_the_new_closure_then_the_kill() {
         words,
         vec![
             "validated".to_owned(),
-            "waiting-new-deps".to_owned(),
             "waiting-kill".to_owned(),
             "waiting-postmortem".to_owned(),
+            "waiting-new-deps".to_owned(),
             "waiting-pre-spawn".to_owned(),
             "waiting-spawn".to_owned(),
             "success".to_owned(),
         ],
-        "the swap's walk: the new closure, then the kill's tempo: {words:?}"
+        "the swap's walk: the kill first, then the new closure's tempo: {words:?}"
     );
     let terminal = progress_terminal(&terminal_frame);
     assert_eq!(
@@ -8911,6 +8912,16 @@ fn a_vanished_preset_swap_keeps_the_preset_when_deps_fail() {
     assert!(status.contains("200"), "the apply landed: {status} {body}");
     assert!(body.contains(r#""restarted":["service"]"#));
 
+    // THE SELECTION REWROTE AT THE FLIP: the fresh body announces
+    // immediately — the role re-derivation's answer is visible before
+    // any walk has landed anything.
+    let snapshot = processes(&socket);
+    assert_eq!(
+        summary(&snapshot, "service")["active_preset"],
+        "standby",
+        "the fresh body announced at the flip: {snapshot}"
+    );
+
     // THE HOLD LANDS, THE PRESET IS KEPT: the closure could not come up
     // (dep-b's raise burned its verdict) — no rollback exists. Service
     // marks `deps-failed` on STANDBY (the swap's selection rewrite is
@@ -8975,6 +8986,175 @@ fn a_vanished_preset_swap_keeps_the_preset_when_deps_fail() {
         dump.contains("(deps-retry)"),
         "the retry cascade's raise speaks its token: {dump}"
     );
+
+    let _ = post_json(&socket, "/shutdown", "");
+    let _ = daemon.exited();
+    drop(daemon);
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}
+
+/// THE DAY'S SCENARIO, apply voice, one arc: a dep-only diff restarts
+/// the dep (its fresh body's verse no longer matches its own log
+/// check), the check burns — `crashed(healthcheck-failed)` — and the
+/// herald marks the LIVE dependent `crashed(lost-dependency)`. The
+/// both-changed diff restarts the pair TOGETHER: the dependent's walk
+/// kills the live attempt (the previously-pinned shape), its gate
+/// reads the dep's fresh corpse, and the refusal table lands
+/// `deps-failed` — nothing reverts, the fresh bodies stay announced.
+/// The healed config syncs (a corpse is nobody's flip); the retry
+/// verb commands the hold's cascade, the flipped dep re-raises on the
+/// HEALED view, and the arc completes — both alive again.
+#[test]
+fn the_days_scenario_dep_burn_herald_both_changed_hold_and_the_retry_arc() {
+    let dir = std::env::temp_dir().join(format!("necro11-e2e-day-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let socket = dir.join("daemon.sock");
+    let poltergeist = env!("CARGO_BIN_EXE_poltergeist");
+    let config = dir.join("necroproc.yaml");
+    std::fs::write(
+        &config,
+        format!(
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: service\n    presets:\n      - name: production\n        cmd: {poltergeist}\n        args: [--stdout-text, service-v1, --stdout-every, \"200\"]\n        depends_on: [dep-a]\n  - name: dep-a\n    cmd: {poltergeist}\n    args: [--stdout-text, dep-v1, --stdout-every, \"200\"]\n    check:\n      log:\n        pattern: dep-v1\n        timeout: \"2s\"\n",
+            socket.display()
+        ),
+    )
+    .expect("write the temp config");
+
+    let mut command = spawn_daemon(&config, &[]);
+    let mut daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket));
+    let _ = post_json(&socket, "/pin", r#"{"names":["service"]}"#);
+    for name in ["dep-a", "service"] {
+        wait_for_process(&socket, name, |p| p["state"] == "alive");
+    }
+
+    // THE DEP-ONLY DIFF: dep-a's verse moves; its check still expects
+    // the old one. The apply restarts DEP-A ALONE (service's body is
+    // untouched — the classification's scope rule).
+    let edited = std::fs::read_to_string(&config).expect("read the config");
+    let edited = edited.replace("--stdout-text, dep-v1", "--stdout-text, dep-v2");
+    std::fs::write(&config, edited).expect("rewrite the config");
+    wait_for_pending(&socket);
+    let (status, body) = post_json(&socket, "/config/apply", "");
+    assert!(status.contains("200"), "the apply landed: {status} {body}");
+    assert!(
+        body.contains(r#""restarted":["dep-a"]"#),
+        "the dep-only diff restarts the dep alone: {body}"
+    );
+
+    // THE CHECK BURNS, THE HERALD STRIKES: dep-a's fresh attempt never
+    // speaks `dep-v1` — the daemon ends it — and the live dependent is
+    // marked lost-dependency.
+    wait_for_process(&socket, "dep-a", |p| {
+        p["state"]["crashed"] == "healthcheck_failed"
+    });
+    wait_for_process(&socket, "service", |p| {
+        p["state"]["crashed"] == "lost_dependency"
+    });
+
+    // THE WAY BACK IS MANUAL (no auto-recovery): the healed verse is
+    // applied (a corpse is nobody's flip — the apply SYNCES ONLY, the
+    // healed body sitting in the view for the next raise), the dep is
+    // revived by its verb (the fresh raise speaks the healed view —
+    // the check latches), and the dependent's revive gate reads the
+    // healthy dep and raises. Both alive again.
+    let edited = std::fs::read_to_string(&config).expect("read the config");
+    let edited = edited.replace("--stdout-text, dep-v2", "--stdout-text, dep-v1");
+    std::fs::write(&config, edited).expect("rewrite the config");
+    wait_for_pending(&socket);
+    let (status, body) = post_json(&socket, "/config/apply", "");
+    assert!(status.contains("200"), "the heal landed: {status} {body}");
+    assert!(
+        body.contains(r#""restarted":[]"#),
+        "a corpse is nobody's flip — the heal syncs only: {body}"
+    );
+    let (status, _) = post_json(&socket, "/processes/dep-a/restart", "");
+    assert!(status.contains("200"), "the dep revives: {status}");
+    wait_for_process(&socket, "dep-a", |p| {
+        p["state"] == "alive" && p["health"] == "healthy"
+    });
+    let (status, _) = post_json(&socket, "/processes/service/restart", "");
+    assert!(status.contains("200"), "the dependent revives: {status}");
+    wait_for_process(&socket, "service", |p| p["state"] == "alive");
+
+    // THE BOTH-CHANGED DIFF: service's verse moves AND dep-a's verse
+    // moves (still off-check). Both flip `restarting` — the
+    // dependent's walk kills the live attempt, the gate reads the
+    // dep's fresh corpse, and the refusal table lands `deps-failed`.
+    let edited = std::fs::read_to_string(&config).expect("read the config");
+    let edited = edited.replace("--stdout-text, service-v1", "--stdout-text, service-v2");
+    let edited = edited.replace("--stdout-text, dep-v1", "--stdout-text, dep-v3");
+    std::fs::write(&config, edited).expect("rewrite the config");
+    wait_for_pending(&socket);
+    let (status, body) = post_json(&socket, "/config/apply", "");
+    assert!(status.contains("200"), "the apply landed: {status} {body}");
+    let restarted = body
+        .split(r#""restarted":["#)
+        .nth(1)
+        .and_then(|rest| rest.split(']').next())
+        .map(|list| list.split(',').collect::<Vec<_>>())
+        .expect("the diff names the restarted set");
+    assert!(
+        restarted.len() == 2
+            && restarted.contains(&"\"service\"")
+            && restarted.contains(&"\"dep-a\""),
+        "the both-changed diff restarts the pair: {body}"
+    );
+    wait_for_process(&socket, "dep-a", |p| {
+        p["state"]["crashed"] == "healthcheck_failed"
+    });
+    wait_for_process(&socket, "service", |p| p["state"] == "deps-failed");
+    let snapshot = processes(&socket);
+    let service = summary(&snapshot, "service");
+    assert_eq!(
+        service["pid"],
+        serde_json::Value::Null,
+        "the live attempt was killed at the walk's kill stage: {service}"
+    );
+    assert_eq!(
+        service["active_preset"], "production",
+        "the preset is kept regardless of outcome: {service}"
+    );
+    // THE REFUSAL'S LAP: the walk died at its gate — the fresh body
+    // never raised, so the screen holds only the killed attempt's
+    // verse (the gate-refusal raise would have spoken service-v2).
+    let (_, dump) = get(&socket, "/processes/service/output");
+    assert!(
+        !dump.contains("service-v2"),
+        "the refused walk raised nothing: {dump:?}"
+    );
+    let dep_a = summary(&snapshot, "dep-a");
+    assert!(
+        dep_a["state"]["crashed"] == "healthcheck_failed",
+        "the dep's fresh body burned its check again: {dep_a}"
+    );
+
+    // THE HEALED CONFIG: dep-a's verse matches its check again. A
+    // corpse is nobody's flip — the apply SYNCES ONLY, the healed body
+    // sitting in the view for the next raise to speak.
+    let edited = std::fs::read_to_string(&config).expect("read the config");
+    let edited = edited.replace("--stdout-text, dep-v3", "--stdout-text, dep-v1");
+    std::fs::write(&config, edited).expect("rewrite the config");
+    wait_for_pending(&socket);
+    let (status, body) = post_json(&socket, "/config/apply", "");
+    assert!(status.contains("200"), "the heal landed: {status} {body}");
+    assert!(
+        body.contains(r#""restarted":[]"#),
+        "a corpse is nobody's flip — the heal syncs only: {body}"
+    );
+
+    // THE RETRY ARC: the restart verb commands the hold's cascade —
+    // the flipped dep re-raises on the healed view (the check latches),
+    // service's gate opens on the healthy dep, and the fresh attempt
+    // speaks the announced body.
+    let (status, _) = post_json(&socket, "/processes/service/restart", "");
+    assert!(status.contains("200"), "the retry command landed: {status}");
+    wait_for_process(&socket, "dep-a", |p| {
+        p["state"] == "alive" && p["health"] == "healthy"
+    });
+    wait_for_process(&socket, "service", |p| p["state"] == "alive");
+    wait_for_dump(&socket, "dep-a", "dep-v1");
+    wait_for_dump(&socket, "service", "service-v2");
 
     let _ = post_json(&socket, "/shutdown", "");
     let _ = daemon.exited();

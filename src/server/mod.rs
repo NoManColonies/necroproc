@@ -1185,11 +1185,12 @@ async fn run_batch_streamed(
 /// One commanded walk's settle watch — THE UNIVERSAL SETTLE. The walk
 /// (a restart, a revive, a retry cascade) runs detached in the
 /// process's own watchdog; this watch rides the state to its landing.
-/// The `*-ing` transients (`restarting`, `retrying-deps`, the raise's
-/// `summoning`/`rising`) are the walk STILL WORKING — only a settled
-/// state concludes the wait. The landed state IS the outcome: alive or
-/// degraded stands; any refusal table word (`deps-failed`, a
-/// `crashed`) is the failure's verdict, still retryable.
+/// The `*-ing` transients (`restarting`, the swap's `swapping-preset`,
+/// `retrying-deps`, the raise's `summoning`/`rising`) are the walk
+/// STILL WORKING — only a settled state concludes the wait. The landed
+/// state IS the outcome: alive or degraded stands; any refusal table
+/// word (`deps-failed`, a `crashed`) is the failure's verdict, still
+/// retryable.
 async fn settle_walk(grimoire: &Grimoire, name: &ProcessName) -> Result<(), String> {
     let Some(meta) = grimoire.metadata(name) else {
         return Err("the process vanished mid-walk".to_owned());
@@ -1203,6 +1204,7 @@ async fn settle_walk(grimoire: &Grimoire, name: &ProcessName) -> Result<(), Stri
         if matches!(
             state,
             EntityState::Restarting
+                | EntityState::SwappingPreset(_)
                 | EntityState::RetryingDeps
                 | EntityState::Summoning
                 | EntityState::Rising

@@ -3,11 +3,11 @@
 //! hub, the on-demand handle map, and the pin registry with the two-phase
 //! pin flow: the forest
 //! walk plans the closure (`forest::plan_closure`), populates every
-//! selection watch, then executes the gated topological spawn (reuse /
-//! fresh raise / root preset-swap). Unpin releases the strong ref; the
-//! Drop machinery runs the prune cascade. Restart and preset swap retire
-//! the current attempt on the SAME watchdog (`WatchEvent::Retire`) and
-//! adopt a fresh one — never through the banishing kill.
+//! selection watch, then executes (reuse / fresh raise / the swap mark
+//! for a divergent root choice). Unpin releases the strong ref; the
+//! Drop machinery runs the prune cascade. Restart and preset swap are
+//! MARKS (`restarting` / `swapping-preset`) — the process's own
+//! watchdog walks the shared body; no callsite touches a PTY.
 //!
 //! Every process's PTY work belongs to its own watchdog task
 //! (`supervisor/watcher.rs`): the walks claim states and await the
@@ -31,7 +31,6 @@ use parking_lot::Mutex;
 use parking_lot::RwLock;
 use snafu::IntoError;
 use tokio::sync::broadcast;
-use tokio::sync::oneshot;
 
 use crate::config::EffectiveServer;
 use crate::config::ResolvedConfig;
@@ -89,17 +88,24 @@ const LANDING_LIMIT: Duration = Duration::from_secs(60);
 /// state watch, the emitter riding the flip through the progress
 /// slot). The plain face maps both to the same reply.
 /// The one restart walk's seated plan — the callside classification's
-/// verdict, carried to the consuming drive. The mark (`restarting`)
-/// is payload-less (the wire law); the details ride the grimoire's
-/// slot, installed strictly BEFORE the flip (the emitter-slot law:
-/// seat before flip, take first thing) and taken once at consumption.
-/// `prior` names the refusal table's landing row; `reason` is the
-/// fresh raise's separator voice (`manual-restart` / `revive` /
-/// `file-change`).
+/// verdict, carried to the consuming drive. The mark (`restarting`, or
+/// the swap's `swapping-preset` carrying its own preset) is
+/// payload-less in its DETAILS (the wire law); the specifics ride the
+/// grimoire's slot, installed strictly BEFORE the flip (the
+/// emitter-slot law: seat before flip, take first thing) and taken once
+/// at consumption. `prior` names the refusal table's landing row;
+/// `reason` is the fresh raise's separator voice (`manual-restart` /
+/// `revive` / `file-change` / `config-apply` / `preset-swap`);
+/// `birth_grace` is the retiring attempt's death boundary — the grace
+/// its attempt was born under, captured at the seat (the apply voice's
+/// callside announce precedes the flip, so the selection at consumption
+/// is no longer the birth truth for it; the announce rides the
+/// decision, the grace rides the kill).
 #[derive(Debug, Clone)]
 pub struct RestartPlan {
     pub prior: State,
     pub reason: RaiseReason,
+    pub birth_grace: Duration,
 }
 
 pub struct Summoned {
@@ -856,6 +862,37 @@ impl Grimoire {
         }
     }
 
+    /// The swap mark's landing wait: the mark consumed and the walk's
+    /// own transients (`summoning`/`rising`) settled — the state IS the
+    /// outcome, whatever word it landed (alive/degraded stands, the
+    /// refusal table's word holds, a kill's `dying`/`banished`
+    /// preempted, the same-preset reject's restored prior). Bounded
+    /// generously: every drive stage is bounded (the gate's window,
+    /// the kill ladder's grace, the raise) — expiry just stops the
+    /// wait, the walk speaking its own landing on the hub.
+    async fn await_walk_landing(&self, meta: &ProcessMetadata) {
+        let mut rx = meta.state.subscribe();
+        let deadline = std::time::Instant::now() + LANDING_LIMIT;
+        loop {
+            let state = rx.borrow_and_update().clone();
+            if !matches!(
+                state,
+                State::SwappingPreset(_) | State::Summoning | State::Rising
+            ) {
+                return;
+            }
+            if std::time::Instant::now() >= deadline {
+                tracing::warn!(
+                    "the swap's landing wait expired — the walk keeps speaking on the hub"
+                );
+                return;
+            }
+            if rx.changed().await.is_err() {
+                return;
+            }
+        }
+    }
+
     /// The weak-map entry prune + insert for a freshly constructed
     /// handle. Called by [`Self::ensure_handle`] inside its write guard
     /// (stale banished-husk entries swept, the new weak seated).
@@ -1108,11 +1145,11 @@ impl Grimoire {
     /// transitive closure. Two phases — the forest plans the whole
     /// closure first (validation errors fire before anything spawns), every
     /// selection watch is populated while all nodes are still `Idle`, then
-    /// the gated topological spawn runs: already-`Alive` nodes are reused
+    /// the execution runs: already-`Alive` nodes are reused
     /// (one instantiation per name), fresh ones raise behind their gates,
-    /// and a divergent root choice executes the preset-swap recipe on the
-    /// SAME handle. Idempotent: re-pinning with the resolved preset is a
-    /// no-op.
+    /// and a divergent root choice flips the swap MARK on the
+    /// SAME handle — its watchdog walks the shared body. Idempotent:
+    /// re-pinning with the resolved preset is a no-op.
     ///
     /// Returns the preset the pin resolved to (explicit or the default-pin
     /// preset).
@@ -1161,12 +1198,9 @@ impl Grimoire {
         // decides reuse-vs-swap in the execution loop (the populated
         // selection must never influence that verdict) — and its whole
         // BIRTH instruction rides along: THE BIRTH GRACE the swap's
-        // kills walk. THE EARLY ANNOUNCE (user ruling): the preset
-        // announcement lands right after the validation — this
-        // population IS that announce for the pin voice — so the user
-        // sees the chosen preset immediately; the swap's kills then
-        // walk the captured grace (carried by the Retire event), never
-        // the rewritten selection.
+        // kill walks (seated in the plan — the selection is still the
+        // birth truth at the flip; the mark itself is the announce and
+        // the drive rewrites the selection inside).
         let root_birth = meta.selection.borrow().clone();
         // THE ENTRY-TIME ACTIVE PRESET — the swap verdict's and the
         // retry-protection guard's truth: a `retrying-deps` root holds an
@@ -1177,15 +1211,43 @@ impl Grimoire {
             .borrow()
             .as_ref()
             .map(|selected| selected.preset.clone());
-        // THE RETRY-PROTECTION SKIP: a `retrying-deps` root holds an
-        // IN-FLIGHT retry whose raise target is the selection — a
-        // different-preset pin would rewrite that target under the
-        // running cascade (the execution loop refuses the pin, but the
-        // rewrite would already have landed). Every other swapping
-        // root — live, corpse, hold — is populated RIGHT HERE: the
-        // announce, straight after the validation.
-        let root_swap_pending = matches!(*meta.state.borrow(), State::RetryingDeps)
-            && root_active_at_entry.as_ref() != Some(&resolved);
+        // THE RETRY-PROTECTION SKIP, widened to the swap shape: a
+        // `retrying-deps` root holds an IN-FLIGHT retry whose raise
+        // target is the selection — a different-preset pin would
+        // rewrite that target under the running cascade. And a SETTLED
+        // root whose active preset differs takes the SWAP MARK — the
+        // announce moves INSIDE the walk (the drive re-derives for the
+        // mark's preset at its entry; the mark itself is the wire's
+        // announce). Both leave the root's selection unpopulated here;
+        // every other root — the fresh shapes especially — installs
+        // RIGHT HERE (the fresh arm's raise reads this selection).
+        let root_swap_pending = root_active_at_entry.is_some()
+            && root_active_at_entry.as_ref() != Some(&resolved)
+            && matches!(
+                *meta.state.borrow(),
+                State::Alive
+                    | State::Degraded
+                    | State::Crashed(_)
+                    | State::DepsFailed
+                    | State::RetryingDeps
+            );
+        // THE CLOSURE'S PRE-POPULATION TRUTH: each node's state and
+        // running body, captured before the populate rewrites the
+        // selections — the moved-body classification's baseline.
+        let closure_truth: Vec<(ProcessName, State, Option<ProcessInstruction>)> = plan
+            .order
+            .iter()
+            .filter(|node| **node != *name)
+            .filter_map(|node| {
+                self.metadata.read().get(node).map(|meta| {
+                    (
+                        node.clone(),
+                        meta.state.borrow().clone(),
+                        meta.selection.borrow().clone(),
+                    )
+                })
+            })
+            .collect();
         // Populate every closure selection watch NOW, while all nodes are
         // still Idle — clients see what each node WILL run. `touched`
         // records the watches this walk actually changed (a reused node
@@ -1212,14 +1274,55 @@ impl Grimoire {
             }
         }
 
+        // THE CLOSURE'S MOVED BODIES: a LIVE closure node whose planned
+        // body differs from its running one flips `restarting` — the
+        // same command the apply set speaks (the preset change moved
+        // it; its own watchdog walks the shared body, the settled
+        // verdict its gate's answer). Fresh, idle, and in-flight nodes
+        // are the walks' business, never a flip.
+        for (node, state, was) in closure_truth {
+            let Some(was) = was else {
+                continue;
+            };
+            if !matches!(state, State::Alive | State::Degraded) {
+                continue;
+            }
+            let planned = &plan.instructions[&node];
+            if !bodies_differ(&was, planned) {
+                continue;
+            }
+            let Some(node_meta) = self.metadata(&node) else {
+                continue;
+            };
+            let seat = self.seat_restart(
+                &node,
+                Arc::new(RestartPlan {
+                    prior: state.clone(),
+                    reason: RaiseReason::PresetSwap,
+                    birth_grace: was.stop_timeout,
+                }),
+            );
+            let flipped = node_meta.state.send_if_modified(|state| {
+                if matches!(state, State::Alive | State::Degraded) {
+                    *state = State::Restarting;
+                    true
+                } else {
+                    false
+                }
+            });
+            if !flipped {
+                self.retract_restart(&node, &seat);
+            }
+        }
+
         // Phase TWO — THE ROOT, straight-line. THE CLOSURE IS THE
         // WATCHDOGS' now: the root's drive acquires the edges ALL AT
         // ONCE (the JoinSet; a construct is the claim's immediate flip —
         // never a visible `idle`), and each constructed dep's own drive
         // recursively acquires ITS closure — the forest rises
         // breadth-parallel, ordered by health gates, not by this walk's
-        // topo steps. The walk owns only the ROOT's verdict: the
-        // preset-swap recipe, the reuse, or the fresh claim.
+        // topo steps. The walk owns only the ROOT's verdict: the swap
+        // mark, the reuse, or the fresh claim.
         let execution = async {
             let node_meta = Arc::clone(&self.metadata.read()[name]);
             let instruction = plan.instructions[name].clone();
@@ -1236,65 +1339,83 @@ impl Grimoire {
                 State::Alive | State::Degraded | State::Crashed(_) | State::DepsFailed
                     if swap_shape =>
                 {
-                    // THE PRESET-SWAP RECIPE — all four start shapes,
-                    // one walk: two live states, a corpse, a
-                    // deps-failed hold (the latter two have no child
-                    // to kill; the retire's teardown finds nothing).
-                    // The claim first (rival rites serialize); the NEW
-                    // closure's deps secure IN PARALLEL (each missing
-                    // one raises on its own watchdog); the recipe
-                    // gates, aborts-retention or raises. The claim rode
-                    // only — the recipe owns both outcome paths.
-                    let handle = self.handle(name).expect("a settled state names its handle");
-                    // THE CLAIM, atomic and whitelisted — a rival walk
-                    // or a kill that moved the state first refuses here
-                    // (the busy state's honest word). The recipe below
-                    // walks callside (R4 moves it onto the mark).
-                    if !node_meta.state.send_if_modified(|state| {
+                    // THE PRESET-SWAP MARK — all four start shapes, one
+                    // mark: two live states, a corpse, a deps-failed
+                    // hold. THE MARK CARRIES THE TARGET (`SwappingPreset(resolved)`):
+                    // the flip is the command, the root's own watchdog
+                    // walks the shared body — the fresh body re-derives
+                    // for the named preset INSIDE (the announce at the
+                    // walk's entry; the same-preset reject is the
+                    // drive's, defense in depth behind this issuer's
+                    // pins-record no-op), the previously-pinned stage
+                    // order (kill under the seated birth grace → gate
+                    // the new deps → drop the old deps → raise), the
+                    // refusal table landing every outcome. THE PRESET
+                    // IS KEPT REGARDLESS — the state IS the outcome,
+                    // spoken on the hub.
+                    let plan = Arc::new(RestartPlan {
+                        prior: state.clone(),
+                        reason: RaiseReason::PresetSwap,
+                        birth_grace: root_birth
+                            .as_ref()
+                            .map(|birth| birth.stop_timeout)
+                            .unwrap_or(crate::entity::DEFAULT_STOP_TIMEOUT),
+                    });
+                    let seat = self.seat_restart(name, Arc::clone(&plan));
+                    // THE STREAM'S SLOT, seated before the flip — the
+                    // waking drive consumes it first thing (a seat that
+                    // races a lost flip retracts, channel identity).
+                    if let Some(emitter) = progress {
+                        self.install_progress(name, emitter.clone());
+                    }
+                    let flipped = node_meta.state.send_if_modified(|state| {
                         if matches!(
                             state,
                             State::Alive | State::Degraded | State::Crashed(_) | State::DepsFailed
                         ) {
-                            *state = State::Summoning;
+                            *state = State::SwappingPreset(resolved.clone());
                             true
                         } else {
                             false
                         }
-                    }) {
+                    });
+                    if !flipped {
+                        self.retract_restart(name, &seat);
+                        if let Some(emitter) = progress {
+                            self.retract_progress(name, emitter);
+                        }
                         return ForestGateSnafu {
                             name: name.clone(),
                             state: node_meta.state.borrow().clone(),
                         }
                         .fail();
                     }
-                    let secured = self
-                        .secure_deps(name, &instruction.depends_on, gate)
-                        .await?;
-                    self.swap_root(Swap {
-                        handle: &handle,
-                        meta: &node_meta,
-                        root: name,
-                        instruction: &instruction,
-                        secured,
-                        birth_grace: root_birth
-                            .as_ref()
-                            .map(|birth| birth.stop_timeout)
-                            .unwrap_or(crate::entity::DEFAULT_STOP_TIMEOUT),
-                        reason: RaiseReason::PresetSwap,
-                        gate,
-                        move_record: false,
-                        progress,
-                        was_live: matches!(state, State::Alive | State::Degraded),
-                    })
-                    .await?;
-                    Some(handle)
+                    // THE AWAIT: the mark consumed and the walk's own
+                    // transients settled — every stage is bounded, and
+                    // the landing (alive, a refusal word, a kill's
+                    // preemption) speaks itself on the hub. Expiry just
+                    // stops the wait.
+                    self.await_walk_landing(&node_meta).await;
+                    // The handle survives every outcome (a swap never
+                    // restructures it) — unless a kill banished the node
+                    // mid-walk: refuse honestly.
+                    match self.handle(name) {
+                        Some(handle) => Some(handle),
+                        None => {
+                            return ForestGateSnafu {
+                                name: name.clone(),
+                                state: node_meta.state.borrow().clone(),
+                            }
+                            .fail();
+                        }
+                    }
                 }
                 State::Alive | State::Degraded | State::Crashed(_) | State::DepsFailed => {
                     // REUSE — the instantiation stays (the pin law: a
                     // corpse or a hold is LEFT AS IT STANDS — restart
                     // is the retry verb; same preset, the entry
                     // installs, the state is the outcome). A different
-                    // preset never reaches this arm (the swap recipe
+                    // preset never reaches this arm (the swap mark
                     // above took it).
                     Some(self.handle(name).expect("a settled state names its handle"))
                 }
@@ -1544,6 +1665,7 @@ impl Grimoire {
                         State::Crashed(_) => RaiseReason::Revive,
                         _ => RaiseReason::ManualRestart,
                     },
+                    birth_grace: birth_grace_of(&meta),
                 });
                 let seat = self.seat_restart(name, Arc::clone(&plan));
                 // THE FLIP: atomic, whitelisted — a rival that claimed
@@ -1611,6 +1733,7 @@ impl Grimoire {
         let plan = Arc::new(RestartPlan {
             prior: prior.clone(),
             reason: RaiseReason::FileChange,
+            birth_grace: birth_grace_of(&meta),
         });
         let seat = self.seat_restart(name, Arc::clone(&plan));
         let flipped = meta.state.send_if_modified(|state| {
@@ -1735,6 +1858,7 @@ impl Grimoire {
             let plan = Arc::new(RestartPlan {
                 prior: prior.clone(),
                 reason: RaiseReason::Revive,
+                birth_grace: birth_grace_of(&meta),
             });
             let seat = self.seat_restart(&name, Arc::clone(&plan));
             if let Some(emitter) = pre_seat {
@@ -1812,8 +1936,8 @@ impl Grimoire {
     pub fn apply_diff(self: &Arc<Self>, fresh: &ResolvedConfig, gate: Duration) -> ConfigDiff {
         let mut diff = ConfigDiff::default();
 
-        // ---- the kept processes: views sync, walks classified ----
-        let mut walks = Vec::new();
+        // ---- the kept processes: views sync, walks classified, the restart set flips ----
+        let mut quiet = Vec::new();
         {
             let metadata = self.metadata.read();
             for (name, meta) in metadata.iter() {
@@ -1823,21 +1947,22 @@ impl Grimoire {
                         &node.default_pin_preset,
                         &node.default_dep_preset,
                     );
-                    // THE DIFF'S FACTS ARE DECIDED HERE — before any
-                    // walk fires (the walks are about to go detached;
-                    // nothing reports back). The classifier is the
-                    // walk's own decision function, so the DTO and the
-                    // walks can never disagree.
+                    // THE DIFF'S FACTS ARE DECIDED HERE — and the fact
+                    // IS the command: the set the classifier names
+                    // lands `restarting` HERE (the selection rewriting
+                    // at the flip — the fresh body announces
+                    // immediately), the walks detached in the nodes'
+                    // own watchdogs. ORDERING EMERGES: a dependent
+                    // flipped alongside its dep reads `restarting` as
+                    // pending and waits in its gate for the dep's real
+                    // verdict, never an attempt a sibling walk was
+                    // about to replace.
                     if restarts_by_diff(meta, &node.presets) {
                         diff.restarted.push(name.clone());
+                        self.land_apply_restart(name, meta, &node.presets);
+                    } else {
+                        quiet.push((name.clone(), Arc::clone(meta), node.presets.clone()));
                     }
-                    walks.push((
-                        name.clone(),
-                        Arc::clone(meta),
-                        node.presets.clone(),
-                        node.default_pin_preset.clone(),
-                        node.default_dep_preset.clone(),
-                    ));
                 }
             }
         }
@@ -1884,20 +2009,18 @@ impl Grimoire {
             diff.added.push(name.clone());
         }
 
-        // ---- the kept walks: restarts, turnovers, + the dep arcs ----
+        // ---- the kept quiet walks: the arc moves + the turnovers ----
         // DETACHED — the batch rite's law: the apply REPLIES with the
         // diff (the acknowledge must not wait a walk's gates and
         // ladders), and the walks answer with their own banners and
-        // lifecycle events. A walk that loses its gate leaves a
-        // revivable `Crashed(RestartFailed)` corpse (or an untouched
-        // live attempt), exactly the restart family's refusal paths.
-        for (name, meta, presets, pin_default, dep_default) in walks {
+        // lifecycle events. The RESTART set is already on its mark
+        // (the flips above) — nothing spawns for it here; only the
+        // quiet family (an edge-only arc move, a continuous turnover,
+        // the sync-only silence) keeps a callside task.
+        for (name, meta, presets) in quiet {
             let grimoire = Arc::clone(self);
             tokio::spawn(async move {
-                if let Err(err) = grimoire
-                    .walk_kept(&name, &meta, &presets, &pin_default, &dep_default, gate)
-                    .await
-                {
+                if let Err(err) = grimoire.walk_quiet(&name, &meta, &presets, gate).await {
                     tracing::warn!(name = %name.as_str(), error = %err, "an apply walk failed");
                 }
             });
@@ -1925,70 +2048,38 @@ impl Grimoire {
         diff
     }
 
-    /// One kept process's apply walk — the classification and its
-    /// runtime actions. Everything is judged against the BIRTH
-    /// selection (the attempt's own instruction): the sync already
-    /// spoke the new vocabulary into the view. Returns the restarted
-    /// names (this walk restarts at most one process: itself).
-    ///
-    /// The classification in fire order:
-    /// 1. A RESTART covers the restart classification (an execution
-    ///    change) and the role re-derivation
-    ///    (the running preset's name vanished — re-derived BY ROLE:
-    ///    the pin default for a pinned root, the dep default for an
-    ///    unpinned one). It walks THE PIN --PRESET RECIPE with the
-    ///    `config-apply` voice: claim → the closure's fresh deps come
-    ///    up (claimed or raised gated) → the gate →
-    ///    [`Self::swap_root`] (birth-grace retire → announce → raise
-    ///    → the arc swap with prune attribution). The fresh raise
-    ///    spawns the new check's evaluator — no turnover on this path.
-    /// 2. Otherwise an edge-only change rewires the arcs (no retire).
-    /// 3. Otherwise the continuous turnover: a continuous-check change
-    ///    turns the watch
-    ///    over (attempt, pid, screen, followers untouched).
-    /// 4. Everything else is the sync-only family — the view speaks,
-    ///    nothing runs.
-    async fn walk_kept(
+    /// THE APPLY'S RESTART LANDING — the classification spoke (the
+    /// diff's `restarted` fact), and the fact IS the command: the
+    /// callside rewrites the selection (the announce — the vanished
+    /// slot's role re-derivation included, the pin RECORD moving with
+    /// it), seats the plan (the birth grace captured here — the
+    /// selection is still the birth truth at the seat), and flips
+    /// `restarting`. The process's own watchdog walks the shared body:
+    /// the fresh body re-derives from the announced selection, the
+    /// previously-pinned stage order (secure, kill under the seated
+    /// grace, gate, prune, raise), the refusal table landing every
+    /// outcome. A flip that loses its race (a rival moved the state
+    /// first) retracts the seat and warns — the state stands honestly;
+    /// the diff's fact was decided at the classify.
+    fn land_apply_restart(
         self: &Arc<Self>,
         name: &ProcessName,
         meta: &Arc<ProcessMetadata>,
         presets: &BTreeMap<PresetName, ProcessInstruction>,
-        _pin_default: &PresetName,
-        _dep_default: &PresetName,
-        gate: Duration,
-    ) -> Result<(), ForestError> {
+    ) {
         let Some(birth) = meta.selection.borrow().clone() else {
-            // Unselected: the layers synced; nothing runs — the next
-            // summon re-derives (the stale-Idle clause: no
-            // runtime action).
-            return Ok(());
+            // The classifier required a selection; defensive only.
+            return;
         };
-        // RUNNING means an attempt EXISTS (`Alive`/`Degraded`). An
-        // in-flight walk (`Summoning`/`Rising`/`Dying`) is neither:
-        // the layers sync under it, and the walk in flight completes
-        // on its own birth — the race window is the raise's
-        // milliseconds, and the next raise speaks new.
-        let running = matches!(*meta.state.borrow(), State::Alive | State::Degraded);
-        let fresh = presets.get(&birth.preset).cloned();
-
-        // THE SHARED DECISION: the same function that classified the
-        // diff DTO's `restarted` fact — the walk and the fact cannot
-        // disagree. NOT running (or not restarting) is the quiet half:
-        // an edge-only arc move and the continuous turnover are all that
-        // may remain.
-        if !running || !restarts_by_diff(meta, presets) {
-            return self.walk_quiet(name, meta, birth, fresh, gate).await;
-        }
-
         // THE NEXT BODY — what the next attempt will run: an execution
-        // change keeps
-        // the birth preset's slot (the view's current body); a vanished
-        // slot (the slot's name is gone from the config) re-derives BY ROLE
-        // — the pin default for a pinned root, the dep default for an
-        // unpinned one. A view is never empty (normalize guarantees a
-        // preset), so the role always answers.
-        let vanished = fresh.is_none();
-        let next_body = match &fresh {
+        // change keeps the birth preset's slot (the view's current
+        // body); a vanished slot (the slot's name is gone from the
+        // config) re-derives BY ROLE — the pin default for a pinned
+        // root, the dep default for an unpinned one. A view is never
+        // empty (normalize guarantees a preset), so the role always
+        // answers.
+        let vanished = presets.get(&birth.preset).is_none();
+        let next_body = match presets.get(&birth.preset) {
             Some(fresh) => fresh.clone(),
             None => {
                 if self.is_pinned(name) {
@@ -1998,83 +2089,55 @@ impl Grimoire {
                 }
             }
         };
-
-        let handle = self
-            .handle(name)
-            .ok_or_else(|| NotSummonedSnafu { name: name.clone() }.build())?;
-        // THE PRESET-SWAP RECIPE, config-apply voice — the same walk
-        // every swap voice speaks, a different separator. The claim
-        // first (rival rites serialize), then the closure's fresh deps
-        // COME UP (live ones claimed, missing ones raised gated — the
-        // KEEP: their strong refs ride this binding until the recipe's
-        // deps vec takes them over) and the recipe gates them HEALTHY.
-        // On a refusal the recipe's retention abort fires: the preset
-        // is kept, the old attempt killed, the node marked deps-failed
-        // — the restart verb's retry cascade completes the arc later.
-        // THE CLAIM, atomic and whitelisted — a rival walk or a kill
-        // that moved the state first refuses here (the busy state's
-        // honest word). The prior is captured FOR the rollback: the
-        // recipe below still walks callside (R4 moves it onto the
-        // mark), so its failure reverts the claim.
-        let prior = meta.state.borrow().clone();
-        let claimed = meta.state.send_if_modified(|state| {
-            if matches!(
-                state,
-                State::Alive | State::Degraded | State::Crashed(_) | State::DepsFailed
-            ) {
-                *state = State::Summoning;
+        // THE ANNOUNCE rides the decision — the selection rewrites at
+        // the flip, the fresh body visible immediately (the SSE fan
+        // carries it; the drive's own announce no-ops on it).
+        meta.selection.send_if_modified(|slot| {
+            if slot.as_ref() != Some(&next_body) {
+                *slot = Some(next_body.clone());
                 true
             } else {
                 false
             }
         });
-        if !claimed {
-            return ForestGateSnafu {
-                name: name.clone(),
-                state: meta.state.borrow().clone(),
+        if vanished {
+            // THE RECORD moves with the selection — its truth is what
+            // is CHOSEN, not what runs (the swap voices' ruling, apply
+            // voice included; the record moves whatever the walk
+            // lands).
+            if let Some(pin) = self.pins.write().iter_mut().find(|pin| &pin.name == name) {
+                pin.preset = next_body.preset.clone();
             }
-            .fail();
         }
-        let secured = match self.secure_deps(name, &next_body.depends_on, gate).await {
-            Ok(secured) => secured,
-            Err(err) => {
-                // THE ROLLBACK: the closure failed to come up (a fresh
-                // dep's raise landed a corpse — the walk law fails the
-                // walk). The claim reverts: the old attempt stands, the
-                // world is exactly as the failed command found it.
-                meta.state.send_replace(prior);
-                return Err(err);
-            }
-        };
-        self.swap_root(Swap {
-            handle: &handle,
-            meta,
-            root: name,
-            instruction: &next_body,
-            secured,
-            // THE BIRTH GRACE: captured at the walk's top — before the
-            // recipe's early announce rewrites the selection. The kill
-            // walks the grace the attempt was born under.
-            birth_grace: birth.stop_timeout,
-            reason: RaiseReason::ConfigApply,
-            gate,
-            move_record: vanished,
-            // The apply diff has no verb progress stream (its receipt is
-            // the ConfigApplied event); the kill stages stay silent.
-            progress: None,
-            was_live: matches!(prior, State::Alive | State::Degraded),
-        })
-        .await?;
-        // The swap's deps vec holds the new edges now — the secured
-        // refs' ownership moved into it (or into the hold, on the
-        // abort path). `prior` rode the claim only.
-        let _ = prior;
-        tracing::info!(
-            name = %name.as_str(),
-            preset = %next_body.preset.as_str(),
-            "config apply restarted the process in-place (the preset-swap recipe)"
+        // THE SEAT, then THE FLIP — atomic, whitelisted to the
+        // classifier's own states (a live attempt, exactly what
+        // `restarts_by_diff` named). send_if_modified: a lost flip
+        // bumps nothing (the ghost-notify wedge).
+        let prior = meta.state.borrow().clone();
+        let seat = self.seat_restart(
+            name,
+            Arc::new(RestartPlan {
+                prior: prior.clone(),
+                reason: RaiseReason::ConfigApply,
+                birth_grace: birth.stop_timeout,
+            }),
         );
-        Ok(())
+        let flipped = meta.state.send_if_modified(|state| {
+            if matches!(state, State::Alive | State::Degraded) {
+                *state = State::Restarting;
+                true
+            } else {
+                false
+            }
+        });
+        if !flipped {
+            self.retract_restart(name, &seat);
+            tracing::warn!(
+                name = %name.as_str(),
+                state = %crate::cli::status::state_text(prior),
+                "the apply's restart flip lost its race — the state stands"
+            );
+        }
     }
 
     /// The QUIET half of a kept walk — everything a walk may do when
@@ -2083,15 +2146,22 @@ impl Grimoire {
     /// dependent itself never restarts) and the continuous
     /// watch turnover (the attempt, pid, screen, followers untouched).
     /// Everything else is the sync-only family — the view speaks,
-    /// nothing runs.
+    /// nothing runs. Judged against the BIRTH selection (the attempt's
+    /// own instruction); an unselected node runs nothing (the
+    /// stale-`idle` clause — the next summon re-derives).
     async fn walk_quiet(
         self: &Arc<Self>,
         name: &ProcessName,
         meta: &Arc<ProcessMetadata>,
-        birth: ProcessInstruction,
-        fresh: Option<ProcessInstruction>,
+        presets: &BTreeMap<PresetName, ProcessInstruction>,
         gate: Duration,
     ) -> Result<(), ForestError> {
+        let Some(birth) = meta.selection.borrow().clone() else {
+            // Unselected: the layers synced; nothing runs — the next
+            // summon re-derives.
+            return Ok(());
+        };
+        let fresh = presets.get(&birth.preset).cloned();
         let next_body = match &fresh {
             Some(fresh) => fresh.clone(),
             None => {
@@ -2141,16 +2211,19 @@ impl Grimoire {
         Ok(())
     }
 
-    /// Secure one next body's dep handles — the pin walk's
-    /// topological-spawn step, alone: a LIVE dep's handle is taken (a
+    /// Secure one next body's dep handles — the QUIET arc move's
+    /// step (the edge-only `depends_on` change under a live attempt):
+    /// a LIVE dep's handle is taken (a
     /// second holder, no second raise), a banished one is RAISED (the
     /// standard gated machinery), and one still materializing (its birth
     /// raise in flight) is AWAITED — under the birth law every catalog
     /// node's handle is born at the claim (construct-at-claim), so a
     /// missing handle means the raise has not landed yet. Returns the
-    /// upgraded refs —
-    /// the swap's precondition (one instantiation per name; a
+    /// upgraded refs (one instantiation per name; a
     /// vanished-preset re-derivation's new edges come UP with it).
+    /// The RESTARTING walks secure through the watchdog's own
+    /// acquisition ([`drive_restart`]'s JoinSet) — this serves the
+    /// callside quiet family alone.
     async fn secure_deps(
         self: &Arc<Self>,
         root: &ProcessName,
@@ -2272,31 +2345,15 @@ async fn secure_one(
 }
 
 impl Grimoire {
-    /// The closure gate — every named dep must be `Alive` (and past    /// The closure gate — every named dep must be `Alive` (and past
-    /// its check) within `gate`: the pin walk's precondition at the
-    /// swap, spoken by the apply's re-derivation too (a claimed dep
-    /// may still be rising elsewhere; the swap waits it out).
-    fn closure_gates(&self, edges: &[ProcessName]) -> Vec<forest::GateDep> {
-        edges
-            .iter()
-            .filter_map(|dep| {
-                self.metadata(dep).map(|dep_meta| forest::GateDep {
-                    waiting_for: waiting_for(dep, &dep_meta),
-                    state: dep_meta.state.subscribe(),
-                    health: dep_meta.health.subscribe(),
-                })
-            })
-            .collect()
-    }
-
     /// The arc move for a NON-restarting change (the selected edges
     /// moved under a live attempt that itself stays): secure the new
     /// refs, swap the vecs under one lock hold — the abandoned refs
     /// die at block end; solely-held ones are announced (`Pruned`) on
     /// the hub, attributed via the structural holder query (symmetric
     /// with the watchdog's banish). THE RESTARTING path's arc move
-    /// lives inside [`Self::swap_root`] — the pin-swap recipe, where
-    /// the old deps survive until the fresh attempt exists.
+    /// lives in the shared walk ([`drive_restart`] in the watchdog) —
+    /// the old deps survive until the fresh attempt exists, pruned
+    /// only after the mark.
     async fn rewire_deps(
         self: &Arc<Self>,
         root: &ProcessName,
@@ -2371,185 +2428,6 @@ impl Grimoire {
                 }
             });
         }
-    }
-
-    /// THE PRESET-SWAP RECIPE — one walk for EVERY swap
-    /// voice: `pin <name> --preset`, the config apply's re-derivation,
-    /// the corpse swap, the deps-failed-hold swap. The unpin-and-re-pin
-    /// shape, done in place; the preset is KEPT REGARDLESS OF OUTCOME.
-    /// Stage 1 is the caller's pickup (`secured` — the new deps' refs,
-    /// one instantiation per name); this method owns stages 2–5:
-    ///
-    /// 0. **THE ANNOUNCE, at the entry** (user ruling — the preset
-    ///    announcement lands right after the validation, before any
-    ///    kill, so the user sees the chosen preset immediately; the
-    ///    separator banner still waits for the raise attempt): the
-    ///    selection is rewritten HERE, and the caller's `birth_grace`
-    ///    — captured before that rewrite — is what every kill below
-    ///    walks. THE ANNOUNCE RIDES THE DECISION; THE GRACE RIDES THE
-    ///    DEATH BOUNDARY (carried by the `Retire` event — the ladder
-    ///    never reads the rewritten selection for a swap).
-    /// 2. **The gate** — the deps must be `Alive`+healthy. Nothing dies
-    ///    before its dependencies are ready.
-    /// 3. **Gate failed — the retention abort**: the new deps are KEPT
-    ///    (the deps vec is the keep-alive — the hold), the previous
-    ///    attempt is killed under the CAPTURED birth grace, the node
-    ///    marks `deps-failed` (the selection already announced), and
-    ///    the old deps drop (sole-holder cascade, `Pruned`
-    ///    attribution) once the mark is down (the dying deps' herald
-    ///    must not strike the not-yet-dead node). The walk SUCCEEDS —
-    ///    the outcome is the state, spoken on the hub.
-    /// 4. **Gate passed** — kill the previous attempt under the birth
-    ///    grace, drop the previous deps
-    ///    (the teardown completes before the build).
-    /// 5. **Raise** the fresh attempt — a raise failure leaves the
-    ///    preset kept and the node `crashed` ([`raise_attempt`]'s own
-    ///    marking).
-    async fn swap_root(&self, swap: Swap<'_>) -> Result<(), ForestError> {
-        let Swap {
-            handle,
-            meta,
-            root,
-            instruction,
-            secured,
-            birth_grace,
-            reason,
-            gate,
-            move_record,
-            progress,
-            was_live,
-        } = swap;
-
-        // STAGE 0 — THE EARLY ANNOUNCE (the decision spoken the moment
-        // it is made; `send_if_modified` so the pin voice — whose Phase
-        // One already populated this selection — fires no duplicate
-        // event).
-        meta.selection.send_if_modified(|slot| {
-            if slot.as_ref() != Some(instruction) {
-                *slot = Some(instruction.clone());
-                true
-            } else {
-                false
-            }
-        });
-
-        // STAGE 2 — the gate. The secured refs hold the closure alive
-        // while it proves itself. THE STAGE: this gate IS the swap's
-        // closure wait — the new preset's deps proving themselves, the
-        // merged `waiting-new-deps` named once (the closure members'
-        // own raises beneath it are the loop's, silent).
-        if let (Some(emitter), false) = (progress, instruction.depends_on.is_empty()) {
-            emitter.waiting_new_deps();
-        }
-        if let Err(block) =
-            forest::await_gates(self.closure_gates(&instruction.depends_on), gate).await
-        {
-            // STAGE 3 — the retention abort. KEEP the new deps (the vec
-            // swap below is the keep-alive) and take the old refs out;
-            // kill previous under the CAPTURED birth grace (the
-            // selection already names the new preset — the announce
-            // rode the decision); mark the hold; THEN drop the old
-            // refs — their cascade (and its LostDependency herald)
-            // must not strike a node still marked live.
-            let old = {
-                let mut deps = meta.deps.lock();
-                std::mem::replace(&mut *deps, secured)
-            };
-            if was_live && let Some(emitter) = progress {
-                emitter.waiting_kill();
-            }
-            retire(handle, meta, CrashReason::RestartFailed, Some(birth_grace)).await?;
-            if was_live && let Some(emitter) = progress {
-                emitter.waiting_postmortem();
-            }
-            // THE MARK: the retire's teardown deliberately leaves the
-            // state to the raise that normally follows — the abort has
-            // no raise, so the hold is marked here.
-            meta.state.send_replace(State::DepsFailed);
-            for dep in &old {
-                self.release_mark(dep, root);
-            }
-            drop(old);
-            // HERALD PARITY: the previous attempt's death is a
-            // dependency loss for every live dependent — the same
-            // verdict any witnessed death speaks (deterministic here;
-            // the relay's DepsFailed arm is the idempotent safety net).
-            self.herald_lost_dependency(root);
-            if move_record {
-                let mut pins = self.pins.write();
-                if let Some(pin) = pins.iter_mut().find(|pin| &pin.name == root) {
-                    pin.preset = instruction.preset.clone();
-                }
-            }
-            tracing::warn!(
-                name = %root.as_str(),
-                preset = %instruction.preset.as_str(),
-                block = %match &block {
-                    forest::GateBlock::Timeout { pending } => gate_detail(pending.clone()),
-                    forest::GateBlock::Never { state } => format!("{state:?}"),
-                },
-                "the preset swap holds — its deps never came healthy (deps-failed)"
-            );
-            return Ok(());
-        }
-
-        // STAGE 4 — the birth-grace kill (the captured grace — the
-        // selection already announced at the entry), THEN the previous
-        // deps drop between the death and the build — the abandoned
-        // deps die before the fresh attempt exists (sole-held ones
-        // attributed on the hub; the new vec already holds its share,
-        // so a shared dep is never "sole").
-        if was_live && let Some(emitter) = progress {
-            emitter.waiting_kill();
-        }
-        retire(handle, meta, CrashReason::RestartFailed, Some(birth_grace)).await?;
-        if was_live && let Some(emitter) = progress {
-            emitter.waiting_postmortem();
-        }
-        // The previous deps drop between the death and the build —
-        // the abandoned deps die before the fresh attempt exists
-        // (sole-held ones attributed on the hub; the new vec already
-        // holds its share, so a shared dep is never "sole").
-        let old = {
-            let mut deps = meta.deps.lock();
-            std::mem::replace(&mut *deps, secured)
-        };
-        for dep in &old {
-            self.release_mark(dep, root);
-        }
-        drop(old);
-        // STAGE 5 — the fresh attempt, same watchdog, same handle; the
-        // VOICE names the cause: `preset-swap` for the pin verb's
-        // swap, `config-apply` for the config diff's re-derivation.
-        // THE RAISE off-thread: the pre-spawn liturgy and the exec
-        // never block the walking task's worker.
-        let swap_name = handle.name.clone();
-        {
-            let handle = Arc::clone(handle);
-            let meta = Arc::clone(meta);
-            let instruction = instruction.clone();
-            let progress = progress.cloned();
-            tokio::task::spawn_blocking(move || {
-                raise_attempt(
-                    &handle,
-                    &meta,
-                    &instruction,
-                    reason,
-                    CrashReason::RestartFailed,
-                    progress.as_ref(),
-                )
-            })
-            .await
-            .expect("the raise task never panics")
-            .map_err(|err| SpawnSnafu { name: swap_name }.into_error(err))?;
-        }
-        if move_record {
-            let mut pins = self.pins.write();
-            if let Some(pin) = pins.iter_mut().find(|pin| &pin.name == root) {
-                pin.preset = instruction.preset.clone();
-            }
-        }
-        Ok(())
     }
 
     /// Spawn the per-process tasks that relay watch changes into the
@@ -2682,12 +2560,6 @@ fn claim_spawn(meta: &ProcessMetadata, name: &ProcessName) -> Result<State, Spaw
     Ok(prior)
 }
 
-/// The restart-family claim: `Alive`/`Degraded`/`Crashed`/`DepsFailed`
-/// → `Summoning` (the state machine's restart path passes back through
-/// Summoning → Rising; a degraded process restarts exactly like a
-/// healthy one — the whitelist law). The deps-failed hold claims too:
-/// the swap voices re-ride it (a hold swapped onto a different preset
-/// is the same walk, minus the child to kill). The retry VERB never
 /// The retry-cascade claim: `DepsFailed → RetryingDeps`, the atomic
 /// command flip — the restart verb's second behavior and the batch
 /// rite's deps-failed leg both speak through it. The process's own
@@ -2704,6 +2576,18 @@ fn claim_retry(meta: &ProcessMetadata) -> bool {
             false
         }
     })
+}
+
+/// The seat's birth-grace capture: the selection's `stop_timeout` —
+/// the retiring attempt's death boundary, the grace it was born under
+/// — with the default as the fallback (a claim that reaches a seat
+/// always carries a selection; defensive only).
+fn birth_grace_of(meta: &ProcessMetadata) -> Duration {
+    meta.selection
+        .borrow()
+        .as_ref()
+        .map(|birth| birth.stop_timeout)
+        .unwrap_or(crate::entity::DEFAULT_STOP_TIMEOUT)
 }
 
 /// Attempt-scoped retire + fresh raise — the manual-restart machinery
@@ -2896,6 +2780,15 @@ fn restarts_by_diff(
     }
 }
 
+/// Do the two bodies EXECUTE differently — the restart classification's
+/// field set (`cmd`/`cwd`/`args`/`env`), the same judgement
+/// [`restarts_by_diff`] speaks for the apply. The pin's closure
+/// classification uses it: a preset-only re-point with an identical
+/// body moves no attempt.
+fn bodies_differ(from: &ProcessInstruction, to: &ProcessInstruction) -> bool {
+    from.cmd != to.cmd || from.cwd != to.cwd || from.args != to.args || from.env != to.env
+}
+
 /// The batch sweep's claims: the kicked receipt (`kicked`, catalog
 /// order), the claimed corpse rites, and the flipped holds (their
 /// names — the cascades run in the holds' own watchdogs; the streamed
@@ -2903,76 +2796,6 @@ fn restarts_by_diff(
 #[derive(Default)]
 pub struct BatchClaims {
     pub kicked: Vec<ProcessName>,
-}
-
-/// THE PRESET-SWAP RECIPE's bundle ([`Grimoire::swap_root`]): the
-/// caller's stage-1 pickup (`secured` — the new deps' refs, one
-/// instantiation per name) plus everything stages 2–5 read. More than
-/// seven words to say — the param-struct style, same as [`Rite`].
-struct Swap<'a> {
-    handle: &'a Arc<ProcessHandle>,
-    meta: &'a Arc<ProcessMetadata>,
-    root: &'a ProcessName,
-    /// The body about to be chosen — its deps gate (stage 2), its
-    /// selection announces at the recipe's entry (the early announce).
-    instruction: &'a ProcessInstruction,
-    secured: Vec<Arc<ProcessHandle>>,
-    /// THE BIRTH GRACE, captured by the caller BEFORE any selection
-    /// rewrite — the retiring attempt dies under the grace it was
-    /// born under, though the selection it reads now names the new
-    /// preset (the announce rides the decision; the grace rides the
-    /// death boundary).
-    birth_grace: Duration,
-    reason: RaiseReason,
-    gate: Duration,
-    /// Role re-derivations move the pin RECORD with the selection —
-    /// on the abort path too (the record's truth is what is CHOSEN,
-    /// not what runs). The pin verb passes `false`: its own Ok path
-    /// writes the record for every outcome.
-    move_record: bool,
-    /// The streamed operation's emitter (`None`: the plain POST face,
-    /// or a walk without a verb — the apply's re-derivations).
-    progress: Option<&'a Emitter>,
-    /// Whether the retiring attempt holds a LIVE child — only then do
-    /// the kill/postmortem stages fire (a corpse's or a hold's swap
-    /// has nothing to take down, and its stream skips both stages).
-    was_live: bool,
-}
-
-async fn retire(
-    handle: &Arc<ProcessHandle>,
-    meta: &Arc<ProcessMetadata>,
-    fail_reason: CrashReason,
-    grace: Option<Duration>,
-) -> Result<(), ForestError> {
-    let name = &handle.name;
-    let (reply_tx, reply_rx) = oneshot::channel();
-    if handle
-        .kill_tx
-        .send(WatchEvent::Retire {
-            reply: reply_tx,
-            grace,
-        })
-        .is_err()
-    {
-        // The watcher is gone — the handle is a husk (only reachable by
-        // racing a teardown's last strong refs). Mark the wreckage, refuse.
-        meta.state.send_replace(State::Crashed(fail_reason));
-        return ForestGateSnafu {
-            name: name.clone(),
-            state: State::Dying,
-        }
-        .fail();
-    }
-    if reply_rx.await.is_err() {
-        meta.state.send_replace(State::Crashed(fail_reason));
-        return ForestGateSnafu {
-            name: name.clone(),
-            state: State::Dying,
-        }
-        .fail();
-    }
-    Ok(())
 }
 
 /// Execute one attempt: `Rising` while the spawner works, then `Alive`
@@ -3132,35 +2955,6 @@ fn verdict(meta: &ProcessMetadata, landing: State) {
             false
         }
     });
-}
-
-/// The pending-check phrase a gate names in its timeout refusal: the
-/// dep's ACTIVE selection carries its check (the same instruction it
-/// was raised with — the reuse rule); an unselected dep resolves its
-/// default-dep preset. The check-less phrase never surfaces (a
-/// check-less dep reports none, never pending) — the placeholder only
-/// keeps `GateDep` total.
-fn waiting_for(dep: &ProcessName, dep_meta: &Arc<ProcessMetadata>) -> String {
-    let check = match dep_meta.selection.borrow().as_ref() {
-        Some(instruction) => instruction.check.clone(),
-        None => dep_meta.default_dep().check,
-    };
-    match check {
-        Some(check) => format!("{dep}: {}", check.describe()),
-        None => format!("{dep}: to be Alive"),
-    }
-}
-
-/// The timeout refusal's second half: the pending checks' phrases when
-/// the blockers were alive-but-unready, or the old sentence verbatim
-/// when they never reached `Alive` at all — the check-less world's
-/// refusal is byte-for-byte yesterday's.
-fn gate_detail(pending: Vec<String>) -> String {
-    if pending.is_empty() {
-        String::from("its deps were not all Alive in time")
-    } else {
-        pending.join(" · ")
-    }
 }
 
 #[cfg(test)]
@@ -3359,6 +3153,7 @@ processes:
         let mine = Arc::new(RestartPlan {
             prior: State::Alive,
             reason: RaiseReason::ManualRestart,
+            birth_grace: crate::entity::DEFAULT_STOP_TIMEOUT,
         });
         let seated = grimoire.seat_restart(&name, Arc::clone(&mine));
         assert!(Arc::ptr_eq(&seated, &mine), "first come: ours is seated");
@@ -3366,6 +3161,7 @@ processes:
         let rival = Arc::new(RestartPlan {
             prior: State::Crashed(CrashReason::Exited(None)),
             reason: RaiseReason::Revive,
+            birth_grace: crate::entity::DEFAULT_STOP_TIMEOUT,
         });
         let rival_seat = grimoire.seat_restart(&name, Arc::clone(&rival));
         assert!(
@@ -3418,6 +3214,7 @@ processes:
             Arc::new(RestartPlan {
                 prior: State::Alive,
                 reason: RaiseReason::ManualRestart,
+                birth_grace: crate::entity::DEFAULT_STOP_TIMEOUT,
             }),
         );
         meta.state.send_replace(State::Restarting);
@@ -4314,6 +4111,108 @@ processes:
         }
         assert!(saw_pinned_debug, "the swap re-announces the pin");
         assert!(saw_pruned_postgres, "the abandoned dep was pruned");
+    }
+
+    #[tokio::test]
+    async fn the_same_preset_swap_mark_is_refused_and_restores_the_prior() {
+        // THE SAME-PRESET REJECT, defense in depth: the mark's preset
+        // compared against the ATTEMPT'S birth preset (the frame's
+        // capture, one per raise, retained through the corpse). The
+        // issuer's pins-record no-op is bypassed here — the mark lands
+        // raw — and the drive refuses it: the seat's prior restores,
+        // NO walk runs (the attempt stands, the attempts count still).
+        let grimoire = Arc::new(grimoire_from_yaml(FOREST));
+        grimoire.relay_state_changes();
+        tokio::time::sleep(Duration::from_millis(50)).await;
+
+        grimoire
+            .pin(&ProcessName::new("api"), None, GATE, None)
+            .await
+            .expect("production pin");
+        wait_for_named("api alive", || state_of(&grimoire, "api") == State::Alive).await;
+        let api = ProcessName::new("api");
+        let api_meta = grimoire.metadata(&api).expect("cataloged");
+        let api_pid = pid_of(&grimoire, "api");
+
+        // THE REFUSED MARK: the birth preset's own name (the raise's
+        // capture is what the drive compares).
+        grimoire.seat_restart(
+            &api,
+            Arc::new(RestartPlan {
+                prior: State::Alive,
+                reason: RaiseReason::PresetSwap,
+                birth_grace: crate::entity::DEFAULT_STOP_TIMEOUT,
+            }),
+        );
+        api_meta
+            .state
+            .send_replace(State::SwappingPreset(PresetName::new("production")));
+        wait_for_named("api restored to alive", || {
+            state_of(&grimoire, "api") == State::Alive
+        })
+        .await;
+        assert_eq!(
+            pid_of(&grimoire, "api"),
+            api_pid,
+            "no walk ran — the attempt stands"
+        );
+        assert_eq!(
+            api_meta.attempts.load(std::sync::atomic::Ordering::Relaxed),
+            1,
+            "the refused mark raised nothing"
+        );
+        assert_eq!(
+            api_meta
+                .selection
+                .borrow()
+                .as_ref()
+                .map(|instruction| instruction.preset.as_str()),
+            Some("production"),
+            "the birth body keeps its slot"
+        );
+
+        // THE ACCEPTED MARK: a different preset drives the shared walk
+        // — the fresh body re-derives for the named preset (the
+        // announce inside), the new closure's dep rises beneath it, the
+        // swap lands the second attempt on the same handle.
+        grimoire.seat_restart(
+            &api,
+            Arc::new(RestartPlan {
+                prior: State::Alive,
+                reason: RaiseReason::PresetSwap,
+                birth_grace: crate::entity::DEFAULT_STOP_TIMEOUT,
+            }),
+        );
+        api_meta
+            .state
+            .send_replace(State::SwappingPreset(PresetName::new("debug")));
+        wait_for_named("api alive on debug", || {
+            state_of(&grimoire, "api") == State::Alive
+                && api_meta
+                    .selection
+                    .borrow()
+                    .as_ref()
+                    .is_some_and(|instruction| instruction.preset.as_str() == "debug")
+        })
+        .await;
+        assert_eq!(
+            api_meta.attempts.load(std::sync::atomic::Ordering::Relaxed),
+            2,
+            "the accepted mark raised the second attempt"
+        );
+        assert_ne!(
+            pid_of(&grimoire, "api"),
+            api_pid,
+            "a fresh attempt on the SAME handle"
+        );
+        let deps = api_meta.deps.lock();
+        assert_eq!(
+            deps.iter()
+                .map(|held| held.name.as_str())
+                .collect::<Vec<_>>(),
+            vec!["redis"],
+            "the fresh closure's keep-alive wired the named preset's edges"
+        );
     }
 
     #[tokio::test]
