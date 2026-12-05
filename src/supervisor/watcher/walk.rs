@@ -1,0 +1,554 @@
+use std::sync::Arc;
+use std::time::Instant;
+
+use crate::entity::AttemptPump;
+use crate::entity::CrashReason;
+use crate::entity::Health;
+use crate::entity::ProcessHandle;
+use crate::entity::ProcessMetadata;
+use crate::entity::ProcessName;
+use crate::entity::State;
+use crate::supervisor::forest::GATE_TIMEOUT;
+use crate::supervisor::grimoire::Grimoire;
+use crate::supervisor::grimoire::raise_attempt;
+use crate::supervisor::spawn::RaiseReason;
+use crate::util::signal::signal_group;
+
+use super::ChildGuard;
+use super::HANDLE_SETTLE;
+use super::InFlight;
+use super::POLL;
+use super::Teardown;
+use super::kill::teardown_with_grace;
+
+/// The walk's transient handle upgrade, bounded: the claim constructed
+/// the handle a few statements after its flip — this waits that gap out
+/// (the claimer's Arc is the guarantee the upgrade eventually succeeds).
+/// `None` = the wait was preempted (a rival claimed the flow) or the
+/// construct never came — the caller stands down either way.
+pub(super) async fn wait_walk_handle(
+    grimoire: &Grimoire,
+    name: &ProcessName,
+    meta: &Arc<ProcessMetadata>,
+    mark: InFlight,
+) -> Option<Arc<ProcessHandle>> {
+    let deadline = Instant::now() + HANDLE_SETTLE;
+    loop {
+        if let Some(handle) = grimoire.handle(name) {
+            return Some(handle);
+        }
+        if !mark.holds(&meta.state.borrow()) {
+            tracing::debug!(%name, "the handle wait was preempted — the kill owns the flow");
+            return None;
+        }
+        if Instant::now() >= deadline {
+            tracing::error!(name = %name.as_str(), "the walk's handle never landed");
+            return None;
+        }
+        tokio::time::sleep(POLL).await;
+    }
+}
+
+// THE WALK'S SHARED MACHINERY — the legs every drive composes: ONE
+// gate implementation and ONE raise path, serving every command mark.
+// The dep POLICY differs per mark (the retry flips unsatisfied deps;
+// the raise and the restart never flip) — that policy lives in each
+// drive's flip leg; the gate, the handle wait, and the dispatch below
+// are mark-blind.
+
+/// Why the gate refused — the landing's detail. A name the catalog
+/// does not hold can never gate; a terminal dep fails fast; a burned
+/// window means deps stayed unsatisfied throughout.
+#[derive(Clone, Copy)]
+pub(super) enum GateRefusal {
+    Unconfigured,
+    Terminal,
+    Timeout,
+}
+
+/// The walk's gate verdict: opened (every direct dep alive+healthy),
+/// preempted (the walk's own mark moved — a rival owns the flow), or
+/// refused (the caller lands its refusal row, cause attached).
+pub(super) enum GateVerdict {
+    Opened,
+    Preempted,
+    Refused(GateRefusal),
+}
+
+/// THE GATE — one implementation for every mark. One receiver pair per
+/// direct edge, the walk's own mark re-checked each beat; a terminal
+/// dep refuses fast (no window burned); the whole wait is bounded by
+/// [`GATE_TIMEOUT`]. Unreported: the progress stage is the caller's
+/// voice (the retry's `waiting-healthy-deps`, the raise's own).
+pub(super) async fn walk_gate(
+    grimoire: &Grimoire,
+    name: &ProcessName,
+    meta: &Arc<ProcessMetadata>,
+    deps: &[ProcessName],
+    mark: InFlight,
+) -> GateVerdict {
+    let mut gate_deps = Vec::new();
+    for dep in deps {
+        match grimoire.metadata(dep) {
+            Some(dep_meta) => {
+                gate_deps.push((dep_meta.state.subscribe(), dep_meta.health.subscribe()))
+            }
+            None => {
+                tracing::warn!(
+                    name = %name.as_str(),
+                    dep = %dep.as_str(),
+                    "the walk's gate names a dep the catalog does not hold"
+                );
+                return GateVerdict::Refused(GateRefusal::Unconfigured);
+            }
+        }
+    }
+    let deadline = Instant::now() + GATE_TIMEOUT;
+    loop {
+        // The command state is exclusive: a rival claim (the unpin's
+        // `dying`) aborts before any raise — the queued kill owns the
+        // flow.
+        if !mark.holds(&meta.state.borrow()) {
+            tracing::debug!(%name, "the walk was preempted — the kill owns the flow");
+            return GateVerdict::Preempted;
+        }
+        let mut unsatisfied = false;
+        for (state_rx, health_rx) in &gate_deps {
+            let dep_state = state_rx.borrow().clone();
+            let healthy = matches!(*health_rx.borrow(), Health::None | Health::Healthy);
+            if matches!(dep_state, State::Alive) && healthy {
+                continue;
+            }
+            if matches!(
+                dep_state,
+                State::Crashed(_) | State::DepsFailed | State::Dying | State::Banished
+            ) {
+                // Terminal refusal — fail fast, no window burned.
+                return GateVerdict::Refused(GateRefusal::Terminal);
+            }
+            unsatisfied = true;
+        }
+        if !unsatisfied {
+            return GateVerdict::Opened; // the gate opened — every direct dep is ready
+        }
+        if Instant::now() >= deadline {
+            return GateVerdict::Refused(GateRefusal::Timeout);
+        }
+        tokio::time::sleep(POLL).await;
+    }
+}
+
+/// THE RAISE DISPATCH — one path for every mark: the attempt off-thread
+/// (`spawn_blocking` — the pre-spawn liturgy and the exec never block
+/// the worker), the kill-race re-check inside (a kill claiming in the
+/// dispatch→exec window reaps the fresh child HERE). The dispatch rides
+/// the frame's slot: a kill landing mid-raise awaits THIS handle before
+/// tearing down. The state vocabulary carries the outcome back; the
+/// `Adopt` rides the command channel into the loop above.
+pub(super) fn dispatch_walk_raise(
+    handle: Arc<ProcessHandle>,
+    meta: Arc<ProcessMetadata>,
+    fresh: crate::entity::ProcessInstruction,
+    reason: RaiseReason,
+    progress: Option<crate::supervisor::progress::Emitter>,
+    raise_in_flight: &mut Option<tokio::task::JoinHandle<()>>,
+    birth_preset: &mut Option<crate::entity::PresetName>,
+) {
+    // THE BIRTH PRESET, captured at every raise: the attempted body's
+    // preset IS the attempt's birth truth — retained through `Crashed`
+    // (the frame outlives the verdict), read by the swap mark's
+    // same-preset reject.
+    *birth_preset = Some(fresh.preset.clone());
+    let raise = move || {
+        let attempt = raise_attempt(
+            &handle,
+            &meta,
+            &fresh,
+            reason,
+            CrashReason::SpawnFailed,
+            progress.as_ref(),
+        );
+        if attempt.is_ok() && matches!(*meta.state.borrow(), State::Dying | State::Banished) {
+            let pid = handle.pid.load(std::sync::atomic::Ordering::Acquire);
+            if pid != 0 {
+                signal_group(pid, libc::SIGKILL);
+            }
+            tracing::warn!(
+                name = %handle.name.as_str(),
+                "the walk's raise lost a kill race — the fresh child is reaped"
+            );
+        }
+    };
+    *raise_in_flight = Some(tokio::task::spawn_blocking(raise));
+}
+
+// ---- THE WATCHDOG SUPERVISOR ----
+// The retry cascade's per-node executor. The state watch is the only
+// command channel: a `retrying-deps` mark (the restart verb's atomic
+// flip, the batch rite's, or a dependent's cascade flip) is consumed
+// by the mark drain above and drives [`drive_retry`] — flip the
+// unsatisfied deps, await the gate, raise. No timers, no auto-retry:
+// states command, the watchdog executes.
+
+/// THE ONE RESTART WALK — consumed on a `restarting` mark; the
+/// `swapping-preset` mark consumes the SAME stage shape through this
+/// body, its payload naming the target preset. The verb classified,
+/// seated the plan ([`crate::supervisor::grimoire::RestartPlan`]), and
+/// flipped; this drive is the work, and every outcome lands per THE
+/// REFUSAL TABLE (nothing reverts — dead is dead, the word names the
+/// root cause):
+///
+/// | prior (the seat's capture) | dep-gate refusal | spawn / pre-spawn failure |
+/// |---|---|---|
+/// | `alive`/`degraded` (live) | killed (stage 3) → `deps-failed` | `crashed(spawn-failed)` |
+/// | `crashed` (corpse) | stands → `crashed(restart-failed)` | `crashed(spawn-failed)` |
+/// | `deps-failed` (hold) | stands → `deps-failed` (defensive — the retry verb intercepts) | `crashed(spawn-failed)` |
+/// | `idle` (fresh node) | → `deps-failed` (the initial-raise hold) | `crashed(spawn-failed)` |
+///
+/// The stages, the previously-pinned shape:
+///
+/// 1. THE PRIOR + THE ALWAYS-LANDS GUARD: the seat's `prior` names the
+///    landing row; a [`std::mem::DropGuard`] replays the walk's word
+///    idempotently (`send_if_modified` — a landed or preempted state
+///    no-ops the replay), so an unwind or a task-drop mid-drive never
+///    wedges the mark. THE SWAP'S RESTORE rides the same guard: the
+///    same-preset reject rewrites the word to the seat's prior and
+///    returns — the replay puts the prior back.
+/// 2. THE DEPS SECURE: the fresh body's edges acquired ALL AT ONCE
+///    (the JoinSet — kept edges re-take the same handles, a
+///    never-raised edge gets its construct kick) and installed as the
+///    fresh keep-alive; the REMOVED edges' refs stay held in the
+///    frame, pruned only after the landing (their heralds must not
+///    strike mid-walk). THE SWAP EXTRAS ride at this consumption: the
+///    SAME-PRESET REJECT — the mark's preset against the frame's
+///    birth-preset capture; equal, nothing would change, the prior
+///    restores and NO walk runs — and the fresh body RE-DERIVES FOR
+///    THE NAMED PRESET, the selection rewrite (the announce) landing
+///    at the walk's entry.
+/// 3. THE KILL-IF-LIVE: the current child dies BEFORE the gate, under
+///    the SEATED birth grace (the death boundary's law — the seat
+///    captured it before the apply voice's announce). A corpse takes
+///    the quiet pass. THE PREVIOUSLY-PINNED STAGE ORDER.
+/// 4. THE GATE: every direct dep `Alive`+healthy, the node's own mark
+///    re-checked each beat (a killer's `dying` claim preempts before
+///    any raise). The swap voice's stream names the closure stage
+///    (the merged `waiting-new-deps`, after the kill — the stage order
+///    above); the restart voice's stream stays as it was.
+/// 5. GATE PASSED — the removed edges' refs drop (the sole-holder
+///    prune, the structural query attributing), the state flips
+///    `summoning`, and the standard raise dispatches off-thread; the
+///    `Adopt` rides the command channel, the raise lands `rising` and
+///    the verdict, and the frame's birth-preset capture re-arms at the
+///    dispatch.
+/// 6. GATE REFUSED — the landing word per the table, the removed
+///    edges' refs dropped after the mark.
+#[allow(clippy::too_many_arguments)]
+pub(super) async fn drive_restart(
+    name: &ProcessName,
+    meta: &Arc<ProcessMetadata>,
+    grimoire: &Arc<Grimoire>,
+    child: &mut ChildGuard,
+    pump: &mut Option<AttemptPump>,
+    raise_in_flight: &mut Option<tokio::task::JoinHandle<()>>,
+    birth_preset: &mut Option<crate::entity::PresetName>,
+    mark: InFlight,
+    swap: Option<&crate::entity::PresetName>,
+) {
+    // THE ALWAYS-LANDS WORD, seated before anything else: the refusal
+    // row for a walk that ends early — a witnessed frame (a live
+    // attempt's wreckage) lands `deps-failed`, a bare corpse stands
+    // `crashed(restart-failed)`. Whatever happens to this task — an
+    // unwind mid-kill, a runtime drop mid-gate — the mark lands the
+    // table's row; the happy path rewrites it at the handoff, and a
+    // rival's claim no-ops the replay (send_if_modified). THE SWAP'S
+    // RESTORE rides the same guard: the same-preset reject rewrites
+    // the word to the seat's prior and returns — the replay puts the
+    // prior back.
+    let witnessed = child.is_some() || pump.is_some();
+    let word: Arc<std::sync::Mutex<Option<State>>> =
+        Arc::new(std::sync::Mutex::new(Some(if witnessed {
+            State::DepsFailed
+        } else {
+            State::Crashed(crate::entity::CrashReason::RestartFailed)
+        })));
+    let landing_meta = Arc::clone(meta);
+    let landing_word = Arc::clone(&word);
+    let landing_guard = std::mem::DropGuard::new((), move |_| {
+        if let Some(w) = landing_word
+            .lock()
+            .map(|mut slot| slot.take())
+            .ok()
+            .flatten()
+        {
+            landing_meta.state.send_if_modified(|state| {
+                if mark.holds(state) {
+                    *state = w.clone();
+                    true
+                } else {
+                    false
+                }
+            });
+        }
+    });
+    // THE STREAM'S SLOT, consumed first: the verb seated an emitter
+    // before the flip — the stages of THIS walk speak into it.
+    let progress = grimoire.take_progress(name);
+    // THE SEAT: the classification's verdict. A mark without a seat
+    // cannot name a row — the conservative landing applies (the word
+    // above, replayed by the guard).
+    let Some(plan) = grimoire.take_restart(name) else {
+        tracing::warn!(%name, "a restart mark without a plan — landing the conservative row");
+        return;
+    };
+    let prior = plan.prior.clone();
+    let reason = plan.reason;
+    // THE GATE-REFUSAL ROW for this prior replaces the conservative
+    // word — the table's landing the rest of the walk replays.
+    let gate_refusal = match prior {
+        State::Crashed(_) => State::Crashed(crate::entity::CrashReason::RestartFailed),
+        _ => State::DepsFailed,
+    };
+    *word.lock().expect("the landing word's lock") = Some(gate_refusal);
+
+    // THE BIRTH GRACE rides the seat: the retiring attempt dies under
+    // the grace it was born under — captured at the SEAT (the apply
+    // voice's callside announce precedes the flip, so the selection at
+    // consumption is no longer the birth truth for it; the swap voice's
+    // announce lives below, after this capture either way).
+    let birth_grace = plan.birth_grace;
+
+    // THE FRESH BODY, per voice: the swap's extras land here — the
+    // reject, then the named preset's body with its announce — and the
+    // restart's re-derivation reads the synced view.
+    let mut announced = false;
+    let fresh = if let (InFlight::Swap, Some(target)) = (mark, swap) {
+        // THE SAME-PRESET REJECT (defense in depth — the issuer's
+        // pins-record no-op already guards): the mark names the preset
+        // the attempt was BORN under. Equal: nothing would change —
+        // the mark is refused, the prior restores through the guard,
+        // NO walk runs.
+        if birth_preset.as_ref() == Some(target) {
+            *word.lock().expect("the landing word's lock") = Some(prior.clone());
+            tracing::info!(
+                %name,
+                preset = %target.as_str(),
+                "the same-preset swap was refused — the attempt already speaks it"
+            );
+            return;
+        }
+        // THE FRESH BODY for the NAMED preset — the mark's payload is
+        // the truth, not the selection. A view that lost the name (an
+        // apply racing the pin) refuses honestly, the prior restoring.
+        let Some(derived) = meta.preset(target) else {
+            *word.lock().expect("the landing word's lock") = Some(prior.clone());
+            tracing::warn!(
+                %name,
+                preset = %target.as_str(),
+                "the swap names a preset the view no longer holds — the prior restores"
+            );
+            return;
+        };
+        // THE ANNOUNCE, at the walk's entry (the user ruling: the
+        // chosen preset is spoken the moment it is decided — the mark
+        // named it on the wire, the selection now names the body).
+        meta.selection.send_if_modified(|slot| {
+            if slot.as_ref() != Some(&derived) {
+                *slot = Some(derived.clone());
+                true
+            } else {
+                false
+            }
+        });
+        announced = true;
+        derived
+    } else {
+        // THE RESTART VOICE: the selection is the birth truth; the
+        // fresh body re-derives from the synced view ("restart it
+        // manually" is how a post-apply config takes effect).
+        let Some(birth) = meta.selection.borrow().clone() else {
+            tracing::warn!(%name, "a restart mark without a selection — landing the refusal row");
+            return;
+        };
+        meta.fresh_instruction(&birth)
+    };
+    let fresh_set: std::collections::HashSet<_> = fresh.depends_on.iter().cloned().collect();
+    let retired: Vec<Arc<ProcessHandle>> = meta
+        .deps
+        .lock()
+        .iter()
+        .filter(|held| !fresh_set.contains(&held.name))
+        .map(Arc::clone)
+        .collect();
+
+    // (The acquisition tolerates non-kickable shapes; a missing NAME
+    // is the gate's discovery below.)
+    // THE KEEP-ALIVE INSTALLS — ALWAYS, the empty closure included: a
+    // swap to a DEP-LESS body must swap the vec to empty HERE, or the
+    // abandoned edges' Arcs stay held past their banish (live husks a
+    // later acquisition would reuse and gate-refuse on forever — the
+    // registry invariant: every strong ref lives in exactly one of
+    // {the pins, a live deps vec}). The removed edges' Arcs survive in
+    // `retired` until the controlled prune below.
+    let wired: Vec<Arc<ProcessHandle>> = if fresh.depends_on.is_empty() {
+        Vec::new()
+    } else {
+        let mut kicks = tokio::task::JoinSet::new();
+        for dep in &fresh.depends_on {
+            let grimoire = Arc::clone(grimoire);
+            let dep = dep.clone();
+            kicks.spawn(async move {
+                let acquired = grimoire.acquire(&dep).await;
+                (dep, acquired)
+            });
+        }
+        let mut landed: Vec<(ProcessName, Arc<ProcessHandle>)> = Vec::new();
+        while let Some(joined) = kicks.join_next().await {
+            let (dep, acquired) = joined.expect("the acquisition task never panics");
+            match acquired {
+                Some(handle) => landed.push((dep, handle)),
+                // Nothing to kick: a corpse or a hold (the gate judges
+                // it), a claim in flight (the gate waits it out). A
+                // name the catalog never held is the gate-builder's
+                // discovery below.
+                None => tracing::debug!(
+                    name = %name.as_str(),
+                    dep = %dep.as_str(),
+                    "nothing to kick — the gate judges or waits it out"
+                ),
+            }
+        }
+        fresh
+            .depends_on
+            .iter()
+            .filter_map(|dep| {
+                landed
+                    .iter()
+                    .find(|(landed_name, _)| landed_name == dep)
+                    .map(|(_, handle)| Arc::clone(handle))
+            })
+            .collect()
+    };
+    *meta.deps.lock() = wired;
+    // 3. THE KILL-IF-LIVE — the child dies BEFORE the gate (the
+    //    previously-pinned stage order). A live attempt takes the
+    //    ladder under the birth grace; a corpse takes the quiet pass.
+    //    No death banner: the fresh attempt's raise banner IS the
+    //    boundary.
+    let was_live = matches!(prior, State::Alive | State::Degraded);
+    if was_live && let Some(emitter) = &progress {
+        emitter.waiting_kill();
+    }
+    let witnessed = child.is_some() || pump.is_some();
+    if witnessed {
+        teardown_with_grace(
+            meta,
+            child,
+            pump,
+            if child.is_some() {
+                Teardown::Signals
+            } else {
+                Teardown::Quiet
+            },
+            Some(birth_grace),
+        )
+        .await;
+    }
+    if was_live && let Some(emitter) = &progress {
+        emitter.waiting_postmortem();
+    }
+
+    // THE ANNOUNCE — between the death and the birth, the raise's own
+    // words: clients see the new body exactly when the new attempt is
+    // about to exist. (The swap voice announced at its entry — this
+    // no-ops there, the slot already naming the fresh body.)
+    if !announced {
+        meta.selection.send_if_modified(|slot| {
+            if slot.as_ref() != Some(&fresh) {
+                *slot = Some(fresh.clone());
+                true
+            } else {
+                false
+            }
+        });
+    }
+
+    // THE SWAP'S CLOSURE STAGE — the merged `waiting-new-deps`, spoken
+    // after the kill (the previously-pinned shape: the old attempt is
+    // down, the new closure proves itself before the fresh body
+    // raises). The restart voice's stream stays as it was.
+    if let (InFlight::Swap, Some(emitter), false) = (mark, &progress, fresh.depends_on.is_empty()) {
+        emitter.waiting_new_deps();
+    }
+
+    // 4. THE GATE — the shared walk gate: every direct dep alive +
+    //    healthy, the node's own mark re-checked each beat. A refusal
+    //    lands the table's row (the seated word replays through the
+    //    guard) and the removed edges prune only after the mark.
+    match walk_gate(grimoire, name, meta, &fresh.depends_on, mark).await {
+        GateVerdict::Opened => {}
+        GateVerdict::Preempted => return,
+        GateVerdict::Refused(_) => {
+            drop(landing_guard);
+            prune_retired(grimoire, name, retired);
+            tracing::warn!(
+                %name,
+                "the walk's gate refused — the prior shape stands per the refusal table"
+            );
+            return;
+        }
+    }
+
+    // 5. THE RAISE — the removed edges' refs drop first (the
+    //    sole-holder prune: a removed dep's last ref fires its `dying`
+    //    and its own watchdog walks the ending), the state flips
+    //    `summoning`, and the attempt dispatches off-thread.
+    prune_retired(grimoire, name, retired);
+    let Some(handle) = wait_walk_handle(grimoire, name, meta, mark).await else {
+        return;
+    };
+    meta.state.send_if_modified(|state| {
+        if mark.holds(state) {
+            *state = State::Summoning;
+            true
+        } else {
+            false
+        }
+    });
+    // The walk hands the state to the raise — the replay must never
+    // fire again (it would no-op on `summoning`, but the word names
+    // the handoff for the reader).
+    *word.lock().expect("the landing word's lock") = Some(State::Summoning);
+    drop(landing_guard);
+    dispatch_walk_raise(
+        handle,
+        Arc::clone(meta),
+        fresh,
+        reason,
+        progress,
+        raise_in_flight,
+        birth_preset,
+    );
+}
+
+/// The removed edges' prune — the held refs drop AFTER the mark (their
+/// heralds must not strike a live walk). THE ATTRIBUTION rides the
+/// registry's structural query: a sole-held dep gets its `Pruned`
+/// announcement and the `dying` mark (its own watchdog walks the
+/// ending); a co-held dep is only announced-worthy, never marked — its
+/// ref elsewhere keeps it running.
+fn prune_retired(grimoire: &Grimoire, name: &ProcessName, retired: Vec<Arc<ProcessHandle>>) {
+    if retired.is_empty() {
+        return;
+    }
+    for handle in &retired {
+        tracing::info!(
+            name = %name.as_str(),
+            dep = %handle.name.as_str(),
+            "the walk dropped the removed edge — the prune cascade decides"
+        );
+    }
+    for handle in &retired {
+        grimoire.release_mark(handle, name);
+    }
+    drop(retired);
+}

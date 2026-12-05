@@ -1,0 +1,199 @@
+use std::sync::Arc;
+use std::time::Duration;
+use std::time::Instant;
+
+use portable_pty::Child;
+
+use crate::entity::AttemptPump;
+use crate::entity::DeathReason;
+use crate::entity::ProcessMetadata;
+use crate::entity::ProcessName;
+use crate::entity::State;
+use crate::supervisor::grimoire::Grimoire;
+use crate::supervisor::hooks::run_postmortem;
+use crate::supervisor::spawn::write_death_banner;
+use crate::util::signal::signal_group;
+
+use super::ChildGuard;
+use super::PUMP_DRAIN;
+use super::REAP_LIMIT;
+use super::Teardown;
+
+/// THE KILL — consumed on a `dying` mark (the Drop's verdict, an unpin,
+/// a release, a prune). Dead is dead: the distinction between the signal
+/// ladder and the quiet pass lives HERE, in the frame — a live child
+/// gets the ladder and the kill-owned banner (`stopped #N (unpin)`, one
+/// token for the whole unpin family); a corpse gets the quiet pass and
+/// adds no second banner (the death poll already spoke its ending and
+/// walked its liturgy). Then `Banished`, then the deps release — the
+/// prune cascade, across the registry's structural query.
+pub(super) async fn drive_kill(
+    name: &ProcessName,
+    meta: &Arc<ProcessMetadata>,
+    grimoire: &Arc<Grimoire>,
+    child: &mut ChildGuard,
+    pump: &mut Option<AttemptPump>,
+) {
+    // Witnessed = an attempt's wreckage sits in the frame: a live child
+    // (the ladder owns it), or the pump the death poll LEFT for this
+    // drive (a self-exit reaped under `Dying` — the poll spoke nothing,
+    // so the kill owns the ending and must speak it). A fully drained
+    // corpse (poll spoke its `crashed` banner and walked its liturgy)
+    // takes the quiet pass and adds no second banner.
+    let witnessed = child.is_some() || pump.is_some();
+    teardown(
+        meta,
+        child,
+        pump,
+        if witnessed {
+            Teardown::Signals
+        } else {
+            Teardown::Quiet
+        },
+    )
+    .await;
+    if witnessed {
+        // The kill owns the ending, so its banner speaks even when the
+        // child self-exited mid-kill (the poll reaped under `Dying` and
+        // wrote nothing). The teardown's pump join guarantees the banner
+        // lands after the last child byte.
+        write_death_banner(
+            meta,
+            meta.attempts.load(std::sync::atomic::Ordering::Relaxed),
+            DeathReason::Unpin,
+        );
+        // The walk after the banner, BEFORE the banish: the selection is
+        // still the dead attempt's, and `Banished` — what `at_rest` waits
+        // for — only lands once the walk is done. Hooks inside the settle.
+        let daemon_env: std::collections::BTreeMap<String, String> = std::env::vars().collect();
+        run_postmortem(
+            name,
+            meta,
+            meta.attempts.load(std::sync::atomic::Ordering::Relaxed),
+            DeathReason::Unpin,
+            &daemon_env,
+        );
+    }
+    banish(name, meta, grimoire);
+}
+
+/// The kill's ladder or the quiet pass, then the caller's epilogue.
+/// Order: signals (kill only) → reap → join pump. The selection
+/// clear and `Banished` belong to [`banish`] — the walk's kill leg
+/// shares this teardown and keeps both the watchdog and the restart
+/// target alive.
+pub(super) async fn teardown(
+    meta: &Arc<ProcessMetadata>,
+    child: &mut ChildGuard,
+    pump: &mut Option<AttemptPump>,
+    mode: Teardown,
+) {
+    teardown_with_grace(meta, child, pump, mode, None).await;
+}
+
+/// [`teardown`] with the ladder's grace override — the swap voices'
+/// birth-grace capture rides here (`Some`), every other caller reads
+/// the selection (`None`).
+pub(super) async fn teardown_with_grace(
+    meta: &Arc<ProcessMetadata>,
+    child: &mut ChildGuard,
+    pump: &mut Option<AttemptPump>,
+    mode: Teardown,
+    grace: Option<Duration>,
+) {
+    if let (Teardown::Signals, Some(slot)) = (mode, child.as_mut()) {
+        signal_ladder(meta, &mut **slot, grace).await;
+    }
+    // Reap whatever remains (no-op when the death poll got there first).
+    if let Some(child) = child.as_mut() {
+        let _ = child.try_wait();
+    }
+    *child = ChildGuard(None);
+
+    if let Some(pump) = pump.take() {
+        join_pump(pump).await;
+    }
+}
+
+/// SIGTERM → grace (`stop_timeout` from the CURRENT selection — or the
+/// caller's captured birth grace, `override`) → SIGKILL,
+/// each aimed at the process group and only while our child is still
+/// unreaped (the signal guard — a kill racing a self-exit resolves safely:
+/// the
+/// group is already gone, and the reap confirms nothing is left to signal).
+async fn signal_ladder(
+    meta: &Arc<ProcessMetadata>,
+    child: &mut (dyn Child + Send),
+    grace_override: Option<Duration>,
+) {
+    let Some(pid) = child.process_id() else {
+        return;
+    };
+    let grace = grace_override.unwrap_or_else(|| {
+        meta.selection
+            .borrow()
+            .as_ref()
+            .map(|instruction| instruction.stop_timeout)
+            .unwrap_or(crate::entity::DEFAULT_STOP_TIMEOUT)
+    });
+
+    let reaped =
+        |child: &mut (dyn Child + Send)| child.try_wait().is_ok_and(|status| status.is_some());
+    if reaped(child) {
+        return;
+    }
+    signal_group(pid, libc::SIGTERM);
+    let deadline = Instant::now() + grace;
+    while Instant::now() < deadline {
+        if reaped(child) {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    if !reaped(child) {
+        signal_group(pid, libc::SIGKILL);
+        // SIGKILL cannot be caught; the bound covers a pathological
+        // kernel-stuck exit only.
+        let deadline = Instant::now() + REAP_LIMIT;
+        while Instant::now() < deadline && !reaped(child) {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    }
+}
+
+/// Wait up to [`PUMP_DRAIN`] for the feed to end, then drop the ticket:
+/// joining a finished thread reaps it; a wedged one detaches.
+async fn join_pump(pump: AttemptPump) {
+    let deadline = Instant::now() + PUMP_DRAIN;
+    while !pump.finished() && Instant::now() < deadline {
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+}
+
+/// The shared epilogue: `Banished` on the shared watch, then the deps go —
+/// the catalog entry's keep-alive vec drains, and those `Arc` drops fire
+/// each dep's `Drop` → its own `dying` mark → its own watchdog (the prune
+/// cascade, across tasks, no recursion). An intentional death clears the
+/// restart target. A dep this banish is about to release — the STRUCTURAL
+/// holder query runs before the release, asking the registry the
+/// structural way: no pin holds it and no other live deps vec holds
+/// it — gets a `Pruned` event: it was auto-raised and the cascade is
+/// taking it down.
+fn banish(name: &ProcessName, meta: &Arc<ProcessMetadata>, grimoire: &Arc<Grimoire>) {
+    // Attribution BEFORE the release: the vec still names every edge this
+    // node kept alive.
+    let deps = std::mem::take(&mut *meta.deps.lock());
+    for dep in &deps {
+        grimoire.release_mark(dep, name);
+    }
+    meta.selection.send_replace(None);
+    meta.health.send_replace(crate::entity::Health::None);
+    meta.state.send_replace(State::Banished);
+    tracing::info!(%name, deps = deps.len(), "laid to rest");
+    // The release: the cascading drops fire AFTER the mark lands — each
+    // dep's watchdog sees `Banished` on its parent, never a half-state.
+    // The handle itself leaves with its last holder's drop — the seat's
+    // self-cleanup (the spawn wrapper) takes the map entry when this
+    // task returns.
+    drop(deps);
+}

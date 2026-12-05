@@ -10,7 +10,7 @@
 //! watchdog walks the shared body; no callsite touches a PTY.
 //!
 //! Every process's PTY work belongs to its own watchdog task
-//! (`supervisor/watcher.rs`): the walks claim states and await the
+//! (`supervisor/watcher/`): the walks claim states and await the
 //! landings; the watchdog raises, kills, retires, resizes, and reaps.
 
 mod pin;

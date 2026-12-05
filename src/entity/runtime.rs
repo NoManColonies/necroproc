@@ -3,7 +3,7 @@
 //! whose drop IS death ([`ProcessHandle`]). The state & selection
 //! `tokio::sync::watch` channels live here; [`WatchEvent`] names what
 //! travels the command channel — the watchdog task that *consumes* it is
-//! `supervisor/watcher.rs`. Structures only — the registry
+//! `supervisor/watcher/`. Structures only — the registry
 //! (`Grimoire`/`PinnedRoot`) is the supervisor's.
 
 use std::collections::BTreeMap;

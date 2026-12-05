@@ -4,9 +4,10 @@
 //! `snapshot`/`summon`/`pin`/`restart`/`relay` categories beside it),
 //! `forest.rs` (closure
 //! planning + spawn gates), `spawn.rs` (env-resolution call, portable_pty
-//! open, separators), `pump.rs` (per-attempt screen writer), `watcher.rs`
-//! (kill/retire/cleanup execution), `file_watch.rs` (the per-process
-//! watchable-files watcher).
+//! open, separators), `pump.rs` (per-attempt screen writer), `watcher/`
+//! (the watchdog task — `mod.rs` with the `kill`/`death`/`raise`/`walk`/
+//! `retry`/`resize` categories beside it), `file_watch.rs` (the
+//! per-process watchable-files watcher).
 
 pub mod file_watch;
 pub mod forest;

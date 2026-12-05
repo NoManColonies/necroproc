@@ -1,0 +1,113 @@
+use std::sync::Arc;
+use std::time::Duration;
+use std::time::Instant;
+
+use portable_pty::ExitStatus;
+
+use crate::entity::AttemptPump;
+use crate::entity::CrashReason;
+use crate::entity::DeathReason;
+use crate::entity::ProcessMetadata;
+use crate::entity::ProcessName;
+use crate::entity::State;
+use crate::supervisor::hooks::run_postmortem;
+use crate::supervisor::spawn::write_death_banner;
+
+use super::ChildGuard;
+use super::PUMP_DRAIN;
+
+/// The watchdog's own death detection: reap an exited child and mark the
+/// wreckage. `Dying` must never be overwritten back to `Crashed` — a kill
+/// is in flight and owns the ending (the counterpart of Drop's atomic
+/// claim). When the state lands `Crashed`, the daemon speaks the
+/// death banner — but only after the pump DRAINS: the poll can
+/// reap while trailing bytes are still in flight (the pump ends on the
+/// pty's EOF on its own), so the join here is what puts the banner
+/// strictly below the last child byte in the continuous history. The
+/// pump is taken, so the kill path's later join becomes a no-op.
+pub(super) fn detect_death(
+    name: &ProcessName,
+    meta: &Arc<ProcessMetadata>,
+    child: &mut ChildGuard,
+    pump: &mut Option<AttemptPump>,
+) {
+    let Some(slot) = child.as_mut() else {
+        return;
+    };
+    let Some(status) = slot.try_wait().expect("try_wait on our own child") else {
+        return; // still alive
+    };
+    // Reaped: the attempt is over. The pump may still be draining trailing
+    // bytes; it ends on its own and is joined at teardown. Clearing the
+    // slot also ends the poll — never signal a reaped pid.
+    let _ = child.take();
+    let reason = crash_reason(&status);
+    // send_if_modified: the Dying branch writes nothing and must bump
+    // nothing — the killer's own write already spoke (the ghost-notify
+    // wedge — see [`Grimoire::claim_spawn`]).
+    let mut dying = false;
+    meta.state.send_if_modified(|state| {
+        if matches!(state, State::Dying | State::RetryingDeps) {
+            // A kill in flight, or a retry mark: the COMMAND owns the
+            // flow — the wreckage report must not eat it. Write nothing,
+            // bump nothing.
+            dying = true;
+            false
+        } else {
+            *state = State::Crashed(reason);
+            true
+        }
+    });
+    // The attempt ended: its health fact retires with it — the fact
+    // speaks only for a live attempt (death unhealthies trivially; the
+    // state machine owns life and death).
+    meta.health.send_replace(crate::entity::Health::None);
+    if dying {
+        tracing::debug!(%name, "self-exit observed while dying — the kill owns the ending");
+        // No banner here: the kill's `stopped #N (unpin)` speaks
+        // for this attempt. The pump is left for the kill path's
+        // teardown join, which keeps the banner below the last byte.
+    } else {
+        tracing::warn!(%name, reason = ?reason, "child exited on its own");
+        // The ending is ours to speak: drain the pump, then the
+        // death banner.
+        if let Some(pump) = pump.take() {
+            join_pump_blocking(pump);
+        }
+        write_death_banner(
+            meta,
+            meta.attempts.load(std::sync::atomic::Ordering::Relaxed),
+            DeathReason::Crashed(reason),
+        );
+        // The walk after the banner — adjacency pinned, the state
+        // already landed `Crashed`.
+        let daemon_env: std::collections::BTreeMap<String, String> = std::env::vars().collect();
+        run_postmortem(
+            name,
+            meta,
+            meta.attempts.load(std::sync::atomic::Ordering::Relaxed),
+            DeathReason::Crashed(reason),
+            &daemon_env,
+        );
+    }
+}
+
+/// The poll's pump drain — the tick branch is sync (a bare `try_wait`
+/// probe), so the bounded wait spins its short sleeps inline. The bound
+/// keeps a wedged pump from stalling the task past its drain window.
+fn join_pump_blocking(pump: AttemptPump) {
+    let deadline = Instant::now() + PUMP_DRAIN;
+    while !pump.finished() && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+/// Map the portable-pty status onto the `CrashReason`: a signal death has
+/// no exit code (the `None` arm); a clean exit carries its code.
+fn crash_reason(status: &ExitStatus) -> CrashReason {
+    if status.signal().is_some() {
+        CrashReason::Exited(None)
+    } else {
+        CrashReason::Exited(Some(status.exit_code() as i32))
+    }
+}
