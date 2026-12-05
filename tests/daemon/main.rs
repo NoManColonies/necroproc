@@ -1,0 +1,46 @@
+//! Black-box suite (docs/development.md's conventions): the real daemon
+//! binary against a
+//! scrubbed env (`env_clear` + minimal PATH/HOME/TMPDIR), probed with raw
+//! HTTP over its Unix socket. The suites walk up the whole surface: the
+//! barebone boot + the
+//! `NECROPROC_*` env layering; the read surface; the
+//! supervisor under the temporary dev trigger; the REAL
+//! verb surface: `POST /pin` walks the dependency closure (gated topo
+//! spawn), unpin latches and cascades, preset swaps respawn the root and
+//! prune abandoned deps, restart revives, a killed dep heralds
+//! `LostDependency` — all through the wire, with poltergeist children on
+//! real PTYs and the no-input guarantee re-proved. Then the
+//! REAL client (`rpc::Client`): JSON round-trips + `ApiError` mapping,
+//! the lifecycle SSE stream parsed into wire events, the connect
+//! ritual's retry window, and auto-summon raising a daemon from nothing
+//! (cleaned up via the pid file it publishes). The CLI suite drives the
+//! REAL CLI verbs (`status`/`tail`/`dump`/`attach`) as child processes
+//! with scrubbed HOME — the same path resolution a user hits — asserting
+//! rendered trees, streamed bytes, alt-screen discipline, and the
+//! summon-from-nothing chain through the XDG fallback config. The daemon
+//! under test gets its own process group, so the harness can lay it to
+//! rest gracefully (SIGINT — children pruned) with a SIGKILL fallback.
+
+#[path = "../common/mod.rs"]
+mod common;
+
+mod apply;
+mod checks;
+mod cli;
+mod config;
+mod degraded;
+mod env;
+mod helpers;
+mod hooks;
+mod ledger;
+mod rederive;
+mod retry;
+mod seats;
+mod shutdown;
+mod snapshots;
+mod streams;
+mod summon;
+mod tree;
+mod walks;
+mod watchs;
+mod wires;

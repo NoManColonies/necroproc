@@ -3,9 +3,9 @@
 //! crosses the line is split into its own module directory before
 //! anything else grows beside it. This guard exists because clippy has
 //! no file-length lint to turn on; the measure is the plain `wc -l`
-//! count, blanks included. The allowlist is exactly two names — the
-//! big integration suites — and nothing joins it without a deliberate
-//! edit here.
+//! count, blanks included. The allowlist is empty — both integration
+//! suites live under the law — and nothing joins it without a
+//! deliberate edit here.
 
 use std::fs;
 use std::path::Path;
@@ -14,9 +14,9 @@ use std::path::PathBuf;
 /// The line the law draws.
 const LIMIT: usize = 1000;
 
-/// The files outside the law. Exactly these two; the list never
-/// grows by accident.
-const OUTSIDE_THE_LAW: [&str; 2] = ["tests/daemon.rs", "tests/tui.rs"];
+/// The files outside the law. None — both integration suites were
+/// split under the law, and the list never grows by accident.
+const OUTSIDE_THE_LAW: [&str; 0] = [];
 
 #[test]
 fn no_rust_file_runs_past_the_thousand_line_law() {

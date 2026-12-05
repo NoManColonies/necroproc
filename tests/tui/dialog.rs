@@ -1,0 +1,158 @@
+//! The verb progress dialog on glass: the tree rising and tracking
+//! the hub live.
+
+use std::io::Write as _;
+use std::time::Duration;
+use std::time::Instant;
+
+use crate::common::*;
+use crate::helpers::*;
+
+/// The verb progress dialog (the pin family, the TREE shape): `p`
+/// streams the walk and the dialog rises at `validated` — the title
+/// naming the verb and the target, the throbber riding the border
+/// while the walk runs. The rows are the operation's cast with the
+/// dependency closure NESTED beneath its dependent, live from the
+/// synced summaries — the dep's pid lands while the dialog still
+/// throbs (the walk raises postgres, then api's pre-spawn liturgy
+/// holds it open for two seconds) — and live ALL the way: the
+/// conclusion only stills the throbber, the glass keeps tracking the
+/// hub, so a kill outside the window (the herald taking the dependent
+/// down with its dep) repaints the dialog like any other beat. Esc
+/// closes it, aborting nothing.
+#[test]
+fn the_pin_dialog_rises_the_tree_tracks_the_hub_live() {
+    let dir = temp_dir("progress-dialog");
+    let socket = dir.join("daemon.sock");
+    let config = write_config(&dir, &socket);
+    extend_with_forest(&config, &socket);
+    let mut command = spawn_daemon(&config, &[]);
+    let daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket), "the daemon boots for the window");
+
+    let Window {
+        mut child,
+        captured,
+        master,
+        reader_thread,
+    } = spawn_tui(&dir, &[], &[]);
+    wait_until(&captured, &["api · idle", "q quit"]);
+
+    let mut writer = master.take_writer().expect("take the pty writer");
+    // THE PIN: the walk claims the idle forest — postgres rises
+    // beneath api, api's pre-spawn liturgy holds the walk open — and
+    // the dialog lives for the whole arc.
+    writer.write_all(b"p").expect("type p into the window");
+
+    // THE DIALOG: the title names the verb and the target — and the
+    // throbber rides it while the walk runs (the poll cannot know
+    // which beat it caught; the cycle is the assertion).
+    let title = wait_line(&captured, "pin · api");
+    assert!(
+        throbbed(&title, "pin"),
+        "the throbber rides the border while the walk runs: {title:?}"
+    );
+    // The close hint rides the bottom border's right corner — the
+    // dialog's one key, spoken where the hand rests.
+    wait_until(&captured, &["esc close"]);
+
+    // THE TREE, LIVE: the rows nest the closure and track the hub —
+    // postgres's pid lands in its (indented) row while the title
+    // STILL THROBS (api's pre-spawn liturgy — sleep 2 — holds the
+    // walk open around it).
+    let start = Instant::now();
+    let live = loop {
+        let screen = screen_text(&captured);
+        let row = screen
+            .lines()
+            .find(|line| line.contains("postgres · preset default") && line.contains(" · pid "));
+        let title = screen.lines().find(|line| line.contains("pin · api"));
+        if let (Some(row), Some(title)) = (row, title)
+            && throbbed(title, "pin")
+        {
+            break row.to_owned();
+        }
+        assert!(
+            start.elapsed() < Duration::from_secs(8),
+            "the dep's pid never landed while the walk lived — screen so far: {screen:?}"
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    };
+    assert!(
+        live.contains("+ postgres"),
+        "the dep's row nested under its dependent, alive icon and all: {live:?}"
+    );
+
+    // THE CONCLUSION: the receipt stills the throbber — and the rows,
+    // live throughout, carry the whole risen cast (both rows with
+    // their pids). Nothing is captured: this is convergence, not a
+    // frame.
+    let start = Instant::now();
+    loop {
+        let screen = screen_text(&captured);
+        let title = screen.lines().find(|line| line.contains("pin · api"));
+        let postgres = screen
+            .lines()
+            .find(|line| line.contains("postgres · preset default") && line.contains(" · pid "));
+        let api = screen
+            .lines()
+            .find(|line| line.contains("+ api · preset default") && line.contains(" · pid "));
+        if let Some(title) = title
+            && postgres.is_some()
+            && api.is_some()
+            && !throbbed(title, "pin")
+        {
+            break;
+        }
+        assert!(
+            start.elapsed() < Duration::from_secs(8),
+            "the walk never concluded — screen so far: {screen:?}"
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
+
+    // THE LIVE GLASS: postgres dies OUTSIDE the window and the herald
+    // takes api down with it — the horde counts both corpses, and the
+    // open dialog repaints the deaths like any other beat: both rows
+    // speak `crashed`.
+    let pg_pid = processes_json(&socket)["processes"]
+        .as_array()
+        .expect("processes array")
+        .iter()
+        .find(|row| row["name"] == "postgres")
+        .expect("postgres on the wire")["pid"]
+        .as_u64()
+        .expect("the alive dep's pid");
+    necroproc::util::signal::signal_group(pg_pid as u32, libc::SIGKILL);
+    wait_until(&captured, &["2 crashed"]);
+    let start = Instant::now();
+    loop {
+        let screen = screen_text(&captured);
+        let pg_dead = screen
+            .lines()
+            .any(|line| line.contains("postgres · preset default") && line.contains(" · crashed"));
+        let api_dead = screen
+            .lines()
+            .any(|line| line.contains("api · preset default") && line.contains(" · crashed"));
+        if pg_dead && api_dead {
+            break;
+        }
+        assert!(
+            start.elapsed() < Duration::from_secs(8),
+            "the dialog never repainted the deaths — screen so far: {screen:?}"
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
+
+    // ESC: closes and aborts nothing — the walk was long concluded.
+    writer.write_all(b"\x1b").expect("tap escape");
+    wait_until_gone(&captured, "pin · api");
+
+    writer.write_all(b"q").expect("type q into the window");
+    wait_for_exit(&mut child, &captured);
+    reader_thread
+        .join()
+        .expect("the reader thread survives the run");
+    drop(daemon);
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}

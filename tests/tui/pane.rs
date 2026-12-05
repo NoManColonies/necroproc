@@ -1,0 +1,541 @@
+//! The pane's life: the ticking uptime, the dark daemon's quiet,
+//! the `--process` aim and its unknown-name refusal, the row-aligned
+//! history replay, the freeze's hardcopies.
+
+use std::io::Write as _;
+use std::time::Duration;
+use std::time::Instant;
+
+use crate::common::*;
+use crate::helpers::*;
+
+/// The deferred beat: a child that says NOTHING
+/// still ticks the strip's uptime forward — `up 0s` through `up 3s` is
+/// three consecutive humanize-boundary wakes with no output bytes, no
+/// lifecycle events, and no keys between. The deferred-render law says
+/// nothing else can advance the strip here: the only trigger left is
+/// the beat itself, so a broken boundary computation (or a beat that
+/// never arms) freezes the strip and this test names the freeze.
+#[test]
+fn the_uptime_keeps_ticking_while_the_child_says_nothing() {
+    let dir = temp_dir("uptime");
+    let socket = dir.join("daemon.sock");
+    let config = write_config(&dir, &socket);
+    extend_with_catalog(&config, &socket);
+    let mut command = spawn_daemon(&config, &[]);
+    let daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket), "the daemon boots for the window");
+
+    let Window {
+        mut child,
+        captured,
+        master,
+        reader_thread,
+    } = spawn_tui(&dir, &[], &[]);
+
+    // The chosen process rises from OUTSIDE the window (the monitor
+    // test's pin), its opening `echo` lands once, and then: silence —
+    // the child is just `/bin/sleep 30` from here on.
+    let pin = std::process::Command::new(env!("CARGO_BIN_EXE_necroproc"))
+        .args(["pin", "api"])
+        .current_dir(&dir)
+        .env_clear()
+        .env("HOME", &dir)
+        .env("PATH", "/usr/bin:/bin")
+        .output()
+        .expect("run the pin verb");
+    assert!(
+        pin.status.success(),
+        "the pin verb succeeds: {}",
+        String::from_utf8_lossy(&pin.stderr)
+    );
+    wait_until(&captured, &["api · alive", "up 0s"]);
+
+    // Three boundary crossings, each one a wake → sync → draw round
+    // trip with nothing else happening in the world.
+    wait_until(&captured, &["up 2s"]);
+    wait_until(&captured, &["up 3s"]);
+
+    master
+        .take_writer()
+        .expect("take the pty writer")
+        .write_all(b"q")
+        .expect("type q into the window");
+    wait_for_exit(&mut child, &captured);
+    reader_thread
+        .join()
+        .expect("the reader thread survives the run");
+    drop(daemon);
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}
+
+/// A dark daemon mid-window (the retirement law, now under the
+/// deferred render): the lifecycle arm retires into its pending future
+/// and the window does NOT end — no spurious exit, the diary names
+/// every stream's end (lifecycle and both subscriptions), and `q`
+/// still closes cleanly afterwards. An idle world has no beat armed,
+/// so nothing here redraws but the wakes themselves.
+#[test]
+fn a_dark_daemon_quiets_the_window_without_ending_it() {
+    let dir = temp_dir("dark");
+    let socket = dir.join("daemon.sock");
+    let config = write_config(&dir, &socket);
+    extend_with_catalog(&config, &socket);
+    let mut command = spawn_daemon(&config, &[]);
+    let daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket), "the daemon boots for the window");
+
+    pin_alive(&dir, &socket, "api");
+    let Window {
+        mut child,
+        captured,
+        master,
+        reader_thread,
+    } = spawn_tui(&dir, &[], &[]);
+    wait_until(&captured, &["api · alive", "q quit"]);
+
+    // The diary is the proof, and the modal is where it lives: `d`
+    // opens the glass BEFORE the daemon rests, so the retirement's
+    // lines must surface in the open glass — liveness, on the warn
+    // path. The needles are the route fragments that fit the modal's
+    // 70-column wrap deterministically (the fixed-width compact
+    // prefix puts them inside the first chunk — the whole route never
+    // sits on one row; that is the needle law, at the new width).
+    let mut writer = master.take_writer().expect("take the pty writer");
+    open_log_modal(&mut writer, &captured);
+    drop(daemon);
+    wait_until(
+        &captured,
+        // The needle law at the diary's 70-column wrap: the api line's
+        // continuation row holds the route tail whole; the events line
+        // splits mid-word (`…/sse/event│s ended…`), so its fragment is
+        // the tail both shares.
+        &["output/api ended", "ended — the daemon shut down"],
+    );
+
+    // The window survived the dark daemon — the glass comes down, and
+    // `q` (swallowed while it was up) still closes the window.
+    writer.write_all(b"L").expect("type L to close the diary");
+    std::thread::sleep(Duration::from_millis(100));
+    writer.write_all(b"q").expect("type q into the window");
+    wait_for_exit(&mut child, &captured);
+    reader_thread
+        .join()
+        .expect("the reader thread survives the run");
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}
+
+/// `tui --process` aims the pane before the picker exists:
+/// the named process's strip renders — the LIST ORDER does not decide —
+/// while the fan-out still subscribes to every configured process (the
+/// ring names both). The un-chosen strip never reaches the screen.
+#[test]
+fn the_process_flag_aims_the_pane_at_the_named_process() {
+    let dir = temp_dir("flag");
+    let socket = dir.join("daemon.sock");
+    let config = write_config(&dir, &socket);
+    extend_with_catalog(&config, &socket);
+    let mut command = spawn_daemon(&config, &[]);
+    let daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket), "the daemon boots for the window");
+
+    pin_alive(&dir, &socket, "web");
+    pin_alive(&dir, &socket, "api");
+    let Window {
+        mut child,
+        captured,
+        master,
+        reader_thread,
+    } = spawn_tui(&dir, &["--process", "web"], &[]);
+
+    wait_until(&captured, &["web · alive"]);
+
+    // The fan-out's both subscriptions are diary now — the glass names
+    // them both while the strip sits on `web` alone.
+    let mut writer = master.take_writer().expect("take the pty writer");
+    open_log_modal(&mut writer, &captured);
+    wait_until(&captured, &["monitor::stream", "to api", "to web"]);
+    writer.write_all(b"L").expect("type L to close the diary");
+    std::thread::sleep(Duration::from_millis(100));
+    writer.write_all(b"q").expect("type q into the window");
+    wait_for_exit(&mut child, &captured);
+    reader_thread
+        .join()
+        .expect("the reader thread survives the run");
+
+    // The negative is the point: `web` rode the flag, so the strip the
+    // list order would have picked never renders.
+    let decoded = screen_text_before_exit(&captured);
+    assert!(
+        !decoded.contains("api · alive"), // the decoded chunk never shows the BIRTH world — alive by then
+        "the default strip must not render under --process web: {decoded:?}"
+    );
+    drop(daemon);
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}
+
+/// A `--process` name the catalog does not hold fails the ritual —
+/// before any window: a failure exit, no alt screen ever entered, and
+/// the error line naming the missing process on the ordinary terminal
+/// (the attach rule, one name deeper).
+#[test]
+fn a_process_flag_the_catalog_does_not_hold_fails_before_any_window() {
+    let dir = temp_dir("ghost-flag");
+    let socket = dir.join("daemon.sock");
+    let config = write_config(&dir, &socket);
+    extend_with_catalog(&config, &socket);
+    let mut command = spawn_daemon(&config, &[]);
+    let daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket), "the daemon boots for the window");
+
+    let Window {
+        mut child,
+        captured,
+        master,
+        reader_thread,
+    } = spawn_tui(&dir, &["--process", "ghost"], &[]);
+
+    wait_for_failure(&mut child);
+    reader_thread
+        .join()
+        .expect("the reader thread survives the run");
+
+    let guard = captured
+        .lock()
+        .expect("the capture lock cannot be poisoned");
+    let raw = String::from_utf8_lossy(&guard);
+    assert!(
+        !raw.contains("\u{1b}[?1049h"),
+        "the window must never open on a failed ritual: {raw:?}"
+    );
+    assert!(
+        raw.contains("no process named ghost is configured"),
+        "the error line names the missing process: {raw:?}"
+    );
+    drop(master);
+    drop(daemon);
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}
+
+/// The resume render (the reported mangling): a child fills its screen
+/// with history, the window closes and RE-OPENS — the second session
+/// replays the whole stored screen as its snapshot, and the replay must
+/// be ROW-ALIGNED. The capture's bare-LF separators would stair every
+/// row right by its predecessor's width inside a vt100 parser (a
+/// processing terminal hides the bug behind ONLCR; the TUI's client
+/// parser has none), so the server's dump carries CRLF — and this test
+/// reads the rendered cells: many pane rows must START with the child's
+/// line. Under the stair bug not one would.
+#[test]
+fn a_reopened_window_replays_the_history_row_aligned() {
+    let dir = temp_dir("resume");
+    let socket = dir.join("daemon.sock");
+    let config = write_config(&dir, &socket);
+    // One process: 30 flushes, then silence. YAML single-quoted scalars
+    // carry the shell's quotes and dollars verbatim; after `wal flush
+    // ok 29` the child never writes again, so the resumed pane is a
+    // PURE snapshot replay — exactly the reported failure's shape.
+    std::fs::write(
+        &config,
+        format!(
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\n\
+             processes:\n\
+             \x20 - name: wal\n\
+             \x20   presets:\n\
+             \x20     - name: default\n\
+             \x20       cmd: /bin/sh\n\
+             \x20       args: ['-c', 'i=0; while [ $$i -lt 30 ]; do echo \"wal flush ok $$i\"; i=$((i+1)); done; sleep 30']\n",
+            socket.display()
+        ),
+    )
+    .expect("write the config");
+    let mut command = spawn_daemon(&config, &[]);
+    let daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket), "the daemon boots for the window");
+
+    // The operator pins, then waits for the child to finish its batch —
+    // the dump carries the last line only once the screen holds it.
+    let pin = std::process::Command::new(env!("CARGO_BIN_EXE_necroproc"))
+        .args(["pin", "wal"])
+        .current_dir(&dir)
+        .env_clear()
+        .env("HOME", &dir)
+        .env("PATH", "/usr/bin:/bin")
+        .output()
+        .expect("run the pin verb");
+    assert!(
+        pin.status.success(),
+        "the pin verb succeeds: {}",
+        String::from_utf8_lossy(&pin.stderr)
+    );
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        let dump = std::process::Command::new(env!("CARGO_BIN_EXE_necroproc"))
+            .args(["dump", "wal"])
+            .current_dir(&dir)
+            .env_clear()
+            .env("HOME", &dir)
+            .env("PATH", "/usr/bin:/bin")
+            .output()
+            .expect("run the dump verb");
+        if String::from_utf8_lossy(&dump.stdout).contains("wal flush ok 29") {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "the child never finished its 30 flushes"
+        );
+        std::thread::sleep(Duration::from_millis(100));
+    }
+
+    // Session one: open on the live history, close. Nothing it saw
+    // matters — the point is the close/re-open cycle.
+    let Window {
+        mut child,
+        captured,
+        master,
+        reader_thread,
+    } = spawn_tui(&dir, &[], &[]);
+    wait_until(&captured, &["wal · alive"]);
+    master
+        .take_writer()
+        .expect("take the pty writer")
+        .write_all(b"q")
+        .expect("type q into the window");
+    wait_for_exit(&mut child, &captured);
+    reader_thread
+        .join()
+        .expect("the reader thread survives the run");
+
+    // Session two: the resumed window replays the whole stored screen —
+    // the rows must land at column 0.
+    let Window {
+        mut child,
+        captured,
+        master,
+        reader_thread,
+    } = spawn_tui(&dir, &[], &[]);
+    wait_until(&captured, &["wal · alive"]);
+    let decoded = screen_text(&captured);
+    let aligned = decoded
+        .lines()
+        .filter(|line| line.starts_with("wal flush ok"))
+        .count();
+    assert!(
+        aligned >= 5,
+        "the resumed pane must show row-aligned history, got {aligned} aligned rows: {decoded:?}"
+    );
+
+    master
+        .take_writer()
+        .expect("take the pty writer")
+        .write_all(b"q")
+        .expect("type q into the window");
+    wait_for_exit(&mut child, &captured);
+    reader_thread
+        .join()
+        .expect("the reader thread survives the run");
+    drop(daemon);
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}
+
+/// The freeze: `z` leaves the coven — alternate screen,
+/// raw mode, mouse capture all handed back — and hardcopies the chosen
+/// process's pane onto the real screen, framed by the separator and
+/// closed with the re-entry hint. The proof has two halves: the page
+/// is THERE (the alt chrome is gone from the decoded screen), and SSE
+/// consumption never pauses — the monk is summoned WHILE the page is
+/// out, thirty verses flow into the parser with nothing painted, and
+/// the re-entering keypress (any key, riding an Enter on the cooked
+/// screen) redraws the CURRENT tail, not the empty pane that was
+/// dumped.
+#[test]
+fn the_freeze_hardcopies_the_pane_and_any_key_reenters() {
+    let dir = temp_dir("freeze");
+    let socket = dir.join("daemon.sock");
+    let config = write_config(&dir, &socket);
+    extend_with_monk(&config, &socket);
+    let mut command = spawn_daemon(&config, &[]);
+    let daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket), "the daemon boots for the window");
+
+    let Window {
+        mut child,
+        captured,
+        master,
+        reader_thread,
+    } = spawn_tui(&dir, &[], &[]);
+
+    // Startup: the chosen strip idle — the monk has not been summoned
+    // yet.
+    wait_until(&captured, &["monk · idle", "q quit"]);
+
+    // `z` before the monk ever spoke: the page frames an empty pane —
+    // the separator names the monk and the live seat, the hint closes
+    // it, and the alternate screen's chrome is GONE (the decoded main
+    // screen holds the page, not the window).
+    let mut writer = master.take_writer().expect("take the pty writer");
+    writer.write_all(b"z").expect("type z into the window");
+    wait_until(
+        &captured,
+        &[
+            "─── monk",
+            "scrollback 0/1000",
+            "press any key to re-enter the coven",
+        ],
+    );
+    let page = screen_text(&captured);
+    assert!(
+        !page.contains("logging (capacity"),
+        "the alt screen was left: {page:?}"
+    );
+    assert!(
+        !page.contains("q quit"),
+        "the window's chrome is not on the real screen: {page:?}"
+    );
+
+    // The operator summons from OUTSIDE while the page is out: thirty
+    // verses ride the warm subscription into the parser, unpainted —
+    // the deferred-render gate skips every draw while the page is on
+    // the real screen.
+    let pin = std::process::Command::new(env!("CARGO_BIN_EXE_necroproc"))
+        .args(["pin", "monk"])
+        .current_dir(&dir)
+        .env_clear()
+        .env("HOME", &dir)
+        .env("PATH", "/usr/bin:/bin")
+        .output()
+        .expect("run the pin verb");
+    assert!(
+        pin.status.success(),
+        "the pin verb succeeds: {}",
+        String::from_utf8_lossy(&pin.stderr)
+    );
+
+    // Any key re-enters — on the cooked main screen the terminal
+    // line-buffers, so the keypress rides an Enter — and the redraw is
+    // the CURRENT truth: verses that arrived during the dump now fill
+    // the pane, and the window's chrome is back.
+    writer
+        .write_all(b"x\n")
+        .expect("type a key into the window");
+    wait_until(&captured, &["monk · alive", "z freeze", "verse 39"]);
+    assert!(
+        !screen_text(&captured).contains("press any key"),
+        "the page is gone: {:?}",
+        screen_text(&captured)
+    );
+
+    writer.write_all(b"q").expect("type q into the window");
+    wait_for_exit(&mut child, &captured);
+    reader_thread
+        .join()
+        .expect("the reader thread survives the run");
+    drop(daemon);
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}
+
+/// The scroll seam, hardcopy edition (the wheel test's arithmetic):
+/// thirty verses spill the daemon's 24-row viewport, and the 21-row
+/// pane rides the cursor's bottom on the live tail. A live dump names
+/// `scrollback 0/1000` and holds that tail; one wheel notch (three
+/// rows) seats the pane off the newest rows — and the SECOND dump
+/// holds that seat instead: the page hardcopies the same anchor law
+/// the renderer draws, never the newest rows behind the operator's
+/// back.
+#[test]
+fn the_freeze_hardcopies_the_scrolled_seat() {
+    let dir = temp_dir("freezeseat");
+    let socket = dir.join("daemon.sock");
+    let config = write_config(&dir, &socket);
+    extend_with_monk(&config, &socket);
+    let mut command = spawn_daemon(&config, &[]);
+    let daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket), "the daemon boots for the window");
+
+    // THE PIN raises monk BEFORE the window: the pane opens on the
+    // live tail of a running chant.
+    let pin = std::process::Command::new(env!("CARGO_BIN_EXE_necroproc"))
+        .args(["pin", "monk"])
+        .current_dir(&dir)
+        .env_clear()
+        .env("HOME", &dir)
+        .env("PATH", "/usr/bin:/bin")
+        .output()
+        .expect("run the pin verb");
+    assert!(
+        pin.status.success(),
+        "the pin verb succeeds: {}",
+        String::from_utf8_lossy(&pin.stderr)
+    );
+    wait_process(&socket, "monk", |row| row["state"] == "alive");
+
+    let Window {
+        mut child,
+        captured,
+        master,
+        reader_thread,
+    } = spawn_tui(&dir, &[], &[]);
+
+    wait_until(&captured, &["monk · alive", "q quit"]);
+    wait_until(&captured, &["monk · alive", "verse 30", "verse 39"]);
+
+    let mut writer = master.take_writer().expect("take the pty writer");
+
+    // The live dump: the seat is the tail, and the tail is what lands
+    // on the real screen.
+    writer.write_all(b"z").expect("type z into the window");
+    wait_until(&captured, &["scrollback 0/1000"]);
+    let live_page = screen_text(&captured);
+    assert!(
+        live_page.contains("verse 39"),
+        "the tail is the page's body: {live_page:?}"
+    );
+    assert!(
+        !live_page.contains("verse 14"),
+        "the history sat above the pane's window: {live_page:?}"
+    );
+
+    // Back into the coven, then one wheel notch: the pane re-seats at
+    // the window's top — verses 18..37 (the wheel test's arithmetic,
+    // at the 20-row pane: the boot geometry summons the child into
+    // the holder's 20×80 world).
+    writer
+        .write_all(b"x\n")
+        .expect("type a key into the window");
+    wait_until(&captured, &["monk · alive", "z freeze"]);
+    // One notch, three rows off the tail — the boot history carries
+    // separator rows the old arithmetic never counted, so the seat's
+    // own number (the rule names it) is the assertion, not the top
+    // verse's identity.
+    wheel(&mut writer, 1, true);
+    wait_until(&captured, &["history ↑ 3"]);
+
+    // The scrolled dump: the seat names itself, and the seat is what
+    // lands — the live tail stayed below, out of the page.
+    writer.write_all(b"z").expect("type z into the window");
+    wait_until(&captured, &["scrollback 3/1000"]);
+    let scrolled_page = screen_text(&captured);
+    assert!(
+        !scrolled_page.contains("verse 39"),
+        "the tail is below the seat: {scrolled_page:?}"
+    );
+    assert!(
+        !scrolled_page.contains("logging (capacity"),
+        "still off the alt screen: {scrolled_page:?}"
+    );
+
+    // Any key re-enters a second time; the window keeps living.
+    writer
+        .write_all(b"x\n")
+        .expect("type a key into the window");
+    wait_until(&captured, &["monk · alive", "z freeze"]);
+
+    writer.write_all(b"q").expect("type q into the window");
+    wait_for_exit(&mut child, &captured);
+    reader_thread
+        .join()
+        .expect("the reader thread survives the run");
+    drop(daemon);
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}

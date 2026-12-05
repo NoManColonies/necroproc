@@ -48,12 +48,14 @@ suite passes three times in a row.
 - **The file law**: no Rust file — `src/` or `tests/`, test modules
   included — runs past 1,000 lines; a file that crosses the line is split
   into its own module directory. `tests/files.rs` is the law's teeth
-  (clippy has no file-length lint); the two big integration suites stand
-  outside it, named in the guard's allowlist.
+  (clippy has no file-length lint); the guard's allowlist stands
+  empty — every file, the integration suites included, lives under
+  the law.
 
 ## E2E conventions
 
-The integration suites (`tests/daemon.rs`, `tests/tui.rs`) boot real
+The integration suites (`tests/daemon/`, `tests/tui/` — one binary
+each, theme files under a directory root) boot real
 daemons on tagged sockets and drive them through the same wire surface the
 CLI uses. The hard-won rules:
 
