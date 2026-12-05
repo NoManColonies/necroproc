@@ -733,6 +733,7 @@ mod tests {
                 roots: vec![ProcessName::new("api")],
                 concluded,
             },
+            &crate::cli::glyphs::Glyphs::ASCII,
         )));
 
         // Enter no-ops — the dialog is not a chooser — and the modal

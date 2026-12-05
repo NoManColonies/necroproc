@@ -336,7 +336,7 @@ pub(super) async fn window(
                         // stages as ring lines, the terminal the
                         // throbber's still). The control slot is
                         // already free for the next verb.
-                        state.modal = Some(Kind::Progress(Dialog::new(seed)));
+                        state.modal = Some(Kind::Progress(Dialog::new(seed, monitor.glyphs)));
                         state.throb_at = Some(tokio::time::Instant::now() + progress::THROB_STEP);
                     }
                     Ok(Settled::StreamConcluded) => {

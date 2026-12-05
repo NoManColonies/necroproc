@@ -3810,6 +3810,18 @@ fn restart_draws_the_tree_and_concludes_on_a_real_terminal() {
         !screen.contains("waiting-kill") && !screen.contains("postgres ·"),
         "the tree cleared at the conclusion: {screen:?}"
     );
+    // THE DEFAULT'S FACE: not one themed glyph anywhere in the
+    // capture — the plain cycle is all the ASCII column offers (the
+    // themed arcs share nothing with it).
+    let raw = String::from_utf8_lossy(&captured.lock().expect("the capture lock")).into_owned();
+    for face in necroproc::cli::glyphs::Glyphs::NERD
+        .spinners
+        .iter()
+        .copied()
+        .flatten()
+    {
+        assert!(!raw.contains(face), "the default stays plain: {face:?}");
+    }
 
     let _ = child.kill();
     reader_thread
@@ -3859,6 +3871,69 @@ fn pin_draws_the_tree_while_the_closure_gates_on_a_real_terminal() {
         "the receipt: {screen:?}"
     );
     wait_pty_gone(&captured, 30, 100, "pinning web");
+
+    let _ = child.kill();
+    reader_thread
+        .join()
+        .expect("the reader thread survives the run");
+    drop(master);
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}
+
+/// The themed face: under `--nerd-font` the walk rolls one of the
+/// palette's six themed arcs for its bars — the raw capture carries a
+/// themed glyph (the roll decides which; the test only demands a
+/// member of the set, which shares nothing with the plain cycle) —
+/// and the walk concludes on the receipt like any other.
+#[test]
+fn the_tree_dresses_its_bars_in_a_themed_face_under_nerd_font() {
+    let dir = std::env::temp_dir().join(format!("necroproc-e2e-tree-nerd-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let socket = dir.join("daemon.sock");
+    let port = std::net::TcpListener::bind("127.0.0.1:0")
+        .expect("pick a port")
+        .local_addr()
+        .expect("the port")
+        .port();
+    let config = write_gated_config(&dir, &socket, port);
+
+    let mut command = spawn_daemon(&config, &[]);
+    let _daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket));
+
+    let PtyRun {
+        mut child,
+        captured,
+        master,
+        reader_thread,
+    } = spawn_cli_pty(&dir, &["pin", "web", "--nerd-font"], 30, 100);
+    // The tree rides its gate — the bars spinning the rolled face.
+    wait_pty_raw(
+        &captured,
+        &["pinning web", "waiting-healthy-deps", "postgres ·"],
+    );
+
+    // THE FACE: a themed glyph in the raw capture — any member of the
+    // nerd column's arcs. The capture is the byte log, not the
+    // screen: conclusion clears change nothing here.
+    let raw = String::from_utf8_lossy(&captured.lock().expect("the capture lock")).into_owned();
+    assert!(
+        necroproc::cli::glyphs::Glyphs::NERD
+            .spinners
+            .iter()
+            .copied()
+            .flatten()
+            .any(|glyph| raw.contains(glyph)),
+        "the rolled face rode the bars"
+    );
+
+    let status = child.wait().expect("the verb exits");
+    assert_eq!(status.exit_code(), 0, "the pin succeeds");
+    let screen = pty_text(&captured, 30, 100);
+    assert!(
+        screen.contains("pinned (") && screen.contains("1 process pinned"),
+        "the receipt: {screen:?}"
+    );
 
     let _ = child.kill();
     reader_thread

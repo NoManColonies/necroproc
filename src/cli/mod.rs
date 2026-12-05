@@ -9,7 +9,9 @@
 //! is plain English; the only decoration is the
 //! glyph palette (`glyphs.rs`: ASCII by default, `--nerd-font` opt-in)
 //! on state icons, pin markers, per-name verb lines, and the error
-//! prefix — headers and tallies stay glyph-less. The status
+//! prefix — headers and tallies stay glyph-less; the palette's
+//! spinner set is the throbbers' faces, the walk rolling one face
+//! per invocation (`throb.rs`). The status
 //! tree, the control verbs' per-name lines, and the error prefix also
 //! carry the role styles (`style.rs`), written through an
 //! `anstream::AutoStream` that adapts to the terminal's conventions and
@@ -144,7 +146,11 @@ pub async fn pin(
     glyphs: &'static Glyphs,
     config: Option<&Path>,
 ) -> Result<(), Error> {
-    let client = connect_streaming(config).await?;
+    // One roll per walk: the connect throbber and every bar share the
+    // face (the ASCII column's single template makes the roll the
+    // identity under the default).
+    let face = throb::roll(glyphs.spinners);
+    let client = connect_streaming(config, face).await?;
     let request = PinRequest {
         names: names.into_iter().map(ProcessName::new).collect(),
         preset: preset.map(PresetName::new),
@@ -152,7 +158,8 @@ pub async fn pin(
     let styles = Styles::STYLED;
     let mut out = anstream::stdout();
     let mut stream = client.post_sse("/pin", &request).await?;
-    let receipt = pump_progress(&mut stream, &client, "pin", "/pin", &mut out, styles).await?;
+    let receipt =
+        pump_progress(&mut stream, &client, "pin", "/pin", &mut out, styles, face).await?;
     let WalkReceipt::Pin(reply) = receipt else {
         return Err(wrong_receipt("/pin"));
     };
@@ -212,14 +219,24 @@ pub async fn restart(
     glyphs: &'static Glyphs,
     config: Option<&Path>,
 ) -> Result<(), Error> {
-    let client = connect_streaming(config).await?;
+    // One roll per invocation: every walk of the batch breathes alike.
+    let face = throb::roll(glyphs.spinners);
+    let client = connect_streaming(config, face).await?;
     let styles = Styles::STYLED;
     let mut out = anstream::stdout();
     for name in names {
         let route = format!("/processes/{name}/restart");
         let mut stream = client.post_sse(&route, &()).await?;
-        let receipt =
-            pump_progress(&mut stream, &client, "restart", &route, &mut out, styles).await?;
+        let receipt = pump_progress(
+            &mut stream,
+            &client,
+            "restart",
+            &route,
+            &mut out,
+            styles,
+            face,
+        )
+        .await?;
         let WalkReceipt::Restart(reply) = receipt else {
             return Err(wrong_receipt(&route));
         };
@@ -240,7 +257,8 @@ pub async fn restart(
 /// carries the kicked receipt's lines. A world with no corpses refuses
 /// 409 before anything streams, and the error speaks it.
 pub async fn restart_crashed(glyphs: &'static Glyphs, config: Option<&Path>) -> Result<(), Error> {
-    let client = connect_streaming(config).await?;
+    let face = throb::roll(glyphs.spinners);
+    let client = connect_streaming(config, face).await?;
     let styles = Styles::STYLED;
     let mut out = anstream::stdout();
     let route = "/processes/restart-crashed";
@@ -252,6 +270,7 @@ pub async fn restart_crashed(glyphs: &'static Glyphs, config: Option<&Path>) -> 
         route,
         &mut out,
         styles,
+        face,
     )
     .await?;
     let WalkReceipt::RestartCrashed(reply) = receipt else {

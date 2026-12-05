@@ -20,9 +20,12 @@
 //! summary that lands a beat late simply repaints on the next draw).
 //!
 //! A throbber rides the dialog's border title while the walk runs —
-//! the spinner's realization, [`throb`]'s tick → glyph pure function
-//! — and stills at the conclusion: the pump fires its watch, the
-//! glyph and the pulse leave, and the glass stays live. Esc closes at
+//! the spinner's realization: one face rolled from the glyph palette's
+//! spinner set at the dialog's rise (the themed columns offer the
+//! themed arcs; ASCII keeps the plain cycle), [`throb`]'s tick → glyph
+//! pure function walking it — and stills at the conclusion: the pump
+//! fires its watch, the glyph and the pulse leave, and the glass stays
+//! live. Esc closes at
 //! any time and aborts nothing (the bottom border hints it, `esc
 //! close`) — the pump owns the walk to its
 //! terminal regardless, and dropping the dialog (its conclusion
@@ -125,20 +128,26 @@ pub(super) struct Dialog {
     roots: Vec<ProcessName>,
     concluded: watch::Receiver<bool>,
     rows: Vec<Line<'static>>,
+    /// The dialog's face — rolled once at the rise from the resolved
+    /// palette's spinner set (a themed column rolls among its arcs;
+    /// ASCII's single template makes the roll the identity).
+    face: &'static [&'static str],
     tick: usize,
 }
 
 impl Dialog {
     /// The dialog from the detach beat's seed: live, empty until the
     /// first render builds the rows from the synced summaries. The
-    /// shape is nobody's at construction time — the cast decides it
-    /// per frame, from the same summaries the rows read.
-    pub(super) fn new(seed: ProgressSeed) -> Self {
+    /// face rolls here — one per dialog-open. The shape is nobody's
+    /// at construction time — the cast decides it per frame, from the
+    /// same summaries the rows read.
+    pub(super) fn new(seed: ProgressSeed, glyphs: &'static Glyphs) -> Self {
         Self {
             verb: seed.verb,
             roots: seed.roots,
             concluded: seed.concluded,
             rows: Vec::new(),
+            face: throb::roll(glyphs.spinners),
             tick: 0,
         }
     }
@@ -234,7 +243,7 @@ impl Dialog {
         } else {
             format!(
                 " {} {} · {} ",
-                throb::throb_glyph(self.tick),
+                throb::glyph(self.face, self.tick),
                 self.verb,
                 names
             )
@@ -588,7 +597,7 @@ mod tests {
     #[test]
     fn the_title_names_the_operation_and_the_throbber_disappears_at_the_end() {
         let (dialog_seed, sender) = seed("pin", &["api", "web"]);
-        let mut dialog = Dialog::new(dialog_seed);
+        let mut dialog = Dialog::new(dialog_seed, &Glyphs::ASCII);
 
         let mut terminal = Terminal::new(TestBackend::new(60, 12)).expect("the test terminal");
         let summaries = vec![summary("api", State::Idle), summary("web", State::Idle)];
@@ -639,7 +648,7 @@ mod tests {
     #[test]
     fn the_rows_track_the_hub_before_and_after_the_conclusion() {
         let (dialog_seed, sender) = seed("pin", &["api"]);
-        let mut dialog = Dialog::new(dialog_seed);
+        let mut dialog = Dialog::new(dialog_seed, &Glyphs::ASCII);
         let mut terminal = Terminal::new(TestBackend::new(60, 12)).expect("the test terminal");
 
         // Live: api idle, the row says so.
@@ -698,7 +707,7 @@ mod tests {
             "the cadence is the dialog's own"
         );
         let (dialog_seed, sender) = seed("restart", &["api"]);
-        let mut dialog = Dialog::new(dialog_seed);
+        let mut dialog = Dialog::new(dialog_seed, &Glyphs::ASCII);
         assert!(dialog.advance(), "live");
         assert!(dialog.advance(), "live");
 
@@ -712,7 +721,7 @@ mod tests {
     #[test]
     fn the_glass_is_content_fit_and_centered() {
         let (dialog_seed, _sender) = seed("pin", &["api"]);
-        let mut dialog = Dialog::new(dialog_seed);
+        let mut dialog = Dialog::new(dialog_seed, &Glyphs::ASCII);
         let mut terminal = Terminal::new(TestBackend::new(40, 8)).expect("the test terminal");
         let summaries = vec![summary("api", State::Idle)];
         let frame = terminal
@@ -740,7 +749,7 @@ mod tests {
     #[test]
     fn the_bottom_border_hints_esc_close() {
         let (dialog_seed, sender) = seed("pin", &["api"]);
-        let mut dialog = Dialog::new(dialog_seed);
+        let mut dialog = Dialog::new(dialog_seed, &Glyphs::ASCII);
         let mut terminal = Terminal::new(TestBackend::new(40, 8)).expect("the test terminal");
         let summaries = vec![summary("api", State::Idle)];
 
@@ -789,7 +798,7 @@ mod tests {
     #[tokio::test]
     async fn a_dropped_pump_stills_the_throbber() {
         let (dialog_seed, sender) = seed("pin", &["api"]);
-        let mut dialog = Dialog::new(dialog_seed);
+        let mut dialog = Dialog::new(dialog_seed, &Glyphs::ASCII);
         drop(sender);
         assert!(!dialog.advance(), "the dropped pump stilled the pulse");
     }

@@ -1,59 +1,91 @@
-//! The throbber's shared machinery: the tick → glyph pure function.
-//! One fixed plain cycle, no palette entries — the themed glyph faces
-//! (the nerd-font column behind the flag, the palette law's single
-//! width, no emoji) are the decorative phase's first resident, and
-//! they grow a face onto exactly this function. Single-width ASCII
-//! holds already: the cycle is the classic four-stroke spinner.
+//! The throbber's shared machinery: the beat, the face, and the
+//! tick → glyph pure function. A face is one template — an ordered
+//! cycle of glyphs — and every throbber in the crate walks a rolled
+//! face: the glyph palette's ASCII column keeps the one plain cycle
+//! (this module's [`CYCLE`]), its Nerd column rolls among six themed
+//! templates behind the `--nerd-font` opt-in (single-width glyphs,
+//! no emoji — the palette law holds there as everywhere). One roll
+//! per walk: a verb invocation rolls once and its connect throbber
+//! and every bar share the face, so a walk breathes as one organism.
 
+use std::collections::hash_map::RandomState;
+use std::hash::BuildHasher;
+use std::hash::Hasher;
+use std::sync::atomic::AtomicUsize;
+use std::sync::atomic::Ordering;
 use std::time::Duration;
 
-/// The cycle — each glyph single-width, the palette law's own
-/// constraint, honored before the palette exists.
-const CYCLE: [&str; 4] = ["-", "\\", "|", "/"];
+/// The plain cycle — the ASCII column's one spinner template. Each
+/// glyph single-width in any terminal, the palette law's own
+/// constraint, honored before the palette exists: the classic
+/// four-stroke spinner.
+pub const CYCLE: &[&str] = &["-", "\\", "|", "/"];
 
 /// The beat — one pulse per step, the cadence the TUI dialog's title
 /// and the CLI tree's bars share.
 pub const STEP: Duration = Duration::from_millis(120);
 
-/// The glyph for a tick: every count lands — the modulo wraps the
-/// cycle, so a caller need only count its own pulses.
-pub fn throb_glyph(tick: usize) -> &'static str {
-    CYCLE[tick % CYCLE.len()]
+/// The glyph for a tick on a face: every count lands — the modulo
+/// wraps the face's own length, so a caller need only count its own
+/// pulses and the cycle turns however long the template is.
+pub fn glyph<'a>(face: &'a [&'a str], tick: usize) -> &'a str {
+    face[tick % face.len()]
 }
 
-/// The cycle for renderers that tick themselves — indicatif's
-/// `tick_strings` speak the same four strokes as [`throb_glyph`], so
-/// every throbber in the crate walks one dialect.
-pub fn cycle() -> &'static [&'static str] {
-    &CYCLE
+/// Roll a face from the palette's spinner set. The randomness is
+/// std's own — each call seeds a fresh [`RandomState`] and folds in a
+/// process-lifetime counter, so two rolls never agree. A cosmetic
+/// pick: no dependency, no seeding story, and the set always answers
+/// (the ASCII column's single template makes the roll the identity).
+pub fn roll(spinners: &'static [&'static [&'static str]]) -> &'static [&'static str] {
+    static ROLLS: AtomicUsize = AtomicUsize::new(0);
+    let nth = ROLLS.fetch_add(1, Ordering::Relaxed);
+    let mut hasher = RandomState::new().build_hasher();
+    hasher.write_usize(nth);
+    let pick = (hasher.finish() % spinners.len() as u64) as usize;
+    spinners[pick]
 }
 
 #[cfg(test)]
 mod tests {
-    use super::throb_glyph;
+    use super::CYCLE;
+    use super::glyph;
+    use super::roll;
 
     #[test]
-    fn the_cycle_walks_and_wraps() {
-        assert_eq!(throb_glyph(0), "-");
-        assert_eq!(throb_glyph(1), "\\");
-        assert_eq!(throb_glyph(2), "|");
-        assert_eq!(throb_glyph(3), "/");
+    fn the_plain_cycle_walks_and_wraps() {
+        assert_eq!(glyph(CYCLE, 0), "-");
+        assert_eq!(glyph(CYCLE, 1), "\\");
+        assert_eq!(glyph(CYCLE, 2), "|");
+        assert_eq!(glyph(CYCLE, 3), "/");
         // The wrap: the fifth pulse is the first glyph again — a caller
         // counting its own ticks never falls off the cycle.
-        assert_eq!(throb_glyph(4), "-");
-        assert_eq!(throb_glyph(7), "/");
-        assert_eq!(throb_glyph(40), "-");
+        assert_eq!(glyph(CYCLE, 4), "-");
+        assert_eq!(glyph(CYCLE, 7), "/");
+        assert_eq!(glyph(CYCLE, 40), "-");
     }
 
     #[test]
     fn every_glyph_is_single_width() {
         for tick in 0..64 {
-            let glyph = throb_glyph(tick);
+            let glyph = glyph(CYCLE, tick);
             assert_eq!(
                 unicode_width::UnicodeWidthStr::width(glyph),
                 1,
                 "the palette law holds before the palette: {glyph:?}"
             );
         }
+    }
+
+    #[test]
+    fn the_roll_picks_a_member_of_the_set() {
+        let solo: &[&[&str]] = &[CYCLE];
+        // A one-template set always answers with itself — the ASCII
+        // column's roll is the identity.
+        assert_eq!(roll(solo), CYCLE);
+        // Any set answers with one of its own — the themed six or
+        // anything else.
+        let set: &[&[&str]] = &[CYCLE, &["a", "b"]];
+        assert!(set.contains(&roll(set)), "the roll never leaves the set");
     }
 }

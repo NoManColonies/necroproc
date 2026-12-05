@@ -7,6 +7,16 @@
 //! rows: `unpin` uses the pin glyph (the word carries the direction) and
 //! `restart` uses the rising bolt (a restart IS a fresh rising).
 //!
+//! The table also carries the throbbers' spinner set — one roll, per
+//! walk, picks the face. The ASCII column keeps the single plain
+//! cycle (the classic four-stroke spinner, owned by [`crate::cli::throb`]
+//! and referenced here); the Nerd column holds six themed templates —
+//! a circle, a hexagon, a battery, two clocks, a thermometer — each an
+//! authored fill-and-drain arc (the doubled glyphs at the turns are
+//! the animation's holds, part of the drawing). Under the flag the
+//! walk's bars and the TUI dialog's title roll among the six; the
+//! plain cycle stays the default's whole story.
+//!
 //! ASCII is the default: in a terminal without a Nerd Font the PUA
 //! codepoints render as tofu, and terminals do not advertise Nerd Font
 //! capability — guesswork would be worse than a flag, so `--nerd-font`
@@ -39,6 +49,7 @@
 
 use std::path::Path;
 
+use crate::cli::throb;
 use crate::config::GlyphTheme;
 use crate::config::read_ui_glyphs;
 use crate::config::resolve_path;
@@ -72,6 +83,10 @@ pub struct Glyphs {
     /// The pin marker — the status tree's pinned roots and the per-name
     /// prefix of `pin`/`unpin` (the word carries the direction).
     pub pin: &'static str,
+    /// The throbber faces — the spinner templates this column offers
+    /// the roll. The ASCII column offers the single plain cycle; the
+    /// Nerd column offers the six themed arcs.
+    pub spinners: &'static [&'static [&'static str]],
 }
 
 impl Glyphs {
@@ -114,6 +129,7 @@ impl Glyphs {
         stopped: "\u{f04b2}  ", // md-sleep — wide
         stopping: "\u{f252} ",  // fa-hourglass_half
         pin: "\u{f08d} ",       // fa-thumbtack
+        spinners: &[CIRCLE, HEXAGON, BATTERY, CLOCK, CLOCK_OUTLINE, THERMOMETER],
     };
 
     /// ASCII glyphs — the default: stable width in any terminal. One
@@ -128,8 +144,120 @@ impl Glyphs {
         stopped: "# ",
         stopping: "- ",
         pin: "* ",
+        spinners: &[throb::CYCLE],
     };
 }
+
+/// The circle's ring fills and drains — the dot travels the arc, holds
+/// at each end, and comes back around.
+const CIRCLE: &[&str] = &[
+    "\u{f0766}",
+    "\u{f0a9e}",
+    "\u{f0a9f}",
+    "\u{f0aa0}",
+    "\u{f0aa1}",
+    "\u{f0aa2}",
+    "\u{f0aa3}",
+    "\u{f0aa4}",
+    "\u{f0aa5}",
+    "\u{f0aa5}",
+    "\u{f0aa4}",
+    "\u{f0aa3}",
+    "\u{f0aa2}",
+    "\u{f0aa1}",
+    "\u{f0aa0}",
+    "\u{f0a9f}",
+    "\u{f0a9e}",
+    "\u{f0766}",
+    "\u{f0766}",
+];
+
+/// The hexagon's faces light and dim — the same hold-and-turn arc in
+/// six sides.
+const HEXAGON: &[&str] = &[
+    "\u{f02d9}",
+    "\u{f0ac3}",
+    "\u{f0ac4}",
+    "\u{f0ac5}",
+    "\u{f0ac6}",
+    "\u{f0ac7}",
+    "\u{f0ac8}",
+    "\u{f0ac8}",
+    "\u{f0ac7}",
+    "\u{f0ac6}",
+    "\u{f0ac5}",
+    "\u{f0ac4}",
+    "\u{f0ac3}",
+    "\u{f02d9}",
+    "\u{f02d9}",
+];
+
+/// The battery charges and discharges — the cell fills to full, holds
+/// empty a beat, and pours back out.
+const BATTERY: &[&str] = &[
+    "\u{f008e}",
+    "\u{f007a}",
+    "\u{f007b}",
+    "\u{f007c}",
+    "\u{f007d}",
+    "\u{f007e}",
+    "\u{f007f}",
+    "\u{f0080}",
+    "\u{f0081}",
+    "\u{f0082}",
+    "\u{f0079}",
+    "\u{f0079}",
+    "\u{f0082}",
+    "\u{f0081}",
+    "\u{f0080}",
+    "\u{f007f}",
+    "\u{f007e}",
+    "\u{f007d}",
+    "\u{f007c}",
+    "\u{f007b}",
+    "\u{f007a}",
+    "\u{f008e}",
+];
+
+/// The clock's hand sweeps the dial and back — solid face.
+const CLOCK: &[&str] = &[
+    "\u{f144a}",
+    "\u{f143f}",
+    "\u{f1440}",
+    "\u{f1441}",
+    "\u{f1442}",
+    "\u{f1443}",
+    "\u{f1444}",
+    "\u{f1445}",
+    "\u{f1446}",
+    "\u{f1447}",
+    "\u{f1448}",
+    "\u{f1449}",
+];
+
+/// The clock's hand again, outlined — the same sweep, a lighter
+/// stroke.
+const CLOCK_OUTLINE: &[&str] = &[
+    "\u{f1456}",
+    "\u{f144b}",
+    "\u{f144c}",
+    "\u{f144d}",
+    "\u{f144e}",
+    "\u{f144f}",
+    "\u{f1450}",
+    "\u{f1451}",
+    "\u{f1452}",
+    "\u{f1453}",
+    "\u{f1454}",
+    "\u{f1455}",
+];
+
+/// The thermometer's mercury climbs to the top, holds cold a beat,
+/// and sinks back down.
+const THERMOMETER: &[&str] = &[
+    "\u{f2cb}", "\u{f2ca}", "\u{f2c9}", "\u{f2c8}", "\u{f2c7}", "\u{f2c7}", "\u{f2c8}", "\u{f2c9}",
+    "\u{f2ca}", "\u{f2cb}",
+];
 
 /// The env var's value → a theme. Accepts `ascii`, `nerd-font`, and the
 /// `nerd` alias, case-insensitively with surrounding whitespace trimmed;
@@ -279,5 +407,162 @@ mod tests {
     fn the_error_prefix_is_the_crash_skull() {
         assert_eq!(Glyphs::NERD.error(), Glyphs::NERD.crashed);
         assert_eq!(Glyphs::ASCII.error(), Glyphs::ASCII.crashed);
+    }
+    /// The arcs are authored drawings — the goldens pin every
+    /// codepoint in order, so a cosmetic table still deserves its
+    /// exactness (the doubled glyphs at the turns are the holds).
+    #[test]
+    fn the_nerd_column_spins_the_six_authored_arcs() {
+        let arcs = Glyphs::NERD.spinners;
+        assert_eq!(arcs.len(), 6, "six templates on offer");
+        let lengths = [19, 15, 22, 12, 12, 10];
+        for (face, len) in arcs.iter().zip(lengths) {
+            assert_eq!(face.len(), len, "each arc's authored length");
+        }
+        assert_eq!(
+            arcs[0],
+            &[
+                "\u{f0766}",
+                "\u{f0a9e}",
+                "\u{f0a9f}",
+                "\u{f0aa0}",
+                "\u{f0aa1}",
+                "\u{f0aa2}",
+                "\u{f0aa3}",
+                "\u{f0aa4}",
+                "\u{f0aa5}",
+                "\u{f0aa5}",
+                "\u{f0aa4}",
+                "\u{f0aa3}",
+                "\u{f0aa2}",
+                "\u{f0aa1}",
+                "\u{f0aa0}",
+                "\u{f0a9f}",
+                "\u{f0a9e}",
+                "\u{f0766}",
+                "\u{f0766}",
+            ][..],
+            "the circle arc, verbatim"
+        );
+        assert_eq!(
+            arcs[1],
+            &[
+                "\u{f02d9}",
+                "\u{f0ac3}",
+                "\u{f0ac4}",
+                "\u{f0ac5}",
+                "\u{f0ac6}",
+                "\u{f0ac7}",
+                "\u{f0ac8}",
+                "\u{f0ac8}",
+                "\u{f0ac7}",
+                "\u{f0ac6}",
+                "\u{f0ac5}",
+                "\u{f0ac4}",
+                "\u{f0ac3}",
+                "\u{f02d9}",
+                "\u{f02d9}",
+            ][..],
+            "the hexagon arc, verbatim"
+        );
+        assert_eq!(
+            arcs[2],
+            &[
+                "\u{f008e}",
+                "\u{f007a}",
+                "\u{f007b}",
+                "\u{f007c}",
+                "\u{f007d}",
+                "\u{f007e}",
+                "\u{f007f}",
+                "\u{f0080}",
+                "\u{f0081}",
+                "\u{f0082}",
+                "\u{f0079}",
+                "\u{f0079}",
+                "\u{f0082}",
+                "\u{f0081}",
+                "\u{f0080}",
+                "\u{f007f}",
+                "\u{f007e}",
+                "\u{f007d}",
+                "\u{f007c}",
+                "\u{f007b}",
+                "\u{f007a}",
+                "\u{f008e}",
+            ][..],
+            "the battery arc, verbatim"
+        );
+        assert_eq!(
+            arcs[3],
+            &[
+                "\u{f144a}",
+                "\u{f143f}",
+                "\u{f1440}",
+                "\u{f1441}",
+                "\u{f1442}",
+                "\u{f1443}",
+                "\u{f1444}",
+                "\u{f1445}",
+                "\u{f1446}",
+                "\u{f1447}",
+                "\u{f1448}",
+                "\u{f1449}",
+            ][..],
+            "the clock arc, verbatim"
+        );
+        assert_eq!(
+            arcs[4],
+            &[
+                "\u{f1456}",
+                "\u{f144b}",
+                "\u{f144c}",
+                "\u{f144d}",
+                "\u{f144e}",
+                "\u{f144f}",
+                "\u{f1450}",
+                "\u{f1451}",
+                "\u{f1452}",
+                "\u{f1453}",
+                "\u{f1454}",
+                "\u{f1455}",
+            ][..],
+            "the outlined clock arc, verbatim"
+        );
+        assert_eq!(
+            arcs[5],
+            &[
+                "\u{f2cb}", "\u{f2ca}", "\u{f2c9}", "\u{f2c8}", "\u{f2c7}", "\u{f2c7}", "\u{f2c8}",
+                "\u{f2c9}", "\u{f2ca}", "\u{f2cb}",
+            ][..],
+            "the thermometer arc, verbatim"
+        );
+    }
+
+    /// The default's whole story is the one plain cycle — the ASCII
+    /// column offers nothing themed.
+    #[test]
+    fn the_ascii_column_spins_the_plain_cycle() {
+        assert_eq!(Glyphs::ASCII.spinners.len(), 1);
+        assert_eq!(Glyphs::ASCII.spinners[0], crate::cli::throb::CYCLE);
+    }
+
+    /// The palette law reaches the spinners: every glyph in every
+    /// face of either column is single-width.
+    #[test]
+    fn every_spinner_glyph_is_single_width() {
+        for face in Glyphs::NERD
+            .spinners
+            .iter()
+            .chain(Glyphs::ASCII.spinners.iter())
+        {
+            for glyph in face.iter() {
+                assert_eq!(
+                    unicode_width::UnicodeWidthStr::width(*glyph),
+                    1,
+                    "the spinner set honors the palette law: {glyph:?}"
+                );
+            }
+        }
     }
 }

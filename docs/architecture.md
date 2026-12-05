@@ -91,12 +91,18 @@ util · entity → error → config + schema + wire → supervisor → server �
   (`try_wait` per retry tick, one final probe before declaring the death).
 - `cli/` — the verbs plus themed output (`anstyle` semantic roles adapted to
   the terminal by `anstream` — honors `NO_COLOR`/`CLICOLOR`/`TERM=dumb`,
-  strips codes when piped). `progress.rs` is the streamed verbs' progress
+  strips codes when piped). `glyphs.rs` is the palette — two columns
+  (ASCII default, Nerd Font behind `--nerd-font`) over the state icons,
+  the pin marker, the error prefix, and the spinners: one rolled face
+  (`throb::roll`, std-seeded, no dependency) per walk, the nerd column
+  offering six themed fill-and-drain arcs where ASCII offers the one
+  plain cycle. `progress.rs` is the streamed verbs' progress
   face: plain dim lines under a pipe; on a terminal the walk's tree on
   stderr — one throbber per validated target (nested per the dep edges
   among them), the dependency closure beneath as static rows fed by the
   lifecycle hub, the stages annotating every bar together, and the
-  connect ritual's single throbber — the two-stream mirror of the TUI
+  connect ritual's single throbber on the walk's own rolled face — the
+  two-stream mirror of the TUI
   dialog, `indicatif` rendering the plan.
 - `tui/` — the ratatui dashboard, one responsibility per file: `mod.rs` is
   the thin face (the tour, the `run` entry, the resize-seat ritual),
@@ -111,8 +117,10 @@ util · entity → error → config + schema + wire → supervisor → server �
   `modal/` the modal kinds (`diary.rs` the scroll seat, `rows.rs` the
   row builders), `progress.rs` the verb progress dialog
   (the streamed verbs' tree of rows — live from the synced summaries
-  throughout, the conclusion only stilling `cli::throb`'s tick → glyph
-  pulse on the border title), `term.rs` the pane decode, `freeze.rs` the
+  throughout, the conclusion only stilling the border title's
+  throbber — one face rolled from the palette's spinner set per
+  dialog-open, [`cli::throb`]'s tick → glyph pulse walking it),
+  `term.rs` the pane decode, `freeze.rs` the
   hardcopy. `tui-term` renders
   the chosen process's `vt100::Screen` through its trait seam,
   implemented for the crate's own parser so exactly one vt100 lives in

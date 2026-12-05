@@ -67,14 +67,18 @@ fn stderr_is_tty() -> bool {
 
 /// The streamed verbs' connect: on a terminal ONE throbber rides the
 /// ritual — a single affected process, no children (the connect has no
-/// cast) — stilled the moment the daemon answers or refuses. On a
-/// pipe, today's silent connect.
-pub(super) async fn connect_streaming(config: Option<&Path>) -> Result<Client, ConnectError> {
+/// cast) — stilled the moment the daemon answers or refuses. It spins
+/// the walk's own rolled face, so the connect and the bars breathe
+/// alike. On a pipe, today's silent connect.
+pub(super) async fn connect_streaming(
+    config: Option<&Path>,
+    face: &'static [&'static str],
+) -> Result<Client, ConnectError> {
     if !stderr_is_tty() {
         return super::connect(config).await;
     }
     let spinner = ProgressBar::new_spinner();
-    spinner.set_style(spinner_style(""));
+    spinner.set_style(spinner_style("", face));
     spinner.set_message("connecting");
     spinner.enable_steady_tick(throb::STEP);
     let connected = super::connect(config).await;
@@ -95,9 +99,10 @@ pub(super) async fn pump_progress(
     route: &str,
     out: &mut anstream::Stdout,
     styles: Styles,
+    face: &'static [&'static str],
 ) -> Result<WalkReceipt, Error> {
     if stderr_is_tty() {
-        tree(stream, client, verb, route).await
+        tree(stream, client, verb, route, face).await
     } else {
         plain(stream, route, out, styles).await
     }
@@ -167,6 +172,7 @@ async fn tree(
     client: &Client,
     verb: &str,
     route: &str,
+    face: &'static [&'static str],
 ) -> Result<WalkReceipt, Error> {
     // The mirror's second stream. A live daemon answers like any
     // subscription; events the walk emitted before this subscribe are
@@ -214,7 +220,7 @@ async fn tree(
                                 if let Some(latest) = refetch(client).await {
                                     summaries = latest;
                                 }
-                                tree = rise(&multi, &summaries, &targets, &verb_ing);
+                                tree = rise(&multi, &summaries, &targets, &verb_ing, face);
                             }
                             WalkProgress::Success(receipt) => {
                                 tree.clear();
@@ -535,12 +541,13 @@ fn rise(
     summaries: &[ProcessSummary],
     targets: &[ProcessName],
     verb_ing: &str,
+    face: &'static [&'static str],
 ) -> Tree {
     let mut tree = Tree::default();
     for line in skeleton(summaries, targets, verb_ing, None) {
         if line.bar {
             let bar = multi.add(ProgressBar::new_spinner());
-            bar.set_style(spinner_style(&line.prefix));
+            bar.set_style(spinner_style(&line.prefix, face));
             bar.set_message(line.text);
             bar.enable_steady_tick(throb::STEP);
             tree.bars.push((line.name, bar));
@@ -558,12 +565,13 @@ fn rise(
     tree
 }
 
-/// The bar's face: the shared throbber's glyphs, the message — the
-/// tree prefix rides the template so the messages stay pure words.
-fn spinner_style(prefix: &str) -> ProgressStyle {
+/// The bar's face: the walk's rolled template — its glyphs tick the
+/// spinner while the prefix rides the template so the messages stay
+/// pure words.
+fn spinner_style(prefix: &str, face: &'static [&'static str]) -> ProgressStyle {
     ProgressStyle::with_template(&format!("{{spinner}} {prefix}{{msg}}"))
         .expect("the bar template is static")
-        .tick_strings(throb::cycle())
+        .tick_strings(face)
 }
 
 /// A row's face: the prefix and the message, no tick — the line moves
