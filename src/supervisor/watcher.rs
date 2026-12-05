@@ -11,7 +11,6 @@
 //!    command; the landing state is the reply.
 //! 2. **The command channel** — fire-and-forget PTY work that never
 //!    claims the state: `Adopt` (the raise arm's child handoff),
-//!    `Retire` (the attempt-scoped teardown the restart family rides),
 //!    `Healthcheck` (the evaluator's verdict), `Resize` (the geometry
 //!    fact landed — no state change ever).
 //! 3. plus the death-poll tick while a child is unreaped.
@@ -49,13 +48,15 @@
 //! continuous history. Exactly one banner per death: `detect_death`
 //! speaks the self-exits (only when the state lands `Crashed` — under
 //! `Dying` the kill owns the ending), the kill drive speaks the
-//! kill-owned endings, and `Retire`/`Resize` stay silent (the fresh
-//! raise banner / the boundary's own silence already spoke).
+//! kill-owned endings, and `Resize` stays silent (the boundary's own
+//! line already spoke; a transition — restart, preset swap — is owned
+//! by its drive and speaks no death banner at all: the fresh attempt's
+//! raise banner is the boundary).
 //!
 //! And each witnessed death is WALKED: the dead attempt's `postmortem`
 //! hooks run right after the banner they belong to (the
-//! same sites, the same once-per-death partition; `Retire`/`Resize`
-//! stay silent AND walk nothing). The kill drive's walk runs BEFORE
+//! same sites, the same once-per-death partition; a transition speaks
+//! no banner AND walks nothing). The kill drive's walk runs BEFORE
 //! `banish` — the selection is still the dead attempt's, and the
 //! settle (which waits for `Banished` everywhere) therefore waits for
 //! the walk: hooks are inside the settle, so shutdown snapshots carry
@@ -276,30 +277,6 @@ pub async fn run(
                     } => {
                         child = ChildGuard::new(new_child);
                         pump = Some(new_pump);
-                    }
-                    WatchEvent::Retire { reply, grace } => {
-                        // Attempt-scoped teardown: the ladder runs, the
-                        // pump joins — but the watchdog STAYS: no
-                        // banish, no selection clear, no deps release.
-                        // The grimoire adopts a fresh attempt right
-                        // after the reply (manual-restart semantics;
-                        // the handle identity is preserved). No death
-                        // banner: the fresh attempt's raise banner IS
-                        // the boundary. The grace rides the event: the
-                        // swap voices announce their preset BEFORE this
-                        // teardown, so the ladder walks the grace
-                        // captured at the decision, never the rewritten
-                        // selection.
-                        teardown_with_grace(
-                            &meta,
-                            &mut child,
-                            &mut pump,
-                            Teardown::Signals,
-                            grace,
-                        )
-                        .await;
-                        tracing::info!(%name, "old attempt exited — restarting");
-                        let _ = reply.send(());
                     }
                     WatchEvent::Healthcheck => {
                         // The daemon's verdict: the check never passed
@@ -958,8 +935,9 @@ fn dispatch_walk_raise(
 
 /// The kill's ladder or the quiet pass, then the caller's epilogue.
 /// Order: signals (kill only) → reap → join pump. The selection
-/// clear and `Banished` belong to [`banish`] — a `Retire` shares this
-/// teardown but keeps both the watchdog and the restart target alive.
+/// clear and `Banished` belong to [`banish`] — the walk's kill leg
+/// shares this teardown and keeps both the watchdog and the restart
+/// target alive.
 async fn teardown(
     meta: &Arc<ProcessMetadata>,
     child: &mut ChildGuard,
@@ -2513,52 +2491,12 @@ mod tests {
         wait_for_async(|| grimoire.watchdogs.lock().get(&name).is_none()).await;
     }
 
-    #[tokio::test]
-    async fn a_retire_tears_down_the_attempt_but_keeps_the_watcher_parked() {
-        // The restart rite: the attempt-scoped teardown replies and
-        // RETURNS TO PARKED — no `Banished`, no selection clear — so the
-        // same watchdog can adopt the fresh attempt.
-        let meta = metadata();
-        let grimoire = Arc::new(grimoire(Arc::clone(&meta)));
-        let (_keep, tx) = watcher(&grimoire, &meta).await;
-        let (event, _) = adoptable(&meta, "sleep 30");
-        tx.send(event).expect("watchdog alive");
-        tokio::time::sleep(Duration::from_millis(200)).await;
-        meta.state.send_replace(State::Alive);
-
-        let (reply_tx, reply_rx) = tokio::sync::oneshot::channel();
-        tx.send(WatchEvent::Retire {
-            reply: reply_tx,
-            grace: None,
-        })
-        .expect("watchdog alive");
-        tokio::time::timeout(Duration::from_secs(2), reply_rx)
-            .await
-            .expect("the retire reply arrived — the ladder already ran")
-            .expect("the reply channel");
-
-        assert_ne!(
-            *meta.state.borrow(),
-            State::Banished,
-            "a retire never banishes"
-        );
-
-        // The same watchdog adopts a fresh attempt and keeps working.
-        let (event, _) = adoptable(&meta, "exit 5");
-        tx.send(event).expect("watchdog alive");
-        wait_for_async(|| matches!(*meta.state.borrow(), State::Crashed(_))).await;
-        assert_eq!(
-            *meta.state.borrow(),
-            State::Crashed(crate::entity::CrashReason::Exited(Some(5))),
-            "death detection continues across the retire"
-        );
-    }
-
     // ---- the postmortem walk's PLACEMENT law ----
     // The walk fires at exactly the sites that speak death banners —
     // the poll's crashes, the kill drive, the healthcheck verdict — and
-    // never at `Retire` (the fresh raise banner owns that boundary; the
-    // poll already walked the corpse's death).
+    // never at a transition (the poll already walked the corpse's
+    // death; a restart or a preset swap speaks no banner and walks
+    // nothing — its drive's raise banner is the boundary).
 
     /// A selection carrying one unflagged postmortem hook, so the
     /// units can watch the screen for the walk's separators.
@@ -2617,39 +2555,6 @@ mod tests {
         let walk = text.find("postmortem #1:").expect("the walk separator");
         assert!(banner < walk, "banner, then the walk: {text:?}");
         assert!(text.contains("postmortem #1 ok"), "{text:?}");
-    }
-
-    #[tokio::test]
-    async fn a_retire_speaks_no_postmortem_walk() {
-        // A retire (restart / preset swap) is a transition, not a
-        // death: no banner, no walk — the fresh attempt's raise banner
-        // is the boundary.
-        let meta = metadata();
-        select_with_postmortem(&meta, "echo POSTMORTEM-SPOKEN");
-        let grimoire = Arc::new(grimoire(Arc::clone(&meta)));
-        let (_keep, tx) = watcher(&grimoire, &meta).await;
-        let (event, _) = adoptable(&meta, "sleep 30");
-        tx.send(event).expect("watchdog alive");
-        tokio::time::sleep(Duration::from_millis(200)).await;
-        meta.state.send_replace(State::Alive);
-
-        let (reply_tx, reply_rx) = tokio::sync::oneshot::channel();
-        tx.send(WatchEvent::Retire {
-            reply: reply_tx,
-            grace: None,
-        })
-        .expect("watchdog alive");
-        tokio::time::timeout(Duration::from_secs(2), reply_rx)
-            .await
-            .expect("the retire reply arrived")
-            .expect("the reply channel");
-        tokio::time::sleep(Duration::from_millis(300)).await;
-
-        assert!(
-            !screen_text(&meta).contains("postmortem"),
-            "a retire walks nothing: {text:?}",
-            text = screen_text(&meta)
-        );
     }
 
     #[tokio::test]

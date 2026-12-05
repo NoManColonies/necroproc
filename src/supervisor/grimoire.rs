@@ -2644,12 +2644,6 @@ fn birth_grace_of(meta: &ProcessMetadata) -> Duration {
         .unwrap_or(crate::entity::DEFAULT_STOP_TIMEOUT)
 }
 
-/// Attempt-scoped retire + fresh raise — the manual-restart machinery
-/// shared by `restart` and the preset swap. The OLD attempt runs the
-/// signal ladder and joins its pump on the SAME watcher (via
-/// [`WatchEvent::Retire`]); only then does the fresh attempt rise, so the
-/// two never interleave on the screen. Never banishes: handle identity,
-/// selection, and dependents' Arc refs all survive.
 /// Arm one attempt's check evaluator — the raise path's dispatch and
 /// the continuous turnover's shared vocabulary. The method's own watcher
 /// is spawned (log against the feed, survival against the clock, the

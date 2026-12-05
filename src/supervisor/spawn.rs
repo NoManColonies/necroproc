@@ -482,9 +482,10 @@ fn write_separator(meta: &Arc<ProcessMetadata>, attempt: u32, reason: RaiseReaso
 /// after the last child byte — and the two sites partition every death
 /// ([`crate::supervisor::watcher`]'s `detect_death` speaks the
 /// self-exits, its `Kill` arm the kill-owned endings), so exactly ONE
-/// banner lands per death. A `Retire` (restart/preset-swap) writes
-/// NOTHING here: the fresh attempt's raise banner is the boundary, and
-/// two daemon lines back-to-back is noise. The banner's twin
+/// banner lands per death. A restart or a preset swap — a transition,
+/// not a death — writes NOTHING here: the fresh attempt's raise banner
+/// is the boundary, and two daemon lines back-to-back is noise. The
+/// banner's twin
 /// record — [`LastDeath`] on the metadata — is written by this same
 /// stroke, so the summary row's `last death` fact is the banner the
 /// operator saw, never a rival telling.

@@ -39,7 +39,7 @@ Errors are non-2xx statuses with an `ApiError` body:
 | `GET /processes/{name}/output` | — | the whole stored screen (screen + scrollback, ANSI-colored) |
 | `POST /processes/{name}/restart` | — | `RestartResponse` — kill, then a fresh attempt; on a `deps-failed` hold the verb is the RETRY COMMAND: an atomic flip to `retrying-deps`, the process's own watchdog raising it (the plain face replies at the flip — the attempt number the cascade is expected to start; the streamed face settles on the hold's state watch, the receipt the verdict) |
 | `POST /processes/restart-crashed` | — | `RestartCrashedResponse` — every failed process kicked in one pass: `Crashed` corpses through the revive rite, `deps-failed` holds through the retry command, each its own detached walk |
-| `POST /pin` | `PinRequest { names, preset? }` | `PinResponse` — per-name outcomes; pins the dependency closure, topologically gated |
+| `POST /pin` | `PinRequest { names, preset? }` | `PinResponse` — per-name outcomes; pins the dependency closure, each node gated on its own direct deps |
 | `POST /unpin` | `UnpinRequest { names }` | `UnpinResponse` — releases; death only when nothing else holds the process |
 | `POST /resize` | `ResizeRequest { rows, cols, token }` | `ResizeResponse` — the seat holder speaks the world's new geometry |
 | `GET /config/pending` | — | `PendingConfigResponse` — the pending state: `none`, `pending {digest}`, or `error {message}` (the loader's verdict verbatim) |
@@ -99,12 +99,13 @@ omits its frame — a stage only names a wait the walk actually sat in):
   stages → the terminal, shaped by the hold's landed state — `success`
   when the hold settles alive, `failure` naming the target with the
   settle watch's verdict (a gate refusal or a corpse) otherwise.
-- `pin --preset` (the preset swap): `validated` → `waiting-new-deps` →
-  `waiting-kill` → `waiting-postmortem` → `waiting-pre-spawn` →
-  `waiting-spawn` → `success` — the swap recipe's closure rises under
-  the walk's topological loop before the root's swap fires, so the
-  new-deps stage leads the kill: the stream reports the walk as it
-  passes each point.
+- `pin --preset` (the preset swap): `validated` → `waiting-kill` →
+  `waiting-postmortem` → `waiting-new-deps` → `waiting-pre-spawn` →
+  `waiting-spawn` → `success` — the mark's walk kills the live attempt
+  first (the previously-pinned order: kill, then the fresh closure's
+  tempo — `waiting-new-deps` is the swap voice's own dep stage, spoken
+  when the drive enters the fresh closure): the stream reports the
+  walk as it passes each point.
 - `restart-crashed`: `validated` (the kicked set) → the walks' stages
   MERGED — the corpse rites' `waiting-pre-spawn`/`waiting-spawn`, the
   holds' cascades' single `waiting-healthy-deps` — then `success` with
@@ -259,13 +260,17 @@ One event name, `lifecycle`; the `data:` is a `LifecycleEvent` JSON:
 | `config_applied` | `diff` `{released, restarted, added}` | a pending change was APPLIED — the diff ran and the catalog moved. The SAME DTO the apply verb's response carried: every client re-targets from it (the TUI drops released subscriptions, warms added parsers, re-syncs summaries; a `tail` on a released name meets its stream's end) — and every window's config gate lifts, the receipt speaking in the pending note's place |
 | `config_discarded` | `digest` | a pending change was THROWN AWAY (the `d` key, `POST /config/discard` — ours or a rival's): the daemon keeps respecting the old config, the file on disk untouched. Every window lifts the config gate and retires the pending note — nothing is left to choose |
 
-States serialize snake_case (`"alive"`, `"degraded"`, `"summoning"`,
-`"deps-failed"`, `"retrying-deps"`); `Crashed` as
+States serialize snake_case (`"idle"`, `"summoning"`, `"rising"`,
+`"alive"`, `"degraded"`, `"deps-failed"`, `"retrying-deps"`,
+`"restarting"`, `"banished"`, `"dying"`); the payload shapes as
+one-key objects — `Crashed` as
 `{"crashed": <reason>}` with reasons `exited` (carrying `code`),
 `spawn-failed`, `restart-failed`, `dependency-died`, `pre_spawn_failed`
 (a `pre_spawn` hook failed — non-zero exit, the script refusing to
 spawn, or its `timeout` group-killing it; the raise never exec'd the
-command, and a revive re-walks the hooks). The wire `State` IS the
+command, and a revive re-walks the hooks), and the swap mark as
+`{"swapping-preset": "<preset>"}` — the walk's command carrying its
+target. The wire `State` IS the
 entity enum, not a mirror of it. The death banner's own words ride
 the postmortem walk's hooks as `NECROPROC_DEATH_REASON` (screen-only —
 the wire itself gains nothing).
@@ -367,7 +372,7 @@ killed under the captured grace, the abandoned deps prune, and the
 restart verb's retry cascade completes the arc later. THE
 BIRTH LAW stands: a live attempt keeps its BIRTH
 instruction at the death edge — its kill grace and its postmortem
-requiem speak what it was born under until it retires, whatever the
+requiem speak what it was born under until it ends, whatever the
 applied config says. Discard throws the pending away — the file on
 disk stays exactly as the user wrote it.
 
@@ -386,8 +391,9 @@ The middle token is the attempt's PRESET — the same selection the summary
 row carries, so the line cannot disagree with it. The raise separator
 speaks the preset the attempt was raised under (after a preset swap, the
 NEW one — selection strictly precedes the separator). A death banner
-speaks the preset the dying attempt ran under (a swap's retire writes no
-banner, so an old preset's name never leaks onto a new attempt's edge).
+speaks the preset the dying attempt ran under (a swap or a restart
+writes no death banner — a transition's only banner is its fresh
+raise — so an old preset's name never leaks onto a new attempt's edge).
 An unselected edge — a resize boundary on an idle process — speaks the
 default-pin preset.
 

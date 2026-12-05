@@ -187,8 +187,8 @@ YAML, validated against `necroproc.schema.json` (checked into the repo;
   shorthand; beside explicit presets it is the same shorthand
   conflict) — run in order after every WITNESSED death while that
   preset held the slot: a crash the death poll reaps, a kill ladder's
-  ending, a healthcheck verdict — never a retire (a restart or preset
-  swap is a transition, not a death). The walk starts right after the
+  ending, a healthcheck verdict — never a transition (a restart or
+  preset swap is not a death, and walks nothing). The walk starts right after the
   death banner, with the state already landed — nothing a hook does
   can move it — and its context vars gain `NECROPROC_DEATH_REASON`
   (the banner's own words: `exited (code 7)`, `unpin`,
@@ -243,7 +243,7 @@ windows, hooks, latch checks, and role defaults sync silently (the
 next raise speaks them). The response and a lifecycle event carry the
 same `{released, restarted, added}` diff. The birth law holds — a
 live attempt's own death edge (its kill grace, its postmortem
-requiem) speaks what it was BORN under until it retires. `[server]`
+requiem) speaks what it was BORN under until it ends. `[server]`
 changes cannot hot-reload (the socket cannot move mid-flight) —
 warned and applied to the stored copy only.
 

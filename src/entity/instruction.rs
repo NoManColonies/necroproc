@@ -94,11 +94,14 @@ pub enum State {
     /// Unexpected death — needs user action.
     Crashed(CrashReason),
     /// The healthy-deps gate refused: the node holds its closure's
-    /// deps and its (possibly swapped) preset, but never rose. A
-    /// retained, retryable shape — the restart verb's retry cascade
-    /// (flip to `RetryingDeps`) is the way out; the deps stay held
-    /// until unpin, exactly like a corpse. serde renames to the
-    /// hyphenated wire word.
+    /// deps and its (possibly swapped) preset. Covers a refused birth
+    /// (the closure never came up) AND a killed life (a swap or apply
+    /// whose walk ended the live attempt under the birth grace and
+    /// then found the fresh closure refusing). A retained, retryable
+    /// shape — the restart verb's retry cascade (flip to
+    /// `RetryingDeps`) is the way out; the deps stay held until unpin,
+    /// exactly like a corpse. serde renames to the hyphenated wire
+    /// word.
     #[serde(rename = "deps-failed")]
     DepsFailed,
     /// The retry cascade's command state (a `*-ing` state): entered

@@ -61,8 +61,11 @@ pub struct GateDep {
 
 /// The selection phase's result: the pin's transitive
 /// closure over presets, resolved BEFORE anything spawns. `order` is
-/// topological (deps before dependents — the spawn phase's execution
-/// order); `instructions` is what each node will run. The executor
+/// topological (deps before dependents) — the POPULATE phase's
+/// iteration order (selections, truth capture, rollback targets); the
+/// drive's spawn phase itself rises BREADTH-PARALLEL, each node the
+/// moment its own direct deps open their gate. `instructions` is what
+/// each node will run. The executor
 /// populates every closure selection watch from this plan up front (
 /// clients see what each node will run while all are still `Idle`) and
 /// tracks which of those writes actually changed a watch for rollback.

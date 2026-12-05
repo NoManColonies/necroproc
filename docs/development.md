@@ -100,7 +100,7 @@ CLI uses. The hard-won rules:
 ```sh
 cargo build                                   # poltergeist must exist for the E2Es
 cargo run -- daemon --config examples/necroproc.yaml &
-cargo run -- pin api                          # watch the closure raise topologically
+cargo run -- pin api                          # watch the closure rise
 cargo run -- tui                              # Tab to pick, space to re-preset, r to bounce
 cargo +nightly fmt && cargo clippy --all-targets && cargo test   # the gates
 ```

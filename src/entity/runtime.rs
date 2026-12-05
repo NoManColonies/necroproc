@@ -111,11 +111,11 @@ impl DeathReason {
 /// The daemon's record of the last ending it WITNESSED: the
 /// summary row's `last death` fact. Written exactly where
 /// `write_death_banner` speaks (the two are one law — the row can
-/// never disagree with the pane's banner), so a `Retire`
-/// (restart/preset-swap) records NOTHING — the fresh attempt's raise
-/// banner owns that boundary — and a failed raise, silent today,
-/// records nothing either. Persists across later attempts: a revived
-/// process stays honest about what killed it before.
+/// never disagree with the pane's banner), so a restart or a preset
+/// swap — a transition, not a death — records NOTHING: the fresh
+/// attempt's raise banner owns that boundary. A failed raise, silent
+/// today, records nothing either. Persists across later attempts: a
+/// revived process stays honest about what killed it before.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub struct LastDeath {
@@ -543,25 +543,6 @@ pub enum WatchEvent {
     Adopt {
         child: Box<dyn Child + Send>,
         pump: AttemptPump,
-    },
-    /// The attempt-scoped teardown: run the signal
-    /// ladder + reap + join the pump, then resolve the reply and return to
-    /// parked-awaiting-`Adopt`. This is NOT the banishing kill: no
-    /// `Banished`, no selection clear, no deps release — the handle (and
-    /// its dependents' Arc refs) stay intact while the grimoire swaps the
-    /// attempt underneath it. Restart and preset swap both ride it, and
-    /// write NO death banner: the fresh attempt's raise banner is
-    /// the boundary.
-    ///
-    /// `grace` is THE BIRTH GRACE, captured by the caller before any
-    /// selection rewrite (the early announce: the swap
-    /// announces its preset right after the decision — the ladder must
-    /// never read that rewritten selection for the retiring attempt).
-    /// `None` keeps the old source: the ladder reads the selection
-    /// (still the birth capture on every other rite).
-    Retire {
-        reply: tokio::sync::oneshot::Sender<()>,
-        grace: Option<Duration>,
     },
     /// From the health evaluator: the attempt's readiness check never
     /// passed within the check's own timeout. The signal ladder ends
