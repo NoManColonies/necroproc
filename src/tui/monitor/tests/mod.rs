@@ -1,0 +1,220 @@
+use std::collections::HashMap;
+use std::time::Duration;
+
+use parking_lot::Mutex;
+use ratatui::style::Color;
+use ratatui::style::Modifier;
+use ratatui::style::Style;
+use ratatui::text::Line;
+use ratatui::text::Span;
+use tokio::sync::watch;
+use vt100::Parser;
+
+use super::Monitor;
+use super::beat_after;
+use super::bottom_border;
+use super::horde_spans;
+use super::pick_chosen;
+use super::render::scrolled;
+use super::scroll_parser;
+use super::state_style;
+use super::strip;
+use super::top_border;
+use super::truncate_spans;
+use crate::cli::glyphs::Glyphs;
+use crate::entity::CrashReason;
+use crate::entity::PresetName;
+use crate::entity::ProcessName;
+use crate::entity::State;
+use crate::rpc::Client;
+use crate::util::logging::RingTee;
+use crate::wire::ProcessSummary;
+
+mod render;
+
+#[cfg(test)]
+impl Monitor {
+    /// A raised-looking monitor without a daemon: empty parsers, no
+    /// lifecycle stream, the given summaries and aim — the dispatch
+    /// tests' stand-in (`raise` needs a live daemon; the keybinding
+    /// laws do not). `Client::bind` does no I/O.
+    pub(crate) fn fixture(summaries: Vec<ProcessSummary>, chosen: Option<ProcessName>) -> Self {
+        Self {
+            client: Client::bind(std::path::Path::new("/necroproc-fixture.sock"))
+                .expect("bind does no I/O"),
+            glyphs: &Glyphs::ASCII,
+            summaries,
+            parsers: HashMap::new(),
+            lifecycle: None,
+            aim: watch::channel(chosen.clone()).0,
+            tee: RingTee::new(1),
+            chosen,
+            config_pending_prose: None,
+        }
+    }
+}
+
+fn summary(name: &str, state: State) -> crate::wire::ProcessSummary {
+    crate::wire::ProcessSummary {
+        name: ProcessName::new(name),
+        state,
+        health: crate::entity::Health::None,
+        geometry: crate::wire::ScreenGeometry {
+            rows: 24,
+            cols: 80,
+            scrollback: 1000,
+        },
+        pid: None,
+        uptime_ms: None,
+        restarts: 0,
+        last_death: None,
+        pinned: false,
+        active_preset: None,
+        default_pin_preset: PresetName::new("default"),
+        default_dep_preset: PresetName::new("default"),
+        presets: vec![PresetName::new("default")],
+        depends_on: Vec::new(),
+        cwd: None,
+    }
+}
+
+/// The strip as plain text — the words are what the tests name.
+fn words(spans: &[Span<'static>]) -> String {
+    spans
+        .iter()
+        .map(|span| span.content.to_string())
+        .collect::<Vec<_>>()
+        .join("")
+}
+
+/// The rule as plain text — the glyphs are what the tests name.
+fn glyphs(line: &Line<'static>) -> String {
+    line.spans
+        .iter()
+        .map(|span| span.content.to_string())
+        .collect()
+}
+
+/// The information the rules carve out — three styled spans, the
+/// strip's own shape.
+fn info() -> Vec<Span<'static>> {
+    vec![
+        Span::styled("api", Style::new().add_modifier(Modifier::BOLD)),
+        Span::raw(" · "),
+        Span::styled("alive", Style::new().fg(Color::Green)),
+    ]
+}
+
+#[test]
+fn the_default_choice_is_the_first_of_the_sorted_list() {
+    let summaries = vec![summary("api", State::Idle), summary("web", State::Idle)];
+    assert_eq!(
+        pick_chosen(None, &summaries).expect("a catalog names a choice"),
+        Some(ProcessName::new("api")),
+        "no flag: the first name the server sorted to"
+    );
+}
+
+#[test]
+fn the_flag_aims_the_pane_at_the_named_process() {
+    let summaries = vec![summary("api", State::Idle), summary("web", State::Idle)];
+    assert_eq!(
+        pick_chosen(Some("web"), &summaries).expect("web is configured"),
+        Some(ProcessName::new("web")),
+        "the flag wins over the list order"
+    );
+}
+
+#[test]
+fn a_flag_the_catalog_does_not_hold_fails_the_ritual() {
+    let summaries = vec![summary("api", State::Idle)];
+    let err = pick_chosen(Some("ghost"), &summaries).expect_err("ghost is absent");
+    assert!(
+        err.to_string().contains("ghost"),
+        "the error names the missing process: {err}"
+    );
+    // And an empty catalog cannot aim anywhere with a flag either.
+    let err = pick_chosen(Some("api"), &[]).expect_err("no catalog, no target");
+    assert!(err.to_string().contains("api"), "{err}");
+}
+
+#[test]
+fn an_empty_catalog_aims_at_nothing_honestly() {
+    assert_eq!(pick_chosen(None, &[]).expect("no flag, no error"), None);
+}
+
+#[test]
+fn an_idle_world_schedules_no_beat() {
+    // Uptime drifts only while alive; idle and crashed strips are
+    // frozen facts, so the beat has nothing to tick — None means
+    // the loop's timer arm sleeps forever.
+    let mut api = summary("api", State::Idle);
+    api.uptime_ms = Some(15_400);
+    let mut ghost = summary("ghost", State::Crashed(CrashReason::Exited(Some(1))));
+    ghost.uptime_ms = Some(95_000);
+    assert_eq!(
+        beat_after(&[api, ghost]),
+        None,
+        "nothing alive, nothing to tick"
+    );
+}
+
+#[test]
+fn the_beat_sleeps_to_the_next_humanize_boundary() {
+    // The exact waits the strip's own words imply: `up 15s` turns
+    // `up 16s` in 600ms; `up 1m` turns `up 2m` at the minute wall.
+    let mut api = summary("api", State::Alive);
+    api.uptime_ms = Some(15_400);
+    assert_eq!(
+        beat_after(&[api]),
+        Some(Duration::from_millis(600)),
+        "second granularity below the minute"
+    );
+    let mut api = summary("api", State::Alive);
+    api.uptime_ms = Some(95_000);
+    assert_eq!(
+        beat_after(&[api]),
+        Some(Duration::from_millis(25_000)),
+        "minute granularity above it"
+    );
+}
+
+#[test]
+fn the_beat_takes_the_nearest_alive_boundary() {
+    let mut api = summary("api", State::Alive);
+    api.uptime_ms = Some(15_400);
+    let mut web = summary("web", State::Alive);
+    web.uptime_ms = Some(95_000);
+    assert_eq!(
+        beat_after(&[api, web]),
+        Some(Duration::from_millis(600)),
+        "the nearest boundary wins"
+    );
+    // An alive process whose uptime has not landed yet (a spawn in
+    // flight) schedules nothing — the strip shows no uptime for it
+    // to change.
+    let bare = summary("bare", State::Alive);
+    assert_eq!(beat_after(&[bare]), None);
+}
+
+/// A 6-row parser with 50 rows of scrollback, fed `lines` numbered
+/// verses — the wheel's testbed. The cursor rests on the last line's
+/// end.
+fn history(lines: usize) -> Parser {
+    let mut parser = Parser::new(
+        6.try_into().expect("test rows fit"),
+        20.try_into().expect("test cols fit"),
+        50,
+    );
+    let fed: Vec<String> = (1..=lines).map(|i| format!("line {i:02}")).collect();
+    parser.process(fed.join("\r\n").as_bytes());
+    parser
+}
+
+fn top_left(parser: &Parser) -> String {
+    parser
+        .screen()
+        .cell(0, 0)
+        .map(|cell| cell.contents().to_owned())
+        .expect("the window's top-left holds a cell")
+}

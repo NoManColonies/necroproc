@@ -579,7 +579,7 @@ fn the_pane_styles_severity_and_the_filter_gates_it() {
     open_log_modal(&mut writer, &captured);
     wait_until(
         &captured,
-        &["the logging window", "monitor: subscribed", "to api"],
+        &["the logging window", "monitor::stream", "to api"],
     );
 
     // An EXTERNAL verb drives the daemon while the modal is up: the
@@ -1922,7 +1922,7 @@ fn the_process_flag_aims_the_pane_at_the_named_process() {
     // them both while the strip sits on `web` alone.
     let mut writer = master.take_writer().expect("take the pty writer");
     open_log_modal(&mut writer, &captured);
-    wait_until(&captured, &["monitor: subscribed", "to api", "to web"]);
+    wait_until(&captured, &["monitor::stream", "to api", "to web"]);
     writer.write_all(b"L").expect("type L to close the diary");
     std::thread::sleep(Duration::from_millis(100));
     writer.write_all(b"q").expect("type q into the window");

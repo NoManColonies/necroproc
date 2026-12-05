@@ -97,9 +97,11 @@ util · entity → error → config + schema + wire → supervisor → server �
   `window.rs` the render loop, `keys.rs` the keybinding table, `view.rs`
   the widget drawer, `session.rs` the window's application state,
   `note.rs` the footer-note carousel, `capacity.rs` the ring-capacity
-  knob, `monitor.rs` the daemon mirror (and the control verbs' stream
-  pump: the futures detach at `validated`, the tail task speaks the
-  stages into the ring and fires the dialog's conclusion watch),
+  knob, `monitor/` the daemon mirror (`mod.rs` the raise, the parsers,
+  and the verbs' READY futures; `stream.rs` the control verbs' stream
+  pump — the futures detach at `validated`, the tail task speaks the
+  stages into the ring and fires the dialog's conclusion watch;
+  `render.rs` the rules, spans, scroll, and strip),
   `modal.rs` the modal kinds, `progress.rs` the verb progress dialog
   (the streamed verbs' tree of rows — live from the synced summaries
   throughout, the conclusion only stilling `cli::throb`'s tick → glyph

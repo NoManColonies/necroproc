@@ -1,0 +1,377 @@
+use super::*;
+
+#[test]
+fn an_idle_strip_is_just_the_name_and_the_state() {
+    let text = words(&strip(&summary("api", State::Idle)));
+    assert_eq!(text, "api · idle");
+}
+
+/// The health fact's strip law: a checked attempt's pending (and,
+/// once continuous checks land, failed) rides the row's end in
+/// the dim fact style; none and healthy are the quiet defaults.
+/// The same word the status tree speaks.
+#[test]
+fn the_strip_suffixes_the_health_fact_only_when_it_is_news() {
+    let mut alive = summary("api", State::Alive);
+    alive.pid = Some(4211);
+    alive.health = crate::entity::Health::Pending;
+    assert_eq!(
+        words(&strip(&alive)),
+        "api · alive · pid 4211 · pending",
+        "the pending attempt carries its fact"
+    );
+    alive.health = crate::entity::Health::Healthy;
+    assert_eq!(
+        words(&strip(&alive)),
+        "api · alive · pid 4211",
+        "the latch is the quiet default"
+    );
+    alive.health = crate::entity::Health::None;
+    assert_eq!(words(&strip(&alive)), "api · alive · pid 4211");
+}
+
+/// The horde summary: the whole world at a glance, in
+/// three buckets, only the non-empty ones spending cells — alive
+/// green, crashed RED (the operator's palette for the glance),
+/// idle dim with the stopped and the transits resting there. The
+/// crashed report lives HERE (the horde row's move); the strip above stays
+/// bare.
+#[test]
+fn the_horde_summary_speaks_the_world_in_three_buckets() {
+    use super::horde_spans;
+
+    // An empty catalog: silence — the rule below names it.
+    assert!(horde_spans(&[]).is_empty());
+
+    // Elision: only the living, no empty buckets.
+    assert_eq!(
+        words(&horde_spans(&[summary("api", State::Alive)])),
+        "1 alive"
+    );
+
+    // The mixed world, in the fixed bucket order: alive green,
+    // then the work-in-flight transits yellow (`Summoning`,
+    // `Rising`, `Dying` — something is happening), crashed red,
+    // and the WIDE idle bucket dim (the stopped `Banished` rests
+    // there). DEGRADED keeps the alive bucket — running is
+    // running; the horde row's arithmetic is unchanged.
+    let mut stopped = summary("choir", State::Banished);
+    stopped.restarts = 1;
+    let world = [
+        summary("api", State::Alive),
+        summary("web", State::Alive),
+        summary("unwell", State::Degraded),
+        summary("seed", State::Summoning),
+        summary("sprout", State::Rising),
+        summary("ghost", State::Dying),
+        summary("db", State::Crashed(CrashReason::Exited(None))),
+        summary("monk", State::Idle),
+        summary("hut", State::Idle),
+        stopped,
+    ];
+    assert_eq!(
+        words(&horde_spans(&world)),
+        "3 alive · 3 in-progress · 1 crashed · 3 idle",
+        "degraded counts in the alive bucket"
+    );
+
+    // The buckets wear their colors: alive green, in-progress
+    // yellow, crashed red, idle dim.
+    let spans = horde_spans(&world);
+    let find = |needle: &str| {
+        spans
+            .iter()
+            .find(|span| span.content.contains(needle))
+            .expect("the bucket speaks")
+            .style
+    };
+    assert_eq!(find("alive").fg, Some(ratatui::style::Color::Green));
+    assert_eq!(
+        find("in-progress").fg,
+        Some(ratatui::style::Color::Yellow),
+        "the transits speak yellow — work in flight"
+    );
+    assert_eq!(
+        find("crashed").fg,
+        Some(ratatui::style::Color::Red),
+        "the glance speaks red, not the strip's amber"
+    );
+    assert!(find("idle").fg.is_none() && find("idle").add_modifier.contains(Modifier::DIM));
+}
+
+#[test]
+fn an_alive_strip_carries_the_live_facts() {
+    let mut api = summary("api", State::Alive);
+    api.pid = Some(4211);
+    api.uptime_ms = Some(65_000);
+    api.active_preset = Some(PresetName::new("production"));
+    assert_eq!(
+        words(&strip(&api)),
+        "api · alive · pid 4211 · up 1m · preset production"
+    );
+}
+
+/// A degraded strip: the word is the state's word, the pid and
+/// uptime STILL FLOW (the child runs), and the failing fact
+/// suffixes — `failed` is news, `healthy` is not.
+#[test]
+fn a_degraded_strip_keeps_the_live_facts_and_speaks_the_fact() {
+    let mut api = summary("api", State::Degraded);
+    api.pid = Some(4211);
+    api.uptime_ms = Some(65_000);
+    api.health = crate::entity::Health::Failed;
+    assert_eq!(
+        words(&strip(&api)),
+        "api · degraded · pid 4211 · up 1m · failed",
+        "yellow word, live facts, failing fact"
+    );
+    // The palette: degraded speaks the warning yellow (shared
+    // with crashed — the glyph and the word tell them apart).
+    assert_eq!(
+        state_style(State::Degraded),
+        state_style(State::Crashed(CrashReason::Exited(None))),
+        "degraded and crashed share the warning yellow"
+    );
+    assert_ne!(
+        state_style(State::Degraded),
+        state_style(State::Alive),
+        "degraded is not the green glance"
+    );
+}
+
+#[test]
+fn a_restarted_strip_counts_its_attempts() {
+    let mut ghost = summary("ghost", State::Crashed(CrashReason::Exited(Some(7))));
+    ghost.restarts = 1;
+    assert_eq!(
+        words(&strip(&ghost)),
+        "ghost · crashed — exited (code 7) · attempt #2"
+    );
+}
+
+#[test]
+fn the_state_colors_speak_their_roles() {
+    assert_eq!(state_style(State::Alive).fg, Some(Color::Green));
+    assert_eq!(state_style(State::Summoning).fg, Some(Color::Cyan));
+    assert_eq!(state_style(State::Rising).fg, Some(Color::Cyan));
+    assert_eq!(
+        state_style(State::Crashed(CrashReason::SpawnFailed)).fg,
+        Some(Color::Yellow)
+    );
+    for quiet in [State::Idle, State::Banished, State::Dying] {
+        let style = state_style(quiet);
+        assert_eq!(style.fg, None);
+        assert!(style.add_modifier.contains(Modifier::DIM));
+    }
+}
+
+#[test]
+fn the_name_is_bold_and_the_state_carries_its_style() {
+    let spans = strip(&summary("api", State::Alive));
+    assert!(spans[0].style.add_modifier.contains(Modifier::BOLD));
+    assert_eq!(spans[2].style, state_style(State::Alive));
+}
+
+#[test]
+fn the_top_rule_hugs_the_strip_to_the_left_edge() {
+    let line = top_border(Some(&info()), 80);
+    // The ruling's shape: the strip hugs the left behind `==`, one
+    // space of air each side, the fill running the rest of the way
+    // to the right cap — 63 `=` for 11 cells of strip.
+    assert_eq!(
+        glyphs(&line),
+        format!("─══ api · alive {}─", "═".repeat(63))
+    );
+    // The chrome recedes dim; the info spans keep the strip styles.
+    let spans = &line.spans;
+    assert_eq!(spans.len(), 9);
+    for (at, what) in [
+        (0, "cap"),
+        (1, "left anchor"),
+        (6, "right space"),
+        (7, "fill"),
+        (8, "cap"),
+    ] {
+        assert!(
+            spans[at].style.add_modifier.contains(Modifier::DIM),
+            "the {what} recedes dim"
+        );
+    }
+    assert_eq!(spans[3].content, "api");
+    assert!(spans[3].style.add_modifier.contains(Modifier::BOLD));
+    assert_eq!(spans[4].content, " · ");
+    assert_eq!(spans[4].style, Style::new(), "raw spans ride raw");
+    assert_eq!(spans[5].style, Style::new().fg(Color::Green));
+}
+
+#[test]
+fn the_bottom_rule_speaks_the_scroll_state_at_the_right_edge() {
+    // At the present: the live tail. Walked back N rows: the arrow
+    // names the walk. Both hug the right — the fill runs from the
+    // left cap, `==` closes before the right one.
+    assert_eq!(
+        glyphs(&bottom_border(0, 80)),
+        format!("─{} live tail ══─", "═".repeat(65))
+    );
+    assert_eq!(
+        glyphs(&bottom_border(6, 80)),
+        format!("─{} history ↑ 6 ══─", "═".repeat(63))
+    );
+    // The state is chrome-speak: dim like the fill it interrupts.
+    let line = bottom_border(3, 80);
+    let mid = line
+        .spans
+        .iter()
+        .find(|span| span.content.contains("history"))
+        .expect("the rule names the walk");
+    assert!(mid.style.add_modifier.contains(Modifier::DIM));
+}
+
+#[test]
+fn narrow_widths_degrade_without_panic() {
+    // At the rule's minimum shape the budget is spent: an 8-wide
+    // pane keeps the `─══  ══─` skeleton and loses the words.
+    let line = top_border(Some(&[Span::raw("api")]), 8);
+    assert_eq!(glyphs(&line), "─══  ══─");
+    // One col more buys one cell of words.
+    assert_eq!(
+        glyphs(&top_border(Some(&[Span::raw("api")]), 9)),
+        "─══ a ══─"
+    );
+    // Below the shape the mid zone retires: bare body between the
+    // caps, still honest, still dim.
+    assert_eq!(glyphs(&top_border(None, 5)), "─═══─");
+    assert_eq!(glyphs(&bottom_border(3, 5)), "─═══─");
+    assert_eq!(glyphs(&top_border(None, 2)), "──");
+    assert_eq!(glyphs(&top_border(None, 1)), "─");
+}
+
+#[test]
+fn the_cut_never_splits_a_glyph() {
+    // The budget boundary can fall inside a multi-byte or wide
+    // glyph: `unicode_truncate` keeps whole glyphs only, so the
+    // rule's cells are exact and the pane never shows a broken
+    // character.
+    let line = top_border(Some(&[Span::raw("中中")]), 11);
+    // Budget 3 fits one wide glyph (2 cells); the freed cell goes
+    // back to the body — the rule stays cell-exact at 11.
+    assert_eq!(glyphs(&line), "─══ 中 ═══─");
+    let line = top_border(Some(&[Span::raw("history ↑ 12")]), 13);
+    assert_eq!(glyphs(&line), "─══ histo ══─");
+    // The mirror cuts the same way with the body on the left: the
+    // scroll words are the bottom rule's narrow-pane victims.
+    let line = bottom_border(3, 11);
+    assert_eq!(glyphs(&line), "─══ his ══─");
+}
+
+#[test]
+fn the_span_truncation_keeps_whole_spans_then_cuts_one() {
+    let info = info(); // "api" · " · " · "alive" — widths 3, 3, 5
+    // A budget that swallows the first two spans whole and cuts
+    // the third.
+    let cut = truncate_spans(&info, 7);
+    assert_eq!(
+        cut.iter()
+            .map(|s| s.content.to_string())
+            .collect::<String>(),
+        "api · a"
+    );
+    assert!(cut[0].style.add_modifier.contains(Modifier::BOLD));
+    assert_eq!(cut[2].style, Style::new().fg(Color::Green));
+    // An ample budget keeps everything; an empty one keeps nothing.
+    assert_eq!(truncate_spans(&info, 80).len(), 3);
+    assert!(truncate_spans(&info, 0).is_empty());
+}
+
+#[test]
+fn the_wheel_scrolls_into_the_history_and_back_to_the_tail() {
+    // 20 lines over a 6-row screen spill 14 into scrollback; the
+    // live window opens on `line 15`. Three rows up, the window
+    // opens on `line 12` — history that had left the screen. All
+    // the way down again, the live tail is exactly where it was.
+    let parser = history(20);
+    assert_eq!(parser.screen().scrollback_len(), 14);
+    assert_eq!(top_left(&parser), "l", "line 15 tops the live window");
+    assert_eq!(
+        parser.screen().cell(0, 6).expect("the cell").contents(),
+        "5",
+        "…which is `line 15`"
+    );
+
+    let parser = Mutex::new(parser);
+    scroll_parser(&parser, 3);
+    let screen = parser.lock().screen().clone();
+    assert_eq!(screen.scrollback(), 3);
+    assert_eq!(
+        screen.cell(0, 6).expect("the cell").contents(),
+        "2",
+        "three rows up, the window opens on `line 12`"
+    );
+
+    scroll_parser(&parser, -50);
+    let screen = parser.lock().screen().clone();
+    assert_eq!(screen.scrollback(), 0, "the wheel returns to the tail");
+    assert_eq!(
+        screen.cell(0, 6).expect("the cell").contents(),
+        "5",
+        "and the live window opens on `line 15` again"
+    );
+}
+
+#[test]
+fn the_wheel_clamps_at_both_ends_of_the_history() {
+    let parser = Mutex::new(history(20));
+    scroll_parser(&parser, 1_000);
+    let screen = parser.lock().screen().clone();
+    assert_eq!(
+        screen.scrollback(),
+        screen.scrollback_len(),
+        "far past the top, the window rests on the oldest row"
+    );
+    scroll_parser(&parser, -1_000);
+    assert_eq!(
+        parser.lock().screen().scrollback(),
+        0,
+        "far past the bottom, the live tail"
+    );
+    // The pure step underneath: saturating at zero, nothing fancy.
+    assert_eq!(scrolled(5, -10), 0);
+    assert_eq!(scrolled(5, 3), 8);
+}
+
+#[test]
+fn scrolling_stays_pinned_while_the_child_prints() {
+    // THE UX LAW the whole wheel rides on, straight from vt100's
+    // grid: while the user sits scrolled back, new output grows the
+    // scrollback OFFSET by the same count instead of dragging the
+    // view down — the window stays glued to the content it shows.
+    // (At offset 0 the view follows the tail, as a tail should.)
+    let parser = Mutex::new(history(20));
+    scroll_parser(&parser, 5);
+    {
+        let screen = parser.lock().screen().clone();
+        assert_eq!(screen.scrollback(), 5);
+        assert_eq!(
+            screen.cell(0, 6).expect("the cell").contents(),
+            "0",
+            "the window opens on `line 10`"
+        );
+    }
+    // Three more lines arrive while scrolled: the window must not
+    // move — same content, offset grown by the same three.
+    {
+        let mut parser = parser.lock();
+        parser.process(b"line 21\r\nline 22\r\nline 23\r\n");
+    }
+    let screen = parser.lock().screen().clone();
+    assert_eq!(
+        screen.scrollback(),
+        8,
+        "the offset grew with the scroll so the view stays pinned"
+    );
+    assert_eq!(
+        screen.cell(0, 6).expect("the cell").contents(),
+        "0",
+        "still `line 10` at the top: nothing the child printed moved the view"
+    );
+}
