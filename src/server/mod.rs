@@ -1585,6 +1585,7 @@ mod tests {
             },
             watchdogs: Mutex::new(HashMap::new()),
             progress: Mutex::new(HashMap::new()),
+            pending_raises: Mutex::new(HashMap::new()),
         });
         (grimoire, meta)
     }

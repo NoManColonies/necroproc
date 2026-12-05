@@ -90,6 +90,13 @@ use crate::wire::LifecycleEvent;
 /// re-check cadence; latency is invisible at supervisor timescales.
 const POLL: Duration = Duration::from_millis(150);
 
+/// The construct-at-claim settle window: the drive wakes on the claim's
+/// flip while the walking verb constructs the handle a few statements
+/// later — this bounds the wait for that upgrade (the transient
+/// upgrade's precondition: the claimer holds the Arc across the whole
+/// awaited landing).
+const HANDLE_SETTLE: Duration = Duration::from_secs(5);
+
 /// Extra window granted to the pump AFTER the child group is confirmed
 /// dead — drain time for in-flight pty bytes before a bounded join gives
 /// up on a wedged (grandchild-held) feed.
@@ -185,12 +192,16 @@ pub async fn run(
 ) {
     let mut child = ChildGuard(None);
     let mut pump: Option<AttemptPump> = None;
-    // THE KEEPER: the task holds the strong ref to ITS handle — the
-    // watchdog's lifetime is the handle's. The drive materializes and
-    // hands the Arc here; the banish ends the task and the drop is the
-    // handle's ending. Pins and dependents' deps vecs hold their own
-    // refs beside it; nobody else keeps a birth ref.
-    let mut keeper: Option<Arc<ProcessHandle>> = None;
+    // THE BLIND WATCHDOG (the registry law): the task holds NO strong
+    // handle ref — its own or anyone's. Its kit is the subscription
+    // part only: this command receiver, the metadata's state watch, and
+    // the metadata Arc (catalog-held, not the handle). The handle's
+    // strong refs live in exactly one of {the pins entry, a dependent's
+    // deps vec} plus the walking verb's transient grip; the last one
+    // dropped fires the `dying` mark, this task walks the ending, and
+    // the rx goes quiet behind it. Drives reach the handle through the
+    // weak map's transient upgrade — the claim guarantees a holder for
+    // the walk's whole duration.
     // The state watch: the command marks' channel. Subscribing consumes
     // the seed — the birth mark (`summoning` at construction, or a
     // claim that raced this task's spawn) never fires `changed()`, so
@@ -215,7 +226,6 @@ pub async fn run(
         &mut child,
         &mut pump,
         &mut raise_in_flight,
-        &mut keeper,
     )
     .await;
 
@@ -344,7 +354,6 @@ pub async fn run(
                     &mut child,
                     &mut pump,
                     &mut raise_in_flight,
-                    &mut keeper,
                 )
                 .await;
                 if terminate {
@@ -365,9 +374,10 @@ pub async fn run(
 /// preempts everything (and terminates the task once its banish drive
 /// lands); `retrying-deps` and `summoning` drive their cascades — each
 /// guarded against re-entry while its detached raise is in flight. The
-/// `summoning` mark only drives a HANDLE-LESS node (the birth law:
-/// handles are born inside [`drive_raise`]); a summoning state over an
-/// existing handle is an in-place rite's claim, and the rite raises.
+/// `summoning` mark drives only a BIRTH claim — the registry's token
+/// (seat-before-flip) is the license; a `summoning` state without one is
+/// an in-place rite's claim (`claim_repose`/`claim_revive` seat
+/// nothing), and the rite raises callside.
 ///
 /// Returns whether the task should terminate (the banish drive ran).
 #[allow(clippy::too_many_arguments)]
@@ -381,7 +391,6 @@ async fn consume_marks(
     child: &mut ChildGuard,
     pump: &mut Option<AttemptPump>,
     raise_in_flight: &mut Option<tokio::task::JoinHandle<()>>,
-    keeper: &mut Option<Arc<ProcessHandle>>,
 ) -> bool {
     // Close a finished cycle: a drive that dispatched its raise leaves
     // the mark readable until the mark moves (the raise lands `Rising`
@@ -396,13 +405,6 @@ async fn consume_marks(
         }
     }
     let state = *state_rx.borrow_and_update();
-    if name.as_str() == "service" {
-        eprintln!(
-            "PROBE consume service state={:?} handle={}",
-            state,
-            grimoire.handle(name).is_some()
-        );
-    }
     // THE DRAIN ORDER: kill first — a killer's claim owns the flow no
     // matter what else is pending.
     if matches!(state, State::Dying) {
@@ -440,15 +442,10 @@ async fn consume_marks(
     }
     if matches!(state, State::Summoning)
         && *in_flight != Some(InFlight::Raise)
-        && grimoire.handle(name).is_none()
+        && grimoire.take_raise_request(name)
     {
         *in_flight = Some(InFlight::Raise);
-        if let Some(handle) = drive_raise(name, meta, grimoire, child, pump, raise_in_flight).await
-        {
-            // The drive birthed the handle: the keeper's grip is the
-            // handle's life support beside the holders' own refs.
-            *keeper = Some(handle);
-        }
+        drive_raise(name, meta, grimoire, child, pump, raise_in_flight).await;
         return false;
     }
     false
@@ -512,10 +509,11 @@ async fn drive_kill(
     banish(name, meta, grimoire);
 }
 
-/// THE RAISE — consumed on a `summoning` mark over a handle-less node:
-/// the birth law's first raise, or a respawn claim over a banished node.
-/// The callsite (or the constructor) already claimed the state; this
-/// drive is the work:
+/// THE RAISE — consumed on a `summoning` mark carrying the registry's
+/// birth token: the birth law's first raise, or a respawn claim over a
+/// banished node. The callsite already claimed the state AND constructed
+/// the handle (the registry law's order — create, insert, THEN
+/// subscribe); this drive is the work:
 ///
 /// 1. THE BODY: the selection is the truth — a populated one (a pin's
 ///    plan, an apply's install) raises as-is; the birth mark derives the
@@ -524,18 +522,15 @@ async fn drive_kill(
 /// 2. THE GATE: every direct dep `Alive`+healthy, the node's own mark
 ///    re-checked each beat (a killer's `dying` claim preempts before any
 ///    raise). A refusal — terminal dep, timeout — lands the
-///    initial-raise hold: the handle materializes with its closure's
-///    deps wired (the keep-alive), the state marks `deps-failed`, and
-///    the retry cascade is the way out. Nothing reverts.
-/// 3. THE RAISE: the handle materializes (alive or corpse — the state
-///    IS the outcome), and the attempt dispatches off-thread
-///    (`spawn_blocking` — the pre-spawn liturgy and the exec never
-///    block the worker); the `Adopt` rides the command channel back
-///    into this task, the evaluator arms, the verdict lands.
-///
-/// Returns the freshly materialized handle — the caller (the run
-/// loop) keeps it: the watchdog's lifetime is the handle's. `None`
-/// means a preempted drive (a kill owns the flow; nothing was born).
+///    initial-raise hold: the handle keeps its closure's deps wired
+///    (the keep-alive), the state marks `deps-failed`, and the retry
+///    cascade is the way out. Nothing reverts.
+/// 3. THE RAISE: the handle is UPGRADED transiently (the claimer holds
+///    it; this drive keeps nothing — the blind-watchdog law) and the
+///    attempt dispatches off-thread (`spawn_blocking` — the pre-spawn
+///    liturgy and the exec never block the worker); the `Adopt` rides
+///    the command channel back into this task, the evaluator arms, the
+///    verdict lands.
 async fn drive_raise(
     name: &ProcessName,
     meta: &Arc<ProcessMetadata>,
@@ -543,7 +538,7 @@ async fn drive_raise(
     _child: &mut ChildGuard,
     _pump: &mut Option<AttemptPump>,
     raise_in_flight: &mut Option<tokio::task::JoinHandle<()>>,
-) -> Option<Arc<ProcessHandle>> {
+) {
     // THE STREAM'S SLOT, consumed first: a streamed walk installed an
     // emitter here before the mark it follows — the stages of THIS
     // raise speak into it.
@@ -600,7 +595,7 @@ async fn drive_raise(
         // owns the flow.
         if !matches!(*meta.state.borrow(), State::Summoning) {
             tracing::debug!(%name, "the raise was preempted — the kill owns the flow");
-            return None;
+            return;
         }
         let mut unsatisfied = false;
         for (state_rx, health_rx) in &gate_deps {
@@ -641,10 +636,17 @@ async fn drive_raise(
         tokio::time::sleep(POLL).await;
     }
 
-    // 2. THE HANDLE: born here — alive or corpse, the state IS the
-    //    outcome. The keep-alive edges wire at materialization; a dep
-    //    whose handle is already gone (banished mid-gate) wires nothing —
-    //    there is nothing left to keep alive.
+    // 2. THE HANDLE: constructed at the claim (the registry law) — this
+    //    drive UPGRADES it transiently and keeps NOTHING; the claimer
+    //    (the walking verb) is the holder. The claim→construct gap is
+    //    microseconds; the wait is bounded nonetheless. The keep-alive
+    //    edges wire HERE (the gate's survivors, onto the catalog
+    //    entry — the watchdog drains them at banish, strictly after the
+    //    teardown); a dep whose handle is already gone (banished
+    //    mid-gate) wires nothing — there is nothing left to keep alive.
+    let Some(handle) = wait_handle(grimoire, name, meta).await else {
+        return;
+    };
     let wired: Vec<_> = instruction
         .depends_on
         .iter()
@@ -660,7 +662,7 @@ async fn drive_raise(
             }
         })
         .collect();
-    let handle = grimoire.materialize(name, meta, wired);
+    *meta.deps.lock() = wired;
 
     // 3. THE RAISE — off-thread. THE PREEMPTION RACE: a kill claiming
     //    `dying` in the dispatch→exec window queues behind the raise —
@@ -700,34 +702,74 @@ async fn drive_raise(
     // The dispatch rides the frame's slot: a kill landing mid-raise
     // awaits THIS handle before tearing down.
     *raise_in_flight = Some(tokio::task::spawn_blocking(raise));
-    Some(handle)
+}
+
+/// The drive's transient handle upgrade, bounded: the claim constructed
+/// the handle a few statements after its flip — this waits that gap out
+/// (the claimer's Arc is the guarantee the upgrade eventually succeeds).
+/// `None` = the wait was preempted (a kill claimed the flow) or the
+/// construct never came — the drive stands down either way.
+async fn wait_handle(
+    grimoire: &Grimoire,
+    name: &ProcessName,
+    meta: &Arc<ProcessMetadata>,
+) -> Option<Arc<ProcessHandle>> {
+    let deadline = Instant::now() + HANDLE_SETTLE;
+    loop {
+        if let Some(handle) = grimoire.handle(name) {
+            return Some(handle);
+        }
+        if !matches!(*meta.state.borrow(), State::Summoning) {
+            tracing::debug!(%name, "the handle wait was preempted — the kill owns the flow");
+            return None;
+        }
+        if Instant::now() >= deadline {
+            tracing::error!(name = %name.as_str(), "the claim's handle never landed");
+            return None;
+        }
+        tokio::time::sleep(POLL).await;
+    }
 }
 
 /// THE RAISE'S REFUSAL LANDING — the initial-raise hold: the handle
-/// materializes with its closure's deps wired (the keep-alive — the
-/// failed dep included), the state marks `deps-failed`, and the retry
-/// cascade is the way out. Nothing reverts: the announced selection
-/// stands.
+/// (the claim's own construct) keeps its closure's deps wired on the
+/// catalog entry (the keep-alive — the failed dep included), the state
+/// marks `deps-failed`, and the retry cascade is the way out. Nothing
+/// reverts: the announced selection stands. A kill racing the refusal
+/// (the state no longer `summoning`) is stood down — the queued kill
+/// owns the flow.
 async fn land_raise_hold(
     name: &ProcessName,
     meta: &Arc<ProcessMetadata>,
     grimoire: &Arc<Grimoire>,
     instruction: &crate::entity::ProcessInstruction,
     detail: &str,
-) -> Option<Arc<ProcessHandle>> {
+) {
+    if !matches!(*meta.state.borrow(), State::Summoning) {
+        tracing::debug!(%name, "the hold landing was preempted — the kill owns the flow");
+        return;
+    }
     let wired: Vec<_> = instruction
         .depends_on
         .iter()
         .filter_map(|dep| grimoire.handle(dep))
         .collect();
-    let handle = grimoire.materialize(name, meta, wired);
+    // THE KEEP-ALIVE wires whether or not this drive can see the handle:
+    // the claimer holds the Arc (the registry law), so the upgrade below
+    // is observational — the edges live on the metadata either way.
+    if grimoire.handle(name).is_none() {
+        tracing::warn!(
+            name = %name.as_str(),
+            "the hold's handle was not visible — the claimer dropped it mid-raise"
+        );
+    }
+    *meta.deps.lock() = wired;
     meta.state.send_replace(State::DepsFailed);
     tracing::warn!(
         name = %name.as_str(),
         detail,
         "the deps gate refused — the node holds its closure (deps-failed)"
     );
-    Some(handle)
 }
 
 /// The kill's ladder or the quiet pass, then the caller's epilogue.
@@ -1270,6 +1312,7 @@ mod tests {
             },
             watchdogs: parking_lot::Mutex::new(HashMap::new()),
             progress: parking_lot::Mutex::new(HashMap::new()),
+            pending_raises: parking_lot::Mutex::new(HashMap::new()),
         };
         grimoire
             .metadata
@@ -1331,10 +1374,17 @@ mod tests {
     async fn watcher(
         grimoire: &Arc<Grimoire>,
         meta: &Arc<ProcessMetadata>,
-    ) -> UnboundedSender<WatchEvent> {
+    ) -> (Arc<ProcessHandle>, UnboundedSender<WatchEvent>) {
         let name = ProcessName::new(NAME);
+        // THE REGISTRY LAW'S STAGING: the birth token seats before the
+        // mark (the waking drive's license) and the handle constructs at
+        // the claim — this helper IS the claim, and the returned Arc is
+        // the test's hold (the walk's life support; drop it and the
+        // `dying` mark fires).
+        grimoire.request_raise(&name);
         meta.state.send_replace(State::Summoning);
         grimoire.ensure_watchdog(&name, Arc::clone(meta));
+        let keep = grimoire.ensure_handle(&name, &Arc::clone(meta));
         let tx = grimoire
             .watchdogs
             .lock()
@@ -1348,7 +1398,7 @@ mod tests {
                 *meta.state.borrow(),
                 State::Crashed(_) | State::Alive | State::DepsFailed | State::Banished
             ) {
-                return tx;
+                return (keep, tx);
             }
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
@@ -1429,7 +1479,7 @@ mod tests {
     async fn a_clean_self_exit_lands_crashed_with_the_exit_code() {
         let meta = metadata();
         let grimoire = Arc::new(grimoire(Arc::clone(&meta)));
-        let tx = watcher(&grimoire, &meta).await;
+        let (_keep, tx) = watcher(&grimoire, &meta).await;
         let (event, _) = adoptable(&meta, "echo doomed-out; exit 7");
         tx.send(event).expect("watchdog alive");
 
@@ -1468,7 +1518,7 @@ mod tests {
         let grimoire = Arc::new(grimoire(Arc::clone(&meta)));
         meta.selection.send_replace(Some(instruction("/bin/sh")));
         meta.health.send_replace(crate::entity::Health::Pending);
-        let tx = watcher(&grimoire, &meta).await;
+        let (_keep, tx) = watcher(&grimoire, &meta).await;
         let (event, _) = adoptable(&meta, "trap '' TERM; while :; do :; done");
         tx.send(event).expect("watchdog alive");
         meta.state.send_replace(State::Rising);
@@ -1522,7 +1572,7 @@ mod tests {
         // would be noise (exactly one banner per death).
         let meta = metadata();
         let grimoire = Arc::new(grimoire(Arc::clone(&meta)));
-        let tx = watcher(&grimoire, &meta).await;
+        let (_keep, tx) = watcher(&grimoire, &meta).await;
         let (event, _) = adoptable(&meta, "exit 3");
         tx.send(event).expect("watchdog alive");
 
@@ -1546,7 +1596,7 @@ mod tests {
     async fn a_signal_death_is_crashed_without_a_code() {
         let meta = metadata();
         let grimoire = Arc::new(grimoire(Arc::clone(&meta)));
-        let tx = watcher(&grimoire, &meta).await;
+        let (_keep, tx) = watcher(&grimoire, &meta).await;
         // The child kills ITSELF with SIGKILL — the status reports the
         // signal, not a code.
         let (event, _) = adoptable(&meta, "kill -9 $$");
@@ -1566,7 +1616,7 @@ mod tests {
     async fn kill_runs_the_ladder_and_banishes() {
         let meta = metadata();
         let grimoire = Arc::new(grimoire(Arc::clone(&meta)));
-        let tx = watcher(&grimoire, &meta).await;
+        let (_keep, tx) = watcher(&grimoire, &meta).await;
         // Adopt a child that would outlive the test un-killed.
         let (event, _) = adoptable(&meta, "sleep 30");
         tx.send(event).expect("watchdog alive");
@@ -1586,7 +1636,7 @@ mod tests {
     async fn a_kill_of_a_corpse_takes_the_quiet_pass() {
         let meta = metadata();
         let grimoire = Arc::new(grimoire(Arc::clone(&meta)));
-        let _tx = watcher(&grimoire, &meta).await;
+        let (_keep, _tx) = watcher(&grimoire, &meta).await;
         // The birth raise settled into a corpse; its ending was already
         // spoken by the death poll.
         wait_for_async(|| matches!(*meta.state.borrow(), State::Crashed(_))).await;
@@ -1612,7 +1662,7 @@ mod tests {
     async fn a_self_exit_while_dying_leaves_the_ending_to_the_kill() {
         let meta = metadata();
         let grimoire = Arc::new(grimoire(Arc::clone(&meta)));
-        let tx = watcher(&grimoire, &meta).await;
+        let (_keep, tx) = watcher(&grimoire, &meta).await;
         // Adopted, then the kill lands while the child is still alive:
         // whether the ladder TERMs it or the child self-exits first, the
         // kill owns the ending — the poll must write NOTHING under
@@ -1642,7 +1692,7 @@ mod tests {
         meta.selection
             .send_replace(Some(instruction("/usr/bin/true")));
         let grimoire = Arc::new(grimoire(Arc::clone(&meta)));
-        let tx = watcher(&grimoire, &meta).await;
+        let (_keep, tx) = watcher(&grimoire, &meta).await;
         let (event, _) = adoptable(&meta, "sleep 30");
         tx.send(event).expect("watchdog alive");
         tokio::time::sleep(Duration::from_millis(200)).await;
@@ -1662,7 +1712,7 @@ mod tests {
         // owns the ending; the wreckage must not resurrect as `Crashed`.
         let meta = metadata();
         let grimoire = Arc::new(grimoire(Arc::clone(&meta)));
-        let tx = watcher(&grimoire, &meta).await;
+        let (_keep, tx) = watcher(&grimoire, &meta).await;
         let (event, _) = adoptable(&meta, "sleep 0.4");
         tx.send(event).expect("watchdog alive");
         tokio::time::sleep(Duration::from_millis(200)).await; // adopted, alive
@@ -1690,7 +1740,7 @@ mod tests {
         // raise path always guarantees one by kill time).
         meta.selection.send_replace(Some(instruction("/bin/true")));
         let grimoire = Arc::new(grimoire(Arc::clone(&meta)));
-        let tx = watcher(&grimoire, &meta).await;
+        let (_keep, tx) = watcher(&grimoire, &meta).await;
         let (event, _) = adoptable(&meta, "trap '' TERM; while :; do :; done");
         tx.send(event).expect("watchdog alive");
         tokio::time::sleep(Duration::from_millis(200)).await;
@@ -1717,8 +1767,7 @@ mod tests {
         let grimoire = Arc::new(grimoire(Arc::clone(&meta)));
         let name = ProcessName::new(NAME);
         // Settle the claim's raise first.
-        watcher(&grimoire, &meta).await;
-
+        let (_keep, _tx) = watcher(&grimoire, &meta).await;
         meta.state.send_replace(State::Dying);
         wait_for_async(|| matches!(*meta.state.borrow(), State::Banished)).await;
         // THE LIFETIME LAW: the watchdog's seat leaves the map with the
@@ -1734,7 +1783,7 @@ mod tests {
         // same watchdog can adopt the fresh attempt.
         let meta = metadata();
         let grimoire = Arc::new(grimoire(Arc::clone(&meta)));
-        let tx = watcher(&grimoire, &meta).await;
+        let (_keep, tx) = watcher(&grimoire, &meta).await;
         let (event, _) = adoptable(&meta, "sleep 30");
         tx.send(event).expect("watchdog alive");
         tokio::time::sleep(Duration::from_millis(200)).await;
@@ -1791,7 +1840,7 @@ mod tests {
         let meta = metadata();
         select_with_postmortem(&meta, "echo POSTMORTEM-SPOKEN");
         let grimoire = Arc::new(grimoire(Arc::clone(&meta)));
-        let tx = watcher(&grimoire, &meta).await;
+        let (_keep, tx) = watcher(&grimoire, &meta).await;
         let (event, _) = adoptable(&meta, "exit 7");
         tx.send(event).expect("watchdog alive");
 
@@ -1817,7 +1866,7 @@ mod tests {
         let meta = metadata();
         select_with_postmortem(&meta, "echo POSTMORTEM-SPOKEN");
         let grimoire = Arc::new(grimoire(Arc::clone(&meta)));
-        let tx = watcher(&grimoire, &meta).await;
+        let (_keep, tx) = watcher(&grimoire, &meta).await;
         let (event, _) = adoptable(&meta, "sleep 30");
         tx.send(event).expect("watchdog alive");
         tokio::time::sleep(Duration::from_millis(200)).await;
@@ -1841,7 +1890,7 @@ mod tests {
         let meta = metadata();
         select_with_postmortem(&meta, "echo POSTMORTEM-SPOKEN");
         let grimoire = Arc::new(grimoire(Arc::clone(&meta)));
-        let tx = watcher(&grimoire, &meta).await;
+        let (_keep, tx) = watcher(&grimoire, &meta).await;
         let (event, _) = adoptable(&meta, "sleep 30");
         tx.send(event).expect("watchdog alive");
         tokio::time::sleep(Duration::from_millis(200)).await;
@@ -1874,7 +1923,7 @@ mod tests {
         let meta = metadata();
         select_with_postmortem(&meta, "echo POSTMORTEM-SPOKEN");
         let grimoire = Arc::new(grimoire(Arc::clone(&meta)));
-        watcher(&grimoire, &meta).await;
+        let (_keep, _tx) = watcher(&grimoire, &meta).await;
         let (event, _) = adoptable(&meta, "exit 3");
         grimoire
             .watchdogs
@@ -1905,7 +1954,7 @@ mod tests {
         select_with_postmortem(&meta, "echo POSTMORTEM-SPOKEN");
         meta.health.send_replace(crate::entity::Health::Pending);
         let grimoire = Arc::new(grimoire(Arc::clone(&meta)));
-        let tx = watcher(&grimoire, &meta).await;
+        let (_keep, tx) = watcher(&grimoire, &meta).await;
         let (event, _) = adoptable(&meta, "trap '' TERM; while :; do :; done");
         tx.send(event).expect("watchdog alive");
         meta.state.send_replace(State::Rising);
@@ -1979,7 +2028,7 @@ mod tests {
 
         let name = ProcessName::new(NAME);
         grimoire.ensure_watchdog(&name, Arc::clone(&meta));
-        watcher(&grimoire, &meta).await; // settle the birth raise first
+        let (_keep, _tx) = watcher(&grimoire, &meta).await; // settle the claim raise
 
         // Wire the keep-alive edges AFTER the settle — materialization
         // is the wiring point, and the birth raise owns it.
@@ -2042,8 +2091,10 @@ mod tests {
         // never satisfies): the state stands `summoning`, the mark is
         // being driven.
         let name = ProcessName::new(NAME);
+        let _token = grimoire.request_raise(&name);
         meta.state.send_replace(State::Summoning);
         grimoire.ensure_watchdog(&name, Arc::clone(&meta));
+        let _keep = grimoire.ensure_handle(&name, &meta);
         let tx = grimoire
             .watchdogs
             .lock()
@@ -2103,7 +2154,10 @@ mod tests {
         let meta = metadata();
         let grimoire = Arc::new(grimoire(Arc::clone(&meta)));
         let name = ProcessName::new(NAME);
+        let _token = grimoire.request_raise(&name);
+        meta.state.send_replace(State::Summoning);
         grimoire.ensure_watchdog(&name, Arc::clone(&meta));
+        let _keep = grimoire.ensure_handle(&name, &meta);
         let tx = grimoire
             .watchdogs
             .lock()
@@ -2155,12 +2209,13 @@ mod tests {
         let name = ProcessName::new(NAME);
 
         assert!(meta.selection.borrow().is_none(), "no body yet");
-        watcher(&registry, &meta).await; // settle: the claim's raise lands
+        let (_keep, _tx) = watcher(&registry, &meta).await; // the claim, held
+        let _ = _tx;
 
         assert_eq!(*meta.state.borrow(), State::Alive, "the first raise");
         let handle = registry
             .handle(&name)
-            .expect("the watchdog materialized the handle");
+            .expect("the claim constructed the handle");
         assert!(
             handle.pid.load(std::sync::atomic::Ordering::Acquire) > 0,
             "a live child"
@@ -2180,7 +2235,7 @@ mod tests {
     #[tokio::test]
     async fn a_birth_gate_refusal_lands_the_initial_hold() {
         // The raise's gate refuses on a terminal dep: the initial-raise
-        // hold — the handle materializes with its closure's deps wired
+        // hold — the claim's handle keeps its closure's deps wired
         // (the keep-alive, the failed dep included), the state marks
         // `deps-failed`, and nothing reverts.
         let dep_meta = Arc::new(ProcessMetadata::new(
@@ -2228,13 +2283,17 @@ mod tests {
             .insert(ProcessName::new("ghost-dep"), Arc::downgrade(&dep_handle));
         let name = ProcessName::new(NAME);
 
+        // THE REGISTRY LAW'S STAGING: token, mark, seat, construct —
+        // the test holds the claim's Arc across the whole drive.
+        let _token = registry.request_raise(&name);
         meta.state.send_replace(State::Summoning);
         registry.ensure_watchdog(&name, Arc::clone(&meta));
+        let _keep = registry.ensure_handle(&name, &meta);
         wait_for_async(|| matches!(*meta.state.borrow(), State::DepsFailed)).await;
 
         let handle = registry
             .handle(&name)
-            .expect("the hold materialized the handle");
+            .expect("the hold keeps the claim's handle");
         assert_eq!(
             meta.deps.lock().len(),
             1,
@@ -2255,7 +2314,7 @@ mod tests {
         // No live attempt: no PTY to poke.
         let meta = metadata();
         let registry = Arc::new(grimoire(Arc::clone(&meta)));
-        let tx = watcher(&registry, &meta).await;
+        let (_keep, tx) = watcher(&registry, &meta).await;
         let mut events = registry.events.subscribe();
         // Drain the birth raise's chatter.
         tokio::time::sleep(Duration::from_millis(50)).await;

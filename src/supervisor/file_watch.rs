@@ -54,7 +54,7 @@
 //!   file whose content is exactly what the watcher seeded, so it
 //!   classifies nothing, as does a no-op rewrite. One edit = one
 //!   restart, whatever the event storm looks like.
-//! - THE HANDLE'S LIFE IS THE WATCHER'S LIFE: born at `materialize`
+//! - THE HANDLE'S LIFE IS THE WATCHER'S LIFE: born at the construct
 //!   (the first raise — beside the child watchdog thread, holding the
 //!   metadata and the registry exactly as it does), retired at
 //!   `Banished` (the probes' law — every death path lands there, the
@@ -109,7 +109,7 @@ enum Tick {
     Rescan,
 }
 
-/// The watcher task's body: one per HANDLE, spawned at `materialize`
+/// The watcher task's body: one per HANDLE, spawned at the construct
 /// beside the child watchdog thread (the supervision family's shape:
 /// one per handle, born at the first raise, holding the metadata and
 /// the registry exactly as the watchdog does). It retires like the

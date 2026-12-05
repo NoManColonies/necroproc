@@ -584,10 +584,13 @@ pub enum WatchEvent {
     Resize,
 }
 
-/// The runtime handle — the `Arc`'d entity whose drop = death. Created ON
-/// DEMAND by the process's own watchdog at its first raise (`Banished`
-/// is metadata-only: no handle, no threads). Lives across restarts until
-/// a kill completes (`Banished`). The last strong `Arc` dropped fires
+/// The runtime handle — the `Arc`'d entity whose drop = death. Created
+/// ON DEMAND at the claim (the `pin` verb's walk or the cascading deps
+/// gate — [`Grimoire::ensure_handle`]'s construct-or-upgrade) and held
+/// by exactly one of {the pins entry, a dependent's deps vec} plus the
+/// walking verb's transient grip; the watchdog holds none (`Banished`
+/// is metadata-only: no handle, no threads). Lives across restarts
+/// until the last holder lets go. The last strong `Arc` dropped fires
 /// [`Drop`].
 pub struct ProcessHandle {
     /// For logging & watchdog wiring.
