@@ -29,12 +29,14 @@ use std::collections::HashSet;
 use std::future::pending;
 use std::path::Path;
 
+use anstyle::Style;
 use indicatif::MultiProgress;
 use indicatif::ProgressBar;
 use indicatif::ProgressStyle;
 use tokio_stream::StreamExt;
 
 use super::emit;
+use crate::cli::glyphs::Spinner;
 use crate::cli::status;
 use crate::cli::style::Styles;
 use crate::cli::throb;
@@ -72,7 +74,7 @@ fn stderr_is_tty() -> bool {
 /// alike. On a pipe, today's silent connect.
 pub(super) async fn connect_streaming(
     config: Option<&Path>,
-    face: &'static [&'static str],
+    face: &'static Spinner,
 ) -> Result<Client, ConnectError> {
     if !stderr_is_tty() {
         return super::connect(config).await;
@@ -99,7 +101,7 @@ pub(super) async fn pump_progress(
     route: &str,
     out: &mut anstream::Stdout,
     styles: Styles,
-    face: &'static [&'static str],
+    face: &'static Spinner,
 ) -> Result<WalkReceipt, Error> {
     if stderr_is_tty() {
         tree(stream, client, verb, route, face).await
@@ -172,7 +174,7 @@ async fn tree(
     client: &Client,
     verb: &str,
     route: &str,
-    face: &'static [&'static str],
+    face: &'static Spinner,
 ) -> Result<WalkReceipt, Error> {
     // The mirror's second stream. A live daemon answers like any
     // subscription; events the walk emitted before this subscribe are
@@ -541,7 +543,7 @@ fn rise(
     summaries: &[ProcessSummary],
     targets: &[ProcessName],
     verb_ing: &str,
-    face: &'static [&'static str],
+    face: &'static Spinner,
 ) -> Tree {
     let mut tree = Tree::default();
     for line in skeleton(summaries, targets, verb_ing, None) {
@@ -567,11 +569,26 @@ fn rise(
 
 /// The bar's face: the walk's rolled template — its glyphs tick the
 /// spinner while the prefix rides the template so the messages stay
-/// pure words.
-fn spinner_style(prefix: &str, face: &'static [&'static str]) -> ProgressStyle {
+/// pure words. Each tick string carries its own glyph's color codes
+/// (anstyle renders; the draw target is a real terminal — the tree
+/// face never draws on a pipe, so the codes can't leak).
+fn spinner_style(prefix: &str, face: &'static Spinner) -> ProgressStyle {
+    let ticks: Vec<String> = face
+        .glyphs
+        .iter()
+        .enumerate()
+        .map(|(tick, glyph)| match face.color(tick) {
+            None => glyph.to_string(),
+            Some(color) => {
+                let style = Style::new().fg_color(Some(color));
+                format!("{}{glyph}{}", style.render(), style.render_reset())
+            }
+        })
+        .collect();
+    let refs: Vec<&str> = ticks.iter().map(String::as_str).collect();
     ProgressStyle::with_template(&format!("{{spinner}} {prefix}{{msg}}"))
         .expect("the bar template is static")
-        .tick_strings(face)
+        .tick_strings(&refs)
 }
 
 /// A row's face: the prefix and the message, no tick — the line moves

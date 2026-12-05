@@ -118,8 +118,9 @@ dependency closure beneath as live rows — name · preset · state · pid, fed
 by the daemon's lifecycle hub — every bar carrying the walk's stage word
 (`waiting-kill`, `waiting-spawn`, …) and spinning the walk's face — one
 roll per walk among six themed glyph arcs under `--nerd-font` (a circle,
-a hexagon, a battery, two clocks, a thermometer); the default keeps the
-plain four-stroke spinner. The tree clears at the conclusion and
+a hexagon, a battery, two clocks, a thermometer), each in its own color
+— the battery's cell reads its charge, red at empty through yellow to
+green at full; the default keeps the plain four-stroke spinner. The tree clears at the conclusion and
 the receipt lines print on stdout; a walk that fails abandons its process's
 line and the verdict exits non-zero. Piped to a file or CI, the same verbs
 degrade to plain dim lines — the wire's own stage words — with stdout
@@ -142,9 +143,9 @@ YAML, validated against `necroproc.schema.json` (checked into the repo;
 - `server` — `socket`, `rows`, `cols`, `scrollback`: the daemon's endpoint
   and every process screen's birth geometry (24×80 floors stand beneath).
 - `ui` — `glyphs` (`nerd-font`/`ascii` — under `nerd-font` the throbbers
-  roll among six themed glyph arcs, one face per walk; `ascii` keeps the
-  plain spinner), `ring_capacity` (the TUI logging
-  window's line budget).
+  roll among six themed glyph arcs, one face per walk, each in its own
+  color; `ascii` keeps the plain spinner), `ring_capacity` (the TUI
+  logging window's line budget).
 - `processes` — the forest. Each process: `name` (required), `cmd`, `cwd`,
   `args`, `env`, `env_file`, `watchs`, `stop_timeout`, `depends_on`, `check`,
   `snapshot_file`, and

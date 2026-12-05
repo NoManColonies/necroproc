@@ -14,8 +14,12 @@
 //! a circle, a hexagon, a battery, two clocks, a thermometer — each an
 //! authored fill-and-drain arc (the doubled glyphs at the turns are
 //! the animation's holds, part of the drawing). Under the flag the
-//! walk's bars and the TUI dialog's title roll among the six; the
-//! plain cycle stays the default's whole story.
+//! walk's bars and the TUI dialog's title roll among the six, each
+//! in its own color (named ANSI where a name exists — blue circle,
+//! yellow hexagon, red thermometer; the 256 palette where it doesn't —
+//! orange clock, pink outlined clock, and the battery's red-through-
+//! yellow-to-green fill ladder, one color per glyph); the plain cycle
+//! stays the default's whole story, uncolored.
 //!
 //! ASCII is the default: in a terminal without a Nerd Font the PUA
 //! codepoints render as tofu, and terminals do not advertise Nerd Font
@@ -49,11 +53,45 @@
 
 use std::path::Path;
 
+use anstyle::Ansi256Color;
+use anstyle::AnsiColor;
+use anstyle::Color;
+
 use crate::cli::throb;
 use crate::config::GlyphTheme;
 use crate::config::read_ui_glyphs;
 use crate::config::resolve_path;
 use crate::entity::State;
+
+/// One spinner template: the glyph arc and the colors it spins in.
+/// The arc rides [`Spinner::glyphs`]; the colors are the face's
+/// palette entry — a uniform face holds ONE color (the modulo
+/// repeats it over every tick), a gradient face holds one per glyph
+/// so a glyph's color is its own forever (the battery's fill
+/// levels), and the plain cycle holds none. Each face's color comes
+/// from the crate's own vocabulary (`anstyle`): named ANSI where a
+/// name exists, the 256 palette where it doesn't — the CLI renders
+/// the codes directly, the TUI crosses them to ratatui.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Spinner {
+    /// The arc, in tick order — each glyph single-width.
+    pub glyphs: &'static [&'static str],
+    /// The color per tick — see the struct doc for the three shapes.
+    pub colors: &'static [Color],
+}
+
+impl Spinner {
+    /// The color for a tick, if the face carries one — the modulo
+    /// walks the face's own color set the way [`crate::cli::throb`]'s
+    /// glyph walks its arcs.
+    pub fn color(&self, tick: usize) -> Option<Color> {
+        if self.colors.is_empty() {
+            None
+        } else {
+            Some(self.colors[tick % self.colors.len()])
+        }
+    }
+}
 
 /// One theme's glyph column. Each string is the glyph plus its own
 /// trailing spacing — per glyph, not per column (ASCII: one blank
@@ -84,9 +122,10 @@ pub struct Glyphs {
     /// prefix of `pin`/`unpin` (the word carries the direction).
     pub pin: &'static str,
     /// The throbber faces — the spinner templates this column offers
-    /// the roll. The ASCII column offers the single plain cycle; the
-    /// Nerd column offers the six themed arcs.
-    pub spinners: &'static [&'static [&'static str]],
+    /// the roll, each with its own color (see [`Spinner`]). The ASCII
+    /// column offers the single plain cycle, uncolored; the Nerd
+    /// column offers the six themed arcs in theirs.
+    pub spinners: &'static [&'static Spinner],
 }
 
 impl Glyphs {
@@ -129,7 +168,14 @@ impl Glyphs {
         stopped: "\u{f04b2}  ", // md-sleep — wide
         stopping: "\u{f252} ",  // fa-hourglass_half
         pin: "\u{f08d} ",       // fa-thumbtack
-        spinners: &[CIRCLE, HEXAGON, BATTERY, CLOCK, CLOCK_OUTLINE, THERMOMETER],
+        spinners: &[
+            &CIRCLE,
+            &HEXAGON,
+            &BATTERY,
+            &CLOCK,
+            &CLOCK_OUTLINE,
+            &THERMOMETER,
+        ],
     };
 
     /// ASCII glyphs — the default: stable width in any terminal. One
@@ -144,120 +190,171 @@ impl Glyphs {
         stopped: "# ",
         stopping: "- ",
         pin: "* ",
-        spinners: &[throb::CYCLE],
+        spinners: &[&Spinner {
+            glyphs: throb::CYCLE,
+            colors: &[],
+        }],
     };
 }
 
 /// The circle's ring fills and drains — the dot travels the arc, holds
 /// at each end, and comes back around.
-const CIRCLE: &[&str] = &[
-    "\u{f0766}",
-    "\u{f0a9e}",
-    "\u{f0a9f}",
-    "\u{f0aa0}",
-    "\u{f0aa1}",
-    "\u{f0aa2}",
-    "\u{f0aa3}",
-    "\u{f0aa4}",
-    "\u{f0aa5}",
-    "\u{f0aa5}",
-    "\u{f0aa4}",
-    "\u{f0aa3}",
-    "\u{f0aa2}",
-    "\u{f0aa1}",
-    "\u{f0aa0}",
-    "\u{f0a9f}",
-    "\u{f0a9e}",
-    "\u{f0766}",
-    "\u{f0766}",
-];
+const CIRCLE: Spinner = Spinner {
+    glyphs: &[
+        "\u{f0766}",
+        "\u{f0a9e}",
+        "\u{f0a9f}",
+        "\u{f0aa0}",
+        "\u{f0aa1}",
+        "\u{f0aa2}",
+        "\u{f0aa3}",
+        "\u{f0aa4}",
+        "\u{f0aa5}",
+        "\u{f0aa5}",
+        "\u{f0aa4}",
+        "\u{f0aa3}",
+        "\u{f0aa2}",
+        "\u{f0aa1}",
+        "\u{f0aa0}",
+        "\u{f0a9f}",
+        "\u{f0a9e}",
+        "\u{f0766}",
+        "\u{f0766}",
+    ],
+    colors: &[Color::Ansi(AnsiColor::Blue)],
+};
 
 /// The hexagon's faces light and dim — the same hold-and-turn arc in
 /// six sides.
-const HEXAGON: &[&str] = &[
-    "\u{f02d9}",
-    "\u{f0ac3}",
-    "\u{f0ac4}",
-    "\u{f0ac5}",
-    "\u{f0ac6}",
-    "\u{f0ac7}",
-    "\u{f0ac8}",
-    "\u{f0ac8}",
-    "\u{f0ac7}",
-    "\u{f0ac6}",
-    "\u{f0ac5}",
-    "\u{f0ac4}",
-    "\u{f0ac3}",
-    "\u{f02d9}",
-    "\u{f02d9}",
-];
+const HEXAGON: Spinner = Spinner {
+    glyphs: &[
+        "\u{f02d9}",
+        "\u{f0ac3}",
+        "\u{f0ac4}",
+        "\u{f0ac5}",
+        "\u{f0ac6}",
+        "\u{f0ac7}",
+        "\u{f0ac8}",
+        "\u{f0ac8}",
+        "\u{f0ac7}",
+        "\u{f0ac6}",
+        "\u{f0ac5}",
+        "\u{f0ac4}",
+        "\u{f0ac3}",
+        "\u{f02d9}",
+        "\u{f02d9}",
+    ],
+    colors: &[Color::Ansi(AnsiColor::Yellow)],
+};
 
 /// The battery charges and discharges — the cell fills to full, holds
 /// empty a beat, and pours back out.
-const BATTERY: &[&str] = &[
-    "\u{f008e}",
-    "\u{f007a}",
-    "\u{f007b}",
-    "\u{f007c}",
-    "\u{f007d}",
-    "\u{f007e}",
-    "\u{f007f}",
-    "\u{f0080}",
-    "\u{f0081}",
-    "\u{f0082}",
-    "\u{f0079}",
-    "\u{f0079}",
-    "\u{f0082}",
-    "\u{f0081}",
-    "\u{f0080}",
-    "\u{f007f}",
-    "\u{f007e}",
-    "\u{f007d}",
-    "\u{f007c}",
-    "\u{f007b}",
-    "\u{f007a}",
-    "\u{f008e}",
-];
+/// The battery charges and discharges — the cell fills to full, holds
+/// empty a beat, and pours back out. The arc's glyphs are its fill
+/// ladder: the outline battery the low end, the plain battery the
+/// full, the ten-percent steps between — and each glyph keeps its
+/// LEVEL's color (the 256 palette walking red at empty through yellow
+/// at half to green at full), so the color reads the charge while the
+/// cell climbs.
+const BATTERY: Spinner = Spinner {
+    glyphs: &[
+        "\u{f008e}",
+        "\u{f007a}",
+        "\u{f007b}",
+        "\u{f007c}",
+        "\u{f007d}",
+        "\u{f007e}",
+        "\u{f007f}",
+        "\u{f0080}",
+        "\u{f0081}",
+        "\u{f0082}",
+        "\u{f0079}",
+        "\u{f0079}",
+        "\u{f0082}",
+        "\u{f0081}",
+        "\u{f0080}",
+        "\u{f007f}",
+        "\u{f007e}",
+        "\u{f007d}",
+        "\u{f007c}",
+        "\u{f007b}",
+        "\u{f007a}",
+        "\u{f008e}",
+    ],
+    colors: &[
+        Color::Ansi256(Ansi256Color(196)), //   0% — red
+        Color::Ansi256(Ansi256Color(203)), //  10%
+        Color::Ansi256(Ansi256Color(209)), //  20%
+        Color::Ansi256(Ansi256Color(214)), //  30%
+        Color::Ansi256(Ansi256Color(220)), //  40%
+        Color::Ansi256(Ansi256Color(226)), //  50% — yellow
+        Color::Ansi256(Ansi256Color(190)), //  60%
+        Color::Ansi256(Ansi256Color(154)), //  70%
+        Color::Ansi256(Ansi256Color(118)), //  80%
+        Color::Ansi256(Ansi256Color(82)),  //  90%
+        Color::Ansi256(Ansi256Color(46)),  // 100% — green
+        Color::Ansi256(Ansi256Color(46)),
+        Color::Ansi256(Ansi256Color(82)),
+        Color::Ansi256(Ansi256Color(118)),
+        Color::Ansi256(Ansi256Color(154)),
+        Color::Ansi256(Ansi256Color(190)),
+        Color::Ansi256(Ansi256Color(226)),
+        Color::Ansi256(Ansi256Color(220)),
+        Color::Ansi256(Ansi256Color(214)),
+        Color::Ansi256(Ansi256Color(209)),
+        Color::Ansi256(Ansi256Color(203)),
+        Color::Ansi256(Ansi256Color(196)),
+    ],
+};
 
 /// The clock's hand sweeps the dial and back — solid face.
-const CLOCK: &[&str] = &[
-    "\u{f144a}",
-    "\u{f143f}",
-    "\u{f1440}",
-    "\u{f1441}",
-    "\u{f1442}",
-    "\u{f1443}",
-    "\u{f1444}",
-    "\u{f1445}",
-    "\u{f1446}",
-    "\u{f1447}",
-    "\u{f1448}",
-    "\u{f1449}",
-];
+const CLOCK: Spinner = Spinner {
+    glyphs: &[
+        "\u{f144a}",
+        "\u{f143f}",
+        "\u{f1440}",
+        "\u{f1441}",
+        "\u{f1442}",
+        "\u{f1443}",
+        "\u{f1444}",
+        "\u{f1445}",
+        "\u{f1446}",
+        "\u{f1447}",
+        "\u{f1448}",
+        "\u{f1449}",
+    ],
+    colors: &[Color::Ansi256(Ansi256Color(208))],
+};
 
 /// The clock's hand again, outlined — the same sweep, a lighter
 /// stroke.
-const CLOCK_OUTLINE: &[&str] = &[
-    "\u{f1456}",
-    "\u{f144b}",
-    "\u{f144c}",
-    "\u{f144d}",
-    "\u{f144e}",
-    "\u{f144f}",
-    "\u{f1450}",
-    "\u{f1451}",
-    "\u{f1452}",
-    "\u{f1453}",
-    "\u{f1454}",
-    "\u{f1455}",
-];
+const CLOCK_OUTLINE: Spinner = Spinner {
+    glyphs: &[
+        "\u{f1456}",
+        "\u{f144b}",
+        "\u{f144c}",
+        "\u{f144d}",
+        "\u{f144e}",
+        "\u{f144f}",
+        "\u{f1450}",
+        "\u{f1451}",
+        "\u{f1452}",
+        "\u{f1453}",
+        "\u{f1454}",
+        "\u{f1455}",
+    ],
+    colors: &[Color::Ansi256(Ansi256Color(218))],
+};
 
 /// The thermometer's mercury climbs to the top, holds cold a beat,
 /// and sinks back down.
-const THERMOMETER: &[&str] = &[
-    "\u{f2cb}", "\u{f2ca}", "\u{f2c9}", "\u{f2c8}", "\u{f2c7}", "\u{f2c7}", "\u{f2c8}", "\u{f2c9}",
-    "\u{f2ca}", "\u{f2cb}",
-];
+const THERMOMETER: Spinner = Spinner {
+    glyphs: &[
+        "\u{f2cb}", "\u{f2ca}", "\u{f2c9}", "\u{f2c8}", "\u{f2c7}", "\u{f2c7}", "\u{f2c8}",
+        "\u{f2c9}", "\u{f2ca}", "\u{f2cb}",
+    ],
+    colors: &[Color::Ansi(AnsiColor::Red)],
+};
 
 /// The env var's value → a theme. Accepts `ascii`, `nerd-font`, and the
 /// `nerd` alias, case-insensitively with surrounding whitespace trimmed;
@@ -324,6 +421,10 @@ fn read_config_theme(explicit_config: Option<&Path>) -> Option<GlyphTheme> {
 
 #[cfg(test)]
 mod tests {
+    use anstyle::Ansi256Color;
+    use anstyle::AnsiColor;
+    use anstyle::Color;
+
     use super::parse_env_value;
     use super::pick;
 
@@ -417,10 +518,10 @@ mod tests {
         assert_eq!(arcs.len(), 6, "six templates on offer");
         let lengths = [19, 15, 22, 12, 12, 10];
         for (face, len) in arcs.iter().zip(lengths) {
-            assert_eq!(face.len(), len, "each arc's authored length");
+            assert_eq!(face.glyphs.len(), len, "each arc's authored length");
         }
         assert_eq!(
-            arcs[0],
+            arcs[0].glyphs,
             &[
                 "\u{f0766}",
                 "\u{f0a9e}",
@@ -445,7 +546,7 @@ mod tests {
             "the circle arc, verbatim"
         );
         assert_eq!(
-            arcs[1],
+            arcs[1].glyphs,
             &[
                 "\u{f02d9}",
                 "\u{f0ac3}",
@@ -466,7 +567,7 @@ mod tests {
             "the hexagon arc, verbatim"
         );
         assert_eq!(
-            arcs[2],
+            arcs[2].glyphs,
             &[
                 "\u{f008e}",
                 "\u{f007a}",
@@ -494,7 +595,7 @@ mod tests {
             "the battery arc, verbatim"
         );
         assert_eq!(
-            arcs[3],
+            arcs[3].glyphs,
             &[
                 "\u{f144a}",
                 "\u{f143f}",
@@ -512,7 +613,7 @@ mod tests {
             "the clock arc, verbatim"
         );
         assert_eq!(
-            arcs[4],
+            arcs[4].glyphs,
             &[
                 "\u{f1456}",
                 "\u{f144b}",
@@ -530,7 +631,7 @@ mod tests {
             "the outlined clock arc, verbatim"
         );
         assert_eq!(
-            arcs[5],
+            arcs[5].glyphs,
             &[
                 "\u{f2cb}", "\u{f2ca}", "\u{f2c9}", "\u{f2c8}", "\u{f2c7}", "\u{f2c7}", "\u{f2c8}",
                 "\u{f2c9}", "\u{f2ca}", "\u{f2cb}",
@@ -539,12 +640,98 @@ mod tests {
         );
     }
 
-    /// The default's whole story is the one plain cycle — the ASCII
-    /// column offers nothing themed.
+    /// The default's whole story is the one plain cycle, uncolored —
+    /// the ASCII column offers nothing themed.
     #[test]
     fn the_ascii_column_spins_the_plain_cycle() {
-        assert_eq!(Glyphs::ASCII.spinners.len(), 1);
-        assert_eq!(Glyphs::ASCII.spinners[0], crate::cli::throb::CYCLE);
+        let face = &Glyphs::ASCII.spinners[0];
+        assert_eq!(face.glyphs, crate::cli::throb::CYCLE);
+        assert_eq!(face.colors, &[], "the plain face carries no color");
+        assert_eq!(face.color(0), None);
+        assert_eq!(face.color(7), None);
+    }
+
+    /// Each face spins in its color: the five uniform faces hold one
+    /// color each — circle blue, hexagon yellow, clock orange, the
+    /// outlined clock pink, thermometer red — and the battery walks
+    /// its fill ladder, every glyph in its LEVEL's color (red at the
+    /// outline, green at the full battery, the ramp between), so a
+    /// glyph's color never changes however the arc runs.
+    #[test]
+    fn every_face_spins_in_its_own_color() {
+        let arcs = Glyphs::NERD.spinners;
+        let uniform = [
+            (0, Color::Ansi(AnsiColor::Blue), "circle"),
+            (1, Color::Ansi(AnsiColor::Yellow), "hexagon"),
+            (3, Color::Ansi256(Ansi256Color(208)), "clock"),
+            (4, Color::Ansi256(Ansi256Color(218)), "outlined clock"),
+            (5, Color::Ansi(AnsiColor::Red), "thermometer"),
+        ];
+        for (index, color, name) in uniform {
+            let face = &arcs[index];
+            assert_eq!(face.colors, &[color], "{name}'s color");
+            assert_eq!(face.color(0), Some(color), "{name} at tick 0");
+            assert_eq!(
+                face.color(face.glyphs.len() + 3),
+                Some(color),
+                "{name} wraps onto the same color"
+            );
+        }
+
+        // The battery: one color per glyph, level for level — so
+        // identical glyphs agree, the ladder's ends are red and
+        // green, and the arc mirrors.
+        let battery = &arcs[2];
+        assert_eq!(battery.colors.len(), battery.glyphs.len());
+        for i in 0..battery.glyphs.len() {
+            for j in 0..battery.glyphs.len() {
+                if battery.glyphs[i] == battery.glyphs[j] {
+                    assert_eq!(
+                        battery.colors[i], battery.colors[j],
+                        "glyph {} keeps its level's color",
+                        battery.glyphs[i]
+                    );
+                }
+            }
+        }
+        assert_eq!(
+            battery.colors[0],
+            Color::Ansi256(Ansi256Color(196)),
+            "the outline battery, empty: red"
+        );
+        assert_eq!(
+            battery.colors[battery.colors.len() - 1],
+            Color::Ansi256(Ansi256Color(196)),
+            "the arc lands back on empty"
+        );
+        assert_eq!(
+            battery.color(10),
+            Some(Color::Ansi256(Ansi256Color(46))),
+            "the full battery: green"
+        );
+        // The full ramp: red through yellow to green, level by level.
+        let ramp = [196, 203, 209, 214, 220, 226, 190, 154, 118, 82, 46];
+        for (level, index) in ramp.iter().enumerate() {
+            assert_eq!(
+                battery.colors[level],
+                Color::Ansi256(Ansi256Color(*index)),
+                "level {level}0% rides 256:{}",
+                index
+            );
+        }
+
+        // The shape law: a face's colors are none, one, or one per
+        // glyph — nothing else.
+        for face in Glyphs::NERD
+            .spinners
+            .iter()
+            .chain(Glyphs::ASCII.spinners.iter())
+        {
+            assert!(
+                face.colors.len() <= 1 || face.colors.len() == face.glyphs.len(),
+                "a face carries none, one, or a color per glyph"
+            );
+        }
     }
 
     /// The palette law reaches the spinners: every glyph in every
@@ -556,7 +743,7 @@ mod tests {
             .iter()
             .chain(Glyphs::ASCII.spinners.iter())
         {
-            for glyph in face.iter() {
+            for glyph in face.glyphs.iter() {
                 assert_eq!(
                     unicode_width::UnicodeWidthStr::width(*glyph),
                     1,

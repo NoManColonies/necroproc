@@ -96,7 +96,9 @@ util · entity → error → config + schema + wire → supervisor → server �
   the pin marker, the error prefix, and the spinners: one rolled face
   (`throb::roll`, std-seeded, no dependency) per walk, the nerd column
   offering six themed fill-and-drain arcs where ASCII offers the one
-  plain cycle. `progress.rs` is the streamed verbs' progress
+  plain cycle — every arc in its own color (named ANSI where a name
+  exists, the 256 palette where it doesn't; the battery's glyph keeps
+  its fill level's color, red empty through yellow to green full). `progress.rs` is the streamed verbs' progress
   face: plain dim lines under a pipe; on a terminal the walk's tree on
   stderr — one throbber per validated target (nested per the dep edges
   among them), the dependency closure beneath as static rows fed by the
@@ -119,7 +121,8 @@ util · entity → error → config + schema + wire → supervisor → server �
   (the streamed verbs' tree of rows — live from the synced summaries
   throughout, the conclusion only stilling the border title's
   throbber — one face rolled from the palette's spinner set per
-  dialog-open, [`cli::throb`]'s tick → glyph pulse walking it),
+  dialog-open, its color riding the glyph's span, [`cli::throb`]'s
+  tick → glyph pulse walking it),
   `term.rs` the pane decode, `freeze.rs` the
   hardcopy. `tui-term` renders
   the chosen process's `vt100::Screen` through its trait seam,

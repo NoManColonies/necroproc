@@ -3818,7 +3818,7 @@ fn restart_draws_the_tree_and_concludes_on_a_real_terminal() {
         .spinners
         .iter()
         .copied()
-        .flatten()
+        .flat_map(|face| face.glyphs)
     {
         assert!(!raw.contains(face), "the default stays plain: {face:?}");
     }
@@ -3914,17 +3914,34 @@ fn the_tree_dresses_its_bars_in_a_themed_face_under_nerd_font() {
     );
 
     // THE FACE: a themed glyph in the raw capture — any member of the
-    // nerd column's arcs. The capture is the byte log, not the
-    // screen: conclusion clears change nothing here.
+    // nerd column's arcs, riding IN COLOR: the tick strings carry the
+    // face's own codes, so the capture holds a themed glyph AND its
+    // SGR sequence. The capture is the byte log, not the screen:
+    // conclusion clears change nothing here.
     let raw = String::from_utf8_lossy(&captured.lock().expect("the capture lock")).into_owned();
     assert!(
         necroproc::cli::glyphs::Glyphs::NERD
             .spinners
             .iter()
             .copied()
-            .flatten()
+            .flat_map(|face| face.glyphs)
             .any(|glyph| raw.contains(glyph)),
         "the rolled face rode the bars"
+    );
+    assert!(
+        necroproc::cli::glyphs::Glyphs::NERD
+            .spinners
+            .iter()
+            .copied()
+            .flat_map(|face| face.colors)
+            .any(|color| raw.contains(
+                anstyle::Style::new()
+                    .fg_color(Some(*color))
+                    .render()
+                    .to_string()
+                    .as_str()
+            )),
+        "the face rode in its color"
     );
 
     let status = child.wait().expect("the verb exits");

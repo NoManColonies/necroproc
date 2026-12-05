@@ -15,6 +15,8 @@ use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
+use crate::cli::glyphs::Spinner;
+
 /// The plain cycle — the ASCII column's one spinner template. Each
 /// glyph single-width in any terminal, the palette law's own
 /// constraint, honored before the palette exists: the classic
@@ -37,7 +39,7 @@ pub fn glyph<'a>(face: &'a [&'a str], tick: usize) -> &'a str {
 /// process-lifetime counter, so two rolls never agree. A cosmetic
 /// pick: no dependency, no seeding story, and the set always answers
 /// (the ASCII column's single template makes the roll the identity).
-pub fn roll(spinners: &'static [&'static [&'static str]]) -> &'static [&'static str] {
+pub fn roll(spinners: &'static [&'static Spinner]) -> &'static Spinner {
     static ROLLS: AtomicUsize = AtomicUsize::new(0);
     let nth = ROLLS.fetch_add(1, Ordering::Relaxed);
     let mut hasher = RandomState::new().build_hasher();
@@ -51,6 +53,7 @@ mod tests {
     use super::CYCLE;
     use super::glyph;
     use super::roll;
+    use crate::cli::glyphs::Spinner;
 
     #[test]
     fn the_plain_cycle_walks_and_wraps() {
@@ -79,13 +82,21 @@ mod tests {
 
     #[test]
     fn the_roll_picks_a_member_of_the_set() {
-        let solo: &[&[&str]] = &[CYCLE];
+        static PLAIN: Spinner = Spinner {
+            glyphs: CYCLE,
+            colors: &[],
+        };
+        static OTHER: Spinner = Spinner {
+            glyphs: &["a", "b"],
+            colors: &[],
+        };
+        static SOLO: [&Spinner; 1] = [&PLAIN];
+        static SET: [&Spinner; 2] = [&PLAIN, &OTHER];
         // A one-template set always answers with itself — the ASCII
         // column's roll is the identity.
-        assert_eq!(roll(solo), CYCLE);
+        assert_eq!(roll(&SOLO).glyphs, CYCLE);
         // Any set answers with one of its own — the themed six or
         // anything else.
-        let set: &[&[&str]] = &[CYCLE, &["a", "b"]];
-        assert!(set.contains(&roll(set)), "the roll never leaves the set");
+        assert!(SET.contains(&roll(&SET)), "the roll never leaves the set");
     }
 }

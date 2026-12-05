@@ -42,6 +42,7 @@ use std::time::Duration;
 
 use ratatui::Frame;
 use ratatui::layout::Rect;
+use ratatui::style::Color;
 use ratatui::style::Modifier;
 use ratatui::style::Style;
 use ratatui::text::Line;
@@ -55,6 +56,7 @@ use unicode_width::UnicodeWidthStr;
 
 use super::monitor::state_style;
 use crate::cli::glyphs::Glyphs;
+use crate::cli::glyphs::Spinner;
 use crate::cli::status;
 use crate::cli::throb;
 use crate::entity::ProcessName;
@@ -129,9 +131,10 @@ pub(super) struct Dialog {
     concluded: watch::Receiver<bool>,
     rows: Vec<Line<'static>>,
     /// The dialog's face — rolled once at the rise from the resolved
-    /// palette's spinner set (a themed column rolls among its arcs;
-    /// ASCII's single template makes the roll the identity).
-    face: &'static [&'static str],
+    /// palette's spinner set (a themed column rolls among its arcs,
+    /// each in its own color; ASCII's single template makes the roll
+    /// the identity, uncolored).
+    face: &'static Spinner,
     tick: usize,
 }
 
@@ -229,9 +232,10 @@ impl Dialog {
     }
 
     /// The border title: the verb and the operation's targets, the
-    /// throbber glyph riding first while the walk runs and stilled at
-    /// the conclusion.
-    fn title(&self) -> String {
+    /// throbber glyph riding first — in the rolled face's color for
+    /// the tick (a themed face colors its glyph; the plain cycle
+    /// rides bare) — while the walk runs, stilled at the conclusion.
+    fn title(&self) -> Line<'static> {
         let names = self
             .roots
             .iter()
@@ -239,15 +243,48 @@ impl Dialog {
             .collect::<Vec<_>>()
             .join(", ");
         if self.concluded_yet() {
-            format!(" {} · {} ", self.verb, names)
+            Line::from(format!(" {} · {} ", self.verb, names))
         } else {
-            format!(
-                " {} {} · {} ",
-                throb::glyph(self.face, self.tick),
-                self.verb,
-                names
-            )
+            let mut spans = Vec::with_capacity(2);
+            let glyph = throb::glyph(self.face.glyphs, self.tick);
+            match self.face.color(self.tick) {
+                Some(color) => spans.push(Span::styled(
+                    glyph.to_string(),
+                    Style::new().fg(glass_color(color)),
+                )),
+                None => spans.push(Span::raw(glyph.to_string())),
+            }
+            spans.push(Span::raw(format!(" {} · {} ", self.verb, names)));
+            Line::from(spans)
         }
+    }
+}
+
+/// The palette's color vocabulary crossing to the glass's: the faces
+/// speak `anstyle` (the crate's one color language — named ANSI where
+/// a name exists, the 256 palette where it doesn't), ratatui draws.
+fn glass_color(color: anstyle::Color) -> Color {
+    match color {
+        anstyle::Color::Ansi(ansi) => match ansi {
+            anstyle::AnsiColor::Black => Color::Black,
+            anstyle::AnsiColor::Red => Color::Red,
+            anstyle::AnsiColor::Green => Color::Green,
+            anstyle::AnsiColor::Yellow => Color::Yellow,
+            anstyle::AnsiColor::Blue => Color::Blue,
+            anstyle::AnsiColor::Magenta => Color::Magenta,
+            anstyle::AnsiColor::Cyan => Color::Cyan,
+            anstyle::AnsiColor::White => Color::Gray,
+            anstyle::AnsiColor::BrightBlack => Color::DarkGray,
+            anstyle::AnsiColor::BrightRed => Color::LightRed,
+            anstyle::AnsiColor::BrightGreen => Color::LightGreen,
+            anstyle::AnsiColor::BrightYellow => Color::LightYellow,
+            anstyle::AnsiColor::BrightBlue => Color::LightBlue,
+            anstyle::AnsiColor::BrightMagenta => Color::LightMagenta,
+            anstyle::AnsiColor::BrightCyan => Color::LightCyan,
+            anstyle::AnsiColor::BrightWhite => Color::White,
+        },
+        anstyle::Color::Ansi256(index) => Color::Indexed(index.0),
+        anstyle::Color::Rgb(rgb) => Color::Rgb(rgb.r(), rgb.g(), rgb.b()),
     }
 }
 
@@ -338,6 +375,7 @@ mod tests {
     use super::ProgressSeed;
     use super::Shape;
     use super::THROB_STEP;
+    use super::glass_color;
     use super::rows;
     use super::shape_for;
     use crate::cli::glyphs::Glyphs;
@@ -639,6 +677,57 @@ mod tests {
                 && !stilled.contains("| pin")
                 && !stilled.contains("/ pin"),
             "the throbber disappeared at the conclusion: {stilled:?}"
+        );
+    }
+
+    /// The themed face colors its glyph: a rolled NERD face's first
+    /// tick rides the title IN its color — the glass crossing's one
+    /// span owns the glyph, the words stay plain.
+    #[test]
+    fn the_themed_title_colors_the_glyph() {
+        let (dialog_seed, _sender) = seed("pin", &["api"]);
+        let mut dialog = Dialog::new(dialog_seed, &Glyphs::NERD);
+        let face = dialog.face;
+        let want = glass_color(face.color(0).expect("the themed face carries a color"));
+        let glyph = face.glyphs[0].to_string();
+
+        let mut terminal = Terminal::new(TestBackend::new(60, 12)).expect("the test terminal");
+        let summaries = vec![summary("api", State::Idle)];
+        let frame = terminal
+            .draw(|frame| dialog.render(frame, frame.area(), &summaries, &Glyphs::NERD))
+            .expect("the dialog renders");
+        // The title rides row 4 (two body rows + borders, centered in
+        // 12) — find the glyph's cell among it.
+        let cells: Vec<_> = (0..frame.buffer.area.width)
+            .map(|x| {
+                let cell = &frame.buffer[(x, 4)];
+                (cell.symbol().to_string(), cell.style())
+            })
+            .collect();
+        let (_, style) = cells
+            .iter()
+            .find(|(symbol, _)| symbol == &glyph)
+            .expect("the face's first glyph rides the title");
+        assert_eq!(
+            style.fg,
+            Some(want),
+            "the glyph rides in the face's color: {style:?}"
+        );
+        // The words after the glyph stay plain — the color is the
+        // throbber's, not the sentence's. The cell two past the glyph
+        // is the verb's first letter (one blank separates them).
+        let hit_index = cells
+            .iter()
+            .position(|(symbol, _)| symbol == &glyph)
+            .expect("the face's first glyph rides the title");
+        let verb_cell = cells
+            .get(hit_index + 2)
+            .expect("the verb follows the glyph");
+        assert_ne!(
+            verb_cell.1.fg,
+            Some(want),
+            "the verb stays out of the face's color: {:?}",
+            verb_cell.1
         );
     }
 
