@@ -1,0 +1,289 @@
+//! The SSE bodies (docs/protocol.md): the output and lifecycle streams,
+//! the progress stream behind the streamed control verbs, and
+//! `wants_stream` — the Accept-header face choice.
+
+use std::convert::Infallible;
+use std::pin::Pin;
+use std::task::Context;
+use std::task::Poll;
+
+use axum::extract::Path;
+use axum::extract::State;
+use axum::response::IntoResponse;
+use axum::response::Response;
+use axum::response::sse::Event;
+use axum::response::sse::KeepAlive;
+use axum::response::sse::KeepAliveStream;
+use axum::response::sse::Sse;
+use futures_core::Stream;
+use tokio::sync::broadcast;
+use tokio_stream::wrappers::BroadcastStream;
+use tokio_stream::wrappers::WatchStream;
+use tokio_stream::wrappers::errors::BroadcastStreamRecvError;
+
+use crate::entity::OutputChunk;
+use crate::entity::ProcessMetadata;
+use crate::entity::ProcessName;
+use crate::error::forest::ForestError;
+use crate::wire::ApiError;
+use crate::wire::LifecycleEvent;
+use crate::wire::sse;
+
+use super::GoingDown;
+use super::Shared;
+use super::lookup;
+use super::screen_dump;
+
+/// `GET /sse/output/{name}` — snapshot, then live PTY bytes, base64.
+/// Immune to restarts: the channel is the metadata's, not the
+/// attempt's. Ends when the daemon's goodbye fires — see
+/// [`OutputSseStream::going_down`].
+pub(super) async fn sse_output(
+    State(grimoire): State<Shared>,
+    State(going_down): State<GoingDown>,
+    Path(name): Path<String>,
+) -> Result<Sse<KeepAliveStream<OutputSseStream>>, ApiError> {
+    let meta = lookup(&grimoire, &name)?;
+    let (rx, snapshot) = subscribe_and_snapshot(&meta);
+    Ok(Sse::new(OutputSseStream {
+        inner: BroadcastStream::new(rx),
+        snapshot: Some(snapshot),
+        going_down: WatchStream::new(going_down),
+    })
+    .keep_alive(KeepAlive::default()))
+}
+
+/// `GET /sse/events` — the daemon-wide lifecycle stream. Ends with
+/// the daemon's goodbye, like every SSE body.
+pub(super) async fn sse_events(
+    State(grimoire): State<Shared>,
+    State(going_down): State<GoingDown>,
+) -> Sse<KeepAliveStream<LifecycleSseStream>> {
+    Sse::new(LifecycleSseStream {
+        inner: BroadcastStream::new(grimoire.events.subscribe()),
+        going_down: WatchStream::new(going_down),
+    })
+    .keep_alive(KeepAlive::default())
+}
+
+// ---- THE PROGRESS STREAM ----
+// The control verbs' streamed face: the same routes under
+// `Accept: text/event-stream` stream the walk's frames from one
+// `tokio::sync::watch` per operation. The walk task owns the emitter and
+// writes the terminal last; the stream body relays frames and ends on the
+// terminal (or when the walk task — and its emitter — is gone). The plain
+// JSON replies are byte-for-byte unchanged: the face is the client's
+// choice, and the conclusion payload IS the reply DTO.
+
+/// The streamed operation's failure fold: the node that actually failed
+/// and the verdict verbatim — the terminal frame's payload.
+pub(super) struct BatchFailure {
+    pub(super) node: ProcessName,
+    pub(super) reason: String,
+}
+
+/// `ForestError` → the failure frame's node: the process the verdict is
+/// ABOUT (a closure node's fall names that node, dep or not; a cycle
+/// names the chain's first member). `NothingCrashed` carries no node —
+/// the handler refuses it before any stream exists.
+pub(super) fn failure_node(err: &ForestError) -> Option<ProcessName> {
+    match err {
+        ForestError::Unknown { name, .. }
+        | ForestError::UnknownPreset { name, .. }
+        | ForestError::Gate { name, .. }
+        | ForestError::GateTimeout { name, .. }
+        | ForestError::NotSummoned { name, .. }
+        | ForestError::NotPinned { name, .. }
+        | ForestError::Spawn { name, .. } => Some(name.clone()),
+        ForestError::MissingDep { node, .. } => Some(node.clone()),
+        ForestError::Cycle { chain, .. } => chain.first().map(ProcessName::new),
+        ForestError::NothingCrashed { .. } => None,
+    }
+}
+
+/// The broadcast relay behind `POST`-with-`text/event-stream`: every
+/// walk frame renders as one named `progress` event, in order; the
+/// terminal frame is the last (`done` stops the poll — the emitter's
+/// drop then just retires the body). A lagged catch-up error is the
+/// subscriber falling the ring behind — skip it and take the next
+/// frame (the walk's truth moves on).
+struct ProgressSseStream {
+    rx: BroadcastStream<crate::wire::WalkProgress>,
+    done: bool,
+}
+
+impl Stream for ProgressSseStream {
+    type Item = Result<Event, Infallible>;
+
+    fn poll_next(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {
+        loop {
+            if self.done {
+                return Poll::Ready(None);
+            }
+            match Pin::new(&mut self.rx).poll_next(cx) {
+                Poll::Ready(Some(Ok(frame))) => {
+                    let data = serde_json::to_string(&frame).expect("a wire DTO always serializes");
+                    if frame.is_terminal() {
+                        self.done = true;
+                    }
+                    return Poll::Ready(Some(Ok(Event::default()
+                        .event(crate::wire::sse::PROGRESS_EVENT)
+                        .data(data))));
+                }
+                // The subscriber fell the ring behind — the walk's
+                // truth moved on; take the next frame.
+                Poll::Ready(Some(Err(BroadcastStreamRecvError::Lagged(_)))) => continue,
+                // The walk task (and its emitter) is gone without a
+                // terminal — a walk cannot do that, but a dead body is
+                // better than a hanging one.
+                Poll::Ready(None) => return Poll::Ready(None),
+                Poll::Pending => return Poll::Pending,
+            }
+        }
+    }
+}
+
+/// The face choice: the streamed face is an explicit client statement —
+/// the Accept header naming `text/event-stream`. Anything else (a bare
+/// POST, `*/*`, a browser's default) keeps today's JSON reply.
+pub(super) fn wants_stream(headers: &axum::http::HeaderMap) -> bool {
+    headers
+        .get(axum::http::header::ACCEPT)
+        .and_then(|value| value.to_str().ok())
+        .is_some_and(|accept| {
+            accept
+                .split(',')
+                .any(|part| part.trim().starts_with("text/event-stream"))
+        })
+}
+
+/// The streamed face's response: the keep-alive body over the relay.
+pub(super) fn progress_response(
+    rx: tokio::sync::broadcast::Receiver<crate::wire::WalkProgress>,
+) -> Response {
+    Sse::new(ProgressSseStream {
+        rx: BroadcastStream::new(rx),
+        done: false,
+    })
+    .keep_alive(KeepAlive::default())
+    .into_response()
+}
+
+/// The no-gaps subscription, extracted so its ordering is directly
+/// testable: take the screen lock (a feeding pump blocks), subscribe,
+/// render the whole-content seed, drain the buffer — every buffered chunk
+/// was broadcast before the snapshot rendered (its bytes are already in
+/// it), so dropping it cannot lose data. Requires the pump's
+/// one-acquisition contract: feed+send under a single lock hold.
+pub(super) fn subscribe_and_snapshot(
+    meta: &ProcessMetadata,
+) -> (broadcast::Receiver<OutputChunk>, String) {
+    let screen = meta.screen.lock();
+    let mut rx = meta.output_tx.subscribe();
+    let snapshot = screen_dump(screen.screen());
+    while rx.try_recv().is_ok() {}
+    (rx, snapshot)
+}
+
+/// SSE stream for one process's output: the snapshot event first, then
+/// live broadcast chunks. Never terminates while the daemon lives — a
+/// closed sender cannot happen (the channel lives in the metadata, which
+/// outlives every attempt). On the daemon's goodbye it ends ITSELF: a
+/// body that never completes would hold axum's graceful shutdown open
+/// forever, hanging the daemon and every attached client.
+pub struct OutputSseStream {
+    inner: BroadcastStream<OutputChunk>,
+    /// `Some` until the first poll yields it (snapshot-before-subscribe,
+    /// rendered under the lock by [`subscribe_and_snapshot`]).
+    snapshot: Option<String>,
+    /// The goodbye watch: `true` ends the body (clean EOF for the
+    /// client — its `StreamEnded` path reports the dark).
+    going_down: WatchStream<bool>,
+}
+
+impl Stream for OutputSseStream {
+    type Item = Result<Event, Infallible>;
+
+    fn poll_next(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {
+        let this = self.get_mut();
+        if let Some(snapshot) = this.snapshot.take() {
+            let data = sse::encode_snapshot(&snapshot);
+            return Poll::Ready(Some(Ok(Event::default()
+                .event(sse::SNAPSHOT_EVENT)
+                .data(data))));
+        }
+        loop {
+            // The goodbye outranks the broadcast: poll it first, so a
+            // shutdown never dribbles trailing frames into a dying
+            // connection — the body ends, the connection completes, and
+            // the daemon's exit is unblocked.
+            match Pin::new(&mut this.going_down).poll_next(cx) {
+                Poll::Ready(Some(true)) => return Poll::Ready(None),
+                Poll::Ready(Some(false)) => {} // the watch's initial value
+                Poll::Ready(None) => return Poll::Ready(None), // senders gone: down
+                Poll::Pending => {}
+            }
+            match Pin::new(&mut this.inner).poll_next(cx) {
+                Poll::Ready(Some(Ok(chunk))) => {
+                    let data = sse::encode_output(&chunk);
+                    return Poll::Ready(Some(Ok(Event::default()
+                        .event(sse::OUTPUT_EVENT)
+                        .data(data))));
+                }
+                // Slow client: keep streaming; its resync path is a fresh
+                // snapshot via reconnect — the daemon stays bounded.
+                Poll::Ready(Some(Err(BroadcastStreamRecvError::Lagged(missed)))) => {
+                    tracing::warn!(missed, "output subscriber lagged; client should resync");
+                    continue;
+                }
+                // The channel dies only with the daemon itself.
+                Poll::Ready(None) => return Poll::Ready(None),
+                Poll::Pending => return Poll::Pending,
+            }
+        }
+    }
+}
+
+/// SSE stream over the daemon-wide lifecycle hub. Ends on the goodbye,
+/// like every SSE body.
+pub struct LifecycleSseStream {
+    inner: BroadcastStream<LifecycleEvent>,
+    /// See [`OutputSseStream::going_down`].
+    going_down: WatchStream<bool>,
+}
+
+impl Stream for LifecycleSseStream {
+    type Item = Result<Event, Infallible>;
+
+    fn poll_next(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {
+        let this = self.get_mut();
+        loop {
+            match Pin::new(&mut this.going_down).poll_next(cx) {
+                Poll::Ready(Some(true)) => return Poll::Ready(None),
+                Poll::Ready(Some(false)) => {}
+                Poll::Ready(None) => return Poll::Ready(None),
+                Poll::Pending => {}
+            }
+            match Pin::new(&mut this.inner).poll_next(cx) {
+                Poll::Ready(Some(Ok(event))) => {
+                    let data = serde_json::to_string(&event)
+                        .expect("lifecycle event serialization cannot fail");
+                    return Poll::Ready(Some(Ok(Event::default()
+                        .event(sse::LIFECYCLE_EVENT)
+                        .data(data))));
+                }
+                // Missed lifecycle events: the client re-syncs from
+                // `GET /processes`; the stream keeps going.
+                Poll::Ready(Some(Err(BroadcastStreamRecvError::Lagged(missed)))) => {
+                    tracing::warn!(
+                        missed,
+                        "lifecycle subscriber lagged; client should re-fetch /processes"
+                    );
+                    continue;
+                }
+                Poll::Ready(None) => return Poll::Ready(None),
+                Poll::Pending => return Poll::Pending,
+            }
+        }
+    }
+}
