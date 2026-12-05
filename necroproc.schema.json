@@ -901,6 +901,52 @@
         "name"
       ]
     },
+    "ProcessStats": {
+      "title": "ProcessStats",
+      "description": "One process's live telemetry, as [`StatsFrame`] carries it.",
+      "type": "object",
+      "properties": {
+        "cpu_percent": {
+          "description": "CPU usage percent (0–100), averaged over the interval between\nthe sampler's previous tick and this one. A row's FIRST sample\nreports an honest `0.0` — the interval has no earlier endpoint.",
+          "type": "number",
+          "format": "float"
+        },
+        "disk_bytes": {
+          "description": "Accumulated disk IO in bytes — read + written, counted since the\nattempt's start (the platform's per-process accounting, summed).",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "memory_bytes": {
+          "description": "Resident memory in bytes.",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "name": {
+          "$ref": "#/$defs/ProcessStats/$defs/ProcessName"
+        },
+        "pid": {
+          "description": "The sampled child's pid — the same number `GET /processes`\nreports while the attempt stays live.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "name",
+        "pid",
+        "cpu_percent",
+        "memory_bytes",
+        "disk_bytes"
+      ],
+      "$defs": {
+        "ProcessName": {
+          "description": "A process's unique identity, as declared in `necroproc.yaml`. serde\nserializes the newtype transparently as its inner string (wire).",
+          "type": "string"
+        }
+      }
+    },
     "RestartCrashedResponse": {
       "title": "RestartCrashedResponse",
       "description": "`POST /processes/restart-crashed` success — the batch rite\nkicked one walk per failed process found in its single pass\n(`Crashed` corpses through the rite; `deps-failed` holds through\nthe retry command — their own watchdogs run the cascades).\nThe walks proceed independently (each writes its own death\nbanners); this list is only the keypress's receipt. Server-sorted,\nso the order is stable.",
@@ -990,6 +1036,75 @@
         }
       },
       "additionalProperties": false
+    },
+    "StatsFrame": {
+      "title": "StatsFrame",
+      "description": "`GET /sse/stats` — one frame of the telemetry stream: the daemon-wide\nsampler's latest sample. The frame carries ONLY live rows — the same\ngate as a summary's `pid` (alive | degraded); a corpse or a rested\nname has NO row here, and absence is the `None`. Telemetry is\nlatest-value (the watch chassis): a slow reader skips to now instead\nof replaying stale frames; `sampled_at_ms` makes a frozen stream\ndistinguishable from a quiet one.",
+      "type": "object",
+      "properties": {
+        "processes": {
+          "description": "One row per live child, name-sorted.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/StatsFrame/$defs/ProcessStats"
+          }
+        },
+        "sampled_at_ms": {
+          "description": "Epoch millis of the sample instant; `0` = nothing sampled yet\n(the boot frame every subscriber sees before the first tick).",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "sampled_at_ms",
+        "processes"
+      ],
+      "$defs": {
+        "ProcessName": {
+          "description": "A process's unique identity, as declared in `necroproc.yaml`. serde\nserializes the newtype transparently as its inner string (wire).",
+          "type": "string"
+        },
+        "ProcessStats": {
+          "description": "One process's live telemetry, as [`StatsFrame`] carries it.",
+          "type": "object",
+          "properties": {
+            "cpu_percent": {
+              "description": "CPU usage percent (0–100), averaged over the interval between\nthe sampler's previous tick and this one. A row's FIRST sample\nreports an honest `0.0` — the interval has no earlier endpoint.",
+              "type": "number",
+              "format": "float"
+            },
+            "disk_bytes": {
+              "description": "Accumulated disk IO in bytes — read + written, counted since the\nattempt's start (the platform's per-process accounting, summed).",
+              "type": "integer",
+              "format": "uint64",
+              "minimum": 0
+            },
+            "memory_bytes": {
+              "description": "Resident memory in bytes.",
+              "type": "integer",
+              "format": "uint64",
+              "minimum": 0
+            },
+            "name": {
+              "$ref": "#/$defs/StatsFrame/$defs/ProcessName"
+            },
+            "pid": {
+              "description": "The sampled child's pid — the same number `GET /processes`\nreports while the attempt stays live.",
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            }
+          },
+          "required": [
+            "name",
+            "pid",
+            "cpu_percent",
+            "memory_bytes",
+            "disk_bytes"
+          ]
+        }
+      }
     },
     "Ui": {
       "description": "Client presentation preferences (the `[ui]` section).",

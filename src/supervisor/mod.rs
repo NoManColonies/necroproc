@@ -7,7 +7,8 @@
 //! open, separators), `pump.rs` (per-attempt screen writer), `watcher/`
 //! (the watchdog task — `mod.rs` with the `kill`/`death`/`raise`/`walk`/
 //! `retry`/`resize` categories beside it), `file_watch.rs` (the
-//! per-process watchable-files watcher).
+//! per-process watchable-files watcher), `stats.rs` (the daemon-wide
+//! telemetry sampler feeding `/sse/stats`).
 
 pub mod file_watch;
 pub mod forest;
@@ -17,6 +18,7 @@ pub mod hooks;
 pub mod progress;
 pub mod pump;
 pub mod spawn;
+pub(crate) mod stats;
 pub mod watcher;
 
 pub use forest::GATE_TIMEOUT;

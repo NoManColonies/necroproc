@@ -50,9 +50,16 @@ util · entity → error → config + schema + wire → supervisor → server �
   forest's dep gates, the spawn's pre-spawn liturgy and attempt
   window, the watcher's kill ladder — and the terminal carrying the
   verb's own reply; `None` is the plain POST face, byte for byte
-  yesterday).
+  yesterday), `stats` (the daemon-wide telemetry sampler: ONE task, a
+  2-second tick, refreshing exactly the live children in its private
+  `sysinfo` table and marking the grimoire's `StatsFrame` watch —
+  cpu% is an interval average, so sampling happens on a cadence, never
+  inside a read handler; no watchdog — the loop is infallible, its
+  `JoinHandle` observed, its staleness client-visible through
+  `sampled_at_ms`).
 - `server/` — the axum router over the UDS listener: REST handlers, SSE
-  streams, the resize seat — and the control verbs' two faces: the plain
+  streams (`/sse/output`, `/sse/events`, `/sse/stats` — the sampler's
+  latest-value telemetry), the resize seat — and the control verbs' two faces: the plain
   POST's JSON reply and, under `Accept: text/event-stream`, the walk's
   progress stream (the walk task owns the emitter, the relay renders the
   frames, the terminal ends the body). The batch rite's streamed face
@@ -67,6 +74,8 @@ util · entity → error → config + schema + wire → supervisor → server �
   the daemon watches its resolved config path; every settled edit lands
   as THE pending config (last one wins; a broken file is a pending
   ERROR, verbatim) and announces `ConfigChanged` on the lifecycle hub.
+  The boot also raises the stats sampler beside the server (one
+  task, boot to shutdown).
   The per-process watchables live in `supervisor/file_watch.rs`:
   one watcher task per HANDLE —
   the supervision

@@ -68,6 +68,7 @@ use resize::resize;
 use resize::sse_resize_seat;
 use sse::sse_events;
 use sse::sse_output;
+use sse::sse_stats;
 
 /// The state every handler sees: the grimoire (catalog + lifecycle hub).
 /// Grows with the supervisor without changing the router's shape.
@@ -188,6 +189,7 @@ pub fn router(state: ApiState) -> Router {
         .route("/shutdown", post(shutdown_endpoint))
         .route("/sse/output/{name}", get(sse_output))
         .route("/sse/events", get(sse_events))
+        .route("/sse/stats", get(sse_stats))
         .route("/sse/resize-seat", get(sse_resize_seat))
         .route("/resize", post(resize))
         .with_state(state)

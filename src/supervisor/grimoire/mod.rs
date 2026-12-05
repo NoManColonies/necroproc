@@ -180,6 +180,12 @@ pub struct Grimoire {
     /// the drive lands the refusal table's conservative row rather
     /// than leave the state wedged.
     pub pending_restarts: Mutex<HashMap<ProcessName, Arc<RestartPlan>>>,
+    /// The telemetry stream's hub — the sampler's latest
+    /// [`StatsFrame`], marked per tick, every `/sse/stats` subscriber
+    /// fanning out from it (latest-value: a slow reader skips to now).
+    /// Daemon-lifetime constant, like the lifecycle hub; the frame in
+    /// it before the first tick is [`StatsFrame::unsampled`].
+    pub stats: tokio::sync::watch::Sender<crate::wire::StatsFrame>,
 }
 
 /// One process's watchdog seat: the command channel's sender (the
@@ -228,6 +234,7 @@ impl Grimoire {
             progress: Mutex::new(HashMap::new()),
             pending_raises: Mutex::new(HashMap::new()),
             pending_restarts: Mutex::new(HashMap::new()),
+            stats: tokio::sync::watch::channel(crate::wire::StatsFrame::unsampled()).0,
         };
         grimoire.restore_snapshots();
         grimoire

@@ -38,6 +38,7 @@ mod retry;
 mod seats;
 mod shutdown;
 mod snapshots;
+mod stats;
 mod streams;
 mod summon;
 mod tree;

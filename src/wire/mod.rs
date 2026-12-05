@@ -405,6 +405,52 @@ pub enum LifecycleEvent {
     ConfigDiscarded { digest: String },
 }
 
+/// `GET /sse/stats` — one frame of the telemetry stream: the daemon-wide
+/// sampler's latest sample. The frame carries ONLY live rows — the same
+/// gate as a summary's `pid` (alive | degraded); a corpse or a rested
+/// name has NO row here, and absence is the `None`. Telemetry is
+/// latest-value (the watch chassis): a slow reader skips to now instead
+/// of replaying stale frames; `sampled_at_ms` makes a frozen stream
+/// distinguishable from a quiet one.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, schemars::JsonSchema)]
+pub struct StatsFrame {
+    /// Epoch millis of the sample instant; `0` = nothing sampled yet
+    /// (the boot frame every subscriber sees before the first tick).
+    pub sampled_at_ms: u64,
+    /// One row per live child, name-sorted.
+    pub processes: Vec<ProcessStats>,
+}
+
+/// One process's live telemetry, as [`StatsFrame`] carries it.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, schemars::JsonSchema)]
+pub struct ProcessStats {
+    pub name: ProcessName,
+    /// The sampled child's pid — the same number `GET /processes`
+    /// reports while the attempt stays live.
+    pub pid: u32,
+    /// CPU usage percent (0–100), averaged over the interval between
+    /// the sampler's previous tick and this one. A row's FIRST sample
+    /// reports an honest `0.0` — the interval has no earlier endpoint.
+    pub cpu_percent: f32,
+    /// Resident memory in bytes.
+    pub memory_bytes: u64,
+    /// Accumulated disk IO in bytes — read + written, counted since the
+    /// attempt's start (the platform's per-process accounting, summed).
+    pub disk_bytes: u64,
+}
+
+impl StatsFrame {
+    /// The boot frame: nothing sampled yet and no live rows — what the
+    /// watch holds before the sampler's first tick, and what every
+    /// subscriber's opening value is.
+    pub fn unsampled() -> Self {
+        Self {
+            sampled_at_ms: 0,
+            processes: Vec::new(),
+        }
+    }
+}
+
 /// `POST /resize`: the resize-seat holder's window speaking its
 /// truth. `rows`/`cols` are CHILD-sized — the window minus the client
 /// chrome (the TUI subtracts `CHROME_ROWS`; the daemon stores what it

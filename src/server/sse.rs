@@ -66,6 +66,23 @@ pub(super) async fn sse_events(
     .keep_alive(KeepAlive::default())
 }
 
+/// `GET /sse/stats` — the telemetry stream: the sampler's latest frame,
+/// latest-value (the watch chassis, like the progress/selection
+/// watches — nobody wants a backlog of three-ticks-ago cpu%). The
+/// opening event is the frame standing in the watch at subscribe time
+/// (possibly the boot frame before the first tick), then one per tick.
+/// Ends with the daemon's goodbye, like every SSE body.
+pub(super) async fn sse_stats(
+    State(grimoire): State<Shared>,
+    State(going_down): State<GoingDown>,
+) -> Sse<KeepAliveStream<StatsSseStream>> {
+    Sse::new(StatsSseStream {
+        inner: WatchStream::new(grimoire.stats.subscribe()),
+        going_down: WatchStream::new(going_down),
+    })
+    .keep_alive(KeepAlive::default())
+}
+
 // ---- THE PROGRESS STREAM ----
 // The control verbs' streamed face: the same routes under
 // `Accept: text/event-stream` stream the walk's frames from one
@@ -284,6 +301,49 @@ impl Stream for LifecycleSseStream {
                 Poll::Ready(None) => return Poll::Ready(None),
                 Poll::Pending => return Poll::Pending,
             }
+        }
+    }
+}
+
+/// SSE stream over the sampler's watch: every marked frame renders as
+/// one named `stats` event. A watch has no lag to handle — the reader
+/// that fell behind simply missed interim frames (the whole point of
+/// latest-value telemetry). Ends on the goodbye, like every SSE body.
+pub struct StatsSseStream {
+    inner: WatchStream<crate::wire::StatsFrame>,
+    /// See [`OutputSseStream::going_down`].
+    going_down: WatchStream<bool>,
+}
+
+impl Stream for StatsSseStream {
+    type Item = Result<Event, Infallible>;
+
+    fn poll_next(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {
+        let this = self.get_mut();
+        // The goodbye outranks the frames (the house discipline):
+        // a shutdown never dribbles trailing telemetry into a
+        // dying connection.
+        match Pin::new(&mut this.going_down).poll_next(cx) {
+            Poll::Ready(Some(true)) => return Poll::Ready(None),
+            Poll::Ready(Some(false)) => {} // the watch's initial value
+            Poll::Ready(None) => return Poll::Ready(None), // senders gone
+            Poll::Pending => {}
+        }
+        // Straight-line — no loop to spin: a watch delivers at most one
+        // value per poll and has no lag to skip (the broadcast bodies'
+        // `continue` arm has no counterpart here).
+        match Pin::new(&mut this.inner).poll_next(cx) {
+            Poll::Ready(Some(frame)) => {
+                let data =
+                    serde_json::to_string(&frame).expect("stats frame serialization cannot fail");
+                Poll::Ready(Some(Ok(Event::default()
+                    .event(sse::STATS_EVENT)
+                    .data(data))))
+            }
+            // The watch's senders are gone — only the daemon's own
+            // drop could do that.
+            Poll::Ready(None) => Poll::Ready(None),
+            Poll::Pending => Poll::Pending,
         }
     }
 }

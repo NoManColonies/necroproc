@@ -281,6 +281,34 @@ First event `granted`, payload `ResizeSeatGrant { token }`. The stream then
 rides open and silent until the holder goes away — the server's drop of it
 is the seat's release.
 
+### `GET /sse/stats` — the telemetry stream
+
+One event name, `stats`; the `data:` is a `StatsFrame` JSON:
+
+```json
+{
+  "sampled_at_ms": 1733478000000,
+  "processes": [
+    { "name": "api", "pid": 4711, "cpu_percent": 12.5,
+      "memory_bytes": 52428800, "disk_bytes": 1048576 }
+  ]
+}
+```
+
+The daemon-wide sampler refreshes the live children every 2 seconds and
+marks the stream's watch — `cpu_percent` is the average over the interval
+between the sampler's previous tick and this one (a row's first sample is
+an honest `0.0`), `memory_bytes` is resident memory, and `disk_bytes` is
+accumulated read + written since the attempt's start. Telemetry is
+latest-value: subscribing hands the frame standing in the watch at that
+instant (the empty boot frame before the first tick), then one frame per
+tick — a slow reader skips to now instead of replaying stale samples.
+The frame carries ONLY live rows, the same gate as a summary's `pid`
+(`alive`/`degraded`): a corpse or a rested name has no row, and absence
+is the `None`. `sampled_at_ms` makes a frozen stream distinguishable
+from a quiet one. `GET /processes` stays untouched — lifecycle and
+config facts at their own cadence; join frame ⊕ summaries by name.
+
 ### The config ledger — pending, apply, discard, rescan (the hot-reload foundation)
 
 The daemon watches its resolved config path. A file event re-reads,

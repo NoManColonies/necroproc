@@ -187,6 +187,17 @@ pub async fn serve(prepared: Prepared) -> Result<(), DaemonError> {
     // — every settled edit lands as the PENDING config
     // and announces on the lifecycle hub.
     config_watch::spawn_config_watcher(prepared.ledger.clone(), prepared.grimoire.events.clone());
+    // The stats sampler: ONE daemon-wide task sampling the live
+    // children each tick and marking `/sse/stats`' watch. Its handle is
+    // OBSERVED — the loop is infallible by construction, so an exit is
+    // a panic, and a silent one would leave the stream frozen; the
+    // watcher task only ever logs (the exit itself is the loud part).
+    let sampler = tokio::spawn(crate::supervisor::stats::run(prepared.grimoire.clone()));
+    tokio::spawn(async move {
+        if let Err(error) = sampler.await {
+            tracing::error!(%error, "the stats sampler died — /sse/stats is frozen");
+        }
+    });
     tracing::info!("listening on {}", socket.display());
 
     let (farewell, going_down) = watch::channel(false);

@@ -65,6 +65,7 @@ fn shared() -> (Arc<Grimoire>, Arc<ProcessMetadata>) {
         progress: Mutex::new(HashMap::new()),
         pending_raises: Mutex::new(HashMap::new()),
         pending_restarts: Mutex::new(HashMap::new()),
+        stats: tokio::sync::watch::channel(crate::wire::StatsFrame::unsampled()).0,
     });
     (grimoire, meta)
 }

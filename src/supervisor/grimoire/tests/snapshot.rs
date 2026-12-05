@@ -54,6 +54,7 @@ fn snapshot_grimoire(snapshot: Option<PathBuf>) -> (Grimoire, Arc<ProcessMetadat
         progress: parking_lot::Mutex::new(HashMap::new()),
         pending_raises: parking_lot::Mutex::new(HashMap::new()),
         pending_restarts: parking_lot::Mutex::new(HashMap::new()),
+        stats: tokio::sync::watch::channel(crate::wire::StatsFrame::unsampled()).0,
     };
     (grimoire, meta)
 }

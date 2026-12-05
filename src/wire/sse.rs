@@ -31,6 +31,10 @@ pub const PROGRESS_EVENT: &str = "progress";
 /// else ever sees it).
 pub const GRANTED_EVENT: &str = "granted";
 
+/// The (single) event name of `/sse/stats`; `data:` carries the JSON of a
+/// `StatsFrame` — the sampler's latest sample, latest-value.
+pub const STATS_EVENT: &str = "stats";
+
 /// `OutputChunk` → SSE `data:` payload.
 pub fn encode_output(chunk: &OutputChunk) -> String {
     BASE64_STANDARD.encode(chunk.as_slice())

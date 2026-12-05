@@ -94,6 +94,19 @@ struct Args {
     /// Wrap streamed output in ANSI SGR codes (receipts stay plain)
     #[arg(long)]
     color: bool,
+    /// Append `--disk-write-bytes` to this file every
+    /// `--disk-write-every` milliseconds — a real disk-writing child
+    /// for the stats sampler's accumulated-IO proofs (each write is
+    /// followed by `sync_data`, so the bytes reach the disk whatever
+    /// the platform's IO accounting counts)
+    #[arg(long, value_name = "PATH")]
+    disk_write_file: Option<std::path::PathBuf>,
+    /// Milliseconds between disk writes (default 100)
+    #[arg(long, default_value_t = 100, value_name = "MS")]
+    disk_write_every: u64,
+    /// Bytes per disk write (default 4096)
+    #[arg(long, default_value_t = 4096, value_name = "N")]
+    disk_write_bytes: u64,
     /// Sleep this long, then die with --exit-code (default 1) — exercises Crashed
     #[arg(long, value_name = "SECS")]
     crash_after: Option<u64>,
@@ -328,6 +341,9 @@ fn main() {
     if let Some(text) = args.stderr_text {
         spawn_streamer(text, args.stderr_every, args.stderr_count, args.color, true);
     }
+    if let Some(path) = args.disk_write_file {
+        spawn_disk_writer(path, args.disk_write_every, args.disk_write_bytes);
+    }
 
     // The health-check services, silent at boot — a bound port IS the
     // signal. Detached accept threads: the main thread stays with the
@@ -443,6 +459,32 @@ fn stream_line(text: &str, sgr: Option<&str>) -> String {
         Some(code) => format!("\x1b[{code}m{text}\x1b[0m"),
         None => text.to_string(),
     }
+}
+
+/// Append `bytes` to `path` every `every_ms` milliseconds — the first
+/// write included, so byte N lands at N × `every_ms` like the
+/// streamers' lines. Each write is followed by `sync_data`: the
+/// bytes reach the disk whatever the platform's IO accounting counts
+/// (syscall-level or physical), so the stats sampler's accumulated
+/// proof is deterministic. A write that fails (the fixture dir gone)
+/// ends the loop silently — a test spirit, not a logger.
+fn spawn_disk_writer(path: std::path::PathBuf, every_ms: u64, bytes: u64) {
+    thread::spawn(move || {
+        let chunk = vec![b'x'; bytes.max(1) as usize];
+        loop {
+            thread::sleep(Duration::from_millis(every_ms));
+            let Ok(mut file) = std::fs::OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(&path)
+            else {
+                break;
+            };
+            if file.write_all(&chunk).is_err() || file.sync_data().is_err() {
+                break;
+            }
+        }
+    });
 }
 
 /// How long one health connection may take to speak before the spirit
