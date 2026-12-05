@@ -13,8 +13,8 @@
 //! tree, the control verbs' per-name lines, and the error prefix also
 //! carry the role styles (`style.rs`), written through an
 //! `anstream::AutoStream` that adapts to the terminal's conventions and
-//! strips the codes when the destination is a pipe or file. Throbbers
-//! are backlogged: verbs are too fast to need one.
+//! strips the codes when the destination is a pipe or file. The
+//! streamed verbs' progress face lives in `progress.rs`.
 //!
 //! Verbs are async and return [`cli::Error`]; `main` owns the runtime and
 //! maps the result onto the exit code (main stays a dispatcher).
@@ -28,6 +28,7 @@
 //! reads stdin; ctrl-c on a follower is the user ending their own view.
 
 pub mod glyphs;
+pub mod progress;
 pub mod status;
 pub mod style;
 pub mod throb;
@@ -46,6 +47,7 @@ use snafu::prelude::*;
 use tokio_stream::StreamExt;
 
 use crate::cli::glyphs::Glyphs;
+use crate::cli::progress::pump_progress;
 use crate::cli::style::Styles;
 use crate::config;
 use crate::entity::OutputChunk;
@@ -74,10 +76,8 @@ use crate::wire::ResizeResponse;
 use crate::wire::ShutdownResponse;
 use crate::wire::UnpinRequest;
 use crate::wire::UnpinResponse;
-use crate::wire::WalkProgress;
 use crate::wire::WalkReceipt;
 use crate::wire::sse::OUTPUT_EVENT;
-use crate::wire::sse::PROGRESS_EVENT;
 use crate::wire::sse::SNAPSHOT_EVENT;
 use crate::wire::sse::decode_output;
 
@@ -133,8 +133,7 @@ pub async fn status(glyphs: &'static Glyphs, config: Option<&Path>) -> Result<()
 /// no matter how deep), and the conclusion carries the per-root lines —
 /// the preset the pin RESOLVED to — plus one finish line. When the
 /// lines print, the circle is already standing. A walk that fails
-/// mid-air ends the verb on its verdict (exit non-zero); the per-node
-/// throbber view of the walk is 2.3's craft.
+/// mid-air ends the verb on its verdict (exit non-zero).
 pub async fn pin(
     names: Vec<String>,
     preset: Option<String>,
@@ -253,75 +252,6 @@ pub async fn restart_crashed(glyphs: &'static Glyphs, config: Option<&Path>) -> 
         &mut out,
         format!("{count} walk{} kicked\n", plural(count)).as_bytes(),
     )
-}
-
-/// The streamed verb's raw pump: progress frames print as plain dim
-/// lines (the wire's own stage words — the protocol doc is the
-/// vocabulary's home) until the terminal lands. The receipt goes back
-/// to the verb (its own reply DTO — the conclusion payload IS the
-/// reply); a failure ends the verb on its verdict (the exit line,
-/// non-zero). A stream that ends WITHOUT a terminal is the daemon
-/// going dark mid-walk — the same story `tail` speaks.
-async fn pump_progress(
-    stream: &mut rpc::sse::SseStream,
-    route: &str,
-    out: &mut anstream::Stdout,
-    styles: Styles,
-) -> Result<WalkReceipt, Error> {
-    loop {
-        let Some(event) = stream.next().await else {
-            return Err(StreamEndedSnafu {
-                route: route.to_owned(),
-            }
-            .build()
-            .into());
-        };
-        let event = event?;
-        if event.name != PROGRESS_EVENT {
-            continue; // unknown names ride for forward compatibility
-        }
-        let frame: WalkProgress = serde_json::from_str(&event.data).map_err(|err| {
-            VerdictSnafu {
-                message: format!("the daemon sent a malformed progress frame: {err}"),
-            }
-            .build()
-        })?;
-        match frame {
-            WalkProgress::Validated(targets) => {
-                let names = targets
-                    .iter()
-                    .map(|name| name.as_str())
-                    .collect::<Vec<_>>()
-                    .join(", ");
-                emit(
-                    out,
-                    styles.note_line(format!("validated: {names}")).as_bytes(),
-                )?;
-            }
-            WalkProgress::Success(receipt) => return Ok(receipt),
-            WalkProgress::Failure { reason, .. } => {
-                return Err(VerdictSnafu { message: reason }.build());
-            }
-            step => {
-                if let Some(word) = stage_word(&step) {
-                    emit(out, styles.note_line(word).as_bytes())?;
-                }
-            }
-        }
-    }
-}
-
-/// The stage's word — the wire's hyphenated vocabulary, verbatim.
-fn stage_word(frame: &WalkProgress) -> Option<&'static str> {
-    match frame {
-        WalkProgress::WaitingHealthyDeps => Some("waiting-healthy-deps"),
-        WalkProgress::WaitingNewDeps => Some("waiting-new-deps"),
-        WalkProgress::WaitingKill => Some("waiting-kill"),
-        WalkProgress::WaitingPostmortem => Some("waiting-postmortem"),
-        WalkProgress::WaitingPreSpawn => Some("waiting-pre-spawn"),
-        WalkProgress::WaitingSpawn => Some("waiting-spawn"),
-        _ => None,
-    }
 }
 
 /// A terminal receipt the route could not have promised — a wire bug,
