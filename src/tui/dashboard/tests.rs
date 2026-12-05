@@ -55,13 +55,14 @@ fn summary(name: &str, state: State) -> ProcessSummary {
     }
 }
 
-fn stats_row(name: &str, cpu: f32, memory: u64, disk: u64) -> ProcessStats {
+fn stats_row(name: &str, cpu: f32, memory: u64, read: u64, written: u64) -> ProcessStats {
     ProcessStats {
         name: ProcessName::new(name),
         pid: 1,
         cpu_percent: cpu,
         memory_bytes: memory,
-        disk_bytes: disk,
+        disk_read_bytes: read,
+        disk_written_bytes: written,
     }
 }
 
@@ -174,8 +175,8 @@ fn screen(terminal: &Terminal<TestBackend>) -> Vec<String> {
 }
 
 /// The table's row model: the columns over their budgets — the
-/// name taking the slack (13 cells at the E2Es' 80-column window;
-/// the fixed budgets sum to 67) — and `—` wherever the frame
+/// name taking the slack (11 cells at the E2Es' 80-column window;
+/// the fixed budgets sum to 69) — and `—` wherever the frame
 /// carries no row. The exact strings are the E2Es' needles' law.
 #[test]
 fn the_table_row_joins_the_frame_by_name() {
@@ -189,7 +190,9 @@ fn the_table_row_joins_the_frame_by_name() {
 
     let stats = StatsFrame {
         sampled_at_ms: 1,
-        processes: vec![stats_row("api", 1.3, 5 * 1024 * 1024 + 300_000, 0)],
+        processes: vec![stats_row("api", 1.3, 5 * 1024 * 1024 + 300_000, 300_000, 0)],
+        net_up_bps: 0,
+        net_down_bps: 0,
     };
 
     let rows = vec![
@@ -199,23 +202,24 @@ fn the_table_row_joins_the_frame_by_name() {
     ];
     let screen = table_screen(rows, 80);
 
-    // THE JOINED ROW: telemetry where the frame carries it.
+    // THE JOINED ROW: telemetry where the frame carries it — the
+    // disk cell the read/write pair, spaces dropped.
     assert_eq!(
         screen[1],
-        "api          defaultalive          4211   5s    2       1.3%  5.3 MiB  0 B      ",
-        "name(13) preset(7) state(15) pid(7) uptime(6) attempts(8) cpu(6) memory(9) disk(9)"
+        "api        defaultalive          4211   5s    2    1.3%  5.3 MiB  293.0KiB/0B   ",
+        "name(11) preset(7) state(15) pid(7) uptime(6) runs(5) cpu(6) memory(9) disk(14)"
     );
     // The idle process: `—` wherever nothing lives, `—` where the
     // frame carries no row.
     assert_eq!(
         screen[2],
-        "idler        —      idle           —      —     0       —     —        —        ",
+        "idler      —      idle           —      —     0    —     —        —             ",
     );
-    // The corpse: no pid, no uptime, no telemetry — but its
-    // attempts count stands.
+    // The corpse: no pid, no uptime, no telemetry — but its runs
+    // count stands.
     assert_eq!(
         screen[3],
-        "corpse       —      crashed        —      —     0       —     —        —        ",
+        "corpse     —      crashed        —      —     0    —     —        —             ",
     );
 }
 
@@ -227,7 +231,7 @@ fn the_table_header_pins_the_columns() {
     let screen = table_screen(Vec::new(), 80);
     assert_eq!(
         screen[0],
-        "name         preset state          pid    uptimeattemptscpu   memory   disk     ",
+        "name       preset state          pid    uptimeruns cpu   memory   disk          ",
     );
 }
 
@@ -401,6 +405,14 @@ fn the_rules_reach_the_far_cap() {
     });
     let mut driver = DashboardDriver::new(Box::pin(tokio_stream::pending()), &world);
     driver.tree_scroll = 5;
+    // THE LINK IN THE RULE: a frame carrying real rates — the rule's
+    // facts are the humanized rate face's law too.
+    let stats = StatsFrame {
+        sampled_at_ms: 1,
+        processes: Vec::new(),
+        net_up_bps: 340,
+        net_down_bps: 1200,
+    };
 
     let backend = TestBackend::new(80, 20);
     let mut terminal = Terminal::new(backend).expect("the test terminal");
@@ -410,7 +422,7 @@ fn the_rules_reach_the_far_cap() {
                 frame,
                 frame.area(),
                 &world,
-                &StatsFrame::unsampled(),
+                &stats,
                 &crate::cli::glyphs::Glyphs::ASCII,
                 &mut driver,
             )
@@ -432,8 +444,13 @@ fn the_rules_reach_the_far_cap() {
         screen[9]
     );
     assert!(
+        screen[10].contains("net ↓ 1.2 KiB/s ↑ 340 B/s"),
+        "the table's rule carries the daemon-wide link: {:?}",
+        screen[10]
+    );
+    assert!(
         screen[10].ends_with('─'),
-        "the table's top rule reaches the far cap: {:?}",
+        "the table's top rule still reaches the far cap: {:?}",
         screen[10]
     );
     assert!(
@@ -448,7 +465,7 @@ fn the_rules_reach_the_far_cap() {
 /// and the name spends the rest of the slack. At the E2Es' 80
 /// columns the budget cannot afford air (the pins above stay
 /// tight); at 100 the gaps ride two cells and the name grows to
-/// 17.
+/// 15.
 #[test]
 fn the_columns_breathe_when_the_width_affords_it() {
     let mut api = summary("api", State::Alive);
@@ -459,12 +476,85 @@ fn the_columns_breathe_when_the_width_affords_it() {
 
     let stats = StatsFrame {
         sampled_at_ms: 1,
-        processes: vec![stats_row("api", 1.3, 5 * 1024 * 1024 + 300_000, 0)],
+        processes: vec![stats_row(
+            "api",
+            1.3,
+            5 * 1024 * 1024 + 300_000,
+            5 * 1024 * 1024 + 300_000,
+            1_288_490_188,
+        )],
+        net_up_bps: 0,
+        net_down_bps: 0,
     };
     let screen = table_screen(vec![table_row(&api, stats.processes.first())], 100);
     assert_eq!(
         screen[1],
-        "api                default  alive            4211     5s      2         1.3%    5.3 MiB    0 B      ",
-        "name(17) 2-air preset(7) 2-air state(15) 2-air pid(7) 2-air uptime(6) 2-air attempts(8) 2-air cpu(6) 2-air memory(9) 2-air disk(9)",
+        "api              default  alive            4211     5s      2      1.3%    5.3 MiB    5.3MiB/1.2GiB ",
+        "name(15) 2-air preset(7) 2-air state(15) 2-air pid(7) 2-air uptime(6) 2-air runs(5) 2-air cpu(6) 2-air memory(9) 2-air disk(14)",
+    );
+}
+
+/// THE STRIPES: the body paints the base 234 under everything — the
+/// header, the gaps, the below-last-row glass — and the data rows
+/// alternate 236 over it (even rows the stripe, odd the base). Only
+/// the buffer sees color; the vt100 E2Es are text-only.
+#[test]
+fn the_table_rows_alternate_the_two_shades_over_the_base() {
+    let world: [ProcessSummary; 3] = std::array::from_fn(|index| {
+        let mut summary = summary(&format!("p{index:02}"), State::Alive);
+        summary.pid = Some(index as u32 + 1);
+        summary
+    });
+    let mut driver = DashboardDriver::new(Box::pin(tokio_stream::pending()), &world);
+
+    // 100 columns so the gaps ride two cells (the name 15): the gap
+    // cells exist to be pinned.
+    let backend = TestBackend::new(100, 20);
+    let mut terminal = Terminal::new(backend).expect("the test terminal");
+    terminal
+        .draw(|frame| {
+            render(
+                frame,
+                frame.area(),
+                &world,
+                &StatsFrame::unsampled(),
+                &crate::cli::glyphs::Glyphs::ASCII,
+                &mut driver,
+            )
+        })
+        .expect("the draw");
+
+    // The halves split 10/10: the table's top rule is row 10, its
+    // header row 11, the three data rows 12..15 — the catalog fits,
+    // no rows scroll in.
+    let buffer = terminal.backend().buffer();
+    let bg = |x: u16, y: u16| buffer[(x, y)].bg;
+    assert_eq!(bg(0, 11), super::SHADE_BASE, "the header rides the base");
+    assert_eq!(
+        bg(0, 12),
+        super::SHADE_STRIPE,
+        "the first row is the stripe"
+    );
+    assert_eq!(
+        bg(0, 13),
+        super::SHADE_BASE,
+        "the second row rides the base"
+    );
+    assert_eq!(
+        bg(0, 14),
+        super::SHADE_STRIPE,
+        "the third row is the stripe again"
+    );
+    assert_eq!(
+        bg(0, 16),
+        super::SHADE_BASE,
+        "the below-last-row glass is the base"
+    );
+    assert_eq!(
+        bg(15, 12),
+        super::SHADE_STRIPE,
+        "the gap cell rides the row's stripe — the widget paints the \
+         row's style across its whole strip, gaps included, so the \
+         stripes read CONTINUOUS; the base shows only where no row sits"
     );
 }

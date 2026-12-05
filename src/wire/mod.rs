@@ -419,6 +419,14 @@ pub struct StatsFrame {
     pub sampled_at_ms: u64,
     /// One row per live child, name-sorted.
     pub processes: Vec<ProcessStats>,
+    /// The machine's whole external link (loopback excluded), bytes
+    /// per second over the sampler's interval between ticks — `up` is
+    /// transmitted, `down` received. Per-process network IO has no
+    /// public API, so the honest scope is this frame-level fact. The
+    /// FIRST tick reports the honest `0` — its interval has no earlier
+    /// endpoint (the cpu% law at frame level).
+    pub net_up_bps: u64,
+    pub net_down_bps: u64,
 }
 
 /// One process's live telemetry, as [`StatsFrame`] carries it.
@@ -434,9 +442,12 @@ pub struct ProcessStats {
     pub cpu_percent: f32,
     /// Resident memory in bytes.
     pub memory_bytes: u64,
-    /// Accumulated disk IO in bytes — read + written, counted since the
-    /// attempt's start (the platform's per-process accounting, summed).
-    pub disk_bytes: u64,
+    /// Accumulated disk reads in bytes, counted since the attempt's
+    /// start (the platform's per-process accounting).
+    pub disk_read_bytes: u64,
+    /// Accumulated disk writes in bytes, counted since the attempt's
+    /// start (the platform's per-process accounting).
+    pub disk_written_bytes: u64,
 }
 
 impl StatsFrame {
@@ -447,6 +458,8 @@ impl StatsFrame {
         Self {
             sampled_at_ms: 0,
             processes: Vec::new(),
+            net_up_bps: 0,
+            net_down_bps: 0,
         }
     }
 }

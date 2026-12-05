@@ -25,7 +25,7 @@ fn halves(screen: &str) -> (Vec<&str>, Vec<&str>) {
         .expect("the tree title rules the top half");
     let header = lines
         .iter()
-        .position(|line| line.contains("attempts"))
+        .position(|line| line.contains("memory"))
         .expect("the table header rules the bottom half");
     (
         lines[tree_start + 1..header].to_vec(),

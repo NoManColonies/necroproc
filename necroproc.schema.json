@@ -911,8 +911,14 @@
           "type": "number",
           "format": "float"
         },
-        "disk_bytes": {
-          "description": "Accumulated disk IO in bytes — read + written, counted since the\nattempt's start (the platform's per-process accounting, summed).",
+        "disk_read_bytes": {
+          "description": "Accumulated disk reads in bytes, counted since the attempt's\nstart (the platform's per-process accounting).",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "disk_written_bytes": {
+          "description": "Accumulated disk writes in bytes, counted since the attempt's\nstart (the platform's per-process accounting).",
           "type": "integer",
           "format": "uint64",
           "minimum": 0
@@ -938,7 +944,8 @@
         "pid",
         "cpu_percent",
         "memory_bytes",
-        "disk_bytes"
+        "disk_read_bytes",
+        "disk_written_bytes"
       ],
       "$defs": {
         "ProcessName": {
@@ -1042,6 +1049,17 @@
       "description": "`GET /sse/stats` — one frame of the telemetry stream: the daemon-wide\nsampler's latest sample. The frame carries ONLY live rows — the same\ngate as a summary's `pid` (alive | degraded); a corpse or a rested\nname has NO row here, and absence is the `None`. Telemetry is\nlatest-value (the watch chassis): a slow reader skips to now instead\nof replaying stale frames; `sampled_at_ms` makes a frozen stream\ndistinguishable from a quiet one.",
       "type": "object",
       "properties": {
+        "net_down_bps": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "net_up_bps": {
+          "description": "The machine's whole external link (loopback excluded), bytes\nper second over the sampler's interval between ticks — `up` is\ntransmitted, `down` received. Per-process network IO has no\npublic API, so the honest scope is this frame-level fact. The\nFIRST tick reports the honest `0` — its interval has no earlier\nendpoint (the cpu% law at frame level).",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
         "processes": {
           "description": "One row per live child, name-sorted.",
           "type": "array",
@@ -1058,7 +1076,9 @@
       },
       "required": [
         "sampled_at_ms",
-        "processes"
+        "processes",
+        "net_up_bps",
+        "net_down_bps"
       ],
       "$defs": {
         "ProcessName": {
@@ -1074,8 +1094,14 @@
               "type": "number",
               "format": "float"
             },
-            "disk_bytes": {
-              "description": "Accumulated disk IO in bytes — read + written, counted since the\nattempt's start (the platform's per-process accounting, summed).",
+            "disk_read_bytes": {
+              "description": "Accumulated disk reads in bytes, counted since the attempt's\nstart (the platform's per-process accounting).",
+              "type": "integer",
+              "format": "uint64",
+              "minimum": 0
+            },
+            "disk_written_bytes": {
+              "description": "Accumulated disk writes in bytes, counted since the attempt's\nstart (the platform's per-process accounting).",
               "type": "integer",
               "format": "uint64",
               "minimum": 0
@@ -1101,7 +1127,8 @@
             "pid",
             "cpu_percent",
             "memory_bytes",
-            "disk_bytes"
+            "disk_read_bytes",
+            "disk_written_bytes"
           ]
         }
       }

@@ -22,17 +22,26 @@
 //!
 //! THE BOTTOM HALF is the flat table of ALL configured processes —
 //! including the `Banished` and `Idle` the tree leaves out — name ·
-//! preset (`—` when unselected) · state · pid · uptime · attempts
-//! (the summary's `restarts`) · cpu · memory · disk, name-sorted,
-//! human units, `—` wherever the stats frame carries no row (the same
-//! live gate as `pid`: absence IS the `None`). The frame is joined by
-//! NAME against the summaries — telemetry rides its own channel, the
-//! truth its own; the table is where the two meet. The face is
-//! ratatui's own [`Table`]: the header pinned to its row, the rows
-//! scrolling beneath, the columns laid by the computed budgets
-//! ([`columns`]) — the eight gaps between them breathing one-to-two
-//! cells wide when the window can afford it, the name spending the
-//! rest.
+//! preset (`—` when unselected) · state · pid · uptime · runs (the
+//! summary's `restarts`) · cpu · memory · disk (the accumulated
+//! read/write PAIR, slash-joined, spaces dropped), name-sorted, human
+//! units, `—` wherever the stats frame carries no row (the same live
+//! gate as `pid`: absence IS the `None`). The frame is joined by NAME
+//! against the summaries — telemetry rides its own channel, the truth
+//! its own; the table is where the two meet. The face is ratatui's
+//! own [`Table`]: the header pinned to its row, the rows scrolling
+//! beneath, the columns laid by the computed budgets ([`columns`]) —
+//! the eight gaps between them breathing one-to-two cells wide when
+//! the window can afford it, the name spending the rest. THE STRIPES:
+//! the rows alternate the two shades — even rows 236, odd the base
+//! 234 — and the widget paints a row's strip WHOLE (the gaps
+//! included), so each stripe is one continuous band over the base the
+//! half paints under everything; the header keeps its dim face on the
+//! base, and the glass below the last row rests on it too. And the
+//! half's top rule carries the daemon-wide link in the monitor
+//! grammar's info slot (`net ↓ X ↑ Y` — the MACHINE's up/down, not a
+//! child's: per-process network IO has no public API), the title
+//! keeping the focus.
 //!
 //! Each half scrolls independently when its content overflows: the
 //! wheel scrolls the half under the cursor (the geometry written back
@@ -46,6 +55,7 @@ use ratatui::Frame;
 use ratatui::layout::Constraint;
 use ratatui::layout::Layout;
 use ratatui::layout::Rect;
+use ratatui::style::Color;
 use ratatui::style::Modifier;
 use ratatui::style::Style;
 use ratatui::text::Line;
@@ -150,15 +160,19 @@ const PRESET_CELLS: u16 = 7;
 const STATE_CELLS: u16 = 15;
 const PID_CELLS: u16 = 7;
 const UPTIME_CELLS: u16 = 6;
-const ATTEMPTS_CELLS: u16 = 8;
+/// The runs column — the header's own 4 cells and one spare for a
+/// 5-digit count (the summary's `restarts`).
+const RUNS_CELLS: u16 = 5;
 const CPU_CELLS: u16 = 6;
 const MEMORY_CELLS: u16 = 9;
-const DISK_CELLS: u16 = 9;
+/// The disk pair: two compacted human counts joined by `/`
+/// (`5.3MiB/1.2GiB`); extremes truncate honestly.
+const DISK_CELLS: u16 = 14;
 const FIXED_CELLS: u16 = PRESET_CELLS
     + STATE_CELLS
     + PID_CELLS
     + UPTIME_CELLS
-    + ATTEMPTS_CELLS
+    + RUNS_CELLS
     + CPU_CELLS
     + MEMORY_CELLS
     + DISK_CELLS;
@@ -169,6 +183,13 @@ const COLUMN_GAPS: u16 = 8;
 /// name into noise; below the floor the row overflows and the
 /// renderer clips — honest at any width).
 const NAME_FLOOR: u16 = 8;
+
+/// The table's shades: the base 234 paints the whole body — the gaps,
+/// the air, the below-last-row glass — and the odd rows ride it; the
+/// even rows carry 236, one shade lighter: the stripes. Indexed greys
+/// by choice — precise and subtle in 256-color themes.
+const SHADE_BASE: Color = Color::Indexed(234);
+const SHADE_STRIPE: Color = Color::Indexed(236);
 
 /// The columns' layout for one render, with the air between them:
 /// whatever the width holds beyond the fixed budgets and the name's
@@ -193,7 +214,7 @@ fn columns(table_width: u16) -> (u16, [Constraint; 9]) {
             Constraint::Length(STATE_CELLS),
             Constraint::Length(PID_CELLS),
             Constraint::Length(UPTIME_CELLS),
-            Constraint::Length(ATTEMPTS_CELLS),
+            Constraint::Length(RUNS_CELLS),
             Constraint::Length(CPU_CELLS),
             Constraint::Length(MEMORY_CELLS),
             Constraint::Length(DISK_CELLS),
@@ -229,7 +250,7 @@ pub(super) fn table_header() -> Row<'static> {
         dim_cell("state"),
         dim_cell("pid"),
         dim_cell("uptime"),
-        dim_cell("attempts"),
+        dim_cell("runs"),
         dim_cell("cpu"),
         dim_cell("memory"),
         dim_cell("disk"),
@@ -277,20 +298,32 @@ pub(super) fn table_row(summary: &ProcessSummary, stats: Option<&ProcessStats>) 
         ),
         dim_cell(
             stats
-                .map(|row| status::humanize_bytes(row.disk_bytes))
+                .map(|row| status::humanize_pair(row.disk_read_bytes, row.disk_written_bytes))
                 .unwrap_or_else(dash),
         ),
     ])
 }
 
 /// The whole table: one row per configured process (the header rides
-/// the widget separately — pinned, never scrolled).
+/// the widget separately — pinned, never scrolled), each row wearing
+/// its stripe — even rows the lighter 236, odd rows the base 234.
+/// THE STRIPES ARE CONTINUOUS: the widget paints the row's style
+/// across its whole strip — the column gaps included — so a stripe is
+/// one unbroken band; the base shows only where no row sits (the
+/// header's row, the below-last-row glass — the half paints it under
+/// everything).
 pub(super) fn table_rows(summaries: &[ProcessSummary], stats: &StatsFrame) -> Vec<Row<'static>> {
     summaries
         .iter()
-        .map(|summary| {
+        .enumerate()
+        .map(|(index, summary)| {
             let row = stats.processes.iter().find(|row| row.name == summary.name);
-            table_row(summary, row)
+            let shade = if index % 2 == 0 {
+                SHADE_STRIPE
+            } else {
+                SHADE_BASE
+            };
+            table_row(summary, row).style(Style::new().bg(shade))
         })
         .collect()
 }
@@ -371,10 +404,9 @@ pub(super) fn render(
     render_tree_half(
         frame,
         tree_area,
-        " tree ",
+        top_rule(" tree ", None, driver.focus == Half::Tree, tree_area.width),
         &tree,
         &mut driver.tree_scroll,
-        driver.focus == Half::Tree,
     );
 
     let header = table_header();
@@ -382,42 +414,44 @@ pub(super) fn render(
     render_table_half(
         frame,
         table_area,
-        " processes ",
+        top_rule(
+            " processes ",
+            Some(net_facts(stats)),
+            driver.focus == Half::Table,
+            table_area.width,
+        ),
         header,
         rows,
         &mut driver.table_scroll,
-        driver.focus == Half::Table,
     );
 }
 
-/// The tree's half: the top rule (the title hugging the left), the
-/// body rows, the bottom rule (the scroll needle hugging the right
-/// once the view is scrolled). THE CENTERING: the whole tree block
-/// centers in the half, both ways. Horizontal — the pad measured
-/// against the widest row of ALL rows (not the visible window, so
-/// scrolling never shifts the block sideways), and every row carries
-/// the same pad, so the nesting's left edge stays a left edge.
-/// Vertical — when the tree FITS the body, blank rows open the view
-/// (half the slack, floored) and the block floats mid-panel; the
-/// moment it overflows, the air retires and the scroll owns the
-/// glass. The offset clamps against the real content; an overflowed
-/// budget is worth nothing (the half never renders).
+/// The tree's half: its ready-made top rule (built at the render —
+/// the width and the focus live there; the tree carries no facts —
+/// the link is the table half's story), the body rows, the bottom
+/// rule (the scroll needle hugging the right once the view is
+/// scrolled). THE CENTERING: the whole tree block centers in the
+/// half, both ways. Horizontal — the pad measured against the widest
+/// row of ALL rows (not the visible window, so scrolling never shifts
+/// the block sideways), and every row carries the same pad, so the
+/// nesting's left edge stays a left edge. Vertical — when the tree
+/// FITS the body, blank rows open the view (half the slack, floored)
+/// and the block floats mid-panel; the moment it overflows, the air
+/// retires and the scroll owns the glass. The offset clamps against
+/// the real content; an overflowed budget is worth nothing (the half
+/// never renders).
 fn render_tree_half(
     frame: &mut Frame,
     area: Rect,
-    title: &'static str,
+    rule: Line<'static>,
     rows: &[Line<'static>],
     scroll: &mut usize,
-    focused: bool,
 ) {
     if area.height < 3 || area.width == 0 {
         *scroll = 0;
         return;
     }
-    frame.render_widget(
-        Paragraph::new(top_rule(title, focused, area.width)),
-        Rect { height: 1, ..area },
-    );
+    frame.render_widget(Paragraph::new(rule), Rect { height: 1, ..area });
 
     let body = Rect {
         y: area.y + 1,
@@ -458,31 +492,30 @@ fn centered(row: &Line<'static>, pad: u16) -> Line<'static> {
     Line::from(spans)
 }
 
-/// The table's half: the same two rules, and between them the catalog
-/// The table's half: the same two rules, and between them the catalog
-/// as ratatui's own [`Table`] — the header pinned to the body's first
-/// row, the rows scrolling beneath it, the columns laid by
-/// [`columns`] (its air included). The offset clamps against the real
-/// content — one row tighter than a headerless half, the header's row
-/// being spent — and a body that holds only the header holds no rows
-/// and owes no offset.
+/// The table's half: its ready-made top rule — the title and the
+/// daemon-wide link facts beside it ([`net_facts`]), built at the
+/// render where the width and the focus live — and between the rules
+/// the catalog as ratatui's own [`Table`]: the header pinned to the
+/// body's first row, the rows scrolling beneath it, the columns laid
+/// by [`columns`] (its air included). THE BASE SHADE paints the body
+/// first, under everything: the gaps, the below-last-row glass, every
+/// cell the rows' own stripes don't cover. The offset clamps against
+/// the real content — one row tighter than a headerless half, the
+/// header's row being spent — and a body that holds only the header
+/// holds no rows and owes no offset.
 fn render_table_half(
     frame: &mut Frame,
     area: Rect,
-    title: &'static str,
+    rule: Line<'static>,
     header: Row<'static>,
     rows: Vec<Row<'static>>,
     scroll: &mut usize,
-    focused: bool,
 ) {
     if area.height < 3 || area.width == 0 {
         *scroll = 0;
         return;
     }
-    frame.render_widget(
-        Paragraph::new(top_rule(title, focused, area.width)),
-        Rect { height: 1, ..area },
-    );
+    frame.render_widget(Paragraph::new(rule), Rect { height: 1, ..area });
 
     let body = Rect {
         y: area.y + 1,
@@ -499,6 +532,12 @@ fn render_table_half(
         let max = rows.len().saturating_sub(budget);
         *scroll = (*scroll).min(max);
     }
+
+    // THE BASE SHADE, under everything: paint patches only the bg the
+    // rows don't speak — the stripes land over one floor.
+    frame
+        .buffer_mut()
+        .set_style(body, Style::new().bg(SHADE_BASE));
 
     let (air, widths) = columns(body.width);
     let table = Table::new(rows, widths).header(header).column_spacing(air);
@@ -527,33 +566,67 @@ fn render_bottom_rule(frame: &mut Frame, area: Rect, scroll: usize) {
 /// One rule row — the house grammar ([`super::monitor`]'s composed
 /// rules): the `─` caps, the `═` body, the information keeping its
 /// own style behind one space of air. The dashboard's halves carry
-/// the focus in the TITLE (bold where the other half recedes dim).
-/// The accounting is the monitor's own: cap, `══`, air, title, air,
-/// body, cap — six cells of chrome around the title, so the body
-/// runs `width − 6 − title` and the line lands exactly on the width.
-fn top_rule(title: &'static str, focused: bool, width: u16) -> Line<'static> {
+/// the focus in the TITLE (bold where the other half recedes dim),
+/// and the info slot may carry FACTS beside the title — the table
+/// half's daemon-wide link — joined by the three-cell ` · `. The
+/// accounting is the monitor's own: cap, `══`, air, info, air, body,
+/// cap — six cells of chrome around the whole information, so the
+/// body runs `width − 6 − info` and the line lands exactly on the
+/// width. A narrow row truncates the information first — below the
+/// rule's minimum the mid zone retires and the body runs bare
+/// between the caps.
+fn top_rule(
+    title: &'static str,
+    facts: Option<Span<'static>>,
+    focused: bool,
+    width: u16,
+) -> Line<'static> {
     let dim = Style::new().add_modifier(Modifier::DIM);
     let title_style = if focused {
         Style::new().add_modifier(Modifier::BOLD)
     } else {
         dim
     };
-    let title_cells = title.width() as u16;
+    // THE INFO SLOT: the title, then — facts days — the three-cell
+    // join and the facts themselves.
+    let info_cells =
+        title.width() as u16 + facts.as_ref().map_or(0, |span| span.width() as u16 + 3);
     let mut spans = vec![Span::styled("─", dim)];
-    if width < title_cells + 8 {
+    if width < info_cells + 8 {
         if width >= 2 {
             spans.push(Span::styled("═".repeat(width as usize - 2), dim));
             spans.push(Span::styled("─", dim));
         }
         return Line::from(spans);
     }
-    let body = Span::styled("═".repeat(width as usize - 6 - title_cells as usize), dim);
+    let body = Span::styled("═".repeat(width as usize - 6 - info_cells as usize), dim);
     spans.push(Span::styled("══ ", dim));
     spans.push(Span::styled(title, title_style));
+    if let Some(facts) = facts {
+        spans.push(Span::styled(" · ", dim));
+        spans.push(facts);
+    }
     spans.push(Span::styled(" ", dim));
     spans.push(body);
     spans.push(Span::styled("─", dim));
     Line::from(spans)
+}
+
+/// The table half's rule facts: the daemon-wide link —
+/// `net ↓ X ↑ Y`, down first (received), up second (transmitted).
+/// THE MACHINE'S OWN, not a child's: per-process network IO has no
+/// public API on this platform, so the honest scope is the frame's
+/// one fact. Dim, like the rule's fill.
+fn net_facts(stats: &StatsFrame) -> Span<'static> {
+    let dim = Style::new().add_modifier(Modifier::DIM);
+    Span::styled(
+        format!(
+            "net ↓ {} ↑ {}",
+            status::humanize_rate(stats.net_down_bps),
+            status::humanize_rate(stats.net_up_bps)
+        ),
+        dim,
+    )
 }
 
 /// The bottom rule with the scroll needle hugging the right edge —

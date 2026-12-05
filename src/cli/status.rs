@@ -368,10 +368,27 @@ pub(crate) fn humanize_bytes(bytes: u64) -> String {
     format!("{:.1} KiB", value / KI)
 }
 
+/// The telemetry PAIR's face: two humanized byte counts joined by `/`,
+/// their spaces dropped (`5.3MiB/1.2GiB`) — a pair column spends its
+/// budget on digits, not on air. The single-value face
+/// ([`humanize_bytes`]) keeps its space; only pairs compact.
+pub(crate) fn humanize_pair(read: u64, written: u64) -> String {
+    let compact = |bytes: u64| humanize_bytes(bytes).replace(' ', "");
+    format!("{}/{}", compact(read), compact(written))
+}
+
+/// A rate's face: the humanized byte count wearing `/s` (`1.2 KiB/s`)
+/// — the single-value face, so its space stays.
+pub(crate) fn humanize_rate(bps: u64) -> String {
+    format!("{}/s", humanize_bytes(bps))
+}
+
 #[cfg(test)]
 mod tests {
     use super::describe;
     use super::humanize_bytes;
+    use super::humanize_pair;
+    use super::humanize_rate;
     use super::humanize_uptime;
     use super::next_uptime_step_ms;
     use super::render;
@@ -869,5 +886,30 @@ mod tests {
              \u{1b}[34m* \u{1b}[0m\u{1b}[31m+ \u{1b}[0m\u{1b}[1mapi\u{1b}[0m · \u{1b}[32malive\u{1b}[0m\n\
              \u{1b}[2m└─\u{1b}[0m \u{1b}[2m↪\u{1b}[0m \u{1b}[1mcache\u{1b}[0m\u{1b}[2m (already drawn)\u{1b}[0m\n"
         );
+    }
+
+    /// THE PAIR COMPACTS: two humanized counts joined by `/`, their
+    /// spaces dropped — a pair column spends its budget on digits,
+    /// not on air. The single-value face keeps its space.
+    #[test]
+    fn the_pair_compacts_two_counts_into_one_slash_joined_face() {
+        assert_eq!(humanize_pair(0, 0), "0B/0B");
+        assert_eq!(
+            humanize_pair(5 * 1024 * 1024 + 300_000, 0),
+            "5.3MiB/0B",
+            "the space drops from each side"
+        );
+        assert_eq!(
+            humanize_pair(1024 * 1024, 3 * 1024 * 1024 + 200_000),
+            "1.0MiB/3.2MiB"
+        );
+    }
+
+    /// THE RATE WEARS THE SUFFIX: the humanized count, `/s` after it
+    /// — the single-value face, space and all.
+    #[test]
+    fn the_rate_wears_the_per_second_suffix() {
+        assert_eq!(humanize_rate(0), "0 B/s");
+        assert_eq!(humanize_rate(1200), "1.2 KiB/s");
     }
 }

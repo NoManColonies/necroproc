@@ -372,11 +372,16 @@ in its half — one pad for every row (the nesting's left edge stays a
 left edge), and vertically too while the tree fits; the scroll takes
 over the moment it doesn't. The bottom half is the flat table of the
 FULL catalog (the rested and never-summoned included): name · preset
-(`—` unselected) · state · pid · uptime · attempts · cpu · memory ·
-disk — ratatui's own table widget, fixed budgets per fact, the columns
-breathing one-to-two cells apart when the width affords it, and the
-name taking the slack; the last three columns joined by name against
-the daemon's telemetry stream, `—` wherever no live child answers.
+(`—` unselected) · state · pid · uptime · runs · cpu · memory · disk
+(the accumulated read/write pair, `5.3MiB/1.2GiB`) — ratatui's own
+table widget, fixed budgets per fact, the columns breathing
+one-to-two cells apart when the width affords it, and the name taking
+the slack; the rows striped between two greys, each stripe one
+continuous band over the darker base. The last three columns are
+joined by name against the daemon's telemetry stream, `—` wherever no
+live child answers, and the table's top rule carries the machine's
+whole link beside the title (`net ↓ X ↑ Y` — per-process network IO
+has no public API, so the honest scope is the frame-level fact).
 
 **The monitor** is a chosen process pane (live PTY render through a real
 terminal emulator) wrapped in chrome: the horde strip (one row per

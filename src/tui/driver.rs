@@ -381,7 +381,8 @@ mod tests {
             pid: 42,
             cpu_percent: 1.5,
             memory_bytes: 1024,
-            disk_bytes: 0,
+            disk_read_bytes: 0,
+            disk_written_bytes: 0,
         }
     }
 
@@ -464,7 +465,7 @@ mod tests {
             Ok::<SseEvent, ClientError>(SseEvent {
                 name: String::from("stats"),
                 data: String::from(
-                    r#"{"sampled_at_ms":11,"processes":[{"name":"api","pid":42,"cpu_percent":1.5,"memory_bytes":1024,"disk_bytes":0}]}"#,
+                    r#"{"sampled_at_ms":11,"processes":[{"name":"api","pid":42,"cpu_percent":1.5,"memory_bytes":1024,"disk_read_bytes":0,"disk_written_bytes":0}],"net_up_bps":340,"net_down_bps":1200}"#,
                 ),
             }),
             Ok(SseEvent {
@@ -480,6 +481,8 @@ mod tests {
         };
         assert_eq!(frame.sampled_at_ms, 11);
         assert_eq!(frame.processes.len(), 1);
+        assert_eq!(frame.net_up_bps, 340, "the link's up rides the frame");
+        assert_eq!(frame.net_down_bps, 1200, "the link's down rides the frame");
 
         let wake = dashboard.wait().await;
         assert!(

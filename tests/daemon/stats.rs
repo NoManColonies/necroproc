@@ -62,10 +62,12 @@ fn assert_sorted(frame: &Value) {
 }
 
 /// THE LIVE STREAM: a disk-writing child's row carries real telemetry —
-/// `memory_bytes` > 0 and `disk_bytes` > 0 (existence asserts, never
-/// magnitudes — the wall-clock law), `cpu_percent` a non-negative
+/// `memory_bytes` > 0 and `disk_written_bytes` > 0 (existence asserts,
+/// never magnitudes — the wall-clock law), `cpu_percent` a non-negative
 /// number, the pid the SAME number `/processes` reports — and the
-/// stamp advances between ticks (a cadence, not a frozen stream).
+/// stamp advances between ticks (a cadence, not a frozen stream). The
+/// frame-level link fields ride every frame — present numbers, even
+/// when the first ticks carry the honest 0.
 #[test]
 fn the_stats_stream_carries_the_live_children() {
     let dir = std::env::temp_dir().join(format!("necroproc-e2e-stats-{}", std::process::id()));
@@ -96,7 +98,7 @@ fn the_stats_stream_carries_the_live_children() {
         let frame = stats_frame(&read_one_sse_frame(&mut stream));
         assert_sorted(&frame);
         if let Some(row) = row_named(&frame, "scribe")
-            && row["disk_bytes"].as_u64().unwrap_or(0) > 0
+            && row["disk_written_bytes"].as_u64().unwrap_or(0) > 0
             && row["memory_bytes"].as_u64().unwrap_or(0) > 0
         {
             scribe = row.clone();
@@ -111,6 +113,13 @@ fn the_stats_stream_carries_the_live_children() {
     assert!(
         scribe["cpu_percent"].as_f64().is_some_and(|cpu| cpu >= 0.0),
         "cpu_percent is a non-negative number: {scribe}"
+    );
+    // THE FRAME-LEVEL LINK: both fields ride every frame — u64
+    // numbers (the first ticks may carry the honest 0; existence is
+    // the assert, not the magnitude).
+    assert!(
+        last_frame["net_up_bps"].is_u64() && last_frame["net_down_bps"].is_u64(),
+        "the link's up/down ride the frame: {last_frame}"
     );
     // THE SAME PID the summary reports — one live gate, one number.
     let pid = summary(&processes(&socket), "scribe")["pid"]
