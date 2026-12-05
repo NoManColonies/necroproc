@@ -124,7 +124,8 @@ util · entity → error → config + schema + wire → supervisor → server �
   active tab, the hidden side's futures never built, its state
   persisting the round-trip), `dashboard.rs` the landing screen's
   model and halves (the membership predicate, the root rule, the
-  table's stats join, the tab strip, the per-half scroll),
+  table's stats join on ratatui's own `Table` widget, the tree's
+  centered block, the tab strip, the per-half scroll),
   `keys.rs` the keybinding table, `view.rs`
   the widget drawer (strip, horde, screen branch, footers),
   `session.rs` the window's application state,

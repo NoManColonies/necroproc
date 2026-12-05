@@ -162,8 +162,8 @@ fn the_auto_execer_scans_its_terminal_into_the_flags() {
     let (_, body) = get(&socket, "/screen");
     let geometry: ScreenGeometry = serde_json::from_str(&body).expect("parse the geometry");
     assert_eq!(
-        geometry.rows, 26,
-        "30 client rows minus the 4-row window chrome (rules, summary, footer)"
+        geometry.rows, 25,
+        "30 client rows minus the 5-row window chrome (strip, rules, summary, footer)"
     );
     assert_eq!(geometry.cols, 100, "the client's width, as-is");
 
@@ -624,7 +624,7 @@ fn the_resize_seat_drives_the_children_and_a_new_summon_inherits() {
 /// The CLI viewport: `tail` claims the seat when alone and speaks
 /// its OWN geometry — with ZERO chrome rows (raw passthrough: the
 /// child's screen IS the window, so 30 tail rows summon a 30-row
-/// child, not the TUI's 26) — a SIGWINCH on tail's window re-speaks
+/// child, not the TUI's 25) — a SIGWINCH on tail's window re-speaks
 /// the truth while following, and a second tail's claim lands nowhere
 /// (the seat is taken; the world stands).
 #[test]

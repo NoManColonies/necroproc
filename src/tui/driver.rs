@@ -434,11 +434,15 @@ mod tests {
     /// is never touched — not skipped, unpolled.
     #[tokio::test]
     async fn the_monitor_wake_polls_no_dashboard_arm() {
-        let (_tx, rx) = watch::channel(1u64);
+        let (tx, rx) = watch::channel(1u64);
         let (probe, witness) = ProbeStream::new();
         let mut monitor = MonitorDriver::new(rx, &[]);
         let mut dashboard = DashboardDriver::new(Box::pin(probe), &[]);
 
+        // The bump: a fresh receiver has already seen the channel's
+        // boot value, so `changed()` answers the NEXT send — exactly
+        // the tee's discipline. Without it the wake waits forever.
+        tx.send(2).expect("the tee bumps");
         let wake = monitor.wait().await;
         assert_eq!(wake, MonitorWake::Redraw, "the armed watch fires first");
         assert_eq!(witness.polls(), 0, "the hidden stream stood unpolled");
@@ -500,16 +504,18 @@ mod tests {
         let rested = summary("rested", State::Banished, None);
         let never = summary("never", State::Idle, None);
 
-        // The alive child's boundary: 60s − 30s = 30s to the minute
-        // mark; the degraded's: 60s − 90s%60s = 30s too — the nearest
-        // of the two RENDERS, so the beat exists.
+        // The alive child: `up 30s` flips every second below the
+        // minute — one second to the next change. The degraded's
+        // `up 1m` holds a whole minute — thirty seconds to `up 2m`.
+        // The nearest of the two RENDERS, so the beat exists.
         let both = super::dashboard_beat_after(&[alive.clone(), degraded]);
         assert!(both.is_some(), "degraded renders an uptime: {both:?}");
 
-        // Only alive, half a minute in: 30s to the boundary.
+        // Only alive, half a minute in: the next change is
+        // `up 31s`, one second away.
         assert_eq!(
             super::dashboard_beat_after(&[alive]),
-            Some(std::time::Duration::from_secs(30)),
+            Some(std::time::Duration::from_secs(1)),
         );
 
         // No live attempt anywhere: the beat is silent.

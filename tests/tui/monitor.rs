@@ -427,7 +427,11 @@ fn the_diary_scrolls_back_and_g_returns_to_the_live_tail() {
         captured,
         master,
         reader_thread,
-    } = spawn_tui(&dir, &[], &[("RUST_LOG", "necroproc=debug")]);
+    } = spawn_tui(
+        &dir,
+        &["--process", "api"],
+        &[("RUST_LOG", "necroproc=debug")],
+    );
 
     wait_until(&captured, &["api · alive", "q quit"]);
     // The birth law raised web too: REGISTER its pin now so the walk
@@ -620,15 +624,21 @@ fn the_wheel_scrolls_the_pane_back_through_the_history() {
     let screen = screen_text(&captured);
     let rows = screen.lines().collect::<Vec<_>>();
     assert_eq!(rows.len(), 24, "the decode is the full screen");
-    assert_eq!(
-        rows[0], "1 alive",
-        "the horde panel names the world: {:?}",
+    assert!(
+        rows[0].starts_with(" [1] dashboard · [2] monitor: monk"),
+        "the tab strip rules the first row: {:?}",
         rows[0]
     );
-    assert!(
-        rows[1].starts_with("─══ monk · alive"),
-        "the strip hugs the top rule's LEFT edge: {:?}",
+    assert_eq!(
+        rows[1].trim_end(),
+        "1 alive",
+        "the horde panel names the world: {:?}",
         rows[1]
+    );
+    assert!(
+        rows[2].starts_with("─══ monk · alive"),
+        "the strip hugs the top rule's LEFT edge: {:?}",
+        rows[2]
     );
     assert!(
         rows[22].trim_end().ends_with("══ live tail ══─"),

@@ -77,7 +77,7 @@ fn the_holder_window_drives_the_children_and_the_survivor_takes_over() {
         .expect("run the pin verb");
     assert!(pinned.status.success(), "monk pins");
     wait_process(&socket, "monk", |row| row["state"] == "alive");
-    wait_until(&captured, &["winsize 20x80"]);
+    wait_until(&captured, &["winsize 19x80"]);
 
     // A resizes its pty: the window's truth drives the daemon — the
     // child re-winsizes and its SIGWINCH receipt names the new size in
@@ -93,11 +93,11 @@ fn the_holder_window_drives_the_children_and_the_survivor_takes_over() {
     // Every decode from here on rides the NEW geometry — the window
     // writes 100-col frames now, and the fixed 24×80 decoder would
     // replay them as garbage.
-    wait_screen_at(&captured, 30, 100, "winsize 26x100");
+    wait_screen_at(&captured, 30, 100, "winsize 25x100");
     // The boundary rode the fan-out into the PANE (the subscriber feed):
     // the dim boundary line, in the boot line's rows×cols order, at the
     // CHILD-sized truth.
-    wait_screen_at(&captured, 30, 100, "resized to 26×100");
+    wait_screen_at(&captured, 30, 100, "resized to 25×100");
     let mut writer = master.take_writer().expect("take the pty writer");
 
     // The window SPEAKS the applied truth: `d` opens the ring
@@ -164,7 +164,7 @@ fn the_holder_window_drives_the_children_and_the_survivor_takes_over() {
     drop(holder);
 
     // THE SWITCH-BACK IS SILENT: monk's stored geometry is ALREADY the
-    // window's truth (26×100) — the takeover re-speaking it fires
+    // window's truth (25×100) — the takeover re-speaking it fires
     // nothing (the separator dedup rule): no new boundary, no PTY poke,
     // no broadcast. Tab, Down (wraps to monk), Enter.
     writer.write_all(b"\t").expect("open the dropdown");
@@ -192,15 +192,15 @@ fn the_holder_window_drives_the_children_and_the_survivor_takes_over() {
     // and the switches back and forth added none.
     let (_, body) = get(&socket, "/processes/monk/output");
     assert_eq!(
-        body.matches("resized to 26×100").count(),
+        body.matches("resized to 25×100").count(),
         1,
-        "monk's screen holds exactly one 26×100 boundary: {body:?}"
+        "monk's screen holds exactly one 25×100 boundary: {body:?}"
     );
     let (_, body) = get(&socket, "/processes/hermit/output");
     assert_eq!(
-        body.matches("resized to 26×100").count(),
+        body.matches("resized to 25×100").count(),
         1,
-        "hermit's screen holds exactly one 26×100 boundary — the takeover spoke once, the switch-back stayed silent: {body:?}"
+        "hermit's screen holds exactly one 25×100 boundary — the takeover spoke once, the switch-back stayed silent: {body:?}"
     );
 
     // Window B aims HERMIT — whose seat A now holds. B's claim is
@@ -226,11 +226,11 @@ fn the_holder_window_drives_the_children_and_the_survivor_takes_over() {
     std::thread::sleep(Duration::from_millis(700));
     let screen_b = screen_text_at(&captured_b, 34, 120);
     assert!(
-        !screen_b.contains("resized to 30×120"),
+        !screen_b.contains("resized to 29×120"),
         "the seatless window's resize lands nowhere: {screen_b:?}"
     );
     assert!(
-        screen_b.contains("resized to 26×100"),
+        screen_b.contains("resized to 25×100"),
         "the pretender still mirrors hermit's stored truth: {screen_b:?}"
     );
 
@@ -242,7 +242,7 @@ fn the_holder_window_drives_the_children_and_the_survivor_takes_over() {
     reader_thread
         .join()
         .expect("the reader thread survives the run");
-    wait_screen_at(&captured_b, 34, 120, "resized to 30×120");
+    wait_screen_at(&captured_b, 34, 120, "resized to 29×120");
 
     // The survivor's own farewell.
     writer_b.write_all(b"q").expect("type q into the survivor");

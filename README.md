@@ -367,11 +367,14 @@ selecting directly. Without `--process` the window opens on the
 every configured process except `Idle` and `Banished`, the corpses
 (`Crashed`, `DepsFailed`) included: they are revivable, their deps are
 held. Each root's dependency closure nests beneath it; a process already
-nested as a dependency is never repeated as a root. The bottom half is
-the flat table of the FULL catalog (the rested and never-summoned
-included): name · preset (`—` unselected) · state · pid · uptime ·
-attempts · cpu · memory · disk — the last three joined by name against
-the daemon's telemetry stream, `—` wherever no live child answers.
+nested as a dependency is never repeated as a root. The block centers
+in its half (one pad for every row, so the nesting's left edge stays a
+left edge). The bottom half is the flat table of the FULL catalog (the
+rested and never-summoned included): name · preset (`—` unselected) ·
+state · pid · uptime · attempts · cpu · memory · disk — ratatui's own
+table widget, fixed budgets per fact and the name taking the slack, the
+last three columns joined by name against the daemon's telemetry stream,
+`—` wherever no live child answers.
 
 **The monitor** is a chosen process pane (live PTY render through a real
 terminal emulator) wrapped in chrome: the horde strip (one row per

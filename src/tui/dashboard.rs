@@ -2,18 +2,21 @@
 //! top half, the whole catalog as a flat table on the bottom, and the
 //! tab strip both screens share.
 //!
-//! THE TOP HALF is the 2.2 dialog's craft grown into a screen region:
-//! every configured process EXCEPT `Idle` and `Banished` — the
-//! corpses (`Crashed`, `DepsFailed`) show too, their deps are held
-//! and they are revivable; the tree is the living story, not the pid
-//! census, and pid-less rows render state without a pid, which the
-//! row face already speaks. Each root's dependency closure nests
-//! beneath it; a process already nested as a dependency is not
-//! repeated as a root — each process appears exactly once. The
+//! THE TOP HALF is the verb progress dialog's craft grown into a
+//! screen region: every configured process EXCEPT `Idle` and
+//! `Banished` — the corpses (`Crashed`, `DepsFailed`) show too, their
+//! deps are held and they are revivable; the tree is the living
+//! story, not the pid census, and pid-less rows render state without
+//! a pid, which the row face already speaks. Each root's dependency
+//! closure nests beneath it; a process already nested as a dependency
+//! is not repeated as a root — each process appears exactly once. The
 //! membership predicate is one pure fn ([`is_member`]); the root rule
 //! is another ([`member_roots`]); both unit-tested. The rows are the
 //! dialog's own ([`progress::summary_row`]) — one vocabulary, live
-//! from the synced summaries.
+//! from the synced summaries — and the whole block CENTERS in the
+//! half: one left pad for every row, measured against the widest row
+//! of all of them (not the visible window, so scrolling never shifts
+//! the block sideways), the nesting's left edge kept.
 //!
 //! THE BOTTOM HALF is the flat table of ALL configured processes —
 //! including the `Banished` and `Idle` the tree leaves out — name ·
@@ -22,7 +25,10 @@
 //! human units, `—` wherever the stats frame carries no row (the same
 //! live gate as `pid`: absence IS the `None`). The frame is joined by
 //! NAME against the summaries — telemetry rides its own channel, the
-//! truth its own; the table is where the two meet.
+//! truth its own; the table is where the two meet. The face is
+//! ratatui's own [`Table`]: the header pinned to its row, the rows
+//! scrolling beneath, the columns laid by the computed budgets
+//! ([`columns`]) with no spacing between them.
 //!
 //! Each half scrolls independently when its content overflows: the
 //! wheel scrolls the half under the cursor (the geometry written back
@@ -40,8 +46,11 @@ use ratatui::style::Modifier;
 use ratatui::style::Style;
 use ratatui::text::Line;
 use ratatui::text::Span;
+use ratatui::widgets::Cell;
 use ratatui::widgets::Paragraph;
-use unicode_truncate::UnicodeTruncateStr;
+use ratatui::widgets::Row;
+use ratatui::widgets::Table;
+use ratatui::widgets::TableState;
 use unicode_width::UnicodeWidthStr;
 
 use crate::cli::glyphs::Glyphs;
@@ -129,18 +138,21 @@ fn push_member(
 
 /// The table's column budgets: fixed cells for every fact but the
 /// name — the name takes the slack and truncates (the one column a
-/// narrow row may shorten; every fact keeps its shape). The header
-/// speaks the same budgets, so the columns never shift between the
-/// header and the rows.
-const PRESET_CELLS: usize = 7;
-const STATE_CELLS: usize = 15;
-const PID_CELLS: usize = 7;
-const UPTIME_CELLS: usize = 6;
-const ATTEMPTS_CELLS: usize = 8;
-const CPU_CELLS: usize = 6;
-const MEMORY_CELLS: usize = 9;
-const DISK_CELLS: usize = 9;
-const FIXED_CELLS: usize = PRESET_CELLS
+/// narrow row may shorten; every fact keeps its shape). The budgets
+/// ARE the widget's columns: a [`Constraint::Length`] per fact, the
+/// name's width computed first, and the columns touching
+/// (`column_spacing(0)`) exactly as the budgets spell them. The
+/// header speaks the same widths, so the columns never shift between
+/// the header and the rows.
+const PRESET_CELLS: u16 = 7;
+const STATE_CELLS: u16 = 15;
+const PID_CELLS: u16 = 7;
+const UPTIME_CELLS: u16 = 6;
+const ATTEMPTS_CELLS: u16 = 8;
+const CPU_CELLS: u16 = 6;
+const MEMORY_CELLS: u16 = 9;
+const DISK_CELLS: u16 = 9;
+const FIXED_CELLS: u16 = PRESET_CELLS
     + STATE_CELLS
     + PID_CELLS
     + UPTIME_CELLS
@@ -149,19 +161,34 @@ const FIXED_CELLS: usize = PRESET_CELLS
     + MEMORY_CELLS
     + DISK_CELLS;
 
-/// The name column's budget at this table width: the slack after the
-/// fixed columns, never fewer than 8 (a 1-cell name column would
-/// truncate every name into noise; below the floor the row overflows
-/// and the renderer clips — honest at any width).
-fn name_budget(width: u16) -> usize {
-    (width as usize).saturating_sub(FIXED_CELLS).max(8)
+/// The columns' layout for one render. The name's width is COMPUTED —
+/// the slack after the fixed budgets, floored at 8 (a 1-cell name
+/// column would truncate every name into noise; below the floor the
+/// row overflows and the renderer clips — honest at any width) — and
+/// every fact is a plain `Length`: the widget's solver shares a
+/// `Min`'s slack with the trailing air, which would drift the
+/// columns off the budgets the header and the rows both speak.
+fn columns(table_width: u16) -> [Constraint; 9] {
+    [
+        Constraint::Length(table_width.saturating_sub(FIXED_CELLS).max(8)),
+        Constraint::Length(PRESET_CELLS),
+        Constraint::Length(STATE_CELLS),
+        Constraint::Length(PID_CELLS),
+        Constraint::Length(UPTIME_CELLS),
+        Constraint::Length(ATTEMPTS_CELLS),
+        Constraint::Length(CPU_CELLS),
+        Constraint::Length(MEMORY_CELLS),
+        Constraint::Length(DISK_CELLS),
+    ]
 }
 
-/// One cell: truncated to the budget (the cut never splits a glyph),
-/// then right-padded — the budget IS the column.
-fn cell(text: String, budget: usize) -> String {
-    let (cut, _) = text.unicode_truncate(budget);
-    format!("{cut:<budget$}")
+/// A dim cell — the fact columns' face (the name and the state word
+/// wear their own).
+fn dim_cell(text: impl Into<String>) -> Cell<'static> {
+    Cell::from(Span::styled(
+        text.into(),
+        Style::new().add_modifier(Modifier::DIM),
+    ))
 }
 
 /// The table's state word: [`status::state_text`] with the crash
@@ -175,23 +202,19 @@ fn state_cell(state: &State) -> String {
     }
 }
 
-/// The header row: the columns' names over their budgets, dim.
-pub(super) fn table_header(name_cells: usize) -> Line<'static> {
-    let dim = Style::new().add_modifier(Modifier::DIM);
-    let mut spans = vec![Span::styled(cell(String::from("name"), name_cells), dim)];
-    for (word, budget) in [
-        ("preset", PRESET_CELLS),
-        ("state", STATE_CELLS),
-        ("pid", PID_CELLS),
-        ("uptime", UPTIME_CELLS),
-        ("attempts", ATTEMPTS_CELLS),
-        ("cpu", CPU_CELLS),
-        ("memory", MEMORY_CELLS),
-        ("disk", DISK_CELLS),
-    ] {
-        spans.push(Span::styled(cell(word.to_owned(), budget), dim));
-    }
-    Line::from(spans)
+/// The header row: the columns' names in their budgets' order, dim.
+pub(super) fn table_header() -> Row<'static> {
+    Row::new([
+        dim_cell("name"),
+        dim_cell("preset"),
+        dim_cell("state"),
+        dim_cell("pid"),
+        dim_cell("uptime"),
+        dim_cell("attempts"),
+        dim_cell("cpu"),
+        dim_cell("memory"),
+        dim_cell("disk"),
+    ])
 }
 
 /// One table row: the summary's truth and the frame's telemetry,
@@ -200,94 +223,57 @@ pub(super) fn table_header(name_cells: usize) -> Line<'static> {
 /// state palette. The summaries arrive name-sorted from the server;
 /// the rows keep that order (the table is name-sorted by
 /// construction).
-pub(super) fn table_row(
-    summary: &ProcessSummary,
-    stats: Option<&ProcessStats>,
-    name_cells: usize,
-) -> Line<'static> {
-    let dim = Style::new().add_modifier(Modifier::DIM);
-    let mut spans = vec![Span::raw(cell(summary.name.to_string(), name_cells))];
-    spans.push(Span::styled(
-        cell(
+pub(super) fn table_row(summary: &ProcessSummary, stats: Option<&ProcessStats>) -> Row<'static> {
+    let dash = || String::from("—");
+    Row::new([
+        Cell::from(Span::raw(summary.name.to_string())),
+        dim_cell(
             summary
                 .active_preset
                 .as_ref()
                 .map(|preset| preset.to_string())
-                .unwrap_or_else(|| String::from("—")),
-            PRESET_CELLS,
+                .unwrap_or_else(dash),
         ),
-        dim,
-    ));
-    spans.push(Span::styled(
-        cell(state_cell(&summary.state), STATE_CELLS),
-        state_style(summary.state.clone()),
-    ));
-    spans.push(Span::styled(
-        cell(
-            summary
-                .pid
-                .map(|pid| pid.to_string())
-                .unwrap_or_else(|| String::from("—")),
-            PID_CELLS,
-        ),
-        dim,
-    ));
-    spans.push(Span::styled(
-        cell(
+        Cell::from(Span::styled(
+            state_cell(&summary.state),
+            state_style(summary.state.clone()),
+        )),
+        dim_cell(summary.pid.map(|pid| pid.to_string()).unwrap_or_else(dash)),
+        dim_cell(
             summary
                 .uptime_ms
                 .map(status::humanize_uptime)
-                .unwrap_or_else(|| String::from("—")),
-            UPTIME_CELLS,
+                .unwrap_or_else(dash),
         ),
-        dim,
-    ));
-    spans.push(Span::styled(
-        cell(summary.restarts.to_string(), ATTEMPTS_CELLS),
-        dim,
-    ));
-    spans.push(Span::styled(
-        cell(
+        dim_cell(summary.restarts.to_string()),
+        dim_cell(
             stats
                 .map(|row| format!("{:.1}%", row.cpu_percent))
-                .unwrap_or_else(|| String::from("—")),
-            CPU_CELLS,
+                .unwrap_or_else(dash),
         ),
-        dim,
-    ));
-    spans.push(Span::styled(
-        cell(
+        dim_cell(
             stats
                 .map(|row| status::humanize_bytes(row.memory_bytes))
-                .unwrap_or_else(|| String::from("—")),
-            MEMORY_CELLS,
+                .unwrap_or_else(dash),
         ),
-        dim,
-    ));
-    spans.push(Span::styled(
-        cell(
+        dim_cell(
             stats
                 .map(|row| status::humanize_bytes(row.disk_bytes))
-                .unwrap_or_else(|| String::from("—")),
-            DISK_CELLS,
+                .unwrap_or_else(dash),
         ),
-        dim,
-    ));
-    Line::from(spans)
+    ])
 }
 
-/// The whole table: header row, then one row per configured process.
-pub(super) fn table_rows(
-    summaries: &[ProcessSummary],
-    stats: &StatsFrame,
-    name_cells: usize,
-) -> Vec<Line<'static>> {
-    let mut lines = vec![table_header(name_cells)];
-    for summary in summaries {
-        let row = stats.processes.iter().find(|row| row.name == summary.name);
-        lines.push(table_row(summary, row, name_cells));
-    }
-    lines
+/// The whole table: one row per configured process (the header rides
+/// the widget separately — pinned, never scrolled).
+pub(super) fn table_rows(summaries: &[ProcessSummary], stats: &StatsFrame) -> Vec<Row<'static>> {
+    summaries
+        .iter()
+        .map(|summary| {
+            let row = stats.processes.iter().find(|row| row.name == summary.name);
+            table_row(summary, row)
+        })
+        .collect()
 }
 
 /// The tab strip's label for one tab: `[1] dashboard` — self-naming —
@@ -363,53 +349,52 @@ pub(super) fn render(
     driver.table_area = table_area;
 
     let tree = tree_rows(summaries, glyphs);
-    render_half(
+    render_tree_half(
         frame,
         tree_area,
         " tree ",
         &tree,
         &mut driver.tree_scroll,
         driver.focus == Half::Tree,
-        None,
     );
 
-    let name_cells = name_budget(table_area.width);
-    let header = table_header(name_cells);
-    let rows = table_rows(summaries, stats, name_cells);
-    render_half(
+    let header = table_header();
+    let rows = table_rows(summaries, stats);
+    render_table_half(
         frame,
         table_area,
         " processes ",
-        &rows,
+        header,
+        rows,
         &mut driver.table_scroll,
         driver.focus == Half::Table,
-        Some(&header),
     );
 }
 
-/// One half: the top rule (the title hugging the left), the body
-/// rows (the header row pinned first when the half carries one), the
-/// bottom rule (the scroll needle hugging the right once the view is
-/// scrolled). The offset clamps against the real content; an
-/// overflowed budget is worth nothing (the halves never render).
-fn render_half(
+/// The tree's half: the top rule (the title hugging the left), the
+/// body rows, the bottom rule (the scroll needle hugging the right
+/// once the view is scrolled). THE CENTERING: the whole tree block
+/// centers in the half — the pad measured against the widest row of
+/// ALL rows (not the visible window, so scrolling never shifts the
+/// block sideways), and every row carries the same pad, so the
+/// nesting's left edge stays a left edge. The offset clamps against
+/// the real content; an overflowed budget is worth nothing (the half
+/// never renders).
+fn render_tree_half(
     frame: &mut Frame,
     area: Rect,
     title: &'static str,
     rows: &[Line<'static>],
     scroll: &mut usize,
     focused: bool,
-    header: Option<&Line<'static>>,
 ) {
-    let dim = Style::new().add_modifier(Modifier::DIM);
     if area.height < 3 || area.width == 0 {
         *scroll = 0;
         return;
     }
-    let top_rule_row = Rect { height: 1, ..area };
     frame.render_widget(
         Paragraph::new(top_rule(title, focused, area.width)),
-        top_rule_row,
+        Rect { height: 1, ..area },
     );
 
     let body = Rect {
@@ -417,42 +402,99 @@ fn render_half(
         height: area.height - 2,
         ..area
     };
-    // The header pins its row; the content scrolls under it.
-    let (header_line, rows_area) = match header {
-        Some(line) if body.height >= 2 => (
-            Some(line),
-            Rect {
-                y: body.y + 1,
-                height: body.height - 1,
-                ..body
-            },
-        ),
-        _ => (None, body),
-    };
-    if let Some(line) = header_line {
-        frame.render_widget(Paragraph::new(line.to_owned()), Rect { height: 1, ..body });
-    }
-
     // THE CLAMP: the offset settles at the render — the one site that
     // always runs — so a shrink or a shortened catalog can never leave
     // the view stranded past the last row.
-    let budget = rows_area.height as usize;
+    let budget = body.height as usize;
     let max = rows.len().saturating_sub(budget);
     *scroll = (*scroll).min(max);
-    let view: Vec<Line<'static>> = rows.iter().skip(*scroll).take(budget).cloned().collect();
-    frame.render_widget(Paragraph::new(view), rows_area);
+    let block_width = rows.iter().map(|row| row.width()).max().unwrap_or(0) as u16;
+    let pad = body.width.saturating_sub(block_width) / 2;
+    let view: Vec<Line<'static>> = rows
+        .iter()
+        .skip(*scroll)
+        .take(budget)
+        .map(|row| centered(row, pad))
+        .collect();
+    frame.render_widget(Paragraph::new(view), body);
+    render_bottom_rule(frame, area, *scroll);
+}
 
-    let needle = (*scroll > 0)
-        .then(|| format!(" ↑ {} ", scroll))
-        .map(|prose| Span::styled(prose, dim));
-    let bottom_rule_row = Rect {
-        y: area.y + area.height - 1,
-        height: 1,
+/// One row with the block's centering pad: leading air, then the row
+/// whole (its spans untouched — the pad is raw space before them).
+fn centered(row: &Line<'static>, pad: u16) -> Line<'static> {
+    if pad == 0 {
+        return row.clone();
+    }
+    let mut spans = Vec::with_capacity(row.spans.len() + 1);
+    spans.push(Span::raw(" ".repeat(pad as usize)));
+    spans.extend(row.spans.iter().cloned());
+    Line::from(spans)
+}
+
+/// The table's half: the same two rules, and between them the catalog
+/// as ratatui's own [`Table`] — the header pinned to the body's first
+/// row, the rows scrolling beneath it, the columns laid by
+/// [`columns`] with no spacing. The offset clamps against the real
+/// content — one row tighter than a headerless half, the header's row
+/// being spent — and a body that holds only the header holds no rows
+/// and owes no offset.
+fn render_table_half(
+    frame: &mut Frame,
+    area: Rect,
+    title: &'static str,
+    header: Row<'static>,
+    rows: Vec<Row<'static>>,
+    scroll: &mut usize,
+    focused: bool,
+) {
+    if area.height < 3 || area.width == 0 {
+        *scroll = 0;
+        return;
+    }
+    frame.render_widget(
+        Paragraph::new(top_rule(title, focused, area.width)),
+        Rect { height: 1, ..area },
+    );
+
+    let body = Rect {
+        y: area.y + 1,
+        height: area.height - 2,
         ..area
     };
+    // THE CLAMP: the offset settles at the render — the one site that
+    // always runs — so a shrink or a shortened catalog can never leave
+    // the view stranded past the last row.
+    let budget = (body.height as usize).saturating_sub(1);
+    if budget == 0 {
+        *scroll = 0;
+    } else {
+        let max = rows.len().saturating_sub(budget);
+        *scroll = (*scroll).min(max);
+    }
+
+    let table = Table::new(rows, columns(body.width))
+        .header(header)
+        .column_spacing(0);
+    frame.render_stateful_widget(table, body, &mut TableState::new().with_offset(*scroll));
+    render_bottom_rule(frame, area, *scroll);
+}
+
+/// The bottom rule with the scroll needle hugging the right edge —
+/// `↑ N` once the view is scrolled, bare body otherwise (a top-of-
+/// half owes no needle).
+fn render_bottom_rule(frame: &mut Frame, area: Rect, scroll: usize) {
+    let dim = Style::new().add_modifier(Modifier::DIM);
+    let needle = (scroll > 0)
+        .then(|| format!(" ↑ {scroll} "))
+        .map(|prose| Span::styled(prose, dim));
     frame.render_widget(
         Paragraph::new(bottom_rule(needle, area.width)),
-        bottom_rule_row,
+        Rect {
+            y: area.y + area.height - 1,
+            height: 1,
+            ..area
+        },
     );
 }
 
@@ -516,6 +558,9 @@ mod tests {
     use ratatui::Terminal;
     use ratatui::backend::TestBackend;
     use ratatui::style::Modifier;
+    use ratatui::widgets::Row;
+    use ratatui::widgets::Table;
+    use ratatui::widgets::TableState;
 
     use crate::entity::CrashReason;
     use crate::entity::PresetName;
@@ -647,9 +692,40 @@ mod tests {
         );
     }
 
+    /// The table face decoded line by line — the exact strings are
+    /// the E2Es' needles' law, so they are read off the widget's own
+    /// layout (a `Table` over [`super::columns`], the header pinned),
+    /// not off the rows' `Display`.
+    fn table_screen(rows: Vec<Row<'static>>, width: u16) -> Vec<String> {
+        let backend = TestBackend::new(width, rows.len() as u16 + 1);
+        let mut terminal = Terminal::new(backend).expect("the test terminal");
+        terminal
+            .draw(|frame| {
+                let table = Table::new(rows, super::columns(width))
+                    .header(table_header())
+                    .column_spacing(0);
+                frame.render_stateful_widget(table, frame.area(), &mut TableState::new());
+            })
+            .expect("the draw");
+        screen(&terminal)
+    }
+
+    /// The whole test frame, decoded line by line.
+    fn screen(terminal: &Terminal<TestBackend>) -> Vec<String> {
+        let area = terminal.backend().buffer().area;
+        (0..area.height)
+            .map(|y| {
+                (0..area.width)
+                    .map(|x| terminal.backend().buffer()[(x, y)].symbol())
+                    .collect::<String>()
+            })
+            .collect()
+    }
+
     /// The table's row model: the columns over their budgets — the
-    /// name taking the slack — and `—` wherever the frame carries no
-    /// row. The exact strings are the E2Es' needles' law.
+    /// name taking the slack (13 cells at the E2Es' 80-column window;
+    /// the fixed budgets sum to 67) — and `—` wherever the frame
+    /// carries no row. The exact strings are the E2Es' needles' law.
     #[test]
     fn the_table_row_joins_the_frame_by_name() {
         let mut api = summary("api", State::Alive);
@@ -664,39 +740,43 @@ mod tests {
             sampled_at_ms: 1,
             processes: vec![stats_row("api", 1.3, 5 * 1024 * 1024 + 300_000, 0)],
         };
-        let name_cells = 15;
+
+        let rows = vec![
+            table_row(&api, stats.processes.first()),
+            table_row(&idler, None),
+            table_row(&corpse, None),
+        ];
+        let screen = table_screen(rows, 80);
 
         // THE JOINED ROW: telemetry where the frame carries it.
-        let api = table_row(&api, stats.processes.first(), name_cells);
         assert_eq!(
-            api.to_string(),
-            "api            default alive          4211    5s        2        1.3%  5.3 MiB  0 B     ",
-            "name(15) preset(7) state(15) pid(7) uptime(6) attempts(8) cpu(6) memory(9) disk(9)"
+            screen[1],
+            "api          defaultalive          4211   5s    2       1.3%  5.3 MiB  0 B      ",
+            "name(13) preset(7) state(15) pid(7) uptime(6) attempts(8) cpu(6) memory(9) disk(9)"
         );
         // The idle process: `—` wherever nothing lives, `—` where the
         // frame carries no row.
-        let idler = table_row(&idler, None, name_cells);
         assert_eq!(
-            idler.to_string(),
-            "idler          —       idle           —       —         0        —     —        —       ",
+            screen[2],
+            "idler        —      idle           —      —     0       —     —        —        ",
         );
         // The corpse: no pid, no uptime, no telemetry — but its
         // attempts count stands.
-        let corpse = table_row(&corpse, None, name_cells);
         assert_eq!(
-            corpse.to_string(),
-            "corpse         —       crashed        —       —         0        —     —        —       ",
+            screen[3],
+            "corpse       —      crashed        —      —     0       —     —        —        ",
         );
     }
 
-    /// The header speaks the columns' names over the same budgets, so
-    /// the columns never shift between the header and the rows.
+    /// The header speaks the columns' names over the same budgets (the
+    /// widget pins it to the body's first row), so the columns never
+    /// shift between the header and the rows.
     #[test]
     fn the_table_header_pins_the_columns() {
-        let header = table_header(15);
+        let screen = table_screen(Vec::new(), 80);
         assert_eq!(
-            header.to_string(),
-            "name           preset  state          pid     uptime   attempts cpu    memory   disk    ",
+            screen[0],
+            "name         preset state          pid    uptimeattemptscpu   memory   disk     ",
         );
     }
 
@@ -794,5 +874,58 @@ mod tests {
         assert_eq!(driver.table_scroll, 0);
         assert!(driver.tree_area.height > 0, "the halves report back");
         assert!(driver.table_area.height > 0);
+    }
+
+    /// THE CENTERING: the tree block centers in its half — every row
+    /// carrying the same left pad, measured against the widest row of
+    /// ALL rows (the nesting's left edge stays a left edge) — while
+    /// the table keeps its own left edge.
+    #[test]
+    fn the_tree_centers_its_block_in_the_half() {
+        let mut api = summary("api", State::Alive);
+        api.pid = Some(1);
+        let mut widescreen = summary("a-long-named-process", State::Alive);
+        widescreen.pid = Some(2);
+        let world = [api, widescreen];
+        let mut driver = DashboardDriver::new(Box::pin(tokio_stream::pending()), &world);
+
+        let backend = TestBackend::new(80, 20);
+        let mut terminal = Terminal::new(backend).expect("the test terminal");
+        terminal
+            .draw(|frame| {
+                render(
+                    frame,
+                    frame.area(),
+                    &world,
+                    &StatsFrame::unsampled(),
+                    &crate::cli::glyphs::Glyphs::ASCII,
+                    &mut driver,
+                )
+            })
+            .expect("the draw");
+
+        // The expected pad: the block's width is the widest row's.
+        let rows = tree_rows(&world, &crate::cli::glyphs::Glyphs::ASCII);
+        let block = rows.iter().map(|row| row.width()).max().unwrap_or(0) as u16;
+        let pad = ((80 - block) / 2) as usize;
+        assert!(pad > 0, "the world is narrow enough to need centering");
+
+        // The halves split 10/10: the tree's top rule is row 0, its
+        // body starts at row 1. Every body row carries the SAME pad.
+        let screen = screen(&terminal);
+        let lead = |line: &str| line.len() - line.trim_start().len();
+        assert_eq!(
+            lead(&screen[1]),
+            pad,
+            "the short row carries the block's pad"
+        );
+        assert_eq!(
+            lead(&screen[2]),
+            pad,
+            "the widest row carries the same pad — one block, one left edge"
+        );
+        // And the table keeps its own left edge: its header (row 11,
+        // under its top rule at row 10) starts at column 0.
+        assert_eq!(lead(&screen[11]), 0, "the table is not centered");
     }
 }

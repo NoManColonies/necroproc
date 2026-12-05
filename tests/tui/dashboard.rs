@@ -144,7 +144,7 @@ fn the_no_flag_landing_is_the_dashboard() {
         row["state"].is_object() && !row["state"]["crashed"].is_null()
     });
     post_json(&socket, "/unpin", r#"{"names":["banisher"]}"#);
-    wait_process(&socket, "banisher", |row| row["state"] == "stopped");
+    wait_process(&socket, "banisher", |row| row["state"] == "banished");
 
     let Window {
         mut child,
@@ -235,7 +235,7 @@ fn the_no_flag_landing_is_the_dashboard() {
     // and the rested stay `—`.
     let start = Instant::now();
     loop {
-        let (tree, table) = wait_halves(&captured);
+        let (_tree, table) = wait_halves(&captured);
         let api_row = table.iter().find(|row| row.contains("api"));
         if let Some(row) = api_row
             && row.contains("%")
@@ -416,11 +416,7 @@ fn each_half_scrolls_alone_while_the_other_holds() {
     }
 
     // The farewell.
-    master
-        .take_writer()
-        .expect("take the pty writer")
-        .write_all(b"q")
-        .expect("type q into the window");
+    writer.write_all(b"q").expect("type q into the window");
     wait_for_exit(&mut child, &captured);
     reader_thread
         .join()

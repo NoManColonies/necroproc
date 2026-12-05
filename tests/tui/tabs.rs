@@ -144,7 +144,11 @@ fn the_tab_dropdown_toggles_and_switches_the_monitored_process() {
         captured: nerd_captured,
         master: nerd_master,
         reader_thread: nerd_reader,
-    } = spawn_tui(&dir, &[], &[("NECROPROC_GLYPHS", "nerd-font")]);
+    } = spawn_tui(
+        &dir,
+        &["--process", "api"],
+        &[("NECROPROC_GLYPHS", "nerd-font")],
+    );
     // api is still pinned from the first half — the strip speaks alive.
     wait_until(&nerd_captured, &["api · alive"]);
     let mut nerd_writer = nerd_master.take_writer().expect("take the pty writer");

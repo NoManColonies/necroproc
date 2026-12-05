@@ -3,8 +3,6 @@
 //! screen drivers), the key/mouse events, and every swallow law the
 //! loop relies on.
 
-use super::*;
-
 use std::sync::Arc;
 
 use crossterm::event::KeyCode;
@@ -822,7 +820,7 @@ fn the_global_keys_keep_working_on_the_dashboard() {
 fn the_wheel_routes_to_the_half_under_the_cursor_and_the_strip_clicks() {
     use crossterm::event::MouseButton;
 
-    let (mut monitor, mut state, tee, mut monitor_driver, mut dashboard_driver) = world();
+    let (monitor, mut state, _tee, mut monitor_driver, mut dashboard_driver) = world();
     state.active = Tab::Dashboard;
     // The render-written geometry: the tree on the upper half,
     // the table on the lower.
@@ -867,7 +865,7 @@ fn the_wheel_routes_to_the_half_under_the_cursor_and_the_strip_clicks() {
     handle_mouse(
         over_table,
         &mut state,
-        &mut monitor,
+        &monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
     );
@@ -886,7 +884,7 @@ fn the_wheel_routes_to_the_half_under_the_cursor_and_the_strip_clicks() {
     handle_mouse(
         wheel_up,
         &mut state,
-        &mut monitor,
+        &monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
     );
