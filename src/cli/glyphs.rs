@@ -210,16 +210,6 @@ const CIRCLE: Spinner = Spinner {
         "\u{f0aa3}",
         "\u{f0aa4}",
         "\u{f0aa5}",
-        "\u{f0aa5}",
-        "\u{f0aa4}",
-        "\u{f0aa3}",
-        "\u{f0aa2}",
-        "\u{f0aa1}",
-        "\u{f0aa0}",
-        "\u{f0a9f}",
-        "\u{f0a9e}",
-        "\u{f0766}",
-        "\u{f0766}",
     ],
     colors: &[Color::Ansi(AnsiColor::Blue)],
 };
@@ -235,14 +225,6 @@ const HEXAGON: Spinner = Spinner {
         "\u{f0ac6}",
         "\u{f0ac7}",
         "\u{f0ac8}",
-        "\u{f0ac8}",
-        "\u{f0ac7}",
-        "\u{f0ac6}",
-        "\u{f0ac5}",
-        "\u{f0ac4}",
-        "\u{f0ac3}",
-        "\u{f02d9}",
-        "\u{f02d9}",
     ],
     colors: &[Color::Ansi(AnsiColor::Yellow)],
 };
@@ -270,6 +252,7 @@ const BATTERY: Spinner = Spinner {
         "\u{f0082}",
         "\u{f0079}",
         "\u{f0079}",
+        "\u{f0079}",
         "\u{f0082}",
         "\u{f0081}",
         "\u{f0080}",
@@ -279,6 +262,7 @@ const BATTERY: Spinner = Spinner {
         "\u{f007c}",
         "\u{f007b}",
         "\u{f007a}",
+        "\u{f008e}",
         "\u{f008e}",
     ],
     colors: &[
@@ -294,6 +278,7 @@ const BATTERY: Spinner = Spinner {
         Color::Ansi256(Ansi256Color(82)),  //  90%
         Color::Ansi256(Ansi256Color(46)),  // 100% — green
         Color::Ansi256(Ansi256Color(46)),
+        Color::Ansi256(Ansi256Color(46)),
         Color::Ansi256(Ansi256Color(82)),
         Color::Ansi256(Ansi256Color(118)),
         Color::Ansi256(Ansi256Color(154)),
@@ -303,6 +288,7 @@ const BATTERY: Spinner = Spinner {
         Color::Ansi256(Ansi256Color(214)),
         Color::Ansi256(Ansi256Color(209)),
         Color::Ansi256(Ansi256Color(203)),
+        Color::Ansi256(Ansi256Color(196)),
         Color::Ansi256(Ansi256Color(196)),
     ],
 };
@@ -350,8 +336,8 @@ const CLOCK_OUTLINE: Spinner = Spinner {
 /// and sinks back down.
 const THERMOMETER: Spinner = Spinner {
     glyphs: &[
-        "\u{f2cb}", "\u{f2ca}", "\u{f2c9}", "\u{f2c8}", "\u{f2c7}", "\u{f2c7}", "\u{f2c8}",
-        "\u{f2c9}", "\u{f2ca}", "\u{f2cb}",
+        "\u{f2cb}", "\u{f2ca}", "\u{f2c9}", "\u{f2c8}", "\u{f2c7}", "\u{f2c7}", "\u{f2c7}",
+        "\u{f2c8}", "\u{f2c9}", "\u{f2ca}", "\u{f2cb}", "\u{f2cb}",
     ],
     colors: &[Color::Ansi(AnsiColor::Red)],
 };
@@ -516,7 +502,7 @@ mod tests {
     fn the_nerd_column_spins_the_six_authored_arcs() {
         let arcs = Glyphs::NERD.spinners;
         assert_eq!(arcs.len(), 6, "six templates on offer");
-        let lengths = [19, 15, 22, 12, 12, 10];
+        let lengths = [9, 7, 24, 12, 12, 12];
         for (face, len) in arcs.iter().zip(lengths) {
             assert_eq!(face.glyphs.len(), len, "each arc's authored length");
         }
@@ -532,16 +518,6 @@ mod tests {
                 "\u{f0aa3}",
                 "\u{f0aa4}",
                 "\u{f0aa5}",
-                "\u{f0aa5}",
-                "\u{f0aa4}",
-                "\u{f0aa3}",
-                "\u{f0aa2}",
-                "\u{f0aa1}",
-                "\u{f0aa0}",
-                "\u{f0a9f}",
-                "\u{f0a9e}",
-                "\u{f0766}",
-                "\u{f0766}",
             ][..],
             "the circle arc, verbatim"
         );
@@ -555,14 +531,6 @@ mod tests {
                 "\u{f0ac6}",
                 "\u{f0ac7}",
                 "\u{f0ac8}",
-                "\u{f0ac8}",
-                "\u{f0ac7}",
-                "\u{f0ac6}",
-                "\u{f0ac5}",
-                "\u{f0ac4}",
-                "\u{f0ac3}",
-                "\u{f02d9}",
-                "\u{f02d9}",
             ][..],
             "the hexagon arc, verbatim"
         );
@@ -581,6 +549,7 @@ mod tests {
                 "\u{f0082}",
                 "\u{f0079}",
                 "\u{f0079}",
+                "\u{f0079}",
                 "\u{f0082}",
                 "\u{f0081}",
                 "\u{f0080}",
@@ -590,6 +559,7 @@ mod tests {
                 "\u{f007c}",
                 "\u{f007b}",
                 "\u{f007a}",
+                "\u{f008e}",
                 "\u{f008e}",
             ][..],
             "the battery arc, verbatim"
@@ -633,8 +603,8 @@ mod tests {
         assert_eq!(
             arcs[5].glyphs,
             &[
-                "\u{f2cb}", "\u{f2ca}", "\u{f2c9}", "\u{f2c8}", "\u{f2c7}", "\u{f2c7}", "\u{f2c8}",
-                "\u{f2c9}", "\u{f2ca}", "\u{f2cb}",
+                "\u{f2cb}", "\u{f2ca}", "\u{f2c9}", "\u{f2c8}", "\u{f2c7}", "\u{f2c7}", "\u{f2c7}",
+                "\u{f2c8}", "\u{f2c9}", "\u{f2ca}", "\u{f2cb}", "\u{f2cb}",
             ][..],
             "the thermometer arc, verbatim"
         );

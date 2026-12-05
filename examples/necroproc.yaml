@@ -216,3 +216,14 @@ processes:
         args:
           - -c
           - "echo \"Opps!\"; exit 1"
+
+  # Goes to `deps-failed` after its dependency die mid-way
+  - name: bad-dependency
+    cmd: ./target/debug/poltergeist
+    cwd: ..
+    args:
+      - --stdout-text
+      - "Some thing is wrong"
+      - --stdout-every
+      - "3000"
+    depends_on: ["crasher"]
