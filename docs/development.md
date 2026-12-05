@@ -45,6 +45,11 @@ suite passes three times in a row.
 - **Unit tests live beside the code** (`#[cfg(test)] mod tests`), pin
   exact strings where the vocabulary is the contract (footer lines, banner
   bodies, wire round-trips), and stay pure unless the effect is the point.
+- **The file law**: no Rust file — `src/` or `tests/`, test modules
+  included — runs past 1,000 lines; a file that crosses the line is split
+  into its own module directory. `tests/files.rs` is the law's teeth
+  (clippy has no file-length lint); the two big integration suites stand
+  outside it, named in the guard's allowlist.
 
 ## E2E conventions
 
