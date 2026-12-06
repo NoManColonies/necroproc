@@ -466,12 +466,20 @@ pub(super) fn render(
 
     let header = table_header();
     let rows = table_rows(summaries, stats, glyphs, driver.table_selected);
+    // THE NET RULE'S GATE: the link facts ride only while the horde
+    // holds something running ([`net_running`]) — every row at rest,
+    // the slot spends nothing.
+    let facts = if net_running(summaries) {
+        Some(net_facts(stats))
+    } else {
+        None
+    };
     render_table_half(
         frame,
         table_area,
         top_rule(
             " processes ",
-            Some(net_facts(stats)),
+            facts,
             driver.focus == Half::Table,
             table_area.width,
         ),
@@ -697,6 +705,23 @@ fn top_rule(
     spans.push(body);
     spans.push(Span::styled("─", dim));
     Line::from(spans)
+}
+
+/// THE NET RULE'S GATE: whether the horde holds something running —
+/// the link facts only speak while a child serves or a walk moves.
+/// Every row at rest — idle, banished, crashed, deps-failed — hides
+/// them, the empty catalog hiding vacuously; any `*-ing` state
+/// counts as running (work in flight, and `rising`'s child may
+/// already pull traffic), as do alive/degraded. Pure over the
+/// summaries; the daemon keeps sampling and the wire carries the
+/// rates regardless — this gates the DISPLAY, nothing else.
+fn net_running(summaries: &[ProcessSummary]) -> bool {
+    summaries.iter().any(|row| {
+        !matches!(
+            row.state,
+            State::Idle | State::Banished | State::Crashed(_) | State::DepsFailed
+        )
+    })
 }
 
 /// The table half's rule facts: the daemon-wide link —

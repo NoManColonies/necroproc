@@ -554,6 +554,126 @@ fn the_rules_reach_the_far_cap() {
     );
 }
 
+/// THE NET RULE'S GATE, PER STATE: every at-rest world hides the
+/// link facts — idle, banished, crashed, deps-failed, and the empty
+/// catalog vacuously; any runner or walker shows them — alive,
+/// degraded, each of the six `*-ing` states — and one runner among
+/// corpses keeps the facts showing.
+#[test]
+fn the_net_facts_gate_on_the_horde_running() {
+    for state in [
+        State::Idle,
+        State::Banished,
+        State::Crashed(CrashReason::LostDependency),
+        State::DepsFailed,
+    ] {
+        let label = format!("{state:?}");
+        assert!(
+            !net_running(&[summary("web", state)]),
+            "{label} rests — the facts hide"
+        );
+    }
+    assert!(!net_running(&[]), "the empty catalog hides vacuously");
+    assert!(net_running(&[summary("web", State::Alive)]));
+    assert!(net_running(&[summary("web", State::Degraded)]));
+    for state in [
+        State::Summoning,
+        State::Rising,
+        State::RetryingDeps,
+        State::Restarting,
+        State::SwappingPreset(PresetName::new("default")),
+        State::Dying,
+    ] {
+        let label = format!("{state:?}");
+        assert!(
+            net_running(&[summary("web", state)]),
+            "{label} walks — the facts show"
+        );
+    }
+    assert!(net_running(&[
+        summary("api", State::Crashed(CrashReason::LostDependency)),
+        summary("web", State::Alive),
+    ]));
+    assert!(!net_running(&[
+        summary("api", State::Crashed(CrashReason::LostDependency)),
+        summary("web", State::Banished),
+    ]));
+}
+
+/// THE GATE'S RENDER FACE: an all-at-rest world renders the table's
+/// rule TITLE-ONLY — no net facts, the line still reaching the far
+/// cap — and the same frame with one runner restores today's face
+/// (the shown face's own pin is the far-cap test above; the E2E
+/// fixtures run alive, so their net needles stand untouched).
+#[test]
+fn the_table_rule_hides_the_net_facts_while_the_horde_rests() {
+    let world: [ProcessSummary; 3] =
+        std::array::from_fn(|index| summary(&format!("p{index:02}"), State::Idle));
+    let mut driver = DashboardDriver::new(Box::pin(tokio_stream::pending()), &world);
+    // Real rates in the frame — the gate hides the DISPLAY, the
+    // sampling never stops.
+    let stats = StatsFrame {
+        sampled_at_ms: 1,
+        processes: Vec::new(),
+        net_up_bps: 340,
+        net_down_bps: 1200,
+    };
+
+    let backend = TestBackend::new(80, 20);
+    let mut terminal = Terminal::new(backend).expect("the test terminal");
+    terminal
+        .draw(|frame| {
+            render(
+                frame,
+                frame.area(),
+                &world,
+                &stats,
+                &crate::cli::glyphs::Glyphs::ASCII,
+                &mut driver,
+            )
+        })
+        .expect("the draw");
+    let resting = screen(&terminal);
+    assert!(
+        !resting[10].contains("net ↓"),
+        "the resting horde hides the link: {:?}",
+        resting[10]
+    );
+    assert!(
+        resting[10].contains("══  processes  ══"),
+        "the rule is title-only: {:?}",
+        resting[10]
+    );
+    assert!(
+        resting[10].ends_with('─'),
+        "the title-only rule still reaches the far cap: {:?}",
+        resting[10]
+    );
+
+    // One runner — the same frame, the rates unchanged — and the
+    // facts return.
+    let world = vec![summary("web", State::Alive)];
+    let mut driver = DashboardDriver::new(Box::pin(tokio_stream::pending()), &world);
+    terminal
+        .draw(|frame| {
+            render(
+                frame,
+                frame.area(),
+                &world,
+                &stats,
+                &crate::cli::glyphs::Glyphs::ASCII,
+                &mut driver,
+            )
+        })
+        .expect("the draw");
+    let running = screen(&terminal);
+    assert!(
+        running[10].contains("net ↓ 1.2 KiB/s ↑ 340 B/s"),
+        "one runner restores the facts — the frame's rates unchanged: {:?}",
+        running[10]
+    );
+}
+
 /// THE COLUMNS BREATHE: beyond the fixed budgets and the name's
 /// floor, the eight gaps widen — one cell, then two, never more —
 /// and the name spends the rest of the slack. At the E2Es' 80

@@ -388,7 +388,12 @@ continuous band over the darker base. The last three columns are
 joined by name against the daemon's telemetry stream, `—` wherever no
 live child answers, and the table's top rule carries the machine's
 whole link beside the title (`net ↓ X ↑ Y` — per-process network IO
-has no public API, so the honest scope is the frame-level fact).
+has no public API, so the honest scope is the frame-level fact),
+shown only while the horde holds something running: every row at
+rest — idle, banished, crashed, deps-failed — hides it (an empty
+catalog hides vacuously), any walk in flight or live/degraded child
+keeps it. The gate is display-only — the daemon keeps sampling and
+the wire keeps carrying the rates either way.
 Up/Down walk the table's **selection cursor** — one row wearing a
 third grey over its stripe, clamped at both edges, the view scrolling
 past it to keep it seated — and `Enter` opens the selected row's
