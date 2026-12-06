@@ -52,6 +52,20 @@ impl Monitor {
             config_pending_prose: None,
         }
     }
+
+    /// A pane behind the named process — the view-output dispatch's
+    /// stand-in (`switch_to` moves the aim only where a parser
+    /// speaks; the bare fixture has none).
+    pub(crate) fn attach_parser(&mut self, name: &ProcessName) {
+        self.parsers.insert(
+            name.clone(),
+            std::sync::Arc::new(Mutex::new(Parser::new(
+                24.try_into().expect("test rows fit"),
+                80.try_into().expect("test cols fit"),
+                1000,
+            ))),
+        );
+    }
 }
 
 fn summary(name: &str, state: State) -> crate::wire::ProcessSummary {

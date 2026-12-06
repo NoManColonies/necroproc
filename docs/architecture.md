@@ -139,7 +139,7 @@ util · entity → error → config + schema + wire → supervisor → server �
   table's stats join on ratatui's own `Table` widget, the tree's
   centered block — its in-flight rows throbbing `○`↔`◉` on the
   driver's counter, the shared row face's own beat — the tab strip,
-  the per-half scroll),
+  the per-half scroll, the table half's selection cursor —),
   `keys.rs` the keybinding table, `view.rs`
   the widget drawer (strip, horde, screen branch, footers),
   `session.rs` the window's application state,
@@ -150,7 +150,7 @@ util · entity → error → config + schema + wire → supervisor → server �
   stages into the ring and fires the dialog's conclusion watch;
   `render.rs` the rules, spans, scroll, and strip),
   `modal/` the modal kinds (`diary.rs` the scroll seat, `rows.rs` the
-  row builders), `progress.rs` the verb progress dialog
+  row builders — the verb menu's state-aware verdict included), `progress.rs` the verb progress dialog
   (the streamed verbs' tree of rows — live from the synced summaries
   throughout, the conclusion only stilling the border title's
   throbber — one face rolled from the palette's spinner set per

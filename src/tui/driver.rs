@@ -206,6 +206,11 @@ pub(super) struct DashboardDriver {
     /// settles inside the render, the one site that always runs).
     pub(super) tree_scroll: usize,
     pub(super) table_scroll: usize,
+    /// The table half's selection cursor — the row the Up/Down walk
+    /// moves and the verb menu opens on (index into the synced
+    /// summaries, clamped at render; `None` until the first walk and
+    /// on an empty catalog).
+    pub(super) table_selected: Option<usize>,
     /// Which half owns Up/Down.
     pub(super) focus: Half,
     /// The halves' screen geometry, written back at render — the
@@ -231,6 +236,7 @@ impl DashboardDriver {
             throb_tick: 0,
             tree_scroll: 0,
             table_scroll: 0,
+            table_selected: None,
             focus: Half::Tree,
             tree_area: Rect::default(),
             table_area: Rect::default(),
@@ -245,6 +251,30 @@ impl DashboardDriver {
     pub(super) fn activate(&mut self, summaries: &[ProcessSummary]) {
         self.beat_at = dashboard_beat_deadline(summaries);
         self.throb_at = throb_deadline(summaries);
+    }
+
+    /// The table half's selection cursor, walked by Up/Down: clamped
+    /// at BOTH edges — no wrap (a cursor that teleports from the last
+    /// row to the first under a held key is how fingers lose their
+    /// place) — and the view follows at the render (the
+    /// ensure-visible seat). The first press on an untouched half
+    /// lights row 0; an empty catalog has no cursor at all.
+    pub(super) fn move_selection(&mut self, len: usize, step: isize) {
+        if len == 0 {
+            self.table_selected = None;
+            return;
+        }
+        // The first press LIGHTS row 0 — the step applies only once a
+        // cursor exists to move.
+        let Some(selected) = self.table_selected else {
+            self.table_selected = Some(0);
+            return;
+        };
+        self.table_selected = Some(if step < 0 {
+            selected.saturating_sub(1)
+        } else {
+            (selected + 1).min(len - 1)
+        });
     }
 
     /// The retirement: a dark daemon's stream becomes a future that
@@ -599,5 +629,38 @@ mod tests {
         // No live attempt anywhere: the beat is silent.
         let quiet = super::dashboard_beat_after(&[corpse, rested, never]);
         assert_eq!(quiet, None, "the rested and dead owe no beat");
+    }
+
+    /// THE TABLE'S SELECTION WALK: the first press lights row 0 (the
+    /// step applies only once a cursor exists), both edges clamp —
+    /// no wrap — and an empty catalog has no cursor at all.
+    #[test]
+    fn the_selection_walks_clamped_and_lights_on_first_press() {
+        let mut dashboard = DashboardDriver::new(Box::pin(tokio_stream::pending()), &[]);
+        assert_eq!(dashboard.table_selected, None, "an untouched half is dark");
+
+        dashboard.move_selection(3, 1);
+        assert_eq!(
+            dashboard.table_selected,
+            Some(0),
+            "the first press lights row 0"
+        );
+        dashboard.move_selection(3, 1);
+        dashboard.move_selection(3, 1);
+        assert_eq!(dashboard.table_selected, Some(2));
+        dashboard.move_selection(3, 1);
+        assert_eq!(dashboard.table_selected, Some(2), "the bottom clamps");
+        dashboard.move_selection(3, -1);
+        dashboard.move_selection(3, -1);
+        dashboard.move_selection(3, -1);
+        assert_eq!(dashboard.table_selected, Some(0), "the top clamps");
+        dashboard.move_selection(3, -1);
+        assert_eq!(dashboard.table_selected, Some(0), "no wrap past the top");
+
+        dashboard.move_selection(0, 1);
+        assert_eq!(
+            dashboard.table_selected, None,
+            "an empty catalog has no cursor"
+        );
     }
 }

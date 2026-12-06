@@ -292,3 +292,99 @@ fn a_state_flip_moves_the_icon_and_never_the_cursor() {
         "the cursor is the NAME — the selection never moved"
     );
 }
+
+/// THE VERB MENU'S OPEN: the title is the process's own name, the
+/// rows are the state's verdict (a crashed corpse reads the full
+/// quartet), cursor at the first row, and the payloads are
+/// index-aligned with the rows — Enter's dispatch is exactly what the
+/// row's number names.
+#[test]
+fn the_menu_opens_on_the_rows_verdict() {
+    let mut corpse = summary("api", State::Crashed(CrashReason::Exited(Some(1))));
+    let kind = Kind::menu(&corpse);
+    let Kind::Menu {
+        title,
+        name,
+        payloads,
+        rows,
+        cursor,
+    } = &kind
+    else {
+        panic!("the menu is the Menu kind");
+    };
+    assert_eq!(title.as_str(), " api ");
+    assert_eq!(name.as_str(), "api");
+    assert_eq!(*cursor, 0);
+    assert_eq!(rows.len(), 4, "view, pin, restart, restart crashed");
+    assert_eq!(
+        payloads.clone(),
+        vec![
+            Payload::Menu(crate::tui::modal::MenuVerb::View),
+            Payload::Menu(crate::tui::modal::MenuVerb::Pin),
+            Payload::Menu(crate::tui::modal::MenuVerb::Restart),
+            Payload::Menu(crate::tui::modal::MenuVerb::RestartCrashed),
+        ],
+        "the payloads are index-aligned with the rows"
+    );
+    assert_eq!(
+        kind.selected(),
+        Some(Payload::Menu(crate::tui::modal::MenuVerb::View)),
+        "Enter at open would fire the first row"
+    );
+
+    // A walk in motion opens a one-row menu — view alone.
+    corpse.state = State::Rising;
+    let kind = Kind::menu(&corpse);
+    let Kind::Menu { rows, .. } = &kind else {
+        panic!("the menu is the Menu kind");
+    };
+    assert_eq!(rows.len(), 1, "a walk sees the view alone");
+}
+
+/// THE MENU'S NUMBER SHORTCUTS: a 1-based digit JUMPS the cursor —
+/// navigation, never a trigger (selected() still reports what Enter
+/// WOULD fire). Past the last row: a no-op, never a clamp — a pressed
+/// 9 landing on row 4 would lie about the dispatch.
+#[test]
+fn the_menu_digits_jump_and_overrange_ignores() {
+    let corpse = summary("api", State::Crashed(CrashReason::Exited(Some(1))));
+    let mut kind = Kind::menu(&corpse);
+
+    kind.jump(3);
+    assert_eq!(
+        kind.selected(),
+        Some(Payload::Menu(crate::tui::modal::MenuVerb::Restart)),
+        "3 jumps to the third row"
+    );
+
+    kind.jump(9);
+    assert_eq!(
+        kind.selected(),
+        Some(Payload::Menu(crate::tui::modal::MenuVerb::Restart)),
+        "past the last row is a no-op"
+    );
+
+    // The arrows walk from the jump — and wrap (the snapshot's own
+    // law, shared with the picker).
+    kind.down(&[]);
+    assert_eq!(
+        kind.selected(),
+        Some(Payload::Menu(crate::tui::modal::MenuVerb::RestartCrashed)),
+    );
+    kind.down(&[]);
+    assert_eq!(
+        kind.selected(),
+        Some(Payload::Menu(crate::tui::modal::MenuVerb::View)),
+        "the wrap returns to the top",
+    );
+
+    // The digits are the menu's alone: the dropdown ignores them.
+    let alive = vec![summary("api", State::Alive), summary("web", State::Idle)];
+    let mut dropdown = Kind::processes(&alive, Some(&ProcessName::new("api"))).expect("opens");
+    dropdown.jump(2);
+    assert_eq!(
+        dropdown.selected(),
+        Some(Payload::Process(ProcessName::new("api"))),
+        "the dropdown's cursor never moved"
+    );
+}

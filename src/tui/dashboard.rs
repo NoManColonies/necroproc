@@ -204,6 +204,11 @@ const NAME_FLOOR: u16 = 8;
 /// by choice — precise and subtle in 256-color themes.
 const SHADE_BASE: Color = Color::Indexed(234);
 const SHADE_STRIPE: Color = Color::Indexed(236);
+/// The selection's shade — one step brighter than the stripes (the
+/// grayscale family's next rung): the selected row's own floor, wins
+/// over whatever stripe the row lands on (a `Row` style paints the
+/// full strip).
+const SHADE_SELECT: Color = Color::Indexed(238);
 
 /// The columns' layout for one render, with the air between them:
 /// whatever the width holds beyond the fixed budgets and the name's
@@ -346,13 +351,20 @@ pub(super) fn table_rows(
     summaries: &[ProcessSummary],
     stats: &StatsFrame,
     glyphs: &Glyphs,
+    selected: Option<usize>,
 ) -> Vec<Row<'static>> {
     summaries
         .iter()
         .enumerate()
         .map(|(index, summary)| {
             let row = stats.processes.iter().find(|row| row.name == summary.name);
-            let shade = if index % 2 == 0 {
+            // THE SELECTION WINS: the highlighted row paints its own
+            // shade over the stripe — a Row style covers the full
+            // strip, so the cursor reads as a band whatever column
+            // the eye is on.
+            let shade = if Some(index) == selected {
+                SHADE_SELECT
+            } else if index % 2 == 0 {
                 SHADE_STRIPE
             } else {
                 SHADE_BASE
@@ -443,8 +455,17 @@ pub(super) fn render(
         &mut driver.tree_scroll,
     );
 
+    // THE SELECTION'S CLAMP — the render's law, the same one the
+    // scrolls keep: a shrunken catalog can never leave the cursor
+    // dangling past the last row, and an empty catalog has no cursor
+    // at all.
+    driver.table_selected = match driver.table_selected {
+        Some(selected) if !summaries.is_empty() => Some(selected.min(summaries.len() - 1)),
+        _ => None,
+    };
+
     let header = table_header();
-    let rows = table_rows(summaries, stats, glyphs);
+    let rows = table_rows(summaries, stats, glyphs, driver.table_selected);
     render_table_half(
         frame,
         table_area,
@@ -457,6 +478,7 @@ pub(super) fn render(
         header,
         rows,
         &mut driver.table_scroll,
+        driver.table_selected,
     );
 }
 
@@ -544,6 +566,7 @@ fn render_table_half(
     header: Row<'static>,
     rows: Vec<Row<'static>>,
     scroll: &mut usize,
+    selected: Option<usize>,
 ) {
     if area.height < 3 || area.width == 0 {
         *scroll = 0;
@@ -565,6 +588,17 @@ fn render_table_half(
     } else {
         let max = rows.len().saturating_sub(budget);
         *scroll = (*scroll).min(max);
+        // THE SELECTION'S SEAT: the cursor drags the view — a step
+        // past either edge scrolls the window just enough to bring
+        // the row back (the ensure-visible law; the clamp above
+        // still caps the top, so the seat never over-slides).
+        if let Some(selected) = selected {
+            if selected < *scroll {
+                *scroll = selected;
+            } else if selected >= *scroll + budget {
+                *scroll = selected + 1 - budget;
+            }
+        }
     }
 
     // THE BASE SHADE, under everything: paint patches only the bg the

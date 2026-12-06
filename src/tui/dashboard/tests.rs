@@ -659,3 +659,142 @@ fn the_table_rows_alternate_the_two_shades_over_the_base() {
          stripes read CONTINUOUS; the base shows only where no row sits"
     );
 }
+
+/// THE SELECTION WINS: the highlighted row paints its own shade over
+/// whatever stripe it lands on — a Row style covers the full strip,
+/// gaps included — and the render's clamp keeps a dangling cursor
+/// honest (a shrunken catalog settles it on the last row; an empty
+/// catalog has no cursor at all).
+#[test]
+fn the_selected_row_paints_its_shade_and_the_clamp_keeps_it_honest() {
+    let world: [ProcessSummary; 3] = std::array::from_fn(|index| {
+        let mut summary = summary(&format!("p{index:02}"), State::Alive);
+        summary.pid = Some(index as u32 + 1);
+        summary
+    });
+    let mut driver = DashboardDriver::new(Box::pin(tokio_stream::pending()), &world);
+    driver.table_selected = Some(0);
+
+    let backend = TestBackend::new(100, 20);
+    let mut terminal = Terminal::new(backend).expect("the test terminal");
+    terminal
+        .draw(|frame| {
+            render(
+                frame,
+                frame.area(),
+                &world,
+                &StatsFrame::unsampled(),
+                &crate::cli::glyphs::Glyphs::ASCII,
+                &mut driver,
+            )
+        })
+        .expect("the draw");
+
+    // The table's rows sit at 12..15: row 0 was the stripe — the
+    // selection's shade covers it now, gaps included; the others
+    // keep their stripes.
+    let buffer = terminal.backend().buffer();
+    let bg = |x: u16, y: u16| buffer[(x, y)].bg;
+    assert_eq!(
+        bg(0, 12),
+        super::SHADE_SELECT,
+        "row 0's stripe yields to the selection"
+    );
+    assert_eq!(bg(0, 13), super::SHADE_BASE, "row 1 keeps its stripe");
+    assert_eq!(
+        bg(12, 12),
+        super::SHADE_SELECT,
+        "the gap rides the selection's strip — the cursor reads as a band"
+    );
+
+    // The clamp: a cursor past the last row settles on it at the
+    // render (the one site that always runs).
+    driver.table_selected = Some(9);
+    terminal
+        .draw(|frame| {
+            render(
+                frame,
+                frame.area(),
+                &world,
+                &StatsFrame::unsampled(),
+                &crate::cli::glyphs::Glyphs::ASCII,
+                &mut driver,
+            )
+        })
+        .expect("the draw");
+    assert_eq!(
+        driver.table_selected,
+        Some(2),
+        "the clamp settles on the last row"
+    );
+
+    // An empty catalog: no cursor at all.
+    let empty: [ProcessSummary; 0] = [];
+    driver.table_selected = Some(0);
+    terminal
+        .draw(|frame| {
+            render(
+                frame,
+                frame.area(),
+                &empty,
+                &StatsFrame::unsampled(),
+                &crate::cli::glyphs::Glyphs::ASCII,
+                &mut driver,
+            )
+        })
+        .expect("the draw");
+    assert_eq!(driver.table_selected, None, "no rows, no cursor");
+}
+
+/// THE SEAT: the cursor drags the view — a step below the visible
+/// window scrolls just enough to bring the row back (not to the
+/// bottom — the minimal drag), a step above snaps the window to the
+/// top.
+#[test]
+fn the_selection_drags_the_view() {
+    let world: [ProcessSummary; 12] = std::array::from_fn(|index| {
+        let mut summary = summary(&format!("p{index:02}"), State::Alive);
+        summary.pid = Some(index as u32 + 1);
+        summary
+    });
+    let mut driver = DashboardDriver::new(Box::pin(tokio_stream::pending()), &world);
+    driver.table_selected = Some(9);
+
+    let backend = TestBackend::new(100, 20);
+    let mut terminal = Terminal::new(backend).expect("the test terminal");
+    terminal
+        .draw(|frame| {
+            render(
+                frame,
+                frame.area(),
+                &world,
+                &StatsFrame::unsampled(),
+                &crate::cli::glyphs::Glyphs::ASCII,
+                &mut driver,
+            )
+        })
+        .expect("the draw");
+
+    // The halves split 10/10: the table's body (area − rule) is 9
+    // tall, the header spends one — 7 data rows seat in the window.
+    // A cursor at row 9 cannot sit in a window parked at 0: the
+    // minimal drag is 9 + 1 − 7 = 3, the cursor on the window's
+    // last row.
+    assert_eq!(driver.table_scroll, 3, "the minimal drag seats the cursor");
+
+    // A cursor above the window drags back to the top.
+    driver.table_selected = Some(1);
+    terminal
+        .draw(|frame| {
+            render(
+                frame,
+                frame.area(),
+                &world,
+                &StatsFrame::unsampled(),
+                &crate::cli::glyphs::Glyphs::ASCII,
+                &mut driver,
+            )
+        })
+        .expect("the draw");
+    assert_eq!(driver.table_scroll, 1, "the window snapped to the top");
+}

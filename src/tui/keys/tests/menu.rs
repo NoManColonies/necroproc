@@ -1,0 +1,344 @@
+//! The verb menu's and the selection's dispatch pins — the
+//! dashboard's walk, the menu's verdicts in flight, and the keys
+//! that answer only there. Split beside the rest of the keybinding
+//! table's tests (the house tests-file pattern; the file law).
+
+use super::*;
+
+/// THE DASHBOARD'S SELECTION + MENU: Down/Up walk the table half's
+/// cursor (clamped at both edges — no wrap), Enter opens the row's
+/// verb menu (the title is the row's name), Esc closes, and Enter
+/// with no selection is unmapped.
+#[test]
+fn the_dashboard_walks_its_selection_and_opens_the_menu() {
+    let (mut monitor, mut state, tee, mut monitor_driver, mut dashboard_driver) = world();
+    state.active = Tab::Dashboard;
+    dashboard_driver.focus = Half::Table;
+
+    // Enter with no cursor yet: unmapped — no menu rises.
+    assert!(matches!(
+        handle_key(
+            key(KeyCode::Enter),
+            &mut state,
+            &mut monitor,
+            &mut monitor_driver,
+            &mut dashboard_driver,
+            &tee
+        ),
+        Flow::Continue
+    ));
+    assert!(state.modal.is_none(), "no selection, no menu");
+
+    // Down lights row 0, Down again walks to row 1 (the catalog is
+    // api + web), a third Down CLAMPS there.
+    handle_key(
+        key(KeyCode::Down),
+        &mut state,
+        &mut monitor,
+        &mut monitor_driver,
+        &mut dashboard_driver,
+        &tee,
+    );
+    handle_key(
+        key(KeyCode::Down),
+        &mut state,
+        &mut monitor,
+        &mut monitor_driver,
+        &mut dashboard_driver,
+        &tee,
+    );
+    handle_key(
+        key(KeyCode::Down),
+        &mut state,
+        &mut monitor,
+        &mut monitor_driver,
+        &mut dashboard_driver,
+        &tee,
+    );
+    assert_eq!(
+        dashboard_driver.table_selected,
+        Some(1),
+        "clamped at the last row"
+    );
+
+    // Up walks back — and the top edge clamps too.
+    handle_key(
+        key(KeyCode::Up),
+        &mut state,
+        &mut monitor,
+        &mut monitor_driver,
+        &mut dashboard_driver,
+        &tee,
+    );
+    handle_key(
+        key(KeyCode::Up),
+        &mut state,
+        &mut monitor,
+        &mut monitor_driver,
+        &mut dashboard_driver,
+        &tee,
+    );
+    handle_key(
+        key(KeyCode::Up),
+        &mut state,
+        &mut monitor,
+        &mut monitor_driver,
+        &mut dashboard_driver,
+        &tee,
+    );
+    assert_eq!(
+        dashboard_driver.table_selected,
+        Some(0),
+        "clamped at the first row"
+    );
+
+    // Enter opens the row's menu; Esc closes it.
+    assert!(matches!(
+        handle_key(
+            key(KeyCode::Enter),
+            &mut state,
+            &mut monitor,
+            &mut monitor_driver,
+            &mut dashboard_driver,
+            &tee
+        ),
+        Flow::Continue
+    ));
+    let Kind::Menu { name, .. } = state.modal.as_ref().expect("the menu rose") else {
+        panic!("Enter opened the verb menu");
+    };
+    assert_eq!(name.as_str(), "api");
+
+    assert!(matches!(
+        handle_key(
+            key(KeyCode::Esc),
+            &mut state,
+            &mut monitor,
+            &mut monitor_driver,
+            &mut dashboard_driver,
+            &tee
+        ),
+        Flow::Continue
+    ));
+    assert!(state.modal.is_none(), "Esc closed the menu");
+
+    // THE TREE'S LAW STANDS: focus on the tree half, Up/Down stay
+    // the scroll they always were — the selection never moves.
+    dashboard_driver.focus = Half::Tree;
+    dashboard_driver.tree_scroll = 3;
+    handle_key(
+        key(KeyCode::Up),
+        &mut state,
+        &mut monitor,
+        &mut monitor_driver,
+        &mut dashboard_driver,
+        &tee,
+    );
+    assert_eq!(
+        dashboard_driver.table_selected,
+        Some(0),
+        "the tree's scroll is not the table's cursor"
+    );
+    assert_eq!(dashboard_driver.tree_scroll, 2, "the tree half scrolled");
+}
+
+/// THE MENU'S DISPATCH: `view output` is the procs modal's Enter
+/// path (the pane selects and opens), `restart` hands the loop a
+/// control future, and the digits jump before Enter fires.
+#[test]
+fn the_menu_dispatches_the_rows_verbs() {
+    let (mut monitor, mut state, tee, mut monitor_driver, mut dashboard_driver) = world();
+    monitor.attach_parser(&ProcessName::new("web"));
+
+    // The menu on WEB (row 1): Enter at open is the view — the aim
+    // moves to web, the MONITOR SCREEN rises (the menu lives on the
+    // dashboard; the pane opening carries the tab switch), the glass
+    // closes.
+    dashboard_driver.table_selected = Some(1);
+    state.modal = Some(Kind::menu(&monitor.summaries[1]));
+    assert!(matches!(
+        handle_key(
+            key(KeyCode::Enter),
+            &mut state,
+            &mut monitor,
+            &mut monitor_driver,
+            &mut dashboard_driver,
+            &tee
+        ),
+        Flow::Continue
+    ));
+    assert!(state.modal.is_none(), "the dispatch closed the glass");
+    assert_eq!(
+        monitor.chosen.as_ref().map(|name| name.as_str()),
+        Some("web"),
+        "the pane selected and opened"
+    );
+    assert_eq!(state.active, Tab::Monitor, "the pane's screen rose");
+
+    // `restart` (the third row — the digit jumps, Enter fires):
+    // a control future rides back to the loop. API IS ALIVE —
+    // the restart row exists (a bounce for the running child).
+    monitor.summaries[0].state = State::Alive;
+    state.active = Tab::Dashboard;
+    dashboard_driver.table_selected = Some(0);
+    state.modal = Some(Kind::menu(&monitor.summaries[0]));
+    handle_key(
+        key(KeyCode::Char('3')),
+        &mut state,
+        &mut monitor,
+        &mut monitor_driver,
+        &mut dashboard_driver,
+        &tee,
+    );
+    assert!(matches!(
+        handle_key(
+            key(KeyCode::Enter),
+            &mut state,
+            &mut monitor,
+            &mut monitor_driver,
+            &mut dashboard_driver,
+            &tee
+        ),
+        Flow::Control(_)
+    ));
+    assert!(state.modal.is_none(), "the walk's glass closes behind it");
+
+    // The GLOBAL batch rite (the corpse's fourth row): the sweep
+    // claims every crashed corpse in one call — no name rides it.
+    monitor.summaries[1].state = State::Crashed(crate::entity::CrashReason::Exited(Some(1)));
+    state.modal = Some(Kind::menu(&monitor.summaries[1]));
+    handle_key(
+        key(KeyCode::Char('4')),
+        &mut state,
+        &mut monitor,
+        &mut monitor_driver,
+        &mut dashboard_driver,
+        &tee,
+    );
+    assert!(matches!(
+        handle_key(
+            key(KeyCode::Enter),
+            &mut state,
+            &mut monitor,
+            &mut monitor_driver,
+            &mut dashboard_driver,
+            &tee
+        ),
+        Flow::Control(_)
+    ));
+
+    // `unpin` (the pinned flip): the release rides back as control.
+    monitor.summaries[1].pinned = true;
+    state.modal = Some(Kind::menu(&monitor.summaries[1]));
+    handle_key(
+        key(KeyCode::Char('2')),
+        &mut state,
+        &mut monitor,
+        &mut monitor_driver,
+        &mut dashboard_driver,
+        &tee,
+    );
+    assert!(matches!(
+        handle_key(
+            key(KeyCode::Enter),
+            &mut state,
+            &mut monitor,
+            &mut monitor_driver,
+            &mut dashboard_driver,
+            &tee
+        ),
+        Flow::Control(_)
+    ));
+}
+
+/// THE MENU OWNS ITS KEYS: j/k ride the same cursor the arrows do —
+/// but only under the menu (the dropdown's cursor ignores them, and
+/// `1`/`2` stay the tab digits everywhere else).
+#[test]
+fn the_menu_owns_jk_and_the_digits() {
+    let (mut monitor, mut state, tee, mut monitor_driver, mut dashboard_driver) = world();
+
+    // The dropdown ignores j/k: the cursor stays put.
+    state.modal = Kind::processes(&monitor.summaries, monitor.chosen.as_ref());
+    handle_key(
+        key(KeyCode::Char('j')),
+        &mut state,
+        &mut monitor,
+        &mut monitor_driver,
+        &mut dashboard_driver,
+        &tee,
+    );
+    assert_eq!(
+        cursor_of(&state).as_deref(),
+        Some("api"),
+        "the dropdown's cursor never moved"
+    );
+
+    // The menu: j walks down, k walks back up.
+    state.modal = Some(Kind::menu(&monitor.summaries[0]));
+    handle_key(
+        key(KeyCode::Char('j')),
+        &mut state,
+        &mut monitor,
+        &mut monitor_driver,
+        &mut dashboard_driver,
+        &tee,
+    );
+    let Kind::Menu { cursor, .. } = state.modal.as_ref().expect("the menu") else {
+        panic!("the menu is up");
+    };
+    assert_eq!(*cursor, 1, "j walked to the second row");
+    handle_key(
+        key(KeyCode::Char('k')),
+        &mut state,
+        &mut monitor,
+        &mut monitor_driver,
+        &mut dashboard_driver,
+        &tee,
+    );
+    let Kind::Menu { cursor, .. } = state.modal.as_ref().expect("the menu") else {
+        panic!("the menu is up");
+    };
+    assert_eq!(*cursor, 0, "k walked back to the first row");
+
+    // A verb key stays swallowed under the menu (the modal law):
+    // `q` never quits, `r` never restarts, Tab never toggles focus.
+    assert!(matches!(
+        handle_key(
+            key(KeyCode::Char('q')),
+            &mut state,
+            &mut monitor,
+            &mut monitor_driver,
+            &mut dashboard_driver,
+            &tee
+        ),
+        Flow::Continue
+    ));
+    assert!(matches!(
+        handle_key(
+            key(KeyCode::Char('r')),
+            &mut state,
+            &mut monitor,
+            &mut monitor_driver,
+            &mut dashboard_driver,
+            &tee
+        ),
+        Flow::Continue
+    ));
+    state.active = Tab::Dashboard;
+    dashboard_driver.focus = Half::Tree;
+    handle_key(
+        key(KeyCode::Tab),
+        &mut state,
+        &mut monitor,
+        &mut monitor_driver,
+        &mut dashboard_driver,
+        &tee,
+    );
+    assert_eq!(
+        dashboard_driver.focus,
+        Half::Tree,
+        "Tab is swallowed under the menu"
+    );
+    assert!(state.modal.is_some(), "the menu stayed up");
+}

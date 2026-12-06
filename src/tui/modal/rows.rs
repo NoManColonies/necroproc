@@ -1,5 +1,6 @@
-//! The modals' pure row builders: the dropdown's horde rows and the
-//! picker's preset rows — words the choosers paint, unit-tested here.
+//! The modals' pure row builders: the dropdown's horde rows, the
+//! picker's preset rows, and the verb menu's state-aware items —
+//! words the modals paint, unit-tested here.
 
 use ratatui::style::Color;
 use ratatui::style::Modifier;
@@ -9,6 +10,8 @@ use ratatui::text::Span;
 
 use crate::cli::glyphs::Glyphs;
 use crate::entity::PresetName;
+use crate::entity::State;
+use crate::tui::modal::MenuVerb;
 use crate::tui::monitor::state_style;
 use crate::wire::ProcessSummary;
 
@@ -78,6 +81,59 @@ pub(super) fn preset_rows(
             } else {
                 Line::raw(preset.to_string())
             }
+        })
+        .collect()
+}
+
+/// The verb menu's rows, decided by the row's state and pin — the
+/// pure verdict the menu opens with. The law: `view output` is ALWAYS
+/// offered (read-only, works in every state); pin/unpin flips on the
+/// pin bit (the at-rest pinless shapes — `Idle`, `Banished` — are
+/// pin-only: the bit is false there, so the flip speaks `pin`, the
+/// summon); `restart` where the daemon's gate would take the call
+/// (a bounce when `Alive`/`Degraded`, a revive on the corpses);
+/// `restart crashed` — the GLOBAL batch rite — only on the corpses
+/// (`Crashed`/`DepsFailed`). The six `*-ing` walk states see the view
+/// ALONE: a walk in motion owns the process, and the menu never
+/// offers what the state forbids. Pure, so the verdict is
+/// unit-tested per state.
+pub(super) fn menu_items(state: &State, pinned: bool) -> Vec<(MenuVerb, &'static str)> {
+    if state.is_in_flight() {
+        return vec![(MenuVerb::View, "view output")];
+    }
+    let mut items = vec![(MenuVerb::View, "view output")];
+    items.push(if pinned {
+        (MenuVerb::Unpin, "unpin")
+    } else {
+        (MenuVerb::Pin, "pin")
+    });
+    if matches!(
+        state,
+        State::Alive | State::Degraded | State::Crashed(_) | State::DepsFailed
+    ) {
+        items.push((MenuVerb::Restart, "restart"));
+        if matches!(state, State::Crashed(_) | State::DepsFailed) {
+            items.push((MenuVerb::RestartCrashed, "restart crashed"));
+        }
+    }
+    items
+}
+
+/// The menu's painted rows: the 1-based number shortcut riding each
+/// label (the digit JUMPS the cursor — Enter dispatches), the digit
+/// dim like every fact that is not the row's own word. Pure.
+pub(super) fn menu_rows(items: &[(MenuVerb, &'static str)]) -> Vec<Line<'static>> {
+    items
+        .iter()
+        .enumerate()
+        .map(|(index, (_, label))| {
+            Line::from(vec![
+                Span::styled(
+                    format!("{} ", index + 1),
+                    Style::new().add_modifier(Modifier::DIM),
+                ),
+                Span::raw(*label),
+            ])
         })
         .collect()
 }

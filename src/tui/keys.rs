@@ -23,6 +23,7 @@ use super::driver::Half;
 use super::driver::MonitorDriver;
 use super::driver::Tab;
 use super::modal::Kind;
+use super::modal::MenuVerb;
 use super::modal::Payload;
 use super::monitor::Monitor;
 use super::monitor::Settled;
@@ -187,6 +188,22 @@ pub(super) fn handle_key(
                 kind.down(&monitor.summaries);
                 Flow::Continue
             }
+            // The verb menu's vim walk: j/k ride the same cursor the
+            // arrows do — but only THERE. The digit keys stay global
+            // chrome (the tab digits) under every other modal; the
+            // menu alone reuses both vocabularies for its own rows.
+            crossterm::event::KeyCode::Char('j') if kind.is_menu() => {
+                kind.down(&monitor.summaries);
+                Flow::Continue
+            }
+            crossterm::event::KeyCode::Char('k') if kind.is_menu() => {
+                kind.up(&monitor.summaries);
+                Flow::Continue
+            }
+            crossterm::event::KeyCode::Char(digit @ '1'..='9') if kind.is_menu() => {
+                kind.jump(digit.to_digit(10).expect("the pattern guarantees a digit") as usize);
+                Flow::Continue
+            }
             // Enter acts only where a cursor
             // acts: the log modal and the
             // progress dialog have none, so
@@ -201,14 +218,54 @@ pub(super) fn handle_key(
                         Flow::Continue
                     }
                     Some(Payload::Preset(preset)) => {
-                        let pinning = monitor.pin_chosen(Some(preset));
                         state.modal = None;
-                        match pinning {
+                        match monitor.chosen.clone() {
                             // The streamed pin resolves itself: the
                             // future detaches at `validated` (or speaks
                             // the pre-walk refusal itself).
-                            Some(pinning) => Flow::Control(pinning),
+                            Some(name) => Flow::Control(monitor.pin_process(name, Some(preset))),
+                            // An empty modal cannot open.
                             None => Flow::Continue,
+                        }
+                    }
+                    // The verb menu: dispatch at the cursor, the
+                    // glass closing behind every verb (the walk's
+                    // dialog — or the fresh pane — takes the stage).
+                    Some(Payload::Menu(verb)) => {
+                        let Kind::Menu { name, .. } = kind else {
+                            return Flow::Continue;
+                        };
+                        let name = name.clone();
+                        state.modal = None;
+                        match verb {
+                            // `view output` is the procs modal's
+                            // Enter path, lifted: the pane selects
+                            // AND the monitor screen rises — the
+                            // menu lives on the dashboard, so
+                            // "opens its pane" carries the tab
+                            // switch the dropdown never needed.
+                            MenuVerb::View => {
+                                monitor.switch_to(&name);
+                                switch_tab(
+                                    state,
+                                    monitor,
+                                    monitor_driver,
+                                    dashboard_driver,
+                                    Tab::Monitor,
+                                );
+                                Flow::Continue
+                            }
+                            MenuVerb::Pin => Flow::Control(monitor.pin_process(name, None)),
+                            MenuVerb::Unpin => {
+                                let unpinning = monitor.unpin_process(name);
+                                Flow::Control(Box::pin(async move {
+                                    unpinning.await.map(Settled::Unpinned)
+                                }))
+                            }
+                            MenuVerb::Restart => Flow::Control(monitor.restart_process(name)),
+                            // The GLOBAL batch rite: no name rides it
+                            // — the sweep claims every crashed corpse.
+                            MenuVerb::RestartCrashed => Flow::Control(monitor.restart_crashed()),
                         }
                     }
                     // An empty modal cannot open.
@@ -346,13 +403,6 @@ pub(super) fn handle_key(
                             // under the open chooser re-arms through
                             // the lifecycle arm — the tree rows' own
                             // transition law.)
-                            // The OPEN arms the dropdown's row pulse:
-                            // a horde already holding the stage
-                            // throbs from the first frame; a settled
-                            // catalog opens silent. (A walk STARTING
-                            // under the open chooser re-arms through
-                            // the lifecycle arm — the tree rows' own
-                            // transition law.)
                             monitor_driver.throb_at = throb_deadline(&monitor.summaries);
                             state.modal = Some(kind);
                         }
@@ -388,16 +438,16 @@ pub(super) fn handle_key(
                     // unpin rides its death
                     // banner into the pane).
                     crossterm::event::KeyCode::Char('p') => {
+                        let Some(name) = monitor.chosen.clone() else {
+                            return Flow::Continue;
+                        };
                         if monitor.chosen_is_pinned() {
-                            if let Some(unpinning) = monitor.unpin_chosen() {
-                                return Flow::Control(Box::pin(async move {
-                                    unpinning.await.map(Settled::Unpinned)
-                                }));
-                            }
-                        } else if let Some(pinning) = monitor.pin_chosen(None) {
-                            return Flow::Control(pinning);
+                            let unpinning = monitor.unpin_process(name);
+                            return Flow::Control(Box::pin(async move {
+                                unpinning.await.map(Settled::Unpinned)
+                            }));
                         }
-                        Flow::Continue
+                        Flow::Control(monitor.pin_process(name, None))
                     }
                     // The restart: the corrective rite
                     // — a bounce when alive, a revive when crashed. The future settles in
@@ -406,17 +456,21 @@ pub(super) fn handle_key(
                     // lands, the pane opens on the fresh
                     // attempt's separator.
                     crossterm::event::KeyCode::Char('r') => {
-                        if let Some(restarting) = monitor.restart_chosen() {
-                            return Flow::Control(restarting);
+                        if let Some(name) = monitor.chosen.clone() {
+                            return Flow::Control(monitor.restart_process(name));
                         }
                         Flow::Continue
                     }
                     _ => Flow::Continue,
                 },
-                // THE DASHBOARD: read-only navigation — Tab toggles
-                // the halves' focus (the dropdown is monitor-scoped),
-                // Up/Down scroll the FOCUSED half (the wheel ignores
-                // focus and scrolls the half under the cursor).
+                // THE DASHBOARD: navigation plus the verb menu — Tab
+                // toggles the halves' focus (the dropdown is
+                // monitor-scoped); on the table half Up/Down walk the
+                // selection cursor (the view follows at the render),
+                // on the tree half they stay the scroll they always
+                // were (the wheel scrolls either half regardless); and
+                // Enter opens the selected row's verb menu — the one
+                // dispatch surface the dashboard owns.
                 Tab::Dashboard => match key_code {
                     crossterm::event::KeyCode::Tab => {
                         dashboard_driver.focus = match dashboard_driver.focus {
@@ -426,11 +480,37 @@ pub(super) fn handle_key(
                         Flow::Continue
                     }
                     crossterm::event::KeyCode::Up => {
-                        scroll_half(dashboard_driver, -1);
+                        if dashboard_driver.focus == Half::Table {
+                            dashboard_driver.move_selection(monitor.summaries.len(), -1);
+                        } else {
+                            scroll_half(dashboard_driver, -1);
+                        }
                         Flow::Continue
                     }
                     crossterm::event::KeyCode::Down => {
-                        scroll_half(dashboard_driver, 1);
+                        if dashboard_driver.focus == Half::Table {
+                            dashboard_driver.move_selection(monitor.summaries.len(), 1);
+                        } else {
+                            scroll_half(dashboard_driver, 1);
+                        }
+                        Flow::Continue
+                    }
+                    // THE VERB MENU: Enter on the selected row opens
+                    // the state-appropriate glass (the modal then owns
+                    // the keys; Esc closes, Enter dispatches). No
+                    // selection — the key is unmapped, like every
+                    // gated verb.
+                    crossterm::event::KeyCode::Enter => {
+                        // THE VERB MENU: Enter on the selected row opens
+                        // the state-appropriate glass (the modal then owns
+                        // the keys; Esc closes, Enter dispatches). No
+                        // selection — the key is unmapped, like every
+                        // gated verb.
+                        if let Some(selected) = dashboard_driver.table_selected
+                            && let Some(summary) = monitor.summaries.get(selected)
+                        {
+                            state.modal = Some(Kind::menu(summary));
+                        }
                         Flow::Continue
                     }
                     _ => Flow::Continue,

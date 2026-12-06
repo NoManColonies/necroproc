@@ -73,6 +73,8 @@ use crate::util::logging::RingTee;
 use crate::wire::ProcessSummary;
 
 use diary::Diary;
+use rows::menu_items;
+use rows::menu_rows;
 use rows::preset_rows;
 use rows::process_rows;
 
@@ -80,11 +82,25 @@ use rows::process_rows;
 mod tests;
 
 /// What Enter acts on, index-aligned with the modal's rows: switch the
-/// monitored process, or pin the monitored process with this preset.
+/// monitored process, pin the monitored process with this preset, or
+/// fire one of the verb menu's rows on its process.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) enum Payload {
     Process(ProcessName),
     Preset(PresetName),
+    Menu(MenuVerb),
+}
+
+/// The verb menu's rows — one verb each, exactly what [`Kind::Menu`]
+/// dispatches on Enter. `RestartCrashed` is the GLOBAL batch rite: it
+/// carries no name, the sweep claims every crashed corpse in one call.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum MenuVerb {
+    View,
+    Pin,
+    Unpin,
+    Restart,
+    RestartCrashed,
 }
 
 /// A modal on the glass — one variant per kind, each carrying only
@@ -114,6 +130,19 @@ pub(super) enum Kind {
     /// The picker: the snapshot law — catalog rows + index cursor.
     Presets {
         title: String,
+        payloads: Vec<Payload>,
+        rows: Vec<Line<'static>>,
+        cursor: usize,
+    },
+    /// The verb menu: the dashboard's selected row, under its own
+    /// glass. The snapshot law too — `menu_items` reads the row's
+    /// state and pin ONCE at open (the rows are the state's verdict,
+    /// and the state cannot flip while the menu owns the keys);
+    /// j/k + the arrows walk, a number jumps, Enter dispatches, Esc
+    /// closes.
+    Menu {
+        title: String,
+        name: ProcessName,
         payloads: Vec<Payload>,
         rows: Vec<Line<'static>>,
         cursor: usize,
@@ -193,6 +222,24 @@ impl Kind {
         })
     }
 
+    /// The verb menu on one summary (the dashboard's selected row):
+    /// the process name as title, the state-appropriate rows from
+    /// [`menu_items`] — view output always; pin/unpin by the pin bit;
+    /// restart where the daemon's gate would take it; restart crashed
+    /// (the global batch rite) only on the corpses. No `None` case:
+    /// view output exists in every state, so the menu always has a
+    /// row to open on.
+    pub(super) fn menu(summary: &ProcessSummary) -> Self {
+        let items = menu_items(&summary.state, summary.pinned);
+        Self::Menu {
+            title: format!(" {} ", summary.name),
+            name: summary.name.clone(),
+            payloads: items.iter().map(|(verb, _)| Payload::Menu(*verb)).collect(),
+            rows: menu_rows(&items),
+            cursor: 0,
+        }
+    }
+
     /// The logging dialog (under the operator's key `d`): the ring's
     /// tail as a NEAR-FULL centered
     /// overlay, LIVE — the ring has recorded from TUI start and the
@@ -221,6 +268,9 @@ impl Kind {
         match self {
             Self::Processes { cursor, .. } => Some(Payload::Process(cursor.clone())),
             Self::Presets {
+                payloads, cursor, ..
+            }
+            | Self::Menu {
                 payloads, cursor, ..
             } => payloads.get(*cursor).cloned(),
             // The diary is not a chooser; neither is the progress
@@ -255,6 +305,14 @@ impl Kind {
     /// it.
     pub(super) fn is_progress(&self) -> bool {
         matches!(self, Self::Progress(_))
+    }
+
+    /// The verb menu's own test: j/k and the number jumps answer only
+    /// here — the digit keys are the GLOBAL tab digits elsewhere, so
+    /// the menu alone owns them (a modal swallows them wherever it is
+    /// not the menu).
+    pub(super) fn is_menu(&self) -> bool {
+        matches!(self, Self::Menu { .. })
     }
 
     /// The cursor's position in the LIVE list: the cursor name's
@@ -293,6 +351,9 @@ impl Kind {
             }
             Self::Presets {
                 payloads, cursor, ..
+            }
+            | Self::Menu {
+                payloads, cursor, ..
             } => {
                 let len = payloads.len();
                 if len == 0 {
@@ -321,6 +382,9 @@ impl Kind {
             }
             Self::Presets {
                 payloads, cursor, ..
+            }
+            | Self::Menu {
+                payloads, cursor, ..
             } => {
                 let len = payloads.len();
                 if len == 0 {
@@ -329,6 +393,26 @@ impl Kind {
                 *cursor = (*cursor + 1) % len;
             }
             Self::Logs(_) | Self::Progress(_) => {}
+        }
+    }
+
+    /// The menu's number shortcut: digit `n` (1-based) JUMPS the
+    /// cursor to that row — Enter still dispatches (the number is a
+    /// navigation shortcut, not a trigger). Past the last row: a
+    /// no-op, never a clamp-to-end (a pressed 9 landing on row 4
+    /// would be a lie about what Enter would fire).
+    pub(super) fn jump(&mut self, digit: usize) {
+        let Self::Menu {
+            payloads, cursor, ..
+        } = self
+        else {
+            return;
+        };
+        let Some(index) = digit.checked_sub(1) else {
+            return;
+        };
+        if index < payloads.len() {
+            *cursor = index;
         }
     }
 
@@ -422,6 +506,12 @@ impl Kind {
                 Self::render_list(frame, area, title, &rows, index);
             }
             Self::Presets {
+                title,
+                rows,
+                cursor,
+                ..
+            }
+            | Self::Menu {
                 title,
                 rows,
                 cursor,

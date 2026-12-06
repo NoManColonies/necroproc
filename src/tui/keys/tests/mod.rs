@@ -631,10 +631,11 @@ fn the_digits_switch_screens_and_activation_derives_fresh() {
 }
 
 /// THE DASHBOARD'S OWN KEYS: Tab toggles the halves' focus (the
-/// dropdown is monitor-scoped — no modal rises here), and
-/// Up/Down scroll the FOCUSED half while the other holds.
+/// dropdown is monitor-scoped — no modal rises here); on the table
+/// half Up/Down walk the selection cursor, on the tree half they
+/// stay the scroll — and the other half holds throughout.
 #[test]
-fn the_dashboard_tab_toggles_focus_and_the_arrows_scroll_the_focused_half() {
+fn the_dashboard_tab_toggles_focus_and_the_arrows_follow_the_half() {
     let (mut monitor, mut state, tee, mut monitor_driver, mut dashboard_driver) = world();
     state.active = Tab::Dashboard;
 
@@ -650,7 +651,8 @@ fn the_dashboard_tab_toggles_focus_and_the_arrows_scroll_the_focused_half() {
     assert!(state.modal.is_none(), "the dropdown is monitor-scoped");
     assert_eq!(dashboard_driver.focus, Half::Table);
 
-    // Down scrolls the focused (table) half; the tree holds.
+    // Down WALKS the focused (table) half's cursor now — the view
+    // follows at the render; the tree holds.
     handle_key(
         key(KeyCode::Down),
         &mut state,
@@ -659,10 +661,12 @@ fn the_dashboard_tab_toggles_focus_and_the_arrows_scroll_the_focused_half() {
         &mut dashboard_driver,
         &tee,
     );
-    assert_eq!(dashboard_driver.table_scroll, 1);
+    assert_eq!(dashboard_driver.table_selected, Some(0), "the cursor lit");
+    assert_eq!(dashboard_driver.table_scroll, 0);
     assert_eq!(dashboard_driver.tree_scroll, 0);
 
-    // Tab back to the tree; Down now scrolls the tree.
+    // Tab back to the tree; Down now scrolls the tree — and the
+    // selection holds its row.
     handle_key(
         key(KeyCode::Tab),
         &mut state,
@@ -681,7 +685,7 @@ fn the_dashboard_tab_toggles_focus_and_the_arrows_scroll_the_focused_half() {
         &tee,
     );
     assert_eq!(dashboard_driver.tree_scroll, 1);
-    assert_eq!(dashboard_driver.table_scroll, 1, "the table held");
+    assert_eq!(dashboard_driver.table_selected, Some(0), "the table held");
 
     // Up steps back; the bottom saturates at the top.
     handle_key(
@@ -945,3 +949,5 @@ fn the_wheel_routes_to_the_half_under_the_cursor_and_the_strip_clicks() {
         "a click off the labels routes nowhere"
     );
 }
+
+mod menu;

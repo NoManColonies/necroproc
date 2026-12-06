@@ -403,10 +403,12 @@ fn each_half_scrolls_alone_while_the_other_holds() {
         std::thread::sleep(Duration::from_millis(20));
     }
 
-    // THE FOCUSED HALF: Tab moves the focus to the table, Down steps
-    // IT (one row — the arrows' step): the table's first row becomes
-    // p05 while the tree's stays p04.
-    writer.write_all(b"\t").expect("type Tab into the window");
+    // THE FOCUSED HALF: the arrows belong to the FOCUS — and the
+    // dashboard's focus starts on the tree, whose scroll is still
+    // the arrows' law. One Down steps the tree (p04 → p05) while
+    // the table holds its header-and-p01 window: the other half's
+    // law is untouched (the table's arrows are the selection's now —
+    // its own E2E's business).
     writer
         .write_all(b"\x1b[B")
         .expect("type Down into the window");
@@ -415,16 +417,16 @@ fn each_half_scrolls_alone_while_the_other_holds() {
         let (tree, table) = wait_halves(&captured);
         let first_tree = tree.iter().find(|row| row.contains("p0")).cloned();
         let first_table = table.iter().find(|row| row.contains("p0")).cloned();
-        if first_tree.as_deref().is_some_and(|row| row.contains("p04"))
+        if first_tree.as_deref().is_some_and(|row| row.contains("p05"))
             && first_table
                 .as_deref()
-                .is_some_and(|row| row.contains("p05"))
+                .is_some_and(|row| row.contains("p04"))
         {
             break;
         }
         assert!(
             start.elapsed() < Duration::from_secs(10),
-            "the arrow never scrolled the focused half alone: tree {:?} table {:?}",
+            "the arrow never stepped the focused half alone: tree {:?} table {:?}",
             tree.join("\n"),
             table.join("\n")
         );
@@ -606,6 +608,88 @@ fn the_tree_rows_throb_while_a_daemon_side_walk_holds_the_stage() {
         .expect("take the pty writer")
         .write_all(b"q")
         .expect("type q into the window");
+    wait_for_exit(&mut child, &captured);
+    reader_thread
+        .join()
+        .expect("the reader thread survives the run");
+
+    drop(_daemon);
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}
+
+/// THE SELECTION AND ITS MENU: Down lights the table's cursor and
+/// walks it, Enter opens the row's verb menu — the corpse's glass
+/// carries the GLOBAL batch rite, the pinned alive's carries the
+/// unpin flip — Esc closes (the cursor stays), and Enter on
+/// `view output` is the procs modal's path: the pane selects and
+/// opens. The footer speaks `enter menu` — the dashboard's one
+/// advertised dispatch.
+#[test]
+fn the_selection_opens_the_menu_and_view_output_opens_the_pane() {
+    let dir = temp_dir("dashboard-menu");
+    let socket = dir.join("daemon.sock");
+    let config = write_mixed_config(&dir, &socket);
+    let mut command = spawn_daemon(&config, &[]);
+    let _daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket), "the daemon boots for the window");
+
+    // The world settles before the window: the two livers up, the
+    // crasher dead on schedule — the menu's verdicts speak over the
+    // finished truth.
+    post_json(&socket, "/pin", r#"{"names":["api","postgres","crasher"]}"#);
+    for name in ["api", "postgres"] {
+        wait_process(&socket, name, |row| row["state"] == "alive");
+    }
+    wait_process(&socket, "crasher", |row| {
+        row["state"].is_object() && !row["state"]["crashed"].is_null()
+    });
+
+    let Window {
+        mut child,
+        captured,
+        master,
+        reader_thread,
+    } = spawn_tui(&dir, &[], &[]);
+    wait_until(&captured, &["[1] dashboard · [2] monitor: api"]);
+
+    // THE FOOTER'S HINT.
+    wait_footer(&captured, "enter menu");
+
+    let mut writer = master.take_writer().expect("take the pty writer");
+
+    // THE CORPSE'S GLASS: Tab hands the arrows to the table, three
+    // Downs walk the cursor to crasher (name-sorted: api, banisher,
+    // crasher), Enter opens the state's verdict — the quartet with
+    // the batch rite last.
+    writer
+        .write_all(b"\t")
+        .expect("Tab hands the arrows to the table");
+    writer
+        .write_all(b"\x1b[B\x1b[B\x1b[B")
+        .expect("walk Down to crasher");
+    writer.write_all(b"\r").expect("Enter opens the menu");
+    wait_until(
+        &captured,
+        &["┌ crasher ", "1 view output", "4 restart crashed"],
+    );
+
+    // ESC CLOSES: the glass leaves, the cursor keeps its row.
+    writer.write_all(b"\x1b").expect("Esc closes the menu");
+    wait_until_gone(&captured, "1 view output");
+
+    // THE WALK BACK: two Ups re-seat api's row; Enter opens the
+    // pinned flip's verdict (unpin rides where the bit is set).
+    writer.write_all(b"\x1b[A\x1b[A").expect("walk Up to api");
+    writer.write_all(b"\r").expect("Enter reopens the menu");
+    wait_until(&captured, &["┌ api ", "2 unpin", "3 restart"]);
+
+    // THE DISPATCH: Enter on `1 view output` — the procs modal's
+    // path. The pane selects and opens on the monitor screen.
+    writer.write_all(b"\r").expect("Enter fires view output");
+    wait_until(&captured, &["[2] monitor: api", "─══ api · alive"]);
+
+    // The farewell.
+    writer.write_all(b"q").expect("type q into the window");
     wait_for_exit(&mut child, &captured);
     reader_thread
         .join()

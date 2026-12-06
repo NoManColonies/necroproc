@@ -325,67 +325,63 @@ impl Monitor {
         self.chosen_summary().is_some_and(|summary| summary.pinned)
     }
 
-    /// The chosen process's pin as a READY future (the
-    /// state-adaptive `p` on an unpinned process, and the picker's
-    /// Enter): `POST /pin` — THE preset-selection verb, on the stream
-    /// face: the future resolves when the daemon names the operation's
+    /// A process's pin as a READY future (the monitor's `p` on its
+    /// chosen process, the picker's Enter, the verb menu's `pin`):
+    /// `POST /pin` — THE preset-selection verb, on the stream face:
+    /// the future resolves when the daemon names the operation's
     /// targets (`validated`) — the detached pump speaks the stages and
     /// the conclusion into the ring from there, and the control slot
     /// is free for the next keystroke. A verdict that refuses the walk
     /// before anything waits (a cycle, an unknown preset) resolves the
     /// future itself — the footer note speaks it. `preset` is the
-    /// picker's choice; `None` is the default-pin preset. `None` with
-    /// no chosen process (an empty catalog — the key is unmapped, like
-    /// `z`).
-    pub fn pin_chosen(&self, preset: Option<PresetName>) -> Option<StreamCall> {
-        let name = self.chosen.clone()?;
+    /// picker's choice; `None` is the default-pin preset. The name is
+    /// the caller's — the chosen process's, or the verb menu's row.
+    pub fn pin_process(&self, name: ProcessName, preset: Option<PresetName>) -> StreamCall {
         let client = self.client.clone();
-        Some(Box::pin(async move {
+        Box::pin(async move {
             let stream = client
                 .post_sse(
                     "/pin",
                     &PinRequest {
-                        names: vec![name.clone()],
+                        names: vec![name],
                         preset,
                     },
                 )
                 .await?;
             detach_at_validated("pin", stream).await
-        }))
+        })
     }
 
-    /// The chosen process's unpin as a READY future (the
-    /// state-adaptive `p` on a pinned process): `POST /unpin` releases
-    /// the pin-ref; the process stops only when nothing else holds it
-    /// (the unpin latch). An unpinned process refuses — the verb key never
-    /// asks for that refusal (the toggle checks the pin state first),
-    /// but the server's law stands.
-    pub fn unpin_chosen(&self) -> Option<UnpinCall> {
-        let name = self.chosen.clone()?;
+    /// A process's unpin as a READY future (the monitor's `p` on its
+    /// pinned chosen process, the verb menu's `unpin`): `POST /unpin`
+    /// releases the pin-ref; the process stops only when nothing else
+    /// holds it (the unpin latch). An unpinned process refuses — the
+    /// verb keys never ask for that refusal (the toggle and the menu
+    /// check the pin state first), but the server's law stands.
+    pub fn unpin_process(&self, name: ProcessName) -> UnpinCall {
         let client = self.client.clone();
-        Some(Box::pin(async move {
+        Box::pin(async move {
             client
                 .post_json("/unpin", &UnpinRequest { names: vec![name] })
                 .await
-        }))
+        })
     }
 
-    /// The chosen process's in-place restart as a READY future (
-    /// `r`): `POST /processes/{name}/restart` on the stream face — the
-    /// corrective rite (a bounce when alive, a revive when crashed),
-    /// followed by the detached pump: the kill and postmortem stages,
-    /// the pre-spawn liturgy, the attempt window, the conclusion —
-    /// each a ring line as the walk passes it. `None` with no chosen
-    /// process (an empty catalog — the key is unmapped).
-    pub fn restart_chosen(&self) -> Option<StreamCall> {
-        let name = self.chosen.clone()?;
+    /// A process's in-place restart as a READY future (the monitor's
+    /// `r` on its chosen process, the verb menu's `restart`): `POST
+    /// /processes/{name}/restart` on the stream face — the corrective
+    /// rite (a bounce when alive, a revive when crashed), followed by
+    /// the detached pump: the kill and postmortem stages, the
+    /// pre-spawn liturgy, the attempt window, the conclusion — each a
+    /// ring line as the walk passes it.
+    pub fn restart_process(&self, name: ProcessName) -> StreamCall {
         let client = self.client.clone();
-        Some(Box::pin(async move {
+        Box::pin(async move {
             let stream = client
                 .post_sse(&format!("/processes/{name}/restart"), &())
                 .await?;
             detach_at_validated("restart", stream).await
-        }))
+        })
     }
 
     /// The batch rite as a READY future (`R`): `POST

@@ -389,16 +389,29 @@ joined by name against the daemon's telemetry stream, `—` wherever no
 live child answers, and the table's top rule carries the machine's
 whole link beside the title (`net ↓ X ↑ Y` — per-process network IO
 has no public API, so the honest scope is the frame-level fact).
+Up/Down walk the table's **selection cursor** — one row wearing a
+third grey over its stripe, clamped at both edges, the view scrolling
+past it to keep it seated — and `Enter` opens the selected row's
+**verb menu**: a small glass naming the process, offering exactly what
+its state allows (`view output` always; pin/unpin by the pin bit;
+`restart` where the daemon's gate would take it; `restart crashed` —
+the global batch rite — only on the corpses; a walk in motion sees the
+view alone). `j`/`k` and the arrows walk the menu, `1`–`9` jump to a
+row, `Enter` dispatches, `Esc` closes.
 
 **The monitor** is a chosen process pane (live PTY render through a real
 terminal emulator) wrapped in chrome: the horde strip (one row per
 process, states and uptime), the chosen process's rule line, and a
 state-adaptive keybinding footer that only advertises verbs that can
-currently work. The dashboard's footer speaks its read-only set.
+currently work. The dashboard's footer speaks its navigation plus the
+menu hint (`enter menu`) — the menu carries the selected row's verbs,
+so the monitor's chosen-pane keys stay unadvertised there.
 
 Each dashboard half scrolls independently: the wheel scrolls the half
-under the cursor, `↑/↓` scroll the focused half, and the dashboard's own
-`Tab` toggles which half that is (the dropdown is monitor-scoped).
+under the cursor, `↑/↓` scroll the focused tree half (the table half's
+`↑/↓` walk its selection instead, the view following), and the
+dashboard's own `Tab` toggles which half that is (the dropdown is
+monitor-scoped).
 
 | Key | Action |
 |---|---|
@@ -413,10 +426,11 @@ under the cursor, `↑/↓` scroll the focused half, and the dashboard's own
 | `d` | config discard — throw the pending config change away (global; the file on disk is untouched) |
 | `L` | logging modal — the daemon's tracing diary |
 | `↑/↓` in the diary | scroll a row at a time; `PgUp`/`PgDn` a glassful; `G`/`End` release back to the live tail |
-| `↑/↓` on the dashboard | scroll the focused half |
+| `↑/↓` on the dashboard | walk the table half's selection cursor (the view follows), or scroll the focused tree half |
+| `Enter` on the dashboard | open the selected row's verb menu — `view output` / pin / restart, exactly what the state allows |
 | `z` | freeze the live pane to inspect its history (any key re-enters; monitor) |
 | wheel | scroll the chosen pane's history (monitor), or the half under the cursor (dashboard) |
-| `↑/↓`, `Enter`, `Esc` | navigate / select / close modals |
+| `↑/↓`, `j`/`k`, `1`–`9`, `Enter`, `Esc` | navigate / select / jump / dispatch / close modals (the walk and the digits answer in the verb menu) |
 | `q` / `Ctrl-c` | quit |
 
 Pin, restart, and the batch rite stream their walk: a **progress dialog**

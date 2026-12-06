@@ -156,15 +156,16 @@ const STRIP_ROWS: u16 = 1;
 const FOOTER_ROWS: u16 = 1;
 pub const CHROME_ROWS: u16 = STRIP_ROWS + FOOTER_ROWS + 3; // + horde row + top/bottom rules
 
-/// The dashboard's keybinding footer — the dashboard is read-only, so
-/// its hints are its own navigation plus the global chrome: `q quit ·
-/// tab focus · up/down scroll · L logs`. The tab selection itself is
-/// the strip's labels (self-naming, clickable); the verbs act on the
-/// chosen pane the dashboard doesn't show, so they are not advertised
-/// (the keybind-table law) and pressed anyway they hold still. Pure —
+/// The dashboard's keybinding footer — its own navigation plus the
+/// global chrome: `q quit · tab focus · up/down scroll · enter menu ·
+/// L logs`. `enter menu` names the dashboard's one dispatch surface —
+/// the selected row's verb menu (the selection itself rides the table
+/// half; Up/Down walk it, the wheel scrolls). The monitor's verbs stay
+/// unadvertised here: the chosen pane is not the dashboard's story —
+/// the menu carries the ROW's verbs instead, state-appropriate. Pure —
 /// the unit tests pin the line.
 fn dashboard_footer_line() -> String {
-    String::from(" q quit · tab focus · up/down scroll · L logs ")
+    String::from(" q quit · tab focus · up/down scroll · enter menu · L logs ")
 }
 
 /// The keybinding footer: state-adaptive — the law that hints
@@ -545,15 +546,16 @@ mod tests {
         );
     }
 
-    /// The dashboard's footer: the read-only screen's own set — its
-    /// navigation and the global chrome; the monitor's verbs are not
+    /// The dashboard's footer: its navigation, the menu hint (the
+    /// dashboard's one dispatch surface — the selected row's verb
+    /// menu), and the global chrome; the monitor's verbs are not
     /// advertised (the keybind-table law — the dashboard shows no
     /// pane to act on). The tab selection is the strip's business.
     #[test]
-    fn the_dashboard_footer_speaks_the_read_only_set() {
+    fn the_dashboard_footer_speaks_its_set() {
         assert_eq!(
             super::dashboard_footer_line(),
-            " q quit · tab focus · up/down scroll · L logs "
+            " q quit · tab focus · up/down scroll · enter menu · L logs "
         );
     }
 
