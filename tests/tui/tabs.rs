@@ -279,3 +279,86 @@ fn a_death_outside_the_window_repaints_the_still_open_dropdown() {
     drop(daemon);
     std::fs::remove_dir_all(&dir).expect("clean the temp dir");
 }
+
+/// The dropdown's rows throb too: a daemon-side walk — the watcher's
+/// file-change restart, no key pressed anywhere — starts UNDER the
+/// open chooser, and the lifecycle transition arms the modal's pulse
+/// (the tree rows' own law, transplanted). The row's glyph leaves
+/// rest: the beat frame `◉` caught on the glass proves the pulse
+/// advances (a dropdown stuck on the resting `○` is the bug this
+/// pins). The pre-spawn liturgy holds the raise open for seconds, so
+/// the 120ms pulses outlast the poll by a wide margin.
+#[test]
+fn the_dropdown_rows_throb_while_a_daemon_side_walk_holds_the_stage() {
+    let dir = temp_dir("dropdown-throb");
+    let socket = dir.join("daemon.sock");
+    let config = dir.join("necroproc.yaml");
+    let app_conf = dir.join("app.conf");
+    std::fs::write(&app_conf, "setting=one\n").expect("write the app config");
+    std::fs::write(
+        &config,
+        format!(
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\n\
+             processes:\n\
+             \x20 - name: app\n\
+             \x20   cmd: /bin/sh\n\
+             \x20   args: [-c, \"echo app-ready; sleep 30\"]\n\
+             \x20   pre_spawn:\n\
+             \x20     - cmd: /bin/sh\n\
+             \x20       args: [-c, \"sleep 2\"]\n\
+             \x20   watchs: [./app.conf]\n",
+            socket.display()
+        ),
+    )
+    .expect("write the temp config");
+
+    let mut command = spawn_daemon(&config, &[]);
+    let daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket), "the daemon boots for the window");
+
+    // The world settles before the window: the app raises under its
+    // own pre-spawn liturgy, and the window aims at it.
+    post_json(&socket, "/pin", r#"{"names":["app"]}"#);
+    wait_process(&socket, "app", |row| row["state"] == "alive");
+
+    let Window {
+        mut child,
+        captured,
+        master,
+        reader_thread,
+    } = spawn_tui(&dir, &["--process", "app"], &[]);
+    wait_until(&captured, &["app · alive", "q quit"]);
+
+    // THE DROPDOWN OPENS ON A SETTLED WORLD: the alive disk, the
+    // pulse silent (nothing to animate — no timer wakeups).
+    let mut writer = master.take_writer().expect("take the pty writer");
+    writer.write_all(b"\t").expect("Tab opens the dropdown");
+    wait_until(&captured, &["processes · app", "● app"]);
+
+    // THE EDIT UNDER THE OPEN CHOOSER: the watcher restarts the app
+    // in place — the transition arms the modal's pulse, and the BEAT
+    // frame lands on the glass (the poll cannot know which beat it
+    // catches; the catch itself is the proof — a dropdown stuck on
+    // the resting `○` would time out here).
+    std::fs::write(&app_conf, "setting=two\n").expect("rewrite the app config");
+    wait_until(&captured, &["◉ app"]);
+
+    // THE CYCLE COMPLETES: the walk concludes (the wire's own truth —
+    // restarts moved by one) and the row returns to the disk.
+    wait_process(&socket, "app", |row| {
+        row["state"] == "alive" && row["restarts"] == 1
+    });
+    wait_until(&captured, &["● app"]);
+
+    // The close (Tab toggles; `q` is swallowed while the modal is
+    // up), then the farewell.
+    writer.write_all(b"\t").expect("Tab closes the dropdown");
+    writer.write_all(b"q").expect("type q into the window");
+    wait_for_exit(&mut child, &captured);
+    reader_thread
+        .join()
+        .expect("the reader thread survives the run");
+
+    drop(daemon);
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}

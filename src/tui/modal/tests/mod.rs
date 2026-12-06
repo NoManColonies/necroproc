@@ -142,7 +142,7 @@ fn the_dropdown_opens_on_the_chosen_process() {
     let chosen = Some(ProcessName::new("web"));
     let kind = Kind::processes(&summaries, chosen.as_ref()).expect("opens");
 
-    let Kind::Processes { title, cursor } = &kind else {
+    let Kind::Processes { title, cursor, .. } = &kind else {
         panic!("the dropdown is the Processes kind");
     };
     assert_eq!(cursor.as_str(), "web");

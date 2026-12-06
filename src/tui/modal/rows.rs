@@ -13,21 +13,26 @@ use crate::tui::monitor::state_style;
 use crate::wire::ProcessSummary;
 
 /// The dropdown's rows — the horde table's own vocabulary: the state
-/// glyph from the static set (`state_glyph` — `● ◉ ○ ◌`, themeless;
+/// glyph from the static set (`animated_glyph` — `● ◉ ○ ◌`, themeless;
 /// no emoji anywhere in the crate), colored by the state's own style
-/// (`state_style` — glyph and word agree, the crashed law). The modal
+/// (`state_style` — glyph and word agree, the crashed law), the
+/// in-flight rows throbbing on `throb`. The modal
 /// is a compact chooser whose only state signal is this glyph. The
 /// pin glyph rides when pinned, blue like the status tree's pin role,
 /// its own trailing blank serving as the separator (the palette's
 /// spacing law); the active preset trails dim. Pure, so the words
 /// stay unit-tested.
-pub(super) fn process_rows(summaries: &[ProcessSummary], glyphs: &Glyphs) -> Vec<Line<'static>> {
+pub(super) fn process_rows(
+    summaries: &[ProcessSummary],
+    glyphs: &Glyphs,
+    throb: usize,
+) -> Vec<Line<'static>> {
     summaries
         .iter()
         .map(|summary| {
             let mut spans = vec![
                 Span::styled(
-                    crate::cli::glyphs::state_glyph(&summary.state).to_string(),
+                    crate::cli::glyphs::animated_glyph(&summary.state, throb).to_string(),
                     state_style(summary.state.clone()),
                 ),
                 Span::raw(summary.name.to_string()),

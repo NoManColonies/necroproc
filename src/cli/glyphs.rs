@@ -159,6 +159,21 @@ pub fn throb_glyph(tick: usize) -> &'static str {
     }
 }
 
+/// The glyph for a state on an ANIMATED surface: the settled states
+/// keep their fixed faces whatever the beat, the six in-flight states
+/// walk the throbber's two frames by the tick's parity. The
+/// non-animated surfaces speak the resting law ([`state_glyph`]);
+/// this selection is every pulsing surface's shared face — the
+/// dashboard's tree rows, the verb dialog's rows, the procs
+/// dropdown's rows.
+pub fn animated_glyph(state: &State, tick: usize) -> &'static str {
+    if state.is_in_flight() {
+        throb_glyph(tick)
+    } else {
+        state_glyph(state)
+    }
+}
+
 /// The error-line prefix — the same glyph as [`CRASHED`]: to a user,
 /// an error is a small death (unchanged law).
 pub fn error_glyph() -> &'static str {
@@ -577,6 +592,22 @@ mod tests {
         assert_eq!(super::throb_glyph(3), super::THROB_BEAT);
         assert_eq!(super::throb_glyph(41), super::THROB_BEAT);
         assert_eq!(super::throb_glyph(42), super::THROB_REST);
+    }
+
+    /// The animated selection: the settled states ignore the beat
+    /// entirely; the in-flight states walk the frames with it.
+    #[test]
+    fn the_animated_selection_throbs_only_the_in_flight() {
+        assert_eq!(super::animated_glyph(&State::Alive, 1), super::ALIVE);
+        assert_eq!(
+            super::animated_glyph(&State::Crashed(CrashReason::Exited(Some(1))), 7),
+            super::CRASHED,
+            "the settled faces never move"
+        );
+        let rising = State::Rising;
+        assert_eq!(super::animated_glyph(&rising, 0), super::THROB_REST);
+        assert_eq!(super::animated_glyph(&rising, 1), super::THROB_BEAT);
+        assert_eq!(super::animated_glyph(&rising, 2), super::THROB_REST);
     }
 
     /// The arcs are authored drawings — the goldens pin every

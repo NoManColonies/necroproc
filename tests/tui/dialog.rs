@@ -56,6 +56,12 @@ fn the_pin_dialog_rises_the_tree_tracks_the_hub_live() {
     // dialog's one key, spoken where the hand rests.
     wait_until(&captured, &["esc close"]);
 
+    // THE ROWS THROB IN STEP: api's pre-spawn liturgy holds the walk
+    // open — its row sits in flight for seconds, and the BEAT frame
+    // lands on the glass beside the title's spinner (the poll cannot
+    // know which beat it catches; the catch itself is the proof).
+    wait_until(&captured, &["◉ api"]);
+
     // THE TREE, LIVE: the rows nest the closure and track the hub —
     // postgres's pid lands in its (indented) row while the title
     // STILL THROBS (api's pre-spawn liturgy — sleep 2 — holds the

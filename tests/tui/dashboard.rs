@@ -531,3 +531,86 @@ fn the_tabs_round_trip_and_keep_each_side() {
     drop(_daemon);
     std::fs::remove_dir_all(&dir).expect("clean the temp dir");
 }
+
+/// The tree's in-flight rows throb: a daemon-side walk — the watcher's
+/// file-change restart, a voice no key pressed — flips a row in flight
+/// while the dashboard is already up, and the row's glyph ALTERNATES.
+/// The beat frame `◉` caught on the glass proves the pulse advanced
+/// past rest (a tree stuck on the resting `○` is the bug this pins:
+/// the transition never armed the deadline); the pre-spawn liturgy
+/// holds the raise open for seconds, so the 120ms pulses outlast the
+/// poll by a wide margin. The walk concluding returns the row to the
+/// alive disk.
+#[test]
+fn the_tree_rows_throb_while_a_daemon_side_walk_holds_the_stage() {
+    let dir = temp_dir("dashboard-throb");
+    let socket = dir.join("daemon.sock");
+    let config = dir.join("necroproc.yaml");
+    let app_conf = dir.join("app.conf");
+    std::fs::write(&app_conf, "setting=one\n").expect("write the app config");
+    std::fs::write(
+        &config,
+        format!(
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\n\
+             processes:\n\
+             \x20 - name: app\n\
+             \x20   cmd: /bin/sh\n\
+             \x20   args: [-c, \"echo app-ready; sleep 30\"]\n\
+             \x20   pre_spawn:\n\
+             \x20     - cmd: /bin/sh\n\
+             \x20       args: [-c, \"sleep 2\"]\n\
+             \x20   watchs: [./app.conf]\n",
+            socket.display()
+        ),
+    )
+    .expect("write the temp config");
+
+    let mut command = spawn_daemon(&config, &[]);
+    let _daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket), "the daemon boots for the window");
+
+    // THE WORLD SETTLES BEFORE THE WINDOW: the app raises under its
+    // own pre-spawn liturgy — the dashboard opens on the alive truth.
+    post_json(&socket, "/pin", r#"{"names":["app"]}"#);
+    wait_process(&socket, "app", |row| row["state"] == "alive");
+
+    let Window {
+        mut child,
+        captured,
+        master,
+        reader_thread,
+    } = spawn_tui(&dir, &[], &[]);
+
+    // The alive disk on the tree: the settled world's resting face.
+    wait_until(&captured, &["[1] dashboard", "● app"]);
+
+    // THE EDIT: the watched file changes under the run — the daemon
+    // restarts the app in place, no key pressed anywhere. The row
+    // goes in flight WHILE THE DASHBOARD IS UP: the transition arms
+    // the pulse, and the BEAT frame lands on the glass (the poll
+    // cannot know which beat it catches; the catch itself is the
+    // proof — a stuck resting `○` would time out here).
+    std::fs::write(&app_conf, "setting=two\n").expect("rewrite the app config");
+    wait_until(&captured, &["◉ app"]);
+
+    // THE CYCLE COMPLETES: the walk concludes (the wire's own truth —
+    // restarts moved by one), and the row returns to the disk.
+    wait_process(&socket, "app", |row| {
+        row["state"] == "alive" && row["restarts"] == 1
+    });
+    wait_until(&captured, &["● app"]);
+
+    // The farewell.
+    master
+        .take_writer()
+        .expect("take the pty writer")
+        .write_all(b"q")
+        .expect("type q into the window");
+    wait_for_exit(&mut child, &captured);
+    reader_thread
+        .join()
+        .expect("the reader thread survives the run");
+
+    drop(_daemon);
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}

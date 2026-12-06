@@ -102,8 +102,15 @@ pub(super) enum Payload {
 /// ([`Diary`]): detached, the window's content is pinned while the
 /// tail moves beneath it — the pin, not a snapshot.
 pub(super) enum Kind {
-    /// The dropdown: LIVE, name-anchored, rows rendered fresh.
-    Processes { title: String, cursor: ProcessName },
+    /// The dropdown: LIVE, name-anchored, rows rendered fresh — the
+    /// in-flight rows throbbing on `tick` (the modal's own beat
+    /// counter, advanced by the window's throb pulse while the
+    /// chooser is up and the horde holds the stage).
+    Processes {
+        title: String,
+        cursor: ProcessName,
+        tick: usize,
+    },
     /// The picker: the snapshot law — catalog rows + index cursor.
     Presets {
         title: String,
@@ -149,6 +156,7 @@ impl Kind {
                     .unwrap_or_else(|| "none".into()),
             ),
             cursor,
+            tick: 0,
         })
     }
 
@@ -405,11 +413,12 @@ impl Kind {
         // diary no cursor, so this is a no-op for them).
         let index = self.processes_cursor_index(summaries);
         match self {
-            Self::Processes { title, .. } => {
+            Self::Processes { title, tick, .. } => {
                 // The LIVE rows — rebuilt every frame through the same
                 // vocabulary the summary strip speaks (unchanged
-                // pixels, now fresh).
-                let rows = process_rows(summaries, glyphs);
+                // pixels, now fresh) — the in-flight rows throbbing on
+                // the modal's own tick.
+                let rows = process_rows(summaries, glyphs, *tick);
                 Self::render_list(frame, area, title, &rows, index);
             }
             Self::Presets {

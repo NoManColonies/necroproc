@@ -39,7 +39,6 @@ use super::CHROME_ROWS;
 use super::LOG_TARGET;
 use super::SeatToken;
 use super::dashboard_beat_deadline;
-use super::dashboard_throb_deadline;
 use super::driver::DashboardDriver;
 use super::driver::DashboardWake;
 use super::driver::MonitorDriver;
@@ -56,6 +55,7 @@ use super::note::Note;
 use super::progress;
 use super::progress::Dialog;
 use super::session::Session;
+use super::throb_deadline;
 use super::view::draw;
 
 /// The window proper: one terminal, one select loop. Kept separate from
@@ -575,18 +575,34 @@ pub(super) async fn window(
                         }
                         monitor.sync().await;
                         // A transition re-arms the ACTIVE driver's
-                        // beat only: a spawn makes the uptime start
+                        // beat AND throb: a spawn starts the uptime
                         // ticking (the deadline was None), a death
-                        // retires it — and the hidden side derives at
-                        // its own activation, so its stale value never
+                        // retires it — and a walk holding the stage
+                        // in flight (a watcher's restart, a retry
+                        // cascade — any voice the daemon owns) arms
+                        // the tree rows' pulse, a settle disarming
+                        // it. The hidden side derives at its own
+                        // activation, so its stale value never
                         // matters.
                         match state.active {
                             Tab::Monitor => {
                                 monitor_driver.beat_at = beat_deadline(&monitor.summaries);
+                                // The OPEN DROPDOWN's row pulse rides
+                                // the same transition law — a walk
+                                // starting under the chooser arms it,
+                                // a settle disarming it. A live
+                                // progress dialog's pulse is its
+                                // walk's own (armed at the rise,
+                                // advanced by its pulses) — a
+                                // transition must not touch it.
+                                if matches!(state.modal, Some(Kind::Processes { .. })) {
+                                    monitor_driver.throb_at = throb_deadline(&monitor.summaries);
+                                }
                             }
                             Tab::Dashboard => {
                                 dashboard_driver.beat_at =
                                     dashboard_beat_deadline(&monitor.summaries);
+                                dashboard_driver.throb_at = throb_deadline(&monitor.summaries);
                             }
                         }
                     }
@@ -632,6 +648,15 @@ pub(super) async fn window(
                                 None
                             }
                         }
+                        // The dropdown's rows pulse while the chooser
+                        // is up AND the horde holds the stage — the
+                        // tick advancing the in-flight rows' frames;
+                        // a settled catalog disarms (no timer
+                        // wakeups).
+                        Some(Kind::Processes { tick, .. }) => {
+                            *tick += 1;
+                            throb_deadline(&monitor.summaries)
+                        }
                         _ => None,
                     };
                 }
@@ -658,7 +683,7 @@ pub(super) async fn window(
                 // disarms and the quiet world draws nothing again.
                 Wake::Dashboard(DashboardWake::Throb) => {
                     dashboard_driver.throb_tick += 1;
-                    dashboard_driver.throb_at = dashboard_throb_deadline(&monitor.summaries);
+                    dashboard_driver.throb_at = throb_deadline(&monitor.summaries);
                 }
                 // The stream ended — a dark daemon: retire into
                 // pending and quiet (the lifecycle's own discipline).

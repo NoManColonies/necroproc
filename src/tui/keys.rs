@@ -27,6 +27,7 @@ use super::modal::Payload;
 use super::monitor::Monitor;
 use super::monitor::Settled;
 use super::session::Session;
+use super::throb_deadline;
 
 /// What one keypress asks of the window: the ordinary redraw (the
 /// loop's tail paints every iteration anyway), the quit, the freeze
@@ -338,6 +339,21 @@ pub(super) fn handle_key(
                         if let Some(kind) =
                             Kind::processes(&monitor.summaries, monitor.chosen.as_ref())
                         {
+                            // The OPEN arms the dropdown's row pulse:
+                            // a horde already holding the stage
+                            // throbs from the first frame; a settled
+                            // catalog opens silent. (A walk STARTING
+                            // under the open chooser re-arms through
+                            // the lifecycle arm — the tree rows' own
+                            // transition law.)
+                            // The OPEN arms the dropdown's row pulse:
+                            // a horde already holding the stage
+                            // throbs from the first frame; a settled
+                            // catalog opens silent. (A walk STARTING
+                            // under the open chooser re-arms through
+                            // the lifecycle arm — the tree rows' own
+                            // transition law.)
+                            monitor_driver.throb_at = throb_deadline(&monitor.summaries);
                             state.modal = Some(kind);
                         }
                         Flow::Continue

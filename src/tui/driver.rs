@@ -227,7 +227,7 @@ impl DashboardDriver {
             stats,
             latest: StatsFrame::unsampled(),
             beat_at: dashboard_beat_deadline(summaries),
-            throb_at: dashboard_throb_deadline(summaries),
+            throb_at: throb_deadline(summaries),
             throb_tick: 0,
             tree_scroll: 0,
             table_scroll: 0,
@@ -244,7 +244,7 @@ impl DashboardDriver {
     /// state) persist the round-trip.
     pub(super) fn activate(&mut self, summaries: &[ProcessSummary]) {
         self.beat_at = dashboard_beat_deadline(summaries);
-        self.throb_at = dashboard_throb_deadline(summaries);
+        self.throb_at = throb_deadline(summaries);
     }
 
     /// The retirement: a dark daemon's stream becomes a future that
@@ -330,15 +330,15 @@ pub(super) fn dashboard_beat_deadline(
     dashboard_beat_after(summaries).map(|delay| tokio::time::Instant::now() + delay)
 }
 
-/// The tree throb's rule: armed exactly while any summary is
+/// The throb's arming rule, shared by every summary-driven pulsing
+/// surface — the dashboard's tree rows and the procs dropdown's rows:
+/// armed exactly while any summary is
 /// in-flight — a summoning/rising/restarting/swapping/dying process
-/// holds the tree's stage, its row throbbing `○`↔`◉` one pulse per
+/// holds the stage, its row throbbing `○`↔`◉` one pulse per
 /// [`super::progress::THROB_STEP`]. `None` when the world is settled:
 /// the pulse goes silent entirely — no timer wakeups (the stored-
 /// deadline discipline; the dialog throb's own law, transplanted).
-pub(super) fn dashboard_throb_deadline(
-    summaries: &[ProcessSummary],
-) -> Option<tokio::time::Instant> {
+pub(super) fn throb_deadline(summaries: &[ProcessSummary]) -> Option<tokio::time::Instant> {
     summaries
         .iter()
         .any(|summary| summary.state.is_in_flight())
@@ -487,11 +487,11 @@ mod tests {
         );
 
         assert!(
-            super::dashboard_throb_deadline(std::slice::from_ref(&rising)).is_some(),
+            super::throb_deadline(std::slice::from_ref(&rising)).is_some(),
             "the rising row holds the stage"
         );
         assert_eq!(
-            super::dashboard_throb_deadline(&[alive.clone(), corpse]),
+            super::throb_deadline(&[alive.clone(), corpse]),
             None,
             "the settled world owes no pulse"
         );
