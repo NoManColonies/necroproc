@@ -54,6 +54,7 @@ use ratatui::widgets::Paragraph;
 use tokio::sync::watch;
 
 use super::monitor::state_style;
+use super::theme;
 use crate::cli::glyphs::Glyphs;
 use crate::cli::glyphs::Spinner;
 use crate::cli::status;
@@ -228,6 +229,12 @@ impl Dialog {
         };
         self.glass = Some(glass);
         frame.render_widget(Clear, glass);
+        // The dialog's floor: the glass recesses onto the panel's
+        // shade over the page's wash — the Clear wipes what the pages
+        // painted, the patch lays the dialog's own floor in.
+        frame
+            .buffer_mut()
+            .set_style(glass, Style::new().bg(theme::PANEL));
         let pane = Paragraph::new(self.rows.to_vec()).block(
             Block::default()
                 .borders(Borders::ALL)
@@ -365,7 +372,7 @@ fn push_row(
 pub(super) fn pin_suffix(glyphs: &Glyphs) -> Span<'static> {
     Span::styled(
         format!(" {}", glyphs.pin.trim_end()),
-        Style::new().fg(Color::Blue),
+        Style::new().fg(theme::PIN),
     )
 }
 

@@ -59,7 +59,6 @@ use ratatui::Frame;
 use ratatui::layout::Constraint;
 use ratatui::layout::Layout;
 use ratatui::layout::Rect;
-use ratatui::style::Color;
 use ratatui::style::Modifier;
 use ratatui::style::Style;
 use ratatui::text::Line;
@@ -84,6 +83,7 @@ use super::driver::Half;
 use super::driver::Tab;
 use super::monitor::state_style;
 use super::progress;
+use super::theme;
 
 /// THE MEMBERSHIP PREDICATE: the tree is the living story — every
 /// configured process EXCEPT the never-summoned (`Idle`) and the
@@ -197,18 +197,6 @@ const COLUMN_GAPS: u16 = 8;
 /// name into noise; below the floor the row overflows and the
 /// renderer clips — honest at any width).
 const NAME_FLOOR: u16 = 8;
-
-/// The table's shades: the base 234 paints the whole body — the gaps,
-/// the air, the below-last-row glass — and the odd rows ride it; the
-/// even rows carry 236, one shade lighter: the stripes. Indexed greys
-/// by choice — precise and subtle in 256-color themes.
-const SHADE_BASE: Color = Color::Indexed(234);
-const SHADE_STRIPE: Color = Color::Indexed(236);
-/// The selection's shade — one step brighter than the stripes (the
-/// grayscale family's next rung): the selected row's own floor, wins
-/// over whatever stripe the row lands on (a `Row` style paints the
-/// full strip).
-const SHADE_SELECT: Color = Color::Indexed(238);
 
 /// The columns' layout for one render, with the air between them:
 /// whatever the width holds beyond the fixed budgets and the name's
@@ -341,12 +329,12 @@ pub(super) fn table_row(
 
 /// The whole table: one row per configured process (the header rides
 /// the widget separately — pinned, never scrolled), each row wearing
-/// its stripe — even rows the lighter 236, odd rows the base 234.
-/// THE STRIPES ARE CONTINUOUS: the widget paints the row's style
-/// across its whole strip — the column gaps included — so a stripe is
-/// one unbroken band; the base shows only where no row sits (the
-/// header's row, the below-last-row glass — the half paints it under
-/// everything).
+/// its stripe — even rows the panel's lighter stripe, odd rows the
+/// panel's floor. THE STRIPES ARE CONTINUOUS: the widget paints the
+/// row's style across its whole strip — the column gaps included — so
+/// a stripe is one unbroken band; the floor shows only where no row
+/// sits (the header's row, the below-last-row glass — the half paints
+/// it under everything).
 pub(super) fn table_rows(
     summaries: &[ProcessSummary],
     stats: &StatsFrame,
@@ -363,11 +351,11 @@ pub(super) fn table_rows(
             // strip, so the cursor reads as a band whatever column
             // the eye is on.
             let shade = if Some(index) == selected {
-                SHADE_SELECT
+                theme::PANEL_SELECT
             } else if index % 2 == 0 {
-                SHADE_STRIPE
+                theme::PANEL_STRIPE
             } else {
-                SHADE_BASE
+                theme::PANEL
             };
             table_row(summary, row, glyphs).style(Style::new().bg(shade))
         })
@@ -609,11 +597,12 @@ fn render_table_half(
         }
     }
 
-    // THE BASE SHADE, under everything: paint patches only the bg the
-    // rows don't speak — the stripes land over one floor.
+    // THE FLOOR, under everything: the panel's own shade — paint
+    // patches only the bg the rows don't speak — the stripes land
+    // over one floor.
     frame
         .buffer_mut()
-        .set_style(body, Style::new().bg(SHADE_BASE));
+        .set_style(body, Style::new().bg(theme::PANEL));
 
     let (air, widths) = columns(body.width);
     let catalog = rows.len();

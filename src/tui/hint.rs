@@ -4,10 +4,11 @@
 //! rules' hint slots, and the modal hints all speak it. Pure — the
 //! unit tests own the spans.
 
-use ratatui::style::Color;
 use ratatui::style::Modifier;
 use ratatui::style::Style;
 use ratatui::text::Span;
+
+use crate::tui::theme;
 
 /// The chrome style of a hint: the actions and separators recede
 /// dim; only the keys keep their white (the eye lands on the key).
@@ -20,7 +21,7 @@ fn dim() -> Style {
 /// two spans).
 pub(crate) fn leg(key: &str, action: &str) -> Vec<Span<'static>> {
     vec![
-        Span::styled(key.to_owned(), Style::new().fg(Color::White)),
+        Span::styled(key.to_owned(), Style::new().fg(theme::KEY)),
         Span::styled(format!(" {action}"), dim()),
     ]
 }
@@ -59,8 +60,8 @@ mod tests {
     use super::compose;
     use super::leg;
     use super::padded;
+    use super::theme;
     use super::width;
-    use ratatui::style::Color;
     use ratatui::style::Modifier;
 
     /// The template: the key span WHITE, the action dim, the
@@ -71,11 +72,7 @@ mod tests {
         let spans = leg("q", "quit");
         assert_eq!(spans.len(), 2, "key and action, one leg");
         assert_eq!(spans[0].content, "q");
-        assert_eq!(
-            spans[0].style.fg,
-            Some(Color::White),
-            "the key speaks white"
-        );
+        assert_eq!(spans[0].style.fg, Some(theme::KEY), "the key speaks white");
         assert_eq!(spans[1].content, " quit");
         assert!(
             spans[1].style.fg.is_none() && spans[1].style.add_modifier.contains(Modifier::DIM),

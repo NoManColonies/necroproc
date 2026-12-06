@@ -2,7 +2,6 @@
 //! picker's preset rows, and the verb menu's state-aware items —
 //! words the modals paint, unit-tested here.
 
-use ratatui::style::Color;
 use ratatui::style::Modifier;
 use ratatui::style::Style;
 use ratatui::text::Line;
@@ -13,6 +12,7 @@ use crate::entity::PresetName;
 use crate::entity::State;
 use crate::tui::modal::MenuVerb;
 use crate::tui::monitor::state_style;
+use crate::tui::theme;
 use crate::wire::ProcessSummary;
 
 /// The dropdown's rows — the horde table's own vocabulary: the state
@@ -44,7 +44,7 @@ pub(super) fn process_rows(
                 spans.push(Span::raw(" "));
                 spans.push(Span::styled(
                     glyphs.pin.to_string(),
-                    Style::new().fg(Color::Blue),
+                    Style::new().fg(theme::PIN),
                 ));
             }
             if let Some(preset) = &summary.active_preset {

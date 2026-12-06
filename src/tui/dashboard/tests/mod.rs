@@ -574,10 +574,11 @@ fn the_columns_breathe_when_the_width_affords_it() {
     );
 }
 
-/// THE STRIPES: the body paints the base 234 under everything — the
-/// header, the gaps, the below-last-row glass — and the data rows
-/// alternate 236 over it (even rows the stripe, odd the base). Only
-/// the buffer sees color; the vt100 E2Es are text-only.
+/// THE STRIPES: the body paints the panel's floor under everything —
+/// the header, the gaps, the below-last-row glass — and the data rows
+/// alternate the panel's stripe over it (even rows the stripe, odd
+/// the floor). Only the buffer sees color; the vt100 E2Es are
+/// text-only.
 #[test]
 fn the_table_rows_alternate_the_two_shades_over_the_base() {
     let world: [ProcessSummary; 3] = std::array::from_fn(|index| {
@@ -609,33 +610,30 @@ fn the_table_rows_alternate_the_two_shades_over_the_base() {
     // no rows scroll in.
     let buffer = terminal.backend().buffer();
     let bg = |x: u16, y: u16| buffer[(x, y)].bg;
-    assert_eq!(bg(0, 11), super::SHADE_BASE, "the header rides the base");
+    assert_eq!(bg(0, 11), theme::PANEL, "the header rides the floor");
     assert_eq!(
         bg(0, 12),
-        super::SHADE_STRIPE,
+        theme::PANEL_STRIPE,
         "the first row is the stripe"
     );
-    assert_eq!(
-        bg(0, 13),
-        super::SHADE_BASE,
-        "the second row rides the base"
-    );
+    assert_eq!(bg(0, 13), theme::PANEL, "the second row rides the floor");
     assert_eq!(
         bg(0, 14),
-        super::SHADE_STRIPE,
+        theme::PANEL_STRIPE,
         "the third row is the stripe again"
     );
     assert_eq!(
         bg(0, 16),
-        super::SHADE_BASE,
-        "the below-last-row glass is the base"
+        theme::PANEL,
+        "the below-last-row glass is the floor"
     );
     assert_eq!(
         bg(12, 12),
-        super::SHADE_STRIPE,
+        theme::PANEL_STRIPE,
         "the gap cell rides the row's stripe — the widget paints the \
          row's style across its whole strip, gaps included, so the \
-         stripes read CONTINUOUS; the base shows only where no row sits"
+         stripes read CONTINUOUS; the floor shows only where no row \
+         sits"
     );
 }
 
@@ -676,13 +674,13 @@ fn the_selected_row_paints_its_shade_and_the_clamp_keeps_it_honest() {
     let bg = |x: u16, y: u16| buffer[(x, y)].bg;
     assert_eq!(
         bg(0, 12),
-        super::SHADE_SELECT,
+        theme::PANEL_SELECT,
         "row 0's stripe yields to the selection"
     );
-    assert_eq!(bg(0, 13), super::SHADE_BASE, "row 1 keeps its stripe");
+    assert_eq!(bg(0, 13), theme::PANEL, "row 1 keeps its stripe");
     assert_eq!(
         bg(12, 12),
-        super::SHADE_SELECT,
+        theme::PANEL_SELECT,
         "the gap rides the selection's strip — the cursor reads as a band"
     );
 

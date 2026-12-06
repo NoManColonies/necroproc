@@ -32,6 +32,8 @@ use tui_term::widget::Screen as ScreenTrait;
 use vt100::Cell as VtCell;
 use vt100::Screen as VtScreen;
 
+use super::theme;
+
 /// A cursor-anchored window onto a child's screen. `height` is the
 /// pane's body height; the window shows the `height` rows ENDING at the
 /// child's cursor row (inclusive), shifted up when the cursor sits
@@ -169,7 +171,7 @@ impl CellTrait for PaneCell<'_> {
         }
 
         let fg = map_color(self.0.fgcolor());
-        let bg = map_color(self.0.bgcolor());
+        let bg = map_bg(self.0.bgcolor());
 
         cell.set_style(Style::reset().fg(fg).bg(bg).add_modifier(modifier));
     }
@@ -180,6 +182,20 @@ impl CellTrait for PaneCell<'_> {
 fn map_color(color: vt100::Color) -> Color {
     match color {
         vt100::Color::Default => Color::Reset,
+        vt100::Color::Idx(i) => Color::Indexed(i),
+        vt100::Color::Rgb(r, g, b) => Color::Rgb(r, g, b),
+    }
+}
+
+/// The pane's BACKGROUND mapping — the one themed arm. The child's
+/// default background lands on the panel's floor ([`theme::PANEL`]):
+/// the pane recesses onto it, so a default-styled child blends into
+/// the surface instead of punching bare terminal default through it.
+/// Any color the child names passes through whole — the child's
+/// truth is the pane's colors.
+fn map_bg(color: vt100::Color) -> Color {
+    match color {
+        vt100::Color::Default => theme::PANEL,
         vt100::Color::Idx(i) => Color::Indexed(i),
         vt100::Color::Rgb(r, g, b) => Color::Rgb(r, g, b),
     }
@@ -196,9 +212,14 @@ impl PaneCell<'_> {
 
 #[cfg(test)]
 mod tests {
-    use super::PaneScreen;
+    use ratatui::buffer::Cell as BufCell;
+    use ratatui::style::Color;
+    use tui_term::widget::Cell as _;
     use tui_term::widget::Screen as _;
     use vt100::Parser;
+
+    use super::PaneScreen;
+    use super::theme;
 
     /// A 6×20 parser (small enough to window in every test below) with
     /// `lines` printed from the top, `\r\n`-separated, cursor resting at
@@ -289,6 +310,42 @@ mod tests {
         parser.process(b"\x1b[?25l");
         let pane = PaneScreen::new(parser.screen(), 4, 20);
         assert!(pane.hide_cursor(), "the child hid its cursor");
+    }
+
+    /// THE PANE'S FLOOR: a default-styled child cell lands its
+    /// background on the panel's shade (the pane recesses onto the
+    /// theme's floor, not bare terminal default), while a background
+    /// the child NAMES passes through whole — the child's truth is
+    /// the pane's colors.
+    #[test]
+    fn the_childs_default_background_lands_on_the_panel_floor() {
+        let parser = screen(&["hello"]);
+        let pane = PaneScreen::new(parser.screen(), 4, 20);
+        let mut cell = BufCell::EMPTY;
+        pane.cell(0, 0).expect("row 0 maps").apply(&mut cell);
+        assert_eq!(
+            cell.style().bg,
+            Some(theme::PANEL),
+            "the default bg lands on the floor"
+        );
+        assert_eq!(
+            cell.style().fg,
+            Some(Color::Reset),
+            "the default fg stays reset"
+        );
+
+        // The child names its own background: it keeps it. The escape
+        // paints the run — the cell beneath `painted` carries the rgb.
+        let mut parser = screen(&[]);
+        parser.process(b"\x1b[48;2;10;20;30mpainted\x1b[0m");
+        let pane = PaneScreen::new(parser.screen(), 4, 20);
+        let mut cell = BufCell::EMPTY;
+        pane.cell(0, 0).expect("row 0 maps").apply(&mut cell);
+        assert_eq!(
+            cell.style().bg,
+            Some(Color::Rgb(10, 20, 30)),
+            "the child's own bg passes through"
+        );
     }
 
     #[test]

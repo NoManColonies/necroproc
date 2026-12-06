@@ -157,6 +157,15 @@ util · entity → error → config + schema + wire → supervisor → server �
   LAW: the splash delays nothing — dismissing only when the dwell
   has elapsed AND the snapshot landed, a dead daemon yielding it at
   once),
+  `theme.rs` the palette — the one home for every color the
+  interface speaks: consumers name ROLES (the page wash, the panel
+  floor, the alive green) and the module alone decides what each
+  looks like, so a re-theme revises one file — the whole page
+  washing in the splash's backdrop, the sections (the output pane,
+  the dashboard halves, the dialog glasses) recessing one shade
+  darker onto the panel's floor, the stripes re-cut to the same
+  family; the child-output converters (`glass_color`, the vt100
+  decode) are the one exception — translation, not taste,
   `monitor/swap.rs` the swap dissolve — the pages' ONE animation: the
   chosen process changing dissolves the panel's body away over a
   fixed 100ms const (`tachyonfx`'s `dissolve_to`, fixed-seed rng so

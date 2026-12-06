@@ -358,8 +358,8 @@ mod tests {
         assert!(flight.is_done(), "done on the hundredth millisecond");
         // The blanks are the dissolve's own act — spaces. The target
         // style patches empty (the crate's cell patch law), so each
-        // blank keeps the fg it stood with: an invisible rest either
-        // way (item nine's backdrop will hand the target its bg).
+        // blank keeps the fg and bg it stood with — the panel floor
+        // on both sides of the flight, the rest invisible either way.
         for cell in buf.content() {
             assert_eq!(cell.symbol(), " ", "the body ate whole");
         }

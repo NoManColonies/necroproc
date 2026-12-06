@@ -15,7 +15,7 @@
 //! the card's top-left. The card stands BOLD
 //! and THICK: heavy box glyphs, art and border alike bold, the sweep
 //! only recoloring them — and the WHOLE SCREEN behind it washes in
-//! [`BACKDROP`], a dark purple-grey, the splash a lit card on a dark
+//! [`theme::PAGE`], a dark purple-grey, the splash a lit card on a dark
 //! field. Two rows below the card, centered, the boot line: the
 //! session's own throbber (the crate's rule — the face rolled once
 //! per walk, one pulse per [`throb::STEP`]) and the plain truth,
@@ -66,6 +66,9 @@ use crate::cli::glyphs::Spinner;
 use crate::cli::throb;
 use crate::error::tui;
 
+use super::theme::PAGE;
+use super::theme::RAMP;
+
 /// The title, sculpted once (figlet's slant letterforms — every lean
 /// a `/`, every horizontal a `_`, the bowls' closures the only `\`)
 /// to fit the 80-column floor: five rows, 52 columns at the widest.
@@ -76,26 +79,6 @@ const ART: &str = r"   ____  ___  ______________  ____  _________  _____
  / / / /  __/ /__/ /  / /_/ / /_/ / /  / /_/ / /__
 /_/ /_/\___/\___/_/   \____/ .___/_/   \____/\___/
                           /_/";
-
-/// The purple ramp, bright falling to dark — one const, the
-/// gradient's whole vocabulary. The head is the near-white purple the
-/// art itself wears; the third step is Dracula's purple (item nine
-/// may re-home the whole ramp into the theme module — one palette
-/// home then, no rainbow phase ever).
-const RAMP: [Color; 6] = [
-    Color::Rgb(0xf5, 0xed, 0xff),
-    Color::Rgb(0xd9, 0xb8, 0xff),
-    Color::Rgb(0xbd, 0x93, 0xf9),
-    Color::Rgb(0x8f, 0x5f, 0xe8),
-    Color::Rgb(0x6a, 0x3f, 0xc0),
-    Color::Rgb(0x47, 0x2a, 0x85),
-];
-
-/// The splash's backdrop — the WHOLE screen behind the card, washed
-/// in a dark purple-grey (Dracula's own background, kin to the
-/// ramp's Dracula purple), so the card reads as a lit object on a
-/// dark field, never floating on bare terminal black.
-const BACKDROP: Color = Color::Rgb(0x28, 0x2a, 0x36);
 
 /// THE DWELL: how long the splash stays once the truth has landed —
 /// the plan's "a second or two", one constant. The dismissal gate is
@@ -311,7 +294,7 @@ impl Splash {
         // the art spans carry fg only, the border style fg only,
         // the sweep sets fg only), so the fill shows through
         // everywhere — the card a lit object on its dark field.
-        frame.render_widget(Block::default().style(Style::new().bg(BACKDROP)), area);
+        frame.render_widget(Block::default().style(Style::new().bg(PAGE)), area);
         let art: Vec<Line<'static>> = ART
             .lines()
             .map(|row| Line::from(Span::styled(row, Style::new().fg(RAMP[0]).bold())))
@@ -592,9 +575,9 @@ mod tests {
         // The backdrop fills the WHOLE screen — bare corner, the
         // card's air, and the swept border alike (every layer above
         // it sets fg only, so the fill shows through everywhere).
-        assert_eq!(screen[(0, 0)].style().bg, Some(BACKDROP));
-        assert_eq!(screen[(x, y)].style().bg, Some(BACKDROP));
-        assert_eq!(screen[(16, 8)].style().bg, Some(BACKDROP));
+        assert_eq!(screen[(0, 0)].style().bg, Some(PAGE));
+        assert_eq!(screen[(x, y)].style().bg, Some(PAGE));
+        assert_eq!(screen[(16, 8)].style().bg, Some(PAGE));
         // The card framed from the first frame: every corner hugs the
         // banner, the thick top edge drawn — bold too.
         assert_eq!(screen[(13, 8)].symbol(), "┏");

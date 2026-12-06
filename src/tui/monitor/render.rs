@@ -2,7 +2,6 @@
 //! the spans' truncation, the scroll arithmetic, and the strip.
 
 use parking_lot::Mutex;
-use ratatui::style::Color;
 use ratatui::style::Modifier;
 use ratatui::style::Style;
 use ratatui::text::Line;
@@ -14,6 +13,7 @@ use crate::cli::glyphs::Glyphs;
 use crate::cli::status;
 use crate::entity::State;
 use crate::tui::progress;
+use crate::tui::theme;
 use crate::wire::ProcessSummary;
 
 /// The horde summary's composer: one borderless line at the
@@ -59,7 +59,7 @@ pub(super) fn horde_spans(summaries: &[ProcessSummary], tick: usize) -> Vec<Span
     }
     let mut spans: Vec<Span<'static>> = Vec::new();
     for (glyph, count, word, style) in [
-        ("●", alive, "alive", Style::new().fg(Color::Green)),
+        ("●", alive, "alive", Style::new().fg(theme::ALIVE)),
         (
             // The throbber's own face — the two frames walk by the
             // tick's parity; the const carries a trailing pad, and
@@ -67,9 +67,9 @@ pub(super) fn horde_spans(summaries: &[ProcessSummary], tick: usize) -> Vec<Span
             crate::cli::glyphs::throb_glyph(tick).trim_end(),
             busy,
             "in-progress",
-            Style::new().fg(Color::Cyan),
+            Style::new().fg(theme::WORKING),
         ),
-        ("◉", crashed, "crashed", Style::new().fg(Color::Red)),
+        ("◉", crashed, "crashed", Style::new().fg(theme::CRASHED)),
         ("○", idle, "idle", rule_style()),
     ] {
         if count == 0 {
@@ -356,20 +356,20 @@ pub(super) fn strip(summary: &ProcessSummary, glyphs: &Glyphs) -> Vec<Span<'stat
 /// palette.
 pub(crate) fn state_style(state: State) -> Style {
     match state {
-        State::Alive => Style::new().fg(Color::Green),
+        State::Alive => Style::new().fg(theme::ALIVE),
         // The retry cascade's command state rides with the other
         // `*-ing` states (cyan): work in progress.
         State::Summoning
         | State::Rising
         | State::RetryingDeps
         | State::Restarting
-        | State::SwappingPreset(_) => Style::new().fg(Color::Cyan),
+        | State::SwappingPreset(_) => Style::new().fg(theme::WORKING),
         // The warning pair: the degraded run and the deps-failed hold
         // stay the failed palette's yellow — a human should look, but
         // neither is the corpse's alarm.
-        State::Degraded | State::DepsFailed => Style::new().fg(Color::Yellow),
+        State::Degraded | State::DepsFailed => Style::new().fg(theme::DEGRADED),
         // The corpse speaks red — glyph and word agree.
-        State::Crashed(_) => Style::new().fg(Color::Red),
+        State::Crashed(_) => Style::new().fg(theme::CRASHED),
         State::Idle | State::Banished | State::Dying => Style::new().add_modifier(Modifier::DIM),
     }
 }

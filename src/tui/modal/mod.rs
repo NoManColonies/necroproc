@@ -61,9 +61,8 @@ use ratatui::widgets::ListState;
 use ratatui::widgets::Paragraph;
 use unicode_width::UnicodeWidthStr;
 
-use ratatui::style::Color;
-
 use super::progress::Dialog;
+use super::theme;
 use super::view::diary_rows;
 use super::view::tail_rows;
 use crate::cli::glyphs::Glyphs;
@@ -691,6 +690,12 @@ impl Kind {
         cursor: usize,
     ) {
         frame.render_widget(Clear, glass);
+        // The dialog's floor: the glass recesses onto the panel's
+        // shade over the page's wash — the Clear wipes what the pages
+        // painted, the patch lays the dialog's own floor in.
+        frame
+            .buffer_mut()
+            .set_style(glass, Style::new().bg(theme::PANEL));
         let mut state = ListState::default().with_selected(Some(cursor));
         let list = List::new(rows.iter().cloned())
             .block(
@@ -709,7 +714,7 @@ impl Kind {
             // rides the prefix alone; the space beside it stays bare
             // alignment.
             .highlight_symbol(Line::from(vec![
-                Span::styled(">", Style::new().fg(Color::Yellow)),
+                Span::styled(">", Style::new().fg(theme::CARET)),
                 Span::raw(" "),
             ]));
         frame.render_stateful_widget(list, glass, &mut state);
@@ -738,6 +743,11 @@ impl Kind {
         diary.glass = Some(glass);
 
         frame.render_widget(Clear, glass);
+        // The dialog's floor: the same panel shade the other glasses
+        // recess onto (the chooser above, the progress walk beside).
+        frame
+            .buffer_mut()
+            .set_style(glass, Style::new().bg(theme::PANEL));
         let view = glass.height.saturating_sub(2) as usize;
         let body_width = glass.width.saturating_sub(2);
         let lines = diary.settle(body_width, view);

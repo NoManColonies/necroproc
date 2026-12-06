@@ -395,6 +395,18 @@ strip, the horde line, and the footer stay put; a tab flip or a
 resize drops the whole state (the panel was not visibly swapping);
 a second swap while one flies supersedes it, never queues.
 
+Every surface wears the **theme**: one palette home (`tui/theme.rs`)
+speaks in roles — nothing outside the module names a raw color. The
+whole page washes in the splash's backdrop (the dark purple-grey the
+boot card floated on), and every section that renders its own floor
+recesses one shade darker onto the panel's tint — the monitor's
+output pane, the dashboard's two halves (rows striped a breath
+lighter, the cursor row lit above them), the floating dialog glasses
+— so the page reads as a field and the panels as objects on it. The
+output pane's colors stay the child's own: its ANSI output passes
+through whole, only a default background landing on the panel's
+floor.
+
 Two landing screens under one tab strip — `[1] dashboard · [2] monitor:
 <aimed>`, the active tab lit, every label a click target, `1`/`2`
 selecting directly. Without `--process` the window opens on the

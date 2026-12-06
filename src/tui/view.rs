@@ -4,14 +4,11 @@
 //! the diary glass share (the footer lines, the severity palette, the
 //! wrap accounting).
 
-use std::io::Stdout;
-
 use ratatui::Terminal;
-use ratatui::backend::CrosstermBackend;
+use ratatui::backend::Backend;
 use ratatui::layout::Constraint;
 use ratatui::layout::Layout;
 use ratatui::layout::Rect;
-use ratatui::style::Color;
 use ratatui::style::Modifier;
 use ratatui::style::Style;
 use ratatui::text::Line;
@@ -32,6 +29,7 @@ use super::monitor::top_border;
 use super::monitor::truncate_spans;
 use super::session::Session;
 use super::term::PaneScreen;
+use super::theme;
 
 /// Split `text` into rows of at most `width` display cells, grapheme- and
 /// width-aware. THE WRAP IS THE ACCOUNTING: every chunk renders as
@@ -131,8 +129,8 @@ pub(super) fn diary_rows<'a>(lines: &'a [LogLine], width: u16) -> Vec<Line<'a>> 
 /// a re-theme revises this one function.
 fn severity_style(level: Level) -> Style {
     match level {
-        Level::ERROR => Style::new().fg(Color::Red).add_modifier(Modifier::BOLD),
-        Level::WARN => Style::new().fg(Color::Yellow),
+        Level::ERROR => Style::new().fg(theme::ERROR).add_modifier(Modifier::BOLD),
+        Level::WARN => Style::new().fg(theme::WARN),
         Level::DEBUG | Level::TRACE => Style::new().add_modifier(Modifier::DIM),
         Level::INFO => Style::new(),
     }
@@ -252,15 +250,25 @@ fn dashboard_footer_line(crashed: usize, width: u16) -> Line<'static> {
 /// [`footer_line`]. The
 /// modal rides the mutable seat: the scroll math settles inside
 /// the render, the one site that always runs.
-pub(super) fn draw(
-    terminal: &mut Terminal<CrosstermBackend<Stdout>>,
+pub(super) fn draw<B: Backend>(
+    terminal: &mut Terminal<B>,
     monitor: &mut Monitor,
     dashboard: &mut DashboardDriver,
     state: &mut Session,
-) -> std::io::Result<()> {
+) -> Result<(), B::Error> {
     let completed = terminal.draw(|frame| {
         let area = frame.area();
         let [strip_area, horde_area, content_area, footer_area] = page_layout(area);
+
+        // THE PAGE'S WASH: the whole frame first painted the splash's
+        // backdrop — the field every layer stands on. The chrome
+        // (strip, horde, rules, footer) speaks fg-only spans, so the
+        // wash shows through; the sections that own a floor (the
+        // monitor's pane, the dashboard's halves, the dialog glasses)
+        // recess onto the panel's darker shade over it.
+        frame
+            .buffer_mut()
+            .set_style(area, Style::new().bg(theme::PAGE));
 
         // THE TAB STRIP: both screens' topmost row — the labels,
         // the active one bold; the click rects land in the
@@ -311,6 +319,15 @@ pub(super) fn draw(
                 // rule runs bare to its scroll word).
                 let hints = process_hints(monitor.chosen_summary());
                 let body = panel_body(content_area);
+                // THE PANEL'S FLOOR: the body recessed one shade below
+                // the page — the distinction the wash serves. The pane
+                // paints over it (the vt100 mapping lands the child's
+                // default backgrounds ON this floor), and a quiet pane
+                // — no screen yet — keeps the bare floor between its
+                // rules.
+                frame
+                    .buffer_mut()
+                    .set_style(body, Style::new().bg(theme::PANEL));
                 if let Some(parser) = monitor.chosen_screen() {
                     let guard = parser.lock();
                     // The scroll state reads under THIS lock — the ruling:
@@ -395,7 +412,7 @@ pub(super) fn draw(
         let footer = match state.note.as_ref() {
             Some(note) => {
                 let text = note.visible(footer_area.width.saturating_sub(2) as usize);
-                Line::styled(text, Style::new().fg(Color::Red))
+                Line::styled(text, Style::new().fg(theme::ERROR))
             }
             None => match state.active {
                 Tab::Monitor => footer_line(monitor.failed_count(), footer_area.width),
@@ -454,14 +471,21 @@ fn panel_body(content: Rect) -> Rect {
 
 #[cfg(test)]
 mod tests {
-    use ratatui::style::Color;
+    use ratatui::Terminal;
+    use ratatui::backend::TestBackend;
     use ratatui::style::Modifier;
     use ratatui::style::Style;
 
+    use super::DashboardDriver;
+    use super::Monitor;
+    use super::Session;
+    use super::Tab;
     use super::dashboard_footer_line;
+    use super::draw;
     use super::footer_line;
     use super::severity_style;
     use super::tail_rows;
+    use super::theme;
     use super::wrap_chunks;
     use crate::util::logging::LogLine;
     use ratatui::text::Line;
@@ -485,7 +509,11 @@ mod tests {
             .iter()
             .find(|span| span.content == "q")
             .expect("the quit key speaks");
-        assert_eq!(key.style.fg, Some(ratatui::style::Color::White));
+        assert_eq!(
+            key.style.fg,
+            Some(theme::KEY),
+            "the key speaks the key white"
+        );
         let action = footer
             .spans
             .iter()
@@ -681,10 +709,10 @@ mod tests {
         // warnings the message-yellow, INFO uncolored, the quiet tail
         // dim.
         let error = severity_style(Level::ERROR);
-        assert_eq!(error.fg, Some(Color::Red));
+        assert_eq!(error.fg, Some(theme::ERROR));
         assert!(error.add_modifier.contains(Modifier::BOLD));
 
-        assert_eq!(severity_style(Level::WARN).fg, Some(Color::Yellow));
+        assert_eq!(severity_style(Level::WARN).fg, Some(theme::WARN));
 
         assert_eq!(
             severity_style(Level::INFO),
@@ -697,5 +725,38 @@ mod tests {
             assert_eq!(style.fg, None);
             assert!(style.add_modifier.contains(Modifier::DIM));
         }
+    }
+
+    /// THE WASH, pinned at the cells: drawn through the real `draw`
+    /// (a TestBackend, no daemon), the chrome — strip, horde, both
+    /// rules, footer — rides the splash's backdrop while the
+    /// monitor's body recesses onto the panel's darker floor, screen
+    /// or no screen (a quiet pane keeps the bare floor between its
+    /// rules). The page/panel distinction, the theme's whole point.
+    #[test]
+    fn the_page_washes_and_the_panel_recesses() {
+        let mut monitor = Monitor::fixture(vec![], None);
+        let mut dashboard = DashboardDriver::new(Box::pin(tokio_stream::pending()), &[]);
+        let mut session = Session::new(
+            std::sync::Arc::new(parking_lot::Mutex::new(None)),
+            Tab::Monitor,
+        );
+
+        let backend = TestBackend::new(40, 12);
+        let mut terminal = Terminal::new(backend).expect("the test terminal");
+        draw(&mut terminal, &mut monitor, &mut dashboard, &mut session).expect("the draw");
+
+        // 12 rows: 0 the strip, 1 the horde, 2 the top rule, 3..10
+        // the body (no screen — the bare floor), 10 the bottom rule,
+        // 11 the footer.
+        let buffer = terminal.backend().buffer();
+        let bg = |x: u16, y: u16| buffer[(x, y)].bg;
+        assert_eq!(bg(0, 0), theme::PAGE, "the strip rides the page");
+        assert_eq!(bg(0, 1), theme::PAGE, "the horde rides the page");
+        assert_eq!(bg(0, 2), theme::PAGE, "the top rule rides the page");
+        assert_eq!(bg(0, 3), theme::PANEL, "the body's top-left recesses");
+        assert_eq!(bg(39, 9), theme::PANEL, "the body's bottom-right recesses");
+        assert_eq!(bg(0, 10), theme::PAGE, "the bottom rule rides the page");
+        assert_eq!(bg(0, 11), theme::PAGE, "the footer rides the page");
     }
 }
