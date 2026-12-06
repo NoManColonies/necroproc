@@ -175,8 +175,9 @@ fn the_menu_dispatches_the_rows_verbs() {
     );
     assert_eq!(state.active, Tab::Monitor, "the pane's screen rose");
 
-    // `restart` (the third row — the digit jumps, Enter fires):
-    // a control future rides back to the loop. API IS ALIVE —
+    // `restart` (the third row — the digit jumps, Enter fires): a
+    // control future rides back to the loop, QUIETLY — no dialog
+    // rises on its walk (the tree above speaks it). API IS ALIVE —
     // the restart row exists (a bounce for the running child).
     monitor.summaries[0].state = State::Alive;
     state.active = Tab::Dashboard;
@@ -199,12 +200,13 @@ fn the_menu_dispatches_the_rows_verbs() {
             &mut dashboard_driver,
             &tee
         ),
-        Flow::Control(_)
+        Flow::Quiet(_)
     ));
     assert!(state.modal.is_none(), "the walk's glass closes behind it");
 
     // The GLOBAL batch rite (the corpse's fourth row): the sweep
-    // claims every crashed corpse in one call — no name rides it.
+    // claims every crashed corpse in one call — no name rides it,
+    // the same quiet face.
     monitor.summaries[1].state = State::Crashed(crate::entity::CrashReason::Exited(Some(1)));
     state.modal = Some(Kind::menu(&monitor.summaries[1]));
     handle_key(
@@ -224,10 +226,11 @@ fn the_menu_dispatches_the_rows_verbs() {
             &mut dashboard_driver,
             &tee
         ),
-        Flow::Control(_)
+        Flow::Quiet(_)
     ));
 
-    // `unpin` (the pinned flip): the release rides back as control.
+    // `unpin` (the pinned flip): the release rides back as control,
+    // quiet like its siblings.
     monitor.summaries[1].pinned = true;
     state.modal = Some(Kind::menu(&monitor.summaries[1]));
     handle_key(
@@ -241,6 +244,24 @@ fn the_menu_dispatches_the_rows_verbs() {
     assert!(matches!(
         handle_key(
             key(KeyCode::Enter),
+            &mut state,
+            &mut monitor,
+            &mut monitor_driver,
+            &mut dashboard_driver,
+            &tee
+        ),
+        Flow::Quiet(_)
+    ));
+
+    // THE LOUD PATH IS THE VIEW ALONE: the monitor's own verb keys
+    // keep the dialog-bearing Control — the pane is the point there,
+    // the walk's dialog its story. The quiet law is the MENU's.
+    monitor.summaries[1].pinned = false;
+    monitor.chosen = Some(ProcessName::new("web"));
+    state.active = Tab::Monitor;
+    assert!(matches!(
+        handle_key(
+            key(KeyCode::Char('r')),
             &mut state,
             &mut monitor,
             &mut monitor_driver,

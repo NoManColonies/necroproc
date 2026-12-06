@@ -84,6 +84,12 @@ pub(super) struct Session {
     // keeps living until it settles. Idle between verbs: a future that
     // never completes (the lifecycle arm's own retirement idiom).
     pub(super) control: Pin<Box<dyn Future<Output = Result<Settled, ClientError>> + Send>>,
+    // Whether the verb in flight is a QUIET one ([`Flow::Quiet`]): its
+    // `Streaming` settle keeps the seed for the ring's pump but never
+    // rises the dialog — the tree speaks the walk. Set at install
+    // (every install sets it), read at the settle, reset with the
+    // slot.
+    pub(super) control_quiet: bool,
     // The resize seat's shared cell: the claim task writes the
     // granted token, the loop's resize arm reads it — the holder
     // speaks under its aimed process's name.
@@ -117,6 +123,7 @@ impl Session {
             strip_hits: Vec::new(),
             cols: size().map_or(80, |(found, _)| found),
             control: Box::pin(std::future::pending()),
+            control_quiet: false,
             seat_token,
             config_gate: false,
         }

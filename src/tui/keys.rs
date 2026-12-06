@@ -45,6 +45,13 @@ pub(super) enum Flow {
     /// A control verb went out; its future joins the select as its
     /// own arm (the loop installs it).
     Control(Pin<Box<dyn Future<Output = Result<Settled, ClientError>> + Send>>),
+    /// A control verb went out QUIETLY: the future joins the same
+    /// select arm — the walk runs, the pump detaches at `validated`
+    /// and speaks the stages into the ring — but no dialog rises. The
+    /// dashboard's tree IS the progress view (its in-flight rows
+    /// throbbing the truth); a second glass on top would say nothing
+    /// the row doesn't. Refusals keep the footer's voice either way.
+    Quiet(Pin<Box<dyn Future<Output = Result<Settled, ClientError>> + Send>>),
 }
 
 /// The keypress's dispatch: the acknowledge first (every key
@@ -229,8 +236,8 @@ pub(super) fn handle_key(
                         }
                     }
                     // The verb menu: dispatch at the cursor, the
-                    // glass closing behind every verb (the walk's
-                    // dialog — or the fresh pane — takes the stage).
+                    // glass closing behind every verb (the walk
+                    // speaks in the tree; the pane opens itself).
                     Some(Payload::Menu(verb)) => {
                         let Kind::Menu { name, .. } = kind else {
                             return Flow::Continue;
@@ -255,17 +262,25 @@ pub(super) fn handle_key(
                                 );
                                 Flow::Continue
                             }
-                            MenuVerb::Pin => Flow::Control(monitor.pin_process(name, None)),
+                            // The QUIET dispatches: the menu's verbs
+                            // fire without a dialog — the tree above
+                            // IS the progress view (its in-flight
+                            // rows throbbing the walk), the diary
+                            // carrying the stages; a refusal still
+                            // speaks the footer note. `view output`
+                            // is the one loud path (it opens the
+                            // pane, and the pane is the point).
+                            MenuVerb::Pin => Flow::Quiet(monitor.pin_process(name, None)),
                             MenuVerb::Unpin => {
                                 let unpinning = monitor.unpin_process(name);
-                                Flow::Control(Box::pin(async move {
+                                Flow::Quiet(Box::pin(async move {
                                     unpinning.await.map(Settled::Unpinned)
                                 }))
                             }
-                            MenuVerb::Restart => Flow::Control(monitor.restart_process(name)),
+                            MenuVerb::Restart => Flow::Quiet(monitor.restart_process(name)),
                             // The GLOBAL batch rite: no name rides it
                             // — the sweep claims every crashed corpse.
-                            MenuVerb::RestartCrashed => Flow::Control(monitor.restart_crashed()),
+                            MenuVerb::RestartCrashed => Flow::Quiet(monitor.restart_crashed()),
                         }
                     }
                     // An empty modal cannot open.

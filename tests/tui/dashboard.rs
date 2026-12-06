@@ -683,8 +683,29 @@ fn the_selection_opens_the_menu_and_view_output_opens_the_pane() {
     writer.write_all(b"\r").expect("Enter reopens the menu");
     wait_until(&captured, &["┌ api ", "2 unpin", "3 restart"]);
 
-    // THE DISPATCH: Enter on `1 view output` — the procs modal's
-    // path. The pane selects and opens on the monitor screen.
+    // THE QUIET DISPATCH: `3` jumps to restart, Enter fires — the
+    // menu closes, the walk runs, and NO dialog rises. The tree
+    // above speaks the walk (its in-flight rows throbbing); the
+    // dialog never self-closes, so its title being absent AFTER the
+    // wire's own conclusion proves it never rose at all.
+    writer
+        .write_all(b"3\r")
+        .expect("jump to restart and fire it");
+    wait_until_gone(&captured, "┌ api ");
+    wait_process(&socket, "api", |row| {
+        row["state"] == "alive" && row["restarts"] == 1
+    });
+    let settled_screen = screen_text(&captured);
+    assert!(
+        !settled_screen.contains("restart · api"),
+        "the menu's verb walked quietly — no dialog ever rose: {settled_screen:?}"
+    );
+
+    // THE LOUD VERB: the menu reopens on the still-selected row, and
+    // Enter on `1 view output` — the procs modal's path. The pane
+    // selects and opens on the monitor screen.
+    writer.write_all(b"\r").expect("Enter reopens the menu");
+    wait_until(&captured, &["┌ api ", "1 view output"]);
     writer.write_all(b"\r").expect("Enter fires view output");
     wait_until(&captured, &["[2] monitor: api", "─══ api · alive"]);
 

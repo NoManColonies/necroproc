@@ -397,7 +397,12 @@ its state allows (`view output` always; pin/unpin by the pin bit;
 `restart` where the daemon's gate would take it; `restart crashed` —
 the global batch rite — only on the corpses; a walk in motion sees the
 view alone). `j`/`k` and the arrows walk the menu, `1`–`9` jump to a
-row, `Enter` dispatches, `Esc` closes.
+row, `Enter` dispatches, `Esc` closes. The menu's verbs fire
+**quietly** — no progress dialog rides them: the tree above is the
+progress view (its in-flight rows throbbing the walk), the diary
+(`L`) carries the stages, and a refusal still speaks the footer
+note. (`view output` is the one verb that opens a surface — the pane
+itself.)
 
 **The monitor** is a chosen process pane (live PTY render through a real
 terminal emulator) wrapped in chrome: the horde strip (one row per
@@ -433,14 +438,16 @@ monitor-scoped).
 | `↑/↓`, `j`/`k`, `1`–`9`, `Enter`, `Esc` | navigate / select / jump / dispatch / close modals (the walk and the digits answer in the verb menu) |
 | `q` / `Ctrl-c` | quit |
 
-Pin, restart, and the batch rite stream their walk: a **progress dialog**
+Pin, restart, and the batch rite stream their walk — from the
+monitor's keys a **progress dialog**
 rises as soon as the daemon names the operation's targets — the affected
 processes as rows (name · preset · state · pid, the dependency closure
 nested beneath its dependents for pins and preset swaps; flat rows for the
 restarts), live while the walk runs with a throbber riding its border — and
 still live after: the conclusion only stills the throbber, the rows keep
 tracking the hub. The bottom border hints the one key (`esc close`). `Esc`
-closes it at any time and aborts nothing.
+closes it at any time and aborts nothing. (The dashboard verb menu
+dispatches the same walks quietly — its tree is the progress view.)
 
 Terminal resize: the focused window claims the daemon's **resize seat** and
 becomes the geometry's holder — its window (minus chrome) becomes every

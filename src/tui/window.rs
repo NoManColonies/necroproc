@@ -247,7 +247,14 @@ pub(super) async fn window(
                                         })?;
                                     state.frozen = true;
                                 }
-                                Flow::Control(call) => state.control = call,
+                                Flow::Control(call) => {
+                                    state.control = call;
+                                    state.control_quiet = false;
+                                }
+                                Flow::Quiet(call) => {
+                                    state.control = call;
+                                    state.control_quiet = true;
+                                }
                             }
                         }
                     }
@@ -343,9 +350,20 @@ pub(super) async fn window(
                         // here (the stages as ring lines, the terminal
                         // the throbber's still). The control slot is
                         // already free for the next verb.
-                        state.modal = Some(Kind::Progress(Dialog::new(seed, monitor.glyphs)));
-                        monitor_driver.throb_at =
-                            Some(tokio::time::Instant::now() + progress::THROB_STEP);
+                        //
+                        // A QUIET verb (the verb menu's dispatches)
+                        // keeps its seed for the pump but never rises
+                        // the glass: the tree above IS the progress
+                        // view — its in-flight rows throbbing the
+                        // truth (the lifecycle arm re-arms the beat
+                        // and the throb as the walk's transitions
+                        // land), the diary carrying the stages.
+                        if !state.control_quiet {
+                            state.modal =
+                                Some(Kind::Progress(Dialog::new(seed, monitor.glyphs)));
+                            monitor_driver.throb_at =
+                                Some(tokio::time::Instant::now() + progress::THROB_STEP);
+                        }
                     }
                     Ok(Settled::StreamConcluded) => {
                         // The walk concluded before it could detach
@@ -435,6 +453,7 @@ pub(super) async fn window(
                     }
                 }
                 state.control = Box::pin(std::future::pending());
+                state.control_quiet = false;
             }
             event = lifecycle.next() => {
                 match event {
