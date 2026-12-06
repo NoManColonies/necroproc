@@ -624,15 +624,17 @@ pub(super) async fn window(
                         match state.active {
                             Tab::Monitor => {
                                 monitor_driver.beat_at = beat_deadline(&monitor.summaries);
-                                // The OPEN DROPDOWN's row pulse rides
-                                // the same transition law — a walk
-                                // starting under the chooser arms it,
-                                // a settle disarming it. A live
-                                // progress dialog's pulse is its
-                                // walk's own (armed at the rise,
-                                // advanced by its pulses) — a
-                                // transition must not touch it.
-                                if matches!(state.modal, Some(Kind::Processes { .. })) {
+                                // The throb rides the STAGE, not the
+                                // dropdown: the horde line's busy
+                                // bucket pulses whenever in-flight
+                                // work holds the stage (the
+                                // dropdown's own rows pulse under
+                                // the same arm). A live progress
+                                // dialog's pulse is its walk's own
+                                // (armed at the rise, advanced by
+                                // its pulses) — a transition must
+                                // not touch it.
+                                if !matches!(state.modal, Some(Kind::Progress(_))) {
                                     monitor_driver.throb_at = throb_deadline(&monitor.summaries);
                                 }
                             }
@@ -677,6 +679,15 @@ pub(super) async fn window(
                 // answers false) or the dialog closed: the quiet world
                 // draws nothing again.
                 Wake::Monitor(MonitorWake::Throb) => {
+                    // ONE PULSE, ONE TICK: every monitor-page pulse
+                    // advances the world's throb tick — the horde
+                    // line's in-flight bucket (and the dashboard's
+                    // tree rows, on its return) take their frames
+                    // from it. The arm's re-derivation follows the
+                    // pulse's owner: the dialog's walk governs its
+                    // own advance; everything else re-arms while the
+                    // stage holds in-flight work.
+                    dashboard_driver.throb_tick += 1;
                     monitor_driver.throb_at = match state.modal.as_mut() {
                         Some(Kind::Progress(dialog)) => {
                             if dialog.advance() {
@@ -685,16 +696,15 @@ pub(super) async fn window(
                                 None
                             }
                         }
-                        // The dropdown's rows pulse while the chooser
-                        // is up AND the horde holds the stage — the
-                        // tick advancing the in-flight rows' frames;
-                        // a settled catalog disarms (no timer
-                        // wakeups).
+                        // The dropdown's rows keep their own frame
+                        // count — the modal tick the rows read —
+                        // walking the same two frames the world tick
+                        // just advanced.
                         Some(Kind::Processes { tick, .. }) => {
                             *tick += 1;
                             throb_deadline(&monitor.summaries)
                         }
-                        _ => None,
+                        _ => throb_deadline(&monitor.summaries),
                     };
                 }
                 // — THE DASHBOARD'S —
@@ -714,10 +724,12 @@ pub(super) async fn window(
                 }
                 // The tree rows' throbber pulse: one tick per
                 // [`progress::THROB_STEP`] while a process holds the
-                // stage in flight. The counter advances the frames'
-                // parity; the deadline re-derives from the current
-                // summaries — the moment the world settles, the arm
-                // disarms and the quiet world draws nothing again.
+                // stage in flight. The counter is THE WORLD'S tick —
+                // the horde summary's in-flight bucket takes its
+                // frame from it too, above both pages; the deadline
+                // re-derives from the current summaries — the moment
+                // the world settles, the arm disarms and the quiet
+                // world draws nothing again.
                 Wake::Dashboard(DashboardWake::Throb) => {
                     dashboard_driver.throb_tick += 1;
                     dashboard_driver.throb_at = throb_deadline(&monitor.summaries);

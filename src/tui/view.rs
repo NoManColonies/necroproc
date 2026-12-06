@@ -221,8 +221,9 @@ fn footer_line(summary: Option<&ProcessSummary>, crashed: usize, width: u16) -> 
 /// topmost row — `[1] dashboard · [2] monitor: <aimed>`, the active
 /// tab bold, every label a click target (the rects land in the
 /// session for the mouse dispatch) — then the horde summary speaks
-/// its row (`N alive · N crashed · N idle`, the world at a glance,
-/// the crashed report's home), then the ACTIVE SCREEN fills
+/// its row (`● N alive · ○↔◉ N in-progress · ◉ N crashed · ○ N
+/// idle`, the world at a glance, each bucket wearing its glyph, the
+/// crashed report's home), then the ACTIVE SCREEN fills
 /// everything above the footer: the monitor's composed rules around
 /// the chosen process's screen, or the dashboard's two halves (the
 /// tree, the catalog table), and the keybinding footer as the
@@ -279,11 +280,18 @@ pub(super) fn draw(
             );
 
             // The horde summary: one borderless line — the world at a
-            // glance: `N alive · N crashed · N idle`, the buckets
-            // wearing green/red/dim, only the non-empty ones spending
-            // cells. The crashed report lives HERE; the strip below
-            // stays bare. Pre-truncated through the rule's own cut.
-            let horde = Line::from(truncate_spans(&monitor.horde_spans(), horde_area.width));
+            // glance: `● N alive · ○↔◉ N in-progress · ◉ N crashed ·
+            // ○ N idle`, each bucket wearing its glyph beside its
+            // count, only the non-empty ones spending cells. The
+            // in-flight glyph walks the throbber's two frames off the
+            // world's shared throb tick (the tree rows' counter —
+            // every pulse on either page advances it once). The
+            // crashed report lives HERE; the strip below stays bare.
+            // Pre-truncated through the rule's own cut.
+            let horde = Line::from(truncate_spans(
+                &monitor.horde_spans(dashboard.throb_tick),
+                horde_area.width,
+            ));
             frame.render_widget(Paragraph::new(horde), horde_area);
 
             // THE ACTIVE SCREEN: the monitor's pane, or the

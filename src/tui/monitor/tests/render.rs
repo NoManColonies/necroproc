@@ -77,30 +77,33 @@ fn the_strip_suffixes_the_health_fact_only_when_it_is_news() {
 }
 
 /// The horde summary: the whole world at a glance, in
-/// three buckets, only the non-empty ones spending cells — alive
-/// green, crashed RED (the operator's palette for the glance),
-/// idle dim with the stopped and the transits resting there. The
-/// crashed report lives HERE (the horde row's move); the strip above stays
-/// bare.
+/// four buckets, only the non-empty ones spending cells — each
+/// wearing its glyph beside its count: alive `●` green, in-flight
+/// the throbber's two frames cyan, crashed `◉` RED (the operator's
+/// palette for the glance), idle `○` dim with the stopped resting
+/// there. The crashed report lives HERE (the horde row's move); the
+/// strip above stays bare.
 #[test]
-fn the_horde_summary_speaks_the_world_in_three_buckets() {
+fn the_horde_summary_speaks_the_world_in_four_glyphed_buckets() {
     use super::horde_spans;
 
     // An empty catalog: silence — the rule below names it.
-    assert!(horde_spans(&[]).is_empty());
+    assert!(horde_spans(&[], 0).is_empty());
 
-    // Elision: only the living, no empty buckets.
+    // Elision: only the living, no empty buckets — the glyph rides
+    // the count.
     assert_eq!(
-        words(&horde_spans(&[summary("api", State::Alive)])),
-        "1 alive"
+        words(&horde_spans(&[summary("api", State::Alive)], 0)),
+        "● 1 alive"
     );
 
-    // The mixed world, in the fixed bucket order: alive green,
-    // then the work-in-flight transits yellow (`Summoning`,
-    // `Rising`, `Dying` — something is happening), crashed red,
-    // and the WIDE idle bucket dim (the stopped `Banished` rests
-    // there). DEGRADED keeps the alive bucket — running is
-    // running; the horde row's arithmetic is unchanged.
+    // The mixed world, in the fixed bucket order: `●` alive green,
+    // then the work-in-flight transits (`Summoning`, `Rising`,
+    // `Dying` — something is happening) walking the throbber's two
+    // frames in cyan, `◉` crashed red, and the WIDE `○` idle bucket
+    // dim (the stopped `Banished` rests there). DEGRADED keeps the
+    // alive bucket — running is running; the horde row's arithmetic
+    // is unchanged.
     let mut stopped = summary("choir", State::Banished);
     stopped.restarts = 1;
     let world = [
@@ -115,27 +118,37 @@ fn the_horde_summary_speaks_the_world_in_three_buckets() {
         summary("hut", State::Idle),
         stopped,
     ];
+    // The resting frame (tick 0): the throbber at `○`.
     assert_eq!(
-        words(&horde_spans(&world)),
-        "3 alive · 3 in-progress · 1 crashed · 3 idle",
+        words(&horde_spans(&world, 0)),
+        "● 3 alive · ○ 3 in-progress · ◉ 1 crashed · ○ 3 idle",
         "degraded counts in the alive bucket"
     );
+    // The beat frame (tick 1): the in-flight bucket alone flips to
+    // `◉` — the parity is the beat counter's, every other bucket
+    // stills.
+    assert_eq!(
+        words(&horde_spans(&world, 1)),
+        "● 3 alive · ◉ 3 in-progress · ◉ 1 crashed · ○ 3 idle",
+        "the throbber's beat frame flips only the in-flight glyph"
+    );
 
-    // The buckets wear their colors: alive green, in-progress
-    // yellow, crashed red, idle dim.
-    let spans = horde_spans(&world);
-    let find = |needle: &str| {
+    // The buckets wear their colors: alive green, in-flight cyan,
+    // crashed red, idle dim — each glyph riding its bucket's own
+    // color (one span per bucket).
+    let spans = horde_spans(&world, 3);
+    let bucket = |needle: &str| {
         spans
             .iter()
             .find(|span| span.content.contains(needle))
             .expect("the bucket speaks")
-            .style
     };
+    let find = |needle: &str| bucket(needle).style;
     assert_eq!(find("alive").fg, Some(ratatui::style::Color::Green));
     assert_eq!(
         find("in-progress").fg,
-        Some(ratatui::style::Color::Yellow),
-        "the transits speak yellow — work in flight"
+        Some(ratatui::style::Color::Cyan),
+        "the transits speak cyan — the throbber's own hue"
     );
     assert_eq!(
         find("crashed").fg,
@@ -143,6 +156,41 @@ fn the_horde_summary_speaks_the_world_in_three_buckets() {
         "the glance speaks red, not the strip's amber"
     );
     assert!(find("idle").fg.is_none() && find("idle").add_modifier.contains(Modifier::DIM));
+
+    // The glyphs themselves: the fixed count-line faces (not the
+    // palette's row glyphs), one per bucket — at the odd tick the
+    // in-flight bucket rides the beat frame `◉`.
+    assert!(bucket("3 alive").content.starts_with("● "));
+    assert!(
+        bucket("3 in-progress").content.starts_with("◉ "),
+        "the beat frame rides the bucket"
+    );
+    assert!(bucket("1 crashed").content.starts_with("◉ "));
+    assert!(bucket("3 idle").content.starts_with("○ "));
+}
+
+/// The horde's elision: the empty buckets spend nothing — a world
+/// of livers only speaks one bucket, a world of corpses only
+/// theirs, and the separators ride only between spoken buckets.
+#[test]
+fn the_horde_summary_elides_the_empty_buckets_whatever_the_beat() {
+    use super::horde_spans;
+
+    // Only the corpses: the crashed bucket alone, both frames.
+    let corpses = [summary("db", State::Crashed(CrashReason::Exited(None)))];
+    assert_eq!(words(&horde_spans(&corpses, 0)), "◉ 1 crashed");
+    assert_eq!(words(&horde_spans(&corpses, 1)), "◉ 1 crashed");
+
+    // Only the transits: the in-flight bucket alone — the glyph's
+    // parity IS the whole row's change between frames.
+    let stage = [summary("seed", State::Summoning)];
+    assert_eq!(words(&horde_spans(&stage, 0)), "○ 1 in-progress");
+    assert_eq!(words(&horde_spans(&stage, 1)), "◉ 1 in-progress");
+
+    // The stopped rest in the WIDE idle bucket under their own
+    // glyph.
+    let quiet = [summary("hut", State::Banished)];
+    assert_eq!(words(&horde_spans(&quiet, 0)), "○ 1 idle");
 }
 
 #[test]

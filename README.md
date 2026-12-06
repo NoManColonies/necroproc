@@ -365,7 +365,14 @@ env-file shapes.
 Two landing screens under one tab strip — `[1] dashboard · [2] monitor:
 <aimed>`, the active tab lit, every label a click target, `1`/`2`
 selecting directly. Without `--process` the window opens on the
-**dashboard**; `--process <name>` keeps the aimed landing.
+**dashboard**; `--process <name>` keeps the aimed landing. Above both
+pages a borderless summary line speaks the whole world at a glance in
+glyphed buckets — `● 2 alive · ○↔◉ 1 in-progress · ◉ 1 crashed · ○ 3
+idle` — each bucket wearing the themeless state glyph beside its count
+and the bucket's own color (green, the throbber's cyan, red, dim),
+only the non-empty ones spending cells; the in-flight glyph walks its
+two frames while a walk holds the stage. The crashed report lives
+HERE — the strips below stay bare.
 
 **The dashboard** splits the screen. The top half is the living tree —
 every configured process except `Idle` and `Banished`, the corpses

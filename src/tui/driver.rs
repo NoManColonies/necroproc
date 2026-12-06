@@ -112,30 +112,36 @@ pub(super) struct MonitorDriver {
     /// re-derived only at the mutation moments (the beat firing, a
     /// sync, a lifecycle transition, an activation).
     pub(super) beat_at: Option<tokio::time::Instant>,
-    /// The progress dialog's throbber pulse: armed when the dialog
-    /// rises, re-derived ONLY at the pulse (and disarmed by it the
-    /// moment the walk concluded or the dialog closed).
+    /// The monitor page's throbber pulse: the dialog's walk (armed
+    /// at the rise, advanced by its pulses), the dropdown's rows, and
+    /// the horde line's in-flight bucket (armed while any summary
+    /// holds the stage). Re-derived ONLY at the pulse and at the
+    /// mutation moments — disarmed the moment nothing pulses.
     pub(super) throb_at: Option<tokio::time::Instant>,
 }
 
 impl MonitorDriver {
-    /// The monitor's driver at the raise: the beat armed from the
-    /// boot summaries, no dialog up.
+    /// The monitor's driver at the raise: the beat and the horde's
+    /// throb armed from the boot summaries (in-flight work holding
+    /// the stage at the raise keeps the glance's busy glyph walking
+    /// from frame one), no dialog up.
     pub(super) fn new(redraw: watch::Receiver<u64>, summaries: &[ProcessSummary]) -> Self {
         Self {
             redraw,
             beat_at: beat_deadline(summaries),
-            throb_at: None,
+            throb_at: throb_deadline(summaries),
         }
     }
 
     /// ACTIVATION — the incoming side derives its deadlines fresh
-    /// from the current summaries. The throb is deliberately not
-    /// re-derived: a modal gates the switch, and the progress dialog
-    /// is a modal, so a switch can never fire under a live dialog —
-    /// the pulse is always disarmed here.
+    /// from the current summaries. The throb derives too: the modal
+    /// gates the switch (a dialog or the dropdown up means no
+    /// activation can run), so the pulse arriving here is always the
+    /// horde line's own — in-flight work holding the stage at the
+    /// switch keeps its busy glyph walking from frame one.
     pub(super) fn activate(&mut self, summaries: &[ProcessSummary]) {
         self.beat_at = beat_deadline(summaries);
+        self.throb_at = throb_deadline(summaries);
     }
 
     /// One pass's arms: the redraw wake, the beat, the throb — none a
@@ -200,7 +206,10 @@ pub(super) struct DashboardDriver {
     pub(super) throb_at: Option<tokio::time::Instant>,
     /// The tree rows' throbber beat counter — the frames' parity
     /// (`○`↔`◉` by [`crate::cli::glyphs::throb_glyph`]). Advances only
-    /// at the pulse.
+    /// at the pulse. THE WORLD'S TICK: the horde summary's in-flight
+    /// bucket takes its frame from the same counter (every pulse on
+    /// either page advances it once), so the glance above both pages
+    /// throbs in step with the tree.
     pub(super) throb_tick: usize,
     /// Each half's scroll offset, clamped at render (the scroll math
     /// settles inside the render, the one site that always runs).
@@ -361,8 +370,9 @@ pub(super) fn dashboard_beat_deadline(
 }
 
 /// The throb's arming rule, shared by every summary-driven pulsing
-/// surface — the dashboard's tree rows and the procs dropdown's rows:
-/// armed exactly while any summary is
+/// surface — the dashboard's tree rows, the procs dropdown's rows,
+/// and the horde summary's in-flight bucket: armed exactly while any
+/// summary is
 /// in-flight — a summoning/rising/restarting/swapping/dying process
 /// holds the stage, its row throbbing `○`↔`◉` one pulse per
 /// [`super::progress::THROB_STEP`]. `None` when the world is settled:

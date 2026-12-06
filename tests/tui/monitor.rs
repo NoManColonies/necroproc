@@ -66,7 +66,9 @@ fn the_monitor_names_the_chosen_process_and_follows_it_alive() {
     wait_until(&captured, &["api * · alive", "pid ", "api-ready"]);
     let panel = screen_text(&captured);
     assert!(
-        panel.lines().any(|line| line.contains("1 alive · 1 idle")),
+        panel
+            .lines()
+            .any(|line| line.contains("● 1 alive · ○ 1 idle")),
         "the horde panel counts the world: {panel:?}"
     );
 
@@ -634,7 +636,7 @@ fn the_wheel_scrolls_the_pane_back_through_the_history() {
     );
     assert_eq!(
         rows[1].trim_end(),
-        "1 alive",
+        "● 1 alive",
         "the horde panel names the world: {:?}",
         rows[1]
     );

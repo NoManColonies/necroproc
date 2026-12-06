@@ -487,7 +487,7 @@ fn the_r_key_revives_a_crashed_process() {
 
 /// The batch rite: `R` is GLOBAL — the chosen process stays
 /// alive while an UNCHOSEN corpse walks — and the horde panel (the
-/// topmost row) speaks the `1 crashed` bucket only while corpses
+/// topmost row) speaks the `◉ 1 crashed` bucket only while corpses
 /// exist. The footer's `R batch` advertisement yields to the budget
 /// when the alive chosen already spends cells on `r restart` — the
 /// verb stays mapped regardless (an unadvertised verb still walks).
@@ -576,18 +576,19 @@ fn the_r_key_walks_an_unchosen_corpse_and_the_refusal_speaks() {
     wait_process(&socket, "web", |row| row["state"].is_object());
 
     // THE HORDE SUMMARY: the topmost row speaks the whole
-    // world — `1 crashed · 1 idle`, the buckets above the title —
+    // world — `◉ 1 crashed · ○ 1 idle`, the glyphed buckets above
+    // the title —
     // while the CHOSEN strip stays bare: the crashed report lives in
     // the panel, not on the rule. The footer offers the batch leg (an
     // idle chosen frees the cells; the leg fits at 80).
-    wait_until(&captured, &["1 crashed"]);
+    wait_until(&captured, &["◉ 1 crashed"]);
     let census = screen_text(&captured);
     let panel = census
         .lines()
-        .find(|line| line.contains("1 crashed"))
+        .find(|line| line.contains("◉ 1 crashed"))
         .expect("the horde panel renders");
     assert!(
-        panel.contains("1 crashed · 1 idle"),
+        panel.contains("◉ 1 crashed · ○ 1 idle"),
         "the panel names every bucket: {panel:?}"
     );
     let rule = census
@@ -613,7 +614,7 @@ fn the_r_key_walks_an_unchosen_corpse_and_the_refusal_speaks() {
     wait_line(&captured, "batch restart · web");
     writer.write_all(b"\x1b").expect("tap escape");
     wait_process(&socket, "web", |row| row["state"] == "alive");
-    wait_until_gone(&captured, "1 crashed");
+    wait_until_gone(&captured, "◉ 1 crashed");
     let settled = screen_text(&captured);
     assert!(
         settled.contains("api · idle") && !settled.contains("crashed"),
@@ -622,7 +623,7 @@ fn the_r_key_walks_an_unchosen_corpse_and_the_refusal_speaks() {
     assert!(
         settled
             .lines()
-            .any(|line| line.contains("1 alive · 1 idle")),
+            .any(|line| line.contains("● 1 alive · ○ 1 idle")),
         "the panel speaks the settled world: {settled:?}"
     );
 

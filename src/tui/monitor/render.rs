@@ -19,17 +19,22 @@ use crate::wire::ProcessSummary;
 /// The horde summary's composer: one borderless line at the
 /// very top of the frame — ABOVE the title rule — speaking the whole
 /// world at a glance. Four buckets in fixed order, only the
-/// non-empty ones spending cells: `N alive` green, `N in-progress`
-/// yellow (the work-in-flight transits — `Summoning`, `Rising`,
-/// `Dying` — something is happening right now), `N crashed` red
+/// non-empty ones spending cells, each wearing its glyph beside its
+/// count: `● N alive` green, `○`↔`◉ N in-progress` cyan (the
+/// work-in-flight transits — `Summoning`, `Rising`, `Dying` —
+/// something is happening right now; the glyph walks the throbber's
+/// two frames by the tick's parity, [`throb_glyph`], the beat
+/// counter the dashboard's tree rows share), `◉ N crashed` red
 /// (the operator's palette for this row — louder than the strip's
-/// amber; a summary is a glance, not a strip), `N idle` dim — the
+/// amber; a summary is a glance, not a strip), `○ N idle` dim — the
 /// WIDE quiet bucket: `Idle` AND the stopped (`Banished`) rest here.
-/// The separators recede dim. An empty catalog renders an empty row
-/// — the rule below names the emptiness. This row is the crashed
-/// report's HOME (the horde row's move): the strip above it stays bare.
-/// Pure — the unit tests own every shape.
-pub(super) fn horde_spans(summaries: &[ProcessSummary]) -> Vec<Span<'static>> {
+/// The glyphs are the count line's own face — fixed shapes, not the
+/// palette's row glyphs (the idle bucket's `○` against the idle
+/// row's `◌`). The separators recede dim. An empty catalog renders
+/// an empty row — the rule below names the emptiness. This row is
+/// the crashed report's HOME (the horde row's move): the strip above
+/// it stays bare. Pure — the unit tests own every shape.
+pub(super) fn horde_spans(summaries: &[ProcessSummary], tick: usize) -> Vec<Span<'static>> {
     let mut alive = 0usize;
     let mut busy = 0usize;
     let mut crashed = 0usize;
@@ -53,11 +58,19 @@ pub(super) fn horde_spans(summaries: &[ProcessSummary]) -> Vec<Span<'static>> {
         }
     }
     let mut spans: Vec<Span<'static>> = Vec::new();
-    for (count, word, style) in [
-        (alive, "alive", Style::new().fg(Color::Green)),
-        (busy, "in-progress", Style::new().fg(Color::Yellow)),
-        (crashed, "crashed", Style::new().fg(Color::Red)),
-        (idle, "idle", rule_style()),
+    for (glyph, count, word, style) in [
+        ("●", alive, "alive", Style::new().fg(Color::Green)),
+        (
+            // The throbber's own face — the two frames walk by the
+            // tick's parity; the const carries a trailing pad, and
+            // the count's space is ours to place.
+            crate::cli::glyphs::throb_glyph(tick).trim_end(),
+            busy,
+            "in-progress",
+            Style::new().fg(Color::Cyan),
+        ),
+        ("◉", crashed, "crashed", Style::new().fg(Color::Red)),
+        ("○", idle, "idle", rule_style()),
     ] {
         if count == 0 {
             continue;
@@ -65,7 +78,7 @@ pub(super) fn horde_spans(summaries: &[ProcessSummary]) -> Vec<Span<'static>> {
         if !spans.is_empty() {
             spans.push(Span::styled(" · ", rule_style()));
         }
-        spans.push(Span::styled(format!("{count} {word}"), style));
+        spans.push(Span::styled(format!("{glyph} {count} {word}"), style));
     }
     spans
 }

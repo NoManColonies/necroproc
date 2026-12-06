@@ -544,10 +544,11 @@ impl Monitor {
     }
 
     /// The horde summary row's spans: delegated to the pure
-    /// composer — the draw feeds it nothing the monitor does not
-    /// already hold.
-    pub fn horde_spans(&self) -> Vec<Span<'static>> {
-        horde_spans(&self.summaries)
+    /// composer — the draw feeds it the world's throb tick (the
+    /// shared beat counter the in-flight bucket's frames walk)
+    /// beside what the monitor already holds.
+    pub fn horde_spans(&self, tick: usize) -> Vec<Span<'static>> {
+        horde_spans(&self.summaries, tick)
     }
 }
 
