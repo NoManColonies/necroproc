@@ -133,11 +133,17 @@ util · entity → error → config + schema + wire → supervisor → server �
   the splash and restores the shell before the error reads — the
   resize-seat ritual),
   `splash.rs` the boot stage (the first paint: `necroproc` in big
-  ASCII art — a hardcoded const sculpted to the 80-column floor,
-  `/` and `_` carrying the slant — in a fit-content border card
-  hugging the banner, floating centered, wearing a purple gradient
-  that rotates clockwise around the card for the whole dwell, one
-  ramp const, a few cells of sweep per beat; the gradient rides a
+  bold ASCII art — a hardcoded const sculpted to the 80-column
+  floor, `/` and `_` carrying the slant — in a fit-content thick
+  bold border card hugging the banner, floating centered, wearing a
+  clustered purple gradient that rotates clockwise around the card
+  for the whole dwell: a dark→bright climb, the bright head dragging
+  a few cells, the climb mirrored gliding back down — a ping-pong
+  tiled whole around the ring (each repeat dilated by the perimeter's
+  surplus over its natural cycles, so the wrap lands shade on shade,
+  no cutoff) — one ramp const blended into
+  a continuous spectrum, a few cells of sweep per beat; the gradient
+  rides a
   custom `tachyonfx` effect — the card's geometry never moves, the
   sweep is the whole show — at the crate's own animation step; THE
   LAW: the splash delays nothing — dismissing only when the dwell

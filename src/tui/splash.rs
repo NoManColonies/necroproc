@@ -4,10 +4,17 @@
 //! 80-column floor), its fit-content border card — one cell of air
 //! hugging the banner — FLOATING centered on the screen, wearing a
 //! PURPLE gradient that rotates CLOCKWISE around it for the whole
-//! dwell: one ramp ([`RAMP`]: bright white-ish purple falling to
-//! dark purple), one full sweep around the perimeter, [`SPIN`] cells
-//! per beat, the bright head always falling clockwise from the
-//! card's top-left.
+//! dwell. The texture is CLUSTERED and PING-PONG, not one ramp
+//! stretched around the ring: [`CLIMB`] cells climb dark→bright
+//! through the ramp's continuous spectrum, the bright value drags
+//! [`DRAG`] more cells, and the climb's mirror glides back down to
+//! the shade it started on — and the pattern tiles the ring a WHOLE
+//! number of times, each repeat dilated by the perimeter's surplus,
+//! so even the wrap lands shade on shade. The sweep advances
+//! [`SPIN`] cells a beat, the bright head falling clockwise from
+//! the card's top-left. The card stands BOLD
+//! and THICK: heavy box glyphs, art and border alike bold, the sweep
+//! only recoloring them.
 //!
 //! The engine: `tachyonfx` carries the whole animation — a custom
 //! [`fx::effect_fn_buf`] (the exabind idiom: the effect owns the
@@ -15,8 +22,8 @@
 //! The card's geometry is plain widgetry — the border never moves;
 //! the gradient is the entire show. The carousel beat discipline
 //! speaks: one stored deadline per frame ([`FRAME_STEP`], the
-//! crate's own animation cadence), no free-running tick, the frames
-//! stop the moment the splash retires.
+//! splash's own beat, slightly quicker than the dialogs'), no
+//! free-running tick, the frames stop the moment the splash retires.
 //!
 //! THE LAW the stage may not break: **the splash delays nothing**.
 //! It is the first paint, rendered instantly while the daemon
@@ -38,6 +45,7 @@ use ratatui::style::Style;
 use ratatui::text::Line;
 use ratatui::text::Span;
 use ratatui::widgets::Block;
+use ratatui::widgets::BorderType;
 use ratatui::widgets::Borders;
 use ratatui::widgets::Paragraph;
 use snafu::ResultExt;
@@ -79,16 +87,39 @@ const RAMP: [Color; 6] = [
 /// frames keep animating past [`DWELL`] until the truth lands).
 const DWELL: Duration = Duration::from_millis(1200);
 
-/// The splash's frame cadence — the crate's own animation step (the
-/// throbber's), aliased here like the progress dialog's [`STEP`]: one
-/// vocabulary for every animation beat in the window.
+/// The splash's frame cadence — its own beat, slightly faster than
+/// the window's dialogs (the throbber's 120ms [`STEP`]): a boot
+/// flourish moves quicker than a working indicator. Divides
+/// [`DWELL`] evenly, so the dismissal lands on the dwell to the
+/// millisecond.
 ///
 /// [`STEP`]: crate::tui::progress::THROB_STEP
-const FRAME_STEP: Duration = crate::cli::throb::STEP;
+const FRAME_STEP: Duration = Duration::from_millis(100);
 
 /// The sweep's speed — perimeter cells per beat. One cell a beat
 /// crawled; three reads as a living gleam without whirling.
 const SPIN: usize = 3;
+
+/// The sweep's texture, CLUSTERED and PING-PONG — not one full ramp
+/// stretched around the perimeter, and no hard cutoff anywhere. A
+/// cycle at its natural size: this many cells climb dark→bright
+/// (one twentieth of the spectrum a step, a quarter up, nearly to
+/// the top), then [`DRAG`] more cells drag the bright value, then
+/// the climb's mirror glides bright→dark back down to the very
+/// shade the cycle started on.
+const CLIMB: usize = 15;
+
+/// The drag — the climb's top value held this many more cells, the
+/// bright head's tail before the mirrored descent.
+const DRAG: usize = 5;
+
+/// One cycle's natural length — the forward stroke (climb, drag)
+/// plus the backward stroke (the climb mirrored). The pattern's
+/// period BEFORE the stretch: the ring tiles it a whole number of
+/// times, each repeat dilated by the perimeter's surplus, so the
+/// pattern never runs out mid-stroke and the wrap lands shade on
+/// shade.
+const CYCLE: usize = CLIMB + DRAG + CLIMB;
 
 /// The art's own rect — centered in the given area (integer slack,
 /// so the odd remainder falls to the bottom-right as everywhere else
@@ -123,16 +154,43 @@ fn card_rect(area: Rect) -> Rect {
     }
 }
 
+/// The ramp's continuous spectrum — `v` from 0 (the ramp's dark
+/// end) to 1 (its bright end), adjacent ramp anchors blended where
+/// `v` falls between them. The clustered sweep reads sub-ramp steps
+/// (one twentieth of the spectrum a cell), so the walk needs shades
+/// between the const's six colors.
+fn spectrum(v: f32) -> Color {
+    let c = (1.0 - v.clamp(0.0, 1.0)) * (RAMP.len() - 1) as f32;
+    let at = c as usize;
+    let frac = c - at as f32;
+    if at + 1 >= RAMP.len() {
+        RAMP[at]
+    } else {
+        blend(RAMP[at], RAMP[at + 1], frac)
+    }
+}
+
+/// Two [`Color::Rgb`] anchors lerped — `t` 0 the first, 1 the
+/// second, each channel rounded. Non-Rgb anchors (never ours) fall
+/// to the nearer end.
+fn blend(a: Color, b: Color, t: f32) -> Color {
+    let (Color::Rgb(ar, ag, ab), Color::Rgb(br, bg, bb)) = (a, b) else {
+        return if t < 0.5 { a } else { b };
+    };
+    let mix = |x: u8, y: u8| (f32::from(x) + (f32::from(y) - f32::from(x)) * t).round() as u8;
+    Color::Rgb(mix(ar, br), mix(ag, bg), mix(ab, bb))
+}
+
 /// The clockwise perimeter gradient — the tachyonfx effect. The
 /// effect owns the phase (one notch per `process`); the closure walks
 /// the ring's perimeter clockwise from the top-left corner — top
 /// left→right, right top→bottom, bottom right→left, left bottom→top
-/// — and paints each cell one step of [`RAMP`], the sweep stretched
-/// to the whole perimeter (one full bright→dark lap around the
-/// border). The phase SUBTRACTS from the perimeter position, so each
-/// frame's pattern sits one cell further along the walk than the
-/// last — the bright head crawls clockwise, around and around, for
-/// the whole dwell.
+/// — and paints each cell its shade of [`CYCLE`], the clustered
+/// texture tiled around the border (read through [`spectrum`], the
+/// ramp's continuous blend). The phase SUBTRACTS from the perimeter
+/// position, so each frame's pattern sits [`SPIN`] cells further
+/// along the walk than the last — the bright head crawls clockwise,
+/// around and around, for the whole dwell.
 fn gradient() -> Effect {
     fx::effect_fn_buf(0u32, u32::MAX, |phase: &mut u32, ctx, buf| {
         *phase = phase.saturating_add(1);
@@ -143,13 +201,33 @@ fn gradient() -> Effect {
             .saturating_mul(SPIN);
         let area = ctx.area;
         let len = perimeter_len(area);
+        // The dynamic fill: how many WHOLE cycles the ring holds,
+        // and the pattern's stretched total. The perimeter's
+        // surplus over those natural cycles dilates every pattern
+        // unit by the same fraction, so the tiles end exactly where
+        // the ring does.
+        let repeats = (len / CYCLE).max(1);
+        let total = CYCLE * repeats;
         let mut paint = |pos: usize, x: u16, y: u16| {
             if let Some(cell) = buf.cell_mut((x, y)) {
                 // The clockwise walk: the shift moves the pattern
                 // toward higher perimeter positions.
                 let at = (pos + len - shift % len) % len;
-                let step = at * RAMP.len() / len;
-                cell.set_fg(RAMP[step]);
+                // The clustered ping-pong, stretched to fit: the
+                // position scales onto the pattern's whole tiles (a
+                // 30-pattern in a 100-ring repeats three times, the
+                // ten spare cells spread a third of a shade extra
+                // per repeat), then reads the forward stroke — a
+                // quarter of the spectrum up, one twentieth a step,
+                // the top value dragging [`DRAG`] cells — and the
+                // climb mirrored, gliding back down to the stroke's
+                // own first shade. No cycle runs out mid-stroke; no
+                // cycle hands to the next with a snap.
+                let k = (at * total / len) % CYCLE;
+                let forward = CLIMB + DRAG;
+                let j = if k < forward { k } else { CYCLE - 1 - k };
+                let v = (5 + j).min(4 + CLIMB) as f32 / 20.0;
+                cell.set_fg(spectrum(v));
             }
         };
         let mut pos = 0usize;
@@ -197,16 +275,25 @@ impl Splash {
 
     /// One frame, and every frame the same card: the art first —
     /// always, the payload — then its hugging border, then the
-    /// rotating sweep. The gradient's `process` rides [`FRAME_STEP`]:
-    /// one notch per frame, the beat discipline's arithmetic.
+    /// rotating sweep. The card stands BOLD (art and border both —
+    /// the distinction the user asked for), and the sweep only ever
+    /// sets fg, so the bold rides every frame through it. The
+    /// gradient's `process` rides [`FRAME_STEP`]: one notch per
+    /// frame, the beat discipline's arithmetic.
     fn paint(&mut self, frame: &mut Frame) {
         let area = frame.area();
         let art: Vec<Line<'static>> = ART
             .lines()
-            .map(|row| Line::from(Span::styled(row, Style::new().fg(RAMP[0]))))
+            .map(|row| Line::from(Span::styled(row, Style::new().fg(RAMP[0]).bold())))
             .collect();
         frame.render_widget(Paragraph::new(art), art_rect(area));
-        frame.render_widget(Block::default().borders(Borders::ALL), card_rect(area));
+        frame.render_widget(
+            Block::default()
+                .borders(Borders::ALL)
+                .border_type(BorderType::Thick)
+                .border_style(Style::new().bold()),
+            card_rect(area),
+        );
         let step = FxDuration::from_millis(FRAME_STEP.as_millis() as u32);
         self.ring.process(step, frame.buffer_mut(), card_rect(area));
     }
@@ -419,18 +506,33 @@ mod tests {
         for row in ART.lines() {
             assert!(text.contains(row), "the sculpt row rendered: {row:?}");
         }
-        // The banner wears the ramp's bright head.
+        // The banner wears the ramp's bright head — and stands bold.
         assert_eq!(screen[(x, y)].style().fg, Some(RAMP[0]));
+        assert!(
+            screen[(x, y)]
+                .style()
+                .add_modifier
+                .contains(ratatui::style::Modifier::BOLD),
+            "the art bold"
+        );
         // The card framed from the first frame: every corner hugs the
-        // banner, the top edge drawn.
-        assert_eq!(screen[(13, 8)].symbol(), "┌");
-        assert_eq!(screen[(66, 8)].symbol(), "┐");
-        assert_eq!(screen[(13, 14)].symbol(), "└");
-        assert_eq!(screen[(66, 14)].symbol(), "┘");
-        assert_eq!(screen[(16, 8)].symbol(), "─");
-        // And the sweep painted it — pos 3 at phase 1 lands on the
-        // ramp's first step.
-        assert_eq!(screen[(16, 8)].style().fg, Some(RAMP[0]));
+        // banner, the thick top edge drawn — bold too.
+        assert_eq!(screen[(13, 8)].symbol(), "┏");
+        assert_eq!(screen[(66, 8)].symbol(), "┓");
+        assert_eq!(screen[(13, 14)].symbol(), "┗");
+        assert_eq!(screen[(66, 14)].symbol(), "┛");
+        assert_eq!(screen[(16, 8)].symbol(), "━");
+        assert!(
+            screen[(16, 8)]
+                .style()
+                .add_modifier
+                .contains(ratatui::style::Modifier::BOLD),
+            "the border bold"
+        );
+        // And the sweep painted it — pos 3 at phase 1 sits at cycle
+        // cell 0 (the shift cancels it): the climb's first shade, a
+        // quarter of the spectrum up.
+        assert_eq!(screen[(16, 8)].style().fg, Some(spectrum(0.25)));
     }
 
     /// THE CLOCKWISE ROTATION, pinned cell-exact through the real
@@ -438,9 +540,9 @@ mod tests {
     /// shift reads cell against cell — the color standing on a
     /// top-edge cell at one frame stands [`SPIN`] cells along the
     /// perimeter at the next (the sweep walks clockwise, [`SPIN`]
-    /// cells per [`FRAME_STEP`]), and a band-boundary cell flips its
-    /// ramp step in the same breath (one full ramp stretched around
-    /// the card's perimeter).
+    /// cells per [`FRAME_STEP`]), and a cycle-seam cell flips its
+    /// shade in the same breath (the bright drag giving way to the
+    /// mirrored descent as the ping-pong advances).
     #[test]
     fn the_gradient_spins_clockwise_three_cells_per_frame() {
         let mut splash = Splash::new();
@@ -458,21 +560,91 @@ mod tests {
 
         // The card's top edge: pos numbers the perimeter from the
         // card's top-left corner (13, 8).
-        assert_eq!(one[(16, 8)].symbol(), "─", "the top edge drawn");
+        assert_eq!(one[(16, 8)].symbol(), "━", "the thick top edge drawn");
         // The spin, pinned by value: three cells along per frame.
         assert_eq!(
             one[(16, 8)].style().fg,
             two[(19, 8)].style().fg,
             "the color moved three cells clockwise along the top edge"
         );
-        // And the sweep is a real sweep: pos 25 sits on a band
-        // boundary (the 118-cell perimeter splits into six bands) —
-        // its step flips between the two frames.
+        // And the sweep is a real sweep: x = 40 reads the mirrored
+        // descent on frame 1 (0.90), the bright drag on frame 2
+        // (0.95) — its shade flips between the two frames.
         assert_ne!(
-            one[(38, 8)].style().fg,
-            two[(38, 8)].style().fg,
+            one[(40, 8)].style().fg,
+            two[(40, 8)].style().fg,
             "the same cell changed step — the sweep moved"
         );
+    }
+
+    /// THE PING-PONG TEXTURE, pinned cell-exact: the perimeter is
+    /// not one full ramp stretched around it, and no cycle hands to
+    /// the next with a snap. The pattern tiles the ring a WHOLE
+    /// number of times — three 35-cell cycles fill the 118-cell
+    /// perimeter, dilated by the thirteen spare cells (a fraction
+    /// of a shade per pattern unit, some shades taking two cells) —
+    /// so the wrap lands the descent's last shade on the climb's
+    /// first, their shared dark. On the card's top edge (shift 3,
+    /// phase 1) pattern unit 0 falls at x = 16.
+    #[test]
+    fn the_sweep_is_a_ping_pong_climb_with_a_dragging_bright_head() {
+        let mut splash = Splash::new();
+        let mut terminal = Terminal::new(TestBackend::new(80, 24)).expect("the terminal");
+        terminal
+            .draw(|frame| splash.paint(frame))
+            .expect("the first frame");
+        let screen = terminal.backend().buffer();
+
+        // The climb is REAL: distinct rising shades — with the
+        // stretch's own signature, the first shade spanning two
+        // cells (the dilation's gentlest step).
+        assert_eq!(screen[(16, 8)].style().fg, Some(spectrum(0.25)));
+        assert_eq!(screen[(17, 8)].style().fg, Some(spectrum(0.25)));
+        assert_eq!(screen[(18, 8)].style().fg, Some(spectrum(0.30)));
+        assert_eq!(screen[(19, 8)].style().fg, Some(spectrum(0.35)));
+        assert_ne!(screen[(18, 8)].style().fg, screen[(19, 8)].style().fg);
+
+        // The bright head DRAGS: the climb's top, the drag, and the
+        // turnaround — dilated — hold the near-bright across eight
+        // perimeter cells.
+        for x in 32..=39 {
+            assert_eq!(screen[(x, 8)].symbol(), "━", "the top edge at {x}");
+            assert_eq!(
+                screen[(x, 8)].style().fg,
+                Some(spectrum(0.95)),
+                "the bright head holds at {x}"
+            );
+            assert!(
+                screen[(x, 8)]
+                    .style()
+                    .add_modifier
+                    .contains(ratatui::style::Modifier::BOLD),
+                "bold rides the sweep at {x}"
+            );
+        }
+
+        // And the stroke TURNS, not snaps: the cells after the
+        // bright head begin the mirrored descent, one shade a step.
+        assert_eq!(screen[(40, 8)].style().fg, Some(spectrum(0.90)));
+        assert_eq!(screen[(41, 8)].style().fg, Some(spectrum(0.85)));
+
+        // THE SEAM — the ring's wrap, sitting right here on the top
+        // edge: the descent's last step (x = 14) lands on the bottom
+        // shade (x = 15) and the next cycle's climb starts on that
+        // same dark (x = 16) — no cutoff anywhere.
+        assert_eq!(screen[(14, 8)].style().fg, Some(spectrum(0.30)));
+        assert_eq!(screen[(15, 8)].style().fg, Some(spectrum(0.25)));
+        assert_eq!(
+            screen[(15, 8)].style().fg,
+            screen[(16, 8)].style().fg,
+            "the strokes meet on their shared dark shade"
+        );
+
+        // And the pattern REPEATS: the second cycle's climb starts
+        // forty cells along — the same dark, rising again.
+        assert_eq!(screen[(56, 8)].style().fg, Some(spectrum(0.25)));
+        assert_eq!(screen[(57, 8)].style().fg, Some(spectrum(0.30)));
+        assert_eq!(screen[(58, 8)].style().fg, Some(spectrum(0.35)));
     }
 
     /// The tests' boot future: any payload, the stage's own error —
@@ -483,7 +655,7 @@ mod tests {
     /// dismiss (the splash holds its dwell), and the dwell alone does
     /// not dismiss (a slow boot keeps the splash walking). With the
     /// truth landing instantly, the stage returns at exactly the
-    /// dwell — eleven frames for a 1200ms dwell on the 120ms beat.
+    /// dwell — thirteen frames for a 1200ms dwell on the 100ms beat.
     #[tokio::test(start_paused = true)]
     async fn the_stage_holds_the_full_dwell_even_when_the_truth_is_early() {
         let (mut terminal, draws) = counting_terminal();
@@ -498,8 +670,8 @@ mod tests {
             DWELL,
             "the dwell held in full — the truth did not rush the splash"
         );
-        // Frame 0 + one per beat: 1 + 1200/120.
-        assert_eq!(draws.get(), 11, "one frame per beat, no free-running tick");
+        // Frame 0 + one per beat: 1 + 1200/100.
+        assert_eq!(draws.get(), 13, "one frame per beat, no free-running tick");
     }
 
     /// A SLOW BOOT: the dwell passes with the truth still walking —
@@ -522,7 +694,7 @@ mod tests {
             Duration::from_millis(2_000),
             "the splash walked until the truth landed"
         );
-        assert!(draws.get() > 11, "the frames kept firing past the dwell");
+        assert!(draws.get() > 13, "the frames kept firing past the dwell");
     }
 
     /// THE FAILURE GATE: a dead daemon yields the splash at once —

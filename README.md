@@ -364,10 +364,16 @@ env-file shapes.
 
 Every session opens on the **splash** — the window's first paint, on
 the glass while the daemon connection runs underneath it. The title
-stands in big ASCII art (a slant sculpt of `/` and `_`) in a
-fit-content border card hugging the banner, floating centered on the
-screen, its purple gradient rotating clockwise around the card for
-the splash's stay. The page the session boots to replaces it
+stands in big bold ASCII art (a slant sculpt of `/` and `_`) in a
+fit-content thick bold border card hugging the banner, floating
+centered on
+the screen, its clustered purple gradient rotating clockwise around
+the card — a dark climb, the bright head dragging a few cells, a
+glide back down, tiled whole around the ring (each repeat dilated by
+the perimeter's surplus, so the wrap lands shade on shade) — for the
+splash's stay.
+The page the session boots
+to replaces it
 as soon as the dwell has passed and the snapshot has landed — the
 splash delays nothing; a daemon that never answers yields it at once
 and the error prints on the ordinary terminal.
