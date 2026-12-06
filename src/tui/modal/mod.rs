@@ -693,7 +693,16 @@ impl Kind {
         frame.render_widget(Clear, glass);
         let mut state = ListState::default().with_selected(Some(cursor));
         let list = List::new(rows.iter().cloned())
-            .block(Block::default().borders(Borders::ALL).title(title))
+            .block(
+                Block::default()
+                    .borders(Borders::ALL)
+                    .title(title)
+                    // The keys' hint: the bottom border's right
+                    // corner, the template's own face — the glass's
+                    // one constant affordance (the walk dialog's
+                    // `esc close`, grown to the chooser's full map).
+                    .title_bottom(chooser_hint()),
+            )
             // The cursor's mark (the operator's ruling): a yellow `>`
             // in the gutter — the rows' own styles stand untouched, no
             // inverted bar. The symbol is a styled Line, so the color
@@ -761,7 +770,34 @@ fn list_size(area: Rect, title: &str, rows: &[Line<'static>]) -> (u16, u16) {
     let rows_width = rows.iter().map(|row| row.width()).max().unwrap_or(0) as u16;
     let width = (rows_width + 4)
         .max(title.width() as u16 + 2)
+        // The hint holds the floor: a glass narrower than its own
+        // affordance would clip the words into a lie (the walk
+        // dialog's own law — the glass fits its content).
+        .max(chooser_hint_width() + 2)
         .min(area.width);
     let height = (rows.len() as u16 + 2).min(area.height);
     (width, height)
+}
+
+/// The chooser keys' hint — the bottom border's right corner on
+/// EVERY selector glass (the dropdown, the presets picker, the verb
+/// menu): the navigation, the dispatch, the close, in the hint
+/// template's own face — key white, action dim, separators dim,
+/// right-aligned behind one space of air each end.
+fn chooser_hint() -> Line<'static> {
+    Line::from(crate::tui::hint::padded(&[
+        ("↑↓", "select"),
+        ("enter", "select"),
+        ("esc", "close"),
+    ]))
+    .right_aligned()
+}
+
+/// The hint's honest measure — [`list_size`]'s floor.
+fn chooser_hint_width() -> u16 {
+    crate::tui::hint::width(&crate::tui::hint::padded(&[
+        ("↑↓", "select"),
+        ("enter", "select"),
+        ("esc", "close"),
+    ])) as u16
 }

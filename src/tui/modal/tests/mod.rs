@@ -129,6 +129,53 @@ fn the_cursor_is_a_yellow_arrow_and_nothing_inverts() {
     }
 }
 
+/// THE CHOOSER KEYS' HINT: every selector glass names its map at the
+/// bottom border's right corner — the walk, the dispatch, the close
+/// — in the template's own face (key white, action dim), and the
+/// glass grows to hold it (a hint clipped is a hint half-true).
+#[test]
+fn the_choosers_hint_their_keys_at_the_bottom_right() {
+    let mut kind = Kind::presets(
+        &[PresetName::new("chant"), PresetName::new("hum")],
+        None,
+        Some(&ProcessName::new("choir")),
+    )
+    .expect("the catalog opens");
+    let mut terminal = Terminal::new(TestBackend::new(60, 10)).expect("the test terminal");
+    let frame = terminal
+        .draw(|frame| kind.render(frame, frame.area(), &[], &Glyphs::ASCII))
+        .expect("the modal renders");
+    let screen = &frame.buffer;
+    let y = (0..screen.area.height)
+        .find(|&y| (0..screen.area.width).any(|x| screen[(x, y)].symbol() == "└"))
+        .expect("the bottom border row");
+    let row: String = (0..screen.area.width)
+        .map(|x| screen[(x, y)].symbol())
+        .collect();
+    assert!(
+        row.trim_end().ends_with("select · esc close ┘"),
+        "the hint rides the right corner: {row:?}"
+    );
+
+    // The template's own face on the cells: the walk's key white,
+    // its action dim.
+    let at = row.find("↑↓ select").expect("the walk leg");
+    let x = row[..at].chars().count() as u16;
+    assert_eq!(
+        screen[(x, y)].style().fg,
+        Some(Color::White),
+        "the key speaks white"
+    );
+    let action = x + "↑↓ ".chars().count() as u16;
+    assert!(
+        screen[(action, y)]
+            .style()
+            .add_modifier
+            .contains(Modifier::DIM),
+        "the action recedes dim"
+    );
+}
+
 #[test]
 fn an_empty_catalog_never_opens() {
     let summaries: Vec<ProcessSummary> = Vec::new();

@@ -156,7 +156,10 @@ util · entity → error → config + schema + wire → supervisor → server �
   hint slots (the monitor's chosen verbs at the output panel's
   bottom-left, the table half's legs each gated on its own verb —
   `↑↓ select` where it owns the arrows, `enter menu` wherever the
-  cursor sits), and the walk dialog's `esc close` all speak it,
+  cursor sits), the walk dialog's `esc close`, and every selector
+  glass's full map at its bottom border's right corner
+  (`↑↓ select · enter select · esc close` — the glass growing to
+  hold it) all speak it,
   `session.rs` the window's application state,
   `note.rs` the footer-note carousel, `capacity.rs` the ring-capacity
   knob, `monitor/` the daemon mirror (`mod.rs` the raise, the parsers,
@@ -172,7 +175,9 @@ util · entity → error → config + schema + wire → supervisor → server �
   word keeping the right),
   `modal/` the modal kinds (`diary.rs` the scroll seat, `rows.rs` the
   row builders — the verb menu's state-aware verdict and the
-  modals' click-served glasses included), `progress.rs` the verb
+  modals' click-served glasses included; every chooser glass naming
+  its keys at the bottom border's right corner, the glass fitted to
+  hold the hint), `progress.rs` the verb
   progress dialog
   (the streamed verbs' tree of rows — live from the synced summaries
   throughout, the conclusion only stilling the border title's

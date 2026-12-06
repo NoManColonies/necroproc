@@ -447,7 +447,10 @@ dashboard's footer speaks its navigation plus the menu hint (`enter
 menu`) and the same batch leg — the menu carries the selected row's
 verbs, so the monitor's chosen-pane keys stay unadvertised there.
 Every hint on every surface renders the same template: `<key>
-<action>` with the key white, the action dim, the `·` separators dim.
+<action>` with the key white, the action dim, the `·` separators dim
+— and every selector glass (the process dropdown, the preset picker,
+the verb menu) names its own map at its bottom border's right corner:
+`↑↓ select · enter select · esc close`.
 
 Each dashboard half scrolls independently: the wheel scrolls the half
 under the cursor, `↑/↓` scroll the focused tree half (the table half's
