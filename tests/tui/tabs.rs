@@ -53,7 +53,7 @@ fn the_tab_dropdown_toggles_and_switches_the_monitored_process() {
         "the pin verb succeeds: {}",
         String::from_utf8_lossy(&pin.stderr)
     );
-    wait_until(&captured, &["api · alive", "api-ready"]);
+    wait_until(&captured, &["api * · alive", "api-ready"]);
 
     let mut writer = master.take_writer().expect("take the pty writer");
 
@@ -110,7 +110,7 @@ fn the_tab_dropdown_toggles_and_switches_the_monitored_process() {
         .write_all(b"\x1b[B")
         .expect("arrow Down wraps to api");
     writer.write_all(b"\r").expect("Enter on api");
-    wait_until(&captured, &["api · alive", "api-ready"]);
+    wait_until(&captured, &["api * · alive", "api-ready"]);
 
     // Tab opens, Tab TOGGLES it closed — the same key both ways — and
     // `q` (swallowed while a modal is up) closes the WINDOW only after
@@ -149,8 +149,10 @@ fn the_tab_dropdown_toggles_and_switches_the_monitored_process() {
         &["--process", "api"],
         &[("NECROPROC_GLYPHS", "nerd-font")],
     );
-    // api is still pinned from the first half — the strip speaks alive.
-    wait_until(&nerd_captured, &["api · alive"]);
+    // api is still pinned from the first half — the strip speaks
+    // alive, the suffix the Nerd thumbtack (the strip rides the
+    // theme's glyphs like every pinned surface).
+    wait_until(&nerd_captured, &["api \u{f08d} · alive"]);
     let mut nerd_writer = nerd_master.take_writer().expect("take the pty writer");
     nerd_writer
         .write_all(b"\t")
@@ -197,7 +199,7 @@ fn a_death_outside_the_window_repaints_the_still_open_dropdown() {
         master,
         reader_thread,
     } = spawn_tui(&dir, &["--process", "api"], &[]);
-    wait_until(&captured, &["api · alive", "q quit"]);
+    wait_until(&captured, &["api * · alive", "q quit"]);
 
     // The operator summons api from OUTSIDE the window — the suite's
     // CLI speaks the pin, the pane rides the warm subscription.
@@ -214,7 +216,7 @@ fn a_death_outside_the_window_repaints_the_still_open_dropdown() {
         "the pin verb succeeds: {}",
         String::from_utf8_lossy(&pin.stderr)
     );
-    wait_until(&captured, &["api · alive", "api-ready"]);
+    wait_until(&captured, &["api * · alive", "api-ready"]);
 
     // The pid comes off the strip — the client's own truth, carried by
     // the wire — and is the handle the kill needs (the modal will own
@@ -222,7 +224,7 @@ fn a_death_outside_the_window_repaints_the_still_open_dropdown() {
     let screen = screen_text(&captured);
     let strip = screen
         .lines()
-        .find(|line| line.contains("api · alive"))
+        .find(|line| line.contains("api * · alive"))
         .expect("the alive strip names the process");
     let pid: String = strip
         .split("pid ")
@@ -327,7 +329,7 @@ fn the_dropdown_rows_throb_while_a_daemon_side_walk_holds_the_stage() {
         master,
         reader_thread,
     } = spawn_tui(&dir, &["--process", "app"], &[]);
-    wait_until(&captured, &["app · alive", "q quit"]);
+    wait_until(&captured, &["app * · alive", "q quit"]);
 
     // THE DROPDOWN OPENS ON A SETTLED WORLD: the alive disk, the
     // pulse silent (nothing to animate — no timer wakeups).

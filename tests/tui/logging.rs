@@ -143,7 +143,7 @@ fn the_pane_styles_severity_and_the_filter_gates_it() {
         &["--process", "api"],
         &[("RUST_LOG", "necroproc=debug")],
     );
-    wait_until(&captured, &["api · alive", "q quit"]);
+    wait_until(&captured, &["api * · alive", "q quit"]);
 
     let mut writer = master.take_writer().expect("take the pty writer");
     open_log_modal(&mut writer, &captured);

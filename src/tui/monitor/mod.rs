@@ -525,15 +525,17 @@ impl Monitor {
     }
 
     /// The top rule's information spans: the live-state strip
-    /// exactly as it was — the name bold, the state colored, the
-    /// live-attempt facts dim — carried into the `-== … ==-` rule by
-    /// [`top_border`], which owns the chrome around them. An empty
-    /// catalog names the emptiness instead. The batch census does NOT
-    /// ride here any more (the horde row's move): the crash count speaks from
-    /// the summary row, [`Monitor::summary_spans`].
+    /// exactly as it was — the name bold (the pinned bit suffixing it
+    /// with the palette's pin, the same face every pinned surface
+    /// wears), the state colored, the live-attempt facts dim —
+    /// carried into the `-== … ==-` rule by [`top_border`], which
+    /// owns the chrome around them. An empty catalog names the
+    /// emptiness instead. The batch census does NOT ride here any
+    /// more (the horde row's move): the crash count speaks from the
+    /// summary row, [`Monitor::summary_spans`].
     pub fn info_spans(&self) -> Vec<Span<'static>> {
         match self.chosen_summary() {
-            Some(summary) => strip(summary),
+            Some(summary) => strip(summary, self.glyphs),
             None => vec![Span::styled(
                 "no processes configured",
                 Style::new().add_modifier(Modifier::DIM),

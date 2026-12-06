@@ -1,9 +1,52 @@
 use super::*;
 
+use crate::cli::glyphs::Glyphs;
+
 #[test]
 fn an_idle_strip_is_just_the_name_and_the_state() {
-    let text = words(&strip(&summary("api", State::Idle)));
+    let text = words(&strip(&summary("api", State::Idle), &Glyphs::ASCII));
     assert_eq!(text, "api · idle");
+}
+
+/// THE PIN'S SUFFIX ON THE TITLE: the chosen's pinned bit rides the
+/// name — the same face every pinned surface wears (the palette's
+/// glyph in the CLI pin vocabulary's blue), between the name and the
+/// fact chain, never stranded at the tail; the unpinned carries
+/// nothing. The suffix is the pinned fact's home on the monitor pane.
+#[test]
+fn the_pinned_title_suffixes_the_name_on_both_palettes() {
+    let mut pinned = summary("api", State::Idle);
+    pinned.pinned = true;
+
+    let ascii = strip(&pinned, &Glyphs::ASCII);
+    assert_eq!(
+        words(&ascii),
+        "api * · idle",
+        "the ASCII pin suffixes the name, the chain after it"
+    );
+    let suffix = ascii.get(1).expect("the suffix span");
+    assert_eq!(
+        suffix.style.fg,
+        Some(ratatui::style::Color::Blue),
+        "the pin rides the CLI pin vocabulary's blue"
+    );
+
+    let nerd = strip(&pinned, &Glyphs::NERD);
+    assert_eq!(
+        words(&nerd),
+        "api \u{f08d} · idle",
+        "the Nerd thumbtack suffixes the same seat"
+    );
+
+    // The chain keeps its grammar: with live facts the suffix still
+    // hugs the name — pid after the state, the chain's own order.
+    let mut live = summary("api", State::Alive);
+    live.pinned = true;
+    live.pid = Some(4211);
+    assert_eq!(
+        words(&strip(&live, &Glyphs::ASCII)),
+        "api * · alive · pid 4211"
+    );
 }
 
 /// The health fact's strip law: a checked attempt's pending (and,
@@ -16,18 +59,21 @@ fn the_strip_suffixes_the_health_fact_only_when_it_is_news() {
     alive.pid = Some(4211);
     alive.health = crate::entity::Health::Pending;
     assert_eq!(
-        words(&strip(&alive)),
+        words(&strip(&alive, &Glyphs::ASCII)),
         "api · alive · pid 4211 · pending",
         "the pending attempt carries its fact"
     );
     alive.health = crate::entity::Health::Healthy;
     assert_eq!(
-        words(&strip(&alive)),
+        words(&strip(&alive, &Glyphs::ASCII)),
         "api · alive · pid 4211",
         "the latch is the quiet default"
     );
     alive.health = crate::entity::Health::None;
-    assert_eq!(words(&strip(&alive)), "api · alive · pid 4211");
+    assert_eq!(
+        words(&strip(&alive, &Glyphs::ASCII)),
+        "api · alive · pid 4211"
+    );
 }
 
 /// The horde summary: the whole world at a glance, in
@@ -106,7 +152,7 @@ fn an_alive_strip_carries_the_live_facts() {
     api.uptime_ms = Some(65_000);
     api.active_preset = Some(PresetName::new("production"));
     assert_eq!(
-        words(&strip(&api)),
+        words(&strip(&api, &Glyphs::ASCII)),
         "api · alive · pid 4211 · up 1m · preset production"
     );
 }
@@ -121,7 +167,7 @@ fn a_degraded_strip_keeps_the_live_facts_and_speaks_the_fact() {
     api.uptime_ms = Some(65_000);
     api.health = crate::entity::Health::Failed;
     assert_eq!(
-        words(&strip(&api)),
+        words(&strip(&api, &Glyphs::ASCII)),
         "api · degraded · pid 4211 · up 1m · failed",
         "yellow word, live facts, failing fact"
     );
@@ -150,7 +196,7 @@ fn a_restarted_strip_counts_its_attempts() {
     let mut ghost = summary("ghost", State::Crashed(CrashReason::Exited(Some(7))));
     ghost.restarts = 1;
     assert_eq!(
-        words(&strip(&ghost)),
+        words(&strip(&ghost, &Glyphs::ASCII)),
         "ghost · crashed — exited (code 7) · attempt #2"
     );
 }
@@ -184,7 +230,7 @@ fn the_state_colors_speak_their_roles() {
 
 #[test]
 fn the_name_is_bold_and_the_state_carries_its_style() {
-    let spans = strip(&summary("api", State::Alive));
+    let spans = strip(&summary("api", State::Alive), &Glyphs::ASCII);
     assert!(spans[0].style.add_modifier.contains(Modifier::BOLD));
     assert_eq!(spans[2].style, state_style(State::Alive));
 }

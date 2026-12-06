@@ -49,7 +49,7 @@ fn the_uptime_keeps_ticking_while_the_child_says_nothing() {
         "the pin verb succeeds: {}",
         String::from_utf8_lossy(&pin.stderr)
     );
-    wait_until(&captured, &["api · alive", "up 0s"]);
+    wait_until(&captured, &["api * · alive", "up 0s"]);
 
     // Three boundary crossings, each one a wake → sync → draw round
     // trip with nothing else happening in the world.
@@ -92,7 +92,7 @@ fn a_dark_daemon_quiets_the_window_without_ending_it() {
         master,
         reader_thread,
     } = spawn_tui(&dir, &["--process", "api"], &[]);
-    wait_until(&captured, &["api · alive", "q quit"]);
+    wait_until(&captured, &["api * · alive", "q quit"]);
 
     // The diary is the proof, and the modal is where it lives: `d`
     // opens the glass BEFORE the daemon rests, so the retirement's
@@ -148,7 +148,7 @@ fn the_process_flag_aims_the_pane_at_the_named_process() {
         reader_thread,
     } = spawn_tui(&dir, &["--process", "web"], &[]);
 
-    wait_until(&captured, &["web · alive"]);
+    wait_until(&captured, &["web * · alive"]);
 
     // The fan-out's both subscriptions are diary now — the glass names
     // them both while the strip sits on `web` alone.
@@ -167,7 +167,7 @@ fn the_process_flag_aims_the_pane_at_the_named_process() {
     // list order would have picked never renders.
     let decoded = screen_text_before_exit(&captured);
     assert!(
-        !decoded.contains("api · alive"), // the decoded chunk never shows the BIRTH world — alive by then
+        !decoded.contains("api * · alive"), // the decoded chunk never shows the BIRTH world — alive by then
         "the default strip must not render under --process web: {decoded:?}"
     );
     drop(daemon);
@@ -296,7 +296,7 @@ fn a_reopened_window_replays_the_history_row_aligned() {
         master,
         reader_thread,
     } = spawn_tui(&dir, &["--process", "wal"], &[]);
-    wait_until(&captured, &["wal · alive"]);
+    wait_until(&captured, &["wal * · alive"]);
     master
         .take_writer()
         .expect("take the pty writer")
@@ -315,7 +315,7 @@ fn a_reopened_window_replays_the_history_row_aligned() {
         master,
         reader_thread,
     } = spawn_tui(&dir, &["--process", "wal"], &[]);
-    wait_until(&captured, &["wal · alive"]);
+    wait_until(&captured, &["wal * · alive"]);
     let decoded = screen_text(&captured);
     let aligned = decoded
         .lines()
@@ -419,7 +419,7 @@ fn the_freeze_hardcopies_the_pane_and_any_key_reenters() {
     writer
         .write_all(b"x\n")
         .expect("type a key into the window");
-    wait_until(&captured, &["monk · alive", "z freeze", "verse 39"]);
+    wait_until(&captured, &["monk * · alive", "z freeze", "verse 39"]);
     assert!(
         !screen_text(&captured).contains("press any key"),
         "the page is gone: {:?}",
@@ -477,8 +477,8 @@ fn the_freeze_hardcopies_the_scrolled_seat() {
         reader_thread,
     } = spawn_tui(&dir, &["--process", "monk"], &[]);
 
-    wait_until(&captured, &["monk · alive", "q quit"]);
-    wait_until(&captured, &["monk · alive", "verse 30", "verse 39"]);
+    wait_until(&captured, &["monk * · alive", "q quit"]);
+    wait_until(&captured, &["monk * · alive", "verse 30", "verse 39"]);
 
     let mut writer = master.take_writer().expect("take the pty writer");
 
@@ -503,7 +503,7 @@ fn the_freeze_hardcopies_the_scrolled_seat() {
     writer
         .write_all(b"x\n")
         .expect("type a key into the window");
-    wait_until(&captured, &["monk · alive", "z freeze"]);
+    wait_until(&captured, &["monk * · alive", "z freeze"]);
     // One notch, three rows off the tail — the boot history carries
     // separator rows the old arithmetic never counted, so the seat's
     // own number (the rule names it) is the assertion, not the top
@@ -529,7 +529,7 @@ fn the_freeze_hardcopies_the_scrolled_seat() {
     writer
         .write_all(b"x\n")
         .expect("type a key into the window");
-    wait_until(&captured, &["monk · alive", "z freeze"]);
+    wait_until(&captured, &["monk * · alive", "z freeze"]);
 
     writer.write_all(b"q").expect("type q into the window");
     wait_for_exit(&mut child, &captured);

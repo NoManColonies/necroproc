@@ -117,7 +117,7 @@ fn the_holder_window_drives_the_children_and_the_survivor_takes_over() {
     wait_screen_at(&captured, 30, 100, "processes · monk");
     writer.write_all(b"\x1b[B").expect("arrow down to hermit");
     writer.write_all(b"\r").expect("switch the pane to hermit");
-    wait_screen_at(&captured, 30, 100, "hermit · alive");
+    wait_screen_at(&captured, 30, 100, "hermit * · alive");
 
     // The re-claim, proven by the refusal's prose: HERMIT's seat is
     // held (by this very window — the refusal names it), and MONK's
@@ -173,7 +173,7 @@ fn the_holder_window_drives_the_children_and_the_survivor_takes_over() {
     writer
         .write_all(b"\r")
         .expect("switch the pane back to monk");
-    wait_screen_at(&captured, 30, 100, "monk · alive");
+    wait_screen_at(&captured, 30, 100, "monk * · alive");
 
     // AND BACK TO HERMIT — same silent law, and the test's end state:
     // A holds HERMIT's seat (monk's seat stands free, as the raw
@@ -184,7 +184,7 @@ fn the_holder_window_drives_the_children_and_the_survivor_takes_over() {
     writer
         .write_all(b"\r")
         .expect("switch the pane to hermit again");
-    wait_screen_at(&captured, 30, 100, "hermit · alive");
+    wait_screen_at(&captured, 30, 100, "hermit * · alive");
 
     // The silence, proven in the daemon's stored screens: each process
     // carries EXACTLY ONE boundary line at the window's truth — monk's
@@ -213,7 +213,7 @@ fn the_holder_window_drives_the_children_and_the_survivor_takes_over() {
         master: master_b,
         reader_thread: reader_b,
     } = spawn_tui(&dir, &["--process", "hermit"], &[]);
-    wait_until(&captured_b, &["hermit · alive"]);
+    wait_until(&captured_b, &["hermit * · alive"]);
     let mut writer_b = master_b.take_writer().expect("take B's pty writer");
     master_b
         .resize(PtySize {

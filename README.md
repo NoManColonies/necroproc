@@ -376,7 +376,7 @@ in its half — one pad for every row (the nesting's left edge stays a
 left edge), and vertically too while the tree fits; the scroll takes
 over the moment it doesn't. A pinned process's name wears the
 palette's pin glyph as a suffix, in the pin vocabulary's blue — the
-tree's rows and the table's name cell both. The bottom half is the
+tree's rows, the table's name cell, and the monitor's rule line all. The bottom half is the
 flat table of the
 FULL catalog (the rested and never-summoned included): name · preset
 (`—` unselected) · state · pid · uptime · restarts · cpu · memory ·
@@ -426,7 +426,9 @@ closes aborting nothing).
 
 **The monitor** is a chosen process pane (live PTY render through a real
 terminal emulator) wrapped in chrome: the horde strip (one row per
-process, states and uptime), the chosen process's rule line, and a
+process, states and uptime), the chosen process's rule line (a pinned
+name wearing the pin suffix there — the pinned fact's home on this
+pane), and a
 state-adaptive keybinding footer that only advertises verbs that can
 currently work. The dashboard's footer speaks its navigation plus the
 menu hint (`enter menu`) — the menu carries the selected row's verbs,

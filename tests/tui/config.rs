@@ -30,7 +30,7 @@ fn the_config_note_gates_the_keyboard_until_the_acknowledge() {
         master,
         reader_thread,
     } = spawn_tui(&dir, &["--process", "api"], &[]);
-    wait_until(&captured, &["api · alive", "q quit"]);
+    wait_until(&captured, &["api * · alive", "q quit"]);
 
     // THE EDIT (post-boot): a pending change is born — the note rises
     // and the gate closes with it.
@@ -110,7 +110,7 @@ fn a_rival_apply_lifts_the_gate_and_retires_the_stale_note() {
         master,
         reader_thread,
     } = spawn_tui(&dir, &["--process", "api"], &[]);
-    wait_until(&captured, &["api · alive", "q quit"]);
+    wait_until(&captured, &["api * · alive", "q quit"]);
 
     // THE EDIT (post-boot): the note rises, the gate closes.
     let edited = std::fs::read_to_string(&config).expect("read the config");
@@ -163,7 +163,7 @@ fn a_rival_discard_lifts_the_gate_and_retires_the_stale_note() {
         master,
         reader_thread,
     } = spawn_tui(&dir, &["--process", "api"], &[]);
-    wait_until(&captured, &["api · alive", "q quit"]);
+    wait_until(&captured, &["api * · alive", "q quit"]);
 
     // THE EDIT (post-boot): the note rises, the gate closes.
     let edited = std::fs::read_to_string(&config).expect("read the config");
@@ -217,7 +217,7 @@ fn the_apply_refresh_retargets_the_window() {
         master,
         reader_thread,
     } = spawn_tui(&dir, &["--process", "api"], &[]);
-    wait_until(&captured, &["api · alive", "q quit"]);
+    wait_until(&captured, &["api * · alive", "q quit"]);
 
     // THE EDIT (post-boot): `web` becomes `newcomer` — a release and
     // an install. The note rises; the gate closes.
@@ -246,7 +246,7 @@ fn the_apply_refresh_retargets_the_window() {
         "the released row left the horde: {screen:?}"
     );
     assert!(
-        screen.contains("api · alive"),
+        screen.contains("api * · alive"),
         "the kept strip rides untouched: {screen:?}"
     );
     assert!(

@@ -152,7 +152,9 @@ util · entity → error → config + schema + wire → supervisor → server �
   and the verbs' READY futures; `stream.rs` the control verbs' stream
   pump — the futures detach at `validated`, the tail task speaks the
   stages into the ring and fires the dialog's conclusion watch;
-  `render.rs` the rules, spans, scroll, and strip),
+  `render.rs` the rules, spans, scroll, and strip — the strip
+  suffixing a pinned name with the palette's pin, the same face the
+  tree and the table wear),
   `modal/` the modal kinds (`diary.rs` the scroll seat, `rows.rs` the
   row builders — the verb menu's state-aware verdict and the
   modals' click-served glasses included), `progress.rs` the verb

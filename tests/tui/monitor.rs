@@ -63,7 +63,7 @@ fn the_monitor_names_the_chosen_process_and_follows_it_alive() {
     // the subscription that predates its existence. And the horde
     // panel speaks the world: one alive (the pin), one idle
     // (the web that never woke) — the green bucket's E2E proof.
-    wait_until(&captured, &["api · alive", "pid ", "api-ready"]);
+    wait_until(&captured, &["api * · alive", "pid ", "api-ready"]);
     let panel = screen_text(&captured);
     assert!(
         panel.lines().any(|line| line.contains("1 alive · 1 idle")),
@@ -228,7 +228,10 @@ fn the_p_key_toggles_the_pin_state_adaptively_and_the_retired_keys_stay_dead() {
     writer.write_all(b"p").expect("type p into the window");
     wait_line(&captured, "pin · api");
     writer.write_all(b"\x1b").expect("tap escape");
-    wait_until(&captured, &["api · alive", "· preset default", "api-ready"]);
+    wait_until(
+        &captured,
+        &["api * · alive", "· preset default", "api-ready"],
+    );
 
     // The footer follows the daemon: pinned names `p unpin`, and the
     // live process's restart hint lands with the pin (the verb works
@@ -248,7 +251,7 @@ fn the_p_key_toggles_the_pin_state_adaptively_and_the_retired_keys_stay_dead() {
     wait_until(&captured, &["up 5s"]);
     let screen = screen_text(&captured);
     assert!(
-        screen.contains("api · alive") && screen.contains("· preset default"),
+        screen.contains("api * · alive") && screen.contains("· preset default"),
         "the retired `u` never unpinned a pinned process: {screen:?}"
     );
     assert!(
@@ -317,7 +320,7 @@ fn the_d_key_opens_the_live_log_modal_and_toggles_it_shut() {
 
     // The bare window: monitor pane + footer, NO diary anywhere — the
     // fixed pane retired.
-    wait_until(&captured, &["api · alive", "q quit"]);
+    wait_until(&captured, &["api * · alive", "q quit"]);
     let bare = screen_text(&captured);
     assert!(
         !bare.contains("logging (capacity"),
@@ -433,7 +436,7 @@ fn the_diary_scrolls_back_and_g_returns_to_the_live_tail() {
         &[("RUST_LOG", "necroproc=debug")],
     );
 
-    wait_until(&captured, &["api · alive", "q quit"]);
+    wait_until(&captured, &["api * · alive", "q quit"]);
     // The birth law raised web too: REGISTER its pin now so the walk
     // pinned to the other process below is the unpin's real kill walk.
     let mut writer = master.take_writer().expect("take the pty writer");
@@ -620,7 +623,7 @@ fn the_wheel_scrolls_the_pane_back_through_the_history() {
     // implies the subscriptions). The strip rides the composed top
     // rule — one row BELOW the horde panel — and the bottom rule
     // speaks the live tail.
-    wait_until(&captured, &["monk · alive", "q quit", "live tail"]);
+    wait_until(&captured, &["monk * · alive", "q quit", "live tail"]);
     let screen = screen_text(&captured);
     let rows = screen.lines().collect::<Vec<_>>();
     assert_eq!(rows.len(), 24, "the decode is the full screen");
@@ -636,7 +639,7 @@ fn the_wheel_scrolls_the_pane_back_through_the_history() {
         rows[1]
     );
     assert!(
-        rows[2].starts_with("─══ monk · alive"),
+        rows[2].starts_with("─══ monk * · alive"),
         "the strip hugs the top rule's LEFT edge: {:?}",
         rows[2]
     );
@@ -663,7 +666,7 @@ fn the_wheel_scrolls_the_pane_back_through_the_history() {
         "the pin verb succeeds: {}",
         String::from_utf8_lossy(&pin.stderr)
     );
-    wait_until(&captured, &["monk · alive", "verse 39"]);
+    wait_until(&captured, &["monk * · alive", "verse 39"]);
     // The verse stream ENDS at 39 (the child sleeps after the seq) —
     // wait it out so the scroll math is deterministic against a fixed
     // history.

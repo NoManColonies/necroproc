@@ -509,7 +509,10 @@ fn the_tabs_round_trip_and_keep_each_side() {
     // the pane speaks p01's living screen, the footer is the
     // monitor's.
     writer.write_all(b"2").expect("type 2 into the window");
-    wait_until(&captured, &["[2] monitor: p01", "p01 · alive", "tab procs"]);
+    wait_until(
+        &captured,
+        &["[2] monitor: p01", "p01 * · alive", "tab procs"],
+    );
 
     // THE CLICK: a press on the dashboard's label goes home — and the
     // tree's scroll came home with it (the state persisted in the
@@ -719,7 +722,7 @@ fn the_selection_opens_the_menu_and_view_output_opens_the_pane() {
     writer.write_all(b"\r").expect("Enter reopens the menu");
     wait_until(&captured, &["┌ api ", "1 view output"]);
     writer.write_all(b"\r").expect("Enter fires view output");
-    wait_until(&captured, &["[2] monitor: api", "─══ api · alive"]);
+    wait_until(&captured, &["[2] monitor: api", "─══ api * · alive"]);
 
     // The farewell.
     writer.write_all(b"q").expect("type q into the window");

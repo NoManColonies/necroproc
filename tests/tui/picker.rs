@@ -108,7 +108,7 @@ fn the_picker_pins_the_chosen_preset_and_the_keys_pin_and_unpin() {
     std::thread::sleep(Duration::from_millis(200));
     click_at(&mut writer, 1, 1);
     wait_until_gone(&captured, "pin · choir");
-    wait_until(&captured, &["choir · alive", "· preset chant"]);
+    wait_until(&captured, &["choir * · alive", "· preset chant"]);
 
     // The OUTSIDE press dismisses the reopened picker (the chooser
     // law), and one more `space` brings it back for the keys' leg.
@@ -137,7 +137,7 @@ fn the_picker_pins_the_chosen_preset_and_the_keys_pin_and_unpin() {
     std::thread::sleep(Duration::from_millis(200));
     writer.write_all(b"\x1b").expect("tap escape");
     wait_until_gone(&captured, "pin · choir");
-    wait_until(&captured, &["choir · alive", "· preset hum", "hum-begin"]);
+    wait_until(&captured, &["choir * · alive", "· preset hum", "hum-begin"]);
 
     // `p` on the pinned choir: the unpin leg. Nothing else holds the
     // choir, so the latch lets it die — the strip speaks the
@@ -178,7 +178,7 @@ fn the_picker_pins_the_chosen_preset_and_the_keys_pin_and_unpin() {
     wait_until_gone(&captured, "pin · choir");
     wait_until(
         &captured,
-        &["choir · alive", "· preset chant", "chant-begin"],
+        &["choir * · alive", "· preset chant", "chant-begin"],
     );
 
     writer.write_all(b"q").expect("type q into the window");
@@ -235,7 +235,10 @@ fn the_r_key_bounces_the_chosen_process() {
         "the pin verb succeeds: {}",
         String::from_utf8_lossy(&pin.stderr)
     );
-    wait_until(&captured, &["api · alive", "spawn #1 (spawn)", "api-ready"]);
+    wait_until(
+        &captured,
+        &["api * · alive", "spawn #1 (spawn)", "api-ready"],
+    );
 
     let mut writer = master.take_writer().expect("take the pty writer");
 
@@ -252,7 +255,7 @@ fn the_r_key_bounces_the_chosen_process() {
         "the modal swallows r — it stays up: {swallowed:?}"
     );
     assert!(
-        swallowed.contains("api · alive") && !swallowed.contains("attempt #"),
+        swallowed.contains("api * · alive") && !swallowed.contains("attempt #"),
         "no restart slipped past the modal: {swallowed:?}"
     );
     writer.write_all(b"\t").expect("Tab closes the dropdown");
@@ -307,7 +310,7 @@ fn the_r_key_bounces_the_chosen_process() {
     wait_until(
         &captured,
         &[
-            "api · alive",
+            "api * · alive",
             "attempt #2",
             "spawn #2 (manual-restart)",
             "api-ready",
@@ -398,14 +401,17 @@ fn the_r_key_revives_a_crashed_process() {
         "the pin verb succeeds: {}",
         String::from_utf8_lossy(&pin.stderr)
     );
-    wait_until(&captured, &["api · alive", "spawn #1 (spawn)", "api-ready"]);
+    wait_until(
+        &captured,
+        &["api * · alive", "spawn #1 (spawn)", "api-ready"],
+    );
 
     // The pid comes off the strip — the client's own truth, carried by
     // the wire), is the handle the kill needs.
     let screen = screen_text(&captured);
     let strip = screen
         .lines()
-        .find(|line| line.contains("api · alive"))
+        .find(|line| line.contains("api * · alive"))
         .expect("the alive strip names the process");
     let pid: String = strip
         .split("pid ")
@@ -419,7 +425,7 @@ fn the_r_key_revives_a_crashed_process() {
         .args(["-TERM", &pid])
         .output()
         .expect("signal the child");
-    wait_until(&captured, &["api · crashed"]);
+    wait_until(&captured, &["api * · crashed"]);
     // The death poll speaks the ending into the same pane — the
     // state event lands a beat before the banner (state first, then the
     // pump drains and the banner feeds), so the banner waits its own gate.
@@ -437,7 +443,7 @@ fn the_r_key_revives_a_crashed_process() {
     wait_until(
         &captured,
         &[
-            "api · alive",
+            "api * · alive",
             "attempt #2",
             "spawn #2 (revive)",
             "crashed #1 (killed by signal)",

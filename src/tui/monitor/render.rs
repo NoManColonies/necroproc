@@ -10,8 +10,10 @@ use ratatui::text::Span;
 use unicode_truncate::UnicodeTruncateStr;
 use vt100::Parser;
 
+use crate::cli::glyphs::Glyphs;
 use crate::cli::status;
 use crate::entity::State;
+use crate::tui::progress;
 use crate::wire::ProcessSummary;
 
 /// The horde summary's composer: one borderless line at the
@@ -213,21 +215,27 @@ pub(super) fn scroll_parser(parser: &Mutex<Parser>, lines: isize) {
 }
 
 /// The strip's spans for one summary — pure, so the words stay
-/// unit-tested. Field gating mirrors `cli::status::describe` exactly
+/// unit-tested. THE PIN'S SUFFIX: the summary's pinned bit rides the
+/// name — the same face every pinned surface wears
+/// ([`progress::pin_suffix`]: the palette's glyph, the CLI pin
+/// vocabulary's blue) — between the name and the fact chain, per the
+/// row-face grammar; the monitor title is the pinned fact's home on
+/// this pane. Field gating mirrors `cli::status::describe` exactly
 /// (pid iff alive, uptime iff alive, attempt iff restarted, preset iff
 /// selected): one vocabulary, two surfaces.
-pub(super) fn strip(summary: &ProcessSummary) -> Vec<Span<'static>> {
-    let mut spans = vec![
-        Span::styled(
-            summary.name.to_string(),
-            Style::new().add_modifier(Modifier::BOLD),
-        ),
-        Span::raw(" · "),
-        Span::styled(
-            status::state_text(summary.state.clone()),
-            state_style(summary.state.clone()),
-        ),
-    ];
+pub(super) fn strip(summary: &ProcessSummary, glyphs: &Glyphs) -> Vec<Span<'static>> {
+    let mut spans = vec![Span::styled(
+        summary.name.to_string(),
+        Style::new().add_modifier(Modifier::BOLD),
+    )];
+    if summary.pinned {
+        spans.push(progress::pin_suffix(glyphs));
+    }
+    spans.push(Span::raw(" · "));
+    spans.push(Span::styled(
+        status::state_text(summary.state.clone()),
+        state_style(summary.state.clone()),
+    ));
     let mut fact = |text: String| {
         spans.push(Span::raw(" · "));
         spans.push(Span::styled(text, Style::new().add_modifier(Modifier::DIM)));
