@@ -142,7 +142,9 @@ util · entity → error → config + schema + wire → supervisor → server �
   tiled whole around the ring (each repeat dilated by the perimeter's
   surplus over its natural cycles, so the wrap lands shade on shade,
   no cutoff) — one ramp const blended into
-  a continuous spectrum, a few cells of sweep per beat; the gradient
+  a continuous spectrum, a few cells of sweep per beat; the whole
+  screen behind the card washed in one dark purple-grey backdrop
+  const; the gradient
   rides a
   custom `tachyonfx` effect — the card's geometry never moves, the
   sweep is the whole show — at the crate's own animation step; THE

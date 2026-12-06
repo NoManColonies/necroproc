@@ -14,7 +14,9 @@
 //! [`SPIN`] cells a beat, the bright head falling clockwise from
 //! the card's top-left. The card stands BOLD
 //! and THICK: heavy box glyphs, art and border alike bold, the sweep
-//! only recoloring them.
+//! only recoloring them — and the WHOLE SCREEN behind it washes in
+//! [`BACKDROP`], a dark purple-grey, the splash a lit card on a dark
+//! field.
 //!
 //! The engine: `tachyonfx` carries the whole animation — a custom
 //! [`fx::effect_fn_buf`] (the exabind idiom: the effect owns the
@@ -79,6 +81,12 @@ const RAMP: [Color; 6] = [
     Color::Rgb(0x6a, 0x3f, 0xc0),
     Color::Rgb(0x47, 0x2a, 0x85),
 ];
+
+/// The splash's backdrop — the WHOLE screen behind the card, washed
+/// in a dark purple-grey (Dracula's own background, kin to the
+/// ramp's Dracula purple), so the card reads as a lit object on a
+/// dark field, never floating on bare terminal black.
+const BACKDROP: Color = Color::Rgb(0x28, 0x2a, 0x36);
 
 /// THE DWELL: how long the splash stays once the truth has landed —
 /// the plan's "a second or two", one constant. The dismissal gate is
@@ -282,6 +290,12 @@ impl Splash {
     /// frame, the beat discipline's arithmetic.
     fn paint(&mut self, frame: &mut Frame) {
         let area = frame.area();
+        // The backdrop first — the whole screen washed dark. Every
+        // later layer keeps this background (none of them sets one:
+        // the art spans carry fg only, the border style fg only,
+        // the sweep sets fg only), so the fill shows through
+        // everywhere — the card a lit object on its dark field.
+        frame.render_widget(Block::default().style(Style::new().bg(BACKDROP)), area);
         let art: Vec<Line<'static>> = ART
             .lines()
             .map(|row| Line::from(Span::styled(row, Style::new().fg(RAMP[0]).bold())))
@@ -515,6 +529,12 @@ mod tests {
                 .contains(ratatui::style::Modifier::BOLD),
             "the art bold"
         );
+        // The backdrop fills the WHOLE screen — bare corner, the
+        // card's air, and the swept border alike (every layer above
+        // it sets fg only, so the fill shows through everywhere).
+        assert_eq!(screen[(0, 0)].style().bg, Some(BACKDROP));
+        assert_eq!(screen[(x, y)].style().bg, Some(BACKDROP));
+        assert_eq!(screen[(16, 8)].style().bg, Some(BACKDROP));
         // The card framed from the first frame: every corner hugs the
         // banner, the thick top edge drawn — bold too.
         assert_eq!(screen[(13, 8)].symbol(), "┏");

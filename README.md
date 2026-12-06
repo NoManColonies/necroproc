@@ -371,8 +371,8 @@ the screen, its clustered purple gradient rotating clockwise around
 the card — a dark climb, the bright head dragging a few cells, a
 glide back down, tiled whole around the ring (each repeat dilated by
 the perimeter's surplus, so the wrap lands shade on shade) — for the
-splash's stay.
-The page the session boots
+splash's stay, the whole screen behind it washed in a dark
+purple-grey. The page the session boots
 to replaces it
 as soon as the dwell has passed and the snapshot has landed — the
 splash delays nothing; a daemon that never answers yields it at once
