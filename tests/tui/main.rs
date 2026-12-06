@@ -25,4 +25,5 @@ mod pane;
 mod picker;
 mod ritual;
 mod seats;
+mod splash;
 mod tabs;

@@ -71,6 +71,10 @@ crossterm = { version = "0.29", default-features = false, features = ["event-str
 # backend onto the crossterm version the tree already carries — one copy,
 # so raw mode and the event state are shared, never duplicated.
 ratatui = { version = "0.30", features = ["crossterm_0_29"] }
+# The splash's rotating purple gradient and (from item eight) the page
+# transitions: effects and animation over the SAME ratatui-core buffer
+# the tree already carries — no second renderer, no second crossterm.
+tachyonfx = "0.25"
 # The logging pane's wrap amendment: soft-wrap long lines instead of
 # clipping them (a clipped tail hides exactly the paths being debugged).
 # The pane pre-wraps each line into width-bounded rows itself — the chunk
@@ -103,3 +107,9 @@ notify-debouncer-full = { version = "0.8.0", features = ["tokio"] }
 # IO): `system` gates the process table — everything else (disks,
 # networks, components, users) stays out of the tree.
 sysinfo = { version = "0.39", default-features = false, features = ["system", "network"] }
+
+# The splash stage's virtual clock: the stage tests run under paused
+# tokio time — exact frames, exact instants, no wall-clock waiting.
+# Test-only: the feature joins the tree for the test profile alone.
+[dev-dependencies]
+tokio = { version = "1.54.1", features = ["test-util"] }

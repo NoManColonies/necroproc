@@ -426,6 +426,11 @@ pub(crate) fn open_log_modal(writer: &mut dyn std::io::Write, captured: &Arc<Mut
     wait_until(captured, &[" logging (capacity "]);
 }
 
+/// A distinctive sculpt row — the splash banner's fourth line,
+/// box-free and unique to the splash (the pages' chrome is
+/// box-drawing glyphs and prose; nothing else paints `/_/ /_/\___`).
+pub(crate) const BANNER_ROW: &str = "_/ /_/\\___";
+
 /// A temp home for the run — no config file inside, deliberately.
 pub(crate) fn temp_dir(tag: &str) -> std::path::PathBuf {
     let dir = std::env::temp_dir().join(format!("necroproc-e2e-tui-{}-{tag}", std::process::id()));

@@ -1,8 +1,13 @@
 //! The TUI scrying glass (ratatui + tui-term). Landed: the
 //! logging window (`L` summons the ring as a near-full live overlay),
+//! the boot splash (the window's FIRST PAINT — the two-stage boot:
+//! the splash animates while the daemon connection and the monitor's
+//! raise run underneath it, dismissing on dwell AND snapshot, never
+//! masking a failure — the shell is restored before the error reads),
 //! the daemon connection (the connect story
-//! reused whole: discovery, retry/backoff, auto-summon, before the
-//! alternate screen so a failed ritual fails on the ordinary terminal),
+//! reused whole: discovery, retry/backoff, auto-summon — now under
+//! the splash, the error landing on the ordinary terminal after the
+//! restore),
 //! the read-only monitor (one chosen process's screen and live
 //! state, subscriptions fanned out to every process at startup), the
 //! DASHBOARD landing screen (the living tree over the full catalog
@@ -63,6 +68,7 @@ mod monitor;
 mod note;
 mod progress;
 mod session;
+mod splash;
 mod term;
 mod view;
 mod window;
@@ -85,6 +91,8 @@ use crossterm::terminal::EnterAlternateScreen;
 use crossterm::terminal::LeaveAlternateScreen;
 use crossterm::terminal::disable_raw_mode;
 use crossterm::terminal::enable_raw_mode;
+use ratatui::Terminal;
+use ratatui::backend::CrosstermBackend;
 use snafu::ResultExt;
 use tokio::sync::watch;
 use tokio_stream::StreamExt;
@@ -258,20 +266,22 @@ pub(crate) async fn hold_resize_seat(
     }
 }
 
-/// The window: connect to the daemon on the connect story's
-/// terms, install the ring tee at the resolved capacity, raise the
-/// monitor (the fan-out subscriptions — also before the alternate
-/// screen, same attach rule), run the event loop until `q` or ctrl-c,
-/// and restore the shell no matter how the vision ends. The order is
-/// load-bearing: the ring installs FIRST (everything this process does
-/// from here is the window's own story and belongs in the pane), the
-/// connect + monitor raise run BEFORE the alternate screen (the
-/// `attach` rule: a failed ritual — no daemon, an unparsable config,
-/// a vanished daemon, a `--process` name the catalog does not hold —
-/// fails on the ordinary terminal, where `main`'s styled error line is
-/// readable), and errors leave with the screen already restored. The
-/// pane title names the bound it installed (the layer chain: the knob's
-/// winner is always on screen), and the body names the socket it found.
+/// The window: raise the alternate screen FIRST — the splash is the
+/// first paint — then connect to the daemon on the connect story's
+/// terms UNDERNEATH it (the boot stage: discovery, retry/backoff,
+/// auto-summon and the monitor's raise all run while the splash
+/// animates), install the ring tee's redraw watcher before the raise,
+/// run the event loop until `q` or ctrl-c, and restore the shell no
+/// matter how the vision ends. The order is load-bearing: the ring
+/// installs FIRST (everything this process does from here is the
+/// window's own story and belongs in the pane), and the splash's LAW
+/// holds — it delays nothing, dismissing only when its dwell has
+/// elapsed AND the raise's snapshot landed, and a failed ritual
+/// yields it at once, the shell restored BEFORE the error returns to
+/// main (one readable error line on the ordinary terminal — the
+/// attach rule's spirit, kept by the restore). The pane title names
+/// the bound it installed (the layer chain: the knob's winner is
+/// always on screen), and the body names the socket it found.
 pub async fn run(
     capacity: usize,
     explicit_config: Option<&Path>,
@@ -279,16 +289,8 @@ pub async fn run(
     glyphs: &'static Glyphs,
 ) -> Result<(), tui::Error> {
     let tee = logging::init_tui(capacity);
-    let client = cli::connect(explicit_config).await?;
-    tracing::info!("the daemon answers on {}", client.socket().display());
-    tracing::info!("the logging window opens");
-    // The redraw watcher arms BEFORE the monitor raises, so every bump
-    // from here on — the fan-out's "subscribed" lines, the snapshot
-    // bytes — wakes the loop from the start instead of waiting on a
-    // tick that no longer exists.
-    let redraw = tee.redraw();
-    let monitor = Monitor::raise(&client, process.as_deref(), &tee, glyphs).await?;
-
+    // The screen comes up before anything waits on the daemon: raw
+    // mode, the alternate screen, the mouse — the splash's canvas.
     enable_raw_mode().context(tui::IoSnafu {
         action: "enter raw mode",
     })?;
@@ -298,6 +300,39 @@ pub async fn run(
     execute!(std::io::stdout(), EnableMouseCapture).context(tui::IoSnafu {
         action: "take over the mouse wheel",
     })?;
+    // The redraw watcher arms BEFORE the raise (as ever), so every
+    // bump — the fan-out's "subscribed" lines, the snapshot bytes —
+    // wakes the main loop from its first pass instead of waiting on a
+    // tick that no longer exists.
+    let redraw = tee.redraw();
+
+    // THE BOOT STAGE: the splash animates while the world raises
+    // underneath it. The stage's LAW: first paint instantly, dismiss
+    // on dwell AND snapshot, yield at once on a failure — never
+    // masking a dead daemon. The terminal is the session's: raised
+    // here, painted by the splash, handed to the main loop — one
+    // diff memory for the whole glass.
+    let mut boot = Some(Box::pin(raise_world(
+        explicit_config,
+        process.as_deref(),
+        &tee,
+        glyphs,
+    )));
+    let mut terminal =
+        Terminal::new(CrosstermBackend::new(std::io::stdout())).context(tui::IoSnafu {
+            action: "start the renderer",
+        })?;
+    let raised = splash::stage(&mut terminal, &mut boot).await;
+    let (client, monitor) = match raised {
+        Ok(pair) => pair,
+        Err(err) => {
+            // The splash yielded to a dead daemon: the shell goes
+            // home before the error — main's line lands on the
+            // ordinary terminal.
+            restore_shell();
+            return Err(err);
+        }
+    };
 
     // The resize seat: the window claims `GET /sse/resize-seat`
     // as a background task — the granted stream IS the holding, its
@@ -313,14 +348,44 @@ pub async fn run(
         Some(Arc::clone(&seat_token)),
     ));
 
-    let outcome = window(&tee, redraw, monitor, client, seat_token, process.is_some()).await;
+    let outcome = window(
+        &tee,
+        redraw,
+        terminal,
+        monitor,
+        client,
+        seat_token,
+        process.is_some(),
+    )
+    .await;
+    restore_shell();
+    outcome
+}
 
-    // The shell gets its view back no matter how the window ended; after
-    // a vanished terminal even the restore fails — best effort from here
-    // on, exactly like `attach`. The wheel goes with the screen: the
-    // terminal's own scroll-back resumes where the window took it over.
+/// The boot underneath the splash: the connect story whole —
+/// discovery, retry/backoff, auto-summon — then the monitor's raise
+/// (the fan-out subscriptions, the snapshot). The stage's boot
+/// future: its landing IS the splash's truth, its failure the
+/// splash's dismissal.
+async fn raise_world(
+    explicit_config: Option<&Path>,
+    process: Option<&str>,
+    tee: &logging::RingTee,
+    glyphs: &'static Glyphs,
+) -> Result<(Client, Monitor), tui::Error> {
+    let client = cli::connect(explicit_config).await?;
+    tracing::info!("the daemon answers on {}", client.socket().display());
+    tracing::info!("the logging window opens");
+    let monitor = Monitor::raise(&client, process, tee, glyphs).await?;
+    Ok((client, monitor))
+}
+
+/// The shell gets its view back no matter how the window ended; after
+/// a vanished terminal even the restore fails — best effort from here
+/// on, exactly like `attach`. The wheel goes with the screen: the
+/// terminal's own scroll-back resumes where the window took it over.
+fn restore_shell() {
     let _ = execute!(std::io::stdout(), LeaveAlternateScreen, DisableMouseCapture);
     let _ = disable_raw_mode();
     let _ = std::io::Write::flush(&mut std::io::stdout());
-    outcome
 }

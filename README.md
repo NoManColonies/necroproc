@@ -362,6 +362,16 @@ env-file shapes.
 
 ## The terminal UI
 
+Every session opens on the **splash** — the window's first paint, on
+the glass while the daemon connection runs underneath it. The title
+stands in big ASCII art (a slant sculpt of `/` and `_`) in a
+fit-content border card hugging the banner, floating centered on the
+screen, its purple gradient rotating clockwise around the card for
+the splash's stay. The page the session boots to replaces it
+as soon as the dwell has passed and the snapshot has landed — the
+splash delays nothing; a daemon that never answers yields it at once
+and the error prints on the ordinary terminal.
+
 Two landing screens under one tab strip — `[1] dashboard · [2] monitor:
 <aimed>`, the active tab lit, every label a click target, `1`/`2`
 selecting directly. Without `--process` the window opens on the

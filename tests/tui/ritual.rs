@@ -128,10 +128,11 @@ fn the_window_summons_the_daemon_when_none_answers() {
     std::fs::remove_dir_all(&dir).expect("clean the temp dir");
 }
 
-/// The attach rule, now the window's: the connect runs BEFORE the
-/// alternate screen, so a ritual that cannot answer fails on the
-/// ordinary terminal — `main`'s styled error line, no alt-screen bytes
-/// ever emitted, a failure exit code. An explicit `--config` at garbage
+/// The attach rule, now the splash's: the alternate screen rises
+/// FIRST (the splash is the first paint), the connect runs underneath
+/// it, and a ritual that cannot answer yields the splash at once —
+/// the shell restored, `main`'s styled error line on the ordinary
+/// terminal, a failure exit code. An explicit `--config` at garbage
 /// is the cheapest way to stop discovery (an unparsable config
 /// fails the surface — no daemon the client could find is really
 /// listening on garbage, so summoning would be a lie).
@@ -153,7 +154,7 @@ fn a_failed_ritual_fails_on_the_ordinary_terminal() {
         .join()
         .expect("the reader thread survives the run");
 
-    // No window ever: the prose rode the same pty (stderr is the child's
+    // The prose rode the same pty (stderr is the child's
     // terminal — a canvas, so the styled line keeps its codes and the
     // vt100 decode reads the words back). Decode FIRST — the raw-capture
     // guard below must never be held across `screen_text` (the capture
@@ -167,9 +168,30 @@ fn a_failed_ritual_fails_on_the_ordinary_terminal() {
         .lock()
         .expect("the capture lock cannot be poisoned");
     let raw = String::from_utf8_lossy(&guard);
+    // THE YIELD: the splash rose (the first paint, even on a doomed
+    // run), then the shell came home — the alternate screen LEFT —
+    // and only then did the verdict print. The order is the law: the
+    // splash never masks the failure, the error never hides behind
+    // the glass.
+    let banner = raw
+        .find(BANNER_ROW)
+        .expect("the splash rose before the connect ran");
+    let enter = raw
+        .find("\u{1b}[?1049h")
+        .expect("the alternate screen opened for the splash");
+    let leave = raw
+        .find("\u{1b}[?1049l")
+        .expect("the shell was restored before the error");
+    let verdict = raw
+        .find("could not parse config")
+        .expect("the verdict printed");
     assert!(
-        !raw.contains("\u{1b}[?1049h"),
-        "the window must never open on a failed ritual: {raw:?}"
+        enter < banner,
+        "the splash painted inside the alternate screen"
+    );
+    assert!(
+        leave > enter && leave < verdict,
+        "the restore sits between the splash and the verdict: {raw:?}"
     );
     std::fs::remove_dir_all(&dir).expect("clean the temp dir");
 }
@@ -213,10 +235,16 @@ fn a_broken_catalog_refuses_the_window_on_the_ordinary_terminal() {
         .lock()
         .expect("the capture lock cannot be poisoned");
     let raw = String::from_utf8_lossy(&guard);
-    assert!(
-        !raw.contains("\u{1b}[?1049h"),
-        "the window must never open on a refused summon: {raw:?}"
-    );
+    // THE YIELD (the attach rule's new face): the splash rose, the
+    // shell was restored, and the verdict printed after the restore —
+    // never behind the glass.
+    let leave = raw
+        .find("\u{1b}[?1049l")
+        .expect("the shell was restored before the error");
+    let verdict = raw
+        .find("declared more than once")
+        .expect("the verdict printed");
+    assert!(leave < verdict, "the restore precedes the verdict: {raw:?}");
     let runtime = dir.join(".necroproc");
     assert!(
         !runtime.join("daemon.log").exists() && !runtime.join("daemon.pid").exists(),

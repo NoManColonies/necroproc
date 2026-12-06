@@ -127,7 +127,22 @@ util · entity → error → config + schema + wire → supervisor → server �
   two-stream mirror of the TUI
   dialog, `indicatif` rendering the plan.
 - `tui/` — the ratatui scrying glass, one responsibility per file: `mod.rs` is
-  the thin face (the tour, the `run` entry, the resize-seat ritual),
+  the thin face (the tour, the `run` entry — the two-stage boot: the
+  alternate screen rises first, the splash animates while the connect
+  and the monitor's raise run underneath, and a failed ritual yields
+  the splash and restores the shell before the error reads — the
+  resize-seat ritual),
+  `splash.rs` the boot stage (the first paint: `necroproc` in big
+  ASCII art — a hardcoded const sculpted to the 80-column floor,
+  `/` and `_` carrying the slant — in a fit-content border card
+  hugging the banner, floating centered, wearing a purple gradient
+  that rotates clockwise around the card for the whole dwell, one
+  ramp const, a few cells of sweep per beat; the gradient rides a
+  custom `tachyonfx` effect — the card's geometry never moves, the
+  sweep is the whole show — at the crate's own animation step; THE
+  LAW: the splash delays nothing — dismissing only when the dwell
+  has elapsed AND the snapshot landed, a dead daemon yielding it at
+  once),
   `window.rs` the render loop (the GLOBAL arms — input, lifecycle,
   note, control verbs — and ONE driver arm for the active screen),
   `driver.rs` the screen drivers (the monitor's ring wake, beat and

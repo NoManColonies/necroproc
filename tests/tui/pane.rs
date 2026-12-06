@@ -3,15 +3,36 @@
 //! history replay, the freeze's hardcopies.
 
 use std::io::Write as _;
+use std::sync::Arc;
+use std::sync::Mutex;
 use std::time::Duration;
 use std::time::Instant;
 
 use crate::common::*;
 use crate::helpers::*;
 
+/// The strip's current uptime, in seconds — read off the chosen
+/// process's top rule (`up Ns`). The splash's dwell means the
+/// window's first sight is seconds into the process's life, so the
+/// uptime tests anchor on the READ value, never an assumed boot
+/// second.
+fn strip_uptime(captured: &Arc<Mutex<Vec<u8>>>) -> u32 {
+    let screen = screen_text(captured);
+    for line in screen.lines() {
+        if let Some(at) = line.find("· up ") {
+            let rest = &line[at + "· up ".len()..];
+            let digits: String = rest.chars().take_while(|c| c.is_ascii_digit()).collect();
+            if let Ok(n) = digits.parse::<u32>() {
+                return n;
+            }
+        }
+    }
+    panic!("the strip names no uptime: {screen:?}");
+}
+
 /// The deferred beat: a child that says NOTHING
-/// still ticks the strip's uptime forward — `up 0s` through `up 3s` is
-/// three consecutive humanize-boundary wakes with no output bytes, no
+/// still ticks the strip's uptime forward — three consecutive
+/// humanize-boundary wakes with no output bytes, no
 /// lifecycle events, and no keys between. The deferred-render law says
 /// nothing else can advance the strip here: the only trigger left is
 /// the beat itself, so a broken boundary computation (or a beat that
@@ -49,12 +70,18 @@ fn the_uptime_keeps_ticking_while_the_child_says_nothing() {
         "the pin verb succeeds: {}",
         String::from_utf8_lossy(&pin.stderr)
     );
-    wait_until(&captured, &["api * · alive", "up 0s"]);
+    wait_until(&captured, &["api * · alive"]);
+    // The splash held the glass for its dwell, so the strip's first
+    // sight is already seconds into the uptime — the anchor is READ,
+    // not assumed, and the crossings are pinned relative to it.
+    let first = strip_uptime(&captured);
 
-    // Three boundary crossings, each one a wake → sync → draw round
-    // trip with nothing else happening in the world.
-    wait_until(&captured, &["up 2s"]);
-    wait_until(&captured, &["up 3s"]);
+    // Boundary crossings, each one a wake → sync → draw round trip
+    // with nothing else happening in the world.
+    let second = format!("up {}s", first + 2);
+    let third = format!("up {}s", first + 3);
+    wait_until(&captured, &[second.as_str()]);
+    wait_until(&captured, &[third.as_str()]);
 
     master
         .take_writer()
@@ -204,9 +231,21 @@ fn a_process_flag_the_catalog_does_not_hold_fails_before_any_window() {
         .lock()
         .expect("the capture lock cannot be poisoned");
     let raw = String::from_utf8_lossy(&guard);
+    // THE YIELD (the attach rule's new face): the splash rose inside
+    // the alternate screen, the shell was restored, and the verdict
+    // printed after the restore — never behind the glass.
+    let enter = raw
+        .find("\u{1b}[?1049h")
+        .expect("the alternate screen opened for the splash");
+    let leave = raw
+        .find("\u{1b}[?1049l")
+        .expect("the shell was restored before the error");
+    let verdict = raw
+        .find("no process named ghost is configured")
+        .expect("the verdict printed");
     assert!(
-        !raw.contains("\u{1b}[?1049h"),
-        "the window must never open on a failed ritual: {raw:?}"
+        enter < leave && leave < verdict,
+        "the splash yielded — splash, restore, verdict, in that order: {raw:?}"
     );
     assert!(
         raw.contains("no process named ghost is configured"),

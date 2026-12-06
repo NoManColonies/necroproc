@@ -73,15 +73,21 @@ use super::view::draw;
 pub(super) async fn window(
     tee: &RingTee,
     redraw: tokio::sync::watch::Receiver<u64>,
+    mut terminal: Terminal<CrosstermBackend<std::io::Stdout>>,
     mut monitor: Monitor,
     client: Client,
     seat_token: SeatToken,
     aimed: bool,
 ) -> Result<(), tui::Error> {
-    let backend = CrosstermBackend::new(std::io::stdout());
-    let mut terminal = Terminal::new(backend).context(tui::IoSnafu {
-        action: "start the renderer",
-    })?;
+    // THE GLASS ARRIVES FROM THE BOOT STAGE: the same terminal the
+    // splash painted — its diff memory holds the splash's last frame,
+    // so the first page draw overwrites exactly what is on the glass
+    // (a fresh Terminal would diff against an empty buffer and skip
+    // every default-equal cell, leaving the banner ghosting under the
+    // page). The freeze re-entry below is the one legitimate
+    // fresh-Terminal path: it re-enters a physically blank alternate
+    // screen first, so the empty back buffer's full repaint is the
+    // truth again.
     let mut events = EventStream::new();
     // The lifecycle stream as a trait object so it can retire into a
     // pending future once it ends — a dark daemon quiets the arm without
