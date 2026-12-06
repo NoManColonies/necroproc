@@ -89,31 +89,22 @@ fn rule_style() -> Style {
     Style::new().add_modifier(Modifier::DIM)
 }
 
-/// Which edge the information hugs (the ruling): the top rule
-/// carries the strip at the LEFT, the bottom rule carries the scroll
-/// state at the RIGHT — the fill takes the rest of the row either way.
-#[derive(Clone, Copy)]
-enum Anchor {
-    Left,
-    Right,
-}
-
-/// One rule row, anchored: `─══ <information> ═════════════─` with
-/// the information hugging its edge behind a `══`, one space of air
-/// each side, and the `═` body running the rest of the way to the far
-/// cap (which always keeps at least `══` before it). The vocabulary
-/// is the box-drawing pair: the caps are the SINGLE-line bar `─` —
-/// the same light stroke as the logging pane's box below — and the
-/// body is the DOUBLE-line bar `═`, the heavier chrome marking the
-/// monitor's rules. Composed — no `Block`, no side junk. Caps
-/// and body speak [`rule_style`]; the info spans ride in with their
-/// own styles untouched. A narrow row truncates the information first
-/// (`unicode_truncate` — the cut never splits a glyph; the freed cells
-/// go back to the body), and below the rule's minimum shape
-/// (`─══  ══─`, 8 cols) the mid zone retires and the body runs bare
-/// between the caps. Pure — the draw hands it the words and the
+/// The TOP rule, left-anchored by job: `─══ <information> ═════════════─`
+/// with the live-state strip hugging its edge behind a `══`, one space
+/// of air each side, and the `═` body running the rest of the way to
+/// the far cap (which always keeps at least `══` before it). The
+/// vocabulary is the box-drawing pair: the caps are the SINGLE-line
+/// bar `─` — the same light stroke as the logging pane's box below —
+/// and the body is the DOUBLE-line bar `═`, the heavier chrome
+/// marking the monitor's rules. Composed — no `Block`, no side junk.
+/// Caps and body speak [`rule_style`]; the info spans ride in with
+/// their own styles untouched. A narrow row truncates the information
+/// first (`unicode_truncate` — the cut never splits a glyph; the
+/// freed cells go back to the body), and below the rule's minimum
+/// shape (`─══  ══─`, 8 cols) the mid zone retires and the body runs
+/// bare between the caps. Pure — the draw hands it the words and the
 /// pane's width; the tests own the arithmetic.
-fn rule(info: Option<&[Span<'static>]>, width: u16, anchor: Anchor) -> Line<'static> {
+fn rule(info: Option<&[Span<'static>]>, width: u16) -> Line<'static> {
     let mut spans = vec![Span::styled("─", rule_style())];
     if width < 8 {
         if width >= 2 {
@@ -129,22 +120,11 @@ fn rule(info: Option<&[Span<'static>]>, width: u16, anchor: Anchor) -> Line<'sta
         "═".repeat(width as usize - 6 - spans_width(&info)),
         rule_style(),
     );
-    match anchor {
-        Anchor::Left => {
-            spans.push(Span::styled("══", rule_style()));
-            spans.push(Span::styled(" ", rule_style()));
-            spans.extend(info);
-            spans.push(Span::styled(" ", rule_style()));
-            spans.push(body);
-        }
-        Anchor::Right => {
-            spans.push(body);
-            spans.push(Span::styled(" ", rule_style()));
-            spans.extend(info);
-            spans.push(Span::styled(" ", rule_style()));
-            spans.push(Span::styled("══", rule_style()));
-        }
-    }
+    spans.push(Span::styled("══", rule_style()));
+    spans.push(Span::styled(" ", rule_style()));
+    spans.extend(info);
+    spans.push(Span::styled(" ", rule_style()));
+    spans.push(body);
     spans.push(Span::styled("─", rule_style()));
     Line::from(spans)
 }
@@ -154,28 +134,117 @@ fn rule(info: Option<&[Span<'static>]>, width: u16, anchor: Anchor) -> Line<'sta
 /// cap. The draw hands it [`Monitor::info_spans`] and the pane's
 /// width.
 pub(crate) fn top_border(info: Option<&[Span<'static>]>, width: u16) -> Line<'static> {
-    rule(info, width, Anchor::Left)
+    rule(info, width)
 }
 
-/// The bottom rule: the ruling gives it a job — the SCROLL
-/// STATE — and it hugs the RIGHT edge, the mirror of [`top_border`]:
-/// `─═══════════ live tail ══─`. `live tail` while the pane sits at
-/// the parser's present (scrollback 0), `history ↑ N` once the wheel
-/// has walked it back N rows. The draw reads the scrollback under its
-/// own parser lock, so the rule names exactly the window the body
-/// above it renders — never a beat stale. The state is chrome-speak:
-/// dim, like the fill it interrupts.
-pub(crate) fn bottom_border(scrollback: usize, width: u16) -> Line<'static> {
+/// The bottom rule: the ruling gives it TWO jobs — the chosen
+/// process's hint legs hug the LEFT edge (behind `══`, the
+/// template's own face via [`crate::tui::hint`]), the SCROLL STATE
+/// hugs the RIGHT edge: `─══ space presets · p pin ═════ live tail
+/// ══─`. `live tail` while the pane sits at the parser's present
+/// (scrollback 0), `history ↑ N` once the wheel has walked it back N
+/// rows. The draw reads the scrollback under its own parser lock, so
+/// the rule names exactly the window the body above it renders —
+/// never a beat stale. At narrow widths the hints truncate FIRST
+/// (the top rule's law — the cut never splits a glyph), retiring
+/// whole when nothing fits; the scroll word keeps the right slot's
+/// own law (the alone-rule's truncate). The state is chrome-speak:
+/// dim, like the fill it interrupts. Hints ride in already styled —
+/// the template's white keys and dim actions stand untouched.
+pub(crate) fn bottom_border(
+    hints: Option<&[Span<'static>]>,
+    scrollback: usize,
+    width: u16,
+) -> Line<'static> {
     let text = if scrollback == 0 {
         "live tail".to_owned()
     } else {
         format!("history ↑ {scrollback}")
     };
-    rule(
-        Some(&[Span::styled(text, rule_style())]),
-        width,
-        Anchor::Right,
-    )
+    rule_dual(hints, &[Span::styled(text, rule_style())], width)
+}
+
+/// The two-slot rule: the left information hugs its edge behind `══`,
+/// the right information hugs its edge before `══` —
+/// `─══ <left> ═══════ <right> ══─` — one space of air each side of
+/// each slot, the `═` body running between. The left slot truncates
+/// first (the hints' law — the cut never splits a glyph) and retires
+/// whole when its budget is gone; the right slot keeps the
+/// alone-rule's own law (truncated to the remainder). A narrow row
+/// below the rule's minimum shape (`─══  ══─`, 8 cols) retires the
+/// mid zone entirely — the body runs bare between the caps. Pure —
+/// the tests own the arithmetic.
+fn rule_dual(left: Option<&[Span<'static>]>, right: &[Span<'static>], width: u16) -> Line<'static> {
+    let mut spans = vec![Span::styled("─", rule_style())];
+    if width < 8 {
+        if width >= 2 {
+            spans.push(Span::styled("═".repeat(width as usize - 2), rule_style()));
+            spans.push(Span::styled("─", rule_style()));
+        }
+        return Line::from(spans);
+    }
+    let right = truncate_spans(right, width - 8);
+    let left = left.and_then(|spans| {
+        // Both slots' chrome: the caps (2), the `══` pairs (4), and
+        // four airs. Nothing left for even one cell retires the
+        // hints whole — the scroll word keeps the row's job.
+        let budget = (width as usize).saturating_sub(10 + spans_width(&right));
+        let cut = truncate_spans(spans, budget as u16);
+        (spans_width(&cut) > 0).then_some(cut)
+    });
+    let body = Span::styled(
+        "═".repeat(
+            width as usize
+                - 6
+                - spans_width(&right)
+                - left.as_ref().map_or(2, |spans| spans_width(spans) + 4),
+        ),
+        rule_style(),
+    );
+    match left {
+        Some(left) => {
+            spans.push(Span::styled("══", rule_style()));
+            spans.push(Span::styled(" ", rule_style()));
+            spans.extend(left);
+            spans.push(Span::styled(" ", rule_style()));
+        }
+        None => spans.push(Span::styled("══", rule_style())),
+    }
+    spans.push(body);
+    spans.push(Span::styled(" ", rule_style()));
+    spans.extend(right);
+    spans.push(Span::styled(" ", rule_style()));
+    spans.push(Span::styled("══", rule_style()));
+    spans.push(Span::styled("─", rule_style()));
+    Line::from(spans)
+}
+
+/// The chosen process's hint legs — the panel rule's left slot: the
+/// state-adaptive set exactly as the old footer spoke it. `space
+/// presets` joins only when the chosen has a preset catalog to pick
+/// from; `p pin`/`p unpin` names the toggle's CURRENT action; `r
+/// restart` joins only where the daemon's restart gate would take
+/// the call (an `Alive` process bounces, a `Crashed` corpse
+/// revives, but an `Idle` process was never summoned and a
+/// `Banished` one lost its pin's handle — the transitional states
+/// hide it too: no restart inside a restart). No chosen process, no
+/// hints — the rule runs bare to its scroll word. The spans speak
+/// [`crate::tui::hint`]'s template: key white, action dim. Pure —
+/// the unit tests own every state's set.
+pub(crate) fn process_hints(summary: Option<&ProcessSummary>) -> Option<Vec<Span<'static>>> {
+    let summary = summary?;
+    let mut legs: Vec<(&str, &str)> = Vec::new();
+    if !summary.presets.is_empty() {
+        legs.push(("space", "presets"));
+    }
+    legs.push(("p", if summary.pinned { "unpin" } else { "pin" }));
+    if matches!(
+        summary.state,
+        State::Alive | State::Degraded | State::Crashed(_) | State::DepsFailed
+    ) {
+        legs.push(("r", "restart"));
+    }
+    Some(crate::tui::hint::compose(&legs))
 }
 
 /// The information's fit for the budget: whole spans while they fit,

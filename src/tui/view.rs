@@ -19,17 +19,15 @@ use ratatui::widgets::Paragraph;
 use tracing::Level;
 use tui_term::widget::PseudoTerminal;
 use unicode_truncate::UnicodeTruncateStr;
-use unicode_width::UnicodeWidthStr;
 
-use crate::entity::State;
 use crate::util::logging::LogLine;
-use crate::wire::ProcessSummary;
 
 use super::dashboard;
 use super::driver::DashboardDriver;
 use super::driver::Tab;
 use super::monitor::Monitor;
 use super::monitor::bottom_border;
+use super::monitor::process_hints;
 use super::monitor::top_border;
 use super::monitor::truncate_spans;
 use super::session::Session;
@@ -156,65 +154,69 @@ const STRIP_ROWS: u16 = 1;
 const FOOTER_ROWS: u16 = 1;
 pub const CHROME_ROWS: u16 = STRIP_ROWS + FOOTER_ROWS + 3; // + horde row + top/bottom rules
 
-/// The dashboard's keybinding footer — its own navigation plus the
-/// global chrome: `q quit · tab focus · up/down scroll · enter menu ·
-/// L logs`. `enter menu` names the dashboard's one dispatch surface —
-/// the selected row's verb menu (the selection itself rides the table
-/// half; Up/Down walk it, the wheel scrolls). The monitor's verbs stay
-/// unadvertised here: the chosen pane is not the dashboard's story —
-/// the menu carries the ROW's verbs instead, state-appropriate. Pure —
-/// the unit tests pin the line.
-fn dashboard_footer_line() -> String {
-    String::from(" q quit · tab focus · up/down scroll · enter menu · L logs ")
+/// The monitor page's keybinding footer — the GLOBAL chrome only:
+/// `q quit · tab procs · R restart crashed · z freeze · L logs`. The
+/// chosen process's own verbs left for the output panel's bottom
+/// rule — their state-adaptive gates live at [`process_hints`]' home
+/// now. The footer speaks what works on
+/// either screen. `R restart crashed` joins only when crashed
+/// corpses exist somewhere in the world — the verb is GLOBAL, it
+/// needs no chosen process — AND the row still holds the whole line
+/// with it: the leg yields to the budget (the wheel's precedent,
+/// measured — an unadvertised-but-mapped verb still speaks its
+/// refusal if pressed). The freeze is the monitor's own (`z` holds
+/// still HERE); `shutdown` is the reserved future leg — it joins
+/// when the daemon shutdown verb gains its TUI key. The legs speak
+/// [`crate::tui::hint`]'s template — the TEXT is the E2E needles'
+/// law, only the spans carry the split. Pure — the draw feeds it the
+/// crash census and the row's width; the unit tests pin every
+/// state's exact line.
+fn footer_line(crashed: usize, width: u16) -> Line<'static> {
+    let mut legs: Vec<(&str, &str)> = vec![
+        ("q", "quit"),
+        ("tab", "procs"),
+        ("z", "freeze"),
+        ("L", "logs"),
+    ];
+    if crashed > 0 {
+        let mut with_batch = legs.clone();
+        with_batch.insert(2, ("R", "restart crashed"));
+        if crate::tui::hint::width(&crate::tui::hint::padded(&with_batch)) <= width as usize {
+            legs = with_batch;
+        }
+    }
+    Line::from(crate::tui::hint::padded(&legs))
 }
 
-/// The keybinding footer: state-adaptive — the law that hints
-/// appear only when the verb can work. The always set is `q quit · tab
-/// procs · z freeze`, `L logs` riding with it (the diary is
-/// one key away in every state); `space presets` joins only when the
-/// chosen process has a preset catalog to pick from; `p pin`/`p
-/// unpin` names the toggle's CURRENT action (the state-adaptive
-/// verb); and `r restart` joins only where the daemon's restart gate
-/// would take the call — an `Alive` process bounces, a `Crashed`
-/// corpse revives, but an `Idle` process was never summoned and a
-/// `Banished` one lost its pin's handle, so either way the verb would
-/// 409 (`NotSummoned`). The transitional states (`Summoning`/`Rising`)
-/// hide it too — no restart inside a restart. `R batch` joins
-/// only when crashed corpses exist somewhere in the world — the verb
-/// is GLOBAL, it needs no chosen process — AND the row still holds
-/// the whole line with it: the leg yields to the budget (the wheel's
-/// precedent, measured — a full footer plus the batch leg overruns
-/// narrow rows, and an unadvertised-but-mapped verb still speaks its
-/// refusal if pressed). A refused verb still speaks via the footer
-/// note); this line merely stops advertising what cannot work.
-/// Pure — the draw feeds it the chosen summary, the crash census and
-/// the row's width; the unit tests pin every state's exact line.
-fn footer_line(summary: Option<&ProcessSummary>, crashed: usize, width: u16) -> String {
-    let mut legs = vec!["q quit", "tab procs"];
-    if let Some(summary) = summary {
-        if !summary.presets.is_empty() {
-            legs.push("space presets");
-        }
-        legs.push(if summary.pinned { "p unpin" } else { "p pin" });
-        if matches!(
-            summary.state,
-            State::Alive | State::Degraded | State::Crashed(_) | State::DepsFailed
-        ) {
-            legs.push("r restart");
+/// The dashboard page's keybinding footer — its own navigation plus
+/// the global chrome: `q quit · tab focus · up/down scroll · enter
+/// menu · R restart crashed · L logs`. `enter menu` names the
+/// dashboard's one dispatch surface — the selected row's verb menu
+/// (the selection itself rides the table half; Up/Down walk it, the
+/// wheel scrolls). `R restart crashed` joins only when crashed
+/// corpses exist somewhere in the world — the batch rite is
+/// daemon-wide, it needs no selection — AND the row holds the line
+/// (the budget's law, [`footer_line`]'s own). The monitor's chosen
+/// verbs stay unadvertised here — the chosen pane is not the
+/// dashboard's story; the menu carries the ROW's verbs instead,
+/// state-appropriate, and the freeze has no dashboard key (`z` holds
+/// still on the monitor only). Pure — the unit tests pin the line.
+fn dashboard_footer_line(crashed: usize, width: u16) -> Line<'static> {
+    let mut legs: Vec<(&str, &str)> = vec![
+        ("q", "quit"),
+        ("tab", "focus"),
+        ("up/down", "scroll"),
+        ("enter", "menu"),
+        ("L", "logs"),
+    ];
+    if crashed > 0 {
+        let mut with_batch = legs.clone();
+        with_batch.insert(3, ("R", "restart crashed"));
+        if crate::tui::hint::width(&crate::tui::hint::padded(&with_batch)) <= width as usize {
+            legs = with_batch;
         }
     }
-    let batch_at = legs.len();
-    legs.push("L logs");
-    legs.push("z freeze");
-    // The batch leg rides after the single r's slot (the restart
-    // family together) — but only if the row can hold the line it
-    // makes. The air each side is part of the honest measure.
-    if crashed > 0
-        && format!(" {} ", legs.join(" · ")).width() + " · R batch".width() <= width as usize
-    {
-        legs.insert(batch_at, "R batch");
-    }
-    format!(" {} ", legs.join(" · "))
+    Line::from(crate::tui::hint::padded(&legs))
 }
 
 /// One frame (the layout's geometry): the tab strip speaks the
@@ -307,6 +309,10 @@ pub(super) fn draw(
                     // between the two rule rows, drawn by hand.
                     let top = top_border(Some(&monitor.info_spans()), content_area.width);
                     frame.render_widget(Paragraph::new(top), content_area);
+                    // The panel's hint legs: the chosen process's own
+                    // verbs, state-adaptive — no chosen, no hints (the
+                    // rule runs bare to its scroll word).
+                    let hints = process_hints(monitor.chosen_summary());
                     let body = Rect {
                         x: content_area.x,
                         y: content_area.y + 1,
@@ -318,7 +324,11 @@ pub(super) fn draw(
                         // The scroll state reads under THIS lock — the ruling:
                         // the bottom rule names exactly the window the body
                         // renders, one consistent snapshot.
-                        let bottom = bottom_border(guard.screen().scrollback(), content_area.width);
+                        let bottom = bottom_border(
+                            hints.as_deref(),
+                            guard.screen().scrollback(),
+                            content_area.width,
+                        );
                         let pane = PaneScreen::new(guard.screen(), body.height, body.width);
                         frame.render_widget(PseudoTerminal::new(&pane), body);
                         frame.render_widget(
@@ -330,7 +340,7 @@ pub(super) fn draw(
                             },
                         );
                     } else {
-                        let bottom = bottom_border(0, content_area.width);
+                        let bottom = bottom_border(hints.as_deref(), 0, content_area.width);
                         frame.render_widget(
                             Paragraph::new(bottom),
                             Rect {
@@ -363,22 +373,21 @@ pub(super) fn draw(
             // prose walks its printable window (the loop advances it
             // on the stored deadline; this render only reads the
             // current seat), a short one sits static. Controls return
-            // on the next keypress. The screen's own set rides under
-            // the note: the monitor's state-adaptive line, or the
-            // dashboard's read-only set.
+            // on the next keypress. Each page's own set rides under
+            // the note: the monitor's global chrome, or the
+            // dashboard's navigation set — both in the hint
+            // template's spans.
             let footer = match state.note.as_ref() {
                 Some(note) => {
                     let text = note.visible(footer_area.width.saturating_sub(2) as usize);
                     Line::styled(text, Style::new().fg(Color::Red))
                 }
-                None => Line::from(match state.active {
-                    Tab::Monitor => footer_line(
-                        monitor.chosen_summary(),
-                        monitor.failed_count(),
-                        footer_area.width,
-                    ),
-                    Tab::Dashboard => dashboard_footer_line(),
-                }),
+                None => match state.active {
+                    Tab::Monitor => footer_line(monitor.failed_count(), footer_area.width),
+                    Tab::Dashboard => {
+                        dashboard_footer_line(monitor.failed_count(), footer_area.width)
+                    }
+                },
             };
             frame.render_widget(Paragraph::new(footer), footer_area);
 
@@ -401,16 +410,13 @@ mod tests {
     use ratatui::style::Modifier;
     use ratatui::style::Style;
 
+    use super::dashboard_footer_line;
     use super::footer_line;
     use super::severity_style;
     use super::tail_rows;
     use super::wrap_chunks;
-    use crate::entity::CrashReason;
-    use crate::entity::PresetName;
-    use crate::entity::ProcessName;
-    use crate::entity::State;
     use crate::util::logging::LogLine;
-    use crate::wire::ProcessSummary;
+    use ratatui::text::Line;
     use tracing::Level;
 
     fn log(text: &str) -> LogLine {
@@ -420,150 +426,121 @@ mod tests {
         }
     }
 
-    fn summary(name: &str, state: State) -> ProcessSummary {
-        ProcessSummary {
-            name: ProcessName::new(name),
-            state,
-            health: crate::entity::Health::None,
-            geometry: crate::wire::ScreenGeometry {
-                rows: 24,
-                cols: 80,
-                scrollback: 1000,
-            },
-            pid: None,
-            uptime_ms: None,
-            restarts: 0,
-            last_death: None,
-            pinned: false,
-            active_preset: None,
-            default_pin_preset: PresetName::new("default"),
-            default_dep_preset: PresetName::new("default"),
-            presets: vec![PresetName::new("default")],
-            depends_on: Vec::new(),
-            cwd: None,
-        }
+    /// The footers speak the hint template: the key spans WHITE, the
+    /// action spans dim — the split the TestBackend pins see (the
+    /// text is the E2E needles' law and carries no split).
+    #[test]
+    fn the_footers_wear_the_template_on_their_spans() {
+        let footer = footer_line(0, 80);
+        let key = footer
+            .spans
+            .iter()
+            .find(|span| span.content == "q")
+            .expect("the quit key speaks");
+        assert_eq!(key.style.fg, Some(ratatui::style::Color::White));
+        let action = footer
+            .spans
+            .iter()
+            .find(|span| span.content.contains("quit"))
+            .expect("the quit action speaks");
+        assert!(
+            action.style.fg.is_none() && action.style.add_modifier.contains(Modifier::DIM),
+            "the action recedes dim"
+        );
+        let separator = footer
+            .spans
+            .iter()
+            .find(|span| span.content == " · ")
+            .expect("the separator speaks");
+        assert!(separator.style.add_modifier.contains(Modifier::DIM));
     }
 
+    /// The monitor page's footer: the GLOBAL chrome only — the
+    /// chosen process's own verbs live at the panel rule's left slot
+    /// now ([`process_hints`]' tests own their gates). `R restart
+    /// crashed` joins only where corpses exist, the budget yielding
+    /// it (the row must hold the line it makes).
     #[test]
     fn the_footer_without_a_chosen_process_speaks_only_the_always_set() {
         assert_eq!(
-            footer_line(None, 0, 80),
-            " q quit · tab procs · L logs · z freeze ",
+            footer_line(0, 80)
+                .spans
+                .iter()
+                .map(|span| span.content.as_ref())
+                .collect::<String>(),
+            " q quit · tab procs · z freeze · L logs ",
         );
     }
 
-    #[test]
-    fn the_footer_names_the_toggle_action_and_offers_the_restart_when_it_can_work() {
-        let mut alive = summary("api", State::Alive);
-        assert_eq!(
-            footer_line(Some(&alive), 0, 80),
-            " q quit · tab procs · space presets · p pin · r restart · L logs · z freeze ",
-        );
-        alive.pinned = true;
-        assert_eq!(
-            footer_line(Some(&alive), 0, 80),
-            " q quit · tab procs · space presets · p unpin · r restart · L logs · z freeze ",
-        );
-        // DEGRADED keeps the restart leg: the verb works exactly as
-        // it does from Alive (the whitelist law).
-        let degraded = summary("api", State::Degraded);
-        assert_eq!(
-            footer_line(Some(&degraded), 0, 80),
-            " q quit · tab procs · space presets · p pin · r restart · L logs · z freeze ",
-            "the restart hint survives the degradation"
-        );
-    }
-
-    #[test]
-    fn the_footer_hides_the_restart_where_the_daemon_would_refuse_it() {
-        for state in [
-            State::Idle,
-            State::Summoning,
-            State::Rising,
-            State::Banished,
-        ] {
-            let quiet = summary("api", state.clone());
-            assert_eq!(
-                footer_line(Some(&quiet), 0, 80),
-                " q quit · tab procs · space presets · p pin · L logs · z freeze ",
-                "no restart hint at {state:?} — the verb would 409"
-            );
-        }
-        let corpse = summary("api", State::Crashed(CrashReason::LostDependency));
-        assert_eq!(
-            footer_line(Some(&corpse), 0, 80),
-            " q quit · tab procs · space presets · p pin · r restart · L logs · z freeze ",
-            "the corpse revive is the restart's own case"
-        );
-    }
-
-    /// The batch leg: the crash census advertises the GLOBAL
-    /// verb wherever corpses exist — with the chosen process idle
-    /// (no restart leg of its own) — and the budget yields it: the
-    /// full footer plus the leg overruns 80 columns, so the widest
-    /// state drops the leg while a wider row holds it.
     #[test]
     fn the_footer_offers_the_batch_rite_where_crashes_exist_and_the_row_holds_it() {
-        let quiet = summary("api", State::Idle);
+        let text = |line: Line<'static>| -> String {
+            line.spans
+                .iter()
+                .map(|span| span.content.as_ref())
+                .collect()
+        };
+        // The census speaks: the global verb rides the row.
         assert_eq!(
-            footer_line(Some(&quiet), 1, 80),
-            " q quit · tab procs · space presets · p pin · R batch · L logs · z freeze ",
-            "the global verb rides with an idle chosen process"
+            text(footer_line(1, 80)),
+            " q quit · tab procs · R restart crashed · z freeze · L logs ",
         );
+        // No census, no batch leg.
         assert_eq!(
-            footer_line(Some(&quiet), 0, 80),
-            " q quit · tab procs · space presets · p pin · L logs · z freeze ",
-            "no census, no batch leg"
+            text(footer_line(0, 80)),
+            " q quit · tab procs · z freeze · L logs ",
         );
-
-        // The budget law: the full footer (presets + unpin + restart)
-        // plus the leg is 91 cells — over the 80-col row, the leg
-        // stays home; a 100-col row holds it, right after the single
-        // r's slot.
-        let mut alive = summary("api", State::Alive);
-        alive.pinned = true;
+        // The budget law: the batch line is exactly 60 cells — a
+        // 59-col row cannot hold it; it yields whole. The 60-col row
+        // holds it.
         assert_eq!(
-            footer_line(Some(&alive), 1, 80),
-            " q quit · tab procs · space presets · p unpin · r restart · L logs · z freeze ",
+            text(footer_line(1, 59)),
+            " q quit · tab procs · z freeze · L logs ",
             "the leg yields to the budget (the wheel's precedent)"
         );
         assert_eq!(
-            footer_line(Some(&alive), 1, 100),
-            " q quit · tab procs · space presets · p unpin · r restart · R batch · L logs · z freeze ",
+            text(footer_line(1, 60)),
+            " q quit · tab procs · R restart crashed · z freeze · L logs ",
             "the wider row holds the leg"
-        );
-
-        // A bare catalog (no presets) frees the cells: the leg fits at
-        // 80 again.
-        let mut bare = summary("api", State::Idle);
-        bare.presets.clear();
-        assert_eq!(
-            footer_line(Some(&bare), 2, 80),
-            " q quit · tab procs · p pin · R batch · L logs · z freeze ",
-            "the bare footer holds the leg at 80"
-        );
-    }
-
-    #[test]
-    fn the_footer_hides_the_picker_hint_when_the_catalog_is_empty() {
-        let mut bare = summary("api", State::Idle);
-        bare.presets.clear();
-        assert_eq!(
-            footer_line(Some(&bare), 0, 80),
-            " q quit · tab procs · p pin · L logs · z freeze "
         );
     }
 
     /// The dashboard's footer: its navigation, the menu hint (the
     /// dashboard's one dispatch surface — the selected row's verb
-    /// menu), and the global chrome; the monitor's verbs are not
-    /// advertised (the keybind-table law — the dashboard shows no
-    /// pane to act on). The tab selection is the strip's business.
+    /// menu), and the global chrome — `R restart crashed` riding the
+    /// census with the budget's law (the batch rite is daemon-wide,
+    /// no selection needed). The freeze is NOT here: the dashboard
+    /// has nothing to freeze (`z` holds still on the monitor only),
+    /// and the monitor's chosen verbs stay unadvertised (the
+    /// keybind-table law — the dashboard shows no pane to act on).
     #[test]
     fn the_dashboard_footer_speaks_its_set() {
+        let text = |line: Line<'static>| -> String {
+            line.spans
+                .iter()
+                .map(|span| span.content.as_ref())
+                .collect()
+        };
         assert_eq!(
-            super::dashboard_footer_line(),
+            text(dashboard_footer_line(0, 80)),
             " q quit · tab focus · up/down scroll · enter menu · L logs "
+        );
+        // The census speaks; the batch leg rides before the menu hint.
+        assert_eq!(
+            text(dashboard_footer_line(1, 80)),
+            " q quit · tab focus · up/down scroll · R restart crashed · enter menu · L logs "
+        );
+        // The budget law: the full line with the leg is 79 cells — an
+        // 78-col row yields it, the 79-col one holds it.
+        assert_eq!(
+            text(dashboard_footer_line(1, 78)),
+            " q quit · tab focus · up/down scroll · enter menu · L logs ",
+            "the leg yields to the budget"
+        );
+        assert_eq!(
+            text(dashboard_footer_line(1, 79)),
+            " q quit · tab focus · up/down scroll · R restart crashed · enter menu · L logs ",
+            "the wider row holds the leg"
         );
     }
 

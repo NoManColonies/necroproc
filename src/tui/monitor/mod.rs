@@ -37,6 +37,7 @@ mod render;
 mod stream;
 
 pub(crate) use render::bottom_border;
+pub(crate) use render::process_hints;
 pub(crate) use render::state_style;
 pub(crate) use render::top_border;
 pub(crate) use render::truncate_spans;
@@ -459,8 +460,8 @@ impl Monitor {
     }
 
     /// How many summaries sit in a failed state (`Crashed` or the
-    /// `deps-failed` hold) — the top
-    /// rule's global segment and the footer's `R batch` leg. The batch
+    /// `deps-failed` hold) — the horde's crashed bucket and the
+    /// footers' `R restart crashed` leg. The batch
     /// rite sweeps both. Client-side
     /// arithmetic over the synced summaries: the states already ride
     /// the wire, so the batch rite costs no schema (the wire law satisfied by

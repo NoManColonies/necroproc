@@ -140,12 +140,21 @@ util · entity → error → config + schema + wire → supervisor → server �
   centered block — its in-flight rows throbbing `○`↔`◉` on the
   driver's counter, the shared row face's own beat — the tab strip,
   the per-half scroll, the table half's selection cursor, its click
-  hit-test, the net rule's gate on a running horde —),
+  hit-test, the net rule's gate on a running horde —, the bottom
+  rules two-slotted: the table half's `↑↓ select` hint truncating
+  first at the left edge, the needle keeping the right —),
   `keys.rs` the keybinding table (keys and mouse — the row clicks
   seat the cursor, the right button opens the verb menu, a press on
   a chooser's row fires that row's choice, a press outside ANY
   modal's glass dismisses it), `view.rs`
-  the widget drawer (strip, horde, screen branch, footers),
+  the widget drawer (strip, horde, screen branch, footers — the
+  page-aware compositions of the hint template),
+  `hint.rs` the keybind vocabulary: one template everywhere a key
+  meets its words — `<key> <action>`, the key span white, the action
+  span dim, the `·` separators dim — the footers, the panel rules'
+  hint slots (the monitor's chosen verbs at the output panel's
+  bottom-left, the table half's `↑↓ select` where it owns the
+  arrows), and the walk dialog's `esc close` all speak it,
   `session.rs` the window's application state,
   `note.rs` the footer-note carousel, `capacity.rs` the ring-capacity
   knob, `monitor/` the daemon mirror (`mod.rs` the raise, the parsers,
@@ -156,7 +165,9 @@ util · entity → error → config + schema + wire → supervisor → server �
   suffixing a pinned name with the palette's pin, the same face the
   tree and the table wear; the horde summary's glyphed buckets
   (`●`/`○↔◉`/`◉`/`○` riding their colors, the in-flight frame off the
-  world's shared throb tick),
+  world's shared throb tick); the bottom border two-slotted — the
+  chosen's hint legs truncating first at the left edge, the scroll
+  word keeping the right),
   `modal/` the modal kinds (`diary.rs` the scroll seat, `rows.rs` the
   row builders — the verb menu's state-aware verdict and the
   modals' click-served glasses included), `progress.rs` the verb

@@ -56,6 +56,7 @@ mod capacity;
 mod dashboard;
 mod driver;
 mod freeze;
+mod hint;
 mod keys;
 mod modal;
 mod monitor;

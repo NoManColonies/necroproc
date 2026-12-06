@@ -31,6 +31,8 @@ use super::tree_rows;
 use crate::wire::ProcessStats;
 use crate::wire::StatsFrame;
 
+mod rule;
+
 fn summary(name: &str, state: State) -> ProcessSummary {
     ProcessSummary {
         name: ProcessName::new(name),
@@ -485,75 +487,6 @@ fn the_pinned_wear_the_pin_suffix_on_both_halves() {
     );
 }
 
-/// THE RULES REACH THE FAR CAP: the composed grammar spends six
-/// cells of chrome around its information, so the `═` body runs
-/// exactly to the width and the trailing `─` cap lands on the last
-/// column — never clipped off the edge. The scrolled half's
-/// needle hugs that same far cap.
-#[test]
-fn the_rules_reach_the_far_cap() {
-    let world: [ProcessSummary; 10] = std::array::from_fn(|index| {
-        let mut summary = summary(&format!("p{index:02}"), State::Alive);
-        summary.pid = Some(index as u32 + 1);
-        summary
-    });
-    let mut driver = DashboardDriver::new(Box::pin(tokio_stream::pending()), &world);
-    driver.tree_scroll = 5;
-    // THE LINK IN THE RULE: a frame carrying real rates — the rule's
-    // facts are the humanized rate face's law too.
-    let stats = StatsFrame {
-        sampled_at_ms: 1,
-        processes: Vec::new(),
-        net_up_bps: 340,
-        net_down_bps: 1200,
-    };
-
-    let backend = TestBackend::new(80, 20);
-    let mut terminal = Terminal::new(backend).expect("the test terminal");
-    terminal
-        .draw(|frame| {
-            render(
-                frame,
-                frame.area(),
-                &world,
-                &stats,
-                &crate::cli::glyphs::Glyphs::ASCII,
-                &mut driver,
-            )
-        })
-        .expect("the draw");
-    let screen = screen(&terminal);
-
-    // Ten roots in an eight-row body: the clamp settles the
-    // offset at 2 and the bottom rule grows the needle.
-    assert_eq!(driver.tree_scroll, 2, "the clamp held");
-    assert!(
-        screen[0].ends_with('─'),
-        "the tree's top rule reaches the far cap: {:?}",
-        screen[0]
-    );
-    assert!(
-        screen[9].ends_with(" ↑ 2 ══─"),
-        "the needle hugs the right cap: {:?}",
-        screen[9]
-    );
-    assert!(
-        screen[10].contains("net ↓ 1.2 KiB/s ↑ 340 B/s"),
-        "the table's rule carries the daemon-wide link: {:?}",
-        screen[10]
-    );
-    assert!(
-        screen[10].ends_with('─'),
-        "the table's top rule still reaches the far cap: {:?}",
-        screen[10]
-    );
-    assert!(
-        screen[19].ends_with("══─"),
-        "the needle-less bottom rule closes at the far cap: {:?}",
-        screen[19]
-    );
-}
-
 /// THE NET RULE'S GATE, PER STATE: every at-rest world hides the
 /// link facts — idle, banished, crashed, deps-failed, and the empty
 /// catalog vacuously; any runner or walker shows them — alive,
@@ -598,80 +531,6 @@ fn the_net_facts_gate_on_the_horde_running() {
         summary("api", State::Crashed(CrashReason::LostDependency)),
         summary("web", State::Banished),
     ]));
-}
-
-/// THE GATE'S RENDER FACE: an all-at-rest world renders the table's
-/// rule TITLE-ONLY — no net facts, the line still reaching the far
-/// cap — and the same frame with one runner restores today's face
-/// (the shown face's own pin is the far-cap test above; the E2E
-/// fixtures run alive, so their net needles stand untouched).
-#[test]
-fn the_table_rule_hides_the_net_facts_while_the_horde_rests() {
-    let world: [ProcessSummary; 3] =
-        std::array::from_fn(|index| summary(&format!("p{index:02}"), State::Idle));
-    let mut driver = DashboardDriver::new(Box::pin(tokio_stream::pending()), &world);
-    // Real rates in the frame — the gate hides the DISPLAY, the
-    // sampling never stops.
-    let stats = StatsFrame {
-        sampled_at_ms: 1,
-        processes: Vec::new(),
-        net_up_bps: 340,
-        net_down_bps: 1200,
-    };
-
-    let backend = TestBackend::new(80, 20);
-    let mut terminal = Terminal::new(backend).expect("the test terminal");
-    terminal
-        .draw(|frame| {
-            render(
-                frame,
-                frame.area(),
-                &world,
-                &stats,
-                &crate::cli::glyphs::Glyphs::ASCII,
-                &mut driver,
-            )
-        })
-        .expect("the draw");
-    let resting = screen(&terminal);
-    assert!(
-        !resting[10].contains("net ↓"),
-        "the resting horde hides the link: {:?}",
-        resting[10]
-    );
-    assert!(
-        resting[10].contains("══  processes  ══"),
-        "the rule is title-only: {:?}",
-        resting[10]
-    );
-    assert!(
-        resting[10].ends_with('─'),
-        "the title-only rule still reaches the far cap: {:?}",
-        resting[10]
-    );
-
-    // One runner — the same frame, the rates unchanged — and the
-    // facts return.
-    let world = vec![summary("web", State::Alive)];
-    let mut driver = DashboardDriver::new(Box::pin(tokio_stream::pending()), &world);
-    terminal
-        .draw(|frame| {
-            render(
-                frame,
-                frame.area(),
-                &world,
-                &stats,
-                &crate::cli::glyphs::Glyphs::ASCII,
-                &mut driver,
-            )
-        })
-        .expect("the draw");
-    let running = screen(&terminal);
-    assert!(
-        running[10].contains("net ↓ 1.2 KiB/s ↑ 340 B/s"),
-        "one runner restores the facts — the frame's rates unchanged: {:?}",
-        running[10]
-    );
 }
 
 /// THE COLUMNS BREATHE: beyond the fixed budgets and the name's

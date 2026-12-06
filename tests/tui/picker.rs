@@ -488,8 +488,8 @@ fn the_r_key_revives_a_crashed_process() {
 /// The batch rite: `R` is GLOBAL — the chosen process stays
 /// alive while an UNCHOSEN corpse walks — and the horde panel (the
 /// topmost row) speaks the `◉ 1 crashed` bucket only while corpses
-/// exist. The footer's `R batch` advertisement yields to the budget
-/// when the alive chosen already spends cells on `r restart` — the
+/// exist. The footer's `R restart crashed` advertisement yields to
+/// the budget when the alive chosen already spends cells on `r restart` — the
 /// verb stays mapped regardless (an unadvertised verb still walks).
 /// On a healthy world the key still fires; the daemon's 409 speaks
 /// in the footer (the carousel feeds on exactly this refusal).
@@ -523,7 +523,7 @@ fn the_r_key_walks_an_unchosen_corpse_and_the_refusal_speaks() {
         "a healthy world spends no cells on the census: {healthy:?}"
     );
     assert!(
-        !healthy.contains("R batch"),
+        !healthy.contains("R restart crashed"),
         "no census, no batch leg: {healthy:?}"
     );
 
@@ -599,9 +599,20 @@ fn the_r_key_walks_an_unchosen_corpse_and_the_refusal_speaks() {
         !rule.contains("crashed"),
         "the strip stays bare — the report lives in the panel: {rule:?}"
     );
+    // The census splits the chrome: the FOOTER speaks the global
+    // batch leg (the budget holds it at 80), the PANEL rule keeps the
+    // chosen's own verbs — `p pin` on the idle chosen.
     assert!(
-        census.contains("p pin · R batch · L logs"),
+        census.contains("q quit · tab procs · R restart crashed · z freeze · L logs"),
         "the batch leg rides the footer: {census:?}"
+    );
+    let rule = census
+        .lines()
+        .find(|line| line.contains("p pin") && line.contains("live tail"))
+        .expect("the panel rule renders");
+    assert!(
+        rule.contains("space presets · p pin"),
+        "the chosen's verbs: {rule:?}"
     );
 
     // `R`: the batch walks the corpse back — the receipt in the diary,

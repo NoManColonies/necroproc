@@ -1,0 +1,215 @@
+//! The dashboard's rule-face tests: the composed grammar's far-cap
+//! arithmetic, the net facts' render gate, and the hint slot the
+//! table half's bottom rule carries — the model without a
+//! terminal.
+
+use super::*;
+
+use ratatui::text::Line;
+
+/// THE RULES REACH THE FAR CAP: the composed grammar spends six
+/// cells of chrome around its information, so the `═` body runs
+/// exactly to the width and the trailing `─` cap lands on the last
+/// column — never clipped off the edge. The scrolled half's
+/// needle hugs that same far cap.
+#[test]
+fn the_rules_reach_the_far_cap() {
+    let world: [ProcessSummary; 10] = std::array::from_fn(|index| {
+        let mut summary = summary(&format!("p{index:02}"), State::Alive);
+        summary.pid = Some(index as u32 + 1);
+        summary
+    });
+    let mut driver = DashboardDriver::new(Box::pin(tokio_stream::pending()), &world);
+    driver.tree_scroll = 5;
+    // THE LINK IN THE RULE: a frame carrying real rates — the rule's
+    // facts are the humanized rate face's law too.
+    let stats = StatsFrame {
+        sampled_at_ms: 1,
+        processes: Vec::new(),
+        net_up_bps: 340,
+        net_down_bps: 1200,
+    };
+
+    let backend = TestBackend::new(80, 20);
+    let mut terminal = Terminal::new(backend).expect("the test terminal");
+    terminal
+        .draw(|frame| {
+            render(
+                frame,
+                frame.area(),
+                &world,
+                &stats,
+                &crate::cli::glyphs::Glyphs::ASCII,
+                &mut driver,
+            )
+        })
+        .expect("the draw");
+    let screen = screen(&terminal);
+
+    // Ten roots in an eight-row body: the clamp settles the
+    // offset at 2 and the bottom rule grows the needle.
+    assert_eq!(driver.tree_scroll, 2, "the clamp held");
+    assert!(
+        screen[0].ends_with('─'),
+        "the tree's top rule reaches the far cap: {:?}",
+        screen[0]
+    );
+    assert!(
+        screen[9].ends_with(" ↑ 2 ══─"),
+        "the needle hugs the right cap: {:?}",
+        screen[9]
+    );
+    assert!(
+        screen[10].contains("net ↓ 1.2 KiB/s ↑ 340 B/s"),
+        "the table's rule carries the daemon-wide link: {:?}",
+        screen[10]
+    );
+    assert!(
+        screen[10].ends_with('─'),
+        "the table's top rule still reaches the far cap: {:?}",
+        screen[10]
+    );
+    assert!(
+        screen[19].ends_with("══─"),
+        "the needle-less bottom rule closes at the far cap: {:?}",
+        screen[19]
+    );
+}
+
+/// THE GATE'S RENDER FACE: an all-at-rest world renders the table's
+/// rule TITLE-ONLY — no net facts, the line still reaching the far
+/// cap — and the same frame with one runner restores today's face
+/// (the shown face's own pin is the far-cap test above; the E2E
+/// fixtures run alive, so their net needles stand untouched).
+#[test]
+fn the_table_rule_hides_the_net_facts_while_the_horde_rests() {
+    let world: [ProcessSummary; 3] =
+        std::array::from_fn(|index| summary(&format!("p{index:02}"), State::Idle));
+    let mut driver = DashboardDriver::new(Box::pin(tokio_stream::pending()), &world);
+    // Real rates in the frame — the gate hides the DISPLAY, the
+    // sampling never stops.
+    let stats = StatsFrame {
+        sampled_at_ms: 1,
+        processes: Vec::new(),
+        net_up_bps: 340,
+        net_down_bps: 1200,
+    };
+
+    let backend = TestBackend::new(80, 20);
+    let mut terminal = Terminal::new(backend).expect("the test terminal");
+    terminal
+        .draw(|frame| {
+            render(
+                frame,
+                frame.area(),
+                &world,
+                &stats,
+                &crate::cli::glyphs::Glyphs::ASCII,
+                &mut driver,
+            )
+        })
+        .expect("the draw");
+    let resting = screen(&terminal);
+    assert!(
+        !resting[10].contains("net ↓"),
+        "the resting horde hides the link: {:?}",
+        resting[10]
+    );
+    assert!(
+        resting[10].contains("══  processes  ══"),
+        "the rule is title-only: {:?}",
+        resting[10]
+    );
+    assert!(
+        resting[10].ends_with('─'),
+        "the title-only rule still reaches the far cap: {:?}",
+        resting[10]
+    );
+
+    // One runner — the same frame, the rates unchanged — and the
+    // facts return.
+    let world = vec![summary("web", State::Alive)];
+    let mut driver = DashboardDriver::new(Box::pin(tokio_stream::pending()), &world);
+    terminal
+        .draw(|frame| {
+            render(
+                frame,
+                frame.area(),
+                &world,
+                &stats,
+                &crate::cli::glyphs::Glyphs::ASCII,
+                &mut driver,
+            )
+        })
+        .expect("the draw");
+    let running = screen(&terminal);
+    assert!(
+        running[10].contains("net ↓ 1.2 KiB/s ↑ 340 B/s"),
+        "one runner restores the facts — the frame's rates unchanged: {:?}",
+        running[10]
+    );
+}
+
+/// THE TABLE HALF'S OWN HINT SLOT: the selection walk rides the
+/// bottom rule's LEFT edge behind `══` — advertised only where the
+/// verb can work (the keybind-table law): the table half must own
+/// Up/Down and a catalog must exist to walk. The tree half's rule
+/// stays bare; the unfocused half's rule stays bare; the hint's
+/// spans speak the template (key white, action dim).
+#[test]
+fn the_table_hint_gates_on_the_focused_half_and_the_catalog() {
+    // Unfocused (or an empty catalog): the slot spends nothing.
+    assert!(table_hints(Half::Tree, &[summary("api", State::Alive)]).is_none());
+    assert!(table_hints(Half::Table, &[]).is_none());
+
+    // Focused over a living catalog: the walk speaks.
+    let hints = table_hints(Half::Table, &[summary("api", State::Alive)])
+        .expect("the focused table speaks");
+    let text: String = hints.iter().map(|span| span.content.as_ref()).collect();
+    assert_eq!(text, "↑↓ select");
+    assert_eq!(hints[0].style.fg, Some(ratatui::style::Color::White));
+    assert!(hints[1].style.add_modifier.contains(Modifier::DIM));
+}
+
+/// THE HINT SLOT'S GEOMETRY: both slots' chrome (cap, `══` pair,
+/// four airs) rides around the hints and the needle; the hints
+/// truncate FIRST (the cut never splits a glyph) and retire whole
+/// when nothing fits — the needle keeps the row's job; below its own
+/// floor the row runs bare, today's law.
+#[test]
+fn the_bottom_rule_carries_the_hints_truncating_them_first() {
+    use ratatui::text::Span;
+
+    let hints = crate::tui::hint::compose(&[("↑↓", "select")]);
+    let glyphs = |line: Line<'static>| -> String {
+        line.spans
+            .iter()
+            .map(|span| span.content.as_ref())
+            .collect()
+    };
+
+    // Both slots at 80: `─══ ↑↓ select ═══════════ ↑ 3 ══─`, the
+    // line landing exactly on the width.
+    let line = bottom_rule(Some(&hints), Some(Span::raw("↑ 3")), 80);
+    assert_eq!(
+        glyphs(line),
+        format!("─══ ↑↓ select {} ↑ 3 ══─", "═".repeat(80 - 10 - 9 - 3)),
+        "the hints hug the left, the needle the right"
+    );
+
+    // Narrow: the hints cut first — whole spans until one splits —
+    // and the rule stays cell-exact (the body spends nothing here:
+    // the slots take the row).
+    let line = bottom_rule(Some(&hints), Some(Span::raw("↑ 3")), 20);
+    assert_eq!(glyphs(line), "─══ ↑↓ sele  ↑ 3 ══─");
+
+    // Below the hints' fit: they retire whole — the needle alone.
+    let line = bottom_rule(Some(&hints), Some(Span::raw("↑ 3")), 13);
+    let text = glyphs(line);
+    assert!(!text.contains("↑↓"), "the hints retire whole: {text:?}");
+    assert!(text.contains("↑ 3"), "the needle keeps the row: {text:?}");
+
+    // Below the needle's floor: the row runs bare, today's law.
+    let line = bottom_rule(Some(&hints), Some(Span::raw("↑ 3")), 10);
+    assert_eq!(glyphs(line), format!("─{}─", "═".repeat(8)));
+}

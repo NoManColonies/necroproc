@@ -321,21 +321,135 @@ fn the_bottom_rule_speaks_the_scroll_state_at_the_right_edge() {
     // names the walk. Both hug the right — the fill runs from the
     // left cap, `==` closes before the right one.
     assert_eq!(
-        glyphs(&bottom_border(0, 80)),
+        glyphs(&bottom_border(None, 0, 80)),
         format!("─{} live tail ══─", "═".repeat(65))
     );
     assert_eq!(
-        glyphs(&bottom_border(6, 80)),
+        glyphs(&bottom_border(None, 6, 80)),
         format!("─{} history ↑ 6 ══─", "═".repeat(63))
     );
     // The state is chrome-speak: dim like the fill it interrupts.
-    let line = bottom_border(3, 80);
+    let line = bottom_border(None, 3, 80);
     let mid = line
         .spans
         .iter()
         .find(|span| span.content.contains("history"))
         .expect("the rule names the walk");
     assert!(mid.style.add_modifier.contains(Modifier::DIM));
+}
+
+/// The bottom rule's hint slot: the chosen process's own verbs hug
+/// the LEFT edge behind `══`, the scroll word keeps the right; at
+/// narrow widths the hints truncate FIRST (the cut never splits a
+/// glyph), retiring whole when nothing fits.
+#[test]
+fn the_bottom_rule_carries_the_hints_at_the_left_edge() {
+    let hints = process_hints(Some(&summary("api", State::Alive))).unwrap();
+    // The alive chosen's set: `─══ space presets · p pin · r restart
+    // ═════ live tail ══─`, cell-exact at 80.
+    let line = bottom_border(Some(&hints), 0, 80);
+    assert_eq!(
+        glyphs(&line),
+        format!(
+            "─══ {} {} live tail ══─",
+            "space presets · p pin · r restart",
+            "═".repeat(80 - 10 - 9 - 33)
+        ),
+        "the hints hug the left, the scroll word the right"
+    );
+
+    // Narrow: the hints cut first — the cut never splits a glyph —
+    // and the rule stays CELL-EXACT: the spans' widths sum to the
+    // width whatever the cut.
+    let line = bottom_border(Some(&hints), 0, 36);
+    let text = glyphs(&line);
+    assert!(
+        text.starts_with("─══ space presets"),
+        "the hints truncate first: {text:?}"
+    );
+    assert!(
+        text.ends_with("live tail ══─"),
+        "the scroll word keeps its slot: {text:?}"
+    );
+    {
+        use unicode_width::UnicodeWidthStr;
+        assert_eq!(text.width(), 36, "the rule is cell-exact through the cut");
+    }
+    assert!(
+        !text.contains("restart"),
+        "the cut spent the restart leg: {text:?}"
+    );
+
+    // Below the hints' fit: they retire whole — the scroll word
+    // keeps the row (its alone-law shape, body and all).
+    let line = bottom_border(Some(&hints), 0, 18);
+    assert_eq!(glyphs(&line), "─═══ live tail ══─");
+
+    // No chosen, no hints: the rule runs bare to its scroll word —
+    // today's exact shape.
+    assert_eq!(
+        glyphs(&bottom_border(None, 0, 80)),
+        glyphs(&bottom_border(None, 0, 80))
+    );
+    assert_eq!(
+        glyphs(&bottom_border(None, 0, 80)),
+        format!("─{} live tail ══─", "═".repeat(65))
+    );
+}
+
+/// The panel's hint legs: the chosen process's own verbs, the
+/// state-adaptive gates exactly as the old footer spoke them — the
+/// presets leg riding the catalog's existence, the pin naming the
+/// toggle's CURRENT action, the restart joining only where the
+/// daemon would take the call, and no chosen process speaking
+/// nothing.
+#[test]
+fn the_panel_hints_name_the_toggle_and_gate_the_restart() {
+    // No chosen, no hints.
+    assert!(process_hints(None).is_none());
+
+    // The alive chosen: presets, the pin's action, the restart.
+    assert_eq!(
+        words(&process_hints(Some(&summary("api", State::Alive))).unwrap()),
+        "space presets · p pin · r restart"
+    );
+    // Pinned: the toggle's CURRENT action.
+    let mut pinned = summary("api", State::Alive);
+    pinned.pinned = true;
+    assert_eq!(
+        words(&process_hints(Some(&pinned)).unwrap()),
+        "space presets · p unpin · r restart"
+    );
+    // DEGRADED keeps the restart (the whitelist law); the transits
+    // and the quiet states hide it — the verb would 409.
+    assert_eq!(
+        words(&process_hints(Some(&summary("api", State::Degraded))).unwrap()),
+        "space presets · p pin · r restart",
+        "the restart hint survives the degradation"
+    );
+    for state in [
+        State::Idle,
+        State::Summoning,
+        State::Rising,
+        State::Banished,
+    ] {
+        assert!(
+            !words(&process_hints(Some(&summary("api", state.clone()))).unwrap())
+                .contains("restart"),
+            "no restart hint at {state:?} — the verb would 409"
+        );
+    }
+    // The corpse's revive is the restart's own case.
+    let corpse = summary("api", State::Crashed(CrashReason::LostDependency));
+    assert!(words(&process_hints(Some(&corpse)).unwrap()).contains("r restart"));
+
+    // A bare catalog drops the presets leg alone.
+    let mut bare = summary("api", State::Alive);
+    bare.presets.clear();
+    assert_eq!(
+        words(&process_hints(Some(&bare)).unwrap()),
+        "p pin · r restart"
+    );
 }
 
 #[test]
@@ -352,7 +466,7 @@ fn narrow_widths_degrade_without_panic() {
     // Below the shape the mid zone retires: bare body between the
     // caps, still honest, still dim.
     assert_eq!(glyphs(&top_border(None, 5)), "─═══─");
-    assert_eq!(glyphs(&bottom_border(3, 5)), "─═══─");
+    assert_eq!(glyphs(&bottom_border(None, 3, 5)), "─═══─");
     assert_eq!(glyphs(&top_border(None, 2)), "──");
     assert_eq!(glyphs(&top_border(None, 1)), "─");
 }
@@ -371,7 +485,7 @@ fn the_cut_never_splits_a_glyph() {
     assert_eq!(glyphs(&line), "─══ histo ══─");
     // The mirror cuts the same way with the body on the left: the
     // scroll words are the bottom rule's narrow-pane victims.
-    let line = bottom_border(3, 11);
+    let line = bottom_border(None, 3, 11);
     assert_eq!(glyphs(&line), "─══ his ══─");
 }
 

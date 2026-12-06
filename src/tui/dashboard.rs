@@ -485,8 +485,11 @@ pub(super) fn render(
         ),
         header,
         rows,
-        &mut driver.table_scroll,
-        driver.table_selected,
+        // The half's own hint legs: the selection walk, advertised
+        // only where it can work (the focused half, a catalog to
+        // walk).
+        table_hints(driver.focus, summaries),
+        driver,
     );
 }
 
@@ -541,7 +544,7 @@ fn render_tree_half(
             .map(|row| centered(row, pad)),
     );
     frame.render_widget(Paragraph::new(view), body);
-    render_bottom_rule(frame, area, *scroll);
+    render_bottom_rule(frame, area, None, *scroll);
 }
 
 /// One row with the block's centering pad: leading air, then the row
@@ -573,9 +576,11 @@ fn render_table_half(
     rule: Line<'static>,
     header: Row<'static>,
     rows: Vec<Row<'static>>,
-    scroll: &mut usize,
-    selected: Option<usize>,
+    hints: Option<Vec<Span<'static>>>,
+    driver: &mut DashboardDriver,
 ) {
+    let scroll = &mut driver.table_scroll;
+    let selected = driver.table_selected;
     if area.height < 3 || area.width == 0 {
         *scroll = 0;
         return;
@@ -618,7 +623,19 @@ fn render_table_half(
     let (air, widths) = columns(body.width);
     let table = Table::new(rows, widths).header(header).column_spacing(air);
     frame.render_stateful_widget(table, body, &mut TableState::new().with_offset(*scroll));
-    render_bottom_rule(frame, area, *scroll);
+    render_bottom_rule(frame, area, hints, *scroll);
+}
+
+/// The table half's own hint legs — its bottom rule's left slot: the
+/// selection walk, advertised only where the verb can work (the
+/// keybind-table law): the table half must OWN Up/Down (the focused
+/// half's law — the tree half's arrows scroll, so the hint would
+/// lie) and a catalog must exist to walk (an empty table has no
+/// cursor to move). The spans speak [`crate::tui::hint`]'s template —
+/// key white, action dim. Pure — the unit tests own the gate.
+fn table_hints(focus: Half, summaries: &[ProcessSummary]) -> Option<Vec<Span<'static>>> {
+    (focus == Half::Table && !summaries.is_empty())
+        .then(|| crate::tui::hint::compose(&[("↑↓", "select")]))
 }
 
 /// The table half's hit-test: which catalog row a click landed on.
@@ -642,14 +659,25 @@ pub(super) fn table_hit(area: Rect, scroll: usize, len: usize, row: u16) -> Opti
 
 /// The bottom rule with the scroll needle hugging the right edge —
 /// `↑ N` once the view is scrolled, bare body otherwise (a top-of-
-/// half owes no needle).
-fn render_bottom_rule(frame: &mut Frame, area: Rect, scroll: usize) {
+/// half owes no needle) — and, table-half days, the hint legs hugging
+/// the LEFT edge behind `══` (the template's own face): the
+/// half's own keybinds, advertised only where they can work (the
+/// keybind-table law). At narrow widths the hints truncate FIRST —
+/// the cut never splits a glyph — retiring whole when nothing fits;
+/// the needle keeps its own floor (below needle + 8 the row runs
+/// bare, the needle retiring rather than cramp).
+fn render_bottom_rule(
+    frame: &mut Frame,
+    area: Rect,
+    hints: Option<Vec<Span<'static>>>,
+    scroll: usize,
+) {
     let dim = Style::new().add_modifier(Modifier::DIM);
     let needle = (scroll > 0)
         .then(|| format!("↑ {scroll}"))
         .map(|prose| Span::styled(prose, dim));
     frame.render_widget(
-        Paragraph::new(bottom_rule(needle, area.width)),
+        Paragraph::new(bottom_rule(hints.as_deref(), needle, area.width)),
         Rect {
             y: area.y + area.height - 1,
             height: 1,
@@ -741,29 +769,71 @@ fn net_facts(stats: &StatsFrame) -> Span<'static> {
     )
 }
 
-/// The bottom rule with the scroll needle hugging the right edge —
-/// `↑ N` once the view is scrolled, bare body otherwise (a top-of-
-/// half owes no needle). The accounting: cap, body, then — needle
-/// days — air, needle, air, `══`, cap: six cells around the needle,
-/// so the body runs `width − needle − 6`; needle-less it is the bare
-/// `width − 4`. Either way the line lands exactly on the width.
-fn bottom_rule(needle: Option<Span<'static>>, width: u16) -> Line<'static> {
+/// The bottom rule, two-slot: the hint legs hug the LEFT edge behind
+/// `══` (`─══ ↑↓ select ═══════ ↑ 3 ══─` — the house grammar), the
+/// scroll needle hugs the RIGHT edge before `══`. The hints truncate
+/// first (both slots' chrome is ten cells plus the needle; nothing
+/// left for even one cell retires the hints whole — the needle keeps
+/// the row's job); the needle's own floor stands (`width < needle +
+/// 8` runs the row bare). The accounting: cap, [`══`, air, hints,
+/// air], body, [air, needle, air], `══`, cap. Either way the line
+/// lands exactly on the width. Pure — the tests own the arithmetic.
+fn bottom_rule(
+    hints: Option<&[Span<'static>]>,
+    needle: Option<Span<'static>>,
+    width: u16,
+) -> Line<'static> {
     let dim = Style::new().add_modifier(Modifier::DIM);
     let needle_cells = needle.as_ref().map_or(0, |span| span.width() as u16);
-    let air = if needle.is_some() {
-        needle_cells + 6
-    } else {
-        4
-    };
     let mut spans = vec![Span::styled("─", dim)];
-    if width < needle_cells + 8 {
+    if width < 8 || (needle.is_some() && width < needle_cells + 8) {
         if width >= 2 {
             spans.push(Span::styled("═".repeat(width as usize - 2), dim));
             spans.push(Span::styled("─", dim));
         }
         return Line::from(spans);
     }
-    let body = Span::styled("═".repeat(width as usize - air as usize), dim);
+    // The hints' budget: both slots' chrome (10) plus the needle;
+    // nothing left retires them whole (the cut never splits a glyph).
+    let hints = hints.and_then(|spans| {
+        let budget = width.saturating_sub(10 + needle_cells);
+        let cut = super::monitor::truncate_spans(spans, budget);
+        cut.iter()
+            .map(|span| span.width())
+            .sum::<usize>()
+            .gt(&0)
+            .then_some(cut)
+    });
+    let hint_cells = hints
+        .as_ref()
+        .map(|spans| spans.iter().map(|span| span.width() as u16).sum::<u16>())
+        .unwrap_or(0);
+    // The body fills whatever the slots leave: cap + `══` + cap is the
+    // bare floor (4); the needle spends its cells and two airs; the
+    // hints spend theirs and their four (`══` pair included).
+    let body = Span::styled(
+        "═".repeat(
+            width as usize
+                - 4
+                - if needle.is_some() {
+                    needle_cells as usize + 2
+                } else {
+                    0
+                }
+                - if hints.is_some() {
+                    hint_cells as usize + 4
+                } else {
+                    0
+                },
+        ),
+        dim,
+    );
+    if let Some(hints) = hints {
+        spans.push(Span::styled("══", dim));
+        spans.push(Span::styled(" ", dim));
+        spans.extend(hints);
+        spans.push(Span::styled(" ", dim));
+    }
     spans.push(body);
     if let Some(needle) = needle {
         spans.push(Span::styled(" ", dim));

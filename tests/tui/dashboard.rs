@@ -735,6 +735,97 @@ fn the_selection_opens_the_menu_and_view_output_opens_the_pane() {
     std::fs::remove_dir_all(&dir).expect("clean the temp dir");
 }
 
+/// THE DASHBOARD'S GLOBALS: `R` fires the batch rite from the
+/// dashboard (daemon-wide — no chosen pane needed; the corpse
+/// revives while the dashboard holds the glass), `z` holds still
+/// here (the freeze is the monitor's own key — the dashboard keeps
+/// painting), and the TABLE half advertises its selection walk only
+/// while it owns the arrows (the keybind-table law: the hint never
+/// lies).
+#[test]
+fn the_dashboard_fires_the_batch_holds_still_and_hints_the_selection() {
+    let dir = temp_dir("dashboard-verbs");
+    let socket = dir.join("daemon.sock");
+    let config = write_mixed_config(&dir, &socket);
+    let mut command = spawn_daemon(&config, &[]);
+    let _daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket), "the daemon boots for the window");
+
+    // The world settles before the window: the two livers up, the
+    // crasher dead on schedule — the census speaks on the landing.
+    post_json(&socket, "/pin", r#"{"names":["api","postgres","crasher"]}"#);
+    for name in ["api", "postgres"] {
+        wait_process(&socket, name, |row| row["state"] == "alive");
+    }
+    wait_process(&socket, "crasher", |row| {
+        row["state"].is_object() && !row["state"]["crashed"].is_null()
+    });
+
+    let Window {
+        mut child,
+        captured,
+        master,
+        reader_thread,
+    } = spawn_tui(&dir, &[], &[]);
+    wait_until(&captured, &["[1] dashboard · [2] monitor: api"]);
+
+    // THE CENSUS CHROME: the horde's crashed bucket, the footer's
+    // batch leg — and the table's rule BARE (the tree owns the
+    // arrows; a selection hint here would lie).
+    wait_until(&captured, &["◉ 1 crashed"]);
+    wait_footer(&captured, "R restart crashed");
+    let screen = screen_text(&captured);
+    assert!(
+        !screen.contains("↑↓ select"),
+        "the unfocused table hints nothing: {screen:?}"
+    );
+
+    let mut writer = master.take_writer().expect("take the pty writer");
+
+    // `z` HERE: inert — the dashboard keeps painting (the freeze is
+    // the monitor's own; the footer standing after the beat is the
+    // proof).
+    writer.write_all(b"z").expect("type z into the dashboard");
+    std::thread::sleep(std::time::Duration::from_millis(400));
+    let screen = screen_text(&captured);
+    assert!(
+        screen.contains("q quit · tab procs") || screen.contains("q quit"),
+        "z holds still on the dashboard — no freeze rose: {screen:?}"
+    );
+
+    // TAB: the table owns the arrows — the hint appears on the
+    // table's bottom rule, and the walk answers.
+    writer.write_all(b"\t").expect("Tab hands the arrows over");
+    wait_until(&captured, &["↑↓ select"]);
+    writer
+        .write_all(b"\x1b[B")
+        .expect("Down walks the selection");
+
+    // TAB BACK: the hint leaves — the tree owns the arrows again.
+    writer.write_all(b"\t").expect("Tab takes the arrows back");
+    wait_until_gone(&captured, "↑↓ select");
+
+    // THE BATCH, FROM THE DASHBOARD: R walks the corpse back — the
+    // dialog rises GLOBAL like the verb; Esc retires it (the wire
+    // waits below are the walk's own conclusion).
+    writer.write_all(b"R").expect("type R into the dashboard");
+    wait_line(&captured, "batch restart · crasher");
+    writer.write_all(b"\x1b").expect("tap escape");
+    wait_process(&socket, "crasher", |row| row["state"] == "alive");
+    wait_until_gone(&captured, "◉ 1 crashed");
+    wait_until_gone(&captured, "R restart crashed");
+
+    // The farewell.
+    writer.write_all(b"q").expect("type q into the window");
+    wait_for_exit(&mut child, &captured);
+    reader_thread
+        .join()
+        .expect("the reader thread survives the run");
+
+    drop(_daemon);
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}
+
 /// THE MOUSE'S HALF OF THE VERB MENU: a left click seats the cursor
 /// (Enter proves the seat by opening the row's own glass), the right
 /// click seats AND opens — the context menu on the clicked row with

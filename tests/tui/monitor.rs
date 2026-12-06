@@ -86,7 +86,7 @@ fn the_monitor_names_the_chosen_process_and_follows_it_alive() {
 }
 
 /// The picker remap: `space` opens the preset picker and its
-/// second press closes it (the modal law), the footer advertises the
+/// second press closes it (the modal law), the panel rule advertises the
 /// adaptive map — the idle process's verbs only: `p pin` names the
 /// toggle's current action and `r restart` hides (the daemon would 409
 /// a never-summoned process) — never a retired key (`S pin`/`u unpin`
@@ -114,20 +114,32 @@ fn the_space_key_toggles_the_preset_picker_and_p_waits_behind_it() {
         reader_thread,
     } = spawn_tui(&dir, &["--process", "api"], &[]);
 
-    // Startup: the chosen strip IDLE (the lazy law) — and the footer
-    // speaking the adaptive map: `p pin` naming the toggle's current
+    // Startup: the chosen strip IDLE (the lazy law) — and the chrome
+    // speaking the adaptive map: the FOOTER holds the global chrome
+    // (`q quit · tab procs · z freeze · L logs` — the batch rite
+    // waits on a census), and the PANEL rule carries the chosen's
+    // own verbs at its left slot: `p pin` naming the toggle's current
     // action, `r restart` hidden (the daemon would 409 a handle-less
     // verb), and no retired key advertised anywhere.
     wait_until(&captured, &["api · idle", "q quit"]);
     let screen = screen_text(&captured);
     let footer = screen.lines().last().unwrap_or_default().trim().to_owned();
     assert_eq!(
-        footer, "q quit · tab procs · space presets · p pin · L logs · z freeze",
-        "the idle footer offers the pin and hides the restart: {footer:?}"
+        footer, "q quit · tab procs · z freeze · L logs",
+        "the idle footer speaks the global chrome: {footer:?}"
+    );
+    let rule = screen.lines().nth_back(1).unwrap_or_default();
+    assert!(
+        rule.contains("space presets · p pin") && rule.contains("live tail"),
+        "the idle panel offers the pin beside the scroll word: {rule:?}"
+    );
+    assert!(
+        !rule.contains("r restart"),
+        "the restart hint hides where the daemon would refuse: {rule:?}"
     );
     assert!(
         !screen.contains("S pin") && !screen.contains("u unpin"),
-        "the footer never advertises a dead key: {screen:?}"
+        "the chrome never advertises a dead key: {screen:?}"
     );
 
     let mut writer = master.take_writer().expect("take the pty writer");
@@ -145,10 +157,14 @@ fn the_space_key_toggles_the_preset_picker_and_p_waits_behind_it() {
     wait_until(&captured, &["presets · api"]);
     let screen = screen_text(&captured);
     assert!(
-        // The footer still names the TOGGLE'S action `p pin` — the
-        // swallowed key never leaked a pin (the picker row's own
+        // The panel rule still names the TOGGLE'S action `p pin` —
+        // the swallowed key never leaked a pin (the picker row's own
         // `· active` fact is the picker's, not the strip's).
-        screen.lines().last().unwrap_or_default().contains("p pin"),
+        screen
+            .lines()
+            .nth_back(1)
+            .unwrap_or_default()
+            .contains("p pin"),
         "the swallowed `p` never leaked a pin: {screen:?}"
     );
 
@@ -169,10 +185,10 @@ fn the_space_key_toggles_the_preset_picker_and_p_waits_behind_it() {
 /// child rides the subscription that predates it), pinned unpins (the
 /// pin-ref releases, the daemon's stop lands, the strip reads
 /// `stopped` and the death banner rides the pane). The
-/// footer rides the daemon through BOTH transitions: the idle
-/// unpinned line offers `p pin` and hides `r restart`, the pinned
-/// alive line names `p unpin` and offers the restart, and the stopped
-/// line is back to `p pin` — the verb would refuse a process whose
+/// chrome rides the daemon through BOTH transitions: the idle
+/// unpinned panel offers `p pin` and hides `r restart`, the pinned
+/// alive panel names `p unpin` and offers the restart, and the stopped
+/// panel is back to `p pin` — the verb would refuse a process whose
 /// handle went with its pin. The retired keys stay dead at BOTH
 /// states: `S` never pins an unpinned process, `u` never unpins —
 /// pinned or unpinned — and never speaks the old refusal note.
@@ -213,13 +229,13 @@ fn the_p_key_toggles_the_pin_state_adaptively_and_the_retired_keys_stay_dead() {
 
     // `u` on the idle process: dead — and quiet about it. The old
     // wiring refused into a footer note that REPLACED the controls
-    // line; the adaptive controls line standing intact is the proof.
+    // line; the adaptive chrome standing intact is the proof.
     writer.write_all(b"u").expect("type the retired u");
     std::thread::sleep(Duration::from_millis(500));
     let screen = screen_text(&captured);
     let footer = screen.lines().last().unwrap_or_default().trim().to_owned();
     assert_eq!(
-        footer, "q quit · tab procs · space presets · p pin · L logs · z freeze",
+        footer, "q quit · tab procs · z freeze · L logs",
         "the retired `u` never refused nor unpinned — controls standing: {footer:?}"
     );
 
@@ -235,14 +251,21 @@ fn the_p_key_toggles_the_pin_state_adaptively_and_the_retired_keys_stay_dead() {
         &["api * · alive", "· preset default", "api-ready"],
     );
 
-    // The footer follows the daemon: pinned names `p unpin`, and the
-    // live process's restart hint lands with the pin (the verb works
-    // on the alive process it just summoned).
+    // The chrome follows the daemon: the FOOTER keeps the global
+    // chrome (the batch rite waits on a census), and the PANEL rule
+    // names the pinned toggle — `p unpin` — with the live process's
+    // restart hint landing beside it (the verb works on the alive
+    // process it just summoned).
     let screen = screen_text(&captured);
     let footer = screen.lines().last().unwrap_or_default().trim().to_owned();
     assert_eq!(
-        footer, "q quit · tab procs · space presets · p unpin · r restart · L logs · z freeze",
-        "the pinned alive footer offers the unpin and the restart: {footer:?}"
+        footer, "q quit · tab procs · z freeze · L logs",
+        "the footer speaks the global chrome: {footer:?}"
+    );
+    let rule = screen.lines().nth_back(1).unwrap_or_default();
+    assert!(
+        rule.contains("space presets · p unpin · r restart"),
+        "the pinned alive panel offers the unpin and the restart: {rule:?}"
     );
 
     // `u` on the PINNED process: retired, dead. The uptime's
@@ -274,13 +297,19 @@ fn the_p_key_toggles_the_pin_state_adaptively_and_the_retired_keys_stay_dead() {
         "the unpin dropped the strip's preset fact: {screen:?}"
     );
 
-    // The footer follows the daemon down too: the stopped process's
+    // The chrome follows the daemon down too: the stopped process's
     // handle went with its pin, so the restart hint hides again and
-    // the toggle names the pin it would apply now.
+    // the panel's toggle names the pin it would apply now — the
+    // footer unchanged in its global chrome.
     let footer = screen.lines().last().unwrap_or_default().trim().to_owned();
     assert_eq!(
-        footer, "q quit · tab procs · space presets · p pin · L logs · z freeze",
-        "the stopped footer is back to the pin offer: {footer:?}"
+        footer, "q quit · tab procs · z freeze · L logs",
+        "the stopped footer keeps the global chrome: {footer:?}"
+    );
+    let rule = screen.lines().nth_back(1).unwrap_or_default();
+    assert!(
+        rule.contains("space presets · p pin") && !rule.contains("r restart"),
+        "the stopped panel is back to the pin offer: {rule:?}"
     );
 
     writer.write_all(b"q").expect("type q into the window");

@@ -601,15 +601,26 @@ fn the_bottom_border_hints_esc_close() {
         row.trim_end().ends_with("esc close ┘"),
         "the hint rides the bottom border's right corner: {row:?}"
     );
-    // Dim, like the facts — the hint guides, it does not shout.
-    let x = row.find("esc close").expect("the hint's first cell");
+    // The template's own face: the key speaks white, the action
+    // recedes dim — the hint guides, it does not shout.
+    let at = row.find("esc close").expect("the hint's first byte");
+    // The box glyphs before the hint are one CELL each though
+    // multi-BYTE — the buffer wants the cell index.
+    let x = row[..at].chars().count() as u16;
+    assert_eq!(
+        terminal.backend().buffer()[(x, y as u16)].style().fg,
+        Some(ratatui::style::Color::White),
+        "the key speaks white: {:?}",
+        terminal.backend().buffer()[(x, y as u16)].style()
+    );
+    let action = x + "esc ".chars().count() as u16;
     assert!(
-        terminal.backend().buffer()[(x as u16, y as u16)]
+        terminal.backend().buffer()[(action, y as u16)]
             .style()
             .add_modifier
             .contains(Modifier::DIM),
-        "the hint is dim: {:?}",
-        terminal.backend().buffer()[(x as u16, y as u16)].style()
+        "the action recedes dim: {:?}",
+        terminal.backend().buffer()[(action, y as u16)].style()
     );
 
     // The conclusion stills the throbber, not the hint.

@@ -52,7 +52,6 @@ use ratatui::widgets::Borders;
 use ratatui::widgets::Clear;
 use ratatui::widgets::Paragraph;
 use tokio::sync::watch;
-use unicode_width::UnicodeWidthStr;
 
 use super::monitor::state_style;
 use crate::cli::glyphs::Glyphs;
@@ -70,9 +69,12 @@ use crate::wire::ProcessSummary;
 pub(super) const THROB_STEP: Duration = crate::cli::throb::STEP;
 
 /// The close hint riding the bottom border's right corner — the
-/// dialog's one key, spoken where the hand rests. Constant: Esc
-/// closes and aborts nothing, live walk or concluded one.
-const ESC_HINT: &str = " esc close ";
+/// dialog's one key, spoken where the hand rests, in the hint
+/// template's own spans (the key white, the action dim). Constant:
+/// Esc closes and aborts nothing, live walk or concluded one.
+fn esc_hint() -> Line<'static> {
+    Line::from(crate::tui::hint::padded(&[("esc", "close")])).right_aligned()
+}
 
 /// The rows' nesting shape, decided per frame from the cast — see
 /// [`shape_for`].
@@ -210,11 +212,12 @@ impl Dialog {
             },
         );
         let title = self.title();
+        let hint = esc_hint();
         let rows_width = self.rows.iter().map(|row| row.width()).max().unwrap_or(0) as u16;
         let width = rows_width
             .saturating_add(2) // borders — no highlight gutter, no cursor
             .max(title.width() as u16 + 2)
-            .max(ESC_HINT.width() as u16 + 2)
+            .max(hint.width() as u16 + 2)
             .min(area.width);
         let height = (self.rows.len() as u16 + 2).min(area.height);
         let glass = Rect {
@@ -230,13 +233,9 @@ impl Dialog {
                 .borders(Borders::ALL)
                 .title(title)
                 // The close hint: the bottom border's right corner,
-                // dim like the rows' facts — the glass's one constant
+                // the template's own face — the glass's one constant
                 // affordance.
-                .title_bottom(
-                    Line::from(ESC_HINT)
-                        .style(Style::new().add_modifier(Modifier::DIM))
-                        .right_aligned(),
-                ),
+                .title_bottom(hint),
         );
         frame.render_widget(pane, glass);
     }

@@ -15,6 +15,7 @@ use super::beat_after;
 use super::bottom_border;
 use super::horde_spans;
 use super::pick_chosen;
+use super::process_hints;
 use super::render::scrolled;
 use super::scroll_parser;
 use super::state_style;

@@ -435,11 +435,19 @@ closes aborting nothing).
 terminal emulator) wrapped in chrome: the horde strip (one row per
 process, states and uptime), the chosen process's rule line (a pinned
 name wearing the pin suffix there — the pinned fact's home on this
-pane), and a
-state-adaptive keybinding footer that only advertises verbs that can
-currently work. The dashboard's footer speaks its navigation plus the
-menu hint (`enter menu`) — the menu carries the selected row's verbs,
-so the monitor's chosen-pane keys stay unadvertised there.
+pane), a state-adaptive keybinding footer that only advertises verbs
+that can currently work (`q quit · tab procs · R restart crashed · z
+freeze · L logs` — the global chrome; the batch rite only where a
+census exists, and the budget-yielding leg when the row can't hold
+the line), and the output panel's bottom rule carrying the chosen
+process's OWN verbs at its bottom-left slot — `space presets · p
+pin|unpin · r restart`, each leg keeping its state-adaptive gate, the
+scroll word (`live tail` / `history ↑ N`) keeping the right. The
+dashboard's footer speaks its navigation plus the menu hint (`enter
+menu`) and the same batch leg — the menu carries the selected row's
+verbs, so the monitor's chosen-pane keys stay unadvertised there.
+Every hint on every surface renders the same template: `<key>
+<action>` with the key white, the action dim, the `·` separators dim.
 
 Each dashboard half scrolls independently: the wheel scrolls the half
 under the cursor, `↑/↓` scroll the focused tree half (the table half's
@@ -453,16 +461,16 @@ monitor-scoped).
 | `Tab` on the monitor | process dropdown (toggles; live — rows repaint while it's up) |
 | `Tab` on the dashboard | toggle which half owns `↑/↓` |
 | `space` | preset picker modal (toggles; monitor) |
-| `p` | pin / unpin — names the toggle's current action (monitor) |
-| `r` | in-place restart: bounce when alive or degraded, revive when crashed, run the retry cascade when deps-failed (monitor) |
+| `p` | pin / unpin — names the toggle's current action (monitor; hinted at the output panel's bottom-left slot) |
+| `r` | in-place restart: bounce when alive or degraded, revive when crashed, run the retry cascade when deps-failed (monitor; hinted at the output panel's bottom-left slot) |
 | `R` | batch rite: kick every crashed corpse and deps-failed hold (global; only advertised when failed processes exist) |
 | `a` | config apply — accept the pending config change (global; the DIFF runs: removals released, additions installed, execution changes restarted in-place, continuous watches turned). While the pending note is up it owns the keyboard: `a`/`d` are the only keys that answer |
 | `d` | config discard — throw the pending config change away (global; the file on disk is untouched) |
 | `L` | logging modal — the daemon's tracing diary |
 | `↑/↓` in the diary | scroll a row at a time; `PgUp`/`PgDn` a glassful; `G`/`End` release back to the live tail |
-| `↑/↓` on the dashboard | walk the table half's selection cursor (the view follows), or scroll the focused tree half |
+| `↑/↓` on the dashboard | walk the table half's selection cursor (the view follows), or scroll the focused tree half — the table's own hint rides its bottom rule's left slot while it owns the arrows (`↑↓ select`) |
 | `Enter` on the dashboard | open the selected row's verb menu — `view output` / pin / restart, exactly what the state allows |
-| `z` | freeze the live pane to inspect its history (any key re-enters; monitor) |
+| `z` | freeze the live pane to inspect its history (any key re-enters; monitor — the dashboard holds no freeze, the key answers nothing there) |
 | wheel | scroll the chosen pane's history (monitor), or the half under the cursor (dashboard) |
 | left click / right click on a dashboard row | seat the cursor on the clicked row / seat it and open its verb menu (the tree is click-inert) |
 | click on a chooser's row | that row's choice — the dropdown's pane switch, the picker's pin, the menu's verb |
