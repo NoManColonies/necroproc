@@ -475,7 +475,10 @@ seat is the selected row's own strip — sliding up just enough to fit
 when the row sits near the floor. Every chooser answers a click on
 one of its rows as that row's **choice** (the dropdown's pane switch,
 the picker's pin, the menu's verb — the quiet laws included); the
-glass's chrome is not a row. And the close is a **global rule**: a
+glass's chrome is not a row. And **motion** is the hover's whole
+story: the row under the cursor wraps `> row <` in the working cyan —
+sight only, seating no cursor, dispatching nothing — and clears the
+moment the cursor leaves the rows. And the close is a **global rule**: a
 press outside ANY modal's glass — chooser, diary, progress dialog —
 dismisses it, the click consumed (Esc's mouse twin; the walk dialog
 closes aborting nothing).
@@ -528,6 +531,7 @@ monitor-scoped).
 | wheel | scroll the chosen pane's history (monitor), or the half under the cursor (dashboard) |
 | left click / right click on a dashboard row | seat the cursor on the clicked row / seat it and open its verb menu (the tree is click-inert) |
 | click on a chooser's row | that row's choice — the dropdown's pane switch, the picker's pin, the menu's verb |
+| mouse motion over a chooser's row | the wrap's sight — the hovered row wraps `> row <` in the working cyan, seating nothing, dispatching nothing; off the rows it clears |
 | click outside any dialog | dismiss it — the click consumed (Esc's mouse twin; the walk dialog closes aborting nothing) |
 | `↑/↓`, `j`/`k`, `1`–`9`, `Enter`, `Esc` | navigate / select / jump / dispatch / close modals (the walk and the digits answer in the verb menu) |
 | `q` / `Ctrl-c` | quit |

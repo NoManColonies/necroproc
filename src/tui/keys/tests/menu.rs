@@ -658,6 +658,7 @@ fn the_outside_click_dismisses_every_modal() {
         payloads: Vec::new(),
         rows: Vec::new(),
         cursor: 0,
+        hover: None,
         glass: Some(ratatui::layout::Rect {
             x: 30,
             y: 16,

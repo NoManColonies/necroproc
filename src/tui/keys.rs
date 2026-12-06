@@ -628,8 +628,10 @@ fn step_scroll(offset: usize, lines: isize) -> usize {
 /// dashboard's catalog seats the cursor — the right button opens the
 /// verb menu on the clicked row ([`super::dashboard::table_hit`]'s
 /// pure hit-test), the left button seats alone, the tree stays
-/// click-inert. Everything else a mouse can do (drags, motion,
-/// middle clicks) is unmapped; the arm falls through to the redraw.
+/// click-inert. Mouse MOTION over an up chooser is the hover's whole
+/// story (pure sight — it seats nothing, dispatches nothing); every
+/// other gesture (drags, motion over the pages, middle clicks) is
+/// unmapped; the arm falls through to the redraw.
 pub(super) fn handle_mouse(
     mouse: MouseEvent,
     state: &mut Session,
@@ -665,6 +667,21 @@ pub(super) fn handle_mouse(
                         step_scroll(dashboard_driver.table_scroll, -lines);
                 }
             }
+        }
+        return Flow::Continue;
+    }
+    // THE CHOOSERS' HOVER: mouse MOTION over an up chooser hit-tests
+    // the row under the cursor through [`Kind::chooser_row`] — the
+    // row clicks' own index law (the content-fit glass; the dropdown
+    // only scrolls when the rows exceed the screen) — and seats
+    // NOTHING, dispatches NOTHING: the hover is pure sight, the arm
+    // always falls through to the redraw. Off the rows (the chrome,
+    // the below-the-rows glass, another page entirely) the hover
+    // clears; with no modal up the motion stays inert.
+    if let MouseEventKind::Moved = mouse.kind {
+        if let Some(kind) = state.modal.as_mut() {
+            let row = kind.chooser_row(mouse.row, &monitor.summaries);
+            kind.set_hover(row);
         }
         return Flow::Continue;
     }

@@ -129,6 +129,167 @@ fn the_cursor_is_a_yellow_arrow_and_nothing_inverts() {
     }
 }
 
+/// THE HOVER WRAP: the `Moved` pick's row wraps `> row <` in the
+/// wrap's cyan — the `<` hugging the row's own line, the `>` patched
+/// into its gutter — and nothing else changes face: the cursor's
+/// yellow keeps its own gutter, the siblings keep their bare lines.
+#[test]
+fn the_hovered_row_wraps_in_cyan_and_its_siblings_do_not() {
+    let mut kind = Kind::presets(
+        &[
+            PresetName::new("chant"),
+            PresetName::new("hum"),
+            PresetName::new("drone"),
+        ],
+        None,
+        Some(&ProcessName::new("choir")),
+    )
+    .expect("the catalog opens");
+    kind.set_hover(Some(1));
+    let mut terminal = Terminal::new(TestBackend::new(60, 12)).expect("the test terminal");
+    let frame = terminal
+        .draw(|frame| kind.render(frame, frame.area(), &[], &Glyphs::ASCII))
+        .expect("the modal renders");
+    let screen = frame.buffer;
+
+    // Two gutter arrows: the cursor's yellow and the hover's cyan,
+    // the hover one row under the cursor (the picker opens its
+    // cursor at 0; the hover sits at 1).
+    let arrows: Vec<(u16, u16)> = (0..screen.area.height)
+        .flat_map(|y| (0..screen.area.width).map(move |x| (x, y)))
+        .filter(|&(x, y)| screen[(x, y)].symbol() == ">")
+        .collect();
+    assert_eq!(arrows.len(), 2, "one arrow per role: {arrows:?}");
+    let yellow = arrows
+        .iter()
+        .copied()
+        .find(|&(x, y)| screen[(x, y)].style().fg == Some(Color::Yellow))
+        .expect("the cursor's yellow stands");
+    let cyan = arrows
+        .iter()
+        .copied()
+        .find(|&(x, y)| screen[(x, y)].style().fg == Some(Color::Cyan))
+        .expect("the hover's cyan stands");
+    assert_eq!(
+        cyan.1,
+        yellow.1 + 1,
+        "the hover marks the row under the cursor's own"
+    );
+
+    // The hovered row's line carries the cyan tail: `hum <` — the
+    // space of air, the marker, both speaking the wrap's face
+    // (located by SYMBOL — byte indexes lie where the title's `·`
+    // lives).
+    let tail = (0..screen.area.width)
+        .find(|&x| screen[(x, cyan.1)].symbol() == "<")
+        .expect("the wrap hugs the row's tail");
+    assert_eq!(
+        screen[(tail, cyan.1)].style().fg,
+        Some(Color::Cyan),
+        "the `<` speaks the wrap's cyan"
+    );
+    assert_eq!(screen[(tail - 1, cyan.1)].symbol(), " ", "one air cell");
+    assert_eq!(
+        screen[(tail - 1, cyan.1)].style().fg,
+        Some(Color::Cyan),
+        "the air rides the wrap's span"
+    );
+
+    // The siblings stay bare — no marker anywhere but the hovered
+    // row (the hint's words carry none, the title neither).
+    for y in 0..screen.area.height {
+        if y == cyan.1 {
+            continue;
+        }
+        let row: String = (0..screen.area.width)
+            .map(|x| screen[(x, y)].symbol())
+            .collect();
+        assert!(!row.contains('<'), "row {y} stays bare: {row:?}");
+    }
+}
+
+/// THE YIELD AND THE RETURN: hover the cursor's own row and the
+/// gutter goes cyan — the cursor's yellow yields while the mouse
+/// holds it — and when the mouse leaves, the same single arrow is
+/// back in its own yellow.
+#[test]
+fn the_hover_takes_the_gutter_on_coincide_and_the_yellow_returns() {
+    let mut kind = Kind::presets(
+        &[PresetName::new("chant"), PresetName::new("hum")],
+        None,
+        Some(&ProcessName::new("choir")),
+    )
+    .expect("the catalog opens");
+    kind.set_hover(Some(0)); // the cursor's own row
+    let mut terminal = Terminal::new(TestBackend::new(60, 12)).expect("the test terminal");
+
+    // On coincide: one arrow, and it speaks the wrap's cyan — the
+    // yellow nowhere on the glass.
+    let frame = terminal
+        .draw(|frame| kind.render(frame, frame.area(), &[], &Glyphs::ASCII))
+        .expect("the modal renders");
+    let screen = &frame.buffer;
+    let arrows: Vec<(u16, u16)> = (0..screen.area.height)
+        .flat_map(|y| (0..screen.area.width).map(move |x| (x, y)))
+        .filter(|&(x, y)| screen[(x, y)].symbol() == ">")
+        .collect();
+    assert_eq!(arrows.len(), 1, "one role on one row: {arrows:?}");
+    let (x, y) = arrows[0];
+    assert_eq!(
+        screen[(x, y)].style().fg,
+        Some(Color::Cyan),
+        "the hover wins the gutter on coincide"
+    );
+    let no_yellow = !(0..screen.area.height).any(|row| {
+        (0..screen.area.width).any(|col| screen[(col, row)].style().fg == Some(Color::Yellow))
+    });
+    assert!(no_yellow, "the yellow yields wholly");
+
+    // The mouse leaves: the same arrow back in its own yellow.
+    kind.set_hover(None);
+    let frame = terminal
+        .draw(|frame| kind.render(frame, frame.area(), &[], &Glyphs::ASCII))
+        .expect("the modal renders");
+    let screen = &frame.buffer;
+    assert_eq!(screen[(x, y)].style().fg, Some(Color::Yellow), "it returns");
+}
+
+/// THE WRAP FITS: hovering the widest row — the row the glass's
+/// width was cut to — grows the glass the wrap's own two cells, so
+/// the `<` lands whole. A wrap clipped is a wrap half-true: the
+/// hint floor's own law.
+#[test]
+fn the_wrap_never_clips_the_widest_row() {
+    let wide = "a-preset-name-long-enough-to-bind-the-glasss-width";
+    let mut kind = Kind::presets(
+        &[PresetName::new(wide), PresetName::new("hum")],
+        None,
+        Some(&ProcessName::new("choir")),
+    )
+    .expect("the catalog opens");
+    kind.set_hover(Some(0)); // the binding row itself
+    let mut terminal = Terminal::new(TestBackend::new(80, 10)).expect("the test terminal");
+    let frame = terminal
+        .draw(|frame| kind.render(frame, frame.area(), &[], &Glyphs::ASCII))
+        .expect("the modal renders");
+    let screen = &frame.buffer;
+    let row_y = (0..screen.area.height)
+        .find(|&y| {
+            let line: String = (0..screen.area.width)
+                .map(|x| screen[(x, y)].symbol())
+                .collect();
+            line.contains("a-preset-name")
+        })
+        .expect("the wide row renders");
+    let row: String = (0..screen.area.width)
+        .map(|x| screen[(x, row_y)].symbol())
+        .collect();
+    assert!(
+        row.contains(&format!("{wide} <")),
+        "the tail lands whole on the row that binds the width: {row:?}"
+    );
+}
+
 /// THE CHOOSER KEYS' HINT: every selector glass names its map at the
 /// bottom border's right corner — the walk, the dispatch, the close
 /// — in the template's own face (key white, action dim), and the

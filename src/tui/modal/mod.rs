@@ -125,6 +125,9 @@ pub(super) enum Kind {
         title: String,
         cursor: ProcessName,
         tick: usize,
+        /// The mouse's hover seat — the `Moved` pick's row ([`Self::set_hover`]),
+        /// sight only: it never seats the cursor, never dispatches.
+        hover: Option<usize>,
         glass: Option<Rect>,
     },
     /// The picker: the snapshot law — catalog rows + index cursor.
@@ -133,6 +136,9 @@ pub(super) enum Kind {
         payloads: Vec<Payload>,
         rows: Vec<Line<'static>>,
         cursor: usize,
+        /// The mouse's hover seat — sight only, the cursor's own law
+        /// untouched ([`Self::set_hover`]).
+        hover: Option<usize>,
         glass: Option<Rect>,
     },
     /// The verb menu: the dashboard's selected row, under its own
@@ -152,6 +158,9 @@ pub(super) enum Kind {
         payloads: Vec<Payload>,
         rows: Vec<Line<'static>>,
         cursor: usize,
+        /// The mouse's hover seat — sight only, the cursor's own law
+        /// untouched ([`Self::set_hover`]).
+        hover: Option<usize>,
         anchor: u16,
         glass: Option<Rect>,
     },
@@ -194,6 +203,7 @@ impl Kind {
             ),
             cursor,
             tick: 0,
+            hover: None,
             glass: None,
         })
     }
@@ -228,6 +238,7 @@ impl Kind {
                 .collect(),
             rows: preset_rows(presets, active),
             cursor,
+            hover: None,
             glass: None,
         })
     }
@@ -247,6 +258,7 @@ impl Kind {
             payloads: items.iter().map(|(verb, _)| Payload::Menu(*verb)).collect(),
             rows: menu_rows(&items),
             cursor: 0,
+            hover: None,
             anchor,
             glass: None,
         }
@@ -502,6 +514,20 @@ impl Kind {
         }
     }
 
+    /// The hover's seat — the mouse's `Moved` pick ([`Self::chooser_row`]'s
+    /// own hit-test, so the row clicks' index law rides along). The
+    /// choosers only: the diary and the progress dialog have no rows
+    /// to hover, their seat a no-op. Pure sight — the caller never
+    /// lets it seat the cursor or dispatch a verb.
+    pub(super) fn set_hover(&mut self, hover: Option<usize>) {
+        match self {
+            Self::Processes { hover: seat, .. }
+            | Self::Presets { hover: seat, .. }
+            | Self::Menu { hover: seat, .. } => *seat = hover,
+            Self::Logs(_) | Self::Progress(_) => {}
+        }
+    }
+
     /// The diary's scroll seat: `rows` wrapped rows toward
     /// OLDER lines. The seat is END-ANCHORED — [`Diary::settle`] pins
     /// the window against the moving tail at every render — and the
@@ -561,9 +587,12 @@ impl Kind {
     /// ring. The choosers: a Clear wipes
     /// the centered rectangle (the overlay owns its glass, not a
     /// composite), then the bordered list with the cursor marked by a
-    /// yellow `>` in the gutter (the rows' own styles untouched). The
+    /// yellow `>` in the gutter (the rows' own styles untouched) and
+    /// the hovered row wrapped in its cyan pair ([`Self::paint_list`]
+    /// — sight the mouse moved in, never a seat). The
     /// box fits whichever is wider: the rows (highlight gutter +
-    /// borders) or the title (which draws inside the top border and
+    /// borders, the hovered row's wrap counted) or the title (which
+    /// draws inside the top border and
     /// clips otherwise). The log modal: a NEAR-FULL centered glass
     /// the ~90% ruling — the diary deserves the room a chooser
     /// never needed), rendered through its scroll seat — which is why
@@ -584,23 +613,28 @@ impl Kind {
         let index = self.processes_cursor_index(summaries);
         match self {
             Self::Processes {
-                title, tick, glass, ..
+                title,
+                tick,
+                hover,
+                glass,
+                ..
             } => {
                 // The LIVE rows — rebuilt every frame through the same
                 // vocabulary the summary strip speaks (unchanged
                 // pixels, now fresh) — the in-flight rows throbbing on
                 // the modal's own tick.
                 let rows = process_rows(summaries, glyphs, *tick);
-                *glass = Some(Self::render_list(frame, area, title, &rows, index));
+                *glass = Some(Self::render_list(frame, area, title, &rows, index, *hover));
             }
             Self::Presets {
                 title,
                 rows,
                 cursor,
+                hover,
                 glass,
                 ..
             } => {
-                *glass = Some(Self::render_list(frame, area, title, rows, *cursor));
+                *glass = Some(Self::render_list(frame, area, title, rows, *cursor, *hover));
             }
             // The verb menu: the chooser's content-fit glass, but
             // SEATED — its top on the row that opened it — and its
@@ -610,12 +644,13 @@ impl Kind {
                 title,
                 rows,
                 cursor,
+                hover,
                 anchor,
                 glass,
                 ..
             } => {
                 *glass = Some(Self::render_menu(
-                    frame, area, title, rows, *cursor, *anchor,
+                    frame, area, title, rows, *cursor, *anchor, *hover,
                 ));
             }
             Self::Logs(diary) => Self::render_diary(diary, frame, area),
@@ -627,23 +662,25 @@ impl Kind {
     }
 
     /// The choosers' glass: content-fit, centered, the yellow `>`
-    /// cursor riding the gutter. Returns the glass — the click law's
-    /// "on the rows" rides back in the variant.
+    /// cursor riding the gutter, the hovered row wrapped in its cyan
+    /// pair. Returns the glass — the click law's "on the rows" rides
+    /// back in the variant.
     fn render_list(
         frame: &mut Frame,
         area: Rect,
         title: &str,
         rows: &[Line<'static>],
         cursor: usize,
+        hover: Option<usize>,
     ) -> Rect {
-        let (width, height) = list_size(area, title, rows);
+        let (width, height) = list_size(area, title, rows, hover);
         let glass = Rect {
             x: area.x + (area.width.saturating_sub(width)) / 2,
             y: area.y + (area.height.saturating_sub(height)) / 2,
             width,
             height,
         };
-        Self::paint_list(frame, glass, title, rows, cursor);
+        Self::paint_list(frame, glass, title, rows, cursor, hover);
         glass
     }
 
@@ -661,8 +698,9 @@ impl Kind {
         rows: &[Line<'static>],
         cursor: usize,
         anchor: u16,
+        hover: Option<usize>,
     ) -> Rect {
-        let (width, height) = list_size(area, title, rows);
+        let (width, height) = list_size(area, title, rows, hover);
         let glass = Rect {
             x: area.x + (area.width.saturating_sub(width)) / 2,
             // The seat: top on the anchor, clamped into the screen
@@ -675,19 +713,29 @@ impl Kind {
             width,
             height,
         };
-        Self::paint_list(frame, glass, title, rows, cursor);
+        Self::paint_list(frame, glass, title, rows, cursor, hover);
         glass
     }
 
     /// The glass itself: the clear, the bordered list, the yellow `>`
     /// cursor riding the gutter — the choosers' and the menu's shared
-    /// face.
+    /// face — and the HOVERED row wrapped in its cyan pair ([`theme::WORKING`]):
+    /// the `<` rides the row's own line (one space of air, hugging
+    /// the tail — nothing before it shifts), the `> ` patched into
+    /// the two-cell gutter AFTER the render, where the highlight
+    /// symbol's blanks already live — a line-level prefix would shove
+    /// the hovered row's text two cells past its siblings'. On
+    /// coincide the hover wins the gutter: the cursor's yellow yields
+    /// until the mouse leaves, then returns. The glass measures the
+    /// wrap in ([`list_size`]) — a wrap clipped is a wrap half-true,
+    /// the hint's own law.
     fn paint_list(
         frame: &mut Frame,
         glass: Rect,
         title: &str,
         rows: &[Line<'static>],
         cursor: usize,
+        hover: Option<usize>,
     ) {
         frame.render_widget(Clear, glass);
         // The dialog's floor: the glass recesses onto the panel's
@@ -696,8 +744,24 @@ impl Kind {
         frame
             .buffer_mut()
             .set_style(glass, Style::new().bg(theme::PANEL));
+        // The wrap's tail: the hovered row's line grows the one cyan
+        // `<` — the rows' snapshot stays pure, the patch lives only
+        // in this frame's paint.
+        let painted: Vec<Line<'static>> = rows
+            .iter()
+            .enumerate()
+            .map(|(index, row)| {
+                if hover == Some(index) {
+                    let mut spans = row.spans.clone();
+                    spans.push(Span::styled(" <", Style::new().fg(theme::WORKING)));
+                    Line::from(spans)
+                } else {
+                    row.clone()
+                }
+            })
+            .collect();
         let mut state = ListState::default().with_selected(Some(cursor));
-        let list = List::new(rows.iter().cloned())
+        let list = List::new(painted)
             .block(
                 Block::default()
                     .borders(Borders::ALL)
@@ -718,6 +782,26 @@ impl Kind {
                 Span::raw(" "),
             ]));
         frame.render_stateful_widget(list, glass, &mut state);
+        // The wrap's head: the hovered row's two gutter cells speak
+        // the cyan — patched after the render, the offset read off
+        // the state the widget just wrote (the scroll's truth; the
+        // content-fit glass rides offset 0, [`Kind::chooser_row`]'s
+        // index law). On coincide this paints OVER the cursor's
+        // yellow — the yield is the patch, the return is the patch's
+        // absence.
+        if let Some(hovered) = hover {
+            let y = glass
+                .y
+                .saturating_add(1 + (hovered as u16).saturating_sub(state.offset() as u16));
+            let wrap = Style::new().fg(theme::WORKING);
+            let buffer = frame.buffer_mut();
+            if let Some(cell) = buffer.cell_mut((glass.x.saturating_add(1), y)) {
+                cell.set_symbol(">").set_style(wrap);
+            }
+            if let Some(cell) = buffer.cell_mut((glass.x.saturating_add(2), y)) {
+                cell.set_symbol(" ").set_style(wrap);
+            }
+        }
     }
 
     /// The log modal's glass: ~90% of the window, centered (the
@@ -774,10 +858,17 @@ impl Kind {
 /// The choosers' content-fit size: whichever is wider — the rows
 /// (highlight gutter + borders) or the title (which draws inside the
 /// top border and clips otherwise) — tall by the rows' count plus
-/// borders, clipped to the area. [`Kind::render_list`]'s and
+/// borders, clipped to the area. The HOVERED row measures two wider
+/// (its wrap's ` <` tail): a wrap clipped is a wrap half-true, the
+/// hint floor's own law. [`Kind::render_list`]'s and
 /// [`Kind::render_menu`]'s shared geometry.
-fn list_size(area: Rect, title: &str, rows: &[Line<'static>]) -> (u16, u16) {
-    let rows_width = rows.iter().map(|row| row.width()).max().unwrap_or(0) as u16;
+fn list_size(area: Rect, title: &str, rows: &[Line<'static>], hover: Option<usize>) -> (u16, u16) {
+    let rows_width = rows
+        .iter()
+        .enumerate()
+        .map(|(index, row)| row.width() as u16 + if hover == Some(index) { 2 } else { 0 })
+        .max()
+        .unwrap_or(0);
     let width = (rows_width + 4)
         .max(title.width() as u16 + 2)
         // The hint holds the floor: a glass narrower than its own

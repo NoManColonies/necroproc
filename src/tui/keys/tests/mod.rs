@@ -631,4 +631,5 @@ fn the_digits_switch_screens_and_activation_derives_fresh() {
 }
 
 mod dash;
+mod hover;
 mod menu;

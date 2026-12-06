@@ -201,7 +201,9 @@ util · entity → error → config + schema + wire → supervisor → server �
   needle keeping the right —),
   `keys.rs` the keybinding table (keys and mouse — the row clicks
   seat the cursor, the right button opens the verb menu, a press on
-  a chooser's row fires that row's choice, a press outside ANY
+  a chooser's row fires that row's choice, a motion over a
+  chooser's row is the hover's sight (it seats nothing, dispatches
+  nothing), a press outside ANY
   modal's glass dismisses it), `view.rs`
   the widget drawer (strip, horde, screen branch, footers — the
   page-aware compositions of the hint template),
