@@ -218,77 +218,11 @@ pub(super) fn handle_key(
             // diary is not a chooser; the
             // dialog is not either).
             crossterm::event::KeyCode::Enter if !kind.is_logs() && !kind.is_progress() => {
-                match kind.selected() {
-                    Some(Payload::Process(name)) => {
-                        monitor.switch_to(&name);
-                        state.modal = None;
-                        Flow::Continue
-                    }
-                    Some(Payload::Preset(preset)) => {
-                        state.modal = None;
-                        match monitor.chosen.clone() {
-                            // The streamed pin resolves itself: the
-                            // future detaches at `validated` (or speaks
-                            // the pre-walk refusal itself).
-                            Some(name) => Flow::Control(monitor.pin_process(name, Some(preset))),
-                            // An empty modal cannot open.
-                            None => Flow::Continue,
-                        }
-                    }
-                    // The verb menu: dispatch at the cursor, the
-                    // glass closing behind every verb (the walk
-                    // speaks in the tree; the pane opens itself).
-                    Some(Payload::Menu(verb)) => {
-                        let Kind::Menu { name, .. } = kind else {
-                            return Flow::Continue;
-                        };
-                        let name = name.clone();
-                        state.modal = None;
-                        match verb {
-                            // `view output` is the procs modal's
-                            // Enter path, lifted: the pane selects
-                            // AND the monitor screen rises — the
-                            // menu lives on the dashboard, so
-                            // "opens its pane" carries the tab
-                            // switch the dropdown never needed.
-                            MenuVerb::View => {
-                                monitor.switch_to(&name);
-                                switch_tab(
-                                    state,
-                                    monitor,
-                                    monitor_driver,
-                                    dashboard_driver,
-                                    Tab::Monitor,
-                                );
-                                Flow::Continue
-                            }
-                            // The QUIET dispatches: the menu's verbs
-                            // fire without a dialog — the tree above
-                            // IS the progress view (its in-flight
-                            // rows throbbing the walk), the diary
-                            // carrying the stages; a refusal still
-                            // speaks the footer note. `view output`
-                            // is the one loud path (it opens the
-                            // pane, and the pane is the point).
-                            MenuVerb::Pin => Flow::Quiet(monitor.pin_process(name, None)),
-                            MenuVerb::Unpin => {
-                                let unpinning = monitor.unpin_process(name);
-                                Flow::Quiet(Box::pin(async move {
-                                    unpinning.await.map(Settled::Unpinned)
-                                }))
-                            }
-                            MenuVerb::Restart => Flow::Quiet(monitor.restart_process(name)),
-                            // The GLOBAL batch rite: no name rides it
-                            // — the sweep claims every crashed corpse.
-                            MenuVerb::RestartCrashed => Flow::Quiet(monitor.restart_crashed()),
-                        }
-                    }
-                    // An empty modal cannot open.
-                    None => {
-                        state.modal = None;
-                        Flow::Continue
-                    }
-                }
+                // THE DISPATCH: the modal is taken — the helper owns
+                // it (every choice closes the glass behind it; the
+                // mouse's row-click shares the exact path).
+                let kind = state.modal.take().expect("the match guarantees the modal");
+                dispatch_modal(kind, state, monitor, monitor_driver, dashboard_driver)
             }
             _ => Flow::Continue,
         },
@@ -537,6 +471,84 @@ pub(super) fn handle_key(
     }
 }
 
+/// THE CHOOSERS' DISPATCH — Enter's path at the cursor, the mouse's
+/// row-click path at the clicked row (the cursor seats there first).
+/// The modal is TAKEN before the call: every choice closes the glass
+/// behind it. The dropdown selects and opens its pane; the picker
+/// pins the preset on the chosen process; the menu fires its verb —
+/// quietly (the tree above speaks the walk), the pane-opening `view
+/// output` the one loud exception.
+fn dispatch_modal(
+    kind: Kind,
+    state: &mut Session,
+    monitor: &mut Monitor,
+    monitor_driver: &mut MonitorDriver,
+    dashboard_driver: &mut DashboardDriver,
+) -> Flow {
+    match kind.selected() {
+        Some(Payload::Process(name)) => {
+            monitor.switch_to(&name);
+            Flow::Continue
+        }
+        Some(Payload::Preset(preset)) => {
+            match monitor.chosen.clone() {
+                // The streamed pin resolves itself: the future
+                // detaches at `validated` (or speaks the pre-walk
+                // refusal itself).
+                Some(name) => Flow::Control(monitor.pin_process(name, Some(preset))),
+                // An empty modal cannot open.
+                None => Flow::Continue,
+            }
+        }
+        // The verb menu: dispatch at the cursor, the glass closing
+        // behind every verb (the walk speaks in the tree; the pane
+        // opens itself).
+        Some(Payload::Menu(verb)) => {
+            let Kind::Menu { name, .. } = kind else {
+                return Flow::Continue;
+            };
+            let name = name.clone();
+            match verb {
+                // `view output` is the procs modal's Enter path,
+                // lifted: the pane selects AND the monitor screen
+                // rises — the menu lives on the dashboard, so "opens
+                // its pane" carries the tab switch the dropdown never
+                // needed.
+                MenuVerb::View => {
+                    monitor.switch_to(&name);
+                    switch_tab(
+                        state,
+                        monitor,
+                        monitor_driver,
+                        dashboard_driver,
+                        Tab::Monitor,
+                    );
+                    Flow::Continue
+                }
+                // The QUIET dispatches: the menu's verbs fire without
+                // a dialog — the tree above IS the progress view (its
+                // in-flight rows throbbing the walk), the diary
+                // carrying the stages; a refusal still speaks the
+                // footer note. `view output` is the one loud path (it
+                // opens the pane, and the pane is the point).
+                MenuVerb::Pin => Flow::Quiet(monitor.pin_process(name, None)),
+                MenuVerb::Unpin => {
+                    let unpinning = monitor.unpin_process(name);
+                    Flow::Quiet(Box::pin(
+                        async move { unpinning.await.map(Settled::Unpinned) },
+                    ))
+                }
+                MenuVerb::Restart => Flow::Quiet(monitor.restart_process(name)),
+                // The GLOBAL batch rite: no name rides it — the sweep
+                // claims every crashed corpse.
+                MenuVerb::RestartCrashed => Flow::Quiet(monitor.restart_crashed()),
+            }
+        }
+        // An empty modal cannot open.
+        None => Flow::Continue,
+    }
+}
+
 /// THE SCREEN SWITCH: the incoming side derives its deadlines fresh
 /// from the current summaries (its activation rule); the outgoing
 /// side's stored state — scroll offsets, half focus, the latest
@@ -602,10 +614,10 @@ fn step_scroll(offset: usize, lines: isize) -> usize {
 pub(super) fn handle_mouse(
     mouse: MouseEvent,
     state: &mut Session,
-    monitor: &Monitor,
+    monitor: &mut Monitor,
     monitor_driver: &mut MonitorDriver,
     dashboard_driver: &mut DashboardDriver,
-) {
+) -> Flow {
     if let Some(lines) = wheel_delta(mouse.kind) {
         match state.modal.as_mut() {
             Some(kind) if kind.is_logs() => {
@@ -635,18 +647,17 @@ pub(super) fn handle_mouse(
                 }
             }
         }
-        return;
+        return Flow::Continue;
     }
-    // THE MENU'S OUTSIDE CLICK: while the verb menu is up, a press
-    // off its glass is the dismiss gesture — Esc's mouse twin, the
-    // click consumed (it seats nothing, opens nothing). The glass's
-    // rect rides in the variant (the geometry settles at the render,
-    // the one site that always runs); before the first frame paints
-    // it, the click stays inert. The other modals keep the older law
-    // — a modal owns the clicks as it owns the keys.
-    if let Some(Kind::Menu {
-        glass: Some(glass), ..
-    }) = state.modal.as_ref()
+    // THE CHOOSERS' OUTSIDE CLICK: while a chooser is up (the
+    // dropdown, the picker, the verb menu), a press off its glass is
+    // the dismiss gesture — Esc's mouse twin, the click consumed (it
+    // seats nothing, opens nothing). The glass rides in the variant
+    // (the geometry settles at the render, the one site that always
+    // runs); before the first frame paints it, the click stays
+    // inert. The diary and the progress dialog keep the older law —
+    // a modal owns the clicks as it owns the keys.
+    if let Some(glass) = state.modal.as_ref().and_then(Kind::chooser_glass)
         && let MouseEventKind::Down(button) = mouse.kind
         && matches!(
             button,
@@ -655,7 +666,26 @@ pub(super) fn handle_mouse(
         && !rect_covers(glass, mouse.column, mouse.row)
     {
         state.modal = None;
-        return;
+        return Flow::Continue;
+    }
+    // THE CHOOSERS' ROW CLICKS: a LEFT press on a chooser's row is
+    // that row's choice — the cursor seats at the clicked row and
+    // Enter's dispatch fires (the dropdown's pane, the picker's pin,
+    // the menu's verb — the quiet laws included). The glass chrome
+    // (title, borders) and the below-the-rows glass are not rows:
+    // inert. The right button stays unmapped ON the glass (its
+    // context work was the dismissal off it).
+    if let MouseEventKind::Down(crossterm::event::MouseButton::Left) = mouse.kind
+        && let Some(index) = state
+            .modal
+            .as_ref()
+            .and_then(|kind| kind.chooser_row(mouse.row, &monitor.summaries))
+    {
+        if let Some(kind) = state.modal.as_mut() {
+            kind.seat_row(index, &monitor.summaries);
+        }
+        let kind = state.modal.take().expect("just matched");
+        return dispatch_modal(kind, state, monitor, monitor_driver, dashboard_driver);
     }
     // THE TAB STRIP'S CLICKS: a press inside a label's rect selects
     // that tab. A modal owns the clicks as it owns the keys; the
@@ -666,7 +696,7 @@ pub(super) fn handle_mouse(
         for (rect, tab) in &state.strip_hits {
             if rect_covers(rect, mouse.column, mouse.row) {
                 switch_tab(state, monitor, monitor_driver, dashboard_driver, *tab);
-                return;
+                return Flow::Continue;
             }
         }
     }
@@ -702,6 +732,7 @@ pub(super) fn handle_mouse(
             state.modal = Some(Kind::menu(summary, mouse.row));
         }
     }
+    Flow::Continue
 }
 
 /// Whether the cell at (column, row) sits inside the rect — the

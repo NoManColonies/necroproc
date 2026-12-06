@@ -400,6 +400,51 @@ fn the_menu_seats_at_its_anchor_and_slides_at_the_floor() {
     );
 }
 
+/// THE CHOOSERS' GLASS RIDE-BACK: the dropdown and the picker write
+/// their rendered rect into the variant, centered — the mouse's two
+/// gestures (the outside dismiss, the row choice) judge against it.
+#[test]
+fn the_choosers_ride_their_glass_back() {
+    let mut terminal = Terminal::new(TestBackend::new(80, 24)).expect("the test terminal");
+
+    // THE PICKER.
+    let Some(mut kind) = Kind::presets(
+        &[PresetName::new("chant"), PresetName::new("hum")],
+        None,
+        Some(&ProcessName::new("choir")),
+    ) else {
+        panic!("the picker opens");
+    };
+    let _ = rows_of(&mut kind, &mut terminal);
+    let Kind::Presets {
+        glass: Some(glass), ..
+    } = &kind
+    else {
+        panic!("the render rides the picker's glass back");
+    };
+    assert_eq!(glass.y, (24 - glass.height) / 2, "the picker's y centered");
+    assert_eq!(glass.x, (80 - glass.width) / 2, "the picker's x centered");
+
+    // THE DROPDOWN (its rows render LIVE — the summaries ride in).
+    let summaries = vec![summary("api", State::Idle), summary("web", State::Idle)];
+    let Some(mut kind) = Kind::processes(&summaries, Some(&ProcessName::new("api"))) else {
+        panic!("the dropdown opens");
+    };
+    let _ = rows_of_in(&mut kind, &summaries, &mut terminal);
+    let Kind::Processes {
+        glass: Some(glass), ..
+    } = &kind
+    else {
+        panic!("the render rides the dropdown's glass back");
+    };
+    assert_eq!(
+        glass.y,
+        (24 - glass.height) / 2,
+        "the dropdown's y centered"
+    );
+    assert_eq!(glass.x, (80 - glass.width) / 2, "the dropdown's x centered");
+}
+
 /// THE MENU'S NUMBER SHORTCUTS: a 1-based digit JUMPS the cursor —
 /// navigation, never a trigger (selected() still reports what Enter
 /// WOULD fire). Past the last row: a no-op, never a clamp — a pressed

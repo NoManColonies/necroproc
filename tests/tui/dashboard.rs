@@ -62,21 +62,6 @@ fn wheel_at(writer: &mut impl std::io::Write, col: u16, row: u16, up: bool) {
     writer.flush().expect("flush the wheel");
 }
 
-/// One left-button press + release at an explicit cell — the tab
-/// strip's click. SGR: button 0, `M` press, `m` release.
-fn click_at(writer: &mut impl std::io::Write, col: u16, row: u16) {
-    write!(writer, "\x1b[<0;{col};{row}M\x1b[<0;{col};{row}m").expect("click into the window");
-    writer.flush().expect("flush the click");
-}
-
-/// One right-button press + release at an explicit cell — the
-/// context-menu gesture on the catalog's rows. SGR: button 2.
-fn right_click_at(writer: &mut impl std::io::Write, col: u16, row: u16) {
-    write!(writer, "\x1b[<2;{col};{row}M\x1b[<2;{col};{row}m")
-        .expect("right-click into the window");
-    writer.flush().expect("flush the right-click");
-}
-
 /// The screen row (1-based, the SGR mouse's coordinates) of the
 /// table-half row naming `needle` — the first line below the header
 /// that does. The tree names the processes too; the search starts
@@ -819,21 +804,31 @@ fn the_mouse_seats_the_cursor_and_the_right_button_opens_the_menu() {
         "the glass seats at the row (SGR is 1-based)"
     );
 
-    // A CLICK ON THE GLASS ITSELF is inert — its rows answer the
-    // keys alone; the menu holds.
-    click_at(&mut writer, 40, postgres_row + 2);
+    // A CLICK ON THE GLASS'S CHROME (the title border) is inert —
+    // the menu holds.
+    click_at(&mut writer, 40, postgres_row);
     std::thread::sleep(Duration::from_millis(300));
     let held = screen_text(&captured);
     assert!(
         held.contains("┌ postgres "),
-        "the glass's own clicks are inert: {held:?}"
+        "the glass's chrome is inert: {held:?}"
     );
 
-    // Esc closes postgres's glass.
-    writer
-        .write_all(b"\x1b")
-        .expect("Esc closes postgres's glass");
+    // THE ROW CLICK CHOOSES: `3 restart` under the pointer — the
+    // cursor seats there and the verb fires QUIETLY (the walk speaks
+    // in the tree; no dialog rides it). The glass closes behind the
+    // choice; the wire concludes; the dialog's title absent after
+    // the conclusion proves it never rose.
+    click_at(&mut writer, 40, postgres_row + 3);
     wait_until_gone(&captured, "┌ postgres ");
+    wait_process(&socket, "postgres", |row| {
+        row["state"] == "alive" && row["restarts"] == 1
+    });
+    let settled_screen = screen_text(&captured);
+    assert!(
+        !settled_screen.contains("restart · postgres"),
+        "the clicked verb walked quietly — no dialog ever rose: {settled_screen:?}"
+    );
 
     // THE RIGHT CLICK OPENS DIRECTLY: crasher's row — the glass on
     // the clicked row, zero keys, the corpse's quartet with the

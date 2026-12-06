@@ -259,13 +259,31 @@ pub(super) async fn window(
                         }
                     }
                     Some(Event::Mouse(mouse)) => {
-                        keys::handle_mouse(
+                        // THE MOUSE'S FLOW: the choosers' row-click
+                        // dispatch shares the keys' whole verb table —
+                        // the control futures install exactly as the
+                        // key arm's do. The freeze never rides a click
+                        // (the page is the keyboard's own rite), so
+                        // that arm is honestly empty.
+                        match keys::handle_mouse(
                             mouse,
                             &mut state,
-                            &monitor,
+                            &mut monitor,
                             &mut monitor_driver,
                             &mut dashboard_driver,
-                        );
+                        ) {
+                            Flow::Continue => {}
+                            Flow::Quit => break,
+                            Flow::Freeze(_) => {}
+                            Flow::Control(call) => {
+                                state.control = call;
+                                state.control_quiet = false;
+                            }
+                            Flow::Quiet(call) => {
+                                state.control = call;
+                                state.control_quiet = true;
+                            }
+                        }
                     }
                     // A resize moves the gate's printable space: a
                     // static note can start walking on a shrink, a

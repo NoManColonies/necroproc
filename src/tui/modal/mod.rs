@@ -126,6 +126,7 @@ pub(super) enum Kind {
         title: String,
         cursor: ProcessName,
         tick: usize,
+        glass: Option<Rect>,
     },
     /// The picker: the snapshot law — catalog rows + index cursor.
     Presets {
@@ -133,6 +134,7 @@ pub(super) enum Kind {
         payloads: Vec<Payload>,
         rows: Vec<Line<'static>>,
         cursor: usize,
+        glass: Option<Rect>,
     },
     /// The verb menu: the dashboard's selected row, under its own
     /// glass. The snapshot law too — `menu_items` reads the row's
@@ -193,6 +195,7 @@ impl Kind {
             ),
             cursor,
             tick: 0,
+            glass: None,
         })
     }
 
@@ -226,6 +229,7 @@ impl Kind {
                 .collect(),
             rows: preset_rows(presets, active),
             cursor,
+            glass: None,
         })
     }
 
@@ -425,6 +429,78 @@ impl Kind {
         }
     }
 
+    /// The painted glass of a CHOOSER (the dropdown, the picker, the
+    /// verb menu) — the mouse's two gestures judge against it: the
+    /// outside press dismisses, the row press chooses. The diary and
+    /// the progress dialog are not choosers; their clicks keep the
+    /// older inert law.
+    pub(super) fn chooser_glass(&self) -> Option<&Rect> {
+        match self {
+            Self::Processes { glass, .. }
+            | Self::Presets { glass, .. }
+            | Self::Menu { glass, .. } => glass.as_ref(),
+            Self::Logs(_) | Self::Progress(_) => None,
+        }
+    }
+
+    /// The painted glass SLOT, mutably — the tests' pre-paint
+    /// stand-in for a rendered frame (the render is the production
+    /// writer). The slot itself: a `None` field is writable here,
+    /// which `as_mut` on the inner rect could never do.
+    #[cfg(test)]
+    pub(super) fn chooser_glass_slot(&mut self) -> Option<&mut Option<Rect>> {
+        match self {
+            Self::Processes { glass, .. }
+            | Self::Presets { glass, .. }
+            | Self::Menu { glass, .. } => Some(glass),
+            Self::Logs(_) | Self::Progress(_) => None,
+        }
+    }
+
+    /// The chooser's row hit-test: which row of the painted glass a
+    /// press landed on — the title border spends the glass's first
+    /// line, the bottom border the last, the rows one line each.
+    /// `None` off the glass, on the chrome, or past the last row (the
+    /// below-the-rows glass is not a row — a click there is inert).
+    /// The dropdown's row count is the LIVE catalog's (its rows
+    /// render fresh every frame); the picker and the menu own theirs.
+    pub(super) fn chooser_row(&self, row: u16, summaries: &[ProcessSummary]) -> Option<usize> {
+        let glass = self.chooser_glass()?;
+        let first = glass.y.saturating_add(1);
+        let floor = glass.y.saturating_add(glass.height.saturating_sub(1));
+        if row < first || row >= floor {
+            return None;
+        }
+        let index = (row - first) as usize;
+        let len = match self {
+            Self::Processes { .. } => summaries.len(),
+            Self::Presets { payloads, .. } | Self::Menu { payloads, .. } => payloads.len(),
+            Self::Logs(_) | Self::Progress(_) => return None,
+        };
+        if index >= len {
+            return None;
+        }
+        Some(index)
+    }
+
+    /// The cursor's seat at a clicked row — the pre-dispatch half of
+    /// the row-click gesture (the dispatch itself is Enter's path).
+    /// The dropdown seats by NAME (its cursor is name-anchored, the
+    /// state-flip law); the picker and the menu seat by index.
+    pub(super) fn seat_row(&mut self, index: usize, summaries: &[ProcessSummary]) {
+        match self {
+            Self::Processes { cursor, .. } => {
+                if let Some(summary) = summaries.get(index) {
+                    *cursor = summary.name.clone();
+                }
+            }
+            Self::Presets { cursor, .. } | Self::Menu { cursor, .. } => {
+                *cursor = index;
+            }
+            Self::Logs(_) | Self::Progress(_) => {}
+        }
+    }
+
     /// The diary's scroll seat: `rows` wrapped rows toward
     /// OLDER lines. The seat is END-ANCHORED — [`Diary::settle`] pins
     /// the window against the moving tail at every render — and the
@@ -506,20 +582,25 @@ impl Kind {
         // diary no cursor, so this is a no-op for them).
         let index = self.processes_cursor_index(summaries);
         match self {
-            Self::Processes { title, tick, .. } => {
+            Self::Processes {
+                title, tick, glass, ..
+            } => {
                 // The LIVE rows — rebuilt every frame through the same
                 // vocabulary the summary strip speaks (unchanged
                 // pixels, now fresh) — the in-flight rows throbbing on
                 // the modal's own tick.
                 let rows = process_rows(summaries, glyphs, *tick);
-                Self::render_list(frame, area, title, &rows, index);
+                *glass = Some(Self::render_list(frame, area, title, &rows, index));
             }
             Self::Presets {
                 title,
                 rows,
                 cursor,
+                glass,
                 ..
-            } => Self::render_list(frame, area, title, rows, *cursor),
+            } => {
+                *glass = Some(Self::render_list(frame, area, title, rows, *cursor));
+            }
             // The verb menu: the chooser's content-fit glass, but
             // SEATED — its top on the row that opened it — and its
             // rect riding back in the variant (the outside-click
@@ -545,14 +626,15 @@ impl Kind {
     }
 
     /// The choosers' glass: content-fit, centered, the yellow `>`
-    /// cursor riding the gutter.
+    /// cursor riding the gutter. Returns the glass — the click law's
+    /// "on the rows" rides back in the variant.
     fn render_list(
         frame: &mut Frame,
         area: Rect,
         title: &str,
         rows: &[Line<'static>],
         cursor: usize,
-    ) {
+    ) -> Rect {
         let (width, height) = list_size(area, title, rows);
         let glass = Rect {
             x: area.x + (area.width.saturating_sub(width)) / 2,
@@ -561,6 +643,7 @@ impl Kind {
             height,
         };
         Self::paint_list(frame, glass, title, rows, cursor);
+        glass
     }
 
     /// The verb menu's glass: the chooser's content-fit size, but

@@ -94,6 +94,29 @@ fn the_picker_pins_the_chosen_preset_and_the_keys_pin_and_unpin() {
         .expect("third space reopens the picker");
     wait_until(&captured, &["presets · choir"]);
 
+    // THE PICKER SPEAKS MOUSE: a press on the first row (`chant`) —
+    // the pin fires its streamed walk (the dialog its loud face),
+    // the glass closing behind the choice.
+    let title_row = line_row_of(&captured, "presets · choir");
+    click_at(&mut writer, 40, title_row + 1);
+    wait_line(&captured, "pin · choir");
+    wait_process(&socket, "choir", |row| row["state"] == "alive");
+    std::thread::sleep(Duration::from_millis(200));
+    writer.write_all(b"\x1b").expect("tap escape");
+    wait_until_gone(&captured, "pin · choir");
+    wait_until(&captured, &["choir · alive", "· preset chant"]);
+
+    // The OUTSIDE press dismisses the reopened picker (the chooser
+    // law), and one more `space` brings it back for the keys' leg.
+    writer.write_all(b" ").expect("space reopens the picker");
+    wait_until(&captured, &["presets · choir"]);
+    click_at(&mut writer, 1, 1);
+    wait_until_gone(&captured, "presets · choir");
+    writer
+        .write_all(b" ")
+        .expect("space reopens the picker again");
+    wait_until(&captured, &["presets · choir"]);
+
     // Down to `hum`, Enter: the pin RESOLVES to the chosen preset —
     // the choir summons with hum's instruction, and its opening line
     // rides the warm subscription into the pane. The streamed walk
@@ -119,7 +142,7 @@ fn the_picker_pins_the_chosen_preset_and_the_keys_pin_and_unpin() {
     // daemon speaks the death edge even for the banishment.
     writer.write_all(b"p").expect("type p into the window");
     wait_until(&captured, &["choir · stopped"]);
-    wait_until(&captured, &["stopped #1 (unpin)"]);
+    wait_until(&captured, &["stopped #2 (unpin)"]);
     let stopped = screen_text(&captured);
     // The phrase targets the BANNER (`hum · stopped …` — the death
     // edge speaks the preset the dying attempt ran under), not
@@ -127,7 +150,7 @@ fn the_picker_pins_the_chosen_preset_and_the_keys_pin_and_unpin() {
     // pane may legitimately speak them too.
     match (
         stopped.find("hum-begin"),
-        stopped.find("hum · stopped #1 (unpin)"),
+        stopped.find("hum · stopped #2 (unpin)"),
     ) {
         (Some(out), Some(banner)) => assert!(
             out < banner,
@@ -235,6 +258,34 @@ fn the_r_key_bounces_the_chosen_process() {
         !closed.contains("processes · api"),
         "the toggle closed the dropdown: {closed:?}"
     );
+
+    // THE DROPDOWN SPEAKS MOUSE: reopened, a press on web's row —
+    // the second interior line below the title — seats the cursor by
+    // name and fires the pane switch (the dropdown's whole Enter
+    // path), the glass closing behind the choice.
+    writer.write_all(b"\t").expect("Tab reopens the dropdown");
+    wait_until(&captured, &["processes · api"]);
+    let title_row = line_row_of(&captured, "processes · api");
+    click_at(&mut writer, 40, title_row + 2);
+    wait_until_gone(&captured, "processes · api");
+    wait_until(&captured, &["[2] monitor: web"]);
+
+    // Reopened, the chooser opens ON the new choice — and the
+    // OUTSIDE press dismisses it (the chooser law, the click
+    // consumed).
+    writer.write_all(b"\t").expect("Tab reopens the dropdown");
+    wait_until(&captured, &["processes · web"]);
+    click_at(&mut writer, 1, 1);
+    wait_until_gone(&captured, "processes · web");
+
+    // The click back: api's row re-aims the pane (the bounce below
+    // speaks over api again).
+    writer.write_all(b"\t").expect("Tab reopens the dropdown");
+    wait_until(&captured, &["processes · web"]);
+    let title_row = line_row_of(&captured, "processes · web");
+    click_at(&mut writer, 40, title_row + 1);
+    wait_until_gone(&captured, "processes · web");
+    wait_until(&captured, &["[2] monitor: api"]);
 
     // THE BOUNCE: `r` on the alive api. The old attempt retires, the
     // fresh one rises in the same handle — the strip counts the

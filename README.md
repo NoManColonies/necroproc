@@ -412,6 +412,16 @@ seat is the selected row's own strip — sliding up just enough to fit
 when the row sits near the floor; a press **outside** the glass
 dismisses the menu, the click consumed (Esc's mouse twin).
 
+**The choosers speak mouse**: every selector dialog — the process
+dropdown, the preset picker, the verb menu — answers a click on one
+of its rows as that row's **choice**: the cursor seats at the clicked
+row and Enter's dispatch fires (the dropdown's pane switch, the
+picker's pin, the menu's verb — the quiet laws included). The glass's
+chrome (title, borders) and the below-the-rows glass are not rows; a
+press off any chooser's glass dismisses it, the click consumed. (The
+diary and the progress dialog are not choosers — their clicks stay
+inert.)
+
 **The monitor** is a chosen process pane (live PTY render through a real
 terminal emulator) wrapped in chrome: the horde strip (one row per
 process, states and uptime), the chosen process's rule line, and a
@@ -443,7 +453,8 @@ monitor-scoped).
 | `Enter` on the dashboard | open the selected row's verb menu — `view output` / pin / restart, exactly what the state allows |
 | `z` | freeze the live pane to inspect its history (any key re-enters; monitor) |
 | wheel | scroll the chosen pane's history (monitor), or the half under the cursor (dashboard) |
-| left click / right click on a dashboard row | seat the cursor on the clicked row / seat it and open its verb menu (the tree is click-inert; a press outside an open menu dismisses it) |
+| left click / right click on a dashboard row | seat the cursor on the clicked row / seat it and open its verb menu (the tree is click-inert; a press outside an open chooser dismisses it) |
+| click on a chooser's row | that row's choice — the dropdown's pane switch, the picker's pin, the menu's verb |
 | `↑/↓`, `j`/`k`, `1`–`9`, `Enter`, `Esc` | navigate / select / jump / dispatch / close modals (the walk and the digits answer in the verb menu) |
 | `q` / `Ctrl-c` | quit |
 

@@ -497,6 +497,37 @@ pub(crate) fn extend_with_catalog(config: &Path, socket: &Path) {
     .expect("extend the config with the catalog");
 }
 
+/// One left-button press + release at an explicit cell — the tab
+/// strip's click, or a chooser's row choice. SGR: button 0, `M`
+/// press, `m` release.
+pub(crate) fn click_at(writer: &mut impl std::io::Write, col: u16, row: u16) {
+    write!(writer, "\x1b[<0;{col};{row}M\x1b[<0;{col};{row}m").expect("click into the window");
+    writer.flush().expect("flush the click");
+}
+
+/// One right-button press + release at an explicit cell — the
+/// context-menu gesture on the catalog's rows. SGR: button 2.
+pub(crate) fn right_click_at(writer: &mut impl std::io::Write, col: u16, row: u16) {
+    write!(writer, "\x1b[<2;{col};{row}M\x1b[<2;{col};{row}m")
+        .expect("right-click into the window");
+    writer.flush().expect("flush the right-click");
+}
+
+/// The screen row (1-based, the SGR mouse's coordinates) of the
+/// FIRST line containing `needle` — a floating glass's title, whose
+/// rows sit at fixed offsets below it.
+pub(crate) fn line_row_of(
+    captured: &std::sync::Arc<std::sync::Mutex<Vec<u8>>>,
+    needle: &str,
+) -> u16 {
+    let lines: Vec<String> = screen_text(captured).lines().map(String::from).collect();
+    let hit = lines
+        .iter()
+        .position(|line| line.contains(needle))
+        .expect("the needle on screen");
+    (hit as u16) + 1
+}
+
 /// The dir's config, extended with the wheel testbed: one process,
 /// `monk`, whose default preset chants THIRTY numbered verses
 /// (`verse 10`..`verse 39`, two digits so no needle prefixes another)

@@ -5,6 +5,8 @@
 
 use super::*;
 
+use crate::entity::PresetName;
+
 /// THE DASHBOARD'S SELECTION + MENU: Down/Up walk the table half's
 /// cursor (clamped at both edges — no wrap), Enter opens the row's
 /// verb menu (the title is the row's name), Esc closes, and Enter
@@ -405,7 +407,7 @@ fn the_mouse_seats_the_cursor_and_the_right_button_opens_the_menu() {
     handle_mouse(
         mouse(MouseEventKind::Down(MouseButton::Left), 15),
         &mut state,
-        &monitor,
+        &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
     );
@@ -425,7 +427,7 @@ fn the_mouse_seats_the_cursor_and_the_right_button_opens_the_menu() {
     handle_mouse(
         mouse(MouseEventKind::Down(MouseButton::Right), 16),
         &mut state,
-        &monitor,
+        &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
     );
@@ -449,14 +451,14 @@ fn the_mouse_seats_the_cursor_and_the_right_button_opens_the_menu() {
     handle_mouse(
         mouse(MouseEventKind::Down(MouseButton::Right), 3),
         &mut state,
-        &monitor,
+        &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
     );
     handle_mouse(
         mouse(MouseEventKind::Down(MouseButton::Left), 14),
         &mut state,
-        &monitor,
+        &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
     );
@@ -481,7 +483,7 @@ fn the_mouse_seats_the_cursor_and_the_right_button_opens_the_menu() {
     handle_mouse(
         mouse(MouseEventKind::Down(MouseButton::Left), 5),
         &mut state,
-        &monitor,
+        &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
     );
@@ -499,7 +501,7 @@ fn the_mouse_seats_the_cursor_and_the_right_button_opens_the_menu() {
     handle_mouse(
         mouse(MouseEventKind::Down(MouseButton::Right), 16),
         &mut state,
-        &monitor,
+        &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
     );
@@ -546,13 +548,14 @@ fn the_keyboard_menu_seats_at_the_selected_row() {
     assert!(glass.is_none(), "the rect waits for the render");
 }
 
-/// THE OUTSIDE CLICK DISMISSES THE MENU: a press off the glass is
-/// Esc's mouse twin — consumed (it seats nothing, opens nothing); a
-/// press on the glass is inert; the pre-paint glass (no rect yet)
-/// stays inert; and the other modals keep the older law — the clicks
-/// they own.
+/// THE OUTSIDE CLICK DISMISSES THE CHOOSERS: a press off a chooser's
+/// glass is Esc's mouse twin — consumed (it seats nothing, opens
+/// nothing); a press on the glass's chrome is inert; the pre-paint
+/// glass (no rect yet) stays inert; and the law is the CHOOSERS' —
+/// the dropdown, the picker, and the menu alike (the diary and the
+/// progress dialog keep the older inert law, their clicks owned).
 #[test]
-fn the_outside_click_dismisses_the_menu() {
+fn the_outside_click_dismisses_the_choosers() {
     use crossterm::event::MouseButton;
 
     let (mut monitor, mut state, _tee, mut monitor_driver, mut dashboard_driver) = world();
@@ -585,7 +588,7 @@ fn the_outside_click_dismisses_the_menu() {
     handle_mouse(
         mouse(MouseEventKind::Down(MouseButton::Right), 30, 16),
         &mut state,
-        &monitor,
+        &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
     );
@@ -598,7 +601,7 @@ fn the_outside_click_dismisses_the_menu() {
     handle_mouse(
         mouse(MouseEventKind::Down(MouseButton::Left), 4, 5),
         &mut state,
-        &monitor,
+        &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
     );
@@ -609,24 +612,25 @@ fn the_outside_click_dismisses_the_menu() {
         "the dismiss consumed the click — no seat"
     );
 
-    // Reopened: A PRESS ON THE GLASS is inert — the menu holds (the
-    // glass's own rows answer the keys alone).
+    // Reopened: A PRESS ON THE GLASS'S CHROME (the title border) is
+    // inert — the menu holds (the rows answer the click with their
+    // own law: the row press chooses, pinned below).
     handle_mouse(
         mouse(MouseEventKind::Down(MouseButton::Right), 30, 16),
         &mut state,
-        &monitor,
+        &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
     );
     paint_glass(&mut state);
     handle_mouse(
-        mouse(MouseEventKind::Down(MouseButton::Left), 35, 18),
+        mouse(MouseEventKind::Down(MouseButton::Left), 35, 16),
         &mut state,
-        &monitor,
+        &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
     );
-    assert!(state.modal.is_some(), "the glass's own clicks are inert");
+    assert!(state.modal.is_some(), "the glass's chrome is inert");
 
     // THE PRE-PAINT GLASS: rect still None (the menu just opened,
     // no frame painted yet) — the click stays inert, no dismissal.
@@ -636,29 +640,144 @@ fn the_outside_click_dismisses_the_menu() {
     handle_mouse(
         mouse(MouseEventKind::Down(MouseButton::Left), 4, 5),
         &mut state,
-        &monitor,
+        &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
     );
     assert!(state.modal.is_some(), "no rect, no judgment");
 
-    // ANOTHER MODAL KEEPS THE OLDER LAW: a chooser up, the same
-    // outside press answers nothing.
+    // THE CHOOSERS SHARE THE LAW: the picker up with its glass
+    // painted, the same outside press dismisses it too.
     state.modal = Some(Kind::Presets {
         title: " preset ".into(),
         payloads: Vec::new(),
         rows: Vec::new(),
         cursor: 0,
+        glass: Some(ratatui::layout::Rect {
+            x: 30,
+            y: 16,
+            width: 20,
+            height: 6,
+        }),
     });
     handle_mouse(
         mouse(MouseEventKind::Down(MouseButton::Right), 4, 5),
         &mut state,
-        &monitor,
+        &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
     );
-    assert!(
-        matches!(state.modal, Some(Kind::Presets { .. })),
-        "the other modals own their clicks"
+    assert!(state.modal.is_none(), "the picker dismisses too");
+}
+
+/// THE CHOOSERS' ROW CLICKS: a LEFT press on a chooser's row is that
+/// row's choice — the cursor seats at the clicked row and Enter's
+/// dispatch fires. The dropdown's pane switches; the picker's pin
+/// rides back as a control future; the menu's verb walks quietly.
+/// The glass chrome (title, borders) and the below-the-rows glass
+/// are not rows: a press there is inert.
+#[test]
+fn the_choosers_rows_answer_the_click() {
+    use crossterm::event::MouseButton;
+
+    let (mut monitor, mut state, _tee, mut monitor_driver, mut dashboard_driver) = world();
+    state.active = Tab::Monitor;
+    monitor.summaries[0].state = State::Alive;
+    // The pane behind web: `switch_to` moves only where a parser
+    // speaks (the fixture's law) — the dropdown's click must land.
+    monitor.attach_parser(&ProcessName::new("web"));
+    let mouse = |column, row| MouseEvent {
+        kind: MouseEventKind::Down(MouseButton::Left),
+        column,
+        row,
+        modifiers: KeyModifiers::NONE,
+    };
+    let paint_glass = |state: &mut Session| {
+        if let Some(kind) = state.modal.as_mut()
+            && let Some(glass) = kind.chooser_glass_slot()
+        {
+            *glass = Some(ratatui::layout::Rect {
+                x: 10,
+                y: 5,
+                width: 20,
+                height: 6,
+            });
+        }
+    };
+
+    // THE DROPDOWN: two processes (api the cursor, web the second
+    // row) — a press on web's row seats the cursor by NAME and
+    // fires the pane switch (the dropdown's whole Enter path).
+    state.modal = Kind::processes(&monitor.summaries, monitor.chosen.as_ref());
+    paint_glass(&mut state);
+    handle_mouse(
+        mouse(15, 7), // the glass's second interior row (y 5 title, y 6 api, y 7 web)
+        &mut state,
+        &mut monitor,
+        &mut monitor_driver,
+        &mut dashboard_driver,
     );
+    assert!(state.modal.is_none(), "the choice closed the glass");
+    assert_eq!(
+        monitor.chosen.as_ref().map(|name| name.as_str()),
+        Some("web"),
+        "the click chose the clicked row"
+    );
+
+    // THE PICKER: two presets — a press on the second fires the pin
+    // (the control future the dialog-bearing Enter path produces).
+    state.modal = Kind::presets(
+        &[PresetName::new("chant"), PresetName::new("hum")],
+        None,
+        monitor.chosen.as_ref(),
+    );
+    paint_glass(&mut state);
+    let flow = {
+        handle_mouse(
+            mouse(15, 7),
+            &mut state,
+            &mut monitor,
+            &mut monitor_driver,
+            &mut dashboard_driver,
+        )
+    };
+    assert!(state.modal.is_none(), "the choice closed the glass");
+    assert!(
+        matches!(flow, Flow::Control(_)),
+        "the picker's pin rode back as control"
+    );
+
+    // THE MENU: the verb under the click walks quietly (the mouse
+    // row-click and Enter share the dispatch).
+    state.active = Tab::Dashboard;
+    state.modal = Some(Kind::menu(&monitor.summaries[0], 0)); // api alive: view, pin, restart
+    paint_glass(&mut state);
+    handle_mouse(
+        mouse(15, 8), // the third interior row — `3 restart`
+        &mut state,
+        &mut monitor,
+        &mut monitor_driver,
+        &mut dashboard_driver,
+    );
+    assert!(state.modal.is_none(), "the choice closed the glass");
+
+    // THE CHROME IS NOT A ROW: the title border and the below-the-
+    // rows glass answer nothing — the menu stays up, nothing fires.
+    state.modal = Some(Kind::menu(&monitor.summaries[0], 0));
+    paint_glass(&mut state);
+    handle_mouse(
+        mouse(15, 5), // the title border
+        &mut state,
+        &mut monitor,
+        &mut monitor_driver,
+        &mut dashboard_driver,
+    );
+    handle_mouse(
+        mouse(15, 10), // the bottom border (rows 6, 7, 8 only)
+        &mut state,
+        &mut monitor,
+        &mut monitor_driver,
+        &mut dashboard_driver,
+    );
+    assert!(state.modal.is_some(), "the chrome is inert");
 }
