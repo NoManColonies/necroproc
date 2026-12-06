@@ -468,8 +468,8 @@ monitor-scoped).
 | `d` | config discard — throw the pending config change away (global; the file on disk is untouched) |
 | `L` | logging modal — the daemon's tracing diary |
 | `↑/↓` in the diary | scroll a row at a time; `PgUp`/`PgDn` a glassful; `G`/`End` release back to the live tail |
-| `↑/↓` on the dashboard | walk the table half's selection cursor (the view follows), or scroll the focused tree half — the table's own hint rides its bottom rule's left slot while it owns the arrows (`↑↓ select`) |
-| `Enter` on the dashboard | open the selected row's verb menu — `view output` / pin / restart, exactly what the state allows |
+| `↑/↓` on the dashboard | walk the table half's selection cursor (the view follows), or scroll the focused tree half — the table's own hints ride its bottom rule's left slot: `↑↓ select` while it owns the arrows, `enter menu` wherever the cursor exists |
+| `Enter` on the dashboard | open the selected row's verb menu — `view output` / pin / restart, exactly what the state allows (the table's rule hints it wherever the cursor sits) |
 | `z` | freeze the live pane to inspect its history (any key re-enters; monitor — the dashboard holds no freeze, the key answers nothing there) |
 | wheel | scroll the chosen pane's history (monitor), or the half under the cursor (dashboard) |
 | left click / right click on a dashboard row | seat the cursor on the clicked row / seat it and open its verb menu (the tree is click-inert) |

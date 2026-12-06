@@ -485,10 +485,6 @@ pub(super) fn render(
         ),
         header,
         rows,
-        // The half's own hint legs: the selection walk, advertised
-        // only where it can work (the focused half, a catalog to
-        // walk).
-        table_hints(driver.focus, summaries),
         driver,
     );
 }
@@ -576,7 +572,6 @@ fn render_table_half(
     rule: Line<'static>,
     header: Row<'static>,
     rows: Vec<Row<'static>>,
-    hints: Option<Vec<Span<'static>>>,
     driver: &mut DashboardDriver,
 ) {
     let scroll = &mut driver.table_scroll;
@@ -621,21 +616,34 @@ fn render_table_half(
         .set_style(body, Style::new().bg(SHADE_BASE));
 
     let (air, widths) = columns(body.width);
+    let catalog = rows.len();
     let table = Table::new(rows, widths).header(header).column_spacing(air);
     frame.render_stateful_widget(table, body, &mut TableState::new().with_offset(*scroll));
+    // The half's own hint legs, read AFTER the clamp (the cursor the
+    // rule names is the cursor the body shows).
+    let hints = table_hints(driver.focus, catalog, driver.table_selected);
     render_bottom_rule(frame, area, hints, *scroll);
 }
 
-/// The table half's own hint legs — its bottom rule's left slot: the
-/// selection walk, advertised only where the verb can work (the
-/// keybind-table law): the table half must OWN Up/Down (the focused
-/// half's law — the tree half's arrows scroll, so the hint would
-/// lie) and a catalog must exist to walk (an empty table has no
-/// cursor to move). The spans speak [`crate::tui::hint`]'s template —
-/// key white, action dim. Pure — the unit tests own the gate.
-fn table_hints(focus: Half, summaries: &[ProcessSummary]) -> Option<Vec<Span<'static>>> {
-    (focus == Half::Table && !summaries.is_empty())
-        .then(|| crate::tui::hint::compose(&[("↑↓", "select")]))
+/// The table half's own hint legs — its bottom rule's left slot, each
+/// leg keeping its own gate (the keybind-table law: a hint only
+/// where the verb can work): `↑↓ select` rides the table half OWNING
+/// the arrows (the focused half's law — the tree half's arrows
+/// scroll, so the hint would lie) over a catalog to walk (an empty
+/// table has no cursor to move); `enter menu` rides the CURSOR's
+/// existence (Enter opens the selected row's verb menu from either
+/// half — the cursor is the only gate the key knows). The spans
+/// speak [`crate::tui::hint`]'s template — key white, action dim.
+/// Pure — the unit tests own the gates.
+fn table_hints(focus: Half, catalog: usize, selected: Option<usize>) -> Option<Vec<Span<'static>>> {
+    let mut legs: Vec<(&str, &str)> = Vec::new();
+    if focus == Half::Table && catalog > 0 {
+        legs.push(("↑↓", "select"));
+    }
+    if selected.is_some() {
+        legs.push(("enter", "menu"));
+    }
+    (!legs.is_empty()).then(|| crate::tui::hint::compose(&legs))
 }
 
 /// The table half's hit-test: which catalog row a click landed on.

@@ -150,25 +150,36 @@ fn the_table_rule_hides_the_net_facts_while_the_horde_rests() {
     );
 }
 
-/// THE TABLE HALF'S OWN HINT SLOT: the selection walk rides the
-/// bottom rule's LEFT edge behind `══` — advertised only where the
-/// verb can work (the keybind-table law): the table half must own
-/// Up/Down and a catalog must exist to walk. The tree half's rule
-/// stays bare; the unfocused half's rule stays bare; the hint's
-/// spans speak the template (key white, action dim).
+/// THE TABLE HALF'S OWN HINT SLOT: each leg keeps its own gate (the
+/// keybind-table law — a hint only where the verb can work).
+/// `↑↓ select` rides the table half OWNING the arrows over a catalog
+/// to walk; `enter menu` rides the CURSOR's existence (Enter opens
+/// the selected row's verb menu from either half). The spans speak
+/// the template (key white, action dim).
 #[test]
-fn the_table_hint_gates_on_the_focused_half_and_the_catalog() {
-    // Unfocused (or an empty catalog): the slot spends nothing.
-    assert!(table_hints(Half::Tree, &[summary("api", State::Alive)]).is_none());
-    assert!(table_hints(Half::Table, &[]).is_none());
+fn the_table_hint_gates_each_leg_on_its_own_verb() {
+    // Unfocused, cursorless, or an empty catalog: the slot spends
+    // nothing.
+    assert!(table_hints(Half::Tree, 1, None).is_none());
+    assert!(table_hints(Half::Table, 0, None).is_none());
 
-    // Focused over a living catalog: the walk speaks.
-    let hints = table_hints(Half::Table, &[summary("api", State::Alive)])
-        .expect("the focused table speaks");
+    // Focused over a living catalog, no cursor yet: the walk alone.
+    let hints = table_hints(Half::Table, 1, None).expect("the focused table speaks");
     let text: String = hints.iter().map(|span| span.content.as_ref()).collect();
     assert_eq!(text, "↑↓ select");
     assert_eq!(hints[0].style.fg, Some(ratatui::style::Color::White));
     assert!(hints[1].style.add_modifier.contains(Modifier::DIM));
+
+    // A cursor WITHOUT the focus (the tree owns the arrows — Enter
+    // still answers): the menu alone.
+    let hints = table_hints(Half::Tree, 1, Some(0)).expect("the cursor speaks");
+    let text: String = hints.iter().map(|span| span.content.as_ref()).collect();
+    assert_eq!(text, "enter menu");
+
+    // Both gates open: the legs in order, the composite line.
+    let hints = table_hints(Half::Table, 1, Some(0)).expect("both legs speak");
+    let text: String = hints.iter().map(|span| span.content.as_ref()).collect();
+    assert_eq!(text, "↑↓ select · enter menu");
 }
 
 /// THE HINT SLOT'S GEOMETRY: both slots' chrome (cap, `══` pair,

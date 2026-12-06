@@ -801,9 +801,22 @@ fn the_dashboard_fires_the_batch_holds_still_and_hints_the_selection() {
         .write_all(b"\x1b[B")
         .expect("Down walks the selection");
 
-    // TAB BACK: the hint leaves — the tree owns the arrows again.
+    // THE WALK SEATS THE CURSOR — and the menu hint joins the walk's
+    // (Enter answers wherever the cursor exists).
+    wait_until(&captured, &["↑↓ select · enter menu"]);
+
+    // TAB BACK: the walk hint leaves — the tree owns the arrows —
+    // but the menu hint STAYS: the cursor persists and Enter answers
+    // from either half.
     writer.write_all(b"\t").expect("Tab takes the arrows back");
     wait_until_gone(&captured, "↑↓ select");
+    let screen = screen_text(&captured);
+    assert!(
+        screen
+            .lines()
+            .any(|line| line.contains("enter menu") && line.contains("─══")),
+        "the cursor keeps the menu hint on the table's rule: {screen:?}"
+    );
 
     // THE BATCH, FROM THE DASHBOARD: R walks the corpse back — the
     // dialog rises GLOBAL like the verb; Esc retires it (the wire

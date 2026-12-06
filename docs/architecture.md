@@ -141,8 +141,9 @@ util · entity → error → config + schema + wire → supervisor → server �
   driver's counter, the shared row face's own beat — the tab strip,
   the per-half scroll, the table half's selection cursor, its click
   hit-test, the net rule's gate on a running horde —, the bottom
-  rules two-slotted: the table half's `↑↓ select` hint truncating
-  first at the left edge, the needle keeping the right —),
+  rules two-slotted: the table half's hint legs (`↑↓ select` /
+  `enter menu`, each gated on its own verb) truncating first at the
+  left edge, the needle keeping the right —),
   `keys.rs` the keybinding table (keys and mouse — the row clicks
   seat the cursor, the right button opens the verb menu, a press on
   a chooser's row fires that row's choice, a press outside ANY
@@ -153,8 +154,9 @@ util · entity → error → config + schema + wire → supervisor → server �
   meets its words — `<key> <action>`, the key span white, the action
   span dim, the `·` separators dim — the footers, the panel rules'
   hint slots (the monitor's chosen verbs at the output panel's
-  bottom-left, the table half's `↑↓ select` where it owns the
-  arrows), and the walk dialog's `esc close` all speak it,
+  bottom-left, the table half's legs each gated on its own verb —
+  `↑↓ select` where it owns the arrows, `enter menu` wherever the
+  cursor sits), and the walk dialog's `esc close` all speak it,
   `session.rs` the window's application state,
   `note.rs` the footer-note carousel, `capacity.rs` the ring-capacity
   knob, `monitor/` the daemon mirror (`mod.rs` the raise, the parsers,
