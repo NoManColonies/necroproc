@@ -211,9 +211,9 @@ fn screen(terminal: &Terminal<TestBackend>) -> Vec<String> {
         .collect()
 }
 
-/// The table's row model: the columns over their budgets — the
-/// name taking the slack (8 cells at the E2Es' 80-column window;
-/// the fixed budgets sum to 72) — and `—` wherever the frame
+/// The table's row model: the columns over their budgets — the pin
+/// first, the name taking the slack (11 cells at the E2Es' 80-column
+/// window; the fixed budgets sum to 69) — and `—` wherever the frame
 /// carries no row. The exact strings are the E2Es' needles' law.
 #[test]
 fn the_table_row_joins_the_frame_by_name() {
@@ -241,35 +241,39 @@ fn the_table_row_joins_the_frame_by_name() {
     let screen = table_screen(rows, 80);
 
     // THE JOINED ROW: telemetry where the frame carries it — the
-    // disk cell the read/write pair, spaces dropped.
+    // disk cell the read/write pair, spaces dropped; the runs cell
+    // the restarts plus the first run.
     assert_eq!(
         screen[1],
-        "api     defaultalive          4211   5s    2       1.3%  5.3 MiB  293.0KiB/0B   ",
-        "name(8) preset(7) state(15) pid(7) uptime(6) restarts(8) cpu(6) memory(9) disk(14)"
+        " api        defaultalive          4211   5s    3   1.3%  5.3 MiB  293.0KiB/0B   ",
+        "pin(1) name(11) preset(7) state(15) pid(7) uptime(6) runs(4) cpu(6) memory(9) disk(14)"
     );
     // The idle process: `—` wherever nothing lives, `—` where the
-    // frame carries no row.
+    // frame carries no row — the pin cell blank, and the runs cell
+    // the Idle's OWN exempt law: no run spent, no increment, the
+    // bare 0.
     assert_eq!(
         screen[2],
-        "idler   —      idle           —      —     0       —     —        —             ",
+        " idler      —      idle           —      —     0   —     —        —             ",
     );
-    // The corpse: no pid, no uptime, no telemetry — but its
-    // restarts count stands.
+    // The corpse: no pid, no uptime, no telemetry — but its run
+    // happened (it lived, then died): first run plus restarts.
     assert_eq!(
         screen[3],
-        "corpse  —      crashed        —      —     0       —     —        —             ",
+        " corpse     —      crashed        —      —     1   —     —        —             ",
     );
 }
 
 /// The header speaks the columns' names over the same budgets (the
 /// widget pins it to the body's first row), so the columns never
-/// shift between the header and the rows.
+/// shift between the header and the rows — the pin column
+/// headerless.
 #[test]
 fn the_table_header_pins_the_columns() {
     let screen = table_screen(Vec::new(), 80);
     assert_eq!(
         screen[0],
-        "name    preset state          pid    uptimerestartscpu   memory   disk          ",
+        " name       preset state          pid    uptimerunscpu   memory   disk          ",
     );
 }
 
@@ -425,14 +429,20 @@ fn the_tree_centers_its_block_in_the_half() {
         "the widest row carries the same pad — one block, one left edge"
     );
     // And the table keeps its own left edge: its header (row 11,
-    // under its top rule at row 10) starts at column 0.
-    assert_eq!(lead(&screen[11]), 0, "the table is not centered");
+    // under its top rule at row 10) starts at column 0 — the one
+    // leading cell the headerless pin column spends.
+    assert_eq!(
+        lead(&screen[11]),
+        1,
+        "the table is not centered — the lead is the blank pin cell alone"
+    );
 }
 
-/// THE PIN'S SUFFIX: a pinned process's name wears the palette's
-/// thumbtack after one space of air — the tree's rows AND the
-/// table's name cell — in the CLI pin vocabulary's blue; an
-/// unpinned name carries nothing.
+/// THE PIN'S FACE, PER SURFACE: the tree's row wears the suffix —
+/// the thumbtack after one space of air, hugging the name, in the
+/// CLI pin vocabulary's blue; the table's row carries the glyph in
+/// its own first column, the name bare. An unpinned process wears
+/// nothing anywhere.
 #[test]
 fn the_pinned_wear_the_pin_suffix_on_both_halves() {
     let mut pinned = summary("api", State::Alive);
@@ -468,21 +478,27 @@ fn the_pinned_wear_the_pin_suffix_on_both_halves() {
         "the unpinned carries nothing: {postgres:?}"
     );
 
-    // THE TABLE: the name cell suffixes too (rendered through the
-    // widget — a `Row` has no `Display` of its own).
+    // THE TABLE: the pin rides its own FIRST COLUMN (rendered
+    // through the widget — a `Row` has no `Display` of its own), the
+    // name beside it bare — no suffix anywhere on the row.
     let rows = vec![
         table_row(&pinned, None, glyphs),
         table_row(&unpinned, None, glyphs),
     ];
     let screen = table_screen(rows, 80);
     assert!(
-        screen[1].contains("api *"),
-        "the table's name cell wears the suffix: {:?}",
+        screen[1].starts_with("*api"),
+        "the pin cell leads the row, the name right behind it: {:?}",
+        screen[1]
+    );
+    assert!(
+        !screen[1][4..].contains('*'),
+        "the name carries no suffix — the column is the pin's whole story: {:?}",
         screen[1]
     );
     assert!(
         !screen[2].contains('*'),
-        "the unpinned table name carries nothing: {:?}",
+        "the unpinned row's pin cell is blank: {:?}",
         screen[2]
     );
 }
@@ -569,8 +585,8 @@ fn the_columns_breathe_when_the_width_affords_it() {
     );
     assert_eq!(
         screen[1],
-        "api           default  alive            4211     5s      2         1.3%    5.3 MiB    5.3MiB/1.2GiB ",
-        "name(12) 2-air preset(7) 2-air state(15) 2-air pid(7) 2-air uptime(6) 2-air restarts(8) 2-air cpu(6) 2-air memory(9) 2-air disk(14)",
+        "   api            default  alive            4211     5s      3     1.3%    5.3 MiB    5.3MiB/1.2GiB ",
+        "pin(1) 2-air name(13) 2-air preset(7) 2-air state(15) 2-air pid(7) 2-air uptime(6) 2-air runs(4) 2-air cpu(6) 2-air memory(9) 2-air disk(14)",
     );
 }
 
@@ -588,7 +604,7 @@ fn the_table_rows_alternate_the_two_shades_over_the_base() {
     });
     let mut driver = DashboardDriver::new(Box::pin(tokio_stream::pending()), &world);
 
-    // 100 columns so the gaps ride two cells (the name 15): the gap
+    // 100 columns so the gaps ride two cells (the name 13): the gap
     // cells exist to be pinned.
     let backend = TestBackend::new(100, 20);
     let mut terminal = Terminal::new(backend).expect("the test terminal");

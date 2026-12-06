@@ -428,10 +428,14 @@ in its half — one pad for every row (the nesting's left edge stays a
 left edge), and vertically too while the tree fits; the scroll takes
 over the moment it doesn't. A pinned process's name wears the
 palette's pin glyph as a suffix, in the pin vocabulary's blue — the
-tree's rows, the table's name cell, and the monitor's rule line all. The bottom half is the
+tree's rows and the monitor's rule line both; the table carries the
+glyph in its own first column instead (blank when unpinned), the
+name beside it bare. The bottom half is the
 flat table of the
-FULL catalog (the rested and never-summoned included): name · preset
-(`—` unselected) · state · pid · uptime · restarts · cpu · memory ·
+FULL catalog (the rested and never-summoned included): pin · name ·
+preset (`—` unselected) · state · pid · uptime · runs (the first run
+plus every restart — the never-spawned Idle exempt, its bare restart
+count standing) · cpu · memory ·
 disk (the accumulated read/write pair, `5.3MiB/1.2GiB`) — ratatui's own
 table widget, fixed budgets per fact, the columns breathing
 one-to-two cells apart when the width affords it, and the name taking

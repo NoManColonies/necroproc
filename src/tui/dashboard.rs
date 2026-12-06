@@ -21,21 +21,23 @@
 //! hands the glass to the scroll. THE PIN: a pinned process's name
 //! wears the palette's thumbtack as a SUFFIX, in the CLI pin
 //! vocabulary's blue — the ROW FACE's own ([`progress::summary_row`],
-//! so the verb dialog speaks it alike), and the table's name cell
-//! composes the same; the fact lived nowhere on the dashboard before.
+//! so the verb dialog and the monitor tree speak it alike). The
+//! table's name carries NO suffix: the table has the fact's own
+//! FIRST COLUMN — the glyph there, blank otherwise — so the marker
+//! can never eat into the name beside it.
 //!
 //! THE BOTTOM HALF is the flat table of ALL configured processes —
-//! including the `Banished` and `Idle` the tree leaves out — name ·
-//! preset (`—` when unselected) · state · pid · uptime · restarts ·
-//! cpu · memory · disk (the accumulated read/write PAIR, slash-joined,
-//! spaces dropped), name-sorted, human units, `—` wherever the stats
-//! frame carries no row (the same live gate as `pid`: absence IS the
-//! `None`). The frame is joined by NAME
+//! including the `Banished` and `Idle` the tree leaves out — pin ·
+//! name · preset (`—` when unselected) · state · pid · uptime ·
+//! runs · cpu · memory · disk (the accumulated read/write PAIR,
+//! slash-joined, spaces dropped), name-sorted, human units, `—`
+//! wherever the stats frame carries no row (the same live gate as
+//! `pid`: absence IS the `None`). The frame is joined by NAME
 //! against the summaries — telemetry rides its own channel, the truth
 //! its own; the table is where the two meet. The face is ratatui's
 //! own [`Table`]: the header pinned to its row, the rows scrolling
 //! beneath, the columns laid by the computed budgets ([`columns`]) —
-//! the eight gaps between them breathing one-to-two cells wide when
+//! the nine gaps between them breathing one-to-two cells wide when
 //! the window can afford it, the name spending the rest. THE STRIPES:
 //! the rows alternate the two shades — even rows 236, odd the base
 //! 234 — and the widget paints a row's strip WHOLE (the gaps
@@ -174,25 +176,32 @@ const PRESET_CELLS: u16 = 7;
 const STATE_CELLS: u16 = 15;
 const PID_CELLS: u16 = 7;
 const UPTIME_CELLS: u16 = 6;
-/// The restarts column — the header names the summary's own count of
-/// completed attempts (`restarts`, 8 cells whole).
-const RESTARTS_CELLS: u16 = 8;
+/// The pin column — the FIRST: the palette's thumbtack for the
+/// pinned, blank otherwise, one cell whole (the glyph trimmed of its
+/// own trailing spacing — the column gap IS the air, and the
+/// dedicated cell absorbs a wide themed glyph's overflow where a
+/// name suffix would let it eat the name).
+const PIN_CELLS: u16 = 1;
+/// The runs column — the header names the summary's restarts plus
+/// the FIRST run (`runs`, 4 cells whole; extremes truncate honestly).
+const RUNS_CELLS: u16 = 4;
 const CPU_CELLS: u16 = 6;
 const MEMORY_CELLS: u16 = 9;
 /// The disk pair: two compacted human counts joined by `/`
 /// (`5.3MiB/1.2GiB`); extremes truncate honestly.
 const DISK_CELLS: u16 = 14;
-const FIXED_CELLS: u16 = PRESET_CELLS
+const FIXED_CELLS: u16 = PIN_CELLS
+    + PRESET_CELLS
     + STATE_CELLS
     + PID_CELLS
     + UPTIME_CELLS
-    + RESTARTS_CELLS
+    + RUNS_CELLS
     + CPU_CELLS
     + MEMORY_CELLS
     + DISK_CELLS;
 
-/// The nine columns make eight gaps.
-const COLUMN_GAPS: u16 = 8;
+/// The ten columns make nine gaps.
+const COLUMN_GAPS: u16 = 9;
 /// The name column's floor (a 1-cell name column would truncate every
 /// name into noise; below the floor the row overflows and the
 /// renderer clips — honest at any width).
@@ -206,7 +215,7 @@ const NAME_FLOOR: u16 = 8;
 /// a `Min`'s slack with the trailing air, which would drift the
 /// columns off the budgets the header and the rows both speak.
 /// Returns the gap width and the columns in the rows' cell order.
-fn columns(table_width: u16) -> (u16, [Constraint; 9]) {
+fn columns(table_width: u16) -> (u16, [Constraint; 10]) {
     let spare = table_width.saturating_sub(FIXED_CELLS + NAME_FLOOR);
     let air = (spare / COLUMN_GAPS).min(2);
     let name = table_width
@@ -216,12 +225,13 @@ fn columns(table_width: u16) -> (u16, [Constraint; 9]) {
     (
         air,
         [
+            Constraint::Length(PIN_CELLS),
             Constraint::Length(name),
             Constraint::Length(PRESET_CELLS),
             Constraint::Length(STATE_CELLS),
             Constraint::Length(PID_CELLS),
             Constraint::Length(UPTIME_CELLS),
-            Constraint::Length(RESTARTS_CELLS),
+            Constraint::Length(RUNS_CELLS),
             Constraint::Length(CPU_CELLS),
             Constraint::Length(MEMORY_CELLS),
             Constraint::Length(DISK_CELLS),
@@ -249,15 +259,17 @@ fn state_cell(state: &State) -> String {
     }
 }
 
-/// The header row: the columns' names in their budgets' order, dim.
+/// The header row: the columns' names in their budgets' order, dim —
+/// the pin column headerless (a glyph column speaks no word).
 pub(super) fn table_header() -> Row<'static> {
     Row::new([
+        dim_cell(""),
         dim_cell("name"),
         dim_cell("preset"),
         dim_cell("state"),
         dim_cell("pid"),
         dim_cell("uptime"),
-        dim_cell("restarts"),
+        dim_cell("runs"),
         dim_cell("cpu"),
         dim_cell("memory"),
         dim_cell("disk"),
@@ -267,29 +279,39 @@ pub(super) fn table_header() -> Row<'static> {
 /// One table row: the summary's truth and the frame's telemetry,
 /// joined by name — `—` wherever the frame carries no row (the same
 /// live gate as `pid`), the facts dim, the state word wearing the
-/// state palette. The summaries arrive name-sorted from the server;
-/// the rows keep that order (the table is name-sorted by
-/// construction).
+/// state palette. The PIN leads: the thumbtack in the CLI
+/// vocabulary's blue where the process is pinned, a blank cell
+/// otherwise — the name beside it stays bare (the suffix is the tree
+/// and the dialog rows' face; the column is the table's). The runs
+/// cell counts the first run plus every restart — the IDLE exempt:
+/// never spawned, it has spent no run, and its bare restart count
+/// stands. The summaries
+/// arrive name-sorted from the server; the rows keep that order (the
+/// table is name-sorted by construction).
 pub(super) fn table_row(
     summary: &ProcessSummary,
     stats: Option<&ProcessStats>,
     glyphs: &Glyphs,
 ) -> Row<'static> {
     let dash = || String::from("—");
-    let name_cell = if summary.pinned {
-        // ONE line, two spans — `Cell` from a span slice would make
-        // each span its own row-tall line (the first would be all the
-        // glass shows). The suffix is the row face's own
-        // ([`progress::pin_suffix`]).
-        Cell::from(Line::from(vec![
-            Span::raw(summary.name.to_string()),
-            progress::pin_suffix(glyphs),
-        ]))
+    // THE RUNS CELL: the first run plus every restart — but the
+    // Idle has spent no run (configured, never spawned): its bare
+    // restart count stands, the increment never riding.
+    let runs = match summary.state {
+        State::Idle => summary.restarts,
+        _ => summary.restarts + 1,
+    };
+    let pin_cell = if summary.pinned {
+        Cell::from(Span::styled(
+            glyphs.pin.trim_end().to_string(),
+            Style::new().fg(theme::PIN),
+        ))
     } else {
-        Cell::from(Span::raw(summary.name.to_string()))
+        Cell::from("")
     };
     Row::new([
-        name_cell,
+        pin_cell,
+        Cell::from(Span::raw(summary.name.to_string())),
         dim_cell(
             summary
                 .active_preset
@@ -308,7 +330,7 @@ pub(super) fn table_row(
                 .map(status::humanize_uptime)
                 .unwrap_or_else(dash),
         ),
-        dim_cell(summary.restarts.to_string()),
+        dim_cell(runs.to_string()),
         dim_cell(
             stats
                 .map(|row| format!("{:.1}%", row.cpu_percent))

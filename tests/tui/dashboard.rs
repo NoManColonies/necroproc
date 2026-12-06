@@ -271,8 +271,8 @@ fn the_no_flag_landing_is_the_dashboard() {
                 "a joined row spends no absence cell: {row:?}"
             );
             assert!(
-                row.contains("api *"),
-                "the pinned name wears the suffix in the table too: {row:?}"
+                row.contains("*api"),
+                "the pin glyph leads the row in its own column, the name bare behind it: {row:?}"
             );
             let corpse_row = table
                 .iter()
