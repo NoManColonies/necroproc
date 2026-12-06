@@ -125,12 +125,18 @@ fn a_degraded_strip_keeps_the_live_facts_and_speaks_the_fact() {
         "api · degraded · pid 4211 · up 1m · failed",
         "yellow word, live facts, failing fact"
     );
-    // The palette: degraded speaks the warning yellow (shared
-    // with crashed — the glyph and the word tell them apart).
+    // The palette: degraded keeps the warning yellow; the corpse
+    // speaks its OWN red now — glyph and word together (the crashed
+    // law), the split the glyph swap made.
     assert_eq!(
         state_style(State::Degraded),
+        state_style(State::DepsFailed),
+        "degraded and the deps-failed hold share the warning yellow"
+    );
+    assert_ne!(
+        state_style(State::Degraded),
         state_style(State::Crashed(CrashReason::Exited(None))),
-        "degraded and crashed share the warning yellow"
+        "the corpse is no longer the warning yellow"
     );
     assert_ne!(
         state_style(State::Degraded),
@@ -156,7 +162,18 @@ fn the_state_colors_speak_their_roles() {
     assert_eq!(state_style(State::Rising).fg, Some(Color::Cyan));
     assert_eq!(
         state_style(State::Crashed(CrashReason::SpawnFailed)).fg,
-        Some(Color::Yellow)
+        Some(Color::Red),
+        "the corpse speaks its own red — glyph and word together"
+    );
+    assert_eq!(
+        state_style(State::Degraded).fg,
+        Some(Color::Yellow),
+        "the warning stays yellow"
+    );
+    assert_eq!(
+        state_style(State::DepsFailed).fg,
+        Some(Color::Yellow),
+        "the held closure is a warning, not a corpse"
     );
     for quiet in [State::Idle, State::Banished, State::Dying] {
         let style = state_style(quiet);

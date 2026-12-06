@@ -256,11 +256,11 @@ pub(super) fn strip(summary: &ProcessSummary) -> Vec<Span<'static>> {
 }
 
 /// The state's color: alive speaks green, the summoning/rising
-/// transits speak cyan, a crash speaks amber (the warning-yellow — the
-/// process needs a human), DEGRADED speaks the same warning-yellow
-/// (running, but a human should look — the plan's law: yellow in the
-/// state palette; the glyph and the word tell crashed and degraded
-/// apart), the quiet and dying states recede grey.
+/// transits speak cyan, a crash speaks RED — the corpse's own alarm,
+/// glyph and word together (the crashed law) — DEGRADED and the
+/// deps-failed hold keep the warning-yellow (running or held, but a
+/// human should look — the plan's law: yellow in the state palette),
+/// the quiet and dying states recede grey.
 /// Roles, not surfaces. Shared with the
 /// modals ([`super::modal`]): the dropdown's state dot is the strip's
 /// palette.
@@ -274,8 +274,12 @@ pub(crate) fn state_style(state: State) -> Style {
         | State::RetryingDeps
         | State::Restarting
         | State::SwappingPreset(_) => Style::new().fg(Color::Cyan),
-        // The deps-failed hold is corpse-like: the failed palette.
-        State::Degraded | State::Crashed(_) | State::DepsFailed => Style::new().fg(Color::Yellow),
+        // The warning pair: the degraded run and the deps-failed hold
+        // stay the failed palette's yellow — a human should look, but
+        // neither is the corpse's alarm.
+        State::Degraded | State::DepsFailed => Style::new().fg(Color::Yellow),
+        // The corpse speaks red — glyph and word agree.
+        State::Crashed(_) => Style::new().fg(Color::Red),
         State::Idle | State::Banished | State::Dying => Style::new().add_modifier(Modifier::DIM),
     }
 }

@@ -62,11 +62,11 @@ use crate::cli::throb;
 use crate::entity::ProcessName;
 use crate::wire::ProcessSummary;
 
-/// The throbber's cadence — one pulse per step while the walk runs.
-/// The stored-deadline discipline arms exactly this far ahead at the
-/// dialog's rise and re-arms at every pulse; the conclusion disarms.
-/// The value is the shared throbber's beat (`cli::throb::STEP`) — one
-/// cadence for every throbber in the crate.
+/// The throbber's cadence — one pulse per [`crate::cli::throb::STEP`]
+/// while the walk runs (the stored-deadline discipline arms at the
+/// rise, re-arms at every pulse, and the conclusion disarms). One
+/// cadence for every throbber in the crate — the tree rows' pulse
+/// rides the same constant.
 pub(super) const THROB_STEP: Duration = crate::cli::throb::STEP;
 
 /// The close hint riding the bottom border's right corner — the
@@ -84,16 +84,14 @@ pub(super) enum Shape {
 
 /// The cast decides the shape. `pin` (the preset swap riding it) is
 /// unconditional: its walk IS a dependency closure — the tree is its
-/// story, whatever the snapshot's edges say about the named roots.
-/// Every other dialog reads its own cast: dep edges among the
+/// story. Every other dialog reads its own cast: dep edges among the
 /// validated names render the hierarchy (a hold's restart nests the
 /// deps its cascade flips, the batch nests its holds' failed deps),
 /// while a cast that is only roots — the restarted rite's single
 /// name, a batch of unrelated corpses — stays flat (the rite touches
 /// no deps; nesting a bystander would cast it in a walk it has no
-/// part in). The verb strings are the control futures' own names —
-/// `pin`, `restart`, `batch restart`. Pure, so the law stays
-/// unit-tested.
+/// part in). The verb strings are the control futures' own names.
+/// Pure, so the law stays unit-tested.
 fn shape_for(verb: &str, summaries: &[ProcessSummary], roots: &[ProcessName]) -> Shape {
     if verb == "pin" {
         return Shape::Tree;
@@ -198,7 +196,10 @@ impl Dialog {
             summaries,
             &self.roots,
             shape_for(&self.verb, summaries, &self.roots),
-            glyphs,
+            // The dialog speaks the resting frame — the beat counter
+            // 0 — for now; adopting its own live tick later is a
+            // one-field change.
+            &Face { glyphs, throb: 0 },
         );
         let title = self.title();
         let rows_width = self.rows.iter().map(|row| row.width()).max().unwrap_or(0) as u16;
@@ -288,6 +289,17 @@ fn glass_color(color: anstyle::Color) -> Color {
     }
 }
 
+/// The row face one walk renders with — the theme (the pin's column)
+/// and the beat counter the in-flight rows throb on, bundled so the
+/// row walk carries its presentation in one argument.
+pub(super) struct Face<'a> {
+    /// The resolved glyph theme (the pin's column).
+    pub(super) glyphs: &'a Glyphs,
+    /// An in-flight row's glyph alternates `○`↔`◉` by this parity;
+    /// 0 is the resting frame.
+    pub(super) throb: usize,
+}
+
 /// The dialog's rows: the validated set as roots, each nested per the
 /// snapshot's dep edges in the tree shape (flat rows in the flat
 /// shape — no children walked). Render-once: a root renders at its
@@ -299,12 +311,12 @@ fn rows(
     summaries: &[ProcessSummary],
     roots: &[ProcessName],
     shape: Shape,
-    glyphs: &Glyphs,
+    face: &Face<'_>,
 ) -> Vec<Line<'static>> {
     let mut lines = Vec::new();
     let mut seen = HashSet::new();
     for root in roots {
-        push_row(&mut lines, &mut seen, summaries, root, 0, shape, glyphs);
+        push_row(&mut lines, &mut seen, summaries, root, 0, shape, face);
     }
     lines
 }
@@ -318,7 +330,7 @@ fn push_row(
     name: &ProcessName,
     depth: usize,
     shape: Shape,
-    glyphs: &Glyphs,
+    face: &Face<'_>,
 ) {
     if !seen.insert(name.clone()) {
         return;
@@ -326,12 +338,12 @@ fn push_row(
     let Some(summary) = summaries.iter().find(|summary| &summary.name == name) else {
         return;
     };
-    lines.push(summary_row(summary, depth, glyphs));
+    lines.push(summary_row(summary, depth, face.glyphs, face.throb));
     if shape == Shape::Tree {
         let mut children = summary.depends_on.clone();
         children.sort();
         for child in children {
-            push_row(lines, seen, summaries, &child, depth + 1, shape, glyphs);
+            push_row(lines, seen, summaries, &child, depth + 1, shape, face);
         }
     }
 }
@@ -350,26 +362,33 @@ pub(super) fn pin_suffix(glyphs: &Glyphs) -> Span<'static> {
 }
 
 /// One row — the horde table's own vocabulary grown a fact chain: the
-/// state icon colored by the strip's palette, the name, then the
-/// facts the summary carries (`preset`, the state word, `pid`), the
-/// absent ones simply spent no cells — and a pinned process's name
-/// wearing the pin suffix ([`pin_suffix`]) before the chain joins.
-/// The tree's nesting is a
-/// two-space indent before the icon. Shared with the dashboard's
-/// top half ([`super::dashboard`]) — the dialog's craft grown into a
+/// state glyph colored by the state's own style (glyph and word agree
+/// — the crashed law), the name, then the facts the summary carries
+/// (`preset`, the state word, `pid`), the absent ones simply spent no
+/// cells — and a pinned process's name wearing the pin suffix
+/// ([`pin_suffix`]) before the chain joins. The tree's nesting is a
+/// two-space indent before the glyph. Shared with the dashboard's top
+/// half ([`super::dashboard`]) — the dialog's craft grown into a
 /// screen region is the SAME rows, one vocabulary.
+///
+/// `throb` is the beat counter an animated surface walks (the dialog
+/// speaks the resting 0 — it could adopt its own live tick later);
+/// the dashboard's tree rows pass the driver's counter.
 pub(super) fn summary_row(
     summary: &ProcessSummary,
     depth: usize,
     glyphs: &Glyphs,
+    throb: usize,
 ) -> Line<'static> {
     let dim = Style::new().add_modifier(Modifier::DIM);
+    let glyph = if summary.state.is_in_flight() {
+        crate::cli::glyphs::throb_glyph(throb)
+    } else {
+        crate::cli::glyphs::state_glyph(&summary.state)
+    };
     let mut spans = vec![
         Span::raw("  ".repeat(depth)),
-        Span::styled(
-            glyphs.for_state(summary.state.clone()).to_string(),
-            state_style(summary.state.clone()),
-        ),
+        Span::styled(glyph.to_string(), state_style(summary.state.clone())),
         Span::raw(summary.name.to_string()),
     ];
     // THE PIN hugs the name — a suffix, before the fact chain joins
@@ -399,6 +418,7 @@ mod tests {
     use ratatui::style::Modifier;
 
     use super::Dialog;
+    use super::Face;
     use super::ProgressSeed;
     use super::Shape;
     use super::THROB_STEP;
@@ -534,17 +554,20 @@ mod tests {
             &summaries,
             &[ProcessName::new("api")],
             Shape::Tree,
-            &Glyphs::ASCII,
+            &Face {
+                glyphs: &Glyphs::ASCII,
+                throb: 0,
+            },
         );
 
         assert_eq!(lines.len(), 2, "root and dep: {lines:?}");
         assert_eq!(
             name(&lines[0]),
-            "+ api · preset production · alive · pid 52"
+            "● api · preset production · alive · pid 52"
         );
         assert_eq!(
             name(&lines[1]),
-            "  + postgres · preset default · alive · pid 7",
+            "  ● postgres · preset default · alive · pid 7",
             "one indent per depth: {:?}",
             name(&lines[1])
         );
@@ -569,9 +592,43 @@ mod tests {
             &[api],
             &[ProcessName::new("api")],
             Shape::Flat,
-            &Glyphs::ASCII,
+            &Face {
+                glyphs: &Glyphs::ASCII,
+                throb: 0,
+            },
         );
-        assert_eq!(name(&lines[0]), ". api · idle");
+        assert_eq!(name(&lines[0]), "◌ api · idle");
+    }
+
+    /// An in-flight row throbs on the beat: the resting hollow at even
+    /// ticks, the beating fisheye at odd — the state word unmoved, the
+    /// glyph riding the state's own style throughout.
+    #[test]
+    fn an_in_flight_row_throbs_on_the_beat() {
+        let api = summary("api", State::Rising);
+        let at_rest = rows(
+            std::slice::from_ref(&api),
+            &[ProcessName::new("api")],
+            Shape::Flat,
+            &Face {
+                glyphs: &Glyphs::ASCII,
+                throb: 0,
+            },
+        );
+        let at_beat = rows(
+            &[api],
+            &[ProcessName::new("api")],
+            Shape::Flat,
+            &Face {
+                glyphs: &Glyphs::ASCII,
+                throb: 1,
+            },
+        );
+        assert_eq!(name(&at_rest[0]), "○ api · rising");
+        assert_eq!(name(&at_beat[0]), "◉ api · rising", "one pulse, one flip");
+        // The frame changes; the color does not — the state's own
+        // style (rising speaks the transit family) rides both frames.
+        assert_eq!(at_rest[0].spans[0].style, at_beat[0].spans[0].style);
     }
 
     /// Render-once: a dep shared by two roots renders under the first
@@ -591,16 +648,19 @@ mod tests {
             &summaries,
             &[ProcessName::new("api"), ProcessName::new("web")],
             Shape::Tree,
-            &Glyphs::ASCII,
+            &Face {
+                glyphs: &Glyphs::ASCII,
+                throb: 0,
+            },
         );
 
         let text = lines.iter().map(|line| name(line)).collect::<Vec<_>>();
         assert_eq!(
             text,
             vec![
-                ". api · idle",
-                "  . postgres · idle", // api's dep — the shared closure
-                ". web · idle",        // second root; postgres not repeated
+                "◌ api · idle",
+                "  ◌ postgres · idle", // api's dep — the shared closure
+                "◌ web · idle",        // second root; postgres not repeated
             ],
             "postgres renders once, as the first root's child; the root beats the nested mention: {text:?}"
         );
@@ -620,8 +680,24 @@ mod tests {
         let redis = summary("redis", State::Alive);
         let roots = [ProcessName::new("api")];
 
-        let before = rows(&[api, postgres], &roots, Shape::Tree, &Glyphs::ASCII);
-        let after = rows(&[swapped, redis], &roots, Shape::Tree, &Glyphs::ASCII);
+        let before = rows(
+            &[api, postgres],
+            &roots,
+            Shape::Tree,
+            &Face {
+                glyphs: &Glyphs::ASCII,
+                throb: 0,
+            },
+        );
+        let after = rows(
+            &[swapped, redis],
+            &roots,
+            Shape::Tree,
+            &Face {
+                glyphs: &Glyphs::ASCII,
+                throb: 1,
+            },
+        );
 
         assert!(name(&before[1]).contains("postgres"));
         assert!(
@@ -646,7 +722,10 @@ mod tests {
             &[api, postgres],
             &[ProcessName::new("api")],
             Shape::Flat,
-            &Glyphs::ASCII,
+            &Face {
+                glyphs: &Glyphs::ASCII,
+                throb: 0,
+            },
         );
         assert_eq!(lines.len(), 1, "flat rows: no children: {lines:?}");
         let text = name(&lines[0]);
@@ -774,7 +853,7 @@ mod tests {
             .expect("the live dialog renders");
         let live = screen(&terminal);
         assert!(
-            live.iter().any(|row| row.contains(". api · idle")),
+            live.iter().any(|row| row.contains("◌ api · idle")),
             "the live row tracks the hub: {live:?}"
         );
 
@@ -793,7 +872,7 @@ mod tests {
         assert!(
             risen_screen
                 .iter()
-                .any(|row| row.contains("+ api · preset default · alive · pid 99")),
+                .any(|row| row.contains("● api · preset default · alive · pid 99")),
             "the rows kept tracking past the conclusion: {risen_screen:?}"
         );
 

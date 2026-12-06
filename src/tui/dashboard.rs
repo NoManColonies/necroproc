@@ -117,12 +117,21 @@ pub(super) fn member_roots(summaries: &[ProcessSummary]) -> Vec<&ProcessSummary>
 /// The tree rows: the roots in the daemon's own (name-sorted) order,
 /// each root's MEMBER closure nested beneath it — children sorted by
 /// name, an excluded state never rendered (root or child), each
-/// process exactly once. The rows are the dialog's own face.
-pub(super) fn tree_rows(summaries: &[ProcessSummary], glyphs: &Glyphs) -> Vec<Line<'static>> {
+/// process exactly once. The rows are the dialog's own face, with the
+/// in-flight rows throbbing on `throb` — the driver's beat counter,
+/// the frames advancing while a summoning/rising/restarting process
+/// holds the tree's stage.
+pub(super) fn tree_rows(
+    summaries: &[ProcessSummary],
+    glyphs: &Glyphs,
+    throb: usize,
+) -> Vec<Line<'static>> {
     let mut lines = Vec::new();
     let mut seen = HashSet::new();
     for root in member_roots(summaries) {
-        push_member(&mut lines, &mut seen, summaries, &root.name, 0, glyphs);
+        push_member(
+            &mut lines, &mut seen, summaries, &root.name, 0, glyphs, throb,
+        );
     }
     lines
 }
@@ -136,6 +145,7 @@ fn push_member(
     name: &ProcessName,
     depth: usize,
     glyphs: &Glyphs,
+    throb: usize,
 ) {
     if !seen.insert(name.clone()) {
         return;
@@ -146,11 +156,11 @@ fn push_member(
     if !is_member(&summary.state) {
         return;
     }
-    lines.push(progress::summary_row(summary, depth, glyphs));
+    lines.push(progress::summary_row(summary, depth, glyphs, throb));
     let mut children = summary.depends_on.clone();
     children.sort();
     for child in children {
-        push_member(lines, seen, summaries, &child, depth + 1, glyphs);
+        push_member(lines, seen, summaries, &child, depth + 1, glyphs, throb);
     }
 }
 
@@ -424,7 +434,7 @@ pub(super) fn render(
     driver.tree_area = tree_area;
     driver.table_area = table_area;
 
-    let tree = tree_rows(summaries, glyphs);
+    let tree = tree_rows(summaries, glyphs, driver.throb_tick);
     render_tree_half(
         frame,
         tree_area,

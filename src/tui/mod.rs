@@ -70,6 +70,7 @@ pub use self::capacity::resolve_capacity;
 pub use self::view::CHROME_ROWS;
 
 use self::driver::dashboard_beat_deadline;
+use self::driver::dashboard_throb_deadline;
 use self::monitor::Monitor;
 use self::window::window;
 

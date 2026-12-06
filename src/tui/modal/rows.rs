@@ -13,22 +13,21 @@ use crate::tui::monitor::state_style;
 use crate::wire::ProcessSummary;
 
 /// The dropdown's rows — the horde table's own vocabulary: the state
-/// icon from the glyph theme (`for_state` — the ASCII column's
-/// `. ~ ^ + x # -`, the Nerd column's pictograms; no emoji anywhere in
-/// the crate), colored by the STRIP's own state palette — the modal is
-/// a compact chooser whose only state signal is this icon, and the
-/// icon-role detachment (a red heartbeat) presumes the state word
-/// beside it, which a row does not carry. The pin glyph rides when
-/// pinned, blue like the status tree's pin role, its own trailing blank
-/// serving as the separator (the palette's spacing law); the active preset
-/// trails dim. Pure, so the words stay unit-tested.
+/// glyph from the static set (`state_glyph` — `● ◉ ○ ◌`, themeless;
+/// no emoji anywhere in the crate), colored by the state's own style
+/// (`state_style` — glyph and word agree, the crashed law). The modal
+/// is a compact chooser whose only state signal is this glyph. The
+/// pin glyph rides when pinned, blue like the status tree's pin role,
+/// its own trailing blank serving as the separator (the palette's
+/// spacing law); the active preset trails dim. Pure, so the words
+/// stay unit-tested.
 pub(super) fn process_rows(summaries: &[ProcessSummary], glyphs: &Glyphs) -> Vec<Line<'static>> {
     summaries
         .iter()
         .map(|summary| {
             let mut spans = vec![
                 Span::styled(
-                    glyphs.for_state(summary.state.clone()).to_string(),
+                    crate::cli::glyphs::state_glyph(&summary.state).to_string(),
                     state_style(summary.state.clone()),
                 ),
                 Span::raw(summary.name.to_string()),

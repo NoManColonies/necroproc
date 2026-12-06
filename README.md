@@ -144,7 +144,11 @@ YAML, validated against `necroproc.schema.json` (checked into the repo;
   and every process screen's birth geometry (24×80 floors stand beneath).
 - `ui` — `glyphs` (`nerd-font`/`ascii` — under `nerd-font` the throbbers
   roll among six themed glyph arcs, one face per walk, each in its own
-  color; `ascii` keeps the plain spinner), `ring_capacity` (the TUI
+  color, and the pin marker takes the Nerd thumbtack; `ascii` keeps the
+  plain spinner and the `*` pin. The lifecycle state glyphs ride NO
+  theme — `●` alive/degraded, `◉` crashed/deps-failed, `○` banished,
+  `◌` idle, and the in-flight states throbbing `○`↔`◉` — one static,
+  themeless set every surface speaks), `ring_capacity` (the TUI
   logging window's line budget).
 - `processes` — the forest. Each process: `name` (required), `cmd`, `cwd`,
   `args`, `env`, `env_file`, `watchs`, `stop_timeout`, `depends_on`, `check`,

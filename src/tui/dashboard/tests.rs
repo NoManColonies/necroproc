@@ -129,17 +129,52 @@ fn the_tree_nests_each_member_exactly_once() {
     // The daemon's own order: name-sorted.
     let world = [api, corpse, idler, postgres, queue, rested];
 
-    let lines = tree_rows(&world, &crate::cli::glyphs::Glyphs::ASCII);
+    let lines = tree_rows(&world, &crate::cli::glyphs::Glyphs::ASCII, 0);
     let text: Vec<String> = lines.iter().map(|line| line.to_string()).collect();
     assert_eq!(
         text,
         vec![
-            String::from("+ api · preset default · alive · pid 4211"),
-            String::from("  + postgres · alive · pid 77"),
-            String::from("  + queue · alive · pid 9"),
-            String::from("x corpse · crashed — exited (code 1)"),
+            String::from("● api · preset default · alive · pid 4211"),
+            String::from("  ● postgres · alive · pid 77"),
+            String::from("  ● queue · alive · pid 9"),
+            String::from("◉ corpse · crashed — exited (code 1)"),
         ],
         "roots in name order, the closure nested, each member exactly once"
+    );
+}
+
+/// The tree's in-flight rows throb on the driver's counter — the
+/// resting hollow at even ticks, the beating fisheye at odd — while
+/// the settled rows never move (their faces are fixed glyphs).
+#[test]
+fn the_tree_throbs_only_the_in_flight_rows() {
+    let mut rising = summary("worker", State::Rising);
+    rising.pid = Some(5);
+    let mut alive = summary("api", State::Alive);
+    alive.pid = Some(1);
+    let world = [rising, alive];
+    let glyphs = &crate::cli::glyphs::Glyphs::ASCII;
+
+    let at_rest = tree_rows(&world, glyphs, 0);
+    let at_beat = tree_rows(&world, glyphs, 1);
+    let text = |lines: &[ratatui::text::Line<'static>]| -> Vec<String> {
+        lines.iter().map(|line| line.to_string()).collect()
+    };
+    assert_eq!(
+        text(&at_rest),
+        vec![
+            String::from("○ worker · rising · pid 5"),
+            String::from("● api · alive · pid 1"),
+        ],
+        "the resting frame opens the beat"
+    );
+    assert_eq!(
+        text(&at_beat),
+        vec![
+            String::from("◉ worker · rising · pid 5"),
+            String::from("● api · alive · pid 1"),
+        ],
+        "one pulse flips the in-flight row alone"
     );
 }
 
@@ -361,7 +396,7 @@ fn the_tree_centers_its_block_in_the_half() {
         .expect("the draw");
 
     // The expected pad: the block's width is the widest row's.
-    let rows = tree_rows(&world, &crate::cli::glyphs::Glyphs::ASCII);
+    let rows = tree_rows(&world, &crate::cli::glyphs::Glyphs::ASCII, 0);
     let block = rows.iter().map(|row| row.width()).max().unwrap_or(0) as u16;
     let pad = ((80 - block) / 2) as usize;
     assert!(pad > 0, "the world is narrow enough to need centering");
@@ -406,14 +441,14 @@ fn the_pinned_wear_the_pin_suffix_on_both_halves() {
 
     // THE TREE: the suffix hugs the NAME — before the fact chain
     // joins in, never stranded at the line's tail — and rides blue.
-    let lines = tree_rows(&[pinned.clone(), unpinned.clone()], glyphs);
+    let lines = tree_rows(&[pinned.clone(), unpinned.clone()], glyphs, 0);
     let api_row = lines
         .iter()
         .find(|row| row.to_string().contains("api"))
         .expect("the pinned row");
     assert_eq!(
         api_row.to_string(),
-        "+ api * · alive · pid 1",
+        "● api * · alive · pid 1",
         "the ASCII pin suffixes the name, the chain after it: {api_row:?}"
     );
     let suffix = api_row.spans.get(3).expect("the suffix span");

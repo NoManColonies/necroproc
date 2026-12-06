@@ -39,12 +39,9 @@ fn status_renders_the_forest_tree() {
     );
     // The pinned root, its preset, and the nested dep — postgres drawn
     // exactly once (inside the tree, never as a stray root).
-    assert!(
-        stdout.contains("\u{f08d} \u{f21e}  api · alive"),
-        "{stdout}"
-    );
+    assert!(stdout.contains("\u{f08d} ● api · alive"), "{stdout}");
     assert!(stdout.contains("· production"), "{stdout}");
-    assert!(stdout.contains("└─ \u{f21e}  postgres · alive"), "{stdout}");
+    assert!(stdout.contains("└─ ● postgres · alive"), "{stdout}");
     assert_eq!(stdout.matches("postgres").count(), 1, "{stdout}");
     // The unpinned stray — IDLE under the lazy law — with the explicit
     // word and what a pin would choose; the unselected preset is
@@ -109,7 +106,7 @@ fn status_expands_a_pin_less_forest() {
     );
     // …and the would-be closure nested beneath it as a real subtree —
     // postgres drawn exactly once, never re-rooted.
-    assert!(stdout.contains("└─ . postgres · idle"), "{stdout}");
+    assert!(stdout.contains("└─ ◌ postgres · idle"), "{stdout}");
     assert_eq!(stdout.matches("postgres").count(), 1, "{stdout}");
 }
 
@@ -156,27 +153,29 @@ fn glyphs_layer_flag_over_env_over_config() {
         String::from_utf8_lossy(&output.stdout).into_owned()
     };
 
-    // YAML layer alone: the config says nerd-font, so the nerd moon
-    // renders with no flag and no env.
+    // YAML layer alone: the config says nerd-font, so the nerd
+    // thumbtack renders with no flag and no env. (The state glyph
+    // proves nothing here — the static set is themeless; the pin is
+    // the column's one themed glyph the tree carries.)
     let out = stdout(&["status"], &[]);
-    assert!(out.contains("└─ \u{f21e}  postgres · alive"), "{out}");
+    assert!(out.contains("\u{f08d} ● api · alive"), "{out}");
 
     // Env beats YAML: NECROPROC_GLYPHS=ascii pulls it back down.
     let out = stdout(&["status"], &[("NECROPROC_GLYPHS", "ascii")]);
-    assert!(out.contains("└─ + postgres · alive"), "{out}");
+    assert!(out.contains("* ● api · alive"), "{out}");
 
     // The env var alone carries nerd-font (and the alias parses).
     let out = stdout(&["status"], &[("NECROPROC_GLYPHS", "nerd")]);
-    assert!(out.contains("└─ \u{f21e}  postgres · alive"), "{out}");
+    assert!(out.contains("\u{f08d} ● api · alive"), "{out}");
 
     // The flag beats everything: env says ascii, the flag still opts up.
     let out = stdout(&["status", "--nerd-font"], &[("NECROPROC_GLYPHS", "ascii")]);
-    assert!(out.contains("└─ \u{f21e}  postgres · alive"), "{out}");
+    assert!(out.contains("\u{f08d} ● api · alive"), "{out}");
 
     // An invalid env value ignores the layer: the config's nerd-font
     // applies — a typo never fails a verb.
     let out = stdout(&["status"], &[("NECROPROC_GLYPHS", "nerdfont")]);
-    assert!(out.contains("└─ \u{f21e}  postgres · alive"), "{out}");
+    assert!(out.contains("\u{f08d} ● api · alive"), "{out}");
 }
 
 /// The styled chrome follows the terminal's conventions, black-box
@@ -239,7 +238,7 @@ fn styled_chrome_follows_the_term_conventions() {
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(!stderr.contains('\u{1b}'), "{stderr}");
     assert!(
-        stderr.contains("x the daemon refused /sse/output/ghost (404): no such process: ghost"),
+        stderr.contains("◉ the daemon refused /sse/output/ghost (404): no such process: ghost"),
         "the plain line keeps today's exact bytes: {stderr}"
     );
     let output = spawn_cli(
@@ -254,7 +253,7 @@ fn styled_chrome_follows_the_term_conventions() {
     assert!(stderr.contains('\u{1b}'), "{stderr}");
     assert!(
         stderr
-            .contains("\u{1b}[1m\u{1b}[31mx the daemon refused /sse/output/ghost (404): no such process: ghost\u{1b}[0m"),
+            .contains("\u{1b}[1m\u{1b}[31m◉ the daemon refused /sse/output/ghost (404): no such process: ghost\u{1b}[0m"),
         "the whole diagnostic — wrapped chain included — rides inside the alarm's span: {stderr}"
     );
 }
@@ -448,7 +447,7 @@ fn the_cli_restart_walks_again() {
     assert!(output.status.success(), "{:?}", output.status);
     let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
     assert!(
-        stdout.contains("^ doomed restarted (attempt 2)"),
+        stdout.contains("○ doomed restarted (attempt 2)"),
         "{stdout}"
     );
 

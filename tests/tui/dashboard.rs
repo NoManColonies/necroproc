@@ -195,7 +195,7 @@ fn the_no_flag_landing_is_the_dashboard() {
         "the pinned root wears the pin suffix beside its name: {api_tree_row:?}"
     );
     assert!(
-        tree_text.contains("  + postgres"),
+        tree_text.contains("  ● postgres"),
         "the dependency closure nests beneath its root: {tree_text:?}"
     );
     assert!(

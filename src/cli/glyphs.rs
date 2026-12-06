@@ -1,11 +1,20 @@
-//! The glyph palette: one table, two columns — ASCII (the
-//! default) and Nerd Font (the `--nerd-font` opt-in). Every glyph the
-//! CLI prints comes from here; no emoji anywhere in the crate. Headers
-//! and tallies stay glyph-less plain text, so the table
-//! covers exactly the concepts that carry one: the seven state icons,
-//! the pin marker, and the error prefix. Two per-name verb lines borrow
-//! rows: `unpin` uses the pin glyph (the word carries the direction) and
-//! `restart` uses the rising bolt (a restart IS a fresh rising).
+//! The glyph palette: the THEMED chrome — one table, two columns —
+//! ASCII (the default) and Nerd Font (the `--nerd-font` opt-in). Every
+//! themed glyph the CLI prints comes from here; no emoji anywhere in
+//! the crate. The table covers exactly the concepts that carry a
+//! THEME: the pin marker and the throbbers' spinner set. Two per-name
+//! verb lines borrow a row: `unpin` uses the pin glyph (the word
+//! carries the direction) and `restart` uses the rising row (a
+//! restart IS a fresh rising).
+//!
+//! The LIFECYCLE state glyphs are not here — they left the theme
+//! entirely: static, themeless, one face every surface and theme
+//! speaks ([`state_glyph`]). The set: alive `●`, degraded `●`,
+//! crashed `◉`, deps-failed `◉`, banished `○`, idle `◌` — and the six
+//! in-flight (`*-ing`) states speak the throbber's resting frame `○`
+//! ([`throb_glyph`] alternates the two frames where a surface
+//! animates). The error prefix follows crashed to `◉`
+//! ([`error_glyph`] — an error is a small death, unchanged law).
 //!
 //! The table also carries the throbbers' spinner set — one roll, per
 //! walk, picks the face. The ASCII column keeps the single plain
@@ -26,19 +35,15 @@
 //! capability — guesswork would be worse than a flag, so `--nerd-font`
 //! opts in. The Nerd codepoints are from the FA and MD sets of v3.5.1's
 //! `glyphnames.json`, verified at implementation; they render
-//! single-width in a Nerd Font terminal. (Review amended the two
-//! not-running icons: idle is the hidden file — configured, nothing to
-//! see yet — and stopped is sleep: laid to rest, can wake again.)
+//! single-width in a Nerd Font terminal.
 //!
 //! EVERY glyph string carries its own trailing spacing, judged per
-//! glyph on a real Nerd Font: the ASCII column keeps ONE blank (its
-//! characters are tight and need the separator); the Nerd column keeps
-//! TWO on the double-width glyphs — heart_pulse, skull_crossbones and
-//! sleep, whose cell overflow eats the first blank and whose breathing
-//! room is the second — and ONE on the others, without which the
-//! message renders right against the icon. The blanks ride inside the
-//! icon's styled span (`style.rs`), so overflow pixels can never
-//! inherit a foreign
+//! glyph: the themed columns keep it inside the string (ASCII's pin:
+//! one blank; the Nerd pin: two — the cell overflow eats the first
+//! and the breathing room is the second), and the static set keeps
+//! one blank per glyph (its characters are tight and need the
+//! separator). The blanks ride inside the icon's styled span
+//! (`style.rs`), so overflow pixels can never inherit a foreign
 //! attribute.
 //!
 //! The theme layers over three sources, per the crate's own chain (the
@@ -93,31 +98,80 @@ impl Spinner {
     }
 }
 
+/// The lifecycle glyphs — STATIC, THEMELESS: one face every surface
+/// and theme speaks, so a column choice never moves a state's mark.
+/// Each string carries its own trailing blank (the separator — the
+/// palette's spacing law), and every character is single-width (the
+/// palette law): `●` U+25CF, `◉` U+25C9, `○` U+25CB, `◌` U+25CC.
+/// The set: alive and degraded share the solid disk (running either
+/// way — the word and color tell them apart); crashed and deps-failed
+/// share the fisheye (held or dead, a stoppage either way); banished
+/// speaks the hollow circle (laid to rest, revivable); idle the
+/// dotted circle (configured, never summoned — the faintest mark);
+/// the six in-flight states speak [`THROB_REST`], the throbber's
+/// resting frame, where a surface does not animate.
+pub const ALIVE: &str = "● "; // U+25CF — the beating disk
+pub const DEGRADED: &str = "● "; // U+25CF — the same disk, unwell
+pub const CRASHED: &str = "◉ "; // U+25C9 — the stopped eye
+pub const DEPS_FAILED: &str = "◉ "; // U+25C9 — the same stoppage, held
+pub const BANISHED: &str = "○ "; // U+25CB — the hollow rest
+pub const IDLE: &str = "◌ "; // U+25CC — the dotted never-was
+
+/// The in-flight throbber's two frames — the resting hollow and the
+/// beating fisheye, alternating on the beat ([`throb_glyph`]). The
+/// static surfaces speak [`THROB_REST`]; an animated surface walks
+/// the pair, its color riding the state's own style throughout.
+pub const THROB_REST: &str = "○ "; // U+25CB
+pub const THROB_BEAT: &str = "◉ "; // U+25C9
+
+/// The glyph for a lifecycle state — the resting face everywhere:
+/// the CLI status tree, the procs modal, and the verb dialog rows
+/// speak this; the dashboard's tree rows pass an in-flight state
+/// through [`throb_glyph`] with the beat counter instead (the frames
+/// agree at even ticks).
+pub fn state_glyph(state: &State) -> &'static str {
+    match state {
+        State::Alive => ALIVE,
+        State::Degraded => DEGRADED,
+        State::Crashed(_) => CRASHED,
+        State::DepsFailed => DEPS_FAILED,
+        State::Idle => IDLE,
+        State::Banished => BANISHED,
+        State::Summoning
+        | State::Rising
+        | State::RetryingDeps
+        | State::Restarting
+        | State::SwappingPreset(_)
+        | State::Dying => THROB_REST,
+    }
+}
+
+/// The in-flight throbber's frame for a beat tick — `○`↔`◉` by
+/// parity. The color is never ours to choose: the glyph span rides
+/// the state's own style (the five commanded states cyan, dying dim —
+/// the `state_style` family), and glyph and word agree (the crashed
+/// law).
+pub fn throb_glyph(tick: usize) -> &'static str {
+    if tick.is_multiple_of(2) {
+        THROB_REST
+    } else {
+        THROB_BEAT
+    }
+}
+
+/// The error-line prefix — the same glyph as [`CRASHED`]: to a user,
+/// an error is a small death (unchanged law).
+pub fn error_glyph() -> &'static str {
+    CRASHED
+}
+
 /// One theme's glyph column. Each string is the glyph plus its own
-/// trailing spacing — per glyph, not per column (ASCII: one blank
-/// everywhere; Nerd: two on the double-width heart_pulse / skull /
-/// sleep, one on the rest — see [`Glyphs::NERD`]) — so writers emit
-/// the string as-is and the icon's separator travels with it.
+/// trailing spacing — per glyph, not per column (see the module doc) —
+/// so writers emit the string as-is and the icon's separator travels
+/// with it. The lifecycle states are NOT themed: they speak the
+/// static set ([`state_glyph`]) whatever this column says.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Glyphs {
-    /// `Idle` — registered, nothing has happened yet.
-    pub idle: &'static str,
-    /// `Summoning` — a spawn attempt gated on its deps.
-    pub summoning: &'static str,
-    /// `Rising` — a spawn attempt executing.
-    pub rising: &'static str,
-    /// `Alive` — the child is running.
-    pub alive: &'static str,
-    /// `Degraded` — running but unwell (a continuous check's probe
-    /// failed; the next passing probe recovers).
-    pub degraded: &'static str,
-    /// `Crashed` — unexpected death; also the error prefix (death and
-    /// failure share a glyph).
-    pub crashed: &'static str,
-    /// `Banished` — stopped on purpose.
-    pub stopped: &'static str,
-    /// `Dying` — a kill is in flight.
-    pub stopping: &'static str,
     /// The pin marker — the status tree's pinned roots and the per-name
     /// prefix of `pin`/`unpin` (the word carries the direction).
     pub pin: &'static str,
@@ -129,45 +183,12 @@ pub struct Glyphs {
 }
 
 impl Glyphs {
-    /// The glyph for a lifecycle state.
-    pub fn for_state(&self, state: State) -> &'static str {
-        match state {
-            State::Idle => self.idle,
-            State::Summoning => self.summoning,
-            State::Rising => self.rising,
-            State::Alive => self.alive,
-            State::Degraded => self.degraded,
-            State::Crashed(_) => self.crashed,
-            State::DepsFailed => self.crashed,
-            State::RetryingDeps | State::Restarting | State::SwappingPreset(_) => self.summoning,
-            State::Banished => self.stopped,
-            State::Dying => self.stopping,
-        }
-    }
-
-    /// The error-line prefix — the same glyph as [`Glyphs::crashed`]:
-    /// to a user, an error is a small death.
-    pub fn error(&self) -> &'static str {
-        self.crashed
-    }
-
     /// Nerd Font glyphs — the `--nerd-font` opt-in (FA + MD sets,
-    /// v3.5.1 codepoints). Trailing spacing is PER GLYPH, judged on a
-    /// real Nerd Font: heart_pulse, skull_crossbones and sleep render
-    /// double-width and keep TWO blanks (the first absorbs the cell
-    /// overflow, the second is breathing room); every other glyph
-    /// carries ONE — without it the message renders right against the
-    /// icon.
+    /// v3.5.1 codepoints). The pin keeps TWO trailing blanks: it
+    /// renders wide on a real Nerd Font, the first absorbing the cell
+    /// overflow, the second the breathing room.
     pub const NERD: Glyphs = Glyphs {
-        idle: "\u{f0613} ",     // md-file_hidden
-        summoning: "\u{f0d0} ", // fa-wand_magic
-        rising: "\u{f0e7} ",    // fa-bolt
-        alive: "\u{f21e}  ",    // fa-heart_pulse — wide
-        degraded: "\u{f7a9}  ", // fa-heart_crack — wide (the heart still beats, cracked)
-        crashed: "\u{ef0e}  ",  // fa-skull_crossbones — wide
-        stopped: "\u{f04b2}  ", // md-sleep — wide
-        stopping: "\u{f252} ",  // fa-hourglass_half
-        pin: "\u{f08d} ",       // fa-thumbtack
+        pin: "\u{f08d} ", // fa-thumbtack
         spinners: &[
             &CIRCLE,
             &HEXAGON,
@@ -179,16 +200,8 @@ impl Glyphs {
     };
 
     /// ASCII glyphs — the default: stable width in any terminal. One
-    /// trailing blank each, the icon separator.
+    /// trailing blank, the icon separator.
     pub const ASCII: Glyphs = Glyphs {
-        idle: ". ",
-        summoning: "~ ",
-        rising: "^ ",
-        alive: "+ ",
-        degraded: "! ",
-        crashed: "x ",
-        stopped: "# ",
-        stopping: "- ",
         pin: "* ",
         spinners: &[&Spinner {
             glyphs: throb::CYCLE,
@@ -467,34 +480,105 @@ mod tests {
     }
 
     #[test]
-    fn both_columns_cover_every_state() {
-        let states = [
-            State::Idle,
-            State::Summoning,
-            State::Rising,
-            State::Alive,
-            State::Crashed(CrashReason::Exited(Some(7))),
-            State::Banished,
-            State::Dying,
-        ];
-        for theme in [&Glyphs::NERD, &Glyphs::ASCII] {
-            let glyphs: Vec<_> = states.iter().map(|s| theme.for_state(s.clone())).collect();
-            for glyph in &glyphs {
-                assert!(!glyph.is_empty(), "{theme:?} has an empty glyph");
-            }
-            // One instantiation per state — no two states share a glyph.
-            let mut seen = glyphs.clone();
-            seen.sort_unstable();
-            seen.dedup();
-            assert_eq!(seen.len(), states.len(), "{theme:?} repeats a glyph");
+    fn the_error_prefix_is_the_stopped_eye() {
+        assert_eq!(super::error_glyph(), super::CRASHED);
+    }
+
+    /// The palette law over the static set: every glyph single-width,
+    /// no emoji, and the exact codepoints pinned — a cosmetic swap
+    /// deserves its exactness.
+    #[test]
+    fn the_static_set_is_single_width_and_exact() {
+        assert_eq!(super::ALIVE, "\u{25cf} ");
+        assert_eq!(super::DEGRADED, "\u{25cf} ");
+        assert_eq!(super::CRASHED, "\u{25c9} ");
+        assert_eq!(super::DEPS_FAILED, "\u{25c9} ");
+        assert_eq!(super::BANISHED, "\u{25cb} ");
+        assert_eq!(super::IDLE, "\u{25cc} ");
+        assert_eq!(super::THROB_REST, "\u{25cb} ");
+        assert_eq!(super::THROB_BEAT, "\u{25c9} ");
+        for glyph in [
+            super::ALIVE,
+            super::DEGRADED,
+            super::CRASHED,
+            super::DEPS_FAILED,
+            super::BANISHED,
+            super::IDLE,
+            super::THROB_REST,
+            super::THROB_BEAT,
+        ] {
+            // The glyph proper is single-width (the palette law); the
+            // trailing separator blank is the string's own, not width.
+            assert_eq!(
+                unicode_width::UnicodeWidthStr::width(glyph.trim_end()),
+                1,
+                "the static set honors the palette law: {glyph:?}"
+            );
+            assert_eq!(
+                unicode_width::UnicodeWidthStr::width(glyph),
+                2,
+                "glyph + one trailing blank: {glyph:?}"
+            );
         }
     }
 
+    /// Every state speaks its resting face; the six in-flight states
+    /// speak the throbber's resting frame, and only they ride
+    /// `is_in_flight`.
     #[test]
-    fn the_error_prefix_is_the_crash_skull() {
-        assert_eq!(Glyphs::NERD.error(), Glyphs::NERD.crashed);
-        assert_eq!(Glyphs::ASCII.error(), Glyphs::ASCII.crashed);
+    fn every_state_speaks_its_resting_face() {
+        assert_eq!(super::state_glyph(&State::Alive), super::ALIVE);
+        assert_eq!(super::state_glyph(&State::Degraded), super::DEGRADED);
+        assert_eq!(
+            super::state_glyph(&State::Crashed(CrashReason::Exited(Some(7)))),
+            super::CRASHED
+        );
+        assert_eq!(super::state_glyph(&State::DepsFailed), super::DEPS_FAILED);
+        assert_eq!(super::state_glyph(&State::Idle), super::IDLE);
+        assert_eq!(super::state_glyph(&State::Banished), super::BANISHED);
+
+        let in_flight = [
+            State::Summoning,
+            State::Rising,
+            State::RetryingDeps,
+            State::Restarting,
+            State::SwappingPreset(crate::entity::PresetName::new("default")),
+            State::Dying,
+        ];
+        for state in &in_flight {
+            assert!(state.is_in_flight(), "{state:?} is an in-flight state");
+            assert_eq!(
+                super::state_glyph(state),
+                super::THROB_REST,
+                "{state:?} rests on the throbber's resting frame"
+            );
+        }
+
+        let settled = [
+            State::Alive,
+            State::Degraded,
+            State::Crashed(CrashReason::Exited(Some(7))),
+            State::DepsFailed,
+            State::Idle,
+            State::Banished,
+        ];
+        for state in &settled {
+            assert!(!state.is_in_flight(), "{state:?} is settled");
+        }
     }
+
+    /// The throbber's two frames alternate strictly by parity — the
+    /// deterministic beat the animated surfaces walk.
+    #[test]
+    fn the_throbber_alternates_by_parity() {
+        assert_eq!(super::throb_glyph(0), super::THROB_REST);
+        assert_eq!(super::throb_glyph(1), super::THROB_BEAT);
+        assert_eq!(super::throb_glyph(2), super::THROB_REST);
+        assert_eq!(super::throb_glyph(3), super::THROB_BEAT);
+        assert_eq!(super::throb_glyph(41), super::THROB_BEAT);
+        assert_eq!(super::throb_glyph(42), super::THROB_REST);
+    }
+
     /// The arcs are authored drawings — the goldens pin every
     /// codepoint in order, so a cosmetic table still deserves its
     /// exactness (the doubled glyphs at the turns are the holds).

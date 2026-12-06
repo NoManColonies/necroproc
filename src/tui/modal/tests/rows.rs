@@ -4,35 +4,47 @@ use crate::tui::modal::rows::preset_rows;
 use crate::tui::modal::rows::process_rows;
 
 #[test]
-fn rows_speak_the_horde_letter_icon_name_pin_preset() {
+fn rows_speak_the_horde_letter_glyph_name_pin_preset() {
     let mut alive = summary("api", State::Alive);
     alive.pinned = true;
     alive.active_preset = Some(PresetName::new("production"));
     let idle = summary("web", State::Idle);
-    let rows = process_rows(&[alive, idle], &Glyphs::ASCII);
+    let crashed = summary("corpse", State::Crashed(CrashReason::Exited(Some(1))));
+    let rows = process_rows(&[alive, idle, crashed], &Glyphs::ASCII);
 
-    // The ASCII column: `+ ` alive, `* ` pin — each glyph's own
-    // trailing blank is the separator.
-    assert_eq!(name(&rows[0]), "+ api * · preset production");
-    assert_eq!(name(&rows[1]), ". web");
+    // The static set: `● ` alive, `◌ ` idle, `◉ ` crashed — and `* `
+    // pin — each glyph's own trailing blank is the separator. The
+    // theme column moves nothing.
+    assert_eq!(name(&rows[0]), "● api * · preset production");
+    assert_eq!(name(&rows[1]), "◌ web");
+    assert_eq!(name(&rows[2]), "◉ corpse");
 }
 
 #[test]
-fn the_nerd_column_spells_the_same_rows_in_pictograms() {
+fn the_pin_rides_under_both_theme_columns_alike() {
     let mut alive = summary("api", State::Alive);
     alive.pinned = true;
-    let rows = process_rows(&[alive], &Glyphs::NERD);
+    let ascii = process_rows(&[alive.clone()], &Glyphs::ASCII);
+    let nerd = process_rows(&[alive], &Glyphs::NERD);
 
-    let text = name(&rows[0]);
+    // The theme moves the PIN alone: the state glyph is the static
+    // set's, whatever the column.
     assert!(
-        text.contains(Glyphs::NERD.alive.trim_end()),
-        "the alive heart_pulse rides: {text:?}"
+        name(&ascii[0]).starts_with("● api *"),
+        "{:?}",
+        name(&ascii[0])
     );
     assert!(
-        text.contains(Glyphs::NERD.pin.trim_end()),
-        "the thumbtack rides: {text:?}"
+        name(&nerd[0]).contains(Glyphs::NERD.pin.trim_end()),
+        "the thumbtack rides: {:?}",
+        name(&nerd[0])
     );
-    assert!(!text.contains('\u{1f4cc}'), "no emoji: {text:?}");
+    assert!(name(&nerd[0]).starts_with("● api"), "{:?}", name(&nerd[0]));
+    assert!(
+        !name(&nerd[0]).contains('\u{1f4cc}'),
+        "no emoji: {:?}",
+        name(&nerd[0])
+    );
 }
 
 #[test]

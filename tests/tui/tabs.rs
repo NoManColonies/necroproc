@@ -72,13 +72,13 @@ fn the_tab_dropdown_toggles_and_switches_the_monitored_process() {
 
     // Tab opens the dropdown: the server-sorted list, the cursor on the
     // monitored api — the horde vocabulary in the ASCII glyph column
-    // (`+` alive, `*` pin; NO emoji — the glyph table speaks every
-    // pictogram), api's pin marker and preset fact riding — and web
+    // (`●` alive, `*` pin; NO emoji — the static set speaks every
+    // glyph), api's pin marker and preset fact riding — and web
     // IDLE beside it (nothing ever claimed it).
     writer.write_all(b"\t").expect("Tab opens the dropdown");
     wait_until(
         &captured,
-        &["processes · api", "> + api * · preset default", ". web"],
+        &["processes · api", "> ● api * · preset default", "◌ web"],
     );
 
     // Down to web, Enter: the strip flips and the pane RE-POINTS — the
@@ -155,9 +155,9 @@ fn the_tab_dropdown_toggles_and_switches_the_monitored_process() {
     nerd_writer
         .write_all(b"\t")
         .expect("Tab opens the dropdown");
-    // The heart_pulse glyph carries TWO trailing blanks (the palette's
-    // double-width law), so the needle stops at the glyph itself.
-    wait_until(&nerd_captured, &["processes · api", "> \u{f21e}"]);
+    // The state glyph is the static set's — themeless — so the column
+    // shows in the PIN alone: the Nerd thumbtack suffixing api's name.
+    wait_until(&nerd_captured, &["processes · api", "> ● api \u{f08d}"]);
     nerd_writer
         .write_all(b"\t")
         .expect("Tab closes the dropdown");
@@ -240,7 +240,7 @@ fn a_death_outside_the_window_repaints_the_still_open_dropdown() {
     writer.write_all(b"\t").expect("Tab opens the dropdown");
     wait_until(
         &captured,
-        &["processes · api", "> + api * · preset default"],
+        &["processes · api", "> ● api * · preset default"],
     );
 
     // THE DEATH, from outside: a SIGTERM straight from the suite.
@@ -254,11 +254,11 @@ fn a_death_outside_the_window_repaints_the_still_open_dropdown() {
     // pin survives a crash). No close, no reopen — no key was sent.
     wait_until(
         &captured,
-        &["processes · api", "> x api * · preset default"],
+        &["processes · api", "> ◉ api * · preset default"],
     );
     let live = screen_text(&captured);
     assert!(
-        live.contains("+ web"),
+        live.contains("● web"),
         "the rest of the list survives beside the flip (web alive — the birth law): {live:?}"
     );
 

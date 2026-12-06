@@ -863,7 +863,7 @@ fn restart_crashed_walks_every_corpse_and_refuses_a_settled_world() {
     );
     let stdout = String::from_utf8_lossy(&walked.stdout);
     assert!(
-        stdout.contains("^ monk kicked (reviving)") && stdout.contains("1 walk kicked"),
+        stdout.contains("○ monk kicked (reviving)") && stdout.contains("1 walk kicked"),
         "the receipt rides the styled stream: {stdout:?}"
     );
     wait_for_process(&socket, "monk", |p| {

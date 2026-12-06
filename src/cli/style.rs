@@ -54,20 +54,15 @@ use crate::entity::State;
 /// - `header_count` — the header's process count: bold;
 /// - `pin` — the pin marker (thumbtack, on tree roots and the
 ///   pin/unpin lines): blue;
-/// - `icon_alive` / `icon_down` / `icon_idle` / `icon_stopped` — the
-///   state icons' OWN roles, deliberately detached from their state
-///   words (amended twice on review): heart_pulse red (a heartbeat is
-///   red, a green one looks wrong), skull dim (the red crash words
-///   carry the alarm), the hidden file dim like its word (the
-///   detachment is the GLYPH: configured, nothing to see yet — not a
-///   night sky), sleep blue (laid to rest, can wake again — a calm
-///   primary no class owns). The WORDS keep the message semantics —
-///   green success, yellow warning, red failure — so a colored word
-///   always means what it says; the icon is a pictogram, not a
-///   signal. The transit glyphs stay with their words (yellow).
 ///
-/// Every icon's styled span covers the blank cell that follows it: a
-/// Nerd glyph can overflow its allocated cell (PUA width is 1 in the
+/// The STATE GLYPHS carry no roles of their own any more: glyph and
+/// word agree (the crashed law) — a state's glyph span rides the same
+/// role its word takes (`for_state`), so a colored mark always means
+/// what its word says. The glyphs themselves are the static set
+/// (`glyphs.rs`), themeless; only their color consults this table.
+///
+/// Every glyph's styled span covers the blank that follows it: a Nerd
+/// glyph can overflow its allocated cell (PUA width is 1 in the
 /// OS tables; the font draws wider), and the overflow pixels inherit
 /// the NEXT cell's attributes — a span that ends at the glyph leaves
 /// that cell plain, and the glyph's right half renders undimmed.
@@ -78,9 +73,11 @@ pub struct Styles {
     /// The alive state word / healthy digest word.
     pub alive: Style,
     /// The degraded state word / degraded digest word (yellow — the
-    /// warning class).
+    /// warning class), and the deps-failed word with it (the held
+    /// closure is a warning, not a corpse).
     pub degraded: Style,
-    /// The crashed state word / down digest word.
+    /// The crashed state word / down digest word: red — the corpse's
+    /// own alarm, glyph and word together.
     pub down: Style,
     /// The idle + stopped state words / not-running digest word.
     pub idle: Style,
@@ -99,21 +96,6 @@ pub struct Styles {
     pub header_count: Style,
     /// The pin marker glyph.
     pub pin: Style,
-    /// The alive icon's own color (heart_pulse red), detached from the
-    /// green health words.
-    pub icon_alive: Style,
-    /// The crashed icon's own color (skull dim), detached from the red
-    /// crash words — the words carry the alarm.
-    pub icon_down: Style,
-    /// The idle icon's role: the hidden file, dim like its word — the
-    /// detachment is the glyph choice, not the color.
-    pub icon_idle: Style,
-    /// The stopped icon's own color (sleep blue), detached from the
-    /// dim stopped words.
-    pub icon_stopped: Style,
-    /// The degraded icon's own color (heart_crack yellow — the crack
-    /// stays WITH its word, the warning is the point).
-    pub icon_degraded: Style,
 }
 
 impl Styles {
@@ -134,11 +116,6 @@ impl Styles {
         error: Style::new(),
         header_count: Style::new(),
         pin: Style::new(),
-        icon_alive: Style::new(),
-        icon_down: Style::new(),
-        icon_idle: Style::new(),
-        icon_stopped: Style::new(),
-        icon_degraded: Style::new(),
     };
 
     /// The chrome theme (the role list). `From<AnsiColor>` is not
@@ -158,21 +135,18 @@ impl Styles {
             .fg_color(Some(Color::Ansi(AnsiColor::Red))),
         header_count: Style::new().bold(),
         pin: Style::new().fg_color(Some(Color::Ansi(AnsiColor::Blue))),
-        icon_alive: Style::new().fg_color(Some(Color::Ansi(AnsiColor::Red))),
-        icon_down: Style::new().dimmed(),
-        icon_idle: Style::new().dimmed(),
-        icon_stopped: Style::new().fg_color(Some(Color::Ansi(AnsiColor::Blue))),
-        icon_degraded: Style::new().fg_color(Some(Color::Ansi(AnsiColor::Yellow))),
     };
 
-    /// A state's WORD takes its class's style — the same five classes
-    /// the health digest tallies: green success, yellow warning
-    /// (degraded's own row), red failure.
+    /// A state's WORD — and now its GLYPH too — takes its class's
+    /// style: the same five classes the health digest tallies — green
+    /// success, yellow warning (degraded AND deps-failed: the held
+    /// closure is a warning, not a corpse), red failure (crashed's
+    /// own alarm, glyph and word together).
     pub fn for_state(self, state: State) -> Style {
         match state {
             State::Alive => self.alive,
-            State::Degraded => self.degraded,
-            State::Crashed(_) | State::DepsFailed => self.down,
+            State::Degraded | State::DepsFailed => self.degraded,
+            State::Crashed(_) => self.down,
             State::Idle | State::Banished => self.idle,
             State::Summoning
             | State::Rising
@@ -183,43 +157,20 @@ impl Styles {
         }
     }
 
-    /// A state's ICON takes its own pictogram role, deliberately
-    /// independent of the word's class style: heart_pulse red, skull
-    /// dim, the hidden file dim (its detachment is the glyph), sleep
-    /// blue. The transit glyphs keep their words' yellow — as does
-    /// the cracked heart (the warning IS the pictogram's point). The
-    /// verb lines ride this too (restart's rising bolt), so a future
-    /// re-theme moves icon and word separately in one table.
-    pub fn for_icon(self, state: State) -> Style {
-        match state {
-            State::Alive => self.icon_alive,
-            State::Degraded => self.icon_degraded,
-            State::Crashed(_) | State::DepsFailed => self.icon_down,
-            State::Idle => self.icon_idle,
-            State::Banished => self.icon_stopped,
-            State::Summoning
-            | State::Rising
-            | State::Dying
-            | State::RetryingDeps
-            | State::Restarting
-            | State::SwappingPreset(_) => self.transit,
-        }
-    }
-
-    /// The styled error line for stderr: the theme's error glyph — with
-    /// its trailing spacing riding inside the span — and the message,
+    /// The styled error line for stderr: the error glyph (the static
+    /// set's stopped eye — an error is a small death) — with its
+    /// trailing spacing riding inside the span — and the message,
     /// in ONE span of the error role (red+bold): the color runs through
-    /// the whole diagnostic, icon to last word (amended on review
-    /// — a plain message after a red icon read as two severities). One
-    /// span also keeps the glyph's cell overflow inside the alarm's
-    /// attributes. (Written through `anstream::eprintln!`, which
-    /// strips the codes when stderr isn't a canvas.)
-    pub fn error_line(self, glyphs: &Glyphs, message: impl fmt::Display) -> String {
+    /// the whole diagnostic, glyph to last word. One span also keeps
+    /// the glyph's cell overflow inside the alarm's attributes.
+    /// (Written through `anstream::eprintln!`, which strips the codes
+    /// when stderr isn't a canvas.)
+    pub fn error_line(self, message: impl fmt::Display) -> String {
         let mut out = String::new();
         styled(
             &mut out,
             self.error,
-            &format!("{}{message}", glyphs.error()),
+            &format!("{}{message}", crate::cli::glyphs::error_glyph()),
         );
         out
     }
@@ -249,14 +200,19 @@ impl Styles {
         out
     }
 
-    /// `^ doomed restarted (attempt 2)` — the restart verb's line. The
-    /// rising bolt takes its icon role (`for_icon`: transit yellow
-    /// today), span covering the trailing blank; the attempt
-    /// parenthetical IS a fact annotation (like `(pinned root)`), so it
-    /// dims whole, parens included.
-    pub fn restarted_line(self, glyphs: &Glyphs, name: &ProcessName, attempt: u32) -> String {
+    /// `○ doomed restarted (attempt 2)` — the restart verb's line. The
+    /// rising row is the restart's glyph — a restart IS a fresh rising
+    /// — in its word's class color (the transit: glyph and word agree),
+    /// span covering the trailing blank; the attempt parenthetical IS
+    /// a fact annotation (like `(pinned root)`), so it dims whole,
+    /// parens included.
+    pub fn restarted_line(self, name: &ProcessName, attempt: u32) -> String {
         let mut out = String::new();
-        styled(&mut out, self.for_icon(State::Rising), glyphs.rising);
+        styled(
+            &mut out,
+            self.for_state(State::Rising),
+            crate::cli::glyphs::state_glyph(&State::Rising),
+        );
         styled(&mut out, self.name, name.as_str());
         out.push_str(" restarted");
         styled(&mut out, self.fact, &format!(" (attempt {attempt})"));
@@ -264,13 +220,17 @@ impl Styles {
         out
     }
 
-    /// `^ doomed kicked (reviving)` — the batch rite's line: the
-    /// rising bolt again (each kicked walk IS a fresh rising; the batch
+    /// `○ doomed kicked (reviving)` — the batch rite's line: the
+    /// rising row again (each kicked walk IS a fresh rising; the batch
     /// reply carries no attempt numbers — the walks speak those as
     /// they land), the fact parenthetical dim like the attempt's.
-    pub fn kicked_line(self, glyphs: &Glyphs, name: &ProcessName) -> String {
+    pub fn kicked_line(self, name: &ProcessName) -> String {
         let mut out = String::new();
-        styled(&mut out, self.for_icon(State::Rising), glyphs.rising);
+        styled(
+            &mut out,
+            self.for_state(State::Rising),
+            crate::cli::glyphs::state_glyph(&State::Rising),
+        );
         styled(&mut out, self.name, name.as_str());
         out.push_str(" kicked");
         styled(&mut out, self.fact, " (reviving)");
@@ -337,11 +297,6 @@ mod tests {
         assert_eq!(sgr(styles.error), "\u{1b}[1m\u{1b}[31m", "error red+bold");
         assert_eq!(sgr(styles.header_count), "\u{1b}[1m", "header count bold");
         assert_eq!(sgr(styles.pin), "\u{1b}[34m", "pin marker blue");
-        // The detached pictogram roles (amended twice on review).
-        assert_eq!(sgr(styles.icon_alive), "\u{1b}[31m", "heart red");
-        assert_eq!(sgr(styles.icon_down), "\u{1b}[2m", "skull dim");
-        assert_eq!(sgr(styles.icon_idle), "\u{1b}[2m", "hidden file dim");
-        assert_eq!(sgr(styles.icon_stopped), "\u{1b}[34m", "sleep blue");
     }
 
     /// The plain table IS the no-op table: zero bytes per role, which is
@@ -351,6 +306,7 @@ mod tests {
         let styles = Styles::PLAIN;
         assert_eq!(styles.name, Style::new());
         assert_eq!(styles.alive, Style::new());
+        assert_eq!(styles.degraded, Style::new());
         assert_eq!(styles.down, Style::new());
         assert_eq!(styles.idle, Style::new());
         assert_eq!(styles.transit, Style::new());
@@ -360,10 +316,6 @@ mod tests {
         assert_eq!(styles.error, Style::new());
         assert_eq!(styles.header_count, Style::new());
         assert_eq!(styles.pin, Style::new());
-        assert_eq!(styles.icon_alive, Style::new());
-        assert_eq!(styles.icon_down, Style::new());
-        assert_eq!(styles.icon_idle, Style::new());
-        assert_eq!(styles.icon_stopped, Style::new());
         // …and the segment wrapper proves it end to end, open and reset.
         let mut out = String::new();
         styled(&mut out, styles.alive, "alive");
@@ -371,23 +323,24 @@ mod tests {
     }
 
     /// The error line is glyph + trailing blank + message in ONE role:
-    /// plain bytes are today's exact diagnostic ("x " then the words),
+    /// plain bytes are today's exact diagnostic ("◉ " then the words),
     /// styled bytes wrap the whole line in red+bold — the color runs
-    /// through the message, not just the icon.
+    /// through the message, not just the glyph.
     #[test]
     fn the_error_line_carries_the_message_in_its_role() {
         assert_eq!(
-            Styles::PLAIN.error_line(&Glyphs::ASCII, "no such process: ghost"),
-            "x no such process: ghost"
+            Styles::PLAIN.error_line("no such process: ghost"),
+            "◉ no such process: ghost"
         );
         assert_eq!(
-            Styles::STYLED.error_line(&Glyphs::ASCII, "no such process: ghost"),
-            "\u{1b}[1m\u{1b}[31mx no such process: ghost\u{1b}[0m"
+            Styles::STYLED.error_line("no such process: ghost"),
+            "\u{1b}[1m\u{1b}[31m◉ no such process: ghost\u{1b}[0m"
         );
     }
 
     /// Every state resolves to its class's style — the same mapping the
-    /// digest's word colors use.
+    /// digest's word colors use, and now the glyph's too (the crashed
+    /// law: glyph and word agree).
     #[test]
     fn every_state_takes_its_class_style() {
         let styles = Styles::STYLED;
@@ -398,8 +351,14 @@ mod tests {
             "degraded speaks its own yellow warning row"
         );
         assert_eq!(
+            styles.for_state(State::DepsFailed),
+            styles.degraded,
+            "the held closure is a warning, not a corpse"
+        );
+        assert_eq!(
             styles.for_state(State::Crashed(CrashReason::Exited(Some(7)))),
-            styles.down
+            styles.down,
+            "the corpse speaks red — glyph and word together"
         );
         assert_eq!(styles.for_state(State::Idle), styles.idle);
         assert_eq!(styles.for_state(State::Banished), styles.idle);
@@ -408,56 +367,8 @@ mod tests {
         assert_eq!(styles.for_state(State::Dying), styles.transit);
     }
 
-    /// The detachment is the point (amended twice on review): the named
-    /// icons' styles differ from their words' class styles, while the
-    /// ones that keep their word still agree — and the specific
-    /// pictogram picks hold.
-    #[test]
-    fn the_icons_detach_from_their_state_words() {
-        let styles = Styles::STYLED;
-        assert_ne!(
-            styles.for_icon(State::Alive),
-            styles.for_state(State::Alive),
-            "heart red ≠ health green"
-        );
-        assert_ne!(
-            styles.for_icon(State::Crashed(CrashReason::Exited(Some(7)))),
-            styles.for_state(State::Crashed(CrashReason::Exited(Some(7)))),
-            "skull dim ≠ crash red"
-        );
-        assert_ne!(
-            styles.for_icon(State::Banished),
-            styles.for_state(State::Banished),
-            "sleep blue ≠ stopped dim"
-        );
-        // The hidden file keeps its word's dim — its detachment is the
-        // GLYPH (a configured-but-empty slot, not a night sky).
-        assert_eq!(
-            styles.for_icon(State::Idle),
-            styles.for_state(State::Idle),
-            "the idle file keeps its word's dim"
-        );
-        // …and the transit glyphs keep their word's yellow.
-        assert_eq!(
-            styles.for_icon(State::Rising),
-            styles.for_state(State::Rising)
-        );
-        assert_eq!(styles.for_icon(State::Alive), styles.icon_alive);
-        assert_eq!(
-            styles.for_icon(State::Degraded),
-            styles.icon_degraded,
-            "the cracked heart rides its own row"
-        );
-        assert_eq!(
-            styles.for_icon(State::Crashed(CrashReason::LostDependency)),
-            styles.icon_down
-        );
-        assert_eq!(styles.for_icon(State::Idle), styles.icon_idle);
-        assert_eq!(styles.for_icon(State::Banished), styles.icon_stopped);
-    }
-
     /// The control verbs' per-name lines carry the same roles the tree
-    /// does: the pin glyph blue, the rising bolt transit yellow, names
+    /// does: the pin glyph blue, the rising row transit yellow, names
     /// bold, the resolved preset italic, the attempt parenthetical dim
     /// as a fact annotation.
     #[test]
@@ -477,12 +388,12 @@ mod tests {
             "\u{1b}[34m* \u{1b}[0m\u{1b}[1mapi\u{1b}[0m unpinned\n"
         );
         assert_eq!(
-            styles.restarted_line(&glyphs, &ProcessName::new("doomed"), 2),
-            "\u{1b}[33m^ \u{1b}[0m\u{1b}[1mdoomed\u{1b}[0m restarted\u{1b}[2m (attempt 2)\u{1b}[0m\n"
+            styles.restarted_line(&ProcessName::new("doomed"), 2),
+            "\u{1b}[33m○ \u{1b}[0m\u{1b}[1mdoomed\u{1b}[0m restarted\u{1b}[2m (attempt 2)\u{1b}[0m\n"
         );
         assert_eq!(
-            styles.kicked_line(&glyphs, &ProcessName::new("doomed")),
-            "\u{1b}[33m^ \u{1b}[0m\u{1b}[1mdoomed\u{1b}[0m kicked\u{1b}[2m (reviving)\u{1b}[0m\n"
+            styles.kicked_line(&ProcessName::new("doomed")),
+            "\u{1b}[33m○ \u{1b}[0m\u{1b}[1mdoomed\u{1b}[0m kicked\u{1b}[2m (reviving)\u{1b}[0m\n"
         );
     }
 
@@ -506,12 +417,12 @@ mod tests {
             "* api unpinned\n"
         );
         assert_eq!(
-            styles.restarted_line(&glyphs, &ProcessName::new("doomed"), 2),
-            "^ doomed restarted (attempt 2)\n"
+            styles.restarted_line(&ProcessName::new("doomed"), 2),
+            "○ doomed restarted (attempt 2)\n"
         );
         assert_eq!(
-            styles.kicked_line(&glyphs, &ProcessName::new("doomed")),
-            "^ doomed kicked (reviving)\n"
+            styles.kicked_line(&ProcessName::new("doomed")),
+            "○ doomed kicked (reviving)\n"
         );
     }
 

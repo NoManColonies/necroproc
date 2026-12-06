@@ -104,14 +104,21 @@ util · entity → error → config + schema + wire → supervisor → server �
   (`try_wait` per retry tick, one final probe before declaring the death).
 - `cli/` — the verbs plus themed output (`anstyle` semantic roles adapted to
   the terminal by `anstream` — honors `NO_COLOR`/`CLICOLOR`/`TERM=dumb`,
-  strips codes when piped). `glyphs.rs` is the palette — two columns
-  (ASCII default, Nerd Font behind `--nerd-font`) over the state icons,
-  the pin marker, the error prefix, and the spinners: one rolled face
+  strips codes when piped). `glyphs.rs` is the themed chrome — two
+  columns (ASCII default, Nerd Font behind `--nerd-font`) over the pin
+  marker and the spinners: one rolled face
   (`throb::roll`, std-seeded, no dependency) per walk, the nerd column
   offering six themed fill-and-drain arcs where ASCII offers the one
   plain cycle — every arc in its own color (named ANSI where a name
   exists, the 256 palette where it doesn't; the battery's glyph keeps
-  its fill level's color, red empty through yellow to green full). `progress.rs` is the streamed verbs' progress
+  its fill level's color, red empty through yellow to green full). The
+  LIFECYCLE glyphs are themeless — a static set every column and
+  surface speaks (`●` alive/degraded, `◉` crashed/deps-failed, `○`
+  banished, `◌` idle; the in-flight states throb `○`↔`◉` where a
+  surface animates and rest on `○` where it doesn't), each glyph
+  riding its state word's class color (glyph and word agree — the
+  crashed law), and the error prefix follows crashed to `◉`.
+  `progress.rs` is the streamed verbs' progress
   face: plain dim lines under a pipe; on a terminal the walk's tree on
   stderr — one throbber per validated target (nested per the dep edges
   among them), the dependency closure beneath as static rows fed by the
@@ -124,12 +131,15 @@ util · entity → error → config + schema + wire → supervisor → server �
   `window.rs` the render loop (the GLOBAL arms — input, lifecycle,
   note, control verbs — and ONE driver arm for the active screen),
   `driver.rs` the screen drivers (the monitor's ring wake, beat and
-  throb; the dashboard's stats stream and beat — swapped by the
+  throb; the dashboard's stats stream, beat, and the tree rows' throb
+  — swapped by the
   active tab, the hidden side's futures never built, its state
   persisting the round-trip), `dashboard.rs` the landing screen's
   model and halves (the membership predicate, the root rule, the
   table's stats join on ratatui's own `Table` widget, the tree's
-  centered block, the tab strip, the per-half scroll),
+  centered block — its in-flight rows throbbing `○`↔`◉` on the
+  driver's counter, the shared row face's own beat — the tab strip,
+  the per-half scroll),
   `keys.rs` the keybinding table, `view.rs`
   the widget drawer (strip, horde, screen branch, footers),
   `session.rs` the window's application state,

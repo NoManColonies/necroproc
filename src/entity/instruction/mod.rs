@@ -144,6 +144,26 @@ pub enum State {
     Dying,
 }
 
+impl State {
+    /// Whether the state is one of the six in-flight (`*-ing`) states —
+    /// a walk or transit in motion (summoning, rising, retrying-deps,
+    /// restarting, swapping-preset, dying). The presentation layers
+    /// speak one vocabulary over the family: the glyph table throbs
+    /// its two frames for exactly these, every other state speaking a
+    /// fixed face.
+    pub fn is_in_flight(&self) -> bool {
+        matches!(
+            self,
+            State::Summoning
+                | State::Rising
+                | State::RetryingDeps
+                | State::Restarting
+                | State::SwappingPreset(_)
+                | State::Dying
+        )
+    }
+}
+
 /// Why a process is `Crashed`. serde mirrors `State`'s conventions.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]

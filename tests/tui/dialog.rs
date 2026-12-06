@@ -79,8 +79,8 @@ fn the_pin_dialog_rises_the_tree_tracks_the_hub_live() {
         std::thread::sleep(Duration::from_millis(20));
     };
     assert!(
-        live.contains("+ postgres"),
-        "the dep's row nested under its dependent, alive icon and all: {live:?}"
+        live.contains("● postgres"),
+        "the dep's row nested under its dependent, alive glyph and all: {live:?}"
     );
 
     // THE CONCLUSION: the receipt stills the throbber — and the rows,
@@ -96,7 +96,7 @@ fn the_pin_dialog_rises_the_tree_tracks_the_hub_live() {
             .find(|line| line.contains("postgres · preset default") && line.contains(" · pid "));
         let api = screen
             .lines()
-            .find(|line| line.contains("+ api * · preset default") && line.contains(" · pid "));
+            .find(|line| line.contains("● api * · preset default") && line.contains(" · pid "));
         if let Some(title) = title
             && postgres.is_some()
             && api.is_some()

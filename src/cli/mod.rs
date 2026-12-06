@@ -242,9 +242,7 @@ pub async fn restart(
         };
         emit(
             &mut out,
-            styles
-                .restarted_line(glyphs, &reply.name, reply.attempt)
-                .as_bytes(),
+            styles.restarted_line(&reply.name, reply.attempt).as_bytes(),
         )?;
     }
     Ok(())
@@ -277,7 +275,7 @@ pub async fn restart_crashed(glyphs: &'static Glyphs, config: Option<&Path>) -> 
         return Err(wrong_receipt(route));
     };
     for name in &reply.kicked {
-        emit(&mut out, styles.kicked_line(glyphs, name).as_bytes())?;
+        emit(&mut out, styles.kicked_line(name).as_bytes())?;
     }
     let count = reply.kicked.len();
     emit(

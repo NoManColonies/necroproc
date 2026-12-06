@@ -252,14 +252,14 @@ fn the_dropdown_renders_the_same_rows_from_the_same_summaries() {
         "identical truth, identical glass"
     );
     assert!(
-        first.iter().any(|row| row.contains("> + api")),
+        first.iter().any(|row| row.contains("> ● api")),
         "the cursor rides api's row at open: {first:?}"
     );
 }
 
 /// THE DROPDOWN'S LIVE LAW, part two — the plan's pin: two
 /// DIFFERENT summary sets with the SAME names render different
-/// state icons while the cursor stays anchored on the same NAME.
+/// state glyphs while the cursor stays anchored on the same NAME.
 /// The state flip moves the icon, never the selection.
 #[test]
 fn a_state_flip_moves_the_icon_and_never_the_cursor() {
@@ -269,7 +269,7 @@ fn a_state_flip_moves_the_icon_and_never_the_cursor() {
 
     let before = rows_of_in(&mut kind, &alive, &mut terminal);
     assert!(
-        before.iter().any(|row| row.contains("> + api")),
+        before.iter().any(|row| row.contains("> ● api")),
         "api alive under the cursor: {before:?}"
     );
 
@@ -279,12 +279,12 @@ fn a_state_flip_moves_the_icon_and_never_the_cursor() {
     let crashed = vec![summary("api", State::Crashed(CrashReason::Exited(None)))];
     let after = rows_of_in(&mut kind, &crashed, &mut terminal);
     assert!(
-        after.iter().any(|row| row.contains("> x api")),
-        "the icon flipped under a STILL-ANCHORED cursor: {after:?}"
+        after.iter().any(|row| row.contains("> ◉ api")),
+        "the glyph flipped under a STILL-ANCHORED cursor: {after:?}"
     );
     assert!(
-        !after.iter().any(|row| row.contains("> + api")),
-        "no stale alive icon survives the resync: {after:?}"
+        !after.iter().any(|row| row.contains("> ● api")),
+        "no stale alive glyph survives the resync: {after:?}"
     );
     assert_eq!(
         kind.selected(),

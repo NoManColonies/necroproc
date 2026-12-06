@@ -81,6 +81,10 @@ pub(super) enum DashboardWake {
     /// The table's uptime column next changes (the dashboard's own
     /// beat).
     Beat,
+    /// The tree rows' throbber pulse — armed while any process is
+    /// in-flight (the dialog throb's discipline, transplanted to the
+    /// dashboard's own stage).
+    Throb,
     /// The stats stream ended — a dark daemon. The arm retires into
     /// pending and quiets without ending the window (the lifecycle
     /// stream's own retirement discipline).
@@ -189,6 +193,15 @@ pub(super) struct DashboardDriver {
     /// attempt with an uptime (alive | degraded) renders the column,
     /// so the beat waits for the nearest boundary among them all.
     pub(super) beat_at: Option<tokio::time::Instant>,
+    /// The tree rows' throbber pulse: armed while any summary is
+    /// in-flight, re-derived ONLY at the pulse (and at the mutation
+    /// moments — the sync, an activation). The dialog throb's own
+    /// discipline, transplanted.
+    pub(super) throb_at: Option<tokio::time::Instant>,
+    /// The tree rows' throbber beat counter — the frames' parity
+    /// (`○`↔`◉` by [`crate::cli::glyphs::throb_glyph`]). Advances only
+    /// at the pulse.
+    pub(super) throb_tick: usize,
     /// Each half's scroll offset, clamped at render (the scroll math
     /// settles inside the render, the one site that always runs).
     pub(super) tree_scroll: usize,
@@ -204,7 +217,8 @@ pub(super) struct DashboardDriver {
 
 impl DashboardDriver {
     /// The dashboard's driver at the raise: the stream in, the beat
-    /// armed from the boot summaries, the view at its defaults.
+    /// armed from the boot summaries, the throb armed by the same
+    /// truth, the view at its defaults.
     pub(super) fn new(
         stats: Pin<Box<dyn Stream<Item = Result<SseEvent, ClientError>> + Send>>,
         summaries: &[ProcessSummary],
@@ -213,6 +227,8 @@ impl DashboardDriver {
             stats,
             latest: StatsFrame::unsampled(),
             beat_at: dashboard_beat_deadline(summaries),
+            throb_at: dashboard_throb_deadline(summaries),
+            throb_tick: 0,
             tree_scroll: 0,
             table_scroll: 0,
             focus: Half::Tree,
@@ -222,11 +238,13 @@ impl DashboardDriver {
     }
 
     /// ACTIVATION — the same fresh-derivation rule as the monitor's,
-    /// with the dashboard's own beat rule. Every other field is
-    /// deliberately untouched: scrolls, focus, and the stored latest
-    /// frame persist the round-trip.
+    /// with the dashboard's own beat and throb rules. Every other
+    /// field is deliberately untouched: scrolls, focus, the stored
+    /// latest frame, and the throb counter (a phase, not a view
+    /// state) persist the round-trip.
     pub(super) fn activate(&mut self, summaries: &[ProcessSummary]) {
         self.beat_at = dashboard_beat_deadline(summaries);
+        self.throb_at = dashboard_throb_deadline(summaries);
     }
 
     /// The retirement: a dark daemon's stream becomes a future that
@@ -274,9 +292,18 @@ impl DashboardDriver {
             }
             DashboardWake::Beat
         };
+        let throb_at = self.throb_at;
+        let throb = async {
+            match throb_at {
+                Some(at) => tokio::time::sleep_until(at).await,
+                None => std::future::pending::<()>().await,
+            }
+            DashboardWake::Throb
+        };
         tokio::select! {
             wake = stats => wake,
             wake = beat => wake,
+            wake = throb => wake,
         }
     }
 }
@@ -301,6 +328,21 @@ pub(super) fn dashboard_beat_deadline(
     summaries: &[ProcessSummary],
 ) -> Option<tokio::time::Instant> {
     dashboard_beat_after(summaries).map(|delay| tokio::time::Instant::now() + delay)
+}
+
+/// The tree throb's rule: armed exactly while any summary is
+/// in-flight — a summoning/rising/restarting/swapping/dying process
+/// holds the tree's stage, its row throbbing `○`↔`◉` one pulse per
+/// [`super::progress::THROB_STEP`]. `None` when the world is settled:
+/// the pulse goes silent entirely — no timer wakeups (the stored-
+/// deadline discipline; the dialog throb's own law, transplanted).
+pub(super) fn dashboard_throb_deadline(
+    summaries: &[ProcessSummary],
+) -> Option<tokio::time::Instant> {
+    summaries
+        .iter()
+        .any(|summary| summary.state.is_in_flight())
+        .then(|| tokio::time::Instant::now() + super::progress::THROB_STEP)
 }
 
 #[cfg(test)]
@@ -428,6 +470,39 @@ mod tests {
         assert_eq!(dashboard.tree_scroll, 3);
         assert_eq!(dashboard.table_scroll, 5);
         assert_eq!(dashboard.focus, super::Half::Table);
+    }
+
+    /// THE TREE THROB'S RULE: armed exactly while a process is in
+    /// flight — a rising row holds the stage; the settled world owes
+    /// no pulse. ACTIVATION derives the deadline fresh, like the
+    /// beat's.
+    #[test]
+    fn the_tree_throb_counts_only_in_flight_work() {
+        let rising = summary("api", State::Rising, None);
+        let alive = summary("pg", State::Alive, Some(0));
+        let corpse = summary(
+            "corpse",
+            State::Crashed(crate::entity::CrashReason::Exited(Some(1))),
+            None,
+        );
+
+        assert!(
+            super::dashboard_throb_deadline(std::slice::from_ref(&rising)).is_some(),
+            "the rising row holds the stage"
+        );
+        assert_eq!(
+            super::dashboard_throb_deadline(&[alive.clone(), corpse]),
+            None,
+            "the settled world owes no pulse"
+        );
+
+        // The driver raised in a settled world stands disarmed; the
+        // fresh truth of an in-flight summary arms it.
+        let mut dashboard = DashboardDriver::new(Box::pin(tokio_stream::pending()), &[alive]);
+        assert_eq!(dashboard.throb_at, None);
+        assert_eq!(dashboard.throb_tick, 0, "the counter starts at rest");
+        dashboard.activate(std::slice::from_ref(&rising));
+        assert!(dashboard.throb_at.is_some());
     }
 
     /// THE HIDDEN SIDE'S ARMS STAND UNPOLLED: the monitor's wait

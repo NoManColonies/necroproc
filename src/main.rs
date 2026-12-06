@@ -13,7 +13,6 @@ use clap::ValueEnum;
 
 use necroproc::cli;
 use necroproc::cli::glyphs;
-use necroproc::cli::glyphs::Glyphs;
 use necroproc::cli::style::Styles;
 use necroproc::util::logging::LogFormat;
 
@@ -237,61 +236,45 @@ fn main() -> ExitCode {
             client,
         } => {
             let glyphs = glyphs::resolve_theme(client.nerd_font, client.config.as_deref());
-            client_verb(
-                glyphs,
-                cli::pin(names, preset, glyphs, client.config.as_deref()),
-            )
+            client_verb(cli::pin(names, preset, glyphs, client.config.as_deref()))
         }
         Command::Unpin { names, client } => {
             let glyphs = glyphs::resolve_theme(client.nerd_font, client.config.as_deref());
-            client_verb(glyphs, cli::unpin(names, glyphs, client.config.as_deref()))
+            client_verb(cli::unpin(names, glyphs, client.config.as_deref()))
         }
         Command::Restart { names, client } => {
             let glyphs = glyphs::resolve_theme(client.nerd_font, client.config.as_deref());
-            client_verb(
-                glyphs,
-                cli::restart(names, glyphs, client.config.as_deref()),
-            )
+            client_verb(cli::restart(names, glyphs, client.config.as_deref()))
         }
         Command::RestartCrashed { client } => {
             let glyphs = glyphs::resolve_theme(client.nerd_font, client.config.as_deref());
-            client_verb(
-                glyphs,
-                cli::restart_crashed(glyphs, client.config.as_deref()),
-            )
+            client_verb(cli::restart_crashed(glyphs, client.config.as_deref()))
         }
         Command::Status { client } => {
             let glyphs = glyphs::resolve_theme(client.nerd_font, client.config.as_deref());
-            client_verb(glyphs, cli::status(glyphs, client.config.as_deref()))
+            client_verb(cli::status(glyphs, client.config.as_deref()))
         }
         Command::Tail {
             name,
             history,
             client,
-        } => {
-            let glyphs = glyphs::resolve_theme(client.nerd_font, client.config.as_deref());
-            client_verb(glyphs, cli::tail(name, history, client.config.as_deref()))
-        }
-        Command::Dump { name, client } => {
-            let glyphs = glyphs::resolve_theme(client.nerd_font, client.config.as_deref());
-            client_verb(glyphs, cli::dump(name, client.config.as_deref()))
-        }
+        } => client_verb(cli::tail(name, history, client.config.as_deref())),
+        Command::Dump { name, client } => client_verb(cli::dump(name, client.config.as_deref())),
         Command::Attach { name, client } => {
-            let glyphs = glyphs::resolve_theme(client.nerd_font, client.config.as_deref());
-            client_verb(glyphs, cli::attach(name, client.config.as_deref()))
+            client_verb(cli::attach(name, client.config.as_deref()))
         }
         Command::Config { command } => {
             // The flags ride each subcommand; the owned pair pulls out
-            // first (the theme and the dispatch both read it). Then
-            // the dispatch — one erased future type, the four verbs'
-            // opaque futures unify only under the trait object.
-            let (config_flag, nerd_font) = match &command {
+            // first (the dispatch reads it). Then the dispatch — one
+            // erased future type, the four verbs' opaque futures
+            // unify only under the trait object. No theme resolves
+            // here: the config verbs speak no glyphs.
+            let config_flag = match &command {
                 ConfigCommand::Verify { client }
                 | ConfigCommand::Apply { client }
                 | ConfigCommand::Discard { client }
-                | ConfigCommand::Rescan { client } => (client.config.clone(), client.nerd_font),
+                | ConfigCommand::Rescan { client } => client.config.clone(),
             };
-            let glyphs = glyphs::resolve_theme(nerd_font, config_flag.as_deref());
             let future: std::pin::Pin<
                 Box<dyn std::future::Future<Output = Result<(), necroproc::error::cli::Error>>>,
             > = match command {
@@ -306,10 +289,9 @@ fn main() -> ExitCode {
                     Box::pin(cli::config_rescan(config_flag.as_deref()))
                 }
             };
-            client_verb(glyphs, future)
+            client_verb(future)
         }
-        Command::Schema { client } => {
-            let glyphs = glyphs::resolve_theme(client.nerd_font, client.config.as_deref());
+        Command::Schema { client: _ } => {
             match necroproc::config::write_schema() {
                 Ok(path) => {
                     println!("schema written to {}", path.display());
@@ -324,16 +306,13 @@ fn main() -> ExitCode {
                     anstream::eprintln!(
                         "{}",
                         Styles::STYLED
-                            .error_line(glyphs, format_args!("could not write the schema: {err}"))
+                            .error_line(format_args!("could not write the schema: {err}"))
                     );
                     ExitCode::FAILURE
                 }
             }
         }
-        Command::Shutdown { client } => {
-            let glyphs = glyphs::resolve_theme(client.nerd_font, client.config.as_deref());
-            client_verb(glyphs, cli::shutdown(client.config.as_deref()))
-        }
+        Command::Shutdown { client } => client_verb(cli::shutdown(client.config.as_deref())),
         Command::Daemon {
             log_format,
             config,
@@ -370,50 +349,45 @@ fn main() -> ExitCode {
             let glyphs = glyphs::resolve_theme(client.nerd_font, client.config.as_deref());
             let capacity =
                 necroproc::tui::resolve_capacity(ring_capacity, client.config.as_deref());
-            tui_window(
+            tui_window(necroproc::tui::run(
+                capacity,
+                client.config.as_deref(),
+                process,
                 glyphs,
-                necroproc::tui::run(capacity, client.config.as_deref(), process, glyphs),
-            )
+            ))
         }
     }
 }
 
 /// Run one client role (per-area error enums, one shared exit
 /// mapping): Ok is quiet success and any error is one glyph-prefixed
-/// error line on stderr and a failure code. The theme resolved ONCE in
-/// the dispatch arm rides both the role's chrome and this error line, so
-/// a run always agrees with itself. Only the runtime differs per role:
+/// error line on stderr and a failure code. The glyph is the static
+/// set's stopped eye — themeless — so the error line needs no
+/// resolved theme; only the runtime differs per role:
 /// the verbs are one request/response each and stay on the current-thread
 /// one; the TUI's window takes the multi-threaded runtime its
 /// doc always promised — the connect ritual, the event loop, and the
 /// live subscriptions share one worker pool.
-fn client_verb<E: std::fmt::Display>(
-    glyphs: &'static Glyphs,
-    future: impl Future<Output = Result<(), E>>,
-) -> ExitCode {
+fn client_verb<E: std::fmt::Display>(future: impl Future<Output = Result<(), E>>) -> ExitCode {
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
         .expect("the client runtime builds");
-    role_exit(glyphs, runtime, future)
+    role_exit(runtime, future)
 }
 
 /// The TUI's role: [`client_verb`]'s exit mapping over the multi-threaded
 /// runtime the window rides.
-fn tui_window<E: std::fmt::Display>(
-    glyphs: &'static Glyphs,
-    future: impl Future<Output = Result<(), E>>,
-) -> ExitCode {
+fn tui_window<E: std::fmt::Display>(future: impl Future<Output = Result<(), E>>) -> ExitCode {
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()
         .expect("the client runtime builds");
-    role_exit(glyphs, runtime, future)
+    role_exit(runtime, future)
 }
 
 /// The shared tail of both roles: block on the future, map the outcome.
 fn role_exit<E: std::fmt::Display>(
-    glyphs: &'static Glyphs,
     runtime: tokio::runtime::Runtime,
     future: impl Future<Output = Result<(), E>>,
 ) -> ExitCode {
@@ -422,9 +396,9 @@ fn role_exit<E: std::fmt::Display>(
         Err(err) => {
             // The error line is chrome: glyph + message in one red+bold
             // span on a canvas, codes stripped when stderr is a pipe or
-            // file (anstream). The theme resolved ONCE in the dispatch
-            // arm rides both the verb's chrome and this line.
-            anstream::eprintln!("{}", Styles::STYLED.error_line(glyphs, &err));
+            // file (anstream). The glyph is the static set's stopped
+            // eye — themeless, so this line needs no resolved theme.
+            anstream::eprintln!("{}", Styles::STYLED.error_line(&err));
             ExitCode::FAILURE
         }
     }

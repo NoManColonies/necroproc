@@ -39,6 +39,7 @@ use super::CHROME_ROWS;
 use super::LOG_TARGET;
 use super::SeatToken;
 use super::dashboard_beat_deadline;
+use super::dashboard_throb_deadline;
 use super::driver::DashboardDriver;
 use super::driver::DashboardWake;
 use super::driver::MonitorDriver;
@@ -648,6 +649,16 @@ pub(super) async fn window(
                 Wake::Dashboard(DashboardWake::Beat) => {
                     monitor.sync().await;
                     dashboard_driver.beat_at = dashboard_beat_deadline(&monitor.summaries);
+                }
+                // The tree rows' throbber pulse: one tick per
+                // [`progress::THROB_STEP`] while a process holds the
+                // stage in flight. The counter advances the frames'
+                // parity; the deadline re-derives from the current
+                // summaries — the moment the world settles, the arm
+                // disarms and the quiet world draws nothing again.
+                Wake::Dashboard(DashboardWake::Throb) => {
+                    dashboard_driver.throb_tick += 1;
+                    dashboard_driver.throb_at = dashboard_throb_deadline(&monitor.summaries);
                 }
                 // The stream ended — a dark daemon: retire into
                 // pending and quiet (the lifecycle's own discipline).

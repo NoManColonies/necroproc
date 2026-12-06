@@ -70,7 +70,7 @@ pub fn render(snapshot: &ProcessesSnapshot, glyphs: &Glyphs, styles: &Styles) ->
         .collect();
     for process in processes.iter().filter(|p| p.pinned) {
         styled(&mut out, styles.pin, glyphs.pin);
-        describe(&mut out, process, glyphs, styles);
+        describe(&mut out, process, styles);
         out.push('\n');
         draw_deps(
             &mut out,
@@ -78,7 +78,6 @@ pub fn render(snapshot: &ProcessesSnapshot, glyphs: &Glyphs, styles: &Styles) ->
             &index,
             &mut drawn,
             &mut Vec::new(),
-            glyphs,
             styles,
         );
     }
@@ -98,7 +97,7 @@ pub fn render(snapshot: &ProcessesSnapshot, glyphs: &Glyphs, styles: &Styles) ->
         if drawn.contains(&process.name) {
             continue;
         }
-        describe(&mut out, process, glyphs, styles);
+        describe(&mut out, process, styles);
         // The hypothetical tail is one dim annotation; the preset name
         // inside keeps its own italic role.
         styled(
@@ -115,7 +114,6 @@ pub fn render(snapshot: &ProcessesSnapshot, glyphs: &Glyphs, styles: &Styles) ->
             &index,
             &mut drawn,
             &mut Vec::new(),
-            glyphs,
             styles,
         );
     }
@@ -177,7 +175,6 @@ fn draw_deps<'a>(
     index: &Index<'a>,
     drawn: &mut HashSet<&'a ProcessName>,
     prefixes: &mut Vec<bool>,
-    glyphs: &Glyphs,
     styles: &Styles,
 ) {
     for (position, dep) in deps.iter().enumerate() {
@@ -195,19 +192,11 @@ fn draw_deps<'a>(
         let dep_process = index.get(dep);
         match dep_process {
             Some(dep_process) if !drawn.contains(dep) => {
-                describe(out, dep_process, glyphs, styles);
+                describe(out, dep_process, styles);
                 out.push('\n');
                 drawn.insert(dep);
                 prefixes.push(is_last);
-                draw_deps(
-                    out,
-                    &dep_process.depends_on,
-                    index,
-                    drawn,
-                    prefixes,
-                    glyphs,
-                    styles,
-                );
+                draw_deps(out, &dep_process.depends_on, index, drawn, prefixes, styles);
                 prefixes.pop();
             }
             Some(dep_process) => {
@@ -235,20 +224,19 @@ fn draw_deps<'a>(
 
 /// One process's story line: glyph, name, state, and the live facts that
 /// apply (`pid`/`up` only while alive, the attempt counter once restarts
-/// happened, the selected preset when one is). The ICON takes its own
-/// pictogram color (`for_icon`: heart red, skull dim, moon purple);
-/// the WORD keeps the message color (`for_state`: green success,
-/// yellow warning, red failure); names bold, facts dim, presets
-/// italic; separators plain.
-fn describe(out: &mut String, process: &ProcessSummary, glyphs: &Glyphs, styles: &Styles) {
-    // The glyph string carries its own trailing spacing (ASCII: one
-    // blank; Nerd: two on the double-width heart_pulse / skull /
-    // sleep, one on the rest), so the icon's styled span covers glyph
-    // and blanks in one write.
+/// happened, the selected preset when one is). The GLYPH and the WORD
+/// share the state's class color (`for_state`: green success, yellow
+/// warning, red failure — the crashed law: a colored mark always means
+/// what its word says); names bold, facts dim, presets italic;
+/// separators plain.
+fn describe(out: &mut String, process: &ProcessSummary, styles: &Styles) {
+    // The glyph string carries its own trailing blank (the static
+    // set's spacing law), so the styled span covers glyph and blank
+    // in one write.
     styled(
         out,
-        styles.for_icon(process.state.clone()),
-        glyphs.for_state(process.state.clone()),
+        styles.for_state(process.state.clone()),
+        crate::cli::glyphs::state_glyph(&process.state),
     );
     styled(out, styles.name, process.name.as_str());
     out.push_str(" · ");
@@ -452,20 +440,20 @@ mod tests {
         api.pid = Some(4211);
         api.health = crate::entity::Health::Pending;
         let mut out = String::new();
-        describe(&mut out, &api, &Glyphs::ASCII, &Styles::PLAIN);
-        assert_eq!(out, "+ api · alive · pid 4211 · pending", "{out:?}");
+        describe(&mut out, &api, &Styles::PLAIN);
+        assert_eq!(out, "● api · alive · pid 4211 · pending", "{out:?}");
 
         // Healthy is the latch's good news — the row stays clean.
         api.health = crate::entity::Health::Healthy;
         let mut out = String::new();
-        describe(&mut out, &api, &Glyphs::ASCII, &Styles::PLAIN);
-        assert_eq!(out, "+ api · alive · pid 4211", "{out:?}");
+        describe(&mut out, &api, &Styles::PLAIN);
+        assert_eq!(out, "● api · alive · pid 4211", "{out:?}");
 
         // No check configured: nothing to say.
         api.health = crate::entity::Health::None;
         let mut out = String::new();
-        describe(&mut out, &api, &Glyphs::ASCII, &Styles::PLAIN);
-        assert_eq!(out, "+ api · alive · pid 4211", "{out:?}");
+        describe(&mut out, &api, &Styles::PLAIN);
+        assert_eq!(out, "● api · alive · pid 4211", "{out:?}");
     }
 
     #[test]
@@ -494,9 +482,9 @@ mod tests {
             tree,
             "3 processes — 2 healthy · 1 not running\n\
              \n\
-             \u{f08d} \u{f21e}  api · alive · pid 4211 · up 5m · attempt #3 · production\n\
-             └─ \u{f21e}  postgres · alive · pid 99 · up 4m\n\
-             \u{f0613} redis · idle · unpinned · pin would use preset \"default\"\n"
+             \u{f08d} ● api · alive · pid 4211 · up 5m · attempt #3 · production\n\
+             └─ ● postgres · alive · pid 99 · up 4m\n\
+             ◌ redis · idle · unpinned · pin would use preset \"default\"\n"
         );
     }
 
@@ -529,13 +517,13 @@ mod tests {
             tree,
             "7 processes — 1 healthy · 1 down · 2 not running · 3 in transit\n\
              \n\
-             * + api · alive · pid 4211\n\
-             └─ . postgres · idle\n\
-             x ghost · crashed — exited (code 7) · unpinned · pin would use preset \"default\"\n\
-             ~ pending · summoning · unpinned · pin would use preset \"default\"\n\
-             - stopping · stopping · unpinned · pin would use preset \"default\"\n\
-             # resting · stopped · unpinned · pin would use preset \"default\"\n\
-             ^ rising · rising · unpinned · pin would use preset \"default\"\n"
+             * ● api · alive · pid 4211\n\
+             └─ ◌ postgres · idle\n\
+             ◉ ghost · crashed — exited (code 7) · unpinned · pin would use preset \"default\"\n\
+             ○ pending · summoning · unpinned · pin would use preset \"default\"\n\
+             ○ stopping · stopping · unpinned · pin would use preset \"default\"\n\
+             ○ resting · stopped · unpinned · pin would use preset \"default\"\n\
+             ○ rising · rising · unpinned · pin would use preset \"default\"\n"
         );
     }
 
@@ -558,9 +546,9 @@ mod tests {
             tree,
             "2 processes — 2 healthy\n\
              \n\
-             \u{f08d} \u{f21e}  api · alive\n\
+             \u{f08d} ● api · alive\n\
              └─ ↪ postgres (pinned root)\n\
-             \u{f08d} \u{f21e}  postgres · alive\n"
+             \u{f08d} ● postgres · alive\n"
         );
     }
 
@@ -583,9 +571,9 @@ mod tests {
             tree,
             "3 processes — 3 healthy\n\
              \n\
-             \u{f08d} \u{f21e}  first · alive\n\
-             └─ \u{f21e}  cache · alive\n\
-             \u{f08d} \u{f21e}  second · alive\n\
+             \u{f08d} ● first · alive\n\
+             └─ ● cache · alive\n\
+             \u{f08d} ● second · alive\n\
              └─ ↪ cache (already drawn)\n"
         );
     }
@@ -603,8 +591,8 @@ mod tests {
             tree,
             "2 processes — 2 not running\n\
              \n\
-             \u{f08d} \u{f0613} alpha · idle\n\
-             └─ \u{f0613} beta · idle\n\
+             \u{f08d} ◌ alpha · idle\n\
+             └─ ◌ beta · idle\n\
              \u{20}\u{20}\u{20}└─ ↪ alpha (pinned root)\n"
         );
     }
@@ -631,9 +619,9 @@ mod tests {
             tree,
             "3 processes — 2 down · 1 not running\n\
              \n\
-             \u{ef0e}  ghost · crashed — exited (code 7) · attempt #2 · unpinned · pin would use preset \"default\"\n\
-             \u{ef0e}  anchor · crashed — dependency died · unpinned · pin would use preset \"default\"\n\
-             \u{f04b2}  resting · stopped · unpinned · pin would use preset \"default\"\n"
+             ◉ ghost · crashed — exited (code 7) · attempt #2 · unpinned · pin would use preset \"default\"\n\
+             ◉ anchor · crashed — dependency died · unpinned · pin would use preset \"default\"\n\
+             ○ resting · stopped · unpinned · pin would use preset \"default\"\n"
         );
     }
 
@@ -654,8 +642,8 @@ mod tests {
             tree,
             "2 processes — 1 healthy · 1 not running\n\
              \n\
-             \u{f21e}  api · alive · unpinned · pin would use preset \"default\"\n\
-             └─ \u{f0613} postgres · idle\n"
+             ● api · alive · unpinned · pin would use preset \"default\"\n\
+             └─ ◌ postgres · idle\n"
         );
     }
 
@@ -677,9 +665,9 @@ mod tests {
             tree,
             "3 processes — 3 healthy\n\
              \n\
-             \u{f08d} \u{f21e}  web · alive\n\
-             └─ \u{f21e}  cache · alive\n\
-             \u{f21e}  api · alive · unpinned · pin would use preset \"default\"\n\
+             \u{f08d} ● web · alive\n\
+             └─ ● cache · alive\n\
+             ● api · alive · unpinned · pin would use preset \"default\"\n\
              └─ ↪ cache (already drawn)\n"
         );
     }
@@ -704,9 +692,9 @@ mod tests {
             tree,
             "3 processes — 1 healthy · 2 not running\n\
              \n\
-             \u{f21e}  api · alive · unpinned · pin would use preset \"default\"\n\
-             ├─ \u{f0613} postgres · idle\n\
-             │  └─ \u{f0613} redis · idle\n\
+             ● api · alive · unpinned · pin would use preset \"default\"\n\
+             ├─ ◌ postgres · idle\n\
+             │  └─ ◌ redis · idle\n\
              └─ ↪ redis (already drawn)\n"
         );
     }
@@ -731,11 +719,11 @@ mod tests {
             tree,
             "5 processes — 1 healthy · 1 degraded · 1 down · 1 not running · 1 in transit\n\
              \n\
-             \u{f21e}  up · alive · unpinned · pin would use preset \"default\"\n\
-             \u{f7a9}  unwell · degraded · unpinned · pin would use preset \"default\"\n\
-             \u{ef0e}  ghost · crashed — exited (code 7) · unpinned · pin would use preset \"default\"\n\
-             \u{f04b2}  resting · stopped · unpinned · pin would use preset \"default\"\n\
-             \u{f0d0} pending · summoning · unpinned · pin would use preset \"default\"\n"
+             ● up · alive · unpinned · pin would use preset \"default\"\n\
+             ● unwell · degraded · unpinned · pin would use preset \"default\"\n\
+             ◉ ghost · crashed — exited (code 7) · unpinned · pin would use preset \"default\"\n\
+             ○ resting · stopped · unpinned · pin would use preset \"default\"\n\
+             ○ pending · summoning · unpinned · pin would use preset \"default\"\n"
         );
     }
 
@@ -750,7 +738,7 @@ mod tests {
             tree,
             "1 process — 1 healthy\n\
              \n\
-             \u{f21e}  lone · alive · unpinned · pin would use preset \"default\"\n"
+             ● lone · alive · unpinned · pin would use preset \"default\"\n"
         );
     }
 
@@ -853,9 +841,9 @@ mod tests {
             tree,
             "\u{1b}[1m3\u{1b}[0m processes — 1 \u{1b}[32mhealthy\u{1b}[0m · 1 \u{1b}[31mdown\u{1b}[0m · 1 \u{1b}[2mnot running\u{1b}[0m\n\
              \n\
-             \u{1b}[34m* \u{1b}[0m\u{1b}[31m+ \u{1b}[0m\u{1b}[1mapi\u{1b}[0m · \u{1b}[32malive\u{1b}[0m · \u{1b}[2mpid 4211\u{1b}[0m · \u{1b}[2mup 5m\u{1b}[0m · \u{1b}[2mattempt #3\u{1b}[0m · \u{1b}[3mproduction\u{1b}[0m\n\
-             \u{1b}[2m└─\u{1b}[0m \u{1b}[2m. \u{1b}[0m\u{1b}[1mpostgres\u{1b}[0m · \u{1b}[2midle\u{1b}[0m\n\
-             \u{1b}[2mx \u{1b}[0m\u{1b}[1mghost\u{1b}[0m · \u{1b}[31mcrashed — exited (code 7)\u{1b}[0m\u{1b}[2m · unpinned · pin would use preset \"\u{1b}[0m\u{1b}[3mdefault\u{1b}[0m\u{1b}[2m\"\u{1b}[0m\n"
+             \u{1b}[34m* \u{1b}[0m\u{1b}[32m● \u{1b}[0m\u{1b}[1mapi\u{1b}[0m · \u{1b}[32malive\u{1b}[0m · \u{1b}[2mpid 4211\u{1b}[0m · \u{1b}[2mup 5m\u{1b}[0m · \u{1b}[2mattempt #3\u{1b}[0m · \u{1b}[3mproduction\u{1b}[0m\n\
+             \u{1b}[2m└─\u{1b}[0m \u{1b}[2m◌ \u{1b}[0m\u{1b}[1mpostgres\u{1b}[0m · \u{1b}[2midle\u{1b}[0m\n\
+             \u{1b}[31m◉ \u{1b}[0m\u{1b}[1mghost\u{1b}[0m · \u{1b}[31mcrashed — exited (code 7)\u{1b}[0m\u{1b}[2m · unpinned · pin would use preset \"\u{1b}[0m\u{1b}[3mdefault\u{1b}[0m\u{1b}[2m\"\u{1b}[0m\n"
         );
     }
 
@@ -881,9 +869,9 @@ mod tests {
             tree,
             "\u{1b}[1m3\u{1b}[0m processes — 3 \u{1b}[32mhealthy\u{1b}[0m\n\
              \n\
-             \u{1b}[34m* \u{1b}[0m\u{1b}[31m+ \u{1b}[0m\u{1b}[1mweb\u{1b}[0m · \u{1b}[32malive\u{1b}[0m\n\
-             \u{1b}[2m└─\u{1b}[0m \u{1b}[31m+ \u{1b}[0m\u{1b}[1mcache\u{1b}[0m · \u{1b}[32malive\u{1b}[0m\n\
-             \u{1b}[34m* \u{1b}[0m\u{1b}[31m+ \u{1b}[0m\u{1b}[1mapi\u{1b}[0m · \u{1b}[32malive\u{1b}[0m\n\
+             \u{1b}[34m* \u{1b}[0m\u{1b}[32m● \u{1b}[0m\u{1b}[1mweb\u{1b}[0m · \u{1b}[32malive\u{1b}[0m\n\
+             \u{1b}[2m└─\u{1b}[0m \u{1b}[32m● \u{1b}[0m\u{1b}[1mcache\u{1b}[0m · \u{1b}[32malive\u{1b}[0m\n\
+             \u{1b}[34m* \u{1b}[0m\u{1b}[32m● \u{1b}[0m\u{1b}[1mapi\u{1b}[0m · \u{1b}[32malive\u{1b}[0m\n\
              \u{1b}[2m└─\u{1b}[0m \u{1b}[2m↪\u{1b}[0m \u{1b}[1mcache\u{1b}[0m\u{1b}[2m (already drawn)\u{1b}[0m\n"
         );
     }
