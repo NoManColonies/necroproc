@@ -69,6 +69,33 @@ fn click_at(writer: &mut impl std::io::Write, col: u16, row: u16) {
     writer.flush().expect("flush the click");
 }
 
+/// One right-button press + release at an explicit cell — the
+/// context-menu gesture on the catalog's rows. SGR: button 2.
+fn right_click_at(writer: &mut impl std::io::Write, col: u16, row: u16) {
+    write!(writer, "\x1b[<2;{col};{row}M\x1b[<2;{col};{row}m")
+        .expect("right-click into the window");
+    writer.flush().expect("flush the right-click");
+}
+
+/// The screen row (1-based, the SGR mouse's coordinates) of the
+/// table-half row naming `needle` — the first line below the header
+/// that does. The tree names the processes too; the search starts
+/// below the header.
+fn table_row_of(captured: &std::sync::Arc<std::sync::Mutex<Vec<u8>>>, needle: &str) -> u16 {
+    let lines: Vec<String> = screen_text(captured).lines().map(String::from).collect();
+    let header = lines
+        .iter()
+        .position(|line| line.contains("memory"))
+        .expect("the table header rules the bottom half");
+    let hit = header
+        + 1
+        + lines[header + 1..]
+            .iter()
+            .position(|line| line.contains(needle))
+            .expect("the row in the table half");
+    (hit as u16) + 1
+}
+
 /// THE EXCLUSION FIXTURE: `api` depends on `postgres` (the closure's
 /// proof), `crasher` lives one second and dies (the corpse that
 /// shows), `idler` is never pinned (the excluded quiet), `banisher`
@@ -710,6 +737,121 @@ fn the_selection_opens_the_menu_and_view_output_opens_the_pane() {
     wait_until(&captured, &["[2] monitor: api", "─══ api · alive"]);
 
     // The farewell.
+    writer.write_all(b"q").expect("type q into the window");
+    wait_for_exit(&mut child, &captured);
+    reader_thread
+        .join()
+        .expect("the reader thread survives the run");
+
+    drop(_daemon);
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}
+
+/// THE MOUSE'S HALF OF THE VERB MENU: a left click seats the cursor
+/// (Enter proves the seat by opening the row's own glass), the right
+/// click seats AND opens — the context menu on the clicked row with
+/// zero keys; a modal owns the clicks as it owns the keys; the tree
+/// half is click-inert.
+#[test]
+fn the_mouse_seats_the_cursor_and_the_right_button_opens_the_menu() {
+    let dir = temp_dir("dashboard-mouse");
+    let socket = dir.join("daemon.sock");
+    let config = write_mixed_config(&dir, &socket);
+    let mut command = spawn_daemon(&config, &[]);
+    let _daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket), "the daemon boots for the window");
+
+    // The world settles before the window (the menu E2E's fixture):
+    // the two livers up, the crasher dead on schedule.
+    post_json(&socket, "/pin", r#"{"names":["api","postgres","crasher"]}"#);
+    for name in ["api", "postgres"] {
+        wait_process(&socket, name, |row| row["state"] == "alive");
+    }
+    wait_process(&socket, "crasher", |row| {
+        row["state"].is_object() && !row["state"]["crashed"].is_null()
+    });
+
+    let Window {
+        mut child,
+        captured,
+        master,
+        reader_thread,
+    } = spawn_tui(&dir, &[], &[]);
+    wait_until(&captured, &["[1] dashboard · [2] monitor: api"]);
+
+    let mut writer = master.take_writer().expect("take the pty writer");
+
+    // THE ROWS' SEATS (the screen never resizes): each name's
+    // table-half row, SGR 1-based.
+    let postgres_row = table_row_of(&captured, "postgres");
+    let crasher_row = table_row_of(&captured, "crasher");
+    let api_row = table_row_of(&captured, "api");
+
+    // THE LEFT CLICK SEATS ONLY: postgres's row under the pointer —
+    // no glass rises (a beat lets the loop answer; the absence after
+    // it is the proof) — and Enter opens postgres's OWN verdict, the
+    // seat's proof.
+    click_at(&mut writer, 8, postgres_row);
+    std::thread::sleep(Duration::from_millis(300));
+    let screen = screen_text(&captured);
+    assert!(
+        !screen.contains("┌ postgres "),
+        "the left button never opens the glass: {screen:?}"
+    );
+    writer
+        .write_all(b"\r")
+        .expect("Enter opens the seated row's glass");
+    wait_until(
+        &captured,
+        &["┌ postgres ", "1 view output", "2 unpin", "3 restart"],
+    );
+
+    // THE RIGHT CLICK OPENS DIRECTLY: crasher's row — the glass on
+    // the clicked row, zero keys, the corpse's quartet with the
+    // batch rite last.
+    writer
+        .write_all(b"\x1b")
+        .expect("Esc closes postgres's glass");
+    wait_until_gone(&captured, "┌ postgres ");
+    right_click_at(&mut writer, 8, crasher_row);
+    wait_until(&captured, &["┌ crasher ", "4 restart crashed"]);
+
+    // A MODAL OWNS THE CLICKS: a right click on api's row while the
+    // glass is up answers nothing — crasher's verdict holds, no
+    // second glass rose.
+    right_click_at(&mut writer, 8, api_row);
+    std::thread::sleep(Duration::from_millis(300));
+    let held = screen_text(&captured);
+    assert!(
+        held.contains("┌ crasher "),
+        "the modal keeps the clicks: {held:?}"
+    );
+    assert!(!held.contains("┌ api "), "no second glass rose: {held:?}");
+
+    // THE TREE IS CLICK-INERT: the glass closed, a left press in the
+    // tree's glass seats nothing — Enter still opens the seat the
+    // table holds (crasher, from the right click; Enter follows the
+    // cursor, not the focus).
+    writer
+        .write_all(b"\x1b")
+        .expect("Esc closes crasher's glass");
+    wait_until_gone(&captured, "┌ crasher ");
+    click_at(&mut writer, 20, 5);
+    std::thread::sleep(Duration::from_millis(300));
+    let after_tree = screen_text(&captured);
+    assert!(
+        !after_tree.contains("┌ "),
+        "the tree click opens nothing: {after_tree:?}"
+    );
+    writer
+        .write_all(b"\r")
+        .expect("Enter on the table's still-held seat");
+    wait_until(&captured, &["┌ crasher "]);
+
+    // The farewell: Esc first — the modal owns the keys, and `q`
+    // under a live glass is swallowed.
+    writer.write_all(b"\x1b").expect("Esc closes the glass");
+    wait_until_gone(&captured, "┌ crasher ");
     writer.write_all(b"q").expect("type q into the window");
     wait_for_exit(&mut child, &captured);
     reader_thread

@@ -139,8 +139,10 @@ util · entity → error → config + schema + wire → supervisor → server �
   table's stats join on ratatui's own `Table` widget, the tree's
   centered block — its in-flight rows throbbing `○`↔`◉` on the
   driver's counter, the shared row face's own beat — the tab strip,
-  the per-half scroll, the table half's selection cursor —),
-  `keys.rs` the keybinding table, `view.rs`
+  the per-half scroll, the table half's selection cursor and its
+  click hit-test —),
+  `keys.rs` the keybinding table (keys and mouse — the row clicks
+  seat the cursor, the right button opens the verb menu), `view.rs`
   the widget drawer (strip, horde, screen branch, footers),
   `session.rs` the window's application state,
   `note.rs` the footer-note carousel, `capacity.rs` the ring-capacity

@@ -798,3 +798,62 @@ fn the_selection_drags_the_view() {
         .expect("the draw");
     assert_eq!(driver.table_scroll, 1, "the window snapped to the top");
 }
+
+/// THE TABLE'S HIT-TEST: the rule and the header spent above the
+/// glass, the scroll window converting the clicked strip to a
+/// catalog index, the below-last-row glass clamping to the end — and
+/// `None` off the glass entirely.
+#[test]
+fn the_table_hit_test_maps_the_click_to_the_catalog() {
+    use super::table_hit;
+
+    // The half's geometry (the render's write-back shape): rule at
+    // 10, header at 11, the data rows 12..21, the bottom rule at 21.
+    let area = ratatui::layout::Rect {
+        x: 0,
+        y: 10,
+        width: 80,
+        height: 12,
+    };
+
+    // THE GLASS: row 12 is the first data row — index 0 at scroll 0.
+    assert_eq!(table_hit(area, 0, 5, 12), Some(0));
+    assert_eq!(table_hit(area, 0, 5, 13), Some(1));
+
+    // THE SCROLL WINDOW: the same strips resolve deeper into the
+    // catalog once the view is scrolled (the render's offset is the
+    // hit-test's base).
+    assert_eq!(table_hit(area, 3, 8, 12), Some(3));
+    assert_eq!(table_hit(area, 3, 8, 14), Some(5));
+
+    // THE CLAMP: a click on the below-last-row glass seats the last
+    // row (the cursor lands at the end, never past it) — with and
+    // without scroll pushing the math over.
+    assert_eq!(table_hit(area, 0, 5, 20), Some(4), "the glass clamps");
+    assert_eq!(
+        table_hit(area, 3, 5, 12),
+        Some(3),
+        "the clamp caps the scroll too"
+    );
+
+    // THE CHROME: the top rule, the header, the bottom rule, and
+    // everything off the half answer nothing.
+    assert_eq!(table_hit(area, 0, 5, 10), None, "the top rule");
+    assert_eq!(table_hit(area, 0, 5, 11), None, "the header");
+    assert_eq!(table_hit(area, 0, 5, 21), None, "the bottom rule");
+    assert_eq!(table_hit(area, 0, 5, 9), None, "above the half");
+    assert_eq!(table_hit(area, 0, 5, 22), None, "below the half");
+
+    // THE EMPTY CATALOG: nothing to seat anywhere.
+    assert_eq!(table_hit(area, 0, 0, 13), None);
+
+    // THE DEGENERATE HALF: a body too short for rule + header + one
+    // row has no glass at all.
+    let stub = ratatui::layout::Rect {
+        x: 0,
+        y: 10,
+        width: 80,
+        height: 2,
+    };
+    assert_eq!(table_hit(stub, 0, 5, 12), None);
+}

@@ -363,3 +363,142 @@ fn the_menu_owns_jk_and_the_digits() {
     );
     assert!(state.modal.is_some(), "the menu stayed up");
 }
+
+/// THE MOUSE'S HALF: a left click inside the catalog's glass seats
+/// the cursor (and the half's focus — the keys answer the row the
+/// click chose), the right click seats AND opens the verb menu on
+/// the clicked row; a modal owns the clicks as it owns the keys, the
+/// tree half is click-inert, and the monitor screen's stale geometry
+/// answers nothing.
+#[test]
+fn the_mouse_seats_the_cursor_and_the_right_button_opens_the_menu() {
+    use crossterm::event::MouseButton;
+
+    let (mut monitor, mut state, _tee, mut monitor_driver, mut dashboard_driver) = world();
+    state.active = Tab::Dashboard;
+    monitor.summaries[0].state = State::Alive;
+    // The render-written geometry: the tree on the upper half, the
+    // table on the lower — rule at 12, header at 13, the data rows
+    // from 14.
+    dashboard_driver.tree_area = ratatui::layout::Rect {
+        x: 0,
+        y: 0,
+        width: 80,
+        height: 12,
+    };
+    dashboard_driver.table_area = ratatui::layout::Rect {
+        x: 0,
+        y: 12,
+        width: 80,
+        height: 12,
+    };
+    let mouse = |kind, row| MouseEvent {
+        kind,
+        column: 8,
+        row,
+        modifiers: KeyModifiers::NONE,
+    };
+
+    // THE LEFT CLICK SEATS ONLY: the strip under the pointer is the
+    // second data row (index 1) — the cursor lands there, the focus
+    // follows, and no glass rises.
+    handle_mouse(
+        mouse(MouseEventKind::Down(MouseButton::Left), 15),
+        &mut state,
+        &monitor,
+        &mut monitor_driver,
+        &mut dashboard_driver,
+    );
+    assert_eq!(dashboard_driver.table_selected, Some(1));
+    assert_eq!(
+        dashboard_driver.focus,
+        Half::Table,
+        "the keys follow the click"
+    );
+    assert!(
+        state.modal.is_none(),
+        "the left button never opens the glass"
+    );
+
+    // THE RIGHT CLICK OPENS: the same seat plus the verb menu on the
+    // clicked row (web — the title is the name).
+    handle_mouse(
+        mouse(MouseEventKind::Down(MouseButton::Right), 16),
+        &mut state,
+        &monitor,
+        &mut monitor_driver,
+        &mut dashboard_driver,
+    );
+    assert_eq!(dashboard_driver.table_selected, Some(1));
+    let Some(Kind::Menu { title, .. }) = state.modal.as_ref() else {
+        panic!("the right click opens the menu");
+    };
+    assert_eq!(title, " web ", "the menu on the clicked row");
+
+    // A MODAL OWNS THE CLICKS: with the glass up, a right click on
+    // the tree's glass and a left click on a table row answer
+    // nothing — the menu holds, the seat holds.
+    handle_mouse(
+        mouse(MouseEventKind::Down(MouseButton::Right), 3),
+        &mut state,
+        &monitor,
+        &mut monitor_driver,
+        &mut dashboard_driver,
+    );
+    handle_mouse(
+        mouse(MouseEventKind::Down(MouseButton::Left), 14),
+        &mut state,
+        &monitor,
+        &mut monitor_driver,
+        &mut dashboard_driver,
+    );
+    assert_eq!(dashboard_driver.table_selected, Some(1), "the seat held");
+    let Some(Kind::Menu { title, .. }) = state.modal.as_ref() else {
+        panic!("the modal owns the clicks — the menu held");
+    };
+    assert_eq!(title, " web ", "the same menu held");
+
+    // ESC CLOSES (the keys' own law), then THE TREE IS CLICK-INERT:
+    // a left press in the tree's glass seats nothing and opens
+    // nothing.
+    handle_key(
+        key(KeyCode::Esc),
+        &mut state,
+        &mut monitor,
+        &mut monitor_driver,
+        &mut dashboard_driver,
+        &_tee,
+    );
+    assert!(state.modal.is_none());
+    handle_mouse(
+        mouse(MouseEventKind::Down(MouseButton::Left), 5),
+        &mut state,
+        &monitor,
+        &mut monitor_driver,
+        &mut dashboard_driver,
+    );
+    assert_eq!(
+        dashboard_driver.table_selected,
+        Some(1),
+        "the tree click left the seat alone"
+    );
+    assert!(state.modal.is_none(), "the tree click opens nothing");
+
+    // THE MONITOR SCREEN'S STALE GEOMETRY: the areas are the
+    // dashboard's last render — the same coordinates answer nothing
+    // once the monitor is up (no seat, no glass).
+    state.active = Tab::Monitor;
+    handle_mouse(
+        mouse(MouseEventKind::Down(MouseButton::Right), 16),
+        &mut state,
+        &monitor,
+        &mut monitor_driver,
+        &mut dashboard_driver,
+    );
+    assert!(state.modal.is_none(), "no glass on the monitor screen");
+    assert_eq!(
+        dashboard_driver.table_selected,
+        Some(1),
+        "the seat untouched"
+    );
+}

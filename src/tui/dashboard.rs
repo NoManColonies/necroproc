@@ -613,6 +613,25 @@ fn render_table_half(
     render_bottom_rule(frame, area, *scroll);
 }
 
+/// The table half's hit-test: which catalog row a click landed on.
+/// The geometry is the render's own read back: the top rule and the
+/// header spend the glass's first two rows (`area.y + 2`), the bottom
+/// rule spends the last, and the scroll window converts the clicked
+/// strip to a catalog index — clamped to the catalog, so a click on
+/// the below-last-row glass still seats the cursor at the end. `None`
+/// off the glass entirely (the rules are chrome; the empty catalog
+/// has nothing to seat). Pure, so the geometry is unit-tested
+/// without a terminal.
+pub(super) fn table_hit(area: Rect, scroll: usize, len: usize, row: u16) -> Option<usize> {
+    let last = len.checked_sub(1)?;
+    let first = area.y.saturating_add(2);
+    let floor = area.y.saturating_add(area.height.saturating_sub(1));
+    if row < first || row >= floor {
+        return None;
+    }
+    Some(((row - first) as usize).saturating_add(scroll).min(last))
+}
+
 /// The bottom rule with the scroll needle hugging the right edge —
 /// `↑ N` once the view is scrolled, bare body otherwise (a top-of-
 /// half owes no needle).

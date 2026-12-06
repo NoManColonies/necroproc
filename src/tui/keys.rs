@@ -516,11 +516,6 @@ pub(super) fn handle_key(
                     // selection — the key is unmapped, like every
                     // gated verb.
                     crossterm::event::KeyCode::Enter => {
-                        // THE VERB MENU: Enter on the selected row opens
-                        // the state-appropriate glass (the modal then owns
-                        // the keys; Esc closes, Enter dispatches). No
-                        // selection — the key is unmapped, like every
-                        // gated verb.
                         if let Some(selected) = dashboard_driver.table_selected
                             && let Some(summary) = monitor.summaries.get(selected)
                         {
@@ -591,9 +586,12 @@ fn step_scroll(offset: usize, lines: isize) -> usize {
 /// halves' geometry written back at render — before the first frame
 /// a wheel lands nowhere). A MouseDown on a tab-strip label selects
 /// that tab (the strip's click rects land in the session at render;
-/// a modal owns the clicks as it owns the keys). Everything else a
-/// mouse can do (drags, motion) is unmapped; the arm falls through to
-/// the redraw.
+/// a modal owns the clicks as it owns the keys); a press inside the
+/// dashboard's catalog seats the cursor — the right button opens the
+/// verb menu on the clicked row ([`super::dashboard::table_hit`]'s
+/// pure hit-test), the left button seats alone, the tree stays
+/// click-inert. Everything else a mouse can do (drags, motion,
+/// middle clicks) is unmapped; the arm falls through to the redraw.
 pub(super) fn handle_mouse(
     mouse: MouseEvent,
     state: &mut Session,
@@ -643,6 +641,38 @@ pub(super) fn handle_mouse(
                 switch_tab(state, monitor, monitor_driver, dashboard_driver, *tab);
                 return;
             }
+        }
+    }
+    // THE TABLE'S ROW CLICKS: a press inside the catalog's glass
+    // seats the cursor — the left button moves it (the keyboard's
+    // Up/Down and Enter take over from there), the right button moves
+    // it AND opens the verb menu (the context-menu gesture). The seat
+    // carries the half's focus too: the keys answer the row the
+    // click chose (the arrows walk from it). The tree half is
+    // click-inert (the wheel is its whole mouse), the rules are
+    // chrome, a modal owns the clicks as it owns the keys, and only
+    // the dashboard's own geometry answers — the driver's areas are
+    // stale on the monitor screen.
+    let context_click = match mouse.kind {
+        MouseEventKind::Down(crossterm::event::MouseButton::Left) => Some(false),
+        MouseEventKind::Down(crossterm::event::MouseButton::Right) => Some(true),
+        _ => None,
+    };
+    if let Some(context) = context_click
+        && state.modal.is_none()
+        && state.active == Tab::Dashboard
+        && rect_covers(&dashboard_driver.table_area, mouse.column, mouse.row)
+        && let Some(selected) = super::dashboard::table_hit(
+            dashboard_driver.table_area,
+            dashboard_driver.table_scroll,
+            monitor.summaries.len(),
+            mouse.row,
+        )
+    {
+        dashboard_driver.table_selected = Some(selected);
+        dashboard_driver.focus = Half::Table;
+        if context && let Some(summary) = monitor.summaries.get(selected) {
+            state.modal = Some(Kind::menu(summary));
         }
     }
 }
