@@ -649,15 +649,15 @@ pub(super) fn handle_mouse(
         }
         return Flow::Continue;
     }
-    // THE CHOOSERS' OUTSIDE CLICK: while a chooser is up (the
-    // dropdown, the picker, the verb menu), a press off its glass is
-    // the dismiss gesture — Esc's mouse twin, the click consumed (it
-    // seats nothing, opens nothing). The glass rides in the variant
-    // (the geometry settles at the render, the one site that always
-    // runs); before the first frame paints it, the click stays
-    // inert. The diary and the progress dialog keep the older law —
-    // a modal owns the clicks as it owns the keys.
-    if let Some(glass) = state.modal.as_ref().and_then(Kind::chooser_glass)
+    // THE OUTSIDE CLICK DISMISSES — THE GLOBAL RULE: any modal up
+    // (chooser, diary, progress dialog), a press off its glass is
+    // the dismiss gesture — Esc's mouse twin, the click consumed
+    // (it seats nothing, opens nothing; the diary and the dialog
+    // close aborting nothing, exactly Esc's semantics). The glass
+    // rides in the modal (the geometry settles at the render, the
+    // one site that always runs); before the first frame paints it,
+    // the click stays inert.
+    if let Some(glass) = state.modal.as_ref().and_then(Kind::modal_glass)
         && let MouseEventKind::Down(button) = mouse.kind
         && matches!(
             button,

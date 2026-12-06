@@ -134,6 +134,10 @@ pub(super) struct Dialog {
     /// the identity, uncolored).
     face: &'static Spinner,
     tick: usize,
+    /// The painted glass, ridden back at the render — the outside-
+    /// click dismiss's "outside" (the global law: every modal
+    /// answers a press off its glass with Esc's mouse twin).
+    pub(super) glass: Option<Rect>,
 }
 
 impl Dialog {
@@ -150,6 +154,7 @@ impl Dialog {
             rows: Vec::new(),
             face: throb::roll(glyphs.spinners),
             tick: 0,
+            glass: None,
         }
     }
 
@@ -218,6 +223,7 @@ impl Dialog {
             width,
             height,
         };
+        self.glass = Some(glass);
         frame.render_widget(Clear, glass);
         let pane = Paragraph::new(self.rows.to_vec()).block(
             Block::default()

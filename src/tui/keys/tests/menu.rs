@@ -548,14 +548,13 @@ fn the_keyboard_menu_seats_at_the_selected_row() {
     assert!(glass.is_none(), "the rect waits for the render");
 }
 
-/// THE OUTSIDE CLICK DISMISSES THE CHOOSERS: a press off a chooser's
-/// glass is Esc's mouse twin — consumed (it seats nothing, opens
-/// nothing); a press on the glass's chrome is inert; the pre-paint
-/// glass (no rect yet) stays inert; and the law is the CHOOSERS' —
-/// the dropdown, the picker, and the menu alike (the diary and the
-/// progress dialog keep the older inert law, their clicks owned).
+/// THE OUTSIDE CLICK DISMISSES — THE GLOBAL RULE: a press off any
+/// modal's glass is Esc's mouse twin — consumed (it seats nothing,
+/// opens nothing); a press on the glass's chrome is inert; the
+/// pre-paint glass (no rect yet) stays inert; and the scope is every
+/// modal — the choosers, the diary, the progress dialog alike.
 #[test]
-fn the_outside_click_dismisses_the_choosers() {
+fn the_outside_click_dismisses_every_modal() {
     use crossterm::event::MouseButton;
 
     let (mut monitor, mut state, _tee, mut monitor_driver, mut dashboard_driver) = world();
@@ -574,7 +573,11 @@ fn the_outside_click_dismisses_the_choosers() {
         modifiers: KeyModifiers::NONE,
     };
     let paint_glass = |state: &mut Session| {
-        if let Some(Kind::Menu { glass, .. }) = state.modal.as_mut() {
+        if let Some(glass) = state
+            .modal
+            .as_mut()
+            .and_then(|kind| kind.modal_glass_slot())
+        {
             *glass = Some(ratatui::layout::Rect {
                 x: 30,
                 y: 16,
@@ -646,8 +649,10 @@ fn the_outside_click_dismisses_the_choosers() {
     );
     assert!(state.modal.is_some(), "no rect, no judgment");
 
-    // THE CHOOSERS SHARE THE LAW: the picker up with its glass
-    // painted, the same outside press dismisses it too.
+    // THE GLOBAL RULE'S WHOLE SCOPE: the picker, the diary, and the
+    // progress dialog dismiss on the same outside press — the
+    // dialog closing aborting nothing (exactly Esc's semantics), the
+    // diary's seat simply gone.
     state.modal = Some(Kind::Presets {
         title: " preset ".into(),
         payloads: Vec::new(),
@@ -668,6 +673,36 @@ fn the_outside_click_dismisses_the_choosers() {
         &mut dashboard_driver,
     );
     assert!(state.modal.is_none(), "the picker dismisses too");
+
+    state.modal = Some(Kind::logs(RingTee::new(8)));
+    paint_glass(&mut state);
+    handle_mouse(
+        mouse(MouseEventKind::Down(MouseButton::Right), 4, 5),
+        &mut state,
+        &mut monitor,
+        &mut monitor_driver,
+        &mut dashboard_driver,
+    );
+    assert!(state.modal.is_none(), "the diary dismisses too");
+
+    let seed = crate::tui::progress::ProgressSeed {
+        verb: "restart".into(),
+        roots: vec![ProcessName::new("web")],
+        concluded: tokio::sync::watch::channel(false).1,
+    };
+    state.modal = Some(Kind::Progress(crate::tui::progress::Dialog::new(
+        seed,
+        &crate::cli::glyphs::Glyphs::ASCII,
+    )));
+    paint_glass(&mut state);
+    handle_mouse(
+        mouse(MouseEventKind::Down(MouseButton::Right), 4, 5),
+        &mut state,
+        &mut monitor,
+        &mut monitor_driver,
+        &mut dashboard_driver,
+    );
+    assert!(state.modal.is_none(), "the progress dialog dismisses too");
 }
 
 /// THE CHOOSERS' ROW CLICKS: a LEFT press on a chooser's row is that
@@ -694,7 +729,7 @@ fn the_choosers_rows_answer_the_click() {
     };
     let paint_glass = |state: &mut Session| {
         if let Some(kind) = state.modal.as_mut()
-            && let Some(glass) = kind.chooser_glass_slot()
+            && let Some(glass) = kind.modal_glass_slot()
         {
             *glass = Some(ratatui::layout::Rect {
                 x: 10,

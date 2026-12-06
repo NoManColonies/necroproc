@@ -270,6 +270,7 @@ impl Kind {
             offset: 0,
             seen: 0,
             view: 0,
+            glass: None,
         })
     }
 
@@ -429,17 +430,17 @@ impl Kind {
         }
     }
 
-    /// The painted glass of a CHOOSER (the dropdown, the picker, the
-    /// verb menu) — the mouse's two gestures judge against it: the
-    /// outside press dismisses, the row press chooses. The diary and
-    /// the progress dialog are not choosers; their clicks keep the
-    /// older inert law.
-    pub(super) fn chooser_glass(&self) -> Option<&Rect> {
+    /// The painted glass of ANY modal — the outside-click dismiss's
+    /// judge (the global law: a press off a modal's glass is Esc's
+    /// mouse twin, the click consumed). The chooser row-click's
+    /// hit-test reads it too.
+    pub(super) fn modal_glass(&self) -> Option<&Rect> {
         match self {
             Self::Processes { glass, .. }
             | Self::Presets { glass, .. }
             | Self::Menu { glass, .. } => glass.as_ref(),
-            Self::Logs(_) | Self::Progress(_) => None,
+            Self::Logs(diary) => diary.glass.as_ref(),
+            Self::Progress(dialog) => dialog.glass.as_ref(),
         }
     }
 
@@ -448,12 +449,13 @@ impl Kind {
     /// writer). The slot itself: a `None` field is writable here,
     /// which `as_mut` on the inner rect could never do.
     #[cfg(test)]
-    pub(super) fn chooser_glass_slot(&mut self) -> Option<&mut Option<Rect>> {
+    pub(super) fn modal_glass_slot(&mut self) -> Option<&mut Option<Rect>> {
         match self {
             Self::Processes { glass, .. }
             | Self::Presets { glass, .. }
             | Self::Menu { glass, .. } => Some(glass),
-            Self::Logs(_) | Self::Progress(_) => None,
+            Self::Logs(diary) => Some(&mut diary.glass),
+            Self::Progress(dialog) => Some(&mut dialog.glass),
         }
     }
 
@@ -465,7 +467,7 @@ impl Kind {
     /// The dropdown's row count is the LIVE catalog's (its rows
     /// render fresh every frame); the picker and the menu own theirs.
     pub(super) fn chooser_row(&self, row: u16, summaries: &[ProcessSummary]) -> Option<usize> {
-        let glass = self.chooser_glass()?;
+        let glass = self.modal_glass()?;
         let first = glass.y.saturating_add(1);
         let floor = glass.y.saturating_add(glass.height.saturating_sub(1));
         if row < first || row >= floor {
@@ -724,6 +726,7 @@ impl Kind {
             width,
             height,
         };
+        diary.glass = Some(glass);
 
         frame.render_widget(Clear, glass);
         let view = glass.height.saturating_sub(2) as usize;

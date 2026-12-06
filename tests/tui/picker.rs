@@ -100,9 +100,13 @@ fn the_picker_pins_the_chosen_preset_and_the_keys_pin_and_unpin() {
     let title_row = line_row_of(&captured, "presets · choir");
     click_at(&mut writer, 40, title_row + 1);
     wait_line(&captured, "pin · choir");
+    // THE OUTSIDE CLICK RETIRES THE DIALOG — the global rule's
+    // loudest face: the walk concluded (the receipt slept through),
+    // and a press off the glass is Esc's twin, closing it aborting
+    // nothing.
     wait_process(&socket, "choir", |row| row["state"] == "alive");
     std::thread::sleep(Duration::from_millis(200));
-    writer.write_all(b"\x1b").expect("tap escape");
+    click_at(&mut writer, 1, 1);
     wait_until_gone(&captured, "pin · choir");
     wait_until(&captured, &["choir · alive", "· preset chant"]);
 

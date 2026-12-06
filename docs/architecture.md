@@ -142,9 +142,9 @@ util · entity → error → config + schema + wire → supervisor → server �
   the per-half scroll, the table half's selection cursor and its
   click hit-test —),
   `keys.rs` the keybinding table (keys and mouse — the row clicks
-  seat the cursor, the right button opens the verb menu, a press
-  outside a chooser's glass dismisses it, a press on a chooser's row
-  fires that row's choice), `view.rs`
+  seat the cursor, the right button opens the verb menu, a press on
+  a chooser's row fires that row's choice, a press outside ANY
+  modal's glass dismisses it), `view.rs`
   the widget drawer (strip, horde, screen branch, footers),
   `session.rs` the window's application state,
   `note.rs` the footer-note carousel, `capacity.rs` the ring-capacity
@@ -155,7 +155,7 @@ util · entity → error → config + schema + wire → supervisor → server �
   `render.rs` the rules, spans, scroll, and strip),
   `modal/` the modal kinds (`diary.rs` the scroll seat, `rows.rs` the
   row builders — the verb menu's state-aware verdict and the
-  choosers' click-served glasses included), `progress.rs` the verb
+  modals' click-served glasses included), `progress.rs` the verb
   progress dialog
   (the streamed verbs' tree of rows — live from the synced summaries
   throughout, the conclusion only stilling the border title's

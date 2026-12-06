@@ -48,6 +48,15 @@ fn the_logging_window_opens_on_the_alt_screen_and_q_closes_it() {
         "the window must open on the alternate screen"
     );
 
+    // THE OUTSIDE CLICK CLOSES — the global rule: a press off the
+    // diary's near-full glass (the top-left corner is chrome-free)
+    // is Esc's twin, the click consumed. The diary reopens for the
+    // toggle leg below.
+    click_at(&mut writer, 1, 1);
+    wait_until_gone(&captured, "logging (capacity");
+    open_log_modal(&mut writer, &captured);
+    wait_until(&captured, &["the logging window"]);
+
     // The toggle closes its own modal; `q` (swallowed while it was up)
     // quits only behind the close.
     writer.write_all(b"L").expect("type L to close the diary");

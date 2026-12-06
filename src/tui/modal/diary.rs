@@ -2,6 +2,8 @@
 //! offset, and the seen/view ledger — [`Diary::settle`] is the pin's
 //! reconciliation, run inside the render.
 
+use ratatui::layout::Rect;
+
 use crate::tui::view::wrap_chunks;
 use crate::util::logging::LogLine;
 use crate::util::logging::RingTee;
@@ -23,6 +25,10 @@ pub(in crate::tui) struct Diary {
     pub(super) offset: usize,
     pub(super) seen: usize,
     pub(super) view: usize,
+    /// The painted glass, ridden back at the render — the outside-
+    /// click dismiss's "outside" (the global law: every modal
+    /// answers a press off its glass with Esc's mouse twin).
+    pub(super) glass: Option<Rect>,
 }
 
 impl Diary {
