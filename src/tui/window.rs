@@ -137,7 +137,13 @@ pub(super) async fn window(
 
     // The first frame rides the setup: a quiet world — an empty
     // catalog, an idle daemon — has no wake coming to paint it.
-    draw(&mut terminal, &monitor, &mut dashboard_driver, &mut state).context(tui::IoSnafu {
+    draw(
+        &mut terminal,
+        &mut monitor,
+        &mut dashboard_driver,
+        &mut state,
+    )
+    .context(tui::IoSnafu {
         action: "draw the first frame",
     })?;
 
@@ -301,6 +307,11 @@ pub(super) async fn window(
                     // truth (window minus chrome) fire-and-forget.
                     Some(Event::Resize(found_cols, found_rows)) => {
                         state.cols = found_cols;
+                        // The geometry moved — the swap's frozen body
+                        // no longer names the panel; the dissolve drops
+                        // whole (the fresh body stands at the next
+                        // paint).
+                        monitor.swap.reset();
                         // The holder speaks under its AIMED process's
                         // name — the seat conversation names its
                         // process; the resize still lands on the whole
@@ -713,6 +724,17 @@ pub(super) async fn window(
                         _ => throb_deadline(&monitor.summaries),
                     };
                 }
+                // The swap dissolve's frame beat: the deadline's
+                // arithmetic lives at the post-draw site (below) — the
+                // arm itself only quiets the frozen world, where no
+                // frames run and a standing deadline would fire hot on
+                // a past instant. The unfreeze pass re-arms at its own
+                // post-draw derive.
+                Wake::Monitor(MonitorWake::Swap) => {
+                    if state.frozen {
+                        monitor_driver.swap_at = None;
+                    }
+                }
                 // — THE DASHBOARD'S —
                 // A fresh frame: the sampler's latest telemetry. The
                 // table joins it by name against the synced summaries
@@ -753,11 +775,22 @@ pub(super) async fn window(
         // While the freeze page is out, the world keeps spinning but
         // the painting pauses — there is no alt screen to paint on.
         if !state.frozen {
-            draw(&mut terminal, &monitor, &mut dashboard_driver, &mut state).context(
-                tui::IoSnafu {
-                    action: "draw the panes",
-                },
-            )?;
+            draw(
+                &mut terminal,
+                &mut monitor,
+                &mut dashboard_driver,
+                &mut state,
+            )
+            .context(tui::IoSnafu {
+                action: "draw the panes",
+            })?;
+            // THE SWAP'S BEAT: the dissolve's stored deadline, armed
+            // after each draw — one beat per frame while the flight
+            // runs, the one heal beat past its end, silence after.
+            // NOWHERE else derives it (the frozen wake disarms — the
+            // deadline would fire hot on a past instant while no
+            // frames run).
+            monitor_driver.swap_at = monitor.swap.next_wake();
         }
     }
     // The farewell rides one last frame — and at DEBUG it doubles as the
@@ -768,7 +801,13 @@ pub(super) async fn window(
     // modal up at the farewell; `q` closes its modal first, ctrl-c
     // does not).
     tracing::debug!(target: LOG_TARGET, "the logging window closes");
-    draw(&mut terminal, &monitor, &mut dashboard_driver, &mut state).context(tui::IoSnafu {
+    draw(
+        &mut terminal,
+        &mut monitor,
+        &mut dashboard_driver,
+        &mut state,
+    )
+    .context(tui::IoSnafu {
         action: "draw the farewell frame",
     })?;
     Ok(())

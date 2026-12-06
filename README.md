@@ -382,6 +382,19 @@ as soon as the dwell has passed and the snapshot has landed — the
 splash delays nothing; a daemon that never answers yields it at once
 and the error prints on the ordinary terminal.
 
+One animation rides the pages: the **swap dissolve**. When the
+monitor's chosen process changes — the dropdown's pick, the menu's
+`view output` (arriving on the pane, so it goes instant), a released
+process's re-aim — the panel's body dissolves away over a fixed
+hundred milliseconds (`tachyonfx`'s `dissolve_to`, a fixed-seed
+random blank order that only grows) while the new process's screen
+stands behind it. The frozen body is the glass's own truth (captured
+after the last paint), re-stamped every frame and eaten in real time
+— a redraw burst never fast-forwards it; the two rule rows, the
+strip, the horde line, and the footer stay put; a tab flip or a
+resize drops the whole state (the panel was not visibly swapping);
+a second swap while one flies supersedes it, never queues.
+
 Two landing screens under one tab strip — `[1] dashboard · [2] monitor:
 <aimed>`, the active tab lit, every label a click target, `1`/`2`
 selecting directly. Without `--process` the window opens on the

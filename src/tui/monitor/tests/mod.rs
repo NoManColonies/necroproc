@@ -44,6 +44,7 @@ impl Monitor {
             client: Client::bind(std::path::Path::new("/necroproc-fixture.sock"))
                 .expect("bind does no I/O"),
             glyphs: &Glyphs::ASCII,
+            swap: super::swap::SwapState::new(),
             summaries,
             parsers: HashMap::new(),
             lifecycle: None,
@@ -156,6 +157,47 @@ fn a_flag_the_catalog_does_not_hold_fails_the_ritual() {
 #[test]
 fn an_empty_catalog_aims_at_nothing_honestly() {
     assert_eq!(pick_chosen(None, &[]).expect("no flag, no error"), None);
+}
+
+/// THE SWAP'S ARM: only a real swap arms the dissolve — the pane
+/// visibly leaving one process for another. A same-name pick (the
+/// glass re-answered with the same truth) and an unknown name (the
+/// modal answered from an older snapshot) stay instant; the arm
+/// lands nowhere else at the switch.
+#[test]
+fn the_switch_arms_only_a_real_swap() {
+    let mut monitor = Monitor::fixture(
+        vec![summary("api", State::Idle), summary("web", State::Idle)],
+        Some(ProcessName::new("api")),
+    );
+    monitor.attach_parser(&ProcessName::new("api"));
+    monitor.attach_parser(&ProcessName::new("web"));
+
+    // The same name: the body never changes — no dissolve.
+    monitor.switch_to(&ProcessName::new("api"));
+    assert!(
+        !monitor.swap.armed_stands(),
+        "a same-name pick stays instant"
+    );
+
+    // A real swap: the arm stands, the next paint dissolves.
+    monitor.switch_to(&ProcessName::new("web"));
+    assert!(monitor.swap.armed_stands(), "a real swap arms");
+
+    // The paint consumes the arm — begin() — here without a stash
+    // (no fixture glass), so it goes instant: the arm is one swap's
+    // worth, spent by the one paint.
+    monitor.swap.begin();
+    assert!(!monitor.swap.armed_stands(), "the arm is one swap's worth");
+
+    // An unknown name: ignored whole — the chosen stands, no arm.
+    monitor.switch_to(&ProcessName::new("ghost"));
+    assert!(!monitor.swap.armed_stands(), "a ghost arms nothing");
+    assert_eq!(
+        monitor.chosen.as_ref().map(|name| name.as_str()),
+        Some("web"),
+        "the ghost left the chosen alone"
+    );
 }
 
 #[test]

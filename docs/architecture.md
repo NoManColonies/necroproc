@@ -157,10 +157,24 @@ util · entity → error → config + schema + wire → supervisor → server �
   LAW: the splash delays nothing — dismissing only when the dwell
   has elapsed AND the snapshot landed, a dead daemon yielding it at
   once),
+  `monitor/swap.rs` the swap dissolve — the pages' ONE animation: the
+  chosen process changing dissolves the panel's body away over a
+  fixed 100ms const (`tachyonfx`'s `dissolve_to`, fixed-seed rng so
+  the blank order — and every pin — is the session's own), the rules
+  untouched; the frozen body is the glass's truth, stashed after
+  every monitor paint, re-stamped and eaten by real elapsed time per
+  frame (a redraw burst cannot fast-forward it; the 20ms frame beat
+  is a stored deadline in the driver, one heal beat past the end so
+  the fresh body paints in a world gone quiet); a second swap while
+  one flies supersedes from the glass's current truth, a tab flip or
+  a resize drops the state whole, and a swap with nothing visibly
+  changing (same name, unknown name, the boot aim, the menu's
+  arrival) goes instant,
   `window.rs` the render loop (the GLOBAL arms — input, lifecycle,
   note, control verbs — and ONE driver arm for the active screen),
-  `driver.rs` the screen drivers (the monitor's ring wake, beat and
-  throb; the dashboard's stats stream, beat, and the tree rows' throb
+  `driver.rs` the screen drivers (the monitor's ring wake, beat,
+  throb, and the swap dissolve's frame beat; the dashboard's stats
+  stream, beat, and the tree rows' throb
   — swapped by the
   active tab, the hidden side's futures never built, its state
   persisting the round-trip), `dashboard.rs` the landing screen's

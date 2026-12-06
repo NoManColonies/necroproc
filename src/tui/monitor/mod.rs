@@ -35,6 +35,7 @@
 
 mod render;
 mod stream;
+pub(crate) mod swap;
 
 pub(crate) use render::bottom_border;
 pub(crate) use render::process_hints;
@@ -103,6 +104,10 @@ pub struct Monitor {
     /// The process the pane shows (the first name, `--process`'s aim, or
     /// the dropdown's switch — `switch_to`).
     pub chosen: Option<ProcessName>,
+    /// The swap's dissolve — the panel's one animation: the chosen
+    /// process changing dissolves the old body away over a fixed
+    /// hundred milliseconds (the rules stay put). See [`swap`].
+    pub(crate) swap: swap::SwapState,
     /// The chosen parser lives here too — every parser stays warm
     /// (the fan-out), only one renders.
     parsers: HashMap<ProcessName, Arc<Mutex<Parser>>>,
@@ -204,6 +209,7 @@ impl Monitor {
             client: client.clone(),
             glyphs,
             chosen,
+            swap: swap::SwapState::new(),
             summaries,
             parsers,
             lifecycle,
@@ -260,8 +266,15 @@ impl Monitor {
             .as_ref()
             .is_some_and(|chosen| diff.released.contains(chosen));
         if released {
+            let former = self.chosen.clone();
             self.chosen = pick_chosen(None, &snapshot.processes).unwrap_or(None);
             self.aim.send_replace(self.chosen.clone());
+            // The release's re-aim swaps the pane too — unless the
+            // first of the list IS the released name (the body never
+            // visibly changed; the dissolve has nothing to eat).
+            if self.chosen.is_some() && self.chosen != former {
+                self.swap.arm();
+            }
         }
         self.summaries = snapshot.processes;
     }
@@ -303,10 +316,17 @@ impl Monitor {
     /// anyway, no hot reload).
     pub fn switch_to(&mut self, name: &ProcessName) {
         if self.parsers.contains_key(name) {
+            let former = self.chosen.clone();
             self.chosen = Some(name.clone());
             // The aim moves with the pane: the seat conversation
             // re-claims under the new name (the claim task watches).
             self.aim.send_replace(self.chosen.clone());
+            // A REAL swap arms the dissolve — a visible body leaving
+            // for another. The boot aim (no former) and a same-name
+            // no-op stay instant: nothing visibly changed.
+            if former.is_some() && former.as_ref() != Some(name) {
+                self.swap.arm();
+            }
         }
     }
 

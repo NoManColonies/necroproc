@@ -91,8 +91,13 @@ fn the_tab_dropdown_toggles_and_switches_the_monitored_process() {
     wait_until(&captured, &["web · idle"]);
 
     // The negative is the point: the pane no longer carries api's
-    // output. (The strip needle above gates the frame; this decode
-    // reads the CURRENT glass.)
+    // output. THE DISSOLVE LAW: the old body lingers one fixed
+    // hundred-millisecond flight (frozen, eaten cell by cell) before
+    // web's screen stands — the poll waits out the swap's flight,
+    // then the decode reads the CURRENT glass. (The strip needle
+    // above gates the frame; the rule flips at once, the body
+    // dissolves.)
+    wait_until_gone(&captured, "api-ready");
     let switched = screen_text(&captured);
     assert!(
         !switched.contains("api-ready"),

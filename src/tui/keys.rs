@@ -557,7 +557,7 @@ fn dispatch_modal(
 /// caller: the config gate swallows it, a modal owns the keyboard.
 fn switch_tab(
     state: &mut Session,
-    monitor: &Monitor,
+    monitor: &mut Monitor,
     monitor_driver: &mut MonitorDriver,
     dashboard_driver: &mut DashboardDriver,
     to: Tab,
@@ -566,6 +566,11 @@ fn switch_tab(
         return Flow::Continue;
     }
     state.active = to;
+    // The flip drops the swap whole: the panel was not visibly
+    // swapping anymore — an armed swap (the menu's `view output`
+    // aims AND flips) goes instant, a mid-flight dissolve dies, and
+    // a monitor-era stash cannot freeze itself into a later arrival.
+    monitor.swap.reset();
     match to {
         Tab::Monitor => monitor_driver.activate(&monitor.summaries),
         Tab::Dashboard => dashboard_driver.activate(&monitor.summaries),

@@ -70,6 +70,9 @@ pub(super) enum MonitorWake {
     Beat,
     /// The progress dialog's throbber pulse.
     Throb,
+    /// The swap's frame beat — one notch of the panel dissolve's
+    /// flight (plus the heal beat past its end).
+    Swap,
 }
 
 /// What the dashboard screen's arms woke for.
@@ -118,6 +121,12 @@ pub(super) struct MonitorDriver {
     /// holds the stage). Re-derived ONLY at the pulse and at the
     /// mutation moments — disarmed the moment nothing pulses.
     pub(super) throb_at: Option<tokio::time::Instant>,
+    /// The swap dissolve's frame beat: armed after each draw while
+    /// the flight runs (plus the one heal beat past its end) — see
+    /// [`crate::tui::monitor::swap`]. Never derived here — the loop's
+    /// post-draw site owns the arithmetic; the frozen world disarms
+    /// at the wake (no frames run, the deadline would fire hot).
+    pub(super) swap_at: Option<tokio::time::Instant>,
 }
 
 impl MonitorDriver {
@@ -130,6 +139,7 @@ impl MonitorDriver {
             redraw,
             beat_at: beat_deadline(summaries),
             throb_at: throb_deadline(summaries),
+            swap_at: None,
         }
     }
 
@@ -172,10 +182,19 @@ impl MonitorDriver {
             }
             MonitorWake::Throb
         };
+        let swap_at = self.swap_at;
+        let swap = async {
+            match swap_at {
+                Some(at) => tokio::time::sleep_until(at).await,
+                None => std::future::pending::<()>().await,
+            }
+            MonitorWake::Swap
+        };
         tokio::select! {
             wake = redraw => wake,
             wake = beat => wake,
             wake = throb => wake,
+            wake = swap => wake,
         }
     }
 }

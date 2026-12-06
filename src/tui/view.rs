@@ -254,154 +254,202 @@ fn dashboard_footer_line(crashed: usize, width: u16) -> Line<'static> {
 /// the render, the one site that always runs.
 pub(super) fn draw(
     terminal: &mut Terminal<CrosstermBackend<Stdout>>,
-    monitor: &Monitor,
+    monitor: &mut Monitor,
     dashboard: &mut DashboardDriver,
     state: &mut Session,
 ) -> std::io::Result<()> {
-    terminal
-        .draw(|frame| {
-            let area = frame.area();
-            let [strip_area, horde_area, content_area, footer_area] = Layout::vertical([
-                Constraint::Length(STRIP_ROWS),
-                Constraint::Length(1),
-                Constraint::Min(0),
-                Constraint::Length(FOOTER_ROWS),
-            ])
-            .areas(area);
+    let completed = terminal.draw(|frame| {
+        let area = frame.area();
+        let [strip_area, horde_area, content_area, footer_area] = page_layout(area);
 
-            // THE TAB STRIP: both screens' topmost row — the labels,
-            // the active one bold; the click rects land in the
-            // session (the geometry settles inside the render, the
-            // one site that always runs).
-            let (strip_spans, strip_hits) =
-                dashboard::strip(state.active, monitor.chosen.as_ref(), strip_area);
-            state.strip_hits = strip_hits;
-            frame.render_widget(
-                Paragraph::new(Line::from(truncate_spans(&strip_spans, strip_area.width))),
-                strip_area,
-            );
+        // THE TAB STRIP: both screens' topmost row — the labels,
+        // the active one bold; the click rects land in the
+        // session (the geometry settles inside the render, the
+        // one site that always runs).
+        let (strip_spans, strip_hits) =
+            dashboard::strip(state.active, monitor.chosen.as_ref(), strip_area);
+        state.strip_hits = strip_hits;
+        frame.render_widget(
+            Paragraph::new(Line::from(truncate_spans(&strip_spans, strip_area.width))),
+            strip_area,
+        );
 
-            // The horde summary: one borderless line — the world at a
-            // glance: `● N alive · ○↔◉ N in-progress · ◉ N crashed ·
-            // ○ N idle`, each bucket wearing its glyph beside its
-            // count, only the non-empty ones spending cells. The
-            // in-flight glyph walks the throbber's two frames off the
-            // world's shared throb tick (the tree rows' counter —
-            // every pulse on either page advances it once). The
-            // crashed report lives HERE; the strip below stays bare.
-            // Pre-truncated through the rule's own cut.
-            let horde = Line::from(truncate_spans(
-                &monitor.horde_spans(dashboard.throb_tick),
-                horde_area.width,
-            ));
-            frame.render_widget(Paragraph::new(horde), horde_area);
+        // The horde summary: one borderless line — the world at a
+        // glance: `● N alive · ○↔◉ N in-progress · ◉ N crashed ·
+        // ○ N idle`, each bucket wearing its glyph beside its
+        // count, only the non-empty ones spending cells. The
+        // in-flight glyph walks the throbber's two frames off the
+        // world's shared throb tick (the tree rows' counter —
+        // every pulse on either page advances it once). The
+        // crashed report lives HERE; the strip below stays bare.
+        // Pre-truncated through the rule's own cut.
+        let horde = Line::from(truncate_spans(
+            &monitor.horde_spans(dashboard.throb_tick),
+            horde_area.width,
+        ));
+        frame.render_widget(Paragraph::new(horde), horde_area);
 
-            // THE ACTIVE SCREEN: the monitor's pane, or the
-            // dashboard's halves. The hidden screen is simply not
-            // drawn — its state lives in its driver.
-            match state.active {
-                Tab::Monitor => {
-                    // The monitor pane: composed rules — the live-state
-                    // strip rides the top rule, the scroll state the bottom
-                    // (the rule grammar): caps and `=` fill dim, the information keeping its
-                    // own styles, no side junk — which the freeze (17)
-                    // hardcopies verbatim. No `Block`: the body is the span
-                    // between the two rule rows, drawn by hand.
-                    let top = top_border(Some(&monitor.info_spans()), content_area.width);
-                    frame.render_widget(Paragraph::new(top), content_area);
-                    // The panel's hint legs: the chosen process's own
-                    // verbs, state-adaptive — no chosen, no hints (the
-                    // rule runs bare to its scroll word).
-                    let hints = process_hints(monitor.chosen_summary());
-                    let body = Rect {
-                        x: content_area.x,
-                        y: content_area.y + 1,
-                        width: content_area.width,
-                        height: content_area.height.saturating_sub(2),
-                    };
-                    if let Some(parser) = monitor.chosen_screen() {
-                        let guard = parser.lock();
-                        // The scroll state reads under THIS lock — the ruling:
-                        // the bottom rule names exactly the window the body
-                        // renders, one consistent snapshot.
-                        let bottom = bottom_border(
-                            hints.as_deref(),
-                            guard.screen().scrollback(),
-                            content_area.width,
-                        );
-                        let pane = PaneScreen::new(guard.screen(), body.height, body.width);
-                        frame.render_widget(PseudoTerminal::new(&pane), body);
-                        frame.render_widget(
-                            Paragraph::new(bottom),
-                            Rect {
-                                y: content_area.y + content_area.height.saturating_sub(1),
-                                height: 1,
-                                ..content_area
-                            },
-                        );
-                    } else {
-                        let bottom = bottom_border(hints.as_deref(), 0, content_area.width);
-                        frame.render_widget(
-                            Paragraph::new(bottom),
-                            Rect {
-                                y: content_area.y + content_area.height.saturating_sub(1),
-                                height: 1,
-                                ..content_area
-                            },
-                        );
-                    }
-                }
-                Tab::Dashboard => {
-                    // The frame copies out first: the driver is
-                    // borrowed mutably for the geometry write-back,
-                    // and the render reads the snapshot.
-                    let latest = dashboard.latest.clone();
-                    dashboard::render(
-                        frame,
-                        content_area,
-                        &monitor.summaries,
-                        &latest,
-                        monitor.glyphs,
-                        dashboard,
+        // THE ACTIVE SCREEN: the monitor's pane, or the
+        // dashboard's halves. The hidden screen is simply not
+        // drawn — its state lives in its driver.
+        match state.active {
+            Tab::Monitor => {
+                // The arm becomes the flight (if one stands) before
+                // anything renders — the dissolve overlays the fresh
+                // body this very frame.
+                monitor.swap.begin();
+                // The monitor pane: composed rules — the live-state
+                // strip rides the top rule, the scroll state the bottom
+                // (the rule grammar): caps and `=` fill dim, the information keeping its
+                // own styles, no side junk — which the freeze (17)
+                // hardcopies verbatim. No `Block`: the body is the span
+                // between the two rule rows, drawn by hand.
+                let top = top_border(Some(&monitor.info_spans()), content_area.width);
+                frame.render_widget(Paragraph::new(top), content_area);
+                // The panel's hint legs: the chosen process's own
+                // verbs, state-adaptive — no chosen, no hints (the
+                // rule runs bare to its scroll word).
+                let hints = process_hints(monitor.chosen_summary());
+                let body = panel_body(content_area);
+                if let Some(parser) = monitor.chosen_screen() {
+                    let guard = parser.lock();
+                    // The scroll state reads under THIS lock — the ruling:
+                    // the bottom rule names exactly the window the body
+                    // renders, one consistent snapshot.
+                    let bottom = bottom_border(
+                        hints.as_deref(),
+                        guard.screen().scrollback(),
+                        content_area.width,
+                    );
+                    let pane = PaneScreen::new(guard.screen(), body.height, body.width);
+                    frame.render_widget(PseudoTerminal::new(&pane), body);
+                    frame.render_widget(
+                        Paragraph::new(bottom),
+                        Rect {
+                            y: content_area.y + content_area.height.saturating_sub(1),
+                            height: 1,
+                            ..content_area
+                        },
+                    );
+                } else {
+                    let bottom = bottom_border(hints.as_deref(), 0, content_area.width);
+                    frame.render_widget(
+                        Paragraph::new(bottom),
+                        Rect {
+                            y: content_area.y + content_area.height.saturating_sub(1),
+                            height: 1,
+                            ..content_area
+                        },
                     );
                 }
-            }
-
-            // The footer: the window's mapped controls, one row — or
-            // the last refusal's line, red (a 409's prose has no
-            // manners). The note is a carousel: a WIDE
-            // prose walks its printable window (the loop advances it
-            // on the stored deadline; this render only reads the
-            // current seat), a short one sits static. Controls return
-            // on the next keypress. Each page's own set rides under
-            // the note: the monitor's global chrome, or the
-            // dashboard's navigation set — both in the hint
-            // template's spans.
-            let footer = match state.note.as_ref() {
-                Some(note) => {
-                    let text = note.visible(footer_area.width.saturating_sub(2) as usize);
-                    Line::styled(text, Style::new().fg(Color::Red))
-                }
-                None => match state.active {
-                    Tab::Monitor => footer_line(monitor.failed_count(), footer_area.width),
-                    Tab::Dashboard => {
-                        dashboard_footer_line(monitor.failed_count(), footer_area.width)
+                // THE SWAP'S FLIGHT: the frozen body stamped over
+                // the fresh render, one real-time notch eaten — the
+                // frame dt (not the draw count) drives it, so a
+                // redraw burst never fast-forwards the dissolve. A
+                // resize mid-flight abandons (the frozen rect no
+                // longer names the body — the fresh body stands);
+                // a finished flight concludes and owes the heal
+                // beat that paints this fresh body next pass.
+                let dt = monitor.swap.frame_dt();
+                let stale = monitor
+                    .swap
+                    .flight()
+                    .is_some_and(|flight| flight.rect_moved(body));
+                if stale {
+                    monitor.swap.abandon();
+                } else if let Some(flight) = monitor.swap.flight() {
+                    let buf = frame.buffer_mut();
+                    flight.overlay(buf);
+                    flight.step(buf, dt);
+                    if flight.is_done() {
+                        monitor.swap.conclude();
                     }
-                },
-            };
-            frame.render_widget(Paragraph::new(footer), footer_area);
-
-            // The modal floats LAST, over everything (a centered
-            // modal list overlay) — the loop's own arms keep the world
-            // spinning underneath it. The dropdown repaints its rows
-            // from the synced summaries every frame — the live
-            // chooser; the picker and diary paint from their owned
-            // truths.
-            if let Some(kind) = state.modal.as_mut() {
-                kind.render(frame, area, &monitor.summaries, monitor.glyphs);
+                }
             }
-        })
-        .map(|_| ())
+            Tab::Dashboard => {
+                // The frame copies out first: the driver is
+                // borrowed mutably for the geometry write-back,
+                // and the render reads the snapshot.
+                let latest = dashboard.latest.clone();
+                dashboard::render(
+                    frame,
+                    content_area,
+                    &monitor.summaries,
+                    &latest,
+                    monitor.glyphs,
+                    dashboard,
+                );
+            }
+        }
+
+        // The footer: the window's mapped controls, one row — or
+        // the last refusal's line, red (a 409's prose has no
+        // manners). The note is a carousel: a WIDE
+        // prose walks its printable window (the loop advances it
+        // on the stored deadline; this render only reads the
+        // current seat), a short one sits static. Controls return
+        // on the next keypress. Each page's own set rides under
+        // the note: the monitor's global chrome, or the
+        // dashboard's navigation set — both in the hint
+        // template's spans.
+        let footer = match state.note.as_ref() {
+            Some(note) => {
+                let text = note.visible(footer_area.width.saturating_sub(2) as usize);
+                Line::styled(text, Style::new().fg(Color::Red))
+            }
+            None => match state.active {
+                Tab::Monitor => footer_line(monitor.failed_count(), footer_area.width),
+                Tab::Dashboard => dashboard_footer_line(monitor.failed_count(), footer_area.width),
+            },
+        };
+        frame.render_widget(Paragraph::new(footer), footer_area);
+
+        // The modal floats LAST, over everything (a centered
+        // modal list overlay) — the loop's own arms keep the world
+        // spinning underneath it. The dropdown repaints its rows
+        // from the synced summaries every frame — the live
+        // chooser; the picker and diary paint from their owned
+        // truths.
+        if let Some(kind) = state.modal.as_mut() {
+            kind.render(frame, area, &monitor.summaries, monitor.glyphs);
+        }
+    })?;
+
+    // THE SWAP'S STASH: the body's cells as this paint left them —
+    // the next arm's dissolve freezes exactly what the operator sees.
+    // Only the monitor paints a panel; the dashboard's halves are no
+    // one's frozen body.
+    if state.active == Tab::Monitor {
+        let [_, _, content_area, _] = page_layout(completed.area);
+        monitor
+            .swap
+            .stash(completed.buffer, panel_body(content_area));
+    }
+    Ok(())
+}
+
+/// The page's four bands: the strip, the horde line, the content (the
+/// monitor's panel or the dashboard's halves), the footer. One solve —
+/// the render's closure and the swap's stash read the same truth.
+fn page_layout(area: Rect) -> [Rect; 4] {
+    Layout::vertical([
+        Constraint::Length(STRIP_ROWS),
+        Constraint::Length(1),
+        Constraint::Min(0),
+        Constraint::Length(FOOTER_ROWS),
+    ])
+    .areas(area)
+}
+
+/// The panel's body: the content minus its two rule rows — the top
+/// and bottom borders stay put while the pane dissolves.
+fn panel_body(content: Rect) -> Rect {
+    Rect {
+        x: content.x,
+        y: content.y + 1,
+        width: content.width,
+        height: content.height.saturating_sub(2),
+    }
 }
 
 #[cfg(test)]
