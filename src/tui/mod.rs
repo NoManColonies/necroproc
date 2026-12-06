@@ -322,7 +322,7 @@ pub async fn run(
         Terminal::new(CrosstermBackend::new(std::io::stdout())).context(tui::IoSnafu {
             action: "start the renderer",
         })?;
-    let raised = splash::stage(&mut terminal, &mut boot).await;
+    let raised = splash::stage(&mut terminal, &mut boot, glyphs).await;
     let (client, monitor) = match raised {
         Ok(pair) => pair,
         Err(err) => {

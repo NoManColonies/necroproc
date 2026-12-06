@@ -372,7 +372,11 @@ the card — a dark climb, the bright head dragging a few cells, a
 glide back down, tiled whole around the ring (each repeat dilated by
 the perimeter's surplus, so the wrap lands shade on shade) — for the
 splash's stay, the whole screen behind it washed in a dark
-purple-grey. The page the session boots
+purple-grey. Two rows below the card, centered, the boot line
+throbs on the crate's shared beat — `Connecting to daemon...` — and
+two rows above the card, centered, the subtitle names the beast:
+`The terminal process manager`. The
+page the session boots
 to replaces it
 as soon as the dwell has passed and the snapshot has landed — the
 splash delays nothing; a daemon that never answers yields it at once

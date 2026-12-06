@@ -16,7 +16,12 @@
 //! and THICK: heavy box glyphs, art and border alike bold, the sweep
 //! only recoloring them — and the WHOLE SCREEN behind it washes in
 //! [`BACKDROP`], a dark purple-grey, the splash a lit card on a dark
-//! field.
+//! field. Two rows below the card, centered, the boot line: the
+//! session's own throbber (the crate's rule — the face rolled once
+//! per walk, one pulse per [`throb::STEP`]) and the plain truth,
+//! `Connecting to daemon...`. Two rows above the card, centered, the
+//! subtitle: `The terminal process manager` — the splash's word in
+//! the ordinary tongue.
 //!
 //! The engine: `tachyonfx` carries the whole animation — a custom
 //! [`fx::effect_fn_buf`] (the exabind idiom: the effect owns the
@@ -41,6 +46,7 @@ use std::time::Duration;
 use ratatui::Frame;
 use ratatui::Terminal;
 use ratatui::backend::Backend;
+use ratatui::layout::Alignment;
 use ratatui::layout::Rect;
 use ratatui::style::Color;
 use ratatui::style::Style;
@@ -55,6 +61,9 @@ use tachyonfx::Duration as FxDuration;
 use tachyonfx::Effect;
 use tachyonfx::fx;
 
+use crate::cli::glyphs::Glyphs;
+use crate::cli::glyphs::Spinner;
+use crate::cli::throb;
 use crate::error::tui;
 
 /// The title, sculpted once (figlet's slant letterforms — every lean
@@ -271,25 +280,32 @@ fn perimeter_len(area: Rect) -> usize {
 struct Splash {
     tick: u16,
     ring: Effect,
+    face: &'static Spinner,
 }
 
 impl Splash {
-    fn new() -> Self {
+    /// The splash from the session's palette: the ring wound fresh,
+    /// and — the dialog's own rule — the throbber's face rolled ONCE
+    /// per walk, so a session breathes as one organism.
+    fn new(glyphs: &'static Glyphs) -> Self {
         Self {
             tick: 0,
             ring: gradient(),
+            face: throb::roll(glyphs.spinners),
         }
     }
 
     /// One frame, and every frame the same card: the art first —
     /// always, the payload — then its hugging border, then the
-    /// rotating sweep. The card stands BOLD (art and border both —
-    /// the distinction the user asked for), and the sweep only ever
-    /// sets fg, so the bold rides every frame through it. The
-    /// gradient's `process` rides [`FRAME_STEP`]: one notch per
-    /// frame, the beat discipline's arithmetic.
+    /// rotating sweep, then the boot line under it all. The card
+    /// stands BOLD (art and border both — the distinction the user
+    /// asked for), and the sweep only ever sets fg, so the bold
+    /// rides every frame through it. The gradient's `process` rides
+    /// [`FRAME_STEP`]: one notch per frame, the beat discipline's
+    /// arithmetic.
     fn paint(&mut self, frame: &mut Frame) {
         let area = frame.area();
+        let card = card_rect(area);
         // The backdrop first — the whole screen washed dark. Every
         // later layer keeps this background (none of them sets one:
         // the art spans carry fg only, the border style fg only,
@@ -309,7 +325,48 @@ impl Splash {
             card_rect(area),
         );
         let step = FxDuration::from_millis(FRAME_STEP.as_millis() as u32);
-        self.ring.process(step, frame.buffer_mut(), card_rect(area));
+        self.ring.process(step, frame.buffer_mut(), card);
+        // The boot line — two rows below the card, centered: the
+        // session's own throbber walking the crate's rule (the face
+        // rolled once at construction; one pulse per the shared
+        // [`throb::STEP`], derived from elapsed time, so the crate's
+        // beat holds however fast the splash's own frames run) and
+        // the plain truth of what the splash is doing beside it.
+        // The themed faces color their glyph (the dialog's own
+        // crossing); the plain cycle rides bare.
+        let pulses = usize::from(self.tick) * FRAME_STEP.as_millis() as usize
+            / throb::STEP.as_millis() as usize;
+        let glyph = throb::glyph(self.face.glyphs, pulses);
+        let mut spans = Vec::with_capacity(2);
+        match self.face.color(pulses) {
+            Some(color) => spans.push(Span::styled(
+                glyph.to_string(),
+                Style::new().fg(super::progress::glass_color(color)),
+            )),
+            None => spans.push(Span::raw(glyph.to_string())),
+        }
+        spans.push(Span::raw(" Connecting to daemon..."));
+        frame.render_widget(
+            Paragraph::new(Line::from(spans)).alignment(Alignment::Center),
+            Rect {
+                x: area.x,
+                y: card.bottom() + 1,
+                width: area.width,
+                height: 1,
+            },
+        );
+        // The subtitle — two rows ABOVE the card, centered: the
+        // mirror of the boot line, the splash's word in the ordinary
+        // tongue, riding bare like the truth below.
+        frame.render_widget(
+            Paragraph::new(Line::from("The terminal process manager")).alignment(Alignment::Center),
+            Rect {
+                x: area.x,
+                y: card.y.saturating_sub(2),
+                width: area.width,
+                height: 1,
+            },
+        );
     }
 }
 
@@ -326,12 +383,13 @@ impl Splash {
 pub(super) async fn stage<B, T, F>(
     terminal: &mut Terminal<B>,
     boot: &mut Option<F>,
+    glyphs: &'static Glyphs,
 ) -> Result<T, tui::Error>
 where
     B: Backend<Error = std::io::Error>,
     F: Future<Output = Result<T, tui::Error>> + Unpin,
 {
-    let mut splash = Splash::new();
+    let mut splash = Splash::new(glyphs);
     // THE FIRST PAINT — before any await, the art is on the glass.
     terminal
         .draw(|frame| splash.paint(frame))
@@ -398,6 +456,8 @@ mod tests {
     use ratatui::layout::Size;
     use snafu::IntoError;
     use tokio::time::Duration;
+
+    use crate::cli::glyphs::Glyphs;
 
     use super::*;
 
@@ -501,7 +561,7 @@ mod tests {
     /// one notch in.
     #[test]
     fn the_first_paint_is_the_complete_card() {
-        let mut splash = Splash::new();
+        let mut splash = Splash::new(&Glyphs::ASCII);
         let mut terminal = Terminal::new(TestBackend::new(80, 24)).expect("the terminal");
         terminal.draw(|frame| splash.paint(frame)).expect("frame 0");
         let screen = terminal.backend().buffer();
@@ -565,7 +625,7 @@ mod tests {
     /// mirrored descent as the ping-pong advances).
     #[test]
     fn the_gradient_spins_clockwise_three_cells_per_frame() {
-        let mut splash = Splash::new();
+        let mut splash = Splash::new(&Glyphs::ASCII);
         let mut terminal = Terminal::new(TestBackend::new(80, 24)).expect("the terminal");
         // Two frames — the card never moves; only the sweep advances
         // (phases 1 and 2).
@@ -608,7 +668,7 @@ mod tests {
     /// phase 1) pattern unit 0 falls at x = 16.
     #[test]
     fn the_sweep_is_a_ping_pong_climb_with_a_dragging_bright_head() {
-        let mut splash = Splash::new();
+        let mut splash = Splash::new(&Glyphs::ASCII);
         let mut terminal = Terminal::new(TestBackend::new(80, 24)).expect("the terminal");
         terminal
             .draw(|frame| splash.paint(frame))
@@ -667,10 +727,85 @@ mod tests {
         assert_eq!(screen[(58, 8)].style().fg, Some(spectrum(0.35)));
     }
 
+    /// THE BOOT LINE: two rows below the card, centered — the
+    /// session's own throbber walking the crate's rule and the plain
+    /// truth beside it. The throb turns on the SHARED
+    /// [`throb::STEP`], not the splash's own faster frames: 100ms
+    /// beats collect into 120ms pulses, so the first frame and the
+    /// first beat show the same glyph and only the third frame
+    /// (200ms, one full pulse) turns the cycle.
+    #[test]
+    fn the_boot_line_centers_under_the_card_and_throbs_on_the_crate_beat() {
+        let mut splash = Splash::new(&Glyphs::ASCII);
+        let mut terminal = Terminal::new(TestBackend::new(80, 24)).expect("the terminal");
+        terminal.draw(|frame| splash.paint(frame)).expect("frame 0");
+        let screen = terminal.backend().buffer();
+
+        // The line lives at row 16 — two below the card's bottom
+        // edge (row 14) — and centers: the ASCII face's glyph, one
+        // space, and the truth are 25 cells; ratatui's centered line
+        // puts the odd slack on the LEFT, so x starts at 28.
+        assert_eq!(screen[(27, 16)].symbol(), " ", "the left padding");
+        assert_eq!(screen[(28, 16)].symbol(), "-", "the throb's first glyph");
+        assert_eq!(screen[(29, 16)].symbol(), " ", "the separator");
+        let mut text = String::new();
+        for x in 30..53 {
+            text.push(screen[(x, 16)].symbol().chars().next().unwrap_or(' '));
+        }
+        assert_eq!(text, "Connecting to daemon...");
+        assert_eq!(screen[(53, 16)].symbol(), " ", "the right padding");
+        // The truth rides bare — the terminal's default fg (Reset),
+        // never a themed color: only the glyph would carry one.
+        assert_eq!(screen[(30, 16)].style().fg, Some(Color::Reset));
+
+        // THE CRATE'S BEAT: one splash frame later (100ms) the throb
+        // has not turned — 100ms is not yet a pulse.
+        splash.tick = 1;
+        terminal.draw(|frame| splash.paint(frame)).expect("frame 1");
+        let screen = terminal.backend().buffer();
+        assert_eq!(screen[(28, 16)].symbol(), "-", "no pulse yet");
+
+        // Two frames (200ms): one full pulse — the cycle turns.
+        splash.tick = 2;
+        terminal.draw(|frame| splash.paint(frame)).expect("frame 2");
+        let screen = terminal.backend().buffer();
+        assert_eq!(
+            screen[(28, 16)].symbol(),
+            "\\",
+            "one pulse — the cycle turned"
+        );
+    }
+
     /// The tests' boot future: any payload, the stage's own error —
     /// pinned, so the stage may retire it mid-loop.
     type Boot = std::pin::Pin<Box<dyn Future<Output = Result<u8, tui::Error>>>>;
 
+    /// THE SUBTITLE: two rows ABOVE the card, centered — the mirror
+    /// of the boot line, the splash's word in the ordinary tongue.
+    #[test]
+    fn the_subtitle_sits_above_the_card_and_centers() {
+        let mut splash = Splash::new(&Glyphs::ASCII);
+        let mut terminal = Terminal::new(TestBackend::new(80, 24)).expect("the terminal");
+        terminal.draw(|frame| splash.paint(frame)).expect("frame 0");
+        let screen = terminal.backend().buffer();
+
+        // The line lives at row 6 — two above the card's top edge
+        // (row 8) — and centers: 28 cells, even slack, so x starts
+        // at 26.
+        assert_eq!(screen[(25, 6)].symbol(), " ", "the left padding");
+        let mut text = String::new();
+        for x in 26..54 {
+            text.push(screen[(x, 6)].symbol().chars().next().unwrap_or(' '));
+        }
+        assert_eq!(text, "The terminal process manager");
+        assert_eq!(screen[(54, 6)].symbol(), " ", "the right padding");
+        // Bare — the terminal's default fg, like the truth below.
+        assert_eq!(screen[(26, 6)].style().fg, Some(Color::Reset));
+        // And the row between is air — the card's top edge stands at
+        // row 8, untouched.
+        assert_eq!(screen[(40, 7)].symbol(), " ");
+        assert_eq!(screen[(13, 8)].symbol(), "┏");
+    }
     /// THE DISMISSAL LAW, both gates: the truth alone does not
     /// dismiss (the splash holds its dwell), and the dwell alone does
     /// not dismiss (a slow boot keeps the splash walking). With the
@@ -681,7 +816,7 @@ mod tests {
         let (mut terminal, draws) = counting_terminal();
         let mut boot: Option<Boot> = Some(Box::pin(async { Ok(7) }));
         let started = tokio::time::Instant::now();
-        let truth = stage(&mut terminal, &mut boot)
+        let truth = stage(&mut terminal, &mut boot, &Glyphs::ASCII)
             .await
             .expect("the stage dismisses");
         assert_eq!(truth, 7);
@@ -705,7 +840,7 @@ mod tests {
             Ok(3)
         }));
         let started = tokio::time::Instant::now();
-        let truth = stage(&mut terminal, &mut boot)
+        let truth = stage(&mut terminal, &mut boot, &Glyphs::ASCII)
             .await
             .expect("the stage dismisses");
         assert_eq!(truth, 3);
@@ -731,7 +866,7 @@ mod tests {
             .into_error(io_error()))
         }));
         let started = tokio::time::Instant::now();
-        let outcome = stage(&mut terminal, &mut boot).await;
+        let outcome = stage(&mut terminal, &mut boot, &Glyphs::ASCII).await;
         assert!(outcome.is_err(), "the failure rode through");
         assert!(
             started.elapsed() < DWELL,
@@ -748,7 +883,7 @@ mod tests {
     async fn the_splash_paints_while_the_boot_is_still_walking() {
         let (mut terminal, draws) = counting_terminal();
         let mut boot: Option<Boot> = Some(Box::pin(std::future::pending()));
-        let walk = stage(&mut terminal, &mut boot);
+        let walk = stage(&mut terminal, &mut boot, &Glyphs::ASCII);
         tokio::time::timeout(Duration::from_secs(10), walk)
             .await
             .expect_err("a pending boot never dismisses");

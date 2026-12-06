@@ -272,7 +272,7 @@ impl Dialog {
 /// The palette's color vocabulary crossing to the glass's: the faces
 /// speak `anstyle` (the crate's one color language — named ANSI where
 /// a name exists, the 256 palette where it doesn't), ratatui draws.
-fn glass_color(color: anstyle::Color) -> Color {
+pub(super) fn glass_color(color: anstyle::Color) -> Color {
     match color {
         anstyle::Color::Ansi(ansi) => match ansi {
             anstyle::AnsiColor::Black => Color::Black,

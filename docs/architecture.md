@@ -144,7 +144,13 @@ util · entity → error → config + schema + wire → supervisor → server �
   no cutoff) — one ramp const blended into
   a continuous spectrum, a few cells of sweep per beat; the whole
   screen behind the card washed in one dark purple-grey backdrop
-  const; the gradient
+  const; two rows below the card, centered, the boot line — the
+  session's own throbber (the crate's rule: the face rolled once per
+  walk, one pulse per the shared `throb::STEP` even though the
+  splash's frames run faster) beside `Connecting to daemon...`, and
+  two rows above the card, centered, the subtitle
+  (`The terminal process manager`); the
+  gradient
   rides a
   custom `tachyonfx` effect — the card's geometry never moves, the
   sweep is the whole show — at the crate's own animation step; THE
