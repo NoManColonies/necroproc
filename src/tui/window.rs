@@ -78,7 +78,7 @@ pub(super) async fn window(
     client: Client,
     seat_token: SeatToken,
     aimed: bool,
-) -> Result<(), tui::Error> {
+) -> Result<Option<String>, tui::Error> {
     // THE GLASS ARRIVES FROM THE BOOT STAGE: the same terminal the
     // splash painted — its diff memory holds the splash's last frame,
     // so the first page draw overwrites exactly what is on the glass
@@ -147,6 +147,11 @@ pub(super) async fn window(
         action: "draw the first frame",
     })?;
 
+    // THE GOODBYE: set only by the shutdown settle — the line `run`
+    // prints on the ordinary terminal after the shell restores (the
+    // CLI's own finish line, the exact wording). `None` is every
+    // other ending.
+    let mut goodbye: Option<String> = None;
     loop {
         // The carousel's wake: the same stored-deadline
         // discipline; `None` — note-free or a static-width note — is
@@ -468,6 +473,20 @@ pub(super) async fn window(
                         if monitor.config_pending_none().await {
                             state.config_gate = false;
                         }
+                    }
+                    Ok(Settled::Shutdown(reply)) => {
+                        // The daemon's goodbye settled: the pins were
+                        // released, the cascade has run to its end —
+                        // the reply's arrival IS the settle (the
+                        // CLI's own law). The diary keeps the line,
+                        // the goodbye rides out to `run` (printed on
+                        // the ordinary terminal after the shell
+                        // restores), and the loop breaks — the
+                        // farewell frame is the glass's last sight.
+                        let line = goodbye_line(reply.unpinned);
+                        tracing::info!(target: LOG_TARGET, "{}", line.trim_end());
+                        goodbye = Some(line);
+                        break;
                     }
                     Err(err) => {
                         tracing::warn!(target: LOG_TARGET, "the control verb failed: {err}");
@@ -810,5 +829,36 @@ pub(super) async fn window(
     .context(tui::IoSnafu {
         action: "draw the farewell frame",
     })?;
-    Ok(())
+    Ok(goodbye)
+}
+
+/// The shutdown's finish line — the CLI's exact wording, composed
+/// whole: the bare goodbye when no pin stood, the released count
+/// named when the goodbye cost pins. The trailing newline rides in
+/// the line (the caller prints it verbatim on the ordinary
+/// terminal); the one/many suffix is the CLI's own helper. Pure —
+/// the tests pin both shapes.
+fn goodbye_line(unpinned: usize) -> String {
+    match unpinned {
+        0 => String::from("daemon shut down\n"),
+        count => format!(
+            "{count} pin{} released — daemon shut down\n",
+            crate::cli::plural(count)
+        ),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::goodbye_line;
+
+    /// THE GOODBYE'S TWO SHAPES — the CLI's exact wording: bare when
+    /// no pin stood, the count named (one pin, many pins) when the
+    /// goodbye cost. The trailing newline rides in both.
+    #[test]
+    fn the_goodbye_speaks_the_cli_wording() {
+        assert_eq!(goodbye_line(0), "daemon shut down\n");
+        assert_eq!(goodbye_line(1), "1 pin released — daemon shut down\n");
+        assert_eq!(goodbye_line(2), "2 pins released — daemon shut down\n");
+    }
 }

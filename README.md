@@ -465,6 +465,20 @@ progress view (its in-flight rows throbbing the walk), the diary
 note. `view output` is the one verb that opens a surface — the pane
 itself.
 
+**The confirm glass** is the deliberate step between a bare keybind
+and its wire: `s shutdown` opens a small glass asking its question
+(`shut down the daemon?`), offering exactly two rows — `confirm` /
+`cancel` — with the cursor **born on cancel**, so the bare Enter is
+always the safe close and firing takes the walk plus the Enter. The
+chooser's whole face rides along (the yellow arrow, the hover wrap,
+the row clicks, the keys' hint); `Esc` and the cancel row are its
+closers. On the confirm the window breaks its loop with the farewell
+frame, restores the shell, and prints the CLI's exact finish line on
+the ordinary terminal — `daemon shut down`, or the released-pin count
+when the goodbye cost. A failed POST speaks the footer note and the
+window stays. Future bare-keybind confirms join the same glass as
+new actions.
+
 **The mouse answers the dialogs**: a **left click** on a dashboard
 row seats the cursor (the half's focus follows — the keys answer the
 row the click chose), a **right click** seats it and opens the verb
@@ -474,7 +488,8 @@ menu's glass **seats at the row that opened it** — the keyboard's
 seat is the selected row's own strip — sliding up just enough to fit
 when the row sits near the floor. Every chooser answers a click on
 one of its rows as that row's **choice** (the dropdown's pane switch,
-the picker's pin, the menu's verb — the quiet laws included); the
+the picker's pin, the menu's verb, the confirm's choice — the quiet
+laws included); the
 glass's chrome is not a row. And **motion** is the hover's whole
 story: the row under the cursor wraps `> row <` in the working cyan —
 sight only, seating no cursor, dispatching nothing — and clears the
@@ -489,8 +504,8 @@ process, states and uptime), the chosen process's rule line (a pinned
 name wearing the pin suffix there — the pinned fact's home on this
 pane), a state-adaptive keybinding footer that only advertises verbs
 that can currently work (`q quit · tab procs · R restart crashed · z
-freeze · L logs` — the global chrome; the batch rite only where a
-census exists, and the budget-yielding leg when the row can't hold
+freeze · L logs · s shutdown` — the global chrome; the batch rite only where a
+census exists, and the budget-yielding legs when the row can't hold
 the line), and the output panel's bottom rule carrying the chosen
 process's OWN verbs at its bottom-left slot — `space presets · p
 pin|unpin · r restart`, each leg keeping its state-adaptive gate, the
@@ -503,7 +518,7 @@ verbs, so the monitor's chosen-pane keys stay unadvertised there.
 Every hint on every surface renders the same template: `<key>
 <action>` with the key white, the action dim, the `·` separators dim
 — and every selector glass (the process dropdown, the preset picker,
-the verb menu) names its own map at its bottom border's right corner:
+the verb menu, the confirm glass) names its own map at its bottom border's right corner:
 `↑↓ select · enter select · esc close`.
 
 Each dashboard half scrolls independently: the wheel scrolls the half
@@ -524,6 +539,7 @@ monitor-scoped).
 | `a` | config apply — accept the pending config change (global; the DIFF runs: removals released, additions installed, execution changes restarted in-place, continuous watches turned). While the pending note is up it owns the keyboard: `a`/`d` are the only keys that answer |
 | `d` | config discard — throw the pending config change away (global; the file on disk is untouched) |
 | `L` | logging modal — the daemon's tracing diary |
+| `s` | the daemon's goodbye — opens the confirm glass (`confirm` / `cancel`, the cursor born on cancel); the confirm row fires `POST /shutdown`, the window exits and prints the finish line (`daemon shut down` — or the released count) on the ordinary terminal, and the daemon process dies |
 | `↑/↓` in the diary | scroll a row at a time; `PgUp`/`PgDn` a glassful; `G`/`End` release back to the live tail |
 | `↑/↓` on the dashboard | walk the table half's selection cursor (the view follows), or scroll the focused tree half — the table's own hints ride its bottom rule's left slot: `↑↓ select` while it owns the focus, `enter menu` while it owns the focus and the cursor exists |
 | `Enter` on the dashboard | open the selected row's verb menu — `view output` / pin / restart, exactly what the state allows — the TABLE half's key (the tree half's Enter is unmapped; the tree is click-inert) |

@@ -21,6 +21,7 @@ use crate::tui::driver::DashboardDriver;
 use crate::tui::driver::Half;
 use crate::tui::driver::MonitorDriver;
 use crate::tui::driver::Tab;
+use crate::tui::modal::ConfirmAction;
 use crate::tui::modal::Kind;
 use crate::tui::monitor::Monitor;
 use crate::tui::note::Note;
@@ -633,3 +634,4 @@ fn the_digits_switch_screens_and_activation_derives_fresh() {
 mod dash;
 mod hover;
 mod menu;
+mod shutdown;

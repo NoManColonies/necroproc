@@ -84,6 +84,7 @@ use crate::wire::PinRequest;
 use crate::wire::ProcessSummary;
 use crate::wire::ProcessesSnapshot;
 use crate::wire::ScreenGeometry;
+use crate::wire::ShutdownResponse;
 use crate::wire::UnpinRequest;
 
 #[cfg(test)]
@@ -439,6 +440,21 @@ impl Monitor {
     pub fn discard_config(&self) -> ConfigDiscardCall {
         let client = self.client.clone();
         Box::pin(async move { client.post_json("/config/discard", &()).await })
+    }
+
+    /// The daemon's goodbye as a READY future (`s` through its
+    /// confirm): `POST /shutdown` on the JSON face — the pins are
+    /// released, the cascade runs to its end, the daemon exits. The
+    /// reply's arrival IS the settle (the CLI's own law): the window
+    /// composes its goodbye and closes. A failed POST settles as the
+    /// loop's `Err` arm — the footer note speaks it and the window
+    /// stays.
+    pub fn shutdown_daemon(&self) -> StreamCall {
+        let client = self.client.clone();
+        Box::pin(async move {
+            let reply: ShutdownResponse = client.post_json("/shutdown", &()).await?;
+            Ok(Settled::Shutdown(reply))
+        })
     }
 
     /// The gate's truth re-check, post-refusal: `true` when the

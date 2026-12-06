@@ -25,5 +25,6 @@ mod pane;
 mod picker;
 mod ritual;
 mod seats;
+mod shutdown;
 mod splash;
 mod tabs;

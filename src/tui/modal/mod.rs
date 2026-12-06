@@ -102,6 +102,18 @@ pub(super) enum MenuVerb {
     RestartCrashed,
 }
 
+/// The confirm glass's payload — the deliberate act a bare keybind
+/// must name before the wire sees it. `Shutdown` alone to start; the
+/// future confirms join here as new actions (the glass is the
+/// reusable shape, the dispatch the only per-action code).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum ConfirmAction {
+    /// `s` — the daemon's goodbye: `POST /shutdown`, the pins
+    /// released, the cascade settled — and the window's own finish
+    /// line ([`super::window`]'s goodbye).
+    Shutdown,
+}
+
 /// A modal on the glass — one variant per kind, each carrying only
 /// what its law needs. The dropdown is LIVE and owns nothing but its
 /// view state: the title (built at open, naming the monitored
@@ -117,6 +129,21 @@ pub(super) enum MenuVerb {
 /// ([`Diary`]): detached, the window's content is pinned while the
 /// tail moves beneath it — the pin, not a snapshot.
 pub(super) enum Kind {
+    /// The confirm glass: one deliberate act (`action`) asking its
+    /// question, two rows — `confirm` / `cancel` — the cursor BORN ON
+    /// CANCEL (the safe default: one Enter closes, firing takes the
+    /// walk plus the Enter). The chooser's own face and mouse ride
+    /// along (the walk, the row click, the hover); the dispatch maps
+    /// the action to its wire work ([`ConfirmAction`]). The component
+    /// is the reusable shape — future bare-keybind confirms join as
+    /// new actions.
+    Confirm {
+        title: String,
+        action: ConfirmAction,
+        cursor: usize,
+        hover: Option<usize>,
+        glass: Option<Rect>,
+    },
     /// The dropdown: LIVE, name-anchored, rows rendered fresh — the
     /// in-flight rows throbbing on `tick` (the modal's own beat
     /// counter, advanced by the window's throb pulse while the
@@ -264,6 +291,20 @@ impl Kind {
         }
     }
 
+    /// The confirm glass on one deliberate act: the question as
+    /// title (padded into the border like every chooser's), the rows
+    /// `confirm` / `cancel`, the cursor born on CANCEL — the safe
+    /// default one Enter closes, the firing a walk plus an Enter.
+    pub(super) fn confirm(title: &str, action: ConfirmAction) -> Self {
+        Self::Confirm {
+            title: format!(" {title} "),
+            action,
+            cursor: 1,
+            hover: None,
+            glass: None,
+        }
+    }
+
     /// The logging dialog (under the operator's key `d`): the ring's
     /// tail as a NEAR-FULL centered
     /// overlay, LIVE — the ring has recorded from TUI start and the
@@ -298,6 +339,10 @@ impl Kind {
             | Self::Menu {
                 payloads, cursor, ..
             } => payloads.get(*cursor).cloned(),
+            // The confirm dispatches through its ACTION, not a
+            // payload — [`dispatch_modal`]'s own arm reads the
+            // variant whole; `selected` plays no part.
+            Self::Confirm { .. } => None,
             // The diary is not a chooser; neither is the progress
             // dialog.
             Self::Logs(_) | Self::Progress(_) => None,
@@ -386,6 +431,10 @@ impl Kind {
                 }
                 *cursor = (*cursor + len - 1) % len;
             }
+            // The confirm walks its own two rows the same wrap.
+            Self::Confirm { cursor, .. } => {
+                *cursor = (*cursor + 1) % 2;
+            }
             // The diary has no cursor and neither has the progress
             // dialog — the arrows are swallowed on both.
             Self::Logs(_) | Self::Progress(_) => {}
@@ -416,6 +465,10 @@ impl Kind {
                     return;
                 }
                 *cursor = (*cursor + 1) % len;
+            }
+            // The confirm walks its own two rows the same wrap.
+            Self::Confirm { cursor, .. } => {
+                *cursor = (*cursor + 1) % 2;
             }
             Self::Logs(_) | Self::Progress(_) => {}
         }
@@ -449,7 +502,8 @@ impl Kind {
         match self {
             Self::Processes { glass, .. }
             | Self::Presets { glass, .. }
-            | Self::Menu { glass, .. } => glass.as_ref(),
+            | Self::Menu { glass, .. }
+            | Self::Confirm { glass, .. } => glass.as_ref(),
             Self::Logs(diary) => diary.glass.as_ref(),
             Self::Progress(dialog) => dialog.glass.as_ref(),
         }
@@ -464,7 +518,8 @@ impl Kind {
         match self {
             Self::Processes { glass, .. }
             | Self::Presets { glass, .. }
-            | Self::Menu { glass, .. } => Some(glass),
+            | Self::Menu { glass, .. }
+            | Self::Confirm { glass, .. } => Some(glass),
             Self::Logs(diary) => Some(&mut diary.glass),
             Self::Progress(dialog) => Some(&mut dialog.glass),
         }
@@ -488,6 +543,8 @@ impl Kind {
         let len = match self {
             Self::Processes { .. } => summaries.len(),
             Self::Presets { payloads, .. } | Self::Menu { payloads, .. } => payloads.len(),
+            // The confirm's two rows: the choice's whole surface.
+            Self::Confirm { .. } => 2,
             Self::Logs(_) | Self::Progress(_) => return None,
         };
         if index >= len {
@@ -510,6 +567,11 @@ impl Kind {
             Self::Presets { cursor, .. } | Self::Menu { cursor, .. } => {
                 *cursor = index;
             }
+            // The confirm's rows seat by index like the snapshots' —
+            // the click IS the walk's landing.
+            Self::Confirm { cursor, .. } => {
+                *cursor = index;
+            }
             Self::Logs(_) | Self::Progress(_) => {}
         }
     }
@@ -523,7 +585,8 @@ impl Kind {
         match self {
             Self::Processes { hover: seat, .. }
             | Self::Presets { hover: seat, .. }
-            | Self::Menu { hover: seat, .. } => *seat = hover,
+            | Self::Menu { hover: seat, .. }
+            | Self::Confirm { hover: seat, .. } => *seat = hover,
             Self::Logs(_) | Self::Progress(_) => {}
         }
     }
@@ -651,6 +714,22 @@ impl Kind {
             } => {
                 *glass = Some(Self::render_menu(
                     frame, area, title, rows, *cursor, *anchor, *hover,
+                ));
+            }
+            // The confirm: the question as title, the two rows plain
+            // — the cursor's yellow and the hover's cyan carry the
+            // face (the words themselves style nothing, the choice's
+            // weight is the glass's own).
+            Self::Confirm {
+                title,
+                cursor,
+                hover,
+                glass,
+                ..
+            } => {
+                let rows = vec![Line::raw("confirm"), Line::raw("cancel")];
+                *glass = Some(Self::render_list(
+                    frame, area, title, &rows, *cursor, *hover,
                 ));
             }
             Self::Logs(diary) => Self::render_diary(diary, frame, area),

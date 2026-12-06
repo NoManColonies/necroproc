@@ -164,8 +164,11 @@ pub const CHROME_ROWS: u16 = STRIP_ROWS + FOOTER_ROWS + 3; // + horde row + top/
 /// with it: the leg yields to the budget (the wheel's precedent,
 /// measured — an unadvertised-but-mapped verb still speaks its
 /// refusal if pressed). The freeze is the monitor's own (`z` holds
-/// still HERE); `shutdown` is the reserved future leg — it joins
-/// when the daemon shutdown verb gains its TUI key. The legs speak
+/// still HERE). `s shutdown` is the daemon's goodbye — GLOBAL like
+/// the batch rite, either screen speaks it, and its confirm glass is
+/// the deliberate step between the key and the wire; the leg sits in
+/// the base row and yields to the budget like every leg (the row
+/// must hold the line it makes). The legs speak
 /// [`crate::tui::hint`]'s template — the TEXT is the E2E needles'
 /// law, only the spans carry the split. Pure — the draw feeds it the
 /// crash census and the row's width; the unit tests pin every
@@ -177,6 +180,13 @@ fn footer_line(crashed: usize, width: u16) -> Line<'static> {
         ("z", "freeze"),
         ("L", "logs"),
     ];
+    // The goodbye's leg joins when the row can hold it (the budget's
+    // own check — the base row is chrome, the leg is a claim).
+    let mut with_shutdown = legs.clone();
+    with_shutdown.push(("s", "shutdown"));
+    if crate::tui::hint::width(&crate::tui::hint::padded(&with_shutdown)) <= width as usize {
+        legs = with_shutdown;
+    }
     if crashed > 0 {
         let mut with_batch = legs.clone();
         with_batch.insert(2, ("R", "restart crashed"));
@@ -202,13 +212,26 @@ fn footer_line(crashed: usize, width: u16) -> Line<'static> {
 /// unadvertised here — the chosen pane is not the dashboard's story;
 /// the menu carries the ROW's verbs instead, state-appropriate, and
 /// the freeze has no dashboard key (`z` holds still on the monitor
-/// only). Pure — the unit tests pin the line.
+/// only). `s shutdown` sits in the base row — the goodbye is GLOBAL
+/// chrome like `L logs`, its confirm glass the deliberate step
+/// between the key and the wire — yielding to the budget like every
+/// leg ([`footer_line`]'s own law; the batch rite's check runs
+/// after, so the row's scarcest cells go to the permanent legs
+/// first). Pure — the unit tests pin the line.
 fn dashboard_footer_line(crashed: usize, menu_live: bool, width: u16) -> Line<'static> {
     let mut legs: Vec<(&str, &str)> = vec![("q", "quit"), ("tab", "focus"), ("up/down", "scroll")];
     if menu_live {
         legs.push(("enter", "menu"));
     }
     legs.push(("L", "logs"));
+    // The goodbye's leg joins when the row can hold it — and its
+    // check runs BEFORE the batch rite's, so the row's scarcest
+    // cells go to the permanent legs first.
+    let mut with_shutdown = legs.clone();
+    with_shutdown.push(("s", "shutdown"));
+    if crate::tui::hint::width(&crate::tui::hint::padded(&with_shutdown)) <= width as usize {
+        legs = with_shutdown;
+    }
     if crashed > 0 {
         let mut with_batch = legs.clone();
         with_batch.insert(3, ("R", "restart crashed"));
@@ -539,9 +562,10 @@ mod tests {
 
     /// The monitor page's footer: the GLOBAL chrome only — the
     /// chosen process's own verbs live at the panel rule's left slot
-    /// now ([`process_hints`]' tests own their gates). `R restart
-    /// crashed` joins only where corpses exist, the budget yielding
-    /// it (the row must hold the line it makes).
+    /// now ([`process_hints`]' tests own their gates). `s shutdown`
+    /// sits in the base row (the goodbye is global chrome); `R
+    /// restart crashed` joins only where corpses exist, the budget
+    /// yielding it (the row must hold the line it makes).
     #[test]
     fn the_footer_without_a_chosen_process_speaks_only_the_always_set() {
         assert_eq!(
@@ -550,7 +574,7 @@ mod tests {
                 .iter()
                 .map(|span| span.content.as_ref())
                 .collect::<String>(),
-            " q quit · tab procs · z freeze · L logs ",
+            " q quit · tab procs · z freeze · L logs · s shutdown ",
         );
     }
 
@@ -565,25 +589,37 @@ mod tests {
         // The census speaks: the global verb rides the row.
         assert_eq!(
             text(footer_line(1, 80)),
-            " q quit · tab procs · R restart crashed · z freeze · L logs ",
+            " q quit · tab procs · R restart crashed · z freeze · L logs · s shutdown ",
         );
         // No census, no batch leg.
         assert_eq!(
             text(footer_line(0, 80)),
-            " q quit · tab procs · z freeze · L logs ",
+            " q quit · tab procs · z freeze · L logs · s shutdown ",
         );
-        // The budget law: the batch line is exactly 60 cells — a
-        // 59-col row cannot hold it; it yields whole. The 60-col row
-        // holds it.
+        // THE BUDGET LAW, BOTH LEGS: the base row with `s shutdown`
+        // is 53 cells — a 52-col row yields the goodbye whole, the
+        // 53-col one holds it. The batch line with `s` aboard is 73
+        // cells — a 72-col row yields R (the goodbye's slot is the
+        // scarcer claim), the 73-col row holds both.
         assert_eq!(
-            text(footer_line(1, 59)),
+            text(footer_line(0, 52)),
             " q quit · tab procs · z freeze · L logs ",
-            "the leg yields to the budget (the wheel's precedent)"
+            "the goodbye yields to the budget"
         );
         assert_eq!(
-            text(footer_line(1, 60)),
-            " q quit · tab procs · R restart crashed · z freeze · L logs ",
-            "the wider row holds the leg"
+            text(footer_line(0, 53)),
+            " q quit · tab procs · z freeze · L logs · s shutdown ",
+            "the wider row holds the goodbye"
+        );
+        assert_eq!(
+            text(footer_line(1, 72)),
+            " q quit · tab procs · z freeze · L logs · s shutdown ",
+            "the batch leg yields before the goodbye"
+        );
+        assert_eq!(
+            text(footer_line(1, 73)),
+            " q quit · tab procs · R restart crashed · z freeze · L logs · s shutdown ",
+            "the widest row holds both"
         );
     }
 
@@ -608,34 +644,51 @@ mod tests {
         // The table half owns the menu: the leg speaks there...
         assert_eq!(
             text(dashboard_footer_line(0, true, 80)),
-            " q quit · tab focus · up/down scroll · enter menu · L logs "
+            " q quit · tab focus · up/down scroll · enter menu · L logs · s shutdown "
         );
         // ...and hides under the tree half — Enter is unmapped there.
         assert_eq!(
             text(dashboard_footer_line(0, false, 80)),
-            " q quit · tab focus · up/down scroll · L logs "
+            " q quit · tab focus · up/down scroll · L logs · s shutdown "
         );
-        // The census speaks; the batch leg rides before the menu hint.
+        // The census speaks; the batch leg rides before the menu
+        // hint — but the goodbye's slot is the scarcer claim: at 80
+        // columns the full line cannot hold both, and the census leg
+        // yields (the monitor footer still speaks it; the batch rite
+        // keeps its row there).
         assert_eq!(
             text(dashboard_footer_line(1, true, 80)),
-            " q quit · tab focus · up/down scroll · R restart crashed · enter menu · L logs "
+            " q quit · tab focus · up/down scroll · enter menu · L logs · s shutdown ",
+            "the goodbye holds its slot; the batch leg yields"
         );
-        // Menu-less, the batch leg keeps its nav slot.
+        // Menu-less, the batch leg keeps its nav slot — and both fit.
         assert_eq!(
             text(dashboard_footer_line(1, false, 80)),
-            " q quit · tab focus · up/down scroll · R restart crashed · L logs "
+            " q quit · tab focus · up/down scroll · R restart crashed · L logs · s shutdown "
         );
-        // The budget law: the full line with the leg is 79 cells — an
-        // 78-col row yields it, the 79-col one holds it.
+        // The budget law, re-measured: the menu-less full line with
+        // the batch leg is 79 cells — an 78-col row yields it, the
+        // 79-col one holds it. The goodbye's own boundary sits at 72
+        // with the menu live: a 71-col row yields it too.
         assert_eq!(
-            text(dashboard_footer_line(1, true, 78)),
-            " q quit · tab focus · up/down scroll · enter menu · L logs ",
-            "the leg yields to the budget"
+            text(dashboard_footer_line(1, false, 78)),
+            " q quit · tab focus · up/down scroll · L logs · s shutdown ",
+            "the batch leg yields to the budget"
         );
         assert_eq!(
-            text(dashboard_footer_line(1, true, 79)),
-            " q quit · tab focus · up/down scroll · R restart crashed · enter menu · L logs ",
+            text(dashboard_footer_line(1, false, 79)),
+            " q quit · tab focus · up/down scroll · R restart crashed · L logs · s shutdown ",
             "the wider row holds the leg"
+        );
+        assert_eq!(
+            text(dashboard_footer_line(0, true, 71)),
+            " q quit · tab focus · up/down scroll · enter menu · L logs ",
+            "the goodbye yields to the budget here too"
+        );
+        assert_eq!(
+            text(dashboard_footer_line(0, true, 72)),
+            " q quit · tab focus · up/down scroll · enter menu · L logs · s shutdown ",
+            "the wider row holds the goodbye"
         );
     }
 

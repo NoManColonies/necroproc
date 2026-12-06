@@ -359,8 +359,16 @@ pub async fn run(
         process.is_some(),
     )
     .await;
+    // The shell gets its view back FIRST — the goodbye is the
+    // ordinary terminal's own line (the CLI's finish-line shape, the
+    // pty's raw mode already dropped). Only the shutdown's ending
+    // carries one.
     restore_shell();
-    outcome
+    if let Ok(Some(line)) = &outcome {
+        print!("{line}");
+        let _ = std::io::Write::flush(&mut std::io::stdout());
+    }
+    outcome.map(|_| ())
 }
 
 /// The boot underneath the splash: the connect story whole —

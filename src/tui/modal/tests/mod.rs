@@ -7,6 +7,7 @@ use ratatui::style::Modifier;
 use ratatui::text::Line;
 use tracing_subscriber::fmt::MakeWriter as _;
 
+use super::ConfirmAction;
 use super::Kind;
 use super::Payload;
 use crate::cli::glyphs::Glyphs;
@@ -606,6 +607,69 @@ fn the_menu_seats_at_its_anchor_and_slides_at_the_floor() {
         !rows[22].contains("┌ api "),
         "the glass never runs off the floor"
     );
+}
+
+/// THE CONFIRM GLASS: the question as title, the two rows
+/// `confirm` / `cancel` — and the cursor BORN ON CANCEL, the safe
+/// default: one Enter closes, firing the act takes the walk plus the
+/// Enter. The glass is the chooser's own face (the yellow arrow, the
+/// hint) — nothing on it inverts.
+#[test]
+fn the_confirm_opens_with_the_cursor_on_cancel() {
+    let mut kind = Kind::confirm("shut down the daemon?", ConfirmAction::Shutdown);
+    // The birth, structurally: the walk's landing row is 1.
+    let Kind::Confirm { cursor, title, .. } = &kind else {
+        panic!("the constructor builds a confirm");
+    };
+    assert_eq!(*cursor, 1, "the cursor is born on cancel");
+    assert_eq!(
+        title, " shut down the daemon? ",
+        "the question is the title"
+    );
+
+    // The glass: the two rows plain, the one arrow on the cancel
+    // row, the title whole.
+    let mut terminal = Terminal::new(TestBackend::new(60, 10)).expect("the test terminal");
+    let screen = rows_of(&mut kind, &mut terminal);
+    assert!(
+        screen
+            .iter()
+            .any(|row| row.contains(" shut down the daemon? ")),
+        "the question rides the top border: {screen:?}"
+    );
+    let rows: Vec<&String> = screen
+        .iter()
+        .filter(|row| row.contains("confirm") || row.contains("cancel"))
+        .collect();
+    assert_eq!(rows.len(), 2, "the two rows and nothing else: {rows:?}");
+    let confirm_row = rows.iter().find(|row| row.contains("confirm")).expect("it");
+    let cancel_row = rows.iter().find(|row| row.contains("cancel")).expect("it");
+    assert!(
+        !confirm_row.contains('>'),
+        "the confirm row is bare at birth: {confirm_row:?}"
+    );
+    assert!(
+        cancel_row.contains('>'),
+        "the arrow sits on cancel at birth: {cancel_row:?}"
+    );
+}
+
+/// THE CONFIRM'S WALK: two rows, the wrap both ways — the arrows
+/// cross between confirm and cancel, never off the glass.
+#[test]
+fn the_confirm_walks_its_two_rows() {
+    let mut kind = Kind::confirm("shut down the daemon?", ConfirmAction::Shutdown);
+    let summaries: Vec<ProcessSummary> = Vec::new();
+    kind.up(&summaries);
+    let Kind::Confirm { cursor, .. } = &kind else {
+        panic!("the confirm holds");
+    };
+    assert_eq!(*cursor, 0, "up wraps to confirm");
+    kind.down(&summaries);
+    let Kind::Confirm { cursor, .. } = &kind else {
+        panic!("the confirm holds");
+    };
+    assert_eq!(*cursor, 1, "down wraps back to cancel");
 }
 
 /// THE CHOOSERS' GLASS RIDE-BACK: the dropdown and the picker write

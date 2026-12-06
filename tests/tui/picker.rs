@@ -603,7 +603,7 @@ fn the_r_key_walks_an_unchosen_corpse_and_the_refusal_speaks() {
     // batch leg (the budget holds it at 80), the PANEL rule keeps the
     // chosen's own verbs — `p pin` on the idle chosen.
     assert!(
-        census.contains("q quit · tab procs · R restart crashed · z freeze · L logs"),
+        census.contains("q quit · tab procs · R restart crashed · z freeze · L logs · s shutdown"),
         "the batch leg rides the footer: {census:?}"
     );
     let rule = census

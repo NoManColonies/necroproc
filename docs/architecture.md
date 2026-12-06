@@ -180,7 +180,10 @@ util · entity → error → config + schema + wire → supervisor → server �
   changing (same name, unknown name, the boot aim, the menu's
   arrival) goes instant,
   `window.rs` the render loop (the GLOBAL arms — input, lifecycle,
-  note, control verbs — and ONE driver arm for the active screen),
+  note, control verbs — and ONE driver arm for the active screen; the
+  shutdown settle composes the goodbye and breaks the loop through
+  the farewell frame, the line landing on the ordinary terminal after
+  the shell restores),
   `driver.rs` the screen drivers (the monitor's ring wake, beat,
   throb, and the swap dissolve's frame beat; the dashboard's stats
   stream, beat, and the tree rows' throb
@@ -204,7 +207,8 @@ util · entity → error → config + schema + wire → supervisor → server �
   a chooser's row fires that row's choice, a motion over a
   chooser's row is the hover's sight (it seats nothing, dispatches
   nothing), a press outside ANY
-  modal's glass dismisses it), `view.rs`
+  modal's glass dismisses it, and `s` pauses at the confirm glass
+  before the shutdown wire), `view.rs`
   the widget drawer (strip, horde, screen branch, footers — the
   page-aware compositions of the hint template),
   `hint.rs` the keybind vocabulary: one template everywhere a key
@@ -221,7 +225,8 @@ util · entity → error → config + schema + wire → supervisor → server �
   `session.rs` the window's application state,
   `note.rs` the footer-note carousel, `capacity.rs` the ring-capacity
   knob, `monitor/` the daemon mirror (`mod.rs` the raise, the parsers,
-  and the verbs' READY futures; `stream.rs` the control verbs' stream
+  and the verbs' READY futures — the shutdown's among them (`POST
+  /shutdown`, its reply's arrival the settle); `stream.rs` the control verbs' stream
   pump — the futures detach at `validated`, the tail task speaks the
   stages into the ring and fires the dialog's conclusion watch;
   `render.rs` the rules, spans, scroll, and strip — the strip
@@ -235,7 +240,9 @@ util · entity → error → config + schema + wire → supervisor → server �
   row builders — the verb menu's state-aware verdict and the
   modals' click-served glasses included; every chooser glass naming
   its keys at the bottom border's right corner, the glass fitted to
-  hold the hint), `progress.rs` the verb
+  hold the hint; the CONFIRM glass among the kinds — one deliberate
+  act, two rows, the cursor born on cancel, the bare keybinds'
+  reusable pause before the wire), `progress.rs` the verb
   progress dialog
   (the streamed verbs' tree of rows — live from the synced summaries
   throughout, the conclusion only stilling the border title's

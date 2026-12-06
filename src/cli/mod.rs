@@ -486,7 +486,7 @@ pub async fn shutdown(config: Option<&Path>) -> Result<(), Error> {
 }
 
 /// The one/many suffix for a finish-line count.
-fn plural(count: usize) -> &'static str {
+pub(crate) fn plural(count: usize) -> &'static str {
     if count == 1 { "" } else { "s" }
 }
 

@@ -21,6 +21,7 @@ use crate::tui::progress::ProgressSeed;
 use crate::util::logging::RingTee;
 use crate::wire::ApplyConfigResponse;
 use crate::wire::DiscardConfigResponse;
+use crate::wire::ShutdownResponse;
 use crate::wire::UnpinResponse;
 use crate::wire::sse::OUTPUT_EVENT;
 use crate::wire::sse::SNAPSHOT_EVENT;
@@ -89,6 +90,12 @@ pub(crate) enum Settled {
     /// means the pending is gone lifts it; an invalid-pending refusal
     /// keeps it — `d` is the escape).
     ConfigRefused(ClientError),
+    /// The daemon's goodbye SETTLED: the pins were released, the
+    /// cascade has run to its end (every child dead and reaped), and
+    /// the daemon is on its way out — the reply's arrival IS the
+    /// settle, exactly the CLI shutdown's law. The window composes
+    /// its goodbye line and closes (the settle arm breaks the loop).
+    Shutdown(ShutdownResponse),
 }
 
 /// One decoded progress frame off a streamed verb's body. `Decode`:

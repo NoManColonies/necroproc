@@ -22,6 +22,7 @@ use super::driver::DashboardDriver;
 use super::driver::Half;
 use super::driver::MonitorDriver;
 use super::driver::Tab;
+use super::modal::ConfirmAction;
 use super::modal::Kind;
 use super::modal::MenuVerb;
 use super::modal::Payload;
@@ -314,6 +315,22 @@ pub(super) fn handle_key(
                 state.modal = Some(Kind::logs(tee.clone()));
                 Flow::Continue
             }
+            // THE SHUTDOWN (`s`): the daemon's goodbye gains its key.
+            // GLOBAL — the daemon is the world's own, either screen
+            // speaks it. The CONFIRM glass first: the question as
+            // title, the rows confirm/cancel, the cursor BORN ON
+            // CANCEL — the safe default one Enter closes, the firing
+            // a walk plus an Enter (the dispatch maps the action to
+            // [`Monitor::shutdown_daemon()`]; the config gate above
+            // swallows `s` like every key that isn't the
+            // acknowledge).
+            crossterm::event::KeyCode::Char('s') => {
+                state.modal = Some(Kind::confirm(
+                    "shut down the daemon?",
+                    ConfirmAction::Shutdown,
+                ));
+                Flow::Continue
+            }
             // THE SCREEN-SCOPED SETS: the monitor's verbs act on the
             // chosen pane (which the dashboard doesn't show — the
             // read-only screen's navigation takes its place), so each
@@ -499,6 +516,18 @@ fn dispatch_modal(
     monitor_driver: &mut MonitorDriver,
     dashboard_driver: &mut DashboardDriver,
 ) -> Flow {
+    // THE CONFIRM: the act under the cursor IS the choice. The
+    // confirm row (cursor 0) fires the action's wire work — the
+    // glass already taken closes behind it, exactly every chooser's
+    // law; the cancel row (and any stray seat past the two rows)
+    // closes without a wire. The cursor is BORN on cancel, so the
+    // bare Enter is always the safe close.
+    if let Kind::Confirm { action, cursor, .. } = kind {
+        return match (action, cursor) {
+            (ConfirmAction::Shutdown, 0) => Flow::Control(monitor.shutdown_daemon()),
+            _ => Flow::Continue,
+        };
+    }
     match kind.selected() {
         Some(Payload::Process(name)) => {
             monitor.switch_to(&name);
