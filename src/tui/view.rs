@@ -21,6 +21,7 @@ use crate::util::logging::LogLine;
 
 use super::dashboard;
 use super::driver::DashboardDriver;
+use super::driver::Half;
 use super::driver::Tab;
 use super::monitor::Monitor;
 use super::monitor::bottom_border;
@@ -191,22 +192,23 @@ fn footer_line(crashed: usize, width: u16) -> Line<'static> {
 /// menu · R restart crashed · L logs`. `enter menu` names the
 /// dashboard's one dispatch surface — the selected row's verb menu
 /// (the selection itself rides the table half; Up/Down walk it, the
-/// wheel scrolls). `R restart crashed` joins only when crashed
-/// corpses exist somewhere in the world — the batch rite is
-/// daemon-wide, it needs no selection — AND the row holds the line
-/// (the budget's law, [`footer_line`]'s own). The monitor's chosen
-/// verbs stay unadvertised here — the chosen pane is not the
-/// dashboard's story; the menu carries the ROW's verbs instead,
-/// state-appropriate, and the freeze has no dashboard key (`z` holds
-/// still on the monitor only). Pure — the unit tests pin the line.
-fn dashboard_footer_line(crashed: usize, width: u16) -> Line<'static> {
-    let mut legs: Vec<(&str, &str)> = vec![
-        ("q", "quit"),
-        ("tab", "focus"),
-        ("up/down", "scroll"),
-        ("enter", "menu"),
-        ("L", "logs"),
-    ];
+/// wheel scrolls) — and rides the TABLE half's focus: Enter is the
+/// table half's key (the tree half's is unmapped), so the hint only
+/// speaks where the verb can work (the keybind-table law).
+/// `R restart crashed` joins only when crashed corpses exist
+/// somewhere in the world — the batch rite is daemon-wide, it needs
+/// no selection — AND the row holds the line (the budget's law,
+/// [`footer_line`]'s own). The monitor's chosen verbs stay
+/// unadvertised here — the chosen pane is not the dashboard's story;
+/// the menu carries the ROW's verbs instead, state-appropriate, and
+/// the freeze has no dashboard key (`z` holds still on the monitor
+/// only). Pure — the unit tests pin the line.
+fn dashboard_footer_line(crashed: usize, menu_live: bool, width: u16) -> Line<'static> {
+    let mut legs: Vec<(&str, &str)> = vec![("q", "quit"), ("tab", "focus"), ("up/down", "scroll")];
+    if menu_live {
+        legs.push(("enter", "menu"));
+    }
+    legs.push(("L", "logs"));
     if crashed > 0 {
         let mut with_batch = legs.clone();
         with_batch.insert(3, ("R", "restart crashed"));
@@ -416,7 +418,11 @@ pub(super) fn draw<B: Backend>(
             }
             None => match state.active {
                 Tab::Monitor => footer_line(monitor.failed_count(), footer_area.width),
-                Tab::Dashboard => dashboard_footer_line(monitor.failed_count(), footer_area.width),
+                Tab::Dashboard => dashboard_footer_line(
+                    monitor.failed_count(),
+                    dashboard.focus == Half::Table,
+                    footer_area.width,
+                ),
             },
         };
         frame.render_widget(Paragraph::new(footer), footer_area);
@@ -583,12 +589,14 @@ mod tests {
 
     /// The dashboard's footer: its navigation, the menu hint (the
     /// dashboard's one dispatch surface — the selected row's verb
-    /// menu), and the global chrome — `R restart crashed` riding the
-    /// census with the budget's law (the batch rite is daemon-wide,
-    /// no selection needed). The freeze is NOT here: the dashboard
-    /// has nothing to freeze (`z` holds still on the monitor only),
-    /// and the monitor's chosen verbs stay unadvertised (the
-    /// keybind-table law — the dashboard shows no pane to act on).
+    /// menu — riding the TABLE half's focus: the tree half's Enter is
+    /// unmapped, the hint only where the verb can work), and the
+    /// global chrome — `R restart crashed` riding the census with the
+    /// budget's law (the batch rite is daemon-wide, no selection
+    /// needed). The freeze is NOT here: the dashboard has nothing to
+    /// freeze (`z` holds still on the monitor only), and the
+    /// monitor's chosen verbs stay unadvertised (the keybind-table
+    /// law — the dashboard shows no pane to act on).
     #[test]
     fn the_dashboard_footer_speaks_its_set() {
         let text = |line: Line<'static>| -> String {
@@ -597,24 +605,35 @@ mod tests {
                 .map(|span| span.content.as_ref())
                 .collect()
         };
+        // The table half owns the menu: the leg speaks there...
         assert_eq!(
-            text(dashboard_footer_line(0, 80)),
+            text(dashboard_footer_line(0, true, 80)),
             " q quit · tab focus · up/down scroll · enter menu · L logs "
+        );
+        // ...and hides under the tree half — Enter is unmapped there.
+        assert_eq!(
+            text(dashboard_footer_line(0, false, 80)),
+            " q quit · tab focus · up/down scroll · L logs "
         );
         // The census speaks; the batch leg rides before the menu hint.
         assert_eq!(
-            text(dashboard_footer_line(1, 80)),
+            text(dashboard_footer_line(1, true, 80)),
             " q quit · tab focus · up/down scroll · R restart crashed · enter menu · L logs "
+        );
+        // Menu-less, the batch leg keeps its nav slot.
+        assert_eq!(
+            text(dashboard_footer_line(1, false, 80)),
+            " q quit · tab focus · up/down scroll · R restart crashed · L logs "
         );
         // The budget law: the full line with the leg is 79 cells — an
         // 78-col row yields it, the 79-col one holds it.
         assert_eq!(
-            text(dashboard_footer_line(1, 78)),
+            text(dashboard_footer_line(1, true, 78)),
             " q quit · tab focus · up/down scroll · enter menu · L logs ",
             "the leg yields to the budget"
         );
         assert_eq!(
-            text(dashboard_footer_line(1, 79)),
+            text(dashboard_footer_line(1, true, 79)),
             " q quit · tab focus · up/down scroll · R restart crashed · enter menu · L logs ",
             "the wider row holds the leg"
         );

@@ -12,11 +12,13 @@ use std::time::Instant;
 use crate::common::*;
 use crate::helpers::*;
 
-/// The screen split into its two halves' lines: the tree region
-/// between the ` tree ` title and the table's header row, the table
-/// region after the header. The assertions ride the regions — a name
-/// can legitimately appear on both halves, and only the region tells
-/// them apart.
+/// The screen split into its two halves' lines: the tree region from
+/// its ` tree ` rule DOWN TO the table's rule (the rule line is the
+/// tree's own now — the needle rides its tail — while the table's
+/// rule belongs to neither region, so neither region's needle reads
+/// the other's), the table region after the header. The assertions
+/// ride the regions — a name can legitimately appear on both halves,
+/// and only the region tells them apart.
 fn halves(screen: &str) -> (Vec<&str>, Vec<&str>) {
     let lines: Vec<&str> = screen.lines().collect();
     let tree_start = lines
@@ -28,7 +30,7 @@ fn halves(screen: &str) -> (Vec<&str>, Vec<&str>) {
         .position(|line| line.contains("memory"))
         .expect("the table header rules the bottom half");
     (
-        lines[tree_start + 1..header].to_vec(),
+        lines[tree_start..header - 1].to_vec(),
         lines[header + 1..].to_vec(),
     )
 }
@@ -667,18 +669,17 @@ fn the_selection_opens_the_menu_and_view_output_opens_the_pane() {
     } = spawn_tui(&dir, &[], &[]);
     wait_until(&captured, &["[1] dashboard · [2] monitor: api"]);
 
-    // THE FOOTER'S HINT.
-    wait_footer(&captured, "enter menu");
-
     let mut writer = master.take_writer().expect("take the pty writer");
 
-    // THE CORPSE'S GLASS: Tab hands the arrows to the table, three
-    // Downs walk the cursor to crasher (name-sorted: api, banisher,
-    // crasher), Enter opens the state's verdict — the quartet with
-    // the batch rite last.
+    // THE CORPSE'S GLASS: Tab hands the arrows to the table — the
+    // footer's `enter menu` leg rides that focus (the tree half's
+    // Enter is unmapped) — then three Downs walk the cursor to
+    // crasher (name-sorted: api, banisher, crasher), Enter opens the
+    // state's verdict — the quartet with the batch rite last.
     writer
         .write_all(b"\t")
         .expect("Tab hands the arrows to the table");
+    wait_footer(&captured, "enter menu");
     writer
         .write_all(b"\x1b[B\x1b[B\x1b[B")
         .expect("walk Down to crasher");
@@ -736,12 +737,12 @@ fn the_selection_opens_the_menu_and_view_output_opens_the_pane() {
 }
 
 /// THE DASHBOARD'S GLOBALS: `R` fires the batch rite from the
-/// dashboard (daemon-wide — no chosen pane needed; the corpse
-/// revives while the dashboard holds the glass), `z` holds still
-/// here (the freeze is the monitor's own key — the dashboard keeps
-/// painting), and the TABLE half advertises its selection walk only
-/// while it owns the arrows (the keybind-table law: the hint never
-/// lies).
+/// dashboard QUIETLY (daemon-wide — no chosen pane needed; the walk
+/// speaks through the tree's throbbing rows, no dialog), `z` holds
+/// still here (the freeze is the monitor's own key — the dashboard
+/// keeps painting), and the TABLE half advertises its selection walk
+/// and its menu key only while it owns the focus (the keybind-table
+/// law: the hint never lies).
 #[test]
 fn the_dashboard_fires_the_batch_holds_still_and_hints_the_selection() {
     let dir = temp_dir("dashboard-verbs");
@@ -805,28 +806,26 @@ fn the_dashboard_fires_the_batch_holds_still_and_hints_the_selection() {
     // (Enter answers wherever the cursor exists).
     wait_until(&captured, &["↑↓ select · enter menu"]);
 
-    // TAB BACK: the walk hint leaves — the tree owns the arrows —
-    // but the menu hint STAYS: the cursor persists and Enter answers
-    // from either half.
+    // TAB BACK: BOTH hints leave — the tree owns the arrows and its
+    // Enter is unmapped (the menu is the table half's key); the
+    // cursor persists, waiting for the table's focus to speak again.
     writer.write_all(b"\t").expect("Tab takes the arrows back");
     wait_until_gone(&captured, "↑↓ select");
-    let screen = screen_text(&captured);
-    assert!(
-        screen
-            .lines()
-            .any(|line| line.contains("enter menu") && line.contains("─══")),
-        "the cursor keeps the menu hint on the table's rule: {screen:?}"
-    );
+    wait_until_gone(&captured, "enter menu");
 
-    // THE BATCH, FROM THE DASHBOARD: R walks the corpse back — the
-    // dialog rises GLOBAL like the verb; Esc retires it (the wire
-    // waits below are the walk's own conclusion).
+    // THE BATCH, FROM THE DASHBOARD — QUIET NOW: R walks the corpse
+    // back but NO dialog rises (the tree half IS the progress view —
+    // its rows throb the walk); the wire's own conclusion is the
+    // proof.
     writer.write_all(b"R").expect("type R into the dashboard");
-    wait_line(&captured, "batch restart · crasher");
-    writer.write_all(b"\x1b").expect("tap escape");
     wait_process(&socket, "crasher", |row| row["state"] == "alive");
     wait_until_gone(&captured, "◉ 1 crashed");
     wait_until_gone(&captured, "R restart crashed");
+    let settled_screen = screen_text(&captured);
+    assert!(
+        !settled_screen.contains("batch restart"),
+        "the dashboard's batch rite walked quietly — no dialog ever rose: {settled_screen:?}"
+    );
 
     // The farewell.
     writer.write_all(b"q").expect("type q into the window");

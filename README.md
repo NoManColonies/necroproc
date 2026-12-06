@@ -488,8 +488,10 @@ the line), and the output panel's bottom rule carrying the chosen
 process's OWN verbs at its bottom-left slot — `space presets · p
 pin|unpin · r restart`, each leg keeping its state-adaptive gate, the
 scroll word (`live tail` / `history ↑ N`) keeping the right. The
-dashboard's footer speaks its navigation plus the menu hint (`enter
-menu`) and the same batch leg — the menu carries the selected row's
+dashboard's footer speaks its navigation plus the menu hint
+(`enter menu`, riding the table half's focus — the tree half's Enter
+is unmapped) and the same batch leg — the menu carries the selected
+row's
 verbs, so the monitor's chosen-pane keys stay unadvertised there.
 Every hint on every surface renders the same template: `<key>
 <action>` with the key white, the action dim, the `·` separators dim
@@ -511,13 +513,13 @@ monitor-scoped).
 | `space` | preset picker modal (toggles; monitor) |
 | `p` | pin / unpin — names the toggle's current action (monitor; hinted at the output panel's bottom-left slot) |
 | `r` | in-place restart: bounce when alive or degraded, revive when crashed, run the retry cascade when deps-failed (monitor; hinted at the output panel's bottom-left slot) |
-| `R` | batch rite: kick every crashed corpse and deps-failed hold (global; only advertised when failed processes exist) |
+| `R` | batch rite: kick every crashed corpse and deps-failed hold (global; only advertised when failed processes exist — the walk is quiet on the dashboard, its tree the progress view; the monitor rises the dialog) |
 | `a` | config apply — accept the pending config change (global; the DIFF runs: removals released, additions installed, execution changes restarted in-place, continuous watches turned). While the pending note is up it owns the keyboard: `a`/`d` are the only keys that answer |
 | `d` | config discard — throw the pending config change away (global; the file on disk is untouched) |
 | `L` | logging modal — the daemon's tracing diary |
 | `↑/↓` in the diary | scroll a row at a time; `PgUp`/`PgDn` a glassful; `G`/`End` release back to the live tail |
-| `↑/↓` on the dashboard | walk the table half's selection cursor (the view follows), or scroll the focused tree half — the table's own hints ride its bottom rule's left slot: `↑↓ select` while it owns the arrows, `enter menu` wherever the cursor exists |
-| `Enter` on the dashboard | open the selected row's verb menu — `view output` / pin / restart, exactly what the state allows (the table's rule hints it wherever the cursor sits) |
+| `↑/↓` on the dashboard | walk the table half's selection cursor (the view follows), or scroll the focused tree half — the table's own hints ride its bottom rule's left slot: `↑↓ select` while it owns the focus, `enter menu` while it owns the focus and the cursor exists |
+| `Enter` on the dashboard | open the selected row's verb menu — `view output` / pin / restart, exactly what the state allows — the TABLE half's key (the tree half's Enter is unmapped; the tree is click-inert) |
 | `z` | freeze the live pane to inspect its history (any key re-enters; monitor — the dashboard holds no freeze, the key answers nothing there) |
 | wheel | scroll the chosen pane's history (monitor), or the half under the cursor (dashboard) |
 | left click / right click on a dashboard row | seat the cursor on the clicked row / seat it and open its verb menu (the tree is click-inert) |
@@ -535,7 +537,9 @@ restarts), live while the walk runs with a throbber riding its border — and
 still live after: the conclusion only stills the throbber, the rows keep
 tracking the hub. The bottom border hints the one key (`esc close`). `Esc`
 closes it at any time and aborts nothing. (The dashboard verb menu
-dispatches the same walks quietly — its tree is the progress view.)
+dispatches the same walks quietly — its tree is the progress view — and so
+does the dashboard's own batch key: `R` walks quietly there, the loud
+dialog staying the monitor's face of the rite.)
 
 Terminal resize: the focused window claims the daemon's **resize seat** and
 becomes the geometry's holder — its window (minus chrome) becomes every

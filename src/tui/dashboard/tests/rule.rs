@@ -21,6 +21,9 @@ fn the_rules_reach_the_far_cap() {
     });
     let mut driver = DashboardDriver::new(Box::pin(tokio_stream::pending()), &world);
     driver.tree_scroll = 5;
+    // The table seeded scrolled too: its needle's home is the BOTTOM
+    // rule — the geography the render pins below.
+    driver.table_scroll = 5;
     // THE LINK IN THE RULE: a frame carrying real rates — the rule's
     // facts are the humanized rate face's law too.
     let stats = StatsFrame {
@@ -46,17 +49,19 @@ fn the_rules_reach_the_far_cap() {
         .expect("the draw");
     let screen = screen(&terminal);
 
-    // Ten roots in an eight-row body: the clamp settles the
-    // offset at 2 and the bottom rule grows the needle.
-    assert_eq!(driver.tree_scroll, 2, "the clamp held");
+    // Ten roots in a nine-row body: the clamp settles the offset at
+    // 1, and the top rule grows the needle — the tree's ONE rule now
+    // (the bottom border retired; the body grew the freed row), the
+    // needle hugging its right cap.
+    assert_eq!(driver.tree_scroll, 1, "the clamp held");
     assert!(
-        screen[0].ends_with('─'),
-        "the tree's top rule reaches the far cap: {:?}",
+        screen[0].ends_with(" ↑ 1 ══─"),
+        "the needle rides the tree's top rule's tail: {:?}",
         screen[0]
     );
     assert!(
-        screen[9].ends_with(" ↑ 2 ══─"),
-        "the needle hugs the right cap: {:?}",
+        screen[9].contains("p09"),
+        "the body grew the freed row — the last visible root sits where the rule was: {:?}",
         screen[9]
     );
     assert!(
@@ -70,9 +75,71 @@ fn the_rules_reach_the_far_cap() {
         screen[10]
     );
     assert!(
-        screen[19].ends_with("══─"),
-        "the needle-less bottom rule closes at the far cap: {:?}",
+        screen[19].ends_with(" ↑ 3 ══─"),
+        "the table's needle keeps its bottom-rule home: {:?}",
         screen[19]
+    );
+}
+
+/// THE TREE'S TAIL: the top rule's needle slot — `↑ N` hugging the
+/// right cap behind its own air, the `═` body shrinking to nothing
+/// before the tail retires whole (the needle wins over the body,
+/// rather cramps than lies), and the mid-zone law standing under
+/// both. The table's rule passes `None` — the tree's one rule is the
+/// only tail-bearer, the table's needle's home staying the bottom
+/// rule. Pure — the exact grammar pinned.
+#[test]
+fn the_tree_top_rule_carries_the_scroll_needle_as_its_tail() {
+    use ratatui::text::Span;
+
+    let glyphs = |line: Line<'static>| -> String {
+        line.spans
+            .iter()
+            .map(|span| span.content.as_ref())
+            .collect()
+    };
+    let needle = |count: usize| {
+        Some(Span::styled(
+            format!("↑ {count}"),
+            Style::new().add_modifier(Modifier::DIM),
+        ))
+    };
+
+    // Wide: the body takes what remains of the ten chrome cells
+    // (`tree` spends six, the needle three); the title's own spaces
+    // ride beside the grammar's airs.
+    let line = top_rule(" tree ", None, needle(2), false, 80);
+    assert_eq!(
+        glyphs(line),
+        format!("─══  tree  {} ↑ 2 ══─", "═".repeat(80 - 10 - 6 - 3)),
+        "the needle hugs the right cap behind its air"
+    );
+
+    // The body's floor is nothing: exactly the slot's fit, the two
+    // airs merge around the vanished body.
+    let line = top_rule(" tree ", None, needle(2), false, 19);
+    assert_eq!(glyphs(line), "─══  tree   ↑ 2 ══─");
+
+    // Below the tail's fit: the tail retires whole — today's rule
+    // runs on (six chrome cells, the body back to its own floor).
+    let line = top_rule(" tree ", None, needle(2), false, 17);
+    assert_eq!(
+        glyphs(line),
+        format!("─══  tree  {}─", "═".repeat(17 - 6 - 6)),
+        "the needle rather retires than cramps"
+    );
+
+    // And the mid-zone law stands under the tail too: below the
+    // rule's minimum the title retires, the row runs bare.
+    let line = top_rule(" tree ", None, needle(2), false, 13);
+    assert_eq!(glyphs(line), format!("─{}─", "═".repeat(11)));
+
+    // The table passes None — its rule wears today's grammar at any
+    // width, the needle's home the bottom rule.
+    let line = top_rule(" processes ", None, None, false, 80);
+    assert_eq!(
+        glyphs(line),
+        format!("─══  processes  {}─", "═".repeat(80 - 6 - 11))
     );
 }
 
@@ -110,6 +177,18 @@ fn the_table_rule_hides_the_net_facts_while_the_horde_rests() {
         })
         .expect("the draw");
     let resting = screen(&terminal);
+    // THE TREE AT REST: the needle is the scroll's wage — a fitting
+    // view owes none, the top rule runs bare of any tail.
+    assert!(
+        !resting[0].contains("↑"),
+        "the at-rest tree carries no needle: {:?}",
+        resting[0]
+    );
+    assert!(
+        resting[0].ends_with('─'),
+        "the at-rest rule still reaches the far cap: {:?}",
+        resting[0]
+    );
     assert!(
         !resting[10].contains("net ↓"),
         "the resting horde hides the link: {:?}",
@@ -153,9 +232,9 @@ fn the_table_rule_hides_the_net_facts_while_the_horde_rests() {
 /// THE TABLE HALF'S OWN HINT SLOT: each leg keeps its own gate (the
 /// keybind-table law — a hint only where the verb can work).
 /// `↑↓ select` rides the table half OWNING the arrows over a catalog
-/// to walk; `enter menu` rides the CURSOR's existence (Enter opens
-/// the selected row's verb menu from either half). The spans speak
-/// the template (key white, action dim).
+/// to walk; `enter menu` rides the CURSOR's existence ON THE OWNING
+/// HALF — Enter is the table half's key, the tree half's unmapped.
+/// The spans speak the template (key white, action dim).
 #[test]
 fn the_table_hint_gates_each_leg_on_its_own_verb() {
     // Unfocused, cursorless, or an empty catalog: the slot spends
@@ -170,11 +249,9 @@ fn the_table_hint_gates_each_leg_on_its_own_verb() {
     assert_eq!(hints[0].style.fg, Some(ratatui::style::Color::White));
     assert!(hints[1].style.add_modifier.contains(Modifier::DIM));
 
-    // A cursor WITHOUT the focus (the tree owns the arrows — Enter
-    // still answers): the menu alone.
-    let hints = table_hints(Half::Tree, 1, Some(0)).expect("the cursor speaks");
-    let text: String = hints.iter().map(|span| span.content.as_ref()).collect();
-    assert_eq!(text, "enter menu");
+    // A cursor WITHOUT the focus: nothing — Enter is the table
+    // half's key, so the tree half's menu hint would lie.
+    assert!(table_hints(Half::Tree, 1, Some(0)).is_none());
 
     // Both gates open: the legs in order, the composite line.
     let hints = table_hints(Half::Table, 1, Some(0)).expect("both legs speak");

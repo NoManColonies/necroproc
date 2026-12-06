@@ -255,8 +255,18 @@ pub(super) fn handle_key(
             // corpses refuses 409; the footer note speaks
             // the refusal (the carousel feeds on it). The
             // streamed face: the future detaches at
-            // `validated`, the pump follows the walks.
-            crossterm::event::KeyCode::Char('R') => Flow::Control(monitor.restart_crashed()),
+            // `validated`, the pump follows the walks. THE
+            // FLOW IS SCREEN-SCOPED: the dashboard walks it
+            // QUIETLY — its tree half IS the progress view
+            // (the menu dispatch's law; a second glass on
+            // top would say nothing the throbbing rows
+            // don't) — while the monitor keeps the loud
+            // dialog, the one place the whole batch walk is
+            // spelled out there.
+            crossterm::event::KeyCode::Char('R') => match state.active {
+                Tab::Dashboard => Flow::Quiet(monitor.restart_crashed()),
+                Tab::Monitor => Flow::Control(monitor.restart_crashed()),
+            },
             // The config acknowledge (`a`):
             // apply the PENDING change — the
             // pointer swaps, the catalog views
@@ -446,10 +456,14 @@ pub(super) fn handle_key(
                     }
                     // THE VERB MENU: Enter on the selected row opens
                     // the state-appropriate glass (the modal then owns
-                    // the keys; Esc closes, Enter dispatches). No
-                    // selection — the key is unmapped, like every
-                    // gated verb.
-                    crossterm::event::KeyCode::Enter => {
+                    // the keys; Esc closes, Enter dispatches). THE
+                    // TABLE HALF'S KEY: the tree half's Enter is
+                    // unmapped — the menu is the row's dispatch and
+                    // the tree is click-inert, so its focus owes
+                    // nothing to the key (the arrows walk its scroll
+                    // instead). No selection — the key is unmapped,
+                    // like every gated verb.
+                    crossterm::event::KeyCode::Enter if dashboard_driver.focus == Half::Table => {
                         if let Some(selected) = dashboard_driver.table_selected
                             && let Some(summary) = monitor.summaries.get(selected)
                         {

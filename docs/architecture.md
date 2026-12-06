@@ -192,10 +192,13 @@ util · entity → error → config + schema + wire → supervisor → server �
   centered block — its in-flight rows throbbing `○`↔`◉` on the
   driver's counter, the shared row face's own beat — the tab strip,
   the per-half scroll, the table half's selection cursor, its click
-  hit-test, the net rule's gate on a running horde —, the bottom
-  rules two-slotted: the table half's hint legs (`↑↓ select` /
-  `enter menu`, each gated on its own verb) truncating first at the
-  left edge, the needle keeping the right —),
+  hit-test, the net rule's gate on a running horde —, the tree's ONE
+  rule carrying the scroll needle in its tail slot (the bottom
+  border retired, the needle winning over the `═` body at narrow
+  widths), and the table half's bottom rule two-slotted: its hint
+  legs (`↑↓ select` / `enter menu`, each gated on its own verb and
+  the table's own focus) truncating first at the left edge, the
+  needle keeping the right —),
   `keys.rs` the keybinding table (keys and mouse — the row clicks
   seat the cursor, the right button opens the verb menu, a press on
   a chooser's row fires that row's choice, a press outside ANY
@@ -206,9 +209,10 @@ util · entity → error → config + schema + wire → supervisor → server �
   meets its words — `<key> <action>`, the key span white, the action
   span dim, the `·` separators dim — the footers, the panel rules'
   hint slots (the monitor's chosen verbs at the output panel's
-  bottom-left, the table half's legs each gated on its own verb —
-  `↑↓ select` where it owns the arrows, `enter menu` wherever the
-  cursor sits), the walk dialog's `esc close`, and every selector
+  bottom-left, the table half's legs each gated on its own verb and
+  the table's own focus — `↑↓ select` where it owns the focus,
+  `enter menu` where it owns the focus and the cursor sits), the
+  walk dialog's `esc close`, and every selector
   glass's full map at its bottom border's right corner
   (`↑↓ select · enter select · esc close` — the glass growing to
   hold it) all speak it,

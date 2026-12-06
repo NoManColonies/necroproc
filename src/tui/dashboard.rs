@@ -438,7 +438,7 @@ pub(super) fn render(
     render_tree_half(
         frame,
         tree_area,
-        top_rule(" tree ", None, driver.focus == Half::Tree, tree_area.width),
+        driver.focus == Half::Tree,
         &tree,
         &mut driver.tree_scroll,
     );
@@ -468,6 +468,7 @@ pub(super) fn render(
         top_rule(
             " processes ",
             facts,
+            None,
             driver.focus == Half::Table,
             table_area.width,
         ),
@@ -477,44 +478,55 @@ pub(super) fn render(
     );
 }
 
-/// The tree's half: its ready-made top rule (built at the render —
-/// the width and the focus live there; the tree carries no facts —
-/// the link is the table half's story), the body rows, the bottom
-/// rule (the scroll needle hugging the right once the view is
-/// scrolled). THE CENTERING: the whole tree block centers in the
-/// half, both ways. Horizontal — the pad measured against the widest
-/// row of ALL rows (not the visible window, so scrolling never shifts
-/// the block sideways), and every row carries the same pad, so the
-/// nesting's left edge stays a left edge. Vertical — when the tree
-/// FITS the body, blank rows open the view (half the slack, floored)
-/// and the block floats mid-panel; the moment it overflows, the air
-/// retires and the scroll owns the glass. The offset clamps against
-/// the real content; an overflowed budget is worth nothing (the half
-/// never renders).
+/// The tree's half: its ONE rule — the top (the bottom border
+/// retired; the body grew the freed row) — then the body rows. THE
+/// NEEDLE'S NEW HOME: the scroll needle rides the top rule's right
+/// end, in the rule grammar's tail slot, built AFTER the clamp (the
+/// settled scroll is the only truth the needle may speak — a stale
+/// count over a fit view would be a lie). THE CENTERING: the whole
+/// tree block centers in the half, both ways. Horizontal — the pad
+/// measured against the widest row of ALL rows (not the visible
+/// window, so scrolling never shifts the block sideways), and every
+/// row carries the same pad, so the nesting's left edge stays a left
+/// edge. Vertical — when the tree FITS the body, blank rows open the
+/// view (half the slack, floored) and the block floats mid-panel;
+/// the moment it overflows, the air retires and the scroll owns the
+/// glass. The offset clamps against the real content; an overflowed
+/// budget is worth nothing (the half never renders).
 fn render_tree_half(
     frame: &mut Frame,
     area: Rect,
-    rule: Line<'static>,
+    focused: bool,
     rows: &[Line<'static>],
     scroll: &mut usize,
 ) {
-    if area.height < 3 || area.width == 0 {
+    if area.height < 2 || area.width == 0 {
         *scroll = 0;
         return;
     }
-    frame.render_widget(Paragraph::new(rule), Rect { height: 1, ..area });
-
     let body = Rect {
         y: area.y + 1,
-        height: area.height - 2,
+        height: area.height - 1,
         ..area
     };
     // THE CLAMP: the offset settles at the render — the one site that
     // always runs — so a shrink or a shortened catalog can never leave
-    // the view stranded past the last row.
+    // the view stranded past the last row. The needle reads the
+    // SETTLED scroll (built below, after this).
     let budget = body.height as usize;
     let max = rows.len().saturating_sub(budget);
     *scroll = (*scroll).min(max);
+    // THE SCROLL NEEDLE: the top rule's tail — `↑ N` hugging the
+    // right cap once the view is scrolled (a top-of-half owes no
+    // needle), the same dim face the bottom rule speaks.
+    let dim = Style::new().add_modifier(Modifier::DIM);
+    let needle = (*scroll > 0)
+        .then(|| format!("↑ {scroll}"))
+        .map(|prose| Span::styled(prose, dim));
+    frame.render_widget(
+        Paragraph::new(top_rule(" tree ", None, needle, focused, area.width)),
+        Rect { height: 1, ..area },
+    );
     let block_width = rows.iter().map(|row| row.width()).max().unwrap_or(0) as u16;
     let pad = body.width.saturating_sub(block_width) / 2;
     // THE VERTICAL AIR: half the slack, and only when the whole tree
@@ -528,7 +540,6 @@ fn render_tree_half(
             .map(|row| centered(row, pad)),
     );
     frame.render_widget(Paragraph::new(view), body);
-    render_bottom_rule(frame, area, None, *scroll);
 }
 
 /// One row with the block's centering pad: leading air, then the row
@@ -620,16 +631,17 @@ fn render_table_half(
 /// the arrows (the focused half's law — the tree half's arrows
 /// scroll, so the hint would lie) over a catalog to walk (an empty
 /// table has no cursor to move); `enter menu` rides the CURSOR's
-/// existence (Enter opens the selected row's verb menu from either
-/// half — the cursor is the only gate the key knows). The spans
-/// speak [`crate::tui::hint`]'s template — key white, action dim.
+/// existence ON THE OWNING HALF — Enter is the table half's key
+/// (the tree half's Enter is unmapped; the tree is click-inert), so
+/// the hint hides with the focus. The spans speak
+/// [`crate::tui::hint`]'s template — key white, action dim.
 /// Pure — the unit tests own the gates.
 fn table_hints(focus: Half, catalog: usize, selected: Option<usize>) -> Option<Vec<Span<'static>>> {
     let mut legs: Vec<(&str, &str)> = Vec::new();
     if focus == Half::Table && catalog > 0 {
         legs.push(("↑↓", "select"));
     }
-    if selected.is_some() {
+    if focus == Half::Table && selected.is_some() {
         legs.push(("enter", "menu"));
     }
     (!legs.is_empty()).then(|| crate::tui::hint::compose(&legs))
@@ -688,16 +700,23 @@ fn render_bottom_rule(
 /// own style behind one space of air. The dashboard's halves carry
 /// the focus in the TITLE (bold where the other half recedes dim),
 /// and the info slot may carry FACTS beside the title — the table
-/// half's daemon-wide link — joined by the three-cell ` · `. The
-/// accounting is the monitor's own: cap, `══`, air, info, air, body,
-/// cap — six cells of chrome around the whole information, so the
-/// body runs `width − 6 − info` and the line lands exactly on the
-/// width. A narrow row truncates the information first — below the
-/// rule's minimum the mid zone retires and the body runs bare
-/// between the caps.
+/// half's daemon-wide link — joined by the three-cell ` · `; the
+/// TAIL slot (the tree's one rule is its only bearer — the table
+/// passes `None`) carries the scroll needle hugging the right cap.
+/// The accounting: cap, `══`, air, info, air, body, [air, tail, air,
+/// `══`], cap — six cells of chrome around the whole information
+/// (ten with a tail, the bottom rule's own arithmetic), so the body
+/// runs `width − 6 − info` (− tail − 4 more on tail days) and the
+/// line lands exactly on the width. THE NARROW
+/// CASCADE: the needle wins over the `═` body — the body shrinks to
+/// nothing before the tail retires whole (rather cramps than lies,
+/// the bottom rule's own law) — and the mid-zone law stands under
+/// both: below the rule's minimum the title retires and the body
+/// runs bare between the caps, the tail gone with it.
 fn top_rule(
     title: &'static str,
     facts: Option<Span<'static>>,
+    tail: Option<Span<'static>>,
     focused: bool,
     width: u16,
 ) -> Line<'static> {
@@ -711,7 +730,32 @@ fn top_rule(
     // join and the facts themselves.
     let info_cells =
         title.width() as u16 + facts.as_ref().map_or(0, |span| span.width() as u16 + 3);
+    let tail_cells = tail.as_ref().map_or(0, |span| span.width() as u16);
     let mut spans = vec![Span::styled("─", dim)];
+    // THE TAIL'S RULE: ten cells of chrome around info + tail; the
+    // body takes what remains (its floor is nothing — the airs merge
+    // at the fit's edge). Below the fit the tail retires whole and
+    // today's rule runs on.
+    if let Some(tail) = tail.filter(|_| width >= info_cells + tail_cells + 10) {
+        let body = Span::styled(
+            "═".repeat(width as usize - 10 - info_cells as usize - tail_cells as usize),
+            dim,
+        );
+        spans.push(Span::styled("══ ", dim));
+        spans.push(Span::styled(title, title_style));
+        if let Some(facts) = facts {
+            spans.push(Span::styled(" · ", dim));
+            spans.push(facts);
+        }
+        spans.push(Span::styled(" ", dim));
+        spans.push(body);
+        spans.push(Span::styled(" ", dim));
+        spans.push(tail);
+        spans.push(Span::styled(" ", dim));
+        spans.push(Span::styled("══", dim));
+        spans.push(Span::styled("─", dim));
+        return Line::from(spans);
+    }
     if width < info_cells + 8 {
         if width >= 2 {
             spans.push(Span::styled("═".repeat(width as usize - 2), dim));
