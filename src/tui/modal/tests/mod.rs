@@ -301,13 +301,14 @@ fn a_state_flip_moves_the_icon_and_never_the_cursor() {
 #[test]
 fn the_menu_opens_on_the_rows_verdict() {
     let mut corpse = summary("api", State::Crashed(CrashReason::Exited(Some(1))));
-    let kind = Kind::menu(&corpse);
+    let kind = Kind::menu(&corpse, 0);
     let Kind::Menu {
         title,
         name,
         payloads,
         rows,
         cursor,
+        ..
     } = &kind
     else {
         panic!("the menu is the Menu kind");
@@ -334,11 +335,69 @@ fn the_menu_opens_on_the_rows_verdict() {
 
     // A walk in motion opens a one-row menu — view alone.
     corpse.state = State::Rising;
-    let kind = Kind::menu(&corpse);
+    let kind = Kind::menu(&corpse, 0);
     let Kind::Menu { rows, .. } = &kind else {
         panic!("the menu is the Menu kind");
     };
     assert_eq!(rows.len(), 1, "a walk sees the view alone");
+}
+
+/// THE MENU'S SEAT: the glass's top lands ON the anchor row (the
+/// click's strip, or the selection's own strip), the x keeps the
+/// choosers' centering, a floor-bound anchor slides the glass up
+/// just enough to fit, and the rect rides back in the variant — the
+/// outside-click dismiss's "outside".
+#[test]
+fn the_menu_seats_at_its_anchor_and_slides_at_the_floor() {
+    let corpse = summary("api", State::Crashed(CrashReason::Exited(Some(1))));
+    let mut terminal = Terminal::new(TestBackend::new(80, 24)).expect("the test terminal");
+
+    // MID-SCREEN: the top on the anchor; the x centered on the
+    // glass's own width.
+    let mut kind = Kind::menu(&corpse, 5);
+    let rows = rows_of(&mut kind, &mut terminal);
+    let Kind::Menu {
+        glass: Some(glass),
+        anchor,
+        ..
+    } = &kind
+    else {
+        panic!("the render rides the glass back in the variant");
+    };
+    assert_eq!(*anchor, 5);
+    assert_eq!(glass.y, 5, "the top on the anchor row");
+    assert_eq!(glass.x, (80 - glass.width) / 2, "the x centered");
+    assert!(
+        rows[5].contains("┌ api "),
+        "the title on the anchor: {:?}",
+        rows[5]
+    );
+    assert!(
+        !rows[4].contains("┌"),
+        "nothing of the glass above the seat"
+    );
+
+    // THE FLOOR: an anchor near the bottom slides the glass up just
+    // enough to fit (the quartet's glass is six rows tall — 4+2
+    // borders — so the top parks at 18 of 24).
+    let mut kind = Kind::menu(&corpse, 22);
+    let rows = rows_of(&mut kind, &mut terminal);
+    let Kind::Menu {
+        glass: Some(glass), ..
+    } = &kind
+    else {
+        panic!("the render rides the glass back in the variant");
+    };
+    assert_eq!(glass.y, 24 - glass.height, "the slide-up clamp");
+    assert!(
+        rows[18].contains("┌ api "),
+        "the title inside the screen: {:?}",
+        rows[18]
+    );
+    assert!(
+        !rows[22].contains("┌ api "),
+        "the glass never runs off the floor"
+    );
 }
 
 /// THE MENU'S NUMBER SHORTCUTS: a 1-based digit JUMPS the cursor —
@@ -348,7 +407,7 @@ fn the_menu_opens_on_the_rows_verdict() {
 #[test]
 fn the_menu_digits_jump_and_overrange_ignores() {
     let corpse = summary("api", State::Crashed(CrashReason::Exited(Some(1))));
-    let mut kind = Kind::menu(&corpse);
+    let mut kind = Kind::menu(&corpse, 0);
 
     kind.jump(3);
     assert_eq!(

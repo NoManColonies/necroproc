@@ -139,13 +139,20 @@ pub(super) enum Kind {
     /// state and pin ONCE at open (the rows are the state's verdict,
     /// and the state cannot flip while the menu owns the keys);
     /// j/k + the arrows walk, a number jumps, Enter dispatches, Esc
-    /// closes.
+    /// closes. The glass is SEATED: `anchor` is the screen row that
+    /// opened it (the click's strip, or the selection's own strip) —
+    /// the glass's top lands there, sliding up just enough to fit;
+    /// `glass` is the rendered rect, written back at the render (the
+    /// one site that always runs) — the outside-click dismiss's
+    /// "outside".
     Menu {
         title: String,
         name: ProcessName,
         payloads: Vec<Payload>,
         rows: Vec<Line<'static>>,
         cursor: usize,
+        anchor: u16,
+        glass: Option<Rect>,
     },
     /// The diary: the ring's live source and its scroll seat.
     Logs(Diary),
@@ -229,7 +236,7 @@ impl Kind {
     /// (the global batch rite) only on the corpses. No `None` case:
     /// view output exists in every state, so the menu always has a
     /// row to open on.
-    pub(super) fn menu(summary: &ProcessSummary) -> Self {
+    pub(super) fn menu(summary: &ProcessSummary, anchor: u16) -> Self {
         let items = menu_items(&summary.state, summary.pinned);
         Self::Menu {
             title: format!(" {} ", summary.name),
@@ -237,6 +244,8 @@ impl Kind {
             payloads: items.iter().map(|(verb, _)| Payload::Menu(*verb)).collect(),
             rows: menu_rows(&items),
             cursor: 0,
+            anchor,
+            glass: None,
         }
     }
 
@@ -510,13 +519,23 @@ impl Kind {
                 rows,
                 cursor,
                 ..
-            }
-            | Self::Menu {
+            } => Self::render_list(frame, area, title, rows, *cursor),
+            // The verb menu: the chooser's content-fit glass, but
+            // SEATED — its top on the row that opened it — and its
+            // rect riding back in the variant (the outside-click
+            // dismiss's law).
+            Self::Menu {
                 title,
                 rows,
                 cursor,
+                anchor,
+                glass,
                 ..
-            } => Self::render_list(frame, area, title, rows, *cursor),
+            } => {
+                *glass = Some(Self::render_menu(
+                    frame, area, title, rows, *cursor, *anchor,
+                ));
+            }
             Self::Logs(diary) => Self::render_diary(diary, frame, area),
             // The progress dialog paints itself — its rows read the
             // synced summaries (live throughout, conclusion included),
@@ -534,18 +553,58 @@ impl Kind {
         rows: &[Line<'static>],
         cursor: usize,
     ) {
-        let rows_width = rows.iter().map(|row| row.width()).max().unwrap_or(0) as u16;
-        let width = (rows_width + 4) // highlight gutter + borders
-            .max(title.width() as u16 + 2)
-            .min(area.width);
-        let height = (rows.len() as u16 + 2).min(area.height);
+        let (width, height) = list_size(area, title, rows);
         let glass = Rect {
             x: area.x + (area.width.saturating_sub(width)) / 2,
             y: area.y + (area.height.saturating_sub(height)) / 2,
             width,
             height,
         };
+        Self::paint_list(frame, glass, title, rows, cursor);
+    }
 
+    /// The verb menu's glass: the chooser's content-fit size, but
+    /// SEATED at the row that opened it — the glass's top lands on
+    /// the anchor row (the click's strip, or the selection's own
+    /// strip), sliding up just enough to fit when the row sits near
+    /// the floor. The x keeps the choosers' centering (the row strip
+    /// spans the width; near is the vertical's story). Returns the
+    /// glass — the caller rides it back in the variant.
+    fn render_menu(
+        frame: &mut Frame,
+        area: Rect,
+        title: &str,
+        rows: &[Line<'static>],
+        cursor: usize,
+        anchor: u16,
+    ) -> Rect {
+        let (width, height) = list_size(area, title, rows);
+        let glass = Rect {
+            x: area.x + (area.width.saturating_sub(width)) / 2,
+            // The seat: top on the anchor, clamped into the screen
+            // both ways — a stale anchor (a resize under a closed
+            // glass never happens; a walked-onto row at the window's
+            // floor) slides the glass up, never off.
+            y: anchor
+                .max(area.y)
+                .min(area.y + area.height.saturating_sub(height)),
+            width,
+            height,
+        };
+        Self::paint_list(frame, glass, title, rows, cursor);
+        glass
+    }
+
+    /// The glass itself: the clear, the bordered list, the yellow `>`
+    /// cursor riding the gutter — the choosers' and the menu's shared
+    /// face.
+    fn paint_list(
+        frame: &mut Frame,
+        glass: Rect,
+        title: &str,
+        rows: &[Line<'static>],
+        cursor: usize,
+    ) {
         frame.render_widget(Clear, glass);
         let mut state = ListState::default().with_selected(Some(cursor));
         let list = List::new(rows.iter().cloned())
@@ -605,4 +664,18 @@ impl Kind {
             .block(Block::default().borders(Borders::ALL).title(title.as_str()));
         frame.render_widget(pane, glass);
     }
+}
+
+/// The choosers' content-fit size: whichever is wider — the rows
+/// (highlight gutter + borders) or the title (which draws inside the
+/// top border and clips otherwise) — tall by the rows' count plus
+/// borders, clipped to the area. [`Kind::render_list`]'s and
+/// [`Kind::render_menu`]'s shared geometry.
+fn list_size(area: Rect, title: &str, rows: &[Line<'static>]) -> (u16, u16) {
+    let rows_width = rows.iter().map(|row| row.width()).max().unwrap_or(0) as u16;
+    let width = (rows_width + 4)
+        .max(title.width() as u16 + 2)
+        .min(area.width);
+    let height = (rows.len() as u16 + 2).min(area.height);
+    (width, height)
 }

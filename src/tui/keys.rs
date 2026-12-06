@@ -519,7 +519,14 @@ pub(super) fn handle_key(
                         if let Some(selected) = dashboard_driver.table_selected
                             && let Some(summary) = monitor.summaries.get(selected)
                         {
-                            state.modal = Some(Kind::menu(summary));
+                            // The glass SEATS at the selected row — the
+                            // same strip arithmetic the hit-test reads
+                            // forward (rule + header above the glass,
+                            // the scroll window between them).
+                            let strip =
+                                selected.saturating_sub(dashboard_driver.table_scroll) as u16;
+                            let anchor = dashboard_driver.table_area.y + 2 + strip;
+                            state.modal = Some(Kind::menu(summary, anchor));
                         }
                         Flow::Continue
                     }
@@ -630,6 +637,26 @@ pub(super) fn handle_mouse(
         }
         return;
     }
+    // THE MENU'S OUTSIDE CLICK: while the verb menu is up, a press
+    // off its glass is the dismiss gesture — Esc's mouse twin, the
+    // click consumed (it seats nothing, opens nothing). The glass's
+    // rect rides in the variant (the geometry settles at the render,
+    // the one site that always runs); before the first frame paints
+    // it, the click stays inert. The other modals keep the older law
+    // — a modal owns the clicks as it owns the keys.
+    if let Some(Kind::Menu {
+        glass: Some(glass), ..
+    }) = state.modal.as_ref()
+        && let MouseEventKind::Down(button) = mouse.kind
+        && matches!(
+            button,
+            crossterm::event::MouseButton::Left | crossterm::event::MouseButton::Right
+        )
+        && !rect_covers(glass, mouse.column, mouse.row)
+    {
+        state.modal = None;
+        return;
+    }
     // THE TAB STRIP'S CLICKS: a press inside a label's rect selects
     // that tab. A modal owns the clicks as it owns the keys; the
     // switch itself is [`switch_tab`]'s (gated, fresh-deriving).
@@ -672,7 +699,7 @@ pub(super) fn handle_mouse(
         dashboard_driver.table_selected = Some(selected);
         dashboard_driver.focus = Half::Table;
         if context && let Some(summary) = monitor.summaries.get(selected) {
-            state.modal = Some(Kind::menu(summary));
+            state.modal = Some(Kind::menu(summary, mouse.row));
         }
     }
 }

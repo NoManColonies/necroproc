@@ -155,7 +155,7 @@ fn the_menu_dispatches_the_rows_verbs() {
     // dashboard; the pane opening carries the tab switch), the glass
     // closes.
     dashboard_driver.table_selected = Some(1);
-    state.modal = Some(Kind::menu(&monitor.summaries[1]));
+    state.modal = Some(Kind::menu(&monitor.summaries[1], 0));
     assert!(matches!(
         handle_key(
             key(KeyCode::Enter),
@@ -182,7 +182,7 @@ fn the_menu_dispatches_the_rows_verbs() {
     monitor.summaries[0].state = State::Alive;
     state.active = Tab::Dashboard;
     dashboard_driver.table_selected = Some(0);
-    state.modal = Some(Kind::menu(&monitor.summaries[0]));
+    state.modal = Some(Kind::menu(&monitor.summaries[0], 0));
     handle_key(
         key(KeyCode::Char('3')),
         &mut state,
@@ -208,7 +208,7 @@ fn the_menu_dispatches_the_rows_verbs() {
     // claims every crashed corpse in one call — no name rides it,
     // the same quiet face.
     monitor.summaries[1].state = State::Crashed(crate::entity::CrashReason::Exited(Some(1)));
-    state.modal = Some(Kind::menu(&monitor.summaries[1]));
+    state.modal = Some(Kind::menu(&monitor.summaries[1], 0));
     handle_key(
         key(KeyCode::Char('4')),
         &mut state,
@@ -232,7 +232,7 @@ fn the_menu_dispatches_the_rows_verbs() {
     // `unpin` (the pinned flip): the release rides back as control,
     // quiet like its siblings.
     monitor.summaries[1].pinned = true;
-    state.modal = Some(Kind::menu(&monitor.summaries[1]));
+    state.modal = Some(Kind::menu(&monitor.summaries[1], 0));
     handle_key(
         key(KeyCode::Char('2')),
         &mut state,
@@ -296,7 +296,7 @@ fn the_menu_owns_jk_and_the_digits() {
     );
 
     // The menu: j walks down, k walks back up.
-    state.modal = Some(Kind::menu(&monitor.summaries[0]));
+    state.modal = Some(Kind::menu(&monitor.summaries[0], 0));
     handle_key(
         key(KeyCode::Char('j')),
         &mut state,
@@ -430,10 +430,18 @@ fn the_mouse_seats_the_cursor_and_the_right_button_opens_the_menu() {
         &mut dashboard_driver,
     );
     assert_eq!(dashboard_driver.table_selected, Some(1));
-    let Some(Kind::Menu { title, .. }) = state.modal.as_ref() else {
+    let Some(Kind::Menu {
+        title,
+        anchor,
+        glass,
+        ..
+    }) = state.modal.as_ref()
+    else {
         panic!("the right click opens the menu");
     };
     assert_eq!(title, " web ", "the menu on the clicked row");
+    assert_eq!(*anchor, 16, "the glass seats at the clicked strip");
+    assert!(glass.is_none(), "the rect waits for the render");
 
     // A MODAL OWNS THE CLICKS: with the glass up, a right click on
     // the tree's glass and a left click on a table row answer
@@ -500,5 +508,157 @@ fn the_mouse_seats_the_cursor_and_the_right_button_opens_the_menu() {
         dashboard_driver.table_selected,
         Some(1),
         "the seat untouched"
+    );
+}
+
+/// THE KEYBOARD SEAT: Enter's glass anchors at the selected row's own
+/// strip — the same strip arithmetic the hit-test reads forward (the
+/// rule and header spent, the scroll window between).
+#[test]
+fn the_keyboard_menu_seats_at_the_selected_row() {
+    let (mut monitor, mut state, _tee, mut monitor_driver, mut dashboard_driver) = world();
+    state.active = Tab::Dashboard;
+    dashboard_driver.focus = Half::Table;
+    monitor.summaries[0].state = State::Alive;
+    dashboard_driver.table_area = ratatui::layout::Rect {
+        x: 0,
+        y: 12,
+        width: 80,
+        height: 12,
+    };
+    // The window parked one row deep: the cursor on the second row
+    // rides the strip the scroll spent — the anchor is the strip the
+    // row actually paints on.
+    dashboard_driver.table_scroll = 1;
+    dashboard_driver.table_selected = Some(1);
+    handle_key(
+        key(KeyCode::Enter),
+        &mut state,
+        &mut monitor,
+        &mut monitor_driver,
+        &mut dashboard_driver,
+        &_tee,
+    );
+    let Some(Kind::Menu { anchor, glass, .. }) = state.modal.as_ref() else {
+        panic!("Enter opens the menu");
+    };
+    assert_eq!(*anchor, 14, "the rule and header spent, the scroll too");
+    assert!(glass.is_none(), "the rect waits for the render");
+}
+
+/// THE OUTSIDE CLICK DISMISSES THE MENU: a press off the glass is
+/// Esc's mouse twin — consumed (it seats nothing, opens nothing); a
+/// press on the glass is inert; the pre-paint glass (no rect yet)
+/// stays inert; and the other modals keep the older law — the clicks
+/// they own.
+#[test]
+fn the_outside_click_dismisses_the_menu() {
+    use crossterm::event::MouseButton;
+
+    let (mut monitor, mut state, _tee, mut monitor_driver, mut dashboard_driver) = world();
+    state.active = Tab::Dashboard;
+    monitor.summaries[0].state = State::Alive;
+    dashboard_driver.table_area = ratatui::layout::Rect {
+        x: 0,
+        y: 12,
+        width: 80,
+        height: 12,
+    };
+    let mouse = |kind, column, row| MouseEvent {
+        kind,
+        column,
+        row,
+        modifiers: KeyModifiers::NONE,
+    };
+    let paint_glass = |state: &mut Session| {
+        if let Some(Kind::Menu { glass, .. }) = state.modal.as_mut() {
+            *glass = Some(ratatui::layout::Rect {
+                x: 30,
+                y: 16,
+                width: 20,
+                height: 6,
+            });
+        }
+    };
+
+    // The menu up (the mouse path's own open), the glass painted.
+    handle_mouse(
+        mouse(MouseEventKind::Down(MouseButton::Right), 30, 16),
+        &mut state,
+        &monitor,
+        &mut monitor_driver,
+        &mut dashboard_driver,
+    );
+    assert!(state.modal.is_some(), "the right click opened");
+    paint_glass(&mut state);
+
+    // THE OUTSIDE PRESS: the tree's glass — the menu closes, and the
+    // click is CONSUMED: no cursor seat (the table's geometry never
+    // hears it).
+    handle_mouse(
+        mouse(MouseEventKind::Down(MouseButton::Left), 4, 5),
+        &mut state,
+        &monitor,
+        &mut monitor_driver,
+        &mut dashboard_driver,
+    );
+    assert!(state.modal.is_none(), "the outside click dismisses");
+    assert_eq!(
+        dashboard_driver.table_selected,
+        Some(1),
+        "the dismiss consumed the click — no seat"
+    );
+
+    // Reopened: A PRESS ON THE GLASS is inert — the menu holds (the
+    // glass's own rows answer the keys alone).
+    handle_mouse(
+        mouse(MouseEventKind::Down(MouseButton::Right), 30, 16),
+        &mut state,
+        &monitor,
+        &mut monitor_driver,
+        &mut dashboard_driver,
+    );
+    paint_glass(&mut state);
+    handle_mouse(
+        mouse(MouseEventKind::Down(MouseButton::Left), 35, 18),
+        &mut state,
+        &monitor,
+        &mut monitor_driver,
+        &mut dashboard_driver,
+    );
+    assert!(state.modal.is_some(), "the glass's own clicks are inert");
+
+    // THE PRE-PAINT GLASS: rect still None (the menu just opened,
+    // no frame painted yet) — the click stays inert, no dismissal.
+    if let Some(Kind::Menu { glass, .. }) = state.modal.as_mut() {
+        *glass = None;
+    }
+    handle_mouse(
+        mouse(MouseEventKind::Down(MouseButton::Left), 4, 5),
+        &mut state,
+        &monitor,
+        &mut monitor_driver,
+        &mut dashboard_driver,
+    );
+    assert!(state.modal.is_some(), "no rect, no judgment");
+
+    // ANOTHER MODAL KEEPS THE OLDER LAW: a chooser up, the same
+    // outside press answers nothing.
+    state.modal = Some(Kind::Presets {
+        title: " preset ".into(),
+        payloads: Vec::new(),
+        rows: Vec::new(),
+        cursor: 0,
+    });
+    handle_mouse(
+        mouse(MouseEventKind::Down(MouseButton::Right), 4, 5),
+        &mut state,
+        &monitor,
+        &mut monitor_driver,
+        &mut dashboard_driver,
+    );
+    assert!(
+        matches!(state.modal, Some(Kind::Presets { .. })),
+        "the other modals own their clicks"
     );
 }

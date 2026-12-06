@@ -806,36 +806,67 @@ fn the_mouse_seats_the_cursor_and_the_right_button_opens_the_menu() {
         &["┌ postgres ", "1 view output", "2 unpin", "3 restart"],
     );
 
-    // THE RIGHT CLICK OPENS DIRECTLY: crasher's row — the glass on
-    // the clicked row, zero keys, the corpse's quartet with the
-    // batch rite last.
+    // THE SEAT: the glass rides ON the row that opened it — the
+    // title's line IS the selected row's own screen strip.
+    let lines: Vec<String> = screen_text(&captured).lines().map(String::from).collect();
+    let title_line = lines
+        .iter()
+        .position(|line| line.contains("┌ postgres "))
+        .expect("the glass rose");
+    assert_eq!(
+        title_line as u16,
+        postgres_row.saturating_sub(1),
+        "the glass seats at the row (SGR is 1-based)"
+    );
+
+    // A CLICK ON THE GLASS ITSELF is inert — its rows answer the
+    // keys alone; the menu holds.
+    click_at(&mut writer, 40, postgres_row + 2);
+    std::thread::sleep(Duration::from_millis(300));
+    let held = screen_text(&captured);
+    assert!(
+        held.contains("┌ postgres "),
+        "the glass's own clicks are inert: {held:?}"
+    );
+
+    // Esc closes postgres's glass.
     writer
         .write_all(b"\x1b")
         .expect("Esc closes postgres's glass");
     wait_until_gone(&captured, "┌ postgres ");
+
+    // THE RIGHT CLICK OPENS DIRECTLY: crasher's row — the glass on
+    // the clicked row, zero keys, the corpse's quartet with the
+    // batch rite last, seated AT the clicked strip.
     right_click_at(&mut writer, 8, crasher_row);
     wait_until(&captured, &["┌ crasher ", "4 restart crashed"]);
-
-    // A MODAL OWNS THE CLICKS: a right click on api's row while the
-    // glass is up answers nothing — crasher's verdict holds, no
-    // second glass rose.
-    right_click_at(&mut writer, 8, api_row);
-    std::thread::sleep(Duration::from_millis(300));
-    let held = screen_text(&captured);
-    assert!(
-        held.contains("┌ crasher "),
-        "the modal keeps the clicks: {held:?}"
+    let lines: Vec<String> = screen_text(&captured).lines().map(String::from).collect();
+    let title_line = lines
+        .iter()
+        .position(|line| line.contains("┌ crasher "))
+        .expect("the glass rose");
+    assert_eq!(
+        title_line as u16,
+        crasher_row.saturating_sub(1),
+        "the glass seats at the clicked row"
     );
-    assert!(!held.contains("┌ api "), "no second glass rose: {held:?}");
 
-    // THE TREE IS CLICK-INERT: the glass closed, a left press in the
-    // tree's glass seats nothing — Enter still opens the seat the
-    // table holds (crasher, from the right click; Enter follows the
-    // cursor, not the focus).
-    writer
-        .write_all(b"\x1b")
-        .expect("Esc closes crasher's glass");
+    // THE OUTSIDE CLICK DISMISSES: a right click on api's row — off
+    // the glass — is Esc's mouse twin: the menu closes and the click
+    // is CONSUMED (no second glass rose on api).
+    right_click_at(&mut writer, 8, api_row);
     wait_until_gone(&captured, "┌ crasher ");
+    std::thread::sleep(Duration::from_millis(300));
+    let after = screen_text(&captured);
+    assert!(
+        !after.contains("┌ "),
+        "the dismiss consumed the click: {after:?}"
+    );
+
+    // THE TREE IS CLICK-INERT: with the glass already dismissed, a
+    // left press in the tree's glass seats nothing — Enter still
+    // opens the seat the table holds (crasher, from the right click;
+    // Enter follows the cursor, not the focus).
     click_at(&mut writer, 20, 5);
     std::thread::sleep(Duration::from_millis(300));
     let after_tree = screen_text(&captured);

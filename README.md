@@ -406,8 +406,11 @@ itself.) The mouse answers the table too: a **left click** seats the
 cursor on the clicked row (the half's focus follows — the keys answer
 the row the click chose), a **right click** seats it and opens the
 verb menu directly, the below-last-row glass seats the last row, and
-the tree half stays click-inert (the wheel is its whole mouse). A
-modal owns the clicks as it owns the keys.
+the tree half stays click-inert (the wheel is its whole mouse). The
+menu's glass **seats at the row that opened it** — the keyboard's
+seat is the selected row's own strip — sliding up just enough to fit
+when the row sits near the floor; a press **outside** the glass
+dismisses the menu, the click consumed (Esc's mouse twin).
 
 **The monitor** is a chosen process pane (live PTY render through a real
 terminal emulator) wrapped in chrome: the horde strip (one row per
@@ -440,7 +443,7 @@ monitor-scoped).
 | `Enter` on the dashboard | open the selected row's verb menu — `view output` / pin / restart, exactly what the state allows |
 | `z` | freeze the live pane to inspect its history (any key re-enters; monitor) |
 | wheel | scroll the chosen pane's history (monitor), or the half under the cursor (dashboard) |
-| left click / right click on a dashboard row | seat the cursor on the clicked row / seat it and open its verb menu (the tree is click-inert) |
+| left click / right click on a dashboard row | seat the cursor on the clicked row / seat it and open its verb menu (the tree is click-inert; a press outside an open menu dismisses it) |
 | `↑/↓`, `j`/`k`, `1`–`9`, `Enter`, `Esc` | navigate / select / jump / dispatch / close modals (the walk and the digits answer in the verb menu) |
 | `q` / `Ctrl-c` | quit |
 
