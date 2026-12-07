@@ -466,18 +466,26 @@ note. `view output` is the one verb that opens a surface — the pane
 itself.
 
 **The confirm glass** is the deliberate step between a bare keybind
-and its wire: `s shutdown` opens a small glass asking its question
-(`shut down the daemon?`), offering exactly two rows — `confirm` /
-`cancel` — with the cursor **born on cancel**, so the bare Enter is
-always the safe close and firing takes the walk plus the Enter. The
-chooser's whole face rides along (the yellow arrow, the hover wrap,
-the row clicks, the keys' hint); `Esc` and the cancel row are its
-closers. On the confirm the window breaks its loop with the farewell
-frame, restores the shell, and prints the CLI's exact finish line on
-the ordinary terminal — `daemon shut down`, or the released-pin count
-when the goodbye cost. A failed POST speaks the footer note and the
-window stays. Future bare-keybind confirms join the same glass as
-new actions.
+and its wire: every control verb a bare key can fire opens a small
+glass asking its question first — `p` (`pin "name"?` / `unpin
+"name"?`), `r` (`restart "name"?`), `R` (`restart every crashed
+process?`), `a` (`apply the pending config?`), `d` (`discard the
+pending config?`), and `s` (`shut down the daemon?`) — offering
+exactly two rows, `confirm` / `cancel`, with the cursor **born on
+cancel**, so the bare Enter is always the safe close and firing takes
+the walk plus the Enter. The chooser's whole face rides along (the
+yellow arrow, the hover wrap, the row clicks, the keys' hint); `Esc`
+and the cancel row are its closers. The dispatch maps each action
+back to the exact flow its bare key built — the batch rite keeps its
+screen scoping (quiet on the dashboard, the monitor's dialog loud),
+and under the pending-config note `a`/`d` open their confirms through
+the gate, whose other keys stay swallowed. Menu- and
+picker-dispatched verbs ask nothing — a dialog dispatch is already
+deliberate. The `s` confirm is the goodbye: on its confirm row the
+window breaks its loop with the farewell frame, restores the shell,
+and prints the CLI's exact finish line on the ordinary terminal —
+`daemon shut down`, or the released-pin count when the goodbye cost. A
+failed POST speaks the footer note and the window stays.
 
 **The mouse answers the dialogs**: a **left click** on a dashboard
 row seats the cursor (the half's focus follows — the keys answer the
@@ -533,11 +541,11 @@ monitor-scoped).
 | `Tab` on the monitor | process dropdown (toggles; live — rows repaint while it's up) |
 | `Tab` on the dashboard | toggle which half owns `↑/↓` |
 | `space` | preset picker modal (toggles; monitor) |
-| `p` | pin / unpin — names the toggle's current action (monitor; hinted at the output panel's bottom-left slot) |
-| `r` | in-place restart: bounce when alive or degraded, revive when crashed, run the retry cascade when deps-failed (monitor; hinted at the output panel's bottom-left slot) |
-| `R` | batch rite: kick every crashed corpse and deps-failed hold (global; only advertised when failed processes exist — the walk is quiet on the dashboard, its tree the progress view; the monitor rises the dialog) |
-| `a` | config apply — accept the pending config change (global; the DIFF runs: removals released, additions installed, execution changes restarted in-place, continuous watches turned). While the pending note is up it owns the keyboard: `a`/`d` are the only keys that answer |
-| `d` | config discard — throw the pending config change away (global; the file on disk is untouched) |
+| `p` | pin / unpin — names the toggle's current action, and its confirm glass asks after the process (`pin "name"?` / `unpin "name"?`) before the wire (monitor; hinted at the output panel's bottom-left slot) |
+| `r` | in-place restart: bounce when alive or degraded, revive when crashed, run the retry cascade when deps-failed — its confirm glass asks (`restart "name"?`) before the wire (monitor; hinted at the output panel's bottom-left slot) |
+| `R` | batch rite: kick every crashed corpse and deps-failed hold — its confirm glass asks (`restart every crashed process?`) before the wire (global; only advertised when failed processes exist — the walk is quiet on the dashboard, its tree the progress view; the monitor rises the dialog) |
+| `a` | config apply — accept the pending config change (global; its confirm glass asks `apply the pending config?` before the wire; the DIFF runs: removals released, additions installed, execution changes restarted in-place, continuous watches turned). While the pending note is up it owns the keyboard: `a`/`d` are the only keys that answer, each by its own confirm |
+| `d` | config discard — throw the pending config change away (global; its confirm glass asks `discard the pending config?` before the wire; the file on disk is untouched) |
 | `L` | logging modal — the daemon's tracing diary |
 | `s` | the daemon's goodbye — opens the confirm glass (`confirm` / `cancel`, the cursor born on cancel); the confirm row fires `POST /shutdown`, the window exits and prints the finish line (`daemon shut down` — or the released count) on the ordinary terminal, and the daemon process dies |
 | `↑/↓` in the diary | scroll a row at a time; `PgUp`/`PgDn` a glassful; `G`/`End` release back to the live tail |

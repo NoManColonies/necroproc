@@ -46,6 +46,7 @@
 //! deferred-render law paints it around the overlay).
 
 mod diary;
+mod glass;
 mod rows;
 
 use ratatui::Frame;
@@ -59,7 +60,6 @@ use ratatui::widgets::Clear;
 use ratatui::widgets::List;
 use ratatui::widgets::ListState;
 use ratatui::widgets::Paragraph;
-use unicode_width::UnicodeWidthStr;
 
 use super::progress::Dialog;
 use super::theme;
@@ -103,15 +103,34 @@ pub(super) enum MenuVerb {
 }
 
 /// The confirm glass's payload — the deliberate act a bare keybind
-/// must name before the wire sees it. `Shutdown` alone to start; the
-/// future confirms join here as new actions (the glass is the
-/// reusable shape, the dispatch the only per-action code).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// must name before the wire sees it. The process verbs carry the
+/// chosen name (the dispatch needs the target; the title carried the
+/// question at open). The dispatch is the only per-action code.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) enum ConfirmAction {
     /// `s` — the daemon's goodbye: `POST /shutdown`, the pins
     /// released, the cascade settled — and the window's own finish
     /// line ([`super::window`]'s goodbye).
     Shutdown,
+    /// `p` on a chosen, unpinned process — pin the default-pin
+    /// preset.
+    Pin(ProcessName),
+    /// `p` on a chosen, pinned process — unpin.
+    Unpin(ProcessName),
+    /// `r` — the chosen process's corrective rite: a bounce when
+    /// alive, a revive when crashed.
+    Restart(ProcessName),
+    /// `R` — the GLOBAL batch rite: every crashed corpse in one
+    /// daemon pass, the walk screen-scoped at dispatch (quiet on the
+    /// dashboard, loud on the monitor — the old bare key's law).
+    RestartCrashed,
+    /// `a` — accept the pending config change (the gate's own glass
+    /// or the bare global's; the dispatch builds the gate's
+    /// future shape when the gate still stands).
+    Apply,
+    /// `d` — throw the pending config change away; the file on disk
+    /// stays as written.
+    Discard,
 }
 
 /// A modal on the glass — one variant per kind, each carrying only
@@ -752,7 +771,7 @@ impl Kind {
         cursor: usize,
         hover: Option<usize>,
     ) -> Rect {
-        let (width, height) = list_size(area, title, rows, hover);
+        let (width, height) = glass::list_size(area, title, rows, hover);
         let glass = Rect {
             x: area.x + (area.width.saturating_sub(width)) / 2,
             y: area.y + (area.height.saturating_sub(height)) / 2,
@@ -779,7 +798,7 @@ impl Kind {
         anchor: u16,
         hover: Option<usize>,
     ) -> Rect {
-        let (width, height) = list_size(area, title, rows, hover);
+        let (width, height) = glass::list_size(area, title, rows, hover);
         let glass = Rect {
             x: area.x + (area.width.saturating_sub(width)) / 2,
             // The seat: top on the anchor, clamped into the screen
@@ -849,7 +868,7 @@ impl Kind {
                     // corner, the template's own face — the glass's
                     // one constant affordance (the walk dialog's
                     // `esc close`, grown to the chooser's full map).
-                    .title_bottom(chooser_hint()),
+                    .title_bottom(glass::chooser_hint()),
             )
             // The cursor's mark (the operator's ruling): a yellow `>`
             // in the gutter — the rows' own styles stand untouched, no
@@ -932,52 +951,4 @@ impl Kind {
             .block(Block::default().borders(Borders::ALL).title(title.as_str()));
         frame.render_widget(pane, glass);
     }
-}
-
-/// The choosers' content-fit size: whichever is wider — the rows
-/// (highlight gutter + borders) or the title (which draws inside the
-/// top border and clips otherwise) — tall by the rows' count plus
-/// borders, clipped to the area. The HOVERED row measures two wider
-/// (its wrap's ` <` tail): a wrap clipped is a wrap half-true, the
-/// hint floor's own law. [`Kind::render_list`]'s and
-/// [`Kind::render_menu`]'s shared geometry.
-fn list_size(area: Rect, title: &str, rows: &[Line<'static>], hover: Option<usize>) -> (u16, u16) {
-    let rows_width = rows
-        .iter()
-        .enumerate()
-        .map(|(index, row)| row.width() as u16 + if hover == Some(index) { 2 } else { 0 })
-        .max()
-        .unwrap_or(0);
-    let width = (rows_width + 4)
-        .max(title.width() as u16 + 2)
-        // The hint holds the floor: a glass narrower than its own
-        // affordance would clip the words into a lie (the walk
-        // dialog's own law — the glass fits its content).
-        .max(chooser_hint_width() + 2)
-        .min(area.width);
-    let height = (rows.len() as u16 + 2).min(area.height);
-    (width, height)
-}
-
-/// The chooser keys' hint — the bottom border's right corner on
-/// EVERY selector glass (the dropdown, the presets picker, the verb
-/// menu): the navigation, the dispatch, the close, in the hint
-/// template's own face — key white, action dim, separators dim,
-/// right-aligned behind one space of air each end.
-fn chooser_hint() -> Line<'static> {
-    Line::from(crate::tui::hint::padded(&[
-        ("↑↓", "select"),
-        ("enter", "select"),
-        ("esc", "close"),
-    ]))
-    .right_aligned()
-}
-
-/// The hint's honest measure — [`list_size`]'s floor.
-fn chooser_hint_width() -> u16 {
-    crate::tui::hint::width(&crate::tui::hint::padded(&[
-        ("↑↓", "select"),
-        ("enter", "select"),
-        ("esc", "close"),
-    ])) as u16
 }

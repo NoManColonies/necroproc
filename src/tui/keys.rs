@@ -86,30 +86,57 @@ pub(super) fn handle_key(
     }
 
     // THE CONFIG GATE: a pending change's footer note owns the
-    // keyboard. `a` applies, `d` discards, EVERYTHING else is
-    // swallowed — no verb, no modal, no note-clear (the note cannot
-    // be dismissed any other way; the world waits for the
-    // acknowledge). The gate lifts in the settle arms, when an
-    // acknowledge lands or a refusal proves the pending gone.
+    // keyboard. `a` applies, `d` discards — each by ITS CONFIRM now:
+    // the glass rises over the gate and answers its own keys THROUGH
+    // it (the arrows walk the two rows, Enter dispatches the same
+    // wire the bare keys built, Esc closes back to the bare gate).
+    // Every other key is swallowed — no verb, no modal, no
+    // note-clear (the note cannot be dismissed any other way; the
+    // world waits for the acknowledge). The gate lifts in the settle
+    // arms, when an acknowledge lands or a refusal proves the
+    // pending gone.
     if state.config_gate {
+        let confirm_up = matches!(state.modal.as_ref(), Some(Kind::Confirm { .. }));
         match key.code {
-            crossterm::event::KeyCode::Char('a') => {
-                let applying = monitor.apply_config();
-                return Flow::Control(Box::pin(async move {
-                    Ok(match applying.await {
-                        Ok(reply) => Settled::ConfigApplied(reply),
-                        Err(err) => Settled::ConfigRefused(err),
-                    })
-                }));
+            crossterm::event::KeyCode::Char('a') if !confirm_up => {
+                state.modal = Some(Kind::confirm(
+                    "apply the pending config?",
+                    ConfirmAction::Apply,
+                ));
+                return Flow::Continue;
             }
-            crossterm::event::KeyCode::Char('d') => {
-                let discarding = monitor.discard_config();
-                return Flow::Control(Box::pin(async move {
-                    Ok(match discarding.await {
-                        Ok(reply) => Settled::ConfigDiscarded(reply),
-                        Err(err) => Settled::ConfigRefused(err),
-                    })
-                }));
+            crossterm::event::KeyCode::Char('d') if !confirm_up => {
+                state.modal = Some(Kind::confirm(
+                    "discard the pending config?",
+                    ConfirmAction::Discard,
+                ));
+                return Flow::Continue;
+            }
+            // The risen glass's own keys — and ONLY its keys: the
+            // guards keep every other verb swallowed even while the
+            // glass is up.
+            crossterm::event::KeyCode::Esc if confirm_up => {
+                state.modal = None;
+                return Flow::Continue;
+            }
+            crossterm::event::KeyCode::Up if confirm_up => {
+                if let Some(kind) = state.modal.as_mut() {
+                    kind.up(&monitor.summaries);
+                }
+                return Flow::Continue;
+            }
+            crossterm::event::KeyCode::Down if confirm_up => {
+                if let Some(kind) = state.modal.as_mut() {
+                    kind.down(&monitor.summaries);
+                }
+                return Flow::Continue;
+            }
+            crossterm::event::KeyCode::Enter if confirm_up => {
+                let kind = state
+                    .modal
+                    .take()
+                    .expect("the guard guarantees the confirm");
+                return dispatch_modal(kind, state, monitor, monitor_driver, dashboard_driver);
             }
             _ => return Flow::Continue,
         }
@@ -257,17 +284,25 @@ pub(super) fn handle_key(
             // the refusal (the carousel feeds on it). The
             // streamed face: the future detaches at
             // `validated`, the pump follows the walks. THE
-            // FLOW IS SCREEN-SCOPED: the dashboard walks it
-            // QUIETLY — its tree half IS the progress view
-            // (the menu dispatch's law; a second glass on
-            // top would say nothing the throbbing rows
-            // don't) — while the monitor keeps the loud
-            // dialog, the one place the whole batch walk is
-            // spelled out there.
-            crossterm::event::KeyCode::Char('R') => match state.active {
-                Tab::Dashboard => Flow::Quiet(monitor.restart_crashed()),
-                Tab::Monitor => Flow::Control(monitor.restart_crashed()),
-            },
+            // FLOW IS SCREEN-SCOPED AT DISPATCH: the
+            // dashboard walks it QUIETLY — its tree half IS
+            // the progress view (the menu dispatch's law; a
+            // second glass on top would say nothing the
+            // throbbing rows don't) — while the monitor
+            // keeps the loud dialog, the one place the
+            // whole batch walk is spelled out there. THE
+            // CONFIRM FIRST: the sweep is a bare key's
+            // widest reach, so the glass asks before the
+            // wire (the dispatch maps the action to the
+            // same screen-scoped flow this key used to
+            // build).
+            crossterm::event::KeyCode::Char('R') => {
+                state.modal = Some(Kind::confirm(
+                    "restart every crashed process?",
+                    ConfirmAction::RestartCrashed,
+                ));
+                Flow::Continue
+            }
             // The config acknowledge (`a`):
             // apply the PENDING change — the
             // pointer swaps, the catalog views
@@ -278,24 +313,32 @@ pub(super) fn handle_key(
             // manual restart re-derives from
             // the synced views. GLOBAL —
             // nothing-pending refuses 409 and
-            // the footer note speaks it.
+            // the footer note speaks it. THE
+            // CONFIRM FIRST: the glass asks
+            // before the wire (the dispatch
+            // builds this key's exact future,
+            // the gate's shape included when
+            // the gate still stands).
             crossterm::event::KeyCode::Char('a') => {
-                let applying = monitor.apply_config();
-                Flow::Control(Box::pin(async move {
-                    applying.await.map(Settled::ConfigApplied)
-                }))
+                state.modal = Some(Kind::confirm(
+                    "apply the pending config?",
+                    ConfirmAction::Apply,
+                ));
+                Flow::Continue
             }
             // The config refusal (`d`):
             // discard the pending change —
             // the FILE ON DISK STAYS AS
             // WRITTEN and the daemon keeps
             // respecting the old config.
-            // GLOBAL.
+            // GLOBAL. THE CONFIRM FIRST: the
+            // glass asks before the wire.
             crossterm::event::KeyCode::Char('d') => {
-                let discarding = monitor.discard_config();
-                Flow::Control(Box::pin(async move {
-                    discarding.await.map(Settled::ConfigDiscarded)
-                }))
+                state.modal = Some(Kind::confirm(
+                    "discard the pending config?",
+                    ConfirmAction::Discard,
+                ));
+                Flow::Continue
             }
             // The logging dialog (the
             // letter's `L` — retired once for
@@ -405,36 +448,54 @@ pub(super) fn handle_key(
                     // state-adaptive key (one
                     // verb, one key): unpinned pins the
                     // default-pin preset (no modal),
-                    // pinned unpins. The future
-                    // settles in its own select arm
-                    // either way; the strip speaks the
-                    // outcome as the lifecycle events
-                    // land (the `preset …` fact grows,
-                    // then drops; a running child's
-                    // unpin rides its death
+                    // pinned unpins — and each asks
+                    // ITS question first: the confirm
+                    // glass names the toggle's
+                    // direction and the process (the
+                    // dispatch maps the action back to
+                    // this key's exact wire). The
+                    // future settles in its own select
+                    // arm either way; the strip speaks
+                    // the outcome as the lifecycle
+                    // events land (the `preset …` fact
+                    // grows, then drops; a running
+                    // child's unpin rides its death
                     // banner into the pane).
                     crossterm::event::KeyCode::Char('p') => {
                         let Some(name) = monitor.chosen.clone() else {
                             return Flow::Continue;
                         };
                         if monitor.chosen_is_pinned() {
-                            let unpinning = monitor.unpin_process(name);
-                            return Flow::Control(Box::pin(async move {
-                                unpinning.await.map(Settled::Unpinned)
-                            }));
+                            state.modal = Some(Kind::confirm(
+                                &format!("unpin \"{name}\"?"),
+                                ConfirmAction::Unpin(name),
+                            ));
+                        } else {
+                            state.modal = Some(Kind::confirm(
+                                &format!("pin \"{name}\"?"),
+                                ConfirmAction::Pin(name),
+                            ));
                         }
-                        Flow::Control(monitor.pin_process(name, None))
+                        Flow::Continue
                     }
                     // The restart: the corrective rite
-                    // — a bounce when alive, a revive when crashed. The future settles in
+                    // — a bounce when alive, a revive when crashed. THE
+                    // CONFIRM FIRST: the glass names the
+                    // process it would bounce (the
+                    // dispatch maps the action back to
+                    // this key's exact wire). The future settles in
                     // its own select arm; the strip speaks
                     // the attempt number as the lifecycle
                     // lands, the pane opens on the fresh
                     // attempt's separator.
                     crossterm::event::KeyCode::Char('r') => {
-                        if let Some(name) = monitor.chosen.clone() {
-                            return Flow::Control(monitor.restart_process(name));
-                        }
+                        let Some(name) = monitor.chosen.clone() else {
+                            return Flow::Continue;
+                        };
+                        state.modal = Some(Kind::confirm(
+                            &format!("restart \"{name}\"?"),
+                            ConfirmAction::Restart(name),
+                        ));
                         Flow::Continue
                     }
                     _ => Flow::Continue,
@@ -521,11 +582,64 @@ fn dispatch_modal(
     // glass already taken closes behind it, exactly every chooser's
     // law; the cancel row (and any stray seat past the two rows)
     // closes without a wire. The cursor is BORN on cancel, so the
-    // bare Enter is always the safe close.
+    // bare Enter is always the safe close. Each action maps back to
+    // the exact flow its bare key used to build — the config verbs
+    // rebuild the gate's future shape while the gate still stands,
+    // and the batch rite keeps its screen scoping (quiet on the
+    // dashboard, loud on the monitor).
     if let Kind::Confirm { action, cursor, .. } = kind {
-        return match (action, cursor) {
-            (ConfirmAction::Shutdown, 0) => Flow::Control(monitor.shutdown_daemon()),
-            _ => Flow::Continue,
+        if cursor != 0 {
+            return Flow::Continue;
+        }
+        return match action {
+            ConfirmAction::Shutdown => Flow::Control(monitor.shutdown_daemon()),
+            ConfirmAction::Pin(name) => Flow::Control(monitor.pin_process(name, None)),
+            ConfirmAction::Unpin(name) => {
+                let unpinning = monitor.unpin_process(name);
+                Flow::Control(Box::pin(
+                    async move { unpinning.await.map(Settled::Unpinned) },
+                ))
+            }
+            ConfirmAction::Restart(name) => Flow::Control(monitor.restart_process(name)),
+            ConfirmAction::RestartCrashed => match state.active {
+                // THE QUIET LAW: on the dashboard the tree half IS
+                // the progress view — the same walk, no dialog.
+                Tab::Dashboard => Flow::Quiet(monitor.restart_crashed()),
+                Tab::Monitor => Flow::Control(monitor.restart_crashed()),
+            },
+            ConfirmAction::Apply => {
+                let applying = monitor.apply_config();
+                if state.config_gate {
+                    // THE GATE'S SHAPE: the refusal folds into
+                    // [`Settled::ConfigRefused`] — the settle arm
+                    // re-checks the gate's truth against it.
+                    Flow::Control(Box::pin(async move {
+                        Ok(match applying.await {
+                            Ok(reply) => Settled::ConfigApplied(reply),
+                            Err(err) => Settled::ConfigRefused(err),
+                        })
+                    }))
+                } else {
+                    Flow::Control(Box::pin(async move {
+                        applying.await.map(Settled::ConfigApplied)
+                    }))
+                }
+            }
+            ConfirmAction::Discard => {
+                let discarding = monitor.discard_config();
+                if state.config_gate {
+                    Flow::Control(Box::pin(async move {
+                        Ok(match discarding.await {
+                            Ok(reply) => Settled::ConfigDiscarded(reply),
+                            Err(err) => Settled::ConfigRefused(err),
+                        })
+                    }))
+                } else {
+                    Flow::Control(Box::pin(async move {
+                        discarding.await.map(Settled::ConfigDiscarded)
+                    }))
+                }
+            }
         };
     }
     match kind.selected() {

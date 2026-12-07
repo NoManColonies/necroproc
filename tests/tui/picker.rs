@@ -40,19 +40,27 @@ fn the_picker_pins_the_chosen_preset_and_the_keys_pin_and_unpin() {
 
     let mut writer = master.take_writer().expect("take the pty writer");
 
-    // `r` on the never-summoned choir: the daemon refuses (no handle,
-    // nothing to restart) and the refusal SPEAKS in the footer, in
-    // red — the streamed walk's verdict verbatim (the failure frame's
-    // reason, no route or status prose around it). The strip is
-    // untouched. The footer-specific proof matters: the ring's WARN
-    // line below carries the same words forever, so the needle alone
-    // could pass on the ring's copy — `wait_footer` reads only the
-    // decode's LAST row. The note is a carousel: the prose is long
-    // against a 78-cell window, so it WALKS — the head fragment rides
-    // the whole first cycle (phase-robust, never an exact offset), and
-    // the TAIL — clamped away in the old static world — surfaces when
-    // the walk reaches the end.
+    // `r` on the never-summoned choir: BY ITS CONFIRM — the glass
+    // asks after the process, the walk up plus Enter fires the wire,
+    // the daemon refuses (no handle, nothing to restart) and the
+    // refusal SPEAKS in the footer, in red — the streamed walk's
+    // verdict verbatim (the failure frame's reason, no route or
+    // status prose around it). The strip is untouched. The
+    // footer-specific proof matters: the ring's WARN line below
+    // carries the same words forever, so the needle alone could pass
+    // on the ring's copy — `wait_footer` reads only the decode's LAST
+    // row. The note is a carousel: the prose is long against a
+    // 78-cell window, so it WALKS — the head fragment rides the whole
+    // first cycle (phase-robust, never an exact offset), and the
+    // TAIL — clamped away in the old static world — surfaces when the
+    // walk reaches the end.
     writer.write_all(b"r").expect("type r into the window");
+    wait_until(&captured, &["restart \"choir\"?", "> cancel"]);
+    writer
+        .write_all(b"\x1b[A")
+        .expect("type up into the window");
+    wait_until(&captured, &["> confirm"]);
+    writer.write_all(b"\r").expect("type enter into the window");
     wait_footer(&captured, "choir has never been started —");
     // The walk's proof: the tail the row once lost now has its day.
     wait_footer(&captured, "pin it first");
@@ -139,12 +147,20 @@ fn the_picker_pins_the_chosen_preset_and_the_keys_pin_and_unpin() {
     wait_until_gone(&captured, "pin · choir");
     wait_until(&captured, &["choir * · alive", "· preset hum", "hum-begin"]);
 
-    // `p` on the pinned choir: the unpin leg. Nothing else holds the
-    // choir, so the latch lets it die — the strip speaks the
-    // banishment. The kill owned the ending, and its banner
-    // lands in the pane below the hum attempt's own stream — the
-    // daemon speaks the death edge even for the banishment.
+    // `p` on the pinned choir: the unpin leg, BY ITS CONFIRM — the
+    // glass names the reversed toggle, the walk up plus Enter fires
+    // the release. Nothing else holds the choir, so the latch lets it
+    // die — the strip speaks the banishment. The kill owned the
+    // ending, and its banner lands in the pane below the hum
+    // attempt's own stream — the daemon speaks the death edge even
+    // for the banishment.
     writer.write_all(b"p").expect("type p into the window");
+    wait_until(&captured, &["unpin \"choir\"?", "> cancel"]);
+    writer
+        .write_all(b"\x1b[A")
+        .expect("type up into the window");
+    wait_until(&captured, &["> confirm"]);
+    writer.write_all(b"\r").expect("type enter into the window");
     wait_until(&captured, &["choir · stopped"]);
     wait_until(&captured, &["stopped #2 (unpin)"]);
     let stopped = screen_text(&captured);
@@ -163,12 +179,18 @@ fn the_picker_pins_the_chosen_preset_and_the_keys_pin_and_unpin() {
         _ => panic!("the pane lost its story: {stopped:?}"),
     }
 
-    // `p` on the now-unpinned choir: the pin leg — the default-pin
-    // preset (first in the list, `chant`, no modal): a fresh summon
-    // speaks chant's opening line. The dialog rises with the walk;
-    // Esc retires it before `q` (a modal owns the keyboard — `q`
-    // waits behind it).
+    // `p` on the now-unpinned choir: the pin leg, BY ITS CONFIRM —
+    // the default-pin preset (first in the list, `chant`, no modal):
+    // a fresh summon speaks chant's opening line. The dialog rises
+    // with the walk; Esc retires it before `q` (a modal owns the
+    // keyboard — `q` waits behind it).
     writer.write_all(b"p").expect("type p into the window");
+    wait_until(&captured, &["pin \"choir\"?", "> cancel"]);
+    writer
+        .write_all(b"\x1b[A")
+        .expect("type up into the window");
+    wait_until(&captured, &["> confirm"]);
+    writer.write_all(b"\r").expect("type enter into the window");
     wait_line(&captured, "pin · choir");
     // Same law: the wire's conclusion seats the receipt BEFORE the
     // Esc — nothing follows to re-rise the dialog over the `q`.
@@ -294,11 +316,18 @@ fn the_r_key_bounces_the_chosen_process() {
     wait_until_gone(&captured, "processes · web");
     wait_until(&captured, &["[2] monitor: api"]);
 
-    // THE BOUNCE: `r` on the alive api. The old attempt retires, the
-    // fresh one rises in the same handle — the strip counts the
-    // attempt, the pane opens on the new separator, and the FIRST
-    // attempt's words are gone in the same breath.
+    // THE BOUNCE: `r` on the alive api, BY ITS CONFIRM — the glass
+    // asks, the walk up plus Enter fires the wire. The old attempt
+    // retires, the fresh one rises in the same handle — the strip
+    // counts the attempt, the pane opens on the new separator, and
+    // the FIRST attempt's words are gone in the same breath.
     writer.write_all(b"r").expect("type r into the window");
+    wait_until(&captured, &["restart \"api\"?", "> cancel"]);
+    writer
+        .write_all(b"\x1b[A")
+        .expect("type up into the window");
+    wait_until(&captured, &["> confirm"]);
+    writer.write_all(b"\r").expect("type enter into the window");
     // THE DIALOG: rises at `validated` — the rite's target as a flat
     // row, the throbber riding the border while the rite runs. Esc
     // mid-walk is the whole gesture: the glass closes and aborts
@@ -332,8 +361,15 @@ fn the_r_key_bounces_the_chosen_process() {
     // third opening line lands a beat behind its separator (the child
     // must speak), so the ECHO COUNT is the needle — a separator can
     // render while its attempt's words are still in flight. The
-    // dialog rises again with the verb; Esc retires it first.
+    // dialog rises again with the verb; Esc retires it first. THE
+    // CONFIRM RIDES THE REPEAT: the glass asks every time.
     writer.write_all(b"r").expect("type r again");
+    wait_until(&captured, &["restart \"api\"?", "> cancel"]);
+    writer
+        .write_all(b"\x1b[A")
+        .expect("type up into the window");
+    wait_until(&captured, &["> confirm"]);
+    writer.write_all(b"\r").expect("type enter into the window");
     wait_line(&captured, "restart · api");
     writer.write_all(b"\x1b").expect("tap escape");
     wait_until(&captured, &["attempt #3", "spawn #3 (manual-restart)"]);
@@ -431,12 +467,19 @@ fn the_r_key_revives_a_crashed_process() {
     // pump drains and the banner feeds), so the banner waits its own gate.
     wait_until(&captured, &["crashed #1 (killed by signal)"]);
 
-    // `r` on the corpse: the revive — same handle, fresh attempt. The
-    // dialog rises at `validated` (the corpse its flat row); Esc
-    // mid-rite retires the glass and aborts nothing — the needles are
-    // the rite's own conclusion.
+    // `r` on the corpse: the revive — same handle, fresh attempt, BY
+    // ITS CONFIRM: the glass asks, the walk up plus Enter fires the
+    // rite. The dialog rises at `validated` (the corpse its flat
+    // row); Esc mid-rite retires the glass and aborts nothing — the
+    // needles are the rite's own conclusion.
     let mut writer = master.take_writer().expect("take the pty writer");
     writer.write_all(b"r").expect("type r into the window");
+    wait_until(&captured, &["restart \"api\"?", "> cancel"]);
+    writer
+        .write_all(b"\x1b[A")
+        .expect("type up into the window");
+    wait_until(&captured, &["> confirm"]);
+    writer.write_all(b"\r").expect("type enter into the window");
     wait_line(&captured, "restart · api");
     writer.write_all(b"\x1b").expect("tap escape");
     wait_until_gone(&captured, "restart · api");
@@ -527,14 +570,22 @@ fn the_r_key_walks_an_unchosen_corpse_and_the_refusal_speaks() {
         "no census, no batch leg: {healthy:?}"
     );
 
-    // `R` fires anyway (mapped, just unadvertised): the daemon refuses
-    // and the footer note speaks the refusal verbatim. The
-    // note is a carousel — the prose is 89 cells against a 78-cell
-    // window, so it WALKS: the mid fragment rides the whole first
-    // cycle (phase-robust, never an exact offset), and the tail the
-    // old static clamp never showed surfaces at the walk's end.
+    // `R` fires anyway (mapped, just unadvertised), BY ITS CONFIRM:
+    // the glass asks before the sweep, the walk up plus Enter fires
+    // the wire — the daemon refuses and the footer note speaks the
+    // refusal verbatim. The note is a carousel — the prose is 89
+    // cells against a 78-cell window, so it WALKS: the mid fragment
+    // rides the whole first cycle (phase-robust, never an exact
+    // offset), and the tail the old static clamp never showed
+    // surfaces at the walk's end.
     let mut writer = master.take_writer().expect("take the pty writer");
     writer.write_all(b"R").expect("type R into the window");
+    wait_until(&captured, &["restart every crashed process?", "> cancel"]);
+    writer
+        .write_all(b"\x1b[A")
+        .expect("type up into the window");
+    wait_until(&captured, &["> confirm"]);
+    writer.write_all(b"\r").expect("type enter into the window");
     wait_footer(
         &captured,
         "/processes/restart-crashed (409): nothing is crashed",
@@ -615,13 +666,20 @@ fn the_r_key_walks_an_unchosen_corpse_and_the_refusal_speaks() {
         "the chosen's verbs: {rule:?}"
     );
 
-    // `R`: the batch walks the corpse back — the receipt in the diary,
-    // then the bucket empties and the leg leaves. Only the daemon
-    // could have flipped web; the window never aimed at it. The
-    // dialog rises GLOBAL like the verb — the unchosen corpse is its
-    // row; Esc retires it (the wire waits below are the walks' own
-    // conclusion).
+    // `R`: the batch walks the corpse back, BY ITS CONFIRM — the
+    // glass asks over the dashboard, the walk up plus Enter fires the
+    // walk — and the receipt lands in the diary, then the bucket
+    // empties and the leg leaves. Only the daemon could have flipped
+    // web; the window never aimed at it. The dialog rises GLOBAL like
+    // the verb — the unchosen corpse is its row; Esc retires it (the
+    // wire waits below are the walks' own conclusion).
     writer.write_all(b"R").expect("type R into the window");
+    wait_until(&captured, &["restart every crashed process?", "> cancel"]);
+    writer
+        .write_all(b"\x1b[A")
+        .expect("type up into the window");
+    wait_until(&captured, &["> confirm"]);
+    writer.write_all(b"\r").expect("type enter into the window");
     wait_line(&captured, "batch restart · web");
     writer.write_all(b"\x1b").expect("tap escape");
     wait_process(&socket, "web", |row| row["state"] == "alive");

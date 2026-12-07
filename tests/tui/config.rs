@@ -69,9 +69,16 @@ fn the_config_note_gates_the_keyboard_until_the_acknowledge() {
         "the note still waits: {screen:?}"
     );
 
-    // `a` — THE ACKNOWLEDGE: the gate lifts, the note goes home, the
-    // keys answer again.
+    // `a` — THE ACKNOWLEDGE, BY ITS CONFIRM: the glass asks over the
+    // gate, the walk up plus Enter fires the wire — the gate lifts,
+    // the note goes home, the keys answer again.
     writer.write_all(b"a").expect("type a into the window");
+    wait_until(&captured, &["apply the pending config?", "> cancel"]);
+    writer
+        .write_all(b"\x1b[A")
+        .expect("type up into the window");
+    wait_until(&captured, &["> confirm"]);
+    writer.write_all(b"\r").expect("type enter into the window");
     wait_until_gone(&captured, "config change pending");
 
     // The diary answers again — and it carries the apply's receipt.
@@ -228,10 +235,17 @@ fn the_apply_refresh_retargets_the_window() {
     std::fs::write(&config, edited).expect("rewrite the config");
     wait_footer(&captured, "config change pending");
 
-    // `a` — THE ACKNOWLEDGE: the diff runs (web released, newcomer
-    // installed, api untouched).
+    // `a` — THE ACKNOWLEDGE, BY ITS CONFIRM: the glass asks, the
+    // walk up plus Enter fires the wire, the diff runs (web
+    // released, newcomer installed, api untouched).
     let mut writer = master.take_writer().expect("take the pty writer");
     writer.write_all(b"a").expect("type a into the window");
+    wait_until(&captured, &["apply the pending config?", "> cancel"]);
+    writer
+        .write_all(b"\x1b[A")
+        .expect("type up into the window");
+    wait_until(&captured, &["> confirm"]);
+    writer.write_all(b"\r").expect("type enter into the window");
     wait_until_gone(&captured, "config change pending");
 
     // THE ROW SET MOVED: the dropdown is the horde's face — the

@@ -140,18 +140,30 @@ fn the_monitor_verbs_hold_still_on_the_dashboard() {
     assert!(state.modal.is_none(), "no modal ever rose");
 }
 
-/// The GLOBAL keys keep working on the dashboard: the digits'
-/// siblings — `L` opens the diary over either screen, `R`/`a`/`d`
-/// stay control verbs.
+/// The GLOBAL keys keep working on the dashboard: `L` opens the
+/// diary over either screen, and `R`/`a` pause at their confirms —
+/// whose dispatch keeps the old flows: the batch rite's screen
+/// scoping (loud on the monitor, QUIET on the dashboard) and the
+/// config acknowledge's global control call.
 #[test]
 fn the_global_keys_keep_working_on_the_dashboard() {
     let (mut monitor, mut state, tee, mut monitor_driver, mut dashboard_driver) = world();
-    // The batch rite's flow is SCREEN-SCOPED: the monitor keeps the
-    // loud dialog (the whole walk spelled out there).
+    // The batch rite asks first; the dispatch keeps the LOUD
+    // dialog on the monitor (the whole walk spelled out there).
+    assert!(matches!(
+        handle_key(
+            key(KeyCode::Char('R')),
+            &mut state,
+            &mut monitor,
+            &mut monitor_driver,
+            &mut dashboard_driver,
+            &tee
+        ),
+        Flow::Continue
+    ));
     assert!(
         matches!(
-            handle_key(
-                key(KeyCode::Char('R')),
+            fire_confirm(
                 &mut state,
                 &mut monitor,
                 &mut monitor_driver,
@@ -179,12 +191,23 @@ fn the_global_keys_keep_working_on_the_dashboard() {
         "the diary floats over the dashboard too"
     );
     state.modal = None;
-    // THE QUIET LAW: on the dashboard the tree half IS the progress
-    // view — the same walk, no dialog.
+    // THE QUIET LAW, through the confirm: on the dashboard the tree
+    // half IS the progress view — the same walk, no dialog. The
+    // glass asks; the dispatch answers quietly.
+    assert!(matches!(
+        handle_key(
+            key(KeyCode::Char('R')),
+            &mut state,
+            &mut monitor,
+            &mut monitor_driver,
+            &mut dashboard_driver,
+            &tee
+        ),
+        Flow::Continue
+    ));
     assert!(
         matches!(
-            handle_key(
-                key(KeyCode::Char('R')),
+            fire_confirm(
                 &mut state,
                 &mut monitor,
                 &mut monitor_driver,
@@ -196,10 +219,22 @@ fn the_global_keys_keep_working_on_the_dashboard() {
         "the dashboard's batch rite walks quietly"
     );
     state.control = Box::pin(std::future::pending());
+    // The config acknowledge: the glass asks, the dispatch keeps
+    // the global control call.
+    assert!(matches!(
+        handle_key(
+            key(KeyCode::Char('a')),
+            &mut state,
+            &mut monitor,
+            &mut monitor_driver,
+            &mut dashboard_driver,
+            &tee
+        ),
+        Flow::Continue
+    ));
     assert!(
         matches!(
-            handle_key(
-                key(KeyCode::Char('a')),
+            fire_confirm(
                 &mut state,
                 &mut monitor,
                 &mut monitor_driver,

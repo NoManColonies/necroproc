@@ -239,11 +239,18 @@ fn the_p_key_toggles_the_pin_state_adaptively_and_the_retired_keys_stay_dead() {
         "the retired `u` never refused nor unpinned — controls standing: {footer:?}"
     );
 
-    // `p` on the idle process: the pin leg, through the daemon — the
-    // WALK summons (the streamed dialog rises); Esc retires it (the
-    // footer assertions below read around it, and the unpin leg needs
-    // the keyboard back).
+    // `p` on the idle process: the pin leg, BY ITS CONFIRM — the
+    // glass asks after the process, the walk up plus Enter fires the
+    // WALK (the streamed dialog rises); Esc retires it (the footer
+    // assertions below read around it, and the unpin leg needs the
+    // keyboard back).
     writer.write_all(b"p").expect("type p into the window");
+    wait_until(&captured, &["pin \"api\"?", "> cancel"]);
+    writer
+        .write_all(b"\x1b[A")
+        .expect("type up into the window");
+    wait_until(&captured, &["> confirm"]);
+    writer.write_all(b"\r").expect("type enter into the window");
     wait_line(&captured, "pin · api");
     writer.write_all(b"\x1b").expect("tap escape");
     wait_until(
@@ -284,12 +291,20 @@ fn the_p_key_toggles_the_pin_state_adaptively_and_the_retired_keys_stay_dead() {
         "the child still lives under its pin: {screen:?}"
     );
 
-    // `p` on the pinned process: the unpin leg. The pin-ref releases,
-    // nothing else holds it, the daemon's stop lands — the strip reads
-    // `stopped`, the death banner rides the pane, and the strip's
-    // preset fact drops (the separator-names needle — the log pane's
-    // own `api pinned (preset default)` line stays and must not count).
+    // `p` on the pinned process: the unpin leg, BY ITS CONFIRM — the
+    // glass names the reversed toggle, the walk up plus Enter fires
+    // the release. The pin-ref releases, nothing else holds it, the
+    // daemon's stop lands — the strip reads `stopped`, the death
+    // banner rides the pane, and the strip's preset fact drops (the
+    // separator-names needle — the log pane's own `api pinned (preset
+    // default)` line stays and must not count).
     writer.write_all(b"p").expect("type p into the window");
+    wait_until(&captured, &["unpin \"api\"?", "> cancel"]);
+    writer
+        .write_all(b"\x1b[A")
+        .expect("type up into the window");
+    wait_until(&captured, &["> confirm"]);
+    writer.write_all(b"\r").expect("type enter into the window");
     wait_until(&captured, &["api · stopped", "stopped #1 (unpin)"]);
     let screen = screen_text(&captured);
     assert!(
@@ -361,10 +376,17 @@ fn the_d_key_opens_the_live_log_modal_and_toggles_it_shut() {
     let mut writer = master.take_writer().expect("take the pty writer");
 
     // The pin over the RUNNING attempt is a pure REGISTRATION (the
-    // birth law raised api at boot) — no daemon walk, no dialog: the
-    // footer flips to the unpin word straight away. `L` opens the
-    // glass right behind it.
+    // birth law raised api at boot) — no daemon walk, no dialog. BY
+    // ITS CONFIRM first: the glass names the unpin, the walk up plus
+    // Enter fires it — the footer flips to the unpin word straight
+    // away. `L` opens the glass right behind it.
     writer.write_all(b"p").expect("type p into the window");
+    wait_until(&captured, &["unpin \"api\"?", "> cancel"]);
+    writer
+        .write_all(b"\x1b[A")
+        .expect("type up into the window");
+    wait_until(&captured, &["> confirm"]);
+    writer.write_all(b"\r").expect("type enter into the window");
     wait_line(&captured, "p unpin");
     writer.write_all(b"L").expect("type L into the window");
     wait_until(&captured, &[" logging (capacity ", "the logging window"]);

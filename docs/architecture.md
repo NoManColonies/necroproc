@@ -207,8 +207,10 @@ util · entity → error → config + schema + wire → supervisor → server �
   a chooser's row fires that row's choice, a motion over a
   chooser's row is the hover's sight (it seats nothing, dispatches
   nothing), a press outside ANY
-  modal's glass dismisses it, and `s` pauses at the confirm glass
-  before the shutdown wire), `view.rs`
+  modal's glass dismisses it, and every bare control verb (`p` `r`
+  `R` `a` `d` `s`) pauses at the confirm glass before its wire — the
+  dispatch mapping each action back to the exact flow the bare key
+  built, the config gate's own glass answering through the gate), `view.rs`
   the widget drawer (strip, horde, screen branch, footers — the
   page-aware compositions of the hint template),
   `hint.rs` the keybind vocabulary: one template everywhere a key
@@ -236,7 +238,9 @@ util · entity → error → config + schema + wire → supervisor → server �
   world's shared throb tick); the bottom border two-slotted — the
   chosen's hint legs truncating first at the left edge, the scroll
   word keeping the right),
-  `modal/` the modal kinds (`diary.rs` the scroll seat, `rows.rs` the
+  `modal/` the modal kinds (`diary.rs` the scroll seat, `glass.rs`
+  the chooser glasses' shared geometry (the content-fit size and the
+  keys' hint), `rows.rs` the
   row builders — the verb menu's state-aware verdict and the
   modals' click-served glasses included; every chooser glass naming
   its keys at the bottom border's right corner, the glass fitted to

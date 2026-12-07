@@ -39,10 +39,17 @@ fn the_pin_dialog_rises_the_tree_tracks_the_hub_live() {
     wait_until(&captured, &["api · idle", "q quit"]);
 
     let mut writer = master.take_writer().expect("take the pty writer");
-    // THE PIN: the walk claims the idle forest — postgres rises
-    // beneath api, api's pre-spawn liturgy holds the walk open — and
-    // the dialog lives for the whole arc.
+    // THE PIN, BY ITS CONFIRM: the glass asks after the process, the
+    // walk up plus Enter fires the walk — it claims the idle forest,
+    // postgres rises beneath api, api's pre-spawn liturgy holds the
+    // walk open — and the dialog lives for the whole arc.
     writer.write_all(b"p").expect("type p into the window");
+    wait_until(&captured, &["pin \"api\"?", "> cancel"]);
+    writer
+        .write_all(b"\x1b[A")
+        .expect("type up into the window");
+    wait_until(&captured, &["> confirm"]);
+    writer.write_all(b"\r").expect("type enter into the window");
 
     // THE DIALOG: the title names the verb and the target — and the
     // throbber rides it while the walk runs (the poll cannot know

@@ -257,7 +257,9 @@ fn the_menu_dispatches_the_rows_verbs() {
 
     // THE LOUD PATH IS THE VIEW ALONE: the monitor's own verb keys
     // keep the dialog-bearing Control — the pane is the point there,
-    // the walk's dialog its story. The quiet law is the MENU's.
+    // the walk's dialog its story. The quiet law is the MENU's. The
+    // bare `r` pauses at its confirm, and the confirm's dispatch
+    // keeps the loud Control there.
     monitor.summaries[1].pinned = false;
     monitor.chosen = Some(ProcessName::new("web"));
     state.active = Tab::Monitor;
@@ -270,8 +272,21 @@ fn the_menu_dispatches_the_rows_verbs() {
             &mut dashboard_driver,
             &tee
         ),
-        Flow::Control(_)
+        Flow::Continue
     ));
+    assert!(
+        matches!(
+            fire_confirm(
+                &mut state,
+                &mut monitor,
+                &mut monitor_driver,
+                &mut dashboard_driver,
+                &tee
+            ),
+            Flow::Control(_)
+        ),
+        "the monitor's restart keeps the loud walk behind its confirm"
+    );
 }
 
 /// THE MENU OWNS ITS KEYS: j/k ride the same cursor the arrows do —
