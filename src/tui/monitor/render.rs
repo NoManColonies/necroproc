@@ -239,15 +239,25 @@ fn rule_dual(left: Option<&[Span<'static>]>, right: &[Span<'static>], width: u16
 /// the call (an `Alive` process bounces, a `Crashed` corpse
 /// revives, but an `Idle` process was never summoned and a
 /// `Banished` one lost its pin's handle — the transitional states
-/// hide it too: no restart inside a restart). No chosen process, no
+/// hide it too: no restart inside a restart). A MODAL UP hides the
+/// slot whole — the footer's truth law reaching the pane: the keys
+/// the legs name answer the modal, not the pane (the toggleable
+/// kinds' closing legs speak from the footer alone, the rule not
+/// repeating them — the dedup holding under glass too), the table
+/// rule's own hide-under-a-modal law arriving here. No chosen
+/// process, no
 /// legs — the rule runs bare to its scroll word. The legs speak
 /// [`crate::tui::hint`]'s template: key white, action dim — the
 /// compose happens at the draw, where the hover's bold and the
 /// targets' recording live. Pure — the unit tests own every state's
-/// set.
+/// set and the modal's hold.
 pub(crate) fn process_hints(
     summary: Option<&ProcessSummary>,
+    modal_up: bool,
 ) -> Option<Vec<(&'static str, &'static str)>> {
+    if modal_up {
+        return None;
+    }
     let summary = summary?;
     let mut legs: Vec<(&'static str, &'static str)> = Vec::new();
     if !summary.presets.is_empty() {

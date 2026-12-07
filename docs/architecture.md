@@ -272,7 +272,9 @@ util · entity → error → config + schema + wire → supervisor → server �
   page-aware compositions of the hint template; under a modal the
   footer tells the truth — a toggleable modal keeps its own
   closing key's leg, a non-toggleable one blanks the row, and the
-  dashboard's in-panel hints hide by the same law),
+  in-panel hints hide by the same law (the dashboard's table slot
+  and the monitor pane's chosen-verb slot — the pane's rule runs
+  bare to its scroll word)),
   `hint.rs` the keybind vocabulary: one template everywhere a key
   meets its words — `<key> <action>`, the key span white, the action
   span dim, the `·` separators dim — the footers, the panel rules'

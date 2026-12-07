@@ -158,14 +158,25 @@ fn the_space_key_toggles_the_preset_picker_and_p_waits_behind_it() {
     wait_until(&captured, &["presets · api"]);
     let screen = screen_text(&captured);
     assert!(
-        // The panel rule still names the TOGGLE'S action `p pin` —
-        // the swallowed key never leaked a pin (the picker row's own
-        // `· active` fact is the picker's, not the strip's).
-        screen
+        // The panel rule's verb slot hides whole under the glass —
+        // the keys it names answer the modal, not the pane (the
+        // scroll word keeps its slot; the footer's lone toggle leg
+        // speaks the picker's key).
+        !screen
             .lines()
             .nth_back(1)
             .unwrap_or_default()
             .contains("p pin"),
+        "the modal hides the pane's verbs: {screen:?}"
+    );
+    assert!(
+        // THE LEAK-PROOF, on the wire: the swallowed `p` never fired
+        // — the daemon still holds api unpinned.
+        !processes_json(&socket)["processes"]
+            .as_array()
+            .expect("processes array")
+            .iter()
+            .any(|row| row["name"] == "api" && row["pinned"] == true),
         "the swallowed `p` never leaked a pin: {screen:?}"
     );
 
@@ -389,8 +400,11 @@ fn the_d_key_opens_the_live_log_modal_and_toggles_it_shut() {
     // The pin over the RUNNING attempt is a pure REGISTRATION (the
     // birth law raised api at boot) — no daemon walk, no dialog. BY
     // ITS CONFIRM first: the glass names the unpin, the walk up plus
-    // Enter fires it — the footer flips to the unpin word straight
-    // away. `L` opens the glass right behind it.
+    // Enter fires it — THE WIRE carries the proof (the daemon holds
+    // api unpinned; the rule's own `p unpin` word no longer rides
+    // this window — under a glass the pane's verbs hide, and by the
+    // time the glass leaves the flip has landed). `L` opens the glass
+    // right behind it.
     writer.write_all(b"p").expect("type p into the window");
     wait_until(&captured, &["unpin \"api\"?", "> cancel"]);
     writer
@@ -398,7 +412,7 @@ fn the_d_key_opens_the_live_log_modal_and_toggles_it_shut() {
         .expect("type up into the window");
     wait_until(&captured, &["> confirm"]);
     writer.write_all(b"\r").expect("type enter into the window");
-    wait_line(&captured, "p unpin");
+    wait_process(&socket, "api", |row| row["pinned"] == false);
     writer.write_all(b"L").expect("type L into the window");
     wait_until(&captured, &[" logging (capacity ", "the logging window"]);
 

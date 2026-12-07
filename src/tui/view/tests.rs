@@ -749,3 +749,97 @@ fn the_footer_tells_the_truth_under_a_modal() {
         "the note wins under a modal too"
     );
 }
+
+/// THE PANE RULE'S TRUTH UNDER A MODAL, pinned through the real
+/// `draw`: the modal owns the keys, so the chosen verbs' slot hides
+/// whole (the table rule's own law reaching the pane) — the rule
+/// runs bare to its scroll word while the footer speaks what still
+/// answers — under the picker its lone toggle leg the only `space
+/// presets` on the chrome (the dedup holding under glass).
+#[test]
+fn the_pane_rules_hints_hide_under_a_modal() {
+    fn summary() -> crate::wire::ProcessSummary {
+        crate::wire::ProcessSummary {
+            name: crate::entity::ProcessName::new("api"),
+            state: crate::entity::State::Alive,
+            health: crate::entity::Health::None,
+            geometry: crate::wire::ScreenGeometry {
+                rows: 24,
+                cols: 80,
+                scrollback: 1000,
+            },
+            pid: Some(7),
+            uptime_ms: Some(1_000),
+            restarts: 0,
+            last_death: None,
+            pinned: false,
+            active_preset: None,
+            default_pin_preset: crate::entity::PresetName::new("default"),
+            default_dep_preset: crate::entity::PresetName::new("default"),
+            presets: vec![crate::entity::PresetName::new("default")],
+            depends_on: Vec::new(),
+            cwd: None,
+        }
+    }
+
+    let mut monitor = Monitor::fixture(
+        vec![summary()],
+        Some(crate::entity::ProcessName::new("api")),
+    );
+    let mut dashboard = DashboardDriver::new(Box::pin(tokio_stream::pending()), &[]);
+    let mut session = Session::new(
+        std::sync::Arc::new(parking_lot::Mutex::new(None)),
+        Tab::Monitor,
+    );
+
+    let backend = TestBackend::new(40, 12);
+    let mut terminal = Terminal::new(backend).expect("the test terminal");
+
+    // One draw per state; the rule row (10) and the footer row (11)
+    // are the pins.
+    fn rows_of(
+        terminal: &mut ratatui::Terminal<TestBackend>,
+        monitor: &mut Monitor,
+        dashboard: &mut DashboardDriver,
+        session: &mut Session,
+    ) -> (String, String) {
+        draw(terminal, monitor, dashboard, session).expect("the draw");
+        let buffer = terminal.backend().buffer();
+        let row = |y: u16| (0..40).map(|x| buffer[(x, y)].symbol()).collect::<String>();
+        (row(10), row(11))
+    }
+
+    // No modal: the rule speaks the chosen's verbs beside the
+    // scroll word.
+    let (rule, _) = rows_of(&mut terminal, &mut monitor, &mut dashboard, &mut session);
+    assert!(
+        rule.contains("p pin") && rule.contains("live tail"),
+        "the chosen's verbs ride the rule: {rule:?}"
+    );
+
+    // The dropdown up (a non-toggleable kind — the verbs answer it,
+    // not the pane): the rule runs bare to the scroll word.
+    session.modal =
+        Some(Kind::processes(&monitor.summaries, monitor.chosen.as_ref()).expect("the dropdown"));
+    let (rule, _) = rows_of(&mut terminal, &mut monitor, &mut dashboard, &mut session);
+    assert!(
+        rule.contains("live tail") && !rule.contains("p pin") && !rule.contains("presets"),
+        "the modal hides the slot whole: {rule:?}"
+    );
+
+    // The picker up (a toggleable kind): the same bare rule — and
+    // the footer's lone toggle leg the only `space presets` on the
+    // chrome.
+    session.modal =
+        Some(Kind::presets(&[PresetName::new("default")], None, None).expect("the picker"));
+    let (rule, footer) = rows_of(&mut terminal, &mut monitor, &mut dashboard, &mut session);
+    assert!(
+        rule.contains("live tail") && !rule.contains("presets"),
+        "the picker hides the verbs the same way: {rule:?}"
+    );
+    assert_eq!(
+        footer.trim(),
+        "space presets",
+        "the toggle leg speaks from the footer alone: {footer:?}"
+    );
+}

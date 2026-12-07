@@ -280,7 +280,7 @@ pub(super) fn draw<B: Backend>(
                     &mut state.hint_hits,
                 );
                 let hint_hover = pane_hint.hover;
-                let hint_legs = process_hints(monitor.chosen_summary());
+                let hint_legs = process_hints(monitor.chosen_summary(), state.modal.is_some());
                 let hints = hint_legs
                     .as_ref()
                     .map(|legs| crate::tui::hint::compose(legs, hint_hover));

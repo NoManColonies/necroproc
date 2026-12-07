@@ -344,7 +344,7 @@ fn the_bottom_rule_speaks_the_scroll_state_at_the_right_edge() {
 /// glyph), retiring whole when nothing fits.
 #[test]
 fn the_bottom_rule_carries_the_hints_at_the_left_edge() {
-    let legs = process_hints(Some(&summary("api", State::Alive))).unwrap();
+    let legs = process_hints(Some(&summary("api", State::Alive)), false).unwrap();
     let hints = crate::tui::hint::compose(&legs, None);
     // The alive chosen's set: `─══ space presets · p pin · r restart
     // ═════ live tail ══─`, cell-exact at 80.
@@ -407,24 +407,24 @@ fn the_bottom_rule_carries_the_hints_at_the_left_edge() {
 #[test]
 fn the_panel_hints_name_the_toggle_and_gate_the_restart() {
     // No chosen, no hints.
-    assert!(process_hints(None).is_none());
+    assert!(process_hints(None, false).is_none());
 
     // The alive chosen: presets, the pin's action, the restart.
     assert_eq!(
-        leg_words(&process_hints(Some(&summary("api", State::Alive))).unwrap()),
+        leg_words(&process_hints(Some(&summary("api", State::Alive)), false).unwrap()),
         "space presets · p pin · r restart"
     );
     // Pinned: the toggle's CURRENT action.
     let mut pinned = summary("api", State::Alive);
     pinned.pinned = true;
     assert_eq!(
-        leg_words(&process_hints(Some(&pinned)).unwrap()),
+        leg_words(&process_hints(Some(&pinned), false).unwrap()),
         "space presets · p unpin · r restart"
     );
     // DEGRADED keeps the restart (the whitelist law); the transits
     // and the quiet states hide it — the verb would 409.
     assert_eq!(
-        leg_words(&process_hints(Some(&summary("api", State::Degraded))).unwrap()),
+        leg_words(&process_hints(Some(&summary("api", State::Degraded)), false).unwrap()),
         "space presets · p pin · r restart",
         "the restart hint survives the degradation"
     );
@@ -435,21 +435,34 @@ fn the_panel_hints_name_the_toggle_and_gate_the_restart() {
         State::Banished,
     ] {
         assert!(
-            !leg_words(&process_hints(Some(&summary("api", state.clone()))).unwrap())
+            !leg_words(&process_hints(Some(&summary("api", state.clone())), false).unwrap())
                 .contains("restart"),
             "no restart hint at {state:?} — the verb would 409"
         );
     }
     // The corpse's revive is the restart's own case.
     let corpse = summary("api", State::Crashed(CrashReason::LostDependency));
-    assert!(leg_words(&process_hints(Some(&corpse)).unwrap()).contains("r restart"));
+    assert!(leg_words(&process_hints(Some(&corpse), false).unwrap()).contains("r restart"));
 
     // A bare catalog drops the presets leg alone.
     let mut bare = summary("api", State::Alive);
     bare.presets.clear();
     assert_eq!(
-        leg_words(&process_hints(Some(&bare)).unwrap()),
+        leg_words(&process_hints(Some(&bare), false).unwrap()),
         "p pin · r restart"
+    );
+
+    // A MODAL UP hides the slot whole — any modal, any state: the
+    // keys the legs name answer the modal, not the pane (the rule
+    // runs bare to its scroll word; the toggleable kinds' closing
+    // legs speak from the footer alone).
+    assert!(
+        process_hints(Some(&summary("api", State::Alive)), true).is_none(),
+        "the modal owns the keys — the slot hides whole"
+    );
+    assert!(
+        process_hints(Some(&corpse), true).is_none() && process_hints(None, true).is_none(),
+        "the modal law outranks every state's set, even no chosen"
     );
 }
 

@@ -559,8 +559,11 @@ keyboard, the row advertises only what still answers — a toggleable
 modal keeps its own closing key's leg (the dropdown `tab procs`, the
 picker `space presets`, the diary `L logs`), a non-toggleable one
 (the verb menu, the progress dialog, the confirm glass) blanks the
-row whole, and the in-panel hints hide by the same law (the table
-half's `↑/↓ select` / `enter menu` slot while any modal is up).
+row whole, and the in-panel hints hide by the same law — the table
+half's `↑/↓ select` / `enter menu` slot AND the monitor pane's
+chosen-verb slot while any modal is up (the pane's rule runs bare to
+its scroll word; the toggleable kinds' closing legs speak from the
+footer alone).
 Every hint on every surface renders the same template: `<key>
 <action>` with the key white, the action dim, the `·` separators dim
 — and every selector glass (the process dropdown, the preset picker,
