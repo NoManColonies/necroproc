@@ -773,14 +773,16 @@ fn the_selection_opens_the_menu_and_view_output_opens_the_pane() {
     let mut writer = master.take_writer().expect("take the pty writer");
 
     // THE CORPSE'S GLASS: Tab hands the arrows to the table — the
-    // footer's `enter menu` leg rides that focus (the tree half's
-    // Enter is unmapped) — then three Downs walk the cursor to
-    // crasher (name-sorted: api, banisher, crasher), Enter opens the
-    // state's verdict — the quartet with the batch rite last.
+    // table's own rule speaks `↑/↓ select` the moment it owns them
+    // (the footer keeps ONE line on both halves now; the halves'
+    // differences live at the rule) — then three Downs walk the
+    // cursor to crasher (name-sorted: api, banisher, crasher),
+    // Enter opens the state's verdict — the quartet with the batch
+    // rite last.
     writer
         .write_all(b"\t")
         .expect("Tab hands the arrows to the table");
-    wait_footer(&captured, "enter menu");
+    wait_until(&captured, &["↑/↓ select"]);
     writer
         .write_all(b"\x1b[B\x1b[B\x1b[B")
         .expect("walk Down to crasher");

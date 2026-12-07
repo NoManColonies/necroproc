@@ -528,28 +528,31 @@ glass's corner, the diary's. A click on a leg fires that keybind
 through the **real dispatch** (a click on `L logs` opens the diary,
 `tab focus` flips the dashboard's focus, `r restart` meets its
 confirm glass — every law riding free); a **grouped leg** splits per
-key (`↑/↓ select` clicks `↑` and `↓` separately, `up/down scroll` its
-two words — the slash and the label inert); and **motion** over a
-leg bolds it — colors and width untouched — clearing off it.
+key (`↑/↓ select` clicks `↑` and `↓` separately — the slash and the
+label inert); and **motion** over a leg bolds it — colors and width
+untouched — clearing off it.
 
 **The monitor** is a chosen process pane (live PTY render through a real
 terminal emulator) wrapped in chrome: the horde strip (one row per
 process, states and uptime), the chosen process's rule line (a pinned
 name wearing the pin suffix there — the pinned fact's home on this
 pane), a state-adaptive keybinding footer that only advertises verbs
-that can currently work (`q quit · tab procs · space presets · z
+that can currently work (`q quit · tab procs · z
 freeze · L logs · s shutdown` — the global chrome; the batch rite only where a
-census exists AND the row holds the line — with `space presets` in
-the base, an 80-col row yields the batch leg whole — and the
+census exists AND the row holds the line — the full batch line is 64
+cells, an 80-col row holds it whole — and the
 budget-yielding legs when the row can't hold
 the line), and the output panel's bottom rule carrying the chosen
 process's OWN verbs at its bottom-left slot — `space presets · p
 pin|unpin · r restart`, each leg keeping its state-adaptive gate, the
-scroll word (`live tail` / `history ↑ N`) keeping the right. The
-dashboard's footer speaks its navigation plus the menu hint
-(`enter menu`, riding the table half's focus — the tree half's Enter
-is unmapped) and the same batch leg — the menu carries the selected
-row's
+scroll word (`live tail` / `history ↑ N`) keeping the right — the
+footer not repeating the rule's words: `space presets` is the
+chosen's own hint, advertised where its gates live. The dashboard's
+footer speaks ONE line on both halves — its navigation (`q quit ·
+tab focus · L logs · s shutdown`) plus the same batch leg — the
+table's own rule carrying the halves' differences (`↑/↓ select ·
+enter menu`, each under its gate) so the footer repeats nothing; the
+menu carries the selected row's
 verbs, so the monitor's chosen-pane keys stay unadvertised there.
 THE FOOTER TELLS THE TRUTH UNDER A MODAL: while a modal owns the
 keyboard, the row advertises only what still answers — a toggleable

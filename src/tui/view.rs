@@ -16,7 +16,6 @@ use tui_term::widget::PseudoTerminal;
 
 use super::dashboard;
 use super::driver::DashboardDriver;
-use super::driver::Half;
 use super::driver::Tab;
 use super::monitor::Monitor;
 use super::monitor::bottom_border;
@@ -44,10 +43,12 @@ const FOOTER_ROWS: u16 = 1;
 pub const CHROME_ROWS: u16 = STRIP_ROWS + FOOTER_ROWS + 3; // + horde row + top/bottom rules
 
 /// The monitor page's keybinding footer — the GLOBAL chrome only:
-/// `q quit · tab procs · space presets · z freeze · L logs`. The
-/// chosen process's own verbs left for the output panel's bottom
-/// rule — their state-adaptive gates live at [`process_hints`]' home
-/// now. The footer speaks what works on
+/// `q quit · tab procs · z freeze · L logs`. The chosen process's
+/// own verbs live at the output panel's bottom rule — their
+/// state-adaptive gates at [`process_hints`]' home, and `space
+/// presets` with them (the keybind is the chosen's own; the footer
+/// does not repeat the panel's words — the dedup law). The footer
+/// speaks what works on
 /// either screen. `R revive` joins only when crashed
 /// corpses exist somewhere in the world — the verb is GLOBAL, it
 /// needs no chosen process — AND the row still holds the whole line
@@ -77,7 +78,6 @@ fn footer_line(
     let mut legs: Vec<(&str, &str)> = vec![
         ("q", "quit"),
         ("tab", "procs"),
-        ("space", "presets"),
         ("z", "freeze"),
         ("L", "logs"),
     ];
@@ -90,7 +90,7 @@ fn footer_line(
     }
     if crashed > 0 {
         let mut with_batch = legs.clone();
-        with_batch.insert(3, ("R", "revive"));
+        with_batch.insert(2, ("R", "revive"));
         if crate::tui::hint::width(&crate::tui::hint::padded(&with_batch, None)) <= width as usize {
             legs = with_batch;
         }
@@ -101,15 +101,13 @@ fn footer_line(
     line
 }
 
-/// The dashboard page's keybinding footer — its own navigation plus
-/// the global chrome: `q quit · tab focus · up/down scroll · enter
-/// menu · R revive · L logs`. `enter menu` names the
-/// dashboard's one dispatch surface — the selected row's verb menu
-/// (the selection itself rides the table half; Up/Down walk it, the
-/// wheel scrolls) — and rides the TABLE half's focus: Enter is the
-/// table half's key (the tree half's is unmapped), so the hint only
-/// speaks where the verb can work (the keybind-table law).
-/// `R revive` joins only when crashed corpses exist
+/// The dashboard page's keybinding footer — its navigation plus
+/// the global chrome: `q quit · tab focus · L logs · s shutdown`,
+/// ONE line on both halves (the table's own rule carries the
+/// halves' differences — `↑/↓ select` and `enter menu` speak at
+/// [`table_hints`]' slot under their own gates; the footer does not
+/// repeat the rule's words — the dedup law). `R revive` joins only
+/// when crashed corpses exist
 /// somewhere in the world — the batch rite is daemon-wide, it needs
 /// no selection — AND the row holds the line (the budget's law,
 /// [`footer_line`]'s own). The monitor's chosen verbs stay
@@ -122,22 +120,16 @@ fn footer_line(
 /// leg ([`footer_line`]'s own law; the batch rite's check runs
 /// after, so the row's scarcest cells go to the permanent legs
 /// first). THE MOUSE: the sink's hover bolds its leg, the row's
-/// targets land in the session — the grouped `up/down` splitting per
-/// word (the slash and the label inert). Pure — the unit tests pin
-/// the line and its targets.
+/// targets land in the session — every leg whole (single keys, no
+/// group). Pure — the unit tests pin the line and its targets.
 fn dashboard_footer_line(
     crashed: usize,
-    menu_live: bool,
     width: u16,
     x: u16,
     y: u16,
     sink: &mut crate::tui::hint::HintSink,
 ) -> Line<'static> {
-    let mut legs: Vec<(&str, &str)> = vec![("q", "quit"), ("tab", "focus"), ("up/down", "scroll")];
-    if menu_live {
-        legs.push(("enter", "menu"));
-    }
-    legs.push(("L", "logs"));
+    let mut legs: Vec<(&str, &str)> = vec![("q", "quit"), ("tab", "focus"), ("L", "logs")];
     // The goodbye's leg joins when the row can hold it — and its
     // check runs BEFORE the batch rite's, so the row's scarcest
     // cells go to the permanent legs first.
@@ -148,7 +140,7 @@ fn dashboard_footer_line(
     }
     if crashed > 0 {
         let mut with_batch = legs.clone();
-        with_batch.insert(3, ("R", "revive"));
+        with_batch.insert(2, ("R", "revive"));
         if crate::tui::hint::width(&crate::tui::hint::padded(&with_batch, None)) <= width as usize {
             legs = with_batch;
         }
@@ -455,7 +447,6 @@ pub(super) fn draw<B: Backend>(
                             );
                             dashboard_footer_line(
                                 monitor.failed_count(),
-                                dashboard.focus == Half::Table,
                                 footer_area.width,
                                 footer_area.x,
                                 footer_area.y,

@@ -316,9 +316,9 @@ fn the_hint_legs_answer_the_mouse() {
     wait_until_gone(&captured, " logging ");
 
     // THE `tab` LEG FLIPS THE FOCUS: the dashboard's `tab focus`
-    // clicked — the table half takes the arrows, and the footer's
-    // `enter menu` leg joins (the menu hint only where the verb can
-    // work — the flip's own needle).
+    // clicked — the table half takes the arrows, and its own rule
+    // speaks `↑/↓ select` (the hint only where the verb can work —
+    // the flip's own needle; the footer keeps its one line).
     let footer = screen_text(&captured)
         .lines()
         .last()
@@ -329,7 +329,7 @@ fn the_hint_legs_answer_the_mouse() {
         .expect("the dashboard footer advertises the focus flip") as u16
         + 1;
     click_at(&mut writer, tab_col, footer_row);
-    wait_until(&captured, &["enter menu"]);
+    wait_until(&captured, &["↑/↓ select"]);
 
     // The farewell: `q` quits, the reader joins, the daemon drops.
     writer.write_all(b"q").expect("type q into the window");

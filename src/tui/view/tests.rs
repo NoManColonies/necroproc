@@ -27,7 +27,6 @@ fn footer(
 #[allow(clippy::type_complexity)]
 fn dash_footer(
     crashed: usize,
-    menu_live: bool,
     width: u16,
 ) -> (
     Line<'static>,
@@ -40,7 +39,7 @@ fn dash_footer(
         false,
         &mut hits,
     );
-    let line = dashboard_footer_line(crashed, menu_live, width, 0, 0, &mut sink);
+    let line = dashboard_footer_line(crashed, width, 0, 0, &mut sink);
     (line, hits)
 }
 
@@ -98,10 +97,10 @@ fn the_footers_wear_the_template_on_their_spans() {
 
 /// The monitor page's footer: the GLOBAL chrome only — the
 /// chosen process's own verbs live at the panel rule's left slot
-/// now ([`process_hints`]' tests own their gates). `space
-/// presets` joined the base (the keybind is real; the footer
-/// speaks it), `s shutdown` sits there too (the goodbye is
-/// global chrome); `R revive` joins only where corpses
+/// now ([`process_hints`]' tests own their gates), `space
+/// presets` with them (the dedup law: the footer does not repeat
+/// the panel's words). `s shutdown` sits in the base (the goodbye
+/// is global chrome); `R revive` joins only where corpses
 /// exist, the budget yielding it (the row must hold the line it
 /// makes).
 #[test]
@@ -113,7 +112,7 @@ fn the_footer_without_a_chosen_process_speaks_only_the_always_set() {
             .iter()
             .map(|span| span.content.as_ref())
             .collect::<String>(),
-        " q quit · tab procs · space presets · z freeze · L logs · s shutdown ",
+        " q quit · tab procs · z freeze · L logs · s shutdown ",
     );
 }
 
@@ -144,10 +143,9 @@ fn the_monitor_footer_records_each_legs_target() {
         vec![
             (1, 6, "'q'".to_owned()),
             (10, 9, "tab".to_owned()),
-            (22, 13, "' '".to_owned()),
-            (38, 8, "'z'".to_owned()),
-            (49, 6, "'L'".to_owned()),
-            (58, 10, "'s'".to_owned()),
+            (22, 8, "'z'".to_owned()),
+            (33, 6, "'L'".to_owned()),
+            (42, 10, "'s'".to_owned()),
         ],
         "air, leg, separator — the row's own map, every leg a \
          target whole"
@@ -160,12 +158,13 @@ fn the_monitor_footer_records_each_legs_target() {
     );
 }
 
-/// THE DASHBOARD FOOTER'S GROUP: `up/down scroll` records per
-/// key — `up` and `down` their own cells, the slash and the
-/// label inert — while the single-key legs hold whole.
+/// THE DASHBOARD FOOTER'S TARGETS: the row's legs land whole —
+/// single keys only (the grouped `up/down scroll` leg retired to
+/// the table's own rule — the dedup law), each carrying its
+/// keybind through the real dispatch.
 #[test]
-fn the_dashboard_footer_splits_the_scroll_group_per_key() {
-    let (_, hits) = dash_footer(0, false, 80);
+fn the_dashboard_footer_records_each_legs_target() {
+    let (_, hits) = dash_footer(0, 80);
     let summary: Vec<(u16, u16, String)> = hits
         .iter()
         .map(|(rect, hit)| {
@@ -175,8 +174,6 @@ fn the_dashboard_footer_splits_the_scroll_group_per_key() {
                 match hit.key {
                     crossterm::event::KeyCode::Char(ch) => format!("'{ch}'"),
                     crossterm::event::KeyCode::Tab => "tab".to_owned(),
-                    crossterm::event::KeyCode::Up => "up".to_owned(),
-                    crossterm::event::KeyCode::Down => "down".to_owned(),
                     other => format!("{other:?}"),
                 },
             )
@@ -187,12 +184,16 @@ fn the_dashboard_footer_splits_the_scroll_group_per_key() {
         vec![
             (1, 6, "'q'".to_owned()),
             (10, 9, "tab".to_owned()),
-            (22, 2, "up".to_owned()),
-            (25, 4, "down".to_owned()),
-            (39, 6, "'L'".to_owned()),
-            (48, 10, "'s'".to_owned()),
+            (22, 6, "'L'".to_owned()),
+            (31, 10, "'s'".to_owned()),
         ],
-        "the group's keys click, its glue and label do not"
+        "every leg a target whole"
+    );
+    // The heights are one row and the rects start at the origin
+    // the draw passed (here the pins').
+    assert!(
+        hits.iter().all(|(rect, _)| rect.y == 0 && rect.height == 1),
+        "the footer's targets are one row tall at the footer row"
     );
 }
 
@@ -205,58 +206,65 @@ fn the_footer_offers_the_batch_rite_where_crashes_exist_and_the_row_holds_it() {
             .collect()
     };
     // The census speaks — but the budget still governs: the full
-    // line (base + the goodbye + the batch leg) is 80 cells, so a
-    // 79-col row yields the batch leg whole and the 80-col one
+    // line (base + the goodbye + the batch leg) is 64 cells, so a
+    // 63-col row yields the batch leg whole and the 64-col one
     // holds it. An unadvertised-but-mapped verb still works —
     // `R` answers its keybind-table law even where the row cannot
     // carry its words.
     assert_eq!(
         text(footer(1, 80).0),
-        " q quit · tab procs · space presets · R revive · z freeze · L logs · s shutdown ",
+        " q quit · tab procs · R revive · z freeze · L logs · s shutdown ",
         "the widest row holds the batch leg"
     );
     // No census, no batch leg.
     assert_eq!(
         text(footer(0, 80).0),
-        " q quit · tab procs · space presets · z freeze · L logs · s shutdown ",
+        " q quit · tab procs · z freeze · L logs · s shutdown ",
     );
-    // THE BUDGET LAW, BOTH LEGS: the base row with `space
-    // presets` is 56 cells, with `s shutdown` 69 — a 68-col row
-    // yields the goodbye whole, the 69-col one holds it. The
-    // batch line with everything aboard is 80 cells — a 79-col
-    // row yields R (the goodbye's slot is the scarcer claim),
-    // the 80-col row holds all of it.
+    // THE BUDGET LAW, BOTH LEGS: the base row is 41 cells, with
+    // `s shutdown` 53 — a 52-col row yields the goodbye whole, the
+    // 53-col one holds it. The batch line with everything aboard is
+    // 64 cells — a 63-col row yields R (the goodbye's slot is the
+    // scarcer claim), the 64-col row holds all of it.
     assert_eq!(
-        text(footer(0, 55).0),
-        " q quit · tab procs · space presets · z freeze · L logs ",
+        text(footer(0, 52).0),
+        " q quit · tab procs · z freeze · L logs ",
         "the goodbye yields to the budget"
     );
     assert_eq!(
-        text(footer(0, 69).0),
-        " q quit · tab procs · space presets · z freeze · L logs · s shutdown ",
+        text(footer(0, 53).0),
+        " q quit · tab procs · z freeze · L logs · s shutdown ",
         "the wider row holds the goodbye"
     );
     assert_eq!(
-        text(footer(1, 79).0),
-        " q quit · tab procs · space presets · z freeze · L logs · s shutdown ",
+        text(footer(1, 63).0),
+        " q quit · tab procs · z freeze · L logs · s shutdown ",
         "the batch leg yields before the goodbye"
     );
     assert_eq!(
-        text(footer(1, 80).0),
-        " q quit · tab procs · space presets · R revive · z freeze · L logs · s shutdown ",
+        text(footer(1, 64).0),
+        " q quit · tab procs · R revive · z freeze · L logs · s shutdown ",
         "the widest row holds both"
+    );
+    // The narrow surprise, pinned: below the goodbye's own
+    // boundary the batch check runs against the SHORTER row — the
+    // goodbye yields and the batch leg (52 cells without it) holds
+    // the row the goodbye could not.
+    assert_eq!(
+        text(footer(1, 52).0),
+        " q quit · tab procs · R revive · z freeze · L logs ",
+        "at 52 the goodbye yields and the batch leg holds"
     );
 }
 
-/// The dashboard's footer: its navigation, the menu hint (the
-/// dashboard's one dispatch surface — the selected row's verb
-/// menu — riding the TABLE half's focus: the tree half's Enter is
-/// unmapped, the hint only where the verb can work), and the
-/// global chrome — `R revive` riding the census with the
-/// budget's law (the batch rite is daemon-wide, no selection
-/// needed). The freeze is NOT here: the dashboard has nothing to
-/// freeze (`z` holds still on the monitor only), and the
-/// monitor's chosen verbs stay unadvertised (the keybind-table
+/// The dashboard's footer: its navigation and the global chrome —
+/// ONE line on both halves (the table's rule carries the halves'
+/// differences under their own gates; the footer doesn't repeat
+/// the rule's words — the dedup law). `R revive` rides the census
+/// with the budget's law (the batch rite is daemon-wide, no
+/// selection needed). The freeze is NOT here: the dashboard has
+/// nothing to freeze (`z` holds still on the monitor only), and
+/// the monitor's chosen verbs stay unadvertised (the keybind-table
 /// law — the dashboard shows no pane to act on).
 #[test]
 fn the_dashboard_footer_speaks_its_set() {
@@ -266,54 +274,51 @@ fn the_dashboard_footer_speaks_its_set() {
             .map(|span| span.content.as_ref())
             .collect()
     };
-    // The table half owns the menu: the leg speaks there...
+    // One line on both halves — the focus split lives at the
+    // table's rule now.
     assert_eq!(
-        text(dash_footer(0, true, 80).0),
-        " q quit · tab focus · up/down scroll · enter menu · L logs · s shutdown "
+        text(dash_footer(0, 80).0),
+        " q quit · tab focus · L logs · s shutdown "
     );
-    // ...and hides under the tree half — Enter is unmapped there.
+    // The census speaks; the row holds the leg at any working
+    // width — the full batch line is 53 cells.
     assert_eq!(
-        text(dash_footer(0, false, 80).0),
-        " q quit · tab focus · up/down scroll · L logs · s shutdown "
+        text(dash_footer(1, 80).0),
+        " q quit · tab focus · R revive · L logs · s shutdown "
     );
-    // The census speaks; the batch leg rides before the menu
-    // hint — but the goodbye's slot is the scarcer claim: at 80
-    // columns the full line cannot hold both, and the census leg
-    // yields (the monitor footer still speaks it; the batch rite
-    // keeps its row there).
+    // THE BUDGET LAW, BOTH LEGS: the base row is 30 cells, with
+    // `s shutdown` 42 — a 41-col row yields the goodbye whole, the
+    // 42-col one holds it. The batch line with everything aboard
+    // is 53 cells — a 52-col row yields R (the goodbye's slot is
+    // the scarcer claim), the 53-col row holds all of it.
     assert_eq!(
-        text(dash_footer(1, true, 80).0),
-        " q quit · tab focus · up/down scroll · enter menu · L logs · s shutdown ",
-        "the goodbye holds its slot; the batch leg yields"
-    );
-    // Menu-less, the batch leg keeps its nav slot — and both fit.
-    assert_eq!(
-        text(dash_footer(1, false, 80).0),
-        " q quit · tab focus · up/down scroll · R revive · L logs · s shutdown "
-    );
-    // The budget law, re-measured: the menu-less full line with
-    // the batch leg is 70 cells — a 69-col row yields it, the
-    // 70-col one holds it. The goodbye's own boundary sits at 72
-    // with the menu live: a 71-col row yields it too.
-    assert_eq!(
-        text(dash_footer(1, false, 69).0),
-        " q quit · tab focus · up/down scroll · L logs · s shutdown ",
-        "the batch leg yields to the budget"
+        text(dash_footer(0, 41).0),
+        " q quit · tab focus · L logs ",
+        "the goodbye yields to the budget"
     );
     assert_eq!(
-        text(dash_footer(1, false, 70).0),
-        " q quit · tab focus · up/down scroll · R revive · L logs · s shutdown ",
-        "the wider row holds the leg"
-    );
-    assert_eq!(
-        text(dash_footer(0, true, 71).0),
-        " q quit · tab focus · up/down scroll · enter menu · L logs ",
-        "the goodbye yields to the budget here too"
-    );
-    assert_eq!(
-        text(dash_footer(0, true, 72).0),
-        " q quit · tab focus · up/down scroll · enter menu · L logs · s shutdown ",
+        text(dash_footer(0, 42).0),
+        " q quit · tab focus · L logs · s shutdown ",
         "the wider row holds the goodbye"
+    );
+    assert_eq!(
+        text(dash_footer(1, 52).0),
+        " q quit · tab focus · L logs · s shutdown ",
+        "the batch leg yields before the goodbye"
+    );
+    assert_eq!(
+        text(dash_footer(1, 53).0),
+        " q quit · tab focus · R revive · L logs · s shutdown ",
+        "the widest row holds both"
+    );
+    // The narrow surprise, pinned: below the goodbye's own
+    // boundary the batch check runs against the SHORTER row — the
+    // goodbye yields and the batch leg (41 cells without it) holds
+    // the row the goodbye could not.
+    assert_eq!(
+        text(dash_footer(1, 41).0),
+        " q quit · tab focus · R revive · L logs ",
+        "at 41 the goodbye yields and the batch leg holds"
     );
 }
 
@@ -450,11 +455,10 @@ fn the_hover_bolds_its_leg_through_the_draw() {
         draw(terminal, &mut monitor, &mut dashboard, session).expect("the draw");
         let buffer = terminal.backend().buffer();
         // The monitor footer at 40 columns: the budget yields
-        // `s shutdown` — ` q quit · tab procs · space presets ·
-        // z freeze · L logs ` is 57 cells... at 40 even more
-        // yields; the q leg sits at cells 1..7 whatever the
-        // budget cut behind it. The bold is the question: which
-        // cells wear it.
+        // `s shutdown` — ` q quit · tab procs · z freeze · L logs `
+        // is 41 cells... at 40 even more yields; the q leg sits at
+        // cells 1..7 whatever the budget cut behind it. The bold is
+        // the question: which cells wear it.
         let bolds: Vec<bool> = (0..8)
             .map(|x| {
                 buffer[(x, 11)]

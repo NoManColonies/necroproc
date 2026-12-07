@@ -655,16 +655,13 @@ fn the_r_key_walks_an_unchosen_corpse_and_the_refusal_speaks() {
         "the strip stays bare — the report lives in the panel: {rule:?}"
     );
     // The census splits the chrome: the FOOTER now SPEAKS the batch
-    // leg (`space presets` joined the base row, and the full line
-    // with the shorter revive leg is exactly 80 cells — the row
-    // holds it), the PANEL rule keeps the chosen's own
-    // verbs — `p pin` on the idle chosen. `R` answers its key either
-    // way: an unadvertised-but-mapped verb still fires (the wire
-    // below is the proof).
+    // leg (the full line with the batch leg is 64 cells against the
+    // 80-col row — the row holds it whole), the PANEL rule keeps the
+    // chosen's own verbs — `p pin` on the idle chosen. `R` answers
+    // its key either way: an unadvertised-but-mapped verb still
+    // fires (the wire below is the proof).
     assert!(
-        census.contains(
-            "q quit · tab procs · space presets · R revive · z freeze · L logs · s shutdown"
-        ),
+        census.contains("q quit · tab procs · R revive · z freeze · L logs · s shutdown"),
         "the footer holds the chrome and speaks the batch leg: {census:?}"
     );
     let rule = census
