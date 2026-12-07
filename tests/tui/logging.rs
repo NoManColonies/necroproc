@@ -48,6 +48,18 @@ fn the_logging_window_opens_on_the_alt_screen_and_q_closes_it() {
         "the window must open on the alternate screen"
     );
 
+    // THE GLASS'S BOTTOM ROW GROWS CONTENT: the diary earns its
+    // hint — the scroll and the close speak from the same corner
+    // the selector glasses do (the wheel and the toggle stay
+    // unadvertised; the footer's `L logs` leg already speaks the
+    // toggle, so the glass never names it twice).
+    let under = screen_text(&captured);
+    let bottom = under.lines().nth(21).unwrap_or_default().trim_end();
+    assert!(
+        bottom.ends_with("scroll · esc close ┘"),
+        "the diary's hint rides the glass's bottom border: {under:?}"
+    );
+
     // THE OUTSIDE CLICK CLOSES — the global rule: a press off the
     // diary's near-full glass (the top-left corner is chrome-free)
     // is Esc's twin, the click consumed. The diary reopens for the

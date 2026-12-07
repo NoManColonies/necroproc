@@ -226,7 +226,8 @@ util · entity → error → config + schema + wire → supervisor → server �
   walk dialog's `esc close`, and every selector
   glass's full map at its bottom border's right corner
   (`↑↓ select · enter select · esc close` — the glass growing to
-  hold it) all speak it,
+  hold it), the diary's two (`↑↓ scroll · esc close`) riding the
+  same corner of its own glass, all speak it,
   `session.rs` the window's application state,
   `note.rs` the footer-note carousel, `capacity.rs` the ring-capacity
   knob, `monitor/` the daemon mirror (`mod.rs` the raise, the parsers,
@@ -244,7 +245,8 @@ util · entity → error → config + schema + wire → supervisor → server �
   a modal — the keys it names answer the modal),
   `modal/` the modal kinds (`diary.rs` the scroll seat, `glass.rs`
   the chooser glasses' shared geometry (the content-fit size and the
-  keys' hint), `rows.rs` the
+  keys' hint — the diary's own two-key hint rides the same corner),
+  `rows.rs` the
   row builders — the verb menu's state-aware verdict and the
   modals' click-served glasses included; every chooser glass naming
   its keys at the bottom border's right corner, the glass fitted to

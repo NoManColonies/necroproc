@@ -1,8 +1,9 @@
 //! The chooser glass's geometry — the content-fit size and the
 //! keys' hint, shared by every chooser's render (the dropdown, the
-//! presets picker, the verb menu, the confirm glass). Split beside
-//! the modal's other pieces (the house tests-file pattern; the file
-//! law).
+//! presets picker, the verb menu, the confirm glass) — and the
+//! diary's hint beside them, the same corner of its own glass.
+//! Split beside the modal's other pieces (the house tests-file
+//! pattern; the file law).
 
 use ratatui::layout::Rect;
 use ratatui::text::Line;
@@ -59,4 +60,18 @@ pub(super) fn chooser_hint_width() -> u16 {
         ("enter", "select"),
         ("esc", "close"),
     ])) as u16
+}
+
+/// The diary keys' hint — the log modal's bottom border's right
+/// corner, the same corner the selector glasses speak from: the
+/// scroll and the close in the hint template's own face (key white,
+/// action dim, separator dim, right-aligned behind one space of air
+/// each end). The wheel and the toggle (`L`) stay unadvertised —
+/// the surplus keys, like every other glass.
+pub(super) fn diary_hint() -> Line<'static> {
+    Line::from(crate::tui::hint::padded(&[
+        ("↑↓", "scroll"),
+        ("esc", "close"),
+    ]))
+    .right_aligned()
 }

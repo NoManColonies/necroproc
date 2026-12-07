@@ -214,3 +214,59 @@ fn the_log_modal_glass_is_nearly_the_whole_window_and_centered() {
     // of the overlay (nothing rendered there in this bare test).
     assert_eq!(screen[(40, 0)].symbol(), " ");
 }
+
+/// THE DIARY EARNS ITS HINT: the glass's bottom border's right
+/// corner names the diary's own keys in the house template's face —
+/// key white, action dim, separator dim — and NOTHING else: the
+/// wheel and the toggle (`L`) stay unadvertised, like every other
+/// glass's surplus keys.
+#[test]
+fn the_diary_glass_names_its_keys_at_the_bottom_right() {
+    let tee = RingTee::new(100);
+    let mut kind = Kind::logs(tee.clone());
+    {
+        let mut writer = tee.make_writer();
+        writeln!(writer, "row 00").expect("the ring accepts the line");
+    }
+    let mut terminal = Terminal::new(TestBackend::new(80, 24)).expect("the test terminal");
+    let frame = terminal
+        .draw(|frame| kind.render(frame, frame.area(), &[], &Glyphs::ASCII))
+        .expect("the modal renders");
+    let screen = &frame.buffer;
+
+    // The glass: 72×21 at (4,1) — the bottom border is row 21.
+    assert_eq!(screen[(4, 21)].symbol(), "└");
+    assert_eq!(screen[(75, 21)].symbol(), "┘");
+    let row: String = (0..screen.area.width)
+        .map(|x| screen[(x, 21)].symbol())
+        .collect();
+    assert!(
+        row.trim_end().ends_with("scroll · esc close ┘"),
+        "the hint rides the right corner: {row:?}"
+    );
+
+    // The template's own face on the cells: the scroll's key white,
+    // its action dim.
+    let at = row.find("↑↓ scroll").expect("the scroll leg");
+    let x = row[..at].chars().count() as u16;
+    assert_eq!(
+        screen[(x, 21)].style().fg,
+        Some(Color::White),
+        "the key speaks white"
+    );
+    let action = x + "↑↓ ".chars().count() as u16;
+    assert!(
+        screen[(action, 21)]
+            .style()
+            .add_modifier
+            .contains(Modifier::DIM),
+        "the action recedes dim"
+    );
+
+    // And NOTHING else: the toggle and the wheel stay unadvertised —
+    // the border row names only the two keys.
+    assert!(
+        !row.contains("logs") && !row.contains("enter") && !row.contains("select"),
+        "the hint is exactly the two legs: {row:?}"
+    );
+}

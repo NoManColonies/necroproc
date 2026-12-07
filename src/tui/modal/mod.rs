@@ -926,8 +926,11 @@ impl Kind {
     /// DETACHED offset reads a straight window out of the
     /// wrapped grid ([`diary_rows`]) — rows cut at the glass edges
     /// the way a pager cuts a page — and the title names the
-    /// distance from home (`· ↑N`). The settle runs first: the pin's
-    /// reconciliation and both clamps ride the render.
+    /// distance from home (`· ↑N`). The bottom border's right corner
+    /// names the diary's own keys (`↑↓ scroll · esc close` — the
+    /// wheel and the toggle stay unadvertised). The settle runs
+    /// first: the pin's reconciliation and both clamps ride the
+    /// render.
     fn render_diary(diary: &mut Diary, frame: &mut Frame, area: Rect) {
         let width = area.width * 9 / 10;
         let height = area.height * 9 / 10;
@@ -962,8 +965,15 @@ impl Kind {
         } else {
             format!("{} · ↑{} ", diary.title.trim_end(), diary.offset)
         };
-        let pane = Paragraph::new(body)
-            .block(Block::default().borders(Borders::ALL).title(title.as_str()));
+        let pane = Paragraph::new(body).block(
+            Block::default()
+                .borders(Borders::ALL)
+                .title(title.as_str())
+                // The diary earns its hint: the scroll and the close
+                // speak from the same corner the selector glasses
+                // do (the wheel and the toggle stay unadvertised).
+                .title_bottom(glass::diary_hint()),
+        );
         frame.render_widget(pane, glass);
     }
 }

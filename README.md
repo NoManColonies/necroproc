@@ -536,7 +536,9 @@ Every hint on every surface renders the same template: `<key>
 <action>` with the key white, the action dim, the `·` separators dim
 — and every selector glass (the process dropdown, the preset picker,
 the verb menu, the confirm glass) names its own map at its bottom border's right corner:
-`↑↓ select · enter select · esc close`.
+`↑↓ select · enter select · esc close`, and the log modal names its
+own two (`↑↓ scroll · esc close` — the wheel and the `L` toggle stay
+unadvertised, the footer already speaks the toggle).
 
 Each dashboard half scrolls independently: the wheel scrolls the half
 under the cursor, `↑/↓` scroll the focused tree half (the table half's
