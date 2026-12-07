@@ -97,7 +97,7 @@ pub(super) fn member_roots(summaries: &[ProcessSummary]) -> Vec<&ProcessSummary>
 /// referent, the closure living in the owner's own top-level block).
 /// The rows are the dialog's own face, with the in-flight rows
 /// throbbing on `throb` — the driver's beat counter.
-pub(super) fn tree_rows(
+pub(in crate::tui) fn tree_rows(
     summaries: &[ProcessSummary],
     glyphs: &Glyphs,
     throb: usize,

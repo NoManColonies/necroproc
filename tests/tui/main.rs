@@ -15,6 +15,7 @@
 #[path = "../common/mod.rs"]
 mod common;
 
+mod bare;
 mod config;
 mod dashboard;
 mod dialog;

@@ -221,6 +221,36 @@ impl Monitor {
         })
     }
 
+    /// The BARE raise (`necroproc tree`): the snapshot and the
+    /// lifecycle stream ONLY — no `/screen` geometry, no per-process
+    /// parsers, no `/sse/output` subscriptions, no `/config/pending`
+    /// discovery, no aim. The tree needs none of the pane's world; a
+    /// bare client coexists with a running full TUI like every CLI
+    /// verb — it touches nothing the aimed window owns. The chosen
+    /// sits at `None` forever (the tree names every member itself),
+    /// and the lifecycle stream is the one live wire: its transitions
+    /// sync the summaries the tree renders.
+    pub async fn raise_bare(
+        client: &Client,
+        tee: &RingTee,
+        glyphs: &'static Glyphs,
+    ) -> Result<Self, tui::Error> {
+        let snapshot: ProcessesSnapshot = client.get_json("/processes").await?;
+        let lifecycle = Some(client.sse("/sse/events").await?);
+        Ok(Self {
+            client: client.clone(),
+            glyphs,
+            chosen: None,
+            swap: swap::SwapState::new(),
+            summaries: snapshot.processes,
+            parsers: HashMap::new(),
+            lifecycle,
+            aim: watch::channel(None).0,
+            tee: tee.clone(),
+            config_pending_prose: None,
+        })
+    }
+
     /// THE TARGETED REFRESH: the apply's diff moved the
     /// world and the window keeps its feet. NO re-bootstrap — the
     /// summaries re-sync from the daemon (released rows gone, added

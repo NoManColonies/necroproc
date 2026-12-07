@@ -1,0 +1,594 @@
+//! The bare window (`necroproc tree`): the dashboard's tree view
+//! alone, under the same shell ritual as the full window — raw mode,
+//! the alternate screen, the mouse, the splash as the boot's first
+//! paint, the shell restored on every exit. NO CHROME: no strip, no
+//! horde line, no table half, no rules, no page — the tree's centered
+//! block over the whole frame minus one row, and the bare window's
+//! OWN footer below it (`-== q quit · ↑/↓ scroll ==-`, the wrapper
+//! dim, the legs the hint template's — since the hints answer the
+//! mouse, every leg a click target, hover-bold riding).
+//!
+//! THE RAISE IS REDUCED ([`super::monitor::Monitor::raise_bare`]):
+//! the `/processes` snapshot and the lifecycle stream only — no
+//! parsers, no output subscriptions, no stats, no aim — so a bare
+//! client coexists with a running full TUI like every CLI verb. The
+//! LOOP keeps the full window's bones (the redraw watcher, the
+//! uptime tick, the lifecycle sync, the throb beat, the control
+//! verbs' settles) and drops the chrome-only arms: no note carousel
+//! (the bare footer carries hints, not notes — a refused verb speaks
+//! the RING ONLY), no config gate (a pending change speaks its prose
+//! to the ring; another window acknowledges it), no swap dissolve,
+//! no freeze, no pages. THE KEYS are the widget's own table
+//! ([`handle_key`]): `q`/ctrl-c quit, `↑`/`↓` scroll, `L` the diary,
+//! `R`/`a`/`d` the global confirms — everything else swallowed (no
+//! pages, no `s`, no monitor keys). A modal up rides the SHARED
+//! modal remap whole; the mouse rides the shared
+//! [`super::mouse::handle_mouse`] whole — its strip and table arms
+//! are structurally inert here (no strip hits recorded, no table
+//! geometry ever written).
+
+use std::pin::Pin;
+
+use crossterm::event::Event;
+use crossterm::event::EventStream;
+use crossterm::event::KeyCode;
+use crossterm::event::KeyEvent;
+use crossterm::event::KeyEventKind;
+use crossterm::event::KeyModifiers;
+use futures_core::Stream;
+use ratatui::Terminal;
+use ratatui::backend::Backend;
+use ratatui::backend::CrosstermBackend;
+use ratatui::layout::Constraint;
+use ratatui::layout::Layout;
+use ratatui::layout::Rect;
+use ratatui::style::Modifier;
+use ratatui::style::Style;
+use ratatui::text::Line;
+use ratatui::text::Span;
+use ratatui::widgets::Paragraph;
+use snafu::ResultExt;
+use tokio_stream::StreamExt;
+
+use crate::error::client::ClientError;
+use crate::error::tui;
+use crate::rpc::sse::SseEvent;
+use crate::util::logging::RingTee;
+
+use super::LOG_TARGET;
+use super::SeatToken;
+use super::dashboard;
+use super::dashboard_beat_deadline;
+use super::driver::DashboardDriver;
+use super::driver::DashboardWake;
+use super::driver::MonitorDriver;
+use super::driver::Tab;
+use super::keys;
+use super::keys::Flow;
+use super::modal::ConfirmAction;
+use super::modal::Kind;
+use super::monitor::Monitor;
+use super::monitor::Settled;
+use super::session::Session;
+use super::theme;
+use super::throb_deadline;
+
+/// The bare window's own hint legs: `q quit · ↑/↓ scroll` — the
+/// widget's own table, advertised. The verb's whole mapped set is
+/// wider (`L`/`R`/`a`/`d` — the global chrome, the wheel precedent:
+/// an unadvertised-but-mapped verb still speaks), but the footer
+/// names exactly what the tree answers.
+const BARE_LEGS: [(&str, &str); 2] = [("q", "quit"), ("↑/↓", "scroll")];
+
+/// The bare window proper: the full window's select with the
+/// chrome-only arms gone. The terminal arrives from the boot stage —
+/// the splash's own glass, its diff memory holding the splash's last
+/// frame (a fresh Terminal would diff against an empty buffer and
+/// let the banner ghost). No resize seat: the bare window claims
+/// nothing — the seat exists for an aimed process's window, and the
+/// tree aims at nothing. No goodbye: no bare key speaks to the
+/// shutdown wire, so the ending is always quiet.
+pub(super) async fn bare_window(
+    tee: &RingTee,
+    redraw: tokio::sync::watch::Receiver<u64>,
+    mut terminal: Terminal<CrosstermBackend<std::io::Stdout>>,
+    mut monitor: Monitor,
+    seat_token: SeatToken,
+) -> Result<(), tui::Error> {
+    let mut events = EventStream::new();
+    // The lifecycle stream as a trait object so it can retire into a
+    // pending future once it ends — the full window's own discipline.
+    let mut lifecycle: Pin<Box<dyn Stream<Item = Result<SseEvent, ClientError>> + Send>> = Box::pin(
+        monitor
+            .lifecycle
+            .take()
+            .expect("the bare raise carries its lifecycle stream"),
+    );
+    // THE DASHBOARD DRIVER, stats arm born retired: the tree needs no
+    // stats — a pending future stands in for the stream, so the
+    // Frame/Ended arms cannot fire and the beat and throb arms are
+    // the driver's whole voice. THE MONITOR DRIVER exists only to
+    // ride the shared dispatch signatures — the bare window never
+    // polls it (no pane, no ring wake of its own; `redraw` below is
+    // the loop's watcher).
+    let mut dashboard_driver =
+        DashboardDriver::new(Box::pin(tokio_stream::pending()), &monitor.summaries);
+    let mut monitor_driver = MonitorDriver::new(redraw, &monitor.summaries);
+    let mut state = Session::new(seat_token, Tab::Dashboard);
+
+    // The first frame rides the setup: a quiet world — an empty
+    // catalog — has no wake coming to paint it.
+    draw_bare(
+        &mut terminal,
+        &mut monitor,
+        &mut dashboard_driver,
+        &mut state,
+    )
+    .context(tui::IoSnafu {
+        action: "draw the first frame",
+    })?;
+
+    loop {
+        tokio::select! {
+            maybe_event = events.next() => {
+                let event = maybe_event
+                    .transpose()
+                    .context(tui::IoSnafu {
+                        action: "read an event",
+                    })?;
+                match event {
+                    // The stream never ends while the terminal lives —
+                    // a None means the event thread died; quit rather
+                    // than spin on an exhausted stream.
+                    None => break,
+                    Some(Event::Key(key)) if key.kind == KeyEventKind::Press => {
+                        match handle_key(
+                            key,
+                            &mut state,
+                            &mut monitor,
+                            &mut monitor_driver,
+                            &mut dashboard_driver,
+                            tee,
+                        ) {
+                            Flow::Continue => {}
+                            Flow::Quit => break,
+                            // No bare key freezes — the tree has no
+                            // pane to hardcopy, no `z`, and no hint
+                            // site records one. The arm is honest
+                            // empty; the match is exhaustive.
+                            Flow::Freeze(_) => {}
+                            Flow::Control(call) => {
+                                state.control = call;
+                                state.control_quiet = false;
+                            }
+                            Flow::Quiet(call) => {
+                                state.control = call;
+                                state.control_quiet = true;
+                            }
+                        }
+                    }
+                    Some(Event::Mouse(mouse)) => {
+                        // THE SHARED MOUSE, whole: the choosers' hover
+                        // and clicks, the hints' hover and clicks, the
+                        // outside dismiss, the wheel — and the strip
+                        // and table arms structurally inert (the bare
+                        // render records no strip hits and writes no
+                        // table geometry). A hint click synthesizes
+                        // only keys the bare footer and the glasses
+                        // advertise (`q`, the arrows, `L`, `esc`) —
+                        // the freeze cannot arrive.
+                        match super::mouse::handle_mouse(
+                            mouse,
+                            &mut state,
+                            &mut monitor,
+                            &mut monitor_driver,
+                            &mut dashboard_driver,
+                            tee,
+                        ) {
+                            Flow::Continue => {}
+                            Flow::Quit => break,
+                            Flow::Freeze(_) => {}
+                            Flow::Control(call) => {
+                                state.control = call;
+                                state.control_quiet = false;
+                            }
+                            Flow::Quiet(call) => {
+                                state.control = call;
+                                state.control_quiet = true;
+                            }
+                        }
+                    }
+                    // A resize moves the glass: the session's width
+                    // follows. Nothing else answers it — the bare
+                    // window holds no seat (no geometry to post), no
+                    // swap (nothing to dissolve), no note (nothing to
+                    // re-derive). The redraw rides the loop's tail,
+                    // with every other event.
+                    Some(Event::Resize(found_cols, _)) => {
+                        state.cols = found_cols;
+                    }
+                    _ => {}
+                }
+            }
+            // A control verb settled: THE RING ONLY. The bare footer
+            // carries hints, not notes — a refusal speaks its warn
+            // and the diary keeps the line; no footer note rises, no
+            // carousel wakes. The successes ride the lifecycle
+            // stream's own sync (the tree re-renders from the fresh
+            // summaries).
+            settled = &mut state.control => {
+                match settled {
+                    Ok(Settled::Unpinned(reply)) => {
+                        for name in &reply.unpinned {
+                            tracing::info!(target: LOG_TARGET, "{name} unpinned");
+                        }
+                    }
+                    // The streamed walk detached at `validated`: the
+                    // pump owns the story from here — the stages as
+                    // ring lines, the tree rows throbbing the truth.
+                    // The bare window is quiet ALWAYS (the tree IS
+                    // the progress view): no dialog ever rises.
+                    Ok(Settled::Streaming(_)) => {}
+                    Ok(Settled::StreamConcluded) => {}
+                    Ok(Settled::StreamFailed(reason)) => {
+                        tracing::warn!(target: LOG_TARGET, "{reason}");
+                    }
+                    Ok(Settled::ConfigApplied(reply)) => {
+                        tracing::info!(
+                            target: LOG_TARGET,
+                            "config applied (digest {}) — {} released, {} restarted, {} added",
+                            reply.digest,
+                            reply.diff.released.len(),
+                            reply.diff.restarted.len(),
+                            reply.diff.added.len()
+                        );
+                    }
+                    Ok(Settled::ConfigDiscarded(_)) => {
+                        tracing::info!(
+                            target: LOG_TARGET,
+                            "config discarded — the daemon keeps the old config"
+                        );
+                    }
+                    Ok(Settled::ConfigRefused(err)) => {
+                        tracing::warn!(target: LOG_TARGET, "the config verb refused: {err}");
+                    }
+                    // The goodbye has no bare key — the settle cannot
+                    // arrive. The arm is honest empty.
+                    Ok(Settled::Shutdown(_)) => {}
+                    Err(err) => {
+                        tracing::warn!(target: LOG_TARGET, "the control verb failed: {err}");
+                    }
+                }
+                state.control = Box::pin(std::future::pending());
+                state.control_quiet = false;
+            }
+            event = lifecycle.next() => {
+                match event {
+                    Some(Ok(event)) => {
+                        match serde_json::from_str::<crate::wire::LifecycleEvent>(&event.data) {
+                            Ok(crate::wire::LifecycleEvent::State { name, state }) => {
+                                tracing::debug!(target: LOG_TARGET, "{name} turned {}",
+                                    crate::cli::status::state_text(state));
+                            }
+                            // A pending change now exists: the prose
+                            // speaks to the RING — the bare window
+                            // keeps no gate and no note; the operator's
+                            // full window (or the CLI) acknowledges it.
+                            Ok(crate::wire::LifecycleEvent::ConfigChanged {
+                                digest,
+                                kind,
+                                message,
+                            }) => {
+                                let prose = Monitor::config_note_prose(
+                                    kind,
+                                    &digest,
+                                    message.as_deref(),
+                                );
+                                tracing::info!(target: LOG_TARGET, "{prose}");
+                            }
+                            // THE APPLY LANDED (ours or a rival's): the
+                            // diff moves the world — released rows
+                            // leave, added rows warm — and the tree
+                            // re-renders from the synced truth.
+                            Ok(crate::wire::LifecycleEvent::ConfigApplied { diff }) => {
+                                let facts: Vec<String> = [
+                                    (diff.released.len(), "released"),
+                                    (diff.restarted.len(), "restarted"),
+                                    (diff.added.len(), "added"),
+                                ]
+                                .iter()
+                                .filter(|(count, _)| *count > 0)
+                                .map(|(count, what)| format!("{count} {what}"))
+                                .collect();
+                                let prose = if facts.is_empty() {
+                                    String::from("config applied — nothing changed")
+                                } else {
+                                    format!("config applied — {}", facts.join(", "))
+                                };
+                                tracing::info!(target: LOG_TARGET, "{prose}");
+                                monitor.refresh_world(&diff).await;
+                            }
+                            // THE RIVAL'S DISCARD: the receipt's ring
+                            // line; the daemon keeps the old config.
+                            Ok(crate::wire::LifecycleEvent::ConfigDiscarded { digest }) => {
+                                tracing::info!(
+                                    target: LOG_TARGET,
+                                    "config discarded ({digest}) — the daemon keeps the old config"
+                                );
+                            }
+                            // The rest is the aimed window's business:
+                            // geometry moves follow PARSERS and the
+                            // bare window has none; the seat handovers
+                            // re-arm through the shared claim ritual —
+                            // which the bare window never joined.
+                            Ok(_) => {}
+                            Err(err) => {
+                                tracing::warn!(target: LOG_TARGET, "a lifecycle frame lied about the wire: {err}");
+                            }
+                        }
+                        monitor.sync().await;
+                        // A transition re-arms the driver's beat AND
+                        // throb: a spawn starts the world ticking, a
+                        // walk holding the stage arms the tree rows'
+                        // pulse, a settle disarming it.
+                        dashboard_driver.beat_at = dashboard_beat_deadline(&monitor.summaries);
+                        dashboard_driver.throb_at = throb_deadline(&monitor.summaries);
+                    }
+                    Some(Err(err)) => {
+                        tracing::warn!(target: LOG_TARGET, "the lifecycle stream failed: {err}");
+                        lifecycle = Box::pin(tokio_stream::pending());
+                    }
+                    None => {
+                        tracing::warn!(target: LOG_TARGET, "stream to /sse/events ended — the daemon shut down");
+                        lifecycle = Box::pin(tokio_stream::pending());
+                    }
+                }
+            }
+            // THE DRIVER ARM: beat and throb, the stats arm born
+            // retired. The beat syncs the summaries (drift repair)
+            // and re-arms; the throb advances the world's tick — the
+            // tree rows' pulse — and re-arms only while the stage
+            // holds in-flight work.
+            wake = dashboard_driver.wait() => match wake {
+                DashboardWake::Frame(_) => {}
+                DashboardWake::Beat => {
+                    monitor.sync().await;
+                    dashboard_driver.beat_at = dashboard_beat_deadline(&monitor.summaries);
+                }
+                DashboardWake::Throb => {
+                    dashboard_driver.throb_tick += 1;
+                    dashboard_driver.throb_at = throb_deadline(&monitor.summaries);
+                }
+                // The stats arm's stream is a pending future — it
+                // never ends; the arm cannot fire.
+                DashboardWake::Ended => {}
+            }
+        }
+        draw_bare(
+            &mut terminal,
+            &mut monitor,
+            &mut dashboard_driver,
+            &mut state,
+        )
+        .context(tui::IoSnafu {
+            action: "draw the tree",
+        })?;
+    }
+    // The farewell rides one last frame — the DEBUG canary, as ever:
+    // it only reaches the ring under `RUST_LOG=debug`, through the
+    // log modal (the ring's only render site).
+    tracing::debug!(target: LOG_TARGET, "the logging window closes");
+    draw_bare(
+        &mut terminal,
+        &mut monitor,
+        &mut dashboard_driver,
+        &mut state,
+    )
+    .context(tui::IoSnafu {
+        action: "draw the farewell frame",
+    })?;
+    Ok(())
+}
+
+/// The bare key table — the widget's own, checked BEFORE the full
+/// dispatch: `q`/ctrl-c quit, `↑`/`↓` scroll the tree (one row per
+/// press, saturating — the render clamps the top), `L` the diary,
+/// `R`/`a`/`d` the global confirms (the batch rite dispatches QUIETLY
+/// — the tree IS the progress view). EVERYTHING ELSE SWALLOWED: no
+/// pages (the bare window has one view), no `s` (the goodbye stays
+/// with the full window), no monitor keys (no pane). A MODAL UP
+/// rides the shared remap whole — [`keys::handle_key`]'s modal arm
+/// is the modal's own law (its first act, the ctrl-c reflex, is this
+/// table's own; its gate check reads the bare window's never-set
+/// gate; its note clear is a no-op — the bare window keeps no notes).
+pub(super) fn handle_key(
+    key: KeyEvent,
+    state: &mut Session,
+    monitor: &mut Monitor,
+    monitor_driver: &mut MonitorDriver,
+    dashboard_driver: &mut DashboardDriver,
+    tee: &RingTee,
+) -> Flow {
+    // Ctrl-c stays the reflex exit everywhere — raw mode swallows the
+    // terminal's own SIGINT, and a modal up is no reason to trap a
+    // panicking operator.
+    if matches!(
+        key.code,
+        KeyCode::Char('c') if key.modifiers.contains(KeyModifiers::CONTROL)
+    ) {
+        return Flow::Quit;
+    }
+    if state.modal.is_some() {
+        return keys::handle_key(key, state, monitor, monitor_driver, dashboard_driver, tee);
+    }
+    match key.code {
+        KeyCode::Char('q') => Flow::Quit,
+        KeyCode::Up => {
+            dashboard_driver.tree_scroll = keys::step_scroll(dashboard_driver.tree_scroll, -1);
+            Flow::Continue
+        }
+        KeyCode::Down => {
+            dashboard_driver.tree_scroll = keys::step_scroll(dashboard_driver.tree_scroll, 1);
+            Flow::Continue
+        }
+        KeyCode::Char('L') => {
+            state.modal = Some(Kind::logs(tee.clone()));
+            Flow::Continue
+        }
+        KeyCode::Char('R') => {
+            state.modal = Some(Kind::confirm(
+                "restart every crashed process?",
+                ConfirmAction::RestartCrashed,
+            ));
+            Flow::Continue
+        }
+        KeyCode::Char('a') => {
+            state.modal = Some(Kind::confirm(
+                "apply the pending config?",
+                ConfirmAction::Apply,
+            ));
+            Flow::Continue
+        }
+        KeyCode::Char('d') => {
+            state.modal = Some(Kind::confirm(
+                "discard the pending config?",
+                ConfirmAction::Discard,
+            ));
+            Flow::Continue
+        }
+        _ => Flow::Continue,
+    }
+}
+
+/// One bare frame: the wash, the tree's centered block over the whole
+/// frame minus ONE row, the bare footer in that row, and the modal —
+/// when one stands — floating last over everything. No strip, no
+/// horde line, no rules, no titles: the widget's body alone is the
+/// window. The tree's screen geometry rides back to the driver — the
+/// whole body IS the tree area, so the wheel's under-cursor routing
+/// scrolls it from anywhere.
+fn draw_bare<B: Backend>(
+    terminal: &mut Terminal<B>,
+    monitor: &mut Monitor,
+    dashboard: &mut DashboardDriver,
+    state: &mut Session,
+) -> Result<(), B::Error> {
+    terminal.draw(|frame| {
+        let area = frame.area();
+        // THE HINTS' TARGETS: cleared and refilled each frame — the
+        // strip_hits law (the geometry settles at the render, the one
+        // site that always runs).
+        state.hint_hits.clear();
+        // THE WASH: the splash's backdrop field, as ever — the chrome
+        // speaks fg-only spans over it.
+        frame
+            .buffer_mut()
+            .set_style(area, Style::new().bg(theme::PAGE));
+
+        let [body_area, footer_area] = bare_layout(area);
+        // THE TREE, bare: the body render over the whole frame minus
+        // the footer row — the centering law over whatever area it
+        // gets, the clamp settling at the render.
+        dashboard.tree_area = body_area;
+        let tree =
+            dashboard::bare_tree_rows(&monitor.summaries, monitor.glyphs, dashboard.throb_tick);
+        dashboard::render_tree_body(frame, body_area, &tree, &mut dashboard.tree_scroll);
+
+        // THE BARE FOOTER: the window's one row of chrome — the
+        // wrapped legs, every leg a click target. Under a modal the
+        // truth law holds: a toggleable modal keeps its own closing
+        // key's leg, a non-toggleable one blanks the row whole.
+        let footer = match state.modal.as_ref().and_then(Kind::toggle_leg) {
+            Some(leg) => {
+                let mut sink = crate::tui::hint::HintSink::new(
+                    crate::tui::hint::HintSurface::BareFooter,
+                    state.hint_hover,
+                    true,
+                    &mut state.hint_hits,
+                );
+                let hover = sink.hover;
+                bare_footer(&[leg], footer_area, hover, &mut sink)
+            }
+            None if state.modal.is_some() => Line::from(""),
+            None => {
+                let mut sink = crate::tui::hint::HintSink::new(
+                    crate::tui::hint::HintSurface::BareFooter,
+                    state.hint_hover,
+                    false,
+                    &mut state.hint_hits,
+                );
+                let hover = sink.hover;
+                bare_footer(&BARE_LEGS, footer_area, hover, &mut sink)
+            }
+        };
+        frame.render_widget(Paragraph::new(footer), footer_area);
+
+        // THE MODAL floats LAST, over everything — the loop's own arms
+        // keep the world spinning underneath it. The sink rides in:
+        // the glasses' corner hints record their targets and bold the
+        // hovered leg.
+        let hover = state.hint_hover;
+        let Session {
+            modal, hint_hits, ..
+        } = state;
+        if let Some(kind) = modal.as_mut() {
+            kind.render(
+                frame,
+                area,
+                &monitor.summaries,
+                monitor.glyphs,
+                hover,
+                hint_hits,
+            );
+        }
+    })?;
+    Ok(())
+}
+
+/// The bare footer's row: `-== <legs> ==-` — the wrapper glyphs dim
+/// (the separator's own face), the legs the hint template's (key
+/// white, action dim, ` · ` separators dim). THE BUDGET: eight cells
+/// of chrome the wrapper always keeps; the legs yield whole from the
+/// tail until the row holds its line — the wrapper never yields. THE
+/// TARGETS: recorded against the legs' own origin — four cells in
+/// (`-== ` behind them), the budget the row's own arithmetic (width
+/// minus the wrapper's eight) — a yielded leg records nothing (an
+/// invisible hint is no target). Pure — the unit tests pin the exact
+/// line, the yield, and the targets.
+fn bare_footer(
+    legs: &[(&'static str, &'static str)],
+    area: Rect,
+    hover: Option<usize>,
+    sink: &mut crate::tui::hint::HintSink,
+) -> Line<'static> {
+    let dim = Style::new().add_modifier(Modifier::DIM);
+    let frame_cells = 8usize; // `-== ` behind, ` ==-` after
+    let mut kept: Vec<(&str, &str)> = legs.to_vec();
+    while !kept.is_empty()
+        && crate::tui::hint::width(&crate::tui::hint::compose(&kept, None)) + frame_cells
+            > area.width as usize
+    {
+        kept.pop();
+    }
+    let mut spans: Vec<Span<'static>> = vec![Span::styled("-==", dim), Span::styled(" ", dim)];
+    spans.extend(crate::tui::hint::compose(&kept, hover));
+    spans.push(Span::styled(" ", dim));
+    spans.push(Span::styled("==-", dim));
+    sink.row(
+        &kept,
+        area.x.saturating_add(4),
+        area.y,
+        area.width.saturating_sub(8),
+        false,
+    );
+    Line::from(spans)
+}
+
+/// The bare layout: the whole frame minus ONE row — the footer. One
+/// solve — the tree body and the footer read the same truth.
+fn bare_layout(area: Rect) -> [Rect; 2] {
+    Layout::vertical([Constraint::Min(0), Constraint::Length(1)]).areas(area)
+}
+
+#[cfg(test)]
+mod tests;

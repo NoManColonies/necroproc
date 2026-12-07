@@ -95,6 +95,9 @@ use super::theme;
 mod tree;
 
 use self::tree::tree_rows;
+// The bare window draws the tree body alone — the widget's one truth,
+// re-exported so `super::dashboard::tree_rows` reaches `tui::bare`.
+pub(super) use self::tree::tree_rows as bare_tree_rows;
 
 /// The table's column budgets: fixed cells for every fact but the
 /// name — the name takes the slack and truncates (the one column a
@@ -510,6 +513,10 @@ pub(super) fn render(
 /// the moment it overflows, the air retires and the scroll owns the
 /// glass. The offset clamps against the real content; an overflowed
 /// budget is worth nothing (the half never renders).
+///
+/// The body is [`render_tree_body`]'s — the rule row spends this
+/// half's first row and the body render takes the rest, the clamp
+/// settling before the needle reads the scroll it names.
 fn render_tree_half(
     frame: &mut Frame,
     area: Rect,
@@ -521,18 +528,15 @@ fn render_tree_half(
         *scroll = 0;
         return;
     }
+    // THE BODY, first — the clamp inside settles the scroll the
+    // needle below reads (the settled scroll is the only truth the
+    // needle may speak).
     let body = Rect {
         y: area.y + 1,
         height: area.height - 1,
         ..area
     };
-    // THE CLAMP: the offset settles at the render — the one site that
-    // always runs — so a shrink or a shortened catalog can never leave
-    // the view stranded past the last row. The needle reads the
-    // SETTLED scroll (built below, after this).
-    let budget = body.height as usize;
-    let max = rows.len().saturating_sub(budget);
-    *scroll = (*scroll).min(max);
+    render_tree_body(frame, body, rows, scroll);
     // THE SCROLL NEEDLE: the top rule's tail — `↑ N` hugging the
     // right cap once the view is scrolled (a top-of-half owes no
     // needle), the same dim face the bottom rule speaks.
@@ -544,8 +548,40 @@ fn render_tree_half(
         Paragraph::new(top_rule("tree", None, needle, focused, area.width)),
         Rect { height: 1, ..area },
     );
+}
+
+/// The tree's BODY, split from the half so the bare window can draw
+/// the widget alone: the clamp, then the centered block over
+/// whatever area the caller hands — NO rule, no needle, no focus
+/// face. THE CENTERING: horizontal — the pad measured against the
+/// widest row of ALL rows (not the visible window, so scrolling
+/// never shifts the block sideways), every row carrying the same
+/// pad, so the nesting's left edge stays a left edge; vertical —
+/// when the tree FITS the area, blank rows open the view (half the
+/// slack, floored) and the block floats mid-glass; the moment it
+/// overflows, the air retires and the scroll owns the glass. The
+/// offset clamps against the real content — the render is the one
+/// site that always runs. The full dashboard's half is this render
+/// plus its rule row; the bare window is this render plus its
+/// footer — one body, two frames.
+pub(super) fn render_tree_body(
+    frame: &mut Frame,
+    area: Rect,
+    rows: &[Line<'static>],
+    scroll: &mut usize,
+) {
+    if area.height == 0 || area.width == 0 {
+        *scroll = 0;
+        return;
+    }
+    // THE CLAMP: the offset settles at the render — the one site that
+    // always runs — so a shrink or a shortened catalog can never leave
+    // the view stranded past the last row.
+    let budget = area.height as usize;
+    let max = rows.len().saturating_sub(budget);
+    *scroll = (*scroll).min(max);
     let block_width = rows.iter().map(|row| row.width()).max().unwrap_or(0) as u16;
-    let pad = body.width.saturating_sub(block_width) / 2;
+    let pad = area.width.saturating_sub(block_width) / 2;
     // THE VERTICAL AIR: half the slack, and only when the whole tree
     // fits — an overflowing tree has no slack to spend.
     let air = budget.saturating_sub(rows.len()) / 2;
@@ -556,7 +592,7 @@ fn render_tree_half(
             .take(budget)
             .map(|row| centered(row, pad)),
     );
-    frame.render_widget(Paragraph::new(view), body);
+    frame.render_widget(Paragraph::new(view), area);
 }
 
 /// One row with the block's centering pad: leading air, then the row

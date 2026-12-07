@@ -39,6 +39,27 @@ pub(crate) struct Window {
 /// an interrupt), so those retry with a breath instead of ending the
 /// capture; only a true zero-byte read ends the thread.
 pub(crate) fn spawn_tui(dir: &Path, extra_args: &[&str], env_overrides: &[(&str, &str)]) -> Window {
+    spawn_window(dir, "tui", extra_args, env_overrides)
+}
+
+/// Spawn `necroproc tree` — the bare window — on the same ritual
+/// (the pty pair, the scrubbed env, the capture thread).
+pub(crate) fn spawn_tree(
+    dir: &Path,
+    extra_args: &[&str],
+    env_overrides: &[(&str, &str)],
+) -> Window {
+    spawn_window(dir, "tree", extra_args, env_overrides)
+}
+
+/// The pty ritual both window verbs share: the only difference is the
+/// subcommand.
+fn spawn_window(
+    dir: &Path,
+    verb: &str,
+    extra_args: &[&str],
+    env_overrides: &[(&str, &str)],
+) -> Window {
     let pair = native_pty_system()
         .openpty(PtySize {
             rows: 24,
@@ -48,7 +69,7 @@ pub(crate) fn spawn_tui(dir: &Path, extra_args: &[&str], env_overrides: &[(&str,
         })
         .expect("open the pty pair");
     let mut command = CommandBuilder::new(env!("CARGO_BIN_EXE_necroproc"));
-    command.arg("tui");
+    command.arg(verb);
     for extra in extra_args {
         command.arg(extra);
     }
@@ -636,6 +657,29 @@ pub(crate) fn extend_with_forest(config: &Path, socket: &Path) {
     .expect("extend the config with the forest");
 }
 
+/// The grove: twenty-six independent sleepers, `t01`..`t26` — the
+/// bare window's wheel testbed. Twenty-six root rows overflow the
+/// 24-row pty's body (23 rows above the footer), so the first rows
+/// scroll out of view and the last rows wait below the fold.
+pub(crate) fn extend_with_grove(config: &Path, socket: &Path) {
+    let mut processes = String::new();
+    for index in 1..=26 {
+        processes.push_str(&format!(
+            " - name: t{index:02}\n   presets:\n     - name: default\n       \
+             cmd: /bin/sleep\n       args: [60]\n"
+        ));
+    }
+    std::fs::write(
+        config,
+        format!(
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\n\
+             processes:\n{processes}",
+            socket.display()
+        ),
+    )
+    .expect("extend the config with the grove");
+}
+
 /// `GET /processes` — the snapshot for facts OUTSIDE the window: the
 /// batch rite's census counts the UNCHOSEN process's state, whose
 /// strip never renders, so the E2E needs the wire's own truth.
@@ -704,20 +748,29 @@ pub(crate) fn processes_json(socket: &Path) -> serde_json::Value {
 /// The harness plays operator: the pin verb from the dir (the CLI's
 /// cwd discovery), waited to alive on the wire.
 pub(crate) fn pin_alive(dir: &Path, socket: &Path, name: &str) {
-    let pin = std::process::Command::new(env!("CARGO_BIN_EXE_necroproc"))
-        .args(["pin", name])
-        .current_dir(dir)
-        .env_clear()
+    pin_alive_all(dir, socket, &[name]);
+}
+
+/// The batch shape of [`pin_alive`]: ONE pin invocation for the whole
+/// list — the verb's two-phase walk summons them together — then each
+/// name waited to alive on the wire (the wave lands together; the
+/// polls mostly confirm).
+pub(crate) fn pin_alive_all(dir: &Path, socket: &Path, names: &[&str]) {
+    let mut pin = std::process::Command::new(env!("CARGO_BIN_EXE_necroproc"));
+    pin.arg("pin").args(names).current_dir(dir);
+    pin.env_clear()
         .env("HOME", dir)
         .env("PATH", "/usr/bin:/bin")
-        .output()
-        .expect("run the pin verb");
+        .env("TMPDIR", dir);
+    let done = pin.output().expect("run the pin verb");
     assert!(
-        pin.status.success(),
+        done.status.success(),
         "the pin verb succeeds: {}",
-        String::from_utf8_lossy(&pin.stderr)
+        String::from_utf8_lossy(&done.stderr)
     );
-    wait_process(socket, name, |row| row["state"] == "alive");
+    for name in names {
+        wait_process(socket, name, |row| row["state"] == "alive");
+    }
 }
 
 pub(crate) fn wait_process(

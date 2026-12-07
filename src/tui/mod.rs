@@ -21,7 +21,10 @@
 //! progress dialog (`pin`/`r`/`R` rise it at `validated`; rows track
 //! the hub live throughout, the throbber rides the border and stills
 //! at the conclusion, Esc aborts nothing) — and the
-//! adaptive footer.
+//! adaptive footer. Beside the full window, [`bare`] runs
+//! `necroproc tree`: the dashboard's tree view alone under the same
+//! shell ritual — the reduced raise (no pane subscriptions, no aim)
+//! and the widget's own key table and footer.
 //!
 //! Screen law: everything happens on the **alternate screen**
 //! under raw mode, restored on every exit path — quit, key, or error —
@@ -75,6 +78,8 @@ mod text;
 mod theme;
 mod view;
 mod window;
+
+mod bare;
 
 pub use self::capacity::resolve_capacity;
 pub use self::view::CHROME_ROWS;
@@ -389,6 +394,77 @@ async fn raise_world(
     tracing::info!("the logging window opens");
     let monitor = Monitor::raise(&client, process, tee, glyphs).await?;
     Ok((client, monitor))
+}
+
+/// The bare window's boot underneath the splash: the connect story
+/// whole — discovery, retry/backoff, auto-summon — then the REDUCED
+/// raise ([`Monitor::raise_bare`]: the snapshot and the lifecycle
+/// stream only). The stage's boot future: its landing IS the splash's
+/// truth, its failure the splash's dismissal — the same shape the
+/// full boot speaks, a smaller world inside it.
+async fn raise_bare_world(
+    explicit_config: Option<&Path>,
+    tee: &logging::RingTee,
+    glyphs: &'static Glyphs,
+) -> Result<(Client, Monitor), tui::Error> {
+    let client = cli::connect(explicit_config).await?;
+    tracing::info!("the daemon answers on {}", client.socket().display());
+    tracing::info!("the logging window opens");
+    let monitor = Monitor::raise_bare(&client, tee, glyphs).await?;
+    Ok((client, monitor))
+}
+
+/// The bare window (`necroproc tree`): [`run`]'s ritual exactly — the
+/// alternate screen first (the splash is the first paint), the reduced
+/// raise running underneath it, the shell restored before any error
+/// reads and on every exit — into [`bare::bare_window`]. No resize
+/// seat: the seat exists for an aimed process's window, and the tree
+/// aims at nothing; no goodbye line: no bare key speaks to the
+/// shutdown wire.
+pub async fn run_tree(
+    capacity: usize,
+    explicit_config: Option<&Path>,
+    glyphs: &'static Glyphs,
+) -> Result<(), tui::Error> {
+    let tee = logging::init_tui(capacity);
+    // The screen comes up before anything waits on the daemon: raw
+    // mode, the alternate screen, the mouse — the splash's canvas.
+    enable_raw_mode().context(tui::IoSnafu {
+        action: "enter raw mode",
+    })?;
+    execute!(std::io::stdout(), EnterAlternateScreen).context(tui::IoSnafu {
+        action: "enter the alternate screen",
+    })?;
+    execute!(std::io::stdout(), EnableMouseCapture).context(tui::IoSnafu {
+        action: "take over the mouse wheel",
+    })?;
+    // The redraw watcher arms BEFORE the raise (as ever), so every
+    // bump wakes the main loop from its first pass.
+    let redraw = tee.redraw();
+
+    let mut boot = Some(Box::pin(raise_bare_world(explicit_config, &tee, glyphs)));
+    let mut terminal =
+        Terminal::new(CrosstermBackend::new(std::io::stdout())).context(tui::IoSnafu {
+            action: "start the renderer",
+        })?;
+    let raised = splash::stage(&mut terminal, &mut boot, glyphs).await;
+    let (_, monitor) = match raised {
+        Ok(pair) => pair,
+        Err(err) => {
+            // The splash yielded to a dead daemon: the shell goes
+            // home before the error — main's line lands on the
+            // ordinary terminal.
+            restore_shell();
+            return Err(err);
+        }
+    };
+
+    let seat_token = Arc::new(parking_lot::Mutex::new(None));
+    let outcome = bare::bare_window(&tee, redraw, terminal, monitor, seat_token).await;
+    // The shell gets its view back FIRST — the bare window's ending
+    // is always quiet (no goodbye line rides out).
+    restore_shell();
+    outcome
 }
 
 /// The shell gets its view back no matter how the window ended; after

@@ -45,6 +45,9 @@ pub(crate) enum HintSurface {
     ChooserHint,
     /// The log diary's right corner.
     DiaryHint,
+    /// The bare window's own footer (`necroproc tree`) — the wrapped
+    /// `-== … ==-` row's legs.
+    BareFooter,
 }
 
 /// One recorded hint target: the surface the leg rides, the leg's

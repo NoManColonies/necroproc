@@ -86,6 +86,7 @@ cargo run -- daemon --config examples/necroproc.yaml
 cargo run -- pin api          # pins `api` and auto-raises its dependency closure
 cargo run -- status           # the dependency forest: pins, states, presets
 cargo run -- tui              # the terminal UI
+cargo run -- tree             # the tree, bare — the dependency forest alone, its own footer
 cargo run -- tail api         # follow a child's live PTY output
 cargo run -- dump api         # whole stored screen, ANSI-colored
 cargo run -- attach api       # raw full-screen render, no chrome
@@ -570,6 +571,24 @@ under the cursor, `↑/↓` scroll the focused tree half (the table half's
 `↑/↓` walk its selection instead, the view following), and the
 dashboard's own `Tab` toggles which half that is (the dropdown is
 monitor-scoped).
+
+**The tree, bare** — `necroproc tree` opens the dashboard's tree view
+alone: no strip, no horde line, no table, no rules — the centered
+block over the whole glass minus one row, with its own footer below
+it (`-== q quit · ↑/↓ scroll ==-` — the wrapper dim, the legs the
+hint template's, every leg a click target, hover-bold riding, the
+budget yielding legs while the wrapper holds the row). The raise is
+reduced: the snapshot and the lifecycle stream only — no pane
+subscriptions, no stats, no aim — so a bare client coexists with a
+running full TUI like every CLI verb. The keys are the widget's own
+table: `↑/↓` and the wheel scroll, `q`/`Ctrl-c` quit, `L` the diary,
+`R`/`a`/`d` the global confirms (the batch rite walks quietly — the
+tree IS the progress view); everything else is swallowed — no pages,
+no `s`, no monitor keys. The verb menu has no way in (no table, no
+selection), refused verbs speak the ring only (the bare footer
+carries hints, not notes), a pending config change names itself in
+the diary, and the modals float intact — the outside-click dismiss,
+the chooser clicks, and the corner hints all ride.
 
 | Key | Action |
 |---|---|
