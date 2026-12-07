@@ -519,7 +519,14 @@ sight only, seating no cursor, dispatching nothing — and clears the
 moment the cursor leaves the rows. And the close is a **global rule**: a
 press outside ANY modal's glass — chooser, diary, progress dialog —
 dismisses it, the click consumed (Esc's mouse twin; the walk dialog
-closes aborting nothing).
+closes aborting nothing). The dim is the rule's visual half: while a
+dialog floats, every cell outside its glass recedes to the theme's
+one dim voice — foreground and background overridden, `DIM` riding
+the conventions stack, the words' bold/italic/underline riding
+through untouched and no word repainted (the patch dims in place) —
+and everything dimmed answers the click that closes. The glass's own
+speech keeps its faces, and the world underneath keeps beating — a
+menu up over an in-flight tree still throbs, dimmed.
 
 **The hints answer the mouse too**: every keybind hint is a click
 target and a hover surface — the footers, the table rule's

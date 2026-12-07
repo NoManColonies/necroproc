@@ -479,3 +479,100 @@ fn the_seated_row_space_opens_the_presets_chooser_and_the_swap_walks_quiet() {
     drop(_daemon);
     std::fs::remove_dir_all(&dir).expect("clean the temp dir");
 }
+
+/// THE FIELD'S RECEDE: the verb menu up dims the page outside its
+/// glass — every cell the rect doesn't cover, the footer row's
+/// included — and Esc brightens the field again. The raw capture is
+/// the witness: the dim face's own SGR (the one voice the field
+/// recedes to, never spoken at rest) rides the menu's frames, and
+/// the post-close repaint speaks the footer's own bytes without it.
+#[test]
+fn the_verb_menu_dims_a_footer_cell_and_esc_brightens_it() {
+    let dir = temp_dir("dashboard-field");
+    let socket = dir.join("daemon.sock");
+    let config = write_mixed_config(&dir, &socket);
+    let mut command = spawn_daemon(&config, &[]);
+    let _daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket), "the daemon boots for the window");
+
+    // The world settles before the window: the two livers up, the
+    // crasher dead on schedule — the menu's verdicts speak over the
+    // finished truth.
+    post_json(&socket, "/pin", r#"{"names":["api","postgres","crasher"]}"#);
+    for name in ["api", "postgres"] {
+        wait_process(&socket, name, |row| row["state"] == "alive");
+    }
+    wait_process(&socket, "crasher", |row| {
+        row["state"].is_object() && !row["state"]["crashed"].is_null()
+    });
+
+    let Window {
+        mut child,
+        captured,
+        master,
+        reader_thread,
+    } = spawn_tui(&dir, &[], &[]);
+    wait_until(&captured, &["[1] dashboard · [2] monitor: api"]);
+
+    let mut writer = master.take_writer().expect("take the pty writer");
+
+    // AT REST: mark the capture. The dim voice is nowhere in the
+    // page's own speech — the needle below is the field's alone.
+    let rest = captured.lock().expect("the capture").len();
+
+    // THE MENU RISES: Tab hands the arrows to the table (the cursor
+    // born dark), Down lights it on api (row 0 — one press, the row
+    // stays), Enter opens the row's verb menu.
+    writer
+        .write_all(b"\t")
+        .expect("Tab hands the arrows to the table");
+    wait_until(&captured, &["↑/↓ select"]);
+    writer.write_all(b"\x1b[B").expect("Down lights the cursor");
+    writer.write_all(b"\r").expect("Enter opens the menu");
+    wait_until(&captured, &["╓ api ", "1 view output"]);
+
+    // UP, THE FIELD DIMS: the delta since rest speaks the dim face's
+    // SGR — and its LAST emission lands after the strip's word (the
+    // frame paints top rows first): the footer row's own cells are
+    // among the dimmed.
+    let risen = captured.lock().expect("the capture").clone();
+    let delta = String::from_utf8_lossy(&risen[rest..]).into_owned();
+    let dim_sgr = "38;2;98;114;164";
+    assert!(
+        delta.contains(dim_sgr),
+        "the dim voice rides the menu's frames: {delta:?}"
+    );
+    assert!(
+        delta.rfind(dim_sgr).expect("the dim spoke")
+            > delta.rfind("dashboard").expect("the strip spoke"),
+        "the dim reaches past the strip — the footer row's cells dim: {delta:?}"
+    );
+
+    // ESC: THE FIELD BRIGHTENS — the post-close repaint speaks the
+    // footer's own bytes again, and the dim voice is gone from its
+    // speech (nothing of the field survives the close).
+    let before_esc = captured.lock().expect("the capture").len();
+    writer.write_all(b"\x1b").expect("Esc closes the menu");
+    wait_until_gone(&captured, "1 view output");
+    std::thread::sleep(Duration::from_millis(300));
+    let settled = captured.lock().expect("the capture").clone();
+    let bright = String::from_utf8_lossy(&settled[before_esc..]).into_owned();
+    assert!(
+        bright.contains("quit"),
+        "the footer speaks again: {bright:?}"
+    );
+    assert!(
+        !bright.contains(dim_sgr),
+        "the dim voice left the field: {bright:?}"
+    );
+
+    // The farewell.
+    writer.write_all(b"q").expect("type q into the window");
+    wait_for_exit(&mut child, &captured);
+    reader_thread
+        .join()
+        .expect("the reader thread survives the run");
+
+    drop(_daemon);
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}

@@ -89,6 +89,13 @@ pub(crate) const PIN: Color = Color::Blue;
 /// ruling in the gutter.
 pub(crate) const CARET: Color = Color::Yellow;
 
+/// The dim voice — Dracula's comment grey, kin to the page's own
+/// background family: the one color the whole page recedes to under
+/// a dialog, every fg/bg the field spoke giving way to it (the
+/// the dialog's dimmed field rides it over the page's wash —
+/// [`crate::tui::modal::glass::dim_field`]).
+pub(crate) const DIM_TEXT: Color = Color::Rgb(0x62, 0x72, 0xa4);
+
 #[cfg(test)]
 mod tests {
     use super::PAGE;

@@ -79,6 +79,48 @@ pub(crate) fn dim_border(buf: &mut ratatui::buffer::Buffer, glass: Rect) {
     }
 }
 
+/// The dialog's dimmed field — the face the whole page recedes to
+/// under a glass: the dim voice in the foreground
+/// ([`super::theme::DIM_TEXT`]), the page's own wash in the
+/// background ([`super::theme::PAGE`]), `DIM` riding the conventions
+/// stack exactly as the footer's dim spans always have (widely
+/// supported, graceful under `TERM=dumb`).
+pub(crate) const DIM_FIELD: Style = Style::new()
+    .fg(super::theme::DIM_TEXT)
+    .bg(super::theme::PAGE)
+    .add_modifier(Modifier::DIM);
+
+/// The dialog's dimmed field: every cell of the frame the glass does
+/// NOT cover patched to [`DIM_FIELD`], in place. The patch rides
+/// [`ratatui::buffer::Cell::set_style`]'s exact semantics — the fg/bg
+/// REPLACED where the patch speaks them (every color the page gives
+/// way, the field one voice), `DIM` ORed into the modifiers, and the
+/// standing decorations never removed: bold, italic, underline keep
+/// riding under the new colors (a reversed cell keeps reading
+/// through — nothing speaks one today, the override simply reads
+/// through it if one ever does). NO clear-and-repaint: clearing the
+/// field would erase the page — the same post-render patch
+/// [`dim_border`] set, the whole field now instead of the perimeter.
+/// The glass's own cells never walk (the rect is the one
+/// exemption), so the speech inside keeps exactly the faces it
+/// spoke — the border's own dim, the rows, the corner hint. The
+/// throb keeps beating under the dim (a menu up over an in-flight
+/// tree still throbs — dimmed, visible): each frame repaints, the
+/// patch walks after. And the field IS the dismissable: everything
+/// dimmed answers the click that closes — the visual half of the
+/// outside-click law. The splash stays out: not a dialog, never
+/// through [`super::Kind`]'s render.
+pub(crate) fn dim_field(buf: &mut ratatui::buffer::Buffer, glass: Rect) {
+    let area = buf.area;
+    for y in area.top()..area.bottom() {
+        for x in area.left()..area.right() {
+            if !glass.contains(ratatui::layout::Position { x, y }) {
+                buf[(x, y)].set_style(DIM_FIELD);
+            }
+        }
+    }
+}
+
 /// The choosers' content-fit size: whichever is wider — the rows
 /// (highlight gutter + borders) or the title (which draws inside the
 /// top border and clips otherwise) — tall by the rows' count plus

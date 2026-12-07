@@ -19,6 +19,7 @@ use crate::util::logging::RingTee;
 use crate::wire::ProcessSummary;
 
 mod diary;
+mod field;
 mod rows;
 
 fn summary(name: &str, state: State) -> ProcessSummary {
@@ -54,9 +55,8 @@ fn name(line: &Line<'_>) -> String {
 
 /// A whole-screen read of a TestBackend frame: one string per row,
 /// the loop the diary units compare their frames with. The title
-/// row (1) and the glass interior (2..21 of the 72×21 glass at
-/// (4,1)) are asserted separately — the title MOVES with the seat
-/// by design, the interior is where the pin law holds.
+/// row and the glass interior are asserted separately there — the
+/// title MOVES with the seat, the interior is where the law holds.
 fn rows_of(kind: &mut Kind, terminal: &mut Terminal<TestBackend>) -> Vec<String> {
     rows_of_in(kind, &[], terminal)
 }

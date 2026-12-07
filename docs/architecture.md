@@ -345,9 +345,17 @@ util · entity → error → config + schema + wire → supervisor → server �
   preset speaks, speaking DIM: a post-render walk over the glass's
   perimeter dims the face's own glyphs alone, the speech riding the
   frame (the title's prose, the hint's white keys) keeping the faces
-  it spoke; one const and one walk, every dialog riding both, the
-  splash's bright `Thick` frame the exception (the splash is not a
-  dialog)),
+  it spoke, and a second post-render walk dims the FIELD — every
+  cell of the frame the glass does not cover patched in place to
+  the one dim voice (fg/bg overridden, `DIM` riding the conventions
+  stack, the standing decorations never removed, no word repainted,
+  the glass's own cells never walked), one site in the kinds' shared
+  render entry dimming for all six kinds and all three faces, the
+  throb underneath still beating dimmed, the dim the visual half of
+  the outside-click law (everything dimmed answers the click that
+  closes); one const and one walk each, every dialog riding both,
+  the splash's bright `Thick` frame the exception (the splash is not
+  a dialog)),
   `rows.rs` the
   row builders — the verb menu's state-aware verdict and the
   modals' click-served glasses included; every chooser glass naming

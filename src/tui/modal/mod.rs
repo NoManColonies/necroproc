@@ -834,5 +834,26 @@ impl Kind {
             // paint keeps its exactly-once law.
             Self::Progress(dialog) => dialog.render(frame, area, summaries, glyphs),
         }
+
+        // THE FIELD'S RECEDE: the kind painted, the rect stands — the
+        // complement dims. Every kind holds its glass (the mouse's
+        // outside-click law already stored them: the four choosers on
+        // the variant, the diary and the progress dialog on their
+        // own state), so ONE site dims for all six kinds — and all
+        // three faces inherit free (the monitor, the dashboard, and
+        // the bare window paint their modals through this entry).
+        // The glass's own cells never walk — the speech inside keeps
+        // its faces.
+        let glass = match self {
+            Self::Processes { glass, .. }
+            | Self::Presets { glass, .. }
+            | Self::Menu { glass, .. }
+            | Self::Confirm { glass, .. } => *glass,
+            Self::Logs(diary) => diary.glass,
+            Self::Progress(dialog) => dialog.glass,
+        };
+        if let Some(glass) = glass {
+            glass::dim_field(frame.buffer_mut(), glass);
+        }
     }
 }
