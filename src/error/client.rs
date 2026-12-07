@@ -129,6 +129,23 @@ pub enum ClientError {
     #[snafu(transparent)]
     SummonConfig { source: ConfigError },
 
+    /// The summon pre-flight's NEVER-FOUND verdict: the config search
+    /// ran empty (no `--config`, no `./necroproc.yaml`, no XDG slot),
+    /// and the daemon's boot must-reads the fallback slot — a missing
+    /// file kills the boot before any socket exists. Raised BEFORE the
+    /// exec: nothing started, nothing to clean, and the message names
+    /// the exact slot and teaches the seed. [`Self::SummonConfig`]'s
+    /// sibling — the found file's faults ride that verdict, the absent
+    /// file rides this one.
+    #[snafu(display(
+        "the config search found nothing, and the daemon's boot must read {slot}: a missing file kills the boot. Seed the slot — `processes: []` alone is a valid grimoire — or pass --config; examples/necroproc.yaml and necroproc.schema.json (`necroproc schema`) are the worked examples",
+        slot = slot.display()
+    ))]
+    SummonUnseeded {
+        slot: PathBuf,
+        backtrace: snafu::Backtrace,
+    },
+
     /// The summoned daemon exited before serving its first probe — a
     /// boot fault (a bind refusal, a crash in the async half). The real
     /// verdict is in the daemon log; the connect window is not burned on

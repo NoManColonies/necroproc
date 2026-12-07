@@ -831,4 +831,19 @@ processes:
 
         std::fs::remove_dir_all(&dir).ok();
     }
+
+    /// The seed the summon's never-found verdict teaches is REAL: the
+    /// one-line `processes: []` file passes the boot pipeline — the
+    /// message's copy-pasteable instruction boots a daemon, defaults
+    /// and all (no `[server]` section is the home-anchored default
+    /// socket, the same one the client probed).
+    #[test]
+    fn the_seed_the_summon_teaches_boots() {
+        let dir = std::env::temp_dir().join(format!("necroproc-seed-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("create the temp dir");
+        let seed = dir.join("necroproc.yaml");
+        std::fs::write(&seed, "processes: []\n").expect("write the seed");
+        boot_pipeline(&seed).expect("the taught seed boots");
+        std::fs::remove_dir_all(&dir).ok();
+    }
 }

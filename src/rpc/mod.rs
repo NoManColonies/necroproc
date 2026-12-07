@@ -1,5 +1,4 @@
-//! Client transport: reqwest over the daemon's UDS
-//! (`ClientBuilder::unix_socket` — the request's host is ignored by the
+//! to the daemon over a UDS (`ClientBuilder::unix_socket` — the request's host is ignored by the
 //! socket connector, so the base URL is a fixed nominal `http://necroproc`),
 //! JSON calls via the workspace's serde types, and manual SSE parsing
 //! ([`sse`]).
@@ -11,10 +10,12 @@
 //! detached (the server then owns `--config`/`--env-file`; clients
 //! never read the YAML's catalog themselves — the summon pre-flight
 //! judges the file once, exactly as a boot would, before anything
-//! execs). Two guards watch the raise: the pre-flight refuses a config
-//! that would kill the boot (`SummonConfig` — the verdict verbatim,
-//! nothing exec'd), and the boot-death watch (`try_wait` per retry
-//! tick) fails fast when the daemon died before serving
+//! execs). Two guards watch the raise: the pre-flight refuses any
+//! config the boot would die on — a found file's faults (`SummonConfig`,
+//! the verdict verbatim) and the never-found face (`SummonUnseeded`,
+//! the absent XDG slot named, the seed taught) both refuse BEFORE
+//! anything execs — and the boot-death watch (`try_wait`
+//! per retry tick) fails fast when the daemon died before serving
 //! (`BootDeath` — one final probe first, so a rival-bind race reads as
 //! a win, not a death). Every transport failure inside the window is
 //! retried — a daemon mid-boot is indistinguishable from an absent one,
@@ -50,6 +51,7 @@ use crate::error::client::EncodeSnafu;
 use crate::error::client::ProbeFailure;
 use crate::error::client::RequestSnafu;
 use crate::error::client::SummonSnafu;
+use crate::error::client::SummonUnseededSnafu;
 use crate::util::paths;
 use crate::wire::ApiError;
 
@@ -329,8 +331,10 @@ async fn probe(client: &Client) -> Result<Result<(), ClientError>, ProbeFailure>
 /// answers or the window closes. With a [`SummonSpec`], the first failed
 /// probe raises the daemon (detached — it outlives this process) and the
 /// loop keeps probing while it boots. The raise is guarded twice: the
-/// pre-flight refuses a config that would kill the boot before anything
-/// execs ([`ClientError::SummonConfig`]), and the loop `try_wait()`s the
+/// pre-flight refuses a config the boot would die on — a found file's
+/// faults ([`ClientError::SummonConfig`]) and the never-found face
+/// ([`ClientError::SummonUnseeded`]) both refuse before anything
+/// execs — and the loop `try_wait()`s the
 /// child per retry tick — a daemon that died before serving fails fast
 /// ([`ClientError::BootDeath`], one final probe first so the rival-bind
 /// race reads as a win) instead of burning the window.
@@ -408,14 +412,18 @@ pub async fn connect(socket: &Path, options: &ConnectOptions) -> Result<Client, 
 ///
 /// THE PRE-FLIGHT runs first: when the spec carries a config file, it is
 /// judged exactly as a boot would be (the shared
-/// [`crate::config::boot_pipeline`] — the same strokes `prepare` runs).
-/// A failing verdict execs NOTHING and rides out verbatim
-/// ([`ClientError::SummonConfig`]): a fault the daemon would die on is
-/// named before anything starts, instead of a silent socket burning the
-/// connect window while the real error sits unread in the log.
-/// Summon-gated by construction — a daemon already up is the authority,
-/// and a broken on-disk catalog never blocks connecting to it (the
-/// pre-flight runs only when a summon is actually about to exec).
+/// [`crate::config::boot_pipeline`] — the same strokes `prepare` runs);
+/// when it carries none, the search the caller ran found nothing, so
+/// the daemon's boot would land on the XDG fallback slot and die on its
+/// absence — an absent slot refuses too ([`ClientError::SummonUnseeded`]:
+/// the slot named, the seed taught). A failing verdict execs NOTHING and
+/// rides out verbatim ([`ClientError::SummonConfig`]): a fault the daemon
+/// would die on is named before anything starts, instead of a silent
+/// socket burning the connect window while the real error sits unread
+/// in the log. Summon-gated by construction — a daemon already up is
+/// the authority, and a broken on-disk catalog never blocks connecting
+/// to it (the pre-flight runs only when a summon is actually about to
+/// exec).
 ///
 /// Returns the child handle — the caller's boot-death watch (the
 /// connect loop `try_wait()`s it per retry tick). The detachment never
@@ -423,8 +431,20 @@ pub async fn connect(socket: &Path, options: &ConnectOptions) -> Result<Client, 
 /// there by `try_wait`, and on success the handle drops un-waited while
 /// the daemon outlives its summoner.
 pub fn summon(spec: &SummonSpec) -> Result<std::process::Child, ClientError> {
-    if let Some(config) = &spec.config {
-        crate::config::boot_pipeline(config)?;
+    match spec.config.as_deref() {
+        // The found file's verdict — judged exactly as a boot would be.
+        Some(config) => crate::config::boot_pipeline(config)?,
+        // The never-found verdict: this spec's `config: None` is the
+        // caller's discovery having run the whole search empty, so the
+        // daemon's own boot re-runs the same search and lands on the
+        // XDG fallback slot — when that slot is absent, the must-read
+        // dies there. Refused BEFORE the exec: `SummonConfig`'s
+        // sibling, for the face the found-file judge can never see.
+        None => {
+            if let Some(refusal) = virgin_refusal(None, &paths::config_path()) {
+                return Err(refusal);
+            }
+        }
     }
     paths::ensure_data_dir().context(SummonSnafu)?;
     let log = std::fs::OpenOptions::new()
@@ -469,6 +489,28 @@ pub fn summon(spec: &SummonSpec) -> Result<std::process::Child, ClientError> {
     Ok(child)
 }
 
+/// The pre-flight's never-found stroke, split from the env for the pin
+/// (the same split [`crate::config::server_env`] made): `config: None`
+/// means the search found NOTHING — the caller's discovery ran it, and
+/// the daemon's own boot re-runs the same search and lands on `slot` —
+/// so an absent slot is a boot the must-read kills before any socket.
+/// `Some` is the taught refusal; a found file never refuses here (its
+/// faults ride [`crate::config::boot_pipeline`]), and a present slot
+/// boots (it appeared between discovery and the summon — the daemon
+/// wins).
+fn virgin_refusal(config: Option<&Path>, slot: &Path) -> Option<ClientError> {
+    match config {
+        Some(_) => None,
+        None if slot.exists() => None,
+        None => Some(
+            SummonUnseededSnafu {
+                slot: slot.to_path_buf(),
+            }
+            .build(),
+        ),
+    }
+}
+
 /// The delay before retry `attempt` (0-based): exponential from
 /// [`BACKOFF_BASE`], capped at [`BACKOFF_CAP`], scaled by `entropy`-derived
 /// jitter in `[0.8, 1.2)`. Pure in `(attempt, entropy)` so tests pin the
@@ -497,9 +539,11 @@ fn entropy() -> u64 {
 
 #[cfg(test)]
 mod tests {
+    use super::ClientError;
     use super::SummonSpec;
     use super::backoff;
     use super::summon;
+    use super::virgin_refusal;
     use std::path::PathBuf;
     use std::time::Duration;
 
@@ -567,6 +611,69 @@ mod tests {
         assert!(
             !message.contains("could not start the daemon"),
             "the exec never happened: {message}"
+        );
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    /// The never-found verdict's DISPLAY law: the message names the
+    /// exact slot (the path the boot must read), carries the seed (a
+    /// complete minimal config, copy-pasteable), and points at the
+    /// worked examples. The face a virgin machine's first verb speaks.
+    #[test]
+    fn the_unseeded_verdict_names_the_slot_teaches_the_seed_points_at_the_examples() {
+        let slot = PathBuf::from("/home/mira/.config/necroproc/necroproc.yaml");
+        let error = ClientError::SummonUnseeded {
+            slot: slot.clone(),
+            backtrace: snafu::Backtrace::capture(),
+        };
+        let message = error.to_string();
+        assert!(
+            message.contains(slot.to_str().expect("the slot is utf-8")),
+            "the exact slot, named: {message}"
+        );
+        assert!(
+            message.contains("processes: []"),
+            "the seed, copy-pasteable: {message}"
+        );
+        assert!(
+            message.contains("examples/necroproc.yaml")
+                && message.contains("necroproc.schema.json"),
+            "the worked examples, pointed at: {message}"
+        );
+    }
+
+    /// The never-found stroke's LAW, all three directions: a found
+    /// config never refuses here (its faults ride the boot pipeline's
+    /// verdict); a present slot never refuses (it appeared between
+    /// discovery and the summon — the daemon boots on it); only the
+    /// genuinely-absent slot is the taught refusal.
+    #[test]
+    fn the_virgin_refusal_strikes_only_on_a_found_nothing_and_an_absent_slot() {
+        let dir = std::env::temp_dir().join(format!("necroproc-virgin-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("create the temp dir");
+        let present = dir.join("present.yaml");
+        std::fs::write(&present, "processes: []\n").expect("write the present slot");
+        let absent = dir.join("absent").join("necroproc.yaml");
+
+        // A found file: the boot pipeline is the judge, never this
+        // stroke.
+        assert!(
+            virgin_refusal(Some(&present), &absent).is_none(),
+            "a found config is not the virgin face"
+        );
+        // Nothing found, but the slot exists (it appeared between the
+        // discovery and the summon): the daemon boots on it.
+        assert!(
+            virgin_refusal(None, &present).is_none(),
+            "a present slot boots"
+        );
+        // Nothing found, the slot absent: the taught refusal.
+        let refusal = virgin_refusal(None, &absent).expect("the virgin slot refuses");
+        assert!(
+            refusal
+                .to_string()
+                .contains(absent.to_str().expect("utf-8")),
+            "the refusal names the slot: {refusal}"
         );
         std::fs::remove_dir_all(&dir).ok();
     }

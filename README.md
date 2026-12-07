@@ -129,7 +129,13 @@ degrade to plain dim lines — the wire's own stage words — with stdout
 untouched either way.
 
 Config search order: `--config PATH` → `./necroproc.yaml` → the XDG config
-dir's `necroproc.yaml`. Environment overrides: `NECROPROC_SOCKET`,
+dir's `necroproc.yaml`. On a machine with no config file anywhere in that
+search, a client verb refuses the auto-summon and names the missing slot
+instead: the daemon must read a config at boot, and the error teaches the
+seed — `processes: []` alone is a complete (empty) grimoire — with
+`examples/necroproc.yaml` and `necroproc.schema.json` as the worked
+examples. Seed the slot and the next verb raises the daemon on it.
+Environment overrides: `NECROPROC_SOCKET`,
 `NECROPROC_ROWS`, `NECROPROC_COLS` (server side, layered over `[server]`);
 `NECROPROC_GLYPHS`, `NECROPROC_RING_CAPACITY` (client side). An env file can
 be seeded beneath the env layer with `--env-file` (repeatable).

@@ -639,6 +639,64 @@ fn a_summon_that_dies_at_the_bind_fails_fast_with_the_death_line() {
     std::fs::remove_dir_all(&dir).expect("clean the temp dir");
 }
 
+/// The virgin slot: NO config anywhere in the search — no flag, no
+/// `./necroproc.yaml`, no XDG file. The summon pre-flight's never-found
+/// verdict refuses BEFORE anything execs: the message names the exact
+/// slot, teaches the seed (`processes: []`), points at the worked
+/// examples; the verb fails fast (well under the connect window, no
+/// burned retry) and leaves no artifacts — no daemon log, no pid file,
+/// no socket, a daemon never doomed enough to spawn.
+#[test]
+fn a_virgin_slot_refuses_the_summon_with_the_seed_and_fast() {
+    let dir =
+        std::env::temp_dir().join(format!("necroproc-e2e-guard-virgin-{}", std::process::id()));
+    // The home exists — a virgin machine's does — but holds no config:
+    // no `./necroproc.yaml` in the child's cwd, no XDG file. The whole
+    // search runs empty (run_cli points the XDG root at `dir`).
+    std::fs::create_dir_all(&dir).expect("create the virgin home");
+    let started = Instant::now();
+    let output = run_cli(&dir, &["status"]);
+    let elapsed = started.elapsed();
+
+    assert!(!output.status.success(), "the virgin slot fails the verb");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    let slot = dir.join(".config").join("necroproc").join("necroproc.yaml");
+    assert!(
+        stderr.contains(slot.to_str().expect("the temp path is utf-8")),
+        "the verdict names the exact slot: {stderr}"
+    );
+    assert!(
+        stderr.contains("processes: []"),
+        "the verdict teaches the seed: {stderr}"
+    );
+    assert!(
+        stderr.contains("examples/necroproc.yaml") && stderr.contains("necroproc.schema.json"),
+        "the verdict points at the worked examples: {stderr}"
+    );
+    assert!(
+        !stderr.contains("daemon.log"),
+        "nothing exec'd — no log to mourn"
+    );
+    assert!(
+        elapsed < Duration::from_secs(5),
+        "the window must not burn on a verdict: {elapsed:?}"
+    );
+    let runtime = dir.join(".necroproc");
+    assert!(
+        !runtime.join("daemon.log").exists(),
+        "nothing was exec'd — no daemon log"
+    );
+    assert!(
+        !runtime.join("daemon.pid").exists(),
+        "nothing was exec'd — no pid file"
+    );
+    assert!(
+        !runtime.join("daemon.sock").exists(),
+        "nothing was exec'd — no socket"
+    );
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}
+
 /// The rival-bind race stays harmless: two clients racing a summon, one
 /// winner. Both clients finish FAST (no burned window — the death watch
 /// reads the loser's bind refusal as either the rival's win or the fast

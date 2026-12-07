@@ -99,7 +99,9 @@ use crate::wire::sse::decode_output;
 /// The catalog stays server-owned: the summoner judges the file ONCE,
 /// as a boot pre-flight (the shared pipeline, nothing read out of it) —
 /// a fault the daemon would die on is named before anything execs, and
-/// once a daemon answers, it is the authority (a broken on-disk catalog
+/// a search that found nothing is named too (the XDG slot's absence,
+/// the seed taught — `rpc::summon`'s never-found verdict), and once a
+/// daemon answers, it is the authority (a broken on-disk catalog
 /// never blocks connecting).
 ///
 /// The error is the shared [`ConnectError`] pair — the verbs' `?` maps it
