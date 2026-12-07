@@ -376,3 +376,26 @@ fn the_bottom_rule_carries_the_hints_truncating_them_first() {
     let line = bottom_rule(Some(&hints), Some(Span::raw("↑ 3")), 10);
     assert_eq!(glyphs(line), format!("─{}─", "═".repeat(8)));
 }
+
+/// THE SPACE LEG HIDES BELOW TWO PRESETS: the count is the gate — a
+/// chooser of one has nothing to choose, `default` or not, and a
+/// hint never advertises what cannot work (the keybind-table law).
+/// The rest of the row keeps its own shape and order; the
+/// two-preset rows speak the standing matrix (the pins above).
+#[test]
+fn the_space_leg_hides_below_two_presets() {
+    let words = |legs: &[(&str, &str)]| -> String {
+        legs.iter()
+            .map(|(key, action)| format!("{key} {action}"))
+            .collect::<Vec<_>>()
+            .join(" · ")
+    };
+    let mut one = summary("api", State::Alive);
+    one.presets = vec![PresetName::new("default")];
+    let hints = table_hints(Half::Table, 1, Some(&one), false).expect("the nav legs stand");
+    assert_eq!(
+        words(&hints),
+        "↑/↓ select · enter menu · p pin · r restart",
+        "the space leg vacates, the rest keep their order"
+    );
+}

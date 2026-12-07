@@ -9,18 +9,26 @@ use crate::tui::modal::rows::preset_rows;
 use crate::tui::modal::rows::process_rows;
 
 /// The menu's verbs for a summary, as bare labels — the tests read
-/// words, not variants.
-fn labels(state: State, pinned: bool) -> Vec<&'static str> {
-    menu_items(&state, pinned)
+/// words, not variants. The catalog rides in: the standing matrix
+/// speaks a TWO-preset catalog (the gate's satisfied side); the
+/// one-preset reduction has its own pin.
+fn labels(state: State, pinned: bool, presets: &[PresetName]) -> Vec<&'static str> {
+    menu_items(&state, pinned, presets)
         .into_iter()
         .map(|(_, label)| label)
         .collect()
 }
 
+/// Two presets — the gate's satisfied side (`default` and one more).
+fn two_presets() -> Vec<PresetName> {
+    vec![PresetName::new("default"), PresetName::new("pool")]
+}
+
 #[test]
 fn the_menu_offers_the_states_verdict() {
     // THE WALKS: view alone — a walk in motion owns the process, and
-    // the pin bit is irrelevant there.
+    // the pin bit is irrelevant there. The catalog's count is
+    // irrelevant there too (the walk's reduction stands alone).
     for state in [
         State::Summoning,
         State::Rising,
@@ -30,7 +38,7 @@ fn the_menu_offers_the_states_verdict() {
         State::Dying,
     ] {
         assert_eq!(
-            labels(state.clone(), true),
+            labels(state.clone(), true, &two_presets()),
             vec!["view output"],
             "{state:?} sees the view alone even pinned"
         );
@@ -39,28 +47,28 @@ fn the_menu_offers_the_states_verdict() {
     // ALIVE, unpinned: view, pin (the summon), the presets row, and
     // restart — no batch rite (nothing crashed).
     assert_eq!(
-        labels(State::Alive, false),
+        labels(State::Alive, false, &two_presets()),
         vec!["view output", "pin", "presets", "restart"]
     );
     // ALIVE, pinned: the flip — unpin rides instead of pin.
     assert_eq!(
-        labels(State::Alive, true),
+        labels(State::Alive, true, &two_presets()),
         vec!["view output", "unpin", "presets", "restart"]
     );
     // DEGRADED behaves exactly like alive (a bounce is the verb).
     assert_eq!(
-        labels(State::Degraded, false),
+        labels(State::Degraded, false, &two_presets()),
         vec!["view output", "pin", "presets", "restart"]
     );
 
     // THE CORPSES: restart joins, and the GLOBAL batch rite with it.
     let crashed = State::Crashed(CrashReason::Exited(Some(1)));
     assert_eq!(
-        labels(crashed.clone(), false),
+        labels(crashed.clone(), false, &two_presets()),
         vec!["view output", "pin", "presets", "restart", "revive"]
     );
     assert_eq!(
-        labels(State::DepsFailed, true),
+        labels(State::DepsFailed, true, &two_presets()),
         vec!["view output", "unpin", "presets", "restart", "revive"]
     );
 
@@ -69,18 +77,50 @@ fn the_menu_offers_the_states_verdict() {
     // is false there; pinning IS the summon). The presets row keeps
     // its seat (a banished row re-summons INTO a preset).
     assert_eq!(
-        labels(State::Idle, false),
+        labels(State::Idle, false, &two_presets()),
         vec!["view output", "pin", "presets"]
     );
     assert_eq!(
-        labels(State::Banished, false),
+        labels(State::Banished, false, &two_presets()),
         vec!["view output", "pin", "presets"]
+    );
+}
+
+/// THE ONE-PRESET REDUCTION: a catalog of one has nothing to choose,
+/// `default` or not — the presets row vacates its digit slot and the
+/// rows below it climb, every state's shape keeping its own face
+/// (the same law the menu's re-raise no-ops behind).
+#[test]
+fn the_menu_hides_the_presets_row_below_two_presets() {
+    let one = [PresetName::new("default")];
+    assert_eq!(
+        labels(State::Alive, false, &one),
+        vec!["view output", "pin", "restart"],
+        "alive loses only the presets row — restart keeps its digit"
+    );
+    let crashed = State::Crashed(CrashReason::Exited(Some(1)));
+    assert_eq!(
+        labels(crashed.clone(), false, &one),
+        vec!["view output", "pin", "restart", "revive"],
+        "the corpse keeps its rite"
+    );
+    assert_eq!(
+        labels(State::Idle, false, &one),
+        vec!["view output", "pin"],
+        "the pinless shape loses its only optional row"
+    );
+    // Even ZERO presets (normalize guarantees at least one — the
+    // guard now belt-and-suspenders on the row as on the chooser)
+    // answers the same: nothing to choose, nothing advertised.
+    assert_eq!(
+        labels(State::Alive, false, &[]),
+        vec!["view output", "pin", "restart"]
     );
 }
 
 #[test]
 fn the_menu_rows_number_their_labels_and_dim_the_digits() {
-    let rows = menu_rows(&menu_items(&State::Alive, false));
+    let rows = menu_rows(&menu_items(&State::Alive, false, &two_presets()));
     assert_eq!(name(&rows[0]), "1 view output");
     assert_eq!(name(&rows[1]), "2 pin");
     assert_eq!(name(&rows[2]), "3 presets");
@@ -98,7 +138,7 @@ fn the_menu_rows_number_their_labels_and_dim_the_digits() {
 fn the_menu_verbs_carry_their_dispatch() {
     // The payloads are index-aligned with the rows: each label's verb
     // is exactly what Enter fires.
-    let items = menu_items(&crashed_state(), false);
+    let items = menu_items(&crashed_state(), false, &two_presets());
     assert_eq!(
         items,
         vec![

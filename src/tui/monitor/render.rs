@@ -234,7 +234,9 @@ fn rule_dual(left: Option<&[Span<'static>]>, right: &[Span<'static>], width: u16
 /// The chosen process's own hint legs — the monitor pane's bottom
 /// rule's left slot, each leg keeping its own gate (the keybind-table
 /// law: a hint only where the verb can work): `space presets` where
-/// presets exist; `p pin`/`p unpin` names the toggle's CURRENT action;
+/// the chosen catalog holds TWO OR MORE presets (the count is the
+/// gate — a chooser of one has nothing to choose); `p pin`/`p unpin`
+/// names the toggle's CURRENT action;
 /// `r restart` joins only where the daemon's restart gate would take
 /// the call (an `Alive` process bounces, a `Crashed` corpse
 /// revives, but an `Idle` process was never summoned and a
@@ -260,7 +262,7 @@ pub(crate) fn process_hints(
     }
     let summary = summary?;
     let mut legs: Vec<(&'static str, &'static str)> = Vec::new();
-    if !summary.presets.is_empty() {
+    if summary.presets.len() >= 2 {
         legs.push(("space", "presets"));
     }
     legs.push(("p", if summary.pinned { "unpin" } else { "pin" }));

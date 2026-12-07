@@ -524,7 +524,10 @@ fn the_pane_rules_targets_sit_on_the_cells_the_hint_paints() {
             active_preset: None,
             default_pin_preset: crate::entity::PresetName::new("default"),
             default_dep_preset: crate::entity::PresetName::new("default"),
-            presets: vec![crate::entity::PresetName::new("default")],
+            presets: vec![
+                crate::entity::PresetName::new("default"),
+                crate::entity::PresetName::new("pool"),
+            ],
             depends_on: Vec::new(),
             cwd: None,
         }
@@ -605,7 +608,10 @@ fn the_footer_tells_the_truth_under_a_modal() {
             active_preset: None,
             default_pin_preset: crate::entity::PresetName::new("default"),
             default_dep_preset: crate::entity::PresetName::new("default"),
-            presets: vec![crate::entity::PresetName::new("default")],
+            presets: vec![
+                crate::entity::PresetName::new("default"),
+                crate::entity::PresetName::new("pool"),
+            ],
             depends_on: Vec::new(),
             cwd: None,
         }
@@ -658,7 +664,7 @@ fn the_footer_tells_the_truth_under_a_modal() {
         "the dropdown's own leg"
     );
     let picker = Kind::presets(
-        &[PresetName::new("default")],
+        &[PresetName::new("default"), PresetName::new("pool")],
         None,
         &ProcessName::new("api"),
         None,
@@ -782,7 +788,10 @@ fn the_pane_rules_hints_hide_under_a_modal() {
             active_preset: None,
             default_pin_preset: crate::entity::PresetName::new("default"),
             default_dep_preset: crate::entity::PresetName::new("default"),
-            presets: vec![crate::entity::PresetName::new("default")],
+            presets: vec![
+                crate::entity::PresetName::new("default"),
+                crate::entity::PresetName::new("pool"),
+            ],
             depends_on: Vec::new(),
             cwd: None,
         }
@@ -838,7 +847,7 @@ fn the_pane_rules_hints_hide_under_a_modal() {
     // chrome.
     session.modal = Some(
         Kind::presets(
-            &[PresetName::new("default")],
+            &[PresetName::new("default"), PresetName::new("pool")],
             None,
             &ProcessName::new("api"),
             None,

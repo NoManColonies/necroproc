@@ -477,7 +477,9 @@ clears the seat — pure sight, it seats nothing). `Enter` opens the
 selected row's
 **verb menu**: a small glass naming the process, offering exactly what
 its state allows (`view output` always; pin/unpin by the pin bit;
-`restart` where the daemon's gate would take it; `revive` —
+`presets` only where the row's catalog holds two or more — a chooser
+of one has nothing to choose; `restart` where the daemon's gate would
+take it; `revive` —
 the global batch rite — only on the corpses; a walk in motion sees the
 view alone). `j`/`k` and the arrows walk the menu, `1`–`9` jump to a
 row, `Enter` dispatches, `Esc` closes. The menu's verbs fire
@@ -557,7 +559,9 @@ cells, an 80-col row holds it whole — and the
 budget-yielding legs when the row can't hold
 the line), and the output panel's bottom rule carrying the chosen
 process's OWN verbs at its bottom-left slot — `space presets · p
-pin|unpin · r restart`, each leg keeping its state-adaptive gate, the
+pin|unpin · r restart`, each leg keeping its state-adaptive gate (the
+presets leg only where the chosen's catalog holds TWO OR MORE presets
+— a chooser of one has nothing to choose), the
 scroll word (`live tail` / `history ↑ N`) keeping the right — the
 footer not repeating the rule's words: `space presets` is the
 chosen's own hint, advertised where its gates live. The dashboard's
@@ -565,12 +569,14 @@ footer speaks ONE line on both halves — its navigation (`q quit ·
 tab focus · L logs · s shutdown`) plus the same batch leg — the
 table's own rule carrying the halves' differences (`↑/↓ select ·
 enter menu` over the focus and the cursor, the SEATED ROW's quick
-verbs behind them — `space presets` leading the pair (the monitor
+verbs behind them — `space presets` leading the pair where the
+seated catalog holds a choice (the monitor
 rule's own face), `p pin`/`p unpin` by the bit, `r restart`
 uniform over the gate states, an at-rest row hiding the leg — each
 leg its own gate) so the footer repeats nothing; the
 menu carries the selected row's
-verbs (the `presets` row among them, every state's reachability —
+verbs (the `presets` row among them where the row's catalog holds
+two or more — every state's reachability, a choice to make —
 its Enter re-raising the chooser over the same row), so the
 monitor's chosen-pane keys stay unadvertised there.
 THE FOOTER TELLS THE TRUTH UNDER A MODAL: while a modal owns the
@@ -636,7 +642,8 @@ the stats stream (`/sse/stats` — the stat columns need the
 telemetry; the tree never subscribed). The keys: `↑/↓` walk the
 selection cursor (wrapping both ends, the view following the seat),
 `enter` opens the walked row's verb menu, `space` raises the
-walked row's presets chooser — the same glass the monitor's pane
+walked row's presets chooser where the row's catalog holds two or
+more presets — the same glass the monitor's pane
 raises, bound to the row's name, its glass SEATED on the row — and
 `p`/`r` the seated row's
 quick verbs — the same confirms the dashboard raises, the walk QUIET
@@ -653,7 +660,7 @@ the tree; everything else is swallowed.
 | `Tab` on the monitor | process dropdown (toggles; live — rows repaint while it's up) |
 | `←/→` on the monitor | cycle the chosen pane through the catalog — the neighbor in the table-and-dropdown's world order, WRAPPING both ends (nothing chosen: `→` claims the first, `←` the last; a one-process catalog is a no-op); unadvertised on the footer — the surplus key, like the wheel |
 | `Tab` on the dashboard | toggle which half owns `↑/↓` |
-| `space` | preset picker modal (toggles; monitor, on the chosen pane — the centered chooser; also the dashboard's table half and the bare tabular, on the SEATED row — the same chooser bound to the row's name, its glass SEATED on the row's own screen line, and the swap walking quietly where the table is the progress view; the verb menu's `presets` row re-raises it over the same row) |
+| `space` | preset picker modal (toggles; monitor, on the chosen pane — the centered chooser; also the dashboard's table half and the bare tabular, on the SEATED row — the same chooser bound to the row's name, its glass SEATED on the row's own screen line, and the swap walking quietly where the table is the progress view; the verb menu's `presets` row re-raises it over the same row) — over a catalog of TWO OR MORE presets only: a chooser of one has nothing to choose, the key inerts wherever the seated catalog holds less |
 | `p` | pin / unpin — names the toggle's current action, and its confirm glass asks after the process (`pin "name"?` / `unpin "name"?`) before the wire (monitor, on the chosen pane, hinted at the output panel's bottom-left slot; also the dashboard's table half and the bare tabular, on the SEATED row — the same confirms, the walk quiet where the table is the progress view) |
 | `r` | in-place restart: bounce when alive or degraded, revive when crashed, run the retry cascade when deps-failed — its confirm glass asks (`restart "name"?`) before the wire (monitor, on the chosen pane, hinted at the output panel's bottom-left slot; also the dashboard's table half and the bare tabular, on the SEATED row but only over the gate states — an idle or banished row hides the key) |
 | `R` | batch rite — the revive: kick every crashed corpse and deps-failed hold — its confirm glass asks (`revive every crashed process?`) before the wire (global; only advertised when failed processes exist — the walk is quiet on the dashboard, its tree the progress view; the monitor rises the dialog) |
@@ -662,8 +669,8 @@ the tree; everything else is swallowed.
 | `L` | logging modal — the daemon's tracing diary |
 | `s` | the daemon's goodbye — opens the confirm glass (`confirm` / `cancel`, the cursor born on cancel); the confirm row fires `POST /shutdown`, the window exits and prints the finish line (`daemon shut down` — or the released count) on the ordinary terminal, and the daemon process dies |
 | `↑/↓` in the diary | scroll a row at a time; `PgUp`/`PgDn` a glassful; `G`/`End` release back to the live tail |
-| `↑/↓` on the dashboard | walk the table half's selection cursor (wrapping — the ends hand to each other; the view follows; the chosen row carries the gutter's yellow `>` over its untouched stripe), or scroll the focused tree half — the table's own hints ride its bottom rule's left slot: `↑/↓ select` while it owns the focus, `enter menu` while it owns the focus and the cursor exists, the row's quick verbs behind them (`p pin`/`p unpin` by the bit, `r restart` uniform over the gate states — an at-rest row hides the leg); any modal up hides the slot whole (the keys answer the modal). The pointer hover speaks the gutter's cyan `>` and the row-end's `<` — pure sight, seats nothing |
-| `Enter` on the dashboard | open the selected row's verb menu — `view output` / pin / restart, exactly what the state allows — the TABLE half's key (the tree half's Enter is unmapped; the tree is click-inert) |
+| `↑/↓` on the dashboard | walk the table half's selection cursor (wrapping — the ends hand to each other; the view follows; the chosen row carries the gutter's yellow `>` over its untouched stripe), or scroll the focused tree half — the table's own hints ride its bottom rule's left slot: `↑/↓ select` while it owns the focus, `enter menu` while it owns the focus and the cursor exists, the row's quick verbs behind them (`space presets` where the seated catalog holds a choice, `p pin`/`p unpin` by the bit, `r restart` uniform over the gate states — an at-rest row hides the leg); any modal up hides the slot whole (the keys answer the modal). The pointer hover speaks the gutter's cyan `>` and the row-end's `<` — pure sight, seats nothing |
+| `Enter` on the dashboard | open the selected row's verb menu — `view output` / pin / the presets row (where the catalog holds a choice) / restart, exactly what the state allows — the TABLE half's key (the tree half's Enter is unmapped; the tree is click-inert) |
 | `z` | freeze the live pane to inspect its history (any key re-enters; monitor — the dashboard holds no freeze, the key answers nothing there) |
 | wheel | scroll the chosen pane's history (monitor), or the half under the cursor (dashboard) |
 | left click / right click on a dashboard row | seat the cursor on the clicked row / seat it and open its verb menu (the tree is click-inert) |

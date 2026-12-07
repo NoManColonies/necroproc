@@ -400,7 +400,8 @@ fn the_bottom_rule_carries_the_hints_at_the_left_edge() {
 
 /// The panel's hint legs: the chosen process's own verbs, the
 /// state-adaptive gates exactly as the old footer spoke them — the
-/// presets leg riding the catalog's existence, the pin naming the
+/// presets leg riding a catalog of TWO OR MORE (the count is the
+/// gate), the pin naming the
 /// toggle's CURRENT action, the restart joining only where the
 /// daemon would take the call, and no chosen process speaking
 /// nothing.
@@ -612,5 +613,21 @@ fn scrolling_stays_pinned_while_the_child_prints() {
         screen.cell(0, 6).expect("the cell").contents(),
         "0",
         "still `line 10` at the top: nothing the child printed moved the view"
+    );
+}
+
+/// THE PANE'S SPACE LEG HIDES BELOW TWO PRESETS: the count is the
+/// gate — a chooser of one has nothing to choose, and the pane's
+/// rule never advertises what cannot work (the keybind-table law).
+/// The rest of the row keeps its shape; the two-preset rows speak
+/// the standing matrix (the pin above).
+#[test]
+fn the_pane_space_leg_hides_below_two_presets() {
+    let mut one = summary("api", State::Alive);
+    one.presets = vec![PresetName::new("default")];
+    assert_eq!(
+        leg_words(&process_hints(Some(&one), false).unwrap()),
+        "p pin · r restart",
+        "the space leg vacates, the rest keep their order"
     );
 }

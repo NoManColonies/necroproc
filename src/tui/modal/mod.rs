@@ -271,16 +271,18 @@ impl Kind {
     /// seated row, the bare tabular's walked row — the dispatch's
     /// authoritative referent). `anchor` seats the glass on the row
     /// that opened it where a row did; `None` keeps the centered
-    /// chooser (the monitor's pane-raised face). `None` return with
-    /// an empty preset list (normalize guarantees at least one, so
-    /// the guard is belt-and-suspenders).
+    /// chooser (the monitor's pane-raised face). `None` return below
+    /// TWO presets — a chooser of one has nothing to choose, `default`
+    /// or not; the count is the gate (normalize guarantees at least
+    /// one, so `< 2` is the whole law), every raise path no-opping
+    /// through its `if let Some` fallthrough.
     pub(super) fn presets(
         presets: &[PresetName],
         active: Option<&PresetName>,
         chosen: &ProcessName,
         anchor: Option<u16>,
     ) -> Option<Self> {
-        if presets.is_empty() {
+        if presets.len() < 2 {
             return None;
         }
         let cursor = active
@@ -304,12 +306,13 @@ impl Kind {
     /// The verb menu on one summary (the dashboard's selected row):
     /// the process name as title, the state-appropriate rows from
     /// [`menu_items`] — view output always; pin/unpin by the pin bit;
-    /// restart where the daemon's gate would take it; revive
-    /// (the global batch rite) only on the corpses. No `None` case:
-    /// view output exists in every state, so the menu always has a
-    /// row to open on.
+    /// presets only where the summary's catalog holds two or more
+    /// (the count is the gate); restart where the daemon's gate would
+    /// take it; revive (the global batch rite) only on the corpses.
+    /// No `None` case: view output exists in every state, so the
+    /// menu always has a row to open on.
     pub(super) fn menu(summary: &ProcessSummary, anchor: u16) -> Self {
-        let items = menu_items(&summary.state, summary.pinned);
+        let items = menu_items(&summary.state, summary.pinned, &summary.presets);
         Self::Menu {
             title: format!(" {} ", summary.name),
             name: summary.name.clone(),

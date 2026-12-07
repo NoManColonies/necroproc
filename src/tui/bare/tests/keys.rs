@@ -529,6 +529,22 @@ fn the_tabular_space_seats_the_presets_chooser_on_the_row() {
         _ => panic!("the chooser rises over the walked row"),
     }
 
+    // BELOW TWO PRESETS: the walked row's catalog holds one — the
+    // chooser never opens, the key inerts (the gate's hidden face;
+    // the satisfied side rode the arms above).
+    state.modal = None;
+    monitor.summaries[0].presets = vec![crate::entity::PresetName::new("default")];
+    handle_key(
+        key(KeyCode::Char(' ')),
+        BareKind::Table,
+        &mut state,
+        &mut monitor,
+        &mut monitor_driver,
+        &mut dashboard_driver,
+        &tee,
+    );
+    assert!(state.modal.is_none(), "one preset, no chooser");
+
     // The tree kind: no cursor, nothing to act on — swallowed.
     state.modal = None;
     handle_key(

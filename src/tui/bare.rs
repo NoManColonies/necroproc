@@ -137,7 +137,9 @@ pub(super) enum BareKind {
 /// to move); `enter menu` riding the CURSOR's existence — no
 /// selection, the key is unmapped, like every gated verb; THE ROW'S
 /// QUICK VERBS behind the nav set, the monitor rule's own face —
-/// `space presets` over any seated row (every state welcome), `p
+/// `space presets` over a seated row whose catalog holds TWO OR MORE
+/// presets (the count is the gate — a chooser of one has nothing to
+/// choose), `p
 /// pin`/`p unpin` by the bit, `r restart` uniform over the daemon's
 /// restart gate (the at-rest states hiding the leg, the label
 /// uniform per the rule-slot law); `R revive` over corpses (the
@@ -158,7 +160,9 @@ fn tabular_legs(
         legs.push(("enter", "menu"));
     }
     if let Some(summary) = selected {
-        legs.push(("space", "presets"));
+        if summary.presets.len() >= 2 {
+            legs.push(("space", "presets"));
+        }
         legs.push(("p", if summary.pinned { "unpin" } else { "pin" }));
         if matches!(
             summary.state,

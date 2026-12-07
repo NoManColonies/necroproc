@@ -95,9 +95,17 @@ pub(super) fn preset_rows(
 /// `revive` — the GLOBAL batch rite — only on the corpses
 /// (`Crashed`/`DepsFailed`). The six `*-ing` walk states see the view
 /// ALONE: a walk in motion owns the process, and the menu never
-/// offers what the state forbids. Pure, so the verdict is
-/// unit-tested per state.
-pub(super) fn menu_items(state: &State, pinned: bool) -> Vec<(MenuVerb, &'static str)> {
+/// offers what the state forbids. THE PRESETS ROW NEEDS A CHOICE: the
+/// catalog rides in from the summary, the row pushed only at TWO OR
+/// MORE presets — a chooser of one has nothing to choose, and the
+/// menu never advertises what cannot work (the re-raise no-ops
+/// behind the same law). Pure, so the verdict is unit-tested per
+/// state.
+pub(super) fn menu_items(
+    state: &State,
+    pinned: bool,
+    presets: &[PresetName],
+) -> Vec<(MenuVerb, &'static str)> {
     if state.is_in_flight() {
         // A walk in motion owns the process — the menu's per-state
         // verdict keeps its view-alone reduction (the rule's `space
@@ -114,8 +122,11 @@ pub(super) fn menu_items(state: &State, pinned: bool) -> Vec<(MenuVerb, &'static
     // The presets row: every state's reachability — even a banished
     // row re-summons INTO a preset (the pin API IS the
     // preset-selection API), the daemon's own gate answering the
-    // wire.
-    items.push((MenuVerb::Presets, "presets"));
+    // wire — but only where the catalog holds a choice (two or
+    // more; the count is the gate).
+    if presets.len() >= 2 {
+        items.push((MenuVerb::Presets, "presets"));
+    }
     if matches!(
         state,
         State::Alive | State::Degraded | State::Crashed(_) | State::DepsFailed

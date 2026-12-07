@@ -522,6 +522,9 @@ pub(crate) fn extend_with_catalog(config: &Path, socket: &Path) {
              \x20     - name: default\n\
              \x20       cmd: /bin/sh\n\
              \x20       args: [-c, \"echo api-ready; sleep 30\"]\n\
+             \x20     - name: pool\n\
+             \x20       cmd: /bin/sleep\n\
+             \x20       args: [75]\n\
              \x20 - name: web\n\
              \x20   presets:\n\
              \x20     - name: default\n\
@@ -676,7 +679,8 @@ pub(crate) fn extend_with_grove(config: &Path, socket: &Path) {
     for index in 1..=26 {
         processes.push_str(&format!(
             " - name: t{index:02}\n   presets:\n     - name: default\n       \
-             cmd: /bin/sleep\n       args: [60]\n"
+             cmd: /bin/sleep\n       args: [60]\n     - name: pool\n       \
+             cmd: /bin/sleep\n       args: [75]\n"
         ));
     }
     std::fs::write(
@@ -712,6 +716,9 @@ pub(crate) fn write_mixed_config(
              \x20       cmd: /bin/sh\n\
              \x20       args: [-c, \"echo api-ready; sleep 30\"]\n\
              \x20       depends_on: [postgres]\n\
+             \x20     - name: pool\n\
+             \x20       cmd: /bin/sleep\n\
+             \x20       args: [75]\n\
              \x20 - name: postgres\n\
              \x20   presets:\n\
              \x20     - name: default\n\
@@ -725,11 +732,17 @@ pub(crate) fn write_mixed_config(
              \x20     - name: default\n\
              \x20       cmd: {poltergeist}\n\
              \x20       args: [--crash-after, 1]\n\
+             \x20     - name: pool\n\
+             \x20       cmd: {poltergeist}\n\
+             \x20       args: [--crash-after, 1]\n\
              \x20 - name: idler\n\
              \x20   presets:\n\
              \x20     - name: default\n\
              \x20       cmd: /bin/sleep\n\
              \x20       args: [30]\n\
+             \x20     - name: pool\n\
+             \x20       cmd: /bin/sleep\n\
+             \x20       args: [75]\n\
              \x20 - name: banisher\n\
              \x20   presets:\n\
              \x20     - name: default\n\

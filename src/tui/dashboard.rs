@@ -575,8 +575,10 @@ fn render_table_half(
 /// the arrows over a catalog to walk; `enter menu` rides the CURSOR's
 /// existence ON THE OWNING HALF (the tree half's Enter is unmapped).
 /// THE ROW'S QUICK VERBS behind the nav set, the monitor rule's own
-/// face: `space presets` over any seated row (every state welcome —
-/// the chooser never lies about a row's reachability), `p pin`/`p
+/// face: `space presets` over a seated row whose catalog holds TWO
+/// OR MORE presets (the count is the gate — a chooser of one has
+/// nothing to choose, and a hint never advertises what cannot work),
+/// `p pin`/`p
 /// unpin` by the bit, and `r restart` uniform over the daemon's
 /// restart gate (the at-rest states hide the leg — the label uniform
 /// per the rule-slot law, the MENU rows keeping their per-state
@@ -602,7 +604,9 @@ fn table_hints(
         legs.push(("enter", "menu"));
     }
     if let Some(summary) = selected.filter(|_| focus == Half::Table) {
-        legs.push(("space", "presets"));
+        if summary.presets.len() >= 2 {
+            legs.push(("space", "presets"));
+        }
         legs.push(("p", if summary.pinned { "unpin" } else { "pin" }));
         if matches!(
             summary.state,

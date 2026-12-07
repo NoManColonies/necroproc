@@ -89,7 +89,7 @@ fn summary(name: &str, state: State) -> crate::wire::ProcessSummary {
         active_preset: None,
         default_pin_preset: PresetName::new("default"),
         default_dep_preset: PresetName::new("default"),
-        presets: vec![PresetName::new("default")],
+        presets: vec![PresetName::new("default"), PresetName::new("pool")],
         depends_on: Vec::new(),
         cwd: None,
     }

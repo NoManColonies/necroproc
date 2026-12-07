@@ -272,6 +272,50 @@ fn the_row_verbs_dispatch_quiet_on_the_dashboard() {
     ));
 }
 
+/// THE KEYS' INERT FLOWS BELOW TWO PRESETS: `space` on a
+/// one-preset row is nobody's — the chooser never opens, the modal
+/// stays `None`, on BOTH windows (the dashboard's seated row and
+/// the monitor's pane; the raise paths no-op through their `if let
+/// Some` fallthrough). The satisfied side rides the raise pin
+/// above.
+#[test]
+fn the_space_inerts_below_two_presets_on_both_windows() {
+    let (mut monitor, mut state, tee, mut monitor_driver, mut dashboard_driver) = world();
+    monitor.summaries[0].presets = vec![crate::entity::PresetName::new("default")];
+
+    // THE DASHBOARD'S SEATED ROW: the gate answers before the glass.
+    state.active = Tab::Dashboard;
+    dashboard_driver.focus = Half::Table;
+    dashboard_driver.table_selected = Some(0);
+    dashboard_driver.table_area = ratatui::layout::Rect {
+        x: 0,
+        y: 4,
+        width: 80,
+        height: 10,
+    };
+    handle_key(
+        key(KeyCode::Char(' ')),
+        &mut state,
+        &mut monitor,
+        &mut monitor_driver,
+        &mut dashboard_driver,
+        &tee,
+    );
+    assert!(state.modal.is_none(), "one preset, no chooser");
+
+    // THE MONITOR'S PANE: the same silence.
+    state.active = Tab::Monitor;
+    handle_key(
+        key(KeyCode::Char(' ')),
+        &mut state,
+        &mut monitor,
+        &mut monitor_driver,
+        &mut dashboard_driver,
+        &tee,
+    );
+    assert!(state.modal.is_none(), "the pane's space inerts too");
+}
+
 /// THE PRESETS CHOOSER'S DISPATCH: the swap takes the same tab
 /// split — the chooser raised from the dashboard's seated row walks
 /// its pin-with-preset QUIETLY (the row throbs its own swap), the

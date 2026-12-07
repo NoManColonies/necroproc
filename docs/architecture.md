@@ -193,7 +193,8 @@ util · entity → error → config + schema + wire → supervisor → server �
   L logs ════════─` in the tree, `R revive` joining over corpses;
   the tabular's legs GATED — the select leg
   over a catalog, the menu leg over a cursor, the row verbs behind
-  them (`space presets` leading the pair, `p pin`/`p unpin` by the
+  them (`space presets` leading the pair where the seated catalog
+  holds a choice, `p pin`/`p unpin` by the
   bit, `r restart` uniform over the gate states) — the chrome dim, the
   legs the hint
   template's, every leg a click target); the reduced raise (the
@@ -209,7 +210,8 @@ util · entity → error → config + schema + wire → supervisor → server �
   and the widget's own key table (`q`/ctrl-c quit, the arrows their
   kind's verb — the tree scrolls, the table walks the selection with
   19's wrap —, `enter` the tabular row's verb menu, `space` the
-  walked row's presets chooser (the same glass, bound to the row's
+  walked row's presets chooser where the row's catalog holds two or
+  more presets (the same glass, bound to the row's
   name, SEATED on the row), `p`/`r` the
   seated row's quick verbs (the same confirms, the walk quiet — the
   window is a Dashboard face), the wheel
@@ -266,7 +268,8 @@ util · entity → error → config + schema + wire → supervisor → server �
   widths), and the table half's bottom rule two-slotted: its hint
   legs (`↑/↓ select` / `enter menu` over the focus and the cursor,
   the SEATED ROW's quick verbs behind them — `space presets`
-  leading the pair (the monitor rule's own face), `p pin`/`p unpin`
+  leading the pair where the seated catalog holds a choice (the
+  monitor rule's own face), `p pin`/`p unpin`
   by the bit, `r restart` uniform over the gate states, an at-rest
   row hiding the leg — each gated on its own verb and the table's
   own focus) truncating first at the left edge, the
@@ -314,7 +317,8 @@ util · entity → error → config + schema + wire → supervisor → server �
   the table's own focus — `↑/↓ select` where it owns the focus,
   `enter menu` where it owns the focus and the cursor sits, the
   row's quick verbs behind them — `space presets` leading the
-  pair, `p pin`/`p unpin` by the bit, `r restart` uniform over the
+  pair where the seated catalog holds a choice, `p pin`/`p unpin`
+  by the bit, `r restart` uniform over the
   gate states), the
   walk dialog's `esc close`, and every selector
   glass's full map at its bottom border's right corner
@@ -664,7 +668,11 @@ claim).
   (a snapshot of the catalog, the RAISER's own name riding in the
   variant — the monitor's chosen pane centers it, the dashboard's
   seated row and the bare tabular's walked row seat it on their row —
-  and the verb menu's `presets` row re-raising it over the same row),
+  the COUNT the gate: a catalog below two presets never opens it and
+  every raise path no-ops through its fallthrough —
+  and the verb menu's `presets` row (pushed only where the row's
+  catalog holds two or more — the menu never advertises what cannot
+  work) re-raising it over the same row),
   and the tracing diary (a
   bounded ring, wrapped rows, wheel and key scrolling, freeze); the footer
   speaks only the verbs that can currently work, and refused verbs answer

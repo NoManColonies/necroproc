@@ -406,3 +406,28 @@ fn the_tabular_footer_names_the_select_set() {
         "the yielded tail records nothing"
     );
 }
+
+/// THE SPACE LEG HIDES BELOW TWO PRESETS: the count is the gate — a
+/// chooser of one has nothing to choose, and the footer never
+/// advertises what cannot work (the keybind-table law). The rest of
+/// the set keeps its order; the two-preset rows speak the standing
+/// matrix (the pins above).
+#[test]
+fn the_space_leg_hides_below_two_presets() {
+    let mut one = summary("api", State::Alive);
+    one.presets = vec![crate::entity::PresetName::new("default")];
+    let legs = tabular_legs(2, Some(&one), 1);
+    assert_eq!(
+        legs,
+        vec![
+            ("q", "quit"),
+            ("↑/↓", "select"),
+            ("enter", "menu"),
+            ("p", "pin"),
+            ("r", "restart"),
+            ("R", "revive"),
+            ("L", "logs"),
+        ],
+        "the space leg vacates, the rest keep their order"
+    );
+}
