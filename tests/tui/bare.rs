@@ -1,7 +1,7 @@
 //! The bare window's life: the tree alone on the glass — the full
-//! window's chrome absent — the bare footer speaking its wrapped
-//! line, the wheel scrolling the overflowing grove, `q` restoring
-//! the shell.
+//! window's chrome absent — the footer speaking the rules' grammar
+//! (`─══ q quit · ↑/↓ scroll ══─`), the wheel scrolling the
+//! overflowing grove, `q` restoring the shell.
 
 use std::io::Write as _;
 
@@ -9,8 +9,9 @@ use crate::common::*;
 use crate::helpers::*;
 
 /// THE TREE OPENS BARE: the grove's rows needled, the full window's
-/// chrome absent (no strip, no horde census), the bare footer
-/// speaking `-== q quit · ↑/↓ scroll ==-`; the wheel scrolls the
+/// chrome absent (no strip, no horde census), the footer speaking
+/// the rules' grammar (`─══ q quit · ↑/↓ scroll ══─`); the wheel
+/// scrolls the
 /// overflow (the window saturating at the clamp); `q` restores the
 /// shell. The splash dwell waits itself out, as ever.
 ///
@@ -38,10 +39,11 @@ fn the_tree_opens_bare_and_the_wheel_scrolls_it() {
         reader_thread,
     } = spawn_tree(&dir, &[], &[]);
 
-    // THE BARE GLASS: the grove's first row and the wrapped footer,
-    // with NO chrome — the strip's labels and the horde's census
+    // THE BARE GLASS: the grove's first row and the footer — the
+    // rules' own grammar, the `═` fill running the row — with NO
+    // chrome beside them: the strip's labels and the horde's census
     // exist only in the full window.
-    wait_until(&captured, &["t01", "-== q quit · ↑/↓ scroll ==-"]);
+    wait_until(&captured, &["t01", "─══ q quit · ↑/↓ scroll ══"]);
     let screen = screen_text(&captured);
     assert!(
         !screen.contains("[1] dashboard"),

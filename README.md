@@ -575,9 +575,10 @@ monitor-scoped).
 **The tree, bare** — `necroproc tree` opens the dashboard's tree view
 alone: no strip, no horde line, no table, no rules — the centered
 block over the whole glass minus one row, with its own footer below
-it (`-== q quit · ↑/↓ scroll ==-` — the wrapper dim, the legs the
+it in the rules' own grammar (`─══ q quit · ↑/↓ scroll ════════─` —
+the chrome dim, the legs the
 hint template's, every leg a click target, hover-bold riding, the
-budget yielding legs while the wrapper holds the row). The raise is
+budget yielding legs while the chrome holds the row). The raise is
 reduced: the snapshot and the lifecycle stream only — no pane
 subscriptions, no stats, no aim — so a bare client coexists with a
 running full TUI like every CLI verb. The keys are the widget's own

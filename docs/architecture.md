@@ -187,8 +187,9 @@ util · entity → error → config + schema + wire → supervisor → server �
   the shell restores),
   `bare.rs` the bare window (`necroproc tree` — the dashboard's tree
   view alone: no strip, no horde line, no table, no rules, the
-  body-only render over the whole glass minus one footer row
-  (`-== q quit · ↑/↓ scroll ==-`, the wrapper dim, the legs the hint
+  body-only render over the whole glass minus one footer row, in the
+  rules' own grammar (`─══ q quit · ↑/↓ scroll ════════─` — the
+  chrome dim, the legs the hint
   template's, every leg a click target); the reduced raise (the
   `/processes` snapshot and the lifecycle stream only — no parsers,
   no output subscriptions, no stats, no aim, no resize seat — a bare

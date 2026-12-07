@@ -4,9 +4,10 @@
 //! paint, the shell restored on every exit. NO CHROME: no strip, no
 //! horde line, no table half, no rules, no page — the tree's centered
 //! block over the whole frame minus one row, and the bare window's
-//! OWN footer below it (`-== q quit · ↑/↓ scroll ==-`, the wrapper
-//! dim, the legs the hint template's — since the hints answer the
-//! mouse, every leg a click target, hover-bold riding).
+//! OWN footer below it (`─══ q quit · ↑/↓ scroll ══─` — the rules'
+//! own grammar, the chrome dim, the legs the hint template's — since
+//! the hints answer the mouse, every leg a click target, hover-bold
+//! riding).
 //!
 //! THE RAISE IS REDUCED ([`super::monitor::Monitor::raise_bare`]):
 //! the `/processes` snapshot and the lifecycle stream only — no
@@ -545,16 +546,19 @@ fn draw_bare<B: Backend>(
     Ok(())
 }
 
-/// The bare footer's row: `-== <legs> ==-` — the wrapper glyphs dim
-/// (the separator's own face), the legs the hint template's (key
-/// white, action dim, ` · ` separators dim). THE BUDGET: eight cells
-/// of chrome the wrapper always keeps; the legs yield whole from the
-/// tail until the row holds its line — the wrapper never yields. THE
-/// TARGETS: recorded against the legs' own origin — four cells in
-/// (`-== ` behind them), the budget the row's own arithmetic (width
-/// minus the wrapper's eight) — a yielded leg records nothing (an
-/// invisible hint is no target). Pure — the unit tests pin the exact
-/// line, the yield, and the targets.
+/// The bare footer's row: `─══ <legs> <fill>─` — THE RULES' OWN
+/// GRAMMAR: the `─` cap and the `══` pair recede dim behind the
+/// legs, the `═` bars eat the row's surplus, the far cap hugs the
+/// last cell. The legs the hint template's (key white, action dim,
+/// ` · ` separators dim). THE BUDGET: eight cells of chrome the
+/// wrapper always keeps (the leading `─══ `, the trailing air, the
+/// two-bar floor, the cap); the legs yield whole from the tail until
+/// the row holds its line. THE TARGETS: recorded against the legs'
+/// own origin — four cells in (`─══ ` behind them, the rules' own
+/// offset), the budget the row's own arithmetic (width minus the
+/// wrapper's eight) — a yielded leg records nothing (an invisible
+/// hint is no target). Pure — the unit tests pin the exact line, the
+/// yield, and the targets.
 fn bare_footer(
     legs: &[(&'static str, &'static str)],
     area: Rect,
@@ -562,7 +566,7 @@ fn bare_footer(
     sink: &mut crate::tui::hint::HintSink,
 ) -> Line<'static> {
     let dim = Style::new().add_modifier(Modifier::DIM);
-    let frame_cells = 8usize; // `-== ` behind, ` ==-` after
+    let frame_cells = 8usize; // `─══ ` behind, ` ══─` after — the wrapper's floor
     let mut kept: Vec<(&str, &str)> = legs.to_vec();
     while !kept.is_empty()
         && crate::tui::hint::width(&crate::tui::hint::compose(&kept, None)) + frame_cells
@@ -570,10 +574,20 @@ fn bare_footer(
     {
         kept.pop();
     }
-    let mut spans: Vec<Span<'static>> = vec![Span::styled("-==", dim), Span::styled(" ", dim)];
+    let leg_cells = crate::tui::hint::width(&crate::tui::hint::compose(&kept, None)) as u16;
+    let mut spans: Vec<Span<'static>> = vec![
+        Span::styled("─", dim),
+        Span::styled("══", dim),
+        Span::styled(" ", dim),
+    ];
     spans.extend(crate::tui::hint::compose(&kept, hover));
     spans.push(Span::styled(" ", dim));
-    spans.push(Span::styled("==-", dim));
+    // THE FILL: the `═` bars eat the row's surplus, the far cap
+    // hugging the edge — at the minimum width the floor's own two
+    // bars stand, and the row holds whole either way.
+    let bars = area.width.saturating_sub(4 + leg_cells + 2).max(2);
+    spans.push(Span::styled("═".repeat(bars as usize), dim));
+    spans.push(Span::styled("─", dim));
     sink.row(
         &kept,
         area.x.saturating_add(4),

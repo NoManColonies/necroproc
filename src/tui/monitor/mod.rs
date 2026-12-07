@@ -607,7 +607,7 @@ impl Monitor {
     /// exactly as it was — the name bold (the pinned bit suffixing it
     /// with the palette's pin, the same face every pinned surface
     /// wears), the state colored, the live-attempt facts dim —
-    /// carried into the `-== … ==-` rule by [`top_border`], which
+    /// carried into the `─══ … ══─` rule by [`top_border`], which
     /// owns the chrome around them. An empty catalog names the
     /// emptiness instead. The batch census does NOT ride here any
     /// more (the horde row's move): the crash count speaks from the

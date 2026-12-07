@@ -95,9 +95,11 @@ fn tee_redraw() -> tokio::sync::watch::Receiver<u64> {
     rx
 }
 
-/// THE EXACT LINE: `-== q quit · ↑/↓ scroll ==-` — the wrapper dim,
-/// the legs the hint template's (key white, action dim, separators
-/// dim), the slash speaking the arrow group as 22's law has it.
+/// THE EXACT LINE: THE RULES' OWN GRAMMAR — `─══ ` behind the legs,
+/// the air, the `═` bars eating the row's surplus to the far cap,
+/// all the chrome dim; the legs the hint template's (key white,
+/// action dim, separators dim), the slash speaking the arrow group
+/// as 22's law has it.
 #[test]
 fn the_bare_footer_speaks_the_wrapped_line() {
     let mut hits = Vec::new();
@@ -118,38 +120,51 @@ fn the_bare_footer_speaks_the_wrapped_line() {
         .iter()
         .map(|span| span.content.as_ref())
         .collect();
-    assert_eq!(text, "-== q quit · ↑/↓ scroll ==-");
-    assert_eq!(line.spans.len(), 9, "wrapper, air, two legs, air, wrapper");
-    // THE WRAPPER: dim — the separator's own recess.
-    for span in [line.spans[0].clone(), line.spans[1].clone()] {
+    assert_eq!(
+        text,
+        format!("─══ q quit · ↑/↓ scroll {}─", "═".repeat(35)),
+        "the bars run the row's surplus to the far cap"
+    );
+    assert_eq!(
+        line.spans.len(),
+        11,
+        "cap, pair, air, two legs, air, fill, cap"
+    );
+    // THE CHROME: dim — the separator's own recess, cap to cap.
+    for span in [
+        line.spans[0].clone(),
+        line.spans[1].clone(),
+        line.spans[2].clone(),
+        line.spans[8].clone(),
+        line.spans[9].clone(),
+        line.spans[10].clone(),
+    ] {
         assert!(
             span.style.fg.is_none() && span.style.add_modifier.contains(Modifier::DIM),
-            "the wrapper recedes dim: {span:?}"
+            "the chrome recedes dim: {span:?}"
         );
     }
     // THE LEGS: key white, action dim.
-    assert_eq!(line.spans[2].content, "q");
-    assert_eq!(line.spans[2].style.fg, Some(crate::tui::theme::KEY));
-    assert_eq!(line.spans[3].content, " quit");
-    assert!(line.spans[3].style.add_modifier.contains(Modifier::DIM));
-    assert_eq!(line.spans[4].content, " · ");
-    assert_eq!(line.spans[5].content, "↑/↓");
-    assert_eq!(line.spans[5].style.fg, Some(crate::tui::theme::KEY));
-    assert_eq!(line.spans[6].content, " scroll");
-    assert!(line.spans[6].style.add_modifier.contains(Modifier::DIM));
-    assert_eq!(line.spans[7].content, " ");
-    assert_eq!(line.spans[8].content, "==-");
-    assert!(line.spans[8].style.add_modifier.contains(Modifier::DIM));
+    assert_eq!(line.spans[3].content, "q");
+    assert_eq!(line.spans[3].style.fg, Some(crate::tui::theme::KEY));
+    assert_eq!(line.spans[4].content, " quit");
+    assert!(line.spans[4].style.add_modifier.contains(Modifier::DIM));
+    assert_eq!(line.spans[5].content, " · ");
+    assert_eq!(line.spans[6].content, "↑/↓");
+    assert_eq!(line.spans[6].style.fg, Some(crate::tui::theme::KEY));
+    assert_eq!(line.spans[7].content, " scroll");
+    assert!(line.spans[7].style.add_modifier.contains(Modifier::DIM));
 }
 
 /// THE BUDGET: the legs yield whole from the tail while the wrapper
 /// holds the row — the group leg goes first, the quit leg at the
 /// very end; a yielded leg records nothing (an invisible hint is no
-/// target).
+/// target). The fill follows the legs: whatever the yield frees, the
+/// bars eat, the cap hugging the last cell either way.
 #[test]
 fn the_budget_yields_legs_and_the_wrapper_holds() {
     // At 20 the pair cannot fit (27 cells); the group yields, the
-    // quit leg and the wrapper hold.
+    // quit leg and the wrapper hold — the freed cells to the bars.
     let mut hits = Vec::new();
     let mut sink = crate::tui::hint::HintSink::new(HintSurface::BareFooter, None, false, &mut hits);
     let line = bare_footer(
@@ -168,7 +183,7 @@ fn the_budget_yields_legs_and_the_wrapper_holds() {
         .iter()
         .map(|span| span.content.as_ref())
         .collect();
-    assert_eq!(text, "-== q quit ==-");
+    assert_eq!(text, format!("─══ q quit {}─", "═".repeat(8)));
     assert_eq!(hits.len(), 1, "only the kept leg is a target");
     assert_eq!(hits[0].1.key, KeyCode::Char('q'));
 
@@ -191,7 +206,11 @@ fn the_budget_yields_legs_and_the_wrapper_holds() {
         .iter()
         .map(|span| span.content.as_ref())
         .collect();
-    assert_eq!(text, "-==  ==-");
+    assert_eq!(
+        text,
+        format!("─══  {}─", "═".repeat(7)),
+        "the wrapper alone, holding the whole row"
+    );
     assert!(hits.is_empty(), "nothing visible, nothing clickable");
 }
 
@@ -236,13 +255,13 @@ fn the_bare_targets_sit_on_the_cells_the_footer_paints() {
         ],
         "the whole quit leg, the group split around the slash"
     );
-    // THE CELLS SPEAK: the wrapper's four leading cells, the quit leg
-    // whole under its target, the glyphs under the group's, the slash
-    // between them inert.
+    // THE CELLS SPEAK: the chrome's four leading cells — the rules'
+    // own `─══ ` offset — the quit leg whole under its target, the
+    // glyphs under the group's, the slash between them inert.
     let buffer = terminal.backend().buffer();
     let cell = |x: u16, y: u16| buffer[(x, y)].symbol().to_string();
-    let wrapper: String = (0..4).map(|offset| cell(offset, 9)).collect();
-    assert_eq!(wrapper, "-== ", "the chrome the legs hide behind");
+    let cap: String = (0..4).map(|offset| cell(offset, 9)).collect();
+    assert_eq!(cap, "─══ ", "the chrome the legs hide behind");
     let quit: String = (0..6).map(|offset| cell(4 + offset, 9)).collect();
     assert_eq!(quit, "q quit", "the whole leg under its target");
     assert_eq!(cell(13, 9), "↑", "the up glyph under its target");
@@ -250,8 +269,12 @@ fn the_bare_targets_sit_on_the_cells_the_footer_paints() {
     assert_eq!(cell(15, 9), "↓", "the down glyph under its target");
     let label: String = (0..7).map(|offset| cell(16 + offset, 9)).collect();
     assert_eq!(label, " scroll", "the label's cells are nobody's target");
-    let tail: String = (0..4).map(|offset| cell(23 + offset, 9)).collect();
-    assert_eq!(tail, " ==-", "the wrapper's trailing chrome");
+    // THE FILL: the air, then the `═` bars eating the surplus to the
+    // far cap — the rules' own grammar, the row held whole.
+    assert_eq!(cell(23, 9), " ", "the air between the legs and the fill");
+    assert_eq!(cell(24, 9), "═", "the fill begins where the legs end");
+    assert_eq!(cell(58, 9), "═", "the floor's bars before the cap");
+    assert_eq!(cell(59, 9), "─", "the far cap hugs the row's last cell");
 }
 
 /// THE BODY RENDER IS RULE-FREE OVER A FULL RECT: the split render
