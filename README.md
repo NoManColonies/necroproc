@@ -522,12 +522,12 @@ closes aborting nothing).
 
 **The hints answer the mouse too**: every keybind hint is a click
 target and a hover surface — the footers, the table rule's
-`↑↓ select · enter menu`, the pane rule's verbs, every chooser
+`↑/↓ select · enter menu`, the pane rule's verbs, every chooser
 glass's corner, the diary's. A click on a leg fires that keybind
 through the **real dispatch** (a click on `L logs` opens the diary,
 `tab focus` flips the dashboard's focus, `r restart` meets its
 confirm glass — every law riding free); a **grouped leg** splits per
-key (`↑↓ select` clicks `↑` and `↓` separately, `up/down scroll` its
+key (`↑/↓ select` clicks `↑` and `↓` separately, `up/down scroll` its
 two words — the slash and the label inert); and **motion** over a
 leg bolds it — colors and width untouched — clearing off it.
 
@@ -556,13 +556,13 @@ modal keeps its own closing key's leg (the dropdown `tab procs`, the
 picker `space presets`, the diary `L logs`), a non-toggleable one
 (the verb menu, the progress dialog, the confirm glass) blanks the
 row whole, and the in-panel hints hide by the same law (the table
-half's `↑↓ select` / `enter menu` slot while any modal is up).
+half's `↑/↓ select` / `enter menu` slot while any modal is up).
 Every hint on every surface renders the same template: `<key>
 <action>` with the key white, the action dim, the `·` separators dim
 — and every selector glass (the process dropdown, the preset picker,
 the verb menu, the confirm glass) names its own map at its bottom border's right corner:
-`↑↓ select · enter select · esc close`, and the log modal names its
-own two (`↑↓ scroll · esc close` — the wheel and the `L` toggle stay
+`↑/↓ select · enter select · esc close`, and the log modal names its
+own two (`↑/↓ scroll · esc close` — the wheel and the `L` toggle stay
 unadvertised, the footer already speaks the toggle).
 
 Each dashboard half scrolls independently: the wheel scrolls the half
@@ -586,14 +586,14 @@ monitor-scoped).
 | `L` | logging modal — the daemon's tracing diary |
 | `s` | the daemon's goodbye — opens the confirm glass (`confirm` / `cancel`, the cursor born on cancel); the confirm row fires `POST /shutdown`, the window exits and prints the finish line (`daemon shut down` — or the released count) on the ordinary terminal, and the daemon process dies |
 | `↑/↓` in the diary | scroll a row at a time; `PgUp`/`PgDn` a glassful; `G`/`End` release back to the live tail |
-| `↑/↓` on the dashboard | walk the table half's selection cursor (wrapping — the ends hand to each other; the view follows; the chosen row carries the gutter's yellow `>` over its untouched stripe), or scroll the focused tree half — the table's own hints ride its bottom rule's left slot: `↑↓ select` while it owns the focus, `enter menu` while it owns the focus and the cursor exists; any modal up hides the slot whole (the keys answer the modal). The pointer hover speaks the gutter's cyan `>` and the row-end's `<` — pure sight, seats nothing |
+| `↑/↓` on the dashboard | walk the table half's selection cursor (wrapping — the ends hand to each other; the view follows; the chosen row carries the gutter's yellow `>` over its untouched stripe), or scroll the focused tree half — the table's own hints ride its bottom rule's left slot: `↑/↓ select` while it owns the focus, `enter menu` while it owns the focus and the cursor exists; any modal up hides the slot whole (the keys answer the modal). The pointer hover speaks the gutter's cyan `>` and the row-end's `<` — pure sight, seats nothing |
 | `Enter` on the dashboard | open the selected row's verb menu — `view output` / pin / restart, exactly what the state allows — the TABLE half's key (the tree half's Enter is unmapped; the tree is click-inert) |
 | `z` | freeze the live pane to inspect its history (any key re-enters; monitor — the dashboard holds no freeze, the key answers nothing there) |
 | wheel | scroll the chosen pane's history (monitor), or the half under the cursor (dashboard) |
 | left click / right click on a dashboard row | seat the cursor on the clicked row / seat it and open its verb menu (the tree is click-inert) |
 | click on a chooser's row | that row's choice — the dropdown's pane switch, the picker's pin, the menu's verb |
 | mouse motion over a chooser's row | the wrap's sight — the hovered row wraps `> row <` in the working cyan, seating nothing, dispatching nothing; off the rows it clears |
-| click on a hint leg | the leg's keybind through the real dispatch — the confirm glasses and the quiet laws riding free; a grouped leg splits per key (`↑↓`, `up/down`), its slash and label inert; motion over a leg bolds it, clearing off it |
+| click on a hint leg | the leg's keybind through the real dispatch — the confirm glasses and the quiet laws riding free; a grouped leg splits per key (`↑/↓`, `up/down`), its slash and label inert; motion over a leg bolds it, clearing off it |
 | click outside any dialog | dismiss it — the click consumed (Esc's mouse twin; the walk dialog closes aborting nothing) |
 | `↑/↓`, `j`/`k`, `1`–`9`, `Enter`, `Esc` | navigate / select / jump / dispatch / close modals (the walk and the digits answer in the verb menu) |
 | `q` / `Ctrl-c` | quit |

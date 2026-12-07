@@ -248,7 +248,7 @@ fn the_table_rule_hides_the_net_facts_while_the_horde_rests() {
 
 /// THE TABLE HALF'S OWN HINT SLOT: each leg keeps its own gate (the
 /// keybind-table law — a hint only where the verb can work).
-/// `↑↓ select` rides the table half OWNING the arrows over a catalog
+/// `↑/↓ select` rides the table half OWNING the arrows over a catalog
 /// to walk; `enter menu` rides the CURSOR's existence ON THE OWNING
 /// HALF — Enter is the table half's key, the tree half's unmapped.
 /// A MODAL UP hides the slot whole — the keys the legs name answer
@@ -270,7 +270,7 @@ fn the_table_hint_gates_each_leg_on_its_own_verb() {
 
     // Focused over a living catalog, no cursor yet: the walk alone.
     let hints = table_hints(Half::Table, 1, None, false).expect("the focused table speaks");
-    assert_eq!(words(&hints), "↑↓ select");
+    assert_eq!(words(&hints), "↑/↓ select");
 
     // A cursor WITHOUT the focus: nothing — Enter is the table
     // half's key, so the tree half's menu hint would lie.
@@ -278,7 +278,7 @@ fn the_table_hint_gates_each_leg_on_its_own_verb() {
 
     // Both gates open: the legs in order, the composite line.
     let hints = table_hints(Half::Table, 1, Some(0), false).expect("both legs speak");
-    assert_eq!(words(&hints), "↑↓ select · enter menu");
+    assert_eq!(words(&hints), "↑/↓ select · enter menu");
 
     // A MODAL UP: the slot hides whole — both legs gone whatever
     // their own gates say (the arrows and Enter answer the modal).
@@ -296,7 +296,7 @@ fn the_table_hint_gates_each_leg_on_its_own_verb() {
 fn the_bottom_rule_carries_the_hints_truncating_them_first() {
     use ratatui::text::Span;
 
-    let hints = crate::tui::hint::compose(&[("↑↓", "select")], None);
+    let hints = crate::tui::hint::compose(&[("↑/↓", "select")], None);
     let glyphs = |line: Line<'static>| -> String {
         line.spans
             .iter()
@@ -304,25 +304,25 @@ fn the_bottom_rule_carries_the_hints_truncating_them_first() {
             .collect()
     };
 
-    // Both slots at 80: `─══ ↑↓ select ═══════════ ↑ 3 ══─`, the
+    // Both slots at 80: `─══ ↑/↓ select ═══════════ ↑ 3 ══─`, the
     // line landing exactly on the width.
     let line = bottom_rule(Some(&hints), Some(Span::raw("↑ 3")), 80);
     assert_eq!(
         glyphs(line),
-        format!("─══ ↑↓ select {} ↑ 3 ══─", "═".repeat(80 - 10 - 9 - 3)),
+        format!("─══ ↑/↓ select {} ↑ 3 ══─", "═".repeat(80 - 10 - 10 - 3)),
         "the hints hug the left, the needle the right"
     );
 
     // Narrow: the hints cut first — whole spans until one splits —
     // and the rule stays cell-exact (the body spends nothing here:
     // the slots take the row).
-    let line = bottom_rule(Some(&hints), Some(Span::raw("↑ 3")), 20);
-    assert_eq!(glyphs(line), "─══ ↑↓ sele  ↑ 3 ══─");
+    let line = bottom_rule(Some(&hints), Some(Span::raw("↑ 3")), 21);
+    assert_eq!(glyphs(line), "─══ ↑/↓ sele  ↑ 3 ══─");
 
     // Below the hints' fit: they retire whole — the needle alone.
     let line = bottom_rule(Some(&hints), Some(Span::raw("↑ 3")), 13);
     let text = glyphs(line);
-    assert!(!text.contains("↑↓"), "the hints retire whole: {text:?}");
+    assert!(!text.contains("↑/"), "the hints retire whole: {text:?}");
     assert!(text.contains("↑ 3"), "the needle keeps the row: {text:?}");
 
     // Below the needle's floor: the row runs bare, today's law.

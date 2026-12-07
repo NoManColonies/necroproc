@@ -265,14 +265,14 @@ fn the_diary_glass_names_its_keys_at_the_bottom_right() {
 
     // The template's own face on the cells: the scroll's key white,
     // its action dim.
-    let at = row.find("↑↓ scroll").expect("the scroll leg");
+    let at = row.find("↑/↓ scroll").expect("the scroll leg");
     let x = row[..at].chars().count() as u16;
     assert_eq!(
         screen[(x, 21)].style().fg,
         Some(Color::White),
         "the key speaks white"
     );
-    let action = x + "↑↓ ".chars().count() as u16;
+    let action = x + "↑/↓ ".chars().count() as u16;
     assert!(
         screen[(action, 21)]
             .style()

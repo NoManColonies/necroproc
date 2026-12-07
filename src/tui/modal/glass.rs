@@ -43,7 +43,7 @@ pub(super) fn list_size(
 /// hint's own spans ([`chooser_hint`]), the width's floor
 /// ([`chooser_hint_width`]), and the targets' recording alike.
 pub(super) fn chooser_legs() -> Vec<(&'static str, &'static str)> {
-    vec![("↑↓", "select"), ("enter", "select"), ("esc", "close")]
+    vec![("↑/↓", "select"), ("enter", "select"), ("esc", "close")]
 }
 
 /// The chooser keys' hint — the bottom border's right corner on
@@ -64,7 +64,7 @@ pub(super) fn chooser_hint_width() -> u16 {
 /// The diary hint's legs — the corner's one truth, spoken by the
 /// hint's spans and the targets' recording alike.
 pub(super) fn diary_legs() -> Vec<(&'static str, &'static str)> {
-    vec![("↑↓", "scroll"), ("esc", "close")]
+    vec![("↑/↓", "scroll"), ("esc", "close")]
 }
 
 /// The diary keys' hint — the log modal's bottom border's right

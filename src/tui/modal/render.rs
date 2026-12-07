@@ -164,7 +164,7 @@ impl Kind {
     /// wrapped grid ([`diary_rows`]) — rows cut at the glass edges
     /// the way a pager cuts a page — and the title names the
     /// distance from home (`· ↑N`). The bottom border's right corner
-    /// names the diary's own keys (`↑↓ scroll · esc close` — the
+    /// names the diary's own keys (`↑/↓ scroll · esc close` — the
     /// wheel and the toggle stay unadvertised). The settle runs
     /// first: the pin's reconciliation and both clamps ride the
     /// render.

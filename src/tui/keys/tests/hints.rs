@@ -83,7 +83,7 @@ fn the_hint_click_fires_its_keybind_through_the_real_dispatch() {
     assert!(matches!(flow, Flow::Quit), "the leg's keybind spoke");
 }
 
-/// THE GROUP'S SPLIT: the `↑↓ select` label is inert — a click on
+/// THE GROUP'S SPLIT: the `↑/↓ select` label is inert — a click on
 /// the words fires nothing (the arm falls through; the flow is the
 /// ordinary redraw).
 #[test]
@@ -264,6 +264,44 @@ fn the_batch_leg_opens_its_confirm() {
     assert!(
         matches!(state.modal, Some(Kind::Confirm { .. })),
         "the click met the same glass the key meets"
+    );
+}
+
+/// THE SYNTHETIC `z` FREEZES: clicking the monitor footer's
+/// `z freeze` leg returns the freeze flow — the page framed exactly
+/// as the key's press frames it (the loop performs the same
+/// handover for both arms; the click is the rite, replayed).
+#[test]
+fn the_freeze_leg_returns_the_freeze_flow() {
+    let (mut monitor, mut state, tee, mut monitor_driver, mut dashboard_driver) = world();
+    state.active = Tab::Monitor;
+    // The pane behind the aim: the freeze frames the chosen parser's
+    // screen (the bare fixture's stand-in — the view dispatch's own).
+    monitor.attach_parser(&ProcessName::new("api"));
+    state.hint_hits.push((
+        Rect {
+            x: 38,
+            y: 23,
+            width: 8,
+            height: 1,
+        },
+        HintHit {
+            surface: HintSurface::MonitorFooter,
+            leg: 3,
+            key: KeyCode::Char('z'),
+        },
+    ));
+    let flow = handle_mouse(
+        click(40, 23),
+        &mut state,
+        &mut monitor,
+        &mut monitor_driver,
+        &mut dashboard_driver,
+        &tee,
+    );
+    assert!(
+        matches!(flow, Flow::Freeze(_)),
+        "the leg spoke `z` and the freeze answered"
     );
 }
 

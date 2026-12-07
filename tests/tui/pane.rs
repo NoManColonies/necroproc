@@ -578,3 +578,76 @@ fn the_freeze_hardcopies_the_scrolled_seat() {
     drop(daemon);
     std::fs::remove_dir_all(&dir).expect("clean the temp dir");
 }
+
+/// THE FREEZE ANSWERS THE MOUSE: clicking the footer's `z freeze`
+/// leg performs the same handover the key performs — the hardcopy
+/// page on the real screen, the alt screen left, any key re-entering.
+/// The hint click's synthesized `z` rides the loop's mouse arm, whose
+/// freeze flow is the key arm's own.
+#[test]
+fn the_freeze_answers_the_hint_click() {
+    let dir = temp_dir("freeze-click");
+    let socket = dir.join("daemon.sock");
+    let config = write_config(&dir, &socket);
+    extend_with_monk(&config, &socket);
+    let mut command = spawn_daemon(&config, &[]);
+    let daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket), "the daemon boots for the window");
+
+    let Window {
+        mut child,
+        captured,
+        master,
+        reader_thread,
+    } = spawn_tui(&dir, &["--process", "monk"], &[]);
+
+    // Startup: the chosen strip idle, the footer advertising the
+    // freeze.
+    wait_until(&captured, &["monk · idle", "z freeze"]);
+
+    // THE LEG'S COLUMN, off the footer's own words: `z freeze` sits
+    // in the bottom row (SGR 1-based — the row count IS the footer's
+    // row).
+    let screen = screen_text(&captured);
+    let footer_row = screen.lines().count() as u16;
+    let freeze_col = screen
+        .lines()
+        .last()
+        .and_then(|line| line.find("z freeze"))
+        .expect("the footer advertises the freeze") as u16
+        + 1;
+
+    let mut writer = master.take_writer().expect("take the pty writer");
+    click_at(&mut writer, freeze_col, footer_row);
+
+    // THE PAGE, exactly the key's: the pane framed on the real
+    // screen, the window's chrome gone with it.
+    wait_until(
+        &captured,
+        &[
+            "─── monk",
+            "scrollback 0/1000",
+            "press any key to re-enter the coven",
+        ],
+    );
+    let page = screen_text(&captured);
+    assert!(
+        !page.contains("q quit"),
+        "the window's chrome is not on the real screen: {page:?}"
+    );
+
+    // Any key re-enters (the cooked screen line-buffers — the
+    // keypress rides an Enter), and the window is back.
+    writer
+        .write_all(b"x\n")
+        .expect("type a key into the window");
+    wait_until(&captured, &["z freeze"]);
+
+    writer.write_all(b"q").expect("type q into the window");
+    wait_for_exit(&mut child, &captured);
+    reader_thread
+        .join()
+        .expect("the reader thread survives the run");
+    drop(daemon);
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}

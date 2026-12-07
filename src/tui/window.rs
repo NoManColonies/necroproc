@@ -244,26 +244,7 @@ pub(super) async fn window(
                                 // main screen, the mouse handed back
                                 // with the page — and only the
                                 // painting pauses (the gate below).
-                                Flow::Freeze(page) => {
-                                    disable_raw_mode().context(tui::IoSnafu {
-                                        action: "leave raw mode for the freeze page",
-                                    })?;
-                                    execute!(
-                                        std::io::stdout(),
-                                        LeaveAlternateScreen,
-                                        DisableMouseCapture,
-                                        Show
-                                    )
-                                    .context(tui::IoSnafu {
-                                        action: "leave the alternate screen for the freeze page",
-                                    })?;
-                                    print!("{page}");
-                                    std::io::Write::flush(&mut std::io::stdout())
-                                        .context(tui::IoSnafu {
-                                            action: "print the freeze page",
-                                        })?;
-                                    state.frozen = true;
-                                }
+                                Flow::Freeze(page) => hand_over_to_freeze(&page, &mut state)?,
                                 Flow::Control(call) => {
                                     state.control = call;
                                     state.control_quiet = false;
@@ -279,9 +260,10 @@ pub(super) async fn window(
                         // THE MOUSE'S FLOW: the choosers' row-click
                         // dispatch shares the keys' whole verb table —
                         // the control futures install exactly as the
-                        // key arm's do. The freeze never rides a click
-                        // (the page is the keyboard's own rite), so
-                        // that arm is honestly empty.
+                        // key arm's do — and since the hints answer
+                        // the mouse, the freeze rides a click too:
+                        // clicking `z freeze` is the keyboard's own
+                        // rite replayed, the same handover either way.
                         match super::mouse::handle_mouse(
                             mouse,
                             &mut state,
@@ -292,7 +274,7 @@ pub(super) async fn window(
                         ) {
                             Flow::Continue => {}
                             Flow::Quit => break,
-                            Flow::Freeze(_) => {}
+                            Flow::Freeze(page) => hand_over_to_freeze(&page, &mut state)?,
                             Flow::Control(call) => {
                                 state.control = call;
                                 state.control_quiet = false;
@@ -831,6 +813,32 @@ pub(super) async fn window(
         action: "draw the farewell frame",
     })?;
     Ok(goodbye)
+}
+
+/// The freeze handover: raw mode off, main screen, the mouse handed
+/// back with the page printed — and only the painting pauses (the
+/// gate reads `state.frozen` below). The keyboard's rite and the
+/// hint click's own — the same dance either way, the loop's two
+/// dispatch arms sharing it.
+fn hand_over_to_freeze(page: &str, state: &mut Session) -> Result<(), tui::Error> {
+    disable_raw_mode().context(tui::IoSnafu {
+        action: "leave raw mode for the freeze page",
+    })?;
+    execute!(
+        std::io::stdout(),
+        LeaveAlternateScreen,
+        DisableMouseCapture,
+        Show
+    )
+    .context(tui::IoSnafu {
+        action: "leave the alternate screen for the freeze page",
+    })?;
+    print!("{page}");
+    std::io::Write::flush(&mut std::io::stdout()).context(tui::IoSnafu {
+        action: "print the freeze page",
+    })?;
+    state.frozen = true;
+    Ok(())
 }
 
 /// The shutdown's finish line — the CLI's exact wording, composed

@@ -132,14 +132,15 @@ impl<'a> HintSink<'a> {
 /// The leg's clickable slices: each key's code with the leg cells it
 /// claims — THE GRANULARITY LAW. A single-key leg is clickable AS A
 /// WHOLE, key and action cells alike (the words are the key's own
-/// name); a GROUPED leg splits per key (`↑↓` → one cell each,
-/// `up/down` → the words, the slash inert) and its label stays
-/// inert. Unmapped key strings speak but don't click.
+/// name); a GROUPED leg splits per key (`↑/↓` → one cell each, the
+/// `/` joining the glyphs inert, `up/down` → the words, the slash
+/// inert) and its label stays inert. Unmapped key strings speak but
+/// don't click.
 pub(crate) fn targets(key: &str, action: &str) -> Vec<(KeyCode, Range<usize>)> {
     let whole = Span::raw(key).width() + 1 + Span::raw(action).width();
     match key {
         // THE GROUPS: each key its own cells, the glue inert.
-        "↑↓" => vec![(KeyCode::Up, 0..1), (KeyCode::Down, 1..2)],
+        "↑/↓" => vec![(KeyCode::Up, 0..1), (KeyCode::Down, 2..3)],
         "up/down" => vec![(KeyCode::Up, 0..2), (KeyCode::Down, 3..7)],
         // THE WHOLE LEGS: the named keybind's own cells, words
         // included.
@@ -313,15 +314,16 @@ mod tests {
         assert_eq!(targets("tab", "procs"), vec![(KeyCode::Tab, 0..9)]);
     }
 
-    /// THE GROUPS: `↑↓` splits per glyph — one cell each, the label
-    /// inert; `up/down` splits per word — the slash inert, the label
-    /// inert.
+    /// THE GROUPS: `↑/↓` splits per glyph — one cell each, the `/`
+    /// joining the glyphs and the label inert; `up/down` splits per
+    /// word — the slash inert, the label inert.
     #[test]
     fn the_grouped_legs_split_per_key_with_the_glue_inert() {
         assert_eq!(
-            targets("↑↓", "select"),
-            vec![(KeyCode::Up, 0..1), (KeyCode::Down, 1..2)],
-            "one cell per glyph, the label speaks for neither"
+            targets("↑/↓", "select"),
+            vec![(KeyCode::Up, 0..1), (KeyCode::Down, 2..3)],
+            "one cell per glyph, the slash and the label speak for \
+             neither"
         );
         assert_eq!(
             targets("up/down", "scroll"),
@@ -373,14 +375,14 @@ mod tests {
         );
     }
 
-    /// THE GROUPED ROW: `↑↓ select · enter menu` records two
+    /// THE GROUPED ROW: `↑/↓ select · enter menu` records two
     /// one-cell targets for the group and the whole-leg target for
     /// the single key.
     #[test]
     fn the_sink_records_the_groups_cells_individually() {
         let mut hits = Vec::new();
         let mut sink = HintSink::new(HintSurface::TableRule, None, false, &mut hits);
-        sink.row(&[("↑↓", "select"), ("enter", "menu")], 3, 11, 80, false);
+        sink.row(&[("↑/↓", "select"), ("enter", "menu")], 3, 11, 80, false);
         assert_eq!(
             sink.hits
                 .iter()
@@ -388,8 +390,8 @@ mod tests {
                 .collect::<Vec<_>>(),
             vec![
                 (3, 1, KeyCode::Up, 0),
-                (4, 1, KeyCode::Down, 0),
-                (15, 10, KeyCode::Enter, 1),
+                (5, 1, KeyCode::Down, 0),
+                (16, 10, KeyCode::Enter, 1),
             ],
             "the group splits, the single leg holds whole — the offsets \
              the row's own arithmetic (the leg width, then the separator)"

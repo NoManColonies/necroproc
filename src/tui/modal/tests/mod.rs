@@ -384,14 +384,14 @@ fn the_choosers_hint_their_keys_at_the_bottom_right() {
 
     // The template's own face on the cells: the walk's key white,
     // its action dim.
-    let at = row.find("↑↓ select").expect("the walk leg");
+    let at = row.find("↑/↓ select").expect("the walk leg");
     let x = row[..at].chars().count() as u16;
     assert_eq!(
         screen[(x, y)].style().fg,
         Some(Color::White),
         "the key speaks white"
     );
-    let action = x + "↑↓ ".chars().count() as u16;
+    let action = x + "↑/↓ ".chars().count() as u16;
     assert!(
         screen[(action, y)]
             .style()

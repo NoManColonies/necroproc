@@ -215,7 +215,7 @@ util · entity → error → config + schema + wire → supervisor → server �
   rule carrying the scroll needle in its tail slot (the bottom
   border retired, the needle winning over the `═` body at narrow
   widths), and the table half's bottom rule two-slotted: its hint
-  legs (`↑↓ select` / `enter menu`, each gated on its own verb and
+  legs (`↑/↓ select` / `enter menu`, each gated on its own verb and
   the table's own focus) truncating first at the left edge, the
   needle keeping the right —),
   `keys.rs` the keybinding table (the keys' dispatch — the verbs,
@@ -249,12 +249,12 @@ util · entity → error → config + schema + wire → supervisor → server �
   span dim, the `·` separators dim — the footers, the panel rules'
   hint slots (the monitor's chosen verbs at the output panel's
   bottom-left, the table half's legs each gated on its own verb and
-  the table's own focus — `↑↓ select` where it owns the focus,
+  the table's own focus — `↑/↓ select` where it owns the focus,
   `enter menu` where it owns the focus and the cursor sits), the
   walk dialog's `esc close`, and every selector
   glass's full map at its bottom border's right corner
-  (`↑↓ select · enter select · esc close` — the glass growing to
-  hold it), the diary's two (`↑↓ scroll · esc close`) riding the
+  (`↑/↓ select · enter select · esc close` — the glass growing to
+  hold it), the diary's two (`↑/↓ scroll · esc close`) riding the
   same corner of its own glass, all speak it — and the template
   speaks MOUSE: every hint site records its legs' clickable targets
   at render (the sinks' one arithmetic — a single-key leg clicks

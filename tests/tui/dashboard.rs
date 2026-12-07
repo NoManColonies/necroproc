@@ -887,7 +887,7 @@ fn the_dashboard_fires_the_batch_holds_still_and_hints_the_selection() {
     wait_footer(&captured, "R restart crashed");
     let screen = screen_text(&captured);
     assert!(
-        !screen.contains("↑↓ select"),
+        !screen.contains("↑/↓ select"),
         "the unfocused table hints nothing: {screen:?}"
     );
 
@@ -907,14 +907,14 @@ fn the_dashboard_fires_the_batch_holds_still_and_hints_the_selection() {
     // TAB: the table owns the arrows — the hint appears on the
     // table's bottom rule, and the walk answers.
     writer.write_all(b"\t").expect("Tab hands the arrows over");
-    wait_until(&captured, &["↑↓ select"]);
+    wait_until(&captured, &["↑/↓ select"]);
     writer
         .write_all(b"\x1b[B")
         .expect("Down walks the selection");
 
     // THE WALK SEATS THE CURSOR — and the menu hint joins the walk's
     // (Enter answers wherever the cursor exists).
-    wait_until(&captured, &["↑↓ select · enter menu"]);
+    wait_until(&captured, &["↑/↓ select · enter menu"]);
 
     // THE MODAL'S TRUTH REACHES THE PANEL: `L` raises the diary over
     // the dashboard — a modal owns the keys, so the table's hint slot
@@ -924,7 +924,7 @@ fn the_dashboard_fires_the_batch_holds_still_and_hints_the_selection() {
     wait_until(&captured, &[" logging (capacity "]);
     let under = screen_text(&captured);
     assert!(
-        !under.contains("↑↓ select") && !under.contains("enter menu"),
+        !under.contains("↑/↓ select") && !under.contains("enter menu"),
         "the modal hides the panel's hints: {under:?}"
     );
     let footer = under.lines().last().unwrap_or_default().trim();
@@ -934,13 +934,13 @@ fn the_dashboard_fires_the_batch_holds_still_and_hints_the_selection() {
     );
     writer.write_all(b"\x1b").expect("Esc closes the diary");
     wait_until_gone(&captured, " logging (capacity ");
-    wait_until(&captured, &["↑↓ select · enter menu"]);
+    wait_until(&captured, &["↑/↓ select · enter menu"]);
 
     // TAB BACK: BOTH hints leave — the tree owns the arrows and its
     // Enter is unmapped (the menu is the table half's key); the
     // cursor persists, waiting for the table's focus to speak again.
     writer.write_all(b"\t").expect("Tab takes the arrows back");
-    wait_until_gone(&captured, "↑↓ select");
+    wait_until_gone(&captured, "↑/↓ select");
     wait_until_gone(&captured, "enter menu");
 
     // THE BATCH, FROM THE DASHBOARD — QUIET NOW, BY ITS CONFIRM: the

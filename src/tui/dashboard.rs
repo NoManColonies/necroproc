@@ -420,7 +420,7 @@ pub(super) fn strip(
 /// one site that always runs), and the halves' geometry rides back to
 /// the driver for the wheel's under-cursor routing. `modal_up` is
 /// the footer's truth law reaching the panel: while a modal owns
-/// the keyboard, the half's in-panel hints (`↑↓ select`, `enter
+/// the keyboard, the half's in-panel hints (`↑/↓ select`, `enter
 /// menu`) hide — the keys they name answer the modal, not the
 /// table.
 pub(super) fn render(
@@ -648,7 +648,7 @@ fn render_table_half(
 
 /// The table half's own hint legs — its bottom rule's left slot, each
 /// leg keeping its own gate (the keybind-table law: a hint only
-/// where the verb can work): `↑↓ select` rides the table half OWNING
+/// where the verb can work): `↑/↓ select` rides the table half OWNING
 /// the arrows (the focused half's law — the tree half's arrows
 /// scroll, so the hint would lie) over a catalog to walk (an empty
 /// table has no cursor to move); `enter menu` rides the CURSOR's
@@ -671,7 +671,7 @@ fn table_hints(
     }
     let mut legs: Vec<(&'static str, &'static str)> = Vec::new();
     if focus == Half::Table && catalog > 0 {
-        legs.push(("↑↓", "select"));
+        legs.push(("↑/↓", "select"));
     }
     if focus == Half::Table && selected.is_some() {
         legs.push(("enter", "menu"));
@@ -866,7 +866,7 @@ fn net_facts(stats: &StatsFrame) -> Span<'static> {
 }
 
 /// The bottom rule, two-slot: the hint legs hug the LEFT edge behind
-/// `══` (`─══ ↑↓ select ═══════ ↑ 3 ══─` — the house grammar), the
+/// `══` (`─══ ↑/↓ select ═══════ ↑ 3 ══─` — the house grammar), the
 /// scroll needle hugs the RIGHT edge before `══`. The hints truncate
 /// first (both slots' chrome is ten cells plus the needle; nothing
 /// left for even one cell retires the hints whole — the needle keeps
