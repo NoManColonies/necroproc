@@ -174,6 +174,17 @@ processes:
         timeout: "1500ms"
         frequency: "1s"
 
+  # Share the same dependency as api2 to test out the tree-render
+  - name: api3
+    cmd: ./target/debug/poltergeist
+    cwd: ..
+    args:
+      - --stdout-text
+      - "api3 → 127.0.0.1:8080 → 200 ok"
+      - --stdout-every
+      - "3000"
+    depends_on: [api]
+
   # Dies on its own after 10s with code 1 → `Crashed(Exited(Some(1)))`; the
   # first Crashed corpse to practice `restart` on.
   - name: crasher
@@ -227,3 +238,14 @@ processes:
       - --stdout-every
       - "3000"
     depends_on: ["crasher"]
+
+  # Goes to `deps-failed` after its nested dependency die mid-way
+  - name: bad-dependency-parent
+    cmd: ./target/debug/poltergeist
+    cwd: ..
+    args:
+      - --stdout-text
+      - "A chill goes down the spine"
+      - --stdout-every
+      - "3000"
+    depends_on: ["bad-dependency"]

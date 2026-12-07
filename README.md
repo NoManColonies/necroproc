@@ -423,8 +423,13 @@ HERE — the strips below stay bare.
 **The dashboard** splits the screen. The top half is the living tree —
 every configured process except `Idle` and `Banished`, the corpses
 (`Crashed`, `DepsFailed`) included: they are revivable, their deps are
-held. Each root's dependency closure nests beneath it; a process already
-nested as a dependency is never repeated as a root. The block centers
+held. The tree speaks ownership. Every pinned process roots beside
+every process nothing holds; a dependency answers to one owner (it
+nests whole beneath it) or to many (a shallow row under each, the
+process itself promoted to the top level behind a dim separator —
+when it holds a living closure of its own; a shared leaf stays
+exactly where it is referenced). A world with no pins and no shared
+dependencies nests to the full depth. The block centers
 in its half — one pad for every row (the nesting's left edge stays a
 left edge), and vertically too while the tree fits; the scroll takes
 over the moment it doesn't. A pinned process's name wears the

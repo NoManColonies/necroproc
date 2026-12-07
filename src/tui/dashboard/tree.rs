@@ -1,0 +1,236 @@
+//! The tree's law: OWNERSHIP, not once-only. The rows speak who
+//! holds whom. THE MEMBERSHIP is the living story's predicate
+//! ([`is_member`]); THE LEDGER counts, over the member set, how many
+//! members hold each name as a dependency ([`member_refs`]) — an
+//! excluded referent counts nothing; THE ROOTS are every pinned
+//! member beside every member no member references
+//! ([`member_roots`]); THE WALK nests a child whole under its single
+//! referent but stops shallow when the child answers to another
+//! owner — a pinned child's closure lives in its own root row, a
+//! shared child's row rides under each referent and the child itself
+//! PROMOTES to the top level behind a separator. A world with no
+//! pins and no shared dependencies renders exactly the old tree: a
+//! single-referent chain keeps its full depth.
+
+use std::collections::BTreeSet;
+use std::collections::HashMap;
+use std::collections::HashSet;
+
+use ratatui::style::Modifier;
+use ratatui::style::Style;
+use ratatui::text::Line;
+use ratatui::text::Span;
+
+use crate::cli::glyphs::Glyphs;
+use crate::entity::ProcessName;
+use crate::entity::State;
+use crate::wire::ProcessSummary;
+
+use super::progress;
+
+/// THE MEMBERSHIP PREDICATE: the tree is the living story — every
+/// configured process EXCEPT the never-summoned (`Idle`) and the
+/// laid-to-rest (`Banished`). The corpses show (their deps are held;
+/// they are revivable). Pure, unit-tested — the one fn the whole
+/// half's membership speaks through. A pinned `Idle` is still no
+/// member: the pin roots nothing the world never summoned.
+pub(super) fn is_member(state: &State) -> bool {
+    !matches!(state, State::Idle | State::Banished)
+}
+
+/// THE LEDGER: how many MEMBER processes hold each name as a
+/// dependency. An excluded parent's hold counts nothing — the
+/// `Idle`/`Banished` render nowhere and nest nothing, so their
+/// dependencies stand on the members' testimony alone. Pure,
+/// unit-tested.
+fn member_refs(summaries: &[ProcessSummary]) -> HashMap<&ProcessName, usize> {
+    let mut refs: HashMap<&ProcessName, usize> = HashMap::new();
+    for summary in summaries.iter().filter(|summary| is_member(&summary.state)) {
+        for dep in &summary.depends_on {
+            *refs.entry(dep).or_default() += 1;
+        }
+    }
+    refs
+}
+
+/// THE PROMOTION GATE'S CLOSURE HALF: the process holds at least one
+/// MEMBER dependency. A shared LEAF stays exactly where it is
+/// referenced — shallow rows under each parent, nothing promoted; an
+/// `Idle`-only closure is no closure. Pure, unit-tested.
+fn holds_member_closure(summary: &ProcessSummary, summaries: &[ProcessSummary]) -> bool {
+    summary.depends_on.iter().any(|dep| {
+        summaries
+            .iter()
+            .any(|candidate| &candidate.name == dep && is_member(&candidate.state))
+    })
+}
+
+/// THE ROOT RULE: every pinned member roots — regardless of nesting,
+/// its closure living in its own row — beside every member no member
+/// references (the ledger's zero-count names). THE ORDER: the
+/// unreferenced walk first (name-sorted), the pinned whose holds
+/// answer to other members after them (name-sorted) — a pinned
+/// parent's row never jumps ahead of the parent it answers to, so
+/// the pinned leaf reads shallow-row-then-root-row. Pure,
+/// unit-tested.
+pub(super) fn member_roots(summaries: &[ProcessSummary]) -> Vec<&ProcessSummary> {
+    let refs = member_refs(summaries);
+    let members = || summaries.iter().filter(|summary| is_member(&summary.state));
+    let mut roots: Vec<&ProcessSummary> = members()
+        .filter(|summary| !refs.contains_key(&summary.name))
+        .collect();
+    roots.sort_by(|a, b| a.name.cmp(&b.name));
+    let mut pinned: Vec<&ProcessSummary> = members()
+        .filter(|summary| summary.pinned && refs.contains_key(&summary.name))
+        .collect();
+    pinned.sort_by(|a, b| a.name.cmp(&b.name));
+    roots.extend(pinned);
+    roots
+}
+
+/// The tree rows: THE ROOTS block first (pinned ∪ unreferenced,
+/// name-sorted, each root's MEMBER closure nested by THE WALK), then
+/// — only when the walk promoted a shared owner — a dim `─`
+/// separator and THE PROMOTED block, each shared owner's closure
+/// walked whole, name-sorted. A child answers to ONE owner (nesting
+/// whole, the walk recursing) or to MANY (a shallow row under every
+/// referent, the closure living in the owner's own top-level block).
+/// The rows are the dialog's own face, with the in-flight rows
+/// throbbing on `throb` — the driver's beat counter.
+pub(super) fn tree_rows(
+    summaries: &[ProcessSummary],
+    glyphs: &Glyphs,
+    throb: usize,
+) -> Vec<Line<'static>> {
+    let refs = member_refs(summaries);
+    let mut walk = Walk {
+        promoted: BTreeSet::new(),
+        walked: HashSet::new(),
+        refs: &refs,
+        summaries,
+        glyphs,
+        throb,
+    };
+    let mut lines = Vec::new();
+    for root in member_roots(summaries) {
+        walk.visit(&mut lines, &root.name, 0);
+    }
+    // THE PROMOTED BLOCK: each shared owner walked once, its block
+    // recorded — a walk may promote a further owner (a shared owner
+    // holding another), so the rounds run until the set settles; the
+    // shallow law keeps every walk total (a promoted name is never
+    // deep-walked under anyone).
+    let mut blocks: Vec<(ProcessName, Vec<Line<'static>>)> = Vec::new();
+    let mut done = BTreeSet::new();
+    loop {
+        let pending: Vec<ProcessName> = walk.promoted.difference(&done).cloned().collect();
+        if pending.is_empty() {
+            break;
+        }
+        for name in &pending {
+            done.insert(name.clone());
+        }
+        for name in pending {
+            let mut block = Vec::new();
+            walk.visit(&mut block, &name, 0);
+            blocks.push((name, block));
+        }
+    }
+    if !blocks.is_empty() {
+        blocks.sort_by(|a, b| a.0.cmp(&b.0));
+        let width = lines
+            .iter()
+            .chain(blocks.iter().flat_map(|(_, block)| block.iter()))
+            .map(|row| row.width())
+            .max()
+            .unwrap_or(0);
+        lines.push(separator(width));
+        for (_, block) in blocks {
+            lines.extend(block);
+        }
+    }
+    lines
+}
+
+/// One walk's furniture: the promoted names rising behind the
+/// separator, the walked set (the cycle defense), the ledger, and
+/// the world — shared by every visit, the recursion's context as
+/// one.
+struct Walk<'a> {
+    promoted: BTreeSet<ProcessName>,
+    walked: HashSet<ProcessName>,
+    refs: &'a HashMap<&'a ProcessName, usize>,
+    summaries: &'a [ProcessSummary],
+    glyphs: &'a Glyphs,
+    throb: usize,
+}
+
+impl<'a> Walk<'a> {
+    /// One depth-first visit: the row (a new MEMBER — the walked set
+    /// is the cycle defense), then the member children in name
+    /// order, each by THE WALK's law: a PINNED child or a child held
+    /// by ≥2 members renders its row and STOPS — the closure living
+    /// in the child's own root row (the pin) or in the promoted
+    /// block (the shared name, which rises only while the gate's
+    /// closure half holds); any other child — a single referent,
+    /// unpinned — NESTS WHOLE, the recursion applying the same rules
+    /// at each depth. An excluded child renders nothing, as ever.
+    fn visit(&mut self, lines: &mut Vec<Line<'static>>, name: &ProcessName, depth: usize) {
+        if !self.walked.insert(name.clone()) {
+            return;
+        }
+        let Some(summary) = self.summaries.iter().find(|summary| &summary.name == name) else {
+            return;
+        };
+        if !is_member(&summary.state) {
+            return;
+        }
+        lines.push(progress::summary_row(
+            summary,
+            depth,
+            self.glyphs,
+            self.throb,
+        ));
+        let mut children = summary.depends_on.clone();
+        children.sort();
+        for child in children {
+            let Some(child_summary) = self.summaries.iter().find(|summary| summary.name == child)
+            else {
+                continue;
+            };
+            if !is_member(&child_summary.state) {
+                continue;
+            }
+            let shared = self.refs.get(&child).copied().unwrap_or(0) >= 2;
+            if child_summary.pinned || shared {
+                lines.push(progress::summary_row(
+                    child_summary,
+                    depth + 1,
+                    self.glyphs,
+                    self.throb,
+                ));
+                // THE PROMOTION GATE: the closure half — a shared
+                // owner rises only while it holds a member dependency
+                // of its own (a shared LEAF stays exactly where it is
+                // referenced; an `Idle`-only closure is no closure).
+                if shared && holds_member_closure(child_summary, self.summaries) {
+                    self.promoted.insert(child);
+                }
+            } else {
+                self.visit(lines, &child, depth + 1);
+            }
+        }
+    }
+}
+
+/// The promoted block's separator: a full-width run of `─` in the
+/// interface's receding voice — the width of the block's widest row,
+/// so the tree's silhouette stays one rectangle. The exact glyph and
+/// face are a visual-pass call; the dim is the same recess the rules
+/// and the unpicked titles speak.
+fn separator(width: usize) -> Line<'static> {
+    Line::from(Span::styled(
+        "─".repeat(width),
+        Style::new().add_modifier(Modifier::DIM),
+    ))
+}

@@ -313,6 +313,104 @@ fn the_no_flag_landing_is_the_dashboard() {
     std::fs::remove_dir_all(&dir).expect("clean the temp dir");
 }
 
+/// THE PIN FAMILY'S FOREST: the pinned dependency roots BESIDE its
+/// parent — `postgres` pinned while `api` holds it rides shallow
+/// under `api` (the row alone; its subtree lives in its own root
+/// row) and grows its own root row beside, both live. The ownership
+/// law's live proof.
+#[test]
+fn the_pinned_dependency_roots_beside_its_parent() {
+    let dir = temp_dir("dashboard-forest");
+    let socket = dir.join("daemon.sock");
+    let config = write_mixed_config(&dir, &socket);
+    let mut command = spawn_daemon(&config, &[]);
+    let _daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket), "the daemon boots for the window");
+
+    // THE PINS SUMMON THE PAIR: postgres alone is the law under
+    // proof — pinned while `api` (unpinned) holds it — and api's own
+    // pin is only the summon (its root row is where it stood anyway,
+    // unreferenced).
+    post_json(&socket, "/pin", r#"{"names":["api","postgres"]}"#);
+    for name in ["api", "postgres"] {
+        wait_process(&socket, name, |row| row["state"] == "alive");
+    }
+
+    let Window {
+        mut child,
+        captured,
+        master,
+        reader_thread,
+    } = spawn_tui(&dir, &[], &[]);
+    wait_until(&captured, &["[1] dashboard"]);
+
+    // THE TREE SPEAKS THE FOREST: api's row, postgres's shallow row
+    // (one nest deeper), and postgres's own root row at api's own
+    // edge — the pin roots regardless of nesting.
+    let start = Instant::now();
+    let tree = loop {
+        let (tree, _table) = wait_halves(&captured);
+        let joined = tree.join("\n");
+        let postgres_rows = tree
+            .iter()
+            .filter(|row| row.contains("postgres * · preset default · alive · pid "))
+            .count();
+        if joined.contains("api * · preset default · alive") && postgres_rows >= 2 {
+            break tree;
+        }
+        assert!(
+            start.elapsed() < Duration::from_secs(15),
+            "the tree never spoke the forest: {joined:?}"
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    };
+    let lead = |row: &str| row.len() - row.trim_start().len();
+    let api_lead = tree
+        .iter()
+        .find(|row| row.contains("api * · preset default · alive"))
+        .map(|row| lead(row))
+        .expect("api's root row");
+    let postgres_leads: Vec<usize> = tree
+        .iter()
+        .filter(|row| row.contains("postgres * · preset default · alive · pid "))
+        .map(|row| lead(row))
+        .collect();
+    assert_eq!(
+        postgres_leads.len(),
+        2,
+        "the pinned dependency rides twice — shallow and rooted: {tree:?}"
+    );
+    assert!(
+        postgres_leads.contains(&(api_lead + 2)),
+        "the shallow row nests one step under its parent: {tree:?}"
+    );
+    assert!(
+        postgres_leads.contains(&api_lead),
+        "its own root row rides beside its parent's: {tree:?}"
+    );
+    // THE EXCLUDED STAY OUT: the never-summoned and the never-risen
+    // render nowhere — the forest changes nothing else.
+    let tree_text = tree.join("\n");
+    assert!(
+        !tree_text.contains("idler") && !tree_text.contains("banisher"),
+        "the excluded stay out: {tree_text:?}"
+    );
+
+    // The farewell.
+    master
+        .take_writer()
+        .expect("take the pty writer")
+        .write_all(b"q")
+        .expect("type q into the window");
+    wait_for_exit(&mut child, &captured);
+    reader_thread
+        .join()
+        .expect("the reader thread survives the run");
+
+    drop(_daemon);
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}
+
 /// THE OVERFLOW FIXTURE: fourteen sleepers — enough members that
 /// BOTH halves overflow their glass at 24×80.
 fn write_overflow_config(dir: &std::path::Path, socket: &std::path::Path) -> std::path::PathBuf {

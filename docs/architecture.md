@@ -198,7 +198,14 @@ util · entity → error → config + schema + wire → supervisor → server �
   `PANEL_SELECT` backdrop retired — a selected row keeps its
   stripe —, the tree's
   centered block — its in-flight rows throbbing `○`↔`◉` on the
-  driver's counter, the shared row face's own beat — the tab strip,
+  driver's counter, the shared row face's own beat, `tree.rs` the
+  ownership law (the ledger counting member holds — an excluded
+  referent counting nothing —, the roots the unreferenced beside
+  the pinned, the walk nesting a single-referent child whole and
+  stopping shallow at a pinned or held-by-many child, the shared
+  owners with a member closure of their own promoting to the top
+  level behind a dim `─` separator, the walked set the cycle
+  defense) —, the tab strip,
   the per-half scroll, the table half's selection cursor, its click
   hit-test, the pointer's table hover riding the same hit-test, the
   net rule's gate on a running horde —, the halves' rules speaking

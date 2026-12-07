@@ -7,11 +7,13 @@
 //! `Banished` — the corpses (`Crashed`, `DepsFailed`) show too, their
 //! deps are held and they are revivable; the tree is the living
 //! story, not the pid census, and pid-less rows render state without
-//! a pid, which the row face already speaks. Each root's dependency
-//! closure nests beneath it; a process already nested as a dependency
-//! is not repeated as a root — each process appears exactly once. The
-//! membership predicate is one pure fn ([`is_member`]); the root rule
-//! is another ([`member_roots`]); both unit-tested. The rows are the
+//! a pid, which the row face already speaks. THE OWNERSHIP LAW
+//! ([`tree`]): every pinned member roots beside every member no
+//! member references; a child answers to one owner (nesting whole)
+//! or to many (a shallow row under each, the child itself promoted
+//! to the top level behind a separator) — so a pinned process's
+//! closure lives in its own root row and a world with no pins and no
+//! shared dependencies nests exactly the old depth. The rows are the
 //! dialog's own ([`progress::summary_row`]) — one vocabulary, live
 //! from the synced summaries — and the whole block CENTERS in the
 //! half: one left pad for every row, measured against the widest row
@@ -60,8 +62,6 @@
 //! FOCUSED half, and the focused half's border speaks (its title
 //! bold where the other recedes dim).
 
-use std::collections::HashSet;
-
 use ratatui::Frame;
 use ratatui::layout::Constraint;
 use ratatui::layout::Layout;
@@ -92,84 +92,9 @@ use super::monitor::state_style;
 use super::progress;
 use super::theme;
 
-/// THE MEMBERSHIP PREDICATE: the tree is the living story — every
-/// configured process EXCEPT the never-summoned (`Idle`) and the
-/// laid-to-rest (`Banished`). The corpses show (their deps are held;
-/// they are revivable). Pure, unit-tested — the one fn the whole
-/// half's membership speaks through.
-pub(super) fn is_member(state: &State) -> bool {
-    !matches!(state, State::Idle | State::Banished)
-}
+mod tree;
 
-/// THE ROOT RULE: the members that no MEMBER nests as a dependency —
-/// a process already nested under an earlier root is not repeated as
-/// a root (each process appears exactly once). An excluded parent
-/// nests nothing: its member deps stand as roots of their own. Pure,
-/// unit-tested.
-pub(super) fn member_roots(summaries: &[ProcessSummary]) -> Vec<&ProcessSummary> {
-    let members: Vec<&ProcessSummary> = summaries
-        .iter()
-        .filter(|summary| is_member(&summary.state))
-        .collect();
-    let nested: HashSet<&ProcessName> = members
-        .iter()
-        .flat_map(|summary| summary.depends_on.iter())
-        .collect();
-    members
-        .into_iter()
-        .filter(|summary| !nested.contains(&summary.name))
-        .collect()
-}
-
-/// The tree rows: the roots in the daemon's own (name-sorted) order,
-/// each root's MEMBER closure nested beneath it — children sorted by
-/// name, an excluded state never rendered (root or child), each
-/// process exactly once. The rows are the dialog's own face, with the
-/// in-flight rows throbbing on `throb` — the driver's beat counter,
-/// the frames advancing while a summoning/rising/restarting process
-/// holds the tree's stage.
-pub(super) fn tree_rows(
-    summaries: &[ProcessSummary],
-    glyphs: &Glyphs,
-    throb: usize,
-) -> Vec<Line<'static>> {
-    let mut lines = Vec::new();
-    let mut seen = HashSet::new();
-    for root in member_roots(summaries) {
-        push_member(
-            &mut lines, &mut seen, summaries, &root.name, 0, glyphs, throb,
-        );
-    }
-    lines
-}
-
-/// One depth-first visit: the row (if a new MEMBER), then the member
-/// children in name order.
-fn push_member(
-    lines: &mut Vec<Line<'static>>,
-    seen: &mut HashSet<ProcessName>,
-    summaries: &[ProcessSummary],
-    name: &ProcessName,
-    depth: usize,
-    glyphs: &Glyphs,
-    throb: usize,
-) {
-    if !seen.insert(name.clone()) {
-        return;
-    }
-    let Some(summary) = summaries.iter().find(|summary| &summary.name == name) else {
-        return;
-    };
-    if !is_member(&summary.state) {
-        return;
-    }
-    lines.push(progress::summary_row(summary, depth, glyphs, throb));
-    let mut children = summary.depends_on.clone();
-    children.sort();
-    for child in children {
-        push_member(lines, seen, summaries, &child, depth + 1, glyphs, throb);
-    }
-}
+use self::tree::tree_rows;
 
 /// The table's column budgets: fixed cells for every fact but the
 /// name — the name takes the slack and truncates (the one column a
