@@ -690,6 +690,55 @@ pub(crate) fn extend_with_grove(config: &Path, socket: &Path) {
     .expect("extend the config with the grove");
 }
 
+/// The mixed world: two livers (one depending on the other), a
+/// scheduled crasher, and two at-rest shapes — the row verbs' and
+/// the menus' testbed (the gates speak over the finished truth: the
+/// livers alive, the crasher dead on schedule, the idler and the
+/// banisher never summoned).
+pub(crate) fn write_mixed_config(
+    dir: &std::path::Path,
+    socket: &std::path::Path,
+) -> std::path::PathBuf {
+    let poltergeist = env!("CARGO_BIN_EXE_poltergeist");
+    let config = dir.join("necroproc.yaml");
+    std::fs::write(
+        &config,
+        format!(
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\n\
+             processes:\n\
+             \x20 - name: api\n\
+             \x20   presets:\n\
+             \x20     - name: default\n\
+             \x20       cmd: /bin/sh\n\
+             \x20       args: [-c, \"echo api-ready; sleep 30\"]\n\
+             \x20       depends_on: [postgres]\n\
+             \x20 - name: postgres\n\
+             \x20   presets:\n\
+             \x20     - name: default\n\
+             \x20       cmd: /bin/sleep\n\
+             \x20       args: [30]\n\
+             \x20 - name: crasher\n\
+             \x20   presets:\n\
+             \x20     - name: default\n\
+             \x20       cmd: {poltergeist}\n\
+             \x20       args: [--crash-after, 1]\n\
+             \x20 - name: idler\n\
+             \x20   presets:\n\
+             \x20     - name: default\n\
+             \x20       cmd: /bin/sleep\n\
+             \x20       args: [30]\n\
+             \x20 - name: banisher\n\
+             \x20   presets:\n\
+             \x20     - name: default\n\
+             \x20       cmd: /bin/sleep\n\
+             \x20       args: [30]\n",
+            socket.display()
+        ),
+    )
+    .expect("write the mixed config");
+    config
+}
+
 /// `GET /processes` — the snapshot for facts OUTSIDE the window: the
 /// batch rite's census counts the UNCHOSEN process's state, whose
 /// strip never renders, so the E2E needs the wire's own truth.

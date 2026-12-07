@@ -84,10 +84,13 @@ fn the_dashboard_tab_toggles_focus_and_the_arrows_follow_the_half() {
     assert_eq!(dashboard_driver.tree_scroll, 0, "the top saturates");
 }
 
-/// THE MONITOR'S VERBS HOLD STILL ON THE DASHBOARD: the read-only
-/// screen answers none of them — `p` never pins, `r` never
-/// restarts, `z` never freezes (and the footer advertises none of
-/// it; the keybind-table law).
+/// THE MONITOR'S VERBS HOLD STILL ON THE DASHBOARD: the monitor's
+/// own verbs answer none of the dashboard's bare presses — `z` never
+/// freezes (the pane verbs stay monitor-scoped; the footer
+/// advertises none of it). `p` and `r` ANSWER the table half's
+/// seated row now (the row quick verbs — their own pins below);
+/// with the gates closed — no cursor seated, the tree half focused —
+/// they hold still here too.
 #[test]
 fn the_monitor_verbs_hold_still_on_the_dashboard() {
     let (mut monitor, mut state, tee, mut monitor_driver, mut dashboard_driver) = world();
@@ -424,4 +427,127 @@ fn the_wheel_routes_to_the_half_under_the_cursor_and_the_strip_clicks() {
         Tab::Dashboard,
         "a click off the labels routes nowhere"
     );
+}
+
+/// THE ROW'S QUICK VERBS: `p` and `r` on the dashboard's table half —
+/// the monitor's chosen-row pair brought to the selection, scoped
+/// like Enter. `p` asks the pin bit's own question (the cursor born
+/// on cancel), every state welcome; `r` asks only where the daemon's
+/// gate would take the call — an Idle row hides the key. The gates:
+/// no cursor, nothing; the tree half's focus, nothing (its keys stay
+/// its scroll).
+#[test]
+fn the_row_quick_verbs_seat_the_confirm_glass() {
+    let (mut monitor, mut state, tee, mut monitor_driver, mut dashboard_driver) = world();
+    state.active = Tab::Dashboard;
+    dashboard_driver.focus = Half::Table;
+    dashboard_driver.table_selected = Some(0);
+
+    // `p` over the pinless at-rest row: the pin summon, the cursor
+    // born on cancel.
+    handle_key(
+        key(KeyCode::Char('p')),
+        &mut state,
+        &mut monitor,
+        &mut monitor_driver,
+        &mut dashboard_driver,
+        &tee,
+    );
+    let Some(Kind::Confirm {
+        action,
+        title,
+        cursor,
+        ..
+    }) = state.modal.as_ref()
+    else {
+        panic!("p opened its confirm glass");
+    };
+    assert_eq!(*action, ConfirmAction::Pin(ProcessName::new("api")));
+    assert!(title.contains("pin \"api\"?"), "the question: {title:?}");
+    assert_eq!(*cursor, 1, "born on cancel");
+
+    // The pinned flip speaks the release.
+    state.modal = None;
+    monitor.summaries[0].pinned = true;
+    handle_key(
+        key(KeyCode::Char('p')),
+        &mut state,
+        &mut monitor,
+        &mut monitor_driver,
+        &mut dashboard_driver,
+        &tee,
+    );
+    let Some(Kind::Confirm { action, title, .. }) = state.modal.as_ref() else {
+        panic!("p opened its confirm glass");
+    };
+    assert_eq!(*action, ConfirmAction::Unpin(ProcessName::new("api")));
+    assert!(
+        title.contains("unpin \"api\"?"),
+        "the reversed question: {title:?}"
+    );
+
+    // `r` over an Idle row: the gate hides the key — no glass.
+    state.modal = None;
+    monitor.summaries[0].pinned = false;
+    monitor.summaries[0].state = State::Idle;
+    handle_key(
+        key(KeyCode::Char('r')),
+        &mut state,
+        &mut monitor,
+        &mut monitor_driver,
+        &mut dashboard_driver,
+        &tee,
+    );
+    assert!(state.modal.is_none(), "the at-rest row hides the key");
+
+    // `r` over a gate state: the bounce question names its row.
+    monitor.summaries[0].state = State::Alive;
+    handle_key(
+        key(KeyCode::Char('r')),
+        &mut state,
+        &mut monitor,
+        &mut monitor_driver,
+        &mut dashboard_driver,
+        &tee,
+    );
+    let Some(Kind::Confirm { action, title, .. }) = state.modal.as_ref() else {
+        panic!("r opened its confirm glass");
+    };
+    assert_eq!(*action, ConfirmAction::Restart(ProcessName::new("api")));
+    assert!(
+        title.contains("restart \"api\"?"),
+        "the question: {title:?}"
+    );
+
+    // THE GATES CLOSED: no cursor, nothing; the tree half focused,
+    // nothing — its keys stay its scroll.
+    state.modal = None;
+    dashboard_driver.table_selected = None;
+    for code in [KeyCode::Char('p'), KeyCode::Char('r')] {
+        handle_key(
+            key(code),
+            &mut state,
+            &mut monitor,
+            &mut monitor_driver,
+            &mut dashboard_driver,
+            &tee,
+        );
+        assert!(state.modal.is_none(), "{code:?} opened no glass");
+    }
+    dashboard_driver.table_selected = Some(0);
+    dashboard_driver.focus = Half::Tree;
+    for code in [KeyCode::Char('p'), KeyCode::Char('r')] {
+        handle_key(
+            key(code),
+            &mut state,
+            &mut monitor,
+            &mut monitor_driver,
+            &mut dashboard_driver,
+            &tee,
+        );
+        assert!(
+            state.modal.is_none(),
+            "the tree half keeps its scroll: {code:?} opened no glass"
+        );
+    }
 }

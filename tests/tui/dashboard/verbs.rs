@@ -1,0 +1,383 @@
+//! The dashboard's verb E2Es — the selected row's own menu and the
+//! row quick verbs — split beside the rest of the dashboard's
+//! E2Es (the house tests-file pattern; the file law).
+
+use super::*;
+
+/// THE SELECTION AND ITS MENU: Down lights the table's cursor and
+/// walks it, Enter opens the row's verb menu — the corpse's glass
+/// carries the GLOBAL batch rite, the pinned alive's carries the
+/// unpin flip — Esc closes (the cursor stays), and Enter on
+/// `view output` is the procs modal's path: the pane selects and
+/// opens. The footer speaks `enter menu` — the dashboard's one
+/// advertised dispatch.
+#[test]
+fn the_selection_opens_the_menu_and_view_output_opens_the_pane() {
+    let dir = temp_dir("dashboard-menu");
+    let socket = dir.join("daemon.sock");
+    let config = write_mixed_config(&dir, &socket);
+    let mut command = spawn_daemon(&config, &[]);
+    let _daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket), "the daemon boots for the window");
+
+    // The world settles before the window: the two livers up, the
+    // crasher dead on schedule — the menu's verdicts speak over the
+    // finished truth.
+    post_json(&socket, "/pin", r#"{"names":["api","postgres","crasher"]}"#);
+    for name in ["api", "postgres"] {
+        wait_process(&socket, name, |row| row["state"] == "alive");
+    }
+    wait_process(&socket, "crasher", |row| {
+        row["state"].is_object() && !row["state"]["crashed"].is_null()
+    });
+
+    let Window {
+        mut child,
+        captured,
+        master,
+        reader_thread,
+    } = spawn_tui(&dir, &[], &[]);
+    wait_until(&captured, &["[1] dashboard · [2] monitor: api"]);
+
+    let mut writer = master.take_writer().expect("take the pty writer");
+
+    // THE CORPSE'S GLASS: Tab hands the arrows to the table — the
+    // table's own rule speaks `↑/↓ select` the moment it owns them
+    // (the footer keeps ONE line on both halves now; the halves'
+    // differences live at the rule) — then three Downs walk the
+    // cursor to crasher (name-sorted: api, banisher, crasher),
+    // Enter opens the state's verdict — the quartet with the batch
+    // rite last.
+    writer
+        .write_all(b"\t")
+        .expect("Tab hands the arrows to the table");
+    wait_until(&captured, &["↑/↓ select"]);
+    writer
+        .write_all(b"\x1b[B\x1b[B\x1b[B")
+        .expect("walk Down to crasher");
+    writer.write_all(b"\r").expect("Enter opens the menu");
+    wait_until(&captured, &["╓ crasher ", "1 view output", "4 revive"]);
+
+    // THE FOOTER'S TRUTH UNDER THE GLASS: the verb menu is
+    // non-toggleable, so the footer blanks whole — nothing it names
+    // answers while the menu owns the keys (the in-panel hints hide
+    // by the same law — the menu glass covers the rule, and the
+    // needles below watch only the last row).
+    let under = screen_text(&captured);
+    let footer = under.lines().last().unwrap_or_default().trim();
+    assert_eq!(footer, "", "the verb menu blanks the footer: {under:?}");
+
+    // ESC CLOSES: the glass leaves, the cursor keeps its row.
+    writer.write_all(b"\x1b").expect("Esc closes the menu");
+    wait_until_gone(&captured, "1 view output");
+
+    // THE WALK BACK: two Ups re-seat api's row; Enter opens the
+    // pinned flip's verdict (unpin rides where the bit is set).
+    writer.write_all(b"\x1b[A\x1b[A").expect("walk Up to api");
+    writer.write_all(b"\r").expect("Enter reopens the menu");
+    wait_until(&captured, &["╓ api ", "2 unpin", "3 restart"]);
+
+    // THE QUIET DISPATCH: `3` jumps to restart, Enter fires — the
+    // menu closes, the walk runs, and NO dialog rises. The tree
+    // above speaks the walk (its in-flight rows throbbing); the
+    // dialog never self-closes, so its title being absent AFTER the
+    // wire's own conclusion proves it never rose at all.
+    writer
+        .write_all(b"3\r")
+        .expect("jump to restart and fire it");
+    wait_until_gone(&captured, "╓ api ");
+    wait_process(&socket, "api", |row| {
+        row["state"] == "alive" && row["restarts"] == 1
+    });
+    let settled_screen = screen_text(&captured);
+    assert!(
+        !settled_screen.contains("restart · api"),
+        "the menu's verb walked quietly — no dialog ever rose: {settled_screen:?}"
+    );
+
+    // THE LOUD VERB: the menu reopens on the still-selected row, and
+    // Enter on `1 view output` — the procs modal's path. The pane
+    // selects and opens on the monitor screen.
+    writer.write_all(b"\r").expect("Enter reopens the menu");
+    wait_until(&captured, &["╓ api ", "1 view output"]);
+    writer.write_all(b"\r").expect("Enter fires view output");
+    wait_until(&captured, &["[2] monitor: api", "─══ api * · alive"]);
+
+    // The farewell.
+    writer.write_all(b"q").expect("type q into the window");
+    wait_for_exit(&mut child, &captured);
+    reader_thread
+        .join()
+        .expect("the reader thread survives the run");
+
+    drop(_daemon);
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}
+
+/// THE DASHBOARD'S GLOBALS: `R` fires the batch rite from the
+/// dashboard QUIETLY (daemon-wide — no chosen pane needed; the walk
+/// speaks through the tree's throbbing rows, no dialog), `z` holds
+/// still here (the freeze is the monitor's own key — the dashboard
+/// keeps painting), and the TABLE half advertises its selection walk
+/// and its menu key only while it owns the focus (the keybind-table
+/// law: the hint never lies).
+#[test]
+fn the_dashboard_fires_the_batch_holds_still_and_hints_the_selection() {
+    let dir = temp_dir("dashboard-verbs");
+    let socket = dir.join("daemon.sock");
+    let config = write_mixed_config(&dir, &socket);
+    let mut command = spawn_daemon(&config, &[]);
+    let _daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket), "the daemon boots for the window");
+
+    // The world settles before the window: the two livers up, the
+    // crasher dead on schedule — the census speaks on the landing.
+    post_json(&socket, "/pin", r#"{"names":["api","postgres","crasher"]}"#);
+    for name in ["api", "postgres"] {
+        wait_process(&socket, name, |row| row["state"] == "alive");
+    }
+    wait_process(&socket, "crasher", |row| {
+        row["state"].is_object() && !row["state"]["crashed"].is_null()
+    });
+
+    let Window {
+        mut child,
+        captured,
+        master,
+        reader_thread,
+    } = spawn_tui(&dir, &[], &[]);
+    wait_until(&captured, &["[1] dashboard · [2] monitor: api"]);
+
+    // THE CENSUS CHROME: the horde's crashed bucket, the footer's
+    // batch leg — and the table's rule BARE (the tree owns the
+    // arrows; a selection hint here would lie).
+    wait_until(&captured, &["◉ 1 crashed"]);
+    wait_footer(&captured, "R revive");
+    let screen = screen_text(&captured);
+    assert!(
+        !screen.contains("↑/↓ select"),
+        "the unfocused table hints nothing: {screen:?}"
+    );
+
+    let mut writer = master.take_writer().expect("take the pty writer");
+
+    // `z` HERE: inert — the dashboard keeps painting (the freeze is
+    // the monitor's own; the footer standing after the beat is the
+    // proof).
+    writer.write_all(b"z").expect("type z into the dashboard");
+    std::thread::sleep(std::time::Duration::from_millis(400));
+    let screen = screen_text(&captured);
+    assert!(
+        screen.contains("q quit · tab procs") || screen.contains("q quit"),
+        "z holds still on the dashboard — no freeze rose: {screen:?}"
+    );
+
+    // TAB: the table owns the arrows — the hint appears on the
+    // table's bottom rule, and the walk answers.
+    writer.write_all(b"\t").expect("Tab hands the arrows over");
+    wait_until(&captured, &["↑/↓ select"]);
+    writer
+        .write_all(b"\x1b[B")
+        .expect("Down walks the selection");
+
+    // THE WALK SEATS THE CURSOR — and the menu hint joins the walk's,
+    // the row verbs behind them (api's Alive row: the gate open —
+    // Enter answers wherever the cursor exists, `p` its pin summon,
+    // `r` the uniform restart).
+    wait_until(
+        &captured,
+        &["↑/↓ select · enter menu · p unpin · r restart"],
+    );
+
+    // THE MODAL'S TRUTH REACHES THE PANEL: `L` raises the diary over
+    // the dashboard — a modal owns the keys, so the table's hint slot
+    // hides whole (the arrows and Enter answer the diary now) and the
+    // footer keeps only the diary's own leg. Esc returns both.
+    writer.write_all(b"L").expect("type L into the window");
+    wait_until(&captured, &[" logging (capacity "]);
+    let under = screen_text(&captured);
+    assert!(
+        !under.contains("↑/↓ select") && !under.contains("enter menu"),
+        "the modal hides the panel's hints: {under:?}"
+    );
+    let footer = under.lines().last().unwrap_or_default().trim();
+    assert_eq!(
+        footer, "L logs",
+        "the diary's own leg is the footer's whole truth: {under:?}"
+    );
+    writer.write_all(b"\x1b").expect("Esc closes the diary");
+    wait_until_gone(&captured, " logging (capacity ");
+    wait_until(
+        &captured,
+        &["↑/↓ select · enter menu · p unpin · r restart"],
+    );
+
+    // TAB BACK: BOTH hints leave — the tree owns the arrows and its
+    // Enter is unmapped (the menu is the table half's key); the
+    // cursor persists, waiting for the table's focus to speak again.
+    writer.write_all(b"\t").expect("Tab takes the arrows back");
+    wait_until_gone(&captured, "↑/↓ select");
+    wait_until_gone(&captured, "enter menu");
+
+    // THE BATCH, FROM THE DASHBOARD — QUIET NOW, BY ITS CONFIRM: the
+    // glass asks over the dashboard, the walk up plus Enter fires the
+    // walk — R walks the corpse back but NO dialog rises (the tree
+    // half IS the progress view — its rows throb the walk); the
+    // wire's own conclusion is the proof. The confirm blanks the
+    // footer while it asks (the non-toggleable law).
+    writer.write_all(b"R").expect("type R into the dashboard");
+    wait_until(&captured, &["revive every crashed process?", "> cancel"]);
+    let under = screen_text(&captured);
+    let footer = under.lines().last().unwrap_or_default().trim();
+    assert_eq!(footer, "", "the confirm glass blanks the footer: {under:?}");
+    wait_until(&captured, &["revive every crashed process?", "> cancel"]);
+    writer
+        .write_all(b"\x1b[A")
+        .expect("type up into the window");
+    wait_until(&captured, &["> confirm"]);
+    writer.write_all(b"\r").expect("type enter into the window");
+    wait_process(&socket, "crasher", |row| row["state"] == "alive");
+    wait_until_gone(&captured, "◉ 1 crashed");
+    wait_until_gone(&captured, "R revive");
+    let settled_screen = screen_text(&captured);
+    assert!(
+        !settled_screen.contains("batch revive"),
+        "the dashboard's batch rite walked quietly — no dialog ever rose: {settled_screen:?}"
+    );
+
+    // The farewell.
+    writer.write_all(b"q").expect("type q into the window");
+    wait_for_exit(&mut child, &captured);
+    reader_thread
+        .join()
+        .expect("the reader thread survives the run");
+
+    drop(_daemon);
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}
+
+/// THE TABLE'S ROW QUICK VERBS: over a seated row the rule speaks
+/// the pin and restart legs behind the nav set, each its own gate —
+/// the PINNED liver speaks the release, the AT-REST idler speaks the
+/// summon and hides the restart leg whole, and `p` over it summons
+/// (the thumbtack rides the row, the leg flipping to the release).
+/// A killed row's `r` revives — the label UNIFORM over the corpse —
+/// the walk running QUIETLY (no dialog over the table — the row
+/// throbs its own walk; the wire's own conclusion the proof).
+#[test]
+fn the_table_rows_quick_verbs_pin_and_restart_in_place() {
+    let dir = temp_dir("row-verbs");
+    let socket = dir.join("daemon.sock");
+    let config = write_mixed_config(&dir, &socket);
+    let mut command = spawn_daemon(&config, &[]);
+    let _daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket), "the daemon boots for the window");
+
+    // The world settles before the window: the livers up, the
+    // crasher dead on schedule — the verbs' gates speak over the
+    // finished truth.
+    post_json(&socket, "/pin", r#"{"names":["api","postgres","crasher"]}"#);
+    for name in ["api", "postgres"] {
+        wait_process(&socket, name, |row| row["state"] == "alive");
+    }
+    wait_process(&socket, "crasher", |row| {
+        row["state"].is_object() && !row["state"]["crashed"].is_null()
+    });
+
+    let Window {
+        mut child,
+        captured,
+        master,
+        reader_thread,
+    } = spawn_tui(&dir, &[], &[]);
+    wait_until(&captured, &["[1] dashboard · [2] monitor: api"]);
+
+    let mut writer = master.take_writer().expect("take the pty writer");
+
+    // TAB + WALK: the table owns the arrows, one Down seats api's
+    // row — the PINNED liver's rule speaks the release behind the
+    // nav set.
+    writer.write_all(b"\t").expect("Tab hands the arrows over");
+    wait_until(&captured, &["↑/↓ select"]);
+    writer.write_all(b"\x1b[B").expect("Down seats api's row");
+    wait_until(
+        &captured,
+        &["↑/↓ select · enter menu · p unpin · r restart"],
+    );
+
+    // THE AT-REST SHAPE: three Downs seat the idler — the pin leg
+    // speaks the summon and the restart leg HIDES (the daemon's gate
+    // would not take the call on an Idle row).
+    writer
+        .write_all(b"\x1b[B\x1b[B\x1b[B")
+        .expect("three Downs walk to the idler");
+    wait_until(&captured, &["↑/↓ select · enter menu · p pin ═"]);
+
+    // `p` ASKS AND SUMMONS: the glass names the row, the walk up plus
+    // Enter fires — the glass closes behind the verb, the idler comes
+    // alive, the thumbtack rides the row (the yellow gutter leading
+    // the pin cell), and the rule's leg flips to the release (the
+    // gate's restart leg joining with the life).
+    writer.write_all(b"p").expect("p asks the summon");
+    wait_until(&captured, &["pin \"idler\"?"]);
+    writer.write_all(b"\x1b[A").expect("walk up to the confirm");
+    writer.write_all(b"\r").expect("Enter fires the pin");
+    wait_until_gone(&captured, "pin \"idler\"?");
+    wait_process(&socket, "idler", |row| row["state"] == "alive");
+    let start = Instant::now();
+    loop {
+        let pinned = screen_text(&captured)
+            .lines()
+            .any(|line| line.contains("idler") && line.trim_start().starts_with(">*"));
+        if pinned {
+            break;
+        }
+        assert!(
+            start.elapsed() < Duration::from_secs(10),
+            "the thumbtack never rode the idler's row: {:?}",
+            screen_text(&captured)
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    wait_until(
+        &captured,
+        &["↑/↓ select · enter menu · p unpin · r restart"],
+    );
+
+    // THE WALK TO THE CORPSE: one Up re-seats crasher — the rule
+    // keeps the UNIFORM restart leg over the corpse (the rule-slot
+    // law: the label `restart` even where the walk revives; the
+    // menu rows keep their per-state faces).
+    writer
+        .write_all(b"\x1b[A")
+        .expect("Up walks back to crasher");
+    wait_until(
+        &captured,
+        &["↑/↓ select · enter menu · p unpin · r restart"],
+    );
+
+    // `r` REVIVES THE CORPSE: the glass asks after the row, Enter
+    // fires — the walk runs quietly (no dialog ever rises; the
+    // wire's conclusion the proof).
+    writer.write_all(b"r").expect("r asks the restart");
+    wait_until(&captured, &["restart \"crasher\"?"]);
+    writer.write_all(b"\x1b[A").expect("walk up to the confirm");
+    writer.write_all(b"\r").expect("Enter fires the restart");
+    wait_until_gone(&captured, "restart \"crasher\"?");
+    wait_process(&socket, "crasher", |row| row["state"] == "alive");
+    let settled_screen = screen_text(&captured);
+    assert!(
+        !settled_screen.contains("restart · crasher"),
+        "the row verb walked quietly — no dialog ever rose: {settled_screen:?}"
+    );
+
+    // The farewell.
+    writer.write_all(b"q").expect("type q into the window");
+    wait_for_exit(&mut child, &captured);
+    reader_thread
+        .join()
+        .expect("the reader thread survives the run");
+
+    drop(_daemon);
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}

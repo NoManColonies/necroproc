@@ -160,11 +160,13 @@ fn the_tabular_opens_bare_and_the_walk_opens_the_menu() {
     wait_until(&captured, &["t01"]);
 
     // THE WALK: one ↓ lights row 0 — the gutter `>` leads t01's row
-    // and the menu leg speaks (the cursor exists now).
+    // and the menu leg speaks (the cursor exists now), the row verbs
+    // behind it (the grove summoned PINNED: the release leg, the
+    // uniform restart).
     writer.write_all(b"\x1b[B").expect("arrow down");
     wait_until(
         &captured,
-        &["─══ q quit · ↑/↓ select · enter menu · L logs ══"],
+        &["─══ q quit · ↑/↓ select · enter menu · p unpin · r restart · L logs ══"],
     );
     let gutter_on = |captured: &Arc<Mutex<Vec<u8>>>, name: &str| -> bool {
         screen_text(captured)
@@ -253,5 +255,138 @@ fn the_tabular_opens_bare_and_the_walk_opens_the_menu() {
         .join()
         .expect("the reader thread survives the run");
     drop(daemon);
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}
+
+/// THE TABULAR'S ROW QUICK VERBS, bare: `p` pins the seated row (the
+/// thumbtack rides it, the footer's leg flipping to the release), a
+/// killed row's `r` revives — the same rites the dashboard's table
+/// half walks, the dispatch QUIET (the bare window is a Dashboard
+/// face; no dialog ever rises over the table). The uniform restart
+/// leg rides the corpse's row too — the label uniform per the
+/// rule-slot law.
+#[test]
+fn the_tabular_row_verbs_pin_and_revive_in_place() {
+    let dir = temp_dir("tab-verbs");
+    let socket = dir.join("daemon.sock");
+    let config = write_mixed_config(&dir, &socket);
+    let mut command = spawn_daemon(&config, &[]);
+    let _daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket), "the daemon boots for the window");
+
+    // The world settles before the window: the livers up, the
+    // crasher dead on schedule — the verbs' gates speak over the
+    // finished truth (the corpse up lights the footer's batch leg).
+    post_json(&socket, "/pin", r#"{"names":["api","postgres","crasher"]}"#);
+    for name in ["api", "postgres"] {
+        wait_process(&socket, name, |row| row["state"] == "alive");
+    }
+    wait_process(&socket, "crasher", |row| {
+        row["state"].is_object() && !row["state"]["crashed"].is_null()
+    });
+
+    let Window {
+        mut child,
+        captured,
+        master,
+        reader_thread,
+    } = spawn_tabular(&dir, &[], &[]);
+
+    // THE LANDING: no cursor — the row legs absent, the batch leg
+    // lit over the corpse.
+    wait_until(
+        &captured,
+        &["─══ q quit · ↑/↓ select · R revive · L logs ══"],
+    );
+
+    let mut writer = master.take_writer().expect("take the pty writer");
+
+    // THE WALK: one ↓ seats api's row — the row verbs join, the
+    // whole set behind the nav set (api summoned PINNED: the release
+    // leg).
+    writer.write_all(b"\x1b[B").expect("arrow down");
+    wait_until(
+        &captured,
+        &["─══ q quit · ↑/↓ select · enter menu · p unpin · r restart · R revive ══"],
+    );
+
+    // `p` ASKS THE RELEASE: the glass names the row, the walk up plus
+    // Enter fires — api banishes (the bit cleared), the leg flips to
+    // the summon, and the restart leg HIDES (the at-rest row: the
+    // daemon's gate would not take the call).
+    writer.write_all(b"p").expect("p asks the release");
+    wait_until(&captured, &["unpin \"api\"?"]);
+    writer.write_all(b"\x1b[A").expect("walk up to the confirm");
+    writer.write_all(b"\r").expect("Enter fires the unpin");
+    wait_until_gone(&captured, "unpin \"api\"?");
+    wait_until(
+        &captured,
+        &["─══ q quit · ↑/↓ select · enter menu · p pin · R revive · L logs ══"],
+    );
+
+    // `p` ASKS THE SUMMON: the glass names the row again, Enter's
+    // walk fires — api comes alive (its deps stand), the thumbtack
+    // rides the row, and the release and restart legs rejoin.
+    writer.write_all(b"p").expect("p asks the summon");
+    wait_until(&captured, &["pin \"api\"?"]);
+    writer.write_all(b"\x1b[A").expect("walk up to the confirm");
+    writer.write_all(b"\r").expect("Enter fires the pin");
+    wait_until_gone(&captured, "pin \"api\"?");
+    wait_process(&socket, "api", |row| row["state"] == "alive");
+    let start = Instant::now();
+    loop {
+        let pinned = screen_text(&captured)
+            .lines()
+            .any(|line| line.contains("api") && line.trim_start().starts_with(">*"));
+        if pinned {
+            break;
+        }
+        assert!(
+            start.elapsed() < Duration::from_secs(10),
+            "the thumbtack never rode api's row: {:?}",
+            screen_text(&captured)
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    wait_until(
+        &captured,
+        &["─══ q quit · ↑/↓ select · enter menu · p unpin · r restart · R revive ══"],
+    );
+
+    // THE WALK TO THE CORPSE: two Downs seat crasher — the UNIFORM
+    // restart leg over the corpse's row (the menu keeps its
+    // per-state faces; the rule-slot law holds here too).
+    writer
+        .write_all(b"\x1b[B\x1b[B")
+        .expect("two Downs walk to crasher");
+    wait_until(
+        &captured,
+        &["─══ q quit · ↑/↓ select · enter menu · p unpin · r restart · R revive ══"],
+    );
+
+    // `r` REVIVES THE CORPSE: the glass asks after the row, Enter
+    // fires — the walk runs quietly (no dialog; the wire's
+    // conclusion the proof). The corpse gone, the batch leg retires.
+    writer.write_all(b"r").expect("r asks the restart");
+    wait_until(&captured, &["restart \"crasher\"?"]);
+    writer.write_all(b"\x1b[A").expect("walk up to the confirm");
+    writer.write_all(b"\r").expect("Enter fires the restart");
+    wait_until_gone(&captured, "restart \"crasher\"?");
+    wait_process(&socket, "crasher", |row| row["state"] == "alive");
+    wait_until_gone(&captured, "R revive");
+    let settled_screen = screen_text(&captured);
+    assert!(
+        !settled_screen.contains("restart · crasher"),
+        "the row verb walked quietly — no dialog ever rose: {settled_screen:?}"
+    );
+
+    // The farewell.
+    writer.write_all(b"q").expect("type q into the window");
+    wait_for_exit(&mut child, &captured);
+    reader_thread
+        .join()
+        .expect("the reader thread survives the run");
+
+    drop(_daemon);
     std::fs::remove_dir_all(&dir).expect("clean the temp dir");
 }

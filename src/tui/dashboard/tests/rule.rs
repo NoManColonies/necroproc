@@ -263,6 +263,8 @@ fn the_table_hint_gates_each_leg_on_its_own_verb() {
             .collect::<Vec<_>>()
             .join(" · ")
     };
+    let alive = summary("api", State::Alive);
+    let alive = Some(&alive);
     // Unfocused, cursorless, or an empty catalog: the slot spends
     // nothing.
     assert!(table_hints(Half::Tree, 1, None, false).is_none());
@@ -273,16 +275,55 @@ fn the_table_hint_gates_each_leg_on_its_own_verb() {
     assert_eq!(words(&hints), "↑/↓ select");
 
     // A cursor WITHOUT the focus: nothing — Enter is the table
-    // half's key, so the tree half's menu hint would lie.
-    assert!(table_hints(Half::Tree, 1, Some(0), false).is_none());
+    // half's key, so the tree half's menu hint would lie (the row
+    // verbs ride the same gate — the seated row's keys, not the
+    // tree's).
+    assert!(table_hints(Half::Tree, 1, alive, false).is_none());
 
-    // Both gates open: the legs in order, the composite line.
-    let hints = table_hints(Half::Table, 1, Some(0), false).expect("both legs speak");
-    assert_eq!(words(&hints), "↑/↓ select · enter menu");
+    // Both gates open: the legs in order, the row verbs behind the
+    // nav set — the pin leg speaking the bit's direction (the
+    // at-rest pinless shape summons), the restart leg uniform over
+    // the daemon's gate.
+    let hints = table_hints(Half::Table, 1, alive, false).expect("both legs speak");
+    assert_eq!(words(&hints), "↑/↓ select · enter menu · p pin · r restart");
 
-    // A MODAL UP: the slot hides whole — both legs gone whatever
-    // their own gates say (the arrows and Enter answer the modal).
-    assert!(table_hints(Half::Table, 1, Some(0), true).is_none());
+    // THE ROW'S STATES: the pin bit flips the toggle leg's word;
+    // the gate states (Alive, Degraded, Crashed, DepsFailed) keep
+    // the uniform `r restart`; the at-rest and in-motion states
+    // hide it — Idle and Banished the pinless rest, a walk in
+    // motion the watchdog's own work (the pane rule's set, whole).
+    let mut pinned = summary("web", State::Alive);
+    pinned.pinned = true;
+    let hints = table_hints(Half::Table, 1, Some(&pinned), false).expect("the pinned row");
+    assert_eq!(
+        words(&hints),
+        "↑/↓ select · enter menu · p unpin · r restart"
+    );
+    for state in &[State::Degraded, State::Crashed(CrashReason::SpawnFailed)] {
+        let row = summary("corpse", state.clone());
+        let hints = table_hints(Half::Table, 1, Some(&row), false).expect("the gated row");
+        assert_eq!(
+            words(&hints),
+            "↑/↓ select · enter menu · p pin · r restart",
+            "{state:?} keeps the uniform restart leg"
+        );
+    }
+    let failed = summary("held", State::DepsFailed);
+    let hints = table_hints(Half::Table, 1, Some(&failed), false).expect("the held row");
+    assert_eq!(words(&hints), "↑/↓ select · enter menu · p pin · r restart");
+    for state in &[State::Idle, State::Banished, State::Summoning, State::Dying] {
+        let row = summary("rest", state.clone());
+        let hints = table_hints(Half::Table, 1, Some(&row), false).expect("the seated row");
+        assert_eq!(
+            words(&hints),
+            "↑/↓ select · enter menu · p pin",
+            "{state:?} hides the restart leg"
+        );
+    }
+
+    // A MODAL UP: the slot hides whole — every leg gone whatever
+    // its own gates say (the arrows and Enter answer the modal).
+    assert!(table_hints(Half::Table, 1, alive, true).is_none());
     assert!(table_hints(Half::Table, 1, None, true).is_none());
     assert!(table_hints(Half::Tree, 1, None, true).is_none());
 }

@@ -191,7 +191,9 @@ util · entity → error → config + schema + wire → supervisor → server �
   footer row, in the rules' own grammar (`─══ q quit · ↑/↓ scroll ·
   L logs ════════─` in the tree, `R revive` joining over corpses;
   the tabular's legs GATED — the select leg
-  over a catalog, the menu leg over a cursor — the chrome dim, the
+  over a catalog, the menu leg over a cursor, the row verbs behind
+  them (`p pin`/`p unpin` by the bit, `r restart` uniform over the
+  gate states) — the chrome dim, the
   legs the hint
   template's, every leg a click target); the reduced raise (the
   `/processes` snapshot and the lifecycle stream only — no parsers,
@@ -205,7 +207,9 @@ util · entity → error → config + schema + wire → supervisor → server �
   dissolve, no freeze, no pages, a refusal speaking the RING ONLY —
   and the widget's own key table (`q`/ctrl-c quit, the arrows their
   kind's verb — the tree scrolls, the table walks the selection with
-  19's wrap —, `enter` the tabular row's verb menu, the wheel
+  19's wrap —, `enter` the tabular row's verb menu, `p`/`r` the
+  seated row's quick verbs (the same confirms, the walk quiet — the
+  window is a Dashboard face), the wheel
   scrolls, `L` the diary, `R` the revive, `a`/`d` the config
   confirms —
   everything else swallowed; a modal up rides the shared remap
@@ -244,8 +248,11 @@ util · entity → error → config + schema + wire → supervisor → server �
   rule carrying the scroll needle in its tail slot (the bottom
   border retired, the needle winning over the `═` body at narrow
   widths), and the table half's bottom rule two-slotted: its hint
-  legs (`↑/↓ select` / `enter menu`, each gated on its own verb and
-  the table's own focus) truncating first at the left edge, the
+  legs (`↑/↓ select` / `enter menu` over the focus and the cursor,
+  the SEATED ROW's quick verbs behind them — `p pin`/`p unpin` by
+  the bit, `r restart` uniform over the gate states, an at-rest row
+  hiding the leg — each gated on its own verb and the table's own
+  focus) truncating first at the left edge, the
   needle keeping the right —),
   `keys.rs` the keybinding table (the keys' dispatch — the verbs,
   the modal remaps, the confirm glasses, the quiet laws; the mouse
@@ -265,7 +272,12 @@ util · entity → error → config + schema + wire → supervisor → server �
   modal's glass dismisses it, and every bare control verb (`p` `r`
   `R` `a` `d` `s`) pauses at the confirm glass before its wire — the
   dispatch mapping each action back to the exact flow the bare key
-  built, the config gate's own glass answering through the gate), `view.rs`
+  built (the row verbs — the dashboard table half's and the bare
+  tabular's `p`/`r` over the SEATED row, the monitor's over the
+  chosen pane — riding the quiet law's tab split with the batch
+  rite: quiet where the table is the progress view, the loud dialog
+  the monitor's face), the config gate's own glass answering through
+  the gate), `view.rs`
   the widget drawer (strip, horde — its summary line indented to
   the titles' column, the truncation budget following —, screen
   branch, footers — the
@@ -281,7 +293,9 @@ util · entity → error → config + schema + wire → supervisor → server �
   hint slots (the monitor's chosen verbs at the output panel's
   bottom-left, the table half's legs each gated on its own verb and
   the table's own focus — `↑/↓ select` where it owns the focus,
-  `enter menu` where it owns the focus and the cursor sits), the
+  `enter menu` where it owns the focus and the cursor sits, the
+  row's quick verbs behind them — `p pin`/`p unpin` by the bit,
+  `r restart` uniform over the gate states), the
   walk dialog's `esc close`, and every selector
   glass's full map at its bottom border's right corner
   (`↑/↓ select · enter select · esc close` — the glass growing to

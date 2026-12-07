@@ -551,7 +551,10 @@ chosen's own hint, advertised where its gates live. The dashboard's
 footer speaks ONE line on both halves — its navigation (`q quit ·
 tab focus · L logs · s shutdown`) plus the same batch leg — the
 table's own rule carrying the halves' differences (`↑/↓ select ·
-enter menu`, each under its gate) so the footer repeats nothing; the
+enter menu` over the focus and the cursor, the SEATED ROW's quick
+verbs behind them — `p pin`/`p unpin` by the bit, `r restart`
+uniform over the gate states, an at-rest row hiding the leg — each
+leg its own gate) so the footer repeats nothing; the
 menu carries the selected row's
 verbs, so the monitor's chosen-pane keys stay unadvertised there.
 THE FOOTER TELLS THE TRUTH UNDER A MODAL: while a modal owns the
@@ -604,15 +607,21 @@ view alone on the same machinery: the header and the full catalog
 over the whole glass minus one row (the columns computed over the
 whole body's width, the name-floor law holding), its own footer
 below it in the rules' own grammar — `─══ q quit · ↑/↓ select ·
-enter menu · L logs ════════─`, the legs GATED (the select leg over
+enter menu · p pin · r restart · L logs ════════─`, the legs GATED
+(the select leg over
 a catalog
-to walk, the menu leg over a cursor, `R revive` over corpses: the
+to walk, the menu leg over a cursor, the row verbs behind them — the
+pin by the bit, the restart uniform over the gate states — `R revive`
+over corpses: the
 keybind-table law), every
 leg a click target. The raise is the tree's reduced one, grown by
 the stats stream (`/sse/stats` — the stat columns need the
 telemetry; the tree never subscribed). The keys: `↑/↓` walk the
 selection cursor (wrapping both ends, the view following the seat),
-`enter` opens the walked row's verb menu, the wheel scrolls, and the
+`enter` opens the walked row's verb menu, `p`/`r` the seated row's
+quick verbs — the same confirms the dashboard raises, the walk QUIET
+(the bare window is a Dashboard face; no dialog rises over the
+table) — the wheel scrolls, and the
 table's full reactive mouse set rides — the hover's cyan marks, a
 left click seating the cursor, a right-click opening the context
 menu where it lands. `q`/`Ctrl-c` quit; `L`/`R`/`a`/`d` ride as in
@@ -625,15 +634,15 @@ the tree; everything else is swallowed.
 | `←/→` on the monitor | cycle the chosen pane through the catalog — the neighbor in the table-and-dropdown's world order, WRAPPING both ends (nothing chosen: `→` claims the first, `←` the last; a one-process catalog is a no-op); unadvertised on the footer — the surplus key, like the wheel |
 | `Tab` on the dashboard | toggle which half owns `↑/↓` |
 | `space` | preset picker modal (toggles; monitor) |
-| `p` | pin / unpin — names the toggle's current action, and its confirm glass asks after the process (`pin "name"?` / `unpin "name"?`) before the wire (monitor; hinted at the output panel's bottom-left slot) |
-| `r` | in-place restart: bounce when alive or degraded, revive when crashed, run the retry cascade when deps-failed — its confirm glass asks (`restart "name"?`) before the wire (monitor; hinted at the output panel's bottom-left slot) |
+| `p` | pin / unpin — names the toggle's current action, and its confirm glass asks after the process (`pin "name"?` / `unpin "name"?`) before the wire (monitor, on the chosen pane, hinted at the output panel's bottom-left slot; also the dashboard's table half and the bare tabular, on the SEATED row — the same confirms, the walk quiet where the table is the progress view) |
+| `r` | in-place restart: bounce when alive or degraded, revive when crashed, run the retry cascade when deps-failed — its confirm glass asks (`restart "name"?`) before the wire (monitor, on the chosen pane, hinted at the output panel's bottom-left slot; also the dashboard's table half and the bare tabular, on the SEATED row but only over the gate states — an idle or banished row hides the key) |
 | `R` | batch rite — the revive: kick every crashed corpse and deps-failed hold — its confirm glass asks (`revive every crashed process?`) before the wire (global; only advertised when failed processes exist — the walk is quiet on the dashboard, its tree the progress view; the monitor rises the dialog) |
 | `a` | config apply — accept the pending config change (global; its confirm glass asks `apply the pending config?` before the wire; the DIFF runs: removals released, additions installed, execution changes restarted in-place, continuous watches turned). While the pending note is up it owns the keyboard: `a`/`d` are the only keys that answer, each by its own confirm |
 | `d` | config discard — throw the pending config change away (global; its confirm glass asks `discard the pending config?` before the wire; the file on disk is untouched) |
 | `L` | logging modal — the daemon's tracing diary |
 | `s` | the daemon's goodbye — opens the confirm glass (`confirm` / `cancel`, the cursor born on cancel); the confirm row fires `POST /shutdown`, the window exits and prints the finish line (`daemon shut down` — or the released count) on the ordinary terminal, and the daemon process dies |
 | `↑/↓` in the diary | scroll a row at a time; `PgUp`/`PgDn` a glassful; `G`/`End` release back to the live tail |
-| `↑/↓` on the dashboard | walk the table half's selection cursor (wrapping — the ends hand to each other; the view follows; the chosen row carries the gutter's yellow `>` over its untouched stripe), or scroll the focused tree half — the table's own hints ride its bottom rule's left slot: `↑/↓ select` while it owns the focus, `enter menu` while it owns the focus and the cursor exists; any modal up hides the slot whole (the keys answer the modal). The pointer hover speaks the gutter's cyan `>` and the row-end's `<` — pure sight, seats nothing |
+| `↑/↓` on the dashboard | walk the table half's selection cursor (wrapping — the ends hand to each other; the view follows; the chosen row carries the gutter's yellow `>` over its untouched stripe), or scroll the focused tree half — the table's own hints ride its bottom rule's left slot: `↑/↓ select` while it owns the focus, `enter menu` while it owns the focus and the cursor exists, the row's quick verbs behind them (`p pin`/`p unpin` by the bit, `r restart` uniform over the gate states — an at-rest row hides the leg); any modal up hides the slot whole (the keys answer the modal). The pointer hover speaks the gutter's cyan `>` and the row-end's `<` — pure sight, seats nothing |
 | `Enter` on the dashboard | open the selected row's verb menu — `view output` / pin / restart, exactly what the state allows — the TABLE half's key (the tree half's Enter is unmapped; the tree is click-inert) |
 | `z` | freeze the live pane to inspect its history (any key re-enters; monitor — the dashboard holds no freeze, the key answers nothing there) |
 | wheel | scroll the chosen pane's history (monitor), or the half under the cursor (dashboard) |
@@ -654,9 +663,11 @@ restarts), live while the walk runs with a throbber riding its border — and
 still live after: the conclusion only stills the throbber, the rows keep
 tracking the hub. The bottom border hints the one key (`esc close`). `Esc`
 closes it at any time and aborts nothing. (The dashboard verb menu
-dispatches the same walks quietly — its tree is the progress view — and so
-does the dashboard's own batch key: `R` walks quietly there, the loud
-dialog staying the monitor's face of the rite.)
+dispatches the same walks quietly — its tree is the progress view —
+and so do the table's ROW verbs: the dashboard's and the bare
+tabular's `p`/`r` walk quietly, the seated row throbbing its own
+walk; the dashboard's own batch key too: `R` walks quietly there,
+the loud dialog staying the monitor's face of the rite.)
 
 Terminal resize: the focused window claims the daemon's **resize seat** and
 becomes the geometry's holder — its window (minus chrome) becomes every

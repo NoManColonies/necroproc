@@ -568,19 +568,26 @@ fn the_table_rules_targets_sit_on_the_cells_the_hint_paints() {
             (4, 1, "up".to_owned()),
             (6, 1, "down".to_owned()),
             (17, 10, "enter".to_owned()),
+            (30, 5, "Char('p')".to_owned()),
+            (38, 9, "Char('r')".to_owned()),
         ],
         "the slots' own map: the group split around the slash, the \
-         single leg whole — the chrome is four cells (`─══ `), not \
+         single legs whole — the chrome is four cells (`─══ `), not \
          three"
     );
     // THE CELLS SPEAK: the glyphs under the group's targets, the
-    // slash between them inert, the whole leg under its own target.
+    // slash between them inert, the whole legs under their own
+    // targets — the row verbs' legs seated behind the nav set.
     assert_eq!(cell(4), "↑", "the up glyph under its target");
     assert_eq!(cell(5), "/", "the slash joins the glyphs — no target");
     assert_eq!(cell(6), "↓", "the down glyph under its target");
     assert_eq!(cell(7), " ", "the label's air is nobody's target");
     let leg: String = (0..10).map(|offset| cell(17 + offset)).collect();
     assert_eq!(leg, "enter menu", "the whole leg under its target");
+    let pin: String = (0..5).map(|offset| cell(30 + offset)).collect();
+    assert_eq!(pin, "p pin", "the row verb's leg under its target");
+    let restart: String = (0..9).map(|offset| cell(38 + offset)).collect();
+    assert_eq!(restart, "r restart", "the gate's leg under its target");
 }
 
 /// THE MARKS, NOT A BACKDROP: the selected row keeps its stripe and

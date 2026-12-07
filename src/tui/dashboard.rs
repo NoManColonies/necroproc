@@ -482,6 +482,9 @@ pub(super) fn render(
     } else {
         None
     };
+    // The half's own hint legs read the SEATED ROW — the summary
+    // the cursor names, the pin bit and the restart gate the row
+    // verbs' legs speak (the clamp already ran at the render).
     render_table_half(
         frame,
         table_area,
@@ -494,6 +497,7 @@ pub(super) fn render(
         ),
         header,
         rows,
+        driver.table_selected.and_then(|i| summaries.get(i)),
         driver,
         hint,
     );
@@ -619,12 +623,14 @@ fn centered(row: &Line<'static>, pad: u16) -> Line<'static> {
 /// the real content — one row tighter than a headerless half, the
 /// header's row being spent — and a body that holds only the header
 /// holds no rows and owes no offset.
+#[allow(clippy::too_many_arguments)]
 fn render_table_half(
     frame: &mut Frame,
     area: Rect,
     rule: Line<'static>,
     header: Row<'static>,
     rows: Vec<Row<'static>>,
+    selected_summary: Option<&ProcessSummary>,
     driver: &mut DashboardDriver,
     hint: &mut crate::tui::hint::HintSink,
 ) {
@@ -658,7 +664,7 @@ fn render_table_half(
     // modal's truth law: a modal owning the keys hides the hints
     // whole. The legs ride to the rule's render, where the compose
     // (the hover's bold) and the targets' recording live.
-    let hints = table_hints(driver.focus, catalog, driver.table_selected, hint.modal_up);
+    let hints = table_hints(driver.focus, catalog, selected_summary, hint.modal_up);
     render_bottom_rule(frame, area, hints, *scroll, hint);
 }
 
@@ -670,16 +676,25 @@ fn render_table_half(
 /// table has no cursor to move); `enter menu` rides the CURSOR's
 /// existence ON THE OWNING HALF — Enter is the table half's key
 /// (the tree half's Enter is unmapped; the tree is click-inert), so
-/// the hint hides with the focus. And A MODAL UP hides the slot
-/// whole — the footer's truth law reaching the panel: the keys the
-/// legs name answer the modal, not the table. The legs speak
-/// [`crate::tui::hint`]'s template — the compose happens at the
-/// rule's render, where the hover's bold and the targets' recording
-/// live. Pure — the unit tests own the gates.
+/// the hint hides with the focus. THE ROW'S QUICK VERBS behind the
+/// nav set: `p pin`/`p unpin` over any seated row — the bit naming
+/// the toggle's direction, every state welcome — and `r restart`
+/// uniform over the daemon's restart gate (the pane rule's set:
+/// `Alive`/`Degraded` bounce, `Crashed` revives, `DepsFailed` runs
+/// the cascade; the at-rest states hide the leg — the label stays
+/// uniform per the rule-slot law, the MENU rows keeping their
+/// per-state faces). NO ROW-SCOPED `R revive` — the batch rite
+/// keeps its global advertisement alone (the footer's leg, any
+/// corpse lights it).
+/// And A MODAL UP hides the slot whole — the footer's truth law
+/// reaching the panel: the keys the legs name answer the modal.
+/// The legs speak [`crate::tui::hint`]'s template — the
+/// compose happens at the rule's render, where the hover's bold and
+/// the targets' recording live. Pure — the unit tests own the gates.
 fn table_hints(
     focus: Half,
     catalog: usize,
-    selected: Option<usize>,
+    selected: Option<&ProcessSummary>,
     modal_up: bool,
 ) -> Option<Vec<(&'static str, &'static str)>> {
     if modal_up {
@@ -691,6 +706,15 @@ fn table_hints(
     }
     if focus == Half::Table && selected.is_some() {
         legs.push(("enter", "menu"));
+    }
+    if let Some(summary) = selected.filter(|_| focus == Half::Table) {
+        legs.push(("p", if summary.pinned { "unpin" } else { "pin" }));
+        if matches!(
+            summary.state,
+            State::Alive | State::Degraded | State::Crashed(_) | State::DepsFailed
+        ) {
+            legs.push(("r", "restart"));
+        }
     }
     (!legs.is_empty()).then_some(legs)
 }

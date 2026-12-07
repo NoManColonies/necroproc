@@ -12,6 +12,7 @@ use crossterm::event::KeyEvent;
 use crossterm::event::KeyModifiers;
 use crossterm::terminal::size;
 
+use crate::entity::State;
 use crate::error::client::ClientError;
 use crate::util::logging::RingTee;
 
@@ -570,6 +571,60 @@ pub(super) fn handle_key(
                         }
                         Flow::Continue
                     }
+                    // THE ROW'S QUICK VERBS: `p` and `r`, the
+                    // monitor's chosen-row pair brought to the
+                    // selection — scoped like Enter (the TABLE half's
+                    // keys, a seated cursor the gate; the tree half's
+                    // keys stay its scroll). `p` asks the pin bit's
+                    // own question — every state welcome, the bit
+                    // naming the toggle's direction; `r` asks only
+                    // where the daemon's gate would take the call —
+                    // the pane rule's restart set (`Alive`/`Degraded`
+                    // bounce, `Crashed` revives, `DepsFailed` runs the
+                    // cascade) — the at-rest states hiding the key.
+                    // The glass rises; the dispatch walks the wire
+                    // (quietly here — the table is the progress view).
+                    crossterm::event::KeyCode::Char('p')
+                        if dashboard_driver.focus == Half::Table =>
+                    {
+                        if let Some(summary) = dashboard_driver
+                            .table_selected
+                            .and_then(|selected| monitor.summaries.get(selected))
+                        {
+                            let name = summary.name.clone();
+                            state.modal = Some(if summary.pinned {
+                                Kind::confirm(
+                                    &format!("unpin \"{name}\"?"),
+                                    ConfirmAction::Unpin(name),
+                                )
+                            } else {
+                                Kind::confirm(&format!("pin \"{name}\"?"), ConfirmAction::Pin(name))
+                            });
+                        }
+                        Flow::Continue
+                    }
+                    crossterm::event::KeyCode::Char('r')
+                        if dashboard_driver.focus == Half::Table =>
+                    {
+                        if let Some(summary) = dashboard_driver
+                            .table_selected
+                            .and_then(|selected| monitor.summaries.get(selected))
+                            && matches!(
+                                summary.state,
+                                State::Alive
+                                    | State::Degraded
+                                    | State::Crashed(_)
+                                    | State::DepsFailed
+                            )
+                        {
+                            let name = summary.name.clone();
+                            state.modal = Some(Kind::confirm(
+                                &format!("restart \"{name}\"?"),
+                                ConfirmAction::Restart(name),
+                            ));
+                        }
+                        Flow::Continue
+                    }
                     _ => Flow::Continue,
                 },
             },
@@ -607,14 +662,30 @@ pub(super) fn dispatch_modal(
         }
         return match action {
             ConfirmAction::Shutdown => Flow::Control(monitor.shutdown_daemon()),
-            ConfirmAction::Pin(name) => Flow::Control(monitor.pin_process(name, None)),
+            ConfirmAction::Pin(name) => match state.active {
+                // THE QUIET LAW, ROW-SCOPED: the row verbs ride the
+                // `Revive` arm's tab split — on the dashboard the
+                // table IS the progress view (the row throbs its own
+                // walk, a second glass would say nothing the row
+                // doesn't); the monitor keeps the loud dialog (the
+                // pane speaks the stages). The bare tabular rides the
+                // Dashboard arm — its window being a Dashboard face,
+                // already quiet.
+                Tab::Dashboard => Flow::Quiet(monitor.pin_process(name, None)),
+                Tab::Monitor => Flow::Control(monitor.pin_process(name, None)),
+            },
             ConfirmAction::Unpin(name) => {
                 let unpinning = monitor.unpin_process(name);
-                Flow::Control(Box::pin(
-                    async move { unpinning.await.map(Settled::Unpinned) },
-                ))
+                let call = Box::pin(async move { unpinning.await.map(Settled::Unpinned) });
+                match state.active {
+                    Tab::Dashboard => Flow::Quiet(call),
+                    Tab::Monitor => Flow::Control(call),
+                }
             }
-            ConfirmAction::Restart(name) => Flow::Control(monitor.restart_process(name)),
+            ConfirmAction::Restart(name) => match state.active {
+                Tab::Dashboard => Flow::Quiet(monitor.restart_process(name)),
+                Tab::Monitor => Flow::Control(monitor.restart_process(name)),
+            },
             ConfirmAction::Revive => match state.active {
                 // THE QUIET LAW: on the dashboard the tree half IS
                 // the progress view — the same walk, no dialog.

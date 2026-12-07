@@ -212,6 +212,66 @@ fn the_dispatch_maps_every_action() {
     ));
 }
 
+/// THE DISPATCH LEARNS THE QUIET LAW: the row verbs' confirms take
+/// the `Revive` arm's tab split — on the DASHBOARD they walk QUIETLY
+/// (the table is the progress view; no dialog rises over the row
+/// throbbing its own walk), on the MONITOR they stay the loud
+/// control calls (the pane speaks the stages). The batch rite keeps
+/// its own scoping (the dashboard's quiet half is the global pin).
+/// The future is never polled here — the assertion is the Flow.
+#[test]
+fn the_row_verbs_dispatch_quiet_on_the_dashboard() {
+    let (mut monitor, mut state, tee, mut monitor_driver, mut dashboard_driver) = world();
+    state.active = Tab::Dashboard;
+    dashboard_driver.focus = Half::Table;
+    dashboard_driver.table_selected = Some(0);
+    monitor.summaries[0].state = State::Alive;
+
+    // Pin, restart, and the pinned flip's unpin — each a Quiet call.
+    for code in [KeyCode::Char('p'), KeyCode::Char('r')] {
+        handle_key(
+            key(code),
+            &mut state,
+            &mut monitor,
+            &mut monitor_driver,
+            &mut dashboard_driver,
+            &tee,
+        );
+        let flow = fire_confirm(
+            &mut state,
+            &mut monitor,
+            &mut monitor_driver,
+            &mut dashboard_driver,
+            &tee,
+        );
+        assert!(
+            matches!(flow, Flow::Quiet(_)),
+            "{code:?}'s confirm walks quiet on the dashboard"
+        );
+        assert!(state.modal.is_none(), "the glass closed behind the verb");
+    }
+
+    monitor.summaries[0].pinned = true;
+    handle_key(
+        key(KeyCode::Char('p')),
+        &mut state,
+        &mut monitor,
+        &mut monitor_driver,
+        &mut dashboard_driver,
+        &tee,
+    );
+    assert!(matches!(
+        fire_confirm(
+            &mut state,
+            &mut monitor,
+            &mut monitor_driver,
+            &mut dashboard_driver,
+            &tee
+        ),
+        Flow::Quiet(_)
+    ));
+}
+
 /// THE CANCEL IS SAFE FOR EVERY ACTION: born on cancel, the bare
 /// Enter closes the glass and fires NOTHING — whatever the act
 /// would have been.

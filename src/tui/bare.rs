@@ -69,10 +69,12 @@ use ratatui::widgets::TableState;
 use snafu::ResultExt;
 use tokio_stream::StreamExt;
 
+use crate::entity::State;
 use crate::error::client::ClientError;
 use crate::error::tui;
 use crate::rpc::sse::SseEvent;
 use crate::util::logging::RingTee;
+use crate::wire::ProcessSummary;
 
 use super::LOG_TARGET;
 use super::SeatToken;
@@ -131,14 +133,18 @@ pub(super) enum BareKind {
 /// the bare table always owns the arrows): `q quit` always;
 /// `↑/↓ select` over a catalog to walk (an empty table has no cursor
 /// to move); `enter menu` riding the CURSOR's existence — no
-/// selection, the key is unmapped, like every gated verb; `R revive`
-/// over corpses (the batch rite is daemon-wide); `L logs` permanent.
-/// The legs speak the hint template — the compose (the hover's bold)
-/// and the targets' recording live at the footer's render. Pure,
-/// unit-tested.
+/// selection, the key is unmapped, like every gated verb; THE ROW'S
+/// QUICK VERBS behind the nav set — `p pin`/`p unpin` over the
+/// seated row by the bit, `r restart` uniform over the daemon's
+/// restart gate (the at-rest states hiding the leg, the label
+/// uniform per the rule-slot law); `R revive` over corpses (the
+/// batch rite is daemon-wide — no row-scoped revive repeats it);
+/// `L logs` permanent. The legs speak the hint template — the
+/// compose (the hover's bold) and the targets' recording live at
+/// the footer's render. Pure, unit-tested.
 fn tabular_legs(
     catalog: usize,
-    selected: Option<usize>,
+    selected: Option<&ProcessSummary>,
     corpses: usize,
 ) -> Vec<(&'static str, &'static str)> {
     let mut legs: Vec<(&'static str, &'static str)> = vec![("q", "quit")];
@@ -147,6 +153,15 @@ fn tabular_legs(
     }
     if selected.is_some() {
         legs.push(("enter", "menu"));
+    }
+    if let Some(summary) = selected {
+        legs.push(("p", if summary.pinned { "unpin" } else { "pin" }));
+        if matches!(
+            summary.state,
+            State::Alive | State::Degraded | State::Crashed(_) | State::DepsFailed
+        ) {
+            legs.push(("r", "restart"));
+        }
     }
     if corpses > 0 {
         legs.push(("R", "revive"));
@@ -564,6 +579,44 @@ pub(super) fn handle_key(
             }
             Flow::Continue
         }
+        // THE ROW'S QUICK VERBS, bare: the same `p`/`r` pair the
+        // dashboard's table half speaks — the selection the gate,
+        // the pin bit naming the toggle's question (every state
+        // welcome), the restart gate (`Alive`/`Degraded`/`Crashed`/
+        // `DepsFailed`) hiding the key from the at-rest states. The
+        // dispatch's tab split rides the Dashboard arm here — the
+        // bare window IS a Dashboard face, already quiet.
+        KeyCode::Char('p') if kind == BareKind::Table => {
+            if let Some(summary) = dashboard_driver
+                .table_selected
+                .and_then(|selected| monitor.summaries.get(selected))
+            {
+                let name = summary.name.clone();
+                state.modal = Some(if summary.pinned {
+                    Kind::confirm(&format!("unpin \"{name}\"?"), ConfirmAction::Unpin(name))
+                } else {
+                    Kind::confirm(&format!("pin \"{name}\"?"), ConfirmAction::Pin(name))
+                });
+            }
+            Flow::Continue
+        }
+        KeyCode::Char('r') if kind == BareKind::Table => {
+            if let Some(summary) = dashboard_driver
+                .table_selected
+                .and_then(|selected| monitor.summaries.get(selected))
+                && matches!(
+                    summary.state,
+                    State::Alive | State::Degraded | State::Crashed(_) | State::DepsFailed
+                )
+            {
+                let name = summary.name.clone();
+                state.modal = Some(Kind::confirm(
+                    &format!("restart \"{name}\"?"),
+                    ConfirmAction::Restart(name),
+                ));
+            }
+            Flow::Continue
+        }
         KeyCode::Char('L') => {
             state.modal = Some(Kind::logs(tee.clone()));
             Flow::Continue
@@ -681,7 +734,9 @@ fn draw_bare<B: Backend>(
                     BareKind::Tree => tree_legs(monitor.failed_count()),
                     BareKind::Table => tabular_legs(
                         monitor.summaries.len(),
-                        dashboard.table_selected,
+                        dashboard
+                            .table_selected
+                            .and_then(|selected| monitor.summaries.get(selected)),
                         monitor.failed_count(),
                     ),
                 };
