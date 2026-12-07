@@ -535,9 +535,9 @@ fn the_r_key_revives_a_crashed_process() {
 /// The batch rite: `R` is GLOBAL — the chosen process stays
 /// alive while an UNCHOSEN corpse walks — and the horde panel (the
 /// topmost row) speaks the `◉ 1 crashed` bucket only while corpses
-/// exist. The footer's `R restart crashed` advertisement yields to
-/// the budget when the alive chosen already spends cells on `r restart` — the
-/// verb stays mapped regardless (an unadvertised verb still walks).
+/// exist. The footer's `R revive` advertisement rides the census —
+/// no corpses, no leg —
+/// the verb stays mapped regardless (an unadvertised verb still walks).
 /// On a healthy world the key still fires; the daemon's 409 speaks
 /// in the footer (the carousel feeds on exactly this refusal).
 #[test]
@@ -570,7 +570,7 @@ fn the_r_key_walks_an_unchosen_corpse_and_the_refusal_speaks() {
         "a healthy world spends no cells on the census: {healthy:?}"
     );
     assert!(
-        !healthy.contains("R restart crashed"),
+        !healthy.contains("R revive"),
         "no census, no batch leg: {healthy:?}"
     );
 
@@ -584,7 +584,7 @@ fn the_r_key_walks_an_unchosen_corpse_and_the_refusal_speaks() {
     // surfaces at the walk's end.
     let mut writer = master.take_writer().expect("take the pty writer");
     writer.write_all(b"R").expect("type R into the window");
-    wait_until(&captured, &["restart every crashed process?", "> cancel"]);
+    wait_until(&captured, &["revive every crashed process?", "> cancel"]);
     writer
         .write_all(b"\x1b[A")
         .expect("type up into the window");
@@ -654,16 +654,18 @@ fn the_r_key_walks_an_unchosen_corpse_and_the_refusal_speaks() {
         !rule.contains("crashed"),
         "the strip stays bare — the report lives in the panel: {rule:?}"
     );
-    // The census splits the chrome: the FOOTER now yields the batch
-    // leg to the budget (`space presets` joined the base row, and the
-    // full line with the batch leg is 89 cells against the 80-col
-    // row — it cannot hold), the PANEL rule keeps the chosen's own
+    // The census splits the chrome: the FOOTER now SPEAKS the batch
+    // leg (`space presets` joined the base row, and the full line
+    // with the shorter revive leg is exactly 80 cells — the row
+    // holds it), the PANEL rule keeps the chosen's own
     // verbs — `p pin` on the idle chosen. `R` answers its key either
     // way: an unadvertised-but-mapped verb still fires (the wire
     // below is the proof).
     assert!(
-        census.contains("q quit · tab procs · space presets · z freeze · L logs · s shutdown"),
-        "the footer holds the chrome and yields the batch leg to the budget: {census:?}"
+        census.contains(
+            "q quit · tab procs · space presets · R revive · z freeze · L logs · s shutdown"
+        ),
+        "the footer holds the chrome and speaks the batch leg: {census:?}"
     );
     let rule = census
         .lines()
@@ -682,13 +684,13 @@ fn the_r_key_walks_an_unchosen_corpse_and_the_refusal_speaks() {
     // the verb — the unchosen corpse is its row; Esc retires it (the
     // wire waits below are the walks' own conclusion).
     writer.write_all(b"R").expect("type R into the window");
-    wait_until(&captured, &["restart every crashed process?", "> cancel"]);
+    wait_until(&captured, &["revive every crashed process?", "> cancel"]);
     writer
         .write_all(b"\x1b[A")
         .expect("type up into the window");
     wait_until(&captured, &["> confirm"]);
     writer.write_all(b"\r").expect("type enter into the window");
-    wait_line(&captured, "batch restart · web");
+    wait_line(&captured, "batch revive · web");
     writer.write_all(b"\x1b").expect("tap escape");
     wait_process(&socket, "web", |row| row["state"] == "alive");
     wait_until_gone(&captured, "◉ 1 crashed");

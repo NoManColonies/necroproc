@@ -279,7 +279,7 @@ fn conclude_stream(verb: &str, receipt: &crate::wire::WalkReceipt) {
                 .join(", ");
             tracing::info!(
                 target: super::LOG_TARGET,
-                "batch restart: {} kicked ({names})",
+                "batch revive: {} kicked ({names})",
                 reply.kicked.len()
             );
         }

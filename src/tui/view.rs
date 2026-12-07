@@ -48,7 +48,7 @@ pub const CHROME_ROWS: u16 = STRIP_ROWS + FOOTER_ROWS + 3; // + horde row + top/
 /// chosen process's own verbs left for the output panel's bottom
 /// rule — their state-adaptive gates live at [`process_hints`]' home
 /// now. The footer speaks what works on
-/// either screen. `R restart crashed` joins only when crashed
+/// either screen. `R revive` joins only when crashed
 /// corpses exist somewhere in the world — the verb is GLOBAL, it
 /// needs no chosen process — AND the row still holds the whole line
 /// with it: the leg yields to the budget (the wheel's precedent,
@@ -90,7 +90,7 @@ fn footer_line(
     }
     if crashed > 0 {
         let mut with_batch = legs.clone();
-        with_batch.insert(3, ("R", "restart crashed"));
+        with_batch.insert(3, ("R", "revive"));
         if crate::tui::hint::width(&crate::tui::hint::padded(&with_batch, None)) <= width as usize {
             legs = with_batch;
         }
@@ -103,13 +103,13 @@ fn footer_line(
 
 /// The dashboard page's keybinding footer — its own navigation plus
 /// the global chrome: `q quit · tab focus · up/down scroll · enter
-/// menu · R restart crashed · L logs`. `enter menu` names the
+/// menu · R revive · L logs`. `enter menu` names the
 /// dashboard's one dispatch surface — the selected row's verb menu
 /// (the selection itself rides the table half; Up/Down walk it, the
 /// wheel scrolls) — and rides the TABLE half's focus: Enter is the
 /// table half's key (the tree half's is unmapped), so the hint only
 /// speaks where the verb can work (the keybind-table law).
-/// `R restart crashed` joins only when crashed corpses exist
+/// `R revive` joins only when crashed corpses exist
 /// somewhere in the world — the batch rite is daemon-wide, it needs
 /// no selection — AND the row holds the line (the budget's law,
 /// [`footer_line`]'s own). The monitor's chosen verbs stay
@@ -148,7 +148,7 @@ fn dashboard_footer_line(
     }
     if crashed > 0 {
         let mut with_batch = legs.clone();
-        with_batch.insert(3, ("R", "restart crashed"));
+        with_batch.insert(3, ("R", "revive"));
         if crate::tui::hint::width(&crate::tui::hint::padded(&with_batch, None)) <= width as usize {
             legs = with_batch;
         }

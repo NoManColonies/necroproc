@@ -106,7 +106,7 @@ fn the_mouse_seats_the_cursor_and_the_right_button_opens_the_menu() {
     // the clicked row, zero keys, the corpse's quartet with the
     // batch rite last, seated AT the clicked strip.
     right_click_at(&mut writer, 8, crasher_row);
-    wait_until(&captured, &["┌ crasher ", "4 restart crashed"]);
+    wait_until(&captured, &["┌ crasher ", "4 revive"]);
     let lines: Vec<String> = screen_text(&captured).lines().map(String::from).collect();
     let title_line = lines
         .iter()

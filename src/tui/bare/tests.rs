@@ -17,6 +17,7 @@ use ratatui::layout::Rect;
 use ratatui::style::Modifier;
 use ratatui::text::Line;
 
+use crate::entity::CrashReason;
 use crate::entity::ProcessName;
 use crate::entity::State;
 use crate::tui::SeatToken;
@@ -99,13 +100,14 @@ fn tee_redraw() -> tokio::sync::watch::Receiver<u64> {
 /// the air, the `═` bars eating the row's surplus to the far cap,
 /// all the chrome dim; the legs the hint template's (key white,
 /// action dim, separators dim), the slash speaking the arrow group
-/// as 22's law has it.
+/// as 22's law has it. THE GATE: `R revive` joins only where corpses
+/// exist — a quiet world speaks the walk and the diary alone.
 #[test]
 fn the_bare_footer_speaks_the_wrapped_line() {
     let mut hits = Vec::new();
     let mut sink = crate::tui::hint::HintSink::new(HintSurface::BareFooter, None, false, &mut hits);
     let line = bare_footer(
-        &BARE_LEGS,
+        &tree_legs(1),
         Rect {
             x: 0,
             y: 9,
@@ -122,22 +124,28 @@ fn the_bare_footer_speaks_the_wrapped_line() {
         .collect();
     assert_eq!(
         text,
-        format!("─══ q quit · ↑/↓ scroll {}─", "═".repeat(35)),
+        format!(
+            "─══ q quit · ↑/↓ scroll · R revive · L logs {}─",
+            "═".repeat(15)
+        ),
         "the bars run the row's surplus to the far cap"
     );
     assert_eq!(
         line.spans.len(),
-        11,
-        "cap, pair, air, two legs, air, fill, cap"
+        17,
+        "cap, pair, air, four legs, air, fill, cap"
     );
     // THE CHROME: dim — the separator's own recess, cap to cap.
     for span in [
         line.spans[0].clone(),
         line.spans[1].clone(),
         line.spans[2].clone(),
+        line.spans[5].clone(),
         line.spans[8].clone(),
-        line.spans[9].clone(),
-        line.spans[10].clone(),
+        line.spans[11].clone(),
+        line.spans[14].clone(),
+        line.spans[15].clone(),
+        line.spans[16].clone(),
     ] {
         assert!(
             span.style.fg.is_none() && span.style.add_modifier.contains(Modifier::DIM),
@@ -149,11 +157,26 @@ fn the_bare_footer_speaks_the_wrapped_line() {
     assert_eq!(line.spans[3].style.fg, Some(crate::tui::theme::KEY));
     assert_eq!(line.spans[4].content, " quit");
     assert!(line.spans[4].style.add_modifier.contains(Modifier::DIM));
-    assert_eq!(line.spans[5].content, " · ");
     assert_eq!(line.spans[6].content, "↑/↓");
     assert_eq!(line.spans[6].style.fg, Some(crate::tui::theme::KEY));
     assert_eq!(line.spans[7].content, " scroll");
     assert!(line.spans[7].style.add_modifier.contains(Modifier::DIM));
+    assert_eq!(line.spans[9].content, "R");
+    assert_eq!(line.spans[9].style.fg, Some(crate::tui::theme::KEY));
+    assert_eq!(line.spans[10].content, " revive");
+    assert!(line.spans[10].style.add_modifier.contains(Modifier::DIM));
+    assert_eq!(line.spans[12].content, "L");
+    assert_eq!(line.spans[12].style.fg, Some(crate::tui::theme::KEY));
+    assert_eq!(line.spans[13].content, " logs");
+    assert!(line.spans[13].style.add_modifier.contains(Modifier::DIM));
+
+    // THE GATE: a quiet world (no corpses) speaks the walk and the
+    // diary alone — the batch rite's leg retires whole.
+    assert_eq!(
+        tree_legs(0),
+        vec![("q", "quit"), ("↑/↓", "scroll"), ("L", "logs")],
+        "no corpses, no revive leg"
+    );
 }
 
 /// THE BUDGET: the legs yield whole from the tail while the wrapper
@@ -168,7 +191,7 @@ fn the_budget_yields_legs_and_the_wrapper_holds() {
     let mut hits = Vec::new();
     let mut sink = crate::tui::hint::HintSink::new(HintSurface::BareFooter, None, false, &mut hits);
     let line = bare_footer(
-        &BARE_LEGS,
+        &tree_legs(0),
         Rect {
             x: 0,
             y: 0,
@@ -191,7 +214,7 @@ fn the_budget_yields_legs_and_the_wrapper_holds() {
     let mut hits = Vec::new();
     let mut sink = crate::tui::hint::HintSink::new(HintSurface::BareFooter, None, false, &mut hits);
     let line = bare_footer(
-        &BARE_LEGS,
+        &tree_legs(0),
         Rect {
             x: 0,
             y: 0,
@@ -221,7 +244,13 @@ fn the_budget_yields_legs_and_the_wrapper_holds() {
 /// cells are chrome. An origin off by a cell is a click on nothing.
 #[test]
 fn the_bare_targets_sit_on_the_cells_the_footer_paints() {
-    let mut monitor = Monitor::fixture(vec![summary("api", State::Idle)], None);
+    let mut monitor = Monitor::fixture(
+        vec![
+            summary("api", State::Idle),
+            summary("web", State::Crashed(CrashReason::Exited(Some(1)))),
+        ],
+        None,
+    );
     let mut dashboard = DashboardDriver::new(Box::pin(tokio_stream::pending()), &monitor.summaries);
     let seat: SeatToken = Arc::new(parking_lot::Mutex::new(None));
     let mut state = Session::new(seat, Tab::Dashboard);
@@ -237,6 +266,7 @@ fn the_bare_targets_sit_on_the_cells_the_footer_paints() {
     .expect("the draw");
 
     // The footer is the frame's last row; the legs sit four cells in.
+    // THE CORPSE lights the revive leg — the gate's own proof.
     let hits: Vec<(u16, u16, String)> = state
         .hint_hits
         .iter()
@@ -259,12 +289,15 @@ fn the_bare_targets_sit_on_the_cells_the_footer_paints() {
             (4, 6, format!("{:?}", KeyCode::Char('q'))),
             (13, 1, "up".to_owned()),
             (15, 1, "down".to_owned()),
+            (26, 8, format!("{:?}", KeyCode::Char('R'))),
+            (37, 6, format!("{:?}", KeyCode::Char('L'))),
         ],
-        "the whole quit leg, the group split around the slash"
+        "the whole quit leg, the group split around the slash, the globals whole"
     );
     // THE CELLS SPEAK: the chrome's four leading cells — the rules'
     // own `─══ ` offset — the quit leg whole under its target, the
-    // glyphs under the group's, the slash between them inert.
+    // glyphs under the group's, the slash between them inert, the
+    // globals whole under theirs.
     let buffer = terminal.backend().buffer();
     let cell = |x: u16, y: u16| buffer[(x, y)].symbol().to_string();
     let cap: String = (0..4).map(|offset| cell(offset, 9)).collect();
@@ -276,10 +309,14 @@ fn the_bare_targets_sit_on_the_cells_the_footer_paints() {
     assert_eq!(cell(15, 9), "↓", "the down glyph under its target");
     let label: String = (0..7).map(|offset| cell(16 + offset, 9)).collect();
     assert_eq!(label, " scroll", "the label's cells are nobody's target");
+    let revive: String = (0..8).map(|offset| cell(26 + offset, 9)).collect();
+    assert_eq!(revive, "R revive", "the batch rite's leg whole");
+    let logs: String = (0..6).map(|offset| cell(37 + offset, 9)).collect();
+    assert_eq!(logs, "L logs", "the diary's leg whole");
     // THE FILL: the air, then the `═` bars eating the surplus to the
     // far cap — the rules' own grammar, the row held whole.
-    assert_eq!(cell(23, 9), " ", "the air between the legs and the fill");
-    assert_eq!(cell(24, 9), "═", "the fill begins where the legs end");
+    assert_eq!(cell(43, 9), " ", "the air between the legs and the fill");
+    assert_eq!(cell(44, 9), "═", "the fill begins where the legs end");
     assert_eq!(cell(58, 9), "═", "the floor's bars before the cap");
     assert_eq!(cell(59, 9), "─", "the far cap hugs the row's last cell");
 }
@@ -422,8 +459,8 @@ fn the_bare_key_table_answers_its_own_and_swallows_the_rest() {
     for (code, action, question) in [
         (
             KeyCode::Char('R'),
-            ConfirmAction::RestartCrashed,
-            "restart every crashed process?",
+            ConfirmAction::Revive,
+            "revive every crashed process?",
         ),
         (
             KeyCode::Char('a'),
@@ -554,26 +591,32 @@ fn the_modal_owns_the_bare_keyboard_through_the_shared_remap() {
 /// this pin speaks the legs.
 #[test]
 fn the_tabular_footer_names_the_select_set() {
-    let legs_over_a_cursor = tabular_legs(2, Some(0));
+    let legs_over_a_cursor = tabular_legs(2, Some(0), 1);
     assert_eq!(
         legs_over_a_cursor,
-        vec![("q", "quit"), ("↑/↓", "select"), ("enter", "menu"),],
-        "the whole set behind a live cursor"
+        vec![
+            ("q", "quit"),
+            ("↑/↓", "select"),
+            ("enter", "menu"),
+            ("R", "revive"),
+            ("L", "logs"),
+        ],
+        "the whole set behind a live cursor and a corpse"
     );
     assert_eq!(
-        tabular_legs(2, None),
-        vec![("q", "quit"), ("↑/↓", "select")],
-        "no cursor, no menu leg"
+        tabular_legs(2, None, 0),
+        vec![("q", "quit"), ("↑/↓", "select"), ("L", "logs")],
+        "no cursor, no menu leg; no corpse, no revive leg"
     );
     assert_eq!(
-        tabular_legs(0, None),
-        vec![("q", "quit")],
+        tabular_legs(0, None, 0),
+        vec![("q", "quit"), ("L", "logs")],
         "an empty catalog walks nothing"
     );
 
-    // THE EXACT LINE at 60 with the cursor up: the legs (32 cells)
-    // behind `─══ `, the air, the `═` bars eating the surplus, the
-    // far cap.
+    // THE EXACT LINE at 60 with the cursor and a corpse up: the legs
+    // (52 cells) behind `─══ `, the air, the floor's own two bars,
+    // the far cap.
     let mut hits = Vec::new();
     let mut sink = crate::tui::hint::HintSink::new(HintSurface::BareFooter, None, false, &mut hits);
     let line = bare_footer(
@@ -594,12 +637,15 @@ fn the_tabular_footer_names_the_select_set() {
         .collect();
     assert_eq!(
         text,
-        format!("─══ q quit · ↑/↓ select · enter menu {}─", "═".repeat(22)),
-        "the select set behind the rules' own chrome"
+        format!(
+            "─══ q quit · ↑/↓ select · enter menu · R revive · L logs {}─",
+            "═".repeat(2)
+        ),
+        "the select set and the globals behind the rules' own chrome"
     );
     // THE TARGETS: every kept leg a click target — the arrow group
     // splitting around the slash (the `/` carrying none), the menu
-    // leg whole.
+    // and the globals whole.
     let keys: Vec<String> = hits
         .iter()
         .map(|(_, hit)| match hit.key {
@@ -615,6 +661,8 @@ fn the_tabular_footer_names_the_select_set() {
             "up".to_owned(),
             "down".to_owned(),
             format!("{:?}", KeyCode::Enter),
+            format!("{:?}", KeyCode::Char('R')),
+            format!("{:?}", KeyCode::Char('L')),
         ],
         "every kept leg is a target"
     );

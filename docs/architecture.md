@@ -188,8 +188,9 @@ util · entity → error → config + schema + wire → supervisor → server �
   `bare.rs` the bare windows (`necroproc tree` and `necroproc
   tabular` — the dashboard's halves alone: no strip, no horde line,
   no rules, the body-only render over the whole glass minus one
-  footer row, in the rules' own grammar (`─══ q quit · ↑/↓ scroll
-  ════════─` in the tree; the tabular's legs GATED — the select leg
+  footer row, in the rules' own grammar (`─══ q quit · ↑/↓ scroll ·
+  L logs ════════─` in the tree, `R revive` joining over corpses;
+  the tabular's legs GATED — the select leg
   over a catalog, the menu leg over a cursor — the chrome dim, the
   legs the hint
   template's, every leg a click target); the reduced raise (the
@@ -205,7 +206,8 @@ util · entity → error → config + schema + wire → supervisor → server �
   and the widget's own key table (`q`/ctrl-c quit, the arrows their
   kind's verb — the tree scrolls, the table walks the selection with
   19's wrap —, `enter` the tabular row's verb menu, the wheel
-  scrolls, `L` the diary, `R`/`a`/`d` the global confirms —
+  scrolls, `L` the diary, `R` the revive, `a`/`d` the config
+  confirms —
   everything else swallowed; a modal up rides the shared remap
   whole, the verb menu having no way in the tree), the tabular
   table's full reactive mouse set riding the shared dispatch (the

@@ -57,11 +57,11 @@ fn the_menu_offers_the_states_verdict() {
     let crashed = State::Crashed(CrashReason::Exited(Some(1)));
     assert_eq!(
         labels(crashed.clone(), false),
-        vec!["view output", "pin", "restart", "restart crashed"]
+        vec!["view output", "pin", "restart", "revive"]
     );
     assert_eq!(
         labels(State::DepsFailed, true),
-        vec!["view output", "unpin", "restart", "restart crashed"]
+        vec!["view output", "unpin", "restart", "revive"]
     );
 
     // THE PINLESS SHAPES: pin-only — no restart (the daemon would
@@ -97,7 +97,7 @@ fn the_menu_verbs_carry_their_dispatch() {
             (MenuVerb::View, "view output"),
             (MenuVerb::Pin, "pin"),
             (MenuVerb::Restart, "restart"),
-            (MenuVerb::RestartCrashed, "restart crashed"),
+            (MenuVerb::Revive, "revive"),
         ]
     );
 }

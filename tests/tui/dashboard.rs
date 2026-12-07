@@ -785,10 +785,7 @@ fn the_selection_opens_the_menu_and_view_output_opens_the_pane() {
         .write_all(b"\x1b[B\x1b[B\x1b[B")
         .expect("walk Down to crasher");
     writer.write_all(b"\r").expect("Enter opens the menu");
-    wait_until(
-        &captured,
-        &["┌ crasher ", "1 view output", "4 restart crashed"],
-    );
+    wait_until(&captured, &["┌ crasher ", "1 view output", "4 revive"]);
 
     // THE FOOTER'S TRUTH UNDER THE GLASS: the verb menu is
     // non-toggleable, so the footer blanks whole — nothing it names
@@ -884,7 +881,7 @@ fn the_dashboard_fires_the_batch_holds_still_and_hints_the_selection() {
     // batch leg — and the table's rule BARE (the tree owns the
     // arrows; a selection hint here would lie).
     wait_until(&captured, &["◉ 1 crashed"]);
-    wait_footer(&captured, "R restart crashed");
+    wait_footer(&captured, "R revive");
     let screen = screen_text(&captured);
     assert!(
         !screen.contains("↑/↓ select"),
@@ -950,11 +947,11 @@ fn the_dashboard_fires_the_batch_holds_still_and_hints_the_selection() {
     // wire's own conclusion is the proof. The confirm blanks the
     // footer while it asks (the non-toggleable law).
     writer.write_all(b"R").expect("type R into the dashboard");
-    wait_until(&captured, &["restart every crashed process?", "> cancel"]);
+    wait_until(&captured, &["revive every crashed process?", "> cancel"]);
     let under = screen_text(&captured);
     let footer = under.lines().last().unwrap_or_default().trim();
     assert_eq!(footer, "", "the confirm glass blanks the footer: {under:?}");
-    wait_until(&captured, &["restart every crashed process?", "> cancel"]);
+    wait_until(&captured, &["revive every crashed process?", "> cancel"]);
     writer
         .write_all(b"\x1b[A")
         .expect("type up into the window");
@@ -962,10 +959,10 @@ fn the_dashboard_fires_the_batch_holds_still_and_hints_the_selection() {
     writer.write_all(b"\r").expect("type enter into the window");
     wait_process(&socket, "crasher", |row| row["state"] == "alive");
     wait_until_gone(&captured, "◉ 1 crashed");
-    wait_until_gone(&captured, "R restart crashed");
+    wait_until_gone(&captured, "R revive");
     let settled_screen = screen_text(&captured);
     assert!(
-        !settled_screen.contains("batch restart"),
+        !settled_screen.contains("batch revive"),
         "the dashboard's batch rite walked quietly — no dialog ever rose: {settled_screen:?}"
     );
 

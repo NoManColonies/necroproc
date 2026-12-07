@@ -82,7 +82,7 @@ pub(super) enum Payload {
 }
 
 /// The verb menu's rows — one verb each, exactly what [`Kind::Menu`]
-/// dispatches on Enter. `RestartCrashed` is the GLOBAL batch rite: it
+/// dispatches on Enter. `Revive` is the GLOBAL batch rite: it
 /// carries no name, the sweep claims every crashed corpse in one call.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum MenuVerb {
@@ -90,7 +90,7 @@ pub(super) enum MenuVerb {
     Pin,
     Unpin,
     Restart,
-    RestartCrashed,
+    Revive,
 }
 
 /// The confirm glass's payload — the deliberate act a bare keybind
@@ -114,7 +114,7 @@ pub(super) enum ConfirmAction {
     /// `R` — the GLOBAL batch rite: every crashed corpse in one
     /// daemon pass, the walk screen-scoped at dispatch (quiet on the
     /// dashboard, loud on the monitor — the old bare key's law).
-    RestartCrashed,
+    Revive,
     /// `a` — accept the pending config change (the gate's own glass
     /// or the bare global's; the dispatch builds the gate's
     /// future shape when the gate still stands).
@@ -283,7 +283,7 @@ impl Kind {
     /// The verb menu on one summary (the dashboard's selected row):
     /// the process name as title, the state-appropriate rows from
     /// [`menu_items`] — view output always; pin/unpin by the pin bit;
-    /// restart where the daemon's gate would take it; restart crashed
+    /// restart where the daemon's gate would take it; revive
     /// (the global batch rite) only on the corpses. No `None` case:
     /// view output exists in every state, so the menu always has a
     /// row to open on.

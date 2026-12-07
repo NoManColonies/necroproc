@@ -1,6 +1,6 @@
 //! The bare windows' life: the tree alone on the glass — the full
 //! window's chrome absent — the footer speaking the rules' grammar
-//! (`─══ q quit · ↑/↓ scroll ══─`), the wheel scrolling the
+//! (`─══ q quit · ↑/↓ scroll · L logs ══─`), the wheel scrolling the
 //! overflowing grove, `q` restoring the shell. And the table's face
 //! (`necroproc tabular`): the full catalog under its header, the
 //! walk, the menus, the stats stream's join.
@@ -16,7 +16,7 @@ use crate::helpers::*;
 
 /// THE TREE OPENS BARE: the grove's rows needled, the full window's
 /// chrome absent (no strip, no horde census), the footer speaking
-/// the rules' grammar (`─══ q quit · ↑/↓ scroll ══─`); the wheel
+/// the rules' grammar (`─══ q quit · ↑/↓ scroll · L logs ══─`); the wheel
 /// scrolls the
 /// overflow (the window saturating at the clamp); `q` restores the
 /// shell. The splash dwell waits itself out, as ever.
@@ -49,7 +49,7 @@ fn the_tree_opens_bare_and_the_wheel_scrolls_it() {
     // rules' own grammar, the `═` fill running the row — with NO
     // chrome beside them: the strip's labels and the horde's census
     // exist only in the full window.
-    wait_until(&captured, &["t01", "─══ q quit · ↑/↓ scroll ══"]);
+    wait_until(&captured, &["t01", "─══ q quit · ↑/↓ scroll · L logs ══"]);
     let screen = screen_text(&captured);
     assert!(
         !screen.contains("[1] dashboard"),
@@ -133,7 +133,10 @@ fn the_tabular_opens_bare_and_the_walk_opens_the_menu() {
     // row under them, the footer naming the walk — with NO chrome:
     // the strip's labels and the horde's census exist only in the
     // full window.
-    wait_until(&captured, &["t01", "preset", "─══ q quit · ↑/↓ select ══"]);
+    wait_until(
+        &captured,
+        &["t01", "preset", "─══ q quit · ↑/↓ select · L logs ══"],
+    );
     let screen = screen_text(&captured);
     assert!(
         !screen.contains("[1] dashboard") && !screen.contains("[2] monitor"),
@@ -159,7 +162,10 @@ fn the_tabular_opens_bare_and_the_walk_opens_the_menu() {
     // THE WALK: one ↓ lights row 0 — the gutter `>` leads t01's row
     // and the menu leg speaks (the cursor exists now).
     writer.write_all(b"\x1b[B").expect("arrow down");
-    wait_until(&captured, &["─══ q quit · ↑/↓ select · enter menu ══"]);
+    wait_until(
+        &captured,
+        &["─══ q quit · ↑/↓ select · enter menu · L logs ══"],
+    );
     let gutter_on = |captured: &Arc<Mutex<Vec<u8>>>, name: &str| -> bool {
         screen_text(captured)
             .lines()

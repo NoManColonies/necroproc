@@ -101,7 +101,7 @@ fn the_footers_wear_the_template_on_their_spans() {
 /// now ([`process_hints`]' tests own their gates). `space
 /// presets` joined the base (the keybind is real; the footer
 /// speaks it), `s shutdown` sits there too (the goodbye is
-/// global chrome); `R restart crashed` joins only where corpses
+/// global chrome); `R revive` joins only where corpses
 /// exist, the budget yielding it (the row must hold the line it
 /// makes).
 #[test]
@@ -204,16 +204,16 @@ fn the_footer_offers_the_batch_rite_where_crashes_exist_and_the_row_holds_it() {
             .map(|span| span.content.as_ref())
             .collect()
     };
-    // The census speaks — but the base row grew `space presets`
-    // and the budget now governs: the full line (base + the
-    // goodbye + the batch leg) is 89 cells, so an 80-col row
-    // yields the batch leg whole. An unadvertised-but-mapped
-    // verb still works — `R` answers its keybind-table law even
-    // where the row cannot carry its words.
+    // The census speaks — but the budget still governs: the full
+    // line (base + the goodbye + the batch leg) is 80 cells, so a
+    // 79-col row yields the batch leg whole and the 80-col one
+    // holds it. An unadvertised-but-mapped verb still works —
+    // `R` answers its keybind-table law even where the row cannot
+    // carry its words.
     assert_eq!(
         text(footer(1, 80).0),
-        " q quit · tab procs · space presets · z freeze · L logs · s shutdown ",
-        "the batch leg yields to the budget at 80"
+        " q quit · tab procs · space presets · R revive · z freeze · L logs · s shutdown ",
+        "the widest row holds the batch leg"
     );
     // No census, no batch leg.
     assert_eq!(
@@ -223,9 +223,9 @@ fn the_footer_offers_the_batch_rite_where_crashes_exist_and_the_row_holds_it() {
     // THE BUDGET LAW, BOTH LEGS: the base row with `space
     // presets` is 56 cells, with `s shutdown` 69 — a 68-col row
     // yields the goodbye whole, the 69-col one holds it. The
-    // batch line with everything aboard is 89 cells — an 88-col
+    // batch line with everything aboard is 80 cells — a 79-col
     // row yields R (the goodbye's slot is the scarcer claim),
-    // the 89-col row holds all of it.
+    // the 80-col row holds all of it.
     assert_eq!(
         text(footer(0, 55).0),
         " q quit · tab procs · space presets · z freeze · L logs ",
@@ -237,13 +237,13 @@ fn the_footer_offers_the_batch_rite_where_crashes_exist_and_the_row_holds_it() {
         "the wider row holds the goodbye"
     );
     assert_eq!(
-        text(footer(1, 88).0),
+        text(footer(1, 79).0),
         " q quit · tab procs · space presets · z freeze · L logs · s shutdown ",
         "the batch leg yields before the goodbye"
     );
     assert_eq!(
-        text(footer(1, 89).0),
-        " q quit · tab procs · space presets · R restart crashed · z freeze · L logs · s shutdown ",
+        text(footer(1, 80).0),
+        " q quit · tab procs · space presets · R revive · z freeze · L logs · s shutdown ",
         "the widest row holds both"
     );
 }
@@ -252,7 +252,7 @@ fn the_footer_offers_the_batch_rite_where_crashes_exist_and_the_row_holds_it() {
 /// dashboard's one dispatch surface — the selected row's verb
 /// menu — riding the TABLE half's focus: the tree half's Enter is
 /// unmapped, the hint only where the verb can work), and the
-/// global chrome — `R restart crashed` riding the census with the
+/// global chrome — `R revive` riding the census with the
 /// budget's law (the batch rite is daemon-wide, no selection
 /// needed). The freeze is NOT here: the dashboard has nothing to
 /// freeze (`z` holds still on the monitor only), and the
@@ -289,20 +289,20 @@ fn the_dashboard_footer_speaks_its_set() {
     // Menu-less, the batch leg keeps its nav slot — and both fit.
     assert_eq!(
         text(dash_footer(1, false, 80).0),
-        " q quit · tab focus · up/down scroll · R restart crashed · L logs · s shutdown "
+        " q quit · tab focus · up/down scroll · R revive · L logs · s shutdown "
     );
     // The budget law, re-measured: the menu-less full line with
-    // the batch leg is 79 cells — an 78-col row yields it, the
-    // 79-col one holds it. The goodbye's own boundary sits at 72
+    // the batch leg is 70 cells — a 69-col row yields it, the
+    // 70-col one holds it. The goodbye's own boundary sits at 72
     // with the menu live: a 71-col row yields it too.
     assert_eq!(
-        text(dash_footer(1, false, 78).0),
+        text(dash_footer(1, false, 69).0),
         " q quit · tab focus · up/down scroll · L logs · s shutdown ",
         "the batch leg yields to the budget"
     );
     assert_eq!(
-        text(dash_footer(1, false, 79).0),
-        " q quit · tab focus · up/down scroll · R restart crashed · L logs · s shutdown ",
+        text(dash_footer(1, false, 70).0),
+        " q quit · tab focus · up/down scroll · R revive · L logs · s shutdown ",
         "the wider row holds the leg"
     );
     assert_eq!(

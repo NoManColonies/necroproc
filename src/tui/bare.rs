@@ -4,8 +4,9 @@
 //! restored on every exit. NO CHROME: no strip, no horde line, no
 //! rules, no page — the widget's body over the whole frame minus one
 //! row, and the bare window's OWN footer below it (`─══ q quit ·
-//! ↑/↓ scroll ══─` — the rules' own grammar, the chrome dim, the
-//! legs the hint template's — since the hints answer the mouse,
+//! ↑/↓ scroll · L logs ══─` in the tree, `R revive` joining over
+//! corpses — the rules' own grammar, the chrome dim, the legs the
+//! hint template's — since the hints answer the mouse,
 //! every leg a click target, hover-bold riding).
 //!
 //! TWO KINDS ride this one machinery ([`BareKind`]): the TREE
@@ -34,7 +35,7 @@
 //! swap dissolve, no freeze, no pages. THE KEYS are the widget's own
 //! table ([`handle_key`]): `q`/ctrl-c quit, the arrows their kind's
 //! verb (scroll or select), `enter` the tabular menu, `L` the
-//! diary, `R`/`a`/`d` the global confirms — everything else
+//! diary, `R` the revive, `a`/`d` the config confirms — everything else
 //! swallowed (no pages, no `s`, no monitor keys). A modal up rides
 //! the SHARED modal remap whole; the mouse rides the shared
 //! [`super::mouse::handle_mouse`] whole — its strip arm is
@@ -92,12 +93,25 @@ use super::session::Session;
 use super::theme;
 use super::throb_deadline;
 
-/// The bare window's own hint legs: `q quit · ↑/↓ scroll` — the
-/// widget's own table, advertised. The verb's whole mapped set is
-/// wider (`L`/`R`/`a`/`d` — the global chrome, the wheel precedent:
-/// an unadvertised-but-mapped verb still speaks), but the footer
-/// names exactly what the tree answers.
-const BARE_LEGS: [(&str, &str); 2] = [("q", "quit"), ("↑/↓", "scroll")];
+/// The bare windows' own hint legs — the widget's own table,
+/// advertised, plus the global chrome the full footers speak:
+/// `q quit · ↑/↓ scroll · R revive · L logs` in the tree. THE
+/// GATES (the keybind-table law — a hint only where the verb can
+/// work): `R revive` joins only when crashed corpses exist somewhere
+/// in the world — the batch rite is daemon-wide, it needs no
+/// selection, and an unadvertised-but-mapped verb still speaks its
+/// refusal if pressed; `L logs` is permanent chrome (the diary
+/// always opens). The verb's whole mapped set is wider (`a`/`d` —
+/// the config confirms, the wheel precedent), but the footer names
+/// exactly what the window answers.
+fn tree_legs(corpses: usize) -> Vec<(&'static str, &'static str)> {
+    let mut legs: Vec<(&'static str, &'static str)> = vec![("q", "quit"), ("↑/↓", "scroll")];
+    if corpses > 0 {
+        legs.push(("R", "revive"));
+    }
+    legs.push(("L", "logs"));
+    legs
+}
 
 /// The bare window's kind: the TREE (`necroproc tree`) — the tree
 /// half alone, the arrows scrolling, click-inert — or the TABLE
@@ -117,10 +131,16 @@ pub(super) enum BareKind {
 /// the bare table always owns the arrows): `q quit` always;
 /// `↑/↓ select` over a catalog to walk (an empty table has no cursor
 /// to move); `enter menu` riding the CURSOR's existence — no
-/// selection, the key is unmapped, like every gated verb. The legs
-/// speak the hint template — the compose (the hover's bold) and the
-/// targets' recording live at the footer's render. Pure, unit-tested.
-fn tabular_legs(catalog: usize, selected: Option<usize>) -> Vec<(&'static str, &'static str)> {
+/// selection, the key is unmapped, like every gated verb; `R revive`
+/// over corpses (the batch rite is daemon-wide); `L logs` permanent.
+/// The legs speak the hint template — the compose (the hover's bold)
+/// and the targets' recording live at the footer's render. Pure,
+/// unit-tested.
+fn tabular_legs(
+    catalog: usize,
+    selected: Option<usize>,
+    corpses: usize,
+) -> Vec<(&'static str, &'static str)> {
     let mut legs: Vec<(&'static str, &'static str)> = vec![("q", "quit")];
     if catalog > 0 {
         legs.push(("↑/↓", "select"));
@@ -128,6 +148,10 @@ fn tabular_legs(catalog: usize, selected: Option<usize>) -> Vec<(&'static str, &
     if selected.is_some() {
         legs.push(("enter", "menu"));
     }
+    if corpses > 0 {
+        legs.push(("R", "revive"));
+    }
+    legs.push(("L", "logs"));
     legs
 }
 
@@ -467,8 +491,8 @@ pub(super) async fn bare_window(
 /// top; the table walks the selection cursor, 19's wrap — the render
 /// settles the seat); `enter` the tabular row's verb menu (the
 /// tree's Enter is unmapped — the tree is click-inert and owes
-/// nothing to the key); `L` the diary; `R`/`a`/`d` the global
-/// confirms (the batch rite dispatches QUIETLY — the bare window IS
+/// nothing to the key); `L` the diary; `R` the revive, `a`/`d` the
+/// config confirms (the batch rite dispatches QUIETLY — the bare window IS
 /// the progress view). EVERYTHING ELSE SWALLOWED: no pages (the bare
 /// window has one view), no `s` (the goodbye stays with the full
 /// window), no monitor keys (no pane). A MODAL UP rides the shared
@@ -546,8 +570,8 @@ pub(super) fn handle_key(
         }
         KeyCode::Char('R') => {
             state.modal = Some(Kind::confirm(
-                "restart every crashed process?",
-                ConfirmAction::RestartCrashed,
+                "revive every crashed process?",
+                ConfirmAction::Revive,
             ));
             Flow::Continue
         }
@@ -648,15 +672,18 @@ fn draw_bare<B: Backend>(
                     &mut state.hint_hits,
                 );
                 let hover = sink.hover;
-                // THE KIND'S OWN LEGS: the tree's static pair; the
-                // table's gated set (the select leg over a catalog,
-                // the menu leg over a cursor) — the keybind-table
-                // law: a hint only where the verb can work.
+                // THE KIND'S OWN LEGS: the tree's walk set, the
+                // table's gated set — each grown by the global
+                // chrome (the revive leg over corpses, the diary's
+                // leg always) — the keybind-table law: a hint only
+                // where the verb can work.
                 let legs: Vec<(&'static str, &'static str)> = match kind {
-                    BareKind::Tree => BARE_LEGS.to_vec(),
-                    BareKind::Table => {
-                        tabular_legs(monitor.summaries.len(), dashboard.table_selected)
-                    }
+                    BareKind::Tree => tree_legs(monitor.failed_count()),
+                    BareKind::Table => tabular_legs(
+                        monitor.summaries.len(),
+                        dashboard.table_selected,
+                        monitor.failed_count(),
+                    ),
                 };
                 bare_footer(&legs, footer_area, hover, &mut sink)
             }

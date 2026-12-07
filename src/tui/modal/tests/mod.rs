@@ -588,14 +588,14 @@ fn the_menu_opens_on_the_rows_verdict() {
     assert_eq!(title.as_str(), " api ");
     assert_eq!(name.as_str(), "api");
     assert_eq!(*cursor, 0);
-    assert_eq!(rows.len(), 4, "view, pin, restart, restart crashed");
+    assert_eq!(rows.len(), 4, "view, pin, restart, revive");
     assert_eq!(
         payloads.clone(),
         vec![
             Payload::Menu(crate::tui::modal::MenuVerb::View),
             Payload::Menu(crate::tui::modal::MenuVerb::Pin),
             Payload::Menu(crate::tui::modal::MenuVerb::Restart),
-            Payload::Menu(crate::tui::modal::MenuVerb::RestartCrashed),
+            Payload::Menu(crate::tui::modal::MenuVerb::Revive),
         ],
         "the payloads are index-aligned with the rows"
     );
@@ -808,7 +808,7 @@ fn the_menu_digits_jump_and_overrange_ignores() {
     kind.down(&[]);
     assert_eq!(
         kind.selected(),
-        Some(Payload::Menu(crate::tui::modal::MenuVerb::RestartCrashed)),
+        Some(Payload::Menu(crate::tui::modal::MenuVerb::Revive)),
     );
     kind.down(&[]);
     assert_eq!(

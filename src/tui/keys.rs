@@ -296,8 +296,8 @@ pub(super) fn handle_key(
             // build).
             crossterm::event::KeyCode::Char('R') => {
                 state.modal = Some(Kind::confirm(
-                    "restart every crashed process?",
-                    ConfirmAction::RestartCrashed,
+                    "revive every crashed process?",
+                    ConfirmAction::Revive,
                 ));
                 Flow::Continue
             }
@@ -615,11 +615,11 @@ pub(super) fn dispatch_modal(
                 ))
             }
             ConfirmAction::Restart(name) => Flow::Control(monitor.restart_process(name)),
-            ConfirmAction::RestartCrashed => match state.active {
+            ConfirmAction::Revive => match state.active {
                 // THE QUIET LAW: on the dashboard the tree half IS
                 // the progress view — the same walk, no dialog.
-                Tab::Dashboard => Flow::Quiet(monitor.restart_crashed()),
-                Tab::Monitor => Flow::Control(monitor.restart_crashed()),
+                Tab::Dashboard => Flow::Quiet(monitor.revive()),
+                Tab::Monitor => Flow::Control(monitor.revive()),
             },
             ConfirmAction::Apply => {
                 let applying = monitor.apply_config();
@@ -712,7 +712,7 @@ pub(super) fn dispatch_modal(
                 MenuVerb::Restart => Flow::Quiet(monitor.restart_process(name)),
                 // The GLOBAL batch rite: no name rides it — the sweep
                 // claims every crashed corpse.
-                MenuVerb::RestartCrashed => Flow::Quiet(monitor.restart_crashed()),
+                MenuVerb::Revive => Flow::Quiet(monitor.revive()),
             }
         }
         // An empty modal cannot open.

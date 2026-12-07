@@ -456,11 +456,11 @@ impl Monitor {
     /// — the call carries no name, so even an empty-catalog window
     /// (the parsers' client is all it needs) can send it; zero corpses
     /// refuses 409 and the footer note speaks the refusal.
-    pub fn restart_crashed(&self) -> StreamCall {
+    pub fn revive(&self) -> StreamCall {
         let client = self.client.clone();
         Box::pin(async move {
             let stream = client.post_sse("/processes/restart-crashed", &()).await?;
-            detach_at_validated("batch restart", stream).await
+            detach_at_validated("batch revive", stream).await
         })
     }
 
@@ -539,7 +539,7 @@ impl Monitor {
 
     /// How many summaries sit in a failed state (`Crashed` or the
     /// `deps-failed` hold) — the horde's crashed bucket and the
-    /// footers' `R restart crashed` leg. The batch
+    /// footers' `R revive` leg. The batch
     /// rite sweeps both. Client-side
     /// arithmetic over the synced summaries: the states already ride
     /// the wire, so the batch rite costs no schema (the wire law satisfied by

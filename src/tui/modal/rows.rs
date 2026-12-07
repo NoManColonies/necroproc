@@ -92,7 +92,7 @@ pub(super) fn preset_rows(
 /// pin-only: the bit is false there, so the flip speaks `pin`, the
 /// summon); `restart` where the daemon's gate would take the call
 /// (a bounce when `Alive`/`Degraded`, a revive on the corpses);
-/// `restart crashed` — the GLOBAL batch rite — only on the corpses
+/// `revive` — the GLOBAL batch rite — only on the corpses
 /// (`Crashed`/`DepsFailed`). The six `*-ing` walk states see the view
 /// ALONE: a walk in motion owns the process, and the menu never
 /// offers what the state forbids. Pure, so the verdict is
@@ -113,7 +113,7 @@ pub(super) fn menu_items(state: &State, pinned: bool) -> Vec<(MenuVerb, &'static
     ) {
         items.push((MenuVerb::Restart, "restart"));
         if matches!(state, State::Crashed(_) | State::DepsFailed) {
-            items.push((MenuVerb::RestartCrashed, "restart crashed"));
+            items.push((MenuVerb::Revive, "revive"));
         }
     }
     items

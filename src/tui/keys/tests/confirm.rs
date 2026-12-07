@@ -128,9 +128,9 @@ fn r_capital_asks_before_the_sweep() {
     let Some(Kind::Confirm { action, title, .. }) = state.modal.as_ref() else {
         panic!("R opened its confirm glass");
     };
-    assert_eq!(*action, ConfirmAction::RestartCrashed);
+    assert_eq!(*action, ConfirmAction::Revive);
     assert!(
-        title.contains("restart every crashed process?"),
+        title.contains("revive every crashed process?"),
         "the question: {title:?}"
     );
 }

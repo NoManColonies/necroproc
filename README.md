@@ -471,7 +471,7 @@ clears the seat — pure sight, it seats nothing). `Enter` opens the
 selected row's
 **verb menu**: a small glass naming the process, offering exactly what
 its state allows (`view output` always; pin/unpin by the pin bit;
-`restart` where the daemon's gate would take it; `restart crashed` —
+`restart` where the daemon's gate would take it; `revive` —
 the global batch rite — only on the corpses; a walk in motion sees the
 view alone). `j`/`k` and the arrows walk the menu, `1`–`9` jump to a
 row, `Enter` dispatches, `Esc` closes. The menu's verbs fire
@@ -484,8 +484,7 @@ itself.
 **The confirm glass** is the deliberate step between a bare keybind
 and its wire: every control verb a bare key can fire opens a small
 glass asking its question first — `p` (`pin "name"?` / `unpin
-"name"?`), `r` (`restart "name"?`), `R` (`restart every crashed
-process?`), `a` (`apply the pending config?`), `d` (`discard the
+"name"?`), `r` (`restart "name"?`), `R` (`revive every crashed process?`), `a` (`apply the pending config?`), `d` (`discard the
 pending config?`), and `s` (`shut down the daemon?`) — offering
 exactly two rows, `confirm` / `cancel`, with the cursor **born on
 cancel**, so the bare Enter is always the safe close and firing takes
@@ -576,15 +575,17 @@ monitor-scoped).
 **The tree, bare** — `necroproc tree` opens the dashboard's tree view
 alone: no strip, no horde line, no table, no rules — the centered
 block over the whole glass minus one row, with its own footer below
-it in the rules' own grammar (`─══ q quit · ↑/↓ scroll ════════─` —
-the chrome dim, the legs the
+it in the rules' own grammar (`─══ q quit · ↑/↓ scroll · L logs
+════════─` — `R revive` joining over corpses: the keybind-table law
+— the chrome dim, the legs the
 hint template's, every leg a click target, hover-bold riding, the
 budget yielding legs while the chrome holds the row). The raise is
 reduced: the snapshot and the lifecycle stream only — no pane
 subscriptions, no stats, no aim — so a bare client coexists with a
 running full TUI like every CLI verb. The keys are the widget's own
 table: `↑/↓` and the wheel scroll, `q`/`Ctrl-c` quit, `L` the diary,
-`R`/`a`/`d` the global confirms (the batch rite walks quietly — the
+`R` the revive and `a`/`d` the config confirms (the batch rite walks
+quietly — the
 tree IS the progress view); everything else is swallowed — no pages,
 no `s`, no monitor keys. The verb menu has no way in (no table, no
 selection), refused verbs speak the ring only (the bare footer
@@ -597,8 +598,10 @@ view alone on the same machinery: the header and the full catalog
 over the whole glass minus one row (the columns computed over the
 whole body's width, the name-floor law holding), its own footer
 below it in the rules' own grammar — `─══ q quit · ↑/↓ select ·
-enter menu ════════─`, the legs GATED (the select leg over a catalog
-to walk, the menu leg over a cursor: the keybind-table law), every
+enter menu · L logs ════════─`, the legs GATED (the select leg over
+a catalog
+to walk, the menu leg over a cursor, `R revive` over corpses: the
+keybind-table law), every
 leg a click target. The raise is the tree's reduced one, grown by
 the stats stream (`/sse/stats` — the stat columns need the
 telemetry; the tree never subscribed). The keys: `↑/↓` walk the
@@ -618,7 +621,7 @@ the tree; everything else is swallowed.
 | `space` | preset picker modal (toggles; monitor) |
 | `p` | pin / unpin — names the toggle's current action, and its confirm glass asks after the process (`pin "name"?` / `unpin "name"?`) before the wire (monitor; hinted at the output panel's bottom-left slot) |
 | `r` | in-place restart: bounce when alive or degraded, revive when crashed, run the retry cascade when deps-failed — its confirm glass asks (`restart "name"?`) before the wire (monitor; hinted at the output panel's bottom-left slot) |
-| `R` | batch rite: kick every crashed corpse and deps-failed hold — its confirm glass asks (`restart every crashed process?`) before the wire (global; only advertised when failed processes exist — the walk is quiet on the dashboard, its tree the progress view; the monitor rises the dialog) |
+| `R` | batch rite — the revive: kick every crashed corpse and deps-failed hold — its confirm glass asks (`revive every crashed process?`) before the wire (global; only advertised when failed processes exist — the walk is quiet on the dashboard, its tree the progress view; the monitor rises the dialog) |
 | `a` | config apply — accept the pending config change (global; its confirm glass asks `apply the pending config?` before the wire; the DIFF runs: removals released, additions installed, execution changes restarted in-place, continuous watches turned). While the pending note is up it owns the keyboard: `a`/`d` are the only keys that answer, each by its own confirm |
 | `d` | config discard — throw the pending config change away (global; its confirm glass asks `discard the pending config?` before the wire; the file on disk is untouched) |
 | `L` | logging modal — the daemon's tracing diary |
