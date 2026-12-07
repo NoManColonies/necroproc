@@ -44,6 +44,7 @@ fn the_rules_reach_the_far_cap() {
                 &stats,
                 &crate::cli::glyphs::Glyphs::ASCII,
                 &mut driver,
+                false,
             )
         })
         .expect("the draw");
@@ -173,6 +174,7 @@ fn the_table_rule_hides_the_net_facts_while_the_horde_rests() {
                 &stats,
                 &crate::cli::glyphs::Glyphs::ASCII,
                 &mut driver,
+                false,
             )
         })
         .expect("the draw");
@@ -218,6 +220,7 @@ fn the_table_rule_hides_the_net_facts_while_the_horde_rests() {
                 &stats,
                 &crate::cli::glyphs::Glyphs::ASCII,
                 &mut driver,
+                false,
             )
         })
         .expect("the draw");
@@ -234,16 +237,18 @@ fn the_table_rule_hides_the_net_facts_while_the_horde_rests() {
 /// `↑↓ select` rides the table half OWNING the arrows over a catalog
 /// to walk; `enter menu` rides the CURSOR's existence ON THE OWNING
 /// HALF — Enter is the table half's key, the tree half's unmapped.
-/// The spans speak the template (key white, action dim).
+/// A MODAL UP hides the slot whole — the keys the legs name answer
+/// the modal, not the table (the footer's truth law reaching the
+/// panel). The spans speak the template (key white, action dim).
 #[test]
 fn the_table_hint_gates_each_leg_on_its_own_verb() {
     // Unfocused, cursorless, or an empty catalog: the slot spends
     // nothing.
-    assert!(table_hints(Half::Tree, 1, None).is_none());
-    assert!(table_hints(Half::Table, 0, None).is_none());
+    assert!(table_hints(Half::Tree, 1, None, false).is_none());
+    assert!(table_hints(Half::Table, 0, None, false).is_none());
 
     // Focused over a living catalog, no cursor yet: the walk alone.
-    let hints = table_hints(Half::Table, 1, None).expect("the focused table speaks");
+    let hints = table_hints(Half::Table, 1, None, false).expect("the focused table speaks");
     let text: String = hints.iter().map(|span| span.content.as_ref()).collect();
     assert_eq!(text, "↑↓ select");
     assert_eq!(hints[0].style.fg, Some(ratatui::style::Color::White));
@@ -251,12 +256,18 @@ fn the_table_hint_gates_each_leg_on_its_own_verb() {
 
     // A cursor WITHOUT the focus: nothing — Enter is the table
     // half's key, so the tree half's menu hint would lie.
-    assert!(table_hints(Half::Tree, 1, Some(0)).is_none());
+    assert!(table_hints(Half::Tree, 1, Some(0), false).is_none());
 
     // Both gates open: the legs in order, the composite line.
-    let hints = table_hints(Half::Table, 1, Some(0)).expect("both legs speak");
+    let hints = table_hints(Half::Table, 1, Some(0), false).expect("both legs speak");
     let text: String = hints.iter().map(|span| span.content.as_ref()).collect();
     assert_eq!(text, "↑↓ select · enter menu");
+
+    // A MODAL UP: the slot hides whole — both legs gone whatever
+    // their own gates say (the arrows and Enter answer the modal).
+    assert!(table_hints(Half::Table, 1, Some(0), true).is_none());
+    assert!(table_hints(Half::Table, 1, None, true).is_none());
+    assert!(table_hints(Half::Tree, 1, None, true).is_none());
 }
 
 /// THE HINT SLOT'S GEOMETRY: both slots' chrome (cap, `══` pair,

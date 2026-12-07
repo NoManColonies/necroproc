@@ -511,9 +511,11 @@ terminal emulator) wrapped in chrome: the horde strip (one row per
 process, states and uptime), the chosen process's rule line (a pinned
 name wearing the pin suffix there — the pinned fact's home on this
 pane), a state-adaptive keybinding footer that only advertises verbs
-that can currently work (`q quit · tab procs · R restart crashed · z
+that can currently work (`q quit · tab procs · space presets · z
 freeze · L logs · s shutdown` — the global chrome; the batch rite only where a
-census exists, and the budget-yielding legs when the row can't hold
+census exists AND the row holds the line — with `space presets` in
+the base, an 80-col row yields the batch leg whole — and the
+budget-yielding legs when the row can't hold
 the line), and the output panel's bottom rule carrying the chosen
 process's OWN verbs at its bottom-left slot — `space presets · p
 pin|unpin · r restart`, each leg keeping its state-adaptive gate, the
@@ -523,6 +525,13 @@ dashboard's footer speaks its navigation plus the menu hint
 is unmapped) and the same batch leg — the menu carries the selected
 row's
 verbs, so the monitor's chosen-pane keys stay unadvertised there.
+THE FOOTER TELLS THE TRUTH UNDER A MODAL: while a modal owns the
+keyboard, the row advertises only what still answers — a toggleable
+modal keeps its own closing key's leg (the dropdown `tab procs`, the
+picker `space presets`, the diary `L logs`), a non-toggleable one
+(the verb menu, the progress dialog, the confirm glass) blanks the
+row whole, and the in-panel hints hide by the same law (the table
+half's `↑↓ select` / `enter menu` slot while any modal is up).
 Every hint on every surface renders the same template: `<key>
 <action>` with the key white, the action dim, the `·` separators dim
 — and every selector glass (the process dropdown, the preset picker,
@@ -549,7 +558,7 @@ monitor-scoped).
 | `L` | logging modal — the daemon's tracing diary |
 | `s` | the daemon's goodbye — opens the confirm glass (`confirm` / `cancel`, the cursor born on cancel); the confirm row fires `POST /shutdown`, the window exits and prints the finish line (`daemon shut down` — or the released count) on the ordinary terminal, and the daemon process dies |
 | `↑/↓` in the diary | scroll a row at a time; `PgUp`/`PgDn` a glassful; `G`/`End` release back to the live tail |
-| `↑/↓` on the dashboard | walk the table half's selection cursor (the view follows), or scroll the focused tree half — the table's own hints ride its bottom rule's left slot: `↑↓ select` while it owns the focus, `enter menu` while it owns the focus and the cursor exists |
+| `↑/↓` on the dashboard | walk the table half's selection cursor (the view follows), or scroll the focused tree half — the table's own hints ride its bottom rule's left slot: `↑↓ select` while it owns the focus, `enter menu` while it owns the focus and the cursor exists; any modal up hides the slot whole (the keys answer the modal) |
 | `Enter` on the dashboard | open the selected row's verb menu — `view output` / pin / restart, exactly what the state allows — the TABLE half's key (the tree half's Enter is unmapped; the tree is click-inert) |
 | `z` | freeze the live pane to inspect its history (any key re-enters; monitor — the dashboard holds no freeze, the key answers nothing there) |
 | wheel | scroll the chosen pane's history (monitor), or the half under the cursor (dashboard) |

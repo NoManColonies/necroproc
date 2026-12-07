@@ -251,7 +251,10 @@ fn the_apply_refresh_retargets_the_window() {
     // THE ROW SET MOVED: the dropdown is the horde's face — the
     // released name is gone, the added name sits in. The kept chosen
     // strip rides untouched, and the window still stands (the chrome
-    // never left — no re-bootstrap).
+    // never left — no re-bootstrap). THE FOOTER'S TRUTH UNDER THE
+    // GLASS: the dropdown is toggleable, so the footer keeps its own
+    // closing key's leg — `tab procs` alone, `q quit` gone while the
+    // glass owns the keys.
     writer.write_all(b"\t").expect("type tab into the window");
     wait_until(&captured, &["newcomer"]);
     let screen = screen_text(&captured);
@@ -263,9 +266,10 @@ fn the_apply_refresh_retargets_the_window() {
         screen.contains("api * · alive"),
         "the kept strip rides untouched: {screen:?}"
     );
-    assert!(
-        screen.contains("q quit"),
-        "the window never re-bootstrapped: {screen:?}"
+    let footer = screen.lines().last().unwrap_or_default().trim();
+    assert_eq!(
+        footer, "tab procs",
+        "the dropdown's own leg — the chrome never re-bootstrapped: {screen:?}"
     );
 
     // THE ADDED PANE IS WARM: switching to the newcomer lands —

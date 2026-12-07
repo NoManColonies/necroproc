@@ -35,7 +35,7 @@ fn the_monitor_names_the_chosen_process_and_follows_it_alive() {
         reader_thread,
     } = spawn_tui(&dir, &["--process", "api"], &[]);
 
-    // Startup: the fan-out in the ring (its diary waits behind `d`
+    // Startup: the fan-out in the ring (its diary waits behind `L`
     // now — the strip's presence already implies the subscriptions,
     // which the monitor raises before the first frame), the chosen
     // strip IDLE (the lazy law — nothing runs until a verb), the
@@ -116,16 +116,16 @@ fn the_space_key_toggles_the_preset_picker_and_p_waits_behind_it() {
 
     // Startup: the chosen strip IDLE (the lazy law) — and the chrome
     // speaking the adaptive map: the FOOTER holds the global chrome
-    // (`q quit · tab procs · z freeze · L logs` — the batch rite
-    // waits on a census), and the PANEL rule carries the chosen's
-    // own verbs at its left slot: `p pin` naming the toggle's current
-    // action, `r restart` hidden (the daemon would 409 a handle-less
-    // verb), and no retired key advertised anywhere.
+    // (`q quit · tab procs · space presets · z freeze · L logs` —
+    // the batch rite waits on a census), and the PANEL rule carries
+    // the chosen's own verbs at its left slot: `p pin` naming the
+    // toggle's current action, `r restart` hidden (the daemon would
+    // 409 a handle-less verb), and no retired key advertised anywhere.
     wait_until(&captured, &["api · idle", "q quit"]);
     let screen = screen_text(&captured);
     let footer = screen.lines().last().unwrap_or_default().trim().to_owned();
     assert_eq!(
-        footer, "q quit · tab procs · z freeze · L logs · s shutdown",
+        footer, "q quit · tab procs · space presets · z freeze · L logs · s shutdown",
         "the idle footer speaks the global chrome: {footer:?}"
     );
     let rule = screen.lines().nth_back(1).unwrap_or_default();
@@ -235,7 +235,7 @@ fn the_p_key_toggles_the_pin_state_adaptively_and_the_retired_keys_stay_dead() {
     let screen = screen_text(&captured);
     let footer = screen.lines().last().unwrap_or_default().trim().to_owned();
     assert_eq!(
-        footer, "q quit · tab procs · z freeze · L logs · s shutdown",
+        footer, "q quit · tab procs · space presets · z freeze · L logs · s shutdown",
         "the retired `u` never refused nor unpinned — controls standing: {footer:?}"
     );
 
@@ -253,6 +253,10 @@ fn the_p_key_toggles_the_pin_state_adaptively_and_the_retired_keys_stay_dead() {
     writer.write_all(b"\r").expect("type enter into the window");
     wait_line(&captured, "pin · api");
     writer.write_all(b"\x1b").expect("tap escape");
+    // The Esc retires the progress dialog — the footer's truth
+    // returns with the glass's departure (the read below waits for
+    // it: the glass blanks the footer while it owns the keys).
+    wait_until_gone(&captured, "pin · api");
     wait_until(
         &captured,
         &["api * · alive", "· preset default", "api-ready"],
@@ -266,7 +270,7 @@ fn the_p_key_toggles_the_pin_state_adaptively_and_the_retired_keys_stay_dead() {
     let screen = screen_text(&captured);
     let footer = screen.lines().last().unwrap_or_default().trim().to_owned();
     assert_eq!(
-        footer, "q quit · tab procs · z freeze · L logs · s shutdown",
+        footer, "q quit · tab procs · space presets · z freeze · L logs · s shutdown",
         "the footer speaks the global chrome: {footer:?}"
     );
     let rule = screen.lines().nth_back(1).unwrap_or_default();
@@ -306,6 +310,10 @@ fn the_p_key_toggles_the_pin_state_adaptively_and_the_retired_keys_stay_dead() {
     wait_until(&captured, &["> confirm"]);
     writer.write_all(b"\r").expect("type enter into the window");
     wait_until(&captured, &["api · stopped", "stopped #1 (unpin)"]);
+    // The Esc retires the walk's dialog — the footer's truth returns
+    // with the glass's departure (the read below waits for it).
+    writer.write_all(b"\x1b").expect("tap escape");
+    wait_until_gone(&captured, "pin · api");
     let screen = screen_text(&captured);
     assert!(
         !screen.contains("· preset default"),
@@ -318,7 +326,7 @@ fn the_p_key_toggles_the_pin_state_adaptively_and_the_retired_keys_stay_dead() {
     // footer unchanged in its global chrome.
     let footer = screen.lines().last().unwrap_or_default().trim().to_owned();
     assert_eq!(
-        footer, "q quit · tab procs · z freeze · L logs · s shutdown",
+        footer, "q quit · tab procs · space presets · z freeze · L logs · s shutdown",
         "the stopped footer keeps the global chrome: {footer:?}"
     );
     let rule = screen.lines().nth_back(1).unwrap_or_default();
@@ -336,14 +344,16 @@ fn the_p_key_toggles_the_pin_state_adaptively_and_the_retired_keys_stay_dead() {
     std::fs::remove_dir_all(&dir).expect("clean the temp dir");
 }
 
-/// The logging dialog: `d` opens the ring's tail as a NEAR-FULL
+/// The logging dialog: `L` opens the ring's tail as a NEAR-FULL
 /// centered LIVE overlay — the fixed pane retired, so the bare screen
 /// carries no diary at all until the key. The modal is the ring's only
 /// render site, so lines that land while it is UP appear without a
-/// reopen: the proof rides a `p` pin started right before the `d` —
+/// reopen: the proof rides a `p` pin started right before the `L` —
 /// the daemon's summon walk outlasts the keystroke, so `pinned
-/// (preset …)` must surface in the open glass. The toggle law holds:
-/// the second `d` closes, Esc closes, `q` is swallowed while it is up
+/// (preset …)` must surface in the open glass. The footer tells the
+/// truth under the glass — its own `L logs` leg, the chrome's other
+/// words gone. The toggle law holds:
+/// the second `L` closes, Esc closes, `q` is swallowed while it is up
 /// and quits only behind the close — and the world keeps spinning: the
 /// strip's alive facts ride the same pin while the glass is up.
 #[test]
@@ -391,6 +401,16 @@ fn the_d_key_opens_the_live_log_modal_and_toggles_it_shut() {
     writer.write_all(b"L").expect("type L into the window");
     wait_until(&captured, &[" logging (capacity ", "the logging window"]);
 
+    // THE FOOTER'S TRUTH UNDER THE GLASS: the diary is toggleable, so
+    // the footer keeps its own closing key's leg — `L logs` alone,
+    // the chrome's other words gone while the glass owns the keys.
+    let under = screen_text(&captured);
+    let footer = under.lines().last().unwrap_or_default().trim();
+    assert_eq!(
+        footer, "L logs",
+        "the diary's leg is the footer's whole truth: {under:?}"
+    );
+
     // A modal owns the keyboard: `q` waits behind the close — the
     // window must neither quit nor drop the glass.
     writer.write_all(b"q").expect("type q into the modal");
@@ -431,7 +451,7 @@ fn the_d_key_opens_the_live_log_modal_and_toggles_it_shut() {
         "the strip rode the same lifecycle, revealed: {closed:?}"
     );
 
-    // Esc closes too: `d` opens, Esc shuts.
+    // Esc closes too: `L` opens, Esc shuts.
     writer.write_all(b"L").expect("type L to reopen the diary");
     wait_until(&captured, &[" logging (capacity "]);
     writer.write_all(b"\x1b").expect("type Esc into the window");
@@ -672,7 +692,7 @@ fn the_wheel_scrolls_the_pane_back_through_the_history() {
     } = spawn_tui(&dir, &["--process", "monk"], &[]);
 
     // Startup: the chosen strip ALIVE — the chant already running (the
-    // fan-out's diary lines wait behind `d`; the strip's presence
+    // fan-out's diary lines wait behind `L`; the strip's presence
     // implies the subscriptions). The strip rides the composed top
     // rule — one row BELOW the horde panel — and the bottom rule
     // speaks the live tail.

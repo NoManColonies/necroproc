@@ -229,7 +229,7 @@ pub(crate) fn wait_until_gone(captured: &Arc<Mutex<Vec<u8>>>, needle: &str) {
 /// The footer-row poll: the carousel walks a WIDE note, so a
 /// fragment is only ever up at SOME phase — the TEST-DETERMINISM LAW
 /// says never an exact scroll offset. Poll the decode's LAST row (the
-/// footer's; the ring's permanent copy stays behind `d`) until the
+/// footer's; the ring's permanent copy stays behind `L`) until the
 /// fragment surfaces, or starve at the usual budget. The needle must
 /// be chosen phase-robust: visible across a run of steps, not one
 /// instant of the walk.

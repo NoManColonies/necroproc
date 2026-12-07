@@ -9,15 +9,10 @@ use ratatui::backend::Backend;
 use ratatui::layout::Constraint;
 use ratatui::layout::Layout;
 use ratatui::layout::Rect;
-use ratatui::style::Modifier;
 use ratatui::style::Style;
 use ratatui::text::Line;
 use ratatui::widgets::Paragraph;
-use tracing::Level;
 use tui_term::widget::PseudoTerminal;
-use unicode_truncate::UnicodeTruncateStr;
-
-use crate::util::logging::LogLine;
 
 use super::dashboard;
 use super::driver::DashboardDriver;
@@ -32,117 +27,12 @@ use super::session::Session;
 use super::term::PaneScreen;
 use super::theme;
 
-/// Split `text` into rows of at most `width` display cells, grapheme- and
-/// width-aware. THE WRAP IS THE ACCOUNTING: every chunk renders as
-/// exactly one row, so the tail-follow math below never predicts what
-/// ratatui would do — we own the wrap outright (hard, terminal-style,
-/// like every other surface this project renders through, from the CLI's
-/// passthrough to the vt100 monitor). Ring text is ANSI-free by
-/// construction (the styled-chrome boundary), so cell widths are trustworthy.
-pub(super) fn wrap_chunks(text: &str, width: u16) -> Vec<&str> {
-    if width == 0 {
-        return vec![text];
-    }
-    let mut chunks = Vec::new();
-    let mut rest = text;
-    loop {
-        let (chunk, _) = rest.unicode_truncate(width as usize);
-        if chunk.is_empty() && !rest.is_empty() {
-            // A lone grapheme wider than the whole pane: give it its own
-            // row and force-advance — the renderer clips the spill.
-            let boundary = rest
-                .char_indices()
-                .nth(1)
-                .map(|(index, _)| index)
-                .unwrap_or(rest.len());
-            chunks.push(&rest[..boundary]);
-            rest = &rest[boundary..];
-        } else {
-            chunks.push(chunk);
-            rest = &rest[chunk.len()..];
-        }
-        if rest.is_empty() {
-            return chunks;
-        }
-    }
-}
-
-/// The diary's body: the ring's tail as pre-wrapped rows, newest at the
-/// bottom. The view is a contiguous suffix of the ring — older lines
-/// drop whole rather than break the story — with one concession: a
-/// newest line longer than the glass shows its LAST rows, the way a
-/// terminal at the bottom does, so the event being watched is never
-/// fully hidden. Wrapping means one log line can occupy several rows;
-/// accounting rides [`wrap_chunks`], never a prediction. Shared by the
-/// log modal's glass (the render site the old pane
-/// retired into).
-pub(super) fn tail_rows<'a>(lines: &'a [LogLine], view: usize, width: u16) -> Vec<Line<'a>> {
-    if view == 0 {
-        return Vec::new();
-    }
-    let mut rows: Vec<Line<'a>> = Vec::with_capacity(view);
-    for line in lines.iter().rev() {
-        let mut chunks = wrap_chunks(&line.text, width);
-        if rows.len() + chunks.len() > view {
-            if rows.is_empty() {
-                chunks.drain(..chunks.len() - view);
-            } else {
-                break;
-            }
-        }
-        let style = severity_style(line.level);
-        rows.extend(
-            chunks
-                .into_iter()
-                .rev()
-                .map(|chunk| Line::styled(chunk, style)),
-        );
-    }
-    rows.reverse();
-    rows
-}
-
-/// The diary's FULL wrapped grid at this width: every line wrapped
-/// into rows, oldest first, each row wearing its line's severity.
-/// The live tail ([`tail_rows`]) is a suffix view of this with
-/// terminal concessions (whole lines at the top edge, the watched
-/// event's last rows at the bottom); a DETACHED scroll window
-/// reads the grid straight — rows cut at the glass edges the way a
-/// pager cuts a page. Shared with the log modal's scroll math, whose
-/// clamp and pin both count these rows.
-pub(super) fn diary_rows<'a>(lines: &'a [LogLine], width: u16) -> Vec<Line<'a>> {
-    let mut rows = Vec::new();
-    for line in lines {
-        let style = severity_style(line.level);
-        rows.extend(
-            wrap_chunks(&line.text, width)
-                .into_iter()
-                .map(|chunk| Line::styled(chunk, style)),
-        );
-    }
-    rows
-}
-
-/// The severity palette: the role semantics, spoken in ratatui
-/// styles — alarms red+bold (`error`), warnings yellow (the transit
-/// yellow of a message that is not yet a failure), the common INFO case
-/// speaks uncolored, and DEBUG/TRACE recede dim. Roles, not surfaces:
-/// a re-theme revises this one function.
-fn severity_style(level: Level) -> Style {
-    match level {
-        Level::ERROR => Style::new().fg(theme::ERROR).add_modifier(Modifier::BOLD),
-        Level::WARN => Style::new().fg(theme::WARN),
-        Level::DEBUG | Level::TRACE => Style::new().add_modifier(Modifier::DIM),
-        Level::INFO => Style::new(),
-    }
-}
-
 /// The window's fixed chrome, in rows: the tab strip takes the
 /// topmost row (both screens' landing labels), the horde summary the
 /// next (the world at a glance), the monitor pane spends a row on
 /// each of its borders and the footer takes the bottom row. The old
 /// logging pane retired —
-/// the ring's only render site is the `d` modal now. The
+/// the ring's only render site is the `L` modal now. The
 /// auto-exec'er (`rpc::summon`)
 /// subtracts [`CHROME_ROWS`] from ITS terminal height before passing
 /// `--default-parser-row` to the daemon, so a same-sized window shows a
@@ -154,7 +44,7 @@ const FOOTER_ROWS: u16 = 1;
 pub const CHROME_ROWS: u16 = STRIP_ROWS + FOOTER_ROWS + 3; // + horde row + top/bottom rules
 
 /// The monitor page's keybinding footer — the GLOBAL chrome only:
-/// `q quit · tab procs · R restart crashed · z freeze · L logs`. The
+/// `q quit · tab procs · space presets · z freeze · L logs`. The
 /// chosen process's own verbs left for the output panel's bottom
 /// rule — their state-adaptive gates live at [`process_hints`]' home
 /// now. The footer speaks what works on
@@ -177,6 +67,7 @@ fn footer_line(crashed: usize, width: u16) -> Line<'static> {
     let mut legs: Vec<(&str, &str)> = vec![
         ("q", "quit"),
         ("tab", "procs"),
+        ("space", "presets"),
         ("z", "freeze"),
         ("L", "logs"),
     ];
@@ -189,7 +80,7 @@ fn footer_line(crashed: usize, width: u16) -> Line<'static> {
     }
     if crashed > 0 {
         let mut with_batch = legs.clone();
-        with_batch.insert(2, ("R", "restart crashed"));
+        with_batch.insert(3, ("R", "restart crashed"));
         if crate::tui::hint::width(&crate::tui::hint::padded(&with_batch)) <= width as usize {
             legs = with_batch;
         }
@@ -254,12 +145,14 @@ fn dashboard_footer_line(crashed: usize, menu_live: bool, width: u16) -> Line<'s
 /// tree, the catalog table), and the keybinding footer as the
 /// bottom-most row (the monitor's state-adaptive line, or the
 /// dashboard's read-only set). The old logging
-/// pane retired: the ring's only render site is the `d`
+/// pane retired: the ring's only render site is the `L`
 /// modal, which floats over this frame when it is up. A refused control verb speaks in the footer's
 /// place (the themed error in the footer) until the next
 /// keypress acknowledges it — walking its window when the prose is
 /// wide (the carousel), static when it fits; an open modal floats last, over
-/// everything. The monitor follows its child by construction: the
+/// everything, and the footer tells the truth under it — a
+/// toggleable modal's own leg, or a blank row under the
+/// non-toggleable kinds. The monitor follows its child by construction: the
 /// parsers fill from the fan-out tasks, the strip re-syncs on
 /// lifecycle events and the humanize-boundary beat, and every wake
 /// paints the pane fresh. The wheel scrolls the pane through the
@@ -420,6 +313,7 @@ pub(super) fn draw<B: Backend>(
                     &latest,
                     monitor.glyphs,
                     dashboard,
+                    state.modal.is_some(),
                 );
             }
         }
@@ -433,20 +327,34 @@ pub(super) fn draw<B: Backend>(
         // on the next keypress. Each page's own set rides under
         // the note: the monitor's global chrome, or the
         // dashboard's navigation set — both in the hint
-        // template's spans.
+        // template's spans. And UNDER A MODAL the footer tells
+        // the truth: a modal owns the keyboard, so the row
+        // advertises only what still answers — a toggleable modal
+        // keeps its own closing key's leg ([`modal::Kind::
+        // toggle_leg`]), a non-toggleable one (the verb menu, the
+        // progress dialog, the confirm glass) blanks the row
+        // whole; the note, when one stands, still wins.
         let footer = match state.note.as_ref() {
             Some(note) => {
                 let text = note.visible(footer_area.width.saturating_sub(2) as usize);
                 Line::styled(text, Style::new().fg(theme::ERROR))
             }
-            None => match state.active {
-                Tab::Monitor => footer_line(monitor.failed_count(), footer_area.width),
-                Tab::Dashboard => dashboard_footer_line(
-                    monitor.failed_count(),
-                    dashboard.focus == Half::Table,
-                    footer_area.width,
-                ),
-            },
+            None => {
+                if let Some(leg) = state.modal.as_ref().and_then(|kind| kind.toggle_leg()) {
+                    Line::from(crate::tui::hint::padded(&[leg]))
+                } else if state.modal.is_some() {
+                    Line::from("")
+                } else {
+                    match state.active {
+                        Tab::Monitor => footer_line(monitor.failed_count(), footer_area.width),
+                        Tab::Dashboard => dashboard_footer_line(
+                            monitor.failed_count(),
+                            dashboard.focus == Half::Table,
+                            footer_area.width,
+                        ),
+                    }
+                }
+            }
         };
         frame.render_widget(Paragraph::new(footer), footer_area);
 
@@ -503,7 +411,6 @@ mod tests {
     use ratatui::Terminal;
     use ratatui::backend::TestBackend;
     use ratatui::style::Modifier;
-    use ratatui::style::Style;
 
     use super::DashboardDriver;
     use super::Monitor;
@@ -512,20 +419,13 @@ mod tests {
     use super::dashboard_footer_line;
     use super::draw;
     use super::footer_line;
-    use super::severity_style;
-    use super::tail_rows;
     use super::theme;
-    use super::wrap_chunks;
-    use crate::util::logging::LogLine;
+    use crate::cli::glyphs::Glyphs;
+    use crate::entity::PresetName;
+    use crate::entity::ProcessName;
+    use crate::tui::modal::ConfirmAction;
+    use crate::tui::modal::Kind;
     use ratatui::text::Line;
-    use tracing::Level;
-
-    fn log(text: &str) -> LogLine {
-        LogLine {
-            level: Level::INFO,
-            text: text.to_owned(),
-        }
-    }
 
     /// The footers speak the hint template: the key spans WHITE, the
     /// action spans dim — the split the TestBackend pins see (the
@@ -562,10 +462,12 @@ mod tests {
 
     /// The monitor page's footer: the GLOBAL chrome only — the
     /// chosen process's own verbs live at the panel rule's left slot
-    /// now ([`process_hints`]' tests own their gates). `s shutdown`
-    /// sits in the base row (the goodbye is global chrome); `R
-    /// restart crashed` joins only where corpses exist, the budget
-    /// yielding it (the row must hold the line it makes).
+    /// now ([`process_hints`]' tests own their gates). `space
+    /// presets` joined the base (the keybind is real; the footer
+    /// speaks it), `s shutdown` sits there too (the goodbye is
+    /// global chrome); `R restart crashed` joins only where corpses
+    /// exist, the budget yielding it (the row must hold the line it
+    /// makes).
     #[test]
     fn the_footer_without_a_chosen_process_speaks_only_the_always_set() {
         assert_eq!(
@@ -574,7 +476,7 @@ mod tests {
                 .iter()
                 .map(|span| span.content.as_ref())
                 .collect::<String>(),
-            " q quit · tab procs · z freeze · L logs · s shutdown ",
+            " q quit · tab procs · space presets · z freeze · L logs · s shutdown ",
         );
     }
 
@@ -586,39 +488,46 @@ mod tests {
                 .map(|span| span.content.as_ref())
                 .collect()
         };
-        // The census speaks: the global verb rides the row.
+        // The census speaks — but the base row grew `space presets`
+        // and the budget now governs: the full line (base + the
+        // goodbye + the batch leg) is 89 cells, so an 80-col row
+        // yields the batch leg whole. An unadvertised-but-mapped
+        // verb still works — `R` answers its keybind-table law even
+        // where the row cannot carry its words.
         assert_eq!(
             text(footer_line(1, 80)),
-            " q quit · tab procs · R restart crashed · z freeze · L logs · s shutdown ",
+            " q quit · tab procs · space presets · z freeze · L logs · s shutdown ",
+            "the batch leg yields to the budget at 80"
         );
         // No census, no batch leg.
         assert_eq!(
             text(footer_line(0, 80)),
-            " q quit · tab procs · z freeze · L logs · s shutdown ",
+            " q quit · tab procs · space presets · z freeze · L logs · s shutdown ",
         );
-        // THE BUDGET LAW, BOTH LEGS: the base row with `s shutdown`
-        // is 53 cells — a 52-col row yields the goodbye whole, the
-        // 53-col one holds it. The batch line with `s` aboard is 73
-        // cells — a 72-col row yields R (the goodbye's slot is the
-        // scarcer claim), the 73-col row holds both.
+        // THE BUDGET LAW, BOTH LEGS: the base row with `space
+        // presets` is 56 cells, with `s shutdown` 69 — a 68-col row
+        // yields the goodbye whole, the 69-col one holds it. The
+        // batch line with everything aboard is 89 cells — an 88-col
+        // row yields R (the goodbye's slot is the scarcer claim),
+        // the 89-col row holds all of it.
         assert_eq!(
-            text(footer_line(0, 52)),
-            " q quit · tab procs · z freeze · L logs ",
+            text(footer_line(0, 55)),
+            " q quit · tab procs · space presets · z freeze · L logs ",
             "the goodbye yields to the budget"
         );
         assert_eq!(
-            text(footer_line(0, 53)),
-            " q quit · tab procs · z freeze · L logs · s shutdown ",
+            text(footer_line(0, 69)),
+            " q quit · tab procs · space presets · z freeze · L logs · s shutdown ",
             "the wider row holds the goodbye"
         );
         assert_eq!(
-            text(footer_line(1, 72)),
-            " q quit · tab procs · z freeze · L logs · s shutdown ",
+            text(footer_line(1, 88)),
+            " q quit · tab procs · space presets · z freeze · L logs · s shutdown ",
             "the batch leg yields before the goodbye"
         );
         assert_eq!(
-            text(footer_line(1, 73)),
-            " q quit · tab procs · R restart crashed · z freeze · L logs · s shutdown ",
+            text(footer_line(1, 89)),
+            " q quit · tab procs · space presets · R restart crashed · z freeze · L logs · s shutdown ",
             "the widest row holds both"
         );
     }
@@ -692,113 +601,6 @@ mod tests {
         );
     }
 
-    #[test]
-    fn a_short_line_is_one_row() {
-        assert_eq!(wrap_chunks("hello", 78), vec!["hello"]);
-        assert_eq!(
-            wrap_chunks("", 78),
-            vec![""],
-            "an empty line still renders one row"
-        );
-    }
-
-    #[test]
-    fn a_long_line_splits_at_the_cell_width_without_loss() {
-        let text = "x".repeat(200);
-        let chunks = wrap_chunks(&text, 78);
-        assert_eq!(chunks.len(), 3, "78 + 78 + 44");
-        assert_eq!(chunks[0].len(), 78);
-        assert_eq!(chunks[1].len(), 78);
-        assert_eq!(chunks[2].len(), 44);
-        assert_eq!(chunks.concat(), text, "the wrap loses nothing");
-    }
-
-    #[test]
-    fn wide_graphemes_count_two_cells_and_never_split() {
-        // 你 is two cells wide: a width-3 pane fits one per row.
-        assert_eq!(wrap_chunks("你好", 4), vec!["你好"]);
-        assert_eq!(wrap_chunks("你好", 3), vec!["你", "好"]);
-        // A grapheme wider than the whole pane still advances — one
-        // row of its own, never an infinite loop.
-        assert_eq!(wrap_chunks("你", 1), vec!["你"]);
-    }
-
-    #[test]
-    fn the_tail_shows_the_newest_whole_lines_in_order() {
-        let lines = vec![log("one"), log("two"), log("three")];
-        let rows = tail_rows(&lines, 2, 78);
-        let text: Vec<_> = rows.iter().map(|row| row.to_string()).collect();
-        assert_eq!(
-            text,
-            vec!["two", "three"],
-            "a contiguous suffix, newest last"
-        );
-    }
-
-    #[test]
-    fn a_line_that_cannot_fit_whole_is_dropped_not_split() {
-        // The middle line needs three rows; two are free after the
-        // newest — the whole line steps aside (older content would
-        // misorder the story), the newest stays.
-        let lines = vec![log("old"), log("a b c d e f g h i j"), log("new")];
-        let rows = tail_rows(&lines, 3, 6);
-        let text: Vec<_> = rows.iter().map(|row| row.to_string()).collect();
-        assert_eq!(text, vec!["new"]);
-    }
-
-    #[test]
-    fn a_newest_line_longer_than_the_pane_shows_its_last_rows() {
-        // A terminal at the bottom: the event being watched keeps its
-        // tail visible even when it alone overflows the pane.
-        let lines = vec![log("0123456789")];
-        let rows = tail_rows(&lines, 3, 3);
-        let text: Vec<_> = rows.iter().map(|row| row.to_string()).collect();
-        assert_eq!(text, vec!["345", "678", "9"]);
-    }
-
-    #[test]
-    fn the_severity_style_rides_every_wrapped_row() {
-        let lines = vec![LogLine {
-            level: Level::ERROR,
-            text: "loud loud loud loud loud loud".to_owned(),
-        }];
-        let rows = tail_rows(&lines, 10, 10);
-        assert!(rows.len() > 1, "the line wrapped: {:?}", rows.len());
-        for row in &rows {
-            assert_eq!(row.style, severity_style(Level::ERROR));
-        }
-    }
-
-    #[test]
-    fn an_empty_viewport_renders_nothing() {
-        let lines = vec![log("one")];
-        assert!(tail_rows(&lines, 0, 78).is_empty());
-    }
-
-    #[test]
-    fn the_severity_palette_names_its_meanings() {
-        // The role semantics in ratatui clothes: alarms loud,
-        // warnings the message-yellow, INFO uncolored, the quiet tail
-        // dim.
-        let error = severity_style(Level::ERROR);
-        assert_eq!(error.fg, Some(theme::ERROR));
-        assert!(error.add_modifier.contains(Modifier::BOLD));
-
-        assert_eq!(severity_style(Level::WARN).fg, Some(theme::WARN));
-
-        assert_eq!(
-            severity_style(Level::INFO),
-            Style::new(),
-            "the common case speaks uncolored"
-        );
-
-        for quiet in [Level::DEBUG, Level::TRACE] {
-            let style = severity_style(quiet);
-            assert_eq!(style.fg, None);
-            assert!(style.add_modifier.contains(Modifier::DIM));
-        }
-    }
-
     /// THE WASH, pinned at the cells: drawn through the real `draw`
     /// (a TestBackend, no daemon), the chrome — strip, horde, both
     /// rules, footer — rides the splash's backdrop while the
@@ -830,5 +632,177 @@ mod tests {
         assert_eq!(bg(39, 9), theme::PANEL, "the body's bottom-right recesses");
         assert_eq!(bg(0, 10), theme::PAGE, "the bottom rule rides the page");
         assert_eq!(bg(0, 11), theme::PAGE, "the footer rides the page");
+    }
+
+    /// THE FOOTER'S TRUTH UNDER A MODAL, pinned per kind through the
+    /// real `draw`: a modal owns the keyboard, so the row advertises
+    /// only what still answers — the toggleable kinds keep their own
+    /// closing key's leg (`tab procs`, `space presets`, `L logs`),
+    /// the non-toggleable (the verb menu, the progress dialog, the
+    /// confirm glass) blank the row whole. The note, when one
+    /// stands, still wins over every kind.
+    #[test]
+    fn the_footer_tells_the_truth_under_a_modal() {
+        fn summary() -> crate::wire::ProcessSummary {
+            crate::wire::ProcessSummary {
+                name: crate::entity::ProcessName::new("api"),
+                state: crate::entity::State::Idle,
+                health: crate::entity::Health::None,
+                geometry: crate::wire::ScreenGeometry {
+                    rows: 24,
+                    cols: 80,
+                    scrollback: 1000,
+                },
+                pid: None,
+                uptime_ms: None,
+                restarts: 0,
+                last_death: None,
+                pinned: false,
+                active_preset: None,
+                default_pin_preset: crate::entity::PresetName::new("default"),
+                default_dep_preset: crate::entity::PresetName::new("default"),
+                presets: vec![crate::entity::PresetName::new("default")],
+                depends_on: Vec::new(),
+                cwd: None,
+            }
+        }
+
+        let mut monitor = Monitor::fixture(
+            vec![summary()],
+            Some(crate::entity::ProcessName::new("api")),
+        );
+        let mut dashboard = DashboardDriver::new(Box::pin(tokio_stream::pending()), &[]);
+        let mut session = Session::new(
+            std::sync::Arc::new(parking_lot::Mutex::new(None)),
+            Tab::Monitor,
+        );
+
+        let backend = TestBackend::new(40, 12);
+        let mut terminal = Terminal::new(backend).expect("the test terminal");
+
+        // One draw per kind; the footer's trimmed row is the pin.
+        fn footer_of(
+            kind: Kind,
+            terminal: &mut ratatui::Terminal<TestBackend>,
+            monitor: &mut Monitor,
+            dashboard: &mut DashboardDriver,
+            session: &mut Session,
+        ) -> String {
+            session.modal = Some(kind);
+            draw(terminal, monitor, dashboard, session).expect("the draw");
+            let buffer = terminal.backend().buffer();
+            (0..40)
+                .map(|x| buffer[(x, 11)].symbol())
+                .collect::<String>()
+                .trim()
+                .to_owned()
+        }
+
+        // The toggleable three keep their own closing key's leg —
+        // the footer still speaks the key that answers.
+        let dropdown =
+            Kind::processes(&monitor.summaries, monitor.chosen.as_ref()).expect("the dropdown");
+        assert_eq!(
+            footer_of(
+                dropdown,
+                &mut terminal,
+                &mut monitor,
+                &mut dashboard,
+                &mut session
+            ),
+            "tab procs",
+            "the dropdown's own leg"
+        );
+        let picker = Kind::presets(&[PresetName::new("default")], None, None).expect("the picker");
+        assert_eq!(
+            footer_of(
+                picker,
+                &mut terminal,
+                &mut monitor,
+                &mut dashboard,
+                &mut session
+            ),
+            "space presets",
+            "the picker's own leg"
+        );
+        let diary = Kind::logs(crate::util::logging::RingTee::new(8));
+        assert_eq!(
+            footer_of(
+                diary,
+                &mut terminal,
+                &mut monitor,
+                &mut dashboard,
+                &mut session
+            ),
+            "L logs",
+            "the diary's own leg"
+        );
+
+        // The non-toggleable three blank the row whole — nothing the
+        // footer names answers while they own the keys.
+        let menu = Kind::menu(&summary(), 4);
+        assert_eq!(
+            footer_of(
+                menu,
+                &mut terminal,
+                &mut monitor,
+                &mut dashboard,
+                &mut session
+            ),
+            "",
+            "the verb menu blanks the footer"
+        );
+        let (_sender, concluded) = tokio::sync::watch::channel(false);
+        let progress = Kind::Progress(crate::tui::progress::Dialog::new(
+            crate::tui::progress::ProgressSeed {
+                verb: String::from("pin"),
+                roots: vec![ProcessName::new("api")],
+                concluded,
+            },
+            &Glyphs::ASCII,
+        ));
+        assert_eq!(
+            footer_of(
+                progress,
+                &mut terminal,
+                &mut monitor,
+                &mut dashboard,
+                &mut session
+            ),
+            "",
+            "the progress dialog blanks the footer"
+        );
+        let confirm = Kind::confirm("shut down the daemon?", ConfirmAction::Shutdown);
+        assert_eq!(
+            footer_of(
+                confirm,
+                &mut terminal,
+                &mut monitor,
+                &mut dashboard,
+                &mut session
+            ),
+            "",
+            "the confirm glass blanks the footer"
+        );
+
+        // The note still wins: with a refusal standing, even a
+        // toggleable modal's leg yields to the note's prose.
+        session.note = Some(crate::tui::note::Note::new(
+            String::from("the walk refused"),
+            tokio::time::Instant::now(),
+        ));
+        let dropdown =
+            Kind::processes(&monitor.summaries, monitor.chosen.as_ref()).expect("the dropdown");
+        assert_eq!(
+            footer_of(
+                dropdown,
+                &mut terminal,
+                &mut monitor,
+                &mut dashboard,
+                &mut session
+            ),
+            "the walk refused",
+            "the note wins under a modal too"
+        );
     }
 }

@@ -212,7 +212,10 @@ util · entity → error → config + schema + wire → supervisor → server �
   dispatch mapping each action back to the exact flow the bare key
   built, the config gate's own glass answering through the gate), `view.rs`
   the widget drawer (strip, horde, screen branch, footers — the
-  page-aware compositions of the hint template),
+  page-aware compositions of the hint template; under a modal the
+  footer tells the truth — a toggleable modal keeps its own
+  closing key's leg, a non-toggleable one blanks the row, and the
+  dashboard's in-panel hints hide by the same law),
   `hint.rs` the keybind vocabulary: one template everywhere a key
   meets its words — `<key> <action>`, the key span white, the action
   span dim, the `·` separators dim — the footers, the panel rules'
@@ -237,7 +240,8 @@ util · entity → error → config + schema + wire → supervisor → server �
   (`●`/`○↔◉`/`◉`/`○` riding their colors, the in-flight frame off the
   world's shared throb tick); the bottom border two-slotted — the
   chosen's hint legs truncating first at the left edge, the scroll
-  word keeping the right),
+  word keeping the right; the table half's slot hiding whole under
+  a modal — the keys it names answer the modal),
   `modal/` the modal kinds (`diary.rs` the scroll seat, `glass.rs`
   the chooser glasses' shared geometry (the content-fit size and the
   keys' hint), `rows.rs` the

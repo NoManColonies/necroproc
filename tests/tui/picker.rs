@@ -68,17 +68,21 @@ fn the_picker_pins_the_chosen_preset_and_the_keys_pin_and_unpin() {
     // `space` opens the picker — and the keypress acknowledges the
     // note (the controls are back in the footer). No active preset yet
     // (the choir is unselected), so the cursor opens on the first,
-    // `chant`.
+    // `chant`. THE FOOTER'S TRUTH UNDER THE GLASS: the picker is
+    // toggleable, so the footer keeps its own closing key's leg —
+    // `space presets` alone, the chrome's other words gone while the
+    // glass owns the keys.
     writer.write_all(b" ").expect("type space into the window");
-    wait_until(&captured, &["presets · choir", "q quit"]);
+    wait_until(&captured, &["presets · choir", "space presets"]);
     let modal = screen_text(&captured);
     // The acknowledgement is a footer fact: the ring's WARN copy keeps
     // the refusal's words forever (that is its job), so the last row —
-    // the footer's — is where the controls must be back.
+    // the footer's — is where the controls must be back (the picker's
+    // own leg, the only word left).
     let footer = modal.lines().last().unwrap_or_default().trim();
-    assert!(
-        footer.starts_with("q quit"),
-        "the keypress acknowledged the refusal — controls in the footer: {modal:?}"
+    assert_eq!(
+        footer, "space presets",
+        "the keypress acknowledged the refusal — the picker's leg stands: {modal:?}"
     );
     assert!(
         modal.contains("chant") && modal.contains("hum"),
@@ -650,12 +654,16 @@ fn the_r_key_walks_an_unchosen_corpse_and_the_refusal_speaks() {
         !rule.contains("crashed"),
         "the strip stays bare — the report lives in the panel: {rule:?}"
     );
-    // The census splits the chrome: the FOOTER speaks the global
-    // batch leg (the budget holds it at 80), the PANEL rule keeps the
-    // chosen's own verbs — `p pin` on the idle chosen.
+    // The census splits the chrome: the FOOTER now yields the batch
+    // leg to the budget (`space presets` joined the base row, and the
+    // full line with the batch leg is 89 cells against the 80-col
+    // row — it cannot hold), the PANEL rule keeps the chosen's own
+    // verbs — `p pin` on the idle chosen. `R` answers its key either
+    // way: an unadvertised-but-mapped verb still fires (the wire
+    // below is the proof).
     assert!(
-        census.contains("q quit · tab procs · R restart crashed · z freeze · L logs · s shutdown"),
-        "the batch leg rides the footer: {census:?}"
+        census.contains("q quit · tab procs · space presets · z freeze · L logs · s shutdown"),
+        "the footer holds the chrome and yields the batch leg to the budget: {census:?}"
     );
     let rule = census
         .lines()

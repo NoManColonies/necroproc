@@ -360,6 +360,7 @@ fn the_render_clamps_the_scroll_and_reports_the_halves() {
                 &StatsFrame::unsampled(),
                 &crate::cli::glyphs::Glyphs::ASCII,
                 &mut driver,
+                false,
             )
         })
         .expect("the draw");
@@ -397,6 +398,7 @@ fn the_tree_centers_its_block_in_the_half() {
                 &StatsFrame::unsampled(),
                 &crate::cli::glyphs::Glyphs::ASCII,
                 &mut driver,
+                false,
             )
         })
         .expect("the draw");
@@ -617,6 +619,7 @@ fn the_table_rows_alternate_the_two_shades_over_the_base() {
                 &StatsFrame::unsampled(),
                 &crate::cli::glyphs::Glyphs::ASCII,
                 &mut driver,
+                false,
             )
         })
         .expect("the draw");
@@ -679,6 +682,7 @@ fn the_selected_row_paints_its_shade_and_the_clamp_keeps_it_honest() {
                 &StatsFrame::unsampled(),
                 &crate::cli::glyphs::Glyphs::ASCII,
                 &mut driver,
+                false,
             )
         })
         .expect("the draw");
@@ -712,6 +716,7 @@ fn the_selected_row_paints_its_shade_and_the_clamp_keeps_it_honest() {
                 &StatsFrame::unsampled(),
                 &crate::cli::glyphs::Glyphs::ASCII,
                 &mut driver,
+                false,
             )
         })
         .expect("the draw");
@@ -733,6 +738,7 @@ fn the_selected_row_paints_its_shade_and_the_clamp_keeps_it_honest() {
                 &StatsFrame::unsampled(),
                 &crate::cli::glyphs::Glyphs::ASCII,
                 &mut driver,
+                false,
             )
         })
         .expect("the draw");
@@ -764,6 +770,7 @@ fn the_selection_drags_the_view() {
                 &StatsFrame::unsampled(),
                 &crate::cli::glyphs::Glyphs::ASCII,
                 &mut driver,
+                false,
             )
         })
         .expect("the draw");
@@ -786,6 +793,7 @@ fn the_selection_drags_the_view() {
                 &StatsFrame::unsampled(),
                 &crate::cli::glyphs::Glyphs::ASCII,
                 &mut driver,
+                false,
             )
         })
         .expect("the draw");

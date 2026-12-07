@@ -70,6 +70,7 @@ mod progress;
 mod session;
 mod splash;
 mod term;
+mod text;
 mod theme;
 mod view;
 mod window;

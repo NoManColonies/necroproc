@@ -168,7 +168,7 @@ pub(super) fn handle_key(
             // The toggles: each modal closes on
             // its own key's second press — Tab
             // for the dropdown, `space` for the
-            // picker (`space`), `d` for the
+            // picker, `L` for the
             // log modal. The OTHER
             // toggle keys are swallowed while a
             // modal is up (a modal owns the

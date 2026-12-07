@@ -42,9 +42,15 @@ fn the_pin_dialog_rises_the_tree_tracks_the_hub_live() {
     // THE PIN, BY ITS CONFIRM: the glass asks after the process, the
     // walk up plus Enter fires the walk — it claims the idle forest,
     // postgres rises beneath api, api's pre-spawn liturgy holds the
-    // walk open — and the dialog lives for the whole arc.
+    // walk open — and the dialog lives for the whole arc. THE
+    // FOOTER'S TRUTH UNDER THE GLASS: the confirm is non-toggleable,
+    // so the footer blanks whole — nothing it names answers while
+    // the glass owns the keys.
     writer.write_all(b"p").expect("type p into the window");
     wait_until(&captured, &["pin \"api\"?", "> cancel"]);
+    let under = screen_text(&captured);
+    let footer = under.lines().last().unwrap_or_default().trim();
+    assert_eq!(footer, "", "the confirm glass blanks the footer: {under:?}");
     writer
         .write_all(b"\x1b[A")
         .expect("type up into the window");
@@ -53,7 +59,9 @@ fn the_pin_dialog_rises_the_tree_tracks_the_hub_live() {
 
     // THE DIALOG: the title names the verb and the target — and the
     // throbber rides it while the walk runs (the poll cannot know
-    // which beat it caught; the cycle is the assertion).
+    // which beat it caught; the cycle is the assertion). The footer
+    // stays blank under it too — the progress dialog owns the keys
+    // until Esc.
     let title = wait_line(&captured, "pin · api");
     assert!(
         throbbed(&title, "pin"),
@@ -62,6 +70,12 @@ fn the_pin_dialog_rises_the_tree_tracks_the_hub_live() {
     // The close hint rides the bottom border's right corner — the
     // dialog's one key, spoken where the hand rests.
     wait_until(&captured, &["esc close"]);
+    let under = screen_text(&captured);
+    let footer = under.lines().last().unwrap_or_default().trim();
+    assert_eq!(
+        footer, "",
+        "the progress dialog blanks the footer: {under:?}"
+    );
 
     // THE ROWS THROB IN STEP: api's pre-spawn liturgy holds the walk
     // open — its row sits in flight for seconds, and the BEAT frame

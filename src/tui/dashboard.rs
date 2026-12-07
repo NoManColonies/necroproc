@@ -442,7 +442,11 @@ pub(super) fn strip(
 /// whose border speaks the focus and whose bottom rule carries the
 /// scroll needle. The scroll offsets clamp HERE, at the render (the
 /// one site that always runs), and the halves' geometry rides back to
-/// the driver for the wheel's under-cursor routing.
+/// the driver for the wheel's under-cursor routing. `modal_up` is
+/// the footer's truth law reaching the panel: while a modal owns
+/// the keyboard, the half's in-panel hints (`↑↓ select`, `enter
+/// menu`) hide — the keys they name answer the modal, not the
+/// table.
 pub(super) fn render(
     frame: &mut Frame,
     area: Rect,
@@ -450,6 +454,7 @@ pub(super) fn render(
     stats: &StatsFrame,
     glyphs: &Glyphs,
     driver: &mut DashboardDriver,
+    modal_up: bool,
 ) {
     let [tree_area, table_area] =
         Layout::vertical([Constraint::Percentage(50), Constraint::Percentage(50)]).areas(area);
@@ -497,6 +502,7 @@ pub(super) fn render(
         header,
         rows,
         driver,
+        modal_up,
     );
 }
 
@@ -594,6 +600,7 @@ fn render_table_half(
     header: Row<'static>,
     rows: Vec<Row<'static>>,
     driver: &mut DashboardDriver,
+    modal_up: bool,
 ) {
     let scroll = &mut driver.table_scroll;
     let selected = driver.table_selected;
@@ -642,8 +649,10 @@ fn render_table_half(
     let table = Table::new(rows, widths).header(header).column_spacing(air);
     frame.render_stateful_widget(table, body, &mut TableState::new().with_offset(*scroll));
     // The half's own hint legs, read AFTER the clamp (the cursor the
-    // rule names is the cursor the body shows).
-    let hints = table_hints(driver.focus, catalog, driver.table_selected);
+    // rule names is the cursor the body shows) — and under the
+    // modal's truth law: a modal owning the keys hides the hints
+    // whole.
+    let hints = table_hints(driver.focus, catalog, driver.table_selected, modal_up);
     render_bottom_rule(frame, area, hints, *scroll);
 }
 
@@ -655,10 +664,20 @@ fn render_table_half(
 /// table has no cursor to move); `enter menu` rides the CURSOR's
 /// existence ON THE OWNING HALF — Enter is the table half's key
 /// (the tree half's Enter is unmapped; the tree is click-inert), so
-/// the hint hides with the focus. The spans speak
+/// the hint hides with the focus. And A MODAL UP hides the slot
+/// whole — the footer's truth law reaching the panel: the keys the
+/// legs name answer the modal, not the table. The spans speak
 /// [`crate::tui::hint`]'s template — key white, action dim.
 /// Pure — the unit tests own the gates.
-fn table_hints(focus: Half, catalog: usize, selected: Option<usize>) -> Option<Vec<Span<'static>>> {
+fn table_hints(
+    focus: Half,
+    catalog: usize,
+    selected: Option<usize>,
+    modal_up: bool,
+) -> Option<Vec<Span<'static>>> {
+    if modal_up {
+        return None;
+    }
     let mut legs: Vec<(&str, &str)> = Vec::new();
     if focus == Half::Table && catalog > 0 {
         legs.push(("↑↓", "select"));

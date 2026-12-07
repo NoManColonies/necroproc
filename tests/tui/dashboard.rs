@@ -691,6 +691,15 @@ fn the_selection_opens_the_menu_and_view_output_opens_the_pane() {
         &["┌ crasher ", "1 view output", "4 restart crashed"],
     );
 
+    // THE FOOTER'S TRUTH UNDER THE GLASS: the verb menu is
+    // non-toggleable, so the footer blanks whole — nothing it names
+    // answers while the menu owns the keys (the in-panel hints hide
+    // by the same law — the menu glass covers the rule, and the
+    // needles below watch only the last row).
+    let under = screen_text(&captured);
+    let footer = under.lines().last().unwrap_or_default().trim();
+    assert_eq!(footer, "", "the verb menu blanks the footer: {under:?}");
+
     // ESC CLOSES: the glass leaves, the cursor keeps its row.
     writer.write_all(b"\x1b").expect("Esc closes the menu");
     wait_until_gone(&captured, "1 view output");
@@ -808,6 +817,26 @@ fn the_dashboard_fires_the_batch_holds_still_and_hints_the_selection() {
     // (Enter answers wherever the cursor exists).
     wait_until(&captured, &["↑↓ select · enter menu"]);
 
+    // THE MODAL'S TRUTH REACHES THE PANEL: `L` raises the diary over
+    // the dashboard — a modal owns the keys, so the table's hint slot
+    // hides whole (the arrows and Enter answer the diary now) and the
+    // footer keeps only the diary's own leg. Esc returns both.
+    writer.write_all(b"L").expect("type L into the window");
+    wait_until(&captured, &[" logging (capacity "]);
+    let under = screen_text(&captured);
+    assert!(
+        !under.contains("↑↓ select") && !under.contains("enter menu"),
+        "the modal hides the panel's hints: {under:?}"
+    );
+    let footer = under.lines().last().unwrap_or_default().trim();
+    assert_eq!(
+        footer, "L logs",
+        "the diary's own leg is the footer's whole truth: {under:?}"
+    );
+    writer.write_all(b"\x1b").expect("Esc closes the diary");
+    wait_until_gone(&captured, " logging (capacity ");
+    wait_until(&captured, &["↑↓ select · enter menu"]);
+
     // TAB BACK: BOTH hints leave — the tree owns the arrows and its
     // Enter is unmapped (the menu is the table half's key); the
     // cursor persists, waiting for the table's focus to speak again.
@@ -819,8 +848,13 @@ fn the_dashboard_fires_the_batch_holds_still_and_hints_the_selection() {
     // glass asks over the dashboard, the walk up plus Enter fires the
     // walk — R walks the corpse back but NO dialog rises (the tree
     // half IS the progress view — its rows throb the walk); the
-    // wire's own conclusion is the proof.
+    // wire's own conclusion is the proof. The confirm blanks the
+    // footer while it asks (the non-toggleable law).
     writer.write_all(b"R").expect("type R into the dashboard");
+    wait_until(&captured, &["restart every crashed process?", "> cancel"]);
+    let under = screen_text(&captured);
+    let footer = under.lines().last().unwrap_or_default().trim();
+    assert_eq!(footer, "", "the confirm glass blanks the footer: {under:?}");
     wait_until(&captured, &["restart every crashed process?", "> cancel"]);
     writer
         .write_all(b"\x1b[A")

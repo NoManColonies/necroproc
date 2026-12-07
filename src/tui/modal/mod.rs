@@ -13,7 +13,7 @@
 //! snapshot; choosing one issues `POST /pin` — the pin API IS the
 //! preset-selection API, so the choice pins as a root (or swaps,
 //! the swap path) by plain pin semantics. The logging dialog joins them
-//! dialog (`d` — the letter's `L` retired unshipped): the ring's tail
+//! (`L` — the toggle key the footer advertises): the ring's tail
 //! as a NEAR-FULL centered overlay, LIVE — the old fixed pane
 //! retired and this modal is the ring's only render site now.
 //!
@@ -62,9 +62,9 @@ use ratatui::widgets::ListState;
 use ratatui::widgets::Paragraph;
 
 use super::progress::Dialog;
+use super::text::diary_rows;
+use super::text::tail_rows;
 use super::theme;
-use super::view::diary_rows;
-use super::view::tail_rows;
 use crate::cli::glyphs::Glyphs;
 use crate::entity::PresetName;
 use crate::entity::ProcessName;
@@ -324,7 +324,7 @@ impl Kind {
         }
     }
 
-    /// The logging dialog (under the operator's key `d`): the ring's
+    /// The logging dialog (under the operator's key `L`): the ring's
     /// tail as a NEAR-FULL centered
     /// overlay, LIVE — the ring has recorded from TUI start and the
     /// modal repaints from it every frame (the redraw trigger rides
@@ -369,7 +369,7 @@ impl Kind {
     }
 
     /// Which modal this is — the toggle keys consult it: Tab toggles
-    /// the dropdown, `space` the picker, `d` the log modal (each key's
+    /// the dropdown, `space` the picker, `L` the log modal (each key's
     /// second press closes its own modal; the OTHER toggle keys are
     /// swallowed while one is up).
     pub(super) fn is_processes(&self) -> bool {
@@ -381,11 +381,26 @@ impl Kind {
         matches!(self, Self::Presets { .. })
     }
 
-    /// The log modal's own toggle test — `d` closes only the log
+    /// The log modal's own toggle test — `L` closes only the log
     /// modal, and the chooser keys (arrows, Enter, `space`, `Tab`)
     /// no-op while it is up: the diary is not a chooser.
     pub(super) fn is_logs(&self) -> bool {
         matches!(self, Self::Logs(_))
+    }
+
+    /// The footer's truth under THIS modal — the leg the footer
+    /// speaks while the kind owns the keyboard: the toggleable kinds
+    /// keep their own closing key (`tab procs`, `space presets`,
+    /// `L logs`), the non-toggleable (the verb menu, the progress
+    /// dialog, the confirm glass) speak none — the footer blanks
+    /// while they are up, advertising only what still answers.
+    pub(super) fn toggle_leg(&self) -> Option<(&'static str, &'static str)> {
+        match self {
+            Self::Processes { .. } => Some(("tab", "procs")),
+            Self::Presets { .. } => Some(("space", "presets")),
+            Self::Logs(_) => Some(("L", "logs")),
+            Self::Menu { .. } | Self::Progress(_) | Self::Confirm { .. } => None,
+        }
     }
 
     /// The progress dialog's own test: cursorless and seatless like

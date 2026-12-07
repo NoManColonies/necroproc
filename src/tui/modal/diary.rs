@@ -4,7 +4,7 @@
 
 use ratatui::layout::Rect;
 
-use crate::tui::view::wrap_chunks;
+use crate::tui::text::wrap_chunks;
 use crate::util::logging::LogLine;
 use crate::util::logging::RingTee;
 
