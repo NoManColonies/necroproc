@@ -107,40 +107,40 @@ fn the_tree_top_rule_carries_the_scroll_needle_as_its_tail() {
     };
 
     // Wide: the body takes what remains of the ten chrome cells
-    // (`tree` spends six, the needle three); the title's own spaces
-    // ride beside the grammar's airs.
-    let line = top_rule(" tree ", None, needle(2), false, 80);
+    // (`tree` spends four, the needle three); the word rides bare —
+    // the grammar's `══ ` before it and ` ` after it the whole air.
+    let line = top_rule("tree", None, needle(2), false, 80);
     assert_eq!(
         glyphs(line),
-        format!("─══  tree  {} ↑ 2 ══─", "═".repeat(80 - 10 - 6 - 3)),
+        format!("─══ tree {} ↑ 2 ══─", "═".repeat(80 - 10 - 4 - 3)),
         "the needle hugs the right cap behind its air"
     );
 
     // The body's floor is nothing: exactly the slot's fit, the two
     // airs merge around the vanished body.
-    let line = top_rule(" tree ", None, needle(2), false, 19);
-    assert_eq!(glyphs(line), "─══  tree   ↑ 2 ══─");
+    let line = top_rule("tree", None, needle(2), false, 17);
+    assert_eq!(glyphs(line), "─══ tree  ↑ 2 ══─");
 
     // Below the tail's fit: the tail retires whole — today's rule
     // runs on (six chrome cells, the body back to its own floor).
-    let line = top_rule(" tree ", None, needle(2), false, 17);
+    let line = top_rule("tree", None, needle(2), false, 16);
     assert_eq!(
         glyphs(line),
-        format!("─══  tree  {}─", "═".repeat(17 - 6 - 6)),
+        format!("─══ tree {}─", "═".repeat(16 - 6 - 4)),
         "the needle rather retires than cramps"
     );
 
     // And the mid-zone law stands under the tail too: below the
     // rule's minimum the title retires, the row runs bare.
-    let line = top_rule(" tree ", None, needle(2), false, 13);
-    assert_eq!(glyphs(line), format!("─{}─", "═".repeat(11)));
+    let line = top_rule("tree", None, needle(2), false, 11);
+    assert_eq!(glyphs(line), format!("─{}─", "═".repeat(9)));
 
     // The table passes None — its rule wears today's grammar at any
     // width, the needle's home the bottom rule.
-    let line = top_rule(" processes ", None, None, false, 80);
+    let line = top_rule("processes", None, None, false, 80);
     assert_eq!(
         glyphs(line),
-        format!("─══  processes  {}─", "═".repeat(80 - 6 - 11))
+        format!("─══ processes {}─", "═".repeat(80 - 6 - 9))
     );
 }
 
@@ -197,8 +197,8 @@ fn the_table_rule_hides_the_net_facts_while_the_horde_rests() {
         resting[10]
     );
     assert!(
-        resting[10].contains("══  processes  ══"),
-        "the rule is title-only: {:?}",
+        resting[10].contains("══ processes ══"),
+        "the rule is title-only, the word in exactly one space of air each side: {:?}",
         resting[10]
     );
     assert!(

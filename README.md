@@ -413,7 +413,8 @@ selecting directly. Without `--process` the window opens on the
 **dashboard**; `--process <name>` keeps the aimed landing. Above both
 pages a borderless summary line speaks the whole world at a glance in
 glyphed buckets — `● 2 alive · ○↔◉ 1 in-progress · ◉ 1 crashed · ○ 3
-idle` — each bucket wearing the themeless state glyph beside its count
+idle` — indented to the block titles' column (four cells, the line
+the rules' words align to), each bucket wearing the themeless state glyph beside its count
 and the bucket's own color (green, the throbber's cyan, red, dim),
 only the non-empty ones spending cells; the in-flight glyph walks its
 two frames while a walk holds the stage. The crashed report lives

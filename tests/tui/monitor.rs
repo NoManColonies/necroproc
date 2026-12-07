@@ -69,8 +69,8 @@ fn the_monitor_names_the_chosen_process_and_follows_it_alive() {
     assert!(
         panel
             .lines()
-            .any(|line| line.contains("● 1 alive · ○ 1 idle")),
-        "the horde panel counts the world: {panel:?}"
+            .any(|line| line.starts_with("    ● 1 alive · ○ 1 idle")),
+        "the horde panel counts the world, indented to the titles' column: {panel:?}"
     );
 
     master
@@ -708,8 +708,8 @@ fn the_wheel_scrolls_the_pane_back_through_the_history() {
     );
     assert_eq!(
         rows[1].trim_end(),
-        "● 1 alive",
-        "the horde panel names the world: {:?}",
+        "    ● 1 alive",
+        "the horde panel names the world, indented to the titles' column: {:?}",
         rows[1]
     );
     assert!(

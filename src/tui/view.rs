@@ -208,12 +208,22 @@ pub(super) fn draw<B: Backend>(
         // world's shared throb tick (the tree rows' counter —
         // every pulse on either page advances it once). The
         // crashed report lives HERE; the strip below stays bare.
-        // Pre-truncated through the rule's own cut.
+        // THE INDENT: the line rides at x + 4 — the block titles'
+        // own column — and the truncation budget follows (the
+        // rule's own cut, four cells short).
+        let horde_x = 4;
         let horde = Line::from(truncate_spans(
             &monitor.horde_spans(dashboard.throb_tick),
-            horde_area.width,
+            horde_area.width.saturating_sub(horde_x),
         ));
-        frame.render_widget(Paragraph::new(horde), horde_area);
+        frame.render_widget(
+            Paragraph::new(horde),
+            Rect {
+                x: horde_area.x + horde_x,
+                width: horde_area.width.saturating_sub(horde_x),
+                ..horde_area
+            },
+        );
 
         // THE ACTIVE SCREEN: the monitor's pane, or the
         // dashboard's halves. The hidden screen is simply not
@@ -632,6 +642,57 @@ mod tests {
         assert_eq!(bg(39, 9), theme::PANEL, "the body's bottom-right recesses");
         assert_eq!(bg(0, 10), theme::PAGE, "the bottom rule rides the page");
         assert_eq!(bg(0, 11), theme::PAGE, "the footer rides the page");
+    }
+
+    /// THE HORDE'S INDENT, against the real `draw`: the summary line
+    /// rides at x + 4 — the block titles' own column (the titles sit
+    /// exactly there once their embedded padding dropped) — and the
+    /// truncation budget follows (four cells short of the row).
+    #[test]
+    fn the_horde_line_indents_to_the_titles_column() {
+        fn summary() -> crate::wire::ProcessSummary {
+            crate::wire::ProcessSummary {
+                name: crate::entity::ProcessName::new("api"),
+                state: crate::entity::State::Alive,
+                health: crate::entity::Health::None,
+                geometry: crate::wire::ScreenGeometry {
+                    rows: 24,
+                    cols: 80,
+                    scrollback: 1000,
+                },
+                pid: Some(7),
+                uptime_ms: Some(1_000),
+                restarts: 0,
+                last_death: None,
+                pinned: false,
+                active_preset: None,
+                default_pin_preset: crate::entity::PresetName::new("default"),
+                default_dep_preset: crate::entity::PresetName::new("default"),
+                presets: vec![crate::entity::PresetName::new("default")],
+                depends_on: Vec::new(),
+                cwd: None,
+            }
+        }
+        let mut monitor = Monitor::fixture(vec![summary()], None);
+        let mut dashboard = DashboardDriver::new(Box::pin(tokio_stream::pending()), &[]);
+        let mut session = Session::new(
+            std::sync::Arc::new(parking_lot::Mutex::new(None)),
+            Tab::Dashboard,
+        );
+
+        let backend = TestBackend::new(40, 12);
+        let mut terminal = Terminal::new(backend).expect("the test terminal");
+        draw(&mut terminal, &mut monitor, &mut dashboard, &mut session).expect("the draw");
+
+        // Row 1 is the horde's: four cells of air, then the world.
+        let buffer = terminal.backend().buffer();
+        let row: String = (0..40)
+            .map(|x| buffer[(x, 1)].symbol().to_string())
+            .collect();
+        assert!(
+            row.starts_with("    ● 1 alive"),
+            "the horde line rides at the titles' column: {row:?}"
+        );
     }
 
     /// THE FOOTER'S TRUTH UNDER A MODAL, pinned per kind through the

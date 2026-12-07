@@ -201,7 +201,10 @@ util · entity → error → config + schema + wire → supervisor → server �
   driver's counter, the shared row face's own beat — the tab strip,
   the per-half scroll, the table half's selection cursor, its click
   hit-test, the pointer's table hover riding the same hit-test, the
-  net rule's gate on a running horde —, the tree's ONE
+  net rule's gate on a running horde —, the halves' rules speaking
+  the house grammar with the titles riding bare (the grammar's
+  `══ ` and ` ` their whole air — the word at column 4, the horde
+  line's indent), the tree's ONE
   rule carrying the scroll needle in its tail slot (the bottom
   border retired, the needle winning over the `═` body at narrow
   widths), and the table half's bottom rule two-slotted: its hint
@@ -219,7 +222,9 @@ util · entity → error → config + schema + wire → supervisor → server �
   `R` `a` `d` `s`) pauses at the confirm glass before its wire — the
   dispatch mapping each action back to the exact flow the bare key
   built, the config gate's own glass answering through the gate), `view.rs`
-  the widget drawer (strip, horde, screen branch, footers — the
+  the widget drawer (strip, horde — its summary line indented to
+  the titles' column, the truncation budget following —, screen
+  branch, footers — the
   page-aware compositions of the hint template; under a modal the
   footer tells the truth — a toggleable modal keeps its own
   closing key's leg, a non-toggleable one blanks the row, and the

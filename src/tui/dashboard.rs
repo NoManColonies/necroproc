@@ -557,7 +557,7 @@ pub(super) fn render(
         frame,
         table_area,
         top_rule(
-            " processes ",
+            "processes",
             facts,
             None,
             driver.focus == Half::Table,
@@ -616,7 +616,7 @@ fn render_tree_half(
         .then(|| format!("↑ {scroll}"))
         .map(|prose| Span::styled(prose, dim));
     frame.render_widget(
-        Paragraph::new(top_rule(" tree ", None, needle, focused, area.width)),
+        Paragraph::new(top_rule("tree", None, needle, focused, area.width)),
         Rect { height: 1, ..area },
     );
     let block_width = rows.iter().map(|row| row.width()).max().unwrap_or(0) as u16;
@@ -802,7 +802,10 @@ fn render_bottom_rule(
 
 /// One rule row — the house grammar ([`super::monitor`]'s composed
 /// rules): the `─` caps, the `═` body, the information keeping its
-/// own style behind one space of air. The dashboard's halves carry
+/// own style behind one space of air — the TITLE rides bare, the
+/// grammar's `══ ` before it and ` ` after it its whole air, so the
+/// word sits exactly at column 4 (the horde summary's own indent).
+/// The dashboard's halves carry
 /// the focus in the TITLE (bold where the other half recedes dim),
 /// and the info slot may carry FACTS beside the title — the table
 /// half's daemon-wide link — joined by the three-cell ` · `; the

@@ -643,8 +643,8 @@ fn the_r_key_walks_an_unchosen_corpse_and_the_refusal_speaks() {
         .find(|line| line.contains("◉ 1 crashed"))
         .expect("the horde panel renders");
     assert!(
-        panel.contains("◉ 1 crashed · ○ 1 idle"),
-        "the panel names every bucket: {panel:?}"
+        panel.starts_with("    ◉ 1 crashed · ○ 1 idle"),
+        "the panel names every bucket, indented to the titles' column: {panel:?}"
     );
     let rule = census
         .lines()
@@ -700,8 +700,8 @@ fn the_r_key_walks_an_unchosen_corpse_and_the_refusal_speaks() {
     assert!(
         settled
             .lines()
-            .any(|line| line.contains("● 1 alive · ○ 1 idle")),
-        "the panel speaks the settled world: {settled:?}"
+            .any(|line| line.starts_with("    ● 1 alive · ○ 1 idle")),
+        "the panel speaks the settled world, indented to the titles' column: {settled:?}"
     );
 
     writer.write_all(b"q").expect("type q into the window");
