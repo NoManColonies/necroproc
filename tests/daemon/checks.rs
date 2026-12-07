@@ -84,15 +84,25 @@ fn a_log_check_holds_the_gate_until_the_line_lands() {
     );
 
     // The HOLD: postgres is up, its line is not yet spoken — the gate
-    // must keep api out of `Alive` for the whole window (the echo is a
-    // full second away; an early spawn is a broken gate).
+    // must keep api out of `Alive` for the whole pending window
+    // (however long load makes it; the echo is a fixture-second away,
+    // and an early spawn is a broken gate). The window's end is the
+    // latch flip itself — read from the daemon, never a clock.
     let hold = Instant::now();
-    while Instant::now().duration_since(hold) < Duration::from_millis(600) {
+    loop {
         let snapshot = processes(&socket);
+        let postgres = summary(&snapshot, "postgres");
+        if postgres["state"] != "rising" || postgres["health"] != "pending" {
+            break;
+        }
         let api = summary(&snapshot, "api");
         assert!(
             api["state"] != "alive",
             "the gate held through the pending window: {api}"
+        );
+        assert!(
+            hold.elapsed() < Duration::from_secs(10),
+            "the pending window never closed: {snapshot}"
         );
         std::thread::sleep(Duration::from_millis(50));
     }
@@ -409,9 +419,17 @@ fn an_http_check_gates_on_the_flip_not_the_first_probe() {
     // The HOLD: through the pre-flip window the gate keeps api out
     // of `Alive` — the responder answers 404 the whole time, and a
     // probe that ignored the status would have opened the gate here.
+    // The hold's own truth rides along: postgres must still read
+    // rising+pending at every poll (the flip file does not exist yet,
+    // so leaving pending pre-flip IS the broken-first-probe bug).
     let hold = Instant::now();
     while Instant::now().duration_since(hold) < Duration::from_millis(600) {
         let snapshot = processes(&socket);
+        let postgres = summary(&snapshot, "postgres");
+        assert!(
+            postgres["state"] == "rising" && postgres["health"] == "pending",
+            "the first probe never flipped the latch pre-flip: {postgres}"
+        );
         let api = summary(&snapshot, "api");
         assert!(
             api["state"] != "alive",

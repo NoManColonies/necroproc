@@ -86,8 +86,13 @@ impl Drop for Daemon {
     fn drop(&mut self) {
         // Graceful first: SIGINT to the daemon's group. The lib's
         // signal_group wrapper targets a pgid — the daemon is one by
-        // construction, so the signal lands.
-        necroproc::util::signal::signal_group(self.pid(), libc::SIGINT);
+        // construction, so the signal lands. A daemon that ALREADY
+        // exited gets no signal: signaling a reaped pid is a
+        // misdelivery into whatever group the OS reused the number
+        // for — under full-suite process churn, a live sibling's.
+        if matches!(self.0.try_wait(), Ok(None)) {
+            necroproc::util::signal::signal_group(self.pid(), libc::SIGINT);
+        }
         let deadline = Instant::now() + Duration::from_secs(10);
         let mut exited = false;
         while Instant::now() < deadline {

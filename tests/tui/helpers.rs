@@ -333,7 +333,11 @@ pub(crate) fn wait_for_exit(
             Ok(None) => {}
             Err(err) => panic!("waiting on the window failed: {err}"),
         }
-        if start.elapsed() > Duration::from_secs(5) {
+        // The budget is load, not behavior: a bare fork/exec under
+        // full-suite parallel load has measured 3.2s, so the quit's
+        // whole boot-teardown-exit arc gets 15 — a hang is a test bug,
+        // the deadline only has to outlive the machine.
+        if start.elapsed() > Duration::from_secs(15) {
             let _ = child.kill();
             let screen = screen_text_before_exit(captured);
             panic!("the window never answered the key — screen so far: {screen:?}");
@@ -484,6 +488,9 @@ pub(crate) fn raise_daemon(dir: &Path) -> (Daemon, PathBuf) {
 
 /// Wait for the child to exit with a FAILURE status — the mirror of
 /// [`wait_for_exit`] for the rituals that must fail before any window.
+/// The budget is load, not behavior: the ritual's boot-then-refuse arc
+/// is fork/exec-bound (3.2s bare under full-suite load), so the
+/// deadline has headroom — a hang is a test bug.
 pub(crate) fn wait_for_failure(child: &mut Box<dyn Child + Send + Sync>) {
     let start = Instant::now();
     loop {
@@ -499,7 +506,7 @@ pub(crate) fn wait_for_failure(child: &mut Box<dyn Child + Send + Sync>) {
             Ok(None) => {}
             Err(err) => panic!("waiting on the window failed: {err}"),
         }
-        if start.elapsed() > Duration::from_secs(5) {
+        if start.elapsed() > Duration::from_secs(15) {
             let _ = child.kill();
             panic!("the ritual never reported its failure");
         }

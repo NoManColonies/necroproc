@@ -35,6 +35,12 @@ fn the_mouse_seats_the_cursor_and_the_right_button_opens_the_menu() {
         reader_thread,
     } = spawn_tui(&dir, &[], &[]);
     wait_until(&captured, &["[1] dashboard · [2] monitor: api"]);
+    // The TABLE'S TRUTH before the rows are read for their seats: the
+    // strip is chrome — it renders in the first frame, the table's
+    // rows only with the first snapshot. Reading the seats before the
+    // rows exist is a race under load; waiting on the rendered truth
+    // is not.
+    wait_until(&captured, &["memory", "postgres", "crasher", "api"]);
 
     let mut writer = master.take_writer().expect("take the pty writer");
 
@@ -202,6 +208,12 @@ fn the_motion_marks_its_row_at_both_ends_and_clears_off_the_rows() {
         reader_thread,
     } = spawn_tui(&dir, &[], &[]);
     wait_until(&captured, &["[1] dashboard · [2] monitor: api"]);
+    // The TABLE'S TRUTH before the rows are read for their seats: the
+    // strip is chrome — it renders in the first frame, the table's
+    // rows only with the first snapshot. Reading the seats before the
+    // rows exist is a race under load; waiting on the rendered truth
+    // is not.
+    wait_until(&captured, &["memory", "postgres", "crasher", "api"]);
 
     let mut writer = master.take_writer().expect("take the pty writer");
     let postgres_row = table_row_of(&captured, "postgres");

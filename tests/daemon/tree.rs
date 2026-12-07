@@ -504,7 +504,7 @@ fn attach_paints_the_alt_screen_and_restores_on_ctrl_c() {
     wait_pipe(&pipe, "\x1b[?1049h", 3);
     wait_pipe(&pipe, "monk-rune", 3);
     necroproc::util::signal::signal_group(attach.id(), libc::SIGINT);
-    let status = wait_exit(&mut attach, 5);
+    let status = wait_exit(&mut attach, 15);
     assert_eq!(status.code(), Some(0), "ctrl-c is a deliberate quit");
     let text = pipe.text();
     let entered = text.find("\x1b[?1049h").expect("alt screen entered");

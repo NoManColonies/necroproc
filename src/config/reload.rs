@@ -131,6 +131,11 @@ struct LedgerInner {
     /// whose digest matches is not a change (the watchers' boot-time
     /// event replay, a save-without-edit) and never becomes a pending.
     current_digest: String,
+    /// The last content the ledger OBSERVED — the reconcile beat's
+    /// skip gate: already-seen bytes (a discarded pending's among
+    /// them) re-observe as nothing, so a lost event is detected by
+    /// its CONTENT, never re-litigated.
+    last_observed_digest: String,
     /// The CURRENT `[server]` copy — wholesale-stored at apply (the
     /// socket cannot move mid-flight; the warn is the apply's honesty).
     server: EffectiveServer,
@@ -159,6 +164,7 @@ impl ConfigLedger {
             inner: Mutex::new(LedgerInner {
                 current: Arc::new(current),
                 current_digest: digest_bytes(&raw),
+                last_observed_digest: digest_bytes(&raw),
                 server,
                 pending: None,
             }),
@@ -191,6 +197,7 @@ impl ConfigLedger {
     pub fn observe(&self, raw: &[u8]) -> Option<Announcement> {
         let digest = digest_bytes(raw);
         let mut inner = self.inner.lock();
+        inner.last_observed_digest = digest.clone();
         if digest == inner.current_digest {
             // A no-op write (the watchers' boot-time event replay, a
             // save without an edit) — or the file edited BACK to what
@@ -238,6 +245,7 @@ impl ConfigLedger {
     pub fn observe_unreadable(&self, message: String) -> Option<Announcement> {
         let digest = digest_bytes(&[]);
         let mut inner = self.inner.lock();
+        inner.last_observed_digest = digest.clone();
         let kind = AnnouncementKind::Error {
             message: message.clone(),
         };
@@ -246,6 +254,22 @@ impl ConfigLedger {
             kind: PendingKind::Error { message },
         });
         Some(Announcement { digest, kind })
+    }
+
+    /// The RECONCILE BEAT's stroke — the loss detector, not the rescue:
+    /// content the ledger has already observed (the discarded pending's
+    /// bytes among them) re-observes as NOTHING — a discard stays
+    /// discarded — while content a silently-lost event never delivered
+    /// lands its pending exactly once. The manual rescan's observe, by
+    /// contrast, re-derives a discarded pending by design.
+    pub fn reconcile(&self, raw: &[u8]) -> Option<Announcement> {
+        {
+            let inner = self.inner.lock();
+            if inner.last_observed_digest == digest_bytes(raw) {
+                return None;
+            }
+        }
+        self.observe(raw)
     }
 
     /// `GET /config/pending`'s truth.
@@ -445,6 +469,44 @@ mod tests {
             .expect("the discarded pending re-derives");
         assert_eq!(again.kind, AnnouncementKind::Pending);
         assert_eq!(again.digest, digest, "the same content, the same digest");
+    }
+
+    /// THE BEAT'S LAW — the loss detector, never the re-litigator:
+    /// content the ledger already observed re-observes through
+    /// `reconcile` as NOTHING (the boot's own bytes, a held pending's,
+    /// a DISCARDED pending's — the discard stays discarded), while
+    /// content a silently-lost event never delivered lands its pending
+    /// exactly once. The rescan's re-derive above is the EVENT path's
+    /// law; this is the beat's, and the two never meet.
+    #[test]
+    fn the_reconcile_beat_skips_observed_bytes_and_lands_unseen_ones() {
+        let (ledger, _path) = ledger_with(GOOD);
+        // The boot's own content: quiet.
+        assert!(ledger.reconcile(GOOD.as_bytes()).is_none(), "boot bytes");
+        // The edit lands its pending; the beat over the SAME content
+        // is quiet — the slot holds, nothing announces twice.
+        assert!(ledger.observe(GOOD_OTHER.as_bytes()).is_some());
+        assert!(
+            ledger.reconcile(GOOD_OTHER.as_bytes()).is_none(),
+            "the held pending's bytes"
+        );
+        // THE DISCARD: the pending leaves, the beat STAYS quiet — the
+        // discarded bytes never re-derive through the beat (the
+        // regression this stroke exists to prevent).
+        let _ = ledger.take_any().expect("the discard takes it");
+        assert_eq!(ledger.state(), PendingState::None, "discarded");
+        assert!(
+            ledger.reconcile(GOOD_OTHER.as_bytes()).is_none(),
+            "the discarded bytes stay discarded"
+        );
+        // Back to the respected content: the no-op gate holds.
+        assert!(ledger.reconcile(GOOD.as_bytes()).is_none());
+        // A genuinely unseen edit lands exactly once — then quiet.
+        assert!(
+            ledger.reconcile(GOOD_THIRD.as_bytes()).is_some(),
+            "unseen content lands"
+        );
+        assert!(ledger.reconcile(GOOD_THIRD.as_bytes()).is_none());
     }
 
     #[test]

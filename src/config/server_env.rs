@@ -182,17 +182,29 @@ fn resolve_setting(
 /// confined to [`apply_env_seed`], which the boot calls once, before any
 /// thread exists.
 pub fn plan_env_seed(files: &[PathBuf]) -> Result<Vec<(String, String)>, ConfigError> {
+    let boot_env: BTreeMap<String, String> = std::env::vars().collect();
+    plan_env_seed_with(files, &boot_env)
+}
+
+/// The pure core (unit-testable without touching the process env): the
+/// plan is a function of the seed files and the boot env alone. The
+/// daemon boot calls [`plan_env_seed`], which reads the process env
+/// once from `main`'s sync context — the only edge, sitting right
+/// here, exactly like [`resolve_server`]'s envy read.
+pub fn plan_env_seed_with(
+    files: &[PathBuf],
+    boot_env: &BTreeMap<String, String>,
+) -> Result<Vec<(String, String)>, ConfigError> {
     let mut plan = Vec::new();
     // The seed's expansion env: the shell env the daemon inherits —
     // the seed is the FIRST layer, nothing above it exists yet. (The
     // parser returns values RAW; dotenvy's substitution-against-std-env
     // with silent empties is gone — the seed is explicit config and
     // fails fast like everything else.)
-    let boot_env: BTreeMap<String, String> = std::env::vars().collect();
     for path in files {
         let map = read_env_file(path).context(EnvFileSnafu { path: path.clone() })?;
         for (key, raw) in map.iter() {
-            let value = expand(raw, &boot_env).map_err(|missing| {
+            let value = expand(raw, boot_env).map_err(|missing| {
                 SeedVarSnafu {
                     path: path.clone(),
                     pattern: raw.clone(),
@@ -202,7 +214,7 @@ pub fn plan_env_seed(files: &[PathBuf]) -> Result<Vec<(String, String)>, ConfigE
             })?;
             // Real env wins over every seed; first seed file wins over the
             // rest — "seeded beneath the envy layer".
-            if std::env::var_os(key).is_none() && !plan.iter().any(|(planned, _)| planned == key) {
+            if !boot_env.contains_key(key) && !plan.iter().any(|(planned, _)| planned == key) {
                 plan.push((key.clone(), value));
             }
         }
@@ -233,6 +245,7 @@ mod tests {
     use super::ServerEnv;
     use super::merge_layer;
     use super::plan_env_seed;
+    use super::plan_env_seed_with;
 
     /// THE SEED FAILS FAST (the dotenvy replacement's law): a seed
     /// value referencing a variable the boot env does not define
@@ -460,11 +473,14 @@ mod tests {
         let first = write_env_file(&dir, "one.env", "NECROPROC_ROWS=12\nSHARED=from-first\n");
         let second = write_env_file(&dir, "two.env", "NECROPROC_COLS=99\nSHARED=from-second\n");
 
-        // NECROPROC_SOCKET stands in the real env — the seed must skip it.
-        // (Read-only: this test never writes to the process env.)
-        let _guard = VarGuard::set("NECROPROC_SOCKET", "/tmp/real.sock");
+        // NECROPROC_SOCKET stands in the boot env — the seed must skip
+        // it. The boot env rides in as plain data: the test never
+        // writes to the process env (a mutation here would race every
+        // sibling test's env reads — the pure core is the whole law).
+        let mut boot_env = std::env::vars().collect::<std::collections::BTreeMap<_, _>>();
+        boot_env.insert("NECROPROC_SOCKET".to_string(), "/tmp/real.sock".to_string());
 
-        let plan = plan_env_seed(&[first, second]).expect("plan the seed");
+        let plan = plan_env_seed_with(&[first, second], &boot_env).expect("plan the seed");
 
         assert_eq!(
             plan,
@@ -476,27 +492,6 @@ mod tests {
             "real-env vars skipped, first file wins for duplicates"
         );
         std::fs::remove_dir_all(&dir).ok();
-    }
-
-    /// Sets a var for the test body and removes it on drop, so sibling
-    /// tests never observe it.
-    struct VarGuard(&'static str);
-
-    impl VarGuard {
-        #[allow(unsafe_code)] // see the struct doc: scope-confined cleanup
-        fn set(key: &'static str, value: &str) -> Self {
-            // Safety: this test does not spawn threads that read the env.
-            unsafe { std::env::set_var(key, value) };
-            Self(key)
-        }
-    }
-
-    impl Drop for VarGuard {
-        #[allow(unsafe_code)] // see the struct doc: scope-confined cleanup
-        fn drop(&mut self) {
-            // Safety: same single-test context.
-            unsafe { std::env::remove_var(self.0) };
-        }
     }
 
     #[test]

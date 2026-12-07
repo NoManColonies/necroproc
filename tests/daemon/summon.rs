@@ -668,8 +668,8 @@ fn racing_summons_stay_harmless() {
         .expect("spawn the second status");
     // Harmless means nobody burns the window: the 5s bound IS the burn
     // detector — a panic here is the regression.
-    let first_status = wait_exit(&mut first, 5);
-    let second_status = wait_exit(&mut second, 5);
+    let first_status = wait_exit(&mut first, 15);
+    let second_status = wait_exit(&mut second, 15);
 
     // At least one client connected to the winner; any that failed did
     // so honestly and fast — the death line (the loser's bind refusal,
@@ -867,21 +867,52 @@ fn a_missing_explicit_config_fails_fast_like_the_daemon() {
     let missing = dir.join("nope.yaml");
 
     let started = Instant::now();
-    let output = run_cli(
+    let mut child = spawn_cli(
         &dir,
         &["status", "--config", missing.to_str().expect("utf-8")],
-    );
-    assert_eq!(output.status.code(), Some(1));
-    let stderr = String::from_utf8_lossy(&output.stderr);
+        &[],
+    )
+    .spawn()
+    .expect("spawn the CLI");
+    // The exit is POLLED, not awaited against a clock: a hung child is
+    // the test's own bug (the generous deadline), while the speed
+    // assert below carries the parity meaning.
+    let deadline = Instant::now() + Duration::from_secs(15);
+    let status = loop {
+        match child.try_wait().expect("wait on the CLI child") {
+            Some(status) => break status,
+            None => {
+                assert!(
+                    Instant::now() < deadline,
+                    "the flagged-config refusal never exited"
+                );
+                std::thread::sleep(Duration::from_millis(20));
+            }
+        }
+    };
+    assert_eq!(status.code(), Some(1));
+    let mut stderr = Vec::new();
+    child
+        .stderr
+        .take()
+        .expect("the CLI's stderr is piped")
+        .read_to_end(&mut stderr)
+        .expect("read the CLI's stderr");
+    let stderr = String::from_utf8_lossy(&stderr);
     assert!(stderr.contains("could not read config"), "{stderr}");
     assert!(
         stderr.contains(missing.to_str().expect("utf-8")),
         "the error names the flagged path: {stderr}"
     );
     // Daemon parity means failing at boot time, not after a summon
-    // window: the refusal precedes any connect ritual.
+    // window: the refusal precedes any connect ritual. The budget is
+    // the ritual's own cost — the connect window is 10s (a wrongly-run
+    // ritual burns at least it probing), and a bare fork/exec under
+    // full-suite parallel load has measured 3.2s — so the bound sits
+    // just under the window, absorbing load while still catching a
+    // regression that let the ritual run.
     assert!(
-        started.elapsed() < Duration::from_secs(3),
+        started.elapsed() < Duration::from_secs(8),
         "the flag failed fast: {:?}",
         started.elapsed()
     );

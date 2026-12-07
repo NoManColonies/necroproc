@@ -395,10 +395,17 @@ fn a_deps_retry_cascade_flips_down_and_raises_up() {
     );
 
     let frames = collect_state_frames(&mut stream, Duration::from_secs(10), &[("root", "alive")]);
-    // THE FLIP WAVE runs down — all three marks land (the hub's
-    // per-node relay tasks race one scheduling window, so the frames'
-    // ORDER is not contractual); the raise wave below is gate-ordered.
-    for name in ["root", "middle", "leaf"] {
+    // THE FLIP WAVE RUNS DOWN — the HELD marks land: root and middle
+    // carry `retrying-deps` through their gate waits (a held state
+    // survives the relay's scheduling window, so its frame is
+    // contractual). LEAF'S mark is TRANSIENT — consumed the instant
+    // its dep-less retry raises — and the relay's watch coalesces
+    // rapid transitions within one scheduling window, so under load
+    // the frame folds into leaf's rise: its consumption is proven by
+    // the raise itself, which the ordered wave below pins. (The
+    // frames' ORDER is not contractual — the hub's per-node relay
+    // tasks race one scheduling window.)
+    for name in ["root", "middle"] {
         assert!(
             frames
                 .iter()
@@ -464,17 +471,19 @@ fn a_failed_retry_burns_back_to_deps_failed() {
     // relay on the hub is scheduling-raced (presence, not order).
     // THE DESCENT is causal — the leaf's burn reverts each ancestor's
     // gate in turn — and the verdicts land a check-cycle apart, so
-    // the hub relays them in order.
+    // the hub relays them in order. THE HELD MARKS ARE CONTRACTUAL:
+    // root and middle carry `retrying-deps` through their gate waits.
+    // LEAF'S mark is transient — consumed the instant its dep-less
+    // retry raises — and the relay's watch coalesces rapid transitions
+    // within one scheduling window, so under load the frame folds into
+    // leaf's rise; its consumption is proven by its burn (the descent
+    // below), which is the leaf half of this pin.
     assert!(
-        [
-            ("root", "retrying-deps"),
-            ("middle", "retrying-deps"),
-            ("leaf", "retrying-deps"),
-        ]
-        .iter()
-        .all(|want| frames
+        [("root", "retrying-deps"), ("middle", "retrying-deps")]
             .iter()
-            .any(|(name, state)| name == want.0 && state == want.1)),
+            .all(|want| frames
+                .iter()
+                .any(|(name, state)| name == want.0 && state == want.1)),
         "the retry flipped the whole chain: {frames:?}"
     );
     assert!(

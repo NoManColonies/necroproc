@@ -279,7 +279,7 @@ fn tail_follows_history_and_live_bytes() {
     let pipe = Pipe::take(&mut tail);
     wait_pipe(&pipe, "monk-rune", 3);
     necroproc::util::signal::signal_group(tail.id(), libc::SIGINT);
-    let status = wait_exit(&mut tail, 5);
+    let status = wait_exit(&mut tail, 15);
     assert!(!status.success(), "SIGINT ends a handler-less follower");
 
     // Without --history on a settled, silent process: no snapshot may
@@ -295,7 +295,7 @@ fn tail_follows_history_and_live_bytes() {
         pipe.text()
     );
     necroproc::util::signal::signal_group(quiet.id(), libc::SIGINT);
-    let _ = wait_exit(&mut quiet, 5);
+    let _ = wait_exit(&mut quiet, 15);
 
     // Live-only ordering: subscribe BEFORE the herald ever rises — its
     // first verse rides the stream once the pin summons it.
@@ -306,7 +306,7 @@ fn tail_follows_history_and_live_bytes() {
     post_json(&socket, "/pin", r#"{"names":["herald"]}"#);
     wait_pipe(&pipe, "herald-verse", 5);
     necroproc::util::signal::signal_group(herald_tail.id(), libc::SIGINT);
-    let _ = wait_exit(&mut herald_tail, 5);
+    let _ = wait_exit(&mut herald_tail, 15);
 }
 
 #[test]
