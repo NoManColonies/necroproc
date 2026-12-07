@@ -382,7 +382,17 @@ pub(crate) fn spawn_cli(home: &Path, args: &[&str], env_overrides: &[(&str, &str
 
 /// Run a short-lived verb to completion.
 pub(crate) fn run_cli(home: &Path, args: &[&str]) -> std::process::Output {
-    spawn_cli(home, args, &[])
+    run_cli_env(home, args, &[])
+}
+
+/// Run a short-lived verb with env overrides (the knob layers a test
+/// steers: the socket env, the glyph env).
+pub(crate) fn run_cli_env(
+    home: &Path,
+    args: &[&str],
+    env_overrides: &[(&str, &str)],
+) -> std::process::Output {
+    spawn_cli(home, args, env_overrides)
         .output()
         .expect("run the CLI verb")
 }

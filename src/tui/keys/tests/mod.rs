@@ -727,3 +727,4 @@ mod hints;
 mod hover;
 mod menu;
 mod shutdown;
+mod version;

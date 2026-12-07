@@ -71,6 +71,7 @@ use crate::rpc;
 use crate::rpc::Client;
 use crate::rpc::ConnectOptions;
 use crate::rpc::SummonSpec;
+use crate::rpc::VersionVerdict;
 use crate::wire::ApplyConfigResponse;
 use crate::wire::DiscardConfigResponse;
 use crate::wire::PendingConfig;
@@ -122,12 +123,56 @@ pub async fn connect(config: Option<&Path>) -> Result<Client, ConnectError> {
     Ok(rpc::connect(&target.socket, &options).await?)
 }
 
+/// THE VERSION FACE — the mismatch checker's CLI warning, spoken by
+/// every daemon-bound verb right after its connect (the ONE skip is
+/// `shutdown`: the warning never gates its own remedy). SOFT: the verb
+/// proceeds; stderr carries the yellow warning — the daemon's
+/// self-named version diverging from this client's own (UNKNOWN — no
+/// version named — diverges too) — then the remedy as two commands,
+/// the socket-selecting arg inlined when the caller holds one
+/// (`--config X` targets the same daemon by the same pinned file; a
+/// bare remedy runs the same search and finds the same daemon).
+pub(crate) fn warn_version_mismatch(client: &Client, config: Option<&Path>, command: &str) {
+    if let Some(prose) = version_warning_prose(client.daemon_version(), config, command) {
+        anstream::eprint!("{}", Styles::STYLED.warn_line(prose));
+    }
+}
+
+/// The warning's PROSE — `None` is the matched world (the faces' only
+/// silence). Pure in `(daemon_version, config, command)` so the pin
+/// speaks the exact face: the fact line (both versions named; UNKNOWN
+/// says so), then the remedy's two commands with the `--config` arg
+/// inlined when held, bare otherwise.
+fn version_warning_prose(
+    daemon_version: Option<&str>,
+    config: Option<&Path>,
+    command: &str,
+) -> Option<String> {
+    let own = env!("CARGO_PKG_VERSION");
+    let fact = match crate::rpc::version_verdict(own, daemon_version) {
+        VersionVerdict::Matched => return None,
+        VersionVerdict::Diverged { daemon } => format!(
+            "version mismatch — the daemon answers from {daemon}, this client is {own}; restart it:"
+        ),
+        VersionVerdict::Unknown => format!(
+            "version mismatch — the daemon answers from an unknown version (older than this check), this client is {own}; restart it:"
+        ),
+    };
+    let select = config
+        .map(|path| format!(" --config {}", path.display()))
+        .unwrap_or_default();
+    Some(format!(
+        "{fact}\n  necroproc{select} shutdown\n  necroproc{select} {command}"
+    ))
+}
+
 /// `status` — fetch the snapshot, render the forest tree, print it.
 /// The styled table renders the roles in; the anstream stdout decides
 /// whether the codes ship (a TTY keeps them, a pipe strips them — the
 /// goldens and greps all see plain bytes).
 pub async fn status(glyphs: &'static Glyphs, config: Option<&Path>) -> Result<(), Error> {
     let client = connect(config).await?;
+    warn_version_mismatch(&client, config, "status");
     let snapshot: ProcessesSnapshot = client.get_json("/processes").await?;
     let tree = status::render(&snapshot, glyphs, &Styles::STYLED);
     let mut out = anstream::stdout();
@@ -153,6 +198,11 @@ pub async fn pin(
     // identity under the default).
     let face = throb::roll(glyphs.spinners);
     let client = connect_streaming(config, face).await?;
+    let mut command = format!("pin {}", names.join(" "));
+    if let Some(preset) = &preset {
+        command.push_str(&format!(" --preset {preset}"));
+    }
+    warn_version_mismatch(&client, config, &command);
     let request = PinRequest {
         names: names.into_iter().map(ProcessName::new).collect(),
         preset: preset.map(PresetName::new),
@@ -193,6 +243,7 @@ pub async fn unpin(
     config: Option<&Path>,
 ) -> Result<(), Error> {
     let client = connect(config).await?;
+    warn_version_mismatch(&client, config, &format!("unpin {}", names.join(" ")));
     let request = UnpinRequest {
         names: names.into_iter().map(ProcessName::new).collect(),
     };
@@ -224,6 +275,7 @@ pub async fn restart(
     // One roll per invocation: every walk of the batch breathes alike.
     let face = throb::roll(glyphs.spinners);
     let client = connect_streaming(config, face).await?;
+    warn_version_mismatch(&client, config, &format!("restart {}", names.join(" ")));
     let styles = Styles::STYLED;
     let mut out = anstream::stdout();
     for name in names {
@@ -259,6 +311,7 @@ pub async fn restart(
 pub async fn restart_crashed(glyphs: &'static Glyphs, config: Option<&Path>) -> Result<(), Error> {
     let face = throb::roll(glyphs.spinners);
     let client = connect_streaming(config, face).await?;
+    warn_version_mismatch(&client, config, "restart-crashed");
     let styles = Styles::STYLED;
     let mut out = anstream::stdout();
     let route = "/processes/restart-crashed";
@@ -373,6 +426,7 @@ fn joined(names: &[ProcessName]) -> String {
 pub async fn config_verify(config: Option<&Path>) -> Result<(), Error> {
     match probe(config).await? {
         Some(client) => {
+            warn_version_mismatch(&client, config, "config verify");
             let reply: PendingConfigResponse = client.get_json("/config/pending").await?;
             render_pending(reply.pending)
         }
@@ -407,6 +461,7 @@ pub async fn config_apply(config: Option<&Path>) -> Result<(), Error> {
     let Some(client) = probe(config).await? else {
         return no_daemon("there is no pending change to apply");
     };
+    warn_version_mismatch(&client, config, "config apply");
     let reply: ApplyConfigResponse = client
         .post_json("/config/apply", &())
         .await
@@ -443,6 +498,7 @@ pub async fn config_discard(config: Option<&Path>) -> Result<(), Error> {
     let Some(client) = probe(config).await? else {
         return no_daemon("there is no pending change to discard");
     };
+    warn_version_mismatch(&client, config, "config discard");
     client
         .post_json::<_, DiscardConfigResponse>("/config/discard", &())
         .await
@@ -461,6 +517,7 @@ pub async fn config_rescan(config: Option<&Path>) -> Result<(), Error> {
     let Some(client) = probe(config).await? else {
         return no_daemon("there is nothing to rescan");
     };
+    warn_version_mismatch(&client, config, "config rescan");
     let reply: PendingConfigResponse = client
         .post_json("/config/rescan", &())
         .await
@@ -509,6 +566,8 @@ pub(crate) fn plural(count: usize) -> &'static str {
 /// vanish harmlessly — nothing can corrupt the followed stream.
 pub async fn tail(name: String, history: bool, config: Option<&Path>) -> Result<(), Error> {
     let client = connect(config).await?;
+    let history_flag = if history { " --history" } else { "" };
+    warn_version_mismatch(&client, config, &format!("tail {name}{history_flag}"));
     // The seat conversation names its process: tail follows exactly
     // one, so the aim is born seeded and never moves (the channel's
     // sender drops at once — the ritual parks on the connection alone).
@@ -566,6 +625,7 @@ pub async fn tail(name: String, history: bool, config: Option<&Path>) -> Result<
 /// trailing cursor restore is part of the render, not an error.
 pub async fn dump(name: String, config: Option<&Path>) -> Result<(), Error> {
     let client = connect(config).await?;
+    warn_version_mismatch(&client, config, &format!("dump {name}"));
     let bytes = client
         .get_bytes(&format!("/processes/{name}/output"))
         .await?;
@@ -583,6 +643,7 @@ pub async fn dump(name: String, config: Option<&Path>) -> Result<(), Error> {
 /// truth until a seat holder moves it.
 pub async fn attach(name: String, config: Option<&Path>) -> Result<(), Error> {
     let client = connect(config).await?;
+    warn_version_mismatch(&client, config, &format!("attach {name}"));
     let route = format!("/sse/output/{name}");
     let mut stream = client.sse(&route).await?;
     let mut out = stdout();
@@ -661,5 +722,55 @@ fn emit(out: &mut impl Write, bytes: &[u8]) -> Result<(), Error> {
         Ok(()) => Ok(()),
         Err(err) if err.kind() == std::io::ErrorKind::BrokenPipe => Ok(()),
         Err(err) => Err(IoSnafu.into_error(err)),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::version_warning_prose;
+
+    /// The CLI warning's EXACT FACE: the fact line names both versions
+    /// (or UNKNOWN says so), and the remedy teaches its two commands —
+    /// `shutdown` first, the current command again — with the
+    /// socket-selecting arg INLINED when the caller holds one, bare
+    /// otherwise. The matched world is `None` (the faces' only
+    /// silence).
+    #[test]
+    fn the_version_warning_teaches_the_remedy_with_the_arg_inlined() {
+        let own = env!("CARGO_PKG_VERSION");
+        // Matched: silent.
+        assert!(version_warning_prose(Some(own), None, "status").is_none());
+        // Diverged, bare: the two commands, no arg.
+        let prose =
+            version_warning_prose(Some("0.9.0"), None, "status").expect("the mismatch speaks");
+        assert!(
+            prose.contains(&format!(
+                "the daemon answers from 0.9.0, this client is {own}"
+            )),
+            "the fact names both versions: {prose}"
+        );
+        assert!(
+            prose.contains("\n  necroproc shutdown\n") && prose.contains("\n  necroproc status"),
+            "the remedy's two commands, bare: {prose}"
+        );
+        // Diverged, a config held: the arg rides BOTH commands.
+        let config = std::path::Path::new("/etc/necroproc/necroproc.yaml");
+        let prose = version_warning_prose(Some("0.9.0"), Some(config), "pin api")
+            .expect("the mismatch speaks");
+        assert!(
+            prose.contains("\n  necroproc --config /etc/necroproc/necroproc.yaml shutdown\n")
+                && prose.contains("\n  necroproc --config /etc/necroproc/necroproc.yaml pin api"),
+            "the arg inlined on both: {prose}"
+        );
+        // UNKNOWN: the pre-check wire's face, the divergence named.
+        let prose = version_warning_prose(None, None, "config apply").expect("unknown speaks");
+        assert!(
+            prose.contains("an unknown version (older than this check)"),
+            "unknown says so: {prose}"
+        );
+        assert!(
+            prose.contains("\n  necroproc config apply"),
+            "the current command, again: {prose}"
+        );
     }
 }

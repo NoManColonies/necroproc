@@ -38,7 +38,7 @@ use axum::response::IntoResponse;
 use axum::response::Response;
 use axum::routing::get;
 use axum::routing::post;
-use serde_json::json;
+
 use tokio::sync::watch;
 use vt100::Screen;
 use vt100::capture::BasicFormattedCaptureRange;
@@ -51,6 +51,7 @@ use crate::entity::State as EntityState;
 use crate::error::forest::ForestError;
 use crate::supervisor::Grimoire;
 use crate::wire::ApiError;
+use crate::wire::HealthFrame;
 use crate::wire::ProcessSummary;
 use crate::wire::ProcessesSnapshot;
 use crate::wire::ScreenGeometry;
@@ -195,9 +196,14 @@ pub fn router(state: ApiState) -> Router {
         .with_state(state)
 }
 
-/// `GET /health` — liveness probe; the auto-summon poll's target.
-async fn health() -> Json<serde_json::Value> {
-    Json(json!({ "status": "ok" }))
+/// `GET /health` — liveness probe; the auto-summon poll's target. The
+/// frame carries the daemon's self-named version — the client's
+/// mismatch checker reads it from the SAME answer (the probe's body,
+/// previously discarded).
+async fn health() -> Json<HealthFrame> {
+    Json(HealthFrame {
+        version: Some(env!("CARGO_PKG_VERSION").to_owned()),
+    })
 }
 
 /// `GET /processes` — the JSON snapshot of EVERY configured process.

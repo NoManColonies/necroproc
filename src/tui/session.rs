@@ -115,6 +115,13 @@ pub(super) struct Session {
     // pending discovery) and lifts ONLY when an acknowledge settles —
     // or when a refusal proves the pending is already gone elsewhere.
     pub(super) config_gate: bool,
+    // THE RESTART MARK: the version dialog's restart choice is in
+    // flight — the shutdown settle it commands ends the window loop
+    // with [`super::window::Ending::Restart`] (the boot re-runs above
+    // it, the fresh summon landing matched) instead of the goodbye.
+    // False for every other shutdown: the settle is the ordinary
+    // goodbye.
+    pub(super) restarting: bool,
 }
 
 impl Session {
@@ -139,6 +146,7 @@ impl Session {
             control_quiet: false,
             seat_token,
             config_gate: false,
+            restarting: false,
         }
     }
 }

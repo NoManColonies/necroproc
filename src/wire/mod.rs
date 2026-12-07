@@ -22,6 +22,22 @@ use crate::entity::PresetName;
 use crate::entity::ProcessName;
 use crate::entity::State;
 
+/// `GET /health` — the liveness route's frame: the daemon's self-named
+/// version riding the probe's answer, so a client can tell WHICH
+/// daemon it is speaking to (the version mismatch checker's wire).
+/// `version` defaults on deserialize by design: an OLD daemon answering
+/// the pre-version body (or any body that never parses) reads as
+/// [`None`] — UNKNOWN — and unknown IS divergence, so the check
+/// catches the pre-upgrade daemon in both directions. The unrelated
+/// per-attempt verdict is [`crate::entity::Health`].
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, schemars::JsonSchema)]
+pub struct HealthFrame {
+    /// The daemon's `CARGO_PKG_VERSION` at boot; `None` when the
+    /// answer carries no version (the pre-check wire).
+    #[serde(default)]
+    pub version: Option<String>,
+}
+
 /// `GET /processes` — the clients' single source of truth: every
 /// configured process, spawned or not.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]

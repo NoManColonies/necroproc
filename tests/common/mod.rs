@@ -141,3 +141,93 @@ pub fn wait_for_socket(path: &Path) -> bool {
     }
     false
 }
+
+// ---- THE VERSION FIXTURE ----
+// The stale daemon: a REAL axum server on a REAL UDS — `/health`
+// answers a version that is NOT the client's own (the pre-upgrade
+// daemon's face), and the raise surface a TUI boot consumes answers
+// an empty matched world; the streams open and stay silent. Real
+// socket, real client protocol — a fixture, not a mock. Served on a
+// detached thread with its own runtime; the socket unlinks with the
+// test's temp dir.
+
+fn version_fixture_router() -> axum::Router {
+    use axum::Json;
+    use axum::routing::get;
+    use axum::routing::post;
+
+    axum::Router::new()
+        .route(
+            "/health",
+            get(|| async {
+                Json(necroproc::wire::HealthFrame {
+                    version: Some("0.0.1".to_owned()),
+                })
+            }),
+        )
+        .route(
+            "/screen",
+            get(|| async {
+                Json(necroproc::wire::ScreenGeometry {
+                    rows: 24,
+                    cols: 80,
+                    scrollback: 1000,
+                })
+            }),
+        )
+        .route(
+            "/processes",
+            get(|| async { Json(necroproc::wire::ProcessesSnapshot { processes: vec![] }) }),
+        )
+        .route(
+            "/config/pending",
+            get(|| async {
+                Json(necroproc::wire::PendingConfigResponse {
+                    pending: necroproc::wire::PendingConfig::None,
+                })
+            }),
+        )
+        // The lifecycle + stats streams: open and silent — the
+        // window's subscriptions hold, nothing ever lands.
+        .route(
+            "/sse/events",
+            get(|| async {
+                axum::response::sse::Sse::new(tokio_stream::pending::<
+                    Result<axum::response::sse::Event, std::convert::Infallible>,
+                >())
+            }),
+        )
+        .route(
+            "/sse/stats",
+            get(|| async {
+                axum::response::sse::Sse::new(tokio_stream::pending::<
+                    Result<axum::response::sse::Event, std::convert::Infallible>,
+                >())
+            }),
+        )
+        .route(
+            "/shutdown",
+            post(|| async { Json(necroproc::wire::ShutdownResponse { unpinned: 0 }) }),
+        )
+}
+
+/// Serve the stale-daemon fixture on `socket`, on a detached thread
+/// (its own multi-thread runtime; the server lives until the process
+/// ends — the test cleans the socket with its temp dir).
+pub fn spawn_version_fixture(socket: &Path) {
+    let _ = std::fs::remove_file(socket);
+    let socket = socket.to_path_buf();
+    std::thread::spawn(move || {
+        let runtime = tokio::runtime::Builder::new_multi_thread()
+            .enable_all()
+            .build()
+            .expect("the fixture runtime");
+        runtime.block_on(async move {
+            let listener =
+                tokio::net::UnixListener::bind(&socket).expect("bind the fixture socket");
+            axum::serve(listener, version_fixture_router())
+                .await
+                .expect("serve the fixture");
+        });
+    });
+}

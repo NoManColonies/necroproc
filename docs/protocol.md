@@ -33,7 +33,7 @@ Errors are non-2xx statuses with an `ApiError` body:
 
 | Verb & path | Body | Reply |
 |---|---|---|
-| `GET /health` | — | liveness |
+| `GET /health` | — | `HealthFrame` — liveness plus the daemon's self-named version; `version` defaults on the client side, so an answer without one reads as UNKNOWN (and unknown is divergence — the mismatch checker catches the pre-upgrade daemon in both directions) |
 | `GET /processes` | — | `ProcessesSnapshot` — every process's `ProcessSummary` |
 | `GET /screen` | — | `ScreenGeometry` — the world's current `rows`/`cols` |
 | `GET /processes/{name}/output` | — | the whole stored screen (screen + scrollback, ANSI-colored) |

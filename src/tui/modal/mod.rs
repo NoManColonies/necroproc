@@ -126,6 +126,12 @@ pub(super) enum ConfirmAction {
     /// or the bare global's; the dispatch builds the gate's
     /// future shape when the gate still stands).
     Apply,
+    /// the version dialog's restart — the mismatch remedy's first
+    /// half: the shutdown wire under the session's restart mark (the
+    /// settle ends the window with [`super::window::Ending::Restart`],
+    /// the boot re-runs above it), never the goodbye. The glass's
+    /// rows speak the choice: `restart` / `cancel`.
+    RestartDaemon,
     /// `d` — throw the pending config change away; the file on disk
     /// stays as written.
     Discard,
@@ -333,6 +339,35 @@ impl Kind {
         Self::Confirm {
             title: format!(" {title} "),
             action,
+            cursor: 1,
+            hover: None,
+            glass: None,
+        }
+    }
+
+    /// The version dialog: the boot-time mismatch's confirm glass.
+    /// The fact as title — both versions named when the daemon named
+    /// one, the UNKNOWN named when it didn't (the pre-check wire) —
+    /// the rows `restart` / `cancel`, the cursor born on CANCEL (the
+    /// warning's ignore is the safe default): `restart` issues the
+    /// shutdown verb and re-initializes the client (the normal init
+    /// path — the fresh summon launches `current_exe`, the upgraded
+    /// binary, so the re-init lands matched); `cancel` ignores the
+    /// warning, the session proceeds as-is.
+    pub(super) fn version_mismatch(verdict: &crate::rpc::VersionVerdict) -> Self {
+        let own = env!("CARGO_PKG_VERSION");
+        let title = match verdict {
+            crate::rpc::VersionVerdict::Matched => String::from(" version matched "),
+            crate::rpc::VersionVerdict::Diverged { daemon } => {
+                format!(" version mismatch — daemon {daemon}, client {own} ")
+            }
+            crate::rpc::VersionVerdict::Unknown => {
+                format!(" version mismatch — daemon's version unknown, client {own} ")
+            }
+        };
+        Self::Confirm {
+            title,
+            action: ConfirmAction::RestartDaemon,
             cursor: 1,
             hover: None,
             glass: None,
@@ -800,15 +835,22 @@ impl Kind {
             // The confirm: the question as title, the two rows plain
             // — the cursor's yellow and the hover's cyan carry the
             // face (the words themselves style nothing, the choice's
-            // weight is the glass's own).
+            // weight is the glass's own). The first row speaks the
+            // CHOICE: the version dialog's remedy is named (`restart`);
+            // every other confirm keeps the bare `confirm`.
             Self::Confirm {
                 title,
+                action,
                 cursor,
                 hover,
                 glass,
-                ..
             } => {
-                let rows = vec![Line::raw("confirm"), Line::raw("cancel")];
+                let first = if matches!(action, ConfirmAction::RestartDaemon) {
+                    "restart"
+                } else {
+                    "confirm"
+                };
+                let rows = vec![Line::raw(first), Line::raw("cancel")];
                 let mut hint = crate::tui::hint::HintSink::new(
                     crate::tui::hint::HintSurface::ChooserHint,
                     hint_hover,

@@ -703,6 +703,16 @@ pub(super) fn dispatch_modal(
         }
         return match action {
             ConfirmAction::Shutdown => Flow::Control(monitor.shutdown_daemon()),
+            ConfirmAction::RestartDaemon => {
+                // THE VERSION DIALOG'S RESTART: the shutdown wire is
+                // the remedy's first half — the session's mark turns
+                // the settle into the window's Restart ending (the
+                // boot re-runs above the loop; the fresh summon
+                // launches `current_exe`, the upgraded binary, so the
+                // re-init lands matched) instead of the goodbye.
+                state.restarting = true;
+                Flow::Control(monitor.shutdown_daemon())
+            }
             ConfirmAction::Pin(name) => match state.active {
                 // THE QUIET LAW, ROW-SCOPED: the row verbs ride the
                 // `Revive` arm's tab split — on the dashboard the

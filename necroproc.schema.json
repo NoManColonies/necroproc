@@ -403,6 +403,21 @@
         }
       ]
     },
+    "HealthFrame": {
+      "title": "HealthFrame",
+      "description": "`GET /health` — the liveness route's frame: the daemon's self-named\nversion riding the probe's answer, so a client can tell WHICH\ndaemon it is speaking to (the version mismatch checker's wire).\n`version` defaults on deserialize by design: an OLD daemon answering\nthe pre-version body (or any body that never parses) reads as\n[`None`] — UNKNOWN — and unknown IS divergence, so the check\ncatches the pre-upgrade daemon in both directions. The unrelated\nper-attempt verdict is [`crate::entity::Health`].",
+      "type": "object",
+      "properties": {
+        "version": {
+          "description": "The daemon's `CARGO_PKG_VERSION` at boot; `None` when the\nanswer carries no version (the pre-check wire).",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        }
+      }
+    },
     "HookScript": {
       "description": "One hook script: a MINI-INSTRUCTION the daemon execs beside the\nprocess's own command — the unit of BOTH liturgies, the preset's\n`pre_spawn` walk (before the command) and its `postmortem` walk\n(after a witnessed death), run on the process's screen between the\ndaemon's stamped separators. Ad-hoc by ruling: hooks live OUTSIDE\nthe forest — no pinning, no deps, never summary rows. The launcher\nfields are config vocabulary exactly like the main command's\n(inline `$VAR` references expand at run time, `$$` escapes;\nrelative paths anchor against the config dir), carried AS WRITTEN\non the instruction.",
       "type": "object",

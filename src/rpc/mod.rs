@@ -81,11 +81,15 @@ const BACKOFF_CAP: Duration = Duration::from_millis(500);
 
 /// A live connection to the daemon. Cheap to clone (the TUI holds
 /// several streams off one); the socket path rides along for reconnection
-/// and error context.
+/// and error context, and the daemon's self-named version — what
+/// `/health` answered at connect — rides beside them (the version
+/// mismatch checker's fact; `None` is UNKNOWN, an old daemon's
+/// pre-version answer).
 #[derive(Clone, Debug)]
 pub struct Client {
     http: reqwest::Client,
     socket: PathBuf,
+    daemon_version: Option<String>,
 }
 
 impl Client {
@@ -101,12 +105,29 @@ impl Client {
         Ok(Self {
             http,
             socket: socket.to_path_buf(),
+            daemon_version: None,
         })
     }
 
     /// The socket this client is bound to.
     pub fn socket(&self) -> &Path {
         &self.socket
+    }
+
+    /// The daemon's self-named version, as `/health` answered at
+    /// connect. `None` is UNKNOWN — the answer carried no version (the
+    /// pre-check wire) or never parsed.
+    pub fn daemon_version(&self) -> Option<&str> {
+        self.daemon_version.as_deref()
+    }
+
+    /// The connect ritual's last stroke: the successful probe's
+    /// version lands on the handle — the mismatch checker's fact,
+    /// surfaced beside the client (a bare [`Client::bind`] holds
+    /// UNKNOWN until a probe answers).
+    fn with_daemon_version(mut self, version: Option<String>) -> Self {
+        self.daemon_version = version;
+        self
     }
 
     /// `GET /health` — the cheapest liveness probe. The connect ritual
@@ -305,10 +326,23 @@ pub struct SummonSpec {
     pub env_files: Vec<PathBuf>,
 }
 
-/// Probe `/health`: success, an answered-but-sick daemon (surfaced as
-/// [`ClientError::Api`] — never retried), or a retryable transport
-/// failure.
-async fn probe(client: &Client) -> Result<Result<(), ClientError>, ProbeFailure> {
+/// Parse the liveness frame out of a `/health` success body — the
+/// version the daemon self-named, `None` when the body carries none or
+/// never parses (the pre-check wire answers the status-only body; both
+/// faces read UNKNOWN, and unknown IS divergence). Best-effort by
+/// design: a body the checker cannot read never fails the probe —
+/// liveness is the route's job; the version is its annotation.
+fn parse_health_version(body: &[u8]) -> Option<String> {
+    serde_json::from_slice::<crate::wire::HealthFrame>(body)
+        .ok()
+        .and_then(|frame| frame.version)
+}
+
+/// Probe `/health`: success (the daemon's self-named version riding
+/// home — parsed from the SAME answer, no second call), an
+/// answered-but-sick daemon (surfaced as [`ClientError::Api`] — never
+/// retried), or a retryable transport failure.
+async fn probe(client: &Client) -> Result<Result<Option<String>, ClientError>, ProbeFailure> {
     let attempt = async {
         let response = client.http.get(format!("{BASE}/health")).send().await?;
         let status = response.status();
@@ -320,7 +354,7 @@ async fn probe(client: &Client) -> Result<Result<(), ClientError>, ProbeFailure>
         Err(_elapsed) => Err(ProbeFailure::Timeout),
         Ok(Err(err)) => Err(ProbeFailure::Transport { source: err }),
         Ok(Ok((status, body))) => Ok(if status.is_success() {
-            Ok(())
+            Ok(parse_health_version(&body))
         } else {
             Err(api_error("/health", status, &body))
         }),
@@ -349,7 +383,7 @@ pub async fn connect(socket: &Path, options: &ConnectOptions) -> Result<Client, 
     let mut attempt = 0u32;
     loop {
         match probe(&client).await {
-            Ok(Ok(())) => return Ok(client),
+            Ok(Ok(version)) => return Ok(client.with_daemon_version(version)),
             // Up but sick — no retry fixes a 500.
             Ok(Err(sick)) => return Err(sick),
             Err(retryable) => {
@@ -382,7 +416,7 @@ pub async fn connect(socket: &Path, options: &ConnectOptions) -> Result<Client, 
                     // must read that as the rival's win, not a death.
                     match probe(&client).await {
                         // The socket answers: the rival won — connect.
-                        Ok(Ok(())) => return Ok(client),
+                        Ok(Ok(version)) => return Ok(client.with_daemon_version(version)),
                         // A rival answers, sick as ever — the loop's
                         // own law for answered daemons.
                         Ok(Err(sick)) => return Err(sick),
@@ -511,6 +545,39 @@ fn virgin_refusal(config: Option<&Path>, slot: &Path) -> Option<ClientError> {
     }
 }
 
+/// THE VERSION CHECK — the ritual's verdict, matched or diverged. The
+/// daemon's `/health` answer names itself; a client compares that
+/// against its own `CARGO_PKG_VERSION`:
+/// - matched: silent — every face stays quiet;
+/// - diverged: the face — the daemon's version when it named one, UNKNOWN
+///   when it didn't (the pre-check wire, or a body that never parsed).
+///   Unknown IS divergence: the check catches exactly the pre-upgrade
+///   daemon, in both directions.
+///
+/// Never a gate: every divergence is a warning face, the verb (or the
+/// session) proceeds — `shutdown` is the one skip, the warning never
+/// gating its own remedy.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum VersionVerdict {
+    /// The daemon named this client's own version — the matched world.
+    Matched,
+    /// The daemon named a DIFFERENT version (the binary upgraded under
+    /// a seated daemon).
+    Diverged { daemon: String },
+    /// The daemon named no version it — older than the check itself.
+    Unknown,
+}
+
+pub fn version_verdict(own: &str, daemon: Option<&str>) -> VersionVerdict {
+    match daemon {
+        Some(version) if version == own => VersionVerdict::Matched,
+        Some(version) => VersionVerdict::Diverged {
+            daemon: version.to_owned(),
+        },
+        None => VersionVerdict::Unknown,
+    }
+}
+
 /// The delay before retry `attempt` (0-based): exponential from
 /// [`BACKOFF_BASE`], capped at [`BACKOFF_CAP`], scaled by `entropy`-derived
 /// jitter in `[0.8, 1.2)`. Pure in `(attempt, entropy)` so tests pin the
@@ -541,8 +608,11 @@ fn entropy() -> u64 {
 mod tests {
     use super::ClientError;
     use super::SummonSpec;
+    use super::VersionVerdict;
     use super::backoff;
+    use super::parse_health_version;
     use super::summon;
+    use super::version_verdict;
     use super::virgin_refusal;
     use std::path::PathBuf;
     use std::time::Duration;
@@ -676,5 +746,54 @@ mod tests {
             "the refusal names the slot: {refusal}"
         );
         std::fs::remove_dir_all(&dir).ok();
+    }
+
+    /// The version check's COMPARISON law, all three directions: the
+    /// matched world is silent (the faces' only quiet); a named,
+    /// different version is divergence (the binary upgraded under a
+    /// seated daemon); and UNKNOWN — no version named, the pre-check
+    /// wire — is divergence TOO, the pre-upgrade daemon caught in both
+    /// directions.
+    #[test]
+    fn the_version_verdict_matches_the_named_and_diverges_the_rest() {
+        let own = env!("CARGO_PKG_VERSION");
+        assert_eq!(
+            version_verdict(own, Some(own)),
+            VersionVerdict::Matched,
+            "the matched world"
+        );
+        assert_eq!(
+            version_verdict(own, Some("0.9.0")),
+            VersionVerdict::Diverged {
+                daemon: "0.9.0".to_owned()
+            },
+            "a named, different version"
+        );
+        assert_eq!(
+            version_verdict(own, None),
+            VersionVerdict::Unknown,
+            "unknown IS divergence"
+        );
+    }
+
+    /// The probe's PARSE law: the versioned body lands its version;
+    /// the pre-check wire's status-only body reads UNKNOWN (the serde
+    /// default, not an error); a body that never parses reads UNKNOWN
+    /// too — the version is the liveness route's annotation, never its
+    /// gate.
+    #[test]
+    fn the_health_parse_lands_the_version_and_defaults_the_silent_bodies() {
+        assert_eq!(
+            parse_health_version(br#"{"version":"1.2.3"}"#),
+            Some("1.2.3".to_owned()),
+            "the versioned body"
+        );
+        assert_eq!(
+            parse_health_version(br#"{"status":"ok"}"#),
+            None,
+            "the pre-check wire's body"
+        );
+        assert_eq!(parse_health_version(b""), None, "no JSON at all");
+        assert_eq!(parse_health_version(b"<html>"), None, "garbage");
     }
 }

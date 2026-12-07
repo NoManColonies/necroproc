@@ -42,6 +42,7 @@ mod stats;
 mod streams;
 mod summon;
 mod tree;
+mod version;
 mod walks;
 mod watchs;
 mod wires;

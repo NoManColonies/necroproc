@@ -101,6 +101,18 @@ util · entity → error → config + schema + wire → supervisor → server �
   connect ritual's two guards — the summon pre-flight (the config judged by
   the boot pipeline before anything execs) and the boot-death watch
   (`try_wait` per retry tick, one final probe before declaring the death).
+  The ritual's probe parses the daemon's self-named version off the same
+  `/health` answer and the client compares it against its own: any
+  divergence — a different version, or none named (UNKNOWN is divergence)
+  — gets a face, never a gate. The CLI verbs print a yellow warning
+  teaching the remedy as two commands (`shutdown`, then the current
+  command again — the socket-selecting `--config` inlined when one was
+  passed) and proceed; the TUI opens a boot dialog whose `restart` shuts
+  the stale daemon down and re-initializes the client (the fresh summon
+  launches the upgraded binary, so the re-init lands matched) and whose
+  `cancel` ignores the warning. `shutdown` is the one verb that never
+  warns — the warning never gates its own remedy. The check runs at
+  boot only, never mid-session.
 - `cli/` — the verbs plus themed output (`anstyle` semantic roles adapted to
   the terminal by `anstream` — honors `NO_COLOR`/`CLICOLOR`/`TERM=dumb`,
   strips codes when piped). `glyphs.rs` is the themed chrome — two

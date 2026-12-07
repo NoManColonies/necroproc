@@ -142,6 +142,7 @@ pub fn schema_json() -> String {
     use crate::wire::ConfigDiff;
     use crate::wire::ConfigPendingKind;
     use crate::wire::DiscardConfigResponse;
+    use crate::wire::HealthFrame;
     use crate::wire::PendingConfig;
     use crate::wire::PendingConfigResponse;
     use crate::wire::PinOutcome;
@@ -176,6 +177,11 @@ pub fn schema_json() -> String {
             (
                 "PendingConfigResponse",
                 serde_json::to_value(schema_for!(PendingConfigResponse))
+                    .expect("schema serialization cannot fail"),
+            ),
+            (
+                "HealthFrame",
+                serde_json::to_value(schema_for!(HealthFrame))
                     .expect("schema serialization cannot fail"),
             ),
             (

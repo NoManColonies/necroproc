@@ -43,9 +43,11 @@ fn the_daemon_serves_health_over_the_configured_socket() {
         text.starts_with("HTTP/1.1 200"),
         "expected 200, got: {text}"
     );
+    // THE VERSIONED FRAME: the liveness answer names the daemon —
+    // the client's mismatch checker reads the SAME response.
     assert!(
-        text.contains("\"status\":\"ok\""),
-        "expected the health body, got: {text}"
+        text.contains("\"version\""),
+        "expected the versioned health body, got: {text}"
     );
 
     std::fs::remove_dir_all(&dir).ok();
@@ -77,7 +79,7 @@ fn the_env_layer_overrides_the_yaml_socket() {
         "the yaml socket must stay unbound when the env layer wins"
     );
     let response = get_health(&env_socket);
-    assert!(String::from_utf8_lossy(&response).contains("\"status\":\"ok\""));
+    assert!(String::from_utf8_lossy(&response).contains("\"version\""));
 
     std::fs::remove_dir_all(&dir).ok();
 }

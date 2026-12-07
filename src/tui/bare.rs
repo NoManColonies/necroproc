@@ -96,6 +96,7 @@ use super::monitor::Settled;
 use super::session::Session;
 use super::theme;
 use super::throb_deadline;
+use super::window::Ending;
 
 /// The bare windows' own hint legs — the widget's own table,
 /// advertised, plus the global chrome the full footers speak:
@@ -189,15 +190,25 @@ fn tabular_legs(
 /// the face (the tree or the tabular table); the STATS stream rides
 /// in from the boot — the tabular window's telemetry, the tree's a
 /// born-retired pending future (the stat columns' one difference).
+/// The bare window's own facts, bundled: the kind's face, the stats
+/// stream riding in from the boot (the tabular's telemetry, the
+/// tree's born-retired stand-in), and the version fact the mismatch
+/// dialog reads. One bundle instead of three drifting parameters —
+/// the re-raise rebuilds it whole.
+pub(super) struct BareFacts {
+    pub(super) kind: BareKind,
+    pub(super) stats: Pin<Box<dyn Stream<Item = Result<SseEvent, ClientError>> + Send>>,
+    pub(super) daemon_version: Option<String>,
+}
+
 pub(super) async fn bare_window(
     tee: &RingTee,
     redraw: tokio::sync::watch::Receiver<u64>,
     mut terminal: Terminal<CrosstermBackend<std::io::Stdout>>,
     mut monitor: Monitor,
     seat_token: SeatToken,
-    kind: BareKind,
-    stats: Pin<Box<dyn Stream<Item = Result<SseEvent, ClientError>> + Send>>,
-) -> Result<(), tui::Error> {
+    facts: BareFacts,
+) -> Result<Ending, tui::Error> {
     let mut events = EventStream::new();
     // The lifecycle stream as a trait object so it can retire into a
     // pending future once it ends — the full window's own discipline.
@@ -217,10 +228,23 @@ pub(super) async fn bare_window(
     // the shared dispatch signatures — the bare window never polls
     // it (no pane, no ring wake of its own; `redraw` below is the
     // loop's watcher).
-    let mut dashboard_driver = DashboardDriver::new(stats, &monitor.summaries);
+    let kind = facts.kind;
+    let mut dashboard_driver = DashboardDriver::new(facts.stats, &monitor.summaries);
     dashboard_driver.table_bare = kind == BareKind::Table;
     let mut monitor_driver = MonitorDriver::new(redraw, &monitor.summaries);
     let mut state = Session::new(seat_token, Tab::Dashboard);
+    // THE VERSION DIALOG: the boot-time mismatch owns the bare
+    // window's first sight — the same glass the full window speaks
+    // (one machinery, one law: a stale daemon's face cannot depend on
+    // which face you opened). The version rides in from the boot (the
+    // bare window holds no RPC client; the raised client's `/health`
+    // answer is the fact). `restart` issues the shutdown and the boot
+    // re-runs above the loop; `cancel` ignores the warning.
+    let verdict =
+        crate::rpc::version_verdict(env!("CARGO_PKG_VERSION"), facts.daemon_version.as_deref());
+    if !matches!(verdict, crate::rpc::VersionVerdict::Matched) {
+        state.modal = Some(Kind::version_mismatch(&verdict));
+    }
 
     // The first frame rides the setup: a quiet world — an empty
     // catalog — has no wake coming to paint it.
@@ -235,7 +259,7 @@ pub(super) async fn bare_window(
         action: "draw the first frame",
     })?;
 
-    loop {
+    let outcome = 'window: loop {
         tokio::select! {
             maybe_event = events.next() => {
                 let event = maybe_event
@@ -247,7 +271,7 @@ pub(super) async fn bare_window(
                     // The stream never ends while the terminal lives —
                     // a None means the event thread died; quit rather
                     // than spin on an exhausted stream.
-                    None => break,
+                    None => break 'window Ending::Goodbye(None),
                     Some(Event::Key(key)) if key.kind == KeyEventKind::Press => {
                         match handle_key(
                             key,
@@ -259,7 +283,7 @@ pub(super) async fn bare_window(
                             tee,
                         ) {
                             Flow::Continue => {}
-                            Flow::Quit => break,
+                            Flow::Quit => break 'window Ending::Goodbye(None),
                             // No bare key freezes — the tree has no
                             // pane to hardcopy, no `z`, and no hint
                             // site records one. The arm is honest
@@ -294,7 +318,7 @@ pub(super) async fn bare_window(
                             tee,
                         ) {
                             Flow::Continue => {}
-                            Flow::Quit => break,
+                            Flow::Quit => break 'window Ending::Goodbye(None),
                             Flow::Freeze(_) => {}
                             Flow::Control(call) => {
                                 state.control = call;
@@ -360,8 +384,13 @@ pub(super) async fn bare_window(
                     Ok(Settled::ConfigRefused(err)) => {
                         tracing::warn!(target: LOG_TARGET, "the config verb refused: {err}");
                     }
-                    // The goodbye has no bare key — the settle cannot
-                    // arrive. The arm is honest empty.
+                    // The goodbye has no bare key — the settle's only
+                    // route is the version dialog's restart mark, and
+                    // THAT ending returns with the glass home for the
+                    // re-raise above the loop.
+                    Ok(Settled::Shutdown(_)) if state.restarting => {
+                        return Ok(Ending::Restart(terminal))
+                    }
                     Ok(Settled::Shutdown(_)) => {}
                     Err(err) => {
                         tracing::warn!(target: LOG_TARGET, "the control verb failed: {err}");
@@ -490,10 +519,16 @@ pub(super) async fn bare_window(
         .context(tui::IoSnafu {
             action: "draw the bare window",
         })?;
+    };
+    // THE RESTART'S GLASS IS GONE: the ending carries the terminal
+    // home for the re-raise — no farewell frame. Every other ending
+    // keeps the glass, and the farewell rides one last frame — the
+    // DEBUG canary, as ever: it only reaches the ring under
+    // `RUST_LOG=debug`, through the log modal (the ring's only render
+    // site).
+    if matches!(outcome, Ending::Restart(_)) {
+        return Ok(outcome);
     }
-    // The farewell rides one last frame — the DEBUG canary, as ever:
-    // it only reaches the ring under `RUST_LOG=debug`, through the
-    // log modal (the ring's only render site).
     tracing::debug!(target: LOG_TARGET, "the logging window closes");
     draw_bare(
         &mut terminal,
@@ -505,7 +540,7 @@ pub(super) async fn bare_window(
     .context(tui::IoSnafu {
         action: "draw the farewell frame",
     })?;
-    Ok(())
+    Ok(outcome)
 }
 
 /// The bare key table — the widget's own, checked BEFORE the full

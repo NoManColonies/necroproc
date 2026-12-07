@@ -185,6 +185,36 @@ fn the_confirm_walks_its_two_rows() {
     assert_eq!(*cursor, 1, "down wraps back to cancel");
 }
 
+/// THE VERSION DIALOG'S GLASS: the fact as title (both versions
+/// named), the first row speaking the REMEDY (`restart` — not the
+/// generic confirm), the second `cancel`, the arrow born on cancel.
+#[test]
+fn the_version_dialog_renders_its_named_choices() {
+    let verdict = crate::rpc::version_verdict(env!("CARGO_PKG_VERSION"), Some("0.9.0"));
+    let mut kind = Kind::version_mismatch(&verdict);
+    let mut terminal = Terminal::new(TestBackend::new(70, 10)).expect("the test terminal");
+    let screen = rows_of(&mut kind, &mut terminal);
+    assert!(
+        screen.iter().any(|row| row.contains("version mismatch")),
+        "the fact rides the top border: {screen:?}"
+    );
+    let rows: Vec<&String> = screen
+        .iter()
+        .filter(|row| row.contains("restart") || row.contains("cancel"))
+        .collect();
+    assert_eq!(rows.len(), 2, "the two named choices: {rows:?}");
+    let restart_row = rows.iter().find(|row| row.contains("restart")).expect("it");
+    let cancel_row = rows.iter().find(|row| row.contains("cancel")).expect("it");
+    assert!(
+        !restart_row.contains('>'),
+        "the arrow sits on cancel at birth: {restart_row:?}"
+    );
+    assert!(
+        cancel_row.contains('>'),
+        "the ignore is the safe default: {cancel_row:?}"
+    );
+}
+
 /// THE CHOOSERS' GLASS RIDE-BACK: the dropdown and the picker write
 /// their rendered rect into the variant, centered — the mouse's two
 /// gestures (the outside dismiss, the row choice) judge against it.

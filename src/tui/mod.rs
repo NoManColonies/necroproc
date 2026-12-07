@@ -87,6 +87,7 @@ pub use self::view::CHROME_ROWS;
 use self::driver::dashboard_beat_deadline;
 use self::driver::throb_deadline;
 use self::monitor::Monitor;
+use self::window::Ending;
 use self::window::window;
 
 use std::path::Path;
@@ -353,23 +354,62 @@ pub async fn run(
     // the others re-attempt when `resize-seat freed` lands on the
     // lifecycle stream (the loop's arm).
     let seat_token = Arc::new(parking_lot::Mutex::new(None));
-    tokio::spawn(hold_resize_seat(
-        client.clone(),
-        monitor.aim(),
-        CHROME_ROWS,
-        Some(Arc::clone(&seat_token)),
-    ));
 
-    let outcome = window(
-        &tee,
-        redraw,
-        terminal,
-        monitor,
-        client,
-        seat_token,
-        process.is_some(),
-    )
-    .await;
+    // THE SESSION LOOP: the ordinary endings break out; the version
+    // dialog's RESTART runs the boot again — the daemon settled down
+    // at the dialog's command, the glass came home for the re-raise
+    // (the splash over the returned glass: its backdrop wash repaints
+    // every cell, the diff memory stays truthful), connect's fresh
+    // summon launches `current_exe` — the upgraded binary — so the
+    // re-init lands matched, and the window rises on the new world.
+    let mut client = client;
+    let mut monitor = monitor;
+    let mut terminal = terminal;
+    let outcome = loop {
+        tokio::spawn(hold_resize_seat(
+            client.clone(),
+            monitor.aim(),
+            CHROME_ROWS,
+            Some(Arc::clone(&seat_token)),
+        ));
+        let ending = window(
+            &tee,
+            redraw.clone(),
+            terminal,
+            monitor,
+            client.clone(),
+            seat_token.clone(),
+            process.is_some(),
+        )
+        .await;
+        match ending {
+            Ok(Ending::Goodbye(line)) => break Ok(line),
+            Ok(Ending::Restart(glass)) => {
+                terminal = glass;
+                let mut boot = Some(Box::pin(raise_world(
+                    explicit_config,
+                    process.as_deref(),
+                    &tee,
+                    glyphs,
+                )));
+                let raised = splash::stage(&mut terminal, &mut boot, glyphs).await;
+                match raised {
+                    Ok(pair) => {
+                        client = pair.0;
+                        monitor = pair.1;
+                    }
+                    Err(err) => {
+                        // The re-raise's dead daemon: the same shape
+                        // as the first boot's — the shell home before
+                        // the error.
+                        restore_shell();
+                        return Err(err);
+                    }
+                }
+            }
+            Err(err) => break Err(err),
+        }
+    };
     // The shell gets its view back FIRST — the goodbye is the
     // ordinary terminal's own line (the CLI's finish-line shape, the
     // pty's raw mode already dropped). Only the shutdown's ending
@@ -489,7 +529,7 @@ pub async fn run_tree(
             action: "start the renderer",
         })?;
     let raised = splash::stage(&mut terminal, &mut boot, glyphs).await;
-    let (_, monitor) = match raised {
+    let (raised_client, monitor) = match raised {
         Ok(pair) => pair,
         Err(err) => {
             // The splash yielded to a dead daemon: the shell goes
@@ -499,18 +539,60 @@ pub async fn run_tree(
             return Err(err);
         }
     };
+    // THE VERSION FACT: the bare window holds no RPC client (the
+    // raised client drops with the raise); its `/health` answer rides
+    // into the window as the version fact — the mismatch dialog's
+    // subject.
+    let daemon_version = raised_client.daemon_version().map(str::to_owned);
+    drop(raised_client);
 
     let seat_token = Arc::new(parking_lot::Mutex::new(None));
-    let outcome = bare::bare_window(
-        &tee,
-        redraw,
-        terminal,
-        monitor,
-        seat_token,
-        bare::BareKind::Tree,
-        Box::pin(tokio_stream::pending()),
-    )
-    .await;
+    // THE SESSION LOOP: the version dialog's RESTART runs the boot
+    // again (the splash over the returned glass, the fresh summon
+    // landing matched), the ordinary endings break out quiet.
+    let mut facts = bare::BareFacts {
+        kind: bare::BareKind::Tree,
+        stats: Box::pin(tokio_stream::pending()),
+        daemon_version,
+    };
+    let mut monitor = monitor;
+    let mut terminal = terminal;
+    let outcome = loop {
+        let ending = bare::bare_window(
+            &tee,
+            redraw.clone(),
+            terminal,
+            monitor,
+            seat_token.clone(),
+            facts,
+        )
+        .await;
+        match ending {
+            Ok(Ending::Goodbye(_)) => break Ok(()),
+            Ok(Ending::Restart(glass)) => {
+                terminal = glass;
+                let mut boot = Some(Box::pin(raise_bare_world(explicit_config, &tee, glyphs)));
+                let raised = splash::stage(&mut terminal, &mut boot, glyphs).await;
+                match raised {
+                    Ok((client, raised_monitor)) => {
+                        let version = client.daemon_version().map(str::to_owned);
+                        drop(client);
+                        monitor = raised_monitor;
+                        facts = bare::BareFacts {
+                            kind: bare::BareKind::Tree,
+                            stats: Box::pin(tokio_stream::pending()),
+                            daemon_version: version,
+                        };
+                    }
+                    Err(err) => {
+                        restore_shell();
+                        return Err(err);
+                    }
+                }
+            }
+            Err(err) => break Err(err),
+        }
+    };
     // The shell gets its view back FIRST — the bare window's ending
     // is always quiet (no goodbye line rides out).
     restore_shell();
@@ -549,7 +631,7 @@ pub async fn run_tabular(
             action: "start the renderer",
         })?;
     let raised = splash::stage(&mut terminal, &mut boot, glyphs).await;
-    let (_, monitor, stats) = match raised {
+    let (raised_client, monitor, stats) = match raised {
         Ok(triple) => triple,
         Err(err) => {
             // The splash yielded to a dead daemon: the shell goes
@@ -559,18 +641,62 @@ pub async fn run_tabular(
             return Err(err);
         }
     };
+    // THE VERSION FACT: the bare window holds no RPC client (the
+    // raised client drops with the raise); its `/health` answer rides
+    // into the window as the version fact — the mismatch dialog's
+    // subject.
+    let daemon_version = raised_client.daemon_version().map(str::to_owned);
+    drop(raised_client);
 
     let seat_token = Arc::new(parking_lot::Mutex::new(None));
-    let outcome = bare::bare_window(
-        &tee,
-        redraw,
-        terminal,
-        monitor,
-        seat_token,
-        bare::BareKind::Table,
+    // THE SESSION LOOP: the version dialog's RESTART runs the boot
+    // again (the splash over the returned glass, the fresh summon
+    // landing matched), the ordinary endings break out quiet. The
+    // re-raise re-subscribes the stats stream beside it (the raise's
+    // own ritual).
+    let mut facts = bare::BareFacts {
+        kind: bare::BareKind::Table,
         stats,
-    )
-    .await;
+        daemon_version,
+    };
+    let mut monitor = monitor;
+    let mut terminal = terminal;
+    let outcome = loop {
+        let ending = bare::bare_window(
+            &tee,
+            redraw.clone(),
+            terminal,
+            monitor,
+            seat_token.clone(),
+            facts,
+        )
+        .await;
+        match ending {
+            Ok(Ending::Goodbye(_)) => break Ok(()),
+            Ok(Ending::Restart(glass)) => {
+                terminal = glass;
+                let mut boot = Some(Box::pin(raise_tabular_world(explicit_config, &tee, glyphs)));
+                let raised = splash::stage(&mut terminal, &mut boot, glyphs).await;
+                match raised {
+                    Ok((client, raised_monitor, raised_stats)) => {
+                        let version = client.daemon_version().map(str::to_owned);
+                        drop(client);
+                        monitor = raised_monitor;
+                        facts = bare::BareFacts {
+                            kind: bare::BareKind::Table,
+                            stats: raised_stats,
+                            daemon_version: version,
+                        };
+                    }
+                    Err(err) => {
+                        restore_shell();
+                        return Err(err);
+                    }
+                }
+            }
+            Err(err) => break Err(err),
+        }
+    };
     // The shell gets its view back FIRST — the bare window's ending
     // is always quiet (no goodbye line rides out).
     restore_shell();

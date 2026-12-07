@@ -70,6 +70,16 @@ use super::view::draw;
 /// ring wake, beat and throb; the dashboard's stats stream and beat):
 /// the drivers swap by the active tab, and a hidden page's tick
 /// computation is never invoked — its futures are not even built.
+/// The window's ending: the ordinary goodbyes carry the line `run`
+/// prints on the shell after the restore (`None` for every quit);
+/// the version dialog's RESTART carries the glass home — the daemon
+/// settled down at the dialog's command, and the boot re-runs above
+/// the loop (the normal init path again).
+pub(super) enum Ending {
+    Goodbye(Option<String>),
+    Restart(Terminal<CrosstermBackend<std::io::Stdout>>),
+}
+
 pub(super) async fn window(
     tee: &RingTee,
     redraw: tokio::sync::watch::Receiver<u64>,
@@ -78,7 +88,7 @@ pub(super) async fn window(
     client: Client,
     seat_token: SeatToken,
     aimed: bool,
-) -> Result<Option<String>, tui::Error> {
+) -> Result<Ending, tui::Error> {
     // THE GLASS ARRIVES FROM THE BOOT STAGE: the same terminal the
     // splash painted — its diff memory holds the splash's last frame,
     // so the first page draw overwrites exactly what is on the glass
@@ -122,6 +132,21 @@ pub(super) async fn window(
     let mut monitor_driver = MonitorDriver::new(redraw, &monitor.summaries);
     let mut dashboard_driver = DashboardDriver::new(stats, &monitor.summaries);
 
+    // THE VERSION DIALOG: a boot-time divergence owns the first
+    // sight — the confirm glass asking its question before any key
+    // speaks (the boot discovery's note rides behind it). `restart`
+    // issues the shutdown verb and re-initializes the client — the
+    // normal init path, the fresh summon launching `current_exe` (the
+    // upgraded binary), the re-init landing matched; `cancel` ignores
+    // the warning, the session proceeds as-is. BOOT-ONLY: the check
+    // runs here, never mid-session — a daemon replaced under a live
+    // window keeps its streams (the session-long watch stays
+    // unscheduled).
+    let verdict = crate::rpc::version_verdict(env!("CARGO_PKG_VERSION"), client.daemon_version());
+    if !matches!(verdict, crate::rpc::VersionVerdict::Matched) {
+        state.modal = Some(Kind::version_mismatch(&verdict));
+    }
+
     // THE BOOT DISCOVERY: a pending change that predates the window
     // (the reconnector's GET /config/pending) opens the gate with the
     // note as the first sight — before any other key does anything.
@@ -151,8 +176,7 @@ pub(super) async fn window(
     // prints on the ordinary terminal after the shell restores (the
     // CLI's own finish line, the exact wording). `None` is every
     // other ending.
-    let mut goodbye: Option<String> = None;
-    loop {
+    let outcome = 'window: loop {
         // The carousel's wake: the same stored-deadline
         // discipline; `None` — note-free or a static-width note — is
         // a future that never completes, the ADVANCE GATE handing the
@@ -191,7 +215,7 @@ pub(super) async fn window(
                     // The stream never ends while the terminal lives —
                     // a None means the event thread died; quit rather
                     // than spin on an exhausted stream.
-                    None => break,
+                    None => break 'window Ending::Goodbye(None),
                     Some(Event::Key(key)) if key.kind == KeyEventKind::Press => {
                         // While the freeze page is out, EVERY keypress
                         // re-enters the coven — including `q`, whose
@@ -239,7 +263,7 @@ pub(super) async fn window(
                                 tee,
                             ) {
                                 Flow::Continue => {}
-                                Flow::Quit => break,
+                                Flow::Quit => break 'window Ending::Goodbye(None),
                                 // The freeze handover: raw mode off,
                                 // main screen, the mouse handed back
                                 // with the page — and only the
@@ -273,7 +297,7 @@ pub(super) async fn window(
                             tee,
                         ) {
                             Flow::Continue => {}
-                            Flow::Quit => break,
+                            Flow::Quit => break 'window Ending::Goodbye(None),
                             Flow::Freeze(page) => hand_over_to_freeze(&page, &mut state)?,
                             Flow::Control(call) => {
                                 state.control = call;
@@ -458,6 +482,16 @@ pub(super) async fn window(
                         }
                     }
                     Ok(Settled::Shutdown(reply)) => {
+                        if state.restarting {
+                            // THE VERSION DIALOG'S RESTART settled: the
+                            // daemon is down — the glass goes home with
+                            // the ending and the boot re-runs above the
+                            // loop (the goodbye belongs to the quitting
+                            // world, not the remedy; the farewell frame
+                            // is skipped — the splash repaints every
+                            // cell of the glass next).
+                            return Ok(Ending::Restart(terminal));
+                        }
                         // The daemon's goodbye settled: the pins were
                         // released, the cascade has run to its end —
                         // the reply's arrival IS the settle (the
@@ -468,8 +502,7 @@ pub(super) async fn window(
                         // farewell frame is the glass's last sight.
                         let line = goodbye_line(reply.unpinned);
                         tracing::info!(target: LOG_TARGET, "{}", line.trim_end());
-                        goodbye = Some(line);
-                        break;
+                        break 'window Ending::Goodbye(Some(line));
                     }
                     Err(err) => {
                         tracing::warn!(target: LOG_TARGET, "the control verb failed: {err}");
@@ -794,14 +827,20 @@ pub(super) async fn window(
             // frames run).
             monitor_driver.swap_at = monitor.swap.next_wake();
         }
-    }
-    // The farewell rides one last frame — and at DEBUG it doubles as the
-    // severity-styling canary: it only reaches the ring under
-    // `RUST_LOG=debug`, and it renders dim — through the log modal,
-    // whose glass still stands when ctrl-c breaks the loop (the
+    };
+    // THE RESTART'S GLASS IS GONE: the ending carries the terminal
+    // home for the re-raise — no farewell frame (the splash repaints
+    // every cell of the glass next). Every other ending keeps the
+    // glass, and the farewell rides one last frame — and at DEBUG it
+    // doubles as the severity-styling canary: it only reaches the ring
+    // under `RUST_LOG=debug`, and it renders dim — through the log
+    // modal, whose glass still stands when ctrl-c breaks the loop (the
     // modal is the ring's only render site, so the canary needs the
     // modal up at the farewell; `q` closes its modal first, ctrl-c
     // does not).
+    if matches!(outcome, Ending::Restart(_)) {
+        return Ok(outcome);
+    }
     tracing::debug!(target: LOG_TARGET, "the logging window closes");
     draw(
         &mut terminal,
@@ -812,7 +851,7 @@ pub(super) async fn window(
     .context(tui::IoSnafu {
         action: "draw the farewell frame",
     })?;
-    Ok(goodbye)
+    Ok(outcome)
 }
 
 /// The freeze handover: raw mode off, main screen, the mouse handed

@@ -54,6 +54,9 @@ use crate::entity::State;
 /// - `header_count` — the header's process count: bold;
 /// - `pin` — the pin marker (thumbtack, on tree roots and the
 ///   pin/unpin lines): blue;
+/// - `warning` — the stderr warning line (the version mismatch's
+///   face): yellow — the alarm class one step below `error` (red +
+///   bold): running, but a human should look; the verb proceeds;
 ///
 /// The STATE GLYPHS carry no roles of their own any more: glyph and
 /// word agree (the crashed law) — a state's glyph span rides the same
@@ -96,6 +99,8 @@ pub struct Styles {
     pub header_count: Style,
     /// The pin marker glyph.
     pub pin: Style,
+    /// The stderr warning line (the version mismatch's face).
+    pub warning: Style,
 }
 
 impl Styles {
@@ -116,6 +121,7 @@ impl Styles {
         error: Style::new(),
         header_count: Style::new(),
         pin: Style::new(),
+        warning: Style::new(),
     };
 
     /// The chrome theme (the role list). `From<AnsiColor>` is not
@@ -135,6 +141,7 @@ impl Styles {
             .fg_color(Some(Color::Ansi(AnsiColor::Red))),
         header_count: Style::new().bold(),
         pin: Style::new().fg_color(Some(Color::Ansi(AnsiColor::Blue))),
+        warning: Style::new().fg_color(Some(Color::Ansi(AnsiColor::Yellow))),
     };
 
     /// A state's WORD — and now its GLYPH too — takes its class's
@@ -172,6 +179,19 @@ impl Styles {
             self.error,
             &format!("{}{message}", crate::cli::glyphs::error_glyph()),
         );
+        out
+    }
+
+    /// The warning line for stderr: the message in ONE span of the
+    /// warning role (yellow) — the SOFT alarm's face (the version
+    /// mismatch's): the verb proceeds, a human should look. Multi-line
+    /// prose rides the same span, every line yellow, and the trailing
+    /// newline closes it. No glyph — the alarm is a sentence, not a
+    /// state. (Written through `anstream::eprint!` at the call site,
+    /// which strips the codes when stderr isn't a canvas.)
+    pub fn warn_line(self, message: impl fmt::Display) -> String {
+        let mut out = String::new();
+        styled(&mut out, self.warning, &format!("{message}\n"));
         out
     }
 
@@ -438,6 +458,20 @@ mod tests {
         assert_eq!(
             Styles::STYLED.note_line("released: third"),
             "\u{1b}[2mreleased: third\n\u{1b}[0m"
+        );
+    }
+
+    /// The warning line: one yellow span, whole prose in it, plain
+    /// rendering zero bytes — the SOFT alarm's face.
+    #[test]
+    fn the_warn_line_is_one_yellow_span() {
+        assert_eq!(
+            Styles::PLAIN.warn_line("version mismatch — the daemon is stale"),
+            "version mismatch — the daemon is stale\n"
+        );
+        assert_eq!(
+            Styles::STYLED.warn_line("version mismatch — the daemon is stale"),
+            "\u{1b}[33mversion mismatch — the daemon is stale\n\u{1b}[0m"
         );
     }
 }
