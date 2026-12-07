@@ -730,16 +730,17 @@ fn render_bottom_rule(
             ..area
         },
     );
-    // THE HINTS' TARGETS: the left slot's legs — behind `─══`
-    // (offset 3, the rule's own chrome) — recorded against the rule
-    // row, the budget the rule's own arithmetic (both slots' chrome,
-    // ten cells, minus the needle's own). A leg the budget cut
-    // records nothing — an invisible hint is no target.
+    // THE HINTS' TARGETS: the left slot's legs — behind `─══ ` (the
+    // cap, the pair, the air: offset 4, the rule's own chrome) —
+    // recorded against the rule row, the budget the rule's own
+    // arithmetic (both slots' chrome, ten cells, minus the needle's
+    // own). A leg the budget cut records nothing — an invisible hint
+    // is no target.
     if let Some(legs) = legs {
         let needle_cells = needle.as_ref().map_or(0, |span| span.width()) as u16;
         hint.row(
             &legs,
-            area.x + 3,
+            area.x + 4,
             area.y + area.height.saturating_sub(1),
             area.width.saturating_sub(10 + needle_cells),
             false,

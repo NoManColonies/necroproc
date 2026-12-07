@@ -494,6 +494,86 @@ fn the_hover_bolds_its_leg_through_the_draw() {
     assert!(!bolds.iter().any(|bold| *bold), "the bold cleared");
 }
 
+/// THE PANE RULE'S TARGETS, ON THE CELLS IT PAINTS: the monitor's
+/// bottom rule hugs its hint legs behind `─══ ` — four cells of
+/// chrome, the same offset the table rule speaks — and the recorded
+/// rects read back through the buffer: each target opens on its
+/// key's own letter at the rule row. An origin off by a cell is a
+/// click on nothing.
+#[test]
+fn the_pane_rules_targets_sit_on_the_cells_the_hint_paints() {
+    fn summary() -> crate::wire::ProcessSummary {
+        crate::wire::ProcessSummary {
+            name: crate::entity::ProcessName::new("api"),
+            state: crate::entity::State::Alive,
+            health: crate::entity::Health::None,
+            geometry: crate::wire::ScreenGeometry {
+                rows: 24,
+                cols: 80,
+                scrollback: 1000,
+            },
+            pid: Some(7),
+            uptime_ms: Some(1_000),
+            restarts: 0,
+            last_death: None,
+            pinned: false,
+            active_preset: None,
+            default_pin_preset: crate::entity::PresetName::new("default"),
+            default_dep_preset: crate::entity::PresetName::new("default"),
+            presets: vec![crate::entity::PresetName::new("default")],
+            depends_on: Vec::new(),
+            cwd: None,
+        }
+    }
+
+    let mut monitor = Monitor::fixture(
+        vec![summary()],
+        Some(crate::entity::ProcessName::new("api")),
+    );
+    let mut dashboard = DashboardDriver::new(Box::pin(tokio_stream::pending()), &[]);
+    let mut session = Session::new(
+        std::sync::Arc::new(parking_lot::Mutex::new(None)),
+        Tab::Monitor,
+    );
+
+    let backend = TestBackend::new(40, 12);
+    let mut terminal = Terminal::new(backend).expect("the test terminal");
+    draw(&mut terminal, &mut monitor, &mut dashboard, &mut session).expect("the draw");
+
+    // The bottom rule is the content band's last row (the strip and
+    // horde above, the footer below — the pane's rule at row 10 of
+    // 12); the alive chosen speaks `space presets · p pin`.
+    let hits = session.hint_hits.clone();
+    let pane: Vec<(u16, u16, String)> = hits
+        .iter()
+        .filter(|(_, hit)| hit.surface == crate::tui::hint::HintSurface::PaneRule)
+        .map(|(rect, hit)| {
+            (
+                rect.x,
+                rect.width,
+                match hit.key {
+                    crossterm::event::KeyCode::Char(ch) => format!("'{ch}'"),
+                    other => format!("{other:?}"),
+                },
+            )
+        })
+        .collect();
+    assert_eq!(
+        pane,
+        vec![(4, 13, "' '".to_owned()), (20, 5, "'p'".to_owned())],
+        "the legs at the rule's own chrome offset — four cells, not \
+         three"
+    );
+    let buffer = terminal.backend().buffer();
+    let cell = |x: u16, y: u16| buffer[(x, y)].symbol().to_string();
+    assert_eq!(cell(4, 10), "s", "the presets leg opens on its key");
+    let leg: String = (0..13).map(|offset| cell(4 + offset, 10)).collect();
+    assert_eq!(leg, "space presets", "the whole leg under its target");
+    assert_eq!(cell(20, 10), "p", "the pin leg opens on its key");
+    let pin: String = (0..5).map(|offset| cell(20 + offset, 10)).collect();
+    assert_eq!(pin, "p pin", "the whole leg under its target");
+}
+
 /// THE FOOTER'S TRUTH UNDER A MODAL, pinned per kind through the
 /// real `draw`: a modal owns the keyboard, so the row advertises
 /// only what still answers — the toggleable kinds keep their own

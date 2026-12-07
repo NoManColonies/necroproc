@@ -506,13 +506,13 @@ pub(super) fn draw<B: Backend>(
     Ok(())
 }
 
-/// The pane rule's hint targets: the left slot's legs — behind `─══`
-/// (offset 3, the rule's own chrome) — recorded against the bottom
-/// rule's row, the budget the rule's own arithmetic (both slots'
-/// chrome, ten cells, minus the scroll word's own). A rule that ran
-/// bare (no chosen) records nothing; the scroll word passed here is
-/// the one the rendered rule spoke — the rule the body names is the
-/// rule the targets name.
+/// The pane rule's hint targets: the left slot's legs — behind `─══
+/// ` (the cap, the pair, the air: offset 4, the rule's own chrome) —
+/// recorded against the bottom rule's row, the budget the rule's own
+/// arithmetic (both slots' chrome, ten cells, minus the scroll
+/// word's own). A rule that ran bare (no chosen) records nothing;
+/// the scroll word passed here is the one the rendered rule spoke —
+/// the rule the body names is the rule the targets name.
 fn record_pane_hints(
     sink: &mut crate::tui::hint::HintSink,
     legs: Option<&[(&'static str, &'static str)]>,
@@ -525,7 +525,7 @@ fn record_pane_hints(
         );
         sink.row(
             legs,
-            area.x + 3,
+            area.x + 4,
             area.y + area.height.saturating_sub(1),
             budget,
             false,

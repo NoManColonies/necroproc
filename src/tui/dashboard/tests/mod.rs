@@ -20,6 +20,7 @@ use crate::entity::State;
 use crate::wire::ProcessSummary;
 
 use super::DashboardDriver;
+use super::Half;
 use super::Tab;
 use super::render;
 use super::tab_label;
@@ -493,6 +494,93 @@ fn the_table_rows_alternate_the_two_shades_over_the_base() {
          stripes read CONTINUOUS; the floor shows only where no row \
          sits"
     );
+}
+
+/// THE TARGETS SIT ON THE CELLS THE HINT PAINTS: the recorded rects
+/// read back through the same buffer the draw painted — each target's
+/// first cell is its key's glyph, the group's `/` joining the glyphs
+/// stands between the rects and carries no target, the whole-leg
+/// target opens on its key's own letter. An origin off by a cell is
+/// a click on nothing — the rule's left slot starts behind `─══ `,
+/// four cells of chrome, not three.
+#[test]
+fn the_table_rules_targets_sit_on_the_cells_the_hint_paints() {
+    use crossterm::event::KeyCode;
+
+    let world: [ProcessSummary; 3] = std::array::from_fn(|index| {
+        let mut summary = summary(&format!("p{index:02}"), State::Alive);
+        summary.pid = Some(index as u32 + 1);
+        summary
+    });
+    let mut driver = DashboardDriver::new(Box::pin(tokio_stream::pending()), &world);
+    driver.focus = Half::Table;
+    driver.table_selected = Some(0);
+
+    let mut hits = Vec::new();
+    let mut sink = crate::tui::hint::HintSink::new(
+        crate::tui::hint::HintSurface::TableRule,
+        None,
+        false,
+        &mut hits,
+    );
+    let backend = TestBackend::new(80, 20);
+    let mut terminal = Terminal::new(backend).expect("the test terminal");
+    terminal
+        .draw(|frame| {
+            render(
+                frame,
+                frame.area(),
+                &world,
+                &StatsFrame::unsampled(),
+                &crate::cli::glyphs::Glyphs::ASCII,
+                &mut driver,
+                &mut sink,
+            )
+        })
+        .expect("the draw");
+    let _ = &sink;
+
+    // The bottom rule is the frame's last row; the targets read back
+    // against the very cells the rule painted.
+    let buffer = terminal.backend().buffer();
+    let rule_row = 19;
+    let cell = |x: u16| buffer[(x, rule_row)].symbol().to_string();
+
+    let table_hits: Vec<(u16, u16, String)> = hits
+        .iter()
+        .filter(|(_, hit)| hit.surface == crate::tui::hint::HintSurface::TableRule)
+        .map(|(rect, hit)| {
+            (
+                rect.x,
+                rect.width,
+                match hit.key {
+                    KeyCode::Up => "up".to_owned(),
+                    KeyCode::Down => "down".to_owned(),
+                    KeyCode::Enter => "enter".to_owned(),
+                    other => format!("{other:?}"),
+                },
+            )
+        })
+        .collect();
+    assert_eq!(
+        table_hits,
+        vec![
+            (4, 1, "up".to_owned()),
+            (6, 1, "down".to_owned()),
+            (17, 10, "enter".to_owned()),
+        ],
+        "the slots' own map: the group split around the slash, the \
+         single leg whole — the chrome is four cells (`─══ `), not \
+         three"
+    );
+    // THE CELLS SPEAK: the glyphs under the group's targets, the
+    // slash between them inert, the whole leg under its own target.
+    assert_eq!(cell(4), "↑", "the up glyph under its target");
+    assert_eq!(cell(5), "/", "the slash joins the glyphs — no target");
+    assert_eq!(cell(6), "↓", "the down glyph under its target");
+    assert_eq!(cell(7), " ", "the label's air is nobody's target");
+    let leg: String = (0..10).map(|offset| cell(17 + offset)).collect();
+    assert_eq!(leg, "enter menu", "the whole leg under its target");
 }
 
 /// THE MARKS, NOT A BACKDROP: the selected row keeps its stripe and
