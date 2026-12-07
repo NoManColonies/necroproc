@@ -96,6 +96,7 @@ impl Kind {
             .block(
                 Block::default()
                     .borders(Borders::ALL)
+                    .border_set(glass::DIALOG_BORDER)
                     .title(title)
                     // The keys' hint: the bottom border's right
                     // corner, the template's own face — the glass's
@@ -115,6 +116,11 @@ impl Kind {
                 Span::raw(" "),
             ]));
         frame.render_stateful_widget(list, glass, &mut state);
+        // THE FRAME'S RECEDE: the border glyphs dim after the render
+        // — the patch walks the perimeter and dims the face's own
+        // glyphs alone, the speech riding the glass (the title, the
+        // hint's white keys) keeping exactly the faces it spoke.
+        glass::dim_border(frame.buffer_mut(), glass);
         // The wrap's head: the hovered row's two gutter cells speak
         // the cyan — patched after the render, the offset read off
         // the state the widget just wrote (the scroll's truth; the
@@ -211,6 +217,7 @@ impl Kind {
         let pane = Paragraph::new(body).block(
             Block::default()
                 .borders(Borders::ALL)
+                .border_set(glass::DIALOG_BORDER)
                 .title(title.as_str())
                 // The diary earns its hint: the scroll and the close
                 // speak from the same corner the selector glasses
@@ -219,6 +226,10 @@ impl Kind {
                 .title_bottom(glass::diary_hint(hint_hover)),
         );
         frame.render_widget(pane, glass);
+        // The frame's recede: the same post-render dim the choosers
+        // ride — the glyphs quiet, the title and the hint's white
+        // keys untouched.
+        glass::dim_border(frame.buffer_mut(), glass);
         // THE CORNER'S TARGETS: the chooser corner's own arithmetic
         // (right-aligned behind its air, the floor keeping it whole).
         let legs = glass::diary_legs();

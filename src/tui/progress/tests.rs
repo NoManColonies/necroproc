@@ -569,7 +569,7 @@ fn the_glass_is_content_fit_and_centered() {
         .map(|x| screen[(x, 2)].symbol())
         .collect();
     assert!(
-        title.contains("┌") && title.contains("┐") && title.contains("- pin · api"),
+        title.contains("╓") && title.contains("╖") && title.contains("- pin · api"),
         "the glass fits its content, the throbber in the border: {title:?}"
     );
 }
@@ -591,14 +591,14 @@ fn the_bottom_border_hints_esc_close() {
         let screen = screen(terminal);
         let y = screen
             .iter()
-            .position(|row| row.contains('└'))
+            .position(|row| row.contains('╙'))
             .expect("the bottom border row");
         (screen[y].clone(), y)
     };
 
     let (row, y) = hint_row(&mut dialog, &mut terminal);
     assert!(
-        row.trim_end().ends_with("esc close ┘"),
+        row.trim_end().ends_with("esc close ╜"),
         "the hint rides the bottom border's right corner: {row:?}"
     );
     // The template's own face: the key speaks white, the action
@@ -627,7 +627,7 @@ fn the_bottom_border_hints_esc_close() {
     sender.send(true).expect("the pump fires the watch");
     let (row, _) = hint_row(&mut dialog, &mut terminal);
     assert!(
-        row.trim_end().ends_with("esc close ┘"),
+        row.trim_end().ends_with("esc close ╜"),
         "the hint outlives the conclusion: {row:?}"
     );
 }

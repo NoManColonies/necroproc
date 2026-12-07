@@ -787,7 +787,7 @@ fn the_selection_opens_the_menu_and_view_output_opens_the_pane() {
         .write_all(b"\x1b[B\x1b[B\x1b[B")
         .expect("walk Down to crasher");
     writer.write_all(b"\r").expect("Enter opens the menu");
-    wait_until(&captured, &["┌ crasher ", "1 view output", "4 revive"]);
+    wait_until(&captured, &["╓ crasher ", "1 view output", "4 revive"]);
 
     // THE FOOTER'S TRUTH UNDER THE GLASS: the verb menu is
     // non-toggleable, so the footer blanks whole — nothing it names
@@ -806,7 +806,7 @@ fn the_selection_opens_the_menu_and_view_output_opens_the_pane() {
     // pinned flip's verdict (unpin rides where the bit is set).
     writer.write_all(b"\x1b[A\x1b[A").expect("walk Up to api");
     writer.write_all(b"\r").expect("Enter reopens the menu");
-    wait_until(&captured, &["┌ api ", "2 unpin", "3 restart"]);
+    wait_until(&captured, &["╓ api ", "2 unpin", "3 restart"]);
 
     // THE QUIET DISPATCH: `3` jumps to restart, Enter fires — the
     // menu closes, the walk runs, and NO dialog rises. The tree
@@ -816,7 +816,7 @@ fn the_selection_opens_the_menu_and_view_output_opens_the_pane() {
     writer
         .write_all(b"3\r")
         .expect("jump to restart and fire it");
-    wait_until_gone(&captured, "┌ api ");
+    wait_until_gone(&captured, "╓ api ");
     wait_process(&socket, "api", |row| {
         row["state"] == "alive" && row["restarts"] == 1
     });
@@ -830,7 +830,7 @@ fn the_selection_opens_the_menu_and_view_output_opens_the_pane() {
     // Enter on `1 view output` — the procs modal's path. The pane
     // selects and opens on the monitor screen.
     writer.write_all(b"\r").expect("Enter reopens the menu");
-    wait_until(&captured, &["┌ api ", "1 view output"]);
+    wait_until(&captured, &["╓ api ", "1 view output"]);
     writer.write_all(b"\r").expect("Enter fires view output");
     wait_until(&captured, &["[2] monitor: api", "─══ api * · alive"]);
 

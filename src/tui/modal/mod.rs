@@ -50,6 +50,9 @@ mod glass;
 mod render;
 mod rows;
 
+pub(crate) use glass::DIALOG_BORDER;
+pub(crate) use glass::dim_border;
+
 use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::text::Line;

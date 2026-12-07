@@ -51,6 +51,9 @@ use ratatui::widgets::Block;
 use ratatui::widgets::Borders;
 use ratatui::widgets::Clear;
 use ratatui::widgets::Paragraph;
+
+use crate::tui::modal::DIALOG_BORDER;
+use crate::tui::modal::dim_border;
 use tokio::sync::watch;
 
 use super::monitor::state_style;
@@ -238,6 +241,7 @@ impl Dialog {
         let pane = Paragraph::new(self.rows.to_vec()).block(
             Block::default()
                 .borders(Borders::ALL)
+                .border_set(DIALOG_BORDER)
                 .title(title)
                 // The close hint: the bottom border's right corner,
                 // the template's own face — the glass's one constant
@@ -245,6 +249,10 @@ impl Dialog {
                 .title_bottom(hint),
         );
         frame.render_widget(pane, glass);
+        // The frame's recede: the glass's own post-render dim — the
+        // border glyphs quiet, the title's prose and the close hint's
+        // faces untouched.
+        dim_border(frame.buffer_mut(), glass);
     }
 
     /// The border title: the verb and the operation's targets, the

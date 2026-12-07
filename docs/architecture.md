@@ -314,7 +314,15 @@ util · entity → error → config + schema + wire → supervisor → server �
   a modal — the keys it names answer the modal),
   `modal/` the modal kinds (`diary.rs` the scroll seat, `glass.rs`
   the chooser glasses' shared geometry (the content-fit size and the
-  keys' hint — the diary's own two-key hint rides the same corner),
+  keys' hint — the diary's own two-key hint rides the same corner)
+  and the dialog glass's face — the hybrid border, doubled sides
+  `║` over single rails `─`, the corners `╓ ╖ ╙ ╜` no `BorderType`
+  preset speaks, speaking DIM: a post-render walk over the glass's
+  perimeter dims the face's own glyphs alone, the speech riding the
+  frame (the title's prose, the hint's white keys) keeping the faces
+  it spoke; one const and one walk, every dialog riding both, the
+  splash's bright `Thick` frame the exception (the splash is not a
+  dialog)),
   `rows.rs` the
   row builders — the verb menu's state-aware verdict and the
   modals' click-served glasses included; every chooser glass naming

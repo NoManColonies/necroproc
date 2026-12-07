@@ -372,13 +372,13 @@ fn the_choosers_hint_their_keys_at_the_bottom_right() {
         .expect("the modal renders");
     let screen = &frame.buffer;
     let y = (0..screen.area.height)
-        .find(|&y| (0..screen.area.width).any(|x| screen[(x, y)].symbol() == "└"))
+        .find(|&y| (0..screen.area.width).any(|x| screen[(x, y)].symbol() == "╙"))
         .expect("the bottom border row");
     let row: String = (0..screen.area.width)
         .map(|x| screen[(x, y)].symbol())
         .collect();
     assert!(
-        row.trim_end().ends_with("select · esc close ┘"),
+        row.trim_end().ends_with("select · esc close ╜"),
         "the hint rides the right corner: {row:?}"
     );
 
@@ -398,6 +398,113 @@ fn the_choosers_hint_their_keys_at_the_bottom_right() {
             .add_modifier
             .contains(Modifier::DIM),
         "the action recedes dim"
+    );
+}
+
+/// THE GLASS'S FRAME RECEDES: the border glyphs speak DIM — the
+/// patch walks the perimeter after the render and dims the face's
+/// own glyphs alone — while the speech riding the frame keeps the
+/// faces it spoke: the title's prose bright, the hint's keys white
+/// (the template's own law), its actions dim as ever.
+#[test]
+fn the_glass_border_dim_while_the_speech_keeps_its_face() {
+    let mut kind = Kind::presets(
+        &[PresetName::new("chant"), PresetName::new("hum")],
+        None,
+        Some(&ProcessName::new("choir")),
+    )
+    .expect("the catalog opens");
+    let mut terminal = Terminal::new(TestBackend::new(60, 10)).expect("the test terminal");
+    let frame = terminal
+        .draw(|frame| {
+            kind.render(
+                frame,
+                frame.area(),
+                &[],
+                &Glyphs::ASCII,
+                None,
+                &mut Vec::new(),
+            )
+        })
+        .expect("the modal renders");
+    let screen = &frame.buffer;
+
+    // The frame's rows, named by their corners.
+    let row_of = |needle: &str| -> (u16, String) {
+        for y in 0..screen.area.height {
+            let row: String = (0..screen.area.width)
+                .map(|x| screen[(x, y)].symbol())
+                .collect();
+            if row.contains(needle) {
+                return (y, row);
+            }
+        }
+        panic!("the {needle:?} row never surfaced");
+    };
+    let (top_y, top_row) = row_of("╓");
+    let (bottom_y, bottom_row) = row_of("╙");
+    // The column of a glyph: the row string's byte find mapped
+    // through chars (the multibyte corners shift the count).
+    let col = |row: &str, needle: &str, name: &str| -> u16 {
+        let at = row
+            .find(needle)
+            .unwrap_or_else(|| panic!("the {name} never surfaced"));
+        row[..at].chars().count() as u16
+    };
+
+    // THE FRAME: a corner, a rail, a side — all dim.
+    let corner_x = col(&top_row, "╓", "top-left corner");
+    assert!(
+        screen[(corner_x, top_y)]
+            .style()
+            .add_modifier
+            .contains(Modifier::DIM),
+        "the corner recedes dim"
+    );
+    let rail_x = col(&top_row, "─", "top rail");
+    assert!(
+        screen[(rail_x, top_y)]
+            .style()
+            .add_modifier
+            .contains(Modifier::DIM),
+        "the rail recedes dim"
+    );
+    let side_y = (top_y + 1).min(bottom_y - 1);
+    assert!(
+        screen[(corner_x, side_y)]
+            .style()
+            .add_modifier
+            .contains(Modifier::DIM),
+        "the side recedes dim"
+    );
+
+    // THE SPEECH: the title's word bright, the hint's key white
+    // WITHOUT the dim — the border's face never leaks under it — and
+    // the action dim as ever.
+    let title_x = col(&top_row, "presets", "title's word");
+    assert_eq!(
+        screen[(title_x, top_y)].style().add_modifier,
+        Modifier::empty(),
+        "the title keeps its own bright face"
+    );
+    let key_x = col(&bottom_row, "↑", "walk's key");
+    assert_eq!(
+        screen[(key_x, bottom_y)].style().fg,
+        Some(Color::White),
+        "the key speaks white"
+    );
+    assert_eq!(
+        screen[(key_x, bottom_y)].style().add_modifier,
+        Modifier::empty(),
+        "the key stays bright — the frame's dim never leaks under the speech"
+    );
+    let action_x = col(&bottom_row, "select", "walk's action");
+    assert!(
+        screen[(action_x, bottom_y)]
+            .style()
+            .add_modifier
+            .contains(Modifier::DIM),
+        "the action recedes dim as ever"
     );
 }
 
@@ -640,12 +747,12 @@ fn the_menu_seats_at_its_anchor_and_slides_at_the_floor() {
     assert_eq!(glass.y, 5, "the top on the anchor row");
     assert_eq!(glass.x, (80 - glass.width) / 2, "the x centered");
     assert!(
-        rows[5].contains("┌ api "),
+        rows[5].contains("╓ api "),
         "the title on the anchor: {:?}",
         rows[5]
     );
     assert!(
-        !rows[4].contains("┌"),
+        !rows[4].contains("╓"),
         "nothing of the glass above the seat"
     );
 
@@ -662,12 +769,12 @@ fn the_menu_seats_at_its_anchor_and_slides_at_the_floor() {
     };
     assert_eq!(glass.y, 24 - glass.height, "the slide-up clamp");
     assert!(
-        rows[18].contains("┌ api "),
+        rows[18].contains("╓ api "),
         "the title inside the screen: {:?}",
         rows[18]
     );
     assert!(
-        !rows[22].contains("┌ api "),
+        !rows[22].contains("╓ api "),
         "the glass never runs off the floor"
     );
 }

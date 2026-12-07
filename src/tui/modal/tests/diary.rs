@@ -209,8 +209,8 @@ fn the_log_modal_glass_is_nearly_the_whole_window_and_centered() {
     // The title rides the top border row — the glass top is
     // (24 − 21) / 2 = 1 row down, the glass left (80 − 72) / 2 =
     // 4 columns in.
-    assert_eq!(screen[(4, 1)].symbol(), "┌");
-    assert_eq!(screen[(75, 1)].symbol(), "┐");
+    assert_eq!(screen[(4, 1)].symbol(), "╓");
+    assert_eq!(screen[(75, 1)].symbol(), "╖");
     let title: String = (5..75)
         .map(|x| screen[(x, 1)].symbol())
         .collect::<Vec<_>>()
@@ -253,13 +253,13 @@ fn the_diary_glass_names_its_keys_at_the_bottom_right() {
     let screen = &frame.buffer;
 
     // The glass: 72×21 at (4,1) — the bottom border is row 21.
-    assert_eq!(screen[(4, 21)].symbol(), "└");
-    assert_eq!(screen[(75, 21)].symbol(), "┘");
+    assert_eq!(screen[(4, 21)].symbol(), "╙");
+    assert_eq!(screen[(75, 21)].symbol(), "╜");
     let row: String = (0..screen.area.width)
         .map(|x| screen[(x, 21)].symbol())
         .collect();
     assert!(
-        row.trim_end().ends_with("scroll · esc close ┘"),
+        row.trim_end().ends_with("scroll · esc close ╜"),
         "the hint rides the right corner: {row:?}"
     );
 

@@ -1,13 +1,83 @@
 //! The chooser glass's geometry — the content-fit size and the
 //! keys' hint, shared by every chooser's render (the dropdown, the
 //! presets picker, the verb menu, the confirm glass) — and the
-//! diary's hint beside them, the same corner of its own glass.
+//! diary's hint beside them, the same corner of its own glass. The
+//! glass's FACE lives here too: [`DIALOG_BORDER`], the hybrid border
+//! every dialog draws.
 //! Split beside the modal's other pieces (the house tests-file
 //! pattern; the file law).
 
 use ratatui::layout::Rect;
+use ratatui::style::Modifier;
+use ratatui::style::Style;
+use ratatui::symbols::border;
 use ratatui::text::Line;
 use unicode_width::UnicodeWidthStr;
+
+/// The dialog glass's face — the hybrid border: the SIDES double
+/// (`║`), the TOP and BOTTOM single (`─`), the corners `╓ ╖ ╙ ╜`. No
+/// [`ratatui::widgets::BorderType`] preset speaks this hybrid (the
+/// doubled sides and the single rails mix the `Double` and `Plain`
+/// vocabularies), so one const defines it and every dialog's block
+/// rides [`ratatui::widgets::Block::border_set`] with it — the
+/// choosers ([`super::render`]'s `paint_list`: Confirm, Processes,
+/// Presets, Menu), the diary overlay (`render_diary`), and the
+/// progress walk dialog ([`crate::tui::progress`]). The splash's
+/// frame stays `Thick` — the splash is not a dialog.
+pub(crate) const DIALOG_BORDER: border::Set<'static> = border::Set {
+    top_left: "╓",
+    top_right: "╖",
+    bottom_left: "╙",
+    bottom_right: "╜",
+    vertical_left: "║",
+    vertical_right: "║",
+    horizontal_top: "─",
+    horizontal_bottom: "─",
+};
+
+/// The glass's border voice: DIM — the border glyphs recede, chrome
+/// speaking quiet like the page's other chrome (the rules' faces,
+/// the hint legs' actions), so the speech riding the glass and the
+/// rows inside keep the eye. [`dim_border`] lays it after the
+/// render; the splash's `Thick` frame stays bright — the splash is
+/// not a dialog.
+pub(crate) const DIALOG_BORDER_STYLE: Style = Style::new().add_modifier(Modifier::DIM);
+
+/// The glass's frame dimmed, the speech riding it untouched: a walk
+/// over the glass's PERIMETER laying [`DIALOG_BORDER_STYLE`] on the
+/// cells whose glyph is one of the hybrid set's own ([`DIALOG_BORDER`])
+/// — the borders patch first, the titles and the hint legs render
+/// over them, and this walks last — so a border glyph dims while a
+/// cell the speech occupies (the title's prose, the hint's white
+/// keys) keeps exactly the face it spoke. The interior never meets
+/// the perimeter (the block's inner area is inset by the borders),
+/// so no row's content can be caught by the walk. The same
+/// post-render patch the floor's recess rides
+/// ([`crate::tui::progress`]'s own).
+pub(crate) fn dim_border(buf: &mut ratatui::buffer::Buffer, glass: Rect) {
+    let face = [
+        DIALOG_BORDER.top_left,
+        DIALOG_BORDER.top_right,
+        DIALOG_BORDER.bottom_left,
+        DIALOG_BORDER.bottom_right,
+        DIALOG_BORDER.vertical_left,
+        DIALOG_BORDER.vertical_right,
+        DIALOG_BORDER.horizontal_top,
+        DIALOG_BORDER.horizontal_bottom,
+    ];
+    for y in glass.top()..glass.bottom() {
+        for x in glass.left()..glass.right() {
+            let on_edge = y == glass.top() || y == glass.bottom() - 1;
+            let side_reaches = x == glass.left() || x == glass.right() - 1;
+            if on_edge || side_reaches {
+                let cell = &mut buf[(x, y)];
+                if face.contains(&cell.symbol()) {
+                    cell.set_style(DIALOG_BORDER_STYLE);
+                }
+            }
+        }
+    }
+}
 
 /// The choosers' content-fit size: whichever is wider — the rows
 /// (highlight gutter + borders) or the title (which draws inside the

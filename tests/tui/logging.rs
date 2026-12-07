@@ -56,7 +56,7 @@ fn the_logging_window_opens_on_the_alt_screen_and_q_closes_it() {
     let under = screen_text(&captured);
     let bottom = under.lines().nth(21).unwrap_or_default().trim_end();
     assert!(
-        bottom.ends_with("scroll · esc close ┘"),
+        bottom.ends_with("scroll · esc close ╜"),
         "the diary's hint rides the glass's bottom border: {under:?}"
     );
 

@@ -52,7 +52,7 @@ fn the_mouse_seats_the_cursor_and_the_right_button_opens_the_menu() {
     std::thread::sleep(Duration::from_millis(300));
     let screen = screen_text(&captured);
     assert!(
-        !screen.contains("┌ postgres "),
+        !screen.contains("╓ postgres "),
         "the left button never opens the glass: {screen:?}"
     );
     writer
@@ -60,7 +60,7 @@ fn the_mouse_seats_the_cursor_and_the_right_button_opens_the_menu() {
         .expect("Enter opens the seated row's glass");
     wait_until(
         &captured,
-        &["┌ postgres ", "1 view output", "2 unpin", "3 restart"],
+        &["╓ postgres ", "1 view output", "2 unpin", "3 restart"],
     );
 
     // THE SEAT: the glass rides ON the row that opened it — the
@@ -68,7 +68,7 @@ fn the_mouse_seats_the_cursor_and_the_right_button_opens_the_menu() {
     let lines: Vec<String> = screen_text(&captured).lines().map(String::from).collect();
     let title_line = lines
         .iter()
-        .position(|line| line.contains("┌ postgres "))
+        .position(|line| line.contains("╓ postgres "))
         .expect("the glass rose");
     assert_eq!(
         title_line as u16,
@@ -82,7 +82,7 @@ fn the_mouse_seats_the_cursor_and_the_right_button_opens_the_menu() {
     std::thread::sleep(Duration::from_millis(300));
     let held = screen_text(&captured);
     assert!(
-        held.contains("┌ postgres "),
+        held.contains("╓ postgres "),
         "the glass's chrome is inert: {held:?}"
     );
 
@@ -92,7 +92,7 @@ fn the_mouse_seats_the_cursor_and_the_right_button_opens_the_menu() {
     // choice; the wire concludes; the dialog's title absent after
     // the conclusion proves it never rose.
     click_at(&mut writer, 40, postgres_row + 3);
-    wait_until_gone(&captured, "┌ postgres ");
+    wait_until_gone(&captured, "╓ postgres ");
     wait_process(&socket, "postgres", |row| {
         row["state"] == "alive" && row["restarts"] == 1
     });
@@ -106,11 +106,11 @@ fn the_mouse_seats_the_cursor_and_the_right_button_opens_the_menu() {
     // the clicked row, zero keys, the corpse's quartet with the
     // batch rite last, seated AT the clicked strip.
     right_click_at(&mut writer, 8, crasher_row);
-    wait_until(&captured, &["┌ crasher ", "4 revive"]);
+    wait_until(&captured, &["╓ crasher ", "4 revive"]);
     let lines: Vec<String> = screen_text(&captured).lines().map(String::from).collect();
     let title_line = lines
         .iter()
-        .position(|line| line.contains("┌ crasher "))
+        .position(|line| line.contains("╓ crasher "))
         .expect("the glass rose");
     assert_eq!(
         title_line as u16,
@@ -122,11 +122,11 @@ fn the_mouse_seats_the_cursor_and_the_right_button_opens_the_menu() {
     // the glass — is Esc's mouse twin: the menu closes and the click
     // is CONSUMED (no second glass rose on api).
     right_click_at(&mut writer, 8, api_row);
-    wait_until_gone(&captured, "┌ crasher ");
+    wait_until_gone(&captured, "╓ crasher ");
     std::thread::sleep(Duration::from_millis(300));
     let after = screen_text(&captured);
     assert!(
-        !after.contains("┌ "),
+        !after.contains("╓ "),
         "the dismiss consumed the click: {after:?}"
     );
 
@@ -138,18 +138,18 @@ fn the_mouse_seats_the_cursor_and_the_right_button_opens_the_menu() {
     std::thread::sleep(Duration::from_millis(300));
     let after_tree = screen_text(&captured);
     assert!(
-        !after_tree.contains("┌ "),
+        !after_tree.contains("╓ "),
         "the tree click opens nothing: {after_tree:?}"
     );
     writer
         .write_all(b"\r")
         .expect("Enter on the table's still-held seat");
-    wait_until(&captured, &["┌ crasher "]);
+    wait_until(&captured, &["╓ crasher "]);
 
     // The farewell: Esc first — the modal owns the keys, and `q`
     // under a live glass is swallowed.
     writer.write_all(b"\x1b").expect("Esc closes the glass");
-    wait_until_gone(&captured, "┌ crasher ");
+    wait_until_gone(&captured, "╓ crasher ");
     writer.write_all(b"q").expect("type q into the window");
     wait_for_exit(&mut child, &captured);
     reader_thread
@@ -235,7 +235,7 @@ fn the_motion_marks_its_row_at_both_ends_and_clears_off_the_rows() {
     // was ever walked, Enter answers nothing — the proof is the
     // absence of any glass through the whole walk).
     assert!(
-        !screen_text(&captured).contains("┌ "),
+        !screen_text(&captured).contains("╓ "),
         "the hover seats nothing: {screen:?}"
     );
 
