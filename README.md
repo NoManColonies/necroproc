@@ -446,9 +446,15 @@ plus every restart — the never-spawned Idle exempt, its bare restart
 count standing) · cpu · memory ·
 disk (the accumulated read/write pair, `5.3MiB/1.2GiB`) · hover-end —
 ratatui's own
-table widget, fixed budgets per fact, the columns breathing
-one-to-two cells apart when the width affords it, and the name taking
-the slack; the rows striped between two greys, each stripe one
+table widget, fixed budgets per fact, and the surplus spent by a
+ladder when the width holds more than the minimum: the name and the
+preset lift toward their widest catalog text first (content before
+air — a long name or a long preset finally shows whole when the
+width holds it), the gaps' second cell rides only behind both
+contents (one cell per gap, then two, never more), and the name
+absorbs the remainder; the widths are measured over the whole
+catalog, so a scroll never reflows the columns; the rows striped
+between two greys, each stripe one
 continuous band over the darker base. The last three columns are
 joined by name against the daemon's telemetry stream, `—` wherever no
 live child answers, and the table's top rule carries the machine's
@@ -615,7 +621,8 @@ the chooser clicks, and the corner hints all ride.
 **The table, bare** — `necroproc tabular` opens the dashboard's table
 view alone on the same machinery: the header and the full catalog
 over the whole glass minus one row (the columns computed over the
-whole body's width, the name-floor law holding), its own footer
+whole body's width by the dashboard's ONE `columns` law — the
+surplus ladder and the name-floor holding, both faces inheriting), its own footer
 below it in the rules' own grammar — `─══ q quit · ↑/↓ select ·
 enter menu · p pin · r restart · L logs ════════─`, the legs GATED
 (the select leg over

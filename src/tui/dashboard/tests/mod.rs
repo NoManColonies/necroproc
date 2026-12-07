@@ -9,7 +9,6 @@ use super::*;
 use ratatui::Terminal;
 use ratatui::backend::TestBackend;
 use ratatui::style::Modifier;
-use ratatui::widgets::Row;
 use ratatui::widgets::Table;
 use ratatui::widgets::TableState;
 
@@ -25,11 +24,11 @@ use super::Tab;
 use super::render;
 use super::tab_label;
 use super::table_header;
-use super::table_row;
 use super::tree::tree_rows;
 use crate::wire::ProcessStats;
 use crate::wire::StatsFrame;
 
+mod columns;
 mod rule;
 mod tree;
 
@@ -71,13 +70,18 @@ fn stats_row(name: &str, cpu: f32, memory: u64, read: u64, written: u64) -> Proc
 /// The table face decoded line by line — the exact strings are
 /// the E2Es' needles' law, so they are read off the widget's own
 /// layout (a `Table` over [`super::columns`], the header pinned),
-/// not off the rows' `Display`.
-fn table_screen(rows: Vec<Row<'static>>, width: u16) -> Vec<String> {
+/// not off the rows' `Display`. The rows built unmarked (no cursor,
+/// no hover) over the summaries given, the columns' facts measured
+/// as production measures them ([`super::column_facts`]).
+fn table_screen(summaries: &[ProcessSummary], stats: &StatsFrame, width: u16) -> Vec<String> {
+    let glyphs = &crate::cli::glyphs::Glyphs::ASCII;
+    let rows = table_rows(summaries, stats, glyphs, None, None);
     let backend = TestBackend::new(width, rows.len() as u16 + 1);
     let mut terminal = Terminal::new(backend).expect("the test terminal");
     terminal
         .draw(|frame| {
-            let (air, widths) = super::columns(width);
+            let (widest_name, widest_preset) = super::column_facts(summaries);
+            let (air, widths) = super::columns(width, widest_name, widest_preset);
             let table = Table::new(rows, widths)
                 .header(table_header())
                 .column_spacing(air);
@@ -99,9 +103,11 @@ fn screen(terminal: &Terminal<TestBackend>) -> Vec<String> {
         .collect()
 }
 
-/// The table's row model: the columns over their budgets — the gutter
-/// first, the pin beside it, the name taking the slack (9 cells at
-/// the E2Es' 80-column window; the fixed budgets sum to 71) — and
+/// The table's row model: the columns over their budgets — the
+/// gutter first, the pin beside it, the name taking the ladder's
+/// tail (9 cells at the E2Es' 80-column window: the catalog's names
+/// sit within the floors, the surplus the remainder's alone; the
+/// fixed budgets sum to 71) — and
 /// `—` wherever the frame carries no row. The exact strings are the
 /// E2Es' needles' law.
 #[test]
@@ -121,13 +127,7 @@ fn the_table_row_joins_the_frame_by_name() {
         net_down_bps: 0,
     };
 
-    let glyphs = &crate::cli::glyphs::Glyphs::ASCII;
-    let rows = vec![
-        table_row(&api, stats.processes.first(), glyphs, None, None),
-        table_row(&idler, None, glyphs, None, None),
-        table_row(&corpse, None, glyphs, None, None),
-    ];
-    let screen = table_screen(rows, 80);
+    let screen = table_screen(&[api, idler, corpse], &stats, 80);
 
     // THE JOINED ROW: telemetry where the frame carries it — the
     // disk cell the read/write pair, spaces dropped; the runs cell
@@ -159,7 +159,7 @@ fn the_table_row_joins_the_frame_by_name() {
 /// columns headerless (mark columns speak no word).
 #[test]
 fn the_table_header_pins_the_columns() {
-    let screen = table_screen(Vec::new(), 80);
+    let screen = table_screen(&[], &StatsFrame::unsampled(), 80);
     assert_eq!(
         screen[0],
         "  name     preset state          pid    uptimerunscpu   memory   disk           ",
@@ -171,11 +171,11 @@ fn the_table_header_pins_the_columns() {
 #[test]
 fn the_state_cell_elides_the_reason() {
     assert_eq!(
-        super::state_cell(&State::Crashed(CrashReason::Exited(Some(1)))),
+        super::rows::state_cell(&State::Crashed(CrashReason::Exited(Some(1)))),
         "crashed"
     );
-    assert_eq!(super::state_cell(&State::DepsFailed), "deps-failed");
-    assert_eq!(super::state_cell(&State::Banished), "stopped");
+    assert_eq!(super::rows::state_cell(&State::DepsFailed), "deps-failed");
+    assert_eq!(super::rows::state_cell(&State::Banished), "stopped");
 }
 
 /// The strip's labels: self-naming tabs, the aimed monitor's
@@ -314,11 +314,7 @@ fn the_pinned_wear_the_pin_suffix_on_both_halves() {
     // the row before it (rendered through the widget — a `Row` has
     // no `Display` of its own), the name beside the pin bare — no
     // suffix anywhere on the row.
-    let rows = vec![
-        table_row(&pinned, None, glyphs, None, None),
-        table_row(&unpinned, None, glyphs, None, None),
-    ];
-    let screen = table_screen(rows, 80);
+    let screen = table_screen(&[pinned, unpinned], &StatsFrame::unsampled(), 80);
     assert!(
         screen[1].starts_with(" *api"),
         "the blank gutter leads, the pin cell rides beside, the name \
@@ -383,11 +379,13 @@ fn the_net_facts_gate_on_the_horde_running() {
     ]));
 }
 
-/// THE COLUMNS BREATHE: beyond the fixed budgets and the name's
-/// floor, the eleven gaps widen — one cell, then two, never more —
-/// and the name spends the rest of the slack. At the E2Es' 80
-/// columns the budget cannot afford air (the pins above stay
-/// tight); at 100 the gaps ride one cell and the name grows to 18.
+/// THE COLUMNS BREATHE: beyond the fixed budgets and the floors,
+/// the eleven gaps widen — one cell, then two, never more — and the
+/// name spends the ladder's remainder. At the E2Es' 80 columns the
+/// budget cannot afford air (the pins above stay tight); at 100 the
+/// gaps ride one cell and the name grows to 18 (the catalog's facts
+/// — a 3-cell name, a 7-cell preset — sit within the floors: the
+/// remainder's alone).
 #[test]
 fn the_columns_breathe_when_the_width_affords_it() {
     let mut api = summary("api", State::Alive);
@@ -408,16 +406,7 @@ fn the_columns_breathe_when_the_width_affords_it() {
         net_up_bps: 0,
         net_down_bps: 0,
     };
-    let screen = table_screen(
-        vec![table_row(
-            &api,
-            stats.processes.first(),
-            &crate::cli::glyphs::Glyphs::ASCII,
-            None,
-            None,
-        )],
-        100,
-    );
+    let screen = table_screen(&[api], &stats, 100);
     assert_eq!(
         screen[1],
         "    api                default alive           4211    5s     3    1.3%   5.3 MiB   5.3MiB/1.2GiB   ",

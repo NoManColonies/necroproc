@@ -127,3 +127,102 @@ fn the_tabular_body_renders_the_catalog_over_the_whole_rect() {
     assert_eq!(cell(0, 1), ">", "the cursor's gutter leads its row");
     assert_eq!(cell(79, 2), "<", "the hover's tail hugs the far edge");
 }
+
+/// THE BARE FACE INHERITS THE LADDER: the tabular's columns decode
+/// through the ONE fn the dashboard's half speaks — a catalog whose
+/// widest name outgrows the floor lifts the name column (the preset
+/// header pushed right, the long name shown whole), a catalog within
+/// the floors keeps the old shape. Render-path proof via TestBackend
+/// over [`super::super::bare_table_body`]'s draw.
+#[test]
+fn the_tabular_lifts_the_name_to_its_catalog() {
+    let cell_of = |line: &str, word: &str| -> u16 {
+        line.find(word)
+            .map(|byte| line[..byte].chars().count() as u16)
+            .expect("the word rides the line")
+    };
+    let draw = |long: bool| -> Vec<String> {
+        let mut summaries: Vec<ProcessSummary> = (0..4)
+            .map(|index| {
+                let name = format!("proc-{index}");
+                summary(&name, State::Alive)
+            })
+            .collect();
+        if long {
+            summaries[0] = summary("the-longest-named-process", State::Alive);
+        }
+        let mut monitor = Monitor::fixture(summaries, None);
+        let mut dashboard =
+            DashboardDriver::new(Box::pin(tokio_stream::pending()), &monitor.summaries);
+        dashboard.table_bare = true;
+        let seat: SeatToken = Arc::new(parking_lot::Mutex::new(None));
+        let mut state = Session::new(seat, Tab::Dashboard);
+        let mut terminal = Terminal::new(TestBackend::new(110, 10)).expect("the test terminal");
+        draw_bare(
+            &mut terminal,
+            &mut monitor,
+            &mut dashboard,
+            &mut state,
+            BareKind::Table,
+        )
+        .expect("the draw");
+        (0..10u16)
+            .map(|y| {
+                (0..110u16)
+                    .map(|x| terminal.backend().buffer()[(x, y)].symbol())
+                    .collect::<String>()
+            })
+            .collect()
+    };
+
+    // THE SHORT CATALOG: the facts sit within the floors — the old
+    // shape (two air, name 17), the preset header at the decode's x.
+    let short = draw(false);
+    let (air, widths) = crate::tui::dashboard::columns(110, 6, 1);
+    let expected = 1
+        + air
+        + 1
+        + air
+        + match &widths[2] {
+            ratatui::layout::Constraint::Length(cells) => *cells,
+            _ => panic!("every fact a plain Length"),
+        }
+        + air;
+    assert_eq!(
+        cell_of(&short[0], "preset"),
+        expected,
+        "the short catalog: {:?}",
+        short[0]
+    );
+
+    // THE LONG CATALOG: the widest name lifts the column — one air,
+    // the name 28, the preset header pushed right, the long name
+    // shown WHOLE (the honesty law holds it never was the ladder's
+    // job to truncate).
+    let long = draw(true);
+    let (air_long, widths_long) = crate::tui::dashboard::columns(110, 25, 1);
+    let expected_long = 1
+        + air_long
+        + 1
+        + air_long
+        + match &widths_long[2] {
+            ratatui::layout::Constraint::Length(cells) => *cells,
+            _ => panic!("every fact a plain Length"),
+        }
+        + air_long;
+    assert_ne!(
+        expected_long, expected,
+        "the catalog's facts move the columns"
+    );
+    assert_eq!(
+        cell_of(&long[0], "preset"),
+        expected_long,
+        "the long catalog: {:?}",
+        long[0]
+    );
+    assert!(
+        long[1].contains("the-longest-named-process"),
+        "the lifted column holds the name whole: {:?}",
+        long[1]
+    );
+}

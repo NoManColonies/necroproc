@@ -69,7 +69,6 @@ use ratatui::style::Modifier;
 use ratatui::style::Style;
 use ratatui::text::Line;
 use ratatui::text::Span;
-use ratatui::widgets::Cell;
 use ratatui::widgets::Paragraph;
 use ratatui::widgets::Row;
 use ratatui::widgets::Table;
@@ -80,7 +79,6 @@ use crate::cli::glyphs::Glyphs;
 use crate::cli::status;
 use crate::entity::ProcessName;
 use crate::entity::State;
-use crate::wire::ProcessStats;
 use crate::wire::ProcessSummary;
 use crate::wire::StatsFrame;
 
@@ -88,23 +86,26 @@ use super::driver::DashboardDriver;
 use super::driver::Half;
 use super::driver::Tab;
 use super::driver::settle_table_view;
-use super::monitor::state_style;
 use super::progress;
 use super::theme;
 
+mod rows;
 mod tree;
 
+pub(super) use self::rows::table_header;
+pub(super) use self::rows::table_rows;
 use self::tree::tree_rows;
 // The bare window draws the tree body alone — the widget's one truth,
 // re-exported so `super::dashboard::tree_rows` reaches `tui::bare`.
 pub(super) use self::tree::tree_rows as bare_tree_rows;
 
 /// The table's column budgets: fixed cells for every fact but the
-/// name — the name takes the slack and truncates (the one column a
-/// narrow row may shorten). The budgets ARE the widget's columns: a
-/// [`Constraint::Length`] per fact, the name's width computed first.
-/// The header speaks the same widths, so the columns never shift
-/// between the header and the rows.
+/// name and the preset — the surplus lifted toward those two
+/// columns' catalog contents first (the ladder in
+/// [`columns`]), the name absorbing the tail. The budgets ARE the
+/// widget's columns: a [`Constraint::Length`] per fact, the name's
+/// width computed first. The header speaks the same widths, so the
+/// columns never shift between the header and the rows.
 const PRESET_CELLS: u16 = 7;
 const STATE_CELLS: u16 = 15;
 const PID_CELLS: u16 = 7;
@@ -150,28 +151,71 @@ const COLUMN_GAPS: u16 = 11;
 /// renderer clips — honest at any width).
 const NAME_FLOOR: u16 = 8;
 
-/// The columns' layout for one render, with the air between them:
-/// whatever the width holds beyond the fixed budgets and the name's
-/// floor widens the eleven gaps — one cell, then two, never more —
-/// and the name spends the rest of the slack. The widths are all
-/// COMPUTED, every fact a plain `Length`: the widget's solver shares
-/// a `Min`'s slack with the trailing air, which would drift the
-/// columns off the budgets the header and the rows both speak.
-/// Returns the gap width and the columns in the rows' cell order.
-pub(super) fn columns(table_width: u16) -> (u16, [Constraint; 12]) {
+/// The columns' layout for one render, with the air between them —
+/// THE SURPLUS LADDER, content before air. THE BASE first: the
+/// fixed facts at their `Length` budgets, the floors (the name's 8,
+/// the preset's 7), and the eleven gaps' FIRST cell — the minimum
+/// space (below it the floors clamp and the renderer clips, honest
+/// at any width; the gap's first cell rides only where the width
+/// permits). Then the surplus, in order: the NAME lifts toward
+/// `widest_name` — the catalog's widest, never past its content;
+/// the PRESET lifts toward `widest_preset` — the widest active
+/// preset text, the `—` the presetless contribute, a preset longer
+/// than its seven cells finally whole when the width holds it, the
+/// name's floor never dropped; the GAPS' SECOND cell — one more per
+/// gap, never a third, demoted behind both contents; and the
+/// REMAINDER to the name — the absorber's tail. The honesty law
+/// stands: a fact wider than its column truncates as ever. The
+/// widths are all COMPUTED, every fact a plain `Length`: the
+/// widget's solver shares a `Min`'s slack with the trailing air,
+/// which would drift the columns off the budgets the header and the
+/// rows both speak. The facts are CATALOG-SCOPED
+/// ([`column_facts`]) — a scroll never reflows the header, the
+/// widths move only when the catalog moves. Returns the gap width
+/// and the columns in the rows' cell order.
+pub(super) fn columns(
+    table_width: u16,
+    widest_name: u16,
+    widest_preset: u16,
+) -> (u16, [Constraint; 12]) {
+    // THE BASE: the floors and the gaps' first cell, where the
+    // width permits it — the surplus starts above that.
     let spare = table_width.saturating_sub(FIXED_CELLS + NAME_FLOOR);
-    let air = (spare / COLUMN_GAPS).min(2);
-    let name = table_width
-        .saturating_sub(FIXED_CELLS)
-        .saturating_sub(air * COLUMN_GAPS)
-        .max(NAME_FLOOR);
+    let mut air = u16::from(spare >= COLUMN_GAPS);
+    let mut surplus = spare.saturating_sub(air * COLUMN_GAPS);
+    let mut name = NAME_FLOOR;
+    let mut preset = PRESET_CELLS;
+
+    // (a) THE NAME TO CONTENT — lifted toward the catalog's widest,
+    // never past it; the surplus caps the lift when the width runs
+    // out mid-way.
+    let name_lift = widest_name.saturating_sub(name).min(surplus);
+    name += name_lift;
+    surplus -= name_lift;
+
+    // (b) THE PRESET TO CONTENT — the lift spends the surplus, not
+    // the name: the name's floor never dropped.
+    let preset_lift = widest_preset.saturating_sub(preset).min(surplus);
+    preset += preset_lift;
+    surplus -= preset_lift;
+
+    // (c) THE GAPS' SECOND CELL — one more per gap, never a third.
+    if surplus >= COLUMN_GAPS {
+        air = 2;
+        surplus -= COLUMN_GAPS;
+    }
+
+    // (d) THE REMAINDER TO THE NAME — the absorber's role survives
+    // as the ladder's tail.
+    name += surplus;
+
     (
         air,
         [
             Constraint::Length(GUTTER_CELLS),
             Constraint::Length(PIN_CELLS),
             Constraint::Length(name),
-            Constraint::Length(PRESET_CELLS),
+            Constraint::Length(preset),
             Constraint::Length(STATE_CELLS),
             Constraint::Length(PID_CELLS),
             Constraint::Length(UPTIME_CELLS),
@@ -184,179 +228,24 @@ pub(super) fn columns(table_width: u16) -> (u16, [Constraint; 12]) {
     )
 }
 
-/// A dim cell — the fact columns' face (the name and the state word
-/// wear their own).
-fn dim_cell(text: impl Into<String>) -> Cell<'static> {
-    Cell::from(Span::styled(
-        text.into(),
-        Style::new().add_modifier(Modifier::DIM),
-    ))
-}
-
-/// The table's state word: [`status::state_text`] with the crash
-/// reason elided — the column's budget holds every state word
-/// whole, the reason's story the tree's and the monitor's to tell.
-fn state_cell(state: &State) -> String {
-    match state {
-        State::Crashed(_) => String::from("crashed"),
-        other => status::state_text(other.clone()),
+/// The catalog's two column facts — the widest name and the widest
+/// active-preset text (the `—` the presetless contribute, one cell),
+/// measured in display cells over the WHOLE catalog. CATALOG-SCOPED
+/// on purpose: a viewport reading would shift the columns on every
+/// walk — the widths move only when the catalog moves. Pure.
+pub(super) fn column_facts(summaries: &[ProcessSummary]) -> (u16, u16) {
+    let mut widest_name = 0;
+    let mut widest_preset = 1; // the `—` speaks even over a presetless horde
+    for summary in summaries {
+        widest_name = widest_name.max(summary.name.to_string().width() as u16);
+        let preset = summary
+            .active_preset
+            .as_ref()
+            .map(|preset| preset.to_string())
+            .unwrap_or_else(|| String::from("—"));
+        widest_preset = widest_preset.max(preset.width() as u16);
     }
-}
-
-/// The header row: the columns' names in their budgets' order, dim —
-/// the gutter and the pin columns headerless.
-pub(super) fn table_header() -> Row<'static> {
-    Row::new([
-        dim_cell(""),
-        dim_cell(""),
-        dim_cell("name"),
-        dim_cell("preset"),
-        dim_cell("state"),
-        dim_cell("pid"),
-        dim_cell("uptime"),
-        dim_cell("runs"),
-        dim_cell("cpu"),
-        dim_cell("memory"),
-        dim_cell("disk"),
-        dim_cell(""),
-    ])
-}
-
-/// One table row: the summary's truth and the frame's telemetry,
-/// joined by name — `—` wherever the frame carries no row (the same
-/// live gate as `pid`), the facts dim, the state word wearing the
-/// state palette. THE MARKS BOOKEND THE FACTS: the gutter's `>`
-/// (`mark` — the selection's yellow, the hover's cyan) leads, the
-/// hover-end's `<` (`tail` — the hover's alone) closes, each `None`
-/// spending its blank cell. The PIN rides beside the name: the
-/// thumbtack in the CLI
-/// vocabulary's blue where the process is pinned, a blank cell
-/// otherwise — the name beside it stays bare (the suffix is the tree
-/// and the dialog rows' face; the column is the table's). The runs
-/// cell counts the first run plus every restart — the IDLE exempt:
-/// never spawned, it has spent no run, and its bare restart count
-/// stands. The summaries
-/// arrive name-sorted from the server; the rows keep that order (the
-/// table is name-sorted by construction).
-pub(super) fn table_row(
-    summary: &ProcessSummary,
-    stats: Option<&ProcessStats>,
-    glyphs: &Glyphs,
-    mark: Option<ratatui::style::Color>,
-    tail: Option<ratatui::style::Color>,
-) -> Row<'static> {
-    let dash = || String::from("—");
-    // THE RUNS CELL: the first run plus every restart — but the
-    // Idle has spent no run (configured, never spawned): its bare
-    // restart count stands, the increment never riding.
-    let runs = match summary.state {
-        State::Idle => summary.restarts,
-        _ => summary.restarts + 1,
-    };
-    let pin_cell = if summary.pinned {
-        Cell::from(Span::styled(
-            glyphs.pin.trim_end().to_string(),
-            Style::new().fg(theme::PIN),
-        ))
-    } else {
-        Cell::from("")
-    };
-    let mark_cell = match mark {
-        Some(color) => Cell::from(Span::styled(">", Style::new().fg(color))),
-        None => Cell::from(""),
-    };
-    let tail_cell = match tail {
-        Some(color) => Cell::from(Span::styled("<", Style::new().fg(color))),
-        None => Cell::from(""),
-    };
-    Row::new([
-        mark_cell,
-        pin_cell,
-        Cell::from(Span::raw(summary.name.to_string())),
-        dim_cell(
-            summary
-                .active_preset
-                .as_ref()
-                .map(|preset| preset.to_string())
-                .unwrap_or_else(dash),
-        ),
-        Cell::from(Span::styled(
-            state_cell(&summary.state),
-            state_style(summary.state.clone()),
-        )),
-        dim_cell(summary.pid.map(|pid| pid.to_string()).unwrap_or_else(dash)),
-        dim_cell(
-            summary
-                .uptime_ms
-                .map(status::humanize_uptime)
-                .unwrap_or_else(dash),
-        ),
-        dim_cell(runs.to_string()),
-        dim_cell(
-            stats
-                .map(|row| format!("{:.1}%", row.cpu_percent))
-                .unwrap_or_else(dash),
-        ),
-        dim_cell(
-            stats
-                .map(|row| status::humanize_bytes(row.memory_bytes))
-                .unwrap_or_else(dash),
-        ),
-        dim_cell(
-            stats
-                .map(|row| status::humanize_pair(row.disk_read_bytes, row.disk_written_bytes))
-                .unwrap_or_else(dash),
-        ),
-        tail_cell,
-    ])
-}
-
-/// The whole table: one row per configured process (the header rides
-/// the widget separately — pinned, never scrolled), each row wearing
-/// its stripe — even rows the panel's lighter stripe, odd rows the
-/// panel's floor. THE STRIPES ARE CONTINUOUS: the widget paints the
-/// row's style across its whole strip — the column gaps included — so
-/// a stripe is one unbroken band; the floor shows only where no row
-/// sits (the header's row, the below-last-row glass — the half paints
-/// it under everything). THE MARKS, NOT A BACKDROP: the selection
-/// keeps its stripe and speaks the gutter's yellow `>` — no inverted
-/// bar (the chooser's own doc); the hover speaks the cyan `>` and the
-/// end's cyan `<` — and hover wins the gutter when both land on one
-/// row (the chooser law).
-pub(super) fn table_rows(
-    summaries: &[ProcessSummary],
-    stats: &StatsFrame,
-    glyphs: &Glyphs,
-    selected: Option<usize>,
-    hover: Option<usize>,
-) -> Vec<Row<'static>> {
-    summaries
-        .iter()
-        .enumerate()
-        .map(|(index, summary)| {
-            let row = stats.processes.iter().find(|row| row.name == summary.name);
-            // THE MARKS: the hovered row wears cyan at both ends —
-            // the gutter's `>` even over the selection's yellow (the
-            // chooser law: the pointer's word is the fresher) — the
-            // selected row's yellow `>` rides where the hover doesn't.
-            let mark = if hover == Some(index) {
-                Some(theme::WORKING)
-            } else if selected == Some(index) {
-                Some(theme::CARET)
-            } else {
-                None
-            };
-            let tail = (hover == Some(index)).then_some(theme::WORKING);
-            // THE STRIPE PLAIN: the shades alternate, nothing lits —
-            // the marks carry the cursor now.
-            let shade = if index % 2 == 0 {
-                theme::PANEL_STRIPE
-            } else {
-                theme::PANEL
-            };
-            table_row(summary, row, glyphs, mark, tail).style(Style::new().bg(shade))
-        })
-        .collect()
+    (widest_name, widest_preset)
 }
 
 /// The tab strip's label for one tab: `[1] dashboard` — self-naming —
@@ -483,7 +372,7 @@ pub(super) fn render(
     // THE NET RULE'S GATE: the link facts ride only while the horde
     // holds something running ([`net_running`]) — every row at rest,
     // the slot spends nothing.
-    let facts = if net_running(summaries) {
+    let facts_net = if net_running(summaries) {
         Some(net_facts(stats))
     } else {
         None
@@ -491,18 +380,23 @@ pub(super) fn render(
     // The half's own hint legs read the SEATED ROW — the summary
     // the cursor names, the pin bit and the restart gate the row
     // verbs' legs speak (the clamp already ran at the render).
+    // THE CATALOG'S TWO COLUMN FACTS — the ladder's inputs,
+    // measured over the whole catalog (a scroll never reflows the
+    // header): the widest name and the widest active preset.
+    let facts = column_facts(summaries);
     render_table_half(
         frame,
         table_area,
         top_rule(
             "processes",
-            facts,
+            facts_net,
             None,
             driver.focus == Half::Table,
             table_area.width,
         ),
         header,
         rows,
+        facts,
         driver.table_selected.and_then(|i| summaries.get(i)),
         driver,
         hint,
@@ -636,6 +530,7 @@ fn render_table_half(
     rule: Line<'static>,
     header: Row<'static>,
     rows: Vec<Row<'static>>,
+    facts: (u16, u16),
     selected_summary: Option<&ProcessSummary>,
     driver: &mut DashboardDriver,
     hint: &mut crate::tui::hint::HintSink,
@@ -661,7 +556,7 @@ fn render_table_half(
         .buffer_mut()
         .set_style(body, Style::new().bg(theme::PANEL));
 
-    let (air, widths) = columns(body.width);
+    let (air, widths) = columns(body.width, facts.0, facts.1);
     let catalog = rows.len();
     let table = Table::new(rows, widths).header(header).column_spacing(air);
     frame.render_stateful_widget(table, body, &mut TableState::new().with_offset(*scroll));

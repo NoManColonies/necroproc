@@ -13,8 +13,10 @@
 //! (`necroproc tree`) — the tree half's body alone, the arrows
 //! scrolling, click-inert — and the TABLE (`necroproc tabular`) —
 //! the table half's body alone (the header + the full catalog, the
-//! columns computed over the whole body's width, the name-floor law
-//! holding), the arrows walking the selection cursor (19's wrap),
+//! columns computed over the whole body's width, the surplus ladder
+//! and the name-floor law holding — the SAME fn the full window's
+//! table half speaks, both faces inheriting), the arrows walking
+//! the selection cursor (19's wrap),
 //! `enter` opening the row's verb menu, the table's full reactive
 //! mouse set alive (the hover's cyan, the click's seat, the
 //! right-click's context menu — the body IS the table's geometry).
@@ -796,7 +798,9 @@ fn draw_bare<B: Backend>(
 /// The table's bare body: the header + the full catalog over the
 /// WHOLE body rect — no rules above or below (the footer lives
 /// outside), the columns computed over the body's own width (the
-/// name-floor law holding: below the floor the row overflows and the
+/// surplus ladder and the name-floor law holding — the dashboard's
+/// ONE [`super::dashboard::columns`] fn, both faces inheriting;
+/// below the name's floor the row overflows and the
 /// renderer clips — honest at any width). The cursor and the hover
 /// clamp against the fresh catalog at the render (the one site that
 /// always runs — a shrunken catalog can never leave either dangling
@@ -830,7 +834,8 @@ fn bare_table_body(
         }
         _ => None,
     };
-    let (air, widths) = dashboard::columns(area.width);
+    let (widest_name, widest_preset) = dashboard::column_facts(&monitor.summaries);
+    let (air, widths) = dashboard::columns(area.width, widest_name, widest_preset);
     let header = dashboard::table_header();
     let rows = dashboard::table_rows(
         &monitor.summaries,
