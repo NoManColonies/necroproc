@@ -272,6 +272,107 @@ fn the_row_verbs_dispatch_quiet_on_the_dashboard() {
     ));
 }
 
+/// THE PRESETS CHOOSER'S DISPATCH: the swap takes the same tab
+/// split — the chooser raised from the dashboard's seated row walks
+/// its pin-with-preset QUIETLY (the row throbs its own swap), the
+/// monitor's pane-raised chooser keeps the loud control call. And
+/// the dispatch reads the CHOOSER'S OWN name — the raiser's
+/// referent, not the monitor's chosen at Enter time.
+#[test]
+fn the_presets_swap_dispatches_by_the_choosers_own_name_and_tab() {
+    let (mut monitor, mut state, tee, mut monitor_driver, mut dashboard_driver) = world();
+    monitor.summaries[0].state = State::Alive;
+    monitor.summaries[0].presets = vec![
+        crate::entity::PresetName::new("default"),
+        crate::entity::PresetName::new("pool"),
+    ];
+
+    // THE DASHBOARD'S ROW: `space` raises the chooser SEATED — bound
+    // to the row's name, the anchor riding the table's arithmetic
+    // (y 4 + 2 rule/header + the strip 0 = 6); Enter walks Quiet.
+    state.active = Tab::Dashboard;
+    dashboard_driver.focus = Half::Table;
+    dashboard_driver.table_selected = Some(0);
+    dashboard_driver.table_area = ratatui::layout::Rect {
+        x: 0,
+        y: 4,
+        width: 80,
+        height: 10,
+    };
+    handle_key(
+        key(KeyCode::Char(' ')),
+        &mut state,
+        &mut monitor,
+        &mut monitor_driver,
+        &mut dashboard_driver,
+        &tee,
+    );
+    match state.modal.as_ref() {
+        Some(Kind::Presets { name, anchor, .. }) => {
+            assert_eq!(name.as_str(), "api", "the row's own name binds");
+            assert_eq!(*anchor, Some(6), "the seat rides the table arithmetic");
+        }
+        _ => panic!("the chooser rises over the seated row"),
+    }
+    let flow = handle_key(
+        key(KeyCode::Enter),
+        &mut state,
+        &mut monitor,
+        &mut monitor_driver,
+        &mut dashboard_driver,
+        &tee,
+    );
+    assert!(
+        matches!(flow, Flow::Quiet(_)),
+        "the seated row's swap walks quiet on the dashboard"
+    );
+    assert!(state.modal.is_none(), "the choice closed the glass");
+
+    // THE MONITOR'S PANE: the centered chooser stands (no row to
+    // seat on), and Enter walks Control — the loud dialog stays the
+    // monitor's face.
+    state.active = Tab::Monitor;
+    handle_key(
+        key(KeyCode::Char(' ')),
+        &mut state,
+        &mut monitor,
+        &mut monitor_driver,
+        &mut dashboard_driver,
+        &tee,
+    );
+    match state.modal.as_ref() {
+        Some(Kind::Presets { anchor, .. }) => {
+            assert_eq!(*anchor, None, "the pane's chooser centers");
+        }
+        _ => panic!("the pane's chooser rises"),
+    }
+    let flow = handle_key(
+        key(KeyCode::Enter),
+        &mut state,
+        &mut monitor,
+        &mut monitor_driver,
+        &mut dashboard_driver,
+        &tee,
+    );
+    assert!(
+        matches!(flow, Flow::Control(_)),
+        "the pane's swap stays the loud control call"
+    );
+
+    // THE TREE HALF: `space` is nobody's — swallowed whole.
+    state.active = Tab::Dashboard;
+    dashboard_driver.focus = Half::Tree;
+    handle_key(
+        key(KeyCode::Char(' ')),
+        &mut state,
+        &mut monitor,
+        &mut monitor_driver,
+        &mut dashboard_driver,
+        &tee,
+    );
+    assert!(state.modal.is_none(), "the tree's space is nobody's");
+}
+
 /// THE CANCEL IS SAFE FOR EVERY ACTION: born on cancel, the bare
 /// Enter closes the glass and fires NOTHING — whatever the act
 /// would have been.

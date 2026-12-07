@@ -174,7 +174,7 @@ fn the_menu_dispatches_the_rows_verbs() {
     );
     assert_eq!(state.active, Tab::Monitor, "the pane's screen rose");
 
-    // `restart` (the third row — the digit jumps, Enter fires): a
+    // `restart` (the fourth row — the digit jumps, Enter fires): a
     // control future rides back to the loop, QUIETLY — no dialog
     // rises on its walk (the tree above speaks it). API IS ALIVE —
     // the restart row exists (a bounce for the running child).
@@ -183,7 +183,7 @@ fn the_menu_dispatches_the_rows_verbs() {
     dashboard_driver.table_selected = Some(0);
     state.modal = Some(Kind::menu(&monitor.summaries[0], 0));
     handle_key(
-        key(KeyCode::Char('3')),
+        key(KeyCode::Char('4')),
         &mut state,
         &mut monitor,
         &mut monitor_driver,
@@ -203,13 +203,44 @@ fn the_menu_dispatches_the_rows_verbs() {
     ));
     assert!(state.modal.is_none(), "the walk's glass closes behind it");
 
-    // The GLOBAL batch rite (the corpse's fourth row): the sweep
+    // The presets row (the THIRD row — every state's verb): Enter
+    // RE-RAISES the chooser — the menu closes behind it, the glass
+    // seating on the SAME row (the menu's own anchor carried over),
+    // bound to the menu's own name.
+    state.active = Tab::Dashboard;
+    state.modal = Some(Kind::menu(&monitor.summaries[0], 0));
+    handle_key(
+        key(KeyCode::Char('3')),
+        &mut state,
+        &mut monitor,
+        &mut monitor_driver,
+        &mut dashboard_driver,
+        &tee,
+    );
+    // The digit JUMPS the cursor; Enter dispatches the row.
+    handle_key(
+        key(KeyCode::Enter),
+        &mut state,
+        &mut monitor,
+        &mut monitor_driver,
+        &mut dashboard_driver,
+        &tee,
+    );
+    match state.modal.as_ref() {
+        Some(Kind::Presets { name, anchor, .. }) => {
+            assert_eq!(name.as_str(), "api", "the menu's own name binds");
+            assert_eq!(*anchor, Some(0), "the menu's own anchor carries over");
+        }
+        _ => panic!("the presets row re-raises the chooser"),
+    }
+
+    // The GLOBAL batch rite (the corpse's fifth row): the sweep
     // claims every crashed corpse in one call — no name rides it,
     // the same quiet face.
     monitor.summaries[1].state = State::Crashed(crate::entity::CrashReason::Exited(Some(1)));
     state.modal = Some(Kind::menu(&monitor.summaries[1], 0));
     handle_key(
-        key(KeyCode::Char('4')),
+        key(KeyCode::Char('5')),
         &mut state,
         &mut monitor,
         &mut monitor_driver,
@@ -678,10 +709,12 @@ fn the_outside_click_dismisses_every_modal() {
     // diary's seat simply gone.
     state.modal = Some(Kind::Presets {
         title: " preset ".into(),
+        name: ProcessName::new("web"),
         payloads: Vec::new(),
         rows: Vec::new(),
         cursor: 0,
         hover: None,
+        anchor: None,
         glass: Some(ratatui::layout::Rect {
             x: 30,
             y: 16,
@@ -792,7 +825,8 @@ fn the_choosers_rows_answer_the_click() {
     state.modal = Kind::presets(
         &[PresetName::new("chant"), PresetName::new("hum")],
         None,
-        monitor.chosen.as_ref(),
+        &ProcessName::new("web"),
+        None,
     );
     paint_glass(&mut state);
     let flow = {
@@ -817,7 +851,7 @@ fn the_choosers_rows_answer_the_click() {
     state.modal = Some(Kind::menu(&monitor.summaries[0], 0)); // api alive: view, pin, restart
     paint_glass(&mut state);
     handle_mouse(
-        mouse(15, 8), // the third interior row — `3 restart`
+        mouse(15, 9), // the fourth interior row — `4 restart`
         &mut state,
         &mut monitor,
         &mut monitor_driver,

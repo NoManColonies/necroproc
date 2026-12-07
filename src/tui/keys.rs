@@ -435,9 +435,15 @@ pub(super) fn handle_key(
                     // preset-selection API). `space`
                     // TOGGLES: the second press closes.
                     crossterm::event::KeyCode::Char(' ') => {
-                        if let Some((presets, active)) = monitor.chosen_presets()
-                            && let Some(kind) =
-                                Kind::presets(presets, active, monitor.chosen.as_ref())
+                        if let Some(summary) = monitor.chosen_summary()
+                            && let Some(kind) = Kind::presets(
+                                &summary.presets,
+                                summary.active_preset.as_ref(),
+                                &summary.name,
+                                // The pane raised it: the centered
+                                // chooser stands (no row to seat on).
+                                None,
+                            )
                         {
                             state.modal = Some(kind);
                         }
@@ -568,6 +574,41 @@ pub(super) fn handle_key(
                                 selected.saturating_sub(dashboard_driver.table_scroll) as u16;
                             let anchor = dashboard_driver.table_area.y + 2 + strip;
                             state.modal = Some(Kind::menu(summary, anchor));
+                        }
+                        Flow::Continue
+                    }
+                    // THE PRESETS CHOOSER: `space`, the monitor's
+                    // `space presets` brought to the selection — the
+                    // same glass the pane's key raises, built from the
+                    // SEATED summary's own facts (the summary carries
+                    // its presets and the active bit) and bound to the
+                    // ROW's name (the dispatch reads the raiser, never
+                    // the monitor's chosen at Enter time). The glass
+                    // SEATS on the row — the menu's own anchor
+                    // arithmetic. Every state welcome: even a banished
+                    // row may re-summon INTO a preset (the pin API IS
+                    // the preset-selection API), the daemon's own gate
+                    // answering the wire. The toggle stays free — the
+                    // standing `space`-closes-the-picker arm is modal
+                    // chrome, answering every chooser regardless of
+                    // which face raised it.
+                    crossterm::event::KeyCode::Char(' ')
+                        if dashboard_driver.focus == Half::Table =>
+                    {
+                        if let Some(selected) = dashboard_driver.table_selected
+                            && let Some(summary) = monitor.summaries.get(selected)
+                        {
+                            let strip =
+                                selected.saturating_sub(dashboard_driver.table_scroll) as u16;
+                            let anchor = dashboard_driver.table_area.y + 2 + strip;
+                            if let Some(kind) = Kind::presets(
+                                &summary.presets,
+                                summary.active_preset.as_ref(),
+                                &summary.name,
+                                Some(anchor),
+                            ) {
+                                state.modal = Some(kind);
+                            }
                         }
                         Flow::Continue
                     }
@@ -733,20 +774,31 @@ pub(super) fn dispatch_modal(
             Flow::Continue
         }
         Some(Payload::Preset(preset)) => {
-            match monitor.chosen.clone() {
-                // The streamed pin resolves itself: the future
+            // The chooser's OWN name dispatches — the raiser's
+            // referent, not the monitor's chosen at Enter time (the
+            // dashboard's seated row and the monitor's pane raise the
+            // same glass).
+            let Kind::Presets { name, .. } = kind else {
+                return Flow::Continue;
+            };
+            match state.active {
+                // THE QUIET LAW, ROW-SCOPED: the swap rides item 27's
+                // tab split — on the dashboard the table IS the
+                // progress view (the seated row throbs its own swap);
+                // the monitor keeps the loud dialog (the pane speaks
+                // the stages). The bare tabular rides the Dashboard
+                // arm. The streamed pin resolves itself: the future
                 // detaches at `validated` (or speaks the pre-walk
                 // refusal itself).
-                Some(name) => Flow::Control(monitor.pin_process(name, Some(preset))),
-                // An empty modal cannot open.
-                None => Flow::Continue,
+                Tab::Dashboard => Flow::Quiet(monitor.pin_process(name, Some(preset))),
+                Tab::Monitor => Flow::Control(monitor.pin_process(name, Some(preset))),
             }
         }
         // The verb menu: dispatch at the cursor, the glass closing
         // behind every verb (the walk speaks in the tree; the pane
         // opens itself).
         Some(Payload::Menu(verb)) => {
-            let Kind::Menu { name, .. } = kind else {
+            let Kind::Menu { name, anchor, .. } = kind else {
                 return Flow::Continue;
             };
             let name = name.clone();
@@ -781,6 +833,25 @@ pub(super) fn dispatch_modal(
                     ))
                 }
                 MenuVerb::Restart => Flow::Quiet(monitor.restart_process(name)),
+                // The presets chooser RE-RAISES: the menu closes
+                // behind it, the glass seating on the SAME row (the
+                // menu's own anchor carried over). The payloads read
+                // the summaries — the dispatch owns the monitor — and
+                // the name binding is the menu's own (the dispatch's
+                // authoritative referent).
+                MenuVerb::Presets => {
+                    if let Some(summary) = monitor.summaries.iter().find(|s| s.name == name)
+                        && let Some(kind) = Kind::presets(
+                            &summary.presets,
+                            summary.active_preset.as_ref(),
+                            &summary.name,
+                            Some(anchor),
+                        )
+                    {
+                        state.modal = Some(kind);
+                    }
+                    Flow::Continue
+                }
                 // The GLOBAL batch rite: no name rides it — the sweep
                 // claims every crashed corpse.
                 MenuVerb::Revive => Flow::Quiet(monitor.revive()),

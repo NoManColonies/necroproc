@@ -552,11 +552,14 @@ footer speaks ONE line on both halves — its navigation (`q quit ·
 tab focus · L logs · s shutdown`) plus the same batch leg — the
 table's own rule carrying the halves' differences (`↑/↓ select ·
 enter menu` over the focus and the cursor, the SEATED ROW's quick
-verbs behind them — `p pin`/`p unpin` by the bit, `r restart`
+verbs behind them — `space presets` leading the pair (the monitor
+rule's own face), `p pin`/`p unpin` by the bit, `r restart`
 uniform over the gate states, an at-rest row hiding the leg — each
 leg its own gate) so the footer repeats nothing; the
 menu carries the selected row's
-verbs, so the monitor's chosen-pane keys stay unadvertised there.
+verbs (the `presets` row among them, every state's reachability —
+its Enter re-raising the chooser over the same row), so the
+monitor's chosen-pane keys stay unadvertised there.
 THE FOOTER TELLS THE TRUTH UNDER A MODAL: while a modal owns the
 keyboard, the row advertises only what still answers — a toggleable
 modal keeps its own closing key's leg (the dropdown `tab procs`, the
@@ -618,7 +621,10 @@ leg a click target. The raise is the tree's reduced one, grown by
 the stats stream (`/sse/stats` — the stat columns need the
 telemetry; the tree never subscribed). The keys: `↑/↓` walk the
 selection cursor (wrapping both ends, the view following the seat),
-`enter` opens the walked row's verb menu, `p`/`r` the seated row's
+`enter` opens the walked row's verb menu, `space` raises the
+walked row's presets chooser — the same glass the monitor's pane
+raises, bound to the row's name, its glass SEATED on the row — and
+`p`/`r` the seated row's
 quick verbs — the same confirms the dashboard raises, the walk QUIET
 (the bare window is a Dashboard face; no dialog rises over the
 table) — the wheel scrolls, and the
@@ -633,7 +639,7 @@ the tree; everything else is swallowed.
 | `Tab` on the monitor | process dropdown (toggles; live — rows repaint while it's up) |
 | `←/→` on the monitor | cycle the chosen pane through the catalog — the neighbor in the table-and-dropdown's world order, WRAPPING both ends (nothing chosen: `→` claims the first, `←` the last; a one-process catalog is a no-op); unadvertised on the footer — the surplus key, like the wheel |
 | `Tab` on the dashboard | toggle which half owns `↑/↓` |
-| `space` | preset picker modal (toggles; monitor) |
+| `space` | preset picker modal (toggles; monitor, on the chosen pane — the centered chooser; also the dashboard's table half and the bare tabular, on the SEATED row — the same chooser bound to the row's name, its glass SEATED on the row's own screen line, and the swap walking quietly where the table is the progress view; the verb menu's `presets` row re-raises it over the same row) |
 | `p` | pin / unpin — names the toggle's current action, and its confirm glass asks after the process (`pin "name"?` / `unpin "name"?`) before the wire (monitor, on the chosen pane, hinted at the output panel's bottom-left slot; also the dashboard's table half and the bare tabular, on the SEATED row — the same confirms, the walk quiet where the table is the progress view) |
 | `r` | in-place restart: bounce when alive or degraded, revive when crashed, run the retry cascade when deps-failed — its confirm glass asks (`restart "name"?`) before the wire (monitor, on the chosen pane, hinted at the output panel's bottom-left slot; also the dashboard's table half and the bare tabular, on the SEATED row but only over the gate states — an idle or banished row hides the key) |
 | `R` | batch rite — the revive: kick every crashed corpse and deps-failed hold — its confirm glass asks (`revive every crashed process?`) before the wire (global; only advertised when failed processes exist — the walk is quiet on the dashboard, its tree the progress view; the monitor rises the dialog) |
@@ -666,8 +672,9 @@ closes it at any time and aborts nothing. (The dashboard verb menu
 dispatches the same walks quietly — its tree is the progress view —
 and so do the table's ROW verbs: the dashboard's and the bare
 tabular's `p`/`r` walk quietly, the seated row throbbing its own
-walk; the dashboard's own batch key too: `R` walks quietly there,
-the loud dialog staying the monitor's face of the rite.)
+walk, and the preset swap too — the seated chooser's Enter walks
+quietly there, the loud dialog staying the monitor's face of the
+rite; the dashboard's own batch key too: `R` walks quietly there.)
 
 Terminal resize: the focused window claims the daemon's **resize seat** and
 becomes the geometry's holder — its window (minus chrome) becomes every

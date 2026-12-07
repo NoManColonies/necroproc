@@ -657,7 +657,13 @@ fn the_footer_tells_the_truth_under_a_modal() {
         "tab procs",
         "the dropdown's own leg"
     );
-    let picker = Kind::presets(&[PresetName::new("default")], None, None).expect("the picker");
+    let picker = Kind::presets(
+        &[PresetName::new("default")],
+        None,
+        &ProcessName::new("api"),
+        None,
+    )
+    .expect("the picker");
     assert_eq!(
         footer_of(
             picker,
@@ -830,8 +836,15 @@ fn the_pane_rules_hints_hide_under_a_modal() {
     // The picker up (a toggleable kind): the same bare rule — and
     // the footer's lone toggle leg the only `space presets` on the
     // chrome.
-    session.modal =
-        Some(Kind::presets(&[PresetName::new("default")], None, None).expect("the picker"));
+    session.modal = Some(
+        Kind::presets(
+            &[PresetName::new("default")],
+            None,
+            &ProcessName::new("api"),
+            None,
+        )
+        .expect("the picker"),
+    );
     let (rule, footer) = rows_of(&mut terminal, &mut monitor, &mut dashboard, &mut session);
     assert!(
         rule.contains("live tail") && !rule.contains("presets"),

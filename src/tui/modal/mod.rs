@@ -92,6 +92,10 @@ pub(super) enum MenuVerb {
     View,
     Pin,
     Unpin,
+    /// The presets chooser, re-raised for the menu's own row —
+    /// every state's row (the pin API IS the preset-selection API:
+    /// a corpse may re-summon INTO a preset).
+    Presets,
     Restart,
     Revive,
 }
@@ -171,14 +175,25 @@ pub(super) enum Kind {
         glass: Option<Rect>,
     },
     /// The picker: the snapshot law — catalog rows + index cursor.
+    /// The chooser's OWN target rides in the variant (`name`): the
+    /// monitor's chosen pane and the dashboard's seated row raise the
+    /// same glass, and the dispatch reads the raiser's name — never
+    /// the monitor's chosen at Enter time (the two referents part
+    /// ways the moment the dashboard raises). The glass SEATS on its
+    /// row where a row raised it: `anchor` is the screen row that
+    /// opened it (the menu's own law — the glass's top lands there,
+    /// sliding up just enough to fit); `None` centers (the monitor's
+    /// pane-raised face, unchanged).
     Presets {
         title: String,
+        name: ProcessName,
         payloads: Vec<Payload>,
         rows: Vec<Line<'static>>,
         cursor: usize,
         /// The mouse's hover seat — sight only, the cursor's own law
         /// untouched ([`Self::set_hover`]).
         hover: Option<usize>,
+        anchor: Option<u16>,
         glass: Option<Rect>,
     },
     /// The verb menu: the dashboard's selected row, under its own
@@ -248,16 +263,22 @@ impl Kind {
         })
     }
 
-    /// The picker: the monitored process's presets (from the
-    /// `/processes` snapshot), cursor opening on the currently active
-    /// preset — Enter on a fresh open is an idempotent re-pin, never an
-    /// accidental swap. `None` with no chosen process or an empty
-    /// catalog (normalize guarantees at least one preset, so the empty
-    /// catalog is belt-and-suspenders).
+    /// The picker: a process's presets (from the `/processes`
+    /// snapshot — the summary carries them), cursor opening on the
+    /// currently active preset — Enter on a fresh open is an
+    /// idempotent re-pin, never an accidental swap. The target is the
+    /// raiser's own name (the monitor's chosen pane, the dashboard's
+    /// seated row, the bare tabular's walked row — the dispatch's
+    /// authoritative referent). `anchor` seats the glass on the row
+    /// that opened it where a row did; `None` keeps the centered
+    /// chooser (the monitor's pane-raised face). `None` return with
+    /// an empty preset list (normalize guarantees at least one, so
+    /// the guard is belt-and-suspenders).
     pub(super) fn presets(
         presets: &[PresetName],
         active: Option<&PresetName>,
-        chosen: Option<&ProcessName>,
+        chosen: &ProcessName,
+        anchor: Option<u16>,
     ) -> Option<Self> {
         if presets.is_empty() {
             return None;
@@ -266,12 +287,8 @@ impl Kind {
             .and_then(|active| presets.iter().position(|preset| preset == active))
             .unwrap_or(0);
         Some(Self::Presets {
-            title: format!(
-                " presets · {} ",
-                chosen
-                    .map(|name| name.to_string())
-                    .unwrap_or_else(|| "none".into()),
-            ),
+            title: format!(" presets · {chosen} "),
+            name: chosen.clone(),
             payloads: presets
                 .iter()
                 .map(|preset| Payload::Preset(preset.clone()))
@@ -279,6 +296,7 @@ impl Kind {
             rows: preset_rows(presets, active),
             cursor,
             hover: None,
+            anchor,
             glass: None,
         })
     }
@@ -732,6 +750,7 @@ impl Kind {
                 rows,
                 cursor,
                 hover,
+                anchor,
                 glass,
                 ..
             } => {
@@ -741,14 +760,21 @@ impl Kind {
                     true,
                     hits,
                 );
-                *glass = Some(Self::render_list(
-                    frame, area, title, rows, *cursor, *hover, &mut hint,
-                ));
+                // A row raised it: the glass SEATS on that row (the
+                // menu's own law); the pane raised it: the centered
+                // chooser stands.
+                *glass = Some(match *anchor {
+                    Some(y) => Self::render_seated_list(
+                        frame, area, title, rows, *cursor, *hover, &mut hint, y,
+                    ),
+                    None => Self::render_list(frame, area, title, rows, *cursor, *hover, &mut hint),
+                });
             }
             // The verb menu: the chooser's content-fit glass, but
             // SEATED — its top on the row that opened it — and its
             // rect riding back in the variant (the outside-click
-            // dismiss's law).
+            // dismiss's law). The seat is the shared helper's (the
+            // presets chooser's row-raised face rides the same).
             Self::Menu {
                 title,
                 rows,
@@ -758,27 +784,15 @@ impl Kind {
                 glass,
                 ..
             } => {
-                let (width, height) = glass::list_size(area, title, rows, *hover);
-                let seated = Rect {
-                    x: area.x + (area.width.saturating_sub(width)) / 2,
-                    // The seat: top on the anchor, clamped into the screen
-                    // both ways — a stale anchor (a resize under a closed
-                    // glass never happens; a walked-onto row at the window's
-                    // floor) slides the glass up, never off.
-                    y: (*anchor)
-                        .max(area.y)
-                        .min(area.y + area.height.saturating_sub(height)),
-                    width,
-                    height,
-                };
                 let mut hint = crate::tui::hint::HintSink::new(
                     crate::tui::hint::HintSurface::ChooserHint,
                     hint_hover,
                     true,
                     hits,
                 );
-                Self::paint_list(frame, seated, title, rows, *cursor, *hover, &mut hint);
-                *glass = Some(seated);
+                *glass = Some(Self::render_seated_list(
+                    frame, area, title, rows, *cursor, *hover, &mut hint, *anchor,
+                ));
             }
             // The confirm: the question as title, the two rows plain
             // — the cursor's yellow and the hover's cyan carry the

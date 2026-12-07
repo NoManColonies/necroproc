@@ -285,7 +285,10 @@ fn the_table_hint_gates_each_leg_on_its_own_verb() {
     // at-rest pinless shape summons), the restart leg uniform over
     // the daemon's gate.
     let hints = table_hints(Half::Table, 1, alive, false).expect("both legs speak");
-    assert_eq!(words(&hints), "↑/↓ select · enter menu · p pin · r restart");
+    assert_eq!(
+        words(&hints),
+        "↑/↓ select · enter menu · space presets · p pin · r restart"
+    );
 
     // THE ROW'S STATES: the pin bit flips the toggle leg's word;
     // the gate states (Alive, Degraded, Crashed, DepsFailed) keep
@@ -297,26 +300,29 @@ fn the_table_hint_gates_each_leg_on_its_own_verb() {
     let hints = table_hints(Half::Table, 1, Some(&pinned), false).expect("the pinned row");
     assert_eq!(
         words(&hints),
-        "↑/↓ select · enter menu · p unpin · r restart"
+        "↑/↓ select · enter menu · space presets · p unpin · r restart"
     );
     for state in &[State::Degraded, State::Crashed(CrashReason::SpawnFailed)] {
         let row = summary("corpse", state.clone());
         let hints = table_hints(Half::Table, 1, Some(&row), false).expect("the gated row");
         assert_eq!(
             words(&hints),
-            "↑/↓ select · enter menu · p pin · r restart",
+            "↑/↓ select · enter menu · space presets · p pin · r restart",
             "{state:?} keeps the uniform restart leg"
         );
     }
     let failed = summary("held", State::DepsFailed);
     let hints = table_hints(Half::Table, 1, Some(&failed), false).expect("the held row");
-    assert_eq!(words(&hints), "↑/↓ select · enter menu · p pin · r restart");
+    assert_eq!(
+        words(&hints),
+        "↑/↓ select · enter menu · space presets · p pin · r restart"
+    );
     for state in &[State::Idle, State::Banished, State::Summoning, State::Dying] {
         let row = summary("rest", state.clone());
         let hints = table_hints(Half::Table, 1, Some(&row), false).expect("the seated row");
         assert_eq!(
             words(&hints),
-            "↑/↓ select · enter menu · p pin",
+            "↑/↓ select · enter menu · space presets · p pin",
             "{state:?} hides the restart leg"
         );
     }

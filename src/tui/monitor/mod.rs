@@ -376,11 +376,6 @@ impl Monitor {
     /// The chosen process's preset catalog and the currently active
     /// preset — the picker's snapshot material. `None` with no
     /// chosen process.
-    pub fn chosen_presets(&self) -> Option<(&[PresetName], Option<&PresetName>)> {
-        let summary = self.chosen_summary()?;
-        Some((&summary.presets, summary.active_preset.as_ref()))
-    }
-
     /// Whether the chosen process sits under a pin right now:
     /// the state-adaptive `p` reads this to pick its verb — unpinned
     /// pins, pinned unpins. `false` with no chosen process (the key is

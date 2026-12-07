@@ -46,7 +46,7 @@ fn the_selection_opens_the_menu_and_view_output_opens_the_pane() {
     // (the footer keeps ONE line on both halves now; the halves'
     // differences live at the rule) — then three Downs walk the
     // cursor to crasher (name-sorted: api, banisher, crasher),
-    // Enter opens the state's verdict — the quartet with the batch
+    // Enter opens the state's verdict — the quintet with the batch
     // rite last.
     writer
         .write_all(b"\t")
@@ -56,7 +56,7 @@ fn the_selection_opens_the_menu_and_view_output_opens_the_pane() {
         .write_all(b"\x1b[B\x1b[B\x1b[B")
         .expect("walk Down to crasher");
     writer.write_all(b"\r").expect("Enter opens the menu");
-    wait_until(&captured, &["╓ crasher ", "1 view output", "4 revive"]);
+    wait_until(&captured, &["╓ crasher ", "1 view output", "5 revive"]);
 
     // THE FOOTER'S TRUTH UNDER THE GLASS: the verb menu is
     // non-toggleable, so the footer blanks whole — nothing it names
@@ -75,15 +75,15 @@ fn the_selection_opens_the_menu_and_view_output_opens_the_pane() {
     // pinned flip's verdict (unpin rides where the bit is set).
     writer.write_all(b"\x1b[A\x1b[A").expect("walk Up to api");
     writer.write_all(b"\r").expect("Enter reopens the menu");
-    wait_until(&captured, &["╓ api ", "2 unpin", "3 restart"]);
+    wait_until(&captured, &["╓ api ", "2 unpin", "4 restart"]);
 
-    // THE QUIET DISPATCH: `3` jumps to restart, Enter fires — the
+    // THE QUIET DISPATCH: `4` jumps to restart, Enter fires — the
     // menu closes, the walk runs, and NO dialog rises. The tree
     // above speaks the walk (its in-flight rows throbbing); the
     // dialog never self-closes, so its title being absent AFTER the
     // wire's own conclusion proves it never rose at all.
     writer
-        .write_all(b"3\r")
+        .write_all(b"4\r")
         .expect("jump to restart and fire it");
     wait_until_gone(&captured, "╓ api ");
     wait_process(&socket, "api", |row| {
@@ -186,7 +186,7 @@ fn the_dashboard_fires_the_batch_holds_still_and_hints_the_selection() {
     // `r` the uniform restart).
     wait_until(
         &captured,
-        &["↑/↓ select · enter menu · p unpin · r restart"],
+        &["↑/↓ select · enter menu · space presets · p unpin · r restart"],
     );
 
     // THE MODAL'S TRUTH REACHES THE PANEL: `L` raises the diary over
@@ -209,7 +209,7 @@ fn the_dashboard_fires_the_batch_holds_still_and_hints_the_selection() {
     wait_until_gone(&captured, " logging (capacity ");
     wait_until(
         &captured,
-        &["↑/↓ select · enter menu · p unpin · r restart"],
+        &["↑/↓ select · enter menu · space presets · p unpin · r restart"],
     );
 
     // TAB BACK: BOTH hints leave — the tree owns the arrows and its
@@ -302,7 +302,7 @@ fn the_table_rows_quick_verbs_pin_and_restart_in_place() {
     writer.write_all(b"\x1b[B").expect("Down seats api's row");
     wait_until(
         &captured,
-        &["↑/↓ select · enter menu · p unpin · r restart"],
+        &["↑/↓ select · enter menu · space presets · p unpin · r restart"],
     );
 
     // THE AT-REST SHAPE: three Downs seat the idler — the pin leg
@@ -311,7 +311,10 @@ fn the_table_rows_quick_verbs_pin_and_restart_in_place() {
     writer
         .write_all(b"\x1b[B\x1b[B\x1b[B")
         .expect("three Downs walk to the idler");
-    wait_until(&captured, &["↑/↓ select · enter menu · p pin ═"]);
+    wait_until(
+        &captured,
+        &["↑/↓ select · enter menu · space presets · p pin ═══════════════════════════─"],
+    );
 
     // `p` ASKS AND SUMMONS: the glass names the row, the walk up plus
     // Enter fires — the glass closes behind the verb, the idler comes
@@ -341,7 +344,7 @@ fn the_table_rows_quick_verbs_pin_and_restart_in_place() {
     }
     wait_until(
         &captured,
-        &["↑/↓ select · enter menu · p unpin · r restart"],
+        &["↑/↓ select · enter menu · space presets · p unpin · r restart"],
     );
 
     // THE WALK TO THE CORPSE: one Up re-seats crasher — the rule
@@ -353,7 +356,7 @@ fn the_table_rows_quick_verbs_pin_and_restart_in_place() {
         .expect("Up walks back to crasher");
     wait_until(
         &captured,
-        &["↑/↓ select · enter menu · p unpin · r restart"],
+        &["↑/↓ select · enter menu · space presets · p unpin · r restart"],
     );
 
     // `r` REVIVES THE CORPSE: the glass asks after the row, Enter
@@ -369,6 +372,101 @@ fn the_table_rows_quick_verbs_pin_and_restart_in_place() {
     assert!(
         !settled_screen.contains("restart · crasher"),
         "the row verb walked quietly — no dialog ever rose: {settled_screen:?}"
+    );
+
+    // The farewell.
+    writer.write_all(b"q").expect("type q into the window");
+    wait_for_exit(&mut child, &captured);
+    reader_thread
+        .join()
+        .expect("the reader thread survives the run");
+
+    drop(_daemon);
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}
+
+/// THE SEATED CHOOSER: `space` on the walked row raises the same
+/// presets glass the monitor's pane raises — bound to the ROW's
+/// name, SEATED on the row (the glass's top border ON the row's own
+/// screen line), the rule's `space presets` leg leading the row
+/// verbs. Enter on a fresh preset swaps IN PLACE — the walk rides
+/// the tab split's quiet half (no dialog ever rises; the seated row
+/// throbs its own swap) and the row's preset cell flips.
+#[test]
+fn the_seated_row_space_opens_the_presets_chooser_and_the_swap_walks_quiet() {
+    let dir = temp_dir("presets");
+    let socket = dir.join("daemon.sock");
+    let config = write_mixed_config(&dir, &socket);
+    let mut command = spawn_daemon(&config, &[]);
+    let _daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket), "the daemon boots for the window");
+
+    // The world settles before the window: postgres alive under its
+    // default preset — the swap's own row.
+    post_json(&socket, "/pin", r#"{"names":["api","postgres","crasher"]}"#);
+    for name in ["api", "postgres"] {
+        wait_process(&socket, name, |row| row["state"] == "alive");
+    }
+    wait_process(&socket, "crasher", |row| {
+        row["state"].is_object() && !row["state"]["crashed"].is_null()
+    });
+
+    let Window {
+        mut child,
+        captured,
+        master,
+        reader_thread,
+    } = spawn_tui(&dir, &[], &[]);
+    wait_until(&captured, &["[1] dashboard · [2] monitor: api"]);
+
+    let mut writer = master.take_writer().expect("take the pty writer");
+
+    // TAB + WALK: five Downs seat postgres (name-sorted row 4) — the
+    // rule speaks the chooser's leg ahead of the row verbs (the
+    // monitor rule's own face), the pin release beside it (the world
+    // pre-pinned the row).
+    writer.write_all(b"\t").expect("Tab hands the arrows over");
+    wait_until(&captured, &["↑/↓ select"]);
+    writer
+        .write_all(b"\x1b[B\x1b[B\x1b[B\x1b[B\x1b[B")
+        .expect("five Downs walk to postgres");
+    wait_until(
+        &captured,
+        &["↑/↓ select · enter menu · space presets · p unpin · r restart"],
+    );
+
+    // THE SEAT: the row's own screen line, read before the glass —
+    // the house helper searches BELOW the header (the tree names the
+    // processes too; the region tells them apart). `table_row_of`
+    // hands back the 1-based SGR row; the line index is one less.
+    let row_line = table_row_of(&captured, "postgres") as usize - 1;
+
+    // `space` RAISES THE CHOOSER, SEATED: the title's border row is
+    // the row's own line.
+    writer.write_all(b" ").expect("space raises the chooser");
+    wait_until(&captured, &["╓ presets · postgres "]);
+    let title_line = screen_text(&captured)
+        .lines()
+        .position(|line| line.contains("╓ presets · postgres "))
+        .expect("the seated chooser is on the screen");
+    assert_eq!(
+        title_line, row_line,
+        "the glass seats on the row that opened it"
+    );
+
+    // THE SWAP: Down walks to `pool`, Enter fires — the chooser
+    // closes behind the verb and NO dialog ever rises (the quiet
+    // half of the tab split; the row throbs its own walk). The row's
+    // preset cell flips to the fresh preset.
+    writer.write_all(b"\x1b[B").expect("Down walks to pool");
+    writer.write_all(b"\r").expect("Enter fires the swap");
+    wait_until_gone(&captured, "╓ presets · postgres ");
+    wait_process(&socket, "postgres", |row| row["active_preset"] == "pool");
+    wait_until(&captured, &["pool"]);
+    let settled_screen = screen_text(&captured);
+    assert!(
+        !settled_screen.contains("pin · postgres"),
+        "the swap walked quietly — no dialog ever rose: {settled_screen:?}"
     );
 
     // The farewell.

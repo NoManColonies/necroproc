@@ -98,7 +98,8 @@ fn the_cursor_is_a_yellow_arrow_and_nothing_inverts() {
     let mut kind = Kind::presets(
         &[PresetName::new("chant"), PresetName::new("hum")],
         None,
-        Some(&ProcessName::new("choir")),
+        &ProcessName::new("choir"),
+        None,
     )
     .expect("the catalog opens");
     let mut terminal = Terminal::new(TestBackend::new(40, 8)).expect("the test terminal");
@@ -149,9 +150,8 @@ fn the_cursor_is_a_yellow_arrow_and_nothing_inverts() {
 }
 
 /// THE HOVER WRAP: the `Moved` pick's row wraps `> row <` in the
-/// wrap's cyan — the `<` hugging the row's own line, the `>` patched
-/// into its gutter — and nothing else changes face: the cursor's
-/// yellow keeps its own gutter, the siblings keep their bare lines.
+/// wrap's cyan — the `<` hugging the row's line, the `>` patched
+/// into its gutter — nothing else changes face.
 #[test]
 fn the_hovered_row_wraps_in_cyan_and_its_siblings_do_not() {
     let mut kind = Kind::presets(
@@ -161,7 +161,8 @@ fn the_hovered_row_wraps_in_cyan_and_its_siblings_do_not() {
             PresetName::new("drone"),
         ],
         None,
-        Some(&ProcessName::new("choir")),
+        &ProcessName::new("choir"),
+        None,
     )
     .expect("the catalog opens");
     kind.set_hover(Some(1));
@@ -245,7 +246,8 @@ fn the_hover_takes_the_gutter_on_coincide_and_the_yellow_returns() {
     let mut kind = Kind::presets(
         &[PresetName::new("chant"), PresetName::new("hum")],
         None,
-        Some(&ProcessName::new("choir")),
+        &ProcessName::new("choir"),
+        None,
     )
     .expect("the catalog opens");
     kind.set_hover(Some(0)); // the cursor's own row
@@ -310,7 +312,8 @@ fn the_wrap_never_clips_the_widest_row() {
     let mut kind = Kind::presets(
         &[PresetName::new(wide), PresetName::new("hum")],
         None,
-        Some(&ProcessName::new("choir")),
+        &ProcessName::new("choir"),
+        None,
     )
     .expect("the catalog opens");
     kind.set_hover(Some(0)); // the binding row itself
@@ -354,7 +357,8 @@ fn the_choosers_hint_their_keys_at_the_bottom_right() {
     let mut kind = Kind::presets(
         &[PresetName::new("chant"), PresetName::new("hum")],
         None,
-        Some(&ProcessName::new("choir")),
+        &ProcessName::new("choir"),
+        None,
     )
     .expect("the catalog opens");
     let mut terminal = Terminal::new(TestBackend::new(60, 10)).expect("the test terminal");
@@ -411,7 +415,8 @@ fn the_glass_border_dim_while_the_speech_keeps_its_face() {
     let mut kind = Kind::presets(
         &[PresetName::new("chant"), PresetName::new("hum")],
         None,
-        Some(&ProcessName::new("choir")),
+        &ProcessName::new("choir"),
+        None,
     )
     .expect("the catalog opens");
     let mut terminal = Terminal::new(TestBackend::new(60, 10)).expect("the test terminal");
@@ -512,7 +517,7 @@ fn the_glass_border_dim_while_the_speech_keeps_its_face() {
 fn an_empty_catalog_never_opens() {
     let summaries: Vec<ProcessSummary> = Vec::new();
     assert!(Kind::processes(&summaries, None).is_none());
-    assert!(Kind::presets(&[], None, None).is_none());
+    assert!(Kind::presets(&[], None, &ProcessName::new("choir"), None).is_none());
 }
 
 #[test]
@@ -537,7 +542,7 @@ fn the_picker_opens_on_the_active_preset() {
     let presets = vec![PresetName::new("chant"), PresetName::new("hum")];
     let active = Some(PresetName::new("hum"));
     let kind =
-        Kind::presets(&presets, active.as_ref(), Some(&ProcessName::new("choir"))).expect("opens");
+        Kind::presets(&presets, active.as_ref(), &ProcessName::new("choir"), None).expect("opens");
 
     let Kind::Presets { cursor, .. } = &kind else {
         panic!("the picker is the Presets kind");
@@ -595,12 +600,10 @@ fn a_one_row_modal_wraps_in_place() {
     assert_eq!(cursor.as_str(), "api");
 }
 
-/// The log modal's kind facts: it is ITS OWN toggle target
-/// (`d`), and no chooser — no cursor for Enter to act on, no
-/// dropdown/picker identity for the other toggle keys to close.
-/// The loop's arrow arms route to the scroll seat, but the
-/// cursor methods themselves stay defensive no-ops on a
-/// cursorless kind.
+/// The log modal's kind facts: its OWN toggle target (`d`), and
+/// no chooser — no cursor for Enter, no dropdown/picker identity
+/// for the other toggle keys; the cursor methods stay defensive
+/// no-ops on a cursorless kind.
 #[test]
 fn the_log_modal_is_a_kind_without_a_cursor() {
     let kind = Kind::logs(RingTee::new(8));
@@ -695,12 +698,13 @@ fn the_menu_opens_on_the_rows_verdict() {
     assert_eq!(title.as_str(), " api ");
     assert_eq!(name.as_str(), "api");
     assert_eq!(*cursor, 0);
-    assert_eq!(rows.len(), 4, "view, pin, restart, revive");
+    assert_eq!(rows.len(), 5, "view, pin, presets, restart, revive");
     assert_eq!(
         payloads.clone(),
         vec![
             Payload::Menu(crate::tui::modal::MenuVerb::View),
             Payload::Menu(crate::tui::modal::MenuVerb::Pin),
+            Payload::Menu(crate::tui::modal::MenuVerb::Presets),
             Payload::Menu(crate::tui::modal::MenuVerb::Restart),
             Payload::Menu(crate::tui::modal::MenuVerb::Revive),
         ],
@@ -721,11 +725,10 @@ fn the_menu_opens_on_the_rows_verdict() {
     assert_eq!(rows.len(), 1, "a walk sees the view alone");
 }
 
-/// THE MENU'S SEAT: the glass's top lands ON the anchor row (the
-/// click's strip, or the selection's own strip), the x keeps the
-/// choosers' centering, a floor-bound anchor slides the glass up
-/// just enough to fit, and the rect rides back in the variant — the
-/// outside-click dismiss's "outside".
+/// THE MENU'S SEAT: the glass's top lands ON the anchor row, the x
+/// keeps the choosers' centering, a floor-bound anchor slides the
+/// glass up just enough to fit, and the rect rides back in the
+/// variant — the outside-click dismiss's "outside".
 #[test]
 fn the_menu_seats_at_its_anchor_and_slides_at_the_floor() {
     let corpse = summary("api", State::Crashed(CrashReason::Exited(Some(1))));
@@ -757,8 +760,8 @@ fn the_menu_seats_at_its_anchor_and_slides_at_the_floor() {
     );
 
     // THE FLOOR: an anchor near the bottom slides the glass up just
-    // enough to fit (the quartet's glass is six rows tall — 4+2
-    // borders — so the top parks at 18 of 24).
+    // enough to fit (the quintet's glass is seven rows tall — 5+2
+    // borders — so the top parks at 17 of 24).
     let mut kind = Kind::menu(&corpse, 22);
     let rows = rows_of(&mut kind, &mut terminal);
     let Kind::Menu {
@@ -769,13 +772,73 @@ fn the_menu_seats_at_its_anchor_and_slides_at_the_floor() {
     };
     assert_eq!(glass.y, 24 - glass.height, "the slide-up clamp");
     assert!(
-        rows[18].contains("╓ api "),
+        rows[17].contains("╓ api "),
         "the title inside the screen: {:?}",
-        rows[18]
+        rows[17]
     );
     assert!(
         !rows[22].contains("╓ api "),
         "the glass never runs off the floor"
+    );
+}
+
+/// THE PICKER'S OWN SEAT: a row-raised chooser SEATS on its row (the
+/// menu's shared helper), the pane-raised one CENTERS (the
+/// monitor's face, unchanged). Same glass, two seats.
+#[test]
+fn the_presets_chooser_seats_on_its_row_or_centers_for_the_pane() {
+    let choir = vec![PresetName::new("chant"), PresetName::new("hum")];
+    let mut terminal = Terminal::new(TestBackend::new(80, 24)).expect("the test terminal");
+
+    // SEATED: the top on the anchor; the x centered on the width.
+    let mut kind = Kind::presets(&choir, None, &ProcessName::new("choir"), Some(5)).expect("opens");
+    let rows = rows_of(&mut kind, &mut terminal);
+    let Kind::Presets {
+        glass: Some(glass), ..
+    } = &kind
+    else {
+        panic!("the render rides the glass back in the variant");
+    };
+    assert_eq!(glass.y, 5, "the top on the anchor row");
+    assert_eq!(glass.x, (80 - glass.width) / 2, "the x centered");
+    assert!(
+        rows[5].contains("╓ presets · choir "),
+        "the title on the anchor: {:?}",
+        rows[5]
+    );
+
+    // THE FLOOR: the clamp slides the glass up, never off (the
+    // duo's glass is four rows tall — 2+2 borders — so the top
+    // parks at 20 of 24).
+    let mut kind =
+        Kind::presets(&choir, None, &ProcessName::new("choir"), Some(22)).expect("opens");
+    let rows = rows_of(&mut kind, &mut terminal);
+    let Kind::Presets {
+        glass: Some(glass), ..
+    } = &kind
+    else {
+        panic!("the render rides the glass back in the variant");
+    };
+    assert_eq!(glass.y, 24 - glass.height, "the slide-up clamp");
+    assert!(
+        rows[20].contains("╓ presets · choir "),
+        "the title inside the screen: {:?}",
+        rows[20]
+    );
+
+    // CENTERED: the pane-raised face — no anchor, the old law.
+    let mut kind = Kind::presets(&choir, None, &ProcessName::new("choir"), None).expect("opens");
+    rows_of(&mut kind, &mut terminal);
+    let Kind::Presets {
+        glass: Some(glass), ..
+    } = &kind
+    else {
+        panic!("the render rides the glass back in the variant");
+    };
+    assert_eq!(
+        glass.y,
+        (24 - glass.height) / 2,
+        "the centered chooser stands"
     );
 }
 
@@ -853,7 +916,8 @@ fn the_choosers_ride_their_glass_back() {
     let Some(mut kind) = Kind::presets(
         &[PresetName::new("chant"), PresetName::new("hum")],
         None,
-        Some(&ProcessName::new("choir")),
+        &ProcessName::new("choir"),
+        None,
     ) else {
         panic!("the picker opens");
     };
@@ -896,11 +960,11 @@ fn the_menu_digits_jump_and_overrange_ignores() {
     let corpse = summary("api", State::Crashed(CrashReason::Exited(Some(1))));
     let mut kind = Kind::menu(&corpse, 0);
 
-    kind.jump(3);
+    kind.jump(4);
     assert_eq!(
         kind.selected(),
         Some(Payload::Menu(crate::tui::modal::MenuVerb::Restart)),
-        "3 jumps to the third row"
+        "4 jumps past the presets row"
     );
 
     kind.jump(9);

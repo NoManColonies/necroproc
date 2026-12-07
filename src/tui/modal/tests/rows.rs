@@ -36,39 +36,46 @@ fn the_menu_offers_the_states_verdict() {
         );
     }
 
-    // ALIVE, unpinned: view, pin (the summon), restart — no batch
-    // rite (nothing crashed).
+    // ALIVE, unpinned: view, pin (the summon), the presets row, and
+    // restart — no batch rite (nothing crashed).
     assert_eq!(
         labels(State::Alive, false),
-        vec!["view output", "pin", "restart"]
+        vec!["view output", "pin", "presets", "restart"]
     );
     // ALIVE, pinned: the flip — unpin rides instead of pin.
     assert_eq!(
         labels(State::Alive, true),
-        vec!["view output", "unpin", "restart"]
+        vec!["view output", "unpin", "presets", "restart"]
     );
     // DEGRADED behaves exactly like alive (a bounce is the verb).
     assert_eq!(
         labels(State::Degraded, false),
-        vec!["view output", "pin", "restart"]
+        vec!["view output", "pin", "presets", "restart"]
     );
 
     // THE CORPSES: restart joins, and the GLOBAL batch rite with it.
     let crashed = State::Crashed(CrashReason::Exited(Some(1)));
     assert_eq!(
         labels(crashed.clone(), false),
-        vec!["view output", "pin", "restart", "revive"]
+        vec!["view output", "pin", "presets", "restart", "revive"]
     );
     assert_eq!(
         labels(State::DepsFailed, true),
-        vec!["view output", "unpin", "restart", "revive"]
+        vec!["view output", "unpin", "presets", "restart", "revive"]
     );
 
     // THE PINLESS SHAPES: pin-only — no restart (the daemon would
     // 409 `NotSummoned`), and the flip always speaks `pin` (the bit
-    // is false there; pinning IS the summon).
-    assert_eq!(labels(State::Idle, false), vec!["view output", "pin"]);
-    assert_eq!(labels(State::Banished, false), vec!["view output", "pin"]);
+    // is false there; pinning IS the summon). The presets row keeps
+    // its seat (a banished row re-summons INTO a preset).
+    assert_eq!(
+        labels(State::Idle, false),
+        vec!["view output", "pin", "presets"]
+    );
+    assert_eq!(
+        labels(State::Banished, false),
+        vec!["view output", "pin", "presets"]
+    );
 }
 
 #[test]
@@ -76,7 +83,8 @@ fn the_menu_rows_number_their_labels_and_dim_the_digits() {
     let rows = menu_rows(&menu_items(&State::Alive, false));
     assert_eq!(name(&rows[0]), "1 view output");
     assert_eq!(name(&rows[1]), "2 pin");
-    assert_eq!(name(&rows[2]), "3 restart");
+    assert_eq!(name(&rows[2]), "3 presets");
+    assert_eq!(name(&rows[3]), "4 restart");
     // The digit is dim (a fact that is not the row's own word); the
     // label carries no style of its own.
     assert!(
@@ -96,6 +104,7 @@ fn the_menu_verbs_carry_their_dispatch() {
         vec![
             (MenuVerb::View, "view output"),
             (MenuVerb::Pin, "pin"),
+            (MenuVerb::Presets, "presets"),
             (MenuVerb::Restart, "restart"),
             (MenuVerb::Revive, "revive"),
         ]

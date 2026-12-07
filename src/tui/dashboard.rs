@@ -49,22 +49,21 @@
 //! base, and the glass below the last row rests on it too. THE
 //! MARKS: the selector's law — the keyboard-selected row speaks the
 //! gutter's yellow `>`, the mouse-hovered row the cyan `>` and the
-//! end's cyan `<` (hover wins the gutter when they coincide), no
-//! inverted bar anywhere. And the
+//! end's cyan `<` (hover wins when they coincide), no inverted bar
+//! anywhere. And the
 //! half's top rule carries the daemon-wide link in the monitor
 //! grammar's info slot (`net ↓ X ↑ Y` — the MACHINE's up/down, not a
 //! child's: per-process network IO has no public API), the title
 //! keeping the focus.
 //!
 //! Each half scrolls independently when its content overflows: the
-//! wheel scrolls the half under the cursor (the geometry written back
-//! at render — the one site that always runs), Up/Down scroll the
-//! FOCUSED half, and the focused half's border speaks (its title
+//! wheel scrolls the half under the cursor (the geometry written
+//! back at render — the one site that always runs), Up/Down scroll
+//! the FOCUSED half, and the focused half's border speaks (its title
 //! bold where the other recedes dim).
 
 use ratatui::Frame;
 use ratatui::layout::Constraint;
-use ratatui::layout::Layout;
 use ratatui::layout::Rect;
 use ratatui::style::Modifier;
 use ratatui::style::Style;
@@ -102,29 +101,27 @@ pub(super) use self::tree::tree_rows as bare_tree_rows;
 
 /// The table's column budgets: fixed cells for every fact but the
 /// name — the name takes the slack and truncates (the one column a
-/// narrow row may shorten; every fact keeps its shape). The budgets
-/// ARE the widget's columns: a [`Constraint::Length`] per fact, the
-/// name's width computed first. The header speaks the same widths,
-/// so the columns never shift between the header and the rows.
+/// narrow row may shorten). The budgets ARE the widget's columns: a
+/// [`Constraint::Length`] per fact, the name's width computed first.
+/// The header speaks the same widths, so the columns never shift
+/// between the header and the rows.
 const PRESET_CELLS: u16 = 7;
 const STATE_CELLS: u16 = 15;
 const PID_CELLS: u16 = 7;
 const UPTIME_CELLS: u16 = 6;
 /// The pin column — the FIRST fact: the palette's thumbtack for the
-/// pinned, blank otherwise, one cell whole (the glyph trimmed of its
-/// own trailing spacing — the column gap IS the air, and the
-/// dedicated cell absorbs a wide themed glyph's overflow where a
-/// name suffix would let it eat the name).
+/// pinned, blank otherwise, one cell whole (the dedicated cell
+/// absorbs a wide themed glyph's overflow where a name suffix would
+/// let it eat the name).
 const PIN_CELLS: u16 = 1;
 /// The gutter column — FIRST of all, before the pin: the selector's
 /// own mark. The keyboard-selected row carries the yellow `>`
 /// ([`theme::CARET`]), the mouse-hovered row the cyan `>`
-/// ([`theme::WORKING`]) — hover wins when they coincide (the chooser
-/// law) — and an unmarked row spends a blank cell.
+/// ([`theme::WORKING`]) — hover wins when they coincide — and an
+/// unmarked row spends a blank cell.
 const GUTTER_CELLS: u16 = 1;
 /// The hover-end column — LAST of all, after disk: the hovered row's
-/// cyan `<` ([`theme::WORKING`]), the row's span read from both
-/// ends at once; an unhovered row spends a blank cell.
+/// cyan `<` ([`theme::WORKING`]); an unhovered row spends a blank.
 const END_CELLS: u16 = 1;
 /// The runs column — the header names the summary's restarts plus
 /// the FIRST run (`runs`, 4 cells whole; extremes truncate honestly).
@@ -197,9 +194,8 @@ fn dim_cell(text: impl Into<String>) -> Cell<'static> {
 }
 
 /// The table's state word: [`status::state_text`] with the crash
-/// reason elided — the column's budget holds every state word whole,
-/// and the reason's story is the tree's and the monitor's to tell
-/// (the horde row counts a plain `crashed` the same way).
+/// reason elided — the column's budget holds every state word
+/// whole, the reason's story the tree's and the monitor's to tell.
 fn state_cell(state: &State) -> String {
     match state {
         State::Crashed(_) => String::from("crashed"),
@@ -208,8 +204,7 @@ fn state_cell(state: &State) -> String {
 }
 
 /// The header row: the columns' names in their budgets' order, dim —
-/// the gutter and the pin columns headerless (mark columns speak no
-/// word).
+/// the gutter and the pin columns headerless.
 pub(super) fn table_header() -> Row<'static> {
     Row::new([
         dim_cell(""),
@@ -421,9 +416,12 @@ pub(super) fn strip(
 /// — the tree on top, the catalog below — each half a bordered region
 /// whose border speaks the focus and whose bottom rule carries the
 /// scroll needle. The scroll offsets clamp HERE, at the render (the
-/// one site that always runs), and the halves' geometry rides back to
-/// the driver for the wheel's under-cursor routing. `modal_up` is
-/// the footer's truth law reaching the panel: while a modal owns
+/// one site that always runs), the halves' geometry riding back to
+/// the driver for the wheel's under-cursor routing — the split
+/// EXPLICIT ARITHMETIC (the tree the top floor-half, the catalog the
+/// rest): no solver ambiguity on an odd height, the geometry every
+/// frame speaks the geometry the seat arithmetic reads. `modal_up`
+/// is the footer's truth law reaching the panel: while a modal owns
 /// the keyboard, the half's in-panel hints (`↑/↓ select`, `enter
 /// menu`) hide — the keys they name answer the modal, not the
 /// table.
@@ -436,8 +434,16 @@ pub(super) fn render(
     driver: &mut DashboardDriver,
     hint: &mut crate::tui::hint::HintSink,
 ) {
-    let [tree_area, table_area] =
-        Layout::vertical([Constraint::Percentage(50), Constraint::Percentage(50)]).areas(area);
+    let tree_height = area.height / 2;
+    let tree_area = Rect {
+        height: tree_height,
+        ..area
+    };
+    let table_area = Rect {
+        y: area.y + tree_height,
+        height: area.height - tree_height,
+        ..area
+    };
     driver.tree_area = tree_area;
     driver.table_area = table_area;
 
@@ -671,26 +677,19 @@ fn render_table_half(
 /// The table half's own hint legs — its bottom rule's left slot, each
 /// leg keeping its own gate (the keybind-table law: a hint only
 /// where the verb can work): `↑/↓ select` rides the table half OWNING
-/// the arrows (the focused half's law — the tree half's arrows
-/// scroll, so the hint would lie) over a catalog to walk (an empty
-/// table has no cursor to move); `enter menu` rides the CURSOR's
-/// existence ON THE OWNING HALF — Enter is the table half's key
-/// (the tree half's Enter is unmapped; the tree is click-inert), so
-/// the hint hides with the focus. THE ROW'S QUICK VERBS behind the
-/// nav set: `p pin`/`p unpin` over any seated row — the bit naming
-/// the toggle's direction, every state welcome — and `r restart`
-/// uniform over the daemon's restart gate (the pane rule's set:
-/// `Alive`/`Degraded` bounce, `Crashed` revives, `DepsFailed` runs
-/// the cascade; the at-rest states hide the leg — the label stays
-/// uniform per the rule-slot law, the MENU rows keeping their
-/// per-state faces). NO ROW-SCOPED `R revive` — the batch rite
-/// keeps its global advertisement alone (the footer's leg, any
-/// corpse lights it).
-/// And A MODAL UP hides the slot whole — the footer's truth law
-/// reaching the panel: the keys the legs name answer the modal.
-/// The legs speak [`crate::tui::hint`]'s template — the
-/// compose happens at the rule's render, where the hover's bold and
-/// the targets' recording live. Pure — the unit tests own the gates.
+/// the arrows over a catalog to walk; `enter menu` rides the CURSOR's
+/// existence ON THE OWNING HALF (the tree half's Enter is unmapped).
+/// THE ROW'S QUICK VERBS behind the nav set, the monitor rule's own
+/// face: `space presets` over any seated row (every state welcome —
+/// the chooser never lies about a row's reachability), `p pin`/`p
+/// unpin` by the bit, and `r restart` uniform over the daemon's
+/// restart gate (the at-rest states hide the leg — the label uniform
+/// per the rule-slot law, the MENU rows keeping their per-state
+/// faces). NO ROW-SCOPED `R revive` — the batch rite keeps its global
+/// advertisement alone. A MODAL UP hides the slot whole (the keys
+/// the legs name answer the modal). The legs speak
+/// [`crate::tui::hint`]'s template — the compose at the rule's
+/// render (the hover's bold, the targets). Pure.
 fn table_hints(
     focus: Half,
     catalog: usize,
@@ -708,6 +707,7 @@ fn table_hints(
         legs.push(("enter", "menu"));
     }
     if let Some(summary) = selected.filter(|_| focus == Half::Table) {
+        legs.push(("space", "presets"));
         legs.push(("p", if summary.pinned { "unpin" } else { "pin" }));
         if matches!(
             summary.state,

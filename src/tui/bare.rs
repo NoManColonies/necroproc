@@ -134,8 +134,9 @@ pub(super) enum BareKind {
 /// `↑/↓ select` over a catalog to walk (an empty table has no cursor
 /// to move); `enter menu` riding the CURSOR's existence — no
 /// selection, the key is unmapped, like every gated verb; THE ROW'S
-/// QUICK VERBS behind the nav set — `p pin`/`p unpin` over the
-/// seated row by the bit, `r restart` uniform over the daemon's
+/// QUICK VERBS behind the nav set, the monitor rule's own face —
+/// `space presets` over any seated row (every state welcome), `p
+/// pin`/`p unpin` by the bit, `r restart` uniform over the daemon's
 /// restart gate (the at-rest states hiding the leg, the label
 /// uniform per the rule-slot law); `R revive` over corpses (the
 /// batch rite is daemon-wide — no row-scoped revive repeats it);
@@ -155,6 +156,7 @@ fn tabular_legs(
         legs.push(("enter", "menu"));
     }
     if let Some(summary) = selected {
+        legs.push(("space", "presets"));
         legs.push(("p", if summary.pinned { "unpin" } else { "pin" }));
         if matches!(
             summary.state,
@@ -576,6 +578,30 @@ pub(super) fn handle_key(
                 let strip = selected.saturating_sub(dashboard_driver.table_scroll) as u16;
                 let anchor = dashboard_driver.table_area.y + 1 + strip;
                 state.modal = Some(Kind::menu(summary, anchor));
+            }
+            Flow::Continue
+        }
+        // THE PRESETS CHOOSER, bare: `space` — the same chooser the
+        // monitor's pane and the dashboard's row raise, built from the
+        // WALKED row's own facts and bound to its name, the glass
+        // SEATED on the row (the bare geometry's own arithmetic: the
+        // header above the glass, no rule). Every state welcome; the
+        // dispatch's tab split rides the Dashboard arm here — the
+        // bare window IS a Dashboard face, already quiet.
+        KeyCode::Char(' ') if kind == BareKind::Table => {
+            if let Some(selected) = dashboard_driver.table_selected
+                && let Some(summary) = monitor.summaries.get(selected)
+            {
+                let strip = selected.saturating_sub(dashboard_driver.table_scroll) as u16;
+                let anchor = dashboard_driver.table_area.y + 1 + strip;
+                if let Some(kind) = Kind::presets(
+                    &summary.presets,
+                    summary.active_preset.as_ref(),
+                    &summary.name,
+                    Some(anchor),
+                ) {
+                    state.modal = Some(kind);
+                }
             }
             Flow::Continue
         }

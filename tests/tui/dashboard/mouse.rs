@@ -60,20 +60,26 @@ fn the_mouse_seats_the_cursor_and_the_right_button_opens_the_menu() {
         .expect("Enter opens the seated row's glass");
     wait_until(
         &captured,
-        &["╓ postgres ", "1 view output", "2 unpin", "3 restart"],
+        &["╓ postgres ", "1 view output", "2 unpin", "4 restart"],
     );
 
     // THE SEAT: the glass rides ON the row that opened it — the
-    // title's line IS the selected row's own screen strip.
+    // title's line is the seated row's own strip (the header + 1 +
+    // the strip 4, scroll 0; read fresh so the tree's settle can't
+    // stale the arithmetic).
     let lines: Vec<String> = screen_text(&captured).lines().map(String::from).collect();
     let title_line = lines
         .iter()
         .position(|line| line.contains("╓ postgres "))
         .expect("the glass rose");
+    let header = lines
+        .iter()
+        .position(|line| line.contains("memory"))
+        .expect("the table header rules the bottom half");
     assert_eq!(
         title_line as u16,
-        postgres_row.saturating_sub(1),
-        "the glass seats at the row (SGR is 1-based)"
+        header as u16 + 5,
+        "the glass seats at the row (the header + 1 + the strip): {lines:?}"
     );
 
     // A CLICK ON THE GLASS'S CHROME (the title border) is inert —
@@ -86,12 +92,12 @@ fn the_mouse_seats_the_cursor_and_the_right_button_opens_the_menu() {
         "the glass's chrome is inert: {held:?}"
     );
 
-    // THE ROW CLICK CHOOSES: `3 restart` under the pointer — the
+    // THE ROW CLICK CHOOSES: `4 restart` under the pointer — the
     // cursor seats there and the verb fires QUIETLY (the walk speaks
     // in the tree; no dialog rides it). The glass closes behind the
     // choice; the wire concludes; the dialog's title absent after
     // the conclusion proves it never rose.
-    click_at(&mut writer, 40, postgres_row + 3);
+    click_at(&mut writer, 40, postgres_row + 4);
     wait_until_gone(&captured, "╓ postgres ");
     wait_process(&socket, "postgres", |row| {
         row["state"] == "alive" && row["restarts"] == 1
@@ -106,16 +112,22 @@ fn the_mouse_seats_the_cursor_and_the_right_button_opens_the_menu() {
     // the clicked row, zero keys, the corpse's quartet with the
     // batch rite last, seated AT the clicked strip.
     right_click_at(&mut writer, 8, crasher_row);
-    wait_until(&captured, &["╓ crasher ", "4 revive"]);
+    wait_until(&captured, &["╓ crasher ", "5 revive"]);
     let lines: Vec<String> = screen_text(&captured).lines().map(String::from).collect();
     let title_line = lines
         .iter()
         .position(|line| line.contains("╓ crasher "))
         .expect("the glass rose");
+    // The crasher strip: 2 (name-sorted row 2, scroll 0) — the same
+    // fresh-header arithmetic the first seat reads.
+    let header = lines
+        .iter()
+        .position(|line| line.contains("memory"))
+        .expect("the table header rules the bottom half");
     assert_eq!(
         title_line as u16,
-        crasher_row.saturating_sub(1),
-        "the glass seats at the clicked row"
+        header as u16 + 3,
+        "the glass seats at the clicked row (the header + 1 + the strip)"
     );
 
     // THE OUTSIDE CLICK DISMISSES: a right click on api's row — off

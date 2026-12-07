@@ -473,3 +473,72 @@ fn the_tabular_row_verbs_seat_the_confirm_glass() {
         );
     }
 }
+
+/// THE TABULAR'S PRESETS CHOOSER: `space` on the walked row raises
+/// the same glass the monitor's pane and the dashboard's row raise —
+/// bound to the ROW's name, SEATED on the row (the bare geometry's
+/// own `+ 1` arithmetic: the header above the glass, no rule). The
+/// tree kind has no cursor, so its `space` is swallowed whole.
+#[test]
+fn the_tabular_space_seats_the_presets_chooser_on_the_row() {
+    let (mut monitor, mut state, tee, mut monitor_driver, mut dashboard_driver) = world();
+    dashboard_driver.table_area = Rect {
+        x: 0,
+        y: 3,
+        width: 80,
+        height: 12,
+    };
+
+    // No cursor yet: the key is unmapped, like every gated verb.
+    handle_key(
+        key(KeyCode::Char(' ')),
+        BareKind::Table,
+        &mut state,
+        &mut monitor,
+        &mut monitor_driver,
+        &mut dashboard_driver,
+        &tee,
+    );
+    assert!(state.modal.is_none(), "no cursor, no chooser");
+
+    // The walk lights row 0; `space` raises the chooser bound to the
+    // row, the seat on the row (y 3 + 1 header + the strip 0 = 4).
+    handle_key(
+        key(KeyCode::Down),
+        BareKind::Table,
+        &mut state,
+        &mut monitor,
+        &mut monitor_driver,
+        &mut dashboard_driver,
+        &tee,
+    );
+    handle_key(
+        key(KeyCode::Char(' ')),
+        BareKind::Table,
+        &mut state,
+        &mut monitor,
+        &mut monitor_driver,
+        &mut dashboard_driver,
+        &tee,
+    );
+    match state.modal.as_ref() {
+        Some(Kind::Presets { name, anchor, .. }) => {
+            assert_eq!(name.as_str(), "api", "the row's own name binds");
+            assert_eq!(*anchor, Some(4), "the seat rides the bare arithmetic");
+        }
+        _ => panic!("the chooser rises over the walked row"),
+    }
+
+    // The tree kind: no cursor, nothing to act on — swallowed.
+    state.modal = None;
+    handle_key(
+        key(KeyCode::Char(' ')),
+        BareKind::Tree,
+        &mut state,
+        &mut monitor,
+        &mut monitor_driver,
+        &mut dashboard_driver,
+        &tee,
+    );
+    assert!(state.modal.is_none(), "the tree's space is nobody's");
+}

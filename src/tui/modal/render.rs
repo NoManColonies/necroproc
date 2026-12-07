@@ -46,6 +46,37 @@ impl Kind {
         glass
     }
 
+    /// The SEATED list: the chooser's content-fit glass with its top
+    /// on the anchor — the verb menu's own law, shared with the
+    /// presets chooser's row-raised face (one arithmetic, two
+    /// glasses). The seat: top on the anchor, clamped into the screen
+    /// both ways — a stale anchor (a resize under a closed glass
+    /// never happens; a walked-onto row at the window's floor) slides
+    /// the glass up, never off.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn render_seated_list(
+        frame: &mut Frame,
+        area: Rect,
+        title: &str,
+        rows: &[Line<'static>],
+        cursor: usize,
+        hover: Option<usize>,
+        hint: &mut crate::tui::hint::HintSink,
+        anchor: u16,
+    ) -> Rect {
+        let (width, height) = glass::list_size(area, title, rows, hover);
+        let seated = Rect {
+            x: area.x + (area.width.saturating_sub(width)) / 2,
+            y: anchor
+                .max(area.y)
+                .min(area.y + area.height.saturating_sub(height)),
+            width,
+            height,
+        };
+        Self::paint_list(frame, seated, title, rows, cursor, hover, hint);
+        seated
+    }
+
     /// The glass itself: the clear, the bordered list, the yellow `>`
     /// cursor riding the gutter — the choosers' and the menu's shared
     /// face — and the HOVERED row wrapped in its cyan pair ([`theme::WORKING`]):

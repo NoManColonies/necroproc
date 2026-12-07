@@ -227,7 +227,8 @@ fn the_toggles_close_only_their_own_modal() {
         Kind::presets(
             &[crate::entity::PresetName::new("chant")],
             None,
-            Some(&ProcessName::new("api")),
+            &ProcessName::new("api"),
+            None,
         )
         .expect("the catalog opens")
     };

@@ -99,6 +99,10 @@ pub(super) fn preset_rows(
 /// unit-tested per state.
 pub(super) fn menu_items(state: &State, pinned: bool) -> Vec<(MenuVerb, &'static str)> {
     if state.is_in_flight() {
+        // A walk in motion owns the process — the menu's per-state
+        // verdict keeps its view-alone reduction (the rule's `space
+        // presets` leg and the bare key stay always-on; the menu's
+        // rows keep their own faces, item 27's precedent).
         return vec![(MenuVerb::View, "view output")];
     }
     let mut items = vec![(MenuVerb::View, "view output")];
@@ -107,6 +111,11 @@ pub(super) fn menu_items(state: &State, pinned: bool) -> Vec<(MenuVerb, &'static
     } else {
         (MenuVerb::Pin, "pin")
     });
+    // The presets row: every state's reachability — even a banished
+    // row re-summons INTO a preset (the pin API IS the
+    // preset-selection API), the daemon's own gate answering the
+    // wire.
+    items.push((MenuVerb::Presets, "presets"));
     if matches!(
         state,
         State::Alive | State::Degraded | State::Crashed(_) | State::DepsFailed

@@ -717,6 +717,9 @@ pub(crate) fn write_mixed_config(
              \x20     - name: default\n\
              \x20       cmd: /bin/sleep\n\
              \x20       args: [30]\n\
+             \x20     - name: pool\n\
+             \x20       cmd: /bin/sleep\n\
+             \x20       args: [75]\n\
              \x20 - name: crasher\n\
              \x20   presets:\n\
              \x20     - name: default\n\

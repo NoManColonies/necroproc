@@ -249,6 +249,7 @@ fn the_tabular_footer_names_the_select_set() {
             ("q", "quit"),
             ("↑/↓", "select"),
             ("enter", "menu"),
+            ("space", "presets"),
             ("p", "pin"),
             ("r", "restart"),
             ("R", "revive"),
@@ -264,7 +265,7 @@ fn the_tabular_footer_names_the_select_set() {
     let mut pinned = summary("api", State::Alive);
     pinned.pinned = true;
     assert_eq!(
-        tabular_legs(2, Some(&pinned), 0)[3],
+        tabular_legs(2, Some(&pinned), 0)[4],
         ("p", "unpin"),
         "the pinned row speaks the release"
     );
@@ -277,6 +278,7 @@ fn the_tabular_footer_names_the_select_set() {
                 ("q", "quit"),
                 ("↑/↓", "select"),
                 ("enter", "menu"),
+                ("space", "presets"),
                 ("p", "pin"),
                 ("L", "logs"),
             ],
@@ -285,7 +287,7 @@ fn the_tabular_footer_names_the_select_set() {
     }
     let failed = summary("held", State::DepsFailed);
     let legs = tabular_legs(2, Some(&failed), 0);
-    assert_eq!(legs[4], ("r", "restart"), "the held row keeps the gate");
+    assert_eq!(legs[5], ("r", "restart"), "the held row keeps the gate");
 
     assert_eq!(
         tabular_legs(2, None, 0),
@@ -299,8 +301,9 @@ fn the_tabular_footer_names_the_select_set() {
     );
 
     // THE EXACT LINE at 80 with the cursor and a corpse up: the
-    // whole set (72 cells) behind `─══ `, the air, the floor's own
-    // two bars, the far cap.
+    // budget yields the tail legs whole (`R revive`, `L logs` — the
+    // kept set 68 cells) behind `─══ `, the air, the floor's own
+    // bars, the far cap.
     let mut hits = Vec::new();
     let mut sink = crate::tui::hint::HintSink::new(HintSurface::BareFooter, None, false, &mut hits);
     let line = bare_footer(
@@ -322,8 +325,8 @@ fn the_tabular_footer_names_the_select_set() {
     assert_eq!(
         text,
         format!(
-            "─══ q quit · ↑/↓ select · enter menu · p pin · r restart · R revive · L logs {}─",
-            "═".repeat(2)
+            "─══ q quit · ↑/↓ select · enter menu · space presets · p pin · r restart {}─",
+            "═".repeat(6)
         ),
         "the select set, the row verbs, and the globals behind the rules' own chrome"
     );
@@ -345,17 +348,18 @@ fn the_tabular_footer_names_the_select_set() {
             "up".to_owned(),
             "down".to_owned(),
             format!("{:?}", KeyCode::Enter),
+            format!("{:?}", KeyCode::Char(' ')),
             format!("{:?}", KeyCode::Char('p')),
             format!("{:?}", KeyCode::Char('r')),
-            format!("{:?}", KeyCode::Char('R')),
-            format!("{:?}", KeyCode::Char('L')),
         ],
         "every kept leg is a target"
     );
 
-    // THE YIELD at 60: the tail legs give way whole — the globals
-    // first, the row verbs holding — and a yielded leg records no
-    // target (an invisible hint is no target).
+    // THE YIELD at 60: the tail legs give way whole — and the
+    // presets leg's seat AHEAD of the row pair means the pair yields
+    // first at this width (the yield is positional, the kept set
+    // 52 cells). A yielded leg records no target (an invisible hint
+    // is no target).
     let mut hits = Vec::new();
     let mut sink = crate::tui::hint::HintSink::new(HintSurface::BareFooter, None, false, &mut hits);
     let line = bare_footer(
@@ -377,10 +381,10 @@ fn the_tabular_footer_names_the_select_set() {
     assert_eq!(
         text,
         format!(
-            "─══ q quit · ↑/↓ select · enter menu · p pin · r restart {}─",
-            "═".repeat(2)
+            "─══ q quit · ↑/↓ select · enter menu · space presets {}─",
+            "═".repeat(6)
         ),
-        "the globals yield before the row verbs"
+        "the tail yields before the chooser's leg"
     );
     let keys: Vec<String> = hits
         .iter()
@@ -397,9 +401,8 @@ fn the_tabular_footer_names_the_select_set() {
             "up".to_owned(),
             "down".to_owned(),
             format!("{:?}", KeyCode::Enter),
-            format!("{:?}", KeyCode::Char('p')),
-            format!("{:?}", KeyCode::Char('r')),
+            format!("{:?}", KeyCode::Char(' ')),
         ],
-        "the yielded globals record nothing"
+        "the yielded tail records nothing"
     );
 }

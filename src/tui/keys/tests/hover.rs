@@ -58,7 +58,8 @@ fn the_hover_tracks_the_rows_and_clears_off_them() {
     state.modal = Kind::presets(
         &[PresetName::new("chant"), PresetName::new("hum")],
         None,
-        monitor.chosen.as_ref(),
+        &ProcessName::new("web"),
+        None,
     );
     paint_glass(&mut state, 4); // the borders plus the two rows
 
