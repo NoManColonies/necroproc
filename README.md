@@ -457,14 +457,10 @@ catalog, so a scroll never reflows the columns; the rows striped
 between two greys, each stripe one
 continuous band over the darker base. The last three columns are
 joined by name against the daemon's telemetry stream, `—` wherever no
-live child answers, and the table's top rule carries the machine's
-whole link beside the title (`net ↓ X ↑ Y` — per-process network IO
-has no public API, so the honest scope is the frame-level fact),
-shown only while the horde holds something running: every row at
-rest — idle, banished, crashed, deps-failed — hides it (an empty
-catalog hides vacuously), any walk in flight or live/degraded child
-keeps it. The gate is display-only — the daemon keeps sampling and
-the wire keeps carrying the rates either way.
+live child answers, and the table's top rule reads TITLE-ALONE — the
+bare title, the tree rule's exact shape, at any width and over any
+horde (resting, running, or empty; the stream is the columns' source
+alone, the rule spending nothing from it).
 Up/Down walk the table's **selection cursor** — the chosen row
 speaking the gutter's yellow `>` over its untouched stripe (no
 inverted bar — the chooser's own mark), the walk WRAPPING: a step

@@ -20,9 +20,7 @@
 
 use std::sync::atomic::Ordering;
 use std::time::Duration;
-use std::time::Instant;
 
-use sysinfo::Networks;
 use sysinfo::Pid;
 use sysinfo::ProcessRefreshKind;
 use sysinfo::ProcessesToUpdate;
@@ -47,66 +45,17 @@ pub(crate) const STATS_TICK: Duration = Duration::from_secs(2);
 /// frame (an empty frame is the truth at that instant).
 pub(crate) async fn run(grimoire: std::sync::Arc<Grimoire>) {
     let mut system = System::new();
-    let mut networks = Networks::new();
     let mut tick = tokio::time::interval(STATS_TICK);
     // The telemetry truth is "the latest sample" — a tick the sampler
     // reached late is not worth catching up on; the next interval is the
     // next sample (a burst of back-to-back refreshes would lie about the
     // cpu% intervals).
     tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
-    // The link's rates divide the interfaces' deltas by the MEASURED
-    // interval between refreshes — the Skip behavior lets the real
-    // spacing drift, so the nominal constant is not the truth.
-    let mut last_tick = Instant::now();
-    let mut first = true;
     loop {
         tick.tick().await;
-        let elapsed = last_tick.elapsed();
-        last_tick = Instant::now();
-        let mut frame = sample(&grimoire, &mut system);
-        let (up, down) = net_tick(&mut networks, elapsed, first);
-        first = false;
-        frame.net_up_bps = up;
-        frame.net_down_bps = down;
+        let frame = sample(&grimoire, &mut system);
         grimoire.stats.send_replace(frame);
     }
-}
-
-/// One tick of the link: refresh the interfaces (the list re-scanned,
-/// so a VPN coming up joins the sum and a vanished one drops), collect
-/// the non-loopback deltas, and rate them over the measured interval.
-/// The sysinfo walk only — the arithmetic lives in [`net_rates`].
-fn net_tick(networks: &mut Networks, elapsed: Duration, first: bool) -> (u64, u64) {
-    networks.refresh(true);
-    let mut received = 0u64;
-    let mut transmitted = 0u64;
-    for (name, data) in networks.iter() {
-        if name.starts_with("lo") {
-            continue; // the loopback is not the external link
-        }
-        received += data.received();
-        transmitted += data.transmitted();
-    }
-    net_rates(received, transmitted, elapsed, first)
-}
-
-/// The link's rates in bytes per second: the summed deltas over the
-/// measured interval — `up` transmitted, `down` received. The FIRST
-/// tick reports the honest (0, 0): its deltas span the sampler's own
-/// boot, no honest endpoint (the cpu% law at frame level). A
-/// degenerate interval floors to zero — never a division by it.
-fn net_rates(received: u64, transmitted: u64, elapsed: Duration, first: bool) -> (u64, u64) {
-    if first {
-        return (0, 0);
-    }
-    let secs = elapsed.as_secs_f64();
-    if secs <= 0.0 {
-        return (0, 0);
-    }
-    (
-        (transmitted as f64 / secs) as u64,
-        (received as f64 / secs) as u64,
-    )
 }
 
 /// One sample: the live children's telemetry as a frame. `pub(crate)` for
@@ -174,11 +123,6 @@ pub(crate) fn sample(grimoire: &Grimoire, system: &mut System) -> StatsFrame {
     StatsFrame {
         sampled_at_ms: crate::util::time::epoch_ms(jiff::Timestamp::now()).unwrap_or(0),
         processes,
-        // THE LINK is `run`'s half — the rates ride the measured
-        // interval between ticks, which a one-shot sample has none of
-        // (the unit test surface reads the honest zeros).
-        net_up_bps: 0,
-        net_down_bps: 0,
     }
 }
 
@@ -189,12 +133,10 @@ mod tests {
     use std::sync::Arc;
     use std::sync::atomic::AtomicU32;
     use std::sync::atomic::AtomicU64;
-    use std::time::Duration;
 
     use parking_lot::RwLock;
     use sysinfo::System;
 
-    use super::net_rates;
     use super::sample;
     use crate::entity::CrashReason;
     use crate::entity::PresetName;
@@ -313,28 +255,5 @@ mod tests {
             .map(|row| row.name.as_str())
             .collect();
         assert_eq!(names, vec!["soft"], "banished has no row");
-    }
-
-    /// THE NET RATES DIVIDE THE DELTAS BY THE MEASURED INTERVAL: the
-    /// first tick is the honest (0, 0), a real interval is bytes per
-    /// second (`up` transmitted, `down` received), and a degenerate
-    /// interval floors to zero — never a division by it.
-    #[test]
-    fn the_net_rates_divide_the_deltas_by_the_measured_interval() {
-        assert_eq!(
-            net_rates(1, 1, Duration::from_secs(2), true),
-            (0, 0),
-            "the first tick owes nothing"
-        );
-        assert_eq!(
-            net_rates(200, 400, Duration::from_secs(2), false),
-            (200, 100),
-            "up = transmitted, down = received, per second"
-        );
-        assert_eq!(
-            net_rates(200, 400, Duration::ZERO, false),
-            (0, 0),
-            "a degenerate interval floors to zero"
-        );
     }
 }

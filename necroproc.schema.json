@@ -1049,17 +1049,6 @@
       "description": "`GET /sse/stats` — one frame of the telemetry stream: the daemon-wide\nsampler's latest sample. The frame carries ONLY live rows — the same\ngate as a summary's `pid` (alive | degraded); a corpse or a rested\nname has NO row here, and absence is the `None`. Telemetry is\nlatest-value (the watch chassis): a slow reader skips to now instead\nof replaying stale frames; `sampled_at_ms` makes a frozen stream\ndistinguishable from a quiet one.",
       "type": "object",
       "properties": {
-        "net_down_bps": {
-          "type": "integer",
-          "format": "uint64",
-          "minimum": 0
-        },
-        "net_up_bps": {
-          "description": "The machine's whole external link (loopback excluded), bytes\nper second over the sampler's interval between ticks — `up` is\ntransmitted, `down` received. Per-process network IO has no\npublic API, so the honest scope is this frame-level fact. The\nFIRST tick reports the honest `0` — its interval has no earlier\nendpoint (the cpu% law at frame level).",
-          "type": "integer",
-          "format": "uint64",
-          "minimum": 0
-        },
         "processes": {
           "description": "One row per live child, name-sorted.",
           "type": "array",
@@ -1076,9 +1065,7 @@
       },
       "required": [
         "sampled_at_ms",
-        "processes",
-        "net_up_bps",
-        "net_down_bps"
+        "processes"
       ],
       "$defs": {
         "ProcessName": {

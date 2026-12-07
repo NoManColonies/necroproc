@@ -51,10 +51,8 @@
 //! gutter's yellow `>`, the mouse-hovered row the cyan `>` and the
 //! end's cyan `<` (hover wins when they coincide), no inverted bar
 //! anywhere. And the
-//! half's top rule carries the daemon-wide link in the monitor
-//! grammar's info slot (`net ↓ X ↑ Y` — the MACHINE's up/down, not a
-//! child's: per-process network IO has no public API), the title
-//! keeping the focus.
+//! half's top rule reads TITLE-ALONE — the bare title, the tree
+//! rule's exact shape, the focus keeping the title's bold face.
 //!
 //! Each half scrolls independently when its content overflows: the
 //! wheel scrolls the half under the cursor (the geometry written
@@ -76,7 +74,6 @@ use ratatui::widgets::TableState;
 use unicode_width::UnicodeWidthStr;
 
 use crate::cli::glyphs::Glyphs;
-use crate::cli::status;
 use crate::entity::ProcessName;
 use crate::entity::State;
 use crate::wire::ProcessSummary;
@@ -369,14 +366,6 @@ pub(super) fn render(
         driver.table_selected,
         driver.hover,
     );
-    // THE NET RULE'S GATE: the link facts ride only while the horde
-    // holds something running ([`net_running`]) — every row at rest,
-    // the slot spends nothing.
-    let facts_net = if net_running(summaries) {
-        Some(net_facts(stats))
-    } else {
-        None
-    };
     // The half's own hint legs read the SEATED ROW — the summary
     // the cursor names, the pin bit and the restart gate the row
     // verbs' legs speak (the clamp already ran at the render).
@@ -389,7 +378,7 @@ pub(super) fn render(
         table_area,
         top_rule(
             "processes",
-            facts_net,
+            None,
             None,
             driver.focus == Half::Table,
             table_area.width,
@@ -512,8 +501,8 @@ fn centered(row: &Line<'static>, pad: u16) -> Line<'static> {
     Line::from(spans)
 }
 
-/// The table's half: its ready-made top rule — the title and the
-/// daemon-wide link facts beside it ([`net_facts`]), built at the
+/// The table's half: its ready-made top rule — the bare title (the
+/// tree rule's exact shape), built at the
 /// render where the width and the focus live — and between the rules
 /// the catalog as ratatui's own [`Table`]: the header pinned to the
 /// body's first row, the rows scrolling beneath it, the columns laid
@@ -787,38 +776,6 @@ fn top_rule(
 
 /// THE NET RULE'S GATE: whether the horde holds something running —
 /// the link facts only speak while a child serves or a walk moves.
-/// Every row at rest — idle, banished, crashed, deps-failed — hides
-/// them, the empty catalog hiding vacuously; any `*-ing` state
-/// counts as running (work in flight, and `rising`'s child may
-/// already pull traffic), as do alive/degraded. Pure over the
-/// summaries; the daemon keeps sampling and the wire carries the
-/// rates regardless — this gates the DISPLAY, nothing else.
-fn net_running(summaries: &[ProcessSummary]) -> bool {
-    summaries.iter().any(|row| {
-        !matches!(
-            row.state,
-            State::Idle | State::Banished | State::Crashed(_) | State::DepsFailed
-        )
-    })
-}
-
-/// The table half's rule facts: the daemon-wide link —
-/// `net ↓ X ↑ Y`, down first (received), up second (transmitted).
-/// THE MACHINE'S OWN, not a child's: per-process network IO has no
-/// public API on this platform, so the honest scope is the frame's
-/// one fact. Dim, like the rule's fill.
-fn net_facts(stats: &StatsFrame) -> Span<'static> {
-    let dim = Style::new().add_modifier(Modifier::DIM);
-    Span::styled(
-        format!(
-            "net ↓ {} ↑ {}",
-            status::humanize_rate(stats.net_down_bps),
-            status::humanize_rate(stats.net_up_bps)
-        ),
-        dim,
-    )
-}
-
 /// The bottom rule, two-slot: the hint legs hug the LEFT edge behind
 /// `══` (`─══ ↑/↓ select ═══════ ↑ 3 ══─` — the house grammar), the
 /// scroll needle hugs the RIGHT edge before `══`. The hints truncate

@@ -183,7 +183,7 @@ processes:
       - "api3 → 127.0.0.1:8080 → 200 ok"
       - --stdout-every
       - "3000"
-    depends_on: [api]
+    depends_on: ["api", "redis"]
 
   # Dies on its own after 10s with code 1 → `Crashed(Exited(Some(1)))`; the
   # first Crashed corpse to practice `restart` on.

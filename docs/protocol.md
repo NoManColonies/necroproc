@@ -292,9 +292,7 @@ One event name, `stats`; the `data:` is a `StatsFrame` JSON:
     { "name": "api", "pid": 4711, "cpu_percent": 12.5,
       "memory_bytes": 52428800, "disk_read_bytes": 1048576,
       "disk_written_bytes": 2097152 }
-  ],
-  "net_up_bps": 340,
-  "net_down_bps": 1200
+  ]
 }
 ```
 
@@ -303,12 +301,7 @@ marks the stream's watch — `cpu_percent` is the average over the interval
 between the sampler's previous tick and this one (a row's first sample is
 an honest `0.0`), `memory_bytes` is resident memory, and
 `disk_read_bytes`/`disk_written_bytes` are the accumulated reads and
-writes since the attempt's start. `net_up_bps`/`net_down_bps` are the
-MACHINE's whole external link (loopback excluded) in bytes per second
-over the sampler's measured interval — per-process network IO has no
-public API, so the honest scope is the frame-level fact — and the
-sampler's first tick reports the honest `0` there (the cpu% law at
-frame level). Telemetry is
+writes since the attempt's start. Telemetry is
 latest-value: subscribing hands the frame standing in the watch at that
 instant (the empty boot frame before the first tick), then one frame per
 tick — a slow reader skips to now instead of replaying stale samples.

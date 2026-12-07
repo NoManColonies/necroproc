@@ -1,6 +1,6 @@
 //! The dashboard's rule-face tests: the composed grammar's far-cap
-//! arithmetic, the net facts' render gate, and the hint slot the
-//! table half's bottom rule carries — the model without a
+//! arithmetic, the table rule's title-alone face, and the hint slot
+//! the table half's bottom rule carries — the model without a
 //! terminal.
 
 use super::*;
@@ -24,13 +24,11 @@ fn the_rules_reach_the_far_cap() {
     // The table seeded scrolled too: its needle's home is the BOTTOM
     // rule — the geography the render pins below.
     driver.table_scroll = 5;
-    // THE LINK IN THE RULE: a frame carrying real rates — the rule's
-    // facts are the humanized rate face's law too.
+    // The stats frame joins the rows' last three columns — the rule
+    // reads nothing from it (title-alone is the rule's whole law).
     let stats = StatsFrame {
         sampled_at_ms: 1,
         processes: Vec::new(),
-        net_up_bps: 340,
-        net_down_bps: 1200,
     };
 
     let mut hits = Vec::new();
@@ -72,14 +70,10 @@ fn the_rules_reach_the_far_cap() {
         "the body grew the freed row — the last visible root sits where the rule was: {:?}",
         screen[9]
     );
-    assert!(
-        screen[10].contains("net ↓ 1.2 KiB/s ↑ 340 B/s"),
-        "the table's rule carries the daemon-wide link: {:?}",
-        screen[10]
-    );
-    assert!(
-        screen[10].ends_with('─'),
-        "the table's top rule still reaches the far cap: {:?}",
+    assert_eq!(
+        screen[10],
+        format!("─══ processes {}─", "═".repeat(80 - 6 - 9)),
+        "the table's rule reads title-alone, the body reaching the far cap: {:?}",
         screen[10]
     );
     assert!(
@@ -151,23 +145,19 @@ fn the_tree_top_rule_carries_the_scroll_needle_as_its_tail() {
     );
 }
 
-/// THE GATE'S RENDER FACE: an all-at-rest world renders the table's
-/// rule TITLE-ONLY — no net facts, the line still reaching the far
-/// cap — and the same frame with one runner restores today's face
-/// (the shown face's own pin is the far-cap test above; the E2E
-/// fixtures run alive, so their net needles stand untouched).
+/// THE TABLE'S RULE READS TITLE-ALONE: the machine-wide link retired
+/// with the pair — the rule's whole line is the bare title, edge to
+/// edge, the tree rule's exact shape, over a resting horde and a
+/// running one alike (no gate, one face; the frame still joins the
+/// rows' last three columns — nothing else reads it here).
 #[test]
-fn the_table_rule_hides_the_net_facts_while_the_horde_rests() {
+fn the_table_rule_reads_title_alone() {
     let world: [ProcessSummary; 3] =
         std::array::from_fn(|index| summary(&format!("p{index:02}"), State::Idle));
     let mut driver = DashboardDriver::new(Box::pin(tokio_stream::pending()), &world);
-    // Real rates in the frame — the gate hides the DISPLAY, the
-    // sampling never stops.
     let stats = StatsFrame {
         sampled_at_ms: 1,
         processes: Vec::new(),
-        net_up_bps: 340,
-        net_down_bps: 1200,
     };
 
     let mut hits = Vec::new();
@@ -205,24 +195,14 @@ fn the_table_rule_hides_the_net_facts_while_the_horde_rests() {
         "the at-rest rule still reaches the far cap: {:?}",
         resting[0]
     );
-    assert!(
-        !resting[10].contains("net ↓"),
-        "the resting horde hides the link: {:?}",
-        resting[10]
-    );
-    assert!(
-        resting[10].contains("══ processes ══"),
-        "the rule is title-only, the word in exactly one space of air each side: {:?}",
-        resting[10]
-    );
-    assert!(
-        resting[10].ends_with('─'),
-        "the title-only rule still reaches the far cap: {:?}",
+    assert_eq!(
+        resting[10],
+        format!("─══ processes {}─", "═".repeat(80 - 6 - 9)),
+        "the resting horde's rule is the bare title, edge to edge: {:?}",
         resting[10]
     );
 
-    // One runner — the same frame, the rates unchanged — and the
-    // facts return.
+    // One runner — the same bare title, the same line.
     let world = vec![summary("web", State::Alive)];
     let mut driver = DashboardDriver::new(Box::pin(tokio_stream::pending()), &world);
     terminal
@@ -239,9 +219,10 @@ fn the_table_rule_hides_the_net_facts_while_the_horde_rests() {
         })
         .expect("the draw");
     let running = screen(&terminal);
-    assert!(
-        running[10].contains("net ↓ 1.2 KiB/s ↑ 340 B/s"),
-        "one runner restores the facts — the frame's rates unchanged: {:?}",
+    assert_eq!(
+        running[10],
+        format!("─══ processes {}─", "═".repeat(80 - 6 - 9)),
+        "the running horde's rule is the same bare title: {:?}",
         running[10]
     );
 }

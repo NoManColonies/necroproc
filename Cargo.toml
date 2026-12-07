@@ -105,8 +105,8 @@ indicatif = "0.18"
 notify-debouncer-full = { version = "0.8.0", features = ["tokio"] }
 # The stats sampler's per-process telemetry (cpu%, RSS, accumulated disk
 # IO): `system` gates the process table — everything else (disks,
-# networks, components, users) stays out of the tree.
-sysinfo = { version = "0.39", default-features = false, features = ["system", "network"] }
+# components, users) stays out of the tree.
+sysinfo = { version = "0.39", default-features = false, features = ["system"] }
 
 # The splash stage's virtual clock: the stage tests run under paused
 # tokio time — exact frames, exact instants, no wall-clock waiting.

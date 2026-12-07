@@ -365,18 +365,11 @@ pub(crate) fn humanize_pair(read: u64, written: u64) -> String {
     format!("{}/{}", compact(read), compact(written))
 }
 
-/// A rate's face: the humanized byte count wearing `/s` (`1.2 KiB/s`)
-/// — the single-value face, so its space stays.
-pub(crate) fn humanize_rate(bps: u64) -> String {
-    format!("{}/s", humanize_bytes(bps))
-}
-
 #[cfg(test)]
 mod tests {
     use super::describe;
     use super::humanize_bytes;
     use super::humanize_pair;
-    use super::humanize_rate;
     use super::humanize_uptime;
     use super::next_uptime_step_ms;
     use super::render;
@@ -891,13 +884,5 @@ mod tests {
             humanize_pair(1024 * 1024, 3 * 1024 * 1024 + 200_000),
             "1.0MiB/3.2MiB"
         );
-    }
-
-    /// THE RATE WEARS THE SUFFIX: the humanized count, `/s` after it
-    /// — the single-value face, space and all.
-    #[test]
-    fn the_rate_wears_the_per_second_suffix() {
-        assert_eq!(humanize_rate(0), "0 B/s");
-        assert_eq!(humanize_rate(1200), "1.2 KiB/s");
     }
 }

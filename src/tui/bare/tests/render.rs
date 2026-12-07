@@ -74,7 +74,6 @@ fn the_tabular_body_renders_the_catalog_over_the_whole_rect() {
             disk_read_bytes: 0,
             disk_written_bytes: 0,
         }],
-        ..crate::wire::StatsFrame::default()
     };
     let backend = TestBackend::new(80, 10);
     let mut terminal = Terminal::new(backend).expect("the test terminal");

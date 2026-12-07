@@ -54,10 +54,9 @@ util · entity → error → config + schema + wire → supervisor → server �
   2-second tick, refreshing exactly the live children in its private
   `sysinfo` table and marking the grimoire's `StatsFrame` watch —
   cpu% is an interval average, so sampling happens on a cadence, never
-  inside a read handler; the same tick rates the machine's external
-  link over its MEASURED interval (loopback excluded; per-process
-  network IO has no public API — the honest scope is the frame-level
-  fact, the first tick the honest 0); no watchdog — the loop is
+  inside a read handler; the frame is the horde's own facts — cpu,
+  memory, disk — the machine-wide link carrying no per-process
+  public API and the frame speaking nothing for it; no watchdog — the loop is
   infallible, its
   `JoinHandle` observed, its staleness client-visible through
   `sampled_at_ms`).

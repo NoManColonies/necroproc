@@ -114,13 +114,6 @@ fn the_stats_stream_carries_the_live_children() {
         scribe["cpu_percent"].as_f64().is_some_and(|cpu| cpu >= 0.0),
         "cpu_percent is a non-negative number: {scribe}"
     );
-    // THE FRAME-LEVEL LINK: both fields ride every frame — u64
-    // numbers (the first ticks may carry the honest 0; existence is
-    // the assert, not the magnitude).
-    assert!(
-        last_frame["net_up_bps"].is_u64() && last_frame["net_down_bps"].is_u64(),
-        "the link's up/down ride the frame: {last_frame}"
-    );
     // THE SAME PID the summary reports — one live gate, one number.
     let pid = summary(&processes(&socket), "scribe")["pid"]
         .as_u64()

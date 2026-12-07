@@ -123,8 +123,6 @@ fn the_table_row_joins_the_frame_by_name() {
     let stats = StatsFrame {
         sampled_at_ms: 1,
         processes: vec![stats_row("api", 1.3, 5 * 1024 * 1024 + 300_000, 300_000, 0)],
-        net_up_bps: 0,
-        net_down_bps: 0,
     };
 
     let screen = table_screen(&[api, idler, corpse], &stats, 80);
@@ -333,52 +331,6 @@ fn the_pinned_wear_the_pin_suffix_on_both_halves() {
     );
 }
 
-/// THE NET RULE'S GATE, PER STATE: every at-rest world hides the
-/// link facts — idle, banished, crashed, deps-failed, and the empty
-/// catalog vacuously; any runner or walker shows them — alive,
-/// degraded, each of the six `*-ing` states — and one runner among
-/// corpses keeps the facts showing.
-#[test]
-fn the_net_facts_gate_on_the_horde_running() {
-    for state in [
-        State::Idle,
-        State::Banished,
-        State::Crashed(CrashReason::LostDependency),
-        State::DepsFailed,
-    ] {
-        let label = format!("{state:?}");
-        assert!(
-            !net_running(&[summary("web", state)]),
-            "{label} rests — the facts hide"
-        );
-    }
-    assert!(!net_running(&[]), "the empty catalog hides vacuously");
-    assert!(net_running(&[summary("web", State::Alive)]));
-    assert!(net_running(&[summary("web", State::Degraded)]));
-    for state in [
-        State::Summoning,
-        State::Rising,
-        State::RetryingDeps,
-        State::Restarting,
-        State::SwappingPreset(PresetName::new("default")),
-        State::Dying,
-    ] {
-        let label = format!("{state:?}");
-        assert!(
-            net_running(&[summary("web", state)]),
-            "{label} walks — the facts show"
-        );
-    }
-    assert!(net_running(&[
-        summary("api", State::Crashed(CrashReason::LostDependency)),
-        summary("web", State::Alive),
-    ]));
-    assert!(!net_running(&[
-        summary("api", State::Crashed(CrashReason::LostDependency)),
-        summary("web", State::Banished),
-    ]));
-}
-
 /// THE COLUMNS BREATHE: beyond the fixed budgets and the floors,
 /// the eleven gaps widen — one cell, then two, never more — and the
 /// name spends the ladder's remainder. At the E2Es' 80 columns the
@@ -403,8 +355,6 @@ fn the_columns_breathe_when_the_width_affords_it() {
             5 * 1024 * 1024 + 300_000,
             1_288_490_188,
         )],
-        net_up_bps: 0,
-        net_down_bps: 0,
     };
     let screen = table_screen(&[api], &stats, 100);
     assert_eq!(
