@@ -550,6 +550,7 @@ monitor-scoped).
 |---|---|
 | `1` / `2` (or a strip click) | dashboard / the aimed monitor (global) |
 | `Tab` on the monitor | process dropdown (toggles; live — rows repaint while it's up) |
+| `←/→` on the monitor | cycle the chosen pane through the catalog — the neighbor in the table-and-dropdown's world order, WRAPPING both ends (nothing chosen: `→` claims the first, `←` the last; a one-process catalog is a no-op); unadvertised on the footer — the surplus key, like the wheel |
 | `Tab` on the dashboard | toggle which half owns `↑/↓` |
 | `space` | preset picker modal (toggles; monitor) |
 | `p` | pin / unpin — names the toggle's current action, and its confirm glass asks after the process (`pin "name"?` / `unpin "name"?`) before the wire (monitor; hinted at the output panel's bottom-left slot) |

@@ -1,6 +1,7 @@
 //! The aimed pane's keys: the preset picker's space toggle, the
 //! adaptive pin, the live log modal, the diary scroll and the `g`
-//! return, the wheel's history walk.
+//! return, the wheel's history walk — and the arrows' catalog ring
+//! cycle.
 
 use std::io::Write as _;
 use std::time::Duration;
@@ -795,5 +796,123 @@ fn the_wheel_scrolls_the_pane_back_through_the_history() {
         .join()
         .expect("the reader thread survives the run");
     drop(daemon);
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}
+
+/// THE ARROWS CYCLE THE MONITOR: `Left`/`Right` walk the chosen pane
+/// through the catalog's world order — WRAPPING both ends — and the
+/// switch rides the dropdown's own `switch_to` path, so the pane
+/// re-points (the old body dissolves) and the strip's label follows.
+/// The banner needles prove each seat: two processes, both pinned
+/// alive from OUTSIDE the window, each pane speaking its own ready
+/// line and nothing of its neighbor's. The footer stays quiet about
+/// the walk (the surplus key, unadvertised like every other).
+#[test]
+fn the_arrows_cycle_the_chosen_pane_through_the_catalog() {
+    let dir = temp_dir("cycle");
+    let socket = dir.join("daemon.sock");
+    let config = dir.join("necroproc.yaml");
+    std::fs::write(
+        &config,
+        format!(
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\n\
+             processes:\n\
+             \x20 - name: api\n\
+             \x20   presets:\n\
+             \x20     - name: default\n\
+             \x20       cmd: /bin/sh\n\
+             \x20       args: [-c, \"echo api-ready; sleep 30\"]\n\
+             \x20 - name: postgres\n\
+             \x20   presets:\n\
+             \x20     - name: default\n\
+             \x20       cmd: /bin/sh\n\
+             \x20       args: [-c, \"echo pg-ready; sleep 30\"]\n",
+            socket.display()
+        ),
+    )
+    .expect("write the two-banner config");
+    let mut command = spawn_daemon(&config, &[]);
+    let _daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket), "the daemon boots for the window");
+
+    // The world settles before the window: both pinned alive from
+    // OUTSIDE, each parser warm with its own banner — the ring walk
+    // below re-points between warm panes, never waiting on a raise.
+    for name in ["api", "postgres"] {
+        let pin = std::process::Command::new(env!("CARGO_BIN_EXE_necroproc"))
+            .args(["pin", name])
+            .current_dir(&dir)
+            .env_clear()
+            .env("HOME", &dir)
+            .env("PATH", "/usr/bin:/bin")
+            .output()
+            .expect("run the pin verb");
+        assert!(
+            pin.status.success(),
+            "the pin verb succeeds: {}",
+            String::from_utf8_lossy(&pin.stderr)
+        );
+    }
+
+    let Window {
+        mut child,
+        captured,
+        master,
+        reader_thread,
+    } = spawn_tui(&dir, &["--process", "api"], &[]);
+    wait_until(&captured, &["api * · alive", "api-ready"]);
+
+    let mut writer = master.take_writer().expect("take the pty writer");
+
+    // RIGHT — the neighbor: postgres's strip label, its banner riding
+    // the warm parser, and api's body DISSOLVED (a switch is a
+    // re-render from another parser, not a re-subscribe).
+    writer
+        .write_all(b"\x1b[C")
+        .expect("type right into the window");
+    wait_until(&captured, &["postgres * · alive", "pg-ready"]);
+    wait_until_gone(&captured, "api-ready");
+
+    // RIGHT again — off the last WRAPS to the first: api's seat
+    // returns whole (label, banner, pin fact).
+    writer
+        .write_all(b"\x1b[C")
+        .expect("type right into the window");
+    wait_until(&captured, &["api * · alive", "api-ready"]);
+    wait_until_gone(&captured, "pg-ready");
+
+    // LEFT — backward off the first WRAPS to the last: postgres
+    // again.
+    writer
+        .write_all(b"\x1b[D")
+        .expect("type left into the window");
+    wait_until(&captured, &["postgres * · alive", "pg-ready"]);
+    wait_until_gone(&captured, "api-ready");
+
+    // LEFT again — the plain backward step lands home on api, and
+    // the walk never advertised itself: the footer keeps its base
+    // row (the arrows are the surplus key, unadvertised like the
+    // wheel).
+    writer
+        .write_all(b"\x1b[D")
+        .expect("type left into the window");
+    wait_until(&captured, &["api * · alive", "api-ready"]);
+    wait_until_gone(&captured, "pg-ready");
+    let footer = screen_text(&captured)
+        .lines()
+        .last()
+        .unwrap_or_default()
+        .trim()
+        .to_owned();
+    assert_eq!(
+        footer, "q quit · tab procs · space presets · z freeze · L logs · s shutdown",
+        "the arrows stay unadvertised: {footer:?}"
+    );
+
+    writer.write_all(b"q").expect("type q into the window");
+    wait_for_exit(&mut child, &captured);
+    reader_thread
+        .join()
+        .expect("the reader thread survives the run");
     std::fs::remove_dir_all(&dir).expect("clean the temp dir");
 }

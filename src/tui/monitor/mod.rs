@@ -331,6 +331,17 @@ impl Monitor {
         }
     }
 
+    /// The arrows' walk: the chosen pane rides to the neighbor — the
+    /// same [`Monitor::switch_to`] the dropdown's Enter path rides,
+    /// so the same-name guard, the aim re-claim, and the swap
+    /// dissolve come free; the strip's label follows. A one-process
+    /// (or empty) catalog is a no-op.
+    pub(crate) fn cycle(&mut self, forward: bool) {
+        if let Some(neighbor) = cycle_neighbor(&self.summaries, self.chosen.as_ref(), forward) {
+            self.switch_to(&neighbor);
+        }
+    }
+
     /// The chosen process's preset catalog and the currently active
     /// preset — the picker's snapshot material. `None` with no
     /// chosen process.
@@ -630,6 +641,41 @@ fn pick_chosen(
             }),
         None => Ok(summaries.first().map(|summary| summary.name.clone())),
     }
+}
+
+/// The arrows' neighbor: the chosen name's next (`true`) or previous
+/// (`false`) neighbor in the catalog's own world order — the one
+/// order `monitor.summaries` holds, the dashboard table and the
+/// dropdown speak — WRAPPING both ends. `None` chosen (or a stale
+/// name the catalog no longer holds): `true` claims the first,
+/// `false` the last. A single-process (or empty) catalog is a no-op
+/// (`None`) — the pane already sits where the ring would put it.
+pub(crate) fn cycle_neighbor(
+    catalog: &[ProcessSummary],
+    chosen: Option<&ProcessName>,
+    forward: bool,
+) -> Option<ProcessName> {
+    if catalog.len() < 2 {
+        return None;
+    }
+    let seat = chosen.and_then(|name| catalog.iter().position(|summary| &summary.name == name));
+    let next = match seat {
+        Some(index) => {
+            if forward {
+                (index + 1) % catalog.len()
+            } else {
+                (index + catalog.len() - 1) % catalog.len()
+            }
+        }
+        None => {
+            if forward {
+                0
+            } else {
+                catalog.len() - 1
+            }
+        }
+    };
+    Some(catalog[next].name.clone())
 }
 
 /// How long the loop may sleep before any rendered fact can differ:

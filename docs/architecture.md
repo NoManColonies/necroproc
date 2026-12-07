@@ -232,7 +232,10 @@ util · entity → error → config + schema + wire → supervisor → server �
   `note.rs` the footer-note carousel, `capacity.rs` the ring-capacity
   knob, `monitor/` the daemon mirror (`mod.rs` the raise, the parsers,
   and the verbs' READY futures — the shutdown's among them (`POST
-  /shutdown`, its reply's arrival the settle); `stream.rs` the control verbs' stream
+  /shutdown`, its reply's arrival the settle); `switch_to` the one
+  pane re-point (the dropdown's Enter and the arrows' catalog ring
+  cycle ride it alike — the same-name guard, the aim re-claim, the
+  swap dissolve), `stream.rs` the control verbs' stream
   pump — the futures detach at `validated`, the tail task speaks the
   stages into the ring and fires the dialog's conclusion watch;
   `render.rs` the rules, spans, scroll, and strip — the strip

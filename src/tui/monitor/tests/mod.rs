@@ -13,6 +13,7 @@ use vt100::Parser;
 use super::Monitor;
 use super::beat_after;
 use super::bottom_border;
+use super::cycle_neighbor;
 use super::horde_spans;
 use super::pick_chosen;
 use super::process_hints;
@@ -274,4 +275,72 @@ fn top_left(parser: &Parser) -> String {
         .cell(0, 0)
         .map(|cell| cell.contents().to_owned())
         .expect("the window's top-left holds a cell")
+}
+
+/// THE ARROWS' NEIGHBOR: the pure cycle — wrap both ends of the
+/// catalog's world order, `None` chosen claims the first (forward)
+/// or the last (backward), and a one-process (or empty) catalog is
+/// a no-op: the pane already sits where the ring would put it.
+#[test]
+fn the_cycle_walks_the_ring_and_wraps_both_ends() {
+    let catalog = vec![
+        summary("api", State::Idle),
+        summary("postgres", State::Idle),
+        summary("web", State::Idle),
+    ];
+    let name = |catalog: &[crate::wire::ProcessSummary], which: &str| {
+        catalog
+            .iter()
+            .find(|summary| summary.name.as_str() == which)
+            .map(|summary| summary.name.clone())
+            .expect("the catalog holds the name")
+    };
+
+    // The plain steps: api → postgres → web, backward web → postgres.
+    assert_eq!(
+        cycle_neighbor(&catalog, Some(&name(&catalog, "api")), true),
+        Some(name(&catalog, "postgres")),
+        "forward steps to the next seat"
+    );
+    assert_eq!(
+        cycle_neighbor(&catalog, Some(&name(&catalog, "postgres")), true),
+        Some(name(&catalog, "web")),
+    );
+    assert_eq!(
+        cycle_neighbor(&catalog, Some(&name(&catalog, "web")), true),
+        Some(name(&catalog, "api")),
+        "forward off the last WRAPS to the first"
+    );
+    assert_eq!(
+        cycle_neighbor(&catalog, Some(&name(&catalog, "api")), false),
+        Some(name(&catalog, "web")),
+        "backward off the first WRAPS to the last"
+    );
+    assert_eq!(
+        cycle_neighbor(&catalog, Some(&name(&catalog, "web")), false),
+        Some(name(&catalog, "postgres")),
+    );
+
+    // `None` chosen: forward claims the first, backward the last —
+    // and a STALE name (the catalog moved on) reads the same.
+    assert_eq!(
+        cycle_neighbor(&catalog, None, true),
+        Some(name(&catalog, "api")),
+    );
+    assert_eq!(
+        cycle_neighbor(&catalog, None, false),
+        Some(name(&catalog, "web")),
+    );
+    assert_eq!(
+        cycle_neighbor(&catalog, Some(&ProcessName::new("retired")), true),
+        Some(name(&catalog, "api")),
+        "a stale seat reads as no seat"
+    );
+
+    // The no-ops: one process cycles to itself (well — to nothing:
+    // the walk refuses), and the empty catalog has nothing to walk.
+    let solo = vec![summary("api", State::Idle)];
+    assert_eq!(cycle_neighbor(&solo, Some(&name(&solo, "api")), true), None);
+    assert_eq!(cycle_neighbor(&solo, None, false), None);
+    assert_eq!(cycle_neighbor(&[], None, true), None);
 }

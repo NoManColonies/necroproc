@@ -498,6 +498,22 @@ pub(super) fn handle_key(
                         ));
                         Flow::Continue
                     }
+                    // The arrows cycle the chosen pane through the
+                    // catalog — the neighbor in the one world order
+                    // the dashboard table and the dropdown speak,
+                    // WRAPPING both ends (`None` chosen: Right claims
+                    // the first, Left the last; a one-process catalog
+                    // is a no-op). The switch rides `switch_to` — the
+                    // dropdown's own path — so the aim re-claims and
+                    // the swap dissolves; the strip's label follows.
+                    crossterm::event::KeyCode::Right => {
+                        monitor.cycle(true);
+                        Flow::Continue
+                    }
+                    crossterm::event::KeyCode::Left => {
+                        monitor.cycle(false);
+                        Flow::Continue
+                    }
                     _ => Flow::Continue,
                 },
                 // THE DASHBOARD: navigation plus the verb menu — Tab
