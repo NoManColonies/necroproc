@@ -239,6 +239,11 @@ pub(super) struct DashboardDriver {
     /// summaries, clamped at render; `None` until the first walk and
     /// on an empty catalog).
     pub(super) table_selected: Option<usize>,
+    /// The table half's mouse-hover seat — the row the pointer rests
+    /// on (the `Moved` arm's `table_hit` write; clamped at render by
+    /// the same law as the cursor). Pure sight: it seats nothing,
+    /// dispatches nothing — the cyan marks are its whole voice.
+    pub(super) hover: Option<usize>,
     /// Which half owns Up/Down.
     pub(super) focus: Half,
     /// The halves' screen geometry, written back at render — the
@@ -265,6 +270,7 @@ impl DashboardDriver {
             tree_scroll: 0,
             table_scroll: 0,
             table_selected: None,
+            hover: None,
             focus: Half::Tree,
             tree_area: Rect::default(),
             table_area: Rect::default(),

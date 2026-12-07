@@ -27,9 +27,10 @@
 //! can never eat into the name beside it.
 //!
 //! THE BOTTOM HALF is the flat table of ALL configured processes —
-//! including the `Banished` and `Idle` the tree leaves out — pin ·
-//! name · preset (`—` when unselected) · state · pid · uptime ·
-//! runs · cpu · memory · disk (the accumulated read/write PAIR,
+//! including the `Banished` and `Idle` the tree leaves out — gutter ·
+//! pin · name · preset (`—` when unselected) · state · pid · uptime ·
+//! runs · cpu · memory · disk · hover-end (the accumulated read/write
+//! PAIR,
 //! slash-joined, spaces dropped), name-sorted, human units, `—`
 //! wherever the stats frame carries no row (the same live gate as
 //! `pid`: absence IS the `None`). The frame is joined by NAME
@@ -37,13 +38,17 @@
 //! its own; the table is where the two meet. The face is ratatui's
 //! own [`Table`]: the header pinned to its row, the rows scrolling
 //! beneath, the columns laid by the computed budgets ([`columns`]) —
-//! the nine gaps between them breathing one-to-two cells wide when
+//! the eleven gaps between them breathing one-to-two cells wide when
 //! the window can afford it, the name spending the rest. THE STRIPES:
 //! the rows alternate the two shades — even rows 236, odd the base
 //! 234 — and the widget paints a row's strip WHOLE (the gaps
 //! included), so each stripe is one continuous band over the base the
 //! half paints under everything; the header keeps its dim face on the
-//! base, and the glass below the last row rests on it too. And the
+//! base, and the glass below the last row rests on it too. THE
+//! MARKS: the selector's law — the keyboard-selected row speaks the
+//! gutter's yellow `>`, the mouse-hovered row the cyan `>` and the
+//! end's cyan `<` (hover wins the gutter when they coincide), no
+//! inverted bar anywhere. And the
 //! half's top rule carries the daemon-wide link in the monitor
 //! grammar's info slot (`net ↓ X ↑ Y` — the MACHINE's up/down, not a
 //! child's: per-process network IO has no public API), the title
@@ -176,12 +181,22 @@ const PRESET_CELLS: u16 = 7;
 const STATE_CELLS: u16 = 15;
 const PID_CELLS: u16 = 7;
 const UPTIME_CELLS: u16 = 6;
-/// The pin column — the FIRST: the palette's thumbtack for the
+/// The pin column — the FIRST fact: the palette's thumbtack for the
 /// pinned, blank otherwise, one cell whole (the glyph trimmed of its
 /// own trailing spacing — the column gap IS the air, and the
 /// dedicated cell absorbs a wide themed glyph's overflow where a
 /// name suffix would let it eat the name).
 const PIN_CELLS: u16 = 1;
+/// The gutter column — FIRST of all, before the pin: the selector's
+/// own mark. The keyboard-selected row carries the yellow `>`
+/// ([`theme::CARET`]), the mouse-hovered row the cyan `>`
+/// ([`theme::WORKING`]) — hover wins when they coincide (the chooser
+/// law) — and an unmarked row spends a blank cell.
+const GUTTER_CELLS: u16 = 1;
+/// The hover-end column — LAST of all, after disk: the hovered row's
+/// cyan `<` ([`theme::WORKING`]), the row's span read from both
+/// ends at once; an unhovered row spends a blank cell.
+const END_CELLS: u16 = 1;
 /// The runs column — the header names the summary's restarts plus
 /// the FIRST run (`runs`, 4 cells whole; extremes truncate honestly).
 const RUNS_CELLS: u16 = 4;
@@ -190,7 +205,8 @@ const MEMORY_CELLS: u16 = 9;
 /// The disk pair: two compacted human counts joined by `/`
 /// (`5.3MiB/1.2GiB`); extremes truncate honestly.
 const DISK_CELLS: u16 = 14;
-const FIXED_CELLS: u16 = PIN_CELLS
+const FIXED_CELLS: u16 = GUTTER_CELLS
+    + PIN_CELLS
     + PRESET_CELLS
     + STATE_CELLS
     + PID_CELLS
@@ -198,10 +214,11 @@ const FIXED_CELLS: u16 = PIN_CELLS
     + RUNS_CELLS
     + CPU_CELLS
     + MEMORY_CELLS
-    + DISK_CELLS;
+    + DISK_CELLS
+    + END_CELLS;
 
-/// The ten columns make nine gaps.
-const COLUMN_GAPS: u16 = 9;
+/// The twelve columns make eleven gaps.
+const COLUMN_GAPS: u16 = 11;
 /// The name column's floor (a 1-cell name column would truncate every
 /// name into noise; below the floor the row overflows and the
 /// renderer clips — honest at any width).
@@ -209,13 +226,13 @@ const NAME_FLOOR: u16 = 8;
 
 /// The columns' layout for one render, with the air between them:
 /// whatever the width holds beyond the fixed budgets and the name's
-/// floor widens the eight gaps — one cell, then two, never more —
+/// floor widens the eleven gaps — one cell, then two, never more —
 /// and the name spends the rest of the slack. The widths are all
 /// COMPUTED, every fact a plain `Length`: the widget's solver shares
 /// a `Min`'s slack with the trailing air, which would drift the
 /// columns off the budgets the header and the rows both speak.
 /// Returns the gap width and the columns in the rows' cell order.
-fn columns(table_width: u16) -> (u16, [Constraint; 10]) {
+fn columns(table_width: u16) -> (u16, [Constraint; 12]) {
     let spare = table_width.saturating_sub(FIXED_CELLS + NAME_FLOOR);
     let air = (spare / COLUMN_GAPS).min(2);
     let name = table_width
@@ -225,6 +242,7 @@ fn columns(table_width: u16) -> (u16, [Constraint; 10]) {
     (
         air,
         [
+            Constraint::Length(GUTTER_CELLS),
             Constraint::Length(PIN_CELLS),
             Constraint::Length(name),
             Constraint::Length(PRESET_CELLS),
@@ -235,6 +253,7 @@ fn columns(table_width: u16) -> (u16, [Constraint; 10]) {
             Constraint::Length(CPU_CELLS),
             Constraint::Length(MEMORY_CELLS),
             Constraint::Length(DISK_CELLS),
+            Constraint::Length(END_CELLS),
         ],
     )
 }
@@ -260,9 +279,11 @@ fn state_cell(state: &State) -> String {
 }
 
 /// The header row: the columns' names in their budgets' order, dim —
-/// the pin column headerless (a glyph column speaks no word).
+/// the gutter and the pin columns headerless (mark columns speak no
+/// word).
 pub(super) fn table_header() -> Row<'static> {
     Row::new([
+        dim_cell(""),
         dim_cell(""),
         dim_cell("name"),
         dim_cell("preset"),
@@ -273,13 +294,18 @@ pub(super) fn table_header() -> Row<'static> {
         dim_cell("cpu"),
         dim_cell("memory"),
         dim_cell("disk"),
+        dim_cell(""),
     ])
 }
 
 /// One table row: the summary's truth and the frame's telemetry,
 /// joined by name — `—` wherever the frame carries no row (the same
 /// live gate as `pid`), the facts dim, the state word wearing the
-/// state palette. The PIN leads: the thumbtack in the CLI
+/// state palette. THE MARKS BOOKEND THE FACTS: the gutter's `>`
+/// (`mark` — the selection's yellow, the hover's cyan) leads, the
+/// hover-end's `<` (`tail` — the hover's alone) closes, each `None`
+/// spending its blank cell. The PIN rides beside the name: the
+/// thumbtack in the CLI
 /// vocabulary's blue where the process is pinned, a blank cell
 /// otherwise — the name beside it stays bare (the suffix is the tree
 /// and the dialog rows' face; the column is the table's). The runs
@@ -292,6 +318,8 @@ pub(super) fn table_row(
     summary: &ProcessSummary,
     stats: Option<&ProcessStats>,
     glyphs: &Glyphs,
+    mark: Option<ratatui::style::Color>,
+    tail: Option<ratatui::style::Color>,
 ) -> Row<'static> {
     let dash = || String::from("—");
     // THE RUNS CELL: the first run plus every restart — but the
@@ -309,7 +337,16 @@ pub(super) fn table_row(
     } else {
         Cell::from("")
     };
+    let mark_cell = match mark {
+        Some(color) => Cell::from(Span::styled(">", Style::new().fg(color))),
+        None => Cell::from(""),
+    };
+    let tail_cell = match tail {
+        Some(color) => Cell::from(Span::styled("<", Style::new().fg(color))),
+        None => Cell::from(""),
+    };
     Row::new([
+        mark_cell,
         pin_cell,
         Cell::from(Span::raw(summary.name.to_string())),
         dim_cell(
@@ -346,6 +383,7 @@ pub(super) fn table_row(
                 .map(|row| status::humanize_pair(row.disk_read_bytes, row.disk_written_bytes))
                 .unwrap_or_else(dash),
         ),
+        tail_cell,
     ])
 }
 
@@ -356,30 +394,43 @@ pub(super) fn table_row(
 /// row's style across its whole strip — the column gaps included — so
 /// a stripe is one unbroken band; the floor shows only where no row
 /// sits (the header's row, the below-last-row glass — the half paints
-/// it under everything).
+/// it under everything). THE MARKS, NOT A BACKDROP: the selection
+/// keeps its stripe and speaks the gutter's yellow `>` — no inverted
+/// bar (the chooser's own doc); the hover speaks the cyan `>` and the
+/// end's cyan `<` — and hover wins the gutter when both land on one
+/// row (the chooser law).
 pub(super) fn table_rows(
     summaries: &[ProcessSummary],
     stats: &StatsFrame,
     glyphs: &Glyphs,
     selected: Option<usize>,
+    hover: Option<usize>,
 ) -> Vec<Row<'static>> {
     summaries
         .iter()
         .enumerate()
         .map(|(index, summary)| {
             let row = stats.processes.iter().find(|row| row.name == summary.name);
-            // THE SELECTION WINS: the highlighted row paints its own
-            // shade over the stripe — a Row style covers the full
-            // strip, so the cursor reads as a band whatever column
-            // the eye is on.
-            let shade = if Some(index) == selected {
-                theme::PANEL_SELECT
-            } else if index % 2 == 0 {
+            // THE MARKS: the hovered row wears cyan at both ends —
+            // the gutter's `>` even over the selection's yellow (the
+            // chooser law: the pointer's word is the fresher) — the
+            // selected row's yellow `>` rides where the hover doesn't.
+            let mark = if hover == Some(index) {
+                Some(theme::WORKING)
+            } else if selected == Some(index) {
+                Some(theme::CARET)
+            } else {
+                None
+            };
+            let tail = (hover == Some(index)).then_some(theme::WORKING);
+            // THE STRIPE PLAIN: the shades alternate, nothing lits —
+            // the marks carry the cursor now.
+            let shade = if index % 2 == 0 {
                 theme::PANEL_STRIPE
             } else {
                 theme::PANEL
             };
-            table_row(summary, row, glyphs).style(Style::new().bg(shade))
+            table_row(summary, row, glyphs, mark, tail).style(Style::new().bg(shade))
         })
         .collect()
 }
@@ -473,14 +524,27 @@ pub(super) fn render(
     // THE SELECTION'S CLAMP — the render's law, the same one the
     // scrolls keep: a shrunken catalog can never leave the cursor
     // dangling past the last row, and an empty catalog has no cursor
-    // at all.
+    // at all. THE HOVER READS THE SAME LAW: the pointer's seat
+    // clamps to the fresh catalog at the render — motion holds the
+    // truth between frames, the render holds it against a catalog
+    // that moved under it.
     driver.table_selected = match driver.table_selected {
         Some(selected) if !summaries.is_empty() => Some(selected.min(summaries.len() - 1)),
         _ => None,
     };
+    driver.hover = match driver.hover {
+        Some(hover) if !summaries.is_empty() => Some(hover.min(summaries.len() - 1)),
+        _ => None,
+    };
 
     let header = table_header();
-    let rows = table_rows(summaries, stats, glyphs, driver.table_selected);
+    let rows = table_rows(
+        summaries,
+        stats,
+        glyphs,
+        driver.table_selected,
+        driver.hover,
+    );
     // THE NET RULE'S GATE: the link facts ride only while the horde
     // holds something running ([`net_running`]) — every row at rest,
     // the slot spends nothing.

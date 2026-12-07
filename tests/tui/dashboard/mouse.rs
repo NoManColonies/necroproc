@@ -159,3 +159,92 @@ fn the_mouse_seats_the_cursor_and_the_right_button_opens_the_menu() {
     drop(_daemon);
     std::fs::remove_dir_all(&dir).expect("clean the temp dir");
 }
+
+/// THE HOVER'S MARKS: pointer MOTION over a table row speaks the
+/// seat at both ends — the gutter's `>` and the hover-end's `<` —
+/// and motion off the rows clears the seat whole. Pure sight: no
+/// glass rises, nothing seats (Enter still opens the seat the
+/// keyboard holds, never the hover's).
+#[test]
+fn the_motion_marks_its_row_at_both_ends_and_clears_off_the_rows() {
+    let dir = temp_dir("dashboard-hover");
+    let socket = dir.join("daemon.sock");
+    let config = write_mixed_config(&dir, &socket);
+    let mut command = spawn_daemon(&config, &[]);
+    let _daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket), "the daemon boots for the window");
+
+    // The world settles before the window (the clicks' fixture).
+    post_json(&socket, "/pin", r#"{"names":["api","postgres","crasher"]}"#);
+    for name in ["api", "postgres"] {
+        wait_process(&socket, name, |row| row["state"] == "alive");
+    }
+    wait_process(&socket, "crasher", |row| {
+        row["state"].is_object() && !row["state"]["crashed"].is_null()
+    });
+
+    let Window {
+        mut child,
+        captured,
+        master,
+        reader_thread,
+    } = spawn_tui(&dir, &[], &[]);
+    wait_until(&captured, &["[1] dashboard · [2] monitor: api"]);
+
+    let mut writer = master.take_writer().expect("take the pty writer");
+    let postgres_row = table_row_of(&captured, "postgres");
+
+    // THE MOTION MARKS: postgres's row under the pointer — its row
+    // speaks the gutter's `>` (the unmarked pin beside it) and the
+    // hover-end's `<`. Text-only proof (the colors live in the
+    // buffer; the unit pins own them).
+    move_at(&mut writer, 40, postgres_row);
+    wait_until(&captured, &[">*postgres"]);
+    let screen = screen_text(&captured);
+    let lines: Vec<&str> = screen.lines().collect();
+    let row = lines
+        .iter()
+        .find(|line| line.contains("postgres") && line.starts_with('>'))
+        .expect("the hovered row");
+    assert!(
+        row.ends_with('<'),
+        "the hover-end closes the hovered row: {row:?}"
+    );
+
+    // THE MOTION OFF THE ROWS CLEARS: the pointer over the tree
+    // half (a row above the table's glass) — no gutter mark stands
+    // anywhere in the table.
+    move_at(&mut writer, 40, 5);
+    let start = std::time::Instant::now();
+    loop {
+        let cleared = screen_text(&captured);
+        let lines: Vec<&str> = cleared.lines().collect();
+        let none_marked = lines.iter().all(|line| !line.starts_with('>'));
+        if none_marked {
+            break;
+        }
+        assert!(
+            start.elapsed() < Duration::from_secs(10),
+            "the hover never cleared off the rows: {cleared:?}"
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
+
+    // PURE SIGHT: the motion never seated anything — no glass rose,
+    // and the keyboard's cursor still answers Enter (empty: nothing
+    // was ever walked, Enter answers nothing — the proof is the
+    // absence of any glass through the whole walk).
+    assert!(
+        !screen_text(&captured).contains("┌ "),
+        "the hover seats nothing: {screen:?}"
+    );
+
+    writer.write_all(b"q").expect("type q into the window");
+    wait_for_exit(&mut child, &captured);
+    reader_thread
+        .join()
+        .expect("the reader thread survives the run");
+
+    drop(_daemon);
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}

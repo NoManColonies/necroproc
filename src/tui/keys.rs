@@ -841,6 +841,17 @@ pub(super) fn handle_mouse(
         if let Some(kind) = state.modal.as_mut() {
             let row = kind.chooser_row(mouse.row, &monitor.summaries);
             kind.set_hover(row);
+        } else if state.active == Tab::Dashboard {
+            // THE TABLE'S HOVER: the same hit-test the row clicks
+            // ride maps the screen row (off the rows clears); the
+            // render clamps the seat to the fresh catalog. Pure
+            // sight — the cyan marks, nothing else.
+            dashboard_driver.hover = super::dashboard::table_hit(
+                dashboard_driver.table_area,
+                dashboard_driver.table_scroll,
+                monitor.summaries.len(),
+                mouse.row,
+            );
         }
         return Flow::Continue;
     }

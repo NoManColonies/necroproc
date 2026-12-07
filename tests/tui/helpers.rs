@@ -518,6 +518,13 @@ pub(crate) fn right_click_at(writer: &mut impl std::io::Write, col: u16, row: u1
     writer.flush().expect("flush the right-click");
 }
 
+/// A pointer motion to an explicit cell — the hover's own gesture
+/// (SGR 35): pure sight, it seats nothing and dispatches nothing.
+pub(crate) fn move_at(writer: &mut impl std::io::Write, col: u16, row: u16) {
+    write!(writer, "\x1b[<35;{col};{row}M").expect("move into the window");
+    writer.flush().expect("flush the move");
+}
+
 /// The screen row (1-based, the SGR mouse's coordinates) of the
 /// FIRST line containing `needle` — a floating glass's title, whose
 /// rows sit at fixed offsets below it.

@@ -211,10 +211,11 @@ fn screen(terminal: &Terminal<TestBackend>) -> Vec<String> {
         .collect()
 }
 
-/// The table's row model: the columns over their budgets — the pin
-/// first, the name taking the slack (11 cells at the E2Es' 80-column
-/// window; the fixed budgets sum to 69) — and `—` wherever the frame
-/// carries no row. The exact strings are the E2Es' needles' law.
+/// The table's row model: the columns over their budgets — the gutter
+/// first, the pin beside it, the name taking the slack (9 cells at
+/// the E2Es' 80-column window; the fixed budgets sum to 71) — and
+/// `—` wherever the frame carries no row. The exact strings are the
+/// E2Es' needles' law.
 #[test]
 fn the_table_row_joins_the_frame_by_name() {
     let mut api = summary("api", State::Alive);
@@ -234,9 +235,9 @@ fn the_table_row_joins_the_frame_by_name() {
 
     let glyphs = &crate::cli::glyphs::Glyphs::ASCII;
     let rows = vec![
-        table_row(&api, stats.processes.first(), glyphs),
-        table_row(&idler, None, glyphs),
-        table_row(&corpse, None, glyphs),
+        table_row(&api, stats.processes.first(), glyphs, None, None),
+        table_row(&idler, None, glyphs, None, None),
+        table_row(&corpse, None, glyphs, None, None),
     ];
     let screen = table_screen(rows, 80);
 
@@ -245,8 +246,8 @@ fn the_table_row_joins_the_frame_by_name() {
     // the restarts plus the first run.
     assert_eq!(
         screen[1],
-        " api        defaultalive          4211   5s    3   1.3%  5.3 MiB  293.0KiB/0B   ",
-        "pin(1) name(11) preset(7) state(15) pid(7) uptime(6) runs(4) cpu(6) memory(9) disk(14)"
+        "  api      defaultalive          4211   5s    3   1.3%  5.3 MiB  293.0KiB/0B    ",
+        "gutter(1) pin(1) name(9) preset(7) state(15) pid(7) uptime(6) runs(4) cpu(6) memory(9) disk(14) end(1)"
     );
     // The idle process: `—` wherever nothing lives, `—` where the
     // frame carries no row — the pin cell blank, and the runs cell
@@ -254,26 +255,26 @@ fn the_table_row_joins_the_frame_by_name() {
     // bare 0.
     assert_eq!(
         screen[2],
-        " idler      —      idle           —      —     0   —     —        —             ",
+        "  idler    —      idle           —      —     0   —     —        —              ",
     );
     // The corpse: no pid, no uptime, no telemetry — but its run
     // happened (it lived, then died): first run plus restarts.
     assert_eq!(
         screen[3],
-        " corpse     —      crashed        —      —     1   —     —        —             ",
+        "  corpse   —      crashed        —      —     1   —     —        —              ",
     );
 }
 
 /// The header speaks the columns' names over the same budgets (the
 /// widget pins it to the body's first row), so the columns never
-/// shift between the header and the rows — the pin column
-/// headerless.
+/// shift between the header and the rows — the gutter and pin
+/// columns headerless (mark columns speak no word).
 #[test]
 fn the_table_header_pins_the_columns() {
     let screen = table_screen(Vec::new(), 80);
     assert_eq!(
         screen[0],
-        " name       preset state          pid    uptimerunscpu   memory   disk          ",
+        "  name     preset state          pid    uptimerunscpu   memory   disk           ",
     );
 }
 
@@ -431,12 +432,12 @@ fn the_tree_centers_its_block_in_the_half() {
         "the widest row carries the same pad — one block, one left edge"
     );
     // And the table keeps its own left edge: its header (row 11,
-    // under its top rule at row 10) starts at column 0 — the one
-    // leading cell the headerless pin column spends.
+    // under its top rule at row 10) starts at column 0 — the two
+    // leading cells the headerless mark columns spend (gutter, pin).
     assert_eq!(
         lead(&screen[11]),
-        1,
-        "the table is not centered — the lead is the blank pin cell alone"
+        2,
+        "the table is not centered — the lead is the blank mark cells alone"
     );
 }
 
@@ -480,21 +481,23 @@ fn the_pinned_wear_the_pin_suffix_on_both_halves() {
         "the unpinned carries nothing: {postgres:?}"
     );
 
-    // THE TABLE: the pin rides its own FIRST COLUMN (rendered
-    // through the widget — a `Row` has no `Display` of its own), the
-    // name beside it bare — no suffix anywhere on the row.
+    // THE TABLE: the pin rides its own column, the GUTTER leading
+    // the row before it (rendered through the widget — a `Row` has
+    // no `Display` of its own), the name beside the pin bare — no
+    // suffix anywhere on the row.
     let rows = vec![
-        table_row(&pinned, None, glyphs),
-        table_row(&unpinned, None, glyphs),
+        table_row(&pinned, None, glyphs, None, None),
+        table_row(&unpinned, None, glyphs, None, None),
     ];
     let screen = table_screen(rows, 80);
     assert!(
-        screen[1].starts_with("*api"),
-        "the pin cell leads the row, the name right behind it: {:?}",
+        screen[1].starts_with(" *api"),
+        "the blank gutter leads, the pin cell rides beside, the name \
+         right behind it: {:?}",
         screen[1]
     );
     assert!(
-        !screen[1][4..].contains('*'),
+        !screen[1][2..].contains('*'),
         "the name carries no suffix — the column is the pin's whole story: {:?}",
         screen[1]
     );
@@ -552,11 +555,10 @@ fn the_net_facts_gate_on_the_horde_running() {
 }
 
 /// THE COLUMNS BREATHE: beyond the fixed budgets and the name's
-/// floor, the eight gaps widen — one cell, then two, never more —
+/// floor, the eleven gaps widen — one cell, then two, never more —
 /// and the name spends the rest of the slack. At the E2Es' 80
 /// columns the budget cannot afford air (the pins above stay
-/// tight); at 100 the gaps ride two cells and the name grows to
-/// 15.
+/// tight); at 100 the gaps ride one cell and the name grows to 18.
 #[test]
 fn the_columns_breathe_when_the_width_affords_it() {
     let mut api = summary("api", State::Alive);
@@ -582,13 +584,15 @@ fn the_columns_breathe_when_the_width_affords_it() {
             &api,
             stats.processes.first(),
             &crate::cli::glyphs::Glyphs::ASCII,
+            None,
+            None,
         )],
         100,
     );
     assert_eq!(
         screen[1],
-        "   api            default  alive            4211     5s      3     1.3%    5.3 MiB    5.3MiB/1.2GiB ",
-        "pin(1) 2-air name(13) 2-air preset(7) 2-air state(15) 2-air pid(7) 2-air uptime(6) 2-air runs(4) 2-air cpu(6) 2-air memory(9) 2-air disk(14)",
+        "    api                default alive           4211    5s     3    1.3%   5.3 MiB   5.3MiB/1.2GiB   ",
+        "gutter(1) 1-air pin(1) 1-air name(18) 1-air preset(7) 1-air state(15) 1-air pid(7) 1-air uptime(6) 1-air runs(4) 1-air cpu(6) 1-air memory(9) 1-air disk(14) 1-air end(1)",
     );
 }
 
@@ -656,13 +660,13 @@ fn the_table_rows_alternate_the_two_shades_over_the_base() {
     );
 }
 
-/// THE SELECTION WINS: the highlighted row paints its own shade over
-/// whatever stripe it lands on — a Row style covers the full strip,
-/// gaps included — and the render's clamp keeps a dangling cursor
-/// honest (a shrunken catalog settles it on the last row; an empty
-/// catalog has no cursor at all).
+/// THE MARKS, NOT A BACKDROP: the selected row keeps its stripe and
+/// speaks the gutter's yellow `>` — no inverted bar (the chooser's
+/// own doc) — and the render's clamp keeps a dangling cursor honest
+/// (a shrunken catalog settles it on the last row; an empty catalog
+/// has no cursor at all).
 #[test]
-fn the_selected_row_paints_its_shade_and_the_clamp_keeps_it_honest() {
+fn the_selected_row_keeps_its_stripe_and_the_clamp_keeps_it_honest() {
     let world: [ProcessSummary; 3] = std::array::from_fn(|index| {
         let mut summary = summary(&format!("p{index:02}"), State::Alive);
         summary.pid = Some(index as u32 + 1);
@@ -687,21 +691,35 @@ fn the_selected_row_paints_its_shade_and_the_clamp_keeps_it_honest() {
         })
         .expect("the draw");
 
-    // The table's rows sit at 12..15: row 0 was the stripe — the
-    // selection's shade covers it now, gaps included; the others
-    // keep their stripes.
+    // The table's rows sit at 12..15: row 0 keeps its stripe whole —
+    // the selection speaks the GUTTER's yellow `>` now, nothing
+    // lits — and the others keep theirs.
     let buffer = terminal.backend().buffer();
     let bg = |x: u16, y: u16| buffer[(x, y)].bg;
     assert_eq!(
         bg(0, 12),
-        theme::PANEL_SELECT,
-        "row 0's stripe yields to the selection"
+        theme::PANEL_STRIPE,
+        "row 0 keeps its stripe — no inverted bar"
     );
     assert_eq!(bg(0, 13), theme::PANEL, "row 1 keeps its stripe");
     assert_eq!(
         bg(12, 12),
-        theme::PANEL_SELECT,
-        "the gap rides the selection's strip — the cursor reads as a band"
+        theme::PANEL_STRIPE,
+        "the gap rides the row's own stripe — the marks, not a band"
+    );
+    // The gutter cell: the yellow `>` leads the selected row (the
+    // columns at 100: gutter at 0, the body at x 4..).
+    let gutter = &buffer[(0, 12)];
+    assert_eq!(gutter.symbol(), ">", "the selection's caret leads");
+    assert_eq!(
+        gutter.style().fg,
+        Some(theme::CARET),
+        "the caret speaks yellow"
+    );
+    assert_eq!(
+        buffer[(4, 12)].symbol(),
+        "p",
+        "the name column opens right after the marks' air"
     );
 
     // The clamp: a cursor past the last row settles on it at the
@@ -743,6 +761,99 @@ fn the_selected_row_paints_its_shade_and_the_clamp_keeps_it_honest() {
         })
         .expect("the draw");
     assert_eq!(driver.table_selected, None, "no rows, no cursor");
+}
+
+/// THE HOVER'S MARKS: the hovered row speaks cyan at BOTH ends — the
+/// gutter's `>` and the hover-end's `<` (the row's span read from
+/// both ends at once) — and the hover wins the gutter when it lands
+/// on the selected row (the chooser law); an unhovered row spends
+/// blank bookends. The render's clamp reads the hover too: a
+/// shrunken catalog settles the seat on the last row, an empty
+/// catalog clears it.
+#[test]
+fn the_hover_marks_its_row_at_both_ends_and_wins_the_gutter() {
+    let world: [ProcessSummary; 3] = std::array::from_fn(|index| {
+        let mut summary = summary(&format!("p{index:02}"), State::Alive);
+        summary.pid = Some(index as u32 + 1);
+        summary
+    });
+    let mut driver = DashboardDriver::new(Box::pin(tokio_stream::pending()), &world);
+    driver.table_selected = Some(0);
+    driver.hover = Some(1);
+
+    let backend = TestBackend::new(100, 20);
+    let mut terminal = Terminal::new(backend).expect("the test terminal");
+    let draw = |driver: &mut DashboardDriver,
+                world: &[ProcessSummary],
+                terminal: &mut Terminal<TestBackend>| {
+        terminal
+            .draw(|frame| {
+                render(
+                    frame,
+                    frame.area(),
+                    world,
+                    &StatsFrame::unsampled(),
+                    &crate::cli::glyphs::Glyphs::ASCII,
+                    driver,
+                    false,
+                )
+            })
+            .expect("the draw");
+    };
+    draw(&mut driver, &world, &mut terminal);
+    let buffer = terminal.backend().buffer();
+
+    // Row 1 (y 13): cyan at both ends. The columns at 100: the
+    // gutter at x 0, the hover-end at x 99.
+    let gutter = &buffer[(0, 13)];
+    assert_eq!(gutter.symbol(), ">", "the hover's caret leads");
+    assert_eq!(
+        gutter.style().fg,
+        Some(theme::WORKING),
+        "the hover speaks cyan"
+    );
+    let end = &buffer[(99, 13)];
+    assert_eq!(end.symbol(), "<", "the hover's tail closes");
+    assert_eq!(
+        end.style().fg,
+        Some(theme::WORKING),
+        "the tail speaks cyan too"
+    );
+
+    // Row 0 (y 12): selected but NOT hovered — the selection's
+    // yellow stands, the tail stays blank.
+    let gutter = &buffer[(0, 12)];
+    assert_eq!(
+        gutter.style().fg,
+        Some(theme::CARET),
+        "the unhovered selection keeps yellow"
+    );
+    assert_eq!(
+        buffer[(99, 12)].symbol(),
+        " ",
+        "no tail where the hover isn't"
+    );
+
+    // THE COINCIDENCE: hover and selection on ONE row — the gutter
+    // speaks cyan (hover wins, the chooser law).
+    driver.hover = Some(0);
+    draw(&mut driver, &world, &mut terminal);
+    let buffer = terminal.backend().buffer();
+    assert_eq!(
+        buffer[(0, 12)].style().fg,
+        Some(theme::WORKING),
+        "hover wins the gutter when they coincide"
+    );
+
+    // THE CLAMP: a seat past the last row settles on it at the
+    // render; an empty catalog clears the seat.
+    driver.hover = Some(9);
+    draw(&mut driver, &world, &mut terminal);
+    assert_eq!(driver.hover, Some(2), "the clamp settles on the last row");
+    let empty: [ProcessSummary; 0] = [];
+    driver.hover = Some(0);
+    draw(&mut driver, &empty, &mut terminal);
+    assert_eq!(driver.hover, None, "no rows, no hover");
 }
 
 /// THE SEAT: the cursor drags the view — a step below the visible

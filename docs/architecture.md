@@ -190,12 +190,18 @@ util · entity → error → config + schema + wire → supervisor → server �
   — swapped by the
   active tab, the hidden side's futures never built, its state
   persisting the round-trip), `dashboard.rs` the landing screen's
-  model and halves (the membership predicate, the root rule, the
-  table's stats join on ratatui's own `Table` widget, the tree's
+  model and halves (the membership predicate, the root rule,
+  the table's stats join on ratatui's own `Table` widget — the
+  selector's law: the gutter column leading with the keyboard
+  selection's yellow `>`, the mouse hover's cyan `>` and row-end's
+  `<` (hover winning the gutter when they coincide), the
+  `PANEL_SELECT` backdrop retired — a selected row keeps its
+  stripe —, the tree's
   centered block — its in-flight rows throbbing `○`↔`◉` on the
   driver's counter, the shared row face's own beat — the tab strip,
   the per-half scroll, the table half's selection cursor, its click
-  hit-test, the net rule's gate on a running horde —, the tree's ONE
+  hit-test, the pointer's table hover riding the same hit-test, the
+  net rule's gate on a running horde —, the tree's ONE
   rule carrying the scroll needle in its tail slot (the bottom
   border retired, the needle winning over the `═` body at narrow
   widths), and the table half's bottom rule two-slotted: its hint
@@ -206,7 +212,9 @@ util · entity → error → config + schema + wire → supervisor → server �
   seat the cursor, the right button opens the verb menu, a press on
   a chooser's row fires that row's choice, a motion over a
   chooser's row is the hover's sight (it seats nothing, dispatches
-  nothing), a press outside ANY
+  nothing) and over the dashboard's table maps the hovered row
+  through the same hit-test (the cyan marks' seat; off the rows it
+  clears), a press outside ANY
   modal's glass dismisses it, and every bare control verb (`p` `r`
   `R` `a` `d` `s`) pauses at the confirm glass before its wire — the
   dispatch mapping each action back to the exact flow the bare key

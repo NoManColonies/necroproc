@@ -274,7 +274,8 @@ fn the_no_flag_landing_is_the_dashboard() {
             );
             assert!(
                 row.contains("*api"),
-                "the pin glyph leads the row in its own column, the name bare behind it: {row:?}"
+                "the pin glyph rides beside the name past the gutter's \
+                 air, the name bare behind it: {row:?}"
             );
             let corpse_row = table
                 .iter()

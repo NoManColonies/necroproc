@@ -432,11 +432,12 @@ tree's rows and the monitor's rule line both; the table carries the
 glyph in its own first column instead (blank when unpinned), the
 name beside it bare. The bottom half is the
 flat table of the
-FULL catalog (the rested and never-summoned included): pin · name ·
-preset (`—` unselected) · state · pid · uptime · runs (the first run
+FULL catalog (the rested and never-summoned included): gutter · pin ·
+name · preset (`—` unselected) · state · pid · uptime · runs (the first run
 plus every restart — the never-spawned Idle exempt, its bare restart
 count standing) · cpu · memory ·
-disk (the accumulated read/write pair, `5.3MiB/1.2GiB`) — ratatui's own
+disk (the accumulated read/write pair, `5.3MiB/1.2GiB`) · hover-end —
+ratatui's own
 table widget, fixed budgets per fact, the columns breathing
 one-to-two cells apart when the width affords it, and the name taking
 the slack; the rows striped between two greys, each stripe one
@@ -450,9 +451,14 @@ rest — idle, banished, crashed, deps-failed — hides it (an empty
 catalog hides vacuously), any walk in flight or live/degraded child
 keeps it. The gate is display-only — the daemon keeps sampling and
 the wire keeps carrying the rates either way.
-Up/Down walk the table's **selection cursor** — one row wearing a
-third grey over its stripe, clamped at both edges, the view scrolling
-past it to keep it seated — and `Enter` opens the selected row's
+Up/Down walk the table's **selection cursor** — the chosen row
+speaking the gutter's yellow `>` over its untouched stripe (no
+inverted bar — the chooser's own mark), clamped at both edges, the
+view scrolling past it to keep it seated — and the POINTER hover
+speaks the gutter's cyan `>` and the row-end's cyan `<` (hover wins
+the gutter when it rests on the selected row; motion off the rows
+clears the seat — pure sight, it seats nothing). `Enter` opens the
+selected row's
 **verb menu**: a small glass naming the process, offering exactly what
 its state allows (`view output` always; pin/unpin by the pin bit;
 `restart` where the daemon's gate would take it; `restart crashed` —
@@ -561,7 +567,7 @@ monitor-scoped).
 | `L` | logging modal — the daemon's tracing diary |
 | `s` | the daemon's goodbye — opens the confirm glass (`confirm` / `cancel`, the cursor born on cancel); the confirm row fires `POST /shutdown`, the window exits and prints the finish line (`daemon shut down` — or the released count) on the ordinary terminal, and the daemon process dies |
 | `↑/↓` in the diary | scroll a row at a time; `PgUp`/`PgDn` a glassful; `G`/`End` release back to the live tail |
-| `↑/↓` on the dashboard | walk the table half's selection cursor (the view follows), or scroll the focused tree half — the table's own hints ride its bottom rule's left slot: `↑↓ select` while it owns the focus, `enter menu` while it owns the focus and the cursor exists; any modal up hides the slot whole (the keys answer the modal) |
+| `↑/↓` on the dashboard | walk the table half's selection cursor (the view follows; the chosen row carries the gutter's yellow `>` over its untouched stripe), or scroll the focused tree half — the table's own hints ride its bottom rule's left slot: `↑↓ select` while it owns the focus, `enter menu` while it owns the focus and the cursor exists; any modal up hides the slot whole (the keys answer the modal). The pointer hover speaks the gutter's cyan `>` and the row-end's `<` — pure sight, seats nothing |
 | `Enter` on the dashboard | open the selected row's verb menu — `view output` / pin / restart, exactly what the state allows — the TABLE half's key (the tree half's Enter is unmapped; the tree is click-inert) |
 | `z` | freeze the live pane to inspect its history (any key re-enters; monitor — the dashboard holds no freeze, the key answers nothing there) |
 | wheel | scroll the chosen pane's history (monitor), or the half under the cursor (dashboard) |

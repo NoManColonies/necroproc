@@ -15,7 +15,8 @@
 //! [`PANEL`], one shade darker, so the page reads as a field and the
 //! panels as objects on it: the monitor's output pane, the
 //! dashboard's two halves (the rows striped by [`PANEL_STRIPE`], the
-//! cursor row lit by [`PANEL_SELECT`]), the floating dialog glasses.
+//! selected row carrying the gutter's yellow caret — no lit floor of
+//! its own), the floating dialog glasses.
 //! The shades are one family — purple-leaning greys, kin to the ramp
 //! — ordered panel < stripe < page so the distinction never inverts.
 //!
@@ -39,11 +40,6 @@ pub(crate) const PANEL: Color = Color::Rgb(0x21, 0x22, 0x2c);
 /// The tree's even rows — one breath above the panel floor: the
 /// stripe the dashboard's rows alternate (odd rows ride the floor).
 pub(crate) const PANEL_STRIPE: Color = Color::Rgb(0x26, 0x28, 0x37);
-
-/// The tree's cursor row — the body shades' brightest rung: the
-/// selected row's own floor, winning over whatever stripe the row
-/// lands on.
-pub(crate) const PANEL_SELECT: Color = Color::Rgb(0x2d, 0x2f, 0x44);
 
 /// The splash's purple ramp, bright falling to dark — one const, the
 /// gradient's whole vocabulary. The head is the near-white purple
@@ -97,7 +93,6 @@ pub(crate) const CARET: Color = Color::Yellow;
 mod tests {
     use super::PAGE;
     use super::PANEL;
-    use super::PANEL_SELECT;
     use super::PANEL_STRIPE;
     use super::RAMP;
 
@@ -112,19 +107,15 @@ mod tests {
     }
 
     /// THE SURFACES' ORDER: the panel recesses BELOW the page, the
-    /// stripe sits between floor and page, the cursor row lit above
-    /// the stripe — the distinction never inverts, every shade its
-    /// own (the wash serves the panels, not a flat field).
+    /// stripe sits between floor and page — the distinction never
+    /// inverts, every shade its own (the wash serves the panels, not
+    /// a flat field).
     #[test]
     fn the_surfaces_order_panel_below_stripe_below_page() {
         assert!(weight(PANEL) < weight(PANEL_STRIPE), "the floor is lowest");
         assert!(
             weight(PANEL_STRIPE) < weight(PAGE),
             "the stripe stays under the page"
-        );
-        assert!(
-            weight(PANEL_STRIPE) < weight(PANEL_SELECT),
-            "the cursor row is lit"
         );
         assert_ne!(PAGE, PANEL, "the page and the panel are distinct");
     }
