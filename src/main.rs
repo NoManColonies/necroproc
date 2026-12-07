@@ -172,6 +172,22 @@ enum Command {
         #[command(flatten)]
         client: ClientArgs,
     },
+    /// The table, bare: the dashboard's table view alone — no strip,
+    /// no horde line, no tree, no rules — the full catalog with its
+    /// stat columns, the hint footer naming the walk and the row's
+    /// verb menu; raises no pane subscriptions (the stats stream
+    /// beside the raise is the one live wire it adds) and aims at
+    /// nothing, so it coexists with a running full TUI
+    Tabular {
+        /// How many recent log lines the logging window keeps before the
+        /// oldest fall off the far end (default 1000). Wins over the
+        /// `NECROPROC_RING_CAPACITY` env var and the config's
+        /// `ui.ring_capacity`; a value outside 1–1,000,000 skips the layer
+        #[arg(long, value_name = "N")]
+        ring_capacity: Option<usize>,
+        #[command(flatten)]
+        client: ClientArgs,
+    },
 }
 
 /// The `config` verb family's subcommands. All four share the family's
@@ -378,6 +394,19 @@ fn main() -> ExitCode {
             let capacity =
                 necroproc::tui::resolve_capacity(ring_capacity, client.config.as_deref());
             tui_window(necroproc::tui::run_tree(
+                capacity,
+                client.config.as_deref(),
+                glyphs,
+            ))
+        }
+        Command::Tabular {
+            ring_capacity,
+            client,
+        } => {
+            let glyphs = glyphs::resolve_theme(client.nerd_font, client.config.as_deref());
+            let capacity =
+                necroproc::tui::resolve_capacity(ring_capacity, client.config.as_deref());
+            tui_window(necroproc::tui::run_tabular(
                 capacity,
                 client.config.as_deref(),
                 glyphs,

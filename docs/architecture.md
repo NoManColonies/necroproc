@@ -127,7 +127,7 @@ util · entity → error → config + schema + wire → supervisor → server �
   two-stream mirror of the TUI
   dialog, `indicatif` rendering the plan.
 - `tui/` — the ratatui scrying glass, one responsibility per file: `mod.rs` is
-  the thin face (the tour, the `run`/`run_tree` entries — the two-stage
+  the thin face (the tour, the `run`/`run_tree`/`run_tabular` entries — the two-stage
   boot: the
   alternate screen rises first, the splash animates while the connect
   and the monitor's raise run underneath, and a failed ritual yields
@@ -185,23 +185,32 @@ util · entity → error → config + schema + wire → supervisor → server �
   shutdown settle composes the goodbye and breaks the loop through
   the farewell frame, the line landing on the ordinary terminal after
   the shell restores),
-  `bare.rs` the bare window (`necroproc tree` — the dashboard's tree
-  view alone: no strip, no horde line, no table, no rules, the
-  body-only render over the whole glass minus one footer row, in the
-  rules' own grammar (`─══ q quit · ↑/↓ scroll ════════─` — the
-  chrome dim, the legs the hint
+  `bare.rs` the bare windows (`necroproc tree` and `necroproc
+  tabular` — the dashboard's halves alone: no strip, no horde line,
+  no rules, the body-only render over the whole glass minus one
+  footer row, in the rules' own grammar (`─══ q quit · ↑/↓ scroll
+  ════════─` in the tree; the tabular's legs GATED — the select leg
+  over a catalog, the menu leg over a cursor — the chrome dim, the
+  legs the hint
   template's, every leg a click target); the reduced raise (the
   `/processes` snapshot and the lifecycle stream only — no parsers,
-  no output subscriptions, no stats, no aim, no resize seat — a bare
-  client coexists with a running full TUI), the loop keeping the
+  no output subscriptions, no aim, no resize seat — a bare
+  client coexists with a running full TUI; the TABULAR boot grows
+  the stats stream beside the raise, the stat columns' telemetry,
+  the tree's stream born retired), the loop keeping the
   full window's bones (the redraw watcher, the tick, the lifecycle
   sync, the throb beat, the control verbs' settles) while the
   chrome-only arms drop — no note carousel, no config gate, no swap
   dissolve, no freeze, no pages, a refusal speaking the RING ONLY —
-  and the widget's own key table (`q`/ctrl-c quit, the arrows and
-  the wheel scroll, `L` the diary, `R`/`a`/`d` the global confirms —
+  and the widget's own key table (`q`/ctrl-c quit, the arrows their
+  kind's verb — the tree scrolls, the table walks the selection with
+  19's wrap —, `enter` the tabular row's verb menu, the wheel
+  scrolls, `L` the diary, `R`/`a`/`d` the global confirms —
   everything else swallowed; a modal up rides the shared remap
-  whole, the verb menu having no way in),
+  whole, the verb menu having no way in the tree), the tabular
+  table's full reactive mouse set riding the shared dispatch (the
+  hover, the click's seat, the context menu — the body's geometry
+  speaking the header-only bare law),
   `driver.rs` the screen drivers (the monitor's ring wake, beat,
   throb, and the swap dissolve's frame beat; the dashboard's stats
   stream, beat, and the tree rows' throb

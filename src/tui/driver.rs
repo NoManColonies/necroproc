@@ -251,6 +251,15 @@ pub(super) struct DashboardDriver {
     /// dashboard frame (the wheel routed nowhere before that).
     pub(super) tree_area: Rect,
     pub(super) table_area: Rect,
+    /// The table's geometry law: FALSE in the full window — the top
+    /// rule, the header, and the bottom rule bracket the glass —
+    /// TRUE in the bare tabular window, whose body spends its first
+    /// row on the header alone and keeps no rule in the rect (the
+    /// footer lives outside it). [`dashboard::table_hit`]'s and the
+    /// menu anchor's knob. The dashboard's own default (the
+    /// constructor's); the bare window writes it true for its
+    /// tabular kind.
+    pub(super) table_bare: bool,
 }
 
 impl DashboardDriver {
@@ -274,6 +283,7 @@ impl DashboardDriver {
             focus: Half::Tree,
             tree_area: Rect::default(),
             table_area: Rect::default(),
+            table_bare: false,
         }
     }
 
@@ -313,7 +323,6 @@ impl DashboardDriver {
     pub(super) fn retire(&mut self) {
         self.stats = Box::pin(tokio_stream::pending());
     }
-
     /// One pass's arms: the stats stream's next frame and the beat —
     /// none a constant tick. Undecodable frames are warned and
     /// skipped INSIDE the wake (a lying frame never wakes the loop);
@@ -404,6 +413,39 @@ pub(super) fn throb_deadline(summaries: &[ProcessSummary]) -> Option<tokio::time
         .iter()
         .any(|summary| summary.state.is_in_flight())
         .then(|| tokio::time::Instant::now() + super::progress::THROB_STEP)
+}
+
+/// The table view's viewport arithmetic — the clamp and the
+/// selection's seat in one pass, the render-side twin of
+/// [`DashboardDriver::move_selection`]'s walk, shared by the full
+/// half (`dashboard::render_table_half`) and the bare tabular body
+/// (`super::bare`): the offset settles against the catalog (a shrink
+/// or a shortened catalog can never leave the view stranded past the
+/// last row — the render is the one site that always runs), then the
+/// cursor drags the window just enough to bring its row back (the
+/// ensure-visible law; the clamp still caps the top, so the seat
+/// never over-slides). The widget's header spends the first row of
+/// the given height — the data budget is the rest. A zero budget (a
+/// one-row glass) parks the offset at the top.
+pub(super) fn settle_table_view(
+    scroll: &mut usize,
+    body_height: u16,
+    len: usize,
+    selected: Option<usize>,
+) {
+    let budget = (body_height as usize).saturating_sub(1);
+    if budget == 0 {
+        *scroll = 0;
+        return;
+    }
+    *scroll = (*scroll).min(len.saturating_sub(budget));
+    if let Some(selected) = selected {
+        if selected < *scroll {
+            *scroll = selected;
+        } else if selected >= *scroll + budget {
+            *scroll = selected + 1 - budget;
+        }
+    }
 }
 
 #[cfg(test)]

@@ -227,7 +227,14 @@ fn the_bare_targets_sit_on_the_cells_the_footer_paints() {
     let mut state = Session::new(seat, Tab::Dashboard);
     let backend = TestBackend::new(60, 10);
     let mut terminal = Terminal::new(backend).expect("the test terminal");
-    draw_bare(&mut terminal, &mut monitor, &mut dashboard, &mut state).expect("the draw");
+    draw_bare(
+        &mut terminal,
+        &mut monitor,
+        &mut dashboard,
+        &mut state,
+        BareKind::Tree,
+    )
+    .expect("the draw");
 
     // The footer is the frame's last row; the legs sit four cells in.
     let hits: Vec<(u16, u16, String)> = state
@@ -330,6 +337,7 @@ fn the_bare_key_table_answers_its_own_and_swallows_the_rest() {
     assert!(matches!(
         handle_key(
             key(KeyCode::Char('q')),
+            BareKind::Tree,
             &mut state,
             &mut monitor,
             &mut monitor_driver,
@@ -346,6 +354,7 @@ fn the_bare_key_table_answers_its_own_and_swallows_the_rest() {
                 kind: KeyEventKind::Press,
                 state: KeyEventState::NONE,
             },
+            BareKind::Tree,
             &mut state,
             &mut monitor,
             &mut monitor_driver,
@@ -360,6 +369,7 @@ fn the_bare_key_table_answers_its_own_and_swallows_the_rest() {
     assert!(matches!(
         handle_key(
             key(KeyCode::Up),
+            BareKind::Tree,
             &mut state,
             &mut monitor,
             &mut monitor_driver,
@@ -372,6 +382,7 @@ fn the_bare_key_table_answers_its_own_and_swallows_the_rest() {
     assert!(matches!(
         handle_key(
             key(KeyCode::Down),
+            BareKind::Tree,
             &mut state,
             &mut monitor,
             &mut monitor_driver,
@@ -384,6 +395,7 @@ fn the_bare_key_table_answers_its_own_and_swallows_the_rest() {
     dashboard_driver.tree_scroll = 0;
     handle_key(
         key(KeyCode::Up),
+        BareKind::Tree,
         &mut state,
         &mut monitor,
         &mut monitor_driver,
@@ -395,6 +407,7 @@ fn the_bare_key_table_answers_its_own_and_swallows_the_rest() {
     // THE GLOBAL CHROME: the diary and the three confirms rise.
     handle_key(
         key(KeyCode::Char('L')),
+        BareKind::Tree,
         &mut state,
         &mut monitor,
         &mut monitor_driver,
@@ -425,6 +438,7 @@ fn the_bare_key_table_answers_its_own_and_swallows_the_rest() {
     ] {
         handle_key(
             key(code),
+            BareKind::Tree,
             &mut state,
             &mut monitor,
             &mut monitor_driver,
@@ -459,6 +473,7 @@ fn the_bare_key_table_answers_its_own_and_swallows_the_rest() {
     ] {
         let flow = handle_key(
             key(code),
+            BareKind::Tree,
             &mut state,
             &mut monitor,
             &mut monitor_driver,
@@ -483,6 +498,7 @@ fn the_modal_owns_the_bare_keyboard_through_the_shared_remap() {
     dashboard_driver.tree_scroll = 4;
     handle_key(
         key(KeyCode::Char('L')),
+        BareKind::Tree,
         &mut state,
         &mut monitor,
         &mut monitor_driver,
@@ -494,6 +510,7 @@ fn the_modal_owns_the_bare_keyboard_through_the_shared_remap() {
     // The arrow scrolls the DIARY — the tree's offset stands.
     handle_key(
         key(KeyCode::Down),
+        BareKind::Tree,
         &mut state,
         &mut monitor,
         &mut monitor_driver,
@@ -504,6 +521,7 @@ fn the_modal_owns_the_bare_keyboard_through_the_shared_remap() {
     // Esc closes — the modal's own key through the shared arm.
     handle_key(
         key(KeyCode::Esc),
+        BareKind::Tree,
         &mut state,
         &mut monitor,
         &mut monitor_driver,
@@ -516,6 +534,7 @@ fn the_modal_owns_the_bare_keyboard_through_the_shared_remap() {
     assert!(matches!(
         handle_key(
             key(KeyCode::Char('q')),
+            BareKind::Tree,
             &mut state,
             &mut monitor,
             &mut monitor_driver,
@@ -524,4 +543,288 @@ fn the_modal_owns_the_bare_keyboard_through_the_shared_remap() {
         ),
         Flow::Quit
     ));
+}
+
+/// THE TABULAR FOOTER NAMES THE SELECT SET: the rules' own grammar
+/// over the gated legs — `q quit` always, `↑/↓ select` over a catalog
+/// to walk, `enter menu` riding the cursor's existence. No cursor,
+/// the menu leg retires; an empty catalog retires the select leg
+/// with it (the keybind-table law: a hint only where the verb can
+/// work). The wrapper's arithmetic the tree's pins already speak —
+/// this pin speaks the legs.
+#[test]
+fn the_tabular_footer_names_the_select_set() {
+    let legs_over_a_cursor = tabular_legs(2, Some(0));
+    assert_eq!(
+        legs_over_a_cursor,
+        vec![("q", "quit"), ("↑/↓", "select"), ("enter", "menu"),],
+        "the whole set behind a live cursor"
+    );
+    assert_eq!(
+        tabular_legs(2, None),
+        vec![("q", "quit"), ("↑/↓", "select")],
+        "no cursor, no menu leg"
+    );
+    assert_eq!(
+        tabular_legs(0, None),
+        vec![("q", "quit")],
+        "an empty catalog walks nothing"
+    );
+
+    // THE EXACT LINE at 60 with the cursor up: the legs (32 cells)
+    // behind `─══ `, the air, the `═` bars eating the surplus, the
+    // far cap.
+    let mut hits = Vec::new();
+    let mut sink = crate::tui::hint::HintSink::new(HintSurface::BareFooter, None, false, &mut hits);
+    let line = bare_footer(
+        &legs_over_a_cursor,
+        Rect {
+            x: 0,
+            y: 9,
+            width: 60,
+            height: 1,
+        },
+        None,
+        &mut sink,
+    );
+    let text: String = line
+        .spans
+        .iter()
+        .map(|span| span.content.as_ref())
+        .collect();
+    assert_eq!(
+        text,
+        format!("─══ q quit · ↑/↓ select · enter menu {}─", "═".repeat(22)),
+        "the select set behind the rules' own chrome"
+    );
+    // THE TARGETS: every kept leg a click target — the arrow group
+    // splitting around the slash (the `/` carrying none), the menu
+    // leg whole.
+    let keys: Vec<String> = hits
+        .iter()
+        .map(|(_, hit)| match hit.key {
+            KeyCode::Up => "up".to_owned(),
+            KeyCode::Down => "down".to_owned(),
+            other => format!("{other:?}"),
+        })
+        .collect();
+    assert_eq!(
+        keys,
+        vec![
+            format!("{:?}", KeyCode::Char('q')),
+            "up".to_owned(),
+            "down".to_owned(),
+            format!("{:?}", KeyCode::Enter),
+        ],
+        "every kept leg is a target"
+    );
+}
+
+/// THE TABULAR KEY TABLE WALKS THE CURSOR AND OPENS THE MENU: the
+/// first arrow lights row 0, the walk wraps at both edges (19's law),
+/// `enter` opens the walked row's verb menu seated by the bare
+/// geometry (header above, no rule), an unmapped enter (no cursor)
+/// stays swallowed — and `q` quits, the foreign keys move nothing.
+#[test]
+fn the_tabular_key_table_walks_the_cursor_and_opens_the_menu() {
+    let (mut monitor, mut state, tee, mut monitor_driver, mut dashboard_driver) = world();
+
+    // THE WALK: the first press LIGHTS row 0; the wrap circles both
+    // edges (two rows: 0 → 1 → 0 down, 0 → 1 up).
+    handle_key(
+        key(KeyCode::Down),
+        BareKind::Table,
+        &mut state,
+        &mut monitor,
+        &mut monitor_driver,
+        &mut dashboard_driver,
+        &tee,
+    );
+    assert_eq!(
+        dashboard_driver.table_selected,
+        Some(0),
+        "the first press lights"
+    );
+    handle_key(
+        key(KeyCode::Down),
+        BareKind::Table,
+        &mut state,
+        &mut monitor,
+        &mut monitor_driver,
+        &mut dashboard_driver,
+        &tee,
+    );
+    assert_eq!(dashboard_driver.table_selected, Some(1));
+    handle_key(
+        key(KeyCode::Down),
+        BareKind::Table,
+        &mut state,
+        &mut monitor,
+        &mut monitor_driver,
+        &mut dashboard_driver,
+        &tee,
+    );
+    assert_eq!(
+        dashboard_driver.table_selected,
+        Some(0),
+        "the walk wraps past the last row"
+    );
+    handle_key(
+        key(KeyCode::Up),
+        BareKind::Table,
+        &mut state,
+        &mut monitor,
+        &mut monitor_driver,
+        &mut dashboard_driver,
+        &tee,
+    );
+    assert_eq!(
+        dashboard_driver.table_selected,
+        Some(1),
+        "the walk wraps past the first row"
+    );
+
+    // THE MENU: enter on the walked row opens the row's verb menu —
+    // the glass named for the process it seats.
+    handle_key(
+        key(KeyCode::Enter),
+        BareKind::Table,
+        &mut state,
+        &mut monitor,
+        &mut monitor_driver,
+        &mut dashboard_driver,
+        &tee,
+    );
+    let Some(Kind::Menu { name, .. }) = state.modal.as_ref() else {
+        panic!("enter opens the walked row's menu");
+    };
+    assert_eq!(name, &ProcessName::new("web"), "the walked row's own menu");
+    state.modal = None;
+
+    // THE UNMAPPED ENTER: no cursor, no menu — the gated verb's law.
+    dashboard_driver.table_selected = None;
+    handle_key(
+        key(KeyCode::Enter),
+        BareKind::Table,
+        &mut state,
+        &mut monitor,
+        &mut monitor_driver,
+        &mut dashboard_driver,
+        &tee,
+    );
+    assert!(state.modal.is_none(), "a cursorless enter stays swallowed");
+
+    // THE EXITS AND THE FOREIGN KEYS: `q` quits; the tree's arrows
+    // move nothing here (the table's arrows walk the cursor, the
+    // tree offset stands); everything foreign continues unmoved.
+    dashboard_driver.tree_scroll = 5;
+    assert!(matches!(
+        handle_key(
+            key(KeyCode::Char('q')),
+            BareKind::Table,
+            &mut state,
+            &mut monitor,
+            &mut monitor_driver,
+            &mut dashboard_driver,
+            &tee,
+        ),
+        Flow::Quit
+    ));
+    for code in [KeyCode::Char('1'), KeyCode::Char('s'), KeyCode::Tab] {
+        let flow = handle_key(
+            key(code),
+            BareKind::Table,
+            &mut state,
+            &mut monitor,
+            &mut monitor_driver,
+            &mut dashboard_driver,
+            &tee,
+        );
+        assert!(matches!(flow, Flow::Continue), "{code:?} continues");
+        assert!(state.modal.is_none(), "{code:?} raises nothing");
+    }
+    assert_eq!(dashboard_driver.tree_scroll, 5, "the tree offset stands");
+}
+
+/// THE TABULAR BODY RENDERS THE CATALOG OVER THE WHOLE RECT: the
+/// header at the very top (no rule above it), the rows striped over
+/// the full width (the tail mark hugging the rect's last cell — the
+/// columns computed over the whole body), the stats frame joined by
+/// name (`1.5%` where a row lives, `—` where none does), the stale
+/// scroll clamped, and the cursor's yellow gutter leading its row.
+#[test]
+fn the_tabular_body_renders_the_catalog_over_the_whole_rect() {
+    let mut monitor = Monitor::fixture(
+        vec![summary("api", State::Alive), summary("web", State::Alive)],
+        None,
+    );
+    let mut dashboard = DashboardDriver::new(Box::pin(tokio_stream::pending()), &monitor.summaries);
+    dashboard.table_bare = true;
+    dashboard.table_selected = Some(0);
+    dashboard.hover = Some(1);
+    dashboard.table_scroll = 99; // a stale offset the clamp must settle
+    // THE TELEMETRY: one live row — the join speaks `1.5%` for api
+    // and `—` for the name the frame does not carry.
+    dashboard.latest = crate::wire::StatsFrame {
+        sampled_at_ms: 12,
+        processes: vec![crate::wire::ProcessStats {
+            name: ProcessName::new("api"),
+            pid: 42,
+            cpu_percent: 1.5,
+            memory_bytes: 1024,
+            disk_read_bytes: 0,
+            disk_written_bytes: 0,
+        }],
+        ..crate::wire::StatsFrame::default()
+    };
+    let backend = TestBackend::new(80, 10);
+    let mut terminal = Terminal::new(backend).expect("the test terminal");
+    let seat: SeatToken = Arc::new(parking_lot::Mutex::new(None));
+    let mut state = Session::new(seat, Tab::Dashboard);
+    draw_bare(
+        &mut terminal,
+        &mut monitor,
+        &mut dashboard,
+        &mut state,
+        BareKind::Table,
+    )
+    .expect("the draw");
+
+    assert_eq!(
+        dashboard.table_scroll, 0,
+        "the clamp settles against the catalog"
+    );
+    let buffer = terminal.backend().buffer();
+    let cell = |x: u16, y: u16| buffer[(x, y)].symbol().to_string();
+    let row_text = |y: u16| (0..80u16).map(|x| cell(x, y)).collect::<String>();
+
+    // THE HEADER at the very top — the columns' own words, no rule
+    // above it, no `═` chrome anywhere in the body.
+    assert!(
+        row_text(0).contains("name") && row_text(0).contains("disk"),
+        "the header leads the body: {:?}",
+        row_text(0)
+    );
+    for y in 0..9u16 {
+        for x in 0..80u16 {
+            assert_ne!(buffer[(x, y)].symbol(), "═", "no fill chrome at {x},{y}");
+        }
+    }
+    // THE JOIN: api's row carries the frame's cpu; web's row (no
+    // frame row) speaks the honest dash.
+    let api = row_text(1);
+    assert!(
+        api.contains("api") && api.contains("1.5%"),
+        "the live join: {api:?}"
+    );
+    let web = row_text(2);
+    assert!(
+        web.contains("web") && web.contains("—"),
+        "the absent row: {web:?}"
+    );
+    // THE MARKS: the cursor's yellow gutter leads its row; the
+    // hover's tail hugs the rect's LAST cell — the columns computed
+    // over the whole body, edge to edge.
+    assert_eq!(cell(0, 1), ">", "the cursor's gutter leads its row");
+    assert_eq!(cell(79, 2), "<", "the hover's tail hugs the far edge");
 }

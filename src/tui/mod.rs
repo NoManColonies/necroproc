@@ -90,6 +90,7 @@ use self::monitor::Monitor;
 use self::window::window;
 
 use std::path::Path;
+use std::pin::Pin;
 use std::sync::Arc;
 
 use crossterm::event::DisableMouseCapture;
@@ -99,6 +100,7 @@ use crossterm::terminal::EnterAlternateScreen;
 use crossterm::terminal::LeaveAlternateScreen;
 use crossterm::terminal::disable_raw_mode;
 use crossterm::terminal::enable_raw_mode;
+use futures_core::Stream;
 use ratatui::Terminal;
 use ratatui::backend::CrosstermBackend;
 use snafu::ResultExt;
@@ -108,8 +110,10 @@ use tokio_stream::StreamExt;
 use crate::cli;
 use crate::cli::glyphs::Glyphs;
 use crate::entity::ProcessName;
+use crate::error::client::ClientError;
 use crate::error::tui;
 use crate::rpc::Client;
+use crate::rpc::sse::SseEvent;
 use crate::util::logging;
 use crate::wire::ResizeRequest;
 use crate::wire::ResizeResponse;
@@ -401,7 +405,9 @@ async fn raise_world(
 /// raise ([`Monitor::raise_bare`]: the snapshot and the lifecycle
 /// stream only). The stage's boot future: its landing IS the splash's
 /// truth, its failure the splash's dismissal — the same shape the
-/// full boot speaks, a smaller world inside it.
+/// full boot speaks, a smaller world inside it. The tabular twin
+/// below grows the stats stream beside the raise; the tree's is born
+/// retired.
 async fn raise_bare_world(
     explicit_config: Option<&Path>,
     tee: &logging::RingTee,
@@ -414,13 +420,48 @@ async fn raise_bare_world(
     Ok((client, monitor))
 }
 
+/// The tabular boot underneath the splash: [`raise_bare_world`]'s
+/// ritual, and the STATS STREAM subscribed beside the raise — the
+/// stat columns need the telemetry (`/sse/stats`, the full window's
+/// own ritual; the tree never subscribed). A refusal to open it (a
+/// daemon that died between the raise and now) is a warn and a
+/// born-retired pending future, never a dead window — the columns
+/// speak `—` against the ring's carried news.
+async fn raise_tabular_world(
+    explicit_config: Option<&Path>,
+    tee: &logging::RingTee,
+    glyphs: &'static Glyphs,
+) -> Result<
+    (
+        Client,
+        Monitor,
+        Pin<Box<dyn Stream<Item = Result<SseEvent, ClientError>> + Send>>,
+    ),
+    tui::Error,
+> {
+    let client = cli::connect(explicit_config).await?;
+    tracing::info!("the daemon answers on {}", client.socket().display());
+    tracing::info!("the logging window opens");
+    let monitor = Monitor::raise_bare(&client, tee, glyphs).await?;
+    let stats: Pin<Box<dyn Stream<Item = Result<SseEvent, ClientError>> + Send>> =
+        match client.sse("/sse/stats").await {
+            Ok(stream) => Box::pin(stream),
+            Err(err) => {
+                tracing::warn!("the stats stream did not open: {err}");
+                Box::pin(tokio_stream::pending())
+            }
+        };
+    Ok((client, monitor, stats))
+}
+
 /// The bare window (`necroproc tree`): [`run`]'s ritual exactly — the
 /// alternate screen first (the splash is the first paint), the reduced
 /// raise running underneath it, the shell restored before any error
 /// reads and on every exit — into [`bare::bare_window`]. No resize
-/// seat: the seat exists for an aimed process's window, and the tree
-/// aims at nothing; no goodbye line: no bare key speaks to the
-/// shutdown wire.
+/// seat: the seat exists for an aimed process's window, and a bare
+/// window aims at nothing; no goodbye line: no bare key speaks to the
+/// shutdown wire. The tree's stats stream is born retired — the tree
+/// needs no telemetry ([`run_tabular`] is the subscribing twin).
 pub async fn run_tree(
     capacity: usize,
     explicit_config: Option<&Path>,
@@ -460,7 +501,76 @@ pub async fn run_tree(
     };
 
     let seat_token = Arc::new(parking_lot::Mutex::new(None));
-    let outcome = bare::bare_window(&tee, redraw, terminal, monitor, seat_token).await;
+    let outcome = bare::bare_window(
+        &tee,
+        redraw,
+        terminal,
+        monitor,
+        seat_token,
+        bare::BareKind::Tree,
+        Box::pin(tokio_stream::pending()),
+    )
+    .await;
+    // The shell gets its view back FIRST — the bare window's ending
+    // is always quiet (no goodbye line rides out).
+    restore_shell();
+    outcome
+}
+
+/// The bare window (`necroproc tabular`): [`run_tree`]'s ritual
+/// exactly — the same screen-first boot, the same reduced raise, the
+/// same restore — into [`bare::bare_window`]'s TABLE face, with the
+/// boot that grows the stats stream beside the raise (the stat
+/// columns' telemetry; the tree never subscribed).
+pub async fn run_tabular(
+    capacity: usize,
+    explicit_config: Option<&Path>,
+    glyphs: &'static Glyphs,
+) -> Result<(), tui::Error> {
+    let tee = logging::init_tui(capacity);
+    // The screen comes up before anything waits on the daemon: raw
+    // mode, the alternate screen, the mouse — the splash's canvas.
+    enable_raw_mode().context(tui::IoSnafu {
+        action: "enter raw mode",
+    })?;
+    execute!(std::io::stdout(), EnterAlternateScreen).context(tui::IoSnafu {
+        action: "enter the alternate screen",
+    })?;
+    execute!(std::io::stdout(), EnableMouseCapture).context(tui::IoSnafu {
+        action: "take over the mouse wheel",
+    })?;
+    // The redraw watcher arms BEFORE the raise (as ever), so every
+    // bump wakes the main loop from its first pass.
+    let redraw = tee.redraw();
+
+    let mut boot = Some(Box::pin(raise_tabular_world(explicit_config, &tee, glyphs)));
+    let mut terminal =
+        Terminal::new(CrosstermBackend::new(std::io::stdout())).context(tui::IoSnafu {
+            action: "start the renderer",
+        })?;
+    let raised = splash::stage(&mut terminal, &mut boot, glyphs).await;
+    let (_, monitor, stats) = match raised {
+        Ok(triple) => triple,
+        Err(err) => {
+            // The splash yielded to a dead daemon: the shell goes
+            // home before the error — main's line lands on the
+            // ordinary terminal.
+            restore_shell();
+            return Err(err);
+        }
+    };
+
+    let seat_token = Arc::new(parking_lot::Mutex::new(None));
+    let outcome = bare::bare_window(
+        &tee,
+        redraw,
+        terminal,
+        monitor,
+        seat_token,
+        bare::BareKind::Table,
+        stats,
+    )
+    .await;
     // The shell gets its view back FIRST — the bare window's ending
     // is always quiet (no goodbye line rides out).
     restore_shell();

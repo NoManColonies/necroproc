@@ -1,32 +1,46 @@
-//! The bare window (`necroproc tree`): the dashboard's tree view
-//! alone, under the same shell ritual as the full window — raw mode,
-//! the alternate screen, the mouse, the splash as the boot's first
-//! paint, the shell restored on every exit. NO CHROME: no strip, no
-//! horde line, no table half, no rules, no page — the tree's centered
-//! block over the whole frame minus one row, and the bare window's
-//! OWN footer below it (`─══ q quit · ↑/↓ scroll ══─` — the rules'
-//! own grammar, the chrome dim, the legs the hint template's — since
-//! the hints answer the mouse, every leg a click target, hover-bold
-//! riding).
+//! The bare windows: the dashboard's halves alone, under the same
+//! shell ritual as the full window — raw mode, the alternate screen,
+//! the mouse, the splash as the boot's first paint, the shell
+//! restored on every exit. NO CHROME: no strip, no horde line, no
+//! rules, no page — the widget's body over the whole frame minus one
+//! row, and the bare window's OWN footer below it (`─══ q quit ·
+//! ↑/↓ scroll ══─` — the rules' own grammar, the chrome dim, the
+//! legs the hint template's — since the hints answer the mouse,
+//! every leg a click target, hover-bold riding).
+//!
+//! TWO KINDS ride this one machinery ([`BareKind`]): the TREE
+//! (`necroproc tree`) — the tree half's body alone, the arrows
+//! scrolling, click-inert — and the TABLE (`necroproc tabular`) —
+//! the table half's body alone (the header + the full catalog, the
+//! columns computed over the whole body's width, the name-floor law
+//! holding), the arrows walking the selection cursor (19's wrap),
+//! `enter` opening the row's verb menu, the table's full reactive
+//! mouse set alive (the hover's cyan, the click's seat, the
+//! right-click's context menu — the body IS the table's geometry).
 //!
 //! THE RAISE IS REDUCED ([`super::monitor::Monitor::raise_bare`]):
 //! the `/processes` snapshot and the lifecycle stream only — no
-//! parsers, no output subscriptions, no stats, no aim — so a bare
-//! client coexists with a running full TUI like every CLI verb. The
-//! LOOP keeps the full window's bones (the redraw watcher, the
-//! uptime tick, the lifecycle sync, the throb beat, the control
-//! verbs' settles) and drops the chrome-only arms: no note carousel
-//! (the bare footer carries hints, not notes — a refused verb speaks
-//! the RING ONLY), no config gate (a pending change speaks its prose
-//! to the ring; another window acknowledges it), no swap dissolve,
-//! no freeze, no pages. THE KEYS are the widget's own table
-//! ([`handle_key`]): `q`/ctrl-c quit, `↑`/`↓` scroll, `L` the diary,
-//! `R`/`a`/`d` the global confirms — everything else swallowed (no
-//! pages, no `s`, no monitor keys). A modal up rides the SHARED
-//! modal remap whole; the mouse rides the shared
-//! [`super::mouse::handle_mouse`] whole — its strip and table arms
-//! are structurally inert here (no strip hits recorded, no table
-//! geometry ever written).
+//! parsers, no output subscriptions, no aim — so a bare client
+//! coexists with a running full TUI like every CLI verb. The
+//! TABULAR window grows the stats stream (`/sse/stats`) beside the
+//! raise — the stat columns need the telemetry (the tree never
+//! subscribed); a refusal is a warn and a retirement, the columns
+//! speaking `—`. The LOOP keeps the full window's bones (the redraw
+//! watcher, the uptime tick, the lifecycle sync, the throb beat, the
+//! control verbs' settles) and drops the chrome-only arms: no note
+//! carousel (the bare footer carries hints, not notes — a refused
+//! verb speaks the RING ONLY), no config gate (a pending change
+//! speaks its prose to the ring; another window acknowledges it), no
+//! swap dissolve, no freeze, no pages. THE KEYS are the widget's own
+//! table ([`handle_key`]): `q`/ctrl-c quit, the arrows their kind's
+//! verb (scroll or select), `enter` the tabular menu, `L` the
+//! diary, `R`/`a`/`d` the global confirms — everything else
+//! swallowed (no pages, no `s`, no monitor keys). A modal up rides
+//! the SHARED modal remap whole; the mouse rides the shared
+//! [`super::mouse::handle_mouse`] whole — its strip arm is
+//! structurally inert here (no strip hits recorded), and the table
+//! arms come alive only in the tabular window (the tree writes no
+//! table geometry).
 
 use std::pin::Pin;
 
@@ -37,6 +51,7 @@ use crossterm::event::KeyEvent;
 use crossterm::event::KeyEventKind;
 use crossterm::event::KeyModifiers;
 use futures_core::Stream;
+use ratatui::Frame;
 use ratatui::Terminal;
 use ratatui::backend::Backend;
 use ratatui::backend::CrosstermBackend;
@@ -48,6 +63,8 @@ use ratatui::style::Style;
 use ratatui::text::Line;
 use ratatui::text::Span;
 use ratatui::widgets::Paragraph;
+use ratatui::widgets::Table;
+use ratatui::widgets::TableState;
 use snafu::ResultExt;
 use tokio_stream::StreamExt;
 
@@ -64,6 +81,7 @@ use super::driver::DashboardDriver;
 use super::driver::DashboardWake;
 use super::driver::MonitorDriver;
 use super::driver::Tab;
+use super::driver::settle_table_view;
 use super::keys;
 use super::keys::Flow;
 use super::modal::ConfirmAction;
@@ -81,20 +99,57 @@ use super::throb_deadline;
 /// names exactly what the tree answers.
 const BARE_LEGS: [(&str, &str); 2] = [("q", "quit"), ("↑/↓", "scroll")];
 
+/// The bare window's kind: the TREE (`necroproc tree`) — the tree
+/// half alone, the arrows scrolling, click-inert — or the TABLE
+/// (`necroproc tabular`) — the table half alone, the arrows walking
+/// the selection, `enter` the row's verb menu, the table's mouse set
+/// alive. The one machinery, two faces: the draw, the key table, and
+/// the footer's legs differ; the loop, the raise's bones, and the
+/// modal law are shared whole.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum BareKind {
+    Tree,
+    Table,
+}
+
+/// The tabular footer's legs — the keybind-table law, the same
+/// gates the full window's table half speaks (minus the focus gate:
+/// the bare table always owns the arrows): `q quit` always;
+/// `↑/↓ select` over a catalog to walk (an empty table has no cursor
+/// to move); `enter menu` riding the CURSOR's existence — no
+/// selection, the key is unmapped, like every gated verb. The legs
+/// speak the hint template — the compose (the hover's bold) and the
+/// targets' recording live at the footer's render. Pure, unit-tested.
+fn tabular_legs(catalog: usize, selected: Option<usize>) -> Vec<(&'static str, &'static str)> {
+    let mut legs: Vec<(&'static str, &'static str)> = vec![("q", "quit")];
+    if catalog > 0 {
+        legs.push(("↑/↓", "select"));
+    }
+    if selected.is_some() {
+        legs.push(("enter", "menu"));
+    }
+    legs
+}
+
 /// The bare window proper: the full window's select with the
 /// chrome-only arms gone. The terminal arrives from the boot stage —
 /// the splash's own glass, its diff memory holding the splash's last
 /// frame (a fresh Terminal would diff against an empty buffer and
 /// let the banner ghost). No resize seat: the bare window claims
-/// nothing — the seat exists for an aimed process's window, and the
-/// tree aims at nothing. No goodbye: no bare key speaks to the
-/// shutdown wire, so the ending is always quiet.
+/// nothing — the seat exists for an aimed process's window, and a
+/// bare window aims at nothing. No goodbye: no bare key speaks to
+/// the shutdown wire, so the ending is always quiet. The KIND picks
+/// the face (the tree or the tabular table); the STATS stream rides
+/// in from the boot — the tabular window's telemetry, the tree's a
+/// born-retired pending future (the stat columns' one difference).
 pub(super) async fn bare_window(
     tee: &RingTee,
     redraw: tokio::sync::watch::Receiver<u64>,
     mut terminal: Terminal<CrosstermBackend<std::io::Stdout>>,
     mut monitor: Monitor,
     seat_token: SeatToken,
+    kind: BareKind,
+    stats: Pin<Box<dyn Stream<Item = Result<SseEvent, ClientError>> + Send>>,
 ) -> Result<(), tui::Error> {
     let mut events = EventStream::new();
     // The lifecycle stream as a trait object so it can retire into a
@@ -105,15 +160,18 @@ pub(super) async fn bare_window(
             .take()
             .expect("the bare raise carries its lifecycle stream"),
     );
-    // THE DASHBOARD DRIVER, stats arm born retired: the tree needs no
-    // stats — a pending future stands in for the stream, so the
+    // THE DASHBOARD DRIVER: the stats stream rides in from the boot —
+    // LIVE in the tabular window (the stat columns' telemetry), born
+    // retired in the tree (a pending future stands in, so the
     // Frame/Ended arms cannot fire and the beat and throb arms are
-    // the driver's whole voice. THE MONITOR DRIVER exists only to
-    // ride the shared dispatch signatures — the bare window never
-    // polls it (no pane, no ring wake of its own; `redraw` below is
-    // the loop's watcher).
-    let mut dashboard_driver =
-        DashboardDriver::new(Box::pin(tokio_stream::pending()), &monitor.summaries);
+    // the driver's whole voice). The driver's TABLE GEOMETRY LAW
+    // follows the kind: the tabular body's hit-test reads the
+    // header-only bare law. THE MONITOR DRIVER exists only to ride
+    // the shared dispatch signatures — the bare window never polls
+    // it (no pane, no ring wake of its own; `redraw` below is the
+    // loop's watcher).
+    let mut dashboard_driver = DashboardDriver::new(stats, &monitor.summaries);
+    dashboard_driver.table_bare = kind == BareKind::Table;
     let mut monitor_driver = MonitorDriver::new(redraw, &monitor.summaries);
     let mut state = Session::new(seat_token, Tab::Dashboard);
 
@@ -124,6 +182,7 @@ pub(super) async fn bare_window(
         &mut monitor,
         &mut dashboard_driver,
         &mut state,
+        kind,
     )
     .context(tui::IoSnafu {
         action: "draw the first frame",
@@ -145,6 +204,7 @@ pub(super) async fn bare_window(
                     Some(Event::Key(key)) if key.kind == KeyEventKind::Press => {
                         match handle_key(
                             key,
+                            kind,
                             &mut state,
                             &mut monitor,
                             &mut monitor_driver,
@@ -345,13 +405,18 @@ pub(super) async fn bare_window(
                     }
                 }
             }
-            // THE DRIVER ARM: beat and throb, the stats arm born
-            // retired. The beat syncs the summaries (drift repair)
-            // and re-arms; the throb advances the world's tick — the
-            // tree rows' pulse — and re-arms only while the stage
-            // holds in-flight work.
+            // THE DRIVER ARM: beat and throb, and — the tabular
+            // window only — the stats stream's frames, joined by
+            // name into the stat columns. The tree's stream is born
+            // retired: its Frame and Ended arms cannot fire. The
+            // beat syncs the summaries (drift repair) and re-arms;
+            // the throb advances the world's tick — the tree rows'
+            // pulse — and re-arms only while the stage holds
+            // in-flight work.
             wake = dashboard_driver.wait() => match wake {
-                DashboardWake::Frame(_) => {}
+                DashboardWake::Frame(frame) => {
+                    dashboard_driver.latest = frame;
+                }
                 DashboardWake::Beat => {
                     monitor.sync().await;
                     dashboard_driver.beat_at = dashboard_beat_deadline(&monitor.summaries);
@@ -360,9 +425,12 @@ pub(super) async fn bare_window(
                     dashboard_driver.throb_tick += 1;
                     dashboard_driver.throb_at = throb_deadline(&monitor.summaries);
                 }
-                // The stats arm's stream is a pending future — it
-                // never ends; the arm cannot fire.
-                DashboardWake::Ended => {}
+                // A dark daemon ends the stream: the arm retires —
+                // the last frame stays on the glass, the columns
+                // quiet without ending the window (the lifecycle
+                // stream's own discipline; the full window's same
+                // arm).
+                DashboardWake::Ended => dashboard_driver.retire(),
             }
         }
         draw_bare(
@@ -370,9 +438,10 @@ pub(super) async fn bare_window(
             &mut monitor,
             &mut dashboard_driver,
             &mut state,
+            kind,
         )
         .context(tui::IoSnafu {
-            action: "draw the tree",
+            action: "draw the bare window",
         })?;
     }
     // The farewell rides one last frame — the DEBUG canary, as ever:
@@ -384,6 +453,7 @@ pub(super) async fn bare_window(
         &mut monitor,
         &mut dashboard_driver,
         &mut state,
+        kind,
     )
     .context(tui::IoSnafu {
         action: "draw the farewell frame",
@@ -392,18 +462,23 @@ pub(super) async fn bare_window(
 }
 
 /// The bare key table — the widget's own, checked BEFORE the full
-/// dispatch: `q`/ctrl-c quit, `↑`/`↓` scroll the tree (one row per
-/// press, saturating — the render clamps the top), `L` the diary,
-/// `R`/`a`/`d` the global confirms (the batch rite dispatches QUIETLY
-/// — the tree IS the progress view). EVERYTHING ELSE SWALLOWED: no
-/// pages (the bare window has one view), no `s` (the goodbye stays
-/// with the full window), no monitor keys (no pane). A MODAL UP
-/// rides the shared remap whole — [`keys::handle_key`]'s modal arm
-/// is the modal's own law (its first act, the ctrl-c reflex, is this
-/// table's own; its gate check reads the bare window's never-set
-/// gate; its note clear is a no-op — the bare window keeps no notes).
+/// dispatch: `q`/ctrl-c quit; the arrows their KIND'S verb (the tree
+/// scrolls one row per press, saturating — the render clamps the
+/// top; the table walks the selection cursor, 19's wrap — the render
+/// settles the seat); `enter` the tabular row's verb menu (the
+/// tree's Enter is unmapped — the tree is click-inert and owes
+/// nothing to the key); `L` the diary; `R`/`a`/`d` the global
+/// confirms (the batch rite dispatches QUIETLY — the bare window IS
+/// the progress view). EVERYTHING ELSE SWALLOWED: no pages (the bare
+/// window has one view), no `s` (the goodbye stays with the full
+/// window), no monitor keys (no pane). A MODAL UP rides the shared
+/// remap whole — [`keys::handle_key`]'s modal arm is the modal's own
+/// law (its first act, the ctrl-c reflex, is this table's own; its
+/// gate check reads the bare window's never-set gate; its note clear
+/// is a no-op — the bare window keeps no notes).
 pub(super) fn handle_key(
     key: KeyEvent,
+    kind: BareKind,
     state: &mut Session,
     monitor: &mut Monitor,
     monitor_driver: &mut MonitorDriver,
@@ -425,11 +500,44 @@ pub(super) fn handle_key(
     match key.code {
         KeyCode::Char('q') => Flow::Quit,
         KeyCode::Up => {
-            dashboard_driver.tree_scroll = keys::step_scroll(dashboard_driver.tree_scroll, -1);
+            match kind {
+                BareKind::Tree => {
+                    dashboard_driver.tree_scroll =
+                        keys::step_scroll(dashboard_driver.tree_scroll, -1);
+                }
+                BareKind::Table => {
+                    dashboard_driver.move_selection(monitor.summaries.len(), -1);
+                }
+            }
             Flow::Continue
         }
         KeyCode::Down => {
-            dashboard_driver.tree_scroll = keys::step_scroll(dashboard_driver.tree_scroll, 1);
+            match kind {
+                BareKind::Tree => {
+                    dashboard_driver.tree_scroll =
+                        keys::step_scroll(dashboard_driver.tree_scroll, 1);
+                }
+                BareKind::Table => {
+                    dashboard_driver.move_selection(monitor.summaries.len(), 1);
+                }
+            }
+            Flow::Continue
+        }
+        // THE VERB MENU: enter on the selected row opens the
+        // state-appropriate glass (the modal then owns the keys; Esc
+        // closes, Enter dispatches). The glass SEATS at the selected
+        // row — the bare geometry's own arithmetic: the header above
+        // the glass, no rule (the full window's `+ 2` speaks its top
+        // rule; this body has none). No selection — the key is
+        // unmapped, like every gated verb.
+        KeyCode::Enter if kind == BareKind::Table => {
+            if let Some(selected) = dashboard_driver.table_selected
+                && let Some(summary) = monitor.summaries.get(selected)
+            {
+                let strip = selected.saturating_sub(dashboard_driver.table_scroll) as u16;
+                let anchor = dashboard_driver.table_area.y + 1 + strip;
+                state.modal = Some(Kind::menu(summary, anchor));
+            }
             Flow::Continue
         }
         KeyCode::Char('L') => {
@@ -461,18 +569,22 @@ pub(super) fn handle_key(
     }
 }
 
-/// One bare frame: the wash, the tree's centered block over the whole
-/// frame minus ONE row, the bare footer in that row, and the modal —
-/// when one stands — floating last over everything. No strip, no
-/// horde line, no rules, no titles: the widget's body alone is the
-/// window. The tree's screen geometry rides back to the driver — the
-/// whole body IS the tree area, so the wheel's under-cursor routing
-/// scrolls it from anywhere.
+/// One bare frame: the wash, the KIND's body over the whole frame
+/// minus ONE row, the bare footer in that row, and the modal — when
+/// one stands — floating last over everything. No strip, no horde
+/// line, no rules, no titles: the widget's body alone is the window.
+/// The tree's screen geometry rides back to the driver — the whole
+/// body IS the tree area, so the wheel's under-cursor routing
+/// scrolls it from anywhere; the tabular body writes the table's
+/// geometry instead (the tree area stays zero — the wheel routes by
+/// what the glass actually shows), and the render's own law clamps
+/// the cursor and the hover against the fresh catalog.
 fn draw_bare<B: Backend>(
     terminal: &mut Terminal<B>,
     monitor: &mut Monitor,
     dashboard: &mut DashboardDriver,
     state: &mut Session,
+    kind: BareKind,
 ) -> Result<(), B::Error> {
     terminal.draw(|frame| {
         let area = frame.area();
@@ -487,13 +599,30 @@ fn draw_bare<B: Backend>(
             .set_style(area, Style::new().bg(theme::PAGE));
 
         let [body_area, footer_area] = bare_layout(area);
-        // THE TREE, bare: the body render over the whole frame minus
-        // the footer row — the centering law over whatever area it
-        // gets, the clamp settling at the render.
-        dashboard.tree_area = body_area;
-        let tree =
-            dashboard::bare_tree_rows(&monitor.summaries, monitor.glyphs, dashboard.throb_tick);
-        dashboard::render_tree_body(frame, body_area, &tree, &mut dashboard.tree_scroll);
+        match kind {
+            // THE TREE, bare: the body render over the whole frame
+            // minus the footer row — the centering law over whatever
+            // area it gets, the clamp settling at the render.
+            BareKind::Tree => {
+                dashboard.tree_area = body_area;
+                let tree = dashboard::bare_tree_rows(
+                    &monitor.summaries,
+                    monitor.glyphs,
+                    dashboard.throb_tick,
+                );
+                dashboard::render_tree_body(frame, body_area, &tree, &mut dashboard.tree_scroll);
+            }
+            // THE TABLE, bare: the header + the full catalog over the
+            // whole body — the columns computed over the body's own
+            // width (the name-floor law holding), the cursor's
+            // gutter and the hover's marks riding, the viewport
+            // settling at the render (the clamp, then the
+            // ensure-visible seat).
+            BareKind::Table => {
+                dashboard.table_area = body_area;
+                bare_table_body(frame, body_area, monitor, dashboard);
+            }
+        }
 
         // THE BARE FOOTER: the window's one row of chrome — the
         // wrapped legs, every leg a click target. Under a modal the
@@ -519,7 +648,17 @@ fn draw_bare<B: Backend>(
                     &mut state.hint_hits,
                 );
                 let hover = sink.hover;
-                bare_footer(&BARE_LEGS, footer_area, hover, &mut sink)
+                // THE KIND'S OWN LEGS: the tree's static pair; the
+                // table's gated set (the select leg over a catalog,
+                // the menu leg over a cursor) — the keybind-table
+                // law: a hint only where the verb can work.
+                let legs: Vec<(&'static str, &'static str)> = match kind {
+                    BareKind::Tree => BARE_LEGS.to_vec(),
+                    BareKind::Table => {
+                        tabular_legs(monitor.summaries.len(), dashboard.table_selected)
+                    }
+                };
+                bare_footer(&legs, footer_area, hover, &mut sink)
             }
         };
         frame.render_widget(Paragraph::new(footer), footer_area);
@@ -544,6 +683,72 @@ fn draw_bare<B: Backend>(
         }
     })?;
     Ok(())
+}
+
+/// The table's bare body: the header + the full catalog over the
+/// WHOLE body rect — no rules above or below (the footer lives
+/// outside), the columns computed over the body's own width (the
+/// name-floor law holding: below the floor the row overflows and the
+/// renderer clips — honest at any width). The cursor and the hover
+/// clamp against the fresh catalog at the render (the one site that
+/// always runs — a shrunken catalog can never leave either dangling
+/// past the last row), the viewport settles (the clamp, then the
+/// ensure-visible seat — [`super::driver::settle_table_view`]), the
+/// panel's floor paints under everything, and the striped rows land
+/// over it — the selection's yellow gutter and the hover's cyan
+/// marks speaking the chooser law exactly as the full half's do.
+fn bare_table_body(
+    frame: &mut Frame,
+    area: Rect,
+    monitor: &Monitor,
+    dashboard: &mut DashboardDriver,
+) {
+    if area.height == 0 || area.width == 0 {
+        dashboard.table_scroll = 0;
+        return;
+    }
+    // THE RENDER'S CLAMP: the cursor and the hover settle against the
+    // fresh catalog — the full render's own law, the bare window's
+    // one site.
+    dashboard.table_selected = match dashboard.table_selected {
+        Some(selected) if !monitor.summaries.is_empty() => {
+            Some(selected.min(monitor.summaries.len() - 1))
+        }
+        _ => None,
+    };
+    dashboard.hover = match dashboard.hover {
+        Some(hover) if !monitor.summaries.is_empty() => {
+            Some(hover.min(monitor.summaries.len() - 1))
+        }
+        _ => None,
+    };
+    let (air, widths) = dashboard::columns(area.width);
+    let header = dashboard::table_header();
+    let rows = dashboard::table_rows(
+        &monitor.summaries,
+        &dashboard.latest,
+        monitor.glyphs,
+        dashboard.table_selected,
+        dashboard.hover,
+    );
+    settle_table_view(
+        &mut dashboard.table_scroll,
+        area.height,
+        rows.len(),
+        dashboard.table_selected,
+    );
+    // THE FLOOR, under everything: the panel's own shade — paint
+    // patches only the bg the rows don't speak (the below-last-row
+    // glass shows the floor, as the half's does).
+    frame
+        .buffer_mut()
+        .set_style(area, Style::new().bg(theme::PANEL));
+    let table = Table::new(rows, widths).header(header).column_spacing(air);
+    frame.render_stateful_widget(
+        table,
+        area,
+        &mut TableState::new().with_offset(dashboard.table_scroll),
+    );
 }
 
 /// The bare footer's row: `─══ <legs> <fill>─` — THE RULES' OWN

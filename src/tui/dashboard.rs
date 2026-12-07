@@ -88,6 +88,7 @@ use crate::wire::StatsFrame;
 use super::driver::DashboardDriver;
 use super::driver::Half;
 use super::driver::Tab;
+use super::driver::settle_table_view;
 use super::monitor::state_style;
 use super::progress;
 use super::theme;
@@ -160,7 +161,7 @@ const NAME_FLOOR: u16 = 8;
 /// a `Min`'s slack with the trailing air, which would drift the
 /// columns off the budgets the header and the rows both speak.
 /// Returns the gap width and the columns in the rows' cell order.
-fn columns(table_width: u16) -> (u16, [Constraint; 12]) {
+pub(super) fn columns(table_width: u16) -> (u16, [Constraint; 12]) {
     let spare = table_width.saturating_sub(FIXED_CELLS + NAME_FLOOR);
     let air = (spare / COLUMN_GAPS).min(2);
     let name = table_width
@@ -640,28 +641,7 @@ fn render_table_half(
         height: area.height - 2,
         ..area
     };
-    // THE CLAMP: the offset settles at the render — the one site that
-    // always runs — so a shrink or a shortened catalog can never leave
-    // the view stranded past the last row.
-    let budget = (body.height as usize).saturating_sub(1);
-    if budget == 0 {
-        *scroll = 0;
-    } else {
-        let max = rows.len().saturating_sub(budget);
-        *scroll = (*scroll).min(max);
-        // THE SELECTION'S SEAT: the cursor drags the view — a step
-        // past either edge scrolls the window just enough to bring
-        // the row back (the ensure-visible law; the clamp above
-        // still caps the top, so the seat never over-slides).
-        if let Some(selected) = selected {
-            if selected < *scroll {
-                *scroll = selected;
-            } else if selected >= *scroll + budget {
-                *scroll = selected + 1 - budget;
-            }
-        }
-    }
-
+    settle_table_view(scroll, body.height, rows.len(), selected);
     // THE FLOOR, under everything: the panel's own shade — paint
     // patches only the bg the rows don't speak — the stripes land
     // over one floor.
@@ -715,19 +695,33 @@ fn table_hints(
     (!legs.is_empty()).then_some(legs)
 }
 
-/// The table half's hit-test: which catalog row a click landed on.
-/// The geometry is the render's own read back: the top rule and the
-/// header spend the glass's first two rows (`area.y + 2`), the bottom
-/// rule spends the last, and the scroll window converts the clicked
-/// strip to a catalog index — clamped to the catalog, so a click on
-/// the below-last-row glass still seats the cursor at the end. `None`
-/// off the glass entirely (the rules are chrome; the empty catalog
-/// has nothing to seat). Pure, so the geometry is unit-tested
-/// without a terminal.
-pub(super) fn table_hit(area: Rect, scroll: usize, len: usize, row: u16) -> Option<usize> {
+/// The table half's hit-test: which catalog row a click (or the
+/// pointer's rest) landed on. The geometry is the render's own read
+/// back: the FULL half spends its first two rows on the top rule and
+/// the header and its last on the bottom rule (`area.y + 2` opens
+/// the glass, `area.y + height − 1` closes it); the BARE tabular
+/// body spends its first row on the header alone and keeps no rule
+/// in the rect at all — the footer lives outside the body — so the
+/// glass is `area.y + 1` through the rect's last row. The scroll
+/// window converts the clicked strip to a catalog index — clamped
+/// to the catalog, so a click on the below-last-row glass still
+/// seats the cursor at the end. `None` off the glass entirely (the
+/// rules are chrome; the empty catalog has nothing to seat). Pure,
+/// so the geometry is unit-tested without a terminal.
+pub(super) fn table_hit(
+    area: Rect,
+    scroll: usize,
+    len: usize,
+    row: u16,
+    bare: bool,
+) -> Option<usize> {
     let last = len.checked_sub(1)?;
-    let first = area.y.saturating_add(2);
-    let floor = area.y.saturating_add(area.height.saturating_sub(1));
+    let first = area.y + if bare { 1 } else { 2 };
+    let floor = if bare {
+        area.y.saturating_add(area.height)
+    } else {
+        area.y.saturating_add(area.height.saturating_sub(1))
+    };
     if row < first || row >= floor {
         return None;
     }

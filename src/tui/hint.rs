@@ -45,8 +45,9 @@ pub(crate) enum HintSurface {
     ChooserHint,
     /// The log diary's right corner.
     DiaryHint,
-    /// The bare window's own footer (`necroproc tree`) — the rules'
-    /// grammar's `─══ … ══─` row's legs.
+    /// The bare windows' own footer (`necroproc tree`,
+    /// `necroproc tabular`) — the rules' grammar's `─══ … ══─` row's
+    /// legs.
     BareFooter,
 }
 

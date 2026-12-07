@@ -83,12 +83,15 @@ pub(super) fn handle_mouse(
             // THE TABLE'S HOVER: the same hit-test the row clicks
             // ride maps the screen row (off the rows clears); the
             // render clamps the seat to the fresh catalog. Pure
-            // sight — the cyan marks, nothing else.
+            // sight — the cyan marks, nothing else. The geometry
+            // law rides the driver (the full half's rules bracket
+            // the glass; the bare tabular body's header alone does).
             dashboard_driver.hover = super::dashboard::table_hit(
                 dashboard_driver.table_area,
                 dashboard_driver.table_scroll,
                 monitor.summaries.len(),
                 mouse.row,
+                dashboard_driver.table_bare,
             );
         }
         // THE HINTS' HOVER: after the row checks — a cell is row or
@@ -205,6 +208,7 @@ pub(super) fn handle_mouse(
             dashboard_driver.table_scroll,
             monitor.summaries.len(),
             mouse.row,
+            dashboard_driver.table_bare,
         )
     {
         dashboard_driver.table_selected = Some(selected);

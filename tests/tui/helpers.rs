@@ -52,6 +52,16 @@ pub(crate) fn spawn_tree(
     spawn_window(dir, "tree", extra_args, env_overrides)
 }
 
+/// Spawn `necroproc tabular` — the bare window's table face — on the
+/// same ritual.
+pub(crate) fn spawn_tabular(
+    dir: &Path,
+    extra_args: &[&str],
+    env_overrides: &[(&str, &str)],
+) -> Window {
+    spawn_window(dir, "tabular", extra_args, env_overrides)
+}
+
 /// The pty ritual both window verbs share: the only difference is the
 /// subcommand.
 fn spawn_window(

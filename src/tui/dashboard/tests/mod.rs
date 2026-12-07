@@ -874,35 +874,70 @@ fn the_table_hit_test_maps_the_click_to_the_catalog() {
     };
 
     // THE GLASS: row 12 is the first data row — index 0 at scroll 0.
-    assert_eq!(table_hit(area, 0, 5, 12), Some(0));
-    assert_eq!(table_hit(area, 0, 5, 13), Some(1));
+    assert_eq!(table_hit(area, 0, 5, 12, false), Some(0));
+    assert_eq!(table_hit(area, 0, 5, 13, false), Some(1));
 
     // THE SCROLL WINDOW: the same strips resolve deeper into the
     // catalog once the view is scrolled (the render's offset is the
     // hit-test's base).
-    assert_eq!(table_hit(area, 3, 8, 12), Some(3));
-    assert_eq!(table_hit(area, 3, 8, 14), Some(5));
+    assert_eq!(table_hit(area, 3, 8, 12, false), Some(3));
+    assert_eq!(table_hit(area, 3, 8, 14, false), Some(5));
 
     // THE CLAMP: a click on the below-last-row glass seats the last
     // row (the cursor lands at the end, never past it) — with and
     // without scroll pushing the math over.
-    assert_eq!(table_hit(area, 0, 5, 20), Some(4), "the glass clamps");
     assert_eq!(
-        table_hit(area, 3, 5, 12),
+        table_hit(area, 0, 5, 20, false),
+        Some(4),
+        "the glass clamps"
+    );
+    assert_eq!(
+        table_hit(area, 3, 5, 12, false),
         Some(3),
         "the clamp caps the scroll too"
     );
 
     // THE CHROME: the top rule, the header, the bottom rule, and
     // everything off the half answer nothing.
-    assert_eq!(table_hit(area, 0, 5, 10), None, "the top rule");
-    assert_eq!(table_hit(area, 0, 5, 11), None, "the header");
-    assert_eq!(table_hit(area, 0, 5, 21), None, "the bottom rule");
-    assert_eq!(table_hit(area, 0, 5, 9), None, "above the half");
-    assert_eq!(table_hit(area, 0, 5, 22), None, "below the half");
+    assert_eq!(table_hit(area, 0, 5, 10, false), None, "the top rule");
+    assert_eq!(table_hit(area, 0, 5, 11, false), None, "the header");
+    assert_eq!(table_hit(area, 0, 5, 21, false), None, "the bottom rule");
+    assert_eq!(table_hit(area, 0, 5, 9, false), None, "above the half");
+    assert_eq!(table_hit(area, 0, 5, 22, false), None, "below the half");
 
     // THE EMPTY CATALOG: nothing to seat anywhere.
-    assert_eq!(table_hit(area, 0, 0, 13), None);
+    assert_eq!(table_hit(area, 0, 0, 13, false), None);
+
+    // THE BARE BODY'S LAW (`necroproc tabular`): the header spends
+    // the rect's first row alone — no top rule above, no bottom rule
+    // inside (the footer lives outside the body) — so the glass is
+    // the rect's second row through its last. Same rect, one row
+    // earlier open, one row later closed.
+    assert_eq!(
+        table_hit(area, 0, 5, 11, true),
+        Some(0),
+        "the bare glass opens right under the header"
+    );
+    assert_eq!(
+        table_hit(area, 0, 5, 21, true),
+        Some(4),
+        "the bare glass reaches the last row"
+    );
+    assert_eq!(
+        table_hit(area, 0, 5, 10, true),
+        None,
+        "the header is chrome in the bare body too"
+    );
+    assert_eq!(
+        table_hit(area, 0, 5, 22, true),
+        None,
+        "the footer's row is outside the bare body"
+    );
+    assert_eq!(
+        table_hit(area, 2, 8, 13, true),
+        Some(4),
+        "the scroll window rides the bare glass the same"
+    );
 
     // THE DEGENERATE HALF: a body too short for rule + header + one
     // row has no glass at all.
@@ -912,5 +947,5 @@ fn the_table_hit_test_maps_the_click_to_the_catalog() {
         width: 80,
         height: 2,
     };
-    assert_eq!(table_hit(stub, 0, 5, 12), None);
+    assert_eq!(table_hit(stub, 0, 5, 12, false), None);
 }

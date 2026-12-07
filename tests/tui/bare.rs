@@ -1,9 +1,15 @@
-//! The bare window's life: the tree alone on the glass — the full
+//! The bare windows' life: the tree alone on the glass — the full
 //! window's chrome absent — the footer speaking the rules' grammar
 //! (`─══ q quit · ↑/↓ scroll ══─`), the wheel scrolling the
-//! overflowing grove, `q` restoring the shell.
+//! overflowing grove, `q` restoring the shell. And the table's face
+//! (`necroproc tabular`): the full catalog under its header, the
+//! walk, the menus, the stats stream's join.
 
 use std::io::Write as _;
+use std::sync::Arc;
+use std::sync::Mutex;
+use std::time::Duration;
+use std::time::Instant;
 
 use crate::common::*;
 use crate::helpers::*;
@@ -80,6 +86,158 @@ fn the_tree_opens_bare_and_the_wheel_scrolls_it() {
     // And the wheel back up returns the top.
     wheel(&mut writer, 1, true);
     wait_until(&captured, &["t01"]);
+
+    // `q` restores the shell: the window exits, the reader thread
+    // survives to the end.
+    writer.write_all(b"q").expect("type q into the window");
+    wait_for_exit(&mut child, &captured);
+    reader_thread
+        .join()
+        .expect("the reader thread survives the run");
+    drop(daemon);
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}
+
+/// THE TABULAR OPENS BARE: the full catalog needled under its header
+/// (the columns computed over the whole body — no strip, no horde
+/// census, no rules), the footer naming the walk, the arrows walking
+/// the selection (the first press lights, the walk wraps both edges,
+/// the view dragging along), `enter` opening the walked row's verb
+/// menu, the right-click opening the context menu where it lands,
+/// the left click seating the cursor — and the stats frame joined by
+/// name (the tabular window SUBSCRIBES: a live row grows a `%`).
+/// `q` restores the shell. The splash dwell waits itself out, as
+/// ever. The grove rides again (twenty-six alive rows: the walk has
+/// somewhere to go).
+#[test]
+fn the_tabular_opens_bare_and_the_walk_opens_the_menu() {
+    let dir = temp_dir("bare-tabular");
+    let socket = dir.join("daemon.sock");
+    let config = write_config(&dir, &socket);
+    extend_with_grove(&config, &socket);
+    let mut command = spawn_daemon(&config, &[]);
+    let daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket), "the daemon boots for the window");
+    let grove: Vec<String> = (1..=26).map(|index| format!("t{index:02}")).collect();
+    let names: Vec<&str> = grove.iter().map(String::as_str).collect();
+    pin_alive_all(&dir, &socket, &names);
+
+    let Window {
+        mut child,
+        captured,
+        master,
+        reader_thread,
+    } = spawn_tabular(&dir, &[], &[]);
+
+    // THE BARE GLASS: the header's own words and the catalog's first
+    // row under them, the footer naming the walk — with NO chrome:
+    // the strip's labels and the horde's census exist only in the
+    // full window.
+    wait_until(&captured, &["t01", "preset", "─══ q quit · ↑/↓ select ══"]);
+    let screen = screen_text(&captured);
+    assert!(
+        !screen.contains("[1] dashboard") && !screen.contains("[2] monitor"),
+        "no strip on the bare glass: {screen:?}"
+    );
+    assert!(
+        !screen.contains("● 26 alive"),
+        "no horde census on the bare glass: {screen:?}"
+    );
+
+    // THE WHEEL SCROLLS THE TABLE — before any walk seats a cursor
+    // (the seat owns the view: a cursor on row 0 would drag the
+    // window home). One notch is three rows — the first rows away,
+    // t04 up top under the header.
+    let mut writer = master.take_writer().expect("take the pty writer");
+    wheel(&mut writer, 1, false);
+    wait_until(&captured, &["t04"]);
+    wait_until_gone(&captured, "t01");
+    // And the wheel back up returns the top.
+    wheel(&mut writer, 1, true);
+    wait_until(&captured, &["t01"]);
+
+    // THE WALK: one ↓ lights row 0 — the gutter `>` leads t01's row
+    // and the menu leg speaks (the cursor exists now).
+    writer.write_all(b"\x1b[B").expect("arrow down");
+    wait_until(&captured, &["─══ q quit · ↑/↓ select · enter menu ══"]);
+    let gutter_on = |captured: &Arc<Mutex<Vec<u8>>>, name: &str| -> bool {
+        screen_text(captured)
+            .lines()
+            .find(|line| line.contains(name))
+            .is_some_and(|line| line.starts_with('>'))
+    };
+    let start = Instant::now();
+    loop {
+        if gutter_on(&captured, "t01") {
+            break;
+        }
+        assert!(
+            start.elapsed() < Duration::from_secs(10),
+            "the gutter never lit t01's row: {:?}",
+            screen_text(&captured)
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
+
+    // THE WRAP: ↑ from row 0 lands on the LAST row (19's law) — and
+    // the view drags along (the ensure-visible seat): t26 up, t01
+    // below the fold.
+    writer.write_all(b"\x1b[A").expect("arrow up");
+    wait_until(&captured, &["t26"]);
+    wait_until_gone(&captured, "t01");
+    let start = Instant::now();
+    loop {
+        if gutter_on(&captured, "t26") {
+            break;
+        }
+        assert!(
+            start.elapsed() < Duration::from_secs(10),
+            "the gutter never followed the wrap: {:?}",
+            screen_text(&captured)
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
+
+    // THE MENU: enter on the walked row opens its verb glass — the
+    // state-appropriate rows (view, pin, restart for an alive child).
+    writer.write_all(b"\r").expect("enter");
+    wait_until(&captured, &["view output"]);
+
+    // Esc closes — the modal's own key.
+    writer.write_all(b"\x1b").expect("esc");
+    wait_until_gone(&captured, "view output");
+
+    // THE CONTEXT MENU: a right-click on a visible row opens the
+    // same glass WHERE IT LANDED (t10's row seats the cursor and
+    // names the menu). The SGR mouse speaks 1-based rows —
+    // [`line_row_of`] reads the screen's truth.
+    let t10_row = line_row_of(&captured, "t10");
+    right_click_at(&mut writer, 11, t10_row);
+    wait_until(&captured, &["view output"]);
+    writer.write_all(b"\x1b").expect("esc");
+    wait_until_gone(&captured, "view output");
+
+    // THE SEAT: a left click moves the cursor to the clicked row —
+    // the gutter follows (t12's row lights).
+    let t12_row = line_row_of(&captured, "t12");
+    click_at(&mut writer, 11, t12_row);
+    let start = Instant::now();
+    loop {
+        if gutter_on(&captured, "t12") {
+            break;
+        }
+        assert!(
+            start.elapsed() < Duration::from_secs(10),
+            "the click never seated t12: {:?}",
+            screen_text(&captured)
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
+
+    // THE SUBSCRIPTION: the stats frame lands (the sampler's first
+    // ticks) and the live rows grow their cpu cells — the tabular
+    // window is the subscribing bare window; the tree never asked.
+    wait_until(&captured, &["%"]);
 
     // `q` restores the shell: the window exits, the reader thread
     // survives to the end.

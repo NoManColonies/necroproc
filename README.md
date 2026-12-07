@@ -87,6 +87,7 @@ cargo run -- pin api          # pins `api` and auto-raises its dependency closur
 cargo run -- status           # the dependency forest: pins, states, presets
 cargo run -- tui              # the terminal UI
 cargo run -- tree             # the tree, bare — the dependency forest alone, its own footer
+cargo run -- tabular          # the table, bare — the full catalog with its stat columns, its own footer
 cargo run -- tail api         # follow a child's live PTY output
 cargo run -- dump api         # whole stored screen, ANSI-colored
 cargo run -- attach api       # raw full-screen render, no chrome
@@ -590,6 +591,23 @@ selection), refused verbs speak the ring only (the bare footer
 carries hints, not notes), a pending config change names itself in
 the diary, and the modals float intact — the outside-click dismiss,
 the chooser clicks, and the corner hints all ride.
+
+**The table, bare** — `necroproc tabular` opens the dashboard's table
+view alone on the same machinery: the header and the full catalog
+over the whole glass minus one row (the columns computed over the
+whole body's width, the name-floor law holding), its own footer
+below it in the rules' own grammar — `─══ q quit · ↑/↓ select ·
+enter menu ════════─`, the legs GATED (the select leg over a catalog
+to walk, the menu leg over a cursor: the keybind-table law), every
+leg a click target. The raise is the tree's reduced one, grown by
+the stats stream (`/sse/stats` — the stat columns need the
+telemetry; the tree never subscribed). The keys: `↑/↓` walk the
+selection cursor (wrapping both ends, the view following the seat),
+`enter` opens the walked row's verb menu, the wheel scrolls, and the
+table's full reactive mouse set rides — the hover's cyan marks, a
+left click seating the cursor, a right-click opening the context
+menu where it lands. `q`/`Ctrl-c` quit; `L`/`R`/`a`/`d` ride as in
+the tree; everything else is swallowed.
 
 | Key | Action |
 |---|---|
