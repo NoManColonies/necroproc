@@ -287,10 +287,10 @@ impl DashboardDriver {
         self.throb_at = throb_deadline(summaries);
     }
 
-    /// The table half's selection cursor, walked by Up/Down: clamped
-    /// at BOTH edges — no wrap (a cursor that teleports from the last
-    /// row to the first under a held key is how fingers lose their
-    /// place) — and the view follows at the render (the
+    /// The table half's selection cursor, walked by Up/Down: the
+    /// ring WRAPS — a step past either edge lands on the opposite
+    /// end (`rem_euclid` over the catalog's length, so a held key
+    /// keeps circling) — and the view follows at the render (the
     /// ensure-visible seat). The first press on an untouched half
     /// lights row 0; an empty catalog has no cursor at all.
     pub(super) fn move_selection(&mut self, len: usize, step: isize) {
@@ -304,11 +304,7 @@ impl DashboardDriver {
             self.table_selected = Some(0);
             return;
         };
-        self.table_selected = Some(if step < 0 {
-            selected.saturating_sub(1)
-        } else {
-            (selected + 1).min(len - 1)
-        });
+        self.table_selected = Some((selected as isize + step).rem_euclid(len as isize) as usize);
     }
 
     /// The retirement: a dark daemon's stream becomes a future that
@@ -667,10 +663,11 @@ mod tests {
     }
 
     /// THE TABLE'S SELECTION WALK: the first press lights row 0 (the
-    /// step applies only once a cursor exists), both edges clamp —
-    /// no wrap — and an empty catalog has no cursor at all.
+    /// step applies only once a cursor exists), both edges WRAP —
+    /// the ring turns over the catalog — and an empty catalog has no
+    /// cursor at all.
     #[test]
-    fn the_selection_walks_clamped_and_lights_on_first_press() {
+    fn the_selection_walks_the_ring_and_lights_on_first_press() {
         let mut dashboard = DashboardDriver::new(Box::pin(tokio_stream::pending()), &[]);
         assert_eq!(dashboard.table_selected, None, "an untouched half is dark");
 
@@ -684,13 +681,17 @@ mod tests {
         dashboard.move_selection(3, 1);
         assert_eq!(dashboard.table_selected, Some(2));
         dashboard.move_selection(3, 1);
-        assert_eq!(dashboard.table_selected, Some(2), "the bottom clamps");
+        assert_eq!(
+            dashboard.table_selected,
+            Some(0),
+            "the bottom wraps to the top"
+        );
         dashboard.move_selection(3, -1);
-        dashboard.move_selection(3, -1);
-        dashboard.move_selection(3, -1);
-        assert_eq!(dashboard.table_selected, Some(0), "the top clamps");
-        dashboard.move_selection(3, -1);
-        assert_eq!(dashboard.table_selected, Some(0), "no wrap past the top");
+        assert_eq!(
+            dashboard.table_selected,
+            Some(2),
+            "the top wraps back to the bottom"
+        );
 
         dashboard.move_selection(0, 1);
         assert_eq!(

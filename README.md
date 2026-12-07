@@ -453,7 +453,9 @@ keeps it. The gate is display-only — the daemon keeps sampling and
 the wire keeps carrying the rates either way.
 Up/Down walk the table's **selection cursor** — the chosen row
 speaking the gutter's yellow `>` over its untouched stripe (no
-inverted bar — the chooser's own mark), clamped at both edges, the
+inverted bar — the chooser's own mark), the walk WRAPPING: a step
+past either edge lands on the opposite end, so a held key keeps
+circling the catalog, the
 view scrolling past it to keep it seated — and the POINTER hover
 speaks the gutter's cyan `>` and the row-end's cyan `<` (hover wins
 the gutter when it rests on the selected row; motion off the rows
@@ -567,7 +569,7 @@ monitor-scoped).
 | `L` | logging modal — the daemon's tracing diary |
 | `s` | the daemon's goodbye — opens the confirm glass (`confirm` / `cancel`, the cursor born on cancel); the confirm row fires `POST /shutdown`, the window exits and prints the finish line (`daemon shut down` — or the released count) on the ordinary terminal, and the daemon process dies |
 | `↑/↓` in the diary | scroll a row at a time; `PgUp`/`PgDn` a glassful; `G`/`End` release back to the live tail |
-| `↑/↓` on the dashboard | walk the table half's selection cursor (the view follows; the chosen row carries the gutter's yellow `>` over its untouched stripe), or scroll the focused tree half — the table's own hints ride its bottom rule's left slot: `↑↓ select` while it owns the focus, `enter menu` while it owns the focus and the cursor exists; any modal up hides the slot whole (the keys answer the modal). The pointer hover speaks the gutter's cyan `>` and the row-end's `<` — pure sight, seats nothing |
+| `↑/↓` on the dashboard | walk the table half's selection cursor (wrapping — the ends hand to each other; the view follows; the chosen row carries the gutter's yellow `>` over its untouched stripe), or scroll the focused tree half — the table's own hints ride its bottom rule's left slot: `↑↓ select` while it owns the focus, `enter menu` while it owns the focus and the cursor exists; any modal up hides the slot whole (the keys answer the modal). The pointer hover speaks the gutter's cyan `>` and the row-end's `<` — pure sight, seats nothing |
 | `Enter` on the dashboard | open the selected row's verb menu — `view output` / pin / restart, exactly what the state allows — the TABLE half's key (the tree half's Enter is unmapped; the tree is click-inert) |
 | `z` | freeze the live pane to inspect its history (any key re-enters; monitor — the dashboard holds no freeze, the key answers nothing there) |
 | wheel | scroll the chosen pane's history (monitor), or the half under the cursor (dashboard) |

@@ -8,9 +8,9 @@ use super::*;
 use crate::entity::PresetName;
 
 /// THE DASHBOARD'S SELECTION + MENU: Down/Up walk the table half's
-/// cursor (clamped at both edges — no wrap), Enter opens the row's
-/// verb menu (the title is the row's name), Esc closes, and Enter
-/// with no selection is unmapped.
+/// cursor (WRAPPING — the ends hand to each other), Enter opens the
+/// row's verb menu (the title is the row's name), Esc closes, and
+/// Enter with no selection is unmapped.
 #[test]
 fn the_dashboard_walks_its_selection_and_opens_the_menu() {
     let (mut monitor, mut state, tee, mut monitor_driver, mut dashboard_driver) = world();
@@ -32,7 +32,7 @@ fn the_dashboard_walks_its_selection_and_opens_the_menu() {
     assert!(state.modal.is_none(), "no selection, no menu");
 
     // Down lights row 0, Down again walks to row 1 (the catalog is
-    // api + web), a third Down CLAMPS there.
+    // api + web), a third Down WRAPS back to row 0.
     handle_key(
         key(KeyCode::Down),
         &mut state,
@@ -59,11 +59,11 @@ fn the_dashboard_walks_its_selection_and_opens_the_menu() {
     );
     assert_eq!(
         dashboard_driver.table_selected,
-        Some(1),
-        "clamped at the last row"
+        Some(0),
+        "the bottom wraps to the top"
     );
 
-    // Up walks back — and the top edge clamps too.
+    // Up wraps back — past the top to the bottom, then walks home.
     handle_key(
         key(KeyCode::Up),
         &mut state,
@@ -72,13 +72,10 @@ fn the_dashboard_walks_its_selection_and_opens_the_menu() {
         &mut dashboard_driver,
         &tee,
     );
-    handle_key(
-        key(KeyCode::Up),
-        &mut state,
-        &mut monitor,
-        &mut monitor_driver,
-        &mut dashboard_driver,
-        &tee,
+    assert_eq!(
+        dashboard_driver.table_selected,
+        Some(1),
+        "the top wraps to the bottom"
     );
     handle_key(
         key(KeyCode::Up),
@@ -91,7 +88,7 @@ fn the_dashboard_walks_its_selection_and_opens_the_menu() {
     assert_eq!(
         dashboard_driver.table_selected,
         Some(0),
-        "clamped at the first row"
+        "and the walk comes home"
     );
 
     // Enter opens the row's menu; Esc closes it.
