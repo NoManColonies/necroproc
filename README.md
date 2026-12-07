@@ -520,6 +520,17 @@ press outside ANY modal's glass — chooser, diary, progress dialog —
 dismisses it, the click consumed (Esc's mouse twin; the walk dialog
 closes aborting nothing).
 
+**The hints answer the mouse too**: every keybind hint is a click
+target and a hover surface — the footers, the table rule's
+`↑↓ select · enter menu`, the pane rule's verbs, every chooser
+glass's corner, the diary's. A click on a leg fires that keybind
+through the **real dispatch** (a click on `L logs` opens the diary,
+`tab focus` flips the dashboard's focus, `r restart` meets its
+confirm glass — every law riding free); a **grouped leg** splits per
+key (`↑↓ select` clicks `↑` and `↓` separately, `up/down scroll` its
+two words — the slash and the label inert); and **motion** over a
+leg bolds it — colors and width untouched — clearing off it.
+
 **The monitor** is a chosen process pane (live PTY render through a real
 terminal emulator) wrapped in chrome: the horde strip (one row per
 process, states and uptime), the chosen process's rule line (a pinned
@@ -582,6 +593,7 @@ monitor-scoped).
 | left click / right click on a dashboard row | seat the cursor on the clicked row / seat it and open its verb menu (the tree is click-inert) |
 | click on a chooser's row | that row's choice — the dropdown's pane switch, the picker's pin, the menu's verb |
 | mouse motion over a chooser's row | the wrap's sight — the hovered row wraps `> row <` in the working cyan, seating nothing, dispatching nothing; off the rows it clears |
+| click on a hint leg | the leg's keybind through the real dispatch — the confirm glasses and the quiet laws riding free; a grouped leg splits per key (`↑↓`, `up/down`), its slash and label inert; motion over a leg bolds it, clearing off it |
 | click outside any dialog | dismiss it — the click consumed (Esc's mouse twin; the walk dialog closes aborting nothing) |
 | `↑/↓`, `j`/`k`, `1`–`9`, `Enter`, `Esc` | navigate / select / jump / dispatch / close modals (the walk and the digits answer in the verb menu) |
 | `q` / `Ctrl-c` | quit |

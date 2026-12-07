@@ -104,6 +104,16 @@ fn words(spans: &[Span<'static>]) -> String {
         .join("")
 }
 
+/// The hint legs as plain text — the template's `<key> <action>`
+/// joined by the template's separator; the legs are what
+/// [`crate::tui::monitor::process_hints`] and the gates speak now.
+pub(super) fn leg_words(legs: &[(&str, &str)]) -> String {
+    legs.iter()
+        .map(|(key, action)| format!("{key} {action}"))
+        .collect::<Vec<_>>()
+        .join(" · ")
+}
+
 /// The rule as plain text — the glyphs are what the tests name.
 fn glyphs(line: &Line<'static>) -> String {
     line.spans

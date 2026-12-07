@@ -237,6 +237,13 @@ fn the_render_clamps_the_scroll_and_reports_the_halves() {
     driver.tree_scroll = 100;
     driver.table_scroll = 100;
 
+    let mut hits = Vec::new();
+    let mut sink = crate::tui::hint::HintSink::new(
+        crate::tui::hint::HintSurface::TableRule,
+        None,
+        false,
+        &mut hits,
+    );
     let backend = TestBackend::new(80, 20);
     let mut terminal = Terminal::new(backend).expect("the test terminal");
     terminal
@@ -248,7 +255,7 @@ fn the_render_clamps_the_scroll_and_reports_the_halves() {
                 &StatsFrame::unsampled(),
                 &crate::cli::glyphs::Glyphs::ASCII,
                 &mut driver,
-                false,
+                &mut sink,
             )
         })
         .expect("the draw");
@@ -433,6 +440,13 @@ fn the_table_rows_alternate_the_two_shades_over_the_base() {
 
     // 100 columns so the gaps ride two cells (the name 13): the gap
     // cells exist to be pinned.
+    let mut hits = Vec::new();
+    let mut sink = crate::tui::hint::HintSink::new(
+        crate::tui::hint::HintSurface::TableRule,
+        None,
+        false,
+        &mut hits,
+    );
     let backend = TestBackend::new(100, 20);
     let mut terminal = Terminal::new(backend).expect("the test terminal");
     terminal
@@ -444,7 +458,7 @@ fn the_table_rows_alternate_the_two_shades_over_the_base() {
                 &StatsFrame::unsampled(),
                 &crate::cli::glyphs::Glyphs::ASCII,
                 &mut driver,
-                false,
+                &mut sink,
             )
         })
         .expect("the draw");
@@ -496,6 +510,13 @@ fn the_selected_row_keeps_its_stripe_and_the_clamp_keeps_it_honest() {
     let mut driver = DashboardDriver::new(Box::pin(tokio_stream::pending()), &world);
     driver.table_selected = Some(0);
 
+    let mut hits = Vec::new();
+    let mut sink = crate::tui::hint::HintSink::new(
+        crate::tui::hint::HintSurface::TableRule,
+        None,
+        false,
+        &mut hits,
+    );
     let backend = TestBackend::new(100, 20);
     let mut terminal = Terminal::new(backend).expect("the test terminal");
     terminal
@@ -507,7 +528,7 @@ fn the_selected_row_keeps_its_stripe_and_the_clamp_keeps_it_honest() {
                 &StatsFrame::unsampled(),
                 &crate::cli::glyphs::Glyphs::ASCII,
                 &mut driver,
-                false,
+                &mut sink,
             )
         })
         .expect("the draw");
@@ -555,7 +576,7 @@ fn the_selected_row_keeps_its_stripe_and_the_clamp_keeps_it_honest() {
                 &StatsFrame::unsampled(),
                 &crate::cli::glyphs::Glyphs::ASCII,
                 &mut driver,
-                false,
+                &mut sink,
             )
         })
         .expect("the draw");
@@ -577,7 +598,7 @@ fn the_selected_row_keeps_its_stripe_and_the_clamp_keeps_it_honest() {
                 &StatsFrame::unsampled(),
                 &crate::cli::glyphs::Glyphs::ASCII,
                 &mut driver,
-                false,
+                &mut sink,
             )
         })
         .expect("the draw");
@@ -602,11 +623,19 @@ fn the_hover_marks_its_row_at_both_ends_and_wins_the_gutter() {
     driver.table_selected = Some(0);
     driver.hover = Some(1);
 
+    let mut hits = Vec::new();
+    let mut sink = crate::tui::hint::HintSink::new(
+        crate::tui::hint::HintSurface::TableRule,
+        None,
+        false,
+        &mut hits,
+    );
     let backend = TestBackend::new(100, 20);
     let mut terminal = Terminal::new(backend).expect("the test terminal");
     let draw = |driver: &mut DashboardDriver,
                 world: &[ProcessSummary],
-                terminal: &mut Terminal<TestBackend>| {
+                terminal: &mut Terminal<TestBackend>,
+                sink: &mut crate::tui::hint::HintSink| {
         terminal
             .draw(|frame| {
                 render(
@@ -616,12 +645,12 @@ fn the_hover_marks_its_row_at_both_ends_and_wins_the_gutter() {
                     &StatsFrame::unsampled(),
                     &crate::cli::glyphs::Glyphs::ASCII,
                     driver,
-                    false,
+                    sink,
                 )
             })
             .expect("the draw");
     };
-    draw(&mut driver, &world, &mut terminal);
+    draw(&mut driver, &world, &mut terminal, &mut sink);
     let buffer = terminal.backend().buffer();
 
     // Row 1 (y 13): cyan at both ends. The columns at 100: the
@@ -658,7 +687,7 @@ fn the_hover_marks_its_row_at_both_ends_and_wins_the_gutter() {
     // THE COINCIDENCE: hover and selection on ONE row — the gutter
     // speaks cyan (hover wins, the chooser law).
     driver.hover = Some(0);
-    draw(&mut driver, &world, &mut terminal);
+    draw(&mut driver, &world, &mut terminal, &mut sink);
     let buffer = terminal.backend().buffer();
     assert_eq!(
         buffer[(0, 12)].style().fg,
@@ -669,11 +698,11 @@ fn the_hover_marks_its_row_at_both_ends_and_wins_the_gutter() {
     // THE CLAMP: a seat past the last row settles on it at the
     // render; an empty catalog clears the seat.
     driver.hover = Some(9);
-    draw(&mut driver, &world, &mut terminal);
+    draw(&mut driver, &world, &mut terminal, &mut sink);
     assert_eq!(driver.hover, Some(2), "the clamp settles on the last row");
     let empty: [ProcessSummary; 0] = [];
     driver.hover = Some(0);
-    draw(&mut driver, &empty, &mut terminal);
+    draw(&mut driver, &empty, &mut terminal, &mut sink);
     assert_eq!(driver.hover, None, "no rows, no hover");
 }
 
@@ -691,6 +720,13 @@ fn the_selection_drags_the_view() {
     let mut driver = DashboardDriver::new(Box::pin(tokio_stream::pending()), &world);
     driver.table_selected = Some(9);
 
+    let mut hits = Vec::new();
+    let mut sink = crate::tui::hint::HintSink::new(
+        crate::tui::hint::HintSurface::TableRule,
+        None,
+        false,
+        &mut hits,
+    );
     let backend = TestBackend::new(100, 20);
     let mut terminal = Terminal::new(backend).expect("the test terminal");
     terminal
@@ -702,7 +738,7 @@ fn the_selection_drags_the_view() {
                 &StatsFrame::unsampled(),
                 &crate::cli::glyphs::Glyphs::ASCII,
                 &mut driver,
-                false,
+                &mut sink,
             )
         })
         .expect("the draw");
@@ -725,7 +761,7 @@ fn the_selection_drags_the_view() {
                 &StatsFrame::unsampled(),
                 &crate::cli::glyphs::Glyphs::ASCII,
                 &mut driver,
-                false,
+                &mut sink,
             )
         })
         .expect("the draw");

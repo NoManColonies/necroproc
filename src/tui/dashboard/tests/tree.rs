@@ -353,6 +353,13 @@ fn the_tree_centers_its_block_in_the_half() {
     let world = [api, widescreen];
     let mut driver = DashboardDriver::new(Box::pin(tokio_stream::pending()), &world);
 
+    let mut hits = Vec::new();
+    let mut sink = crate::tui::hint::HintSink::new(
+        crate::tui::hint::HintSurface::TableRule,
+        None,
+        false,
+        &mut hits,
+    );
     let backend = TestBackend::new(80, 20);
     let mut terminal = Terminal::new(backend).expect("the test terminal");
     terminal
@@ -364,7 +371,7 @@ fn the_tree_centers_its_block_in_the_half() {
                 &StatsFrame::unsampled(),
                 &crate::cli::glyphs::Glyphs::ASCII,
                 &mut driver,
-                false,
+                &mut sink,
             )
         })
         .expect("the draw");

@@ -388,7 +388,7 @@ fn the_menu_owns_jk_and_the_digits() {
 fn the_mouse_seats_the_cursor_and_the_right_button_opens_the_menu() {
     use crossterm::event::MouseButton;
 
-    let (mut monitor, mut state, _tee, mut monitor_driver, mut dashboard_driver) = world();
+    let (mut monitor, mut state, tee, mut monitor_driver, mut dashboard_driver) = world();
     state.active = Tab::Dashboard;
     monitor.summaries[0].state = State::Alive;
     // The render-written geometry: the tree on the upper half, the
@@ -422,6 +422,7 @@ fn the_mouse_seats_the_cursor_and_the_right_button_opens_the_menu() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
+        &tee,
     );
     assert_eq!(dashboard_driver.table_selected, Some(1));
     assert_eq!(
@@ -442,6 +443,7 @@ fn the_mouse_seats_the_cursor_and_the_right_button_opens_the_menu() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
+        &tee,
     );
     assert_eq!(dashboard_driver.table_selected, Some(1));
     let Some(Kind::Menu {
@@ -466,6 +468,7 @@ fn the_mouse_seats_the_cursor_and_the_right_button_opens_the_menu() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
+        &tee,
     );
     handle_mouse(
         mouse(MouseEventKind::Down(MouseButton::Left), 14),
@@ -473,6 +476,7 @@ fn the_mouse_seats_the_cursor_and_the_right_button_opens_the_menu() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
+        &tee,
     );
     assert_eq!(dashboard_driver.table_selected, Some(1), "the seat held");
     let Some(Kind::Menu { title, .. }) = state.modal.as_ref() else {
@@ -489,7 +493,7 @@ fn the_mouse_seats_the_cursor_and_the_right_button_opens_the_menu() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &_tee,
+        &tee,
     );
     assert!(state.modal.is_none());
     handle_mouse(
@@ -498,6 +502,7 @@ fn the_mouse_seats_the_cursor_and_the_right_button_opens_the_menu() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
+        &tee,
     );
     assert_eq!(
         dashboard_driver.table_selected,
@@ -516,6 +521,7 @@ fn the_mouse_seats_the_cursor_and_the_right_button_opens_the_menu() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
+        &tee,
     );
     assert!(state.modal.is_none(), "no glass on the monitor screen");
     assert_eq!(
@@ -530,7 +536,7 @@ fn the_mouse_seats_the_cursor_and_the_right_button_opens_the_menu() {
 /// rule and header spent, the scroll window between).
 #[test]
 fn the_keyboard_menu_seats_at_the_selected_row() {
-    let (mut monitor, mut state, _tee, mut monitor_driver, mut dashboard_driver) = world();
+    let (mut monitor, mut state, tee, mut monitor_driver, mut dashboard_driver) = world();
     state.active = Tab::Dashboard;
     dashboard_driver.focus = Half::Table;
     monitor.summaries[0].state = State::Alive;
@@ -551,7 +557,7 @@ fn the_keyboard_menu_seats_at_the_selected_row() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &_tee,
+        &tee,
     );
     let Some(Kind::Menu { anchor, glass, .. }) = state.modal.as_ref() else {
         panic!("Enter opens the menu");
@@ -569,7 +575,7 @@ fn the_keyboard_menu_seats_at_the_selected_row() {
 fn the_outside_click_dismisses_every_modal() {
     use crossterm::event::MouseButton;
 
-    let (mut monitor, mut state, _tee, mut monitor_driver, mut dashboard_driver) = world();
+    let (mut monitor, mut state, tee, mut monitor_driver, mut dashboard_driver) = world();
     state.active = Tab::Dashboard;
     monitor.summaries[0].state = State::Alive;
     dashboard_driver.table_area = ratatui::layout::Rect {
@@ -606,6 +612,7 @@ fn the_outside_click_dismisses_every_modal() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
+        &tee,
     );
     assert!(state.modal.is_some(), "the right click opened");
     paint_glass(&mut state);
@@ -619,6 +626,7 @@ fn the_outside_click_dismisses_every_modal() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
+        &tee,
     );
     assert!(state.modal.is_none(), "the outside click dismisses");
     assert_eq!(
@@ -636,6 +644,7 @@ fn the_outside_click_dismisses_every_modal() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
+        &tee,
     );
     paint_glass(&mut state);
     handle_mouse(
@@ -644,6 +653,7 @@ fn the_outside_click_dismisses_every_modal() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
+        &tee,
     );
     assert!(state.modal.is_some(), "the glass's chrome is inert");
 
@@ -658,6 +668,7 @@ fn the_outside_click_dismisses_every_modal() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
+        &tee,
     );
     assert!(state.modal.is_some(), "no rect, no judgment");
 
@@ -684,6 +695,7 @@ fn the_outside_click_dismisses_every_modal() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
+        &tee,
     );
     assert!(state.modal.is_none(), "the picker dismisses too");
 
@@ -695,6 +707,7 @@ fn the_outside_click_dismisses_every_modal() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
+        &tee,
     );
     assert!(state.modal.is_none(), "the diary dismisses too");
 
@@ -714,6 +727,7 @@ fn the_outside_click_dismisses_every_modal() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
+        &tee,
     );
     assert!(state.modal.is_none(), "the progress dialog dismisses too");
 }
@@ -728,7 +742,7 @@ fn the_outside_click_dismisses_every_modal() {
 fn the_choosers_rows_answer_the_click() {
     use crossterm::event::MouseButton;
 
-    let (mut monitor, mut state, _tee, mut monitor_driver, mut dashboard_driver) = world();
+    let (mut monitor, mut state, tee, mut monitor_driver, mut dashboard_driver) = world();
     state.active = Tab::Monitor;
     monitor.summaries[0].state = State::Alive;
     // The pane behind web: `switch_to` moves only where a parser
@@ -764,6 +778,7 @@ fn the_choosers_rows_answer_the_click() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
+        &tee,
     );
     assert!(state.modal.is_none(), "the choice closed the glass");
     assert_eq!(
@@ -787,6 +802,7 @@ fn the_choosers_rows_answer_the_click() {
             &mut monitor,
             &mut monitor_driver,
             &mut dashboard_driver,
+            &tee,
         )
     };
     assert!(state.modal.is_none(), "the choice closed the glass");
@@ -806,6 +822,7 @@ fn the_choosers_rows_answer_the_click() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
+        &tee,
     );
     assert!(state.modal.is_none(), "the choice closed the glass");
 
@@ -819,6 +836,7 @@ fn the_choosers_rows_answer_the_click() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
+        &tee,
     );
     handle_mouse(
         mouse(15, 10), // the bottom border (rows 6, 7, 8 only)
@@ -826,6 +844,7 @@ fn the_choosers_rows_answer_the_click() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
+        &tee,
     );
     assert!(state.modal.is_some(), "the chrome is inert");
 }

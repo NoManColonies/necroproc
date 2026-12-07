@@ -74,7 +74,7 @@ pub(super) const THROB_STEP: Duration = crate::cli::throb::STEP;
 /// template's own spans (the key white, the action dim). Constant:
 /// Esc closes and aborts nothing, live walk or concluded one.
 fn esc_hint() -> Line<'static> {
-    Line::from(crate::tui::hint::padded(&[("esc", "close")])).right_aligned()
+    Line::from(crate::tui::hint::padded(&[("esc", "close")], None)).right_aligned()
 }
 
 /// The rows' nesting shape, decided per frame from the cast — see

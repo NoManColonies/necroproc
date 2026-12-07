@@ -1,0 +1,234 @@
+//! The modal paint: the chooser lists' shared face (the content-fit
+//! glass, the yellow cursor, the hover's cyan wrap, the corner
+//! hint's targets), the menu's seated glass, and the diary's
+//! near-full overlay — the render side of [`Kind`], split beside the
+//! state (the house pattern). The corner hints record their targets
+//! through the session's sink here — the geometry settles at the
+//! render, the one site that always runs.
+
+use ratatui::Frame;
+use ratatui::layout::Rect;
+use ratatui::style::Style;
+use ratatui::text::Line;
+use ratatui::text::Span;
+use ratatui::widgets::Block;
+use ratatui::widgets::Borders;
+use ratatui::widgets::Clear;
+use ratatui::widgets::List;
+use ratatui::widgets::ListState;
+use ratatui::widgets::Paragraph;
+
+use super::Kind;
+use super::diary::Diary;
+use super::glass;
+use super::theme;
+use crate::tui::text::diary_rows;
+use crate::tui::text::tail_rows;
+
+impl Kind {
+    pub(super) fn render_list(
+        frame: &mut Frame,
+        area: Rect,
+        title: &str,
+        rows: &[Line<'static>],
+        cursor: usize,
+        hover: Option<usize>,
+        hint: &mut crate::tui::hint::HintSink,
+    ) -> Rect {
+        let (width, height) = glass::list_size(area, title, rows, hover);
+        let glass = Rect {
+            x: area.x + (area.width.saturating_sub(width)) / 2,
+            y: area.y + (area.height.saturating_sub(height)) / 2,
+            width,
+            height,
+        };
+        Self::paint_list(frame, glass, title, rows, cursor, hover, hint);
+        glass
+    }
+
+    /// The glass itself: the clear, the bordered list, the yellow `>`
+    /// cursor riding the gutter — the choosers' and the menu's shared
+    /// face — and the HOVERED row wrapped in its cyan pair ([`theme::WORKING`]):
+    /// the `<` rides the row's own line (one space of air, hugging
+    /// the tail — nothing before it shifts), the `> ` patched into
+    /// the two-cell gutter AFTER the render, where the highlight
+    /// symbol's blanks already live — a line-level prefix would shove
+    /// the hovered row's text two cells past its siblings'. On
+    /// coincide the hover wins the gutter: the cursor's yellow yields
+    /// until the mouse leaves, then returns. The glass measures the
+    /// wrap in ([`list_size`]) — a wrap clipped is a wrap half-true,
+    /// the hint's own law.
+    pub(super) fn paint_list(
+        frame: &mut Frame,
+        glass: Rect,
+        title: &str,
+        rows: &[Line<'static>],
+        cursor: usize,
+        hover: Option<usize>,
+        hint: &mut crate::tui::hint::HintSink,
+    ) {
+        frame.render_widget(Clear, glass);
+        // The dialog's floor: the glass recesses onto the panel's
+        // shade over the page's wash — the Clear wipes what the pages
+        // painted, the patch lays the dialog's own floor in.
+        frame
+            .buffer_mut()
+            .set_style(glass, Style::new().bg(theme::PANEL));
+        // The wrap's tail: the hovered row's line grows the one cyan
+        // `<` — the rows' snapshot stays pure, the patch lives only
+        // in this frame's paint.
+        let painted: Vec<Line<'static>> = rows
+            .iter()
+            .enumerate()
+            .map(|(index, row)| {
+                if hover == Some(index) {
+                    let mut spans = row.spans.clone();
+                    spans.push(Span::styled(" <", Style::new().fg(theme::WORKING)));
+                    Line::from(spans)
+                } else {
+                    row.clone()
+                }
+            })
+            .collect();
+        let mut state = ListState::default().with_selected(Some(cursor));
+        let hint_hover = hint.hover;
+        let list = List::new(painted)
+            .block(
+                Block::default()
+                    .borders(Borders::ALL)
+                    .title(title)
+                    // The keys' hint: the bottom border's right
+                    // corner, the template's own face — the glass's
+                    // one constant affordance (the walk dialog's
+                    // `esc close`, grown to the chooser's full map).
+                    // The hovered leg bolds; the targets record
+                    // below (the same corner, the same arithmetic).
+                    .title_bottom(glass::chooser_hint(hint_hover)),
+            )
+            // The cursor's mark (the operator's ruling): a yellow `>`
+            // in the gutter — the rows' own styles stand untouched, no
+            // inverted bar. The symbol is a styled Line, so the color
+            // rides the prefix alone; the space beside it stays bare
+            // alignment.
+            .highlight_symbol(Line::from(vec![
+                Span::styled(">", Style::new().fg(theme::CARET)),
+                Span::raw(" "),
+            ]));
+        frame.render_stateful_widget(list, glass, &mut state);
+        // The wrap's head: the hovered row's two gutter cells speak
+        // the cyan — patched after the render, the offset read off
+        // the state the widget just wrote (the scroll's truth; the
+        // content-fit glass rides offset 0, [`Kind::chooser_row`]'s
+        // index law). On coincide this paints OVER the cursor's
+        // yellow — the yield is the patch, the return is the patch's
+        // absence.
+        if let Some(hovered) = hover {
+            let y = glass
+                .y
+                .saturating_add(1 + (hovered as u16).saturating_sub(state.offset() as u16));
+            let wrap = Style::new().fg(theme::WORKING);
+            let buffer = frame.buffer_mut();
+            if let Some(cell) = buffer.cell_mut((glass.x.saturating_add(1), y)) {
+                cell.set_symbol(">").set_style(wrap);
+            }
+            if let Some(cell) = buffer.cell_mut((glass.x.saturating_add(2), y)) {
+                cell.set_symbol(" ").set_style(wrap);
+            }
+        }
+        // THE CORNER'S TARGETS: the hint right-aligned in the bottom
+        // border's inner row — its first cell sits one air inside the
+        // glass's right edge minus the hint's own width (ratatui's
+        // right-aligned title arithmetic); the floor law keeps the
+        // hint whole, so the budget is the hint's own width. A click
+        // on any leg fires its keybind through the real dispatch —
+        // the chooser's arrows walk, Enter dispatches the seated
+        // choice, Esc closes.
+        let legs = glass::chooser_legs();
+        let width = glass::chooser_hint_width();
+        hint.row(
+            &legs,
+            glass.x + glass.width.saturating_sub(1 + width),
+            glass.y + glass.height.saturating_sub(1),
+            width,
+            true,
+        );
+    }
+
+    /// The log modal's glass: ~90% of the window, centered (the
+    /// ruling) — the same Clear-then-block overlay discipline, the
+    /// same title the old pane wore riding in from the seat. Two
+    /// seats: offset 0 renders
+    /// the live tail exactly as `tail_rows` always has (newest at the
+    /// bottom, whole lines, the watched event's tail concession); a
+    /// DETACHED offset reads a straight window out of the
+    /// wrapped grid ([`diary_rows`]) — rows cut at the glass edges
+    /// the way a pager cuts a page — and the title names the
+    /// distance from home (`· ↑N`). The bottom border's right corner
+    /// names the diary's own keys (`↑↓ scroll · esc close` — the
+    /// wheel and the toggle stay unadvertised). The settle runs
+    /// first: the pin's reconciliation and both clamps ride the
+    /// render.
+    pub(super) fn render_diary(
+        diary: &mut Diary,
+        frame: &mut Frame,
+        area: Rect,
+        hint: &mut crate::tui::hint::HintSink,
+    ) {
+        let width = area.width * 9 / 10;
+        let height = area.height * 9 / 10;
+        let glass = Rect {
+            x: area.x + (area.width.saturating_sub(width)) / 2,
+            y: area.y + (area.height.saturating_sub(height)) / 2,
+            width,
+            height,
+        };
+        diary.glass = Some(glass);
+
+        frame.render_widget(Clear, glass);
+        // The dialog's floor: the same panel shade the other glasses
+        // recess onto (the chooser above, the progress walk beside).
+        frame
+            .buffer_mut()
+            .set_style(glass, Style::new().bg(theme::PANEL));
+        let view = glass.height.saturating_sub(2) as usize;
+        let body_width = glass.width.saturating_sub(2);
+        let lines = diary.settle(body_width, view);
+        let body = if diary.offset == 0 {
+            tail_rows(&lines, view, body_width)
+        } else {
+            let rows = diary_rows(&lines, body_width);
+            let end = rows.len() - diary.offset;
+            rows[end - view..end].to_vec()
+        };
+        // The detached seat names its distance from the live edge —
+        // the operator's answer to "how far from home am I".
+        let title = if diary.offset == 0 {
+            diary.title.clone()
+        } else {
+            format!("{} · ↑{} ", diary.title.trim_end(), diary.offset)
+        };
+        let hint_hover = hint.hover;
+        let pane = Paragraph::new(body).block(
+            Block::default()
+                .borders(Borders::ALL)
+                .title(title.as_str())
+                // The diary earns its hint: the scroll and the close
+                // speak from the same corner the selector glasses
+                // do (the wheel and the toggle stay unadvertised).
+                // The hovered leg bolds; the targets record below.
+                .title_bottom(glass::diary_hint(hint_hover)),
+        );
+        frame.render_widget(pane, glass);
+        // THE CORNER'S TARGETS: the chooser corner's own arithmetic
+        // (right-aligned behind its air, the floor keeping it whole).
+        let legs = glass::diary_legs();
+        let width = crate::tui::hint::width(&crate::tui::hint::padded(&legs, None)) as u16;
+        hint.row(
+            &legs,
+            glass.x + glass.width.saturating_sub(1 + width),
+            glass.y + glass.height.saturating_sub(1),
+            width,
+            true,
+        );
+    }
+}

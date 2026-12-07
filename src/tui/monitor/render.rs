@@ -156,12 +156,24 @@ pub(crate) fn bottom_border(
     scrollback: usize,
     width: u16,
 ) -> Line<'static> {
-    let text = if scrollback == 0 {
+    rule_dual(
+        hints,
+        &[Span::styled(scroll_word(scrollback), rule_style())],
+        width,
+    )
+}
+
+/// The bottom rule's right-slot word: `live tail` while the pane
+/// sits at the parser's present (scrollback 0), `history ↑ N` once
+/// the wheel has walked it back N rows. One truth for the rule's own
+/// span AND the draw's hint-budget arithmetic — the hints' cells
+/// never lie against the slot they share the row with.
+pub(crate) fn scroll_word(scrollback: usize) -> String {
+    if scrollback == 0 {
         "live tail".to_owned()
     } else {
         format!("history ↑ {scrollback}")
-    };
-    rule_dual(hints, &[Span::styled(text, rule_style())], width)
+    }
 }
 
 /// The two-slot rule: the left information hugs its edge behind `══`,
@@ -219,21 +231,25 @@ fn rule_dual(left: Option<&[Span<'static>]>, right: &[Span<'static>], width: u16
     Line::from(spans)
 }
 
-/// The chosen process's hint legs — the panel rule's left slot: the
-/// state-adaptive set exactly as the old footer spoke it. `space
-/// presets` joins only when the chosen has a preset catalog to pick
-/// from; `p pin`/`p unpin` names the toggle's CURRENT action; `r
-/// restart` joins only where the daemon's restart gate would take
+/// The chosen process's own hint legs — the monitor pane's bottom
+/// rule's left slot, each leg keeping its own gate (the keybind-table
+/// law: a hint only where the verb can work): `space presets` where
+/// presets exist; `p pin`/`p unpin` names the toggle's CURRENT action;
+/// `r restart` joins only where the daemon's restart gate would take
 /// the call (an `Alive` process bounces, a `Crashed` corpse
 /// revives, but an `Idle` process was never summoned and a
 /// `Banished` one lost its pin's handle — the transitional states
 /// hide it too: no restart inside a restart). No chosen process, no
-/// hints — the rule runs bare to its scroll word. The spans speak
-/// [`crate::tui::hint`]'s template: key white, action dim. Pure —
-/// the unit tests own every state's set.
-pub(crate) fn process_hints(summary: Option<&ProcessSummary>) -> Option<Vec<Span<'static>>> {
+/// legs — the rule runs bare to its scroll word. The legs speak
+/// [`crate::tui::hint`]'s template: key white, action dim — the
+/// compose happens at the draw, where the hover's bold and the
+/// targets' recording live. Pure — the unit tests own every state's
+/// set.
+pub(crate) fn process_hints(
+    summary: Option<&ProcessSummary>,
+) -> Option<Vec<(&'static str, &'static str)>> {
     let summary = summary?;
-    let mut legs: Vec<(&str, &str)> = Vec::new();
+    let mut legs: Vec<(&'static str, &'static str)> = Vec::new();
     if !summary.presets.is_empty() {
         legs.push(("space", "presets"));
     }
@@ -244,7 +260,7 @@ pub(crate) fn process_hints(summary: Option<&ProcessSummary>) -> Option<Vec<Span
     ) {
         legs.push(("r", "restart"));
     }
-    Some(crate::tui::hint::compose(&legs))
+    (!legs.is_empty()).then_some(legs)
 }
 
 /// The information's fit for the budget: whole spans while they fit,

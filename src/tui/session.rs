@@ -72,6 +72,17 @@ pub(super) struct Session {
     // one site that always runs) — a MouseDown routes by label. Empty
     // before the first frame (a click routed nowhere).
     pub(super) strip_hits: Vec<(Rect, Tab)>,
+    // THE HINTS' CLICK TARGETS: every hint site's leg targets,
+    // recorded at render (the strip_hits law — the geometry settles
+    // at the one site that always runs), cleared and refilled each
+    // frame — a MouseDown on a rect fires the leg's keybind through
+    // the real dispatch. Empty before the first frame.
+    pub(super) hint_hits: Vec<(ratatui::layout::Rect, crate::tui::hint::HintHit)>,
+    // THE HINTS' HOVER: the leg under the pointer — (surface, leg
+    // index) — set by the mouse's Moved arm, read by the render
+    // (the leg's spans wear BOLD). Pure sight: it seats nothing and
+    // dispatches nothing.
+    pub(super) hint_hover: Option<(crate::tui::hint::HintSurface, usize)>,
     // The window's live width, for the gate's printable-space
     // arithmetic. Seeded once at the loop's start and kept fresh by
     // the resize arm — the only thing that can move it.
@@ -121,6 +132,8 @@ impl Session {
             note: None,
             advance_at: None,
             strip_hits: Vec::new(),
+            hint_hits: Vec::new(),
+            hint_hover: None,
             cols: size().map_or(80, |(found, _)| found),
             control: Box::pin(std::future::pending()),
             control_quiet: false,

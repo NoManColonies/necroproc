@@ -193,7 +193,16 @@ fn the_log_modal_glass_is_nearly_the_whole_window_and_centered() {
     let mut kind = Kind::logs(RingTee::new(8));
     let mut terminal = Terminal::new(TestBackend::new(80, 24)).expect("the test terminal");
     let frame = terminal
-        .draw(|frame| kind.render(frame, frame.area(), &[], &Glyphs::ASCII))
+        .draw(|frame| {
+            kind.render(
+                frame,
+                frame.area(),
+                &[],
+                &Glyphs::ASCII,
+                None,
+                &mut Vec::new(),
+            )
+        })
         .expect("the modal renders");
     let screen = frame.buffer;
 
@@ -230,7 +239,16 @@ fn the_diary_glass_names_its_keys_at_the_bottom_right() {
     }
     let mut terminal = Terminal::new(TestBackend::new(80, 24)).expect("the test terminal");
     let frame = terminal
-        .draw(|frame| kind.render(frame, frame.area(), &[], &Glyphs::ASCII))
+        .draw(|frame| {
+            kind.render(
+                frame,
+                frame.area(),
+                &[],
+                &Glyphs::ASCII,
+                None,
+                &mut Vec::new(),
+            )
+        })
         .expect("the modal renders");
     let screen = &frame.buffer;
 

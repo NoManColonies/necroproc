@@ -33,6 +33,13 @@ fn the_rules_reach_the_far_cap() {
         net_down_bps: 1200,
     };
 
+    let mut hits = Vec::new();
+    let mut sink = crate::tui::hint::HintSink::new(
+        crate::tui::hint::HintSurface::TableRule,
+        None,
+        false,
+        &mut hits,
+    );
     let backend = TestBackend::new(80, 20);
     let mut terminal = Terminal::new(backend).expect("the test terminal");
     terminal
@@ -44,7 +51,7 @@ fn the_rules_reach_the_far_cap() {
                 &stats,
                 &crate::cli::glyphs::Glyphs::ASCII,
                 &mut driver,
-                false,
+                &mut sink,
             )
         })
         .expect("the draw");
@@ -163,6 +170,13 @@ fn the_table_rule_hides_the_net_facts_while_the_horde_rests() {
         net_down_bps: 1200,
     };
 
+    let mut hits = Vec::new();
+    let mut sink = crate::tui::hint::HintSink::new(
+        crate::tui::hint::HintSurface::TableRule,
+        None,
+        false,
+        &mut hits,
+    );
     let backend = TestBackend::new(80, 20);
     let mut terminal = Terminal::new(backend).expect("the test terminal");
     terminal
@@ -174,7 +188,7 @@ fn the_table_rule_hides_the_net_facts_while_the_horde_rests() {
                 &stats,
                 &crate::cli::glyphs::Glyphs::ASCII,
                 &mut driver,
-                false,
+                &mut sink,
             )
         })
         .expect("the draw");
@@ -220,7 +234,7 @@ fn the_table_rule_hides_the_net_facts_while_the_horde_rests() {
                 &stats,
                 &crate::cli::glyphs::Glyphs::ASCII,
                 &mut driver,
-                false,
+                &mut sink,
             )
         })
         .expect("the draw");
@@ -239,9 +253,16 @@ fn the_table_rule_hides_the_net_facts_while_the_horde_rests() {
 /// HALF — Enter is the table half's key, the tree half's unmapped.
 /// A MODAL UP hides the slot whole — the keys the legs name answer
 /// the modal, not the table (the footer's truth law reaching the
-/// panel). The spans speak the template (key white, action dim).
+/// panel). The legs speak the template — the compose (the faces) is
+/// [`crate::tui::hint`]'s own, pinned there.
 #[test]
 fn the_table_hint_gates_each_leg_on_its_own_verb() {
+    let words = |legs: &[(&str, &str)]| -> String {
+        legs.iter()
+            .map(|(key, action)| format!("{key} {action}"))
+            .collect::<Vec<_>>()
+            .join(" · ")
+    };
     // Unfocused, cursorless, or an empty catalog: the slot spends
     // nothing.
     assert!(table_hints(Half::Tree, 1, None, false).is_none());
@@ -249,10 +270,7 @@ fn the_table_hint_gates_each_leg_on_its_own_verb() {
 
     // Focused over a living catalog, no cursor yet: the walk alone.
     let hints = table_hints(Half::Table, 1, None, false).expect("the focused table speaks");
-    let text: String = hints.iter().map(|span| span.content.as_ref()).collect();
-    assert_eq!(text, "↑↓ select");
-    assert_eq!(hints[0].style.fg, Some(ratatui::style::Color::White));
-    assert!(hints[1].style.add_modifier.contains(Modifier::DIM));
+    assert_eq!(words(&hints), "↑↓ select");
 
     // A cursor WITHOUT the focus: nothing — Enter is the table
     // half's key, so the tree half's menu hint would lie.
@@ -260,8 +278,7 @@ fn the_table_hint_gates_each_leg_on_its_own_verb() {
 
     // Both gates open: the legs in order, the composite line.
     let hints = table_hints(Half::Table, 1, Some(0), false).expect("both legs speak");
-    let text: String = hints.iter().map(|span| span.content.as_ref()).collect();
-    assert_eq!(text, "↑↓ select · enter menu");
+    assert_eq!(words(&hints), "↑↓ select · enter menu");
 
     // A MODAL UP: the slot hides whole — both legs gone whatever
     // their own gates say (the arrows and Enter answer the modal).
@@ -279,7 +296,7 @@ fn the_table_hint_gates_each_leg_on_its_own_verb() {
 fn the_bottom_rule_carries_the_hints_truncating_them_first() {
     use ratatui::text::Span;
 
-    let hints = crate::tui::hint::compose(&[("↑↓", "select")]);
+    let hints = crate::tui::hint::compose(&[("↑↓", "select")], None);
     let glyphs = |line: Line<'static>| -> String {
         line.spans
             .iter()

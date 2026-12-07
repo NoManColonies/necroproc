@@ -295,7 +295,7 @@ fn enter_menu_needs_the_table_half() {
 fn the_wheel_routes_to_the_half_under_the_cursor_and_the_strip_clicks() {
     use crossterm::event::MouseButton;
 
-    let (mut monitor, mut state, _tee, mut monitor_driver, mut dashboard_driver) = world();
+    let (mut monitor, mut state, tee, mut monitor_driver, mut dashboard_driver) = world();
     state.active = Tab::Dashboard;
     // The render-written geometry: the tree on the upper half,
     // the table on the lower.
@@ -326,6 +326,7 @@ fn the_wheel_routes_to_the_half_under_the_cursor_and_the_strip_clicks() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
+        &tee,
     );
     assert_eq!(dashboard_driver.tree_scroll, 3);
     assert_eq!(dashboard_driver.table_scroll, 0, "the table held");
@@ -343,6 +344,7 @@ fn the_wheel_routes_to_the_half_under_the_cursor_and_the_strip_clicks() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
+        &tee,
     );
     assert_eq!(dashboard_driver.table_scroll, 3);
     assert_eq!(dashboard_driver.tree_scroll, 3, "the tree held");
@@ -362,6 +364,7 @@ fn the_wheel_routes_to_the_half_under_the_cursor_and_the_strip_clicks() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
+        &tee,
     );
     assert_eq!(dashboard_driver.table_scroll, 0);
     assert_eq!(dashboard_driver.tree_scroll, 3, "the tree held");
@@ -392,6 +395,7 @@ fn the_wheel_routes_to_the_half_under_the_cursor_and_the_strip_clicks() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
+        &tee,
     );
     assert_eq!(
         state.active,
@@ -413,6 +417,7 @@ fn the_wheel_routes_to_the_half_under_the_cursor_and_the_strip_clicks() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
+        &tee,
     );
     assert_eq!(
         state.active,

@@ -54,7 +54,7 @@ fn hover_of(state: &Session) -> Option<usize> {
 /// beyond) clears it again.
 #[test]
 fn the_hover_tracks_the_rows_and_clears_off_them() {
-    let (mut monitor, mut state, _tee, mut monitor_driver, mut dashboard_driver) = world();
+    let (mut monitor, mut state, tee, mut monitor_driver, mut dashboard_driver) = world();
     state.modal = Kind::presets(
         &[PresetName::new("chant"), PresetName::new("hum")],
         None,
@@ -70,6 +70,7 @@ fn the_hover_tracks_the_rows_and_clears_off_them() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
+        &tee,
     );
     assert!(matches!(flow, Flow::Continue), "the hover is pure sight");
     assert_eq!(hover_of(&state), Some(1), "the second row hovered");
@@ -88,6 +89,7 @@ fn the_hover_tracks_the_rows_and_clears_off_them() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
+        &tee,
     );
     assert_eq!(hover_of(&state), None, "the chrome is no row");
 
@@ -98,6 +100,7 @@ fn the_hover_tracks_the_rows_and_clears_off_them() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
+        &tee,
     );
     assert_eq!(hover_of(&state), None);
 }
@@ -108,7 +111,7 @@ fn the_hover_tracks_the_rows_and_clears_off_them() {
 /// Enter's and the row click's alone.
 #[test]
 fn the_hover_across_a_menu_dispatches_nothing() {
-    let (mut monitor, mut state, _tee, mut monitor_driver, mut dashboard_driver) = world();
+    let (mut monitor, mut state, tee, mut monitor_driver, mut dashboard_driver) = world();
     state.active = Tab::Dashboard;
     monitor.summaries[0].state = State::Alive;
     state.modal = Some(Kind::menu(&monitor.summaries[0], 0)); // api alive: view, pin, restart
@@ -126,6 +129,7 @@ fn the_hover_across_a_menu_dispatches_nothing() {
             &mut monitor,
             &mut monitor_driver,
             &mut dashboard_driver,
+            &tee,
         );
     }
     assert_eq!(hover_of(&state), Some(1), "the last motion held");
@@ -141,13 +145,14 @@ fn the_hover_across_a_menu_dispatches_nothing() {
 /// inert — a bare redraw, nothing to hold, nothing to move.
 #[test]
 fn the_motion_without_a_modal_is_inert() {
-    let (mut monitor, mut state, _tee, mut monitor_driver, mut dashboard_driver) = world();
+    let (mut monitor, mut state, tee, mut monitor_driver, mut dashboard_driver) = world();
     let flow = handle_mouse(
         motion(35, 7),
         &mut state,
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
+        &tee,
     );
     assert!(matches!(flow, Flow::Continue));
     assert!(state.modal.is_none());

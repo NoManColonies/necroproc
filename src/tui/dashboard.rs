@@ -430,7 +430,7 @@ pub(super) fn render(
     stats: &StatsFrame,
     glyphs: &Glyphs,
     driver: &mut DashboardDriver,
-    modal_up: bool,
+    hint: &mut crate::tui::hint::HintSink,
 ) {
     let [tree_area, table_area] =
         Layout::vertical([Constraint::Percentage(50), Constraint::Percentage(50)]).areas(area);
@@ -491,7 +491,7 @@ pub(super) fn render(
         header,
         rows,
         driver,
-        modal_up,
+        hint,
     );
 }
 
@@ -589,7 +589,7 @@ fn render_table_half(
     header: Row<'static>,
     rows: Vec<Row<'static>>,
     driver: &mut DashboardDriver,
-    modal_up: bool,
+    hint: &mut crate::tui::hint::HintSink,
 ) {
     let scroll = &mut driver.table_scroll;
     let selected = driver.table_selected;
@@ -640,9 +640,10 @@ fn render_table_half(
     // The half's own hint legs, read AFTER the clamp (the cursor the
     // rule names is the cursor the body shows) — and under the
     // modal's truth law: a modal owning the keys hides the hints
-    // whole.
-    let hints = table_hints(driver.focus, catalog, driver.table_selected, modal_up);
-    render_bottom_rule(frame, area, hints, *scroll);
+    // whole. The legs ride to the rule's render, where the compose
+    // (the hover's bold) and the targets' recording live.
+    let hints = table_hints(driver.focus, catalog, driver.table_selected, hint.modal_up);
+    render_bottom_rule(frame, area, hints, *scroll, hint);
 }
 
 /// The table half's own hint legs — its bottom rule's left slot, each
@@ -655,26 +656,27 @@ fn render_table_half(
 /// (the tree half's Enter is unmapped; the tree is click-inert), so
 /// the hint hides with the focus. And A MODAL UP hides the slot
 /// whole — the footer's truth law reaching the panel: the keys the
-/// legs name answer the modal, not the table. The spans speak
-/// [`crate::tui::hint`]'s template — key white, action dim.
-/// Pure — the unit tests own the gates.
+/// legs name answer the modal, not the table. The legs speak
+/// [`crate::tui::hint`]'s template — the compose happens at the
+/// rule's render, where the hover's bold and the targets' recording
+/// live. Pure — the unit tests own the gates.
 fn table_hints(
     focus: Half,
     catalog: usize,
     selected: Option<usize>,
     modal_up: bool,
-) -> Option<Vec<Span<'static>>> {
+) -> Option<Vec<(&'static str, &'static str)>> {
     if modal_up {
         return None;
     }
-    let mut legs: Vec<(&str, &str)> = Vec::new();
+    let mut legs: Vec<(&'static str, &'static str)> = Vec::new();
     if focus == Half::Table && catalog > 0 {
         legs.push(("↑↓", "select"));
     }
     if focus == Half::Table && selected.is_some() {
         legs.push(("enter", "menu"));
     }
-    (!legs.is_empty()).then(|| crate::tui::hint::compose(&legs))
+    (!legs.is_empty()).then_some(legs)
 }
 
 /// The table half's hit-test: which catalog row a click landed on.
@@ -708,21 +710,41 @@ pub(super) fn table_hit(area: Rect, scroll: usize, len: usize, row: u16) -> Opti
 fn render_bottom_rule(
     frame: &mut Frame,
     area: Rect,
-    hints: Option<Vec<Span<'static>>>,
+    legs: Option<Vec<(&'static str, &'static str)>>,
     scroll: usize,
+    hint: &mut crate::tui::hint::HintSink,
 ) {
     let dim = Style::new().add_modifier(Modifier::DIM);
     let needle = (scroll > 0)
         .then(|| format!("↑ {scroll}"))
         .map(|prose| Span::styled(prose, dim));
+    let hover = hint.hover;
+    let hints = legs
+        .as_ref()
+        .map(|legs| crate::tui::hint::compose(legs, hover));
     frame.render_widget(
-        Paragraph::new(bottom_rule(hints.as_deref(), needle, area.width)),
+        Paragraph::new(bottom_rule(hints.as_deref(), needle.clone(), area.width)),
         Rect {
             y: area.y + area.height - 1,
             height: 1,
             ..area
         },
     );
+    // THE HINTS' TARGETS: the left slot's legs — behind `─══`
+    // (offset 3, the rule's own chrome) — recorded against the rule
+    // row, the budget the rule's own arithmetic (both slots' chrome,
+    // ten cells, minus the needle's own). A leg the budget cut
+    // records nothing — an invisible hint is no target.
+    if let Some(legs) = legs {
+        let needle_cells = needle.as_ref().map_or(0, |span| span.width()) as u16;
+        hint.row(
+            &legs,
+            area.x + 3,
+            area.y + area.height.saturating_sub(1),
+            area.width.saturating_sub(10 + needle_cells),
+            false,
+        );
+    }
 }
 
 /// One rule row — the house grammar ([`super::monitor`]'s composed

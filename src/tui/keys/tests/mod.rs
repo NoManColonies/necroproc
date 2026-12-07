@@ -29,9 +29,10 @@ use crate::tui::session::Session;
 use crate::util::logging::RingTee;
 use crate::wire::ProcessSummary;
 
+use crate::tui::mouse::handle_mouse;
+
 use super::Flow;
 use super::handle_key;
-use super::handle_mouse;
 
 fn key(code: KeyCode) -> KeyEvent {
     KeyEvent {
@@ -715,6 +716,7 @@ fn the_digits_switch_screens_and_activation_derives_fresh() {
 
 mod confirm;
 mod dash;
+mod hints;
 mod hover;
 mod menu;
 mod shutdown;

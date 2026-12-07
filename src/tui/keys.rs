@@ -1,8 +1,8 @@
-//! The keybinding table: the key and wheel dispatch, lifted out of
-//! the loop so the verb arms, the modal remaps and their swallow
-//! laws are testable without a terminal. The loop calls
-//! [`handle_key`] / [`handle_mouse`] and performs what comes back —
-//! the screen sequencing stays with the loop ([`Flow::Freeze`]'s
+//! The keybinding table: the key dispatch, lifted out of the loop so
+//! the verb arms, the modal remaps and their swallow laws are
+//! testable without a terminal. The loop calls [`handle_key`] /
+//! [`super::mouse::handle_mouse`] and performs what comes back — the
+//! screen sequencing stays with the loop ([`Flow::Freeze`]'s
 //! handover, for one).
 
 use std::future::Future;
@@ -10,8 +10,6 @@ use std::pin::Pin;
 
 use crossterm::event::KeyEvent;
 use crossterm::event::KeyModifiers;
-use crossterm::event::MouseEvent;
-use crossterm::event::MouseEventKind;
 use crossterm::terminal::size;
 
 use crate::error::client::ClientError;
@@ -586,7 +584,7 @@ pub(super) fn handle_key(
 /// pins the preset on the chosen process; the menu fires its verb —
 /// quietly (the tree above speaks the walk), the pane-opening `view
 /// output` the one loud exception.
-fn dispatch_modal(
+pub(super) fn dispatch_modal(
     kind: Kind,
     state: &mut Session,
     monitor: &mut Monitor,
@@ -728,7 +726,7 @@ fn dispatch_modal(
 /// frame — persists in its struct untouched, so the round-trip loses
 /// nothing. A no-op on the tab already up. Gated like any key by the
 /// caller: the config gate swallows it, a modal owns the keyboard.
-fn switch_tab(
+pub(super) fn switch_tab(
     state: &mut Session,
     monitor: &mut Monitor,
     monitor_driver: &mut MonitorDriver,
@@ -768,201 +766,11 @@ fn scroll_half(driver: &mut DashboardDriver, lines: isize) {
 /// One scroll step, saturating: down (positive) never wraps past the
 /// last row's neighborhood — the render is the final clamp; up stops
 /// at the top.
-fn step_scroll(offset: usize, lines: isize) -> usize {
+pub(super) fn step_scroll(offset: usize, lines: isize) -> usize {
     if lines < 0 {
         offset.saturating_sub(lines.unsigned_abs())
     } else {
         offset.saturating_add(lines as usize)
-    }
-}
-
-/// The mouse: the DIARY owns the wheel while its modal is up —
-/// up toward older diary lines, down toward the live
-/// tail. Otherwise the wheel follows the screen: the chosen pane on
-/// the monitor, the half under the CURSOR on the dashboard (the
-/// halves' geometry written back at render — before the first frame
-/// a wheel lands nowhere). A MouseDown on a tab-strip label selects
-/// that tab (the strip's click rects land in the session at render;
-/// a modal owns the clicks as it owns the keys); a press inside the
-/// dashboard's catalog seats the cursor — the right button opens the
-/// verb menu on the clicked row ([`super::dashboard::table_hit`]'s
-/// pure hit-test), the left button seats alone, the tree stays
-/// click-inert. Mouse MOTION over an up chooser is the hover's whole
-/// story (pure sight — it seats nothing, dispatches nothing); every
-/// other gesture (drags, motion over the pages, middle clicks) is
-/// unmapped; the arm falls through to the redraw.
-pub(super) fn handle_mouse(
-    mouse: MouseEvent,
-    state: &mut Session,
-    monitor: &mut Monitor,
-    monitor_driver: &mut MonitorDriver,
-    dashboard_driver: &mut DashboardDriver,
-) -> Flow {
-    if let Some(lines) = wheel_delta(mouse.kind) {
-        match state.modal.as_mut() {
-            Some(kind) if kind.is_logs() => {
-                if lines > 0 {
-                    kind.scroll_up(lines as usize);
-                } else {
-                    kind.scroll_down(lines.unsigned_abs());
-                }
-            }
-            // The monitor's pane: the wheel is its scrollback seat.
-            _ if state.active == Tab::Monitor => monitor.scroll_chosen(lines),
-            // The dashboard's halves: the half UNDER THE CURSOR —
-            // focus plays no part (the wheel is a pointing gesture).
-            // The wheel's sign flips here: the halves are top-anchored
-            // views, so wheel-up (positive, toward older/first rows)
-            // STEPS THE OFFSET DOWN — the pane's own seat scrolls from
-            // the bottom and keeps the raw sign.
-            _ => {
-                let over_tree = rect_covers(&dashboard_driver.tree_area, mouse.column, mouse.row);
-                let over_table = rect_covers(&dashboard_driver.table_area, mouse.column, mouse.row);
-                if over_tree {
-                    dashboard_driver.tree_scroll =
-                        step_scroll(dashboard_driver.tree_scroll, -lines);
-                } else if over_table {
-                    dashboard_driver.table_scroll =
-                        step_scroll(dashboard_driver.table_scroll, -lines);
-                }
-            }
-        }
-        return Flow::Continue;
-    }
-    // THE CHOOSERS' HOVER: mouse MOTION over an up chooser hit-tests
-    // the row under the cursor through [`Kind::chooser_row`] — the
-    // row clicks' own index law (the content-fit glass; the dropdown
-    // only scrolls when the rows exceed the screen) — and seats
-    // NOTHING, dispatches NOTHING: the hover is pure sight, the arm
-    // always falls through to the redraw. Off the rows (the chrome,
-    // the below-the-rows glass, another page entirely) the hover
-    // clears; with no modal up the motion stays inert.
-    if let MouseEventKind::Moved = mouse.kind {
-        if let Some(kind) = state.modal.as_mut() {
-            let row = kind.chooser_row(mouse.row, &monitor.summaries);
-            kind.set_hover(row);
-        } else if state.active == Tab::Dashboard {
-            // THE TABLE'S HOVER: the same hit-test the row clicks
-            // ride maps the screen row (off the rows clears); the
-            // render clamps the seat to the fresh catalog. Pure
-            // sight — the cyan marks, nothing else.
-            dashboard_driver.hover = super::dashboard::table_hit(
-                dashboard_driver.table_area,
-                dashboard_driver.table_scroll,
-                monitor.summaries.len(),
-                mouse.row,
-            );
-        }
-        return Flow::Continue;
-    }
-    // THE OUTSIDE CLICK DISMISSES — THE GLOBAL RULE: any modal up
-    // (chooser, diary, progress dialog), a press off its glass is
-    // the dismiss gesture — Esc's mouse twin, the click consumed
-    // (it seats nothing, opens nothing; the diary and the dialog
-    // close aborting nothing, exactly Esc's semantics). The glass
-    // rides in the modal (the geometry settles at the render, the
-    // one site that always runs); before the first frame paints it,
-    // the click stays inert.
-    if let Some(glass) = state.modal.as_ref().and_then(Kind::modal_glass)
-        && let MouseEventKind::Down(button) = mouse.kind
-        && matches!(
-            button,
-            crossterm::event::MouseButton::Left | crossterm::event::MouseButton::Right
-        )
-        && !rect_covers(glass, mouse.column, mouse.row)
-    {
-        state.modal = None;
-        return Flow::Continue;
-    }
-    // THE CHOOSERS' ROW CLICKS: a LEFT press on a chooser's row is
-    // that row's choice — the cursor seats at the clicked row and
-    // Enter's dispatch fires (the dropdown's pane, the picker's pin,
-    // the menu's verb — the quiet laws included). The glass chrome
-    // (title, borders) and the below-the-rows glass are not rows:
-    // inert. The right button stays unmapped ON the glass (its
-    // context work was the dismissal off it).
-    if let MouseEventKind::Down(crossterm::event::MouseButton::Left) = mouse.kind
-        && let Some(index) = state
-            .modal
-            .as_ref()
-            .and_then(|kind| kind.chooser_row(mouse.row, &monitor.summaries))
-    {
-        if let Some(kind) = state.modal.as_mut() {
-            kind.seat_row(index, &monitor.summaries);
-        }
-        let kind = state.modal.take().expect("just matched");
-        return dispatch_modal(kind, state, monitor, monitor_driver, dashboard_driver);
-    }
-    // THE TAB STRIP'S CLICKS: a press inside a label's rect selects
-    // that tab. A modal owns the clicks as it owns the keys; the
-    // switch itself is [`switch_tab`]'s (gated, fresh-deriving).
-    if let MouseEventKind::Down(crossterm::event::MouseButton::Left) = mouse.kind
-        && state.modal.is_none()
-    {
-        for (rect, tab) in &state.strip_hits {
-            if rect_covers(rect, mouse.column, mouse.row) {
-                switch_tab(state, monitor, monitor_driver, dashboard_driver, *tab);
-                return Flow::Continue;
-            }
-        }
-    }
-    // THE TABLE'S ROW CLICKS: a press inside the catalog's glass
-    // seats the cursor — the left button moves it (the keyboard's
-    // Up/Down and Enter take over from there), the right button moves
-    // it AND opens the verb menu (the context-menu gesture). The seat
-    // carries the half's focus too: the keys answer the row the
-    // click chose (the arrows walk from it). The tree half is
-    // click-inert (the wheel is its whole mouse), the rules are
-    // chrome, a modal owns the clicks as it owns the keys, and only
-    // the dashboard's own geometry answers — the driver's areas are
-    // stale on the monitor screen.
-    let context_click = match mouse.kind {
-        MouseEventKind::Down(crossterm::event::MouseButton::Left) => Some(false),
-        MouseEventKind::Down(crossterm::event::MouseButton::Right) => Some(true),
-        _ => None,
-    };
-    if let Some(context) = context_click
-        && state.modal.is_none()
-        && state.active == Tab::Dashboard
-        && rect_covers(&dashboard_driver.table_area, mouse.column, mouse.row)
-        && let Some(selected) = super::dashboard::table_hit(
-            dashboard_driver.table_area,
-            dashboard_driver.table_scroll,
-            monitor.summaries.len(),
-            mouse.row,
-        )
-    {
-        dashboard_driver.table_selected = Some(selected);
-        dashboard_driver.focus = Half::Table;
-        if context && let Some(summary) = monitor.summaries.get(selected) {
-            state.modal = Some(Kind::menu(summary, mouse.row));
-        }
-    }
-    Flow::Continue
-}
-
-/// Whether the cell at (column, row) sits inside the rect — the
-/// half-area and strip-hit routing's one test (right/bottom edges
-/// exclusive, the ratatui geometry).
-fn rect_covers(rect: &ratatui::layout::Rect, column: u16, row: u16) -> bool {
-    column >= rect.x
-        && column < rect.x.saturating_add(rect.width)
-        && row >= rect.y
-        && row < rect.y.saturating_add(rect.height)
-}
-
-/// Rows one wheel notch travels — the terminal convention of a few
-/// lines per tick, not one row per agonizing scroll.
-const WHEEL_STEP: isize = 3;
-
-/// The wheel's meaning: up toward older output, down toward newer, and
-/// every other mouse gesture (clicks, drags, motion) unmapped. Pure, so
-/// the mapping is unit-tested without a terminal.
-fn wheel_delta(kind: MouseEventKind) -> Option<isize> {
-    match kind {
-        MouseEventKind::ScrollUp => Some(WHEEL_STEP),
-        MouseEventKind::ScrollDown => Some(-WHEEL_STEP),
-        _ => None,
     }
 }
 

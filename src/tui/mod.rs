@@ -65,6 +65,7 @@ mod hint;
 mod keys;
 mod modal;
 mod monitor;
+mod mouse;
 mod note;
 mod progress;
 mod session;

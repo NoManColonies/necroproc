@@ -69,7 +69,16 @@ fn rows_of_in(
     terminal: &mut Terminal<TestBackend>,
 ) -> Vec<String> {
     let frame = terminal
-        .draw(|frame| kind.render(frame, frame.area(), summaries, &Glyphs::ASCII))
+        .draw(|frame| {
+            kind.render(
+                frame,
+                frame.area(),
+                summaries,
+                &Glyphs::ASCII,
+                None,
+                &mut Vec::new(),
+            )
+        })
         .expect("the modal renders");
     let screen = &frame.buffer;
     (0..screen.area.height)
@@ -94,7 +103,16 @@ fn the_cursor_is_a_yellow_arrow_and_nothing_inverts() {
     .expect("the catalog opens");
     let mut terminal = Terminal::new(TestBackend::new(40, 8)).expect("the test terminal");
     let frame = terminal
-        .draw(|frame| kind.render(frame, frame.area(), &[], &Glyphs::ASCII))
+        .draw(|frame| {
+            kind.render(
+                frame,
+                frame.area(),
+                &[],
+                &Glyphs::ASCII,
+                None,
+                &mut Vec::new(),
+            )
+        })
         .expect("the modal renders");
     let screen = frame.buffer;
 
@@ -149,7 +167,16 @@ fn the_hovered_row_wraps_in_cyan_and_its_siblings_do_not() {
     kind.set_hover(Some(1));
     let mut terminal = Terminal::new(TestBackend::new(60, 12)).expect("the test terminal");
     let frame = terminal
-        .draw(|frame| kind.render(frame, frame.area(), &[], &Glyphs::ASCII))
+        .draw(|frame| {
+            kind.render(
+                frame,
+                frame.area(),
+                &[],
+                &Glyphs::ASCII,
+                None,
+                &mut Vec::new(),
+            )
+        })
         .expect("the modal renders");
     let screen = frame.buffer;
 
@@ -227,7 +254,16 @@ fn the_hover_takes_the_gutter_on_coincide_and_the_yellow_returns() {
     // On coincide: one arrow, and it speaks the wrap's cyan — the
     // yellow nowhere on the glass.
     let frame = terminal
-        .draw(|frame| kind.render(frame, frame.area(), &[], &Glyphs::ASCII))
+        .draw(|frame| {
+            kind.render(
+                frame,
+                frame.area(),
+                &[],
+                &Glyphs::ASCII,
+                None,
+                &mut Vec::new(),
+            )
+        })
         .expect("the modal renders");
     let screen = &frame.buffer;
     let arrows: Vec<(u16, u16)> = (0..screen.area.height)
@@ -249,7 +285,16 @@ fn the_hover_takes_the_gutter_on_coincide_and_the_yellow_returns() {
     // The mouse leaves: the same arrow back in its own yellow.
     kind.set_hover(None);
     let frame = terminal
-        .draw(|frame| kind.render(frame, frame.area(), &[], &Glyphs::ASCII))
+        .draw(|frame| {
+            kind.render(
+                frame,
+                frame.area(),
+                &[],
+                &Glyphs::ASCII,
+                None,
+                &mut Vec::new(),
+            )
+        })
         .expect("the modal renders");
     let screen = &frame.buffer;
     assert_eq!(screen[(x, y)].style().fg, Some(Color::Yellow), "it returns");
@@ -271,7 +316,16 @@ fn the_wrap_never_clips_the_widest_row() {
     kind.set_hover(Some(0)); // the binding row itself
     let mut terminal = Terminal::new(TestBackend::new(80, 10)).expect("the test terminal");
     let frame = terminal
-        .draw(|frame| kind.render(frame, frame.area(), &[], &Glyphs::ASCII))
+        .draw(|frame| {
+            kind.render(
+                frame,
+                frame.area(),
+                &[],
+                &Glyphs::ASCII,
+                None,
+                &mut Vec::new(),
+            )
+        })
         .expect("the modal renders");
     let screen = &frame.buffer;
     let row_y = (0..screen.area.height)
@@ -305,7 +359,16 @@ fn the_choosers_hint_their_keys_at_the_bottom_right() {
     .expect("the catalog opens");
     let mut terminal = Terminal::new(TestBackend::new(60, 10)).expect("the test terminal");
     let frame = terminal
-        .draw(|frame| kind.render(frame, frame.area(), &[], &Glyphs::ASCII))
+        .draw(|frame| {
+            kind.render(
+                frame,
+                frame.area(),
+                &[],
+                &Glyphs::ASCII,
+                None,
+                &mut Vec::new(),
+            )
+        })
         .expect("the modal renders");
     let screen = &frame.buffer;
     let y = (0..screen.area.height)

@@ -1,0 +1,667 @@
+//! The view's tests: the footers' lines and targets, the wash,
+//! the horde's indent, the truth under a modal, the hover's bold —
+//! the whole chrome without a terminal.
+
+/// The pins' footers: the real builders with a throwaway sink at
+/// the origin — the text pins stand unchanged; the targets get
+/// their own pins below.
+#[allow(clippy::type_complexity)]
+fn footer(
+    crashed: usize,
+    width: u16,
+) -> (
+    Line<'static>,
+    Vec<(ratatui::layout::Rect, crate::tui::hint::HintHit)>,
+) {
+    let mut hits = Vec::new();
+    let mut sink = crate::tui::hint::HintSink::new(
+        crate::tui::hint::HintSurface::MonitorFooter,
+        None,
+        false,
+        &mut hits,
+    );
+    let line = footer_line(crashed, width, 0, 0, &mut sink);
+    (line, hits)
+}
+
+#[allow(clippy::type_complexity)]
+fn dash_footer(
+    crashed: usize,
+    menu_live: bool,
+    width: u16,
+) -> (
+    Line<'static>,
+    Vec<(ratatui::layout::Rect, crate::tui::hint::HintHit)>,
+) {
+    let mut hits = Vec::new();
+    let mut sink = crate::tui::hint::HintSink::new(
+        crate::tui::hint::HintSurface::DashboardFooter,
+        None,
+        false,
+        &mut hits,
+    );
+    let line = dashboard_footer_line(crashed, menu_live, width, 0, 0, &mut sink);
+    (line, hits)
+}
+
+use ratatui::Terminal;
+use ratatui::backend::TestBackend;
+use ratatui::style::Modifier;
+
+use super::DashboardDriver;
+use super::Monitor;
+use super::Session;
+use super::Tab;
+use super::dashboard_footer_line;
+use super::draw;
+use super::footer_line;
+use super::theme;
+use crate::cli::glyphs::Glyphs;
+use crate::entity::PresetName;
+use crate::entity::ProcessName;
+use crate::tui::modal::ConfirmAction;
+use crate::tui::modal::Kind;
+use ratatui::text::Line;
+
+/// The footers speak the hint template: the key spans WHITE, the
+/// action spans dim — the split the TestBackend pins see (the
+/// text is the E2E needles' law and carries no split).
+#[test]
+fn the_footers_wear_the_template_on_their_spans() {
+    let footer = footer(0, 80).0;
+    let key = footer
+        .spans
+        .iter()
+        .find(|span| span.content == "q")
+        .expect("the quit key speaks");
+    assert_eq!(
+        key.style.fg,
+        Some(theme::KEY),
+        "the key speaks the key white"
+    );
+    let action = footer
+        .spans
+        .iter()
+        .find(|span| span.content.contains("quit"))
+        .expect("the quit action speaks");
+    assert!(
+        action.style.fg.is_none() && action.style.add_modifier.contains(Modifier::DIM),
+        "the action recedes dim"
+    );
+    let separator = footer
+        .spans
+        .iter()
+        .find(|span| span.content == " · ")
+        .expect("the separator speaks");
+    assert!(separator.style.add_modifier.contains(Modifier::DIM));
+}
+
+/// The monitor page's footer: the GLOBAL chrome only — the
+/// chosen process's own verbs live at the panel rule's left slot
+/// now ([`process_hints`]' tests own their gates). `space
+/// presets` joined the base (the keybind is real; the footer
+/// speaks it), `s shutdown` sits there too (the goodbye is
+/// global chrome); `R restart crashed` joins only where corpses
+/// exist, the budget yielding it (the row must hold the line it
+/// makes).
+#[test]
+fn the_footer_without_a_chosen_process_speaks_only_the_always_set() {
+    assert_eq!(
+        footer(0, 80)
+            .0
+            .spans
+            .iter()
+            .map(|span| span.content.as_ref())
+            .collect::<String>(),
+        " q quit · tab procs · space presets · z freeze · L logs · s shutdown ",
+    );
+}
+
+/// THE FOOTER'S TARGETS: the row's legs land in the session as
+/// clickable rects — the whole-leg targets following the padded
+/// row's own arithmetic (the leading air, the three-cell ` · `
+/// between), each carrying its keybind. The vocabulary, pinned
+/// per key-string.
+#[test]
+fn the_monitor_footer_records_each_legs_target() {
+    let (_, hits) = footer(0, 80);
+    let summary: Vec<(u16, u16, String)> = hits
+        .iter()
+        .map(|(rect, hit)| {
+            (
+                rect.x,
+                rect.width,
+                match hit.key {
+                    crossterm::event::KeyCode::Char(ch) => format!("'{ch}'"),
+                    crossterm::event::KeyCode::Tab => "tab".to_owned(),
+                    other => format!("{other:?}"),
+                },
+            )
+        })
+        .collect();
+    assert_eq!(
+        summary,
+        vec![
+            (1, 6, "'q'".to_owned()),
+            (10, 9, "tab".to_owned()),
+            (22, 13, "' '".to_owned()),
+            (38, 8, "'z'".to_owned()),
+            (49, 6, "'L'".to_owned()),
+            (58, 10, "'s'".to_owned()),
+        ],
+        "air, leg, separator — the row's own map, every leg a \
+         target whole"
+    );
+    // The heights are one row and the rects start at the origin
+    // the draw passed (here the pins').
+    assert!(
+        hits.iter().all(|(rect, _)| rect.y == 0 && rect.height == 1),
+        "the footer's targets are one row tall at the footer row"
+    );
+}
+
+/// THE DASHBOARD FOOTER'S GROUP: `up/down scroll` records per
+/// key — `up` and `down` their own cells, the slash and the
+/// label inert — while the single-key legs hold whole.
+#[test]
+fn the_dashboard_footer_splits_the_scroll_group_per_key() {
+    let (_, hits) = dash_footer(0, false, 80);
+    let summary: Vec<(u16, u16, String)> = hits
+        .iter()
+        .map(|(rect, hit)| {
+            (
+                rect.x,
+                rect.width,
+                match hit.key {
+                    crossterm::event::KeyCode::Char(ch) => format!("'{ch}'"),
+                    crossterm::event::KeyCode::Tab => "tab".to_owned(),
+                    crossterm::event::KeyCode::Up => "up".to_owned(),
+                    crossterm::event::KeyCode::Down => "down".to_owned(),
+                    other => format!("{other:?}"),
+                },
+            )
+        })
+        .collect();
+    assert_eq!(
+        summary,
+        vec![
+            (1, 6, "'q'".to_owned()),
+            (10, 9, "tab".to_owned()),
+            (22, 2, "up".to_owned()),
+            (25, 4, "down".to_owned()),
+            (39, 6, "'L'".to_owned()),
+            (48, 10, "'s'".to_owned()),
+        ],
+        "the group's keys click, its glue and label do not"
+    );
+}
+
+#[test]
+fn the_footer_offers_the_batch_rite_where_crashes_exist_and_the_row_holds_it() {
+    let text = |line: Line<'static>| -> String {
+        line.spans
+            .iter()
+            .map(|span| span.content.as_ref())
+            .collect()
+    };
+    // The census speaks — but the base row grew `space presets`
+    // and the budget now governs: the full line (base + the
+    // goodbye + the batch leg) is 89 cells, so an 80-col row
+    // yields the batch leg whole. An unadvertised-but-mapped
+    // verb still works — `R` answers its keybind-table law even
+    // where the row cannot carry its words.
+    assert_eq!(
+        text(footer(1, 80).0),
+        " q quit · tab procs · space presets · z freeze · L logs · s shutdown ",
+        "the batch leg yields to the budget at 80"
+    );
+    // No census, no batch leg.
+    assert_eq!(
+        text(footer(0, 80).0),
+        " q quit · tab procs · space presets · z freeze · L logs · s shutdown ",
+    );
+    // THE BUDGET LAW, BOTH LEGS: the base row with `space
+    // presets` is 56 cells, with `s shutdown` 69 — a 68-col row
+    // yields the goodbye whole, the 69-col one holds it. The
+    // batch line with everything aboard is 89 cells — an 88-col
+    // row yields R (the goodbye's slot is the scarcer claim),
+    // the 89-col row holds all of it.
+    assert_eq!(
+        text(footer(0, 55).0),
+        " q quit · tab procs · space presets · z freeze · L logs ",
+        "the goodbye yields to the budget"
+    );
+    assert_eq!(
+        text(footer(0, 69).0),
+        " q quit · tab procs · space presets · z freeze · L logs · s shutdown ",
+        "the wider row holds the goodbye"
+    );
+    assert_eq!(
+        text(footer(1, 88).0),
+        " q quit · tab procs · space presets · z freeze · L logs · s shutdown ",
+        "the batch leg yields before the goodbye"
+    );
+    assert_eq!(
+        text(footer(1, 89).0),
+        " q quit · tab procs · space presets · R restart crashed · z freeze · L logs · s shutdown ",
+        "the widest row holds both"
+    );
+}
+
+/// The dashboard's footer: its navigation, the menu hint (the
+/// dashboard's one dispatch surface — the selected row's verb
+/// menu — riding the TABLE half's focus: the tree half's Enter is
+/// unmapped, the hint only where the verb can work), and the
+/// global chrome — `R restart crashed` riding the census with the
+/// budget's law (the batch rite is daemon-wide, no selection
+/// needed). The freeze is NOT here: the dashboard has nothing to
+/// freeze (`z` holds still on the monitor only), and the
+/// monitor's chosen verbs stay unadvertised (the keybind-table
+/// law — the dashboard shows no pane to act on).
+#[test]
+fn the_dashboard_footer_speaks_its_set() {
+    let text = |line: Line<'static>| -> String {
+        line.spans
+            .iter()
+            .map(|span| span.content.as_ref())
+            .collect()
+    };
+    // The table half owns the menu: the leg speaks there...
+    assert_eq!(
+        text(dash_footer(0, true, 80).0),
+        " q quit · tab focus · up/down scroll · enter menu · L logs · s shutdown "
+    );
+    // ...and hides under the tree half — Enter is unmapped there.
+    assert_eq!(
+        text(dash_footer(0, false, 80).0),
+        " q quit · tab focus · up/down scroll · L logs · s shutdown "
+    );
+    // The census speaks; the batch leg rides before the menu
+    // hint — but the goodbye's slot is the scarcer claim: at 80
+    // columns the full line cannot hold both, and the census leg
+    // yields (the monitor footer still speaks it; the batch rite
+    // keeps its row there).
+    assert_eq!(
+        text(dash_footer(1, true, 80).0),
+        " q quit · tab focus · up/down scroll · enter menu · L logs · s shutdown ",
+        "the goodbye holds its slot; the batch leg yields"
+    );
+    // Menu-less, the batch leg keeps its nav slot — and both fit.
+    assert_eq!(
+        text(dash_footer(1, false, 80).0),
+        " q quit · tab focus · up/down scroll · R restart crashed · L logs · s shutdown "
+    );
+    // The budget law, re-measured: the menu-less full line with
+    // the batch leg is 79 cells — an 78-col row yields it, the
+    // 79-col one holds it. The goodbye's own boundary sits at 72
+    // with the menu live: a 71-col row yields it too.
+    assert_eq!(
+        text(dash_footer(1, false, 78).0),
+        " q quit · tab focus · up/down scroll · L logs · s shutdown ",
+        "the batch leg yields to the budget"
+    );
+    assert_eq!(
+        text(dash_footer(1, false, 79).0),
+        " q quit · tab focus · up/down scroll · R restart crashed · L logs · s shutdown ",
+        "the wider row holds the leg"
+    );
+    assert_eq!(
+        text(dash_footer(0, true, 71).0),
+        " q quit · tab focus · up/down scroll · enter menu · L logs ",
+        "the goodbye yields to the budget here too"
+    );
+    assert_eq!(
+        text(dash_footer(0, true, 72).0),
+        " q quit · tab focus · up/down scroll · enter menu · L logs · s shutdown ",
+        "the wider row holds the goodbye"
+    );
+}
+
+/// THE WASH, pinned at the cells: drawn through the real `draw`
+/// (a TestBackend, no daemon), the chrome — strip, horde, both
+/// rules, footer — rides the splash's backdrop while the
+/// monitor's body recesses onto the panel's darker floor, screen
+/// or no screen (a quiet pane keeps the bare floor between its
+/// rules). The page/panel distinction, the theme's whole point.
+#[test]
+fn the_page_washes_and_the_panel_recesses() {
+    let mut monitor = Monitor::fixture(vec![], None);
+    let mut dashboard = DashboardDriver::new(Box::pin(tokio_stream::pending()), &[]);
+    let mut session = Session::new(
+        std::sync::Arc::new(parking_lot::Mutex::new(None)),
+        Tab::Monitor,
+    );
+
+    let backend = TestBackend::new(40, 12);
+    let mut terminal = Terminal::new(backend).expect("the test terminal");
+    draw(&mut terminal, &mut monitor, &mut dashboard, &mut session).expect("the draw");
+
+    // 12 rows: 0 the strip, 1 the horde, 2 the top rule, 3..10
+    // the body (no screen — the bare floor), 10 the bottom rule,
+    // 11 the footer.
+    let buffer = terminal.backend().buffer();
+    let bg = |x: u16, y: u16| buffer[(x, y)].bg;
+    assert_eq!(bg(0, 0), theme::PAGE, "the strip rides the page");
+    assert_eq!(bg(0, 1), theme::PAGE, "the horde rides the page");
+    assert_eq!(bg(0, 2), theme::PAGE, "the top rule rides the page");
+    assert_eq!(bg(0, 3), theme::PANEL, "the body's top-left recesses");
+    assert_eq!(bg(39, 9), theme::PANEL, "the body's bottom-right recesses");
+    assert_eq!(bg(0, 10), theme::PAGE, "the bottom rule rides the page");
+    assert_eq!(bg(0, 11), theme::PAGE, "the footer rides the page");
+}
+
+/// THE HORDE'S INDENT, against the real `draw`: the summary line
+/// rides at x + 4 — the block titles' own column (the titles sit
+/// exactly there once their embedded padding dropped) — and the
+/// truncation budget follows (four cells short of the row).
+#[test]
+fn the_horde_line_indents_to_the_titles_column() {
+    fn summary() -> crate::wire::ProcessSummary {
+        crate::wire::ProcessSummary {
+            name: crate::entity::ProcessName::new("api"),
+            state: crate::entity::State::Alive,
+            health: crate::entity::Health::None,
+            geometry: crate::wire::ScreenGeometry {
+                rows: 24,
+                cols: 80,
+                scrollback: 1000,
+            },
+            pid: Some(7),
+            uptime_ms: Some(1_000),
+            restarts: 0,
+            last_death: None,
+            pinned: false,
+            active_preset: None,
+            default_pin_preset: crate::entity::PresetName::new("default"),
+            default_dep_preset: crate::entity::PresetName::new("default"),
+            presets: vec![crate::entity::PresetName::new("default")],
+            depends_on: Vec::new(),
+            cwd: None,
+        }
+    }
+    let mut monitor = Monitor::fixture(vec![summary()], None);
+    let mut dashboard = DashboardDriver::new(Box::pin(tokio_stream::pending()), &[]);
+    let mut session = Session::new(
+        std::sync::Arc::new(parking_lot::Mutex::new(None)),
+        Tab::Dashboard,
+    );
+
+    let backend = TestBackend::new(40, 12);
+    let mut terminal = Terminal::new(backend).expect("the test terminal");
+    draw(&mut terminal, &mut monitor, &mut dashboard, &mut session).expect("the draw");
+
+    // Row 1 is the horde's: four cells of air, then the world.
+    let buffer = terminal.backend().buffer();
+    let row: String = (0..40)
+        .map(|x| buffer[(x, 1)].symbol().to_string())
+        .collect();
+    assert!(
+        row.starts_with("    ● 1 alive"),
+        "the horde line rides at the titles' column: {row:?}"
+    );
+}
+
+/// THE HOVER'S BOLD, through the real `draw`: the session's
+/// hover address bolds its leg's BOTH cells — colors and width
+/// untouched — and the unhovered row renders byte-identical. The
+/// hit rects land in the session beside it (the footer's own
+/// recording, riding the same frame).
+#[test]
+fn the_hover_bolds_its_leg_through_the_draw() {
+    fn summary() -> crate::wire::ProcessSummary {
+        crate::wire::ProcessSummary {
+            name: crate::entity::ProcessName::new("api"),
+            state: crate::entity::State::Idle,
+            health: crate::entity::Health::None,
+            geometry: crate::wire::ScreenGeometry {
+                rows: 24,
+                cols: 80,
+                scrollback: 1000,
+            },
+            pid: None,
+            uptime_ms: None,
+            restarts: 0,
+            last_death: None,
+            pinned: false,
+            active_preset: None,
+            default_pin_preset: crate::entity::PresetName::new("default"),
+            default_dep_preset: crate::entity::PresetName::new("default"),
+            presets: vec![crate::entity::PresetName::new("default")],
+            depends_on: Vec::new(),
+            cwd: None,
+        }
+    }
+
+    let mut monitor = Monitor::fixture(vec![summary()], None);
+    let mut dashboard = DashboardDriver::new(Box::pin(tokio_stream::pending()), &[]);
+    let mut session = Session::new(
+        std::sync::Arc::new(parking_lot::Mutex::new(None)),
+        Tab::Monitor,
+    );
+
+    let backend = TestBackend::new(40, 12);
+    let mut terminal = Terminal::new(backend).expect("the test terminal");
+    let mut draw_once = |session: &mut Session,
+                         terminal: &mut Terminal<TestBackend>|
+     -> (
+        Vec<bool>,
+        Vec<(ratatui::layout::Rect, crate::tui::hint::HintHit)>,
+    ) {
+        draw(terminal, &mut monitor, &mut dashboard, session).expect("the draw");
+        let buffer = terminal.backend().buffer();
+        // The monitor footer at 40 columns: the budget yields
+        // `s shutdown` — ` q quit · tab procs · space presets ·
+        // z freeze · L logs ` is 57 cells... at 40 even more
+        // yields; the q leg sits at cells 1..7 whatever the
+        // budget cut behind it. The bold is the question: which
+        // cells wear it.
+        let bolds: Vec<bool> = (0..8)
+            .map(|x| {
+                buffer[(x, 11)]
+                    .style()
+                    .add_modifier
+                    .contains(ratatui::style::Modifier::BOLD)
+            })
+            .collect();
+        let hits = session.hint_hits.clone();
+        (bolds, hits)
+    };
+
+    // Plain: no bold anywhere on the leg.
+    let (bolds, _) = draw_once(&mut session, &mut terminal);
+    assert!(
+        !bolds.iter().any(|bold| *bold),
+        "the unhovered row renders plain: {bolds:?}"
+    );
+    session.hint_hover = Some((crate::tui::hint::HintSurface::MonitorFooter, 0));
+    let (bolds, hits) = draw_once(&mut session, &mut terminal);
+    assert!(
+        bolds[1] && bolds[6],
+        "the hovered leg's key and action cells bold: {bolds:?}"
+    );
+    assert!(
+        !bolds[0] && !bolds[7],
+        "the air outside the leg stays plain: {bolds:?}"
+    );
+    assert!(
+        !hits.is_empty(),
+        "the same frame recorded the footer's targets"
+    );
+    // The hover cleared (the session's own field — the mouse's
+    // arm is its keeper): the next draw renders plain again.
+    session.hint_hover = None;
+    let (bolds, _) = draw_once(&mut session, &mut terminal);
+    assert!(!bolds.iter().any(|bold| *bold), "the bold cleared");
+}
+
+/// THE FOOTER'S TRUTH UNDER A MODAL, pinned per kind through the
+/// real `draw`: a modal owns the keyboard, so the row advertises
+/// only what still answers — the toggleable kinds keep their own
+/// closing key's leg (`tab procs`, `space presets`, `L logs`),
+/// the non-toggleable (the verb menu, the progress dialog, the
+/// confirm glass) blank the row whole. The note, when one
+/// stands, still wins over every kind.
+#[test]
+fn the_footer_tells_the_truth_under_a_modal() {
+    fn summary() -> crate::wire::ProcessSummary {
+        crate::wire::ProcessSummary {
+            name: crate::entity::ProcessName::new("api"),
+            state: crate::entity::State::Idle,
+            health: crate::entity::Health::None,
+            geometry: crate::wire::ScreenGeometry {
+                rows: 24,
+                cols: 80,
+                scrollback: 1000,
+            },
+            pid: None,
+            uptime_ms: None,
+            restarts: 0,
+            last_death: None,
+            pinned: false,
+            active_preset: None,
+            default_pin_preset: crate::entity::PresetName::new("default"),
+            default_dep_preset: crate::entity::PresetName::new("default"),
+            presets: vec![crate::entity::PresetName::new("default")],
+            depends_on: Vec::new(),
+            cwd: None,
+        }
+    }
+
+    let mut monitor = Monitor::fixture(
+        vec![summary()],
+        Some(crate::entity::ProcessName::new("api")),
+    );
+    let mut dashboard = DashboardDriver::new(Box::pin(tokio_stream::pending()), &[]);
+    let mut session = Session::new(
+        std::sync::Arc::new(parking_lot::Mutex::new(None)),
+        Tab::Monitor,
+    );
+
+    let backend = TestBackend::new(40, 12);
+    let mut terminal = Terminal::new(backend).expect("the test terminal");
+
+    // One draw per kind; the footer's trimmed row is the pin.
+    fn footer_of(
+        kind: Kind,
+        terminal: &mut ratatui::Terminal<TestBackend>,
+        monitor: &mut Monitor,
+        dashboard: &mut DashboardDriver,
+        session: &mut Session,
+    ) -> String {
+        session.modal = Some(kind);
+        draw(terminal, monitor, dashboard, session).expect("the draw");
+        let buffer = terminal.backend().buffer();
+        (0..40)
+            .map(|x| buffer[(x, 11)].symbol())
+            .collect::<String>()
+            .trim()
+            .to_owned()
+    }
+
+    // The toggleable three keep their own closing key's leg —
+    // the footer still speaks the key that answers.
+    let dropdown =
+        Kind::processes(&monitor.summaries, monitor.chosen.as_ref()).expect("the dropdown");
+    assert_eq!(
+        footer_of(
+            dropdown,
+            &mut terminal,
+            &mut monitor,
+            &mut dashboard,
+            &mut session
+        ),
+        "tab procs",
+        "the dropdown's own leg"
+    );
+    let picker = Kind::presets(&[PresetName::new("default")], None, None).expect("the picker");
+    assert_eq!(
+        footer_of(
+            picker,
+            &mut terminal,
+            &mut monitor,
+            &mut dashboard,
+            &mut session
+        ),
+        "space presets",
+        "the picker's own leg"
+    );
+    let diary = Kind::logs(crate::util::logging::RingTee::new(8));
+    assert_eq!(
+        footer_of(
+            diary,
+            &mut terminal,
+            &mut monitor,
+            &mut dashboard,
+            &mut session
+        ),
+        "L logs",
+        "the diary's own leg"
+    );
+
+    // The non-toggleable three blank the row whole — nothing the
+    // footer names answers while they own the keys.
+    let menu = Kind::menu(&summary(), 4);
+    assert_eq!(
+        footer_of(
+            menu,
+            &mut terminal,
+            &mut monitor,
+            &mut dashboard,
+            &mut session
+        ),
+        "",
+        "the verb menu blanks the footer"
+    );
+    let (_sender, concluded) = tokio::sync::watch::channel(false);
+    let progress = Kind::Progress(crate::tui::progress::Dialog::new(
+        crate::tui::progress::ProgressSeed {
+            verb: String::from("pin"),
+            roots: vec![ProcessName::new("api")],
+            concluded,
+        },
+        &Glyphs::ASCII,
+    ));
+    assert_eq!(
+        footer_of(
+            progress,
+            &mut terminal,
+            &mut monitor,
+            &mut dashboard,
+            &mut session
+        ),
+        "",
+        "the progress dialog blanks the footer"
+    );
+    let confirm = Kind::confirm("shut down the daemon?", ConfirmAction::Shutdown);
+    assert_eq!(
+        footer_of(
+            confirm,
+            &mut terminal,
+            &mut monitor,
+            &mut dashboard,
+            &mut session
+        ),
+        "",
+        "the confirm glass blanks the footer"
+    );
+
+    // The note still wins: with a refusal standing, even a
+    // toggleable modal's leg yields to the note's prose.
+    session.note = Some(crate::tui::note::Note::new(
+        String::from("the walk refused"),
+        tokio::time::Instant::now(),
+    ));
+    let dropdown =
+        Kind::processes(&monitor.summaries, monitor.chosen.as_ref()).expect("the dropdown");
+    assert_eq!(
+        footer_of(
+            dropdown,
+            &mut terminal,
+            &mut monitor,
+            &mut dashboard,
+            &mut session
+        ),
+        "the walk refused",
+        "the note wins under a modal too"
+    );
+}

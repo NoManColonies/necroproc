@@ -218,13 +218,21 @@ util · entity → error → config + schema + wire → supervisor → server �
   legs (`↑↓ select` / `enter menu`, each gated on its own verb and
   the table's own focus) truncating first at the left edge, the
   needle keeping the right —),
-  `keys.rs` the keybinding table (keys and mouse — the row clicks
+  `keys.rs` the keybinding table (the keys' dispatch — the verbs,
+  the modal remaps, the confirm glasses, the quiet laws; the mouse
+  dispatch lives beside it in
+  `mouse.rs`: the row clicks
   seat the cursor, the right button opens the verb menu, a press on
   a chooser's row fires that row's choice, a motion over a
   chooser's row is the hover's sight (it seats nothing, dispatches
   nothing) and over the dashboard's table maps the hovered row
   through the same hit-test (the cyan marks' seat; off the rows it
-  clears), a press outside ANY
+  clears) — and after the chooser rows, the HINTS' arms: the
+  motion's hint hover addressing the leg under the pointer (a cell
+  is row or hint, never both) and a left press on a recorded hint
+  target firing the leg's keybind through the REAL dispatch — a
+  synthesized key event fed to [`keys::handle_key`], every law
+  riding free —, a press outside ANY
   modal's glass dismisses it, and every bare control verb (`p` `r`
   `R` `a` `d` `s`) pauses at the confirm glass before its wire — the
   dispatch mapping each action back to the exact flow the bare key
@@ -247,7 +255,14 @@ util · entity → error → config + schema + wire → supervisor → server �
   glass's full map at its bottom border's right corner
   (`↑↓ select · enter select · esc close` — the glass growing to
   hold it), the diary's two (`↑↓ scroll · esc close`) riding the
-  same corner of its own glass, all speak it,
+  same corner of its own glass, all speak it — and the template
+  speaks MOUSE: every hint site records its legs' clickable targets
+  at render (the sinks' one arithmetic — a single-key leg clicks
+  whole, key and words alike, a grouped leg splits per key with the
+  slash and the label inert, a leg the budget cut records nothing),
+  the session keeps the rects and the motion's hover address (the
+  leg's spans bolding — colors and width untouched), and the walk
+  dialog's `esc close` stays the one sight-only hint,
   `session.rs` the window's application state,
   `note.rs` the footer-note carousel, `capacity.rs` the ring-capacity
   knob, `monitor/` the daemon mirror (`mod.rs` the raise, the parsers,

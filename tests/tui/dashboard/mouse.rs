@@ -248,3 +248,96 @@ fn the_motion_marks_its_row_at_both_ends_and_clears_off_the_rows() {
     drop(_daemon);
     std::fs::remove_dir_all(&dir).expect("clean the temp dir");
 }
+
+/// THE HINTS ANSWER THE MOUSE: a click on a recorded hint leg fires
+/// its keybind through the REAL dispatch — `L logs` opens the diary,
+/// the diary's corner `esc close` closes it (the click rides inside
+/// the glass, so the dismissal never sees it — the corner's own
+/// work), and `tab focus` flips the halves' focus (the footer's
+/// `enter menu` joining the moment the table half owns the arrows).
+/// The columns derive from the needles the screen itself speaks.
+#[test]
+fn the_hint_legs_answer_the_mouse() {
+    let dir = temp_dir("dashboard-hints");
+    let socket = dir.join("daemon.sock");
+    let config = write_mixed_config(&dir, &socket);
+    let mut command = spawn_daemon(&config, &[]);
+    let _daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket), "the daemon boots for the window");
+
+    let Window {
+        mut child,
+        captured,
+        master,
+        reader_thread,
+    } = spawn_tui(&dir, &[], &[]);
+    wait_until(&captured, &["[1] dashboard"]);
+
+    let mut writer = master.take_writer().expect("take the pty writer");
+
+    // THE FOOTER'S LEG, at the needle's own column: the dashboard
+    // footer speaks ` L logs ` — its cell (SGR 1-based) is where the
+    // click lands.
+    let footer_row = screen_text(&captured).lines().count() as u16;
+    let footer = screen_text(&captured)
+        .lines()
+        .last()
+        .expect("the footer row")
+        .to_owned();
+    let logs_col = footer
+        .find("L logs")
+        .expect("the dashboard footer advertises the diary") as u16
+        + 1;
+
+    // THE CLICK OPENS THE DIARY: the synthesized `L` rides the real
+    // dispatch — the glass rises exactly as the key's press would
+    // rise it, and the footer under it tells the diary's truth (the
+    // lone toggle leg).
+    click_at(&mut writer, logs_col, footer_row);
+    wait_until(&captured, &[" logging ", "esc close"]);
+
+    // THE CORNER'S DISPATCH CLOSES IT: `esc close` right-aligned in
+    // the glass's bottom border — a click on its cells fires Esc
+    // through the same dispatch (the glass is under the click, so
+    // the outside-dismissal never sees it).
+    let screen = screen_text(&captured);
+    let corner_row = screen
+        .lines()
+        .position(|line| line.contains("esc close"))
+        .expect("the diary's corner hint") as u16
+        + 1;
+    let corner_col = screen
+        .lines()
+        .find(|line| line.contains("esc close"))
+        .and_then(|line| line.find("esc close"))
+        .expect("the corner's column") as u16
+        + 1;
+    click_at(&mut writer, corner_col, corner_row);
+    wait_until_gone(&captured, " logging ");
+
+    // THE `tab` LEG FLIPS THE FOCUS: the dashboard's `tab focus`
+    // clicked — the table half takes the arrows, and the footer's
+    // `enter menu` leg joins (the menu hint only where the verb can
+    // work — the flip's own needle).
+    let footer = screen_text(&captured)
+        .lines()
+        .last()
+        .expect("the footer row")
+        .to_owned();
+    let tab_col = footer
+        .find("tab focus")
+        .expect("the dashboard footer advertises the focus flip") as u16
+        + 1;
+    click_at(&mut writer, tab_col, footer_row);
+    wait_until(&captured, &["enter menu"]);
+
+    // The farewell: `q` quits, the reader joins, the daemon drops.
+    writer.write_all(b"q").expect("type q into the window");
+    wait_for_exit(&mut child, &captured);
+    reader_thread
+        .join()
+        .expect("the reader thread survives the run");
+
+    drop(_daemon);
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}

@@ -282,12 +282,13 @@ pub(super) async fn window(
                         // key arm's do. The freeze never rides a click
                         // (the page is the keyboard's own rite), so
                         // that arm is honestly empty.
-                        match keys::handle_mouse(
+                        match super::mouse::handle_mouse(
                             mouse,
                             &mut state,
                             &mut monitor,
                             &mut monitor_driver,
                             &mut dashboard_driver,
+                            tee,
                         ) {
                             Flow::Continue => {}
                             Flow::Quit => break,

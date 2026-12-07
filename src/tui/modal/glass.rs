@@ -39,27 +39,32 @@ pub(super) fn list_size(
     (width, height)
 }
 
+/// The chooser hint's legs — the corner's one truth, spoken by the
+/// hint's own spans ([`chooser_hint`]), the width's floor
+/// ([`chooser_hint_width`]), and the targets' recording alike.
+pub(super) fn chooser_legs() -> Vec<(&'static str, &'static str)> {
+    vec![("↑↓", "select"), ("enter", "select"), ("esc", "close")]
+}
+
 /// The chooser keys' hint — the bottom border's right corner on
 /// EVERY selector glass (the dropdown, the presets picker, the verb
 /// menu, the confirm glass): the navigation, the dispatch, the
 /// close, in the hint template's own face — key white, action dim,
 /// separators dim, right-aligned behind one space of air each end.
-pub(super) fn chooser_hint() -> Line<'static> {
-    Line::from(crate::tui::hint::padded(&[
-        ("↑↓", "select"),
-        ("enter", "select"),
-        ("esc", "close"),
-    ]))
-    .right_aligned()
+/// The hovered leg bolds (colors and width untouched).
+pub(super) fn chooser_hint(hovered: Option<usize>) -> Line<'static> {
+    Line::from(crate::tui::hint::padded(&chooser_legs(), hovered)).right_aligned()
 }
 
 /// The hint's honest measure — [`list_size`]'s floor.
 pub(super) fn chooser_hint_width() -> u16 {
-    crate::tui::hint::width(&crate::tui::hint::padded(&[
-        ("↑↓", "select"),
-        ("enter", "select"),
-        ("esc", "close"),
-    ])) as u16
+    crate::tui::hint::width(&crate::tui::hint::padded(&chooser_legs(), None)) as u16
+}
+
+/// The diary hint's legs — the corner's one truth, spoken by the
+/// hint's spans and the targets' recording alike.
+pub(super) fn diary_legs() -> Vec<(&'static str, &'static str)> {
+    vec![("↑↓", "scroll"), ("esc", "close")]
 }
 
 /// The diary keys' hint — the log modal's bottom border's right
@@ -67,11 +72,7 @@ pub(super) fn chooser_hint_width() -> u16 {
 /// scroll and the close in the hint template's own face (key white,
 /// action dim, separator dim, right-aligned behind one space of air
 /// each end). The wheel and the toggle (`L`) stay unadvertised —
-/// the surplus keys, like every other glass.
-pub(super) fn diary_hint() -> Line<'static> {
-    Line::from(crate::tui::hint::padded(&[
-        ("↑↓", "scroll"),
-        ("esc", "close"),
-    ]))
-    .right_aligned()
+/// the surplus keys, like every other glass. The hovered leg bolds.
+pub(super) fn diary_hint(hovered: Option<usize>) -> Line<'static> {
+    Line::from(crate::tui::hint::padded(&diary_legs(), hovered)).right_aligned()
 }
