@@ -353,7 +353,7 @@ fn the_tree_centers_its_block_in_the_half() {
     let mut widescreen = summary("a-long-named-process", State::Alive);
     widescreen.pid = Some(2);
     let world = [api, widescreen];
-    let mut driver = DashboardDriver::new(Box::pin(tokio_stream::pending()), &world);
+    let mut driver = DashboardDriver::new(Box::pin(tokio_stream::pending()), &world, 0);
 
     let mut hits = Vec::new();
     let mut sink = crate::tui::hint::HintSink::new(

@@ -425,7 +425,14 @@ idle` — indented to the block titles' column (four cells, the line
 the rules' words align to), each bucket wearing the themeless state glyph beside its count
 and the bucket's own color (green, the throbber's cyan, red, dim),
 only the non-empty ones spending cells; the in-flight glyph walks its
-two frames while a walk holds the stage. The crashed report lives
+two frames while a walk holds the stage. Behind the world's own
+buckets rides the background throbber — `○↔◉ N Pending background
+task(s)` in the working cyan, the last bucket — the operations
+registry's in-flight count as every window hears it (`/sse/operations`):
+it appears the moment an operation registers, pluralizes honestly,
+and vanishes — glyph and label alike — the moment the list empties.
+It is passive chrome: no keybind, no interaction, a glance's signal
+that the daemon is working. The crashed report lives
 HERE — the strips below stay bare.
 
 **The dashboard** splits the screen. The top half is the living tree —

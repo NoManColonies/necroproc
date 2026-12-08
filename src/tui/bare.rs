@@ -229,9 +229,13 @@ pub(super) async fn bare_window(
     // it (no pane, no ring wake of its own; `redraw` below is the
     // loop's watcher).
     let kind = facts.kind;
-    let mut dashboard_driver = DashboardDriver::new(facts.stats, &monitor.summaries);
+    // THE DRIVERS RAISE SILENT ON THE REGISTRY: the bare window has
+    // no horde line — no background bucket to feed — so its throb
+    // derives from the stage law alone (the zero background; the
+    // operations feed is the full window's loop-level arm).
+    let mut dashboard_driver = DashboardDriver::new(facts.stats, &monitor.summaries, 0);
     dashboard_driver.table_bare = kind == BareKind::Table;
-    let mut monitor_driver = MonitorDriver::new(redraw, &monitor.summaries);
+    let mut monitor_driver = MonitorDriver::new(redraw, &monitor.summaries, 0);
     let mut state = Session::new(seat_token, Tab::Dashboard);
     // THE VERSION DIALOG: the boot-time mismatch owns the bare
     // window's first sight — the same glass the full window speaks
@@ -469,7 +473,7 @@ pub(super) async fn bare_window(
                         // walk holding the stage arms the tree rows'
                         // pulse, a settle disarming it.
                         dashboard_driver.beat_at = dashboard_beat_deadline(&monitor.summaries);
-                        dashboard_driver.throb_at = throb_deadline(&monitor.summaries);
+                        dashboard_driver.throb_at = throb_deadline(&monitor.summaries, 0);
                     }
                     Some(Err(err)) => {
                         tracing::warn!(target: LOG_TARGET, "the lifecycle stream failed: {err}");
@@ -499,7 +503,7 @@ pub(super) async fn bare_window(
                 }
                 DashboardWake::Throb => {
                     dashboard_driver.throb_tick += 1;
-                    dashboard_driver.throb_at = throb_deadline(&monitor.summaries);
+                    dashboard_driver.throb_at = throb_deadline(&monitor.summaries, 0);
                 }
                 // A dark daemon ends the stream: the arm retires —
                 // the last frame stays on the glass, the columns

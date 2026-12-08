@@ -52,6 +52,8 @@ use super::monitor::Monitor;
 use super::monitor::Settled;
 use super::monitor::beat_deadline;
 use super::note::Note;
+use super::operations::FeedWake;
+use super::operations::OperationsFeed;
 use super::progress;
 use super::progress::Dialog;
 use super::session::Session;
@@ -121,6 +123,26 @@ pub(super) async fn window(
                 Box::pin(tokio_stream::pending())
             }
         };
+    // THE OPERATIONS FEED: subscribed at the raise beside the
+    // lifecycle and stats streams — the operations registry's client
+    // mirror, the horde summary's background throbber's voice. The
+    // subscription opens with the SNAPSHOT (an operation already
+    // running when the window boots counts from frame one), then the
+    // per-change events. A refusal to open it (a daemon that died
+    // between the raise and now) is a warn and a retirement, never a
+    // dead window — the same discipline the other streams follow.
+    // NOT a landing screen's arm: the summary line rides above both
+    // pages, so the feed is a loop-level arm (the lifecycle's own
+    // seat), polled whichever tab is active.
+    let mut operations = match client.sse("/sse/operations").await {
+        Ok(stream) => OperationsFeed::new(Box::pin(stream)),
+        Err(err) => {
+            tracing::warn!(target: LOG_TARGET, "the operations feed did not open: {err}");
+            let mut retired = OperationsFeed::new(Box::pin(tokio_stream::pending()));
+            retired.retire();
+            retired
+        }
+    };
 
     // THE LANDING: the dashboard unless `--process` aimed one (the
     // aimed landing keeps today's screen; its unknown-name refusal
@@ -129,8 +151,8 @@ pub(super) async fn window(
     // same arithmetic at first light.
     let landing = if aimed { Tab::Monitor } else { Tab::Dashboard };
     let mut state = Session::new(seat_token, landing);
-    let mut monitor_driver = MonitorDriver::new(redraw, &monitor.summaries);
-    let mut dashboard_driver = DashboardDriver::new(stats, &monitor.summaries);
+    let mut monitor_driver = MonitorDriver::new(redraw, &monitor.summaries, state.background);
+    let mut dashboard_driver = DashboardDriver::new(stats, &monitor.summaries, state.background);
 
     // THE VERSION DIALOG: a boot-time divergence owns the first
     // sight — the confirm glass asking its question before any key
@@ -663,39 +685,27 @@ pub(super) async fn window(
                             }
                         }
                         monitor.sync().await;
-                        // A transition re-arms the ACTIVE driver's
-                        // beat AND throb: a spawn starts the uptime
-                        // ticking (the deadline was None), a death
-                        // retires it — and a walk holding the stage
-                        // in flight (a watcher's restart, a retry
-                        // cascade — any voice the daemon owns) arms
-                        // the tree rows' pulse, a settle disarming
-                        // it. The hidden side derives at its own
-                        // activation, so its stale value never
-                        // matters.
+                        // The beat re-arms from the fresh summaries
+                        // (a spawn starts the uptime ticking, a
+                        // death retires it); THE THROB's re-arm is
+                        // the shared ritual below — the stage law
+                        // and the registry's background voice in
+                        // one derivation.
                         match state.active {
                             Tab::Monitor => {
                                 monitor_driver.beat_at = beat_deadline(&monitor.summaries);
-                                // The throb rides the STAGE, not the
-                                // dropdown: the horde line's busy
-                                // bucket pulses whenever in-flight
-                                // work holds the stage (the
-                                // dropdown's own rows pulse under
-                                // the same arm). A live progress
-                                // dialog's pulse is its walk's own
-                                // (armed at the rise, advanced by
-                                // its pulses) — a transition must
-                                // not touch it.
-                                if !matches!(state.modal, Some(Kind::Progress(_))) {
-                                    monitor_driver.throb_at = throb_deadline(&monitor.summaries);
-                                }
                             }
                             Tab::Dashboard => {
                                 dashboard_driver.beat_at =
                                     dashboard_beat_deadline(&monitor.summaries);
-                                dashboard_driver.throb_at = throb_deadline(&monitor.summaries);
                             }
                         }
+                        rearm_throb(
+                            &mut monitor_driver,
+                            &mut dashboard_driver,
+                            &monitor.summaries,
+                            &state,
+                        );
                     }
                     // The transport died mid-stream — same retirement,
                     // a different line in the diary.
@@ -706,6 +716,42 @@ pub(super) async fn window(
                     None => {
                         tracing::warn!(target: LOG_TARGET, "stream to /sse/events ended — the daemon shut down");
                         lifecycle = Box::pin(tokio_stream::pending());
+                    }
+                }
+            }
+            // THE OPERATIONS FEED: the registry's count moving — the
+            // seed (the snapshot at connect), a registration, a
+            // conclusion. The mirror updates and the ACTIVE driver's
+            // pulse re-arms from the fresh truth: a 0→1 arms it NOW
+            // (the registry's voice is the pulse's own — the summary
+            // line's background throbber must walk even over a
+            // settled world), and a settle disarms at the next pulse
+            // (the stage law's own retirement). A stage frame never
+            // reaches this arm — the label counts tasks, not stages.
+            wake = operations.wait() => {
+                match wake {
+                    FeedWake::Count(count) => {
+                        state.background = count;
+                        rearm_throb(
+                            &mut monitor_driver,
+                            &mut dashboard_driver,
+                            &monitor.summaries,
+                            &state,
+                        );
+                    }
+                    // The feed ended — a dark daemon: retire into
+                    // pending and quiet, the mirror reading zero (no
+                    // registry, no pending tasks — the label vanishes
+                    // with the daemon it mirrored).
+                    FeedWake::Ended => {
+                        operations.retire();
+                        state.background = 0;
+                        rearm_throb(
+                            &mut monitor_driver,
+                            &mut dashboard_driver,
+                            &monitor.summaries,
+                            &state,
+                        );
                     }
                 }
             }
@@ -754,9 +800,9 @@ pub(super) async fn window(
                         // just advanced.
                         Some(Kind::Processes { tick, .. }) => {
                             *tick += 1;
-                            throb_deadline(&monitor.summaries)
+                            throb_deadline(&monitor.summaries, state.background)
                         }
-                        _ => throb_deadline(&monitor.summaries),
+                        _ => throb_deadline(&monitor.summaries, state.background),
                     };
                 }
                 // The swap dissolve's frame beat: the deadline's
@@ -795,7 +841,7 @@ pub(super) async fn window(
                 // world draws nothing again.
                 Wake::Dashboard(DashboardWake::Throb) => {
                     dashboard_driver.throb_tick += 1;
-                    dashboard_driver.throb_at = throb_deadline(&monitor.summaries);
+                    dashboard_driver.throb_at = throb_deadline(&monitor.summaries, state.background);
                 }
                 // The stream ended — a dark daemon: retire into
                 // pending and quiet (the lifecycle's own discipline).
@@ -852,6 +898,38 @@ pub(super) async fn window(
         action: "draw the farewell frame",
     })?;
     Ok(outcome)
+}
+
+/// THE THROB'S RE-ARM from fresh truth: the ACTIVE driver's pulse
+/// deadline re-derived — a walk holding the stage in flight or the
+/// registry holding a background task keeps the pulse armed, a
+/// settled world with an empty registry disarming it (the stage law
+/// and the registry's background voice in one derivation, so every
+/// transition site speaks one rule). The throb rides the STAGE, not
+/// the dropdown: the horde line's busy bucket pulses whenever
+/// in-flight work holds the stage (the dropdown's own rows pulse
+/// under the same arm). A live progress dialog's pulse is its walk's
+/// own (armed at the rise, advanced by its pulses) — a transition
+/// must not touch it (the monitor's exception; the dashboard's
+/// re-arm is the stage's own law). The BEAT is the callers' own: the
+/// lifecycle arm re-arms it from the summaries, the operations arm
+/// has no summary news.
+fn rearm_throb(
+    monitor_driver: &mut MonitorDriver,
+    dashboard_driver: &mut DashboardDriver,
+    summaries: &[crate::wire::ProcessSummary],
+    state: &Session,
+) {
+    match state.active {
+        Tab::Monitor => {
+            if !matches!(state.modal, Some(Kind::Progress(_))) {
+                monitor_driver.throb_at = throb_deadline(summaries, state.background);
+            }
+        }
+        Tab::Dashboard => {
+            dashboard_driver.throb_at = throb_deadline(summaries, state.background);
+        }
+    }
 }
 
 /// The freeze handover: raw mode off, main screen, the mouse handed

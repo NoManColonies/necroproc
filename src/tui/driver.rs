@@ -12,6 +12,12 @@
 //! countdown, and `None` is a future that never completes (the
 //! deferred-render law: none of these arms is a constant tick).
 //!
+//! The throb's arming rule ([`throb_deadline`]) is shared by every
+//! pulsing surface, and its second voice — the operations registry's
+//! background count — rides in beside the stage law; the feed that
+//! counts it lives in [`super::operations`] (the lifecycle stream's
+//! own loop-level seat, above both pages).
+//!
 //! The swap: the loop keeps one driver arm, matched on the active
 //! tab — the outgoing side's pending futures simply drop (they are
 //! rebuilt per pass, so a hidden screen's deadline arithmetic and
@@ -131,27 +137,34 @@ pub(super) struct MonitorDriver {
 
 impl MonitorDriver {
     /// The monitor's driver at the raise: the beat and the horde's
-    /// throb armed from the boot summaries (in-flight work holding
-    /// the stage at the raise keeps the glance's busy glyph walking
-    /// from frame one), no dialog up.
-    pub(super) fn new(redraw: watch::Receiver<u64>, summaries: &[ProcessSummary]) -> Self {
+    /// throb armed from the boot truth (in-flight work holding the
+    /// stage at the raise keeps the glance's busy glyph walking
+    /// from frame one, and a registry already holding background
+    /// tasks keeps the summary's pulse armed — the seed lands on
+    /// the feed's first frames), no dialog up.
+    pub(super) fn new(
+        redraw: watch::Receiver<u64>,
+        summaries: &[ProcessSummary],
+        background: usize,
+    ) -> Self {
         Self {
             redraw,
             beat_at: beat_deadline(summaries),
-            throb_at: throb_deadline(summaries),
+            throb_at: throb_deadline(summaries, background),
             swap_at: None,
         }
     }
 
     /// ACTIVATION — the incoming side derives its deadlines fresh
-    /// from the current summaries. The throb derives too: the modal
+    /// from the current truth. The throb derives too: the modal
     /// gates the switch (a dialog or the dropdown up means no
     /// activation can run), so the pulse arriving here is always the
     /// horde line's own — in-flight work holding the stage at the
-    /// switch keeps its busy glyph walking from frame one.
-    pub(super) fn activate(&mut self, summaries: &[ProcessSummary]) {
+    /// switch keeps its busy glyph walking from frame one, and a
+    /// background task mid-walk keeps the summary's pulse armed.
+    pub(super) fn activate(&mut self, summaries: &[ProcessSummary], background: usize) {
         self.beat_at = beat_deadline(summaries);
-        self.throb_at = throb_deadline(summaries);
+        self.throb_at = throb_deadline(summaries, background);
     }
 
     /// One pass's arms: the redraw wake, the beat, the throb — none a
@@ -264,17 +277,18 @@ pub(super) struct DashboardDriver {
 
 impl DashboardDriver {
     /// The dashboard's driver at the raise: the stream in, the beat
-    /// armed from the boot summaries, the throb armed by the same
-    /// truth, the view at its defaults.
+    /// armed from the boot truth, the throb armed by the same truth,
+    /// the view at its defaults.
     pub(super) fn new(
         stats: Pin<Box<dyn Stream<Item = Result<SseEvent, ClientError>> + Send>>,
         summaries: &[ProcessSummary],
+        background: usize,
     ) -> Self {
         Self {
             stats,
             latest: StatsFrame::unsampled(),
             beat_at: dashboard_beat_deadline(summaries),
-            throb_at: throb_deadline(summaries),
+            throb_at: throb_deadline(summaries, background),
             throb_tick: 0,
             tree_scroll: 0,
             table_scroll: 0,
@@ -292,9 +306,9 @@ impl DashboardDriver {
     /// field is deliberately untouched: scrolls, focus, the stored
     /// latest frame, and the throb counter (a phase, not a view
     /// state) persist the round-trip.
-    pub(super) fn activate(&mut self, summaries: &[ProcessSummary]) {
+    pub(super) fn activate(&mut self, summaries: &[ProcessSummary], background: usize) {
         self.beat_at = dashboard_beat_deadline(summaries);
-        self.throb_at = throb_deadline(summaries);
+        self.throb_at = throb_deadline(summaries, background);
     }
 
     /// The table half's selection cursor, walked by Up/Down: the
@@ -399,19 +413,25 @@ pub(super) fn dashboard_beat_deadline(
     dashboard_beat_after(summaries).map(|delay| tokio::time::Instant::now() + delay)
 }
 
-/// The throb's arming rule, shared by every summary-driven pulsing
-/// surface — the dashboard's tree rows, the procs dropdown's rows,
-/// and the horde summary's in-flight bucket: armed exactly while any
-/// summary is
+/// The throb's arming rule, shared by every pulsing surface — the
+/// dashboard's tree rows, the procs dropdown's rows, the horde
+/// summary's in-flight bucket, and the horde summary's background
+/// bucket: armed exactly while any summary is
 /// in-flight — a summoning/rising/restarting/swapping/dying process
 /// holds the stage, its row throbbing `○`↔`◉` one pulse per
-/// [`super::progress::THROB_STEP`]. `None` when the world is settled:
-/// the pulse goes silent entirely — no timer wakeups (the stored-
+/// [`super::progress::THROB_STEP`] — OR the operations registry
+/// holds a background task (the summary line's pending-bucket's own
+/// voice: the daemon working under a settled world keeps the pulse
+/// walking — the feed's count rides in beside the stage law, and the
+/// pulse never owes its walk to a summary that is not itself moving).
+/// `None` when the world is settled AND the registry is empty: the
+/// pulse goes silent entirely — no timer wakeups (the stored-
 /// deadline discipline; the dialog throb's own law, transplanted).
-pub(super) fn throb_deadline(summaries: &[ProcessSummary]) -> Option<tokio::time::Instant> {
-    summaries
-        .iter()
-        .any(|summary| summary.state.is_in_flight())
+pub(super) fn throb_deadline(
+    summaries: &[ProcessSummary],
+    background: usize,
+) -> Option<tokio::time::Instant> {
+    (background > 0 || summaries.iter().any(|summary| summary.state.is_in_flight()))
         .then(|| tokio::time::Instant::now() + super::progress::THROB_STEP)
 }
 
@@ -537,16 +557,16 @@ mod tests {
     #[test]
     fn activation_derives_the_beat_fresh() {
         let (tx, rx) = watch::channel(0u64);
-        let mut monitor = MonitorDriver::new(rx, &[]);
+        let mut monitor = MonitorDriver::new(rx, &[], 0);
         assert_eq!(monitor.beat_at, None, "an idle world owes no beat");
 
         let alive = [summary("api", State::Alive, Some(0))];
-        monitor.activate(&alive);
+        monitor.activate(&alive, 0);
         assert!(monitor.beat_at.is_some(), "the fresh truth arms the beat");
 
-        let mut dashboard = DashboardDriver::new(Box::pin(tokio_stream::pending()), &[]);
+        let mut dashboard = DashboardDriver::new(Box::pin(tokio_stream::pending()), &[], 0);
         assert_eq!(dashboard.beat_at, None);
-        dashboard.activate(&alive);
+        dashboard.activate(&alive, 0);
         assert!(dashboard.beat_at.is_some());
         let _ = tx;
     }
@@ -559,6 +579,7 @@ mod tests {
         let mut dashboard = DashboardDriver::new(
             Box::pin(tokio_stream::pending()),
             &[summary("api", State::Alive, Some(0))],
+            0,
         );
         dashboard.latest.processes.push(stats_row("api"));
         dashboard.latest.sampled_at_ms = 7;
@@ -566,7 +587,7 @@ mod tests {
         dashboard.table_scroll = 5;
         dashboard.focus = super::Half::Table;
 
-        dashboard.activate(&[]);
+        dashboard.activate(&[], 0);
 
         assert_eq!(dashboard.latest.sampled_at_ms, 7);
         assert_eq!(dashboard.latest.processes.len(), 1);
@@ -590,22 +611,62 @@ mod tests {
         );
 
         assert!(
-            super::throb_deadline(std::slice::from_ref(&rising)).is_some(),
+            super::throb_deadline(std::slice::from_ref(&rising), 0).is_some(),
             "the rising row holds the stage"
         );
         assert_eq!(
-            super::throb_deadline(&[alive.clone(), corpse]),
+            super::throb_deadline(&[alive.clone(), corpse], 0),
             None,
             "the settled world owes no pulse"
         );
 
         // The driver raised in a settled world stands disarmed; the
         // fresh truth of an in-flight summary arms it.
-        let mut dashboard = DashboardDriver::new(Box::pin(tokio_stream::pending()), &[alive]);
+        let mut dashboard = DashboardDriver::new(Box::pin(tokio_stream::pending()), &[alive], 0);
         assert_eq!(dashboard.throb_at, None);
         assert_eq!(dashboard.throb_tick, 0, "the counter starts at rest");
-        dashboard.activate(std::slice::from_ref(&rising));
+        dashboard.activate(std::slice::from_ref(&rising), 0);
         assert!(dashboard.throb_at.is_some());
+    }
+
+    /// THE BACKGROUND THROB'S RULE: the registry holding a task arms
+    /// the pulse on its OWN voice — a settled world (no summary in
+    /// flight) still walks while the daemon works; the empty registry
+    /// leaves the rule exactly as it stood (the stage alone decides).
+    /// And the driver raised against a counting registry arms from
+    /// the seed.
+    #[test]
+    fn the_background_throb_counts_the_registry() {
+        let settled = summary("api", State::Alive, Some(0));
+
+        assert!(
+            super::throb_deadline(std::slice::from_ref(&settled), 1).is_some(),
+            "one background task pulses a settled world"
+        );
+        assert!(
+            super::throb_deadline(&[], 3).is_some(),
+            "a counting registry alone arms the pulse"
+        );
+        assert_eq!(
+            super::throb_deadline(&[], 0),
+            None,
+            "the empty registry adds no voice"
+        );
+
+        // The raise and the activation derive from the seed: a
+        // registry already holding tasks (the feed's snapshot landed
+        // before the boot truth was read) keeps the pulse armed from
+        // frame one.
+        let mut dashboard = DashboardDriver::new(Box::pin(tokio_stream::pending()), &[], 2);
+        assert!(
+            dashboard.throb_at.is_some(),
+            "the seed arms the raise's pulse"
+        );
+        dashboard.activate(&[settled], 0);
+        assert_eq!(
+            dashboard.throb_at, None,
+            "the empty registry settles the pulse back"
+        );
     }
 
     /// THE HIDDEN SIDE'S ARMS STAND UNPOLLED: the monitor's wait
@@ -615,8 +676,8 @@ mod tests {
     async fn the_monitor_wake_polls_no_dashboard_arm() {
         let (tx, rx) = watch::channel(1u64);
         let (probe, witness) = ProbeStream::new();
-        let mut monitor = MonitorDriver::new(rx, &[]);
-        let mut dashboard = DashboardDriver::new(Box::pin(probe), &[]);
+        let mut monitor = MonitorDriver::new(rx, &[], 0);
+        let mut dashboard = DashboardDriver::new(Box::pin(probe), &[], 0);
 
         // The bump: a fresh receiver has already seen the channel's
         // boot value, so `changed()` answers the NEXT send — exactly
@@ -651,7 +712,7 @@ mod tests {
                 data: String::from("{not json"),
             }),
         ]);
-        let mut dashboard = DashboardDriver::new(Box::pin(frame_stream), &[]);
+        let mut dashboard = DashboardDriver::new(Box::pin(frame_stream), &[], 0);
 
         let wake = dashboard.wait().await;
         let DashboardWake::Frame(frame) = wake else {
@@ -712,7 +773,7 @@ mod tests {
     /// cursor at all.
     #[test]
     fn the_selection_walks_the_ring_and_lights_on_first_press() {
-        let mut dashboard = DashboardDriver::new(Box::pin(tokio_stream::pending()), &[]);
+        let mut dashboard = DashboardDriver::new(Box::pin(tokio_stream::pending()), &[], 0);
         assert_eq!(dashboard.table_selected, None, "an untouched half is dark");
 
         dashboard.move_selection(3, 1);

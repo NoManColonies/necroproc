@@ -230,14 +230,18 @@ pub(super) fn draw<B: Backend>(
         // count, only the non-empty ones spending cells. The
         // in-flight glyph walks the throbber's two frames off the
         // world's shared throb tick (the tree rows' counter —
-        // every pulse on either page advances it once). The
-        // crashed report lives HERE; the strip below stays bare.
+        // every pulse on either page advances it once), and behind
+        // the world's buckets rides the background throbber —
+        // `○↔◉ N Pending background task(s)`, the operations
+        // registry's count (the feed's mirror) — gone the moment
+        // the list empties. The crashed report lives HERE; the
+        // strip below stays bare.
         // THE INDENT: the line rides at x + 4 — the block titles'
         // own column — and the truncation budget follows (the
         // rule's own cut, four cells short).
         let horde_x = 4;
         let horde = Line::from(truncate_spans(
-            &monitor.horde_spans(dashboard.throb_tick),
+            &monitor.horde_spans(dashboard.throb_tick, state.background),
             horde_area.width.saturating_sub(horde_x),
         ));
         frame.render_widget(

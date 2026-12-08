@@ -244,7 +244,7 @@ fn the_render_clamps_the_scroll_and_reports_the_halves() {
     let mut api = summary("api", State::Alive);
     api.pid = Some(1);
     let world = [api];
-    let mut driver = DashboardDriver::new(Box::pin(tokio_stream::pending()), &world);
+    let mut driver = DashboardDriver::new(Box::pin(tokio_stream::pending()), &world, 0);
     driver.tree_scroll = 100;
     driver.table_scroll = 100;
 
@@ -388,7 +388,7 @@ fn the_table_rows_alternate_the_two_shades_over_the_base() {
         summary.pid = Some(index as u32 + 1);
         summary
     });
-    let mut driver = DashboardDriver::new(Box::pin(tokio_stream::pending()), &world);
+    let mut driver = DashboardDriver::new(Box::pin(tokio_stream::pending()), &world, 0);
 
     // 100 columns so the gaps ride two cells (the name 13): the gap
     // cells exist to be pinned.
@@ -463,7 +463,7 @@ fn the_table_rules_targets_sit_on_the_cells_the_hint_paints() {
         summary.pid = Some(index as u32 + 1);
         summary
     });
-    let mut driver = DashboardDriver::new(Box::pin(tokio_stream::pending()), &world);
+    let mut driver = DashboardDriver::new(Box::pin(tokio_stream::pending()), &world, 0);
     driver.focus = Half::Table;
     driver.table_selected = Some(0);
 
@@ -560,7 +560,7 @@ fn the_selected_row_keeps_its_stripe_and_the_clamp_keeps_it_honest() {
         summary.pid = Some(index as u32 + 1);
         summary
     });
-    let mut driver = DashboardDriver::new(Box::pin(tokio_stream::pending()), &world);
+    let mut driver = DashboardDriver::new(Box::pin(tokio_stream::pending()), &world, 0);
     driver.table_selected = Some(0);
 
     let mut hits = Vec::new();
@@ -672,7 +672,7 @@ fn the_hover_marks_its_row_at_both_ends_and_wins_the_gutter() {
         summary.pid = Some(index as u32 + 1);
         summary
     });
-    let mut driver = DashboardDriver::new(Box::pin(tokio_stream::pending()), &world);
+    let mut driver = DashboardDriver::new(Box::pin(tokio_stream::pending()), &world, 0);
     driver.table_selected = Some(0);
     driver.hover = Some(1);
 
@@ -770,7 +770,7 @@ fn the_selection_drags_the_view() {
         summary.pid = Some(index as u32 + 1);
         summary
     });
-    let mut driver = DashboardDriver::new(Box::pin(tokio_stream::pending()), &world);
+    let mut driver = DashboardDriver::new(Box::pin(tokio_stream::pending()), &world, 0);
     driver.table_selected = Some(9);
 
     let mut hits = Vec::new();

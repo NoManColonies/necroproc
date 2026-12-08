@@ -456,6 +456,57 @@ pub(crate) fn open_sse_and_read_frame(socket: &Path, route: &str) -> (UnixStream
     )
 }
 
+/// The streamed control verb, opened the way the registry hears it:
+/// `POST` with `Accept: text/event-stream` — the daemon answers with
+/// a `200` speaking `text/event-stream` at once, the walk runs in
+/// its own task, and the operation is REGISTERED (the face that
+/// broadcasts registers; the plain face never speaks to the feed).
+/// Returns the held stream (dropping it orphans the walk — the story
+/// still concludes on the feed), the response head, and the FIRST
+/// frame (the `validated` instant — the proof the walk accepted its
+/// targets). The SSE framing is bare-LF, the GET helper's same law.
+pub(crate) fn open_progress(
+    socket: &Path,
+    route: &str,
+    body: &str,
+) -> (UnixStream, String, String) {
+    let mut stream = UnixStream::connect(socket).expect("connect for the progress stream");
+    let request = format!(
+        "POST {route} HTTP/1.1\r\nHost: necroproc\r\nContent-Type: application/json\r\nAccept: text/event-stream\r\nContent-Length: {}\r\n\r\n{body}",
+        body.len()
+    );
+    stream
+        .write_all(request.as_bytes())
+        .expect("write the request");
+    stream
+        .set_read_timeout(Some(Duration::from_secs(10)))
+        .expect("set the read timeout");
+    let mut head = Vec::new();
+    let mut byte = [0u8; 1];
+    loop {
+        stream.read_exact(&mut byte).expect("head byte");
+        head.push(byte[0]);
+        if head.ends_with(b"\r\n\r\n") {
+            break;
+        }
+    }
+    let head_text = String::from_utf8_lossy(&head).into_owned();
+    // One frame: event line, data line, blank line.
+    let mut frame = Vec::new();
+    loop {
+        stream.read_exact(&mut byte).expect("frame byte");
+        frame.push(byte[0]);
+        if frame.ends_with(b"\n\n") {
+            break;
+        }
+    }
+    (
+        stream,
+        head_text,
+        String::from_utf8_lossy(&frame).into_owned(),
+    )
+}
+
 pub(crate) fn open_log_modal(writer: &mut dyn std::io::Write, captured: &Arc<Mutex<Vec<u8>>>) {
     writer.write_all(b"L").expect("type L into the window");
     wait_until(captured, &[" logging (capacity "]);

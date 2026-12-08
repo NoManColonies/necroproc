@@ -22,6 +22,7 @@ mod dialog;
 mod helpers;
 mod logging;
 mod monitor;
+mod operations;
 mod pane;
 mod picker;
 mod ritual;

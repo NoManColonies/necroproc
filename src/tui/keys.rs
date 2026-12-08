@@ -417,11 +417,16 @@ pub(super) fn handle_key(
                             // The OPEN arms the dropdown's row pulse:
                             // a horde already holding the stage
                             // throbs from the first frame; a settled
-                            // catalog opens silent. (A walk STARTING
+                            // catalog opens silent (the registry's
+                            // background count rides the same rule —
+                            // a counting registry keeps the pulse,
+                            // though the dropdown's rows pulse only
+                            // off the stage). (A walk STARTING
                             // under the open chooser re-arms through
                             // the lifecycle arm — the tree rows' own
                             // transition law.)
-                            monitor_driver.throb_at = throb_deadline(&monitor.summaries);
+                            monitor_driver.throb_at =
+                                throb_deadline(&monitor.summaries, state.background);
                             state.modal = Some(kind);
                         }
                         Flow::Continue
@@ -895,8 +900,8 @@ pub(super) fn switch_tab(
     // a monitor-era stash cannot freeze itself into a later arrival.
     monitor.swap.reset();
     match to {
-        Tab::Monitor => monitor_driver.activate(&monitor.summaries),
-        Tab::Dashboard => dashboard_driver.activate(&monitor.summaries),
+        Tab::Monitor => monitor_driver.activate(&monitor.summaries, state.background),
+        Tab::Dashboard => dashboard_driver.activate(&monitor.summaries, state.background),
     }
     Flow::Continue
 }

@@ -30,6 +30,13 @@ pub(super) struct Session {
     /// page's tick computation is never invoked (its futures are not
     /// even built), and a modal gates the swap like any other key.
     pub(super) active: Tab,
+    // The operations registry's background count — the feed's mirror
+    // (`/sse/operations`' seed and changes, `super::operations`'s
+    // wakes). The horde summary's background throbber renders from it:
+    // present exactly while it counts, gone the moment it reads zero.
+    // Loop-level state, not a landing screen's — the summary line rides
+    // above both pages.
+    pub(super) background: usize,
     // The freeze: true while the hardcopy page is on
     // the real screen. The loop keeps consuming every trigger — SSE
     // bytes, ring lines, the beat, lifecycle transitions — but paints
@@ -134,6 +141,7 @@ impl Session {
     pub(super) fn new(seat_token: SeatToken, landing: Tab) -> Self {
         Self {
             active: landing,
+            background: 0,
             frozen: false,
             modal: None,
             note: None,

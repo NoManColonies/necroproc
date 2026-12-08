@@ -88,12 +88,12 @@ fn the_horde_summary_speaks_the_world_in_four_glyphed_buckets() {
     use super::horde_spans;
 
     // An empty catalog: silence — the rule below names it.
-    assert!(horde_spans(&[], 0).is_empty());
+    assert!(horde_spans(&[], 0, 0).is_empty());
 
     // Elision: only the living, no empty buckets — the glyph rides
     // the count.
     assert_eq!(
-        words(&horde_spans(&[summary("api", State::Alive)], 0)),
+        words(&horde_spans(&[summary("api", State::Alive)], 0, 0)),
         "● 1 alive"
     );
 
@@ -123,7 +123,7 @@ fn the_horde_summary_speaks_the_world_in_four_glyphed_buckets() {
     ];
     // The resting frame (tick 0): the throbber at `○`.
     assert_eq!(
-        words(&horde_spans(&world, 0)),
+        words(&horde_spans(&world, 0, 0)),
         "● 3 alive · ○ 3 in-progress · ◉ 1 crashed · ○ 3 idle",
         "degraded counts in the alive bucket"
     );
@@ -131,7 +131,7 @@ fn the_horde_summary_speaks_the_world_in_four_glyphed_buckets() {
     // `◉` — the parity is the beat counter's, every other bucket
     // stills.
     assert_eq!(
-        words(&horde_spans(&world, 1)),
+        words(&horde_spans(&world, 1, 0)),
         "● 3 alive · ◉ 3 in-progress · ◉ 1 crashed · ○ 3 idle",
         "the throbber's beat frame flips only the in-flight glyph"
     );
@@ -139,7 +139,7 @@ fn the_horde_summary_speaks_the_world_in_four_glyphed_buckets() {
     // The buckets wear their colors: alive green, in-flight cyan,
     // crashed red, idle dim — each glyph riding its bucket's own
     // color (one span per bucket).
-    let spans = horde_spans(&world, 3);
+    let spans = horde_spans(&world, 3, 0);
     let bucket = |needle: &str| {
         spans
             .iter()
@@ -181,19 +181,81 @@ fn the_horde_summary_elides_the_empty_buckets_whatever_the_beat() {
 
     // Only the corpses: the crashed bucket alone, both frames.
     let corpses = [summary("db", State::Crashed(CrashReason::Exited(None)))];
-    assert_eq!(words(&horde_spans(&corpses, 0)), "◉ 1 crashed");
-    assert_eq!(words(&horde_spans(&corpses, 1)), "◉ 1 crashed");
+    assert_eq!(words(&horde_spans(&corpses, 0, 0)), "◉ 1 crashed");
+    assert_eq!(words(&horde_spans(&corpses, 1, 0)), "◉ 1 crashed");
 
     // Only the transits: the in-flight bucket alone — the glyph's
     // parity IS the whole row's change between frames.
     let stage = [summary("seed", State::Summoning)];
-    assert_eq!(words(&horde_spans(&stage, 0)), "○ 1 in-progress");
-    assert_eq!(words(&horde_spans(&stage, 1)), "◉ 1 in-progress");
+    assert_eq!(words(&horde_spans(&stage, 0, 0)), "○ 1 in-progress");
+    assert_eq!(words(&horde_spans(&stage, 1, 0)), "◉ 1 in-progress");
 
     // The stopped rest in the WIDE idle bucket under their own
     // glyph.
     let quiet = [summary("hut", State::Banished)];
-    assert_eq!(words(&horde_spans(&quiet, 0)), "○ 1 idle");
+    assert_eq!(words(&horde_spans(&quiet, 0, 0)), "○ 1 idle");
+}
+
+/// THE BACKGROUND THROBBER: the registry's voice on the summary
+/// line — present exactly while the feed counts an in-flight
+/// operation, absent the moment the list empties (glyph and label
+/// alike — it never wears an outcome), the count pluralized
+/// honestly, the label the plan's own words, the glyph walking the
+/// throbber's two frames off the world's shared tick, the bucket
+/// LAST (the horde speaks first, the daemon's background work
+/// after), and the cyan the working color's own.
+#[test]
+fn the_background_throbber_counts_the_registry() {
+    use super::horde_spans;
+
+    let world = [
+        summary("api", State::Alive),
+        summary("db", State::Crashed(CrashReason::Exited(None))),
+    ];
+
+    // ABSENT when the registry is empty — the world's buckets alone,
+    // nothing appended.
+    assert_eq!(
+        words(&horde_spans(&world, 0, 0)),
+        "● 1 alive · ◉ 1 crashed",
+        "the empty registry spends no cells"
+    );
+
+    // PRESENT with one in-flight operation, LAST in the bucket
+    // order, the resting frame's `○`, the singular label.
+    assert_eq!(
+        words(&horde_spans(&world, 0, 1)),
+        "● 1 alive · ◉ 1 crashed · ○ 1 Pending background task",
+    );
+
+    // The BEAT frame: the background glyph flips with the same
+    // parity as the in-flight bucket's — one world tick walks every
+    // pulse.
+    assert_eq!(
+        words(&horde_spans(&world, 1, 1)),
+        "● 1 alive · ◉ 1 crashed · ◉ 1 Pending background task",
+        "the cadence's frames walk off the shared tick"
+    );
+
+    // THE PLURALIZATION, honest: two operations read the plural,
+    // and the count rides the label.
+    assert_eq!(
+        words(&horde_spans(&[], 0, 2)),
+        "○ 2 Pending background tasks",
+        "a counting registry alone still speaks — pluralized"
+    );
+
+    // THE COLOR: the working cyan — the pending voice's own.
+    let spans = horde_spans(&world, 0, 1);
+    let bucket = spans
+        .iter()
+        .find(|span| span.content.contains("Pending background task"))
+        .expect("the bucket speaks");
+    assert_eq!(
+        bucket.style.fg,
+        Some(ratatui::style::Color::Cyan),
+        "the background throbber wears the working cyan"
+    );
 }
 
 #[test]

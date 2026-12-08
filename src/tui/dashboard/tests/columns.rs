@@ -100,7 +100,7 @@ fn the_narrow_band_clamps_and_the_first_cell_leads_the_lift() {
 /// The dashboard drawn at the pin's window — the driver's table
 /// scroll seated first, the screen decoded line by line.
 fn draw_dashboard(world: &[ProcessSummary], scroll: usize) -> (DashboardDriver, Vec<String>) {
-    let mut driver = DashboardDriver::new(Box::pin(tokio_stream::pending()), world);
+    let mut driver = DashboardDriver::new(Box::pin(tokio_stream::pending()), world, 0);
     driver.table_scroll = scroll;
     let mut hits = Vec::new();
     let mut sink = crate::tui::hint::HintSink::new(

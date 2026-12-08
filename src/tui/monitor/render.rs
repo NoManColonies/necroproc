@@ -34,7 +34,21 @@ use crate::wire::ProcessSummary;
 /// an empty row — the rule below names the emptiness. This row is
 /// the crashed report's HOME (the horde row's move): the strip above
 /// it stays bare. Pure — the unit tests own every shape.
-pub(super) fn horde_spans(summaries: &[ProcessSummary], tick: usize) -> Vec<Span<'static>> {
+///
+/// Behind the world's own states rides the FIFTH bucket — the
+/// background throbber, the operations registry's voice on the line:
+/// `○`↔`◉ N pending background task(s)` cyan, present exactly while
+/// the registry holds ANY in-flight operation (the count the feed
+/// mirrors), pluralized honestly, and gone — glyph and label alike —
+/// the moment the list empties. It sits LAST: the line speaks the
+/// horde first, the daemon's own background work after. The pulse
+/// never wears an outcome — it disappears with the registry, the
+/// settled truth reading from `/processes` as always.
+pub(super) fn horde_spans(
+    summaries: &[ProcessSummary],
+    tick: usize,
+    background: usize,
+) -> Vec<Span<'static>> {
     let mut alive = 0usize;
     let mut busy = 0usize;
     let mut crashed = 0usize;
@@ -79,6 +93,24 @@ pub(super) fn horde_spans(summaries: &[ProcessSummary], tick: usize) -> Vec<Span
             spans.push(Span::styled(" · ", rule_style()));
         }
         spans.push(Span::styled(format!("{glyph} {count} {word}"), style));
+    }
+    // THE BACKGROUND THROBBER: the registry's voice, last — present
+    // exactly while operations are in flight, the throbber's two
+    // frames walking the same world tick, the count pluralized
+    // honestly, gone the moment the list empties. The label is the
+    // plan's own words, verbatim.
+    if background > 0 {
+        if !spans.is_empty() {
+            spans.push(Span::styled(" · ", rule_style()));
+        }
+        spans.push(Span::styled(
+            format!(
+                "{} {background} Pending background task{}",
+                crate::cli::glyphs::throb_glyph(tick).trim_end(),
+                crate::cli::plural(background),
+            ),
+            Style::new().fg(theme::WORKING),
+        ));
     }
     spans
 }

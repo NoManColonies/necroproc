@@ -331,7 +331,7 @@ fn the_dashboard_footer_speaks_its_set() {
 #[test]
 fn the_page_washes_and_the_panel_recesses() {
     let mut monitor = Monitor::fixture(vec![], None);
-    let mut dashboard = DashboardDriver::new(Box::pin(tokio_stream::pending()), &[]);
+    let mut dashboard = DashboardDriver::new(Box::pin(tokio_stream::pending()), &[], 0);
     let mut session = Session::new(
         std::sync::Arc::new(parking_lot::Mutex::new(None)),
         Tab::Monitor,
@@ -385,7 +385,7 @@ fn the_horde_line_indents_to_the_titles_column() {
         }
     }
     let mut monitor = Monitor::fixture(vec![summary()], None);
-    let mut dashboard = DashboardDriver::new(Box::pin(tokio_stream::pending()), &[]);
+    let mut dashboard = DashboardDriver::new(Box::pin(tokio_stream::pending()), &[], 0);
     let mut session = Session::new(
         std::sync::Arc::new(parking_lot::Mutex::new(None)),
         Tab::Dashboard,
@@ -438,7 +438,7 @@ fn the_hover_bolds_its_leg_through_the_draw() {
     }
 
     let mut monitor = Monitor::fixture(vec![summary()], None);
-    let mut dashboard = DashboardDriver::new(Box::pin(tokio_stream::pending()), &[]);
+    let mut dashboard = DashboardDriver::new(Box::pin(tokio_stream::pending()), &[], 0);
     let mut session = Session::new(
         std::sync::Arc::new(parking_lot::Mutex::new(None)),
         Tab::Monitor,
@@ -537,7 +537,7 @@ fn the_pane_rules_targets_sit_on_the_cells_the_hint_paints() {
         vec![summary()],
         Some(crate::entity::ProcessName::new("api")),
     );
-    let mut dashboard = DashboardDriver::new(Box::pin(tokio_stream::pending()), &[]);
+    let mut dashboard = DashboardDriver::new(Box::pin(tokio_stream::pending()), &[], 0);
     let mut session = Session::new(
         std::sync::Arc::new(parking_lot::Mutex::new(None)),
         Tab::Monitor,
@@ -621,7 +621,7 @@ fn the_footer_tells_the_truth_under_a_modal() {
         vec![summary()],
         Some(crate::entity::ProcessName::new("api")),
     );
-    let mut dashboard = DashboardDriver::new(Box::pin(tokio_stream::pending()), &[]);
+    let mut dashboard = DashboardDriver::new(Box::pin(tokio_stream::pending()), &[], 0);
     let mut session = Session::new(
         std::sync::Arc::new(parking_lot::Mutex::new(None)),
         Tab::Monitor,
@@ -801,7 +801,7 @@ fn the_pane_rules_hints_hide_under_a_modal() {
         vec![summary()],
         Some(crate::entity::ProcessName::new("api")),
     );
-    let mut dashboard = DashboardDriver::new(Box::pin(tokio_stream::pending()), &[]);
+    let mut dashboard = DashboardDriver::new(Box::pin(tokio_stream::pending()), &[], 0);
     let mut session = Session::new(
         std::sync::Arc::new(parking_lot::Mutex::new(None)),
         Tab::Monitor,
