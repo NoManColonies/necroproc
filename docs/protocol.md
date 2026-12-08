@@ -70,6 +70,18 @@ that fails ends the stream with `{"failure": {"node": …, "reason": …}}`
 naming the process that actually failed (a dependency of the targets when
 a closure node fell), the verdict verbatim.
 
+THE REGISTRY LAW: every streamed face registers into the operations
+registry (`GET /sse/operations` below) — the entry inserts only after the
+verb's initial validation passes, so a refused task (an unknown name, zero
+candidates) replies its plain HTTP error and the registry never hears of
+it. The registry taps the same progress channel — every frame the issuer's
+stream hears, the feed hears too — and the conclusion broadcasts there
+once, the entry leaving the snapshot at that stroke. Membership rides the
+face: a verb registers on the face that broadcasts `WalkProgress`, and a
+verb that gains one later joins by the same law; the verbs without one
+(unpin, apply, discard, rescan, shutdown) reply directly, exactly as
+always.
+
 The frames follow the `State` dialect: the walk's stages are bare
 hyphenated strings, and the payload frames are objects. `validated` is the
 one stage with a payload — the operation's DIRECTLY-AFFECTED set (the
@@ -365,6 +377,36 @@ from a quiet one. `GET /processes` stays untouched — lifecycle and
 config facts at their own cadence; join frame ⊕ summaries by name (the
 TUI's dashboard table is the in-house reader: its bottom half is that
 join rendered).
+
+### `GET /sse/operations` — the operations registry
+
+The feed every client reads — issuer or not — for the walk-carried verbs'
+stories. Two idioms composed: subscribing hands the SNAPSHOT first, then
+per-change events. The subscription is the no-gaps kind: the receiver
+attaches before the snapshot renders, so an event either predates it
+(its fact is already in the snapshot) or follows it — nothing replays,
+nothing is lost.
+
+1. `operations-snapshot` — the in-flight list, JSON-encoded as an array
+   of `OperationView`. The entry: `id` (a daemon-lifetime counter, never
+   reused), `kind` (`restart` / `restart_crashed` / `pin`), `targets`
+   (the affected set — the streamed face's `validated` payload), `stage`
+   (the latest walk frame, in the streamed face's own vocabulary, never a
+   terminal), `registered_at` (ISO-8601 UTC at second precision).
+2. `operations` — every change, the `data:` an `OperationEvent` JSON:
+
+| Variant | Payload | Meaning |
+|---|---|---|
+| `registered` | `operation` (`OperationView`) | an operation entered the registry — spoken only to subscribers attached while it can still be seen in the snapshot; the latecomer's face is the snapshot |
+| `progress` | `id`, `stage` (a `WalkProgress` frame) | a walk stage landed — the frame verbatim, the issuer's streamed face's own words |
+| `concluded` | `id`, `terminal` (the terminal `WalkProgress`) | the walk concluded — broadcast ONCE, the terminal the verb's reply DTO (`{"success": …}` or `{"failure": …}`); the entry leaves the snapshot at this stroke |
+
+The view is the whole story a foreign client needs: the dialog's roots
+are the `targets`, the closure rides `/processes`' dep edges, the
+per-node truth stays with the lifecycle stream. A late subscriber sees
+what is still running — the settled truth reads from `GET /processes`.
+An issuer's own streamed face is unchanged byte for byte: the registry
+taps the same progress channel, and two faces read it.
 
 ### The config ledger — pending, apply, discard, rescan (the hot-reload foundation)
 

@@ -35,6 +35,16 @@ pub const GRANTED_EVENT: &str = "granted";
 /// `StatsFrame` — the sampler's latest sample, latest-value.
 pub const STATS_EVENT: &str = "stats";
 
+/// First event of every `/sse/operations` subscription: the in-flight
+/// operations (each with its latest stage), JSON-encoded as an array of
+/// [`crate::wire::OperationView`].
+pub const OPERATIONS_SNAPSHOT_EVENT: &str = "operations-snapshot";
+
+/// The (single) change-event name of `/sse/operations`; `data:` carries
+/// the JSON of an [`crate::wire::OperationEvent`] — registered, progress,
+/// concluded.
+pub const OPERATIONS_EVENT: &str = "operations";
+
 /// `OutputChunk` → SSE `data:` payload.
 pub fn encode_output(chunk: &OutputChunk) -> String {
     BASE64_STANDARD.encode(chunk.as_slice())

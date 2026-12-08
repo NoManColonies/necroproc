@@ -73,6 +73,14 @@ impl Emitter {
         self.tx.same_channel(&other.tx)
     }
 
+    /// A second receiver on the operation's channel — the registry's
+    /// tap: every frame the issuer's stream hears, the registry hears
+    /// too. The subscription is immediate; the verb's walk task is
+    /// spawned after it registers, so no frame predates the tap.
+    pub(crate) fn tap(&self) -> broadcast::Receiver<WalkProgress> {
+        self.tx.subscribe()
+    }
+
     /// Append one frame — unless it is byte-identical to the previous
     /// one. The collapse is what makes the merged dep stage honest:
     /// every closure node's gate re-emits the same stage and the

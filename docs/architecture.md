@@ -61,8 +61,9 @@ util · entity → error → config + schema + wire → supervisor → server �
   `JoinHandle` observed, its staleness client-visible through
   `sampled_at_ms`).
 - `server/` — the axum router over the UDS listener: REST handlers, SSE
-  streams (`/sse/output`, `/sse/events`, `/sse/stats` — the sampler's
-  latest-value telemetry), the resize seat — and the control verbs' two faces: the plain
+  streams (`/sse/output`, `/sse/events`, `/sse/stats`, `/sse/operations`
+  — the sampler's latest-value telemetry, the operations registry's
+  feed), the resize seat — and the control verbs' two faces: the plain
   POST's JSON reply and, under `Accept: text/event-stream`, the walk's
   progress stream (the walk task owns the emitter, the relay renders the
   frames, the terminal ends the body). The batch rite's streamed face
@@ -70,7 +71,16 @@ util · entity → error → config + schema + wire → supervisor → server �
   holds settled on their state watches — the cascades' emitters ride the
   command through the grimoire's per-name slot); the single restart's
   streamed face follows its hold's cascade the same way, the rite's
-  walk riding the emitter parameter.
+  walk riding the emitter parameter. Every streamed face registers into
+  the operations registry after its verb's validation passes, handing
+  the registry a second receiver on the emitter's channel — the tap:
+  the entry carries the id, the kind, the affected set, the latest
+  stage, and the registration's stamp, every stage forwards onto the
+  feed, and the terminal concludes — broadcast once, the entry gone,
+  the issuer's own face unchanged byte for byte. The registry is
+  exclusive to the progress faces: a verb registers on the face that
+  broadcasts `WalkProgress`, the verbs without one reply directly
+  exactly as always.
 - `daemon/` — boot: config load, socket bind, auto-summon re-exec (a client
   finding no daemon re-executes `necroproc daemon` detached), signals,
   graceful shutdown — and the config watcher (`daemon/config_watch.rs`):

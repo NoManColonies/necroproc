@@ -484,6 +484,644 @@
         "cmd"
       ]
     },
+    "OperationEvent": {
+      "title": "OperationEvent",
+      "description": "One `/sse/operations` change event (the snapshot rides its own event).\nThe conclusion broadcasts ONCE — the terminal frame (receipt or\nfailure; the payload IS the reply DTO, today's law) — and the entry\nleaves the snapshot at that stroke; late subscribers see what is still\nrunning, the settled truth reads from `GET /processes`.",
+      "oneOf": [
+        {
+          "description": "An operation registered — the entry is on the record. Spoken only\nto subscribers attached before the entry left; the snapshot is\nthe latecomer's face.",
+          "type": "object",
+          "properties": {
+            "operation": {
+              "description": "The entry, as it stands at registration.",
+              "$ref": "#/$defs/OperationEvent/$defs/OperationView"
+            },
+            "type": {
+              "type": "string",
+              "const": "registered"
+            }
+          },
+          "required": [
+            "type",
+            "operation"
+          ]
+        },
+        {
+          "description": "A walk stage landed — the frame verbatim, the issuer's streamed\nface's own vocabulary.",
+          "type": "object",
+          "properties": {
+            "id": {
+              "description": "The operation the stage belongs to.",
+              "type": "integer",
+              "format": "uint64",
+              "minimum": 0
+            },
+            "stage": {
+              "description": "The stage frame.",
+              "$ref": "#/$defs/OperationEvent/$defs/WalkProgress"
+            },
+            "type": {
+              "type": "string",
+              "const": "progress"
+            }
+          },
+          "required": [
+            "type",
+            "id",
+            "stage"
+          ]
+        },
+        {
+          "description": "The walk concluded. The last event an operation ever speaks.",
+          "type": "object",
+          "properties": {
+            "id": {
+              "description": "The operation that concluded.",
+              "type": "integer",
+              "format": "uint64",
+              "minimum": 0
+            },
+            "terminal": {
+              "description": "The terminal frame — the verb's reply DTO.",
+              "$ref": "#/$defs/OperationEvent/$defs/WalkProgress"
+            },
+            "type": {
+              "type": "string",
+              "const": "concluded"
+            }
+          },
+          "required": [
+            "type",
+            "id",
+            "terminal"
+          ]
+        }
+      ],
+      "$defs": {
+        "OperationKind": {
+          "description": "The operations registry's verb vocabulary — the kinds that carry a\nprogress face (`POST /processes/{name}/restart`,\n`POST /processes/restart-crashed`, `POST /pin`). Membership rides the\nface: a verb registers on its streamed face — the face that broadcasts\n[`WalkProgress`] — and a verb that gains a progress face later joins\nby the same law; the verbs without one (unpin, apply, discard, rescan,\nshutdown) never appear.",
+          "oneOf": [
+            {
+              "description": "`POST /processes/{name}/restart` — the corrective rite.",
+              "type": "string",
+              "const": "restart"
+            },
+            {
+              "description": "`POST /processes/restart-crashed` — the batch rite.",
+              "type": "string",
+              "const": "restart_crashed"
+            },
+            {
+              "description": "`POST /pin` — the preset-selection verb (the preset swap rides it).",
+              "type": "string",
+              "const": "pin"
+            }
+          ]
+        },
+        "OperationView": {
+          "description": "One in-flight operation's registry entry — `/sse/operations`' snapshot\nand `registered` events carry it. A client rendering a foreign\noperation needs nothing more: the dialog's roots are the affected set,\nthe closure rides `/processes`' dep edges, the per-node truth stays\nwith the lifecycle stream. The `targets` are the streamed face's\n`validated` payload — the processes the verb itself targets; `stage`\nis the latest walk frame (never a terminal — a terminal is the\nconclusion, and the entry leaves the snapshot with it), `None` only in\nthe registered-to-first-frame instant.",
+          "type": "object",
+          "properties": {
+            "id": {
+              "description": "The daemon-lifetime id — one counter, never reused.",
+              "type": "integer",
+              "format": "uint64",
+              "minimum": 0
+            },
+            "kind": {
+              "description": "The verb that owns the walk.",
+              "$ref": "#/$defs/OperationEvent/$defs/OperationKind"
+            },
+            "registered_at": {
+              "description": "The registration's stamp — ISO-8601 UTC at second precision, the\nseparator's format.",
+              "type": "string"
+            },
+            "stage": {
+              "description": "The latest walk stage, in the streamed face's own vocabulary.",
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/OperationEvent/$defs/WalkProgress"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "targets": {
+              "description": "The affected set.",
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/OperationEvent/$defs/ProcessName"
+              }
+            }
+          },
+          "required": [
+            "id",
+            "kind",
+            "targets",
+            "registered_at"
+          ]
+        },
+        "PinOutcome": {
+          "description": "One pinned root and the preset the pin RESOLVED to (explicit or the\ndefault-pin preset).",
+          "type": "object",
+          "properties": {
+            "name": {
+              "$ref": "#/$defs/OperationEvent/$defs/ProcessName"
+            },
+            "preset": {
+              "$ref": "#/$defs/OperationEvent/$defs/PresetName"
+            }
+          },
+          "required": [
+            "name",
+            "preset"
+          ]
+        },
+        "PinResponse": {
+          "description": "`POST /pin` success. Names are processed in request order and fail\nfast: a refused name aborts the rest (earlier names stay pinned).",
+          "type": "object",
+          "properties": {
+            "pinned": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/OperationEvent/$defs/PinOutcome"
+              }
+            }
+          },
+          "required": [
+            "pinned"
+          ]
+        },
+        "PresetName": {
+          "description": "A preset's name within one process.",
+          "type": "string"
+        },
+        "ProcessName": {
+          "description": "A process's unique identity, as declared in `necroproc.yaml`. serde\nserializes the newtype transparently as its inner string (wire).",
+          "type": "string"
+        },
+        "RestartCrashedResponse": {
+          "description": "`POST /processes/restart-crashed` success — the batch rite\nkicked one walk per failed process found in its single pass\n(`Crashed` corpses through the rite; `deps-failed` holds through\nthe retry command — their own watchdogs run the cascades).\nThe walks proceed independently (each writes its own death\nbanners); this list is only the keypress's receipt. Server-sorted,\nso the order is stable.",
+          "type": "object",
+          "properties": {
+            "kicked": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/OperationEvent/$defs/ProcessName"
+              }
+            }
+          },
+          "required": [
+            "kicked"
+          ]
+        },
+        "RestartResponse": {
+          "description": "`POST /processes/{name}/restart` success — the attempt number that\njust started (the summary's `restarts` + 1).",
+          "type": "object",
+          "properties": {
+            "attempt": {
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            },
+            "name": {
+              "$ref": "#/$defs/OperationEvent/$defs/ProcessName"
+            }
+          },
+          "required": [
+            "name",
+            "attempt"
+          ]
+        },
+        "WalkProgress": {
+          "description": "One frame of a control verb's progress stream. The dialect follows\n`State`'s house shape (externally tagged): the walk's stages are bare\nkebab-case strings (`\"waiting-kill\"`), and the terminals carry their\npayloads as objects (`{\"failure\": {...}}`) — a stage names no node\nbecause the steps concern the operation's directly-affected set as a\nwhole, while a failure names the node that actually failed, dep or not.\n\n[`WalkProgress::Validated`] is the one stage with a payload: the\noperation's DIRECTLY-AFFECTED set — the processes the verb itself\ntargets (the pinned names for `pin` and the preset swap, the restarted\nname for `restart`, the kicked corpses and holds for\n`restart-crashed`) — so a client can render the operation's rows\nbefore anything waits. Every target's dependency closure rides the\nsnapshot's dep edges, never this stream: the closure's own spawns,\nchecks, and hooks merge into the target's single dep stage, and the\nper-process truth stays with the lifecycle stream.",
+          "oneOf": [
+            {
+              "description": "The walk validated and named its targets — the first frame of\nevery streamed operation.",
+              "type": "object",
+              "properties": {
+                "validated": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/$defs/OperationEvent/$defs/ProcessName"
+                  }
+                }
+              },
+              "additionalProperties": false,
+              "required": [
+                "validated"
+              ]
+            },
+            {
+              "description": "The walk is waiting for a dependency closure to prove itself\nhealthy — ONE stage no matter how deep the closure runs or how\nmany nodes raise beneath it. `pin`'s closure stage.",
+              "type": "string",
+              "const": "waiting-healthy-deps"
+            },
+            {
+              "description": "The same merged dep stage, for a preset swap's NEW closure: the\nfresh preset's dependencies proving themselves while the swap\nwalks. `pin --preset`'s closure stage.",
+              "type": "string",
+              "const": "waiting-new-deps"
+            },
+            {
+              "description": "The kill ladder is walking a live attempt (signals → grace →\nreap). Emitted only when there is a live child to take down — a\ncorpse's rite skips the stage.",
+              "type": "string",
+              "const": "waiting-kill"
+            },
+            {
+              "description": "The death settled: the retiring attempt is dead and reaped, the\nwalk stands between death and rebirth.",
+              "type": "string",
+              "const": "waiting-postmortem"
+            },
+            {
+              "description": "The pre-spawn hook liturgy is walking before a raise.",
+              "type": "string",
+              "const": "waiting-pre-spawn"
+            },
+            {
+              "description": "The attempt window is opening: the exec, the adoption, the\ncheck's proof beginning.",
+              "type": "string",
+              "const": "waiting-spawn"
+            },
+            {
+              "description": "The walk concluded in success; the payload is the verb's own\nreply DTO — the same JSON the plain POST face returns.",
+              "type": "object",
+              "properties": {
+                "success": {
+                  "$ref": "#/$defs/OperationEvent/$defs/WalkReceipt"
+                }
+              },
+              "additionalProperties": false,
+              "required": [
+                "success"
+              ]
+            },
+            {
+              "description": "The walk concluded in failure. `node` names the process that\nactually failed (a dependency of the targets when a closure node\nfell); `reason` is the verdict verbatim.",
+              "type": "object",
+              "properties": {
+                "failure": {
+                  "type": "object",
+                  "properties": {
+                    "node": {
+                      "$ref": "#/$defs/OperationEvent/$defs/ProcessName"
+                    },
+                    "reason": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "node",
+                    "reason"
+                  ]
+                }
+              },
+              "additionalProperties": false,
+              "required": [
+                "failure"
+              ]
+            }
+          ]
+        },
+        "WalkReceipt": {
+          "description": "A streamed operation's success payload: the verb's reply DTO, wrapped\nso one frame vocabulary carries all three streamed verbs.",
+          "oneOf": [
+            {
+              "description": "`POST /pin`'s reply (the preset swap rides it too).",
+              "type": "object",
+              "properties": {
+                "pin": {
+                  "$ref": "#/$defs/OperationEvent/$defs/PinResponse"
+                }
+              },
+              "additionalProperties": false,
+              "required": [
+                "pin"
+              ]
+            },
+            {
+              "description": "`POST /processes/{name}/restart`'s reply.",
+              "type": "object",
+              "properties": {
+                "restart": {
+                  "$ref": "#/$defs/OperationEvent/$defs/RestartResponse"
+                }
+              },
+              "additionalProperties": false,
+              "required": [
+                "restart"
+              ]
+            },
+            {
+              "description": "`POST /processes/restart-crashed`'s reply — the kicked receipt.",
+              "type": "object",
+              "properties": {
+                "restart-crashed": {
+                  "$ref": "#/$defs/OperationEvent/$defs/RestartCrashedResponse"
+                }
+              },
+              "additionalProperties": false,
+              "required": [
+                "restart-crashed"
+              ]
+            }
+          ]
+        }
+      }
+    },
+    "OperationKind": {
+      "title": "OperationKind",
+      "description": "The operations registry's verb vocabulary — the kinds that carry a\nprogress face (`POST /processes/{name}/restart`,\n`POST /processes/restart-crashed`, `POST /pin`). Membership rides the\nface: a verb registers on its streamed face — the face that broadcasts\n[`WalkProgress`] — and a verb that gains a progress face later joins\nby the same law; the verbs without one (unpin, apply, discard, rescan,\nshutdown) never appear.",
+      "oneOf": [
+        {
+          "description": "`POST /processes/{name}/restart` — the corrective rite.",
+          "type": "string",
+          "const": "restart"
+        },
+        {
+          "description": "`POST /processes/restart-crashed` — the batch rite.",
+          "type": "string",
+          "const": "restart_crashed"
+        },
+        {
+          "description": "`POST /pin` — the preset-selection verb (the preset swap rides it).",
+          "type": "string",
+          "const": "pin"
+        }
+      ]
+    },
+    "OperationView": {
+      "title": "OperationView",
+      "description": "One in-flight operation's registry entry — `/sse/operations`' snapshot\nand `registered` events carry it. A client rendering a foreign\noperation needs nothing more: the dialog's roots are the affected set,\nthe closure rides `/processes`' dep edges, the per-node truth stays\nwith the lifecycle stream. The `targets` are the streamed face's\n`validated` payload — the processes the verb itself targets; `stage`\nis the latest walk frame (never a terminal — a terminal is the\nconclusion, and the entry leaves the snapshot with it), `None` only in\nthe registered-to-first-frame instant.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "description": "The daemon-lifetime id — one counter, never reused.",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "kind": {
+          "description": "The verb that owns the walk.",
+          "$ref": "#/$defs/OperationView/$defs/OperationKind"
+        },
+        "registered_at": {
+          "description": "The registration's stamp — ISO-8601 UTC at second precision, the\nseparator's format.",
+          "type": "string"
+        },
+        "stage": {
+          "description": "The latest walk stage, in the streamed face's own vocabulary.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/OperationView/$defs/WalkProgress"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "targets": {
+          "description": "The affected set.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/OperationView/$defs/ProcessName"
+          }
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "targets",
+        "registered_at"
+      ],
+      "$defs": {
+        "OperationKind": {
+          "description": "The operations registry's verb vocabulary — the kinds that carry a\nprogress face (`POST /processes/{name}/restart`,\n`POST /processes/restart-crashed`, `POST /pin`). Membership rides the\nface: a verb registers on its streamed face — the face that broadcasts\n[`WalkProgress`] — and a verb that gains a progress face later joins\nby the same law; the verbs without one (unpin, apply, discard, rescan,\nshutdown) never appear.",
+          "oneOf": [
+            {
+              "description": "`POST /processes/{name}/restart` — the corrective rite.",
+              "type": "string",
+              "const": "restart"
+            },
+            {
+              "description": "`POST /processes/restart-crashed` — the batch rite.",
+              "type": "string",
+              "const": "restart_crashed"
+            },
+            {
+              "description": "`POST /pin` — the preset-selection verb (the preset swap rides it).",
+              "type": "string",
+              "const": "pin"
+            }
+          ]
+        },
+        "PinOutcome": {
+          "description": "One pinned root and the preset the pin RESOLVED to (explicit or the\ndefault-pin preset).",
+          "type": "object",
+          "properties": {
+            "name": {
+              "$ref": "#/$defs/OperationView/$defs/ProcessName"
+            },
+            "preset": {
+              "$ref": "#/$defs/OperationView/$defs/PresetName"
+            }
+          },
+          "required": [
+            "name",
+            "preset"
+          ]
+        },
+        "PinResponse": {
+          "description": "`POST /pin` success. Names are processed in request order and fail\nfast: a refused name aborts the rest (earlier names stay pinned).",
+          "type": "object",
+          "properties": {
+            "pinned": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/OperationView/$defs/PinOutcome"
+              }
+            }
+          },
+          "required": [
+            "pinned"
+          ]
+        },
+        "PresetName": {
+          "description": "A preset's name within one process.",
+          "type": "string"
+        },
+        "ProcessName": {
+          "description": "A process's unique identity, as declared in `necroproc.yaml`. serde\nserializes the newtype transparently as its inner string (wire).",
+          "type": "string"
+        },
+        "RestartCrashedResponse": {
+          "description": "`POST /processes/restart-crashed` success — the batch rite\nkicked one walk per failed process found in its single pass\n(`Crashed` corpses through the rite; `deps-failed` holds through\nthe retry command — their own watchdogs run the cascades).\nThe walks proceed independently (each writes its own death\nbanners); this list is only the keypress's receipt. Server-sorted,\nso the order is stable.",
+          "type": "object",
+          "properties": {
+            "kicked": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/OperationView/$defs/ProcessName"
+              }
+            }
+          },
+          "required": [
+            "kicked"
+          ]
+        },
+        "RestartResponse": {
+          "description": "`POST /processes/{name}/restart` success — the attempt number that\njust started (the summary's `restarts` + 1).",
+          "type": "object",
+          "properties": {
+            "attempt": {
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            },
+            "name": {
+              "$ref": "#/$defs/OperationView/$defs/ProcessName"
+            }
+          },
+          "required": [
+            "name",
+            "attempt"
+          ]
+        },
+        "WalkProgress": {
+          "description": "One frame of a control verb's progress stream. The dialect follows\n`State`'s house shape (externally tagged): the walk's stages are bare\nkebab-case strings (`\"waiting-kill\"`), and the terminals carry their\npayloads as objects (`{\"failure\": {...}}`) — a stage names no node\nbecause the steps concern the operation's directly-affected set as a\nwhole, while a failure names the node that actually failed, dep or not.\n\n[`WalkProgress::Validated`] is the one stage with a payload: the\noperation's DIRECTLY-AFFECTED set — the processes the verb itself\ntargets (the pinned names for `pin` and the preset swap, the restarted\nname for `restart`, the kicked corpses and holds for\n`restart-crashed`) — so a client can render the operation's rows\nbefore anything waits. Every target's dependency closure rides the\nsnapshot's dep edges, never this stream: the closure's own spawns,\nchecks, and hooks merge into the target's single dep stage, and the\nper-process truth stays with the lifecycle stream.",
+          "oneOf": [
+            {
+              "description": "The walk validated and named its targets — the first frame of\nevery streamed operation.",
+              "type": "object",
+              "properties": {
+                "validated": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/$defs/OperationView/$defs/ProcessName"
+                  }
+                }
+              },
+              "additionalProperties": false,
+              "required": [
+                "validated"
+              ]
+            },
+            {
+              "description": "The walk is waiting for a dependency closure to prove itself\nhealthy — ONE stage no matter how deep the closure runs or how\nmany nodes raise beneath it. `pin`'s closure stage.",
+              "type": "string",
+              "const": "waiting-healthy-deps"
+            },
+            {
+              "description": "The same merged dep stage, for a preset swap's NEW closure: the\nfresh preset's dependencies proving themselves while the swap\nwalks. `pin --preset`'s closure stage.",
+              "type": "string",
+              "const": "waiting-new-deps"
+            },
+            {
+              "description": "The kill ladder is walking a live attempt (signals → grace →\nreap). Emitted only when there is a live child to take down — a\ncorpse's rite skips the stage.",
+              "type": "string",
+              "const": "waiting-kill"
+            },
+            {
+              "description": "The death settled: the retiring attempt is dead and reaped, the\nwalk stands between death and rebirth.",
+              "type": "string",
+              "const": "waiting-postmortem"
+            },
+            {
+              "description": "The pre-spawn hook liturgy is walking before a raise.",
+              "type": "string",
+              "const": "waiting-pre-spawn"
+            },
+            {
+              "description": "The attempt window is opening: the exec, the adoption, the\ncheck's proof beginning.",
+              "type": "string",
+              "const": "waiting-spawn"
+            },
+            {
+              "description": "The walk concluded in success; the payload is the verb's own\nreply DTO — the same JSON the plain POST face returns.",
+              "type": "object",
+              "properties": {
+                "success": {
+                  "$ref": "#/$defs/OperationView/$defs/WalkReceipt"
+                }
+              },
+              "additionalProperties": false,
+              "required": [
+                "success"
+              ]
+            },
+            {
+              "description": "The walk concluded in failure. `node` names the process that\nactually failed (a dependency of the targets when a closure node\nfell); `reason` is the verdict verbatim.",
+              "type": "object",
+              "properties": {
+                "failure": {
+                  "type": "object",
+                  "properties": {
+                    "node": {
+                      "$ref": "#/$defs/OperationView/$defs/ProcessName"
+                    },
+                    "reason": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "node",
+                    "reason"
+                  ]
+                }
+              },
+              "additionalProperties": false,
+              "required": [
+                "failure"
+              ]
+            }
+          ]
+        },
+        "WalkReceipt": {
+          "description": "A streamed operation's success payload: the verb's reply DTO, wrapped\nso one frame vocabulary carries all three streamed verbs.",
+          "oneOf": [
+            {
+              "description": "`POST /pin`'s reply (the preset swap rides it too).",
+              "type": "object",
+              "properties": {
+                "pin": {
+                  "$ref": "#/$defs/OperationView/$defs/PinResponse"
+                }
+              },
+              "additionalProperties": false,
+              "required": [
+                "pin"
+              ]
+            },
+            {
+              "description": "`POST /processes/{name}/restart`'s reply.",
+              "type": "object",
+              "properties": {
+                "restart": {
+                  "$ref": "#/$defs/OperationView/$defs/RestartResponse"
+                }
+              },
+              "additionalProperties": false,
+              "required": [
+                "restart"
+              ]
+            },
+            {
+              "description": "`POST /processes/restart-crashed`'s reply — the kicked receipt.",
+              "type": "object",
+              "properties": {
+                "restart-crashed": {
+                  "$ref": "#/$defs/OperationView/$defs/RestartCrashedResponse"
+                }
+              },
+              "additionalProperties": false,
+              "required": [
+                "restart-crashed"
+              ]
+            }
+          ]
+        }
+      }
+    },
     "PendingConfig": {
       "title": "PendingConfig",
       "description": "`GET /config/pending` — the pending state, three faces: `none`\n(the daemon respects the file as-is), `pending` (an appliable\nchange awaits the acknowledge), `error` (a broken file awaits the\ndiscard or a newer edit; the message is the loader's own words).",

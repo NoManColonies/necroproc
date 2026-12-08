@@ -12,6 +12,7 @@ use tokio::net::UnixStream;
 use tokio::sync::broadcast;
 use tokio::sync::watch;
 
+use super::Operations;
 use super::ResizeSeat;
 use super::screen_dump;
 use super::sse::subscribe_and_snapshot;
@@ -29,6 +30,7 @@ use crate::wire::ScreenGeometry;
 use crate::wire::sse;
 
 mod lifecycle;
+mod operations;
 mod resize;
 mod streams;
 
@@ -135,6 +137,7 @@ async fn spawn_server_farewell(grimoire: Arc<Grimoire>) -> (PathBuf, watch::Rece
     let state = super::ApiState::new(
         grimoire,
         ledger,
+        std::sync::Arc::new(super::Operations::new()),
         farewell,
         going_down.clone(),
         super::Repose::new(),

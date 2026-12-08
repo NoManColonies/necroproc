@@ -203,9 +203,11 @@ pub async fn serve(prepared: Prepared) -> Result<(), DaemonError> {
 
     let (farewell, going_down) = watch::channel(false);
     let repose = server::Repose::new();
+    let operations = Arc::new(server::Operations::new());
     let state = server::ApiState::new(
         prepared.grimoire.clone(),
         prepared.ledger,
+        operations,
         farewell.clone(),
         going_down,
         repose.clone(),

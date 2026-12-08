@@ -26,6 +26,7 @@ use crate::wire::UnpinResponse;
 
 use super::Failure;
 use super::Farewell;
+use super::OperationsShared;
 use super::Shared;
 use super::sse::BatchFailure;
 use super::sse::failure_node;
@@ -119,6 +120,7 @@ async fn run_pin(
 /// dying mid-walk never interrupts the daemon.
 pub(super) async fn pin(
     State(grimoire): State<Shared>,
+    State(operations): State<OperationsShared>,
     headers: axum::http::HeaderMap,
     Json(request): Json<PinRequest>,
 ) -> Response {
@@ -133,6 +135,15 @@ pub(super) async fn pin(
     }
     if wants_stream(&headers) {
         let (emitter, rx) = crate::supervisor::progress::Emitter::channel();
+        // THE REGISTRY, entered after validation: the registry only ever
+        // receives a valid task — a refused name never registers. The
+        // tap rides the emitter: every frame the issuer's stream hears,
+        // the feed hears too.
+        operations.register(
+            crate::wire::OperationKind::Pin,
+            request.names.clone(),
+            emitter.tap(),
+        );
         let task_grimoire = Arc::clone(&grimoire);
         let names = request.names.clone();
         let preset = request.preset.clone();
@@ -188,6 +199,7 @@ pub(super) async fn unpin(
 /// face the client chose.
 pub(super) async fn restart(
     State(grimoire): State<Shared>,
+    State(operations): State<OperationsShared>,
     headers: axum::http::HeaderMap,
     Path(name): Path<String>,
 ) -> Response {
@@ -203,6 +215,13 @@ pub(super) async fn restart(
         // will put to work — a crashed rite's cast is one, a hold's
         // names the deps its cascade will flip.
         let cast = grimoire.retry_closure(&target);
+        // THE REGISTRY, entered after validation — the cast is the
+        // affected set the entry carries.
+        operations.register(
+            crate::wire::OperationKind::Restart,
+            cast.clone(),
+            emitter.tap(),
+        );
         tokio::spawn(async move {
             emitter.validated(cast);
             match task_grimoire.restart(&target, Some(&emitter)) {
@@ -250,6 +269,7 @@ pub(super) async fn restart(
 /// when every walk lands, the first failure's node otherwise.
 pub(super) async fn restart_crashed(
     State(grimoire): State<Shared>,
+    State(operations): State<OperationsShared>,
     headers: axum::http::HeaderMap,
 ) -> Response {
     // The refusal surface is a DRY sweep: zero candidates refuses
@@ -264,6 +284,13 @@ pub(super) async fn restart_crashed(
         let (emitter, rx) = crate::supervisor::progress::Emitter::channel();
         let task_grimoire = Arc::clone(&grimoire);
         let candidates = grimoire.restart_crashed_candidates();
+        // THE REGISTRY, entered after the dry sweep — the candidates
+        // are the affected set the entry carries.
+        operations.register(
+            crate::wire::OperationKind::RestartCrashed,
+            candidates.clone(),
+            emitter.tap(),
+        );
         tokio::spawn(async move {
             // THE CAST, at the pre-flip truth: the dialog leads with the
             // affected set — the claims (and their flips) follow.

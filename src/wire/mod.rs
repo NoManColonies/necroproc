@@ -265,6 +265,80 @@ pub enum WalkReceipt {
     RestartCrashed(RestartCrashedResponse),
 }
 
+/// The operations registry's verb vocabulary — the kinds that carry a
+/// progress face (`POST /processes/{name}/restart`,
+/// `POST /processes/restart-crashed`, `POST /pin`). Membership rides the
+/// face: a verb registers on its streamed face — the face that broadcasts
+/// [`WalkProgress`] — and a verb that gains a progress face later joins
+/// by the same law; the verbs without one (unpin, apply, discard, rescan,
+/// shutdown) never appear.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq, schemars::JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum OperationKind {
+    /// `POST /processes/{name}/restart` — the corrective rite.
+    Restart,
+    /// `POST /processes/restart-crashed` — the batch rite.
+    RestartCrashed,
+    /// `POST /pin` — the preset-selection verb (the preset swap rides it).
+    Pin,
+}
+
+/// One in-flight operation's registry entry — `/sse/operations`' snapshot
+/// and `registered` events carry it. A client rendering a foreign
+/// operation needs nothing more: the dialog's roots are the affected set,
+/// the closure rides `/processes`' dep edges, the per-node truth stays
+/// with the lifecycle stream. The `targets` are the streamed face's
+/// `validated` payload — the processes the verb itself targets; `stage`
+/// is the latest walk frame (never a terminal — a terminal is the
+/// conclusion, and the entry leaves the snapshot with it), `None` only in
+/// the registered-to-first-frame instant.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, schemars::JsonSchema)]
+pub struct OperationView {
+    /// The daemon-lifetime id — one counter, never reused.
+    pub id: u64,
+    /// The verb that owns the walk.
+    pub kind: OperationKind,
+    /// The affected set.
+    pub targets: Vec<ProcessName>,
+    /// The latest walk stage, in the streamed face's own vocabulary.
+    pub stage: Option<WalkProgress>,
+    /// The registration's stamp — ISO-8601 UTC at second precision, the
+    /// separator's format.
+    pub registered_at: String,
+}
+
+/// One `/sse/operations` change event (the snapshot rides its own event).
+/// The conclusion broadcasts ONCE — the terminal frame (receipt or
+/// failure; the payload IS the reply DTO, today's law) — and the entry
+/// leaves the snapshot at that stroke; late subscribers see what is still
+/// running, the settled truth reads from `GET /processes`.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, schemars::JsonSchema)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum OperationEvent {
+    /// An operation registered — the entry is on the record. Spoken only
+    /// to subscribers attached before the entry left; the snapshot is
+    /// the latecomer's face.
+    Registered {
+        /// The entry, as it stands at registration.
+        operation: OperationView,
+    },
+    /// A walk stage landed — the frame verbatim, the issuer's streamed
+    /// face's own vocabulary.
+    Progress {
+        /// The operation the stage belongs to.
+        id: u64,
+        /// The stage frame.
+        stage: WalkProgress,
+    },
+    /// The walk concluded. The last event an operation ever speaks.
+    Concluded {
+        /// The operation that concluded.
+        id: u64,
+        /// The terminal frame — the verb's reply DTO.
+        terminal: WalkProgress,
+    },
+}
+
 /// The pending config's KIND — the [`LifecycleEvent::ConfigChanged`]
 /// event and `GET /config/pending`'s vocabulary. An appliable change
 /// (`pending`) parses, validates, and resolves; a broken one (`error`)

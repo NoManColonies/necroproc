@@ -27,9 +27,12 @@ use crate::entity::ProcessName;
 use crate::error::forest::ForestError;
 use crate::wire::ApiError;
 use crate::wire::LifecycleEvent;
+use crate::wire::OperationEvent;
+use crate::wire::OperationView;
 use crate::wire::sse;
 
 use super::GoingDown;
+use super::OperationsShared;
 use super::Shared;
 use super::lookup;
 use super::screen_dump;
@@ -78,6 +81,28 @@ pub(super) async fn sse_stats(
 ) -> Sse<KeepAliveStream<StatsSseStream>> {
     Sse::new(StatsSseStream {
         inner: WatchStream::new(grimoire.stats.subscribe()),
+        going_down: WatchStream::new(going_down),
+    })
+    .keep_alive(KeepAlive::default())
+}
+
+/// `GET /sse/operations` — the registry feed: the snapshot first (the
+/// in-flight list, each with its latest stage), then per-change events
+/// (registered, progress, concluded). Two stream idioms composed: the
+/// output stream's no-gaps subscription (the receiver attaches under
+/// the registry's lock, before the snapshot renders) carries the
+/// lifecycle stream's shape (a broadcast feed). The conclusion
+/// broadcasts once and the entry leaves the snapshot — a late
+/// subscriber sees what is still running; the settled truth reads from
+/// `GET /processes`. Ends with the daemon's goodbye, like every SSE body.
+pub(super) async fn sse_operations(
+    State(operations): State<OperationsShared>,
+    State(going_down): State<GoingDown>,
+) -> Sse<KeepAliveStream<OperationsSseStream>> {
+    let (rx, snapshot) = operations.subscribe_and_snapshot();
+    Sse::new(OperationsSseStream {
+        inner: BroadcastStream::new(rx),
+        snapshot: Some(snapshot),
         going_down: WatchStream::new(going_down),
     })
     .keep_alive(KeepAlive::default())
@@ -344,6 +369,67 @@ impl Stream for StatsSseStream {
             // drop could do that.
             Poll::Ready(None) => Poll::Ready(None),
             Poll::Pending => Poll::Pending,
+        }
+    }
+}
+
+/// SSE stream over the operations registry: the snapshot event first
+/// (subscribed-before-rendered — the no-gaps idiom), then one named
+/// `operations` event per change. A lagged subscriber skipped forward —
+/// its resync is a fresh subscription, whose snapshot re-truths the
+/// in-flight list. Ends on the goodbye, like every SSE body.
+pub struct OperationsSseStream {
+    inner: BroadcastStream<OperationEvent>,
+    /// `Some` until the first poll yields it (subscribed-before-rendered
+    /// by `Operations::subscribe_and_snapshot`).
+    snapshot: Option<Vec<OperationView>>,
+    /// See [`OutputSseStream::going_down`].
+    going_down: WatchStream<bool>,
+}
+
+impl Stream for OperationsSseStream {
+    type Item = Result<Event, Infallible>;
+
+    fn poll_next(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {
+        let this = self.get_mut();
+        if let Some(views) = this.snapshot.take() {
+            let data = serde_json::to_string(&views).expect("operation views always serialize");
+            return Poll::Ready(Some(Ok(Event::default()
+                .event(sse::OPERATIONS_SNAPSHOT_EVENT)
+                .data(data))));
+        }
+        loop {
+            // The goodbye outranks the feed (the house discipline): a
+            // shutdown never dribbles trailing changes into a dying
+            // connection.
+            match Pin::new(&mut this.going_down).poll_next(cx) {
+                Poll::Ready(Some(true)) => return Poll::Ready(None),
+                Poll::Ready(Some(false)) => {} // the watch's initial value
+                Poll::Ready(None) => return Poll::Ready(None), // senders gone: down
+                Poll::Pending => {}
+            }
+            match Pin::new(&mut this.inner).poll_next(cx) {
+                Poll::Ready(Some(Ok(event))) => {
+                    let data = serde_json::to_string(&event)
+                        .expect("operation event serialization cannot fail");
+                    return Poll::Ready(Some(Ok(Event::default()
+                        .event(sse::OPERATIONS_EVENT)
+                        .data(data))));
+                }
+                // Missed changes: the client re-syncs from a fresh
+                // subscription's snapshot; the stream keeps going.
+                Poll::Ready(Some(Err(BroadcastStreamRecvError::Lagged(missed)))) => {
+                    tracing::warn!(
+                        missed,
+                        "operations subscriber lagged; client should resubscribe"
+                    );
+                    continue;
+                }
+                // The channel dies only with the daemon itself (the
+                // registry holds a sender for life).
+                Poll::Ready(None) => return Poll::Ready(None),
+                Poll::Pending => return Poll::Pending,
+            }
         }
     }
 }

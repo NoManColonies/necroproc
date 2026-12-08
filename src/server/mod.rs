@@ -22,6 +22,7 @@ mod resize;
 mod sse;
 
 pub use lifecycle::Repose;
+pub use operations::Operations;
 
 use resize::ResizeSeat;
 
@@ -68,8 +69,15 @@ use lifecycle::unpin;
 use resize::resize;
 use resize::sse_resize_seat;
 use sse::sse_events;
+use sse::sse_operations;
 use sse::sse_output;
 use sse::sse_stats;
+
+mod operations;
+
+/// The operations registry, `Arc`-shared with the verb handlers (they
+/// register) and the feed body (it subscribes).
+pub type OperationsShared = Arc<Operations>;
 
 /// The state every handler sees: the grimoire (catalog + lifecycle hub).
 /// Grows with the supervisor without changing the router's shape.
@@ -105,6 +113,7 @@ pub type GoingDown = watch::Receiver<bool>;
 pub struct ApiState {
     grimoire: Shared,
     config: ConfigShared,
+    operations: OperationsShared,
     farewell: Farewell,
     going_down: GoingDown,
     repose: Repose,
@@ -115,10 +124,12 @@ impl ApiState {
     /// The daemon's assembly: one watch channel as both halves — the
     /// senders fire the goodbye, the receivers end the streams. The
     /// shutdown path rises unarmed (nothing has walked it); the seat
-    /// rises empty (no window holds it until one claims).
+    /// rises empty (no window holds it until one claims); the registry
+    /// rises empty (no operation runs until one registers).
     pub fn new(
         grimoire: Shared,
         config: ConfigShared,
+        operations: OperationsShared,
         farewell: Farewell,
         going_down: GoingDown,
         repose: Repose,
@@ -126,6 +137,7 @@ impl ApiState {
         Self {
             grimoire,
             config,
+            operations,
             farewell,
             going_down,
             repose,
@@ -143,6 +155,12 @@ impl axum::extract::FromRef<ApiState> for Shared {
 impl axum::extract::FromRef<ApiState> for ConfigShared {
     fn from_ref(state: &ApiState) -> Self {
         state.config.clone()
+    }
+}
+
+impl axum::extract::FromRef<ApiState> for OperationsShared {
+    fn from_ref(state: &ApiState) -> Self {
+        state.operations.clone()
     }
 }
 
@@ -191,6 +209,7 @@ pub fn router(state: ApiState) -> Router {
         .route("/sse/output/{name}", get(sse_output))
         .route("/sse/events", get(sse_events))
         .route("/sse/stats", get(sse_stats))
+        .route("/sse/operations", get(sse_operations))
         .route("/sse/resize-seat", get(sse_resize_seat))
         .route("/resize", post(resize))
         .with_state(state)

@@ -35,6 +35,7 @@ mod env;
 mod helpers;
 mod hooks;
 mod ledger;
+mod operations;
 mod rederive;
 mod retry;
 mod seats;
