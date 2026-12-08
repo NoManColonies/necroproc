@@ -630,9 +630,12 @@ fn the_filter_never_renders_more_than_the_no_filter_tree() {
     }
 
     // THE TIE: `b` pinned, unselected, shared, holding `d` — the
-    // unfiltered render spends a root row and a bare separator's
-    // walked-set slot on it; the filtered render spends the block.
-    // Equal, never more.
+    // filtered render spends the block (shallow pair, separator,
+    // block with its closure); the unfiltered render spends the root
+    // row's closure AND the guarded block row — the block walk of
+    // `b` re-reaches the already-walked root, and the guard's law
+    // speaks the row (the traversal alone is blocked). The filter
+    // stays under.
     let mut b = summary("b", State::Alive);
     b.pinned = true;
     b.depends_on = vec![ProcessName::new("d")];
@@ -646,10 +649,18 @@ fn the_filter_never_renders_more_than_the_no_filter_tree() {
         Some(&seated(&["a", "c"])),
     )
     .len();
-    assert_eq!(unfiltered, filtered, "the tie case: equal, both ways");
+    assert_eq!(
+        unfiltered, 8,
+        "the shallow pair, the root closure, the separator, the \
+         guarded block row"
+    );
     assert_eq!(
         filtered, 7,
         "the shallow pair, the separator, the block with its closure"
+    );
+    assert!(
+        filtered <= unfiltered,
+        "the guard's law never outgrows the unfiltered tree"
     );
 }
 
@@ -678,5 +689,82 @@ fn the_roots_carry_the_selected_conjunct_on_both_clauses() {
         roots,
         vec![String::from("orphan"), String::from("pinned")],
         "both selected: the unreferenced orphan first, the pin after"
+    );
+}
+
+/// THE GUARD'S LAW (the filter's re-reach): testimony-dropped edges
+/// re-shape the graph — under the `data`-less seat below, `a`'s hold
+/// on `b` counts nothing, so `b` un-shares and NESTS WHOLE under its
+/// one counting holder; the promoted block's walk of `a` then
+/// re-reaches `b` through `a`'s own edge — and the row MUST speak
+/// there. The walked set blocks the further TRAVERSAL (the guard),
+/// never the row: a level the walk reaches renders every dep at that
+/// level.
+fn guard_world() -> Vec<ProcessSummary> {
+    let mut a = summary("a", State::Alive);
+    a.depends_on = vec![ProcessName::new("b"), ProcessName::new("c")];
+    let b = summary("b", State::Alive);
+    let c = summary("c", State::Alive);
+    let mut d = summary("d", State::Alive);
+    d.pinned = true;
+    d.depends_on = vec![ProcessName::new("a")];
+    let mut e = summary("e", State::Alive);
+    e.pinned = true;
+    e.depends_on = vec![ProcessName::new("a"), ProcessName::new("b")];
+    let mut f = summary("f", State::Alive);
+    f.pinned = true;
+    f.depends_on = vec![ProcessName::new("g")];
+    let g = summary("g", State::Alive);
+    vec![a, b, c, d, e, f, g]
+}
+
+#[test]
+fn a_re_reached_dep_still_renders_its_row_in_the_promoted_block() {
+    let world = guard_world();
+
+    // THE FILTER (cat 3's seat — `d` and `e` selected): `f`'s
+    // unselected pin drops its root and its testimony; `b` un-shares
+    // (one counting holder) and nests whole under `e`; the promoted
+    // block's walk of `a` re-reaches `b` — the row speaks, the
+    // traversal stops.
+    let text = rows(&world, &seated(&["d", "e"]));
+    assert_eq!(
+        text,
+        vec![
+            String::from("● d * · alive"),
+            String::from("  ● a · alive"),
+            String::from("● e * · alive"),
+            String::from("  ● a · alive"),
+            String::from("  ● b · alive"),
+            String::from("─────────────"),
+            String::from("● a · alive"),
+            String::from("  ● b · alive"),
+            String::from("  ● c · alive"),
+        ],
+        "the re-reached dep renders in the block: the guard blocked \
+         only the traversal"
+    );
+
+    // THE UNFILTERED REFERENCE: the same world, whole — `b` is
+    // shared (two counting holders) and rides shallow in the block;
+    // `f`'s tree stands.
+    let unfiltered = tree_rows(&world, &crate::cli::glyphs::Glyphs::ASCII, 0, None);
+    let text: Vec<String> = unfiltered.iter().map(|line| line.to_string()).collect();
+    assert_eq!(
+        text,
+        vec![
+            String::from("● d * · alive"),
+            String::from("  ● a · alive"),
+            String::from("● e * · alive"),
+            String::from("  ● a · alive"),
+            String::from("  ● b · alive"),
+            String::from("● f * · alive"),
+            String::from("  ● g · alive"),
+            String::from("─────────────"),
+            String::from("● a · alive"),
+            String::from("  ● b · alive"),
+            String::from("  ● c · alive"),
+        ],
+        "the reference face: nothing filtered, nothing moved"
     );
 }

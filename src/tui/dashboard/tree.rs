@@ -199,9 +199,10 @@ pub(in crate::tui) fn tree_rows(
 }
 
 /// One walk's furniture: the promoted names rising behind the
-/// separator, the walked set (the cycle defense), the ledger, the
-/// world, and the seated filter — shared by every visit, the
-/// recursion's context as one.
+/// separator, the walked set (the traversal guard — it blocks the
+/// further descent, never the row), the ledger, the world, and the
+/// seated filter — shared by every visit, the recursion's context as
+/// one.
 struct Walk<'a> {
     promoted: BTreeSet<ProcessName>,
     walked: HashSet<ProcessName>,
@@ -214,22 +215,27 @@ struct Walk<'a> {
 
 impl<'a> Walk<'a> {
     /// One depth-first visit: the row (a new MEMBER — the walked set
-    /// is the cycle defense), then the member children in name
-    /// order, each by THE WALK's law: a PINNED child (while the
-    /// seated category selects it — an unselected pin behaves
-    /// UNPINNED, the filter's law) or a child held by ≥2 members
-    /// renders its row and STOPS — the closure living in the child's
-    /// own root row (the pin) or in the promoted block (the shared
-    /// name, which rises only while the gate's closure half holds);
-    /// any other child — a single referent, unpinned or unselectedly
-    /// pinned — NESTS WHOLE, the recursion applying the same rules at
-    /// each depth. An excluded child renders nothing, as ever; the
-    /// filter never prunes inside a kept tree — the children answer
-    /// to the membership alone.
+    /// is the traversal guard, never a row filter), then the member
+    /// children in name order, each by THE WALK's law: a PINNED child
+    /// (while the seated category selects it — an unselected pin
+    /// behaves UNPINNED, the filter's law) or a child held by ≥2
+    /// members renders its row and STOPS — the closure living in the
+    /// child's own root row (the pin) or in the promoted block (the
+    /// shared name, which rises only while the gate's closure half
+    /// holds); any other child — a single referent, unpinned or
+    /// unselectedly pinned — NESTS WHOLE, the recursion applying the
+    /// same rules at each depth. An excluded child renders nothing,
+    /// as ever; the filter never prunes inside a kept tree — the
+    /// children answer to the membership alone.
+    ///
+    /// THE GUARD'S LAW: a level the walk reaches renders EVERY dep at
+    /// that level — an already-walked name's row still speaks (the
+    /// testimony-dropped edges of the filter re-reach nodes another
+    /// descent claimed; the promoted block's closure must not lose
+    /// them), only the further TRAVERSAL stays blocked (the cycle
+    /// defense, and a closure already walked whole elsewhere).
     fn visit(&mut self, lines: &mut Vec<Line<'static>>, name: &ProcessName, depth: usize) {
-        if !self.walked.insert(name.clone()) {
-            return;
-        }
+        let walked = !self.walked.insert(name.clone());
         let Some(summary) = self.summaries.iter().find(|summary| &summary.name == name) else {
             return;
         };
@@ -242,6 +248,9 @@ impl<'a> Walk<'a> {
             self.glyphs,
             self.throb,
         ));
+        if walked {
+            return;
+        }
         let mut children = summary.depends_on.clone();
         children.sort();
         for child in children {
