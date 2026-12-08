@@ -437,6 +437,18 @@ pub(super) fn throb_deadline(
         .then(|| tokio::time::Instant::now() + super::progress::THROB_STEP)
 }
 
+/// The feed's conclusion frame → the throbber's verdict: `Success`
+/// speaks success, `Failure` failure, anything else is no verdict at
+/// all (a frame that is somehow no terminal freezes nothing — the
+/// forgotten id's own law, one rule for both callers).
+pub(super) fn outcome_of(frame: &crate::wire::WalkProgress) -> Option<crate::cli::throb::Outcome> {
+    match frame {
+        crate::wire::WalkProgress::Success(_) => Some(crate::cli::throb::Outcome::Succeeded),
+        crate::wire::WalkProgress::Failure { .. } => Some(crate::cli::throb::Outcome::Failed),
+        _ => None,
+    }
+}
+
 /// THE THROB'S RE-ARM from fresh truth: the ACTIVE driver's pulse
 /// deadline re-derived — a walk holding the stage in flight or the
 /// registry holding a background task keeps the pulse armed, a

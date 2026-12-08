@@ -119,14 +119,16 @@ process (nested when an affected process depends on another), the
 dependency closure beneath as live rows — name · preset · state · pid, fed
 by the daemon's lifecycle hub — every bar carrying the walk's stage word
 (`waiting-kill`, `waiting-spawn`, …) and spinning the walk's face — one
-roll per walk among six themed glyph arcs under `--nerd-font` (a circle,
-a hexagon, a battery, two clocks, a thermometer), each in its own color
-— the battery's cell reads its charge, red at empty through yellow to
-green at full; the default keeps the plain four-stroke spinner. The tree clears at the conclusion and
-the receipt lines print on stdout; a walk that fails abandons its process's
-line and the verdict exits non-zero. Piped to a file or CI, the same verbs
-degrade to plain dim lines — the wire's own stage words — with stdout
-untouched either way.
+roll per walk among three themed glyph arcs under `--nerd-font` (a
+circle, a battery, an outlined clock), every face spinning cyan while it
+turns; the default keeps the plain four-stroke spinner in the same cyan.
+At the conclusion the bar swaps its glyph for the verdict's terminal —
+green success, red failure, the plain column's own `✔` / `𐄂` pair — and
+STAYS: a throbber that landed keeps speaking, the receipt lines printing
+beneath it on stdout; a walk that fails keeps the failed process's line
+frozen at the red terminal and the verdict exits non-zero. Piped to a
+file or CI, the same verbs degrade to plain dim lines — the wire's own
+stage words — with stdout untouched either way.
 
 Config search order: `--config PATH` → `./necroproc.yaml` → the XDG config
 dir's `necroproc.yaml`. On a machine with no config file anywhere in that
@@ -151,9 +153,12 @@ YAML, validated against `necroproc.schema.json` (checked into the repo;
 - `server` — `socket`, `rows`, `cols`, `scrollback`: the daemon's endpoint
   and every process screen's birth geometry (24×80 floors stand beneath).
 - `ui` — `glyphs` (`nerd-font`/`ascii` — under `nerd-font` the throbbers
-  roll among six themed glyph arcs, one face per walk, each in its own
-  color, and the pin marker takes the Nerd thumbtack; `ascii` keeps the
-  plain spinner and the `*` pin. The lifecycle state glyphs ride NO
+  roll among three themed glyph arcs (a circle, a battery, an outlined
+  clock), one face per walk, every face spinning cyan while it turns and
+  wearing the verdict's terminal at the conclusion, and the pin marker
+  takes the Nerd thumbtack; `ascii` keeps the plain spinner with its own
+  `✔` / `𐄂` terminal pair and the `*` pin. The lifecycle state glyphs
+  ride NO
   theme — `●` alive/degraded, `◉` crashed/deps-failed, `○` banished,
   `◌` idle, and the in-flight states throbbing `○`↔`◉` — one static,
   themeless set every surface speaks), `ring_capacity` (the TUI
@@ -428,7 +433,7 @@ only the non-empty ones spending cells; the in-flight glyph walks its
 two frames while a walk holds the stage. Behind the world's own
 buckets rides the background throbber — the walk-throbber itself, the
 progress dialog's rolled spinner face (the crate's single throbber,
-its glyph in the face's own color, the plain cycle riding bare) —
+its glyph in the face's cyan while it turns) —
 turning beside `N Pending background task(s)`, the operations
 registry's in-flight count as every window hears it
 (`/sse/operations`): it appears the moment an operation registers,
@@ -680,7 +685,7 @@ the tree; everything else is swallowed.
 | `a` | config apply — accept the pending config change (global; its confirm glass asks `apply the pending config?` before the wire; the DIFF runs: removals released, additions installed, execution changes restarted in-place, continuous watches turned). While the pending note is up it owns the keyboard: `a`/`d` are the only keys that answer, each by its own confirm |
 | `d` | config discard — throw the pending config change away (global; its confirm glass asks `discard the pending config?` before the wire; the file on disk is untouched) |
 | `L` | logging modal — the daemon's tracing diary |
-| `o` | the operation summary — every in-flight operation from the registry, one section each: the verb and its targets heading the section's own throbber (turning while the walk runs, stilling when it concludes), the affected processes as rows nesting the dep closure, a rule-fill separator between sections. A section that concludes while the dialog is open freezes in place and stays until the glass closes — the close is the flush, the next open seeding the in-flight set alone; the empty registry refuses with a footer note (global) |
+| `o` | the operation summary — every in-flight operation from the registry, one section each: the verb and its targets heading the section's own throbber (turning while the walk runs, wearing the verdict's terminal glyph once it lands), the affected processes as rows nesting the dep closure, a rule-fill separator between sections. A section that concludes while the dialog is open keeps its terminal and stays until the glass closes — the close is the flush, the next open seeding the in-flight set alone; the empty registry refuses with a footer note (global) |
 | `s` | the daemon's goodbye — opens the confirm glass (`confirm` / `cancel`, the cursor born on cancel); the confirm row fires `POST /shutdown`, the window exits and prints the finish line (`daemon shut down` — or the released count) on the ordinary terminal, and the daemon process dies |
 | `↑/↓` in the diary | scroll a row at a time; `PgUp`/`PgDn` a glassful; `G`/`End` release back to the live tail |
 | `↑/↓` on the dashboard | walk the table half's selection cursor (wrapping — the ends hand to each other; the view follows; the chosen row carries the gutter's yellow `>` over its untouched stripe), or scroll the focused tree half — the table's own hints ride its bottom rule's left slot: `↑/↓ select` while it owns the focus, `enter menu` while it owns the focus and the cursor exists, the row's quick verbs behind them (`space presets` where the seated catalog holds a choice, `p pin`/`p unpin` by the bit, `r restart` uniform over the gate states — an at-rest row hides the leg); any modal up hides the slot whole (the keys answer the modal). The pointer hover speaks the gutter's cyan `>` and the row-end's `<` — pure sight, seats nothing |
@@ -701,8 +706,9 @@ rises as soon as the daemon names the operation's targets — the affected
 processes as rows (name · preset · state · pid, the dependency closure
 nested beneath its dependents for pins and preset swaps; flat rows for the
 restarts), live while the walk runs with a throbber riding its border — and
-still live after: the conclusion only stills the throbber, the rows keep
-tracking the hub. The bottom border hints the one key (`esc close`). `Esc`
+still live after: the conclusion swaps the throbber to the verdict's
+terminal glyph (green success, red failure) and disarms the pulse, the rows
+keeping on tracking the hub. The bottom border hints the one key (`esc close`). `Esc`
 closes it at any time and aborts nothing. (The dashboard verb menu
 dispatches the same walks quietly — its tree is the progress view —
 and so do the table's ROW verbs: the dashboard's and the bare

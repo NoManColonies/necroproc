@@ -607,12 +607,11 @@ fn a_is_swallowed_while_a_modal_is_up() {
 #[test]
 fn the_progress_dialog_owns_the_keyboard_until_esc() {
     let (mut monitor, mut state, tee, mut monitor_driver, mut dashboard_driver) = world();
-    let (_sender, concluded) = tokio::sync::watch::channel(false);
     state.modal = Some(Kind::Progress(super::super::progress::Dialog::new(
         super::super::progress::ProgressSeed {
             verb: String::from("pin"),
             roots: vec![ProcessName::new("api")],
-            concluded,
+            concluded: tokio::sync::watch::channel(None).1,
         },
         &crate::cli::glyphs::Glyphs::ASCII,
     )));

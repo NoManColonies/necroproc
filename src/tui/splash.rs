@@ -315,8 +315,8 @@ impl Splash {
         // [`throb::STEP`], derived from elapsed time, so the crate's
         // beat holds however fast the splash's own frames run) and
         // the plain truth of what the splash is doing beside it.
-        // The themed faces color their glyph (the dialog's own
-        // crossing); the plain cycle rides bare.
+        // Every face colors its glyph CYAN while it turns (the
+        // unification law — the dialog's own crossing).
         let pulses = usize::from(self.tick) * FRAME_STEP.as_millis() as usize
             / throb::STEP.as_millis() as usize;
         let glyph = throb::glyph(self.face.glyphs, pulses);

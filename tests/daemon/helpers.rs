@@ -720,23 +720,6 @@ pub(crate) fn wait_pty(captured: &Arc<Mutex<Vec<u8>>>, rows: u16, cols: u16, nee
 // === ride stderr while stdout stays chrome-free; the same verbs
 // === under PIPES meet the plain face (the degradation law).
 
-/// Poll the rendered pty screen until `needle` is GONE — the tree
-/// clears at the conclusion, and the poll waits out the clear.
-pub(crate) fn wait_pty_gone(captured: &Arc<Mutex<Vec<u8>>>, rows: u16, cols: u16, needle: &str) {
-    let deadline = Instant::now() + Duration::from_secs(10);
-    loop {
-        let screen = pty_text(captured, rows, cols);
-        if !screen.contains(needle) {
-            return;
-        }
-        assert!(
-            Instant::now() < deadline,
-            "the screen never cleared {needle:?} — still: {screen:?}"
-        );
-        std::thread::sleep(Duration::from_millis(20));
-    }
-}
-
 /// Poll the RAW capture until every needle has been DRAWN — the bars'
 /// own bytes are the ground truth of what the terminal received. (The
 /// vt100 decode of a spinner's relative-move redraws drifts across the

@@ -41,6 +41,7 @@ use super::driver::MonitorDriver;
 use super::driver::MonitorWake;
 use super::driver::Tab;
 use super::driver::Wake;
+use super::driver::outcome_of;
 use super::driver::rearm_throb;
 use super::ending::Ending;
 use super::ending::goodbye_line;
@@ -759,12 +760,16 @@ pub(super) async fn window(
                             &state,
                         );
                     }
-                    FeedWake::Concluded { id, .. } => {
+                    FeedWake::Concluded { id, terminal } => {
                         state.operations.retain(|entry| entry.id != id);
-                        // The section freezes at the tick the stroke
-                        // landed on — and STAYS until the close.
-                        if let Some(Kind::Operations(summary)) = state.modal.as_mut() {
-                            summary.freeze(id, dashboard_driver.throb_tick);
+                        // The section swaps to the verdict's terminal
+                        // glyph — and STAYS until the close. A frame
+                        // that is somehow no terminal freezes nothing
+                        // (the forgotten id's own law).
+                        if let Some(outcome) = outcome_of(&terminal)
+                            && let Some(Kind::Operations(summary)) = state.modal.as_mut()
+                        {
+                            summary.freeze(id, outcome);
                         }
                         rearm_throb(
                             &mut monitor_driver,

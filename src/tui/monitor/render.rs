@@ -42,9 +42,9 @@ use crate::wire::ProcessSummary;
 /// in-flight bucket speaks), walking `face` — the session's own
 /// roll, taken when the count rose from empty — by the tick while
 /// the registry holds ANY in-flight operation, the count riding the
-/// label (pluralized honestly), the glyph span in the face's own
-/// color for the tick (a themed face colors its glyph; the plain
-/// cycle rides bare — the dialog title's exact law), and the whole
+/// label (pluralized honestly), the glyph span in the face's CYAN
+/// for the tick (every face spins colored — the dialog title's exact
+/// law), and the whole
 /// thing — glyph and label alike — gone the moment the list empties.
 /// It sits LAST: the line speaks the horde first, the daemon's own
 /// background work after. The pulse never wears an outcome — it

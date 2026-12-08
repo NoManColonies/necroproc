@@ -747,7 +747,7 @@ fn the_outside_click_dismisses_every_modal() {
     let seed = crate::tui::progress::ProgressSeed {
         verb: "restart".into(),
         roots: vec![ProcessName::new("web")],
-        concluded: tokio::sync::watch::channel(false).1,
+        concluded: tokio::sync::watch::channel(None).1,
     };
     state.modal = Some(Kind::Progress(crate::tui::progress::Dialog::new(
         seed,

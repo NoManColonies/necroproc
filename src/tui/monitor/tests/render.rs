@@ -8,6 +8,8 @@ use crate::cli::glyphs::Spinner;
 static PLAIN: Spinner = Spinner {
     glyphs: crate::cli::throb::CYCLE,
     colors: &[],
+    success: "\u{2714}",
+    failure: "\u{10102}",
 };
 
 /// The same arc with a color — the themed columns' law, one color in
@@ -15,6 +17,8 @@ static PLAIN: Spinner = Spinner {
 static COLORED: Spinner = Spinner {
     glyphs: crate::cli::throb::CYCLE,
     colors: &[anstyle::Color::Ansi(anstyle::AnsiColor::Red)],
+    success: "\u{2714}",
+    failure: "\u{10102}",
 };
 
 #[test]
@@ -276,7 +280,7 @@ fn the_background_throbber_counts_the_registry() {
 
     // THE COLOR LAW, the dialog title's own: the glyph span rides
     // the face's color for the tick, the label bare beside it —
-    // here a colored test face, since the plain cycle rides bare.
+    // here a colored test face standing in for a rolled one.
     let spans = horde_spans(&world, 0, 1, &COLORED);
     let glyph_span = spans
         .iter()

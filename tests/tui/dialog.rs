@@ -16,7 +16,8 @@ use crate::helpers::*;
 /// synced summaries — the dep's pid lands while the dialog still
 /// throbs (the walk raises postgres, then api's pre-spawn liturgy
 /// holds it open for two seconds) — and live ALL the way: the
-/// conclusion only stills the throbber, the glass keeps tracking the
+/// conclusion swaps the throbber to its terminal glyph, the glass
+/// keeps tracking the
 /// hub, so a kill outside the window (the dep-watchdog marking the
 /// dependent degraded — dependency died, the child still running)
 /// repaints the dialog like any other beat. Esc closes it, aborting
@@ -111,10 +112,10 @@ fn the_pin_dialog_rises_the_tree_tracks_the_hub_live() {
         "the dep's row nested under its dependent, alive glyph and all: {live:?}"
     );
 
-    // THE CONCLUSION: the receipt stills the throbber — and the rows,
-    // live throughout, carry the whole risen cast (both rows with
-    // their pids). Nothing is captured: this is convergence, not a
-    // frame.
+    // THE CONCLUSION: the receipt swaps the throbber to its terminal
+    // — and the rows, live throughout, carry the whole risen cast
+    // (both rows with their pids). Nothing is captured: this is
+    // convergence, not a frame.
     let start = Instant::now();
     loop {
         let screen = screen_text(&captured);

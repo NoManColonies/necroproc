@@ -708,7 +708,7 @@ fn the_footer_tells_the_truth_under_a_modal() {
         "",
         "the verb menu blanks the footer"
     );
-    let (_sender, concluded) = tokio::sync::watch::channel(false);
+    let (_sender, concluded) = tokio::sync::watch::channel(None);
     let progress = Kind::Progress(crate::tui::progress::Dialog::new(
         crate::tui::progress::ProgressSeed {
             verb: String::from("pin"),

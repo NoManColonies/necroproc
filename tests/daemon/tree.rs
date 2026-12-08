@@ -108,7 +108,9 @@ fn write_tree_config(dir: &Path, socket: &Path) -> PathBuf {
 
 /// The restart's tree, on a REAL terminal: the bar annotates its
 /// stage through the dying window while the hub's live row stands
-/// beneath it, the receipt lands once the tree clears, and the verb
+/// beneath it, the receipt lands beneath the stilled bars (the bar
+/// swapped to the green terminal, its line back to the verb's bare
+/// words — the stage annotation leaves with the walk), and the verb
 /// exits clean. The tree is the walk's face; the receipt is the
 /// verb's.
 #[test]
@@ -150,16 +152,21 @@ fn restart_draws_the_tree_and_concludes_on_a_real_terminal() {
 
     let status = child.wait().expect("the verb exits");
     assert_eq!(status.exit_code(), 0, "the restart succeeds");
-    // The receipt landed AFTER the tree cleared — the terminal
-    // belongs to the receipt at the conclusion.
+    // The receipt landed BENEATH the stilled bars — the bar speaks
+    // the verb's bare words under the green terminal, the receipt the
+    // verb's own verdict.
     let screen = pty_text(&captured, 30, 100);
     assert!(
         screen.contains("web restarted (attempt 2)"),
         "the receipt: {screen:?}"
     );
     assert!(
+        screen.contains("\u{2714} restarting web"),
+        "the bar wears the success terminal beside the verb's own words: {screen:?}"
+    );
+    assert!(
         !screen.contains("waiting-kill") && !screen.contains("postgres ·"),
-        "the tree cleared at the conclusion: {screen:?}"
+        "the stage word left with the walk and the closure row cleared: {screen:?}"
     );
     // THE DEFAULT'S FACE: not one themed glyph anywhere in the
     // capture — the plain cycle is all the ASCII column offers (the
@@ -184,7 +191,8 @@ fn restart_draws_the_tree_and_concludes_on_a_real_terminal() {
 
 /// The pin's tree, gated: `waiting-healthy-deps` holds the bar while
 /// postgres's row stands live beneath it — the hub feeding the rows'
-/// truth while the walk waits, the receipt landing at the conclusion.
+/// truth while the walk waits, the receipt landing beneath the
+/// stilled bar (the success terminal swapped in, the bar staying).
 #[test]
 fn pin_draws_the_tree_while_the_closure_gates_on_a_real_terminal() {
     let dir = std::env::temp_dir().join(format!("necroproc-e2e-tree-pin-{}", std::process::id()));
@@ -221,7 +229,9 @@ fn pin_draws_the_tree_while_the_closure_gates_on_a_real_terminal() {
         screen.contains("pinned (") && screen.contains("1 process pinned"),
         "the receipt: {screen:?}"
     );
-    wait_pty_gone(&captured, 30, 100, "pinning web");
+    // The bar STAYS, wearing the success terminal beside the verb's
+    // bare words — a walk that landed keeps speaking.
+    wait_pty(&captured, 30, 100, &["\u{2714} pinning web"]);
 
     let _ = child.kill();
     reader_thread
@@ -232,8 +242,8 @@ fn pin_draws_the_tree_while_the_closure_gates_on_a_real_terminal() {
 }
 
 /// The themed face: under `--nerd-font` the walk rolls one of the
-/// palette's six themed arcs for its bars — the raw capture carries a
-/// themed glyph (the roll decides which; the test only demands a
+/// palette's three themed arcs for its bars — the raw capture carries
+/// a themed glyph (the roll decides which; the test only demands a
 /// member of the set, which shares nothing with the plain cycle) —
 /// and the walk concludes on the receipt like any other.
 #[test]
@@ -351,10 +361,12 @@ fn the_tree_degrades_to_plain_lines_under_a_pipe() {
 }
 
 /// The disconnect law, on the tree: the daemon ripped away mid-walk
-/// clears the bars (a dead walk must not keep spinning) and the verb
-/// speaks the same dark story `tail` does, exit non-zero.
+/// stills every bar at the failure terminal (a dead walk must not
+/// keep spinning, and a story that lost its ending wears the red
+/// glyph) and the verb speaks the same dark story `tail` does, exit
+/// non-zero.
 #[test]
-fn a_dead_daemon_clears_the_tree_and_names_the_dark() {
+fn a_dead_daemon_wears_the_failure_terminal_and_names_the_dark() {
     let dir = std::env::temp_dir().join(format!("necroproc-e2e-tree-dark-{}", std::process::id()));
     std::fs::create_dir_all(&dir).expect("create the temp dir");
     let socket = dir.join("daemon.sock");
@@ -397,9 +409,19 @@ fn a_dead_daemon_clears_the_tree_and_names_the_dark() {
     let status = child.wait().expect("the verb exits");
     assert_ne!(status.exit_code(), 0, "the dark ends the verb");
     let screen = pty_text(&captured, 30, 100);
+    // The bar stays, the failure terminal riding first — the walk's
+    // last words beside the red cross — and no cycle stroke spins
+    // over the dead walk.
     assert!(
-        !screen.contains("restarting web"),
-        "the tree cleared at the dark: {screen:?}"
+        screen.contains("\u{10102} restarting web"),
+        "the bar wears the failure terminal at the dark: {screen:?}"
+    );
+    assert!(
+        !screen.contains("- restarting web")
+            && !screen.contains("\\ restarting web")
+            && !screen.contains("| restarting web")
+            && !screen.contains("/ restarting web"),
+        "the dead walk never keeps spinning: {screen:?}"
     );
     // The dark story: SIGKILL rips the body mid-frame — no goodbye, no
     // clean EOF — so the follower speaks the transport's own death

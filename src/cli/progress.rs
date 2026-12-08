@@ -12,7 +12,12 @@
 //! `validated`, the walk's stage words annotate them (the closure's
 //! spawns, checks, and hooks merge into the target's single dep
 //! stage, so every bar advances together), and the terminal
-//! (`success`/`failure`) finishes or abandons them. The lifecycle hub
+//! (`success`/`failure`) dresses them: the rolled face's TERMINAL
+//! glyph swaps in place — green success, red failure, the walk's own
+//! verdict — and the bars STAY, a throbber that landed keeps
+//! speaking (the receipt lines print beneath). A failure keeps the
+//! failed node's line frozen at the red terminal — the verdict below
+//! names it; the rest clear. The lifecycle hub
 //! (`/sse/events`) feeds the rows' live truth — name · preset · state
 //! · pid, the same synced summaries every surface reads; a hub beat
 //! is only the knock, the refetch of `/processes` is the truth, and
@@ -80,7 +85,7 @@ pub(super) async fn connect_streaming(
         return super::connect(config).await;
     }
     let spinner = ProgressBar::new_spinner();
-    spinner.set_style(spinner_style("", face));
+    spinner.set_style(spinner_style("", face, None));
     spinner.set_message("connecting");
     spinner.enable_steady_tick(throb::STEP);
     let connected = super::connect(config).await;
@@ -190,11 +195,13 @@ async fn tree(
         tokio::select! {
             frame = stream.next() => {
                 match frame {
-                    // The daemon went dark mid-walk: the tree clears
-                    // (a dead walk must not keep spinning) and the
-                    // verb speaks the same story `tail` does.
+                    // The daemon went dark mid-walk: the bars wear
+                    // the failure terminal and stay (a dead walk must
+                    // not keep spinning, and a story that lost its
+                    // ending wears the failure face) and the verb
+                    // speaks the same story `tail` does.
                     None => {
-                        tree.clear();
+                        tree.abandon(None, face);
                         return Err(StreamEndedSnafu {
                             route: route.to_owned(),
                         }
@@ -202,7 +209,7 @@ async fn tree(
                         .into());
                     }
                     Some(Err(err)) => {
-                        tree.clear();
+                        tree.abandon(None, face);
                         return Err(err.into());
                     }
                     Some(Ok(event)) => {
@@ -225,11 +232,11 @@ async fn tree(
                                 tree = rise(&multi, &summaries, &targets, &verb_ing, face);
                             }
                             WalkProgress::Success(receipt) => {
-                                tree.clear();
+                                tree.conclude(face, &verb_ing);
                                 return Ok(receipt);
                             }
                             WalkProgress::Failure { node, reason } => {
-                                tree.abandon(&node);
+                                tree.abandon(Some(&node), face);
                                 return Err(VerdictSnafu { message: reason }.build());
                             }
                             step => {
@@ -237,7 +244,7 @@ async fn tree(
                                     // The stages concern the affected set
                                     // as a whole — every bar annotates
                                     // together.
-                                    for (name, bar) in &tree.bars {
+                                    for (name, _, bar) in &tree.bars {
                                         bar.set_message(bar_message(
                                             &verb_ing,
                                             name,
@@ -477,22 +484,29 @@ fn verb_ing(verb: &str) -> String {
 
 // ---- THE DRAWING ----
 
-/// The risen tree: the target bars in tree order, the closure rows
-/// that repaint from the hub, and the frozen ones (references and
-/// unknown names — drawn once, never moving).
+/// The risen tree: the target bars in tree order (each with the
+/// prefix its template rode, so the conclusion can re-cut the style
+/// around the verdict's terminal), the closure rows that repaint
+/// from the hub, and the frozen ones (references and unknown names —
+/// drawn once, never moving).
 #[derive(Default)]
 struct Tree {
-    bars: Vec<(ProcessName, ProgressBar)>,
+    bars: Vec<(ProcessName, String, ProgressBar)>,
     live: Vec<(ProcessName, ProgressBar)>,
     frozen: Vec<ProgressBar>,
 }
 
 impl Tree {
-    /// The conclusion's clear: every line goes — the receipt (or the
-    /// verdict) owns the terminal after the walk.
-    fn clear(&self) {
-        for (_, bar) in &self.bars {
-            bar.finish_and_clear();
+    /// The SUCCESS's face: every bar swaps to the green terminal and
+    /// STAYS — a walk that landed keeps speaking — its line speaking
+    /// the verb's bare words (the stage annotation leaves with the
+    /// walk; the world's state at the terminal is still mid-flip, no
+    /// truth to re-state), the receipt lines printing beneath. The
+    /// text rows clear: the receipt owns the words.
+    fn conclude(&self, face: &'static Spinner, verb_ing: &str) {
+        for (name, prefix, bar) in &self.bars {
+            bar.set_style(spinner_style(prefix, face, Some(throb::Outcome::Succeeded)));
+            bar.finish_with_message(bar_message(verb_ing, name, None));
         }
         for (_, row) in &self.live {
             row.finish_and_clear();
@@ -503,18 +517,22 @@ impl Tree {
     }
 
     /// The failure's shape: the node that actually failed KEEPS its
-    /// line (frozen where it stood — the verdict below names it), the
-    /// rest clear.
-    fn abandon(&self, node: &ProcessName) {
-        for (name, bar) in &self.bars {
-            if name == node {
+    /// line — frozen at the red terminal, the verdict below naming it
+    /// — the rest clear. `None` is the daemon's own death mid-walk:
+    /// no verdict ever names a node, so every bar wears the failure
+    /// face and stays (the story died under the whole tree).
+    fn abandon(&self, node: Option<&ProcessName>, face: &'static Spinner) {
+        let failed = |name: &ProcessName| node.is_none_or(|failed| name == failed);
+        for (name, prefix, bar) in &self.bars {
+            if failed(name) {
+                bar.set_style(spinner_style(prefix, face, Some(throb::Outcome::Failed)));
                 bar.abandon();
             } else {
                 bar.finish_and_clear();
             }
         }
         for (name, row) in &self.live {
-            if name == node {
+            if node.is_some() && failed(name) {
                 row.abandon();
             } else {
                 row.finish_and_clear();
@@ -549,10 +567,11 @@ fn rise(
     for line in skeleton(summaries, targets, verb_ing, None) {
         if line.bar {
             let bar = multi.add(ProgressBar::new_spinner());
-            bar.set_style(spinner_style(&line.prefix, face));
+            bar.set_style(spinner_style(&line.prefix, face, None));
             bar.set_message(line.text);
             bar.enable_steady_tick(throb::STEP);
-            tree.bars.push((line.name, bar));
+            tree.bars
+                .push((line.name.clone(), line.prefix.clone(), bar));
         } else {
             let row = multi.add(ProgressBar::hidden());
             row.set_style(row_style(&line.prefix));
@@ -571,8 +590,17 @@ fn rise(
 /// spinner while the prefix rides the template so the messages stay
 /// pure words. Each tick string carries its own glyph's color codes
 /// (anstyle renders; the draw target is a real terminal — the tree
-/// face never draws on a pipe, so the codes can't leak).
-fn spinner_style(prefix: &str, face: &'static Spinner) -> ProgressStyle {
+/// face never draws on a pipe, so the codes can't leak). The face's
+/// TERMINAL glyph closes the list: indicatif's finish shows the last
+/// tick string and its live walk cycles all the others, so the
+/// conclusion swaps the glyph in place — green success or red
+/// failure per the verdict — without a stroke ever disappearing
+/// mid-arc.
+fn spinner_style(
+    prefix: &str,
+    face: &'static Spinner,
+    finish: Option<throb::Outcome>,
+) -> ProgressStyle {
     let ticks: Vec<String> = face
         .glyphs
         .iter()
@@ -585,7 +613,19 @@ fn spinner_style(prefix: &str, face: &'static Spinner) -> ProgressStyle {
             }
         })
         .collect();
-    let refs: Vec<&str> = ticks.iter().map(String::as_str).collect();
+    // The finish slot: the verdict's terminal glyph in its semantic
+    // color, riding last where indicatif's finish reads it. A live
+    // style (no verdict yet) parks the success terminal there — the
+    // live cycle never reaches the last entry, and the conclusion
+    // re-cuts the style with the verdict's own before finishing.
+    let (glyph, color) = face.terminal(finish.unwrap_or(throb::Outcome::Succeeded));
+    let terminal = {
+        let style = Style::new().fg_color(Some(color));
+        format!("{}{glyph}{}", style.render(), style.render_reset())
+    };
+    let mut all = ticks;
+    all.push(terminal);
+    let refs: Vec<&str> = all.iter().map(String::as_str).collect();
     ProgressStyle::with_template(&format!("{{spinner}} {prefix}{{msg}}"))
         .expect("the bar template is static")
         .tick_strings(&refs)

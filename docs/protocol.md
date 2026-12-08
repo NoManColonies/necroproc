@@ -413,9 +413,9 @@ The TUI reads the feed for its chrome: the summary line's
 operation summary — one section per in-flight entry, the verb and its
 targets heading the section's own throbber, the rows reading the same
 synced summaries every other surface reads. A section that concludes
-while the dialog is up freezes in place and stays until the glass
-closes; the close is the flush, the next open seeding the in-flight
-set alone.
+while the dialog is up keeps its terminal glyph and stays until the
+glass closes; the close is the flush, the next open seeding the
+in-flight set alone.
 
 ### The config ledger — pending, apply, discard, rescan (the hot-reload foundation)
 

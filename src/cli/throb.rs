@@ -1,12 +1,16 @@
-//! The throbber's shared machinery: the beat, the face, and the
-//! tick → glyph pure function. A face is one template — an ordered
-//! cycle of glyphs — and every throbber in the crate walks a rolled
-//! face: the glyph palette's ASCII column keeps the one plain cycle
-//! (this module's [`CYCLE`]), its Nerd column rolls among six themed
-//! templates behind the `--nerd-font` opt-in (single-width glyphs,
-//! no emoji — the palette law holds there as everywhere). One roll
-//! per walk: a verb invocation rolls once and its connect throbber
-//! and every bar share the face, so a walk breathes as one organism.
+//! The throbber's shared machinery: the beat, the face, the verdict,
+//! and the tick → glyph pure function. A face is one template — an
+//! ordered cycle of glyphs with its own terminal pair — and every
+//! throbber in the crate walks a rolled face: the glyph palette's
+//! ASCII column keeps the one plain cycle (this module's [`CYCLE`]),
+//! its Nerd column rolls among three themed templates behind the
+//! `--nerd-font` opt-in (single-width glyphs, no emoji — the palette
+//! law holds there as everywhere). One roll per walk: a verb
+//! invocation rolls once and its connect throbber and every bar share
+//! the face, so a walk breathes as one organism. At the conclusion the
+//! face swaps its glyph for the verdict's terminal — success or
+//! failure, in place, never leaving — so a throbber that landed keeps
+//! speaking.
 
 use std::collections::hash_map::RandomState;
 use std::hash::BuildHasher;
@@ -48,6 +52,23 @@ pub fn roll(spinners: &'static [&'static Spinner]) -> &'static Spinner {
     spinners[pick]
 }
 
+/// The walk's verdict — the throbber's terminal state. At the
+/// conclusion every face swaps its glyph for the verdict's own
+/// terminal (in place, never leaving), and the color is semantic:
+/// success GREEN, failure RED, whatever the face. The one exception
+/// is the summary line's background throbber — it disappears with the
+/// operations registry as always and never wears a verdict.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Outcome {
+    /// The walk concluded in success — the face's success glyph,
+    /// green.
+    Succeeded,
+    /// The walk concluded in failure (or its story ended without a
+    /// verdict — a stream that broke mid-walk) — the face's failure
+    /// glyph, red.
+    Failed,
+}
+
 #[cfg(test)]
 mod tests {
     use super::CYCLE;
@@ -85,18 +106,30 @@ mod tests {
         static PLAIN: Spinner = Spinner {
             glyphs: CYCLE,
             colors: &[],
+            success: "y",
+            failure: "n",
         };
         static OTHER: Spinner = Spinner {
             glyphs: &["a", "b"],
             colors: &[],
+            success: "y",
+            failure: "n",
         };
         static SOLO: [&Spinner; 1] = [&PLAIN];
         static SET: [&Spinner; 2] = [&PLAIN, &OTHER];
         // A one-template set always answers with itself — the ASCII
         // column's roll is the identity.
         assert_eq!(roll(&SOLO).glyphs, CYCLE);
-        // Any set answers with one of its own — the themed six or
+        // Any set answers with one of its own — the themed three or
         // anything else.
         assert!(SET.contains(&roll(&SET)), "the roll never leaves the set");
+    }
+
+    #[test]
+    fn the_outcome_pair_is_the_verdicts() {
+        use super::Outcome;
+        // The verdict is a plain two: success and failure, nothing
+        // between — the terminal pair is the whole story.
+        assert_ne!(Outcome::Succeeded, Outcome::Failed);
     }
 }

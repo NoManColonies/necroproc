@@ -19,16 +19,25 @@
 //! The table also carries the throbbers' spinner set — one roll, per
 //! walk, picks the face. The ASCII column keeps the single plain
 //! cycle (the classic four-stroke spinner, owned by [`crate::cli::throb`]
-//! and referenced here); the Nerd column holds six themed templates —
-//! a circle, a hexagon, a battery, two clocks, a thermometer — each an
-//! authored fill-and-drain arc (the doubled glyphs at the turns are
-//! the animation's holds, part of the drawing). Under the flag the
-//! walk's bars and the TUI dialog's title roll among the six, each
-//! in its own color (named ANSI where a name exists — blue circle,
-//! yellow hexagon, red thermometer; the 256 palette where it doesn't —
-//! orange clock, pink outlined clock, and the battery's red-through-
-//! yellow-to-green fill ladder, one color per glyph); the plain cycle
-//! stays the default's whole story, uncolored.
+//! and referenced here); the Nerd column holds three themed templates —
+//! a circle, a battery, an outlined clock — each an authored
+//! fill-and-drain arc (the doubled glyphs at the turns are the
+//! animation's holds, part of the drawing). Under the flag the walk's
+//! bars and the TUI dialog's title roll among the three; the plain
+//! cycle stays the default's whole story.
+//!
+//! The colors are the UNIFICATION law, one vocabulary for every face
+//! in either column: pending CYAN (the semantic constant
+//! [`PENDING`]), success GREEN ([`SUCCESS`]), failure RED
+//! ([`FAILURE`]). The plain cycle wears them too — colorlessness is
+//! no face's story; the conventions stack still rules whether the
+//! codes emit. Each face carries its own TERMINAL pair besides the
+//! arc: the glyphs a concluded walk swaps in place and never leaves —
+//! a throbber that landed keeps speaking, its verdict colored green
+//! or red whatever the column (the plain column's pair is the
+//! checkmark `✔` and its Aegean twin `𐄂`). The one exception is the
+//! summary line's background throbber: it disappears with the
+//! operations registry and never wears a verdict.
 //!
 //! ASCII is the default: in a terminal without a Nerd Font the PUA
 //! codepoints render as tofu, and terminals do not advertise Nerd Font
@@ -58,7 +67,6 @@
 
 use std::path::Path;
 
-use anstyle::Ansi256Color;
 use anstyle::AnsiColor;
 use anstyle::Color;
 
@@ -68,32 +76,53 @@ use crate::config::read_ui_glyphs;
 use crate::config::resolve_path;
 use crate::entity::State;
 
-/// One spinner template: the glyph arc and the colors it spins in.
-/// The arc rides [`Spinner::glyphs`]; the colors are the face's
-/// palette entry — a uniform face holds ONE color (the modulo
-/// repeats it over every tick), a gradient face holds one per glyph
-/// so a glyph's color is its own forever (the battery's fill
-/// levels), and the plain cycle holds none. Each face's color comes
-/// from the crate's own vocabulary (`anstyle`): named ANSI where a
-/// name exists, the 256 palette where it doesn't — the CLI renders
-/// the codes directly, the TUI crosses them to ratatui.
+/// One spinner template: the glyph arc it spins while the walk runs
+/// and the terminal pair it wears when the walk lands.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Spinner {
     /// The arc, in tick order — each glyph single-width.
     pub glyphs: &'static [&'static str],
-    /// The color per tick — see the struct doc for the three shapes.
+    /// The pending color — every face spins in CYAN (the
+    /// unification law): the uniform face's shape, one entry the
+    /// modulo repeats over every tick.
     pub colors: &'static [Color],
+    /// The success terminal — the glyph a landed walk swaps in place,
+    /// colored [`SUCCESS`], never leaving.
+    pub success: &'static str,
+    /// The failure terminal — the glyph a failed walk (or one whose
+    /// story ended without a verdict) swaps in place, colored
+    /// [`FAILURE`], never leaving.
+    pub failure: &'static str,
 }
 
+/// The throbber's semantic three — the unification law's whole
+/// palette. Pending CYAN for every face in either column, the
+/// terminal pair green and red; the conventions stack still rules
+/// whether the codes emit.
+pub const PENDING: Color = Color::Ansi(AnsiColor::Cyan);
+pub const SUCCESS: Color = Color::Ansi(AnsiColor::Green);
+pub const FAILURE: Color = Color::Ansi(AnsiColor::Red);
+
 impl Spinner {
-    /// The color for a tick, if the face carries one — the modulo
-    /// walks the face's own color set the way [`crate::cli::throb`]'s
-    /// glyph walks its arcs.
+    /// The color for a tick — the face's CYAN, whatever the tick (the
+    /// modulo walks the one-entry set the way
+    /// [`crate::cli::throb`]'s glyph walks its arcs).
     pub fn color(&self, tick: usize) -> Option<Color> {
         if self.colors.is_empty() {
             None
         } else {
             Some(self.colors[tick % self.colors.len()])
+        }
+    }
+
+    /// The terminal face for a walk's verdict — the glyph and its
+    /// semantic color, swapped in place at the conclusion and never
+    /// leaving (the background throbber is the one surface that never
+    /// asks).
+    pub fn terminal(&self, outcome: throb::Outcome) -> (&'static str, Color) {
+        match outcome {
+            throb::Outcome::Succeeded => (self.success, SUCCESS),
+            throb::Outcome::Failed => (self.failure, FAILURE),
         }
     }
 }
@@ -191,9 +220,9 @@ pub struct Glyphs {
     /// prefix of `pin`/`unpin` (the word carries the direction).
     pub pin: &'static str,
     /// The throbber faces — the spinner templates this column offers
-    /// the roll, each with its own color (see [`Spinner`]). The ASCII
-    /// column offers the single plain cycle, uncolored; the Nerd
-    /// column offers the six themed arcs in theirs.
+    /// the roll (see [`Spinner`]). The ASCII column offers the single
+    /// plain cycle with the plain terminal pair; the Nerd column
+    /// offers the three themed arcs in theirs.
     pub spinners: &'static [&'static Spinner],
 }
 
@@ -204,14 +233,7 @@ impl Glyphs {
     /// overflow, the second the breathing room.
     pub const NERD: Glyphs = Glyphs {
         pin: "\u{f08d} ", // fa-thumbtack
-        spinners: &[
-            &CIRCLE,
-            &HEXAGON,
-            &BATTERY,
-            &CLOCK,
-            &CLOCK_OUTLINE,
-            &THERMOMETER,
-        ],
+        spinners: &[&CIRCLE, &BATTERY, &CLOCK_OUTLINE],
     };
 
     /// ASCII glyphs — the default: stable width in any terminal. One
@@ -220,7 +242,9 @@ impl Glyphs {
         pin: "* ",
         spinners: &[&Spinner {
             glyphs: throb::CYCLE,
-            colors: &[],
+            colors: &[PENDING],
+            success: "\u{2714}",  // ✔ — the plain checkmark
+            failure: "\u{10102}", // 𐄂 — the Aegean check mark, the plain cross
         }],
     };
 }
@@ -239,33 +263,17 @@ const CIRCLE: Spinner = Spinner {
         "\u{f0aa4}",
         "\u{f0aa5}",
     ],
-    colors: &[Color::Ansi(AnsiColor::Blue)],
+    colors: &[PENDING],
+    success: "\u{f4a4}", // circle-check
+    failure: "\u{f530}", // circle-xmark
 };
 
-/// The hexagon's faces light and dim — the same hold-and-turn arc in
-/// six sides.
-const HEXAGON: Spinner = Spinner {
-    glyphs: &[
-        "\u{f02d9}",
-        "\u{f0ac3}",
-        "\u{f0ac4}",
-        "\u{f0ac5}",
-        "\u{f0ac6}",
-        "\u{f0ac7}",
-        "\u{f0ac8}",
-    ],
-    colors: &[Color::Ansi(AnsiColor::Yellow)],
-};
-
-/// The battery charges and discharges — the cell fills to full, holds
-/// empty a beat, and pours back out.
 /// The battery charges and discharges — the cell fills to full, holds
 /// empty a beat, and pours back out. The arc's glyphs are its fill
 /// ladder: the outline battery the low end, the plain battery the
-/// full, the ten-percent steps between — and each glyph keeps its
-/// LEVEL's color (the 256 palette walking red at empty through yellow
-/// at half to green at full), so the color reads the charge while the
-/// cell climbs.
+/// full, the ten-percent steps between — the charge reads in the
+/// cell's climb alone (the fill colors retired; every face spins
+/// CYAN, the unification law).
 const BATTERY: Spinner = Spinner {
     glyphs: &[
         "\u{f008e}",
@@ -293,55 +301,12 @@ const BATTERY: Spinner = Spinner {
         "\u{f008e}",
         "\u{f008e}",
     ],
-    colors: &[
-        Color::Ansi256(Ansi256Color(196)), //   0% — red
-        Color::Ansi256(Ansi256Color(203)), //  10%
-        Color::Ansi256(Ansi256Color(209)), //  20%
-        Color::Ansi256(Ansi256Color(214)), //  30%
-        Color::Ansi256(Ansi256Color(220)), //  40%
-        Color::Ansi256(Ansi256Color(226)), //  50% — yellow
-        Color::Ansi256(Ansi256Color(190)), //  60%
-        Color::Ansi256(Ansi256Color(154)), //  70%
-        Color::Ansi256(Ansi256Color(118)), //  80%
-        Color::Ansi256(Ansi256Color(82)),  //  90%
-        Color::Ansi256(Ansi256Color(46)),  // 100% — green
-        Color::Ansi256(Ansi256Color(46)),
-        Color::Ansi256(Ansi256Color(46)),
-        Color::Ansi256(Ansi256Color(82)),
-        Color::Ansi256(Ansi256Color(118)),
-        Color::Ansi256(Ansi256Color(154)),
-        Color::Ansi256(Ansi256Color(190)),
-        Color::Ansi256(Ansi256Color(226)),
-        Color::Ansi256(Ansi256Color(220)),
-        Color::Ansi256(Ansi256Color(214)),
-        Color::Ansi256(Ansi256Color(209)),
-        Color::Ansi256(Ansi256Color(203)),
-        Color::Ansi256(Ansi256Color(196)),
-        Color::Ansi256(Ansi256Color(196)),
-    ],
+    colors: &[PENDING],
+    success: "\u{f17e2}", // battery-check
+    failure: "\u{f17e8}", // battery-xmark
 };
 
-/// The clock's hand sweeps the dial and back — solid face.
-const CLOCK: Spinner = Spinner {
-    glyphs: &[
-        "\u{f144a}",
-        "\u{f143f}",
-        "\u{f1440}",
-        "\u{f1441}",
-        "\u{f1442}",
-        "\u{f1443}",
-        "\u{f1444}",
-        "\u{f1445}",
-        "\u{f1446}",
-        "\u{f1447}",
-        "\u{f1448}",
-        "\u{f1449}",
-    ],
-    colors: &[Color::Ansi256(Ansi256Color(208))],
-};
-
-/// The clock's hand again, outlined — the same sweep, a lighter
-/// stroke.
+/// The clock's hand again, outlined — the sweep, a lighter stroke.
 const CLOCK_OUTLINE: Spinner = Spinner {
     glyphs: &[
         "\u{f1456}",
@@ -357,17 +322,9 @@ const CLOCK_OUTLINE: Spinner = Spinner {
         "\u{f1454}",
         "\u{f1455}",
     ],
-    colors: &[Color::Ansi256(Ansi256Color(218))],
-};
-
-/// The thermometer's mercury climbs to the top, holds cold a beat,
-/// and sinks back down.
-const THERMOMETER: Spinner = Spinner {
-    glyphs: &[
-        "\u{f2cb}", "\u{f2ca}", "\u{f2c9}", "\u{f2c8}", "\u{f2c7}", "\u{f2c7}", "\u{f2c7}",
-        "\u{f2c8}", "\u{f2c9}", "\u{f2ca}", "\u{f2cb}", "\u{f2cb}",
-    ],
-    colors: &[Color::Ansi(AnsiColor::Red)],
+    colors: &[PENDING],
+    success: "\u{f0fa9}", // clock-check (outlined)
+    failure: "\u{f1866}", // clock-xmark (outlined)
 };
 
 /// The env var's value → a theme. Accepts `ascii`, `nerd-font`, and the
@@ -435,7 +392,6 @@ fn read_config_theme(explicit_config: Option<&Path>) -> Option<GlyphTheme> {
 
 #[cfg(test)]
 mod tests {
-    use anstyle::Ansi256Color;
     use anstyle::AnsiColor;
     use anstyle::Color;
 
@@ -616,12 +572,14 @@ mod tests {
 
     /// The arcs are authored drawings — the goldens pin every
     /// codepoint in order, so a cosmetic table still deserves its
-    /// exactness (the doubled glyphs at the turns are the holds).
+    /// exactness (the doubled glyphs at the turns are the holds) —
+    /// and each face's TERMINAL pair is pinned beside its arc: the
+    /// glyphs a concluded walk swaps in place, one pair per face.
     #[test]
-    fn the_nerd_column_spins_the_six_authored_arcs() {
+    fn the_nerd_column_spins_the_three_authored_arcs() {
         let arcs = Glyphs::NERD.spinners;
-        assert_eq!(arcs.len(), 6, "six templates on offer");
-        let lengths = [9, 7, 24, 12, 12, 12];
+        assert_eq!(arcs.len(), 3, "three templates on offer");
+        let lengths = [9, 24, 12];
         for (face, len) in arcs.iter().zip(lengths) {
             assert_eq!(face.glyphs.len(), len, "each arc's authored length");
         }
@@ -641,20 +599,15 @@ mod tests {
             "the circle arc, verbatim"
         );
         assert_eq!(
-            arcs[1].glyphs,
-            &[
-                "\u{f02d9}",
-                "\u{f0ac3}",
-                "\u{f0ac4}",
-                "\u{f0ac5}",
-                "\u{f0ac6}",
-                "\u{f0ac7}",
-                "\u{f0ac8}",
-            ][..],
-            "the hexagon arc, verbatim"
+            arcs[0].success, "\u{f4a4}",
+            "the circle's success terminal, verbatim"
         );
         assert_eq!(
-            arcs[2].glyphs,
+            arcs[0].failure, "\u{f530}",
+            "the circle's failure terminal, verbatim"
+        );
+        assert_eq!(
+            arcs[1].glyphs,
             &[
                 "\u{f008e}",
                 "\u{f007a}",
@@ -684,25 +637,15 @@ mod tests {
             "the battery arc, verbatim"
         );
         assert_eq!(
-            arcs[3].glyphs,
-            &[
-                "\u{f144a}",
-                "\u{f143f}",
-                "\u{f1440}",
-                "\u{f1441}",
-                "\u{f1442}",
-                "\u{f1443}",
-                "\u{f1444}",
-                "\u{f1445}",
-                "\u{f1446}",
-                "\u{f1447}",
-                "\u{f1448}",
-                "\u{f1449}",
-            ][..],
-            "the clock arc, verbatim"
+            arcs[1].success, "\u{f17e2}",
+            "the battery's success terminal, verbatim"
         );
         assert_eq!(
-            arcs[4].glyphs,
+            arcs[1].failure, "\u{f17e8}",
+            "the battery's failure terminal, verbatim"
+        );
+        assert_eq!(
+            arcs[2].glyphs,
             &[
                 "\u{f1456}",
                 "\u{f144b}",
@@ -720,111 +663,71 @@ mod tests {
             "the outlined clock arc, verbatim"
         );
         assert_eq!(
-            arcs[5].glyphs,
-            &[
-                "\u{f2cb}", "\u{f2ca}", "\u{f2c9}", "\u{f2c8}", "\u{f2c7}", "\u{f2c7}", "\u{f2c7}",
-                "\u{f2c8}", "\u{f2c9}", "\u{f2ca}", "\u{f2cb}", "\u{f2cb}",
-            ][..],
-            "the thermometer arc, verbatim"
+            arcs[2].success, "\u{f0fa9}",
+            "the outlined clock's success terminal, verbatim"
+        );
+        assert_eq!(
+            arcs[2].failure, "\u{f1866}",
+            "the outlined clock's failure terminal, verbatim"
         );
     }
 
-    /// The default's whole story is the one plain cycle, uncolored —
-    /// the ASCII column offers nothing themed.
+    /// The default's whole story is the one plain cycle in the same
+    /// vocabulary as every themed face: CYAN pending, and the plain
+    /// terminal pair (the checkmark, its Aegean twin) — colorlessness
+    /// is no face's story.
     #[test]
     fn the_ascii_column_spins_the_plain_cycle() {
         let face = &Glyphs::ASCII.spinners[0];
         assert_eq!(face.glyphs, crate::cli::throb::CYCLE);
-        assert_eq!(face.colors, &[], "the plain face carries no color");
-        assert_eq!(face.color(0), None);
-        assert_eq!(face.color(7), None);
+        assert_eq!(
+            face.colors,
+            &[Color::Ansi(AnsiColor::Cyan)],
+            "the plain face spins CYAN like every face"
+        );
+        assert_eq!(
+            face.color(0),
+            Some(Color::Ansi(AnsiColor::Cyan)),
+            "pending is cyan at any tick"
+        );
+        assert_eq!(face.color(7), Some(Color::Ansi(AnsiColor::Cyan)));
+        assert_eq!(face.success, "\u{2714}", "the plain success terminal");
+        assert_eq!(face.failure, "\u{10102}", "the plain failure terminal");
     }
 
-    /// Each face spins in its color: the five uniform faces hold one
-    /// color each — circle blue, hexagon yellow, clock orange, the
-    /// outlined clock pink, thermometer red — and the battery walks
-    /// its fill ladder, every glyph in its LEVEL's color (red at the
-    /// outline, green at the full battery, the ramp between), so a
-    /// glyph's color never changes however the arc runs.
+    /// THE UNIFICATION LAW: one color vocabulary for every face in
+    /// either column — pending CYAN (success GREEN, failure RED ride
+    /// the terminal pair, pinned below) — and the `terminal` chooser
+    /// pairs each face's glyph with the semantic color, success and
+    /// failure alike.
     #[test]
-    fn every_face_spins_in_its_own_color() {
-        let arcs = Glyphs::NERD.spinners;
-        let uniform = [
-            (0, Color::Ansi(AnsiColor::Blue), "circle"),
-            (1, Color::Ansi(AnsiColor::Yellow), "hexagon"),
-            (3, Color::Ansi256(Ansi256Color(208)), "clock"),
-            (4, Color::Ansi256(Ansi256Color(218)), "outlined clock"),
-            (5, Color::Ansi(AnsiColor::Red), "thermometer"),
-        ];
-        for (index, color, name) in uniform {
-            let face = &arcs[index];
-            assert_eq!(face.colors, &[color], "{name}'s color");
-            assert_eq!(face.color(0), Some(color), "{name} at tick 0");
-            assert_eq!(
-                face.color(face.glyphs.len() + 3),
-                Some(color),
-                "{name} wraps onto the same color"
-            );
-        }
-
-        // The battery: one color per glyph, level for level — so
-        // identical glyphs agree, the ladder's ends are red and
-        // green, and the arc mirrors.
-        let battery = &arcs[2];
-        assert_eq!(battery.colors.len(), battery.glyphs.len());
-        for i in 0..battery.glyphs.len() {
-            for j in 0..battery.glyphs.len() {
-                if battery.glyphs[i] == battery.glyphs[j] {
-                    assert_eq!(
-                        battery.colors[i], battery.colors[j],
-                        "glyph {} keeps its level's color",
-                        battery.glyphs[i]
-                    );
-                }
-            }
-        }
-        assert_eq!(
-            battery.colors[0],
-            Color::Ansi256(Ansi256Color(196)),
-            "the outline battery, empty: red"
-        );
-        assert_eq!(
-            battery.colors[battery.colors.len() - 1],
-            Color::Ansi256(Ansi256Color(196)),
-            "the arc lands back on empty"
-        );
-        assert_eq!(
-            battery.color(10),
-            Some(Color::Ansi256(Ansi256Color(46))),
-            "the full battery: green"
-        );
-        // The full ramp: red through yellow to green, level by level.
-        let ramp = [196, 203, 209, 214, 220, 226, 190, 154, 118, 82, 46];
-        for (level, index) in ramp.iter().enumerate() {
-            assert_eq!(
-                battery.colors[level],
-                Color::Ansi256(Ansi256Color(*index)),
-                "level {level}0% rides 256:{}",
-                index
-            );
-        }
-
-        // The shape law: a face's colors are none, one, or one per
-        // glyph — nothing else.
+    fn every_face_spins_in_the_one_vocabulary() {
+        let cyan = Color::Ansi(AnsiColor::Cyan);
         for face in Glyphs::NERD
             .spinners
             .iter()
             .chain(Glyphs::ASCII.spinners.iter())
         {
-            assert!(
-                face.colors.len() <= 1 || face.colors.len() == face.glyphs.len(),
-                "a face carries none, one, or a color per glyph"
+            assert_eq!(face.colors, &[cyan], "the face spins CYAN");
+            assert_eq!(face.color(0), Some(cyan), "tick 0");
+            assert_eq!(
+                face.color(face.glyphs.len() + 3),
+                Some(cyan),
+                "the wrap lands on the same cyan"
             );
+            let (success_glyph, success_color) =
+                face.terminal(crate::cli::throb::Outcome::Succeeded);
+            assert_eq!(success_glyph, face.success, "the verdict picks the glyph");
+            assert_eq!(success_color, super::SUCCESS, "success is GREEN");
+            let (failure_glyph, failure_color) = face.terminal(crate::cli::throb::Outcome::Failed);
+            assert_eq!(failure_glyph, face.failure, "the verdict picks the glyph");
+            assert_eq!(failure_color, super::FAILURE, "failure is RED");
         }
     }
 
     /// The palette law reaches the spinners: every glyph in every
-    /// face of either column is single-width.
+    /// face of either column — arcs AND terminal pairs — is
+    /// single-width.
     #[test]
     fn every_spinner_glyph_is_single_width() {
         for face in Glyphs::NERD
@@ -837,6 +740,13 @@ mod tests {
                     unicode_width::UnicodeWidthStr::width(*glyph),
                     1,
                     "the spinner set honors the palette law: {glyph:?}"
+                );
+            }
+            for terminal in [face.success, face.failure] {
+                assert_eq!(
+                    unicode_width::UnicodeWidthStr::width(terminal),
+                    1,
+                    "the terminal pair honors the palette law: {terminal:?}"
                 );
             }
         }

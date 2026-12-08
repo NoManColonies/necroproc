@@ -21,11 +21,12 @@
 //!
 //! A throbber rides the dialog's border title while the walk runs —
 //! the spinner's realization: one face rolled from the glyph palette's
-//! spinner set at the dialog's rise (the themed columns offer the
-//! themed arcs; ASCII keeps the plain cycle), [`throb`]'s tick → glyph
-//! pure function walking it — and stills at the conclusion: the pump
-//! fires its watch, the glyph and the pulse leave, and the glass stays
-//! live. Esc closes at
+//! spinner set at the dialog's rise (the themed columns offer their
+//! arcs; ASCII keeps the plain cycle), [`throb`]'s tick → glyph pure
+//! function walking it in the face's CYAN — and at the conclusion the
+//! pump fires its watch with the verdict and the face's TERMINAL
+//! glyph swaps in (green success, red failure, in place, never
+//! leaving), the pulse disarmed, the glass staying live. Esc closes at
 //! any time and aborts nothing (the bottom border hints it, `esc
 //! close`) — the pump owns the walk to its
 //! terminal regardless, and dropping the dialog (its conclusion
@@ -62,6 +63,7 @@ use crate::cli::glyphs::Glyphs;
 use crate::cli::glyphs::Spinner;
 use crate::cli::status;
 use crate::cli::throb;
+pub(crate) use crate::cli::throb::Outcome;
 use crate::entity::ProcessName;
 use crate::wire::ProcessSummary;
 
@@ -115,24 +117,26 @@ pub(super) fn shape_for(verb: &str, summaries: &[ProcessSummary], roots: &[Proce
 /// The streamed walk's dialog seed, carried out of the control future
 /// on the detach beat: the verb (the title's word), the
 /// operation's directly-affected set (`validated` — the tree's
-/// roots), and the conclusion watch — the pump fires it at the walk's
-/// terminal (or a broken stream), and the dialog's throbber stills on
-/// it. The rows never read it: they stay live throughout.
+/// roots), and the conclusion watch — the pump fires it with the
+/// walk's verdict at the terminal (a broken stream speaks failure —
+/// the fate is unknowable from here), and the dialog's throbber
+/// swaps to its terminal face on it. The rows never read it: they
+/// stay live throughout.
 pub(crate) struct ProgressSeed {
     pub(crate) verb: String,
     pub(crate) roots: Vec<ProcessName>,
-    pub(crate) concluded: watch::Receiver<bool>,
+    pub(crate) concluded: watch::Receiver<Option<Outcome>>,
 }
 
 /// The progress dialog's state: the seed's facts, the last-built
 /// rows, and the throbber's tick. Nothing else — the rows are a pure
 /// function of the synced summaries, live from the rise to the close;
-/// the conclusion watch answers one question only (does the walk
-/// still run?) and nothing is ever captured from it.
+/// the conclusion watch answers one question only (has the walk
+/// landed, and how?) and nothing is ever captured from it.
 pub(super) struct Dialog {
     verb: String,
     roots: Vec<ProcessName>,
-    concluded: watch::Receiver<bool>,
+    concluded: watch::Receiver<Option<Outcome>>,
     rows: Vec<Line<'static>>,
     /// The dialog's face — rolled once at the rise from the resolved
     /// palette's spinner set (a themed column rolls among its arcs,
@@ -164,24 +168,31 @@ impl Dialog {
         }
     }
 
-    /// Whether the walk is over. The watch is read by VALUE — it is
-    /// monotonic (`false → true`, exactly once, at the walk's
-    /// terminal), and the value survives the pump's sender retiring,
-    /// where tokio's `has_changed` would answer `Err(dropped)` over
-    /// the unseen `true` (`has_changed` serves here only as the
-    /// closed-sentinel — a pump that died without its terminal stills
-    /// the glass; it is never the truth). No latch, no capture: a
-    /// send that lands mid-draw costs this render one beat of
-    /// throbber and nothing else — the next draw repaints, live.
-    fn concluded_yet(&self) -> bool {
-        *self.concluded.borrow() || self.concluded.has_changed().is_err()
+    /// The walk's verdict, once it has landed. The watch is read by
+    /// VALUE — it is monotonic (`None → Some(outcome)`, exactly once,
+    /// at the walk's terminal), and the value survives the pump's
+    /// sender retiring, where tokio's `has_changed` would answer
+    /// `Err(dropped)` over the unseen verdict (`has_changed` serves
+    /// here only as the closed-sentinel — a pump that died without
+    /// its verdict answers failure, the honest face for a story that
+    /// ended without its ending; it is never the truth). No latch, no
+    /// capture: a send that lands mid-draw costs this render one beat
+    /// of throbber and nothing else — the next draw repaints, live.
+    fn outcome(&self) -> Option<Outcome> {
+        if let Some(outcome) = *self.concluded.borrow() {
+            return Some(outcome);
+        }
+        self.concluded
+            .has_changed()
+            .is_err()
+            .then_some(Outcome::Failed)
     }
 
     /// One throbber pulse. `true` while the dialog is live (the walk
     /// still runs) — the loop re-arms on it; `false` once the walk
-    /// concluded (the loop disarms).
+    /// landed (the loop disarms).
     pub(super) fn advance(&mut self) -> bool {
-        if self.concluded_yet() {
+        if self.outcome().is_some() {
             return false;
         }
         self.tick += 1;
@@ -209,10 +220,14 @@ impl Dialog {
             shape_for(&self.verb, summaries, &self.roots),
             // The rows throb in step with the title — the walk's own
             // tick walking the in-flight rows' two frames — and rest
-            // at the conclusion, where the title stills.
+            // at the conclusion, where the title wears the terminal.
             &Face {
                 glyphs,
-                throb: if self.concluded_yet() { 0 } else { self.tick },
+                throb: if self.outcome().is_some() {
+                    0
+                } else {
+                    self.tick
+                },
             },
         );
         let title = self.title();
@@ -256,9 +271,10 @@ impl Dialog {
     }
 
     /// The border title: the verb and the operation's targets, the
-    /// throbber glyph riding first — in the rolled face's color for
-    /// the tick (a themed face colors its glyph; the plain cycle
-    /// rides bare) — while the walk runs, stilled at the conclusion.
+    /// throbber glyph riding first — the rolled face's CYAN stroke
+    /// for the tick while the walk runs, the face's TERMINAL glyph in
+    /// its semantic color (success GREEN, failure RED) once the walk
+    /// has landed — the verdict swapped in place, never leaving.
     fn title(&self) -> Line<'static> {
         let names = self
             .roots
@@ -266,21 +282,28 @@ impl Dialog {
             .map(|name| name.to_string())
             .collect::<Vec<_>>()
             .join(", ");
-        if self.concluded_yet() {
-            Line::from(format!(" {} · {} ", self.verb, names))
-        } else {
-            let mut spans = Vec::with_capacity(2);
-            let glyph = throb::glyph(self.face.glyphs, self.tick);
-            match self.face.color(self.tick) {
-                Some(color) => spans.push(Span::styled(
+        let mut spans = Vec::with_capacity(2);
+        match self.outcome() {
+            Some(outcome) => {
+                let (glyph, color) = self.face.terminal(outcome);
+                spans.push(Span::styled(
                     glyph.to_string(),
                     Style::new().fg(glass_color(color)),
-                )),
-                None => spans.push(Span::raw(glyph.to_string())),
+                ));
             }
-            spans.push(Span::raw(format!(" {} · {} ", self.verb, names)));
-            Line::from(spans)
+            None => {
+                let glyph = throb::glyph(self.face.glyphs, self.tick);
+                match self.face.color(self.tick) {
+                    Some(color) => spans.push(Span::styled(
+                        glyph.to_string(),
+                        Style::new().fg(glass_color(color)),
+                    )),
+                    None => spans.push(Span::raw(glyph.to_string())),
+                }
+            }
         }
+        spans.push(Span::raw(format!(" {} · {} ", self.verb, names)));
+        Line::from(spans)
     }
 }
 

@@ -10,6 +10,7 @@ use ratatui::style::Modifier;
 
 use super::Dialog;
 use super::Face;
+use super::Outcome;
 use super::ProgressSeed;
 use super::Shape;
 use super::THROB_STEP;
@@ -65,8 +66,14 @@ fn screen(terminal: &Terminal<TestBackend>) -> Vec<String> {
         .collect()
 }
 
-fn seed(verb: &str, roots: &[&str]) -> (ProgressSeed, tokio::sync::watch::Sender<bool>) {
-    let (sender, concluded) = tokio::sync::watch::channel(false);
+fn seed(
+    verb: &str,
+    roots: &[&str],
+) -> (
+    ProgressSeed,
+    tokio::sync::watch::Sender<Option<super::Outcome>>,
+) {
+    let (sender, concluded) = tokio::sync::watch::channel(None);
     (
         ProgressSeed {
             verb: verb.to_owned(),
@@ -259,7 +266,7 @@ fn a_process_appears_exactly_once() {
 
 /// The dialog's rows throb in step with the title: an in-flight
 /// cast member's glyph flips across the pulses, and rests at the
-/// conclusion — where the title stills, the glass's pulse stills.
+/// conclusion — where the title wears the terminal, the glass's pulse stills.
 #[test]
 fn the_rows_throb_with_the_title_and_rest_at_the_conclusion() {
     let (dialog_seed, sender) = seed("restart", &["doomed"]);
@@ -294,7 +301,9 @@ fn the_rows_throb_with_the_title_and_rest_at_the_conclusion() {
 
     // The conclusion: the row rests again — the pulse leaves with
     // the walk, the glass keeps living.
-    sender.send(true).expect("the pump fires the watch");
+    sender
+        .send(Some(Outcome::Succeeded))
+        .expect("the pump fires the watch");
     let stilled = row_of(&mut dialog, &mut terminal);
     assert!(
         stilled.contains("○ doomed · rising"),
@@ -375,7 +384,7 @@ fn the_flat_shape_walks_no_closure() {
 /// throbber glyph riding first and MOVING with each pulse), the
 /// glyph gone at the conclusion.
 #[test]
-fn the_title_names_the_operation_and_the_throbber_disappears_at_the_end() {
+fn the_title_names_the_operation_and_the_verdict_wears_the_terminal() {
     let (dialog_seed, sender) = seed("pin", &["api", "web"]);
     let mut dialog = Dialog::new(dialog_seed, &Glyphs::ASCII);
 
@@ -405,20 +414,25 @@ fn the_title_names_the_operation_and_the_throbber_disappears_at_the_end() {
         "the pulse moves the glyph: {pulsed:?}"
     );
 
-    // The conclusion: the glyph is gone, the verb and targets
-    // stay — and the glass stays live (the next test pins that).
-    sender.send(true).expect("the pump fires the watch");
+    // The conclusion: the face's TERMINAL swaps in — the plain
+    // column's checkmark riding first, the verb and targets beside —
+    // and the glass stays live (the next test pins that). The
+    // throbber never disappears at the end: a walk that landed keeps
+    // speaking.
+    sender
+        .send(Some(Outcome::Succeeded))
+        .expect("the pump fires the watch");
     let stilled = title_row(&mut dialog, &mut terminal);
     assert!(
-        stilled.contains(" pin · api, web "),
-        "the stilled title: {stilled:?}"
+        stilled.contains("\u{2714} pin · api, web "),
+        "the verdict wears the terminal glyph: {stilled:?}"
     );
     assert!(
         !stilled.contains("- pin")
             && !stilled.contains("\\ pin")
             && !stilled.contains("| pin")
             && !stilled.contains("/ pin"),
-        "the throbber disappeared at the conclusion: {stilled:?}"
+        "no cycle stroke rides the landed title: {stilled:?}"
     );
 }
 
@@ -499,7 +513,9 @@ fn the_rows_track_the_hub_before_and_after_the_conclusion() {
     let mut alive = summary("api", State::Alive);
     alive.pid = Some(99);
     alive.active_preset = Some(PresetName::new("default"));
-    sender.send(true).expect("the pump fires the watch");
+    sender
+        .send(Some(Outcome::Succeeded))
+        .expect("the pump fires the watch");
     let risen = vec![alive];
     terminal
         .draw(|frame| dialog.render(frame, frame.area(), &risen, &Glyphs::ASCII))
@@ -542,7 +558,9 @@ fn the_pulse_counts_while_live_and_stills_at_the_conclusion() {
     assert!(dialog.advance(), "live");
     assert!(dialog.advance(), "live");
 
-    sender.send(true).expect("the pump fires the watch");
+    sender
+        .send(Some(Outcome::Failed))
+        .expect("the pump fires the watch");
     assert!(!dialog.advance(), "the conclusion disarms the pulse");
 }
 
@@ -623,8 +641,10 @@ fn the_bottom_border_hints_esc_close() {
         terminal.backend().buffer()[(action, y as u16)].style()
     );
 
-    // The conclusion stills the throbber, not the hint.
-    sender.send(true).expect("the pump fires the watch");
+    // The conclusion swaps the throbber to its terminal, not the hint.
+    sender
+        .send(Some(Outcome::Failed))
+        .expect("the pump fires the watch");
     let (row, _) = hint_row(&mut dialog, &mut terminal);
     assert!(
         row.trim_end().ends_with("esc close ╜"),
@@ -633,14 +653,21 @@ fn the_bottom_border_hints_esc_close() {
 }
 
 /// A dropped conclusion sender (a pump that died without its
-/// terminal) is a story that will never continue: the throbber
-/// stills rather than spinning over a dead walk. (`has_changed`
-/// serves as the closed-sentinel only — the value read beside it
-/// is the truth.)
+/// verdict) is a story that will never continue: the throbber swaps
+/// to the failure terminal rather than spinning over a dead walk —
+/// the honest face for a story that ended without its ending.
+/// (`has_changed` serves as the closed-sentinel only — the value
+/// read beside it is the truth.)
 #[tokio::test]
-async fn a_dropped_pump_stills_the_throbber() {
+async fn a_dropped_pump_lands_the_failure_terminal() {
     let (dialog_seed, sender) = seed("pin", &["api"]);
     let mut dialog = Dialog::new(dialog_seed, &Glyphs::ASCII);
     drop(sender);
-    assert!(!dialog.advance(), "the dropped pump stilled the pulse");
+    assert!(!dialog.advance(), "the dropped pump disarmed the pulse");
+    let outcome = dialog.outcome();
+    assert_eq!(
+        outcome,
+        Some(Outcome::Failed),
+        "the dropped pump wears the failure face"
+    );
 }

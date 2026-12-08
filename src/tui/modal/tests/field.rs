@@ -212,7 +212,7 @@ fn the_close_brightens_the_field_again() {
     let seed = ProgressSeed {
         verb: String::from("restart"),
         roots: vec![ProcessName::new("choir")],
-        concluded: tokio::sync::watch::channel(false).1,
+        concluded: tokio::sync::watch::channel(None).1,
     };
     let cases: Vec<Kind> = vec![
         Kind::presets(
