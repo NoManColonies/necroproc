@@ -9,16 +9,12 @@
 
 use std::pin::Pin;
 
-use crossterm::cursor::Show;
-use crossterm::event::DisableMouseCapture;
 use crossterm::event::EnableMouseCapture;
 use crossterm::event::Event;
 use crossterm::event::EventStream;
 use crossterm::event::KeyEventKind;
 use crossterm::execute;
 use crossterm::terminal::EnterAlternateScreen;
-use crossterm::terminal::LeaveAlternateScreen;
-use crossterm::terminal::disable_raw_mode;
 use crossterm::terminal::enable_raw_mode;
 use futures_core::Stream;
 use ratatui::Terminal;
@@ -45,6 +41,10 @@ use super::driver::MonitorDriver;
 use super::driver::MonitorWake;
 use super::driver::Tab;
 use super::driver::Wake;
+use super::driver::rearm_throb;
+use super::ending::Ending;
+use super::ending::goodbye_line;
+use super::freeze::hand_over_to_freeze;
 use super::keys;
 use super::keys::Flow;
 use super::modal::Kind;
@@ -72,16 +72,6 @@ use super::view::draw;
 /// ring wake, beat and throb; the dashboard's stats stream and beat):
 /// the drivers swap by the active tab, and a hidden page's tick
 /// computation is never invoked — its futures are not even built.
-/// The window's ending: the ordinary goodbyes carry the line `run`
-/// prints on the shell after the restore (`None` for every quit);
-/// the version dialog's RESTART carries the glass home — the daemon
-/// settled down at the dialog's command, and the boot re-runs above
-/// the loop (the normal init path again).
-pub(super) enum Ending {
-    Goodbye(Option<String>),
-    Restart(Terminal<CrosstermBackend<std::io::Stdout>>),
-}
-
 pub(super) async fn window(
     tee: &RingTee,
     redraw: tokio::sync::watch::Receiver<u64>,
@@ -151,8 +141,8 @@ pub(super) async fn window(
     // same arithmetic at first light.
     let landing = if aimed { Tab::Monitor } else { Tab::Dashboard };
     let mut state = Session::new(seat_token, landing);
-    let mut monitor_driver = MonitorDriver::new(redraw, &monitor.summaries, state.background);
-    let mut dashboard_driver = DashboardDriver::new(stats, &monitor.summaries, state.background);
+    let mut monitor_driver = MonitorDriver::new(redraw, &monitor.summaries, state.background());
+    let mut dashboard_driver = DashboardDriver::new(stats, &monitor.summaries, state.background());
 
     // THE VERSION DIALOG: a boot-time divergence owns the first
     // sight — the confirm glass asking its question before any key
@@ -719,21 +709,24 @@ pub(super) async fn window(
                     }
                 }
             }
-            // THE OPERATIONS FEED: the registry's count moving — the
-            // seed (the snapshot at connect), a registration, a
-            // conclusion. The mirror updates and the ACTIVE driver's
-            // pulse re-arms from the fresh truth: a 0→1 arms it NOW
-            // (the registry's voice is the pulse's own — the summary
-            // line's background throbber must walk even over a
+            // THE OPERATIONS FEED: the registry's membership moving —
+            // the seed (the snapshot at connect), a registration, a
+            // conclusion. The mirror applies the fact and the ACTIVE
+            // driver's pulse re-arms from the fresh truth: a 0→1 arms
+            // it NOW (the registry's voice is the pulse's own — the
+            // summary line's background throbber must walk even over a
             // settled world), and a settle disarms at the next pulse
             // (the stage law's own retirement). A stage frame never
             // reaches this arm — the label counts tasks, not stages.
             // A rise from empty is a session's OPENING — the
             // walk-throbber's face re-rolls exactly there, one roll
-            // per appearance (a new session, a new face).
+            // per appearance (a new session, a new face). With the
+            // summary dialog up, the facts ride the glass too: a
+            // registration grows its section, a conclusion freezes it
+            // at the world tick the stroke landed on.
             wake = operations.wait() => {
                 match wake {
-                    FeedWake::Count { total, opened } => {
+                    FeedWake::Seeded { entries, opened } => {
                         // The opening's re-roll, before the session's
                         // first stroke: the face draws from the
                         // window's own glyph column, the dialog's
@@ -741,7 +734,38 @@ pub(super) async fn window(
                         if opened {
                             monitor.roll_horde_face();
                         }
-                        state.background = total;
+                        state.operations = entries;
+                        rearm_throb(
+                            &mut monitor_driver,
+                            &mut dashboard_driver,
+                            &monitor.summaries,
+                            &state,
+                        );
+                    }
+                    FeedWake::Registered { entry, opened } => {
+                        if opened {
+                            monitor.roll_horde_face();
+                        }
+                        // The summary dialog, when it is up, grows
+                        // the operation's section at the birth.
+                        if let Some(Kind::Operations(summary)) = state.modal.as_mut() {
+                            summary.append(&entry, monitor.glyphs);
+                        }
+                        state.operations.push(entry);
+                        rearm_throb(
+                            &mut monitor_driver,
+                            &mut dashboard_driver,
+                            &monitor.summaries,
+                            &state,
+                        );
+                    }
+                    FeedWake::Concluded { id, .. } => {
+                        state.operations.retain(|entry| entry.id != id);
+                        // The section freezes at the tick the stroke
+                        // landed on — and STAYS until the close.
+                        if let Some(Kind::Operations(summary)) = state.modal.as_mut() {
+                            summary.freeze(id, dashboard_driver.throb_tick);
+                        }
                         rearm_throb(
                             &mut monitor_driver,
                             &mut dashboard_driver,
@@ -750,12 +774,12 @@ pub(super) async fn window(
                         );
                     }
                     // The feed ended — a dark daemon: retire into
-                    // pending and quiet, the mirror reading zero (no
+                    // pending and quiet, the mirror reading empty (no
                     // registry, no pending tasks — the label vanishes
                     // with the daemon it mirrored).
                     FeedWake::Ended => {
                         operations.retire();
-                        state.background = 0;
+                        state.operations.clear();
                         rearm_throb(
                             &mut monitor_driver,
                             &mut dashboard_driver,
@@ -810,9 +834,9 @@ pub(super) async fn window(
                         // just advanced.
                         Some(Kind::Processes { tick, .. }) => {
                             *tick += 1;
-                            throb_deadline(&monitor.summaries, state.background)
+                            throb_deadline(&monitor.summaries, state.background())
                         }
-                        _ => throb_deadline(&monitor.summaries, state.background),
+                        _ => throb_deadline(&monitor.summaries, state.background()),
                     };
                 }
                 // The swap dissolve's frame beat: the deadline's
@@ -851,7 +875,7 @@ pub(super) async fn window(
                 // world draws nothing again.
                 Wake::Dashboard(DashboardWake::Throb) => {
                     dashboard_driver.throb_tick += 1;
-                    dashboard_driver.throb_at = throb_deadline(&monitor.summaries, state.background);
+                    dashboard_driver.throb_at = throb_deadline(&monitor.summaries, state.background());
                 }
                 // The stream ended — a dark daemon: retire into
                 // pending and quiet (the lifecycle's own discipline).
@@ -908,93 +932,4 @@ pub(super) async fn window(
         action: "draw the farewell frame",
     })?;
     Ok(outcome)
-}
-
-/// THE THROB'S RE-ARM from fresh truth: the ACTIVE driver's pulse
-/// deadline re-derived — a walk holding the stage in flight or the
-/// registry holding a background task keeps the pulse armed, a
-/// settled world with an empty registry disarming it (the stage law
-/// and the registry's background voice in one derivation, so every
-/// transition site speaks one rule). The throb rides the STAGE, not
-/// the dropdown: the horde line's busy bucket pulses whenever
-/// in-flight work holds the stage (the dropdown's own rows pulse
-/// under the same arm). A live progress dialog's pulse is its walk's
-/// own (armed at the rise, advanced by its pulses) — a transition
-/// must not touch it (the monitor's exception; the dashboard's
-/// re-arm is the stage's own law). The BEAT is the callers' own: the
-/// lifecycle arm re-arms it from the summaries, the operations arm
-/// has no summary news.
-fn rearm_throb(
-    monitor_driver: &mut MonitorDriver,
-    dashboard_driver: &mut DashboardDriver,
-    summaries: &[crate::wire::ProcessSummary],
-    state: &Session,
-) {
-    match state.active {
-        Tab::Monitor => {
-            if !matches!(state.modal, Some(Kind::Progress(_))) {
-                monitor_driver.throb_at = throb_deadline(summaries, state.background);
-            }
-        }
-        Tab::Dashboard => {
-            dashboard_driver.throb_at = throb_deadline(summaries, state.background);
-        }
-    }
-}
-
-/// The freeze handover: raw mode off, main screen, the mouse handed
-/// back with the page printed — and only the painting pauses (the
-/// gate reads `state.frozen` below). The keyboard's rite and the
-/// hint click's own — the same dance either way, the loop's two
-/// dispatch arms sharing it.
-fn hand_over_to_freeze(page: &str, state: &mut Session) -> Result<(), tui::Error> {
-    disable_raw_mode().context(tui::IoSnafu {
-        action: "leave raw mode for the freeze page",
-    })?;
-    execute!(
-        std::io::stdout(),
-        LeaveAlternateScreen,
-        DisableMouseCapture,
-        Show
-    )
-    .context(tui::IoSnafu {
-        action: "leave the alternate screen for the freeze page",
-    })?;
-    print!("{page}");
-    std::io::Write::flush(&mut std::io::stdout()).context(tui::IoSnafu {
-        action: "print the freeze page",
-    })?;
-    state.frozen = true;
-    Ok(())
-}
-
-/// The shutdown's finish line — the CLI's exact wording, composed
-/// whole: the bare goodbye when no pin stood, the released count
-/// named when the goodbye cost pins. The trailing newline rides in
-/// the line (the caller prints it verbatim on the ordinary
-/// terminal); the one/many suffix is the CLI's own helper. Pure —
-/// the tests pin both shapes.
-fn goodbye_line(unpinned: usize) -> String {
-    match unpinned {
-        0 => String::from("daemon shut down\n"),
-        count => format!(
-            "{count} pin{} released — daemon shut down\n",
-            crate::cli::plural(count)
-        ),
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::goodbye_line;
-
-    /// THE GOODBYE'S TWO SHAPES — the CLI's exact wording: bare when
-    /// no pin stood, the count named (one pin, many pins) when the
-    /// goodbye cost. The trailing newline rides in both.
-    #[test]
-    fn the_goodbye_speaks_the_cli_wording() {
-        assert_eq!(goodbye_line(0), "daemon shut down\n");
-        assert_eq!(goodbye_line(1), "1 pin released — daemon shut down\n");
-        assert_eq!(goodbye_line(2), "2 pins released — daemon shut down\n");
-    }
 }

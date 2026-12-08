@@ -408,6 +408,15 @@ what is still running — the settled truth reads from `GET /processes`.
 An issuer's own streamed face is unchanged byte for byte: the registry
 taps the same progress channel, and two faces read it.
 
+The TUI reads the feed for its chrome: the summary line's
+`N Pending background task(s)` counts the registry, and `o` opens the
+operation summary — one section per in-flight entry, the verb and its
+targets heading the section's own throbber, the rows reading the same
+synced summaries every other surface reads. A section that concludes
+while the dialog is up freezes in place and stays until the glass
+closes; the close is the flush, the next open seeding the in-flight
+set alone.
+
 ### The config ledger — pending, apply, discard, rescan (the hot-reload foundation)
 
 The daemon watches its resolved config path. A file event re-reads,

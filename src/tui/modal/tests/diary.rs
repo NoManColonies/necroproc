@@ -198,7 +198,10 @@ fn the_log_modal_glass_is_nearly_the_whole_window_and_centered() {
                 frame,
                 frame.area(),
                 &[],
-                &Glyphs::ASCII,
+                &crate::tui::progress::Face {
+                    glyphs: &Glyphs::ASCII,
+                    throb: 0,
+                },
                 None,
                 &mut Vec::new(),
             )
@@ -244,7 +247,10 @@ fn the_diary_glass_names_its_keys_at_the_bottom_right() {
                 frame,
                 frame.area(),
                 &[],
-                &Glyphs::ASCII,
+                &crate::tui::progress::Face {
+                    glyphs: &Glyphs::ASCII,
+                    throb: 0,
+                },
                 None,
                 &mut Vec::new(),
             )

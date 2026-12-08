@@ -13,6 +13,7 @@ use crossterm::terminal::size;
 use ratatui::layout::Rect;
 
 use crate::error::client::ClientError;
+use crate::wire::OperationView;
 
 use super::SeatToken;
 use super::driver::Tab;
@@ -30,13 +31,15 @@ pub(super) struct Session {
     /// page's tick computation is never invoked (its futures are not
     /// even built), and a modal gates the swap like any other key.
     pub(super) active: Tab,
-    // The operations registry's background count — the feed's mirror
-    // (`/sse/operations`' seed and changes, `super::operations`'s
-    // wakes). The horde summary's background throbber renders from it:
-    // present exactly while it counts, gone the moment it reads zero.
-    // Loop-level state, not a landing screen's — the summary line rides
-    // above both pages.
-    pub(super) background: usize,
+    // THE OPERATIONS REGISTRY'S MIRROR: the in-flight entries as the
+    // feed spoke them — the seed (the snapshot at connect), a
+    // registration's push, a conclusion's removal. Two readers: the
+    // summary line's background throbber counts them
+    // ([`Session::background`]), and the operation summary (`o`)
+    // seeds its sections from them — one section per entry, fresh at
+    // every open. Loop-level state, not a landing screen's — the
+    // summary line rides above both pages.
+    pub(super) operations: Vec<OperationView>,
     // The freeze: true while the hardcopy page is on
     // the real screen. The loop keeps consuming every trigger — SSE
     // bytes, ring lines, the beat, lifecycle transitions — but paints
@@ -124,7 +127,7 @@ pub(super) struct Session {
     pub(super) config_gate: bool,
     // THE RESTART MARK: the version dialog's restart choice is in
     // flight — the shutdown settle it commands ends the window loop
-    // with [`super::window::Ending::Restart`] (the boot re-runs above
+    // with [`super::ending::Ending::Restart`] (the boot re-runs above
     // it, the fresh summon landing matched) instead of the goodbye.
     // False for every other shutdown: the settle is the ordinary
     // goodbye.
@@ -132,6 +135,13 @@ pub(super) struct Session {
 }
 
 impl Session {
+    /// The registry's in-flight count — the summary line's background
+    /// throbber's whole truth: present exactly while it counts, gone
+    /// the moment it reads zero.
+    pub(super) fn background(&self) -> usize {
+        self.operations.len()
+    }
+
     /// The loop's opening state: the landing screen (the dashboard
     /// unless `--process` aimed one), the width from the live terminal
     /// (80 when the size read fails), and everything else at its idle
@@ -141,7 +151,7 @@ impl Session {
     pub(super) fn new(seat_token: SeatToken, landing: Tab) -> Self {
         Self {
             active: landing,
-            background: 0,
+            operations: Vec::new(),
             frozen: false,
             modal: None,
             note: None,

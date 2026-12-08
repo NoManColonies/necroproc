@@ -53,7 +53,10 @@ fn field_frame(kind: &mut Kind, terminal: &mut Terminal<TestBackend>) -> ratatui
                 frame,
                 frame.area(),
                 &[],
-                &Glyphs::ASCII,
+                &crate::tui::progress::Face {
+                    glyphs: &Glyphs::ASCII,
+                    throb: 0,
+                },
                 None,
                 &mut Vec::new(),
             );

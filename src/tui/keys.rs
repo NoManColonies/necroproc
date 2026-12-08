@@ -27,6 +27,7 @@ use super::modal::MenuVerb;
 use super::modal::Payload;
 use super::monitor::Monitor;
 use super::monitor::Settled;
+use super::note::Note;
 use super::session::Session;
 use super::throb_deadline;
 
@@ -239,12 +240,15 @@ pub(super) fn handle_key(
                 Flow::Continue
             }
             // Enter acts only where a cursor
-            // acts: the log modal and the
-            // progress dialog have none, so
+            // acts: the log modal, the
+            // progress dialog, and the
+            // operation summary have none, so
             // Enter no-ops there (the
-            // diary is not a chooser; the
-            // dialog is not either).
-            crossterm::event::KeyCode::Enter if !kind.is_logs() && !kind.is_progress() => {
+            // diary is not a chooser; neither
+            // dialog is either).
+            crossterm::event::KeyCode::Enter
+                if !kind.is_logs() && !kind.is_progress() && !kind.is_operations() =>
+            {
                 // THE DISPATCH: the modal is taken — the helper owns
                 // it (every choice closes the glass behind it; the
                 // mouse's row-click shares the exact path).
@@ -373,6 +377,32 @@ pub(super) fn handle_key(
                 ));
                 Flow::Continue
             }
+            // THE OPERATION SUMMARY (`o`): the registry's whole story
+            // in one glass — every in-flight operation from the
+            // session's mirror, one section each, the verb and its
+            // targets heading the section's own throbber, the rule
+            // fill separating the blocks. GLOBAL — the registry is the
+            // daemon's own, whichever client issued the walks. The
+            // EMPTY registry refuses: the footer note speaks it (the
+            // does-nothing face), no glass rises. Esc closes and
+            // aborts nothing — the close is the flush, the next open
+            // seeding the in-flight set alone.
+            crossterm::event::KeyCode::Char('o') => {
+                if state.operations.is_empty() {
+                    let prose = String::from("no operations in flight");
+                    state.note = Some(Note::new(prose, tokio::time::Instant::now()));
+                    state.advance_at = state
+                        .note
+                        .as_ref()
+                        .and_then(|walk| walk.next_wake(state.cols.saturating_sub(2) as usize));
+                } else {
+                    state.modal = Some(Kind::Operations(super::operations::Summary::seed(
+                        &state.operations,
+                        monitor.glyphs,
+                    )));
+                }
+                Flow::Continue
+            }
             // THE SCREEN-SCOPED SETS: the monitor's verbs act on the
             // chosen pane (which the dashboard doesn't show — the
             // read-only screen's navigation takes its place), so each
@@ -426,7 +456,7 @@ pub(super) fn handle_key(
                             // the lifecycle arm — the tree rows' own
                             // transition law.)
                             monitor_driver.throb_at =
-                                throb_deadline(&monitor.summaries, state.background);
+                                throb_deadline(&monitor.summaries, state.background());
                             state.modal = Some(kind);
                         }
                         Flow::Continue
@@ -900,8 +930,8 @@ pub(super) fn switch_tab(
     // a monitor-era stash cannot freeze itself into a later arrival.
     monitor.swap.reset();
     match to {
-        Tab::Monitor => monitor_driver.activate(&monitor.summaries, state.background),
-        Tab::Dashboard => dashboard_driver.activate(&monitor.summaries, state.background),
+        Tab::Monitor => monitor_driver.activate(&monitor.summaries, state.background()),
+        Tab::Dashboard => dashboard_driver.activate(&monitor.summaries, state.background()),
     }
     Flow::Continue
 }

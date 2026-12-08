@@ -76,7 +76,7 @@ pub(super) const THROB_STEP: Duration = crate::cli::throb::STEP;
 /// dialog's one key, spoken where the hand rests, in the hint
 /// template's own spans (the key white, the action dim). Constant:
 /// Esc closes and aborts nothing, live walk or concluded one.
-fn esc_hint() -> Line<'static> {
+pub(super) fn esc_hint() -> Line<'static> {
     Line::from(crate::tui::hint::padded(&[("esc", "close")], None)).right_aligned()
 }
 
@@ -98,7 +98,7 @@ pub(super) enum Shape {
 /// no deps; nesting a bystander would cast it in a walk it has no
 /// part in). The verb strings are the control futures' own names.
 /// Pure, so the law stays unit-tested.
-fn shape_for(verb: &str, summaries: &[ProcessSummary], roots: &[ProcessName]) -> Shape {
+pub(super) fn shape_for(verb: &str, summaries: &[ProcessSummary], roots: &[ProcessName]) -> Shape {
     if verb == "pin" {
         return Shape::Tree;
     }
@@ -330,7 +330,7 @@ pub(super) struct Face<'a> {
 /// earlier root — is never repeated; each process appears exactly
 /// once. Children sort by name; the roots keep the daemon's own
 /// order. Pure, so the words stay unit-tested.
-fn rows(
+pub(super) fn rows(
     summaries: &[ProcessSummary],
     roots: &[ProcessName],
     shape: Shape,

@@ -131,7 +131,7 @@ pub(super) fn horde_spans(
 
 /// The chrome style of a rule: the `─` caps and the `═` body
 /// recede dim; only the information between them keeps its own styles.
-fn rule_style() -> Style {
+pub(crate) fn rule_style() -> Style {
     Style::new().add_modifier(Modifier::DIM)
 }
 

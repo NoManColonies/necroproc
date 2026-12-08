@@ -39,6 +39,7 @@ pub(crate) mod swap;
 
 pub(crate) use render::bottom_border;
 pub(crate) use render::process_hints;
+pub(super) use render::rule_style;
 pub(crate) use render::scroll_word;
 pub(crate) use render::state_style;
 pub(crate) use render::top_border;

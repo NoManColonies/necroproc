@@ -22,6 +22,7 @@ use super::monitor::bottom_border;
 use super::monitor::process_hints;
 use super::monitor::top_border;
 use super::monitor::truncate_spans;
+use super::progress;
 use super::session::Session;
 use super::term::PaneScreen;
 use super::theme;
@@ -243,7 +244,7 @@ pub(super) fn draw<B: Backend>(
         // rule's own cut, four cells short).
         let horde_x = 4;
         let horde = Line::from(truncate_spans(
-            &monitor.horde_spans(dashboard.throb_tick, state.background),
+            &monitor.horde_spans(dashboard.throb_tick, state.background()),
             horde_area.width.saturating_sub(horde_x),
         ));
         frame.render_widget(
@@ -483,7 +484,10 @@ pub(super) fn draw<B: Backend>(
                 frame,
                 area,
                 &monitor.summaries,
-                monitor.glyphs,
+                &progress::Face {
+                    glyphs: monitor.glyphs,
+                    throb: dashboard.throb_tick,
+                },
                 hover,
                 hint_hits,
             );

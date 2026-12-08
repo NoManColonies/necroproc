@@ -87,16 +87,17 @@ use super::driver::DashboardWake;
 use super::driver::MonitorDriver;
 use super::driver::Tab;
 use super::driver::settle_table_view;
+use super::ending::Ending;
 use super::keys;
 use super::keys::Flow;
 use super::modal::ConfirmAction;
 use super::modal::Kind;
 use super::monitor::Monitor;
 use super::monitor::Settled;
+use super::progress;
 use super::session::Session;
 use super::theme;
 use super::throb_deadline;
-use super::window::Ending;
 
 /// The bare windows' own hint legs — the widget's own table,
 /// advertised, plus the global chrome the full footers speak:
@@ -829,7 +830,10 @@ fn draw_bare<B: Backend>(
                 frame,
                 area,
                 &monitor.summaries,
-                monitor.glyphs,
+                &progress::Face {
+                    glyphs: monitor.glyphs,
+                    throb: dashboard.throb_tick,
+                },
                 hover,
                 hint_hits,
             );

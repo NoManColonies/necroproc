@@ -726,5 +726,6 @@ mod dash;
 mod hints;
 mod hover;
 mod menu;
+mod operations;
 mod shutdown;
 mod version;

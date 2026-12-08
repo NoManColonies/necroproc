@@ -26,14 +26,44 @@
 //! lifts the visible pane only; a full-scrollback dump stays backlogged.
 
 use jiff::Timestamp;
+use snafu::ResultExt as _;
 use vt100::Parser;
 
+use crate::error::tui;
 use crate::util::time::epoch_ms;
 use crate::util::time::iso8601_utc;
 use crate::wire::ProcessSummary;
 
+use super::session::Session;
+
 /// The hint's exact words — the plan's phrase, the page's last line.
 pub(super) const REENTER_HINT: &str = "press any key to re-enter the coven";
+
+/// The freeze handover: raw mode off, main screen, the mouse handed
+/// back with the page printed — and only the painting pauses (the
+/// gate reads `state.frozen` below). The keyboard's rite and the
+/// hint click's own — the same dance either way, the loop's two
+/// dispatch arms sharing it.
+pub(super) fn hand_over_to_freeze(page: &str, state: &mut Session) -> Result<(), tui::Error> {
+    crossterm::terminal::disable_raw_mode().context(tui::IoSnafu {
+        action: "leave raw mode for the freeze page",
+    })?;
+    crossterm::execute!(
+        std::io::stdout(),
+        crossterm::terminal::LeaveAlternateScreen,
+        crossterm::event::DisableMouseCapture,
+        crossterm::cursor::Show
+    )
+    .context(tui::IoSnafu {
+        action: "leave the alternate screen for the freeze page",
+    })?;
+    print!("{page}");
+    std::io::Write::flush(&mut std::io::stdout()).context(tui::IoSnafu {
+        action: "print the freeze page",
+    })?;
+    state.frozen = true;
+    Ok(())
+}
 
 /// The reset that frames the page: the body carries SGR diffs between
 /// style runs but never begins or ends with a reset (vt100's own

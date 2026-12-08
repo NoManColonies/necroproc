@@ -75,7 +75,10 @@ fn rows_of_in(
                 frame,
                 frame.area(),
                 summaries,
-                &Glyphs::ASCII,
+                &crate::tui::progress::Face {
+                    glyphs: &Glyphs::ASCII,
+                    throb: 0,
+                },
                 None,
                 &mut Vec::new(),
             )
@@ -110,7 +113,10 @@ fn the_cursor_is_a_yellow_arrow_and_nothing_inverts() {
                 frame,
                 frame.area(),
                 &[],
-                &Glyphs::ASCII,
+                &crate::tui::progress::Face {
+                    glyphs: &Glyphs::ASCII,
+                    throb: 0,
+                },
                 None,
                 &mut Vec::new(),
             )
@@ -174,7 +180,10 @@ fn the_hovered_row_wraps_in_cyan_and_its_siblings_do_not() {
                 frame,
                 frame.area(),
                 &[],
-                &Glyphs::ASCII,
+                &crate::tui::progress::Face {
+                    glyphs: &Glyphs::ASCII,
+                    throb: 0,
+                },
                 None,
                 &mut Vec::new(),
             )
@@ -262,7 +271,10 @@ fn the_hover_takes_the_gutter_on_coincide_and_the_yellow_returns() {
                 frame,
                 frame.area(),
                 &[],
-                &Glyphs::ASCII,
+                &crate::tui::progress::Face {
+                    glyphs: &Glyphs::ASCII,
+                    throb: 0,
+                },
                 None,
                 &mut Vec::new(),
             )
@@ -293,7 +305,10 @@ fn the_hover_takes_the_gutter_on_coincide_and_the_yellow_returns() {
                 frame,
                 frame.area(),
                 &[],
-                &Glyphs::ASCII,
+                &crate::tui::progress::Face {
+                    glyphs: &Glyphs::ASCII,
+                    throb: 0,
+                },
                 None,
                 &mut Vec::new(),
             )
@@ -325,7 +340,10 @@ fn the_wrap_never_clips_the_widest_row() {
                 frame,
                 frame.area(),
                 &[],
-                &Glyphs::ASCII,
+                &crate::tui::progress::Face {
+                    glyphs: &Glyphs::ASCII,
+                    throb: 0,
+                },
                 None,
                 &mut Vec::new(),
             )
@@ -369,7 +387,10 @@ fn the_choosers_hint_their_keys_at_the_bottom_right() {
                 frame,
                 frame.area(),
                 &[],
-                &Glyphs::ASCII,
+                &crate::tui::progress::Face {
+                    glyphs: &Glyphs::ASCII,
+                    throb: 0,
+                },
                 None,
                 &mut Vec::new(),
             )
@@ -427,7 +448,10 @@ fn the_glass_border_dim_while_the_speech_keeps_its_face() {
                 frame,
                 frame.area(),
                 &[],
-                &Glyphs::ASCII,
+                &crate::tui::progress::Face {
+                    glyphs: &Glyphs::ASCII,
+                    throb: 0,
+                },
                 None,
                 &mut Vec::new(),
             )

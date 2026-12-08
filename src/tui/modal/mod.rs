@@ -57,9 +57,10 @@ use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::text::Line;
 
+use super::operations::Summary;
 use super::progress::Dialog;
+use super::progress::Face;
 use super::theme;
-use crate::cli::glyphs::Glyphs;
 use crate::entity::PresetName;
 use crate::entity::ProcessName;
 use crate::util::logging::RingTee;
@@ -128,7 +129,7 @@ pub(super) enum ConfirmAction {
     Apply,
     /// the version dialog's restart — the mismatch remedy's first
     /// half: the shutdown wire under the session's restart mark (the
-    /// settle ends the window with [`super::window::Ending::Restart`],
+    /// settle ends the window with [`super::ending::Ending::Restart`],
     /// the boot re-runs above it), never the goodbye. The glass's
     /// rows speak the choice: `restart` / `cancel`.
     RestartDaemon,
@@ -232,6 +233,13 @@ pub(super) enum Kind {
     /// frame, the conclusion included), no cursor, no seat. Esc closes
     /// it and aborts nothing.
     Progress(Dialog),
+    /// The operation summary: the registry's whole story, one section
+    /// per in-flight operation — the `o` glass. LIVE throughout (the
+    /// rows read the synced summaries, the live sections' glyphs turn
+    /// by the world's tick), no cursor, no seat; a section that
+    /// concludes freezes in place and stays until Esc — the close is
+    /// the flush. Esc closes and aborts nothing.
+    Operations(Summary),
 }
 
 impl Kind {
@@ -414,7 +422,7 @@ impl Kind {
             Self::Confirm { .. } => None,
             // The diary is not a chooser; neither is the progress
             // dialog.
-            Self::Logs(_) | Self::Progress(_) => None,
+            Self::Logs(_) | Self::Progress(_) | Self::Operations(_) => None,
         }
     }
 
@@ -449,7 +457,9 @@ impl Kind {
             Self::Processes { .. } => Some(("tab", "procs")),
             Self::Presets { .. } => Some(("space", "presets")),
             Self::Logs(_) => Some(("L", "logs")),
-            Self::Menu { .. } | Self::Progress(_) | Self::Confirm { .. } => None,
+            Self::Menu { .. } | Self::Progress(_) | Self::Operations(_) | Self::Confirm { .. } => {
+                None
+            }
         }
     }
 
@@ -459,6 +469,13 @@ impl Kind {
     /// it.
     pub(super) fn is_progress(&self) -> bool {
         matches!(self, Self::Progress(_))
+    }
+
+    /// The operation summary's own test: cursorless and seatless like
+    /// the progress dialog — Enter no-ops on it — and no toggle key;
+    /// only Esc closes it.
+    pub(super) fn is_operations(&self) -> bool {
+        matches!(self, Self::Operations(_))
     }
 
     /// The verb menu's own test: j/k and the number jumps answer only
@@ -521,7 +538,7 @@ impl Kind {
             }
             // The diary has no cursor and neither has the progress
             // dialog — the arrows are swallowed on both.
-            Self::Logs(_) | Self::Progress(_) => {}
+            Self::Logs(_) | Self::Progress(_) | Self::Operations(_) => {}
         }
     }
 
@@ -554,7 +571,7 @@ impl Kind {
             Self::Confirm { cursor, .. } => {
                 *cursor = (*cursor + 1) % 2;
             }
-            Self::Logs(_) | Self::Progress(_) => {}
+            Self::Logs(_) | Self::Progress(_) | Self::Operations(_) => {}
         }
     }
 
@@ -590,6 +607,7 @@ impl Kind {
             | Self::Confirm { glass, .. } => glass.as_ref(),
             Self::Logs(diary) => diary.glass.as_ref(),
             Self::Progress(dialog) => dialog.glass.as_ref(),
+            Self::Operations(summary) => summary.glass.as_ref(),
         }
     }
 
@@ -606,6 +624,7 @@ impl Kind {
             | Self::Confirm { glass, .. } => Some(glass),
             Self::Logs(diary) => Some(&mut diary.glass),
             Self::Progress(dialog) => Some(&mut dialog.glass),
+            Self::Operations(summary) => Some(&mut summary.glass),
         }
     }
 
@@ -629,7 +648,7 @@ impl Kind {
             Self::Presets { payloads, .. } | Self::Menu { payloads, .. } => payloads.len(),
             // The confirm's two rows: the choice's whole surface.
             Self::Confirm { .. } => 2,
-            Self::Logs(_) | Self::Progress(_) => return None,
+            Self::Logs(_) | Self::Progress(_) | Self::Operations(_) => return None,
         };
         if index >= len {
             return None;
@@ -656,7 +675,7 @@ impl Kind {
             Self::Confirm { cursor, .. } => {
                 *cursor = index;
             }
-            Self::Logs(_) | Self::Progress(_) => {}
+            Self::Logs(_) | Self::Progress(_) | Self::Operations(_) => {}
         }
     }
 
@@ -671,7 +690,7 @@ impl Kind {
             | Self::Presets { hover: seat, .. }
             | Self::Menu { hover: seat, .. }
             | Self::Confirm { hover: seat, .. } => *seat = hover,
-            Self::Logs(_) | Self::Progress(_) => {}
+            Self::Logs(_) | Self::Progress(_) | Self::Operations(_) => {}
         }
     }
 
@@ -752,7 +771,7 @@ impl Kind {
         frame: &mut Frame,
         area: Rect,
         summaries: &[ProcessSummary],
-        glyphs: &Glyphs,
+        face: &Face<'_>,
         hint_hover: Option<(crate::tui::hint::HintSurface, usize)>,
         hits: &mut Vec<(Rect, crate::tui::hint::HintHit)>,
     ) {
@@ -772,7 +791,7 @@ impl Kind {
                 // vocabulary the summary strip speaks (unchanged
                 // pixels, now fresh) — the in-flight rows throbbing on
                 // the modal's own tick.
-                let rows = process_rows(summaries, glyphs, *tick);
+                let rows = process_rows(summaries, face.glyphs, *tick);
                 let mut hint = crate::tui::hint::HintSink::new(
                     crate::tui::hint::HintSurface::ChooserHint,
                     hint_hover,
@@ -877,7 +896,14 @@ impl Kind {
             // its title carries the throbber while the walk runs. Its
             // `esc close` stays the one sight-only hint — the walk's
             // paint keeps its exactly-once law.
-            Self::Progress(dialog) => dialog.render(frame, area, summaries, glyphs),
+            Self::Progress(dialog) => dialog.render(frame, area, summaries, face.glyphs),
+            // The operation summary paints itself — one section per
+            // registry entry, the rows reading the synced summaries
+            // (live throughout), the live sections' glyphs turning by
+            // the world tick the drawer passes.
+            Self::Operations(summary) => {
+                summary.render(frame, area, summaries, face.glyphs, face.throb)
+            }
         }
 
         // THE FIELD'S RECEDE: the kind painted, the rect stands — the
@@ -896,6 +922,7 @@ impl Kind {
             | Self::Confirm { glass, .. } => *glass,
             Self::Logs(diary) => diary.glass,
             Self::Progress(dialog) => dialog.glass,
+            Self::Operations(summary) => summary.glass,
         };
         if let Some(glass) = glass {
             glass::dim_field(frame.buffer_mut(), glass);

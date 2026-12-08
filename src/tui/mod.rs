@@ -63,6 +63,7 @@
 mod capacity;
 mod dashboard;
 mod driver;
+mod ending;
 mod freeze;
 mod hint;
 mod keys;
@@ -87,8 +88,8 @@ pub use self::view::CHROME_ROWS;
 
 use self::driver::dashboard_beat_deadline;
 use self::driver::throb_deadline;
+use self::ending::Ending;
 use self::monitor::Monitor;
-use self::window::Ending;
 use self::window::window;
 
 use std::path::Path;

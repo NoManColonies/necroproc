@@ -45,7 +45,9 @@ use crate::wire::ProcessSummary;
 use crate::wire::StatsFrame;
 
 use super::LOG_TARGET;
+use super::modal::Kind;
 use super::monitor::beat_deadline;
+use super::session::Session;
 
 /// Which landing screen is up. The no-flag landing is the dashboard;
 /// `--process` keeps today's aimed landing (tab 2 active).
@@ -433,6 +435,38 @@ pub(super) fn throb_deadline(
 ) -> Option<tokio::time::Instant> {
     (background > 0 || summaries.iter().any(|summary| summary.state.is_in_flight()))
         .then(|| tokio::time::Instant::now() + super::progress::THROB_STEP)
+}
+
+/// THE THROB'S RE-ARM from fresh truth: the ACTIVE driver's pulse
+/// deadline re-derived — a walk holding the stage in flight or the
+/// registry holding a background task keeps the pulse armed, a
+/// settled world with an empty registry disarming it (the stage law
+/// and the registry's background voice in one derivation, so every
+/// transition site speaks one rule). The throb rides the STAGE, not
+/// the dropdown: the horde line's busy bucket pulses whenever
+/// in-flight work holds the stage (the dropdown's own rows pulse
+/// under the same arm). A live progress dialog's pulse is its walk's
+/// own (armed at the rise, advanced by its pulses) — a transition
+/// must not touch it (the monitor's exception; the dashboard's
+/// re-arm is the stage's own law). The BEAT is the callers' own: the
+/// lifecycle arm re-arms it from the summaries, the operations arm
+/// has no summary news.
+pub(super) fn rearm_throb(
+    monitor_driver: &mut MonitorDriver,
+    dashboard_driver: &mut DashboardDriver,
+    summaries: &[ProcessSummary],
+    state: &Session,
+) {
+    match state.active {
+        Tab::Monitor => {
+            if !matches!(state.modal, Some(Kind::Progress(_))) {
+                monitor_driver.throb_at = throb_deadline(summaries, state.background());
+            }
+        }
+        Tab::Dashboard => {
+            dashboard_driver.throb_at = throb_deadline(summaries, state.background());
+        }
+    }
 }
 
 /// The table view's viewport arithmetic — the clamp and the
