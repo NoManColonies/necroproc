@@ -1,0 +1,406 @@
+//! The modal state's behavior — [`Kind`]'s answer surface beside the
+//! constructors and the render (the house split): what Enter acts on,
+//! the toggle tests, the cursor's walk (the wrap laws), the mouse's
+//! hit-test and seats, and the diary's scroll page. No painting and
+//! no construction — the pure state side of the glass.
+
+use ratatui::layout::Rect;
+
+use super::Kind;
+use super::Payload;
+use crate::wire::ProcessSummary;
+
+impl Kind {
+    /// What Enter would act on at the cursor. The dropdown's cursor IS
+    /// the payload — the name itself, stable whatever the live list is
+    /// doing; `None` only past the end of an empty modal, which cannot
+    /// open.
+    pub(in crate::tui) fn selected(&self) -> Option<Payload> {
+        match self {
+            Self::Processes { cursor, .. } => Some(Payload::Process(cursor.clone())),
+            Self::Presets {
+                payloads, cursor, ..
+            }
+            | Self::Menu {
+                payloads, cursor, ..
+            } => payloads.get(*cursor).cloned(),
+            // The confirm dispatches through its ACTION, not a
+            // payload — [`dispatch_modal`]'s own arm reads the
+            // variant whole; `selected` plays no part. The category
+            // dialog's dispatch is its OWN keys (`p`/`P`), the
+            // category read off the cursor directly — Enter plays no
+            // part there either.
+            Self::Confirm { .. } | Self::Categories { .. } => None,
+            // The diary is not a chooser; neither is the progress
+            // dialog.
+            Self::Logs(_) | Self::Progress(_) | Self::Operations(_) => None,
+        }
+    }
+
+    /// The category dialog's cursor — the selected category, `None`
+    /// past the end (which cannot open). The `p`/`P` arms' own read.
+    pub(in crate::tui) fn selected_category(&self) -> Option<&crate::entity::CategoryName> {
+        match self {
+            Self::Categories {
+                payloads, cursor, ..
+            } => payloads.get(*cursor),
+            _ => None,
+        }
+    }
+
+    /// Which modal this is — the toggle keys consult it: Tab toggles
+    /// the dropdown, `space` the picker, `L` the log modal (each key's
+    /// second press closes its own modal; the OTHER toggle keys are
+    /// swallowed while one is up).
+    pub(in crate::tui) fn is_processes(&self) -> bool {
+        matches!(self, Self::Processes { .. })
+    }
+
+    /// The picker's own toggle test — `space` closes only the picker.
+    pub(in crate::tui) fn is_presets(&self) -> bool {
+        matches!(self, Self::Presets { .. })
+    }
+
+    /// The category dialog's own test — the `p`/`P` verbs answer only
+    /// here, and Enter no-ops on it (the hint is the whole map: `p`
+    /// pin, `P` unpin, `esc` close — no Enter row in it).
+    pub(in crate::tui) fn is_categories(&self) -> bool {
+        matches!(self, Self::Categories { .. })
+    }
+
+    /// The log modal's own toggle test — `L` closes only the log
+    /// modal, and the chooser keys (arrows, Enter, `space`, `Tab`)
+    /// no-op while it is up: the diary is not a chooser.
+    pub(in crate::tui) fn is_logs(&self) -> bool {
+        matches!(self, Self::Logs(_))
+    }
+
+    /// The footer's truth under THIS modal — the leg the footer
+    /// speaks while the kind owns the keyboard: the toggleable kinds
+    /// keep their own closing key (`tab procs`, `space presets`,
+    /// `L logs`), the non-toggleable (the verb menu, the progress
+    /// dialog, the confirm glass) speak none — the footer blanks
+    /// while they are up, advertising only what still answers.
+    pub(in crate::tui) fn toggle_leg(&self) -> Option<(&'static str, &'static str)> {
+        match self {
+            Self::Processes { .. } => Some(("tab", "procs")),
+            Self::Presets { .. } => Some(("space", "presets")),
+            Self::Logs(_) => Some(("L", "logs")),
+            Self::Menu { .. }
+            | Self::Categories { .. }
+            | Self::Progress(_)
+            | Self::Operations(_)
+            | Self::Confirm { .. } => None,
+        }
+    }
+
+    /// The progress dialog's own test: cursorless and seatless like
+    /// the diary — Enter no-ops on it (it is not a chooser) — but it
+    /// has no toggle key and no scroll seat either; only Esc closes
+    /// it.
+    pub(in crate::tui) fn is_progress(&self) -> bool {
+        matches!(self, Self::Progress(_))
+    }
+
+    /// The operation summary's own test: cursorless and seatless like
+    /// the progress dialog — Enter no-ops on it — and no toggle key;
+    /// only Esc closes it.
+    pub(in crate::tui) fn is_operations(&self) -> bool {
+        matches!(self, Self::Operations(_))
+    }
+
+    /// The verb menu's own test: j/k and the number jumps answer only
+    /// here — the digit keys are the GLOBAL tab digits elsewhere, so
+    /// the menu alone owns them (a modal swallows them wherever it is
+    /// not the menu).
+    pub(in crate::tui) fn is_menu(&self) -> bool {
+        matches!(self, Self::Menu { .. })
+    }
+
+    /// The cursor's position in the LIVE list: the cursor name's
+    /// place in the synced summaries, falling back to the first row
+    /// if the name is somehow absent (a ghost never happens —
+    /// the catalog is config-defined and stable).
+    pub(super) fn processes_cursor_index(&self, summaries: &[ProcessSummary]) -> usize {
+        let Self::Processes { cursor, .. } = self else {
+            return 0;
+        };
+        summaries
+            .iter()
+            .position(|summary| &summary.name == cursor)
+            .unwrap_or(0)
+    }
+
+    /// One row toward the top, wrapping past the first to the last.
+    /// The dropdown walks the LIVE list (the summaries the loop keeps
+    /// synced — the same truth the rows render from), the name cursor
+    /// re-anchoring on whatever row the step lands on; the picker
+    /// wraps over its own snapshot's length. Empty modals never open,
+    /// so the modulo is safe; the guard keeps it honest anyway.
+    pub(in crate::tui) fn up(&mut self, summaries: &[ProcessSummary]) {
+        // The index resolves BEFORE the arm takes its mutable borrow
+        // of the cursor field.
+        let index = self.processes_cursor_index(summaries);
+        match self {
+            Self::Processes { cursor, .. } => {
+                let len = summaries.len();
+                if len == 0 {
+                    return;
+                }
+                if let Some(summary) = summaries.get((index + len - 1) % len) {
+                    *cursor = summary.name.clone();
+                }
+            }
+            Self::Presets {
+                payloads, cursor, ..
+            }
+            | Self::Menu {
+                payloads, cursor, ..
+            } => {
+                let len = payloads.len();
+                if len == 0 {
+                    return;
+                }
+                *cursor = (*cursor + len - 1) % len;
+            }
+            Self::Categories {
+                payloads, cursor, ..
+            } => {
+                let len = payloads.len();
+                if len == 0 {
+                    return;
+                }
+                *cursor = (*cursor + len - 1) % len;
+            }
+            // The confirm walks its own two rows the same wrap.
+            Self::Confirm { cursor, .. } => {
+                *cursor = (*cursor + 1) % 2;
+            }
+            // The diary has no cursor and neither has the progress
+            // dialog — the arrows are swallowed on both.
+            Self::Logs(_) | Self::Progress(_) | Self::Operations(_) => {}
+        }
+    }
+
+    /// One row toward the bottom, wrapping past the last to the first.
+    pub(in crate::tui) fn down(&mut self, summaries: &[ProcessSummary]) {
+        let index = self.processes_cursor_index(summaries);
+        match self {
+            Self::Processes { cursor, .. } => {
+                let len = summaries.len();
+                if len == 0 {
+                    return;
+                }
+                if let Some(summary) = summaries.get((index + 1) % len) {
+                    *cursor = summary.name.clone();
+                }
+            }
+            Self::Presets {
+                payloads, cursor, ..
+            }
+            | Self::Menu {
+                payloads, cursor, ..
+            } => {
+                let len = payloads.len();
+                if len == 0 {
+                    return;
+                }
+                *cursor = (*cursor + 1) % len;
+            }
+            Self::Categories {
+                payloads, cursor, ..
+            } => {
+                let len = payloads.len();
+                if len == 0 {
+                    return;
+                }
+                *cursor = (*cursor + 1) % len;
+            }
+            // The confirm walks its own two rows the same wrap.
+            Self::Confirm { cursor, .. } => {
+                *cursor = (*cursor + 1) % 2;
+            }
+            Self::Logs(_) | Self::Progress(_) | Self::Operations(_) => {}
+        }
+    }
+
+    /// The menu's number shortcut: digit `n` (1-based) JUMPS the
+    /// cursor to that row — Enter still dispatches (the number is a
+    /// navigation shortcut, not a trigger). Past the last row: a
+    /// no-op, never a clamp-to-end (a pressed 9 landing on row 4
+    /// would be a lie about what Enter would fire).
+    pub(in crate::tui) fn jump(&mut self, digit: usize) {
+        let Self::Menu {
+            payloads, cursor, ..
+        } = self
+        else {
+            return;
+        };
+        let Some(index) = digit.checked_sub(1) else {
+            return;
+        };
+        if index < payloads.len() {
+            *cursor = index;
+        }
+    }
+
+    /// The painted glass of ANY modal — the outside-click dismiss's
+    /// judge (the global law: a press off a modal's glass is Esc's
+    /// mouse twin, the click consumed). The chooser row-click's
+    /// hit-test reads it too.
+    pub(in crate::tui) fn modal_glass(&self) -> Option<&Rect> {
+        match self {
+            Self::Processes { glass, .. }
+            | Self::Presets { glass, .. }
+            | Self::Menu { glass, .. }
+            | Self::Categories { glass, .. }
+            | Self::Confirm { glass, .. } => glass.as_ref(),
+            Self::Logs(diary) => diary.glass.as_ref(),
+            Self::Progress(dialog) => dialog.glass.as_ref(),
+            Self::Operations(summary) => summary.glass.as_ref(),
+        }
+    }
+
+    /// The painted glass SLOT, mutably — the tests' pre-paint
+    /// stand-in for a rendered frame (the render is the production
+    /// writer). The slot itself: a `None` field is writable here,
+    /// which `as_mut` on the inner rect could never do.
+    #[cfg(test)]
+    pub(in crate::tui) fn modal_glass_slot(&mut self) -> Option<&mut Option<Rect>> {
+        match self {
+            Self::Processes { glass, .. }
+            | Self::Presets { glass, .. }
+            | Self::Menu { glass, .. }
+            | Self::Categories { glass, .. }
+            | Self::Confirm { glass, .. } => Some(glass),
+            Self::Logs(diary) => Some(&mut diary.glass),
+            Self::Progress(dialog) => Some(&mut dialog.glass),
+            Self::Operations(summary) => Some(&mut summary.glass),
+        }
+    }
+
+    /// The chooser's row hit-test: which row of the painted glass a
+    /// press landed on — the title border spends the glass's first
+    /// line, the bottom border the last, the rows one line each.
+    /// `None` off the glass, on the chrome, or past the last row (the
+    /// below-the-rows glass is not a row — a click there is inert).
+    /// The dropdown's row count is the LIVE catalog's (its rows
+    /// render fresh every frame); the picker and the menu own theirs.
+    pub(in crate::tui) fn chooser_row(
+        &self,
+        row: u16,
+        summaries: &[ProcessSummary],
+    ) -> Option<usize> {
+        let glass = self.modal_glass()?;
+        let first = glass.y.saturating_add(1);
+        let floor = glass.y.saturating_add(glass.height.saturating_sub(1));
+        if row < first || row >= floor {
+            return None;
+        }
+        let index = (row - first) as usize;
+        let len = match self {
+            Self::Processes { .. } => summaries.len(),
+            Self::Presets { payloads, .. } | Self::Menu { payloads, .. } => payloads.len(),
+            Self::Categories { payloads, .. } => payloads.len(),
+            // The confirm's two rows: the choice's whole surface.
+            Self::Confirm { .. } => 2,
+            Self::Logs(_) | Self::Progress(_) | Self::Operations(_) => return None,
+        };
+        if index >= len {
+            return None;
+        }
+        Some(index)
+    }
+
+    /// The cursor's seat at a clicked row — the pre-dispatch half of
+    /// the row-click gesture (the dispatch itself is Enter's path).
+    /// The dropdown seats by NAME (its cursor is name-anchored, the
+    /// state-flip law); the picker and the menu seat by index.
+    pub(in crate::tui) fn seat_row(&mut self, index: usize, summaries: &[ProcessSummary]) {
+        match self {
+            Self::Processes { cursor, .. } => {
+                if let Some(summary) = summaries.get(index) {
+                    *cursor = summary.name.clone();
+                }
+            }
+            Self::Presets { cursor, .. }
+            | Self::Menu { cursor, .. }
+            | Self::Categories { cursor, .. } => {
+                *cursor = index;
+            }
+            // The confirm's rows seat by index like the snapshots' —
+            // the click IS the walk's landing.
+            Self::Confirm { cursor, .. } => {
+                *cursor = index;
+            }
+            Self::Logs(_) | Self::Progress(_) | Self::Operations(_) => {}
+        }
+    }
+
+    /// The hover's seat — the mouse's `Moved` pick ([`Self::chooser_row`]'s
+    /// own hit-test, so the row clicks' index law rides along). The
+    /// choosers only: the diary and the progress dialog have no rows
+    /// to hover, their seat a no-op. Pure sight — the caller never
+    /// lets it seat the cursor or dispatch a verb.
+    pub(in crate::tui) fn set_hover(&mut self, hover: Option<usize>) {
+        match self {
+            Self::Processes { hover: seat, .. }
+            | Self::Presets { hover: seat, .. }
+            | Self::Menu { hover: seat, .. }
+            | Self::Categories { hover: seat, .. }
+            | Self::Confirm { hover: seat, .. } => *seat = hover,
+            Self::Logs(_) | Self::Progress(_) | Self::Operations(_) => {}
+        }
+    }
+
+    /// The diary's scroll seat: `rows` wrapped rows toward
+    /// OLDER lines. The seat is END-ANCHORED — [`Diary::settle`] pins
+    /// the window against the moving tail at every render — and the
+    /// oldest-row clamp lands at that same settle, so over-scrolling
+    /// past the retained depth costs nothing: the frame this key
+    /// triggers seats the window on the first rows.
+    pub(in crate::tui) fn scroll_up(&mut self, rows: usize) {
+        if let Self::Logs(diary) = self {
+            diary.offset += rows;
+        }
+    }
+
+    /// Toward NEWER lines. The live edge clamps at 0 — the seat
+    /// releases and the tail follows again.
+    pub(in crate::tui) fn scroll_down(&mut self, rows: usize) {
+        if let Self::Logs(diary) = self {
+            diary.offset = diary.offset.saturating_sub(rows);
+        }
+    }
+
+    /// One page toward the older lines: a glassful of rows — the last
+    /// settled view height. The open frame settles before any key can
+    /// arrive (the opening `d` draws at the loop's foot), so the
+    /// remembered view is always the glass the operator is looking
+    /// at; the `max` only keeps a degenerate zero-row glass from
+    /// paging in no-ops.
+    pub(in crate::tui) fn page_up(&mut self) {
+        let page = match self {
+            Self::Logs(diary) => diary.view.max(1),
+            _ => return,
+        };
+        self.scroll_up(page);
+    }
+
+    /// One page toward the newer lines — toward the live edge.
+    pub(in crate::tui) fn page_down(&mut self) {
+        let page = match self {
+            Self::Logs(diary) => diary.view.max(1),
+            _ => return,
+        };
+        self.scroll_down(page);
+    }
+
+    /// `G`/End: release the seat. The offset returns to 0 and the
+    /// tail follows again — the detach's undo, whatever the distance.
+    pub(in crate::tui) fn diary_live(&mut self) {
+        if let Self::Logs(diary) = self {
+            diary.offset = 0;
+        }
+    }
+}

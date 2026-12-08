@@ -49,6 +49,7 @@ mod diary;
 mod glass;
 mod render;
 mod rows;
+mod state;
 
 pub(crate) use glass::DIALOG_BORDER;
 pub(crate) use glass::dim_border;
@@ -67,6 +68,7 @@ use crate::util::logging::RingTee;
 use crate::wire::ProcessSummary;
 
 use diary::Diary;
+use rows::categories_rows;
 use rows::menu_items;
 use rows::menu_rows;
 use rows::preset_rows;
@@ -196,6 +198,25 @@ pub(super) enum Kind {
         anchor: Option<u16>,
         glass: Option<Rect>,
     },
+    /// The category selector (`g`, the monitor's dialog): the
+    /// snapshot law too — the registry's rows (`name · N`), payloads,
+    /// and index cursor owned from open (the picker's fetch-at-open
+    /// law: the dialog owns its snapshot, no cache). The dispatch is
+    /// NOT Enter's — the corner hint speaks the dialog's own verbs
+    /// (`p pin · P unpin · esc close`): `p` closes and rides the loud
+    /// walk, `P` closes and settles whole. Enter is inert here (the
+    /// hint is the whole map); a row click seats the cursor and
+    /// nothing else. Centered always — a bare key raised it, no row
+    /// to seat on.
+    Categories {
+        payloads: Vec<crate::entity::CategoryName>,
+        rows: Vec<Line<'static>>,
+        cursor: usize,
+        /// The mouse's hover seat — sight only, the cursor's own law
+        /// untouched ([`Self::set_hover`]).
+        hover: Option<usize>,
+        glass: Option<Rect>,
+    },
     /// The verb menu: the dashboard's selected row, under its own
     /// glass. The snapshot law too — `menu_items` reads the row's
     /// state and pin ONCE at open (the rows are the state's verdict,
@@ -310,6 +331,28 @@ impl Kind {
         })
     }
 
+    /// The category selector on the fetched registry: one row per
+    /// category, `name · N` (the count DERIVING from the members —
+    /// the wire's own arithmetic, no second truth), the cursor born
+    /// on the first row, the title naming the glass. `None` on the
+    /// EMPTY registry — the settle arm speaks the refusal note
+    /// instead of raising a dead glass.
+    pub(super) fn categories(categories: &[crate::wire::CategorySummary]) -> Option<Self> {
+        if categories.is_empty() {
+            return None;
+        }
+        Some(Self::Categories {
+            payloads: categories
+                .iter()
+                .map(|summary| summary.name.clone())
+                .collect(),
+            rows: categories_rows(categories),
+            cursor: 0,
+            hover: None,
+            glass: None,
+        })
+    }
+
     /// The verb menu on one summary (the dashboard's selected row):
     /// the process name as title, the state-appropriate rows from
     /// [`menu_items`] — view output always; pin/unpin by the pin bit;
@@ -396,348 +439,6 @@ impl Kind {
         })
     }
 
-    /// What Enter would act on at the cursor. The dropdown's cursor IS
-    /// the payload — the name itself, stable whatever the live list is
-    /// doing; `None` only past the end of an empty modal, which cannot
-    /// open.
-    pub(super) fn selected(&self) -> Option<Payload> {
-        match self {
-            Self::Processes { cursor, .. } => Some(Payload::Process(cursor.clone())),
-            Self::Presets {
-                payloads, cursor, ..
-            }
-            | Self::Menu {
-                payloads, cursor, ..
-            } => payloads.get(*cursor).cloned(),
-            // The confirm dispatches through its ACTION, not a
-            // payload — [`dispatch_modal`]'s own arm reads the
-            // variant whole; `selected` plays no part.
-            Self::Confirm { .. } => None,
-            // The diary is not a chooser; neither is the progress
-            // dialog.
-            Self::Logs(_) | Self::Progress(_) | Self::Operations(_) => None,
-        }
-    }
-
-    /// Which modal this is — the toggle keys consult it: Tab toggles
-    /// the dropdown, `space` the picker, `L` the log modal (each key's
-    /// second press closes its own modal; the OTHER toggle keys are
-    /// swallowed while one is up).
-    pub(super) fn is_processes(&self) -> bool {
-        matches!(self, Self::Processes { .. })
-    }
-
-    /// The picker's own toggle test — `space` closes only the picker.
-    pub(super) fn is_presets(&self) -> bool {
-        matches!(self, Self::Presets { .. })
-    }
-
-    /// The log modal's own toggle test — `L` closes only the log
-    /// modal, and the chooser keys (arrows, Enter, `space`, `Tab`)
-    /// no-op while it is up: the diary is not a chooser.
-    pub(super) fn is_logs(&self) -> bool {
-        matches!(self, Self::Logs(_))
-    }
-
-    /// The footer's truth under THIS modal — the leg the footer
-    /// speaks while the kind owns the keyboard: the toggleable kinds
-    /// keep their own closing key (`tab procs`, `space presets`,
-    /// `L logs`), the non-toggleable (the verb menu, the progress
-    /// dialog, the confirm glass) speak none — the footer blanks
-    /// while they are up, advertising only what still answers.
-    pub(super) fn toggle_leg(&self) -> Option<(&'static str, &'static str)> {
-        match self {
-            Self::Processes { .. } => Some(("tab", "procs")),
-            Self::Presets { .. } => Some(("space", "presets")),
-            Self::Logs(_) => Some(("L", "logs")),
-            Self::Menu { .. } | Self::Progress(_) | Self::Operations(_) | Self::Confirm { .. } => {
-                None
-            }
-        }
-    }
-
-    /// The progress dialog's own test: cursorless and seatless like
-    /// the diary — Enter no-ops on it (it is not a chooser) — but it
-    /// has no toggle key and no scroll seat either; only Esc closes
-    /// it.
-    pub(super) fn is_progress(&self) -> bool {
-        matches!(self, Self::Progress(_))
-    }
-
-    /// The operation summary's own test: cursorless and seatless like
-    /// the progress dialog — Enter no-ops on it — and no toggle key;
-    /// only Esc closes it.
-    pub(super) fn is_operations(&self) -> bool {
-        matches!(self, Self::Operations(_))
-    }
-
-    /// The verb menu's own test: j/k and the number jumps answer only
-    /// here — the digit keys are the GLOBAL tab digits elsewhere, so
-    /// the menu alone owns them (a modal swallows them wherever it is
-    /// not the menu).
-    pub(super) fn is_menu(&self) -> bool {
-        matches!(self, Self::Menu { .. })
-    }
-
-    /// The cursor's position in the LIVE list: the cursor name's
-    /// place in the synced summaries, falling back to the first row
-    /// if the name is somehow absent (a ghost never happens —
-    /// the catalog is config-defined and stable).
-    fn processes_cursor_index(&self, summaries: &[ProcessSummary]) -> usize {
-        let Self::Processes { cursor, .. } = self else {
-            return 0;
-        };
-        summaries
-            .iter()
-            .position(|summary| &summary.name == cursor)
-            .unwrap_or(0)
-    }
-
-    /// One row toward the top, wrapping past the first to the last.
-    /// The dropdown walks the LIVE list (the summaries the loop keeps
-    /// synced — the same truth the rows render from), the name cursor
-    /// re-anchoring on whatever row the step lands on; the picker
-    /// wraps over its own snapshot's length. Empty modals never open,
-    /// so the modulo is safe; the guard keeps it honest anyway.
-    pub(super) fn up(&mut self, summaries: &[ProcessSummary]) {
-        // The index resolves BEFORE the arm takes its mutable borrow
-        // of the cursor field.
-        let index = self.processes_cursor_index(summaries);
-        match self {
-            Self::Processes { cursor, .. } => {
-                let len = summaries.len();
-                if len == 0 {
-                    return;
-                }
-                if let Some(summary) = summaries.get((index + len - 1) % len) {
-                    *cursor = summary.name.clone();
-                }
-            }
-            Self::Presets {
-                payloads, cursor, ..
-            }
-            | Self::Menu {
-                payloads, cursor, ..
-            } => {
-                let len = payloads.len();
-                if len == 0 {
-                    return;
-                }
-                *cursor = (*cursor + len - 1) % len;
-            }
-            // The confirm walks its own two rows the same wrap.
-            Self::Confirm { cursor, .. } => {
-                *cursor = (*cursor + 1) % 2;
-            }
-            // The diary has no cursor and neither has the progress
-            // dialog — the arrows are swallowed on both.
-            Self::Logs(_) | Self::Progress(_) | Self::Operations(_) => {}
-        }
-    }
-
-    /// One row toward the bottom, wrapping past the last to the first.
-    pub(super) fn down(&mut self, summaries: &[ProcessSummary]) {
-        let index = self.processes_cursor_index(summaries);
-        match self {
-            Self::Processes { cursor, .. } => {
-                let len = summaries.len();
-                if len == 0 {
-                    return;
-                }
-                if let Some(summary) = summaries.get((index + 1) % len) {
-                    *cursor = summary.name.clone();
-                }
-            }
-            Self::Presets {
-                payloads, cursor, ..
-            }
-            | Self::Menu {
-                payloads, cursor, ..
-            } => {
-                let len = payloads.len();
-                if len == 0 {
-                    return;
-                }
-                *cursor = (*cursor + 1) % len;
-            }
-            // The confirm walks its own two rows the same wrap.
-            Self::Confirm { cursor, .. } => {
-                *cursor = (*cursor + 1) % 2;
-            }
-            Self::Logs(_) | Self::Progress(_) | Self::Operations(_) => {}
-        }
-    }
-
-    /// The menu's number shortcut: digit `n` (1-based) JUMPS the
-    /// cursor to that row — Enter still dispatches (the number is a
-    /// navigation shortcut, not a trigger). Past the last row: a
-    /// no-op, never a clamp-to-end (a pressed 9 landing on row 4
-    /// would be a lie about what Enter would fire).
-    pub(super) fn jump(&mut self, digit: usize) {
-        let Self::Menu {
-            payloads, cursor, ..
-        } = self
-        else {
-            return;
-        };
-        let Some(index) = digit.checked_sub(1) else {
-            return;
-        };
-        if index < payloads.len() {
-            *cursor = index;
-        }
-    }
-
-    /// The painted glass of ANY modal — the outside-click dismiss's
-    /// judge (the global law: a press off a modal's glass is Esc's
-    /// mouse twin, the click consumed). The chooser row-click's
-    /// hit-test reads it too.
-    pub(super) fn modal_glass(&self) -> Option<&Rect> {
-        match self {
-            Self::Processes { glass, .. }
-            | Self::Presets { glass, .. }
-            | Self::Menu { glass, .. }
-            | Self::Confirm { glass, .. } => glass.as_ref(),
-            Self::Logs(diary) => diary.glass.as_ref(),
-            Self::Progress(dialog) => dialog.glass.as_ref(),
-            Self::Operations(summary) => summary.glass.as_ref(),
-        }
-    }
-
-    /// The painted glass SLOT, mutably — the tests' pre-paint
-    /// stand-in for a rendered frame (the render is the production
-    /// writer). The slot itself: a `None` field is writable here,
-    /// which `as_mut` on the inner rect could never do.
-    #[cfg(test)]
-    pub(super) fn modal_glass_slot(&mut self) -> Option<&mut Option<Rect>> {
-        match self {
-            Self::Processes { glass, .. }
-            | Self::Presets { glass, .. }
-            | Self::Menu { glass, .. }
-            | Self::Confirm { glass, .. } => Some(glass),
-            Self::Logs(diary) => Some(&mut diary.glass),
-            Self::Progress(dialog) => Some(&mut dialog.glass),
-            Self::Operations(summary) => Some(&mut summary.glass),
-        }
-    }
-
-    /// The chooser's row hit-test: which row of the painted glass a
-    /// press landed on — the title border spends the glass's first
-    /// line, the bottom border the last, the rows one line each.
-    /// `None` off the glass, on the chrome, or past the last row (the
-    /// below-the-rows glass is not a row — a click there is inert).
-    /// The dropdown's row count is the LIVE catalog's (its rows
-    /// render fresh every frame); the picker and the menu own theirs.
-    pub(super) fn chooser_row(&self, row: u16, summaries: &[ProcessSummary]) -> Option<usize> {
-        let glass = self.modal_glass()?;
-        let first = glass.y.saturating_add(1);
-        let floor = glass.y.saturating_add(glass.height.saturating_sub(1));
-        if row < first || row >= floor {
-            return None;
-        }
-        let index = (row - first) as usize;
-        let len = match self {
-            Self::Processes { .. } => summaries.len(),
-            Self::Presets { payloads, .. } | Self::Menu { payloads, .. } => payloads.len(),
-            // The confirm's two rows: the choice's whole surface.
-            Self::Confirm { .. } => 2,
-            Self::Logs(_) | Self::Progress(_) | Self::Operations(_) => return None,
-        };
-        if index >= len {
-            return None;
-        }
-        Some(index)
-    }
-
-    /// The cursor's seat at a clicked row — the pre-dispatch half of
-    /// the row-click gesture (the dispatch itself is Enter's path).
-    /// The dropdown seats by NAME (its cursor is name-anchored, the
-    /// state-flip law); the picker and the menu seat by index.
-    pub(super) fn seat_row(&mut self, index: usize, summaries: &[ProcessSummary]) {
-        match self {
-            Self::Processes { cursor, .. } => {
-                if let Some(summary) = summaries.get(index) {
-                    *cursor = summary.name.clone();
-                }
-            }
-            Self::Presets { cursor, .. } | Self::Menu { cursor, .. } => {
-                *cursor = index;
-            }
-            // The confirm's rows seat by index like the snapshots' —
-            // the click IS the walk's landing.
-            Self::Confirm { cursor, .. } => {
-                *cursor = index;
-            }
-            Self::Logs(_) | Self::Progress(_) | Self::Operations(_) => {}
-        }
-    }
-
-    /// The hover's seat — the mouse's `Moved` pick ([`Self::chooser_row`]'s
-    /// own hit-test, so the row clicks' index law rides along). The
-    /// choosers only: the diary and the progress dialog have no rows
-    /// to hover, their seat a no-op. Pure sight — the caller never
-    /// lets it seat the cursor or dispatch a verb.
-    pub(super) fn set_hover(&mut self, hover: Option<usize>) {
-        match self {
-            Self::Processes { hover: seat, .. }
-            | Self::Presets { hover: seat, .. }
-            | Self::Menu { hover: seat, .. }
-            | Self::Confirm { hover: seat, .. } => *seat = hover,
-            Self::Logs(_) | Self::Progress(_) | Self::Operations(_) => {}
-        }
-    }
-
-    /// The diary's scroll seat: `rows` wrapped rows toward
-    /// OLDER lines. The seat is END-ANCHORED — [`Diary::settle`] pins
-    /// the window against the moving tail at every render — and the
-    /// oldest-row clamp lands at that same settle, so over-scrolling
-    /// past the retained depth costs nothing: the frame this key
-    /// triggers seats the window on the first rows.
-    pub(super) fn scroll_up(&mut self, rows: usize) {
-        if let Self::Logs(diary) = self {
-            diary.offset += rows;
-        }
-    }
-
-    /// Toward NEWER lines. The live edge clamps at 0 — the seat
-    /// releases and the tail follows again.
-    pub(super) fn scroll_down(&mut self, rows: usize) {
-        if let Self::Logs(diary) = self {
-            diary.offset = diary.offset.saturating_sub(rows);
-        }
-    }
-
-    /// One page toward the older lines: a glassful of rows — the last
-    /// settled view height. The open frame settles before any key can
-    /// arrive (the opening `d` draws at the loop's foot), so the
-    /// remembered view is always the glass the operator is looking
-    /// at; the `max` only keeps a degenerate zero-row glass from
-    /// paging in no-ops.
-    pub(super) fn page_up(&mut self) {
-        let page = match self {
-            Self::Logs(diary) => diary.view.max(1),
-            _ => return,
-        };
-        self.scroll_up(page);
-    }
-
-    /// One page toward the newer lines — toward the live edge.
-    pub(super) fn page_down(&mut self) {
-        let page = match self {
-            Self::Logs(diary) => diary.view.max(1),
-            _ => return,
-        };
-        self.scroll_down(page);
-    }
-
-    /// `G`/End: release the seat. The offset returns to 0 and the
-    /// tail follows again — the detach's undo, whatever the distance.
-    pub(super) fn diary_live(&mut self) {
-        if let Self::Logs(diary) = self {
-            diary.offset = 0;
-        }
-    }
-
     /// Paint the modal onto the frame. The dropdown renders its rows
     /// from the SYNCED summaries fresh every frame (the resync that
     /// feeds the top summary and the strip feeds the chooser
@@ -792,7 +493,14 @@ impl Kind {
                     hits,
                 );
                 *glass = Some(Self::render_list(
-                    frame, area, title, &rows, index, *hover, &mut hint,
+                    frame,
+                    area,
+                    title,
+                    &rows,
+                    index,
+                    *hover,
+                    &mut hint,
+                    &glass::chooser_legs(),
                 ));
             }
             Self::Presets {
@@ -815,10 +523,54 @@ impl Kind {
                 // chooser stands.
                 *glass = Some(match *anchor {
                     Some(y) => Self::render_seated_list(
-                        frame, area, title, rows, *cursor, *hover, &mut hint, y,
+                        frame,
+                        area,
+                        title,
+                        rows,
+                        *cursor,
+                        *hover,
+                        &mut hint,
+                        y,
+                        &glass::chooser_legs(),
                     ),
-                    None => Self::render_list(frame, area, title, rows, *cursor, *hover, &mut hint),
+                    None => Self::render_list(
+                        frame,
+                        area,
+                        title,
+                        rows,
+                        *cursor,
+                        *hover,
+                        &mut hint,
+                        &glass::chooser_legs(),
+                    ),
                 });
+            }
+            // THE CATEGORY DIALOG: the centered snapshot glass, its
+            // own corner (`p pin · P unpin · esc close`) — the same
+            // chooser face, the dialog's own verb map.
+            Self::Categories {
+                rows,
+                cursor,
+                hover,
+                glass,
+                ..
+            } => {
+                let mut hint = crate::tui::hint::HintSink::new(
+                    crate::tui::hint::HintSurface::ChooserHint,
+                    hint_hover,
+                    true,
+                    hits,
+                );
+                *glass = Some(Self::render_list(
+                    frame,
+                    area,
+                    " categories ",
+                    rows,
+                    *cursor,
+                    *hover,
+                    &mut hint,
+                    &glass::categories_legs(),
+                ));
             }
             // The verb menu: the chooser's content-fit glass, but
             // SEATED — its top on the row that opened it — and its
@@ -841,7 +593,15 @@ impl Kind {
                     hits,
                 );
                 *glass = Some(Self::render_seated_list(
-                    frame, area, title, rows, *cursor, *hover, &mut hint, *anchor,
+                    frame,
+                    area,
+                    title,
+                    rows,
+                    *cursor,
+                    *hover,
+                    &mut hint,
+                    *anchor,
+                    &glass::chooser_legs(),
                 ));
             }
             // The confirm: the question as title, the two rows plain
@@ -870,7 +630,14 @@ impl Kind {
                     hits,
                 );
                 *glass = Some(Self::render_list(
-                    frame, area, title, &rows, *cursor, *hover, &mut hint,
+                    frame,
+                    area,
+                    title,
+                    &rows,
+                    *cursor,
+                    *hover,
+                    &mut hint,
+                    &glass::chooser_legs(),
                 ));
             }
             Self::Logs(diary) => {
@@ -912,6 +679,7 @@ impl Kind {
             Self::Processes { glass, .. }
             | Self::Presets { glass, .. }
             | Self::Menu { glass, .. }
+            | Self::Categories { glass, .. }
             | Self::Confirm { glass, .. } => *glass,
             Self::Logs(diary) => diary.glass,
             Self::Progress(dialog) => dialog.glass,

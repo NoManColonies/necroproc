@@ -35,6 +35,7 @@ Errors are non-2xx statuses with an `ApiError` body:
 |---|---|---|
 | `GET /health` | — | `HealthFrame` — liveness plus the daemon's self-named version; `version` defaults on the client side, so an answer without one reads as UNKNOWN (and unknown is divergence — the mismatch checker catches the pre-upgrade daemon in both directions) |
 | `GET /processes` | — | `ProcessesSnapshot` — every process's `ProcessSummary` |
+| `GET /categories` | — | `CategoriesResponse` — the respected config's merged registry, one `CategorySummary { name, members }` per category in the registry's resolved order (walk order, first declaration keeping its seat); `members` lists the processes whose memberships carry the category, in the catalog's name order (the same list a category pin walks), so the counts DERIVE from the members. A declared-but-unmembered category is a row with an empty `members` — the verb refusals (below) do not apply here; the reply is a read, not an aim |
 | `GET /screen` | — | `ScreenGeometry` — the world's current `rows`/`cols` |
 | `GET /processes/{name}/output` | — | the whole stored screen (screen + scrollback, ANSI-colored) |
 | `POST /processes/{name}/restart` | — | `RestartResponse` — kill, then a fresh attempt; on a `deps-failed` hold the verb is the RETRY COMMAND: an atomic flip to `retrying-deps`, the process's own watchdog raising it (the plain face replies at the flip — the attempt number the cascade is expected to start; the streamed face settles on the hold's state watch, the receipt the verdict) |

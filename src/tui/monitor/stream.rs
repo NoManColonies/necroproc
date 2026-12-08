@@ -21,6 +21,7 @@ use crate::rpc::sse::SseStream;
 use crate::tui::progress::ProgressSeed;
 use crate::util::logging::RingTee;
 use crate::wire::ApplyConfigResponse;
+use crate::wire::CategoriesResponse;
 use crate::wire::DiscardConfigResponse;
 use crate::wire::PendingConfigResponse;
 use crate::wire::ShutdownResponse;
@@ -54,6 +55,10 @@ pub(crate) type ConfigDiscardCall =
 /// The config-rescan call's alias — the manual stroke's reply type.
 pub(crate) type ConfigRescanCall =
     Pin<Box<dyn Future<Output = Result<PendingConfigResponse, ClientError>> + Send>>;
+
+/// The category fetch's own alias — the dialog's snapshot reply type.
+pub(crate) type CategoriesCall =
+    Pin<Box<dyn Future<Output = Result<CategoriesResponse, ClientError>> + Send>>;
 
 /// What a settled control verb reports. The streamed verbs (pin,
 /// restart, the batch rite) resolve early — at `validated`, or the
@@ -99,6 +104,12 @@ pub(crate) enum Settled {
     /// faces stay quiet — the handler's `announce()` already fired
     /// the SSE and the arrival arm speaks and gates.
     ConfigRescanned(PendingConfigResponse),
+    /// The category registry landed (`g`'s fetch): the dialog rises
+    /// on the snapshot — the picker's fetch-at-open law, the dialog
+    /// owning its rows from open (no cache, no invalidation law).
+    /// An empty registry speaks the refusal note instead of raising
+    /// a dead glass.
+    Categories(CategoriesResponse),
     /// A config verb REFUSED — carried separately from the loop's
     /// `Err` arm so the gate's truth re-check can run (a refusal that
     /// means the pending is gone lifts it; an invalid-pending refusal

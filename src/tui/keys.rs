@@ -148,6 +148,34 @@ pub(super) fn handle_key(
                 state.modal = None;
                 Flow::Continue
             }
+            // THE CATEGORY DIALOG'S VERBS: `p` closes the glass and
+            // rides the LOUD walk (the pin aimed by category — the
+            // dialog only ever stands on the monitor, so there is no
+            // quiet arm; the streamed dialog rises on the validated
+            // frame, the RESOLVED set named). `P` closes and settles
+            // WHOLE (the release's own law — no dialog ever, the ring
+            // lines speaking the released names). The cursor names
+            // the aim; the read happens before the take, so a cursor
+            // past the rows (which cannot open) closes inertly.
+            crossterm::event::KeyCode::Char('p') if kind.is_categories() => {
+                let Some(category) = kind.selected_category().cloned() else {
+                    state.modal = None;
+                    return Flow::Continue;
+                };
+                state.modal = None;
+                Flow::Control(monitor.pin_category(category))
+            }
+            crossterm::event::KeyCode::Char('P') if kind.is_categories() => {
+                let Some(category) = kind.selected_category().cloned() else {
+                    state.modal = None;
+                    return Flow::Continue;
+                };
+                state.modal = None;
+                let unpinning = monitor.unpin_category(category);
+                Flow::Control(Box::pin(
+                    async move { unpinning.await.map(Settled::Unpinned) },
+                ))
+            }
             crossterm::event::KeyCode::Char('L') if kind.is_logs() => {
                 state.modal = None;
                 Flow::Continue
@@ -210,9 +238,17 @@ pub(super) fn handle_key(
             // operation summary have none, so
             // Enter no-ops there (the
             // diary is not a chooser; neither
-            // dialog is either).
+            // dialog is either) — and the
+            // category dialog's Enter is
+            // inert too (its corner names the
+            // whole map: `p`, `P`, `esc` —
+            // Enter would close the glass
+            // behind a no-op).
             crossterm::event::KeyCode::Enter
-                if !kind.is_logs() && !kind.is_progress() && !kind.is_operations() =>
+                if !kind.is_logs()
+                    && !kind.is_progress()
+                    && !kind.is_operations()
+                    && !kind.is_categories() =>
             {
                 // THE DISPATCH: the modal is taken — the helper owns
                 // it (every choice closes the glass behind it; the
@@ -514,6 +550,25 @@ pub(super) fn handle_key(
                             ConfirmAction::Restart(name),
                         ));
                         Flow::Continue
+                    }
+                    // THE CATEGORY DIALOG (`g`): the fetch-at-open
+                    // selector — `GET /categories` rides the control
+                    // flow, the reply's settle raising the glass on
+                    // the snapshot (rows `name · N`, the corner
+                    // speaking the dialog's own verbs). MONITOR-SCOPED
+                    // (user-settled): the dashboard's category face
+                    // is the item-51 sidebar, not a dialog, so here —
+                    // and only here — the key answers; the bare
+                    // windows' own table never mentions it (the
+                    // keybind-table law — a hint only where the verb
+                    // can work). An EMPTY registry speaks the refusal
+                    // note instead of a dead glass. The config gate
+                    // above swallows it like every key but `a`/`d`.
+                    crossterm::event::KeyCode::Char('g') => {
+                        let fetching = monitor.fetch_categories();
+                        Flow::Control(Box::pin(
+                            async move { fetching.await.map(Settled::Categories) },
+                        ))
                     }
                     // The arrows cycle the chosen pane through the
                     // catalog — the neighbor in the one world order

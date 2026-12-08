@@ -41,7 +41,8 @@ pub(crate) enum HintSurface {
     /// process's own verbs.
     PaneRule,
     /// Every selector glass's right corner — the dropdown, the
-    /// presets picker, the verb menu, the confirm glass.
+    /// presets picker, the verb menu, the confirm glass, the
+    /// category dialog.
     ChooserHint,
     /// The log diary's right corner.
     DiaryHint,

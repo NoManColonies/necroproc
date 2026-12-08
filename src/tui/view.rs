@@ -63,7 +63,10 @@ pub const CHROME_ROWS: u16 = STRIP_ROWS + FOOTER_ROWS + 3; // + horde row + top/
 /// must hold the line it makes). `c rescan` is the manual stroke —
 /// the watcher's on-demand pass, GLOBAL, its reply settling as the
 /// footer's own note (`none`) or the pending announcement (the
-/// other faces); the same base-row claim, the same budget yield. The legs speak
+/// other faces); the same base-row claim, the same budget yield.
+/// `g category` is the category dialog's key — MONITOR-SCOPED (the
+/// dashboard's face is the sidebar, the bare windows unmapped), the
+/// third permanent claim with the same yield law. The legs speak
 /// [`crate::tui::hint`]'s template — the TEXT is the E2E needles'
 /// law, only the spans carry the split. THE MOUSE: the sink's hover
 /// bolds its leg (colors and width untouched), and the row's targets
@@ -87,10 +90,11 @@ fn footer_line(
     ];
     // The permanent chrome: each claim joins when the row can hold
     // it, its own budget check — the goodbye first, the manual
-    // stroke second (the checks run before the batch rite's, so the
-    // row's scarcest cells go to the permanent legs first; the base
-    // row is chrome, the legs are claims).
-    for (key, verb) in [("s", "shutdown"), ("c", "rescan")] {
+    // stroke second, the category dialog third (the checks run
+    // before the batch rite's, so the row's scarcest cells go to
+    // the permanent legs first; the base row is chrome, the legs
+    // are claims).
+    for (key, verb) in [("s", "shutdown"), ("c", "rescan"), ("g", "category")] {
         let mut with_leg = legs.clone();
         with_leg.push((key, verb));
         if crate::tui::hint::width(&crate::tui::hint::padded(&with_leg, None)) <= width as usize {
@@ -196,7 +200,8 @@ fn dashboard_footer_line(
 /// `z` freezes, Tab toggles the process dropdown (monitor) or the
 /// half focus (dashboard), `1`/`2` and a label click switch tabs,
 /// `space` the preset picker, `p` pins and unpins (the state-adaptive
-/// verb), `r` restarts. The footer itself is state-adaptive: the
+/// verb), `r` restarts, `g` the category dialog (monitor only — the
+/// dashboard's category face is the sidebar). The footer itself is state-adaptive: the
 /// keybinding hints appear only where the verb can work, per
 /// [`footer_line`]. The
 /// modal rides the mutable seat: the scroll math settles inside

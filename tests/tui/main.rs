@@ -16,6 +16,7 @@
 mod common;
 
 mod bare;
+mod categories;
 mod config;
 mod dashboard;
 mod dialog;

@@ -631,8 +631,9 @@ fn the_r_key_walks_an_unchosen_corpse_and_the_refusal_speaks() {
     // world — `◉ 1 crashed · ○ 1 idle`, the glyphed buckets above
     // the title —
     // while the CHOSEN strip stays bare: the crashed report lives in
-    // the panel, not on the rule. The footer offers the batch leg (an
-    // idle chosen frees the cells; the leg fits at 80).
+    // the panel, not on the rule. The footer's budget is full now —
+    // the permanent claims (the goodbye, the stroke, the dialog)
+    // took the cells.
     wait_until(&captured, &["◉ 1 crashed"]);
     let census = screen_text(&captured);
     let panel = census
@@ -651,16 +652,17 @@ fn the_r_key_walks_an_unchosen_corpse_and_the_refusal_speaks() {
         !rule.contains("crashed"),
         "the strip stays bare — the report lives in the panel: {rule:?}"
     );
-    // The census splits the chrome: the FOOTER now SPEAKS the batch
-    // leg (the full line with the batch leg is 64 cells against the
-    // 80-col row — the row holds it whole), the PANEL rule keeps the
-    // chosen's own verbs — `p pin` on the idle chosen. `R` answers
-    // its key either way: an unadvertised-but-mapped verb still
-    // fires (the wire below is the proof).
+    // The census splits the chrome: the FOOTER speaks the permanent
+    // claims and the batch leg YIELDS (the full line with `R` is 88
+    // cells against the 80-col row — the claims are the scarcer
+    // seats). `R` answers its key either way: an
+    // unadvertised-but-mapped verb still fires (the wire below is
+    // the proof).
     assert!(
-        census
-            .contains("q quit · tab procs · R revive · z freeze · L logs · s shutdown · c rescan"),
-        "the footer holds the chrome and speaks the batch leg: {census:?}"
+        census.contains(
+            "q quit · tab procs · z freeze · L logs · s shutdown · c rescan · g category"
+        ),
+        "the footer holds the chrome — the batch leg yields: {census:?}"
     );
     let rule = census
         .lines()

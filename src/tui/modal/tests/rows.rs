@@ -274,3 +274,47 @@ fn no_active_preset_marks_nothing() {
 
     assert_eq!(name(&rows[0]), "chant");
 }
+
+/// THE CATEGORY DIALOG'S ROWS: `name · N` — the members' length dim
+/// beside the name (the count DERIVES from the members; there is no
+/// second count on the wire to disagree with). Empty pays nothing —
+/// the constructor refuses (the settle arm speaks the note instead).
+#[test]
+fn the_category_rows_speak_name_and_member_count() {
+    let categories = vec![
+        crate::wire::CategorySummary {
+            name: crate::entity::CategoryName::new("data"),
+            members: vec![
+                crate::entity::ProcessName::new("alpha"),
+                crate::entity::ProcessName::new("beta"),
+            ],
+        },
+        crate::wire::CategorySummary {
+            name: crate::entity::CategoryName::new("lonely"),
+            members: Vec::new(),
+        },
+    ];
+    let rows = crate::tui::modal::rows::categories_rows(&categories);
+
+    assert_eq!(name(&rows[0]), "data · 2");
+    assert_eq!(name(&rows[1]), "lonely · 0");
+
+    assert!(
+        Kind::categories(&[]).is_none(),
+        "the empty registry is no glass"
+    );
+    let kind = Kind::categories(&categories).expect("the registry opens");
+    let Kind::Categories {
+        payloads, cursor, ..
+    } = &kind
+    else {
+        panic!("the constructor built the dialog");
+    };
+    assert_eq!(payloads.len(), 2, "one payload per row");
+    assert_eq!(*cursor, 0, "the cursor born on the first row");
+    assert_eq!(
+        kind.selected_category().map(|c| c.as_str()),
+        Some("data"),
+        "the cursor names the first category"
+    );
+}

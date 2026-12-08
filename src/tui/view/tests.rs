@@ -113,7 +113,7 @@ fn the_footer_without_a_chosen_process_speaks_only_the_always_set() {
             .iter()
             .map(|span| span.content.as_ref())
             .collect::<String>(),
-        " q quit · tab procs · z freeze · L logs · s shutdown · c rescan ",
+        " q quit · tab procs · z freeze · L logs · s shutdown · c rescan · g category ",
     );
 }
 
@@ -148,6 +148,7 @@ fn the_monitor_footer_records_each_legs_target() {
             (33, 6, "'L'".to_owned()),
             (42, 10, "'s'".to_owned()),
             (55, 8, "'c'".to_owned()),
+            (66, 10, "'g'".to_owned()),
         ],
         "air, leg, separator — the row's own map, every leg a \
          target whole"
@@ -209,29 +210,30 @@ fn the_footer_offers_the_batch_rite_where_crashes_exist_and_the_row_holds_it() {
             .collect()
     };
     // The census speaks — but the budget still governs: the full
-    // line (base + the goodbye + the stroke + the batch leg) is 75
-    // cells, so a 74-col row yields the batch leg whole and the
-    // 75-col one holds it. An unadvertised-but-mapped verb still
-    // works — `R` answers its keybind-table law even where the row
-    // cannot carry its words.
+    // line (base + the goodbye + the stroke + the dialog + the batch
+    // leg) is 88 cells, so a 80-col row yields the batch leg whole
+    // and the 88-col one holds it. An unadvertised-but-mapped verb
+    // still works — `R` answers its keybind-table law even where the
+    // row cannot carry its words.
     assert_eq!(
-        text(footer(1, 80).0),
-        " q quit · tab procs · R revive · z freeze · L logs · s shutdown · c rescan ",
+        text(footer(1, 88).0),
+        " q quit · tab procs · R revive · z freeze · L logs · s shutdown · c rescan · g category ",
         "the widest row holds the batch leg"
     );
-    // No census, no batch leg.
+    // No census, no batch leg — the dialog's leg rides the base.
     assert_eq!(
         text(footer(0, 80).0),
-        " q quit · tab procs · z freeze · L logs · s shutdown · c rescan ",
+        " q quit · tab procs · z freeze · L logs · s shutdown · c rescan · g category ",
     );
-    // THE BUDGET LAW, ALL THREE CLAIMS: the base row is 41 cells,
+    // THE BUDGET LAW, ALL FOUR CLAIMS: the base row is 40 cells,
     // with `s shutdown` 53 — a 52-col row yields the goodbye whole,
     // the 53-col one holds it. The manual stroke is the cheaper
-    // claim (52 cells) — at 52 it HOLDS where the goodbye yielded
-    // (the permanent claims' own checks: each joins when the row as
-    // grown can carry it). The batch line with everything aboard is
-    // 75 cells — a 74-col row yields R (the permanent claims are
-    // the scarcer seats), the 75-col row holds all of it.
+    // claim (51 cells) — at 52 it HOLDS where the goodbye yielded.
+    // The dialog's claim rides third (64 cells) — at 64 it holds
+    // where the stroke held, at 77 the full base. The batch line
+    // with everything aboard is 88 cells — a 87-col row yields R
+    // (the permanent claims are the scarcer seats), the 88-col row
+    // holds all of it.
     assert_eq!(
         text(footer(0, 52).0),
         " q quit · tab procs · z freeze · L logs · c rescan ",
@@ -255,12 +257,22 @@ fn the_footer_offers_the_batch_rite_where_crashes_exist_and_the_row_holds_it() {
     assert_eq!(
         text(footer(1, 75).0),
         " q quit · tab procs · R revive · z freeze · L logs · s shutdown · c rescan ",
-        "the widest row holds all of it"
+        "the batch leg takes the row the dialog cannot"
+    );
+    assert_eq!(
+        text(footer(0, 77).0),
+        " q quit · tab procs · z freeze · L logs · s shutdown · c rescan · g category ",
+        "the widest base holds the goodbye, the stroke, and the dialog"
+    );
+    assert_eq!(
+        text(footer(1, 76).0),
+        " q quit · tab procs · R revive · z freeze · L logs · s shutdown · c rescan ",
+        "the dialog yields at 76; the batch leg takes its seat"
     );
     // The narrow surprise, pinned: below the goodbye's own
     // boundary the batch check runs against the SHORTER row — the
-    // goodbye yields, the stroke (52 cells) holds the row, and the
-    // batch leg (63 cells against that) yields after it.
+    // goodbye yields, the stroke (51 cells) holds the row, and the
+    // batch leg (62 cells against that) yields after it.
     assert_eq!(
         text(footer(1, 52).0),
         " q quit · tab procs · z freeze · L logs · c rescan ",

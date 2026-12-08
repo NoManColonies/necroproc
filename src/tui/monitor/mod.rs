@@ -49,6 +49,7 @@ pub(crate) use stream::Settled;
 use render::horde_spans;
 use render::scroll_parser;
 use render::strip;
+use stream::CategoriesCall;
 use stream::ConfigApplyCall;
 use stream::ConfigDiscardCall;
 use stream::ConfigRescanCall;
@@ -73,6 +74,7 @@ use super::LOG_TARGET;
 use super::freeze;
 use crate::cli::glyphs::Glyphs;
 use crate::cli::status;
+use crate::entity::CategoryName;
 use crate::entity::PresetName;
 use crate::entity::ProcessName;
 use crate::entity::State;
@@ -484,6 +486,59 @@ impl Monitor {
         Box::pin(async move {
             let stream = client.post_sse("/processes/revive", &()).await?;
             detach_at_validated("batch revive", stream).await
+        })
+    }
+
+    /// The category registry as a READY future (`g`): `GET
+    /// /categories` — the respected config's merged registry, one
+    /// summary per category with its members. The reply settles as
+    /// [`Settled::Categories`]: the dialog rises on the snapshot (the
+    /// picker's fetch-at-open law — always fresh, no cache law), an
+    /// empty registry speaking the refusal note instead of a dead
+    /// glass. MONITOR-SCOPED: only the monitor's `g` dispatches it.
+    pub fn fetch_categories(&self) -> CategoriesCall {
+        let client = self.client.clone();
+        Box::pin(async move { client.get_json("/categories").await })
+    }
+
+    /// A category's pin as a READY future (the dialog's `p`): `POST
+    /// /pin` aimed by category — the daemon resolves the members (the
+    /// catalog's name order) and the `validated` frame names the
+    /// RESOLVED set, the loud dialog rising on it. Always loud — the
+    /// dialog never opens on the dashboard, so there is no quiet arm.
+    pub fn pin_category(&self, category: CategoryName) -> StreamCall {
+        let client = self.client.clone();
+        Box::pin(async move {
+            let stream = client
+                .post_sse(
+                    "/pin",
+                    &PinRequest {
+                        names: Vec::new(),
+                        preset: None,
+                        categories: vec![category],
+                    },
+                )
+                .await?;
+            detach_at_validated("pin", stream).await
+        })
+    }
+
+    /// A category's unpin as a READY future (the dialog's `P`): `POST
+    /// /unpin` aimed by category — the release settles WHOLE (the
+    /// released names in the reply), the same no-dialog law as every
+    /// unpin: the ring lines speak it, no glass rises.
+    pub fn unpin_category(&self, category: CategoryName) -> UnpinCall {
+        let client = self.client.clone();
+        Box::pin(async move {
+            client
+                .post_json(
+                    "/unpin",
+                    &UnpinRequest {
+                        names: Vec::new(),
+                        categories: vec![category],
+                    },
+                )
+                .await
         })
     }
 

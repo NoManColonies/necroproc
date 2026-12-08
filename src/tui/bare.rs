@@ -402,6 +402,10 @@ pub(super) async fn bare_window(
                             tracing::info!(target: LOG_TARGET, "config ok — nothing pending");
                         }
                     }
+                    // Dead route like `c` — the bare windows never map
+                    // `g` (no dialog over the bare footer; the fetch
+                    // would be fire-and-log, invisible).
+                    Ok(Settled::Categories(_)) => {}
                     // The goodbye has no bare key — the settle's only
                     // route is the version dialog's restart mark, and
                     // THAT ending returns with the glass home for the

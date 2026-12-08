@@ -85,6 +85,26 @@ pub(super) fn preset_rows(
         .collect()
 }
 
+/// The category selector's rows: `name · N` — the category's name,
+/// then the member count dim beside it (the `· active` marker's own
+/// face: the fact recedes, the name speaks). The count is the wire's
+/// own truth (the members' length), read off the same summary the
+/// payloads came from. Pure, so the words stay unit-tested.
+pub(super) fn categories_rows(categories: &[crate::wire::CategorySummary]) -> Vec<Line<'static>> {
+    categories
+        .iter()
+        .map(|summary| {
+            Line::from(vec![
+                Span::raw(summary.name.to_string()),
+                Span::styled(
+                    format!(" · {}", summary.members.len()),
+                    Style::new().add_modifier(Modifier::DIM),
+                ),
+            ])
+        })
+        .collect()
+}
+
 /// The verb menu's rows, decided by the row's state and pin — the
 /// pure verdict the menu opens with. The law: `view output` is ALWAYS
 /// offered (read-only, works in every state); pin/unpin flips on the

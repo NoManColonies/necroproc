@@ -455,7 +455,8 @@ fn the_config_gate_swallows_every_keybind_but_a_and_d() {
     ));
 
     // The verbs: swallowed — the manual stroke with them (the gate
-    // law absolute: the note names `a`/`d` and never `c`).
+    // law absolute: the note names `a`/`d` and never `c`), the
+    // category dialog's key with them (`g` waits like every verb).
     for code in [
         KeyCode::Char('p'),
         KeyCode::Char('r'),
@@ -463,6 +464,7 @@ fn the_config_gate_swallows_every_keybind_but_a_and_d() {
         KeyCode::Char('q'),
         KeyCode::Char('s'),
         KeyCode::Char('c'),
+        KeyCode::Char('g'),
     ] {
         assert!(
             matches!(
@@ -701,6 +703,166 @@ fn the_digits_switch_screens_and_activation_derives_fresh() {
     );
     assert_eq!(state.active, Tab::Monitor);
     assert!(monitor_driver.beat_at.is_some());
+}
+
+/// THE CATEGORY DIALOG'S KEY (`g`), MONITOR-SCOPED: on the monitor
+/// the fetch rides the control flow — the reply's settle raises the
+/// glass (the settle arm's law, [`super::super`] not polled here);
+/// on the DASHBOARD the key is unmapped — no fetch, no glass (the
+/// sidebar is the dashboard's category face, the dialog never opens
+/// there).
+#[test]
+fn g_fetches_the_registry_on_the_monitor_and_stays_dead_on_the_dashboard() {
+    let (mut monitor, mut state, tee, mut monitor_driver, mut dashboard_driver) = world();
+
+    let flow = handle_key(
+        key(KeyCode::Char('g')),
+        &mut state,
+        &mut monitor,
+        &mut monitor_driver,
+        &mut dashboard_driver,
+        &tee,
+    );
+    assert!(matches!(flow, Flow::Control(_)), "the fetch rides the flow");
+    assert!(state.modal.is_none(), "no glass until the settle");
+
+    state.active = Tab::Dashboard;
+    assert!(
+        matches!(
+            handle_key(
+                key(KeyCode::Char('g')),
+                &mut state,
+                &mut monitor,
+                &mut monitor_driver,
+                &mut dashboard_driver,
+                &tee
+            ),
+            Flow::Continue
+        ),
+        "the dashboard never maps g"
+    );
+}
+
+/// THE DIALOG'S OWN KEYS: the glass up (the snapshot in hand), `p`
+/// closes it and rides the LOUD walk aimed at the cursor's category;
+/// `P` closes it and rides the settle-whole release; `esc` closes
+/// inertly; ENTER IS INERT — the corner names the whole map (`p`,
+/// `P`, `esc`), so the glass stays up, owning the keyboard still.
+/// The arrows wrap the snapshot's length.
+#[test]
+fn the_dialog_p_p_dispatch_and_close_and_enter_is_inert() {
+    let (mut monitor, mut state, tee, mut monitor_driver, mut dashboard_driver) = world();
+    let categories = vec![
+        crate::wire::CategorySummary {
+            name: crate::entity::CategoryName::new("data"),
+            members: Vec::new(),
+        },
+        crate::wire::CategorySummary {
+            name: crate::entity::CategoryName::new("web"),
+            members: Vec::new(),
+        },
+    ];
+    state.modal = Kind::categories(&categories);
+
+    // The arrows walk the wrap: down to `web`, down again wraps to
+    // `data` — the picker's own carousel law.
+    handle_key(
+        key(KeyCode::Down),
+        &mut state,
+        &mut monitor,
+        &mut monitor_driver,
+        &mut dashboard_driver,
+        &tee,
+    );
+    assert_eq!(
+        state.modal.as_ref().and_then(Kind::selected_category),
+        Some(&crate::entity::CategoryName::new("web"))
+    );
+    handle_key(
+        key(KeyCode::Down),
+        &mut state,
+        &mut monitor,
+        &mut monitor_driver,
+        &mut dashboard_driver,
+        &tee,
+    );
+    assert_eq!(
+        state.modal.as_ref().and_then(Kind::selected_category),
+        Some(&crate::entity::CategoryName::new("data")),
+        "the wrap: past the last row lands on the first"
+    );
+
+    // ENTER IS INERT: the glass stays, the cursor stays.
+    assert!(matches!(
+        handle_key(
+            key(KeyCode::Enter),
+            &mut state,
+            &mut monitor,
+            &mut monitor_driver,
+            &mut dashboard_driver,
+            &tee
+        ),
+        Flow::Continue
+    ));
+    assert!(
+        state.modal.is_some(),
+        "Enter closed nothing — the hint is the map"
+    );
+
+    // `p`: the LOUD walk, the glass closed behind it.
+    handle_key(
+        key(KeyCode::Down),
+        &mut state,
+        &mut monitor,
+        &mut monitor_driver,
+        &mut dashboard_driver,
+        &tee,
+    );
+    let flow = handle_key(
+        key(KeyCode::Char('p')),
+        &mut state,
+        &mut monitor,
+        &mut monitor_driver,
+        &mut dashboard_driver,
+        &tee,
+    );
+    assert!(
+        matches!(flow, Flow::Control(_)),
+        "the category pin rides the flow"
+    );
+    assert!(state.modal.is_none(), "the glass closed behind the verb");
+
+    // `P`: the release, the same close — its settle is whole (no
+    // dialog ever rises for an unpin).
+    state.modal = Kind::categories(&categories);
+    let flow = handle_key(
+        key(KeyCode::Char('P')),
+        &mut state,
+        &mut monitor,
+        &mut monitor_driver,
+        &mut dashboard_driver,
+        &tee,
+    );
+    assert!(
+        matches!(flow, Flow::Control(_)),
+        "the category release rides the flow"
+    );
+    assert!(state.modal.is_none(), "the glass closed behind the verb");
+
+    // `esc` closes inertly.
+    state.modal = Kind::categories(&categories);
+    assert!(matches!(
+        handle_key(
+            key(KeyCode::Esc),
+            &mut state,
+            &mut monitor,
+            &mut monitor_driver,
+            &mut dashboard_driver,
+            &tee
+        ),
+        Flow::Continue
+    ));
+    assert!(state.modal.is_none(), "esc closed the dialog");
 }
 
 mod confirm;

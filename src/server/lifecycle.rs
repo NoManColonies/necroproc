@@ -19,6 +19,8 @@ use crate::error::forest::UnknownCategorySnafu;
 use crate::error::forest::UnknownSnafu as ForestUnknownSnafu;
 use crate::supervisor::GATE_TIMEOUT;
 use crate::supervisor::Grimoire;
+use crate::wire::CategoriesResponse;
+use crate::wire::CategorySummary;
 use crate::wire::PinOutcome;
 use crate::wire::PinRequest;
 use crate::wire::PinResponse;
@@ -145,6 +147,30 @@ fn resolve_categories(
         names.extend(members);
     }
     Ok(names)
+}
+
+/// `GET /categories` — the respected config's merged registry as the
+/// client's category dialog reads it: one summary per declared
+/// category, in the registry's resolved order, each with its member
+/// processes (the catalog's name order — [`resolve_categories`]' own
+/// membership read, without the refusals: an empty membership is a
+/// row the dialog still speaks, the count `0` telling the truth).
+pub(super) async fn categories(State(config): State<ConfigShared>) -> Json<CategoriesResponse> {
+    let config = config.current();
+    let categories = config
+        .categories
+        .iter()
+        .map(|category| CategorySummary {
+            name: category.clone(),
+            members: config
+                .processes
+                .iter()
+                .filter(|(_, node)| node.categories.contains(category))
+                .map(|(name, _)| name.clone())
+                .collect(),
+        })
+        .collect();
+    Json(CategoriesResponse { categories })
 }
 
 /// `POST /pin` — THE preset-selection verb: pin each named process

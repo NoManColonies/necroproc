@@ -109,6 +109,8 @@ pub fn boot_pipeline(path: &Path) -> Result<(), ConfigError> {
 /// surface documented where every client reads the protocol's shapes.
 pub fn schema_json() -> String {
     use crate::wire::ApplyConfigResponse;
+    use crate::wire::CategoriesResponse;
+    use crate::wire::CategorySummary;
     use crate::wire::ConfigDiff;
     use crate::wire::ConfigPendingKind;
     use crate::wire::DiscardConfigResponse;
@@ -175,6 +177,16 @@ pub fn schema_json() -> String {
             (
                 "PinResponse",
                 serde_json::to_value(schema_for!(PinResponse))
+                    .expect("schema serialization cannot fail"),
+            ),
+            (
+                "CategoriesResponse",
+                serde_json::to_value(schema_for!(CategoriesResponse))
+                    .expect("schema serialization cannot fail"),
+            ),
+            (
+                "CategorySummary",
+                serde_json::to_value(schema_for!(CategorySummary))
                     .expect("schema serialization cannot fail"),
             ),
             (

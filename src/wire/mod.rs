@@ -165,6 +165,24 @@ pub struct UnpinResponse {
     pub unpinned: Vec<ProcessName>,
 }
 
+/// `GET /categories` — the respected config's MERGED registry in its
+/// resolved order (walk order, first declaration keeping its seat),
+/// one summary per category. The dialog's snapshot material: fetched
+/// fresh at every open, the counts DERIVING from the members.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, schemars::JsonSchema)]
+pub struct CategoriesResponse {
+    pub categories: Vec<CategorySummary>,
+}
+
+/// One category's face: its name and the processes whose memberships
+/// carry it — the catalog's name order (the resolution's deterministic
+/// order, the same list a category pin walks).
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, schemars::JsonSchema)]
+pub struct CategorySummary {
+    pub name: CategoryName,
+    pub members: Vec<ProcessName>,
+}
+
 /// `POST /processes/{name}/restart` success — the attempt number that
 /// just started (the summary's `restarts` + 1).
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, schemars::JsonSchema)]

@@ -516,6 +516,34 @@ pub(super) async fn window(
                             state.config_gate = false;
                         }
                     }
+                    Ok(Settled::Categories(reply)) => {
+                        // The registry landed: the dialog rises on the
+                        // snapshot — the picker's fetch-at-open law,
+                        // the glass owning its rows from open (no
+                        // cache law). MONITOR-SCOPED: the key answered
+                        // only on the monitor, and a racing tab switch
+                        // (`1` between the press and the settle)
+                        // never opens the glass over the dashboard —
+                        // the reply just lands, the next `g` re-fetches.
+                        if state.active != Tab::Monitor {
+                            continue;
+                        }
+                        match Kind::categories(&reply.categories) {
+                            Some(kind) => state.modal = Some(kind),
+                            None => {
+                                // The EMPTY registry: the refusal note
+                                // speaks it — the operator aimed at a
+                                // selector with nothing to select.
+                                state.note = Some(Note::new(
+                                    String::from("no categories declared"),
+                                    tokio::time::Instant::now(),
+                                ));
+                                state.advance_at = state.note.as_ref().and_then(|walk| {
+                                    walk.next_wake(state.cols.saturating_sub(2) as usize)
+                                });
+                            }
+                        }
+                    }
                     Ok(Settled::Shutdown(reply)) => {
                         if state.restarting {
                             // THE VERSION DIALOG'S RESTART settled: the

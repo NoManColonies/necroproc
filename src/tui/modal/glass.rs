@@ -133,6 +133,7 @@ pub(super) fn list_size(
     title: &str,
     rows: &[Line<'static>],
     hover: Option<usize>,
+    hint_width: u16,
 ) -> (u16, u16) {
     let rows_width = rows
         .iter()
@@ -144,33 +145,28 @@ pub(super) fn list_size(
         .max(title.width() as u16 + 2)
         // The hint holds the floor: a glass narrower than its own
         // affordance would clip the words into a lie (the walk
-        // dialog's own law — the glass fits its content).
-        .max(chooser_hint_width() + 2)
+        // dialog's own law — the glass fits its content). The floor
+        // is the glass's OWN corner's width — the chooser family and
+        // the category dialog speak different maps.
+        .max(hint_width + 2)
         .min(area.width);
     let height = (rows.len() as u16 + 2).min(area.height);
     (width, height)
 }
 
 /// The chooser hint's legs — the corner's one truth, spoken by the
-/// hint's own spans ([`chooser_hint`]), the width's floor
-/// ([`chooser_hint_width`]), and the targets' recording alike.
+/// corner line's spans ([`paint_list`]'s parameter), the width's
+/// floor ([`list_size`]'s parameter), and the targets' recording
+/// alike.
 pub(super) fn chooser_legs() -> Vec<(&'static str, &'static str)> {
     vec![("↑/↓", "select"), ("enter", "select"), ("esc", "close")]
 }
 
-/// The chooser keys' hint — the bottom border's right corner on
-/// EVERY selector glass (the dropdown, the presets picker, the verb
-/// menu, the confirm glass): the navigation, the dispatch, the
-/// close, in the hint template's own face — key white, action dim,
-/// separators dim, right-aligned behind one space of air each end.
-/// The hovered leg bolds (colors and width untouched).
-pub(super) fn chooser_hint(hovered: Option<usize>) -> Line<'static> {
-    Line::from(crate::tui::hint::padded(&chooser_legs(), hovered)).right_aligned()
-}
-
-/// The hint's honest measure — [`list_size`]'s floor.
-pub(super) fn chooser_hint_width() -> u16 {
-    crate::tui::hint::width(&crate::tui::hint::padded(&chooser_legs(), None)) as u16
+/// The category dialog's corner legs — its own verb map, the
+/// dispatch's truth (`p` pin, `P` unpin, `esc` close; Enter plays no
+/// part there, so no row speaks it).
+pub(super) fn categories_legs() -> Vec<(&'static str, &'static str)> {
+    vec![("p", "pin"), ("P", "unpin"), ("esc", "close")]
 }
 
 /// The diary hint's legs — the corner's one truth, spoken by the

@@ -105,6 +105,81 @@
         }
       }
     },
+    "CategoriesResponse": {
+      "title": "CategoriesResponse",
+      "description": "`GET /categories` — the respected config's MERGED registry in its\nresolved order (walk order, first declaration keeping its seat),\none summary per category. The dialog's snapshot material: fetched\nfresh at every open, the counts DERIVING from the members.",
+      "type": "object",
+      "properties": {
+        "categories": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/CategoriesResponse/$defs/CategorySummary"
+          }
+        }
+      },
+      "required": [
+        "categories"
+      ],
+      "$defs": {
+        "CategoryName": {
+          "description": "A category's name in a config file's registry — the grouping\nvocabulary (bulk actions select by it). Per-file declared, merged\nin walk order; a label, not an identity.",
+          "type": "string"
+        },
+        "CategorySummary": {
+          "description": "One category's face: its name and the processes whose memberships\ncarry it — the catalog's name order (the resolution's deterministic\norder, the same list a category pin walks).",
+          "type": "object",
+          "properties": {
+            "members": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/CategoriesResponse/$defs/ProcessName"
+              }
+            },
+            "name": {
+              "$ref": "#/$defs/CategoriesResponse/$defs/CategoryName"
+            }
+          },
+          "required": [
+            "name",
+            "members"
+          ]
+        },
+        "ProcessName": {
+          "description": "A process's unique identity, as declared in `necroproc.yaml`. serde\nserializes the newtype transparently as its inner string (wire).",
+          "type": "string"
+        }
+      }
+    },
+    "CategorySummary": {
+      "title": "CategorySummary",
+      "description": "One category's face: its name and the processes whose memberships\ncarry it — the catalog's name order (the resolution's deterministic\norder, the same list a category pin walks).",
+      "type": "object",
+      "properties": {
+        "members": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/CategorySummary/$defs/ProcessName"
+          }
+        },
+        "name": {
+          "$ref": "#/$defs/CategorySummary/$defs/CategoryName"
+        }
+      },
+      "required": [
+        "name",
+        "members"
+      ],
+      "$defs": {
+        "CategoryName": {
+          "description": "A category's name in a config file's registry — the grouping\nvocabulary (bulk actions select by it). Per-file declared, merged\nin walk order; a label, not an identity.",
+          "type": "string"
+        },
+        "ProcessName": {
+          "description": "A process's unique identity, as declared in `necroproc.yaml`. serde\nserializes the newtype transparently as its inner string (wire).",
+          "type": "string"
+        }
+      }
+    },
     "Check": {
       "description": "A preset's readiness check — the gate predicate beyond `Alive`:\nwhat makes an UP process READY (the banner printed, the port\nbound, the migration done). One method per variant; the daemon\nexecutes the probe (it is the localhost control plane). The union\nis the config author's surface AND the daemon's instruction — one\ndefinition, rendered into the YAML schema from here.\n\nEvaluation semantics: attempt-scoped. Evaluation begins when the\nattempt starts executing (`Rising`); the pass IS the `rising →\nalive` transition (the check GATES it — alive means READY, not\nmerely executing); a new attempt re-evaluates from scratch.\nLATCHED by default — once passed, the verdict stands for that\nattempt's life. The PROBE methods (`http`, `port`, `uds`) may\ndeclare a `frequency`, which extends the latch\ninto a continuous watch: the first success opens the gates (the\nlatch is the ENTRY) and the probe keeps re-running at that\ncadence for the attempt's life, degrading the attempt on a\nfailed probe (`degraded`, health `failed`) and self-recovering\non the next pass. `log` stays edge-triggered forever (a line\nsaid once stays said) and `timeout` is a one-shot deadline —\nneither accepts `frequency`. Every method carries its own\n`timeout` — the verdict window: an attempt whose check has not\npassed within it draws the daemon's verdict\n`healthcheck-failed`, and the daemon ends the attempt itself\n(`crashed #N (healthcheck-failed)`) rather than leave an unready\nprocess holding the world's gates shut. (On a probe with a\n`frequency`, the window governs the LATCH; past it, the same\nvalue bounds each probe — the dual role.)",
       "oneOf": [

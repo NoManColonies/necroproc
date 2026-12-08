@@ -61,6 +61,7 @@ use config::config_apply;
 use config::config_discard;
 use config::config_pending;
 use config::config_rescan;
+use lifecycle::categories;
 use lifecycle::pin;
 use lifecycle::restart;
 use lifecycle::revive;
@@ -194,6 +195,7 @@ impl axum::extract::FromRef<ApiState> for ResizeSeat {
 pub fn router(state: ApiState) -> Router {
     Router::new()
         .route("/health", get(health))
+        .route("/categories", get(categories))
         .route("/processes", get(processes))
         .route("/screen", get(screen))
         .route("/processes/{name}/output", get(output))

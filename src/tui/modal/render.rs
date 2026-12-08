@@ -26,6 +26,7 @@ use crate::tui::text::diary_rows;
 use crate::tui::text::tail_rows;
 
 impl Kind {
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn render_list(
         frame: &mut Frame,
         area: Rect,
@@ -34,15 +35,17 @@ impl Kind {
         cursor: usize,
         hover: Option<usize>,
         hint: &mut crate::tui::hint::HintSink,
+        legs: &[(&'static str, &'static str)],
     ) -> Rect {
-        let (width, height) = glass::list_size(area, title, rows, hover);
+        let hint_width = crate::tui::hint::width(&crate::tui::hint::padded(legs, None)) as u16;
+        let (width, height) = glass::list_size(area, title, rows, hover, hint_width);
         let glass = Rect {
             x: area.x + (area.width.saturating_sub(width)) / 2,
             y: area.y + (area.height.saturating_sub(height)) / 2,
             width,
             height,
         };
-        Self::paint_list(frame, glass, title, rows, cursor, hover, hint);
+        Self::paint_list(frame, glass, title, rows, cursor, hover, hint, legs);
         glass
     }
 
@@ -63,8 +66,10 @@ impl Kind {
         hover: Option<usize>,
         hint: &mut crate::tui::hint::HintSink,
         anchor: u16,
+        legs: &[(&'static str, &'static str)],
     ) -> Rect {
-        let (width, height) = glass::list_size(area, title, rows, hover);
+        let hint_width = crate::tui::hint::width(&crate::tui::hint::padded(legs, None)) as u16;
+        let (width, height) = glass::list_size(area, title, rows, hover, hint_width);
         let seated = Rect {
             x: area.x + (area.width.saturating_sub(width)) / 2,
             y: anchor
@@ -73,7 +78,7 @@ impl Kind {
             width,
             height,
         };
-        Self::paint_list(frame, seated, title, rows, cursor, hover, hint);
+        Self::paint_list(frame, seated, title, rows, cursor, hover, hint, legs);
         seated
     }
 
@@ -89,6 +94,7 @@ impl Kind {
     /// until the mouse leaves, then returns. The glass measures the
     /// wrap in ([`list_size`]) — a wrap clipped is a wrap half-true,
     /// the hint's own law.
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn paint_list(
         frame: &mut Frame,
         glass: Rect,
@@ -97,6 +103,7 @@ impl Kind {
         cursor: usize,
         hover: Option<usize>,
         hint: &mut crate::tui::hint::HintSink,
+        legs: &[(&'static str, &'static str)],
     ) {
         frame.render_widget(Clear, glass);
         // The dialog's floor: the glass recesses onto the panel's
@@ -123,6 +130,7 @@ impl Kind {
             .collect();
         let mut state = ListState::default().with_selected(Some(cursor));
         let hint_hover = hint.hover;
+        let corner = Line::from(crate::tui::hint::padded(legs, hint_hover)).right_aligned();
         let list = List::new(painted)
             .block(
                 Block::default()
@@ -132,10 +140,12 @@ impl Kind {
                     // The keys' hint: the bottom border's right
                     // corner, the template's own face — the glass's
                     // one constant affordance (the walk dialog's
-                    // `esc close`, grown to the chooser's full map).
-                    // The hovered leg bolds; the targets record
-                    // below (the same corner, the same arithmetic).
-                    .title_bottom(glass::chooser_hint(hint_hover)),
+                    // `esc close`, grown to the chooser's full map;
+                    // the category dialog speaks its own verb map
+                    // from the same corner). The hovered leg bolds;
+                    // the targets record below (the same corner, the
+                    // same arithmetic).
+                    .title_bottom(corner),
             )
             // The cursor's mark (the operator's ruling): a yellow `>`
             // in the gutter — the rows' own styles stand untouched, no
@@ -179,11 +189,11 @@ impl Kind {
         // hint whole, so the budget is the hint's own width. A click
         // on any leg fires its keybind through the real dispatch —
         // the chooser's arrows walk, Enter dispatches the seated
-        // choice, Esc closes.
-        let legs = glass::chooser_legs();
-        let width = glass::chooser_hint_width();
+        // choice, Esc closes (the category dialog's legs fire its own
+        // verbs — `p`/`P` — through the same replay).
+        let width = crate::tui::hint::width(&crate::tui::hint::padded(legs, None)) as u16;
         hint.row(
-            &legs,
+            legs,
             glass.x + glass.width.saturating_sub(1 + width),
             glass.y + glass.height.saturating_sub(1),
             width,

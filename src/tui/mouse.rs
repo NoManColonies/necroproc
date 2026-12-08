@@ -131,7 +131,11 @@ pub(super) fn handle_mouse(
     // THE CHOOSERS' ROW CLICKS: a LEFT press on a chooser's row is
     // that row's choice — the cursor seats at the clicked row and
     // Enter's dispatch fires (the dropdown's pane, the picker's pin,
-    // the menu's verb — the quiet laws included). The glass chrome
+    // the menu's verb — the quiet laws included). The category
+    // dialog is the one SEATING-ONLY chooser: its verbs are its own
+    // keys (`p`/`P`), Enter plays no part there, so a click seats
+    // the cursor and the glass stays (the operator reads the seat,
+    // then fires the verb). The glass chrome
     // (title, borders) and the below-the-rows glass are not rows:
     // inert. The right button stays unmapped ON the glass (its
     // context work was the dismissal off it).
@@ -141,8 +145,12 @@ pub(super) fn handle_mouse(
             .as_ref()
             .and_then(|kind| kind.chooser_row(mouse.row, &monitor.summaries))
     {
+        let categories_only = state.modal.as_ref().is_some_and(Kind::is_categories);
         if let Some(kind) = state.modal.as_mut() {
             kind.seat_row(index, &monitor.summaries);
+        }
+        if categories_only {
+            return Flow::Continue;
         }
         let kind = state.modal.take().expect("just matched");
         return keys::dispatch_modal(kind, state, monitor, monitor_driver, dashboard_driver);

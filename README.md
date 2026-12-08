@@ -631,9 +631,10 @@ process, states and uptime), the chosen process's rule line (a pinned
 name wearing the pin suffix there — the pinned fact's home on this
 pane), a state-adaptive keybinding footer that only advertises verbs
 that can currently work (`q quit · tab procs · z
-freeze · L logs · s shutdown · c rescan` — the global chrome; the batch rite only where a
-census exists AND the row holds the line — the full batch line is 75
-cells, an 80-col row holds it whole — and the
+freeze · L logs · s shutdown · c rescan · g category` — the global chrome plus the
+monitor's dialog key; the batch rite only where a
+census exists AND the row holds the line — the full batch line is 88
+cells, a narrower row yields it whole — and the
 budget-yielding legs when the row can't hold
 the line), and the output panel's bottom rule carrying the chosen
 process's OWN verbs at its bottom-left slot — `space presets · p
@@ -661,7 +662,8 @@ THE FOOTER TELLS THE TRUTH UNDER A MODAL: while a modal owns the
 keyboard, the row advertises only what still answers — a toggleable
 modal keeps its own closing key's leg (the dropdown `tab procs`, the
 picker `space presets`, the diary `L logs`), a non-toggleable one
-(the verb menu, the progress dialog, the confirm glass) blanks the
+(the verb menu, the category dialog, the progress dialog, the
+confirm glass) blanks the
 row whole, and the in-panel hints hide by the same law — the table
 half's `↑/↓ select` / `enter menu` slot AND the monitor pane's
 chosen-verb slot while any modal is up (the pane's rule runs bare to
@@ -671,7 +673,9 @@ Every hint on every surface renders the same template: `<key>
 <action>` with the key white, the action dim, the `·` separators dim
 — and every selector glass (the process dropdown, the preset picker,
 the verb menu, the confirm glass) names its own map at its bottom border's right corner:
-`↑/↓ select · enter select · esc close`, and the log modal names its
+`↑/↓ select · enter select · esc close`, the category dialog its own
+three (`p pin · P unpin · esc close` — the dialog's dispatch is its
+own keys, Enter plays no part), and the log modal names its
 own two (`↑/↓ scroll · esc close` — the wheel and the `L` toggle stay
 unadvertised, the footer already speaks the toggle).
 
@@ -744,6 +748,7 @@ else is swallowed.
 | `space` | preset picker modal (toggles; monitor, on the chosen pane — the centered chooser; also the dashboard's table half and the bare tabular, on the SEATED row — the same chooser bound to the row's name, its glass SEATED on the row's own screen line, and the swap walking quietly where the table is the progress view; the verb menu's `presets` row re-raises it over the same row) — over a catalog of TWO OR MORE presets only: a chooser of one has nothing to choose, the key inerts wherever the seated catalog holds less |
 | `p` | pin / unpin — names the toggle's current action, and its confirm glass asks after the process (`pin "name"?` / `unpin "name"?`) before the wire (monitor, on the chosen pane, hinted at the output panel's bottom-left slot; also the dashboard's table half and the bare tabular, on the SEATED row — the same confirms, the walk quiet where the table is the progress view) |
 | `r` | in-place restart: bounce when alive or degraded, revive when crashed, run the retry cascade when deps-failed — its confirm glass asks (`restart "name"?`) before the wire (monitor, on the chosen pane, hinted at the output panel's bottom-left slot; also the dashboard's table half and the bare tabular, on the SEATED row but only over the gate states — an idle or banished row hides the key) |
+| `g` | category dialog — the monitor's category selector (monitor-scoped: the dashboard's category face is the tree-side filter, the bare windows unmapped). The glass fetches `GET /categories` fresh at every open — rows `name · N`, the corner `p pin · P unpin · esc close` (arrows wrap, a click seats, Enter inert); `p` closes the glass and pins the seated category, the loud walk naming the RESOLVED member set; `P` releases it settle-whole — no dialog, the ring lines speaking. An empty registry speaks the footer note instead of a dead glass |
 | `R` | batch rite — the revive: kick every crashed corpse and deps-failed hold — its confirm glass asks (`revive every crashed process?`) before the wire (global; only advertised when failed processes exist — the walk is quiet on the dashboard, its tree the progress view; the monitor rises the dialog) |
 | `a` | config apply — accept the pending config change (global; dispatches on the keypress — no confirm glass: the deliberate press IS the confirm; the DIFF runs: removals released, additions installed, execution changes restarted in-place, continuous watches turned). While the pending note is up it owns the keyboard: `a`/`d` are the only keys that answer, each dispatching on its own press |
 | `c` | config rescan — the watcher's stroke on demand: the daemon re-reads the config and re-derives the pending state (global; dispatches on the keypress). The rescue for an accidental `d`: the discard never moves the no-op gate's baseline, so re-observing the same bytes re-derives the SAME pending — the note rises and the gate closes again. Nothing pending: the footer speaks `config ok — nothing pending`. A pending or invalid verdict rides the `ConfigChanged` event's own prose. Under the pending note the key is swallowed (the gate names `a`/`d` only); the bare windows never map it — they keep no notes, the stroke would be invisible |
@@ -757,7 +762,7 @@ else is swallowed.
 | `z` | freeze the live pane to inspect its history (any key re-enters; monitor — the dashboard holds no freeze, the key answers nothing there) |
 | wheel | scroll the chosen pane's history (monitor), or the half under the cursor (dashboard) |
 | left click / right click on a dashboard row | seat the cursor on the clicked row / seat it and open its verb menu (the tree is click-inert) |
-| click on a chooser's row | that row's choice — the dropdown's pane switch, the picker's pin, the menu's verb |
+| click on a chooser's row | that row's choice — the dropdown's pane switch, the picker's pin, the menu's verb; the category dialog is the one seating-only chooser (its verbs are its own keys — the click seats the cursor, the glass stays) |
 | mouse motion over a chooser's row | the wrap's sight — the hovered row wraps `> row <` in the working cyan, seating nothing, dispatching nothing; off the rows it clears |
 | click on a hint leg | the leg's keybind through the real dispatch — the confirm glasses and the quiet laws riding free; a grouped leg splits per key (`↑/↓`, `up/down`), its slash and label inert; motion over a leg bolds it, clearing off it |
 | click outside any dialog | dismiss it — the click consumed (Esc's mouse twin; the walk dialog closes aborting nothing) |
