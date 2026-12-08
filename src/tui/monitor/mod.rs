@@ -425,6 +425,7 @@ impl Monitor {
                     &PinRequest {
                         names: vec![name],
                         preset,
+                        categories: Vec::new(),
                     },
                 )
                 .await?;
@@ -442,7 +443,13 @@ impl Monitor {
         let client = self.client.clone();
         Box::pin(async move {
             client
-                .post_json("/unpin", &UnpinRequest { names: vec![name] })
+                .post_json(
+                    "/unpin",
+                    &UnpinRequest {
+                        names: vec![name],
+                        categories: Vec::new(),
+                    },
+                )
                 .await
         })
     }

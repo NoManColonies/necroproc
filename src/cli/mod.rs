@@ -56,6 +56,7 @@ use crate::cli::progress::connect_streaming;
 use crate::cli::progress::pump_progress;
 use crate::cli::style::Styles;
 use crate::config;
+use crate::entity::CategoryName;
 use crate::entity::OutputChunk;
 use crate::entity::PresetName;
 use crate::entity::ProcessName;
@@ -187,18 +188,67 @@ pub async fn status(glyphs: &'static Glyphs, config: Option<&Path>) -> Result<()
 /// the preset the pin RESOLVED to — plus one finish line. When the
 /// lines print, the circle is already standing. A walk that fails
 /// mid-air ends the verb on its verdict (exit non-zero).
+/// The categories aim's parse: comma-delimited, entries
+/// whitespace-trimmed. Positional names beside the flag refuse the
+/// mix — the verb takes ONE aim; a list that parses to nothing
+/// refuses too (`--categories ,` aimed at nothing).
+fn parse_categories(
+    verb: &'static str,
+    names: &[String],
+    categories: Option<String>,
+) -> Result<Vec<String>, Error> {
+    let Some(list) = categories else {
+        return Ok(Vec::new());
+    };
+    if !names.is_empty() {
+        return Err(VerdictSnafu {
+            message: format!("{verb} takes names or categories, not both"),
+        }
+        .build());
+    }
+    let parsed: Vec<String> = list
+        .split(',')
+        .map(str::trim)
+        .filter(|entry| !entry.is_empty())
+        .map(String::from)
+        .collect();
+    if parsed.is_empty() {
+        return Err(VerdictSnafu {
+            message: format!("--categories named nothing to {verb}"),
+        }
+        .build());
+    }
+    Ok(parsed)
+}
+
 pub async fn pin(
     names: Vec<String>,
+    categories: Option<String>,
     preset: Option<String>,
     glyphs: &'static Glyphs,
     config: Option<&Path>,
 ) -> Result<(), Error> {
+    // THE ONE-AIM LAW, then the spoken drop: `--preset` under
+    // `--categories` is IGNORED and SPOKEN — the category aim picks
+    // each member's own default; the flag has no seat on this walk.
+    let categories = parse_categories("pin", &names, categories)?;
+    let preset = if categories.is_empty() {
+        preset
+    } else {
+        if let Some(spoken) = &preset {
+            eprintln!("--preset {spoken} ignored — pinning by category");
+        }
+        None
+    };
     // One roll per walk: the connect throbber and every bar share the
     // face (the ASCII column's single template makes the roll the
     // identity under the default).
     let face = throb::roll(glyphs.spinners);
     let client = connect_streaming(config, face).await?;
     let mut command = format!("pin {}", names.join(" "));
+    if !categories.is_empty() {
+        command.push_str(&format!(" --categories {}", categories.join(",")));
+    }
     if let Some(preset) = &preset {
         command.push_str(&format!(" --preset {preset}"));
     }
@@ -206,6 +256,7 @@ pub async fn pin(
     let request = PinRequest {
         names: names.into_iter().map(ProcessName::new).collect(),
         preset: preset.map(PresetName::new),
+        categories: categories.into_iter().map(CategoryName::new).collect(),
     };
     let styles = Styles::STYLED;
     let mut out = anstream::stdout();
@@ -239,13 +290,21 @@ pub async fn pin(
 /// lines ride the styled stream (names bold); the tally stays plain.
 pub async fn unpin(
     names: Vec<String>,
+    categories: Option<String>,
     glyphs: &'static Glyphs,
     config: Option<&Path>,
 ) -> Result<(), Error> {
+    // THE ONE-AIM LAW: the pin handler's shape, the latch walk beneath.
+    let categories = parse_categories("unpin", &names, categories)?;
     let client = connect(config).await?;
-    warn_version_mismatch(&client, config, &format!("unpin {}", names.join(" ")));
+    let mut command = format!("unpin {}", names.join(" "));
+    if !categories.is_empty() {
+        command.push_str(&format!(" --categories {}", categories.join(",")));
+    }
+    warn_version_mismatch(&client, config, &command);
     let request = UnpinRequest {
         names: names.into_iter().map(ProcessName::new).collect(),
+        categories: categories.into_iter().map(CategoryName::new).collect(),
     };
     let reply: UnpinResponse = client.post_json("/unpin", &request).await?;
     let styles = Styles::STYLED;

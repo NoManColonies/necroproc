@@ -27,6 +27,7 @@ mod common;
 
 mod apply;
 mod cascade;
+mod categories;
 mod checks;
 mod cli;
 mod config;

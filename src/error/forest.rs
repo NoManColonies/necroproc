@@ -20,6 +20,31 @@ pub enum ForestError {
         backtrace: snafu::Backtrace,
     },
 
+    /// The request carries BOTH names and categories — the verb takes
+    /// ONE aim (the CLI refuses the mix before the wire; the daemon
+    /// refuses it regardless).
+    #[snafu(display("{verb} takes names or categories, not both"))]
+    MixedAim {
+        verb: &'static str,
+        backtrace: snafu::Backtrace,
+    },
+
+    /// A requested category is declared nowhere in the respected
+    /// config's registry.
+    #[snafu(display("no such category: {category}"))]
+    UnknownCategory {
+        category: crate::entity::CategoryName,
+        backtrace: snafu::Backtrace,
+    },
+
+    /// A requested category is declared but NO process belongs to it —
+    /// the operator aimed and hit nothing.
+    #[snafu(display("category `{category}` is declared but has no members — nothing to aim at"))]
+    EmptyCategory {
+        category: crate::entity::CategoryName,
+        backtrace: snafu::Backtrace,
+    },
+
     /// The pin's explicit preset does not exist on that process.
     #[snafu(display("{name} has no preset `{preset}`"))]
     UnknownPreset {

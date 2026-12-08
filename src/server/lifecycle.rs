@@ -9,9 +9,13 @@ use axum::response::IntoResponse;
 use axum::response::Response;
 use tokio::sync::OnceCell;
 
+use crate::entity::CategoryName;
 use crate::entity::ProcessName;
 use crate::entity::State as EntityState;
+use crate::error::forest::EmptyCategorySnafu;
 use crate::error::forest::ForestError;
+use crate::error::forest::MixedAimSnafu;
+use crate::error::forest::UnknownCategorySnafu;
 use crate::error::forest::UnknownSnafu as ForestUnknownSnafu;
 use crate::supervisor::GATE_TIMEOUT;
 use crate::supervisor::Grimoire;
@@ -24,6 +28,7 @@ use crate::wire::ShutdownResponse;
 use crate::wire::UnpinRequest;
 use crate::wire::UnpinResponse;
 
+use super::ConfigShared;
 use super::Failure;
 use super::Farewell;
 use super::OperationsShared;
@@ -106,6 +111,42 @@ async fn run_pin(
     Ok(PinResponse { pinned })
 }
 
+/// The categories' resolution: each requested category resolves
+/// against the RESPECTED world's memberships — the processes whose
+/// memberships carry it, in the catalog's name order — into the name
+/// list that feeds the existing pin/unpin path untouched. An unknown
+/// category (declared nowhere) AND a declared-but-unmembered one both
+/// refuse the verb, the category named: the operator aimed and hit
+/// nothing.
+fn resolve_categories(
+    config: &crate::config::ResolvedConfig,
+    categories: &[CategoryName],
+) -> Result<Vec<ProcessName>, ForestError> {
+    let mut names = Vec::new();
+    for category in categories {
+        if !config.categories.contains(category) {
+            return UnknownCategorySnafu {
+                category: category.clone(),
+            }
+            .fail();
+        }
+        let members: Vec<ProcessName> = config
+            .processes
+            .iter()
+            .filter(|(_, node)| node.categories.contains(category))
+            .map(|(name, _)| name.clone())
+            .collect();
+        if members.is_empty() {
+            return EmptyCategorySnafu {
+                category: category.clone(),
+            }
+            .fail();
+        }
+        names.extend(members);
+    }
+    Ok(names)
+}
+
 /// `POST /pin` — THE preset-selection verb: pin each named process
 /// and auto-start its transitive closure. Names are validated before the
 /// first mutation, then processed in request order and fail fast: a
@@ -120,14 +161,34 @@ async fn run_pin(
 /// dying mid-walk never interrupts the daemon.
 pub(super) async fn pin(
     State(grimoire): State<Shared>,
+    State(config): State<ConfigShared>,
     State(operations): State<OperationsShared>,
     headers: axum::http::HeaderMap,
     Json(request): Json<PinRequest>,
 ) -> Response {
+    // THE ONE-AIM LAW: names and categories are exclusive — both
+    // non-empty refuses (the CLI refuses the mix before the wire; the
+    // daemon refuses it regardless).
+    if !request.names.is_empty() && !request.categories.is_empty() {
+        return Failure::from(MixedAimSnafu { verb: "pin" }.build()).into_response();
+    }
+    // THE RESOLUTION: category aims resolve against the respected
+    // world's memberships into the name list; the EXISTING path
+    // (pre-validation, the registry entry, the walk, the aggregate
+    // reply) runs unchanged beneath it — the `validated` frame and
+    // the operations registry name the RESOLVED set.
+    let names = if request.names.is_empty() && !request.categories.is_empty() {
+        match resolve_categories(&config.current(), &request.categories) {
+            Ok(names) => names,
+            Err(err) => return Failure::from(err).into_response(),
+        }
+    } else {
+        request.names
+    };
     // Pre-validate every name before touching the first pin, so a typo
     // fails the whole request instead of half-applying it — on both
     // faces (nothing has streamed yet, so the plain HTTP error stands).
-    for name in &request.names {
+    for name in &names {
         if grimoire.metadata(name).is_none() {
             return Failure::from(ForestUnknownSnafu { name: name.clone() }.build())
                 .into_response();
@@ -141,11 +202,10 @@ pub(super) async fn pin(
         // the feed hears too.
         operations.register(
             crate::wire::OperationKind::Pin,
-            request.names.clone(),
+            names.clone(),
             emitter.tap(),
         );
         let task_grimoire = Arc::clone(&grimoire);
-        let names = request.names.clone();
         let preset = request.preset.clone();
         tokio::spawn(async move {
             // The validated frame names the operation's
@@ -162,7 +222,7 @@ pub(super) async fn pin(
         });
         progress_response(rx)
     } else {
-        match run_pin(&grimoire, request.names, request.preset, None).await {
+        match run_pin(&grimoire, names, request.preset, None).await {
             Ok(reply) => Json(reply).into_response(),
             Err(err) => Failure::from(err).into_response(),
         }
@@ -170,13 +230,28 @@ pub(super) async fn pin(
 }
 
 /// `POST /unpin` — release each named process's pin (the unpin latch: the
-/// process stops only when nothing else holds it).
+/// process stops only when nothing else holds it). OR aim by category:
+/// each requested category resolves against the respected world's
+/// memberships (the catalog's name order) into the name list — names
+/// and categories are exclusive (both non-empty refuses), an unknown
+/// category and a declared-but-unmembered one both refuse, named.
 pub(super) async fn unpin(
     State(grimoire): State<Shared>,
+    State(config): State<ConfigShared>,
     Json(request): Json<UnpinRequest>,
 ) -> Result<Json<UnpinResponse>, Failure> {
+    // THE ONE-AIM LAW, the resolution — the pin handler's shape, the
+    // latch walk beneath unchanged.
+    if !request.names.is_empty() && !request.categories.is_empty() {
+        return Err(MixedAimSnafu { verb: "unpin" }.build().into());
+    }
+    let names = if request.names.is_empty() && !request.categories.is_empty() {
+        resolve_categories(&config.current(), &request.categories)?
+    } else {
+        request.names
+    };
     let mut unpinned = Vec::new();
-    for name in request.names {
+    for name in names {
         // The reply lands at rest: the kill ladder walked to its end,
         // the child reaped (the unpin latch keeps a co-held node alive —
         // no mark, no wait).

@@ -17,6 +17,7 @@ use serde::Deserialize;
 use serde::Serialize;
 use std::path::PathBuf;
 
+use crate::entity::CategoryName;
 use crate::entity::LastDeath;
 use crate::entity::PresetName;
 use crate::entity::ProcessName;
@@ -119,11 +120,16 @@ impl ApiError {
 
 /// `POST /pin` — pin each named process (the preset-selection verb):
 /// `preset` applies to every name; `None` selects each root's
-/// `default_pin_preset`.
+/// `default_pin_preset`. OR aim by category: `categories` names
+/// entries of the respected config's merged registry, each resolving
+/// to its member processes (the catalog's name order) — names and
+/// categories are exclusive (both non-empty refuses).
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct PinRequest {
     pub names: Vec<ProcessName>,
     pub preset: Option<PresetName>,
+    #[serde(default)]
+    pub categories: Vec<CategoryName>,
 }
 
 /// One pinned root and the preset the pin RESOLVED to (explicit or the
@@ -142,10 +148,15 @@ pub struct PinResponse {
 }
 
 /// `POST /unpin` — release each named process's pin ref; the process
-/// stops only when nothing else holds it (the unpin latch).
+/// stops only when nothing else holds it (the unpin latch). OR aim by
+/// category (each resolving to its members, the catalog's name
+/// order) — names and categories are exclusive (both non-empty
+/// refuses).
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct UnpinRequest {
     pub names: Vec<ProcessName>,
+    #[serde(default)]
+    pub categories: Vec<CategoryName>,
 }
 
 /// `POST /unpin` success.

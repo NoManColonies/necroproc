@@ -139,7 +139,12 @@ pub(super) fn failure_node(err: &ForestError) -> Option<ProcessName> {
         | ForestError::Spawn { name, .. } => Some(name.clone()),
         ForestError::MissingDep { node, .. } => Some(node.clone()),
         ForestError::Cycle { chain, .. } => chain.first().map(ProcessName::new),
-        ForestError::NothingCrashed { .. } => None,
+        // The aim-level refusals name a category, not a process — the
+        // handler refuses them before any stream exists.
+        ForestError::MixedAim { .. }
+        | ForestError::UnknownCategory { .. }
+        | ForestError::EmptyCategory { .. }
+        | ForestError::NothingCrashed { .. } => None,
     }
 }
 

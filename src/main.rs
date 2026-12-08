@@ -36,6 +36,12 @@ enum Command {
         /// Process names to pin
         #[arg(value_name = "NAME")]
         names: Vec<String>,
+        /// Pin every member of these categories (comma-delimited) — the
+        /// daemon resolves each against the respected config's registry.
+        /// Names and categories are exclusive; `--preset` is ignored
+        /// under this flag.
+        #[arg(long, value_name = "CATEGORIES")]
+        categories: Option<String>,
         /// Pin with this preset instead of each process's first declared one
         #[arg(long, value_name = "PRESET")]
         preset: Option<String>,
@@ -48,6 +54,11 @@ enum Command {
         /// Process names to unpin
         #[arg(value_name = "NAME")]
         names: Vec<String>,
+        /// Unpin every member of these categories (comma-delimited) — the
+        /// daemon resolves each against the respected config's registry.
+        /// Names and categories are exclusive.
+        #[arg(long, value_name = "CATEGORIES")]
+        categories: Option<String>,
         #[command(flatten)]
         client: ClientArgs,
     },
@@ -262,15 +273,31 @@ fn main() -> ExitCode {
     match parsed.command {
         Command::Pin {
             names,
+            categories,
             preset,
             client,
         } => {
             let glyphs = glyphs::resolve_theme(client.nerd_font, client.config.as_deref());
-            client_verb(cli::pin(names, preset, glyphs, client.config.as_deref()))
+            client_verb(cli::pin(
+                names,
+                categories,
+                preset,
+                glyphs,
+                client.config.as_deref(),
+            ))
         }
-        Command::Unpin { names, client } => {
+        Command::Unpin {
+            names,
+            categories,
+            client,
+        } => {
             let glyphs = glyphs::resolve_theme(client.nerd_font, client.config.as_deref());
-            client_verb(cli::unpin(names, glyphs, client.config.as_deref()))
+            client_verb(cli::unpin(
+                names,
+                categories,
+                glyphs,
+                client.config.as_deref(),
+            ))
         }
         Command::Restart { names, client } => {
             let glyphs = glyphs::resolve_theme(client.nerd_font, client.config.as_deref());

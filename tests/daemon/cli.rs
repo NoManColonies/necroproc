@@ -484,3 +484,82 @@ fn the_cli_restart_walks_again() {
         "the banished name is the never-started refusal: {stderr}"
     );
 }
+
+/// THE CATEGORY CLI: `pin --categories` through the real binary — the
+/// members pin and raise, the per-name lines speak; positional names
+/// beside the flag refuse the mix (exit 1, stderr verdict);
+/// `--preset` under `--categories` is IGNORED and SPOKEN — one stderr
+/// line names the dropped flag, the walk still lands.
+#[test]
+fn the_pin_takes_categories_refuses_the_mix_and_speaks_the_dropped_preset() {
+    let dir = std::env::temp_dir().join(format!("necro-e2e-cli-cats-{}", std::process::id()));
+    std::fs::create_dir_all(dir.join(".necroproc")).expect("create the runtime dir");
+    // The CLI never reads the config: it probes the home-anchored
+    // default socket, so the daemon must bind exactly there.
+    let socket = dir.join(".necroproc").join("daemon.sock");
+    let poltergeist = env!("CARGO_BIN_EXE_poltergeist");
+    let config = dir.join("necroproc.yaml");
+    std::fs::write(
+        &config,
+        format!(
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\n\
+             categories: [data, web, lonely]\n\n\
+             processes:\n\
+             \x20 - name: alpha\n\
+             \x20   cmd: {poltergeist}\n\
+             \x20   args: [--stdout-text, alpha-verse, --stdout-every, 200]\n\
+             \x20   categories: [data]\n\
+             \x20 - name: beta\n\
+             \x20   cmd: {poltergeist}\n\
+             \x20   args: [--stdout-text, beta-verse, --stdout-every, 200]\n\
+             \x20   categories: [data, web]\n\
+             \x20 - name: solo\n\
+             \x20   cmd: {poltergeist}\n\
+             \x20   args: [--stdout-text, solo-verse, --stdout-every, 200]\n\
+             \x20   categories: [web]\n",
+            socket.display()
+        ),
+    )
+    .expect("write the temp config");
+
+    let mut command = spawn_daemon(&config, &[]);
+    let mut daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket), "the daemon boots");
+
+    // THE CATEGORY PIN: the members land, the per-name lines speak.
+    let output = run_cli(&dir, &["pin", "--categories", "data"]);
+    assert!(output.status.success(), "{output:?}");
+    let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
+    assert!(stdout.contains("alpha pinned (default)"), "{stdout}");
+    assert!(stdout.contains("beta pinned (default)"), "{stdout}");
+    wait_for_process(&socket, "alpha", |p| p["state"] == "alive");
+    wait_for_process(&socket, "beta", |p| p["state"] == "alive");
+
+    // THE MIX REFUSES: positional names beside the flag — exit 1, the
+    // verdict on stderr, nothing walked (solo stays unpinned).
+    let output = run_cli(&dir, &["pin", "solo", "--categories", "web"]);
+    assert_eq!(output.status.code(), Some(1), "the mix refuses");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("not both"), "the verdict: {stderr}");
+    let world = processes(&socket);
+    assert_eq!(summary(&world, "solo")["pinned"], false, "nothing walked");
+
+    // THE PRESET SPOKEN: `--preset` under `--categories` is IGNORED and
+    // SPOKEN — one stderr line names the dropped flag; the walk still
+    // lands (solo pins by its own default).
+    let output = run_cli(&dir, &["pin", "--categories", "web", "--preset", "debug"]);
+    assert!(output.status.success(), "{output:?}");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.contains("--preset debug ignored"),
+        "the dropped flag spoken: {stderr}"
+    );
+    wait_for_process(&socket, "solo", |p| p["state"] == "alive");
+    let world = processes(&socket);
+    assert_eq!(summary(&world, "solo")["pinned"], true, "the aim landed");
+
+    let _ = post_json(&socket, "/shutdown", "");
+    let _ = daemon.exited();
+    drop(daemon);
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}

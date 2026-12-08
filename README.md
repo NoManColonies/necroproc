@@ -84,6 +84,7 @@ cargo run -- daemon --config examples/necroproc.yaml
 
 # terminal 2 — raise the horde
 cargo run -- pin api          # pins `api` and auto-raises its dependency closure
+cargo run -- pin --categories data,web  # pin by category — each resolves to its members
 cargo run -- status           # the dependency forest: pins, states, presets
 cargo run -- tui              # the terminal UI
 cargo run -- tree             # the tree, bare — the dependency forest alone, its own footer
@@ -99,6 +100,18 @@ cargo run -- config discard   # throw the pending change away (file untouched)
 cargo run -- config rescan    # re-scan on demand — rescue a discarded pending
 cargo run -- shutdown         # release every pin, let children exit, exit
 ```
+
+The category aim: `pin --categories data,web` (comma-delimited) resolves
+each category against the daemon's respected config — every process whose
+`categories` membership carries it — and pins the members in one walk (the
+reply and the progress stream name the RESOLVED set). `unpin --categories`
+releases the same way. The law: names and categories are exclusive —
+positional names beside the flag refuse the mix (the daemon refuses it
+regardless of how the request arrives); `--preset` under `--categories` is
+IGNORED and SPOKEN — one stderr line names the dropped flag (the category
+aim picks each member's own default preset). A category declared nowhere
+AND a category nobody joined both refuse the verb, the category named: the
+operator aimed and hit nothing.
 
 The config verbs and `shutdown` are daemon-bound: with no daemon running they
 do nothing (one probe, no auto-summon — a themed note, exit 0). `config
