@@ -94,11 +94,17 @@ pub struct Summoned {
 
 /// One pin: a forest root with the preset it was pinned with and the
 /// strong `Arc<ProcessHandle>` that keeps it alive — only pins and
-/// dependents' deps vecs hold strong refs.
+/// dependents' deps vecs hold strong refs. The handle is DECLARED
+/// empty: the entry enters at the pin walk's population stroke (the
+/// glyph and the `Pinned` event speak while the closure still raises),
+/// and the walk FILLS the slot when it settles a live root — the
+/// keep-alive duty taken from the walk's Arc. A failed walk's entry
+/// simply waits for the next one: an idle, crashed, or banished root
+/// needs no keep-alive.
 pub struct PinnedRoot {
     pub name: ProcessName,
     pub preset: crate::entity::PresetName,
-    pub handle: Arc<ProcessHandle>,
+    pub handle: Option<Arc<ProcessHandle>>,
 }
 
 /// The daemon's entity maps. `metadata` is the catalog: EVERY configured
@@ -124,7 +130,13 @@ pub struct Grimoire {
     pub handles: RwLock<HashMap<ProcessName, Weak<ProcessHandle>>>,
     /// The forest roots, in pin order. One entry per pinned process name —
     /// a re-pin of an already-pinned root is either a no-op (same preset)
-    /// or updates the entry in place (preset swap).
+    /// or updates the entry in place (preset swap). The entry DECLARES at
+    /// the pin walk's population stroke — validation passed, the walk
+    /// accepted — so the glyph (`is_pinned` reads this vec) and the
+    /// `Pinned` event speak while the closure still raises; the handle
+    /// fills when the walk settles a live root. The declaration is NOT a
+    /// transaction: the entry stays through a failed walk (the pin
+    /// decision stands — the user unpins explicitly).
     pub pins: RwLock<Vec<PinnedRoot>>,
     /// The lifecycle hub every `/sse/events` subscriber fans out from.
     /// Daemon-lifetime constant — like a process's output channel, it never

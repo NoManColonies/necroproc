@@ -36,6 +36,18 @@ impl Grimoire {
     /// SAME handle — its watchdog walks the shared body. Idempotent:
     /// re-pinning with the resolved preset is a no-op.
     ///
+    /// THE DECLARATION IS EARLY: validation passed, the walk accepted —
+    /// the pins entry enters at the population stroke, the glyph flips
+    /// and the `Pinned` event speaks while the closure still raises (the
+    /// mark does not lag the decision). The declaration is NOT a
+    /// transaction: the entry stays through a failed walk (the pin
+    /// decision stands — the user unpins explicitly), the handle fills
+    /// whenever the walk settles a live root, and the success path
+    /// re-speaks nothing. A mid-walk kill that lands `Banished` — the
+    /// user's unpin dropping the early entry — is the settle hold's
+    /// USER-DROPPED exit: the walk concludes cleanly, the resolved
+    /// preset still the reply.
+    ///
     /// Returns the preset the pin resolved to (explicit or the default-pin
     /// preset).
     pub async fn pin(
@@ -64,7 +76,9 @@ impl Grimoire {
 
         // Idempotent re-pin: same root, same resolved preset — nothing to
         // do (the closure it raised is already up or already awaiting its
-        // rite).
+        // rite). The check reads the EARLY entry too: a concurrent
+        // identical pin no-ops MID-WALK instead of racing a second walk
+        // (the semantics pin).
         if self
             .pins
             .read()
@@ -133,6 +147,33 @@ impl Grimoire {
                 })
             })
             .collect();
+        // THE EARLY DECLARATION — validation passed, the walk accepted:
+        // the entry enters NOW, at the same stroke as the selection
+        // population. The glyph (`is_pinned` reads this vec) flips and
+        // the `Pinned` event speaks while the closure still raises — a
+        // whole-closure raise can take seconds, and the mark must not
+        // lag the decision. NOT a transaction: the entry stays through
+        // a failed walk (the pin decision stands — the user unpins
+        // explicitly). An existing entry's preset updates IN PLACE —
+        // the swap shape included — and the swap-pending root (whose
+        // selection deliberately stays unpopulated below) is declared
+        // by the same upsert, `SwappingPreset` wearing its glyph.
+        {
+            let mut pins = self.pins.write();
+            match pins.iter_mut().find(|pin| &pin.name == name) {
+                Some(entry) => entry.preset = resolved.clone(),
+                None => pins.push(PinnedRoot {
+                    name: name.clone(),
+                    preset: resolved.clone(),
+                    handle: None,
+                }),
+            }
+        }
+        let _ = self.events.send(LifecycleEvent::Pinned {
+            name: name.clone(),
+            preset: resolved.clone(),
+        });
+
         // Populate every closure selection watch NOW, while all nodes are
         // still Idle — clients see what each node WILL run. `touched`
         // records the watches this walk actually changed (a reused node
@@ -284,17 +325,31 @@ impl Grimoire {
                     // preemption) speaks itself on the hub. Expiry just
                     // stops the wait.
                     self.await_walk_landing(&node_meta).await;
-                    // The handle survives every outcome (a swap never
-                    // restructures it) — unless a kill banished the node
-                    // mid-walk: refuse honestly.
-                    match self.handle(name) {
-                        Some(handle) => Some(handle),
-                        None => {
-                            return ForestGateSnafu {
-                                name: name.clone(),
-                                state: node_meta.state.borrow().clone(),
+                    // THE BANISHED GATE — the settle hold's USER-DROPPED
+                    // exit: an unpin (or any kill) landing before the pin
+                    // completes flips the root to `Banished`, the hold
+                    // sees it, and the walk concludes CLEANLY instead of
+                    // refusing on a verdict the user already overrode.
+                    // The pin's DECISION stood; the target is gone; the
+                    // reply is still the resolved preset, and the entry's
+                    // removal is the user's unpin speaking, never the
+                    // walk's. The handle slot stays empty — a banished
+                    // root needs no keep-alive.
+                    if matches!(*node_meta.state.borrow(), State::Banished) {
+                        None
+                    } else {
+                        // The handle survives every outcome (a swap never
+                        // restructures it) — unless the landing was a
+                        // kill's preemption: refuse honestly.
+                        match self.handle(name) {
+                            Some(handle) => Some(handle),
+                            None => {
+                                return ForestGateSnafu {
+                                    name: name.clone(),
+                                    state: node_meta.state.borrow().clone(),
+                                }
+                                .fail();
                             }
-                            .fail();
                         }
                     }
                 }
@@ -337,7 +392,17 @@ impl Grimoire {
                         }
                         .fail();
                     }
-                    Some(self.raise_gated(name, &instruction, gate, progress).await?)
+                    // THE BANISHED GATE (the in-flight root's hold): a
+                    // kill landing `Banished` on the rival raise is the
+                    // user-dropped exit — conclude cleanly.
+                    match self.raise_gated(name, &instruction, gate, progress).await {
+                        Ok(handle) => Some(handle),
+                        Err(ForestError::Gate {
+                            state: State::Banished,
+                            ..
+                        }) => None,
+                        Err(err) => return Err(err),
+                    }
                 }
                 _ => {
                     // FRESH — no handle (`Idle`, or a `Banished` node
@@ -346,32 +411,42 @@ impl Grimoire {
                     // honestly): the birth path. THE FLIP AND THE
                     // CONSTRUCT ARE ONE IMMEDIATE STROKE inside — the
                     // pin never leaves `idle` showing.
-                    Some(self.raise_gated(name, &instruction, gate, progress).await?)
+                    //
+                    // THE BANISHED GATE (the fresh raise's hold): an
+                    // unpin landing before the pin completes flips the
+                    // root to `Banished` mid-raise — the settle hold
+                    // sees it and concludes cleanly instead of refusing
+                    // on a verdict the user already overrode. The pin's
+                    // DECISION stood; the target is gone; the reply is
+                    // still the resolved preset.
+                    match self.raise_gated(name, &instruction, gate, progress).await {
+                        Ok(handle) => Some(handle),
+                        Err(ForestError::Gate {
+                            state: State::Banished,
+                            ..
+                        }) => None,
+                        Err(err) => return Err(err),
+                    }
                 }
             })
         };
 
         match execution.await {
             Ok(root_handle) => {
-                let root = root_handle.expect("the walk always settles the root");
-                // THE PINS ENTRY: the root's Arc — held by this walk
-                // throughout — is the forest root's keep-alive. The
-                // closure's edges wired where they were claimed (the
-                // drive at its acquisition, the swap at its recipe); a
-                // reuse keeps the vec it already held.
-                let mut pins = self.pins.write();
-                match pins.iter_mut().find(|pin| &pin.name == name) {
-                    Some(entry) => entry.preset = resolved.clone(),
-                    None => pins.push(PinnedRoot {
-                        name: name.clone(),
-                        preset: resolved.clone(),
-                        handle: Arc::clone(&root),
-                    }),
+                // THE HANDLE FILLS: the walk settled a live root — the
+                // entry takes the keep-alive Arc from the walk (the duty
+                // never lapses: the walk owned the root Arc until this
+                // stroke; a banished landing handed over nothing — an
+                // idle, crashed, or banished root needs no keep-alive).
+                // THE SUCCESS PATH RE-SPEAKS NOTHING: the declaration
+                // already said it. And it re-adds nothing: the entry's
+                // removal is the user's unpin speaking, never the
+                // walk's.
+                if let Some(root) = root_handle
+                    && let Some(entry) = self.pins.write().iter_mut().find(|pin| &pin.name == name)
+                {
+                    entry.handle = Some(root);
                 }
-                let _ = self.events.send(LifecycleEvent::Pinned {
-                    name: name.clone(),
-                    preset: resolved.clone(),
-                });
                 Ok(resolved)
             }
             Err(err) => {
@@ -379,7 +454,10 @@ impl Grimoire {
                 // NEW selection (restart targets the new preset); the
                 // drive-claimed closure keeps its own selections (their
                 // raises judge themselves). Fresh selections on
-                // never-touched nodes clear here.
+                // never-touched nodes clear here. THE PINS ENTRY IS NOT
+                // ROLLBACK — the declaration is not a transaction: the
+                // entry the population stroke installed stays (the pin
+                // decision stands; the user unpins explicitly).
                 for node in touched {
                     if let Some(meta) = self.metadata(&node).filter(|meta| {
                         matches!(*meta.state.borrow(), State::Idle | State::Banished)

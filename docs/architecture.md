@@ -478,6 +478,22 @@ life: a pin whose closure could not come up, and a preset swap (or a
 config apply) whose walk killed the live attempt under the birth grace
 and then found the fresh closure refusing — the old attempt is gone,
 the hold stands in its place, and the retry cascade is the way out.
+
+THE PIN LAW: the preset-selection verb plans the whole closure first
+(validation errors fire before anything applies), then DECLARES — the
+registry record and its `pinned` event speak at the population stroke,
+the glyph flipping while the closure still raises (a whole-closure
+raise can take seconds, and the mark must not lag the decision). The
+declaration is not a transaction: the record stays through a failed
+walk — the pin decision stands, and the user unpins explicitly — and
+the record's handle slot fills when the walk settles a live root (the
+keep-alive duty taken from the walk's own Arc; an idle, crashed, or
+banished root needs no keep-alive). An identical re-pin reads the
+early record and no-ops mid-walk instead of racing a second walk. A
+kill landing `banished` before the pin completes — an unpin racing the
+pin — is the settle hold's user-dropped exit: the walk concludes
+cleanly, the resolved preset still the reply, and the record's removal
+is the user's unpin speaking, never the walk's.
 THE PRESET IS KEPT REGARDLESS OF OUTCOME: the announcement rides the
 decision — the selection is rewritten right after the walk validates
 (the user sees the chosen preset immediately; the separator banner

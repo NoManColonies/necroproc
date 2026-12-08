@@ -39,7 +39,7 @@ Errors are non-2xx statuses with an `ApiError` body:
 | `GET /processes/{name}/output` | — | the whole stored screen (screen + scrollback, ANSI-colored) |
 | `POST /processes/{name}/restart` | — | `RestartResponse` — kill, then a fresh attempt; on a `deps-failed` hold the verb is the RETRY COMMAND: an atomic flip to `retrying-deps`, the process's own watchdog raising it (the plain face replies at the flip — the attempt number the cascade is expected to start; the streamed face settles on the hold's state watch, the receipt the verdict) |
 | `POST /processes/restart-crashed` | — | `RestartCrashedResponse` — every failed process kicked in one pass: `Crashed` corpses through the revive rite, `deps-failed` holds through the retry command, each its own detached walk |
-| `POST /pin` | `PinRequest { names, preset? }` | `PinResponse` — per-name outcomes; pins the dependency closure, each node gated on its own direct deps |
+| `POST /pin` | `PinRequest { names, preset? }` | `PinResponse` — per-name outcomes; pins the dependency closure, each node gated on its own direct deps. The pin is DECLARED on entry: the registry record and its `pinned` event speak at the walk's population stroke — the glyph flips while the closure still raises — and the record is not a transaction: a failed walk's declaration stands (the user unpins explicitly). A mid-walk kill landing `banished` — an unpin racing the pin — concludes the walk cleanly, the resolved preset still the reply |
 | `POST /unpin` | `UnpinRequest { names }` | `UnpinResponse` — releases; death only when nothing else holds the process |
 | `POST /resize` | `ResizeRequest { rows, cols, token }` | `ResizeResponse` — the seat holder speaks the world's new geometry |
 | `GET /config/pending` | — | `PendingConfigResponse` — the pending state: `none`, `pending {digest}`, or `error {message}` (the loader's verdict verbatim) |
@@ -299,7 +299,7 @@ One event name, `lifecycle`; the `data:` is a `LifecycleEvent` JSON:
 | Variant | Payload | Meaning |
 |---|---|---|
 | `state` | `name`, `state` | a process left its previous state — every transition, including `summoning`, `crashed`, `banished` |
-| `pinned` | `name`, `preset` | pin established (or preset-swapped onto a live root) |
+| `pinned` | `name`, `preset` | pin established (or preset-swapped onto a live root) — spoken at the declaration stroke, the walk's population beat, not the landing |
 | `unpinned` | `name` | pin released |
 | `pruned` | `name` | an auto-raised dependency reaped by the prune cascade |
 | `selection` | `name`, `preset?` | preset chosen / cleared / swapped |

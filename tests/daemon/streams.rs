@@ -4,6 +4,8 @@
 
 use crate::common::*;
 use crate::helpers::*;
+use serde_json::Value;
+use std::time::Duration;
 
 /// The pin walk, streamed: the golden transition sequence — validated
 /// (the target named), the walk's stages (the dep gate, the pre-spawn
@@ -461,5 +463,115 @@ fn restart_crashed_streams_the_batch_to_the_receipt() {
     // Every walk landed: the corpse revived, the hold's retry rose.
     wait_for_process(&socket, "postgres", |p| p["state"] == "alive");
     wait_for_process(&socket, "api", |p| p["state"] == "alive");
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}
+
+/// THE DECLARATION IS EARLY: the pin's streamed face is running — the
+/// dialog's frames still flowing — while the table behind it already
+/// shows the glyph lit (`pinned: true`), and the `pinned` lifecycle
+/// event spoke before the root's alive. The closure's dep gates on a
+/// real 0.5s latch, so the mid-walk window is wide enough to observe.
+#[test]
+fn the_glyph_lights_while_the_pin_walk_still_runs() {
+    let dir = std::env::temp_dir().join(format!("necroproc-e2e-declare-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let socket = dir.join("daemon.sock");
+    let poltergeist = env!("CARGO_BIN_EXE_poltergeist");
+    let config = dir.join("necroproc.yaml");
+    std::fs::write(
+        &config,
+        format!(
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: slowdep\n    cmd: /bin/sh\n    args: [-c, \"sleep 0.5; echo dep-ready; sleep 30\"]\n    check:\n      log:\n        pattern: dep-ready\n        timeout: 5s\n  - name: root\n    cmd: {poltergeist}\n    args: [--stdout-text, root-up, --stdout-every, 200]\n    depends_on: [slowdep]\n",
+            socket.display()
+        ),
+    )
+    .expect("write the temp config");
+
+    let mut command = spawn_daemon(&config, &[]);
+    let _daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket));
+
+    // The lifecycle reader seats FIRST — the hub's order is the needle:
+    // `pinned` must speak before the root's alive.
+    let (mut events, _) = open_sse(&socket, "/sse/events");
+
+    // The streamed pin face: the dialog opens with the validated cast.
+    let (mut stream, head) = open_progress(&socket, "/pin", r#"{"names":["root"]}"#);
+    assert!(
+        head.contains("200") && head.contains("text/event-stream"),
+        "the streamed face answers with the stream content type: {head}"
+    );
+    let first = read_one_sse_frame(&mut stream);
+    assert_eq!(progress_word(&first), "validated", "{first}");
+    assert_eq!(progress_targets(&first), vec!["root".to_owned()]);
+
+    // THE DIALOG RUNS; THE GLYPH IS ALREADY LIT: the walk is mid-air —
+    // the dep's latch still gating the closure — and the table behind
+    // it already says pinned. The blank glyph's whole walk is the old
+    // lag; this needle is its absence.
+    wait_for_process(&socket, "root", |p| {
+        p["pinned"] == true && p["state"] != "alive"
+    });
+
+    // The hub's tape: `pinned` spoke at the declaration stroke, before
+    // the root's alive spoke at the landing.
+    let mut saw_pinned = false;
+    let mut concluded = false;
+    let deadline = std::time::Instant::now() + Duration::from_secs(6);
+    while std::time::Instant::now() < deadline {
+        match read_frame_tolerant(&mut events) {
+            None => continue,                         // an idle gap — keep waiting
+            Some(frame) if frame.is_empty() => break, // the body ended
+            Some(frame) => {
+                let parsed: Value =
+                    serde_json::from_str(sse_data(&frame)).expect("the event parses");
+                if parsed["type"] == "pinned" && parsed["name"] == "root" {
+                    saw_pinned = true;
+                }
+                if parsed["type"] == "state"
+                    && parsed["name"] == "root"
+                    && parsed["state"] == "alive"
+                {
+                    assert!(saw_pinned, "the pinned event spoke before the root's alive");
+                    concluded = true;
+                    break;
+                }
+            }
+        }
+    }
+    assert!(concluded, "the root landed alive within the window");
+
+    // The dialog concludes with the walk's golden and the receipt.
+    let (mut words, terminal_frame) = read_to_terminal(&mut stream);
+    words.insert(0, "validated".to_owned());
+    assert_eq!(
+        words,
+        vec![
+            "validated".to_owned(),
+            "waiting-healthy-deps".to_owned(),
+            "waiting-pre-spawn".to_owned(),
+            "waiting-spawn".to_owned(),
+            "success".to_owned(),
+        ],
+        "the walk's golden dialog: {words:?}"
+    );
+    let terminal = progress_terminal(&terminal_frame);
+    assert_eq!(
+        terminal,
+        serde_json::json!({
+            "success": { "pin": { "pinned": [
+                { "name": "root", "preset": "default" }
+            ]}}
+        }),
+        "the receipt IS the reply DTO: {terminal}"
+    );
+    drop(stream);
+
+    // The landing: the closure is up, the glyph stays lit.
+    wait_for_process(&socket, "slowdep", |p| p["state"] == "alive");
+    wait_for_process(&socket, "root", |p| p["state"] == "alive");
+    assert_eq!(summary(&processes(&socket), "root")["pinned"], true);
+
+    let _ = post_json(&socket, "/shutdown", "");
     std::fs::remove_dir_all(&dir).expect("clean the temp dir");
 }

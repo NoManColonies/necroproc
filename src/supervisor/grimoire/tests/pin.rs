@@ -367,3 +367,329 @@ async fn unpin_refuses_unknown_and_unpinned_names() {
     };
     assert!(matches!(err, ForestError::NotPinned { .. }), "{err:?}");
 }
+
+// ---- The early declaration ----
+
+/// The gated closure: the dep's latch only opens after a real 0.5s
+/// (the log check waits on the pattern), so the pin walk sits mid-air
+/// long enough to observe the declaration and to race it.
+const SLOW_CLOSURE: &str = "
+processes:
+  - name: slowdep
+    cmd: /bin/sh
+    args: [-c, 'sleep 0.5; echo ready; sleep 30']
+    check:
+      log:
+        pattern: ready
+        timeout: 5s
+  - name: root
+    cmd: /bin/sh
+    args: [-c, 'sleep 30']
+    depends_on: [slowdep]
+";
+
+/// The swap body: the debug preset's latch opens after a real 0.5s —
+/// on a word the production attempt never spoke, so the stale screen
+/// cannot satisfy it and the swap walk sits mid-air long enough to
+/// observe the entry's in-place preset update.
+const SWAP_BODY: &str = "
+processes:
+  - name: api
+    presets:
+      - name: production
+        cmd: /bin/sh
+        args: [-c, 'echo up; sleep 30']
+      - name: debug
+        cmd: /bin/sh
+        args: [-c, 'sleep 0.5; echo dbg-up; sleep 30']
+        check:
+          log:
+            pattern: dbg-up
+            timeout: 5s
+";
+
+/// THE DECLARATION IS EARLY: the glyph flips and the `Pinned` event
+/// speaks while the closure still raises — the entry's handle is empty
+/// until the walk settles a live root and fills it.
+#[tokio::test]
+async fn the_entry_declares_while_the_closure_still_rises() {
+    let grimoire = Arc::new(grimoire_from_yaml(SLOW_CLOSURE));
+    grimoire.relay_state_changes();
+    let mut events = grimoire.events.subscribe();
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    let name = ProcessName::new("root");
+
+    let walk_name = name.clone();
+    let walk = {
+        let grimoire = Arc::clone(&grimoire);
+        tokio::spawn(async move { grimoire.pin(&walk_name, None, GATE, None).await })
+    };
+
+    // The glyph flips while the walk is still mid-air — long before the
+    // root's own landing (the dep's latch needs its 0.8s).
+    wait_for_named("the early entry declared", || grimoire.is_pinned(&name)).await;
+    assert_ne!(
+        state_of(&grimoire, "root"),
+        State::Alive,
+        "the walk is still mid-air"
+    );
+    // The early entry's shape: name + resolved preset, handle empty —
+    // the walk owns the root Arc until the settle.
+    {
+        let pins = grimoire.pins.read();
+        let entry = pins
+            .iter()
+            .find(|pin| pin.name == name)
+            .expect("the entry declared");
+        assert_eq!(entry.preset.as_str(), "default");
+        assert!(
+            entry.handle.is_none(),
+            "the walk owns the root Arc until the settle fills it"
+        );
+    }
+
+    // The `Pinned` event spoke at the declaration, not at the
+    // conclusion: it precedes the root's alive on the hub.
+    let mut pinned_seen = false;
+    let mut pinned_before_alive = false;
+    let deadline = Instant::now() + Duration::from_secs(3);
+    while Instant::now() < deadline {
+        match events.try_recv() {
+            Ok(LifecycleEvent::Pinned { name: pinned, .. }) if pinned == name => {
+                pinned_seen = true;
+            }
+            Ok(LifecycleEvent::State { name: spoke, state }) if spoke == name => {
+                if state == State::Alive {
+                    assert!(
+                        pinned_seen,
+                        "the Pinned event must speak before the root's alive"
+                    );
+                    pinned_before_alive = true;
+                    break;
+                }
+            }
+            Ok(_) => continue,
+            Err(_) => tokio::time::sleep(Duration::from_millis(10)).await,
+        }
+    }
+    assert!(pinned_seen, "the Pinned event spoke");
+    assert!(pinned_before_alive, "the declaration preceded the landing");
+
+    let resolved = walk.await.expect("joined").expect("the walk succeeds");
+    assert_eq!(resolved.as_str(), "default");
+    // The settle filled the handle — the keep-alive duty taken.
+    let pins = grimoire.pins.read();
+    let entry = pins
+        .iter()
+        .find(|pin| pin.name == name)
+        .expect("the entry stays");
+    assert!(entry.handle.is_some(), "the settle filled the handle");
+}
+
+/// The entry's preset updates IN PLACE — one entry per root, never a
+/// second — and the swap-pending root is declared by the same upsert:
+/// the record moves at the declaration stroke, while the mark's walk
+/// still runs.
+#[tokio::test]
+async fn an_existing_entry_updates_its_preset_in_place() {
+    let grimoire = Arc::new(grimoire_from_yaml(SWAP_BODY));
+    grimoire.relay_state_changes();
+    let name = ProcessName::new("api");
+
+    grimoire
+        .pin(&name, Some(&PresetName::new("production")), GATE, None)
+        .await
+        .expect("first pin");
+    wait_for_named("api alive", || state_of(&grimoire, "api") == State::Alive).await;
+    assert_eq!(grimoire.pins.read().len(), 1, "one entry");
+
+    // The swap: declared early (the record moves NOW), the mark's walk
+    // gated by the fresh body's slow latch.
+    let walk_name = name.clone();
+    let walk = {
+        let grimoire = Arc::clone(&grimoire);
+        let preset = PresetName::new("debug");
+        tokio::spawn(async move { grimoire.pin(&walk_name, Some(&preset), GATE, None).await })
+    };
+    // THE RECORD MOVES AT THE DECLARATION STROKE — the in-place upsert
+    // speaks while the mark's walk is still mid-air. (The mark itself
+    // flashes past the polls — the waking watchdog consumes it within
+    // one beat — so the observable is the record beside the walk's
+    // transients: the fresh body's latch needs its 0.5s.)
+    wait_for_named("the record moved while the walk runs", || {
+        let moved = grimoire
+            .pins
+            .read()
+            .iter()
+            .find(|pin| pin.name == name)
+            .is_some_and(|pin| pin.preset.as_str() == "debug");
+        moved && state_of(&grimoire, "api") != State::Alive
+    })
+    .await;
+    {
+        let pins = grimoire.pins.read();
+        let entry = pins
+            .iter()
+            .find(|pin| pin.name == name)
+            .expect("the entry declared");
+        assert_eq!(
+            entry.preset.as_str(),
+            "debug",
+            "the record moved with the decision, before the walk landed"
+        );
+        assert!(
+            entry.handle.is_some(),
+            "the swap never restructures the handle"
+        );
+    }
+
+    walk.await.expect("joined").expect("the swap lands");
+    wait_for_named("api alive on debug", || {
+        state_of(&grimoire, "api") == State::Alive
+    })
+    .await;
+    let pins = grimoire.pins.read();
+    assert_eq!(
+        pins.len(),
+        1,
+        "one entry per root — the upsert, never a push"
+    );
+    assert_eq!(pins[0].preset.as_str(), "debug");
+    assert!(pins[0].handle.is_some());
+}
+
+/// A failed walk keeps the entry: the declaration is not a transaction
+/// — the pin decision stands (the user unpins explicitly), no
+/// self-rollback.
+#[tokio::test]
+async fn a_failed_walk_keeps_the_entry_declared() {
+    let grimoire = Arc::new(grimoire_from_yaml(
+        "processes:\n  - name: loner\n    cmd: /bin/sh\n    args: [-c, 'sleep 30']\n",
+    ));
+    grimoire.relay_state_changes();
+    let name = ProcessName::new("loner");
+
+    // A mid-teardown husk: the claim refuses honestly — the walk FAILS
+    // after the declaration.
+    grimoire
+        .metadata(&name)
+        .expect("configured")
+        .state
+        .send_replace(State::Dying);
+    let err = grimoire
+        .pin(&name, None, GATE, None)
+        .await
+        .expect_err("the husk refuses");
+    assert!(matches!(err, ForestError::Gate { .. }), "{err:?}");
+
+    // The entry STAYS: the decision stands, nothing rolled back.
+    assert!(grimoire.is_pinned(&name), "no self-rollback");
+    let pins = grimoire.pins.read();
+    let entry = pins
+        .iter()
+        .find(|pin| pin.name == name)
+        .expect("the entry persists");
+    assert_eq!(entry.preset.as_str(), "default");
+    assert!(entry.handle.is_none(), "nothing settled to keep alive");
+}
+
+/// The banished gate's clean exit: an unpin landing before the pin
+/// completes flips the root to `Banished`, the settle hold sees it, and
+/// the walk concludes cleanly — the resolved preset still the reply, no
+/// error — and the entry's removal is the user's unpin speaking, never
+/// the walk's.
+#[tokio::test]
+async fn a_mid_walk_unpin_concludes_the_pin_cleanly() {
+    let grimoire = Arc::new(grimoire_from_yaml(SLOW_CLOSURE));
+    grimoire.relay_state_changes();
+    let name = ProcessName::new("root");
+
+    let walk_name = name.clone();
+    let walk = {
+        let grimoire = Arc::clone(&grimoire);
+        tokio::spawn(async move { grimoire.pin(&walk_name, None, GATE, None).await })
+    };
+    wait_for_named("the early entry declared", || grimoire.is_pinned(&name)).await;
+    wait_for_named("the root mid-raise", || {
+        matches!(
+            state_of(&grimoire, "root"),
+            State::Summoning | State::Rising
+        )
+    })
+    .await;
+
+    // THE USER DROP: the unpin removes the early entry and kills the
+    // mid-air raise.
+    grimoire.unpin(&name).await.expect("the release");
+
+    let resolved = walk
+        .await
+        .expect("joined")
+        .expect("the walk concludes cleanly — no error");
+    assert_eq!(resolved.as_str(), "default", "the decision's preset");
+    wait_for_named("root banished", || {
+        state_of(&grimoire, "root") == State::Banished
+    })
+    .await;
+    // The entry's removal is the user's unpin, never the walk's.
+    assert!(!grimoire.is_pinned(&name), "the walk re-added nothing");
+}
+
+/// The mid-walk idempotent re-pin: the identical re-pin reads the EARLY
+/// entry and no-ops — no second walk races the first, and the
+/// declaration re-speaks nothing.
+#[tokio::test]
+async fn a_concurrent_identical_pin_no_ops_mid_walk() {
+    let grimoire = Arc::new(grimoire_from_yaml(SLOW_CLOSURE));
+    grimoire.relay_state_changes();
+    let mut events = grimoire.events.subscribe();
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    let name = ProcessName::new("root");
+
+    let walk_name = name.clone();
+    let walk = {
+        let grimoire = Arc::clone(&grimoire);
+        tokio::spawn(async move { grimoire.pin(&walk_name, None, GATE, None).await })
+    };
+    wait_for_named("the early entry declared", || grimoire.is_pinned(&name)).await;
+    wait_for_named("the root mid-raise", || {
+        matches!(
+            state_of(&grimoire, "root"),
+            State::Summoning | State::Rising
+        )
+    })
+    .await;
+
+    // The identical re-pin: answered from the early entry alone.
+    let resolved = grimoire
+        .pin(&name, None, GATE, None)
+        .await
+        .expect("the no-op reply");
+    assert_eq!(resolved.as_str(), "default");
+    assert!(
+        matches!(
+            state_of(&grimoire, "root"),
+            State::Summoning | State::Rising
+        ),
+        "the first walk is still mid-air — the re-pin walked nothing"
+    );
+
+    let first = walk.await.expect("joined").expect("the walk succeeds");
+    assert_eq!(first.as_str(), "default");
+    wait_for_named("root alive", || state_of(&grimoire, "root") == State::Alive).await;
+
+    // Exactly ONE Pinned announcement — the declaration's; the no-op
+    // re-spoke nothing.
+    let deadline = Instant::now() + Duration::from_millis(300);
+    let mut pinned = 0usize;
+    while Instant::now() < deadline {
+        match events.try_recv() {
+            Ok(LifecycleEvent::Pinned { name: spoke, .. }) if spoke == name => {
+                pinned += 1;
+            }
+            Ok(_) => continue,
+            Err(_) => tokio::time::sleep(Duration::from_millis(20)).await,
+        }
+    }
+    assert_eq!(pinned, 1, "the declaration spoke once; the no-op silence");
+}
