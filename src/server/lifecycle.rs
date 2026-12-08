@@ -382,17 +382,24 @@ async fn run_batch_streamed(
 /// process's own watchdog; this watch rides the state to its landing.
 /// The `*-ing` transients (`restarting`, the swap's `swapping-preset`,
 /// `retrying-deps`, the raise's `summoning`/`rising`) are the walk
-/// STILL WORKING — only a settled state concludes the wait. The landed
-/// state IS the outcome: alive or degraded stands; any refusal table
-/// word (`deps-failed`, a `crashed`) is the failure's verdict, still
-/// retryable.
-async fn settle_walk(grimoire: &Grimoire, name: &ProcessName) -> Result<(), String> {
+/// STILL WORKING — only a settled state concludes the wait. `dying`
+/// waits with them: a concurrent kill's claim flips ANY state (the
+/// walk's own transients included), and the kill ladder is bounded —
+/// the wait rides the ladder to its `banished` landing instead of
+/// mourning a word that is about to change. The landed state IS the
+/// outcome: alive or degraded stands; a `banished` landing is the
+/// preempt's own verdict — a concurrent kill owns the ending, and the
+/// receipt never lies; any other refusal-table word (`deps-failed`, a
+/// `crashed`) is the failure's verdict, still retryable.
+pub(super) async fn settle_walk(grimoire: &Grimoire, name: &ProcessName) -> Result<(), String> {
     let Some(meta) = grimoire.metadata(name) else {
         return Err("the process vanished mid-walk".to_owned());
     };
     let mut rx = meta.state.subscribe();
     // The walk's own gate window plus slack for the raise and the
-    // watchdog's poll beat.
+    // watchdog's poll beat. A `dying` mark rides the same bound: the
+    // kill ladder is the established generous window, and a ladder
+    // wedged past it is the deadline's warning either way.
     let deadline = Instant::now() + GATE_TIMEOUT + Duration::from_secs(10);
     loop {
         let state = rx.borrow_and_update().clone();
@@ -403,6 +410,7 @@ async fn settle_walk(grimoire: &Grimoire, name: &ProcessName) -> Result<(), Stri
                 | EntityState::RetryingDeps
                 | EntityState::Summoning
                 | EntityState::Rising
+                | EntityState::Dying
         ) {
             if Instant::now() >= deadline {
                 return Err("the walk did not settle in time".to_owned());
@@ -412,6 +420,9 @@ async fn settle_walk(grimoire: &Grimoire, name: &ProcessName) -> Result<(), Stri
         }
         return match state {
             EntityState::Alive | EntityState::Degraded(_) => Ok(()),
+            EntityState::Banished => {
+                Err("the walk landed banished — a concurrent kill owns the ending".to_owned())
+            }
             other => Err(format!(
                 "the walk landed {} — the prior shape stands, still retryable",
                 crate::cli::status::state_text(other)

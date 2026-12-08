@@ -278,6 +278,108 @@ fn restart_streams_the_holds_gate_refusal_as_the_failure() {
     std::fs::remove_dir_all(&dir).expect("clean the temp dir");
 }
 
+/// THE PREEMPT IS AN OUTCOME: a hold's restart, streamed, banished
+/// mid-cascade. The unpin's kill claim flips ANY state — the walk's
+/// own `retrying-deps` included — and the bounded ladder lands
+/// `banished`; the settle watch (the streamed face's universal settle)
+/// concludes with the preempt's own verdict words, never the
+/// catch-all's "still retryable" (the prior shape is gone — a
+/// banished node is outside restart's reach). The receipt never lies:
+/// the failure names the target, the kill owns the ending.
+#[test]
+fn restart_streams_the_banished_landing_as_the_failure() {
+    let dir = std::env::temp_dir().join(format!(
+        "necroproc-e2e-stream-banish-{}",
+        std::process::id()
+    ));
+    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let socket = dir.join("daemon.sock");
+    let poltergeist = env!("CARGO_BIN_EXE_poltergeist");
+    let config = dir.join("necroproc.yaml");
+    std::fs::write(
+        &config,
+        format!(
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: db\n    presets:\n      - name: default\n        cmd: /bin/sh\n        args: [-c, \"sleep 30\"]\n        check:\n          log:\n            pattern: never-appears-anywhere\n            timeout: \"2s\"\n  - name: web\n    presets:\n      - name: production\n        cmd: {poltergeist}\n        args: [--stdout-text, web-up, --stdout-every, 200]\n        depends_on: [db]\n",
+            socket.display()
+        ),
+    )
+    .expect("write the temp config");
+
+    let mut command = spawn_daemon(&config, &[]);
+    let _daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket));
+
+    // THE STAGING, by verb: db burns its verdict window (the corpse),
+    // then web's pin walks — the gate refuses on the corpse and the
+    // hold lands.
+    let _ = post_json(&socket, "/pin", r#"{"names":["db"]}"#);
+    wait_for_process(&socket, "db", |p| p["state"].get("crashed").is_some());
+    let _ = post_json(&socket, "/pin", r#"{"names":["web"]}"#);
+    wait_for_process(&socket, "web", |p| p["state"] == "deps-failed");
+
+    let (mut stream, head) = open_progress(&socket, "/processes/web/restart", "{}");
+    assert!(
+        head.contains("200") && head.contains("text/event-stream"),
+        "{head}"
+    );
+    let first = read_one_sse_frame(&mut stream);
+    assert_eq!(progress_word(&first), "validated", "{first}");
+    assert_eq!(
+        progress_targets(&first),
+        vec!["web".to_owned(), "db".to_owned()],
+    );
+    // THE CASCADE IS IN FLIGHT: web holds the transient, db's rite
+    // burns its 2s verdict — the preempt's window. Anything arriving
+    // after db's re-burn would be the gate refusal instead.
+    let second = read_one_sse_frame(&mut stream);
+    assert_eq!(progress_word(&second), "waiting-healthy-deps", "{second}");
+
+    // THE BANISH, mid-cascade: the unpin's kill claim takes web out of
+    // `retrying-deps`; the reply lands at rest — the ladder walked, the
+    // banished mark spoken.
+    let (status, _) = post_json_with_timeout(
+        &socket,
+        "/unpin",
+        r#"{"names":["web"]}"#,
+        Duration::from_secs(15),
+    );
+    assert!(status.contains("200"), "the unpin lands: {status}");
+
+    // THE STREAM CONCLUDES AT THE PREEMPT: the failure names web with
+    // the settle watch's banished verdict — the exact words, never the
+    // catch-all template.
+    let (mut words, terminal_frame) = read_to_terminal(&mut stream);
+    words.insert(0, "validated".to_owned());
+    words.insert(1, "waiting-healthy-deps".to_owned());
+    assert_eq!(
+        words,
+        vec![
+            "validated".to_owned(),
+            "waiting-healthy-deps".to_owned(),
+            "failure".to_owned(),
+        ],
+        "the preempted cascade's tempo: {words:?}"
+    );
+    let terminal = progress_terminal(&terminal_frame);
+    assert_eq!(
+        terminal,
+        serde_json::json!({ "failure": {
+            "node": "web",
+            "reason": "the walk landed banished — a concurrent kill owns the ending"
+        }}),
+        "the preempt's verdict, in its own words: {terminal}"
+    );
+    drop(stream);
+
+    // THE WORLD: web rests banished (outside restart's reach); db's
+    // own rite burned back to the corpse — web's kill owned web alone.
+    wait_for_process(&socket, "web", |p| p["state"] == "banished");
+    wait_for_process(&socket, "db", |p| p["state"].get("crashed").is_some());
+
+    let _ = post_json(&socket, "/shutdown", "");
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}
+
 /// The preset swap, streamed: the OLD attempt dies first (the kill
 /// under the seated birth grace, the postmortem settling it), the NEW
 /// preset's closure proves itself (the merged `waiting-new-deps` —

@@ -110,7 +110,11 @@ omits its frame — a stage only names a wait the walk actually sat in):
   cascade flips) → `waiting-healthy-deps` → the target's own raise
   stages → the terminal, shaped by the hold's landed state — `success`
   when the hold settles alive, `failure` naming the target with the
-  settle watch's verdict (a gate refusal or a corpse) otherwise.
+  settle watch's verdict otherwise: a gate refusal, a corpse, or the
+  preempt — a concurrent kill's claim flips ANY state (the walk's own
+  transients included), the bounded ladder lands `banished`, and the
+  verdict says so in its own words (a concurrent kill owns the ending;
+  never "still retryable" — the prior shape is gone).
 - `pin --preset` (the preset swap): `validated` → `waiting-kill` →
   `waiting-postmortem` → `waiting-new-deps` → `waiting-pre-spawn` →
   `waiting-spawn` → `success` — the mark's walk kills the live attempt
