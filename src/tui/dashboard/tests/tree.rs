@@ -594,15 +594,24 @@ fn an_unselected_pin_nests_whole_and_an_unselected_orphan_vanishes() {
     );
 }
 
-/// THE ROW-COUNT INVARIANT: every filter renders no more lines than
-/// the unfiltered tree — testimony only loses edges, rule-3 roots
-/// replace rows the unfiltered render already spent, and the one
-/// relocation (an unselected pin's block) trades its root row for
-/// the block's head. The tightest case is the TIE: an unselected
-/// pin, shared, holding a member closure — the block below the
-/// separator lands exactly where the root row stood.
+/// THE ROW-COUNT INVARIANT (the amended law): a filter renders no
+/// more lines than the unfiltered tree — testimony only loses edges,
+/// rule-3 roots replace rows the unfiltered render already spent,
+/// and the selected pin's ban keeps its closure at its root — with
+/// THE ONE LAWFUL EXCEPTION: an unselected pinned owner relocating
+/// its closure to the promoted block. The selected pin never
+/// promotes (the gate's law — the unfiltered render spends no block
+/// for it), so the block the filter builds for the UNSELECTED pin
+/// costs exactly its separator: the block's head trades against the
+/// root row one-for-one, the closure rows ride both sides, the
+/// `─` is the block's own chrome. THE TIE pins it: an unselected
+/// pin, shared, holding a member closure — filtered = unfiltered +
+/// 1, the separator and nothing else.
 #[test]
 fn the_filter_never_renders_more_than_the_no_filter_tree() {
+    // THE SWEEP: a world whose pins hold LEAVES — no unselected
+    // pinned closure-holder, no relocation, the absolute ≤ holds
+    // under every seat.
     let world = scenario3();
     let unfiltered = tree_rows(&world, &crate::cli::glyphs::Glyphs::ASCII, 0, None).len();
     for seat in [
@@ -630,12 +639,12 @@ fn the_filter_never_renders_more_than_the_no_filter_tree() {
     }
 
     // THE TIE: `b` pinned, unselected, shared, holding `d` — the
-    // filtered render spends the block (shallow pair, separator,
-    // block with its closure); the unfiltered render spends the root
-    // row's closure AND the guarded block row — the block walk of
-    // `b` re-reaches the already-walked root, and the guard's law
-    // speaks the row (the traversal alone is blocked). The filter
-    // stays under.
+    // one relocation. THE UNFILTERED (the selected pin's ban): the
+    // shallow pair, the root pair — `b` roots, `d` nests beneath,
+    // NO separator (a selected pin never promotes, the block never
+    // builds). THE FILTERED: the shallow pair, the separator, the
+    // block — the closure relocated, the head traded for the root
+    // row, the separator the one new line.
     let mut b = summary("b", State::Alive);
     b.pinned = true;
     b.depends_on = vec![ProcessName::new("d")];
@@ -650,17 +659,19 @@ fn the_filter_never_renders_more_than_the_no_filter_tree() {
     )
     .len();
     assert_eq!(
-        unfiltered, 8,
-        "the shallow pair, the root closure, the separator, the \
-         guarded block row"
+        unfiltered, 6,
+        "the shallow pair, the root pair — the ban keeps the \
+         unfiltered tree separator-free"
     );
     assert_eq!(
         filtered, 7,
         "the shallow pair, the separator, the block with its closure"
     );
-    assert!(
-        filtered <= unfiltered,
-        "the guard's law never outgrows the unfiltered tree"
+    assert_eq!(
+        filtered,
+        unfiltered + 1,
+        "the relocation's whole cost is the separator — the head \
+         trades against the root row, the closure rides both sides"
     );
 }
 
@@ -766,5 +777,60 @@ fn a_re_reached_dep_still_renders_its_row_in_the_promoted_block() {
             String::from("  ● c · alive"),
         ],
         "the reference face: nothing filtered, nothing moved"
+    );
+}
+
+/// THE PINNED PROMOTION BAN (the no-filter regression's own law): a
+/// pinned shared owner NEVER rises behind the separator — it is
+/// already a tree-root (the roots' second pass), its closure living
+/// in its own root row; a block copy would speak it twice. The
+/// pinned child's shallow rows under its referents stay (the walk's
+/// law), the closure rides the root alone. The reference face is the
+/// seven-process world whole: `d`/`e`/`f` root unreferenced-first,
+/// `a` roots last (the referenced pin's pass), nothing promoted —
+/// no separator at all.
+#[test]
+fn a_pinned_shared_owner_never_promotes_in_the_unfiltered_tree() {
+    let mut a = summary("a", State::Alive);
+    a.pinned = true;
+    a.depends_on = vec![ProcessName::new("b"), ProcessName::new("c")];
+    let b = summary("b", State::Alive);
+    let c = summary("c", State::Alive);
+    let mut d = summary("d", State::Alive);
+    d.pinned = true;
+    d.depends_on = vec![ProcessName::new("a")];
+    let mut e = summary("e", State::Alive);
+    e.pinned = true;
+    e.depends_on = vec![ProcessName::new("a"), ProcessName::new("b")];
+    let mut f = summary("f", State::Alive);
+    f.pinned = true;
+    f.depends_on = vec![ProcessName::new("g")];
+    let g = summary("g", State::Alive);
+    let world = vec![a, b, c, d, e, f, g];
+
+    let text: Vec<String> = tree_rows(&world, &crate::cli::glyphs::Glyphs::ASCII, 0, None)
+        .iter()
+        .map(|line| line.to_string())
+        .collect();
+    assert_eq!(
+        text,
+        vec![
+            String::from("● d * · alive"),
+            String::from("  ● a * · alive"),
+            String::from("● e * · alive"),
+            String::from("  ● a * · alive"),
+            String::from("  ● b · alive"),
+            String::from("● f * · alive"),
+            String::from("  ● g · alive"),
+            String::from("● a * · alive"),
+            String::from("  ● b · alive"),
+            String::from("  ● c · alive"),
+        ],
+        "the pinned shared owner roots once, closure and all — the \
+         promoted block never speaks a selected pin"
+    );
+    assert!(
+        !text.iter().any(|row| row.starts_with('─')),
+        "no promotion, no separator: {text:?}"
     );
 }

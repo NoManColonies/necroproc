@@ -17,8 +17,10 @@
 //! ([`tree`]): every pinned member roots beside every member no
 //! member references; a child answers to one owner (nesting whole)
 //! or to many (a shallow row under each, the child itself promoted
-//! to the top level behind a separator) — so a pinned process's
-//! closure lives in its own root row and a world with no pins and no
+//! to the top level behind a separator — never a selected pin: the
+//! pin is already a tree-root, its closure living in its own root
+//! row, and only the filter's unselected pin may rise) — so a pinned
+//! process's closure lives in its own root row and a world with no pins and no
 //! shared dependencies nests exactly the old depth. The rows are the
 //! dialog's own ([`progress::summary_row`]) — one vocabulary, live
 //! from the synced summaries — and the whole block CENTERS in the

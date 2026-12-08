@@ -6,8 +6,10 @@
 //! member beside every member no member references
 //! ([`member_roots`]); THE WALK nests a child whole under its single
 //! referent but stops shallow when the child answers to another
-//! owner — a pinned child's closure lives in its own root row, a
-//! shared child's row rides under each referent and the child itself
+//! owner — a pinned child's closure lives in its own root row (a
+//! selected pin NEVER promotes — it already roots, and the block
+//! would speak it twice), an unpinned shared child's row rides under
+//! each referent and the child itself
 //! PROMOTES to the top level behind a separator. A world with no
 //! pins and no shared dependencies renders exactly the old tree: a
 //! single-referent chain keeps its full depth.
@@ -27,9 +29,13 @@
 //! inner dep renders wherever the walk reaches it, the filter never
 //! pruning inside a kept tree — and the promotion gate's closure half
 //! stays member-based, so a promoted owner rises while it holds a
-//! member dependency of its own. The row count can only shrink: the
-//! testimony only loses edges, and every row the filter renders, the
-//! unfiltered render spent too.
+//! member dependency of its own. THE ROW ACCOUNT: a filter renders no
+//! more lines than the unfiltered tree, with THE ONE LAWFUL
+//! EXCEPTION — the unselected pinned owner's relocation to the
+//! promoted block costs exactly the separator (the head trades
+//! against the root row, the closure rides both sides; a selected
+//! pin never promotes, so the unfiltered render spends no block for
+//! one).
 
 use std::collections::BTreeSet;
 use std::collections::HashMap;
@@ -221,8 +227,10 @@ impl<'a> Walk<'a> {
     /// behaves UNPINNED, the filter's law) or a child held by ≥2
     /// members renders its row and STOPS — the closure living in the
     /// child's own root row (the pin) or in the promoted block (the
-    /// shared name, which rises only while the gate's closure half
-    /// holds); any other child — a single referent, unpinned or
+    /// shared name, which rises only when the gate holds: shared,
+    /// holding a member closure, and NEVER a selected pin — the pin
+    /// is already a tree-root, the block would speak it twice); any
+    /// other child — a single referent, unpinned or
     /// unselectedly pinned — NESTS WHOLE, the recursion applying the
     /// same rules at each depth. An excluded child renders nothing,
     /// as ever; the filter never prunes inside a kept tree — the
@@ -269,11 +277,22 @@ impl<'a> Walk<'a> {
                     self.glyphs,
                     self.throb,
                 ));
-                // THE PROMOTION GATE: the closure half — a shared
-                // owner rises only while it holds a member dependency
-                // of its own (a shared LEAF stays exactly where it is
+                // THE PROMOTION GATE: a SELECTED PIN never rises — a
+                // pinned process is already a tree-root (the roots'
+                // own law), its closure living in its own root row,
+                // and a second copy behind the separator would be the
+                // tree speaking it twice. The gate's other halves
+                // stand: the name must be SHARED (a single referent
+                // nests whole) and hold a member dependency of its
+                // own (a shared LEAF stays exactly where it is
                 // referenced; an `Idle`-only closure is no closure).
-                if shared && holds_member_closure(child_summary, self.summaries) {
+                // The filter's UNSELECTED pin rides the gate whole —
+                // its root was dropped by the filter, the block is
+                // where its closure lives.
+                if shared
+                    && !(child_summary.pinned && selected(child_summary, self.filter))
+                    && holds_member_closure(child_summary, self.summaries)
+                {
                     self.promoted.insert(child);
                 }
             } else {

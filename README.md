@@ -544,9 +544,12 @@ count nothing), a pin roots only where the category selects it, an
 in-filter orphan nothing holds roots alone above the separator, and
 an unselected pin behaves unpinned: nesting whole under its single
 holder, or shallow under many and promoted behind the separator when
-it holds a living closure. The filter never prunes inside a kept
+it holds a living closure — the one relocation, costing exactly the
+separator (the block's head trades against the root row, the closure
+riding both sides). The filter never prunes inside a kept
 tree — inner dependencies render wherever the walk reaches them — and
-it can never render more rows than the unfiltered tree did. The
+a selected pin never promotes at all: its closure already lives in
+its own root row. The
 narrowed table marks itself (its rule names the active category in
 the caret's yellow) so it never masquerades as the world, and the
 chrome counts stay global — the filter is a view, not the world.
