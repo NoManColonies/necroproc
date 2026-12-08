@@ -4,6 +4,14 @@
   "description": "The grimoire: daemon settings and process definitions.",
   "type": "object",
   "properties": {
+    "includes": {
+      "description": "Other config files composed beneath this one — each path names a\nconfig file whose `processes` join the catalog, recursively.\nRelative paths anchor against THIS file's own directory; `~`\nexpands; `$` refuses (literal paths, no env expansion). Each\nfile composes once, so cycles break free silently. `server` and\n`ui` are root-only sections — an included file declaring either\nrefuses. A process's `depends_on` may only name processes\ndeclared in its own file or in a file that file includes.",
+      "type": "array",
+      "default": [],
+      "items": {
+        "type": "string"
+      }
+    },
     "processes": {
       "description": "The processes the daemon can raise.",
       "type": "array",

@@ -3,6 +3,7 @@
 //! (`config::normalize`), per the rule that validation is part of the
 //! conversion itself.
 
+use std::path::Path;
 use std::path::PathBuf;
 
 use snafu::Snafu;
@@ -32,17 +33,87 @@ pub enum ConfigError {
     },
 
     /// Two process definitions share a name — identity would be ambiguous.
-    #[snafu(display("process `{name}` is declared more than once"))]
+    /// The verdict names the PRIOR declaring file (same-file: the local
+    /// file itself; cross-file: the map's file).
+    #[snafu(display("process `{name}` is already defined in {}", file.display()))]
     DuplicateProcess {
         name: ProcessName,
+        file: PathBuf,
         backtrace: snafu::Backtrace,
     },
 
-    /// Two presets within one process share a name.
-    #[snafu(display("process `{process}`: preset `{preset}` is declared more than once"))]
+    /// Two presets within one process share a name. Presets are
+    /// per-process, per-file vocabulary — no cross-file import. (The
+    /// file is a boxed path — three owned paths would bloat the enum
+    /// past the large-Err law.)
+    #[snafu(display(
+        "process `{process}`: preset `{preset}` is already defined in {}",
+        file.display()
+    ))]
     DuplicatePreset {
         process: ProcessName,
         preset: PresetName,
+        file: Box<Path>,
+        backtrace: snafu::Backtrace,
+    },
+
+    /// A `depends_on` edge names a declared process the declaring file
+    /// cannot see: the dependency lives in a file the declaring file
+    /// does not include (directly or through nesting). Both absolute
+    /// paths named. (The edge's facts box into their own struct — four
+    /// paths would otherwise bloat every `Result<_, ConfigError>`
+    /// caller past the large-Err law.)
+    #[snafu(display(
+        "process `{}` depends on `{}`, which is declared in {} — \
+         not visible from {} (declare the include, or move the edge)",
+        edge.process.as_str(),
+        edge.dep.as_str(),
+        edge.dep_file.display(),
+        edge.file.display(),
+    ))]
+    HiddenDependency {
+        edge: Box<HiddenEdge>,
+        backtrace: snafu::Backtrace,
+    },
+
+    /// An included file declares `[server]` or `[ui]` — root-only
+    /// sections. A socket hidden in an include would make the daemon
+    /// invisible to the client's discovery peek.
+    #[snafu(display(
+        "`{section}` is root-only: {} is an included file",
+        file.display()
+    ))]
+    RootOnlySection {
+        file: PathBuf,
+        section: &'static str,
+        backtrace: snafu::Backtrace,
+    },
+
+    /// An `includes:` path contains `$` — includes are literal paths;
+    /// no env expansion.
+    #[snafu(display(
+        "include path `{}` in {} contains `$` — includes are literal paths, \
+         no env expansion",
+        path.display(),
+        file.display(),
+    ))]
+    IncludeVar {
+        file: PathBuf,
+        path: PathBuf,
+        backtrace: snafu::Backtrace,
+    },
+
+    /// An `includes:` target could not be read — the verdict names
+    /// includer and included.
+    #[snafu(display(
+        "could not read include {}, included from {}: {source}",
+        path.display(),
+        includer.display()
+    ))]
+    IncludeRead {
+        includer: PathBuf,
+        path: PathBuf,
+        source: std::io::Error,
         backtrace: snafu::Backtrace,
     },
 
@@ -133,4 +204,19 @@ pub enum ConfigError {
         value: u64,
         backtrace: snafu::Backtrace,
     },
+}
+
+/// The hidden edge's facts — the visibility refusal's payload, boxed
+/// so [`ConfigError`] stays small (four paths would bloat every
+/// `Result<_, ConfigError>` caller past the large-Err law).
+#[derive(Debug)]
+pub struct HiddenEdge {
+    /// The process declaring the edge.
+    pub process: ProcessName,
+    /// The dependency it names.
+    pub dep: ProcessName,
+    /// The declaring file (canonical absolute).
+    pub file: PathBuf,
+    /// The dependency's declaring file (canonical absolute).
+    pub dep_file: PathBuf,
 }

@@ -228,7 +228,7 @@ fn a_broken_catalog_refuses_the_window_on_the_ordinary_terminal() {
     // error line carries.
     let decoded = screen_text(&captured);
     assert!(
-        decoded.contains("declared more than once"),
+        decoded.contains("is already defined in"),
         "the verdict renders on the ordinary terminal: {decoded:?}"
     );
     let guard = captured
@@ -242,7 +242,7 @@ fn a_broken_catalog_refuses_the_window_on_the_ordinary_terminal() {
         .find("\u{1b}[?1049l")
         .expect("the shell was restored before the error");
     let verdict = raw
-        .find("declared more than once")
+        .find("is already defined in")
         .expect("the verdict printed");
     assert!(leave < verdict, "the restore precedes the verdict: {raw:?}");
     let runtime = dir.join(".necroproc");

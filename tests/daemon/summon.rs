@@ -529,7 +529,7 @@ fn a_broken_catalog_refuses_the_summon_with_the_verdict_and_fast() {
     assert!(!output.status.success(), "the verdict fails the verb");
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(
-        stderr.contains("declared more than once"),
+        stderr.contains("is already defined in"),
         "the verdict, verbatim: {stderr}"
     );
     assert!(

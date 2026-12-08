@@ -5,11 +5,15 @@
 //! `$VAR` resolver), and `normalize` (validation + mapping →
 //! `entity::ProcessInstruction`).
 
+mod compose;
 mod env;
 mod expand;
 mod normalize;
 mod server_env;
 
+pub use compose::Loaded;
+pub use compose::load;
+pub use compose::parse_loaded;
 pub use env::EnvFileError;
 pub use env::EnvMap;
 pub use env::ParsedEnvLayers;
@@ -41,7 +45,6 @@ use snafu::prelude::*;
 
 use crate::entity::Check;
 use crate::error::config::ConfigError;
-use crate::error::config::ParseSnafu;
 use crate::error::config::ReadSnafu;
 use crate::util::paths;
 
@@ -56,14 +59,6 @@ pub fn resolve_path(explicit: Option<&Path>) -> PathBuf {
         return local;
     }
     paths::config_path()
-}
-
-/// A parsed config plus the absolute directory it was loaded from — the
-/// anchor every relative path resolves against during normalization.
-#[derive(Debug)]
-pub struct Loaded {
-    pub config: Config,
-    pub dir: PathBuf,
 }
 
 pub mod client;
@@ -87,31 +82,6 @@ pub(crate) fn config_anchor(path: &Path) -> Result<PathBuf, ConfigError> {
     std::path::absolute(parent).context(ReadSnafu {
         path: path.to_path_buf(),
     })
-}
-
-/// Parse config TEXT into the raw DTO — as written, with no
-/// normalization: tilde expansion, env-file anchoring, and preset
-/// defaults all happen in [`normalize`]. The shared pipeline: the
-/// boot's [`load`] and the config ledger's pending parses speak it,
-/// so a pending config is exactly as trustworthy as a booted one.
-pub fn parse_loaded(text: &str, path: &Path) -> Result<Loaded, ConfigError> {
-    let config = yaml_serde::from_str(text).context(ParseSnafu {
-        path: path.to_path_buf(),
-    })?;
-    // Lexical absolutization (no fs access): the dir must exist — we just
-    // read a file in it.
-    let dir = config_anchor(path)?;
-    Ok(Loaded { config, dir })
-}
-
-/// Read and parse a config file into the raw DTO — as written, with no
-/// normalization: tilde expansion, env-file anchoring, and preset defaults
-/// all happen in [`normalize`].
-pub fn load(path: &Path) -> Result<Loaded, ConfigError> {
-    let text = std::fs::read_to_string(path).context(ReadSnafu {
-        path: path.to_path_buf(),
-    })?;
-    parse_loaded(&text, path)
 }
 
 /// The boot pipeline over a found config file — `load → normalize →
@@ -328,6 +298,16 @@ pub struct Config {
     /// The processes the daemon can raise.
     #[serde(default)]
     pub processes: Vec<Process>,
+    /// Other config files composed beneath this one — each path names a
+    /// config file whose `processes` join the catalog, recursively.
+    /// Relative paths anchor against THIS file's own directory; `~`
+    /// expands; `$` refuses (literal paths, no env expansion). Each
+    /// file composes once, so cycles break free silently. `server` and
+    /// `ui` are root-only sections — an included file declaring either
+    /// refuses. A process's `depends_on` may only name processes
+    /// declared in its own file or in a file that file includes.
+    #[serde(default)]
+    pub includes: Vec<PathBuf>,
     /// Client presentation preferences. The daemon validates this section but
     /// never renders with it — CLI clients read it.
     pub ui: Option<Ui>,
@@ -837,8 +817,8 @@ processes:
         .expect("write the duplicate catalog");
         let err = boot_pipeline(&duplicate).expect_err("a duplicate name is a boot fault");
         assert!(
-            err.to_string().contains("declared more than once"),
-            "the verdict names the fault: {err}"
+            err.to_string().contains("is already defined in"),
+            "the verdict names the prior file: {err}"
         );
 
         let zero = dir.join("zero.yaml");

@@ -1,30 +1,43 @@
-//! The config watcher: the daemon watches its resolved
-//! config path — the file it booted from — and every settled edit
-//! becomes THE pending config. The rules the watch obeys:
+//! The config watcher: the daemon watches its resolved config path
+//! AND every file its current composition includes — each with its
+//! parent directory (editors write through rename-over) — and every
+//! settled change on any member becomes THE pending config. The rules
+//! the watch obeys:
 //!
 //! - LAST ONE WINS: the ledger's pending slot is a slot, not a queue;
 //!   rapid successive edits land one pending — the newest content.
-//! - An INVALID config is a pending state too (a pending ERROR,
+//! - An INVALID composition is a pending state too (a pending ERROR,
 //!   verbatim) — the daemon keeps running on the old config without
 //!   interruption.
-//! - The FILE and its PARENT directory are both watched (editors
-//!   write through rename-over; the parent catches the swap), and the
-//!   debounce settles editor multi-part writes into one observe. The
-//!   event filter names the config path only — a sibling file in the
-//!   config dir (a snapshot, a seed) never trips the pending.
+//! - Events are triggers, the DISK is the truth: a settled change on
+//!   any member re-composes the whole set from disk. The composite
+//!   digest's no-op gate eats replays and save-without-edit noise.
+//! - The WATCH SET re-targets onto the latest composition's files (an
+//!   `includes:` edit that adds or drops files is itself a root edit —
+//!   the new set joins the watch at the apply and, belt-and-suspenders,
+//!   at each reconcile beat).
 //! - Watching is robustness, not liveness: a watcher that cannot
-//!   start warns and the daemon runs on (the file is still the
+//!   start warns and the daemon runs on (the files are still the
 //!   acknowledge's source of truth — the verbs re-read nothing; the
 //!   pending simply never arrives).
 
+use std::collections::BTreeSet;
 use std::path::Path;
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
 use notify_debouncer_full::DebounceEventResult;
 use notify_debouncer_full::DebouncedEvent;
+use notify_debouncer_full::Debouncer;
+use notify_debouncer_full::RecommendedCache;
+use notify_debouncer_full::notify::RecommendedWatcher;
 use notify_debouncer_full::notify::RecursiveMode;
 use tokio::sync::broadcast;
+
+/// The debouncer's concrete type (`new_debouncer`'s return): the
+/// re-target strokes hold it `&mut`.
+type Watcher = Debouncer<RecommendedWatcher, RecommendedCache>;
 
 use crate::config::reload::AnnouncementKind;
 use crate::config::reload::ConfigLedger;
@@ -39,15 +52,15 @@ const DEBOUNCE: Duration = Duration::from_millis(250);
 /// The reconcile beat: the watch is a hint, not a contract — a stream
 /// that dies silently (a kernel-level drop without the rescan demand,
 /// a start that lied) must not leave the pending stuck forever. Each
-/// beat re-observes the file itself: a digest match (respected, or the
-/// held pending's own content) lands nothing, a lagging edit lands its
-/// pending.
+/// beat re-composes from disk (a digest match lands nothing, a lagging
+/// edit lands its pending) and re-targets the watch set.
 const RECONCILE_BEAT: Duration = Duration::from_secs(2);
 
-/// Spawn the watch: the file + its parent, debounced, feeding the
-/// ledger; every settled observe announces on the lifecycle hub.
-/// Runs for the daemon's life (the sender half of the channel lives
-/// in the spawned task — when the runtime drops, the task unwinds).
+/// Spawn the watch: the composed set — the root beside every resolved
+/// include — debounced, feeding the ledger; every settled observe
+/// announces on the lifecycle hub. Runs for the daemon's life (the
+/// sender half of the channel lives in the spawned task — when the
+/// runtime drops, the task unwinds).
 pub(crate) fn spawn_config_watcher(
     ledger: Arc<ConfigLedger>,
     events: broadcast::Sender<LifecycleEvent>,
@@ -69,133 +82,161 @@ pub(crate) fn spawn_config_watcher(
         }
     };
 
-    let path = ledger.path().to_path_buf();
-    if let Err(error) = debouncer.watch(&path, RecursiveMode::NonRecursive) {
-        tracing::warn!(
-            config = %path.display(),
-            error = %error,
-            "the config file itself could not be watched; the daemon runs on"
-        );
+    // The seeds: the root file and its parent — rename-over saves (the
+    // editor's atomic replace) surface in the parent. The composition's
+    // includes join at the first re-target (immediately below, then
+    // re-checked each beat). Sibling events are filtered by member.
+    let mut watched = BTreeSet::new();
+    watch_member(&mut debouncer, ledger.path(), &mut watched);
+
+    // The first re-target joins the boot composition's files at once;
+    // the beat re-checks (an apply re-targets by the same stroke).
+    retarget(&mut debouncer, &ledger, &mut watched);
+
+    tokio::spawn(async move {
+        run_watch(batch_rx, ledger, events, &mut debouncer, watched).await;
+        // The debouncer stays alive for the daemon's life.
+        drop(debouncer);
+    });
+}
+
+/// One watch handle: the member file itself plus its parent directory
+/// (rename-over saves land in the parent). Warnings never stop the
+/// daemon — watching is robustness, not liveness.
+fn watch_member(debouncer: &mut Watcher, member: &Path, watched: &mut BTreeSet<PathBuf>) {
+    if !watched.insert(member.to_path_buf()) {
         return;
     }
-    // The parent directory: rename-over saves (the editor's atomic
-    // replace) surface here. Sibling events are filtered below.
-    if let Some(parent) = path.parent()
+    if let Err(error) = debouncer.watch(member, RecursiveMode::NonRecursive) {
+        tracing::warn!(
+            config = %member.display(),
+            error = %error,
+            "a config file could not be watched; the daemon runs on"
+        );
+    }
+    if let Some(parent) = member.parent()
+        && watched.insert(parent.to_path_buf())
         && let Err(error) = debouncer.watch(parent, RecursiveMode::NonRecursive)
     {
         tracing::warn!(
             dir = %parent.display(),
             error = %error,
-            "the config's directory could not be watched — rename-over \
+            "a config file's directory could not be watched — rename-over \
              saves may be missed; the daemon runs on"
         );
     }
-
-    // The reconcile beat: the debounced stream is the FAST path; the
-    // beat is the truth. An edit the stream silently lost still lands
-    // its pending within one beat.
-    let beat_ledger = Arc::clone(&ledger);
-    let beat_events = events.clone();
-    tokio::spawn(async move {
-        // The debouncer stays alive for the daemon's life.
-        let _keep_alive = debouncer;
-        run_watch_loop(batch_rx, ledger, events).await;
-    });
-
-    tokio::spawn(async move {
-        let mut beat = tokio::time::interval(RECONCILE_BEAT);
-        beat.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
-        // The first tick fires immediately — the boot just read the
-        // file; prime it away.
-        beat.tick().await;
-        loop {
-            beat.tick().await;
-            if let Ok(raw) = std::fs::read(beat_ledger.path())
-                && let Some(announcement) = beat_ledger.reconcile(&raw)
-            {
-                announce_landed(&beat_events, &announcement);
-            }
-        }
-    });
 }
 
-/// The watch loop: settled batches reconcile the ledger against the
-/// file. A settled edit that names the config lands its pending. A
-/// lost-events report reconciles too, in either of its two shapes:
-/// the watcher backend's ERROR batch (a stumble) and the RESCAN
-/// notice — FSEvents' drop demand riding an ancestor's path, which
-/// the config filter can never match. Either way the file itself is
-/// looked at: an unchanged file lands nothing (a digest match is a
-/// no-op), a dropped edit lands its pending. The lag is reconciled,
-/// never permanent.
-async fn run_watch_loop(
+/// THE RE-TARGET: the watch set follows the ledger's CURRENT
+/// composition — new members join (an `includes:` edit that adds
+/// files re-targets here); stale handles stay (a dropped file's watch
+/// is harmless — its events name no member and filter out).
+fn retarget(debouncer: &mut Watcher, ledger: &ConfigLedger, watched: &mut BTreeSet<PathBuf>) {
+    for member in ledger.composed_files() {
+        watch_member(debouncer, &member, watched);
+    }
+}
+
+/// The watch loop: settled batches and the reconcile beat, one task.
+/// A settled change that names any member lands its pending; a lost
+/// -events report reconciles too, in either of its two shapes: the
+/// watcher backend's ERROR batch (a stumble) and the RESCAN notice —
+/// FSEvents' drop demand riding an ancestor's path, which the member
+/// filter can never match. Either way the DISK is looked at: an
+/// unchanged composition lands nothing (a digest match is a no-op), a
+/// dropped edit lands its pending. The lag is reconciled, never
+/// permanent — and each beat re-targets the watch set onto the latest
+/// composition's files.
+async fn run_watch(
     mut batches: tokio::sync::mpsc::UnboundedReceiver<DebounceEventResult>,
     ledger: Arc<ConfigLedger>,
     events: broadcast::Sender<LifecycleEvent>,
+    debouncer: &mut Watcher,
+    mut watched: BTreeSet<PathBuf>,
 ) {
-    let path = ledger.path().to_path_buf();
-    while let Some(result) = batches.recv().await {
-        match result {
-            Ok(batch) => {
-                if touches_config(&batch, &path) || needs_rescan(&batch) {
-                    announce(&ledger, &events);
+    let root = ledger.path().to_path_buf();
+    let mut beat = tokio::time::interval(RECONCILE_BEAT);
+    beat.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    // The first tick fires immediately — the boot just read the
+    // files; prime it away.
+    beat.tick().await;
+    loop {
+        tokio::select! {
+            result = batches.recv() => {
+                match result {
+                    Some(Ok(batch)) => {
+                        if touches_config(&batch, &root, &ledger.composed_files())
+                            || needs_rescan(&batch)
+                        {
+                            announce(&ledger, &events);
+                        }
+                    }
+                    Some(Err(errors)) => {
+                        for error in errors {
+                            tracing::warn!(
+                                error = %error,
+                                "the config watcher stumbled; the pending may lag the files"
+                            );
+                        }
+                        announce(&ledger, &events);
+                    }
+                    None => return,
                 }
             }
-            Err(errors) => {
-                for error in errors {
-                    tracing::warn!(
-                        error = %error,
-                        "the config watcher stumbled; the pending may lag the file"
-                    );
+            _ = beat.tick() => {
+                retarget(debouncer, &ledger, &mut watched);
+                if let Some(announcement) = ledger.reconcile() {
+                    announce_landed(&events, &announcement);
                 }
-                announce(&ledger, &events);
             }
         }
     }
 }
 
-/// Does this settled batch speak the CONFIG FILE (not a sibling)?
-/// Both the file's own events and the parent-dir rename events that
-/// name it count.
-fn touches_config(batch: &[DebouncedEvent], config: &Path) -> bool {
+/// Does this settled batch speak a COMPOSED FILE (not a sibling)?
+/// Each member's own events and the parent-dir rename events that
+/// name it count; the root rides the same law.
+fn touches_config(batch: &[DebouncedEvent], root: &Path, members: &[PathBuf]) -> bool {
     batch.iter().any(|event| {
-        event
-            .paths
-            .iter()
-            .any(|path| path == config || is_rename_of(path, config))
+        event.paths.iter().any(|path| {
+            path == root
+                || is_rename_of(path, root)
+                || members
+                    .iter()
+                    .any(|member| path == member || is_rename_of(path, member))
+        })
     })
 }
 
 /// Does this settled batch speak the RESCAN notice? FSEvents reports
 /// dropped events (a user- or kernel-level drop under a parallel
 /// write storm) as a rescan demand at an ANCESTOR of the watches — a
-/// path the config filter can never match. The contract is "assume
-/// any file might have been modified": the file itself is looked at,
+/// path the member filter can never match. The contract is "assume
+/// any file might have been modified": the disk itself is looked at,
 /// and an unchanged look lands nothing.
 fn needs_rescan(batch: &[DebouncedEvent]) -> bool {
     batch.iter().any(|event| event.event.need_rescan())
 }
 
 /// A rename event names the OLD and NEW paths — the new one lands in
-/// the watched parent with the config's file name.
-fn is_rename_of(path: &Path, config: &Path) -> bool {
+/// the watched parent with the member's file name.
+fn is_rename_of(path: &Path, member: &Path) -> bool {
     path.file_name().is_some()
-        && path.file_name() == config.file_name()
-        && path.parent() == config.parent()
+        && path.file_name() == member.file_name()
+        && path.parent() == member.parent()
 }
 
-/// One settled edit: re-read → the ledger's pending (last one wins) →
-/// the lifecycle announcement. The read failure (a file deleted
-/// mid-edit) is a pending ERROR like any other. This is also THE
-/// MANUAL RESCAN's body: `POST /config/rescan` runs this exact stroke
-/// on demand (minus the debounce) — the accidental-discard rescue.
+/// One settled change on any member: re-compose from disk (the
+/// ledger's stroke — events are triggers, the disk is the truth) →
+/// the pending (last one wins) → the lifecycle announcement. A
+/// composition that cannot be read is a pending ERROR like any other.
+/// This is also THE MANUAL RESCAN's body: `POST /config/rescan` runs
+/// this exact stroke on demand (minus the debounce) — the accidental
+/// -discard rescue.
 pub(crate) fn announce(ledger: &ConfigLedger, events: &broadcast::Sender<LifecycleEvent>) {
-    // A no-op write (the digest matches what the daemon respects) is
-    // not a change: nothing lands, nothing announces.
-    let Some(announcement) = (match std::fs::read(ledger.path()) {
-        Ok(raw) => ledger.observe(&raw),
-        Err(error) => ledger.observe_unreadable(error.to_string()),
-    }) else {
+    // A no-op write (the composite digest matches what the daemon
+    // respects) is not a change: nothing lands, nothing announces.
+    let Some(announcement) = ledger.observe() else {
         return;
     };
     announce_landed(events, &announcement);
@@ -230,6 +271,7 @@ fn announce_landed(
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeSet;
     use std::path::PathBuf;
     use std::sync::Arc;
     use std::time::Duration;
@@ -239,12 +281,15 @@ mod tests {
     use tokio::sync::broadcast;
 
     use super::ConfigLedger;
-    use super::run_watch_loop;
+    use super::Watcher;
+    use super::is_rename_of;
+    use super::run_watch;
+    use super::touches_config;
     use crate::config::reload::PendingState;
     use crate::wire::LifecycleEvent;
 
     /// A ledger over a real temp file (the stumble reconciles against
-    /// the FILE — its truth is the subject).
+    /// the DISK — its truth is the subject).
     fn ledger_with(body: &str) -> (Arc<ConfigLedger>, PathBuf) {
         static FILE_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
         let seq = FILE_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
@@ -272,30 +317,41 @@ mod tests {
         )
     }
 
+    /// A real debouncer over a throwaway channel — the loop's `&mut`
+    /// parameter needs one; no paths are watched (the tests feed the
+    /// channel directly).
+    fn idle_debouncer() -> Watcher {
+        let (tx, rx) = tokio::sync::mpsc::unbounded_channel::<DebounceEventResult>();
+        let _quiet = rx;
+        notify_debouncer_full::new_debouncer(Duration::from_millis(250), None, tx)
+            .expect("the test debouncer starts")
+    }
+
     const GOOD: &str = "processes:\n  - name: one\n    cmd: /usr/bin/true\n";
     const GOOD_OTHER: &str = "processes:\n  - name: two\n    cmd: /usr/bin/true\n";
 
     /// THE STUMBLE RECONCILES: a dropped batch (the watcher backend's
-    /// report that events were lost) looks at the file itself. On an
-    /// unchanged file the look is a no-op — a digest match with what
-    /// the daemon respects announces nothing. On a file that changed
-    /// while the watcher was blind, the dropped edit lands its
-    /// pending — announced and held.
+    /// report that events were lost) looks at the DISK. On an unchanged
+    /// composition the look is a no-op — a digest match with what the
+    /// daemon respects announces nothing. On a file that changed while
+    /// the watcher was blind, the dropped edit lands its pending —
+    /// announced and held.
     #[tokio::test]
     async fn a_stumbled_batch_reconciles_the_pending_against_the_file() {
         let (ledger, path) = ledger_with(GOOD);
         let (events, _) = broadcast::channel(16);
         let (batch_tx, batch_rx) = tokio::sync::mpsc::unbounded_channel::<DebounceEventResult>();
-        tokio::spawn(run_watch_loop(
-            batch_rx,
-            Arc::clone(&ledger),
-            events.clone(),
-        ));
+        let mut debouncer = idle_debouncer();
+        let watched = BTreeSet::new();
+        let (task_ledger, task_events) = (Arc::clone(&ledger), events.clone());
+        tokio::spawn(async move {
+            run_watch(batch_rx, task_ledger, task_events, &mut debouncer, watched).await;
+        });
 
         // The loop is up and the ledger at its boot digest. THE FIRST
-        // STUMBLE over an UNCHANGED file lands nothing: a digest match
-        // with what the daemon respects is a no-op — the reconcile
-        // never invents a change.
+        // STUMBLE over an UNCHANGED composition lands nothing: a digest
+        // match with what the daemon respects is a no-op — the
+        // reconcile never invents a change.
         let mut watcher = events.subscribe();
         let dropped: DebounceEventResult =
             Err(vec![notify_debouncer_full::notify::Error::generic(
@@ -305,7 +361,7 @@ mod tests {
         let quiet = tokio::time::timeout(Duration::from_millis(300), watcher.recv()).await;
         assert!(
             quiet.is_err(),
-            "an unchanged file announces nothing: {quiet:?}"
+            "an unchanged composition announces nothing: {quiet:?}"
         );
 
         // THE EDIT THE WATCHER NEVER SAW: the file changes while the
@@ -334,19 +390,20 @@ mod tests {
 
     /// THE RESCAN NOTICE RECONCILES — the drop's real face: FSEvents
     /// reports lost events as a rescan demand at an ANCESTOR of the
-    /// watches (`/`, the volume root), never the config's own path, so
-    /// the config filter can never match it. An edit the watcher
+    /// watches (`/`, the volume root), never a member's own path, so
+    /// the member filter can never match it. An edit the watcher
     /// never saw still lands its pending when the notice arrives.
     #[tokio::test]
     async fn a_rescan_notice_reconciles_the_pending_against_the_file() {
         let (ledger, path) = ledger_with(GOOD);
         let (events, _) = broadcast::channel(16);
         let (batch_tx, batch_rx) = tokio::sync::mpsc::unbounded_channel::<DebounceEventResult>();
-        tokio::spawn(run_watch_loop(
-            batch_rx,
-            Arc::clone(&ledger),
-            events.clone(),
-        ));
+        let mut debouncer = idle_debouncer();
+        let watched = BTreeSet::new();
+        let (task_ledger, task_events) = (Arc::clone(&ledger), events.clone());
+        tokio::spawn(async move {
+            run_watch(batch_rx, task_ledger, task_events, &mut debouncer, watched).await;
+        });
 
         // The unseen edit, then the ancestor-named rescan notice —
         // FSEvents' drop report rides the volume root's path.
@@ -374,6 +431,152 @@ mod tests {
             matches!(ledger.state(), PendingState::Pending { .. }),
             "the unseen edit lands its pending: {:?}",
             ledger.state()
+        );
+    }
+
+    /// THE MEMBER FILTER: a batch naming the root, an include file, or
+    /// a rename-over of either trips the watch; a sibling in the same
+    /// directory (a snapshot, a seed) never does.
+    #[test]
+    fn the_touch_filter_names_members_and_their_renames_only() {
+        use notify_debouncer_full::notify::Event;
+        use notify_debouncer_full::notify::EventKind;
+        let root = PathBuf::from("/cfg/necroproc.yaml");
+        let include = PathBuf::from("/cfg/extra.yaml");
+        let event_at = |path: &std::path::Path| {
+            vec![DebouncedEvent {
+                event: Event::new(EventKind::Other).add_path(path.to_path_buf()),
+                time: std::time::Instant::now(),
+            }]
+        };
+        let members = vec![include.clone()];
+
+        assert!(
+            touches_config(&event_at(&root), &root, &members),
+            "the root"
+        );
+        assert!(
+            touches_config(&event_at(&include), &root, &members),
+            "an include file"
+        );
+        // THE RENAME LAW: a rename event's new path lands in the
+        // member's parent WITH the member's file name — the
+        // temp-then-atomic-replace shape arrives as the member's own
+        // path (an exact match) or as a sibling spelling of it.
+        assert!(
+            is_rename_of(&PathBuf::from("/cfg/extra.yaml"), &include),
+            "same name, same parent: the rename lands on the member"
+        );
+        assert!(
+            !is_rename_of(&PathBuf::from("/cfg/renamed.yaml"), &include),
+            "a different file name is never the member"
+        );
+        // THE SIBLING: never a member.
+        assert!(
+            !touches_config(
+                &event_at(&PathBuf::from("/cfg/snapshot.yaml")),
+                &root,
+                &members
+            ),
+            "a sibling file in the config dir never trips the pending"
+        );
+    }
+
+    /// THE RE-TARGET: the watch set follows the ledger's CURRENT
+    /// composition. A ledger whose boot composed two files seeds the
+    /// members; `watch_member` records every handle it took (the file
+    /// beside its parent) and a second pass over the same set adds
+    /// nothing (dedup).
+    #[test]
+    fn the_watch_set_tracks_the_composition_and_dedups() {
+        let (ledger, _path) = ledger_with(GOOD);
+        let members = ledger.composed_files();
+        assert_eq!(members.len(), 1, "the single-file composition: {members:?}");
+
+        let mut watched = Default::default();
+        let mut debouncer = idle_debouncer();
+        for member in &members {
+            super::watch_member(&mut debouncer, member, &mut watched);
+        }
+        // The file beside its parent — two handles per member.
+        assert_eq!(watched.len(), 2, "file + parent: {watched:?}");
+        // THE DEDUP: a second pass adds nothing.
+        for member in &members {
+            super::watch_member(&mut debouncer, member, &mut watched);
+        }
+        assert_eq!(watched.len(), 2, "the second pass is a no-op");
+    }
+
+    /// A composed fixture (root + include) for the re-target's set law.
+    fn ledger_with_include() -> (Arc<ConfigLedger>, PathBuf, PathBuf) {
+        static FILE_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let seq = FILE_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let dir =
+            std::env::temp_dir().join(format!("necroproc-watch-comp-{}-{seq}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("temp dir");
+        let path = dir.join("necroproc.yaml");
+        let include = dir.join("extra.yaml");
+        std::fs::write(
+            &path,
+            "includes: [extra.yaml]\nprocesses:\n  - name: one\n    cmd: /usr/bin/true\n",
+        )
+        .expect("write root config");
+        std::fs::write(
+            &include,
+            "processes:\n  - name: two\n    cmd: /usr/bin/true\n",
+        )
+        .expect("write include");
+        let loaded = crate::config::load(&path).expect("parses");
+        let dir = loaded.dir.clone();
+        let home = dirs::home_dir().expect("home");
+        let resolved = crate::config::normalize(loaded, &home).expect("normalizes");
+        let server =
+            crate::config::resolve_server(resolved.server.as_ref(), &dir, &home, (None, None))
+                .expect("resolves");
+        (
+            Arc::new(ConfigLedger::boot(
+                path.clone(),
+                resolved,
+                server,
+                home,
+                (None, None),
+            )),
+            path,
+            include,
+        )
+    }
+
+    /// THE RE-TARGET'S SET LAW over a composition: the boot's members
+    /// (root + include, each beside its parent) join the watch set.
+    #[test]
+    fn the_watch_set_joins_every_composed_member() {
+        let (ledger, path, include) = ledger_with_include();
+        let members = ledger.composed_files();
+        assert_eq!(
+            members.len(),
+            2,
+            "the composed set: root beside include — {members:?}"
+        );
+        // Canonical spellings — the temp dir's symlinked prefix never
+        // changes the law.
+        let canonical = |path: &PathBuf| std::fs::canonicalize(path).expect("canonical member");
+        assert!(
+            members.contains(&canonical(&path)),
+            "the root rides the set"
+        );
+        assert!(
+            members.contains(&canonical(&include)),
+            "the include rides the set"
+        );
+
+        let mut watched = Default::default();
+        let mut debouncer = idle_debouncer();
+        super::retarget(&mut debouncer, &ledger, &mut watched);
+        // Two handles per member, deduped (both members share a parent).
+        assert_eq!(
+            watched.len(),
+            3,
+            "two files + the shared parent: {watched:?}"
         );
     }
 }

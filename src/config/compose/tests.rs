@@ -1,0 +1,453 @@
+//! The composer's laws, unit-pinned: the diamond composes once, a
+//! cycle breaks free silently, nested includes anchor to their own
+//! file, per-process paths anchor at the declaring file, the
+//! visibility law's arms, the `$` refusal, a missing include naming
+//! both parties, the root-only sections, and duplicates naming the
+//! PRIOR declaring file (process and preset, same-file and cross-file).
+
+use std::path::Path;
+
+use super::load;
+use crate::config::normalize;
+use crate::entity::PresetName;
+use crate::entity::ProcessName;
+use crate::error::config::ConfigError;
+
+/// A fresh temp dir, its path returned. Tagged per test — the daemons
+/// and ledgers never touch these.
+fn temp_dir(tag: &str) -> std::path::PathBuf {
+    static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let seq = SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let dir = std::env::temp_dir().join(format!(
+        "necroproc-compose-{tag}-{}-{seq}",
+        std::process::id()
+    ));
+    std::fs::create_dir_all(&dir).expect("temp dir");
+    dir
+}
+
+fn write(path: &Path, body: &str) {
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent).expect("nested dir");
+    }
+    std::fs::write(path, body).expect("write the file");
+}
+
+/// THE DIAMOND: root includes `a.yaml` and `b.yaml`; both include
+/// `shared.yaml`. The shared file composes ONCE — its process is in
+/// the map once, the composed set names four files, and both declared
+/// edges to it stand (a dedup skip never hides a declaration).
+#[test]
+fn a_diamond_composes_once() {
+    let dir = temp_dir("diamond");
+    let root = dir.join("root.yaml");
+    write(
+        &root,
+        "includes: [a.yaml, b.yaml]\nprocesses:\n  - name: root-proc\n    cmd: /bin/true\n",
+    );
+    write(
+        &dir.join("a.yaml"),
+        "includes: [shared.yaml]\nprocesses:\n  - name: a-proc\n    cmd: /bin/true\n",
+    );
+    write(
+        &dir.join("b.yaml"),
+        "includes: [shared.yaml]\nprocesses:\n  - name: b-proc\n    cmd: /bin/true\n",
+    );
+    write(
+        &dir.join("shared.yaml"),
+        "processes:\n  - name: shared-proc\n    cmd: /bin/true\n",
+    );
+
+    let loaded = load(&root).expect("the diamond composes");
+    let composition = &loaded.composition;
+    let paths = composition.paths();
+    assert_eq!(paths.len(), 4, "root, a, b, shared — once: {paths:#?}");
+    assert!(
+        composition
+            .files
+            .contains_key(&ProcessName::new("shared-proc")),
+        "the shared process is in the map exactly once"
+    );
+    let canonical_shared = paths
+        .iter()
+        .find(|path| path.ends_with("shared.yaml"))
+        .expect("shared composed");
+    let declared_of = |file: &str| {
+        let file = paths
+            .iter()
+            .find(|path| path.ends_with(file))
+            .expect("the file composed");
+        composition.declared.get(file).expect("its declared edges")
+    };
+    assert!(
+        declared_of("a.yaml").contains(canonical_shared),
+        "a's declared edge to shared stands"
+    );
+    assert!(
+        declared_of("b.yaml").contains(canonical_shared),
+        "b's declared edge to shared stands — the dedup hid nothing"
+    );
+    assert_eq!(
+        loaded.config.processes.len(),
+        4,
+        "every file's processes merged"
+    );
+
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+/// THE CYCLE: root → a → b → a. The walk breaks free silently — every
+/// file composes once, the composition is complete, and the visibility
+/// closures still see through the cycle (b's declared edge to a
+/// stands).
+#[test]
+fn a_cycle_breaks_free_silently() {
+    let dir = temp_dir("cycle");
+    let root = dir.join("root.yaml");
+    write(
+        &root,
+        "includes: [a.yaml]\nprocesses:\n  - name: root-proc\n    cmd: /bin/true\n",
+    );
+    write(
+        &dir.join("a.yaml"),
+        "includes: [b.yaml]\nprocesses:\n  - name: a-proc\n    cmd: /bin/true\n",
+    );
+    write(
+        &dir.join("b.yaml"),
+        "includes: [a.yaml]\nprocesses:\n  - name: b-proc\n    cmd: /bin/true\n",
+    );
+
+    let loaded = load(&root).expect("the cycle breaks free");
+    assert_eq!(loaded.composition.paths().len(), 3, "each file once");
+    assert_eq!(loaded.config.processes.len(), 3, "the catalog is complete");
+
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+/// NESTED ANCHORING: an include's own relative includes resolve
+/// against ITS directory, never the root's. `nested/inner.yaml`
+/// declaring `leaf.yaml` reads `nested/leaf.yaml`.
+#[test]
+fn nested_relative_includes_anchor_to_their_own_file() {
+    let dir = temp_dir("nested");
+    let root = dir.join("root.yaml");
+    write(&root, "includes: [nested/inner.yaml]\nprocesses: []\n");
+    write(
+        &dir.join("nested/inner.yaml"),
+        "includes: [leaf.yaml]\nprocesses:\n  - name: leaf-proc\n    cmd: /bin/true\n",
+    );
+    write(
+        &dir.join("nested/leaf.yaml"),
+        "processes:\n  - name: nested-proc\n    cmd: /bin/true\n",
+    );
+
+    let loaded = load(&root).expect("the nested include anchors to its own dir");
+    let paths = loaded.composition.paths();
+    assert!(
+        paths.iter().any(|path| path.ends_with("nested/leaf.yaml")),
+        "leaf resolved beside INNER, not beside the root: {paths:#?}"
+    );
+    assert!(
+        loaded
+            .composition
+            .files
+            .contains_key(&ProcessName::new("nested-proc")),
+        "the nested catalog composed"
+    );
+
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+/// PER-PROCESS ANCHORING: a process's paths anchor against ITS
+/// declaring file's dir. Two files, same relative `env_file` name —
+/// each process resolves its own. (The env_file existence check at
+/// normalize is the anchor's proof.)
+#[test]
+fn per_process_paths_anchor_to_the_declaring_file() {
+    let dir = temp_dir("anchor");
+    let root = dir.join("root.yaml");
+    write(
+        &root,
+        "includes: [sub/inner.yaml]\nprocesses:\n  - name: rooty\n    cmd: /bin/true\n    env_file: ./vars.env\n",
+    );
+    write(
+        &dir.join("sub/inner.yaml"),
+        "processes:\n  - name: inny\n    cmd: /bin/true\n    env_file: ./vars.env\n",
+    );
+    write(&dir.join("vars.env"), "ROOT_VAR=1\n");
+    write(&dir.join("sub/vars.env"), "INNER_VAR=1\n");
+
+    let home = crate::util::paths::home_dir();
+    let loaded = load(&root).expect("both env files exist beside their own declaring files");
+    let resolved = normalize(loaded, &home).expect("the anchors resolve per file");
+
+    // Canonical expectations — the temp dir's symlinked prefix (`/var`
+    // vs `/private/var` on macOS) never changes the law.
+    let canonical_dir = std::fs::canonicalize(&dir).expect("canonical temp dir");
+
+    let rooty =
+        &resolved.processes[&ProcessName::new("rooty")].presets[&PresetName::new("default")];
+    let inny = &resolved.processes[&ProcessName::new("inny")].presets[&PresetName::new("default")];
+    assert_eq!(
+        rooty.config_dir, canonical_dir,
+        "the root process anchors at the root"
+    );
+    assert_eq!(
+        inny.config_dir,
+        canonical_dir.join("sub"),
+        "the included process anchors at ITS declaring file's dir"
+    );
+
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+/// THE VISIBILITY LAW'S ARMS over one composed world:
+/// - root → anything composed: fine (the root's closure is everything).
+/// - include → include THROUGH nesting: fine.
+/// - include → a process it cannot see: refused, both absolute paths
+///   named.
+/// - a dep declared nowhere: the existing UnknownDependency verdict,
+///   unchanged.
+#[test]
+fn the_visibility_laws_arms() {
+    let dir = temp_dir("visible");
+    let root = dir.join("root.yaml");
+    write(
+        &root,
+        "includes: [front.yaml]\nprocesses:\n  - name: front-door\n    cmd: /bin/true\n    depends_on: [back-door, mid-door]\n",
+    );
+    write(
+        &dir.join("front.yaml"),
+        "includes: [deep/mid.yaml]\nprocesses:\n  - name: mid-door\n    cmd: /bin/true\n    depends_on: [back-door]\n",
+    );
+    write(
+        &dir.join("deep/mid.yaml"),
+        "processes:\n  - name: back-door\n    cmd: /bin/true\n",
+    );
+
+    let home = crate::util::paths::home_dir();
+    let loaded = load(&root).expect("composes");
+    let resolved = normalize(loaded, &home)
+        .expect("root sees everything; front sees mid through its own nesting");
+
+    // THE HIDDEN EDGE: a NEW process in front depends on a process
+    // that only lives in a file front does NOT include (deep's
+    // sibling world) — refused, both files named.
+    write(
+        &dir.join("front.yaml"),
+        "includes: [deep/mid.yaml]\nprocesses:\n  - name: mid-door\n    cmd: /bin/true\n    depends_on: [stray-door]\n",
+    );
+    write(
+        &dir.join("deep/stray.yaml"),
+        "processes:\n  - name: stray-door\n    cmd: /bin/true\n",
+    );
+    write(
+        &root,
+        "includes: [front.yaml, deep/stray.yaml]\nprocesses:\n  - name: front-door\n    cmd: /bin/true\n    depends_on: [back-door, mid-door]\n",
+    );
+    let loaded = load(&root).expect("composes");
+    let err = normalize(loaded, &home).expect_err("the hidden edge refuses");
+    match &err {
+        ConfigError::HiddenDependency { edge, .. } => {
+            assert_eq!(edge.process.as_str(), "mid-door");
+            assert_eq!(edge.dep.as_str(), "stray-door");
+            assert!(
+                edge.file.ends_with("front.yaml"),
+                "the declaring file: {:?}",
+                edge.file
+            );
+            assert!(
+                edge.dep_file.ends_with("stray.yaml"),
+                "the dependency's file: {:?}",
+                edge.dep_file
+            );
+        }
+        other => panic!("the visibility verdict: {other:?}"),
+    }
+    let words = err.to_string();
+    assert!(
+        words.contains("not visible from"),
+        "the verdict speaks the law: {words}"
+    );
+    assert!(!resolved.processes.is_empty(), "the earlier world resolved");
+
+    // THE UNDECLARED DEP: the existing verdict, unchanged.
+    write(
+        &root,
+        "processes:\n  - name: lonely\n    cmd: /bin/true\n    depends_on: [ghost]\n",
+    );
+    let loaded = load(&root).expect("composes");
+    let err = normalize(loaded, &home).expect_err("the undeclared dep refuses");
+    assert!(
+        matches!(err, ConfigError::UnknownDependency { .. }),
+        "existence is still check_dependencies' verdict: {err:?}"
+    );
+
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+/// THE `$` REFUSAL: includes are literal paths — no env expansion.
+#[test]
+fn a_var_include_refuses() {
+    let dir = temp_dir("var");
+    let root = dir.join("root.yaml");
+    write(
+        &root,
+        "includes: [$NECRO9_LIBS/extra.yaml]\nprocesses: []\n",
+    );
+
+    let err = load(&root).expect_err("the $ include refuses");
+    assert!(matches!(err, ConfigError::IncludeVar { .. }), "{err:?}");
+    let words = err.to_string();
+    assert!(
+        words.contains("literal") && words.contains(root.file_name().unwrap().to_str().unwrap()),
+        "the verdict names the declarer and the law: {words}"
+    );
+
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+/// A MISSING INCLUDE: the read error names includer and included.
+#[test]
+fn a_missing_include_names_both_parties() {
+    let dir = temp_dir("missing");
+    let root = dir.join("root.yaml");
+    write(&root, "includes: [ghost.yaml]\nprocesses: []\n");
+
+    let err = load(&root).expect_err("the missing include refuses");
+    match &err {
+        ConfigError::IncludeRead { includer, path, .. } => {
+            assert!(includer.ends_with("root.yaml"), "{includer:?}");
+            assert!(path.ends_with("ghost.yaml"), "{path:?}");
+        }
+        other => panic!("the read verdict: {other:?}"),
+    }
+
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+/// THE ROOT-ONLY SECTIONS: an included file declaring `server` or
+/// `ui` refuses, the file named — a socket hidden in an include would
+/// make the daemon invisible to the client's discovery peek.
+#[test]
+fn an_included_server_or_ui_section_refuses() {
+    let dir = temp_dir("root-only");
+    let root = dir.join("root.yaml");
+    write(&root, "includes: [hider.yaml]\nprocesses: []\n");
+    write(
+        &dir.join("hider.yaml"),
+        "server:\n  rows: 24\n  cols: 80\nprocesses: []\n",
+    );
+    let err = load(&root).expect_err("the hidden server refuses");
+    match &err {
+        ConfigError::RootOnlySection { file, section, .. } => {
+            assert_eq!(*section, "server");
+            assert!(file.ends_with("hider.yaml"), "{file:?}");
+        }
+        other => panic!("the root-only verdict: {other:?}"),
+    }
+
+    write(
+        &dir.join("hider.yaml"),
+        "ui:\n  glyphs: ascii\nprocesses: []\n",
+    );
+    let err = load(&root).expect_err("the hidden ui refuses");
+    match &err {
+        ConfigError::RootOnlySection { file, section, .. } => {
+            assert_eq!(*section, "ui");
+            assert!(file.ends_with("hider.yaml"), "{file:?}");
+        }
+        other => panic!("the root-only verdict: {other:?}"),
+    }
+
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+/// DUPLICATE PROCESSES name the PRIOR declaring file — the same-file
+/// arm (the local file itself) and the cross-file arm (the map's
+/// file).
+#[test]
+fn duplicate_processes_name_the_prior_declaring_file() {
+    let dir = temp_dir("dup-process");
+    let root = dir.join("root.yaml");
+
+    // THE SAME-FILE ARM.
+    write(
+        &root,
+        "processes:\n  - name: twice\n    cmd: /bin/true\n  - name: twice\n    cmd: /bin/false\n",
+    );
+    let err = load(&root).expect_err("the same-file duplicate refuses");
+    match &err {
+        ConfigError::DuplicateProcess { name, file, .. } => {
+            assert_eq!(name.as_str(), "twice");
+            assert!(
+                file.ends_with("root.yaml"),
+                "the local file itself: {file:?}"
+            );
+        }
+        other => panic!("the duplicate verdict: {other:?}"),
+    }
+
+    // THE CROSS-FILE ARM.
+    write(
+        &root,
+        "includes: [holder.yaml]\nprocesses:\n  - name: twice\n    cmd: /bin/true\n",
+    );
+    write(
+        &dir.join("holder.yaml"),
+        "processes:\n  - name: twice\n    cmd: /bin/false\n",
+    );
+    let err = match load(&root) {
+        Err(err) => err,
+        Ok(_) => panic!("the cross-file duplicate refuses"),
+    };
+    match &err {
+        ConfigError::DuplicateProcess { name, file, .. } => {
+            assert_eq!(name.as_str(), "twice");
+            // The PRIOR declaring file: the ROOT declared it first
+            // (the walk is pre-order), so the refusal names the root.
+            assert!(file.ends_with("root.yaml"), "the map's file: {file:?}");
+        }
+        other => panic!("the duplicate verdict: {other:?}"),
+    }
+    let words = err.to_string();
+    assert!(
+        words.contains("is already defined in"),
+        "the verdict names the prior file: {words}"
+    );
+
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+/// DUPLICATE PRESETS name the file too — presets are per-process,
+/// per-file vocabulary; there is no cross-file preset import.
+#[test]
+fn duplicate_presets_name_the_declaring_file() {
+    let dir = temp_dir("dup-preset");
+    let root = dir.join("root.yaml");
+    write(
+        &root,
+        "processes:\n  - name: api\n    presets:\n      - name: same\n        cmd: /bin/true\n      - name: same\n        cmd: /bin/false\n",
+    );
+
+    let err = load(&root).expect_err("the duplicate preset refuses");
+    match &err {
+        ConfigError::DuplicatePreset {
+            process,
+            preset,
+            file,
+            ..
+        } => {
+            assert_eq!(process.as_str(), "api");
+            assert_eq!(preset.as_str(), "same");
+            assert!(file.ends_with("root.yaml"), "{file:?}");
+        }
+        other => panic!("the duplicate verdict: {other:?}"),
+    }
+    assert!(
+        err.to_string().contains("is already defined in"),
+        "the same vocabulary as the process law: {err}"
+    );
+
+    std::fs::remove_dir_all(&dir).ok();
+}

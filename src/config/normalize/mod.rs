@@ -15,15 +15,17 @@
 
 mod steps;
 
+pub(crate) use steps::expand_tilde;
 pub(crate) use steps::resolve_path;
 
 use steps::check_cycles;
 use steps::check_dependencies;
-use steps::check_unique_names;
+use steps::check_visibility;
 use steps::normalize_process;
 
 use std::collections::BTreeMap;
 use std::path::Path;
+use std::path::PathBuf;
 
 use serde::Serialize;
 
@@ -63,20 +65,35 @@ pub struct ResolvedProcess {
     pub presets: BTreeMap<PresetName, ProcessInstruction>,
 }
 
-/// Validate + map a parsed config: unique names, preset references valid,
-/// dependency targets exist, cycle sanity over the default-resolution graph
+/// Validate + map a parsed config: the composition's unique names are
+/// the composer's guarantee, preset references valid, dependency
+/// targets exist, every edge VISIBLE from its declaring file (the
+/// composition law), cycle sanity over the default-resolution graph.
 /// Every failure names the offending process; cycles name the chain.
 pub fn normalize(loaded: Loaded, home: &Path) -> Result<ResolvedConfig, ConfigError> {
-    let Loaded { config, dir } = loaded;
-    check_unique_names(&config.processes)?;
-
+    let Loaded {
+        config,
+        dir,
+        composition,
+    } = loaded;
     let mut processes = BTreeMap::new();
     for process in &config.processes {
-        let normalized = normalize_process(process, &dir, home)?;
-        processes.insert(ProcessName::new(process.name.clone()), normalized);
+        let name = ProcessName::new(process.name.clone());
+        // Anchoring follows the declaration: a process's relative paths
+        // anchor against ITS declaring file's directory; the root's
+        // `dir` stays the `[server]` anchor. A process the composition
+        // does not track (a hand-built config) anchors at the root.
+        let anchor: PathBuf = composition
+            .files
+            .get(&name)
+            .and_then(|file| file.parent().map(Path::to_path_buf))
+            .unwrap_or_else(|| dir.clone());
+        let normalized = normalize_process(process, &anchor, home)?;
+        processes.insert(name, normalized);
     }
 
     check_dependencies(&processes)?;
+    check_visibility(&processes, &composition)?;
     check_cycles(&processes)?;
 
     Ok(ResolvedConfig {

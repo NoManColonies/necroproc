@@ -1,0 +1,66 @@
+# yaml-language-server: $schema=../../necroproc.schema.json
+processes:
+  # Dies on its own after 10s with code 1 → `Crashed(Exited(Some(1)))`; the
+  # first Crashed corpse to practice `restart` on.
+  - name: crasher
+    cmd: ./target/debug/poltergeist
+    cwd: ../..
+    args:
+      - --stdout-text
+      - "feeling faint; I need help at \"$PWD\""
+      - --stdout-every
+      - "1000"
+      - --crash-after
+      - "10"
+    postmortem:
+      - cmd: echo
+        args:
+          - "Cleaning up..."
+
+  # Reports SIGTERM receipts but ignores them — only SIGKILL completes the
+  # kill, making the SIGTERM → grace → SIGKILL ladder visible in `dump`.
+  - name: haunted
+    cmd: ./target/debug/poltergeist
+    cwd: ../..
+    args:
+      - --stdout-text
+      - "you cannot banish me"
+      - --stdout-every
+      - "3000"
+      - --ignore-term
+
+  # Exits CLEANLY (code 0) after 15s — in v1 any exit is `Crashed`, so this
+  # shows the difference between `Exited(Some(0))` and a signal-style death.
+  - name: leaver
+    cmd: ./target/debug/poltergeist
+    cwd: ../..
+    args:
+      - --exit-after
+      - "15"
+    postmortem:
+      - cmd: sh
+        args:
+          - -c
+          - "echo \"Opps!\"; exit 1"
+
+  # Goes to `deps-failed` after its dependency die mid-way
+  - name: bad-dependency
+    cmd: ./target/debug/poltergeist
+    cwd: ../..
+    args:
+      - --stdout-text
+      - "Some thing is wrong"
+      - --stdout-every
+      - "3000"
+    depends_on: ["crasher"]
+
+  # Unaffected by child with dependency that die mid-way
+  - name: bad-dependency-parent
+    cmd: ./target/debug/poltergeist
+    cwd: ../..
+    args:
+      - --stdout-text
+      - "A chill goes down the spine"
+      - --stdout-every
+      - "3000"
+    depends_on: ["bad-dependency"]

@@ -25,11 +25,13 @@ util · entity → error → config + schema + wire → supervisor → server �
 - `error/` — snafu enums per area (config / spawn / daemon / client / tui /
   forest). necroproc's own errors are snafu-only; `anyhow` appears solely as
   an opaque source carrier for `portable-pty`'s un-re-exported error type.
-- `config/` — raw YAML DTOs (serde + schemars), normalize into entity
+- `config/` — raw YAML DTOs (serde + schemars), the composer (the
+  `includes:` walk: per-file anchoring, include-once by canonical path,
+  the name→file map, the visibility edges), normalize into entity
   instructions, env resolution (`${VAR}` in values, env files, dotenvy),
-  envy layering of `NECROPROC_*` over `[server]`, validation (names,
-  dependency targets, cycles). `necroproc.schema.json` is generated from
-  these DTOs.
+  envy layering of `NECROPROC_*` over `[server]`, validation (dependency
+  targets and their visibility, cycles). `necroproc.schema.json` is
+  generated from these DTOs.
 - `wire/` — the HTTP DTOs shared by both sides: requests, responses, the
   SSE event names and payloads (`wire::sse`). Sits just above `entity` so
   server and rpc never import each other.

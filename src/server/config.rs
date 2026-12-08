@@ -73,7 +73,7 @@ pub(super) async fn config_apply(
     State(grimoire): State<Shared>,
     State(config): State<ConfigShared>,
 ) -> Result<Json<ApplyConfigResponse>, Failure> {
-    let Some((resolved, server, digest)) = config.take_appliable() else {
+    let Some(appliable) = config.take_appliable() else {
         let why = match config.state() {
             PendingState::Error { .. } => {
                 "the pending config change is invalid — nothing to apply;                  discard it or edit the file"
@@ -82,13 +82,13 @@ pub(super) async fn config_apply(
         };
         return Err(Failure(ApiError::new(why), StatusCode::CONFLICT));
     };
-    if config.server() != server {
+    if config.server() != appliable.server {
         tracing::warn!(
             "[server] changed in the applied config — server settings do not              hot-reload (the socket cannot move mid-flight); the change takes              effect at the next daemon restart"
         );
     }
-    let diff = grimoire.apply_diff(&resolved, GATE_TIMEOUT);
-    config.store_applied(server, digest.clone());
+    let diff = grimoire.apply_diff(&appliable.resolved, GATE_TIMEOUT);
+    config.store_applied(appliable.server, appliable.digest.clone(), appliable.files);
     // THE DIFF SPEAKS: the event reaches every client that did not
     // initiate the apply — the TUI re-targets (subscriptions drop for
     // released names, warm for added ones), a CLI `tail` on a released
@@ -97,13 +97,16 @@ pub(super) async fn config_apply(
         .events
         .send(LifecycleEvent::ConfigApplied { diff: diff.clone() });
     tracing::info!(
-        digest = %digest,
+        digest = %appliable.digest,
         released = diff.released.len(),
         restarted = diff.restarted.len(),
         added = diff.added.len(),
         "config applied — the diff ran"
     );
-    Ok(Json(ApplyConfigResponse { digest, diff }))
+    Ok(Json(ApplyConfigResponse {
+        digest: appliable.digest,
+        diff,
+    }))
 }
 
 /// `POST /config/discard` — throw the pending change away; the FILE

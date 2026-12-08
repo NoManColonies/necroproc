@@ -36,6 +36,7 @@ fn normalize_of(config: Config) -> Result<ResolvedConfig, ConfigError> {
         Loaded {
             config,
             dir: PathBuf::from(CFG_DIR),
+            composition: crate::config::compose::Composition::default(),
         },
         Path::new(HOME),
     )
@@ -403,39 +404,6 @@ fn an_unknown_default_preset_reference_is_an_error() {
 }
 
 #[test]
-fn duplicate_process_names_are_an_error() {
-    let config = Config {
-        processes: vec![
-            shorthand("redis", "redis-server"),
-            shorthand("redis", "redis-cli"),
-        ],
-        ..Config::default()
-    };
-    let err = normalize_of(config).expect_err("duplicate identity");
-    assert!(
-        matches!(err, ConfigError::DuplicateProcess { .. }),
-        "{err:?}"
-    );
-}
-
-#[test]
-fn duplicate_preset_names_are_an_error() {
-    let config = Config {
-        processes: vec![Process {
-            name: "api".to_string(),
-            presets: vec![preset("same", "node"), preset("same", "node")],
-            ..Process::default()
-        }],
-        ..Config::default()
-    };
-    let err = normalize_of(config).expect_err("duplicate preset name");
-    assert!(
-        matches!(err, ConfigError::DuplicatePreset { .. }),
-        "{err:?}"
-    );
-}
-
-#[test]
 fn launcher_shorthand_conflicts_with_explicit_presets() {
     let config = Config {
         processes: vec![Process {
@@ -569,6 +537,7 @@ fn env_files_are_carried_raw_and_static_paths_are_still_checked_at_load() {
         Loaded {
             config,
             dir: dir.clone(),
+            composition: crate::config::compose::Composition::default(),
         },
         Path::new(HOME),
     )
@@ -595,6 +564,7 @@ fn env_files_are_carried_raw_and_static_paths_are_still_checked_at_load() {
         Loaded {
             config,
             dir: dir.clone(),
+            composition: crate::config::compose::Composition::default(),
         },
         Path::new(HOME),
     )
@@ -617,6 +587,7 @@ fn env_files_are_carried_raw_and_static_paths_are_still_checked_at_load() {
         Loaded {
             config,
             dir: dir.clone(),
+            composition: crate::config::compose::Composition::default(),
         },
         Path::new(HOME),
     )
@@ -657,6 +628,7 @@ fn the_whole_grimoire_normalizes_end_to_end() {
                 ..Process::default()
             },
         ],
+        includes: Vec::new(),
         ui: None,
     };
 

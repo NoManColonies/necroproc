@@ -148,10 +148,13 @@ Runtime artifacts live in `~/.necroproc/`: `daemon.sock`, `daemon.pid`,
 ## Config
 
 YAML, validated against `necroproc.schema.json` (checked into the repo;
-`cargo run -- schema` re-emits it for a YAML LSP mapping). Three sections:
+`cargo run -- schema` re-emits it for a YAML LSP mapping). Three sections
+plus the split key:
 
 - `server` — `socket`, `rows`, `cols`, `scrollback`: the daemon's endpoint
   and every process screen's birth geometry (24×80 floors stand beneath).
+  ROOT-ONLY: an included file declaring `[server]` (or `[ui]`) refuses —
+  the daemon must stay visible to the client's discovery peek.
 - `ui` — `glyphs` (`nerd-font`/`ascii` — under `nerd-font` the throbbers
   roll among three themed glyph arcs (a circle, a battery, an outlined
   clock), one face per walk, every face spinning cyan while it turns and
@@ -251,13 +254,34 @@ YAML, validated against `necroproc.schema.json` (checked into the repo;
   refuses, and the child receives the resolved strings.
   Status and the TUI show the config's `$VAR` form, not the resolved
   strings.
+- `includes` — other config files composed beneath this one, each a
+  full config whose `processes` join the catalog, recursively: a list
+  of paths, relative ones anchored against the DECLARING file's own
+  directory (a nested file's includes anchor beside the nested file,
+  never the root), `~` expanding, `$` refusing (includes are literal
+  paths, no env expansion). Each file composes ONCE, so cycles break
+  free silently; a missing include refuses the boot naming includer
+  and included. The laws the split obeys: a process's relative paths
+  (`cwd`, `env_file`, `watchs`, `snapshot_file`) anchor against its
+  OWN file's dir, so splitting a file never changes a relative path's
+  meaning; every `depends_on` edge may only name a process declared in
+  the edge's own file or in a file that file includes (the refusal
+  names both files — the root's closure is everything composed, so
+  the law only bites non-root files); a repeated process or preset
+  name refuses naming the PRIOR declaring file; `[server]` and `[ui]`
+  stay root-only.
 
-The daemon watches its config file (the path it booted from). A saved
-edit becomes the PENDING change — the SSE `config_changed` event
+The daemon watches its config file AND every file its composition
+includes (each beside its parent dir, and the watch set re-targets
+when an apply changes the composition). A saved edit to ANY member
+becomes the PENDING change — the composite digest fingerprints the
+whole composed set, so an include's edit is as much a change as the
+root's — the SSE `config_changed` event
 announces it (the TUI's footer note names the keys), `GET
 /config/pending` reports it (`none` / `pending {digest}` / `error
-{message}` — a broken file is a pending ERROR, the daemon unaffected),
-and LAST ONE WINS: rapid saves leave one pending, the newest.
+{message}` — a broken composition is a pending ERROR, the daemon
+unaffected), and LAST ONE WINS: rapid saves leave one pending, the
+newest.
 Acknowledging is deliberate: `a` in the TUI or `POST /config/apply`
 accepts it (the response echoes the digest), `d` or `POST
 /config/discard` throws it away (the file on disk stays exactly as

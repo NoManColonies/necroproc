@@ -43,9 +43,9 @@ Errors are non-2xx statuses with an `ApiError` body:
 | `POST /unpin` | `UnpinRequest { names }` | `UnpinResponse` — releases; death only when nothing else holds the process |
 | `POST /resize` | `ResizeRequest { rows, cols, token }` | `ResizeResponse` — the seat holder speaks the world's new geometry |
 | `GET /config/pending` | — | `PendingConfigResponse` — the pending state: `none`, `pending {digest}`, or `error {message}` (the loader's verdict verbatim) |
-| `POST /config/apply` | — | `ApplyConfigResponse { digest, diff }` — the acknowledge: the pending swaps into CURRENT and the DIFF is classified — removals released, additions installed, the kept walks KICKED DETACHED (the reply does NOT wait a walk's gates and ladders; the walks answer with their own banners and lifecycle events); 409 with nothing appliable pending |
-| `POST /config/discard` | — | `DiscardConfigResponse` — the pending is thrown away, the file on disk untouched; 409 with nothing pending |
-| `POST /config/rescan` | — | `PendingConfigResponse` — the watcher's scan re-run on demand (the watcher's own body, minus the debounce; the `ConfigChanged` announcement fires like any settled edit): the POST-scan pending state — the rescue when the last pending change was discarded by accident (the same bytes re-derive the same digest; what the daemon respects stays silent `none`) |
+| `POST /config/apply` | — | `ApplyConfigResponse { digest, diff }` — the acknowledge: the pending swaps into CURRENT and the DIFF is classified — removals released, additions installed, the kept walks KICKED DETACHED (the reply does NOT wait a walk's gates and ladders; the walks answer with their own banners and lifecycle events); the applied composition's files become the watcher's watch set; 409 with nothing appliable pending |
+| `POST /config/discard` | — | `DiscardConfigResponse` — the pending is thrown away, the files on disk untouched; 409 with nothing pending |
+| `POST /config/rescan` | — | `PendingConfigResponse` — the watcher's scan re-run on demand (the watcher's own body, minus the debounce; the `ConfigChanged` announcement fires like any settled edit): the POST-scan pending state — the rescue when the last pending change was discarded by accident (the same composition re-derives the same digest; what the daemon respects stays silent `none`) |
 | `POST /shutdown` | — | `ShutdownResponse` — release every pin, let children exit, exit |
 
 The client verbs over these endpoints (`necroproc config verify/apply/

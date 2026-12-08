@@ -675,7 +675,7 @@ mod tests {
         let err = summon(&spec).expect_err("the verdict refuses the summon");
         let message = err.to_string();
         assert!(
-            message.contains("declared more than once"),
+            message.contains("is already defined in"),
             "the verdict, not the spawn failure: {message}"
         );
         assert!(

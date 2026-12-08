@@ -6,7 +6,6 @@
 
 use std::collections::BTreeMap;
 use std::collections::HashMap;
-use std::collections::HashSet;
 use std::path::Path;
 use std::path::PathBuf;
 
@@ -25,9 +24,8 @@ use crate::entity::ProcessInstruction;
 use crate::entity::ProcessName;
 use crate::error::config::ConfigError;
 use crate::error::config::CycleSnafu;
-use crate::error::config::DuplicatePresetSnafu;
-use crate::error::config::DuplicateProcessSnafu;
 use crate::error::config::EnvFileSnafu;
+use crate::error::config::HiddenDependencySnafu;
 use crate::error::config::NoSpawnInstructionSnafu;
 use crate::error::config::ShorthandConflictSnafu;
 use crate::error::config::UnknownDefaultPresetSnafu;
@@ -36,40 +34,16 @@ use crate::error::config::UnknownDependencySnafu;
 /// The preset name the process-level launcher shorthand expands to.
 const IMPLICIT_PRESET: &str = "default";
 
-/// Unique process names — identity would otherwise be ambiguous for
-/// pins, tails, and every graph edge.
-pub(super) fn check_unique_names(processes: &[Process]) -> Result<(), ConfigError> {
-    let mut seen = HashSet::new();
-    for process in processes {
-        if !seen.insert(process.name.as_str()) {
-            return DuplicateProcessSnafu {
-                name: ProcessName::new(process.name.clone()),
-            }
-            .fail();
-        }
-    }
-    Ok(())
-}
-
-/// Validate one process and map it to its resolved node.
+/// Validate one process and map it to its resolved node. Unique
+/// process and preset names are the composer's guarantee (the name
+/// map's birthplace names the prior declaring file); this step owns
+/// the semantics.
 pub(super) fn normalize_process(
     process: &Process,
     config_dir: &Path,
     home: &Path,
 ) -> Result<ResolvedProcess, ConfigError> {
     let name = ProcessName::new(process.name.clone());
-
-    // Preset names must be unique within the process.
-    let mut seen = HashSet::new();
-    for preset in &process.presets {
-        if !seen.insert(preset.name.as_str()) {
-            return DuplicatePresetSnafu {
-                process: name.clone(),
-                preset: PresetName::new(preset.name.clone()),
-            }
-            .fail();
-        }
-    }
 
     // The launcher shorthand only applies without explicit presets; the env
     // layers are exempt — they sit in `EnvLayers` alongside every preset.
@@ -338,6 +312,47 @@ pub(super) fn check_dependencies(
                     }
                     .fail();
                 }
+            }
+        }
+    }
+    Ok(())
+}
+
+/// THE VISIBILITY LAW (the composition's): each `depends_on` edge —
+/// process-level AND preset-level, any preset can go live — must name
+/// a process declared in the edge's own file, or in a file that file
+/// includes directly or through nesting (closure over the DECLARED
+/// edges, not the resolution order). The refusal names both absolute
+/// paths. The root's closure is everything composed, so the law only
+/// bites non-root files; a process the composition does not track (a
+/// hand-built config) has no declaring file — vacuous. Existence is
+/// [`check_dependencies`]' verdict, unchanged: this pass only bites
+/// DECLARED targets the declaring file cannot see.
+pub(super) fn check_visibility(
+    processes: &BTreeMap<ProcessName, ResolvedProcess>,
+    composition: &crate::config::compose::Composition,
+) -> Result<(), ConfigError> {
+    for (name, node) in processes {
+        for instruction in node.presets.values() {
+            for dep in &instruction.depends_on {
+                let (Some(file), Some(dep_file)) =
+                    (composition.files.get(name), composition.files.get(dep))
+                else {
+                    // Untracked by the composition (hand-built): vacuous.
+                    continue;
+                };
+                if file == dep_file || composition.visible_from(file).contains(dep_file) {
+                    continue;
+                }
+                return HiddenDependencySnafu {
+                    edge: Box::new(crate::error::config::HiddenEdge {
+                        process: name.clone(),
+                        dep: dep.clone(),
+                        file: file.clone(),
+                        dep_file: dep_file.clone(),
+                    }),
+                }
+                .fail();
             }
         }
     }
