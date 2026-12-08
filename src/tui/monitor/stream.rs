@@ -22,6 +22,7 @@ use crate::tui::progress::ProgressSeed;
 use crate::util::logging::RingTee;
 use crate::wire::ApplyConfigResponse;
 use crate::wire::DiscardConfigResponse;
+use crate::wire::PendingConfigResponse;
 use crate::wire::ShutdownResponse;
 use crate::wire::UnpinResponse;
 use crate::wire::sse::OUTPUT_EVENT;
@@ -49,6 +50,10 @@ pub(crate) type ConfigApplyCall =
 /// The config-discard call's alias.
 pub(crate) type ConfigDiscardCall =
     Pin<Box<dyn Future<Output = Result<DiscardConfigResponse, ClientError>> + Send>>;
+
+/// The config-rescan call's alias — the manual stroke's reply type.
+pub(crate) type ConfigRescanCall =
+    Pin<Box<dyn Future<Output = Result<PendingConfigResponse, ClientError>> + Send>>;
 
 /// What a settled control verb reports. The streamed verbs (pin,
 /// restart, the batch rite) resolve early — at `validated`, or the
@@ -87,6 +92,13 @@ pub(crate) enum Settled {
     /// The pending config was thrown away (the file on disk
     /// untouched).
     ConfigDiscarded(DiscardConfigResponse),
+    /// The manual stroke's verdict (`c`): the POST-scan pending
+    /// state, the same three faces the pending GET speaks. The
+    /// `none` face speaks the CLI's own line and lifts a standing
+    /// gate (the reply IS the truth, no re-probe); the pending/error
+    /// faces stay quiet — the handler's `announce()` already fired
+    /// the SSE and the arrival arm speaks and gates.
+    ConfigRescanned(PendingConfigResponse),
     /// A config verb REFUSED — carried separately from the loop's
     /// `Err` arm so the gate's truth re-check can run (a refusal that
     /// means the pending is gone lifts it; an invalid-pending refusal

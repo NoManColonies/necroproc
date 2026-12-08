@@ -658,7 +658,8 @@ fn the_r_key_walks_an_unchosen_corpse_and_the_refusal_speaks() {
     // its key either way: an unadvertised-but-mapped verb still
     // fires (the wire below is the proof).
     assert!(
-        census.contains("q quit · tab procs · R revive · z freeze · L logs · s shutdown"),
+        census
+            .contains("q quit · tab procs · R revive · z freeze · L logs · s shutdown · c rescan"),
         "the footer holds the chrome and speaks the batch leg: {census:?}"
     );
     let rule = census

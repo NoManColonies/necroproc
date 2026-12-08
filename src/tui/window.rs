@@ -475,6 +475,28 @@ pub(super) async fn window(
                             "config discarded — the daemon keeps the old config"
                         );
                     }
+                    Ok(Settled::ConfigRescanned(reply)) => {
+                        // The stroke's reply IS the truth (no
+                        // re-probe): the `none` face speaks the CLI's
+                        // own line — and lifts a standing gate (a gate
+                        // up at this settle means the pending vanished
+                        // elsewhere; the rescan proves the in-sync
+                        // world). The pending/error faces stay quiet:
+                        // the handler's announce() already fired the
+                        // `ConfigChanged` SSE and the arrival arm
+                        // spoke and gated — a second voice would
+                        // render twice.
+                        if matches!(reply.pending, crate::wire::PendingConfig::None) {
+                            state.note = Some(Note::new(
+                                String::from("config ok — nothing pending"),
+                                tokio::time::Instant::now(),
+                            ));
+                            state.advance_at = state.note.as_ref().and_then(|walk| {
+                                walk.next_wake(state.cols.saturating_sub(2) as usize)
+                            });
+                            state.config_gate = false;
+                        }
+                    }
                     Ok(Settled::ConfigRefused(err)) => {
                         // The config verb refused: the refusal note
                         // speaks it (the latest-wins law) — and the

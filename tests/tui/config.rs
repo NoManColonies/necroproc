@@ -198,6 +198,86 @@ fn a_rival_discard_lifts_the_gate_and_retires_the_stale_note() {
     std::fs::remove_dir_all(&dir).expect("clean the temp dir");
 }
 
+/// THE ACCIDENTAL-DISCARD RESCUE, THROUGH THE GLASS: an edit pends
+/// (the gate closes), `d` throws it away ON THE PRESS (the dispatch
+/// is the keypress — no confirm glass), and `c` — the manual stroke —
+/// makes the daemon re-observe the same bytes: the SAME pending
+/// re-derives (the discard never moves the no-op gate's baseline;
+/// only the apply does), the handler's announce() fires the
+/// `ConfigChanged` event, and the arrival arm speaks the note and
+/// closes the gate again. The rescan's own settle stays quiet on the
+/// pending face — no double render.
+#[test]
+fn c_rescans_a_discarded_pending_back_into_the_gate() {
+    let dir = temp_dir("config-rescue");
+    let socket = dir.join("daemon.sock");
+    let config = write_config(&dir, &socket);
+    extend_with_catalog(&config, &socket);
+    let mut command = spawn_daemon(&config, &[]);
+    let mut daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket), "the daemon boots for the window");
+
+    pin_alive(&dir, &socket, "api");
+    let Window {
+        mut child,
+        captured,
+        master,
+        reader_thread,
+    } = spawn_tui(&dir, &["--process", "api"], &[]);
+    wait_until(&captured, &["api * · alive", "q quit"]);
+
+    // THE EDIT (post-boot): the note rises, the gate closes.
+    let edited = std::fs::read_to_string(&config).expect("read the config");
+    let edited = edited.replace("echo api-ready", "echo api-ready-2");
+    std::fs::write(&config, edited).expect("rewrite the config");
+    wait_footer(&captured, "config change pending");
+
+    // THE DIGEST, NAMED: the note carries it in parens — the rescue
+    // must re-derive the SAME pending.
+    let footer = screen_text(&captured)
+        .lines()
+        .last()
+        .unwrap_or_default()
+        .to_owned();
+    let open = footer.find('(').expect("the note names the digest");
+    let close = footer[open..].find(')').expect("the digest's close paren");
+    let digest = footer[open + 1..open + close].to_owned();
+    assert!(!digest.is_empty(), "the digest: {footer:?}");
+
+    // `d` — THE DISCARD, ON THE PRESS: the wire goes out directly
+    // (no confirm glass), the gate lifts, the note goes home.
+    let mut writer = master.take_writer().expect("take the pty writer");
+    writer.write_all(b"d").expect("type d into the window");
+    wait_until_gone(&captured, "config change pending");
+
+    // `c` — THE MANUAL STROKE: the daemon re-observes the same bytes
+    // and the SAME pending re-derives. The note rises again — the
+    // same digest — and the gate closes with it.
+    writer.write_all(b"c").expect("type c into the window");
+    wait_footer(&captured, "config change pending");
+    let rescued = screen_text(&captured)
+        .lines()
+        .last()
+        .unwrap_or_default()
+        .to_owned();
+    assert!(
+        rescued.contains(&digest),
+        "the SAME digest re-derived: {rescued:?} (was {digest:?})"
+    );
+
+    // THE GATE IS UP: the acknowledge answers again — the rescue is
+    // a working pending, not a ghost.
+    writer.write_all(b"a").expect("type a into the window");
+    wait_until_gone(&captured, "config change pending");
+
+    let _ = child.kill();
+    let _ = child.wait();
+    let _ = master;
+    let _ = reader_thread.join();
+    let _ = daemon.exited();
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}
+
 /// THE TARGETED REFRESH: the apply's diff moves the world and the
 /// window keeps its feet — the released row LEAVES the horde, the
 /// added row WARMS in, the kept rows ride untouched. No re-bootstrap:

@@ -289,7 +289,11 @@ you wrote it) — the keypress IS the deliberate step, no second ask.
 In the TUI the pending note OWNS THE KEYBOARD: while
 it is up, `a` and `d` are the only keys that answer — every other
 keybind is swallowed and the note cannot be dismissed any other way
-(ctrl-c alone keeps its reflex). Applying runs THE DIFF over the
+(ctrl-c alone keeps its reflex). Discarded by accident? `c` rescans
+once the note is gone: the daemon re-reads the config and the SAME
+pending re-derives — the note rises and the gate closes again (the
+discard never moves the no-op gate's baseline; only the apply does).
+Applying runs THE DIFF over the
 catalog, keyed by process NAME: a process you REMOVED is RELEASED
 surgically (unpinned, killed under the grace it was born under, its
 `tail` ends); a name you ADDED is INSTALLED fresh `Idle` (pin it when
@@ -599,8 +603,8 @@ process, states and uptime), the chosen process's rule line (a pinned
 name wearing the pin suffix there — the pinned fact's home on this
 pane), a state-adaptive keybinding footer that only advertises verbs
 that can currently work (`q quit · tab procs · z
-freeze · L logs · s shutdown` — the global chrome; the batch rite only where a
-census exists AND the row holds the line — the full batch line is 64
+freeze · L logs · s shutdown · c rescan` — the global chrome; the batch rite only where a
+census exists AND the row holds the line — the full batch line is 75
 cells, an 80-col row holds it whole — and the
 budget-yielding legs when the row can't hold
 the line), and the output panel's bottom rule carrying the chosen
@@ -612,7 +616,7 @@ scroll word (`live tail` / `history ↑ N`) keeping the right — the
 footer not repeating the rule's words: `space presets` is the
 chosen's own hint, advertised where its gates live. The dashboard's
 footer speaks ONE line on both halves — its navigation (`q quit ·
-tab focus · L logs · s shutdown`) plus the same batch leg — the
+tab focus · L logs · s shutdown · c rescan`) plus the same batch leg — the
 table's own rule carrying the halves' differences (`↑/↓ select ·
 enter menu` over the focus and the cursor, the SEATED ROW's quick
 verbs behind them — `space presets` leading the pair where the
@@ -714,6 +718,7 @@ else is swallowed.
 | `r` | in-place restart: bounce when alive or degraded, revive when crashed, run the retry cascade when deps-failed — its confirm glass asks (`restart "name"?`) before the wire (monitor, on the chosen pane, hinted at the output panel's bottom-left slot; also the dashboard's table half and the bare tabular, on the SEATED row but only over the gate states — an idle or banished row hides the key) |
 | `R` | batch rite — the revive: kick every crashed corpse and deps-failed hold — its confirm glass asks (`revive every crashed process?`) before the wire (global; only advertised when failed processes exist — the walk is quiet on the dashboard, its tree the progress view; the monitor rises the dialog) |
 | `a` | config apply — accept the pending config change (global; dispatches on the keypress — no confirm glass: the deliberate press IS the confirm; the DIFF runs: removals released, additions installed, execution changes restarted in-place, continuous watches turned). While the pending note is up it owns the keyboard: `a`/`d` are the only keys that answer, each dispatching on its own press |
+| `c` | config rescan — the watcher's stroke on demand: the daemon re-reads the config and re-derives the pending state (global; dispatches on the keypress). The rescue for an accidental `d`: the discard never moves the no-op gate's baseline, so re-observing the same bytes re-derives the SAME pending — the note rises and the gate closes again. Nothing pending: the footer speaks `config ok — nothing pending`. A pending or invalid verdict rides the `ConfigChanged` event's own prose. Under the pending note the key is swallowed (the gate names `a`/`d` only); the bare windows never map it — they keep no notes, the stroke would be invisible |
 | `d` | config discard — throw the pending config change away (global; dispatches on the keypress — no confirm glass; the file on disk is untouched) |
 | `L` | logging modal — the daemon's tracing diary |
 | `o` | the operation summary — every in-flight operation from the registry, one section each: the verb and its targets heading the section's own throbber (turning while the walk runs, wearing the verdict's terminal glyph once it lands), the affected processes as rows nesting the dep closure, a rule-fill separator between sections. A section that concludes while the dialog is open keeps its terminal and stays until the glass closes — the close is the flush, the next open seeding the in-flight set alone; the empty registry refuses with a footer note (global) |

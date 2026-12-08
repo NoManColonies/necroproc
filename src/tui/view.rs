@@ -60,7 +60,10 @@ pub const CHROME_ROWS: u16 = STRIP_ROWS + FOOTER_ROWS + 3; // + horde row + top/
 /// the batch rite, either screen speaks it, and its confirm glass is
 /// the deliberate step between the key and the wire; the leg sits in
 /// the base row and yields to the budget like every leg (the row
-/// must hold the line it makes). The legs speak
+/// must hold the line it makes). `c rescan` is the manual stroke —
+/// the watcher's on-demand pass, GLOBAL, its reply settling as the
+/// footer's own note (`none`) or the pending announcement (the
+/// other faces); the same base-row claim, the same budget yield. The legs speak
 /// [`crate::tui::hint`]'s template — the TEXT is the E2E needles'
 /// law, only the spans carry the split. THE MOUSE: the sink's hover
 /// bolds its leg (colors and width untouched), and the row's targets
@@ -82,12 +85,17 @@ fn footer_line(
         ("z", "freeze"),
         ("L", "logs"),
     ];
-    // The goodbye's leg joins when the row can hold it (the budget's
-    // own check — the base row is chrome, the leg is a claim).
-    let mut with_shutdown = legs.clone();
-    with_shutdown.push(("s", "shutdown"));
-    if crate::tui::hint::width(&crate::tui::hint::padded(&with_shutdown, None)) <= width as usize {
-        legs = with_shutdown;
+    // The permanent chrome: each claim joins when the row can hold
+    // it, its own budget check — the goodbye first, the manual
+    // stroke second (the checks run before the batch rite's, so the
+    // row's scarcest cells go to the permanent legs first; the base
+    // row is chrome, the legs are claims).
+    for (key, verb) in [("s", "shutdown"), ("c", "rescan")] {
+        let mut with_leg = legs.clone();
+        with_leg.push((key, verb));
+        if crate::tui::hint::width(&crate::tui::hint::padded(&with_leg, None)) <= width as usize {
+            legs = with_leg;
+        }
     }
     if crashed > 0 {
         let mut with_batch = legs.clone();
@@ -117,8 +125,11 @@ fn footer_line(
 /// the freeze has no dashboard key (`z` holds still on the monitor
 /// only). `s shutdown` sits in the base row — the goodbye is GLOBAL
 /// chrome like `L logs`, its confirm glass the deliberate step
-/// between the key and the wire — yielding to the budget like every
-/// leg ([`footer_line`]'s own law; the batch rite's check runs
+/// between the key and the wire — and `c rescan` the manual stroke,
+/// the same GLOBAL chrome, its reply settling as the footer's own
+/// note (`none`) or the pending announcement — each yielding to the
+/// budget like every leg ([`footer_line`]'s own law; the permanent
+/// claims' checks run
 /// after, so the row's scarcest cells go to the permanent legs
 /// first). THE MOUSE: the sink's hover bolds its leg, the row's
 /// targets land in the session — every leg whole (single keys, no
@@ -131,13 +142,16 @@ fn dashboard_footer_line(
     sink: &mut crate::tui::hint::HintSink,
 ) -> Line<'static> {
     let mut legs: Vec<(&str, &str)> = vec![("q", "quit"), ("tab", "focus"), ("L", "logs")];
-    // The goodbye's leg joins when the row can hold it — and its
-    // check runs BEFORE the batch rite's, so the row's scarcest
-    // cells go to the permanent legs first.
-    let mut with_shutdown = legs.clone();
-    with_shutdown.push(("s", "shutdown"));
-    if crate::tui::hint::width(&crate::tui::hint::padded(&with_shutdown, None)) <= width as usize {
-        legs = with_shutdown;
+    // The permanent chrome: each claim joins when the row can hold
+    // it, its own budget check — the goodbye first, the manual
+    // stroke second (the checks run BEFORE the batch rite's, so the
+    // row's scarcest cells go to the permanent legs first).
+    for (key, verb) in [("s", "shutdown"), ("c", "rescan")] {
+        let mut with_leg = legs.clone();
+        with_leg.push((key, verb));
+        if crate::tui::hint::width(&crate::tui::hint::padded(&with_leg, None)) <= width as usize {
+            legs = with_leg;
+        }
     }
     if crashed > 0 {
         let mut with_batch = legs.clone();

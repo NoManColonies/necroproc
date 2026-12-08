@@ -390,6 +390,18 @@ pub(super) async fn bare_window(
                     Ok(Settled::ConfigRefused(err)) => {
                         tracing::warn!(target: LOG_TARGET, "the config verb refused: {err}");
                     }
+                    Ok(Settled::ConfigRescanned(reply)) => {
+                        // Dead route in practice — the bare windows
+                        // never map `c` (they keep no notes and never
+                        // gate; the stroke would be fire-and-log,
+                        // invisible) — but the ring keeps the receipt
+                        // should that ever change. The pending/error
+                        // faces ride the `ConfigChanged` SSE's own
+                        // line above.
+                        if matches!(reply.pending, crate::wire::PendingConfig::None) {
+                            tracing::info!(target: LOG_TARGET, "config ok — nothing pending");
+                        }
+                    }
                     // The goodbye has no bare key — the settle's only
                     // route is the version dialog's restart mark, and
                     // THAT ending returns with the glass home for the

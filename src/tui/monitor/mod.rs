@@ -51,6 +51,7 @@ use render::scroll_parser;
 use render::strip;
 use stream::ConfigApplyCall;
 use stream::ConfigDiscardCall;
+use stream::ConfigRescanCall;
 use stream::StreamCall;
 use stream::UnpinCall;
 use stream::detach_at_validated;
@@ -497,6 +498,18 @@ impl Monitor {
     pub fn discard_config(&self) -> ConfigDiscardCall {
         let client = self.client.clone();
         Box::pin(async move { client.post_json("/config/discard", &()).await })
+    }
+
+    /// The manual stroke as a READY future (`c`): `POST
+    /// /config/rescan` — the watcher's stroke on demand, the
+    /// accidental-discard rescue. GLOBAL: no chosen dependence. The
+    /// reply is the POST-scan pending state; the settle speaks the
+    /// `none` face and leaves the rest to the handler's own SSE
+    /// announcement (the arrival arm speaks and gates — no double
+    /// render).
+    pub fn rescan_config(&self) -> ConfigRescanCall {
+        let client = self.client.clone();
+        Box::pin(async move { client.post_json("/config/rescan", &()).await })
     }
 
     /// The daemon's goodbye as a READY future (`s` through its

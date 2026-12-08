@@ -306,6 +306,20 @@ pub(super) fn handle_key(
                 monitor.discard_config(),
                 Settled::ConfigDiscarded,
             ),
+            // THE MANUAL STROKE (`c`): the rescan — the watcher's
+            // stroke on demand, the accidental-discard rescue. GLOBAL.
+            // The gate arm above swallows it under the pending note
+            // (the gate law absolute — the note names `a`/`d` and
+            // never this key); here the wire goes out on the press.
+            // The reply settles: the `none` face speaks the CLI's own
+            // line and lifts a standing gate; the pending/error faces
+            // stay quiet — the handler's announce() fired the SSE and
+            // the arrival arm speaks and gates.
+            crossterm::event::KeyCode::Char('c') => config_flow(
+                state.config_gate,
+                monitor.rescan_config(),
+                Settled::ConfigRescanned,
+            ),
             // The logging dialog (the
             // letter's `L` — retired once for
             // `d`, restored when `d` became

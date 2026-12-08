@@ -397,6 +397,46 @@ fn a_and_d_dispatch_the_config_verbs_directly() {
     }
 }
 
+/// The manual stroke (`c`) is a GLOBAL control verb — it dispatches
+/// ON ITS OWN PRESS: the rescan call rides the flow directly, no
+/// glass, the same shape as `a`/`d`. Under the gate it is swallowed
+/// (the gate test owns that law). The future is never polled here —
+/// the assertion is the Flow, not the reply.
+#[test]
+fn c_dispatches_the_rescan_on_the_press() {
+    let (mut monitor, mut state, tee, mut monitor_driver, mut dashboard_driver) = world();
+
+    let flow = handle_key(
+        key(KeyCode::Char('c')),
+        &mut state,
+        &mut monitor,
+        &mut monitor_driver,
+        &mut dashboard_driver,
+        &tee,
+    );
+    assert!(
+        matches!(flow, Flow::Control(_)),
+        "the rescan dispatches on the press"
+    );
+    assert!(state.modal.is_none(), "no glass rises");
+    // ctrl-c keeps its reflex — the stroke never shades the exit.
+    let mut ctrl_c = key(KeyCode::Char('c'));
+    ctrl_c
+        .modifiers
+        .insert(crossterm::event::KeyModifiers::CONTROL);
+    assert!(matches!(
+        handle_key(
+            ctrl_c,
+            &mut state,
+            &mut monitor,
+            &mut monitor_driver,
+            &mut dashboard_driver,
+            &tee
+        ),
+        Flow::Quit
+    ));
+}
+
 /// THE CONFIG GATE: with the pending note up, EVERY keybind
 /// except `a`/`d` is swallowed — no verb, no modal, no freeze, no
 /// quit (`q` is a keybind; ctrl-c alone keeps the reflex) — and
@@ -414,13 +454,15 @@ fn the_config_gate_swallows_every_keybind_but_a_and_d() {
         tokio::time::Instant::now(),
     ));
 
-    // The verbs: swallowed.
+    // The verbs: swallowed — the manual stroke with them (the gate
+    // law absolute: the note names `a`/`d` and never `c`).
     for code in [
         KeyCode::Char('p'),
         KeyCode::Char('r'),
         KeyCode::Char('L'),
         KeyCode::Char('q'),
         KeyCode::Char('s'),
+        KeyCode::Char('c'),
     ] {
         assert!(
             matches!(
