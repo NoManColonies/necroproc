@@ -151,8 +151,8 @@ pub fn schema_json() -> String {
     use crate::wire::PinOutcome;
     use crate::wire::PinResponse;
     use crate::wire::ProcessStats;
-    use crate::wire::RestartCrashedResponse;
     use crate::wire::RestartResponse;
+    use crate::wire::ReviveResponse;
     use crate::wire::StatsFrame;
     use crate::wire::WalkProgress;
     use crate::wire::WalkReceipt;
@@ -218,8 +218,8 @@ pub fn schema_json() -> String {
                     .expect("schema serialization cannot fail"),
             ),
             (
-                "RestartCrashedResponse",
-                serde_json::to_value(schema_for!(RestartCrashedResponse))
+                "ReviveResponse",
+                serde_json::to_value(schema_for!(ReviveResponse))
                     .expect("schema serialization cannot fail"),
             ),
             (

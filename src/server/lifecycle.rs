@@ -18,8 +18,8 @@ use crate::supervisor::Grimoire;
 use crate::wire::PinOutcome;
 use crate::wire::PinRequest;
 use crate::wire::PinResponse;
-use crate::wire::RestartCrashedResponse;
 use crate::wire::RestartResponse;
+use crate::wire::ReviveResponse;
 use crate::wire::ShutdownResponse;
 use crate::wire::UnpinRequest;
 use crate::wire::UnpinResponse;
@@ -255,7 +255,7 @@ pub(super) async fn restart(
     }
 }
 
-/// `POST /processes/restart-crashed` — the batch rite: every
+/// `POST /processes/revive` — the batch rite: every
 /// `Crashed` process claimed in ONE sweep, each rite kicked as its own
 /// walk. The plain reply is the receipt, not the outcome — the walks
 /// speak their own death banners and lifecycle events as they land.
@@ -267,7 +267,7 @@ pub(super) async fn restart(
 /// task reports `validated` (the kicked set), the stages as the corpse
 /// rites and hold cascades pass them, and the terminal — the receipt
 /// when every walk lands, the first failure's node otherwise.
-pub(super) async fn restart_crashed(
+pub(super) async fn revive(
     State(grimoire): State<Shared>,
     State(operations): State<OperationsShared>,
     headers: axum::http::HeaderMap,
@@ -277,17 +277,17 @@ pub(super) async fn restart_crashed(
     // and the streamed face's `validated` can lead its dialog (the
     // claims flip inside the streamed task, with the hold seats down
     // first: the waking drive consumes the slot on the notify).
-    if grimoire.restart_crashed_candidates().is_empty() {
+    if grimoire.revive_candidates().is_empty() {
         return Failure::from(crate::error::forest::NothingCrashedSnafu.build()).into_response();
     }
     if wants_stream(&headers) {
         let (emitter, rx) = crate::supervisor::progress::Emitter::channel();
         let task_grimoire = Arc::clone(&grimoire);
-        let candidates = grimoire.restart_crashed_candidates();
+        let candidates = grimoire.revive_candidates();
         // THE REGISTRY, entered after the dry sweep — the candidates
         // are the affected set the entry carries.
         operations.register(
-            crate::wire::OperationKind::RestartCrashed,
+            crate::wire::OperationKind::Revive,
             candidates.clone(),
             emitter.tap(),
         );
@@ -295,7 +295,7 @@ pub(super) async fn restart_crashed(
             // THE CAST, at the pre-flip truth: the dialog leads with the
             // affected set — the claims (and their flips) follow.
             emitter.validated(candidates.clone());
-            let claims = match task_grimoire.restart_crashed_claims(Some(&emitter)) {
+            let claims = match task_grimoire.revive_claims(Some(&emitter)) {
                 Ok(claims) => claims,
                 Err(err) => {
                     let node = failure_node(&err).unwrap_or_else(|| ProcessName::new(""));
@@ -309,11 +309,11 @@ pub(super) async fn restart_crashed(
     } else {
         // The plain face's law stands: the walks kick detached (their
         // own watchdogs own them), the receipt answers immediately.
-        let claims = match grimoire.restart_crashed_claims(None) {
+        let claims = match grimoire.revive_claims(None) {
             Ok(claims) => claims,
             Err(err) => return Failure::from(err).into_response(),
         };
-        Json(RestartCrashedResponse {
+        Json(ReviveResponse {
             kicked: claims.kicked,
         })
         .into_response()
@@ -369,11 +369,9 @@ async fn run_batch_streamed(
     }
     match failed {
         Some(failure) => emitter.failure(failure.node, failure.reason),
-        None => emitter.success(crate::wire::WalkReceipt::RestartCrashed(
-            RestartCrashedResponse {
-                kicked: claims.kicked,
-            },
-        )),
+        None => emitter.success(crate::wire::WalkReceipt::Revive(ReviveResponse {
+            kicked: claims.kicked,
+        })),
     }
 }
 

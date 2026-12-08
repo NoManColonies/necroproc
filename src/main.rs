@@ -60,7 +60,7 @@ enum Command {
         client: ClientArgs,
     },
     /// Revive every crashed process in one batch (each rite its own walk)
-    RestartCrashed {
+    Revive {
         #[command(flatten)]
         client: ClientArgs,
     },
@@ -276,9 +276,9 @@ fn main() -> ExitCode {
             let glyphs = glyphs::resolve_theme(client.nerd_font, client.config.as_deref());
             client_verb(cli::restart(names, glyphs, client.config.as_deref()))
         }
-        Command::RestartCrashed { client } => {
+        Command::Revive { client } => {
             let glyphs = glyphs::resolve_theme(client.nerd_font, client.config.as_deref());
-            client_verb(cli::restart_crashed(glyphs, client.config.as_deref()))
+            client_verb(cli::revive(glyphs, client.config.as_deref()))
         }
         Command::Status { client } => {
             let glyphs = glyphs::resolve_theme(client.nerd_font, client.config.as_deref());

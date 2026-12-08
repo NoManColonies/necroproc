@@ -131,7 +131,7 @@ async fn the_conclusion_broadcasts_once_and_the_entry_leaves_the_snapshot() {
     let operations = Operations::new();
     let (emitter, _nobody) = Emitter::channel();
     let id = operations.register(
-        OperationKind::RestartCrashed,
+        OperationKind::Revive,
         vec![ProcessName::new("api")],
         emitter.tap(),
     );

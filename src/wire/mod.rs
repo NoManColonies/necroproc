@@ -162,7 +162,7 @@ pub struct RestartResponse {
     pub attempt: u32,
 }
 
-/// `POST /processes/restart-crashed` success — the batch rite
+/// `POST /processes/revive` success — the batch rite
 /// kicked one walk per failed process found in its single pass
 /// (`Crashed` corpses through the rite; `deps-failed` holds through
 /// the retry command — their own watchdogs run the cascades).
@@ -170,7 +170,7 @@ pub struct RestartResponse {
 /// banners); this list is only the keypress's receipt. Server-sorted,
 /// so the order is stable.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, schemars::JsonSchema)]
-pub struct RestartCrashedResponse {
+pub struct ReviveResponse {
     pub kicked: Vec<ProcessName>,
 }
 
@@ -201,7 +201,7 @@ pub struct ShutdownResponse {
 /// operation's DIRECTLY-AFFECTED set — the processes the verb itself
 /// targets (the pinned names for `pin` and the preset swap, the restarted
 /// name for `restart`, the kicked corpses and holds for
-/// `restart-crashed`) — so a client can render the operation's rows
+/// `revive`) — so a client can render the operation's rows
 /// before anything waits. Every target's dependency closure rides the
 /// snapshot's dep edges, never this stream: the closure's own spawns,
 /// checks, and hooks merge into the target's single dep stage, and the
@@ -261,13 +261,13 @@ pub enum WalkReceipt {
     Pin(PinResponse),
     /// `POST /processes/{name}/restart`'s reply.
     Restart(RestartResponse),
-    /// `POST /processes/restart-crashed`'s reply — the kicked receipt.
-    RestartCrashed(RestartCrashedResponse),
+    /// `POST /processes/revive`'s reply — the kicked receipt.
+    Revive(ReviveResponse),
 }
 
 /// The operations registry's verb vocabulary — the kinds that carry a
 /// progress face (`POST /processes/{name}/restart`,
-/// `POST /processes/restart-crashed`, `POST /pin`). Membership rides the
+/// `POST /processes/revive`, `POST /pin`). Membership rides the
 /// face: a verb registers on its streamed face — the face that broadcasts
 /// [`WalkProgress`] — and a verb that gains a progress face later joins
 /// by the same law; the verbs without one (unpin, apply, discard, rescan,
@@ -277,8 +277,8 @@ pub enum WalkReceipt {
 pub enum OperationKind {
     /// `POST /processes/{name}/restart` — the corrective rite.
     Restart,
-    /// `POST /processes/restart-crashed` — the batch rite.
-    RestartCrashed,
+    /// `POST /processes/revive` — the batch rite.
+    Revive,
     /// `POST /pin` — the preset-selection verb (the preset swap rides it).
     Pin,
 }

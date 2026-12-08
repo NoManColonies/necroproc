@@ -91,7 +91,7 @@ cargo run -- tabular          # the table, bare — the full catalog with its st
 cargo run -- tail api         # follow a child's live PTY output
 cargo run -- dump api         # whole stored screen, ANSI-colored
 cargo run -- attach api       # raw full-screen render, no chrome
-cargo run -- restart-crashed  # kick every failed corpse and hold in one pass
+cargo run -- revive           # kick every failed corpse and hold in one pass
 cargo run -- unpin api        # release the pin (dies only when nothing holds it)
 cargo run -- config verify    # is the edited config valid? is anything pending?
 cargo run -- config apply     # accept the pending change — the diff runs
@@ -113,7 +113,7 @@ prints the applied digest and the diff's classes (`released`/`restarted`/
 rescue when the last pending change was discarded by accident (the same
 pending, the same digest, appliable again).
 
-The walk verbs — `pin`, `restart`, `restart-crashed` — stream their walk.
+The walk verbs — `pin`, `restart`, `revive` — stream their walk.
 On a terminal the walk draws as a tree on stderr: one throbber per affected
 process (nested when an affected process depends on another), the
 dependency closure beneath as live rows — name · preset · state · pid, fed

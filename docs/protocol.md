@@ -38,7 +38,7 @@ Errors are non-2xx statuses with an `ApiError` body:
 | `GET /screen` | — | `ScreenGeometry` — the world's current `rows`/`cols` |
 | `GET /processes/{name}/output` | — | the whole stored screen (screen + scrollback, ANSI-colored) |
 | `POST /processes/{name}/restart` | — | `RestartResponse` — kill, then a fresh attempt; on a `deps-failed` hold the verb is the RETRY COMMAND: an atomic flip to `retrying-deps`, the process's own watchdog raising it (the plain face replies at the flip — the attempt number the cascade is expected to start; the streamed face settles on the hold's state watch, the receipt the verdict) |
-| `POST /processes/restart-crashed` | — | `RestartCrashedResponse` — every failed process kicked in one pass: `Crashed` corpses through the revive rite, `deps-failed` holds through the retry command, each its own detached walk |
+| `POST /processes/revive` | — | `ReviveResponse` — every failed process kicked in one pass: `Crashed` corpses through the revive rite, `deps-failed` holds through the retry command, each its own detached walk |
 | `POST /pin` | `PinRequest { names, preset? }` | `PinResponse` — per-name outcomes; pins the dependency closure, each node gated on its own direct deps. The pin is DECLARED on entry: the registry record and its `pinned` event speak at the walk's population stroke — the glyph flips while the closure still raises — and the record is not a transaction: a failed walk's declaration stands (the user unpins explicitly). A mid-walk kill landing `banished` — an unpin racing the pin — concludes the walk cleanly, the resolved preset still the reply |
 | `POST /unpin` | `UnpinRequest { names }` | `UnpinResponse` — releases; death only when nothing else holds the process |
 | `POST /resize` | `ResizeRequest { rows, cols, token }` | `ResizeResponse` — the seat holder speaks the world's new geometry |
@@ -59,7 +59,7 @@ daemon's own words.
 ## The verb progress streams
 
 The streamed control verbs — `POST /pin`, `POST /processes/{name}/restart`,
-`POST /processes/restart-crashed` — have two faces. The plain POST holds
+`POST /processes/revive` — have two faces. The plain POST holds
 until the walk concludes and replies the JSON DTO, exactly as always. The
 same POST with `Accept: text/event-stream` streams the walk instead: the
 daemon answers `200` + `text/event-stream` at once, each `data:` frame
@@ -122,7 +122,7 @@ omits its frame — a stage only names a wait the walk actually sat in):
   tempo — `waiting-new-deps` is the swap voice's own dep stage, spoken
   when the drive enters the fresh closure): the stream reports the
   walk as it passes each point.
-- `restart-crashed`: `validated` (the kicked set) → the walks' stages
+- `revive`: `validated` (the kicked set) → the walks' stages
   MERGED — the corpse rites' `waiting-pre-spawn`/`waiting-spawn`, the
   holds' cascades' single `waiting-healthy-deps` — then `success` with
   the kicked receipt once every walk lands. A batch that fails ends at
@@ -272,7 +272,7 @@ em-dash law, shared with `crashed — <reason>`).
 
 ### The sweep and the degrade
 
-`restart-crashed`'s candidates match `crashed(_) | deps-failed` — a
+`revive`'s candidates match `crashed(_) | deps-failed` — a
 degraded dependent drops out AUTOMATICALLY, and the mass-revival
 story is restored for free: the sweep re-kicks the corpse, the
 corpse lands `alive`, and every dependent's watchdog flips the mark
@@ -393,7 +393,7 @@ nothing is lost.
 
 1. `operations-snapshot` — the in-flight list, JSON-encoded as an array
    of `OperationView`. The entry: `id` (a daemon-lifetime counter, never
-   reused), `kind` (`restart` / `restart_crashed` / `pin`), `targets`
+   reused), `kind` (`restart` / `revive` / `pin`), `targets`
    (the affected set — the streamed face's `validated` payload), `stage`
    (the latest walk frame, in the streamed face's own vocabulary, never a
    terminal), `registered_at` (ISO-8601 UTC at second precision).

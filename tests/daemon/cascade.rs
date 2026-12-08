@@ -230,7 +230,7 @@ fn a_degraded_middle_degrades_nothing_above_it_and_recovers_itself() {
     // THE FLIP-UP IS THE WATCHDOG'S: the sweep re-kicks the leaf
     // (the corpse alone), the leaf lands alive, and the middle's
     // mark clears on its own — no verb ever touched the middle.
-    let (head, body) = post_json(&socket, "/processes/restart-crashed", "");
+    let (head, body) = post_json(&socket, "/processes/revive", "");
     assert!(head.starts_with("HTTP/1.1 200"), "{head} {body}");
     assert!(
         body.contains(r#""kicked":["leaf"]"#),
@@ -591,7 +591,7 @@ fn a_pin_over_a_deps_failed_hold_refuses_and_the_retry_verb_owns_the_hold() {
     std::fs::remove_dir_all(&dir).expect("clean the temp dir");
 }
 
-/// THE BATCH RITE SWEEPS THE HOLDS TOO: `restart-crashed` kicks every
+/// THE BATCH RITE SWEEPS THE HOLDS TOO: `revive` kicks every
 /// `Crashed` corpse through the revive rite AND every `deps-failed`
 /// hold through the retry command — the holds' own watchdogs run the
 /// cascades, fully detached.
@@ -629,7 +629,7 @@ fn the_batch_rite_sweeps_deps_failed_holds() {
 
     // THE SWEEP — both legs kick; the flip lets both arcs complete.
     std::fs::write(&flip, b"ready").expect("the flip lands");
-    let (status, body) = post_json(&socket, "/processes/restart-crashed", "");
+    let (status, body) = post_json(&socket, "/processes/revive", "");
     assert!(status.contains("200"), "{status} {body}");
     assert!(
         body.contains("\"corpse\"") && body.contains("\"root\""),
@@ -646,7 +646,7 @@ fn the_batch_rite_sweeps_deps_failed_holds() {
 }
 
 /// THE GHOST-NOTIFY WEDGE, end to end: a checked dep whose verdict the
-/// retry's re-raise must be able to speak. `restart-crashed` claims the
+/// retry's re-raise must be able to speak. `revive` claims the
 /// hold (api) AND the corpse (postgres, through the rite); api's
 /// watchdog's cascade flip then finds postgres already `Summoning` and
 /// SKIPS — and a skipped `send_modify` still bumped postgres's state
@@ -699,7 +699,7 @@ fn a_skipped_cascade_flip_never_stands_down_the_dep_verdict() {
     // THE SWEEP: both legs claim; api's flip skips the already-claimed
     // dep; postgres re-raises through the rite and its verdict must
     // burn AGAIN (2s) instead of standing down.
-    let (status, body) = post_json(&socket, "/processes/restart-crashed", "");
+    let (status, body) = post_json(&socket, "/processes/revive", "");
     assert!(status.contains("200"), "{status} {body}");
 
     // The pair may NEVER outlive the verdict window plus a poll-beat

@@ -559,7 +559,7 @@
       ],
       "$defs": {
         "OperationKind": {
-          "description": "The operations registry's verb vocabulary — the kinds that carry a\nprogress face (`POST /processes/{name}/restart`,\n`POST /processes/restart-crashed`, `POST /pin`). Membership rides the\nface: a verb registers on its streamed face — the face that broadcasts\n[`WalkProgress`] — and a verb that gains a progress face later joins\nby the same law; the verbs without one (unpin, apply, discard, rescan,\nshutdown) never appear.",
+          "description": "The operations registry's verb vocabulary — the kinds that carry a\nprogress face (`POST /processes/{name}/restart`,\n`POST /processes/revive`, `POST /pin`). Membership rides the\nface: a verb registers on its streamed face — the face that broadcasts\n[`WalkProgress`] — and a verb that gains a progress face later joins\nby the same law; the verbs without one (unpin, apply, discard, rescan,\nshutdown) never appear.",
           "oneOf": [
             {
               "description": "`POST /processes/{name}/restart` — the corrective rite.",
@@ -567,9 +567,9 @@
               "const": "restart"
             },
             {
-              "description": "`POST /processes/restart-crashed` — the batch rite.",
+              "description": "`POST /processes/revive` — the batch rite.",
               "type": "string",
-              "const": "restart_crashed"
+              "const": "revive"
             },
             {
               "description": "`POST /pin` — the preset-selection verb (the preset swap rides it).",
@@ -661,21 +661,6 @@
           "description": "A process's unique identity, as declared in `necroproc.yaml`. serde\nserializes the newtype transparently as its inner string (wire).",
           "type": "string"
         },
-        "RestartCrashedResponse": {
-          "description": "`POST /processes/restart-crashed` success — the batch rite\nkicked one walk per failed process found in its single pass\n(`Crashed` corpses through the rite; `deps-failed` holds through\nthe retry command — their own watchdogs run the cascades).\nThe walks proceed independently (each writes its own death\nbanners); this list is only the keypress's receipt. Server-sorted,\nso the order is stable.",
-          "type": "object",
-          "properties": {
-            "kicked": {
-              "type": "array",
-              "items": {
-                "$ref": "#/$defs/OperationEvent/$defs/ProcessName"
-              }
-            }
-          },
-          "required": [
-            "kicked"
-          ]
-        },
         "RestartResponse": {
           "description": "`POST /processes/{name}/restart` success — the attempt number that\njust started (the summary's `restarts` + 1).",
           "type": "object",
@@ -694,8 +679,23 @@
             "attempt"
           ]
         },
+        "ReviveResponse": {
+          "description": "`POST /processes/revive` success — the batch rite\nkicked one walk per failed process found in its single pass\n(`Crashed` corpses through the rite; `deps-failed` holds through\nthe retry command — their own watchdogs run the cascades).\nThe walks proceed independently (each writes its own death\nbanners); this list is only the keypress's receipt. Server-sorted,\nso the order is stable.",
+          "type": "object",
+          "properties": {
+            "kicked": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/OperationEvent/$defs/ProcessName"
+              }
+            }
+          },
+          "required": [
+            "kicked"
+          ]
+        },
         "WalkProgress": {
-          "description": "One frame of a control verb's progress stream. The dialect follows\n`State`'s house shape (externally tagged): the walk's stages are bare\nkebab-case strings (`\"waiting-kill\"`), and the terminals carry their\npayloads as objects (`{\"failure\": {...}}`) — a stage names no node\nbecause the steps concern the operation's directly-affected set as a\nwhole, while a failure names the node that actually failed, dep or not.\n\n[`WalkProgress::Validated`] is the one stage with a payload: the\noperation's DIRECTLY-AFFECTED set — the processes the verb itself\ntargets (the pinned names for `pin` and the preset swap, the restarted\nname for `restart`, the kicked corpses and holds for\n`restart-crashed`) — so a client can render the operation's rows\nbefore anything waits. Every target's dependency closure rides the\nsnapshot's dep edges, never this stream: the closure's own spawns,\nchecks, and hooks merge into the target's single dep stage, and the\nper-process truth stays with the lifecycle stream.",
+          "description": "One frame of a control verb's progress stream. The dialect follows\n`State`'s house shape (externally tagged): the walk's stages are bare\nkebab-case strings (`\"waiting-kill\"`), and the terminals carry their\npayloads as objects (`{\"failure\": {...}}`) — a stage names no node\nbecause the steps concern the operation's directly-affected set as a\nwhole, while a failure names the node that actually failed, dep or not.\n\n[`WalkProgress::Validated`] is the one stage with a payload: the\noperation's DIRECTLY-AFFECTED set — the processes the verb itself\ntargets (the pinned names for `pin` and the preset swap, the restarted\nname for `restart`, the kicked corpses and holds for\n`revive`) — so a client can render the operation's rows\nbefore anything waits. Every target's dependency closure rides the\nsnapshot's dep edges, never this stream: the closure's own spawns,\nchecks, and hooks merge into the target's single dep stage, and the\nper-process truth stays with the lifecycle stream.",
           "oneOf": [
             {
               "description": "The walk validated and named its targets — the first frame of\nevery streamed operation.",
@@ -813,16 +813,16 @@
               ]
             },
             {
-              "description": "`POST /processes/restart-crashed`'s reply — the kicked receipt.",
+              "description": "`POST /processes/revive`'s reply — the kicked receipt.",
               "type": "object",
               "properties": {
-                "restart-crashed": {
-                  "$ref": "#/$defs/OperationEvent/$defs/RestartCrashedResponse"
+                "revive": {
+                  "$ref": "#/$defs/OperationEvent/$defs/ReviveResponse"
                 }
               },
               "additionalProperties": false,
               "required": [
-                "restart-crashed"
+                "revive"
               ]
             }
           ]
@@ -831,7 +831,7 @@
     },
     "OperationKind": {
       "title": "OperationKind",
-      "description": "The operations registry's verb vocabulary — the kinds that carry a\nprogress face (`POST /processes/{name}/restart`,\n`POST /processes/restart-crashed`, `POST /pin`). Membership rides the\nface: a verb registers on its streamed face — the face that broadcasts\n[`WalkProgress`] — and a verb that gains a progress face later joins\nby the same law; the verbs without one (unpin, apply, discard, rescan,\nshutdown) never appear.",
+      "description": "The operations registry's verb vocabulary — the kinds that carry a\nprogress face (`POST /processes/{name}/restart`,\n`POST /processes/revive`, `POST /pin`). Membership rides the\nface: a verb registers on its streamed face — the face that broadcasts\n[`WalkProgress`] — and a verb that gains a progress face later joins\nby the same law; the verbs without one (unpin, apply, discard, rescan,\nshutdown) never appear.",
       "oneOf": [
         {
           "description": "`POST /processes/{name}/restart` — the corrective rite.",
@@ -839,9 +839,9 @@
           "const": "restart"
         },
         {
-          "description": "`POST /processes/restart-crashed` — the batch rite.",
+          "description": "`POST /processes/revive` — the batch rite.",
           "type": "string",
-          "const": "restart_crashed"
+          "const": "revive"
         },
         {
           "description": "`POST /pin` — the preset-selection verb (the preset swap rides it).",
@@ -896,7 +896,7 @@
       ],
       "$defs": {
         "OperationKind": {
-          "description": "The operations registry's verb vocabulary — the kinds that carry a\nprogress face (`POST /processes/{name}/restart`,\n`POST /processes/restart-crashed`, `POST /pin`). Membership rides the\nface: a verb registers on its streamed face — the face that broadcasts\n[`WalkProgress`] — and a verb that gains a progress face later joins\nby the same law; the verbs without one (unpin, apply, discard, rescan,\nshutdown) never appear.",
+          "description": "The operations registry's verb vocabulary — the kinds that carry a\nprogress face (`POST /processes/{name}/restart`,\n`POST /processes/revive`, `POST /pin`). Membership rides the\nface: a verb registers on its streamed face — the face that broadcasts\n[`WalkProgress`] — and a verb that gains a progress face later joins\nby the same law; the verbs without one (unpin, apply, discard, rescan,\nshutdown) never appear.",
           "oneOf": [
             {
               "description": "`POST /processes/{name}/restart` — the corrective rite.",
@@ -904,9 +904,9 @@
               "const": "restart"
             },
             {
-              "description": "`POST /processes/restart-crashed` — the batch rite.",
+              "description": "`POST /processes/revive` — the batch rite.",
               "type": "string",
-              "const": "restart_crashed"
+              "const": "revive"
             },
             {
               "description": "`POST /pin` — the preset-selection verb (the preset swap rides it).",
@@ -954,21 +954,6 @@
           "description": "A process's unique identity, as declared in `necroproc.yaml`. serde\nserializes the newtype transparently as its inner string (wire).",
           "type": "string"
         },
-        "RestartCrashedResponse": {
-          "description": "`POST /processes/restart-crashed` success — the batch rite\nkicked one walk per failed process found in its single pass\n(`Crashed` corpses through the rite; `deps-failed` holds through\nthe retry command — their own watchdogs run the cascades).\nThe walks proceed independently (each writes its own death\nbanners); this list is only the keypress's receipt. Server-sorted,\nso the order is stable.",
-          "type": "object",
-          "properties": {
-            "kicked": {
-              "type": "array",
-              "items": {
-                "$ref": "#/$defs/OperationView/$defs/ProcessName"
-              }
-            }
-          },
-          "required": [
-            "kicked"
-          ]
-        },
         "RestartResponse": {
           "description": "`POST /processes/{name}/restart` success — the attempt number that\njust started (the summary's `restarts` + 1).",
           "type": "object",
@@ -987,8 +972,23 @@
             "attempt"
           ]
         },
+        "ReviveResponse": {
+          "description": "`POST /processes/revive` success — the batch rite\nkicked one walk per failed process found in its single pass\n(`Crashed` corpses through the rite; `deps-failed` holds through\nthe retry command — their own watchdogs run the cascades).\nThe walks proceed independently (each writes its own death\nbanners); this list is only the keypress's receipt. Server-sorted,\nso the order is stable.",
+          "type": "object",
+          "properties": {
+            "kicked": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/OperationView/$defs/ProcessName"
+              }
+            }
+          },
+          "required": [
+            "kicked"
+          ]
+        },
         "WalkProgress": {
-          "description": "One frame of a control verb's progress stream. The dialect follows\n`State`'s house shape (externally tagged): the walk's stages are bare\nkebab-case strings (`\"waiting-kill\"`), and the terminals carry their\npayloads as objects (`{\"failure\": {...}}`) — a stage names no node\nbecause the steps concern the operation's directly-affected set as a\nwhole, while a failure names the node that actually failed, dep or not.\n\n[`WalkProgress::Validated`] is the one stage with a payload: the\noperation's DIRECTLY-AFFECTED set — the processes the verb itself\ntargets (the pinned names for `pin` and the preset swap, the restarted\nname for `restart`, the kicked corpses and holds for\n`restart-crashed`) — so a client can render the operation's rows\nbefore anything waits. Every target's dependency closure rides the\nsnapshot's dep edges, never this stream: the closure's own spawns,\nchecks, and hooks merge into the target's single dep stage, and the\nper-process truth stays with the lifecycle stream.",
+          "description": "One frame of a control verb's progress stream. The dialect follows\n`State`'s house shape (externally tagged): the walk's stages are bare\nkebab-case strings (`\"waiting-kill\"`), and the terminals carry their\npayloads as objects (`{\"failure\": {...}}`) — a stage names no node\nbecause the steps concern the operation's directly-affected set as a\nwhole, while a failure names the node that actually failed, dep or not.\n\n[`WalkProgress::Validated`] is the one stage with a payload: the\noperation's DIRECTLY-AFFECTED set — the processes the verb itself\ntargets (the pinned names for `pin` and the preset swap, the restarted\nname for `restart`, the kicked corpses and holds for\n`revive`) — so a client can render the operation's rows\nbefore anything waits. Every target's dependency closure rides the\nsnapshot's dep edges, never this stream: the closure's own spawns,\nchecks, and hooks merge into the target's single dep stage, and the\nper-process truth stays with the lifecycle stream.",
           "oneOf": [
             {
               "description": "The walk validated and named its targets — the first frame of\nevery streamed operation.",
@@ -1106,16 +1106,16 @@
               ]
             },
             {
-              "description": "`POST /processes/restart-crashed`'s reply — the kicked receipt.",
+              "description": "`POST /processes/revive`'s reply — the kicked receipt.",
               "type": "object",
               "properties": {
-                "restart-crashed": {
-                  "$ref": "#/$defs/OperationView/$defs/RestartCrashedResponse"
+                "revive": {
+                  "$ref": "#/$defs/OperationView/$defs/ReviveResponse"
                 }
               },
               "additionalProperties": false,
               "required": [
-                "restart-crashed"
+                "revive"
               ]
             }
           ]
@@ -1607,28 +1607,6 @@
         }
       }
     },
-    "RestartCrashedResponse": {
-      "title": "RestartCrashedResponse",
-      "description": "`POST /processes/restart-crashed` success — the batch rite\nkicked one walk per failed process found in its single pass\n(`Crashed` corpses through the rite; `deps-failed` holds through\nthe retry command — their own watchdogs run the cascades).\nThe walks proceed independently (each writes its own death\nbanners); this list is only the keypress's receipt. Server-sorted,\nso the order is stable.",
-      "type": "object",
-      "properties": {
-        "kicked": {
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/RestartCrashedResponse/$defs/ProcessName"
-          }
-        }
-      },
-      "required": [
-        "kicked"
-      ],
-      "$defs": {
-        "ProcessName": {
-          "description": "A process's unique identity, as declared in `necroproc.yaml`. serde\nserializes the newtype transparently as its inner string (wire).",
-          "type": "string"
-        }
-      }
-    },
     "RestartResponse": {
       "title": "RestartResponse",
       "description": "`POST /processes/{name}/restart` success — the attempt number that\njust started (the summary's `restarts` + 1).",
@@ -1646,6 +1624,28 @@
       "required": [
         "name",
         "attempt"
+      ],
+      "$defs": {
+        "ProcessName": {
+          "description": "A process's unique identity, as declared in `necroproc.yaml`. serde\nserializes the newtype transparently as its inner string (wire).",
+          "type": "string"
+        }
+      }
+    },
+    "ReviveResponse": {
+      "title": "ReviveResponse",
+      "description": "`POST /processes/revive` success — the batch rite\nkicked one walk per failed process found in its single pass\n(`Crashed` corpses through the rite; `deps-failed` holds through\nthe retry command — their own watchdogs run the cascades).\nThe walks proceed independently (each writes its own death\nbanners); this list is only the keypress's receipt. Server-sorted,\nso the order is stable.",
+      "type": "object",
+      "properties": {
+        "kicked": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ReviveResponse/$defs/ProcessName"
+          }
+        }
+      },
+      "required": [
+        "kicked"
       ],
       "$defs": {
         "ProcessName": {
@@ -1802,7 +1802,7 @@
     },
     "WalkProgress": {
       "title": "WalkProgress",
-      "description": "One frame of a control verb's progress stream. The dialect follows\n`State`'s house shape (externally tagged): the walk's stages are bare\nkebab-case strings (`\"waiting-kill\"`), and the terminals carry their\npayloads as objects (`{\"failure\": {...}}`) — a stage names no node\nbecause the steps concern the operation's directly-affected set as a\nwhole, while a failure names the node that actually failed, dep or not.\n\n[`WalkProgress::Validated`] is the one stage with a payload: the\noperation's DIRECTLY-AFFECTED set — the processes the verb itself\ntargets (the pinned names for `pin` and the preset swap, the restarted\nname for `restart`, the kicked corpses and holds for\n`restart-crashed`) — so a client can render the operation's rows\nbefore anything waits. Every target's dependency closure rides the\nsnapshot's dep edges, never this stream: the closure's own spawns,\nchecks, and hooks merge into the target's single dep stage, and the\nper-process truth stays with the lifecycle stream.",
+      "description": "One frame of a control verb's progress stream. The dialect follows\n`State`'s house shape (externally tagged): the walk's stages are bare\nkebab-case strings (`\"waiting-kill\"`), and the terminals carry their\npayloads as objects (`{\"failure\": {...}}`) — a stage names no node\nbecause the steps concern the operation's directly-affected set as a\nwhole, while a failure names the node that actually failed, dep or not.\n\n[`WalkProgress::Validated`] is the one stage with a payload: the\noperation's DIRECTLY-AFFECTED set — the processes the verb itself\ntargets (the pinned names for `pin` and the preset swap, the restarted\nname for `restart`, the kicked corpses and holds for\n`revive`) — so a client can render the operation's rows\nbefore anything waits. Every target's dependency closure rides the\nsnapshot's dep edges, never this stream: the closure's own spawns,\nchecks, and hooks merge into the target's single dep stage, and the\nper-process truth stays with the lifecycle stream.",
       "oneOf": [
         {
           "description": "The walk validated and named its targets — the first frame of\nevery streamed operation.",
@@ -1929,21 +1929,6 @@
           "description": "A process's unique identity, as declared in `necroproc.yaml`. serde\nserializes the newtype transparently as its inner string (wire).",
           "type": "string"
         },
-        "RestartCrashedResponse": {
-          "description": "`POST /processes/restart-crashed` success — the batch rite\nkicked one walk per failed process found in its single pass\n(`Crashed` corpses through the rite; `deps-failed` holds through\nthe retry command — their own watchdogs run the cascades).\nThe walks proceed independently (each writes its own death\nbanners); this list is only the keypress's receipt. Server-sorted,\nso the order is stable.",
-          "type": "object",
-          "properties": {
-            "kicked": {
-              "type": "array",
-              "items": {
-                "$ref": "#/$defs/WalkProgress/$defs/ProcessName"
-              }
-            }
-          },
-          "required": [
-            "kicked"
-          ]
-        },
         "RestartResponse": {
           "description": "`POST /processes/{name}/restart` success — the attempt number that\njust started (the summary's `restarts` + 1).",
           "type": "object",
@@ -1960,6 +1945,21 @@
           "required": [
             "name",
             "attempt"
+          ]
+        },
+        "ReviveResponse": {
+          "description": "`POST /processes/revive` success — the batch rite\nkicked one walk per failed process found in its single pass\n(`Crashed` corpses through the rite; `deps-failed` holds through\nthe retry command — their own watchdogs run the cascades).\nThe walks proceed independently (each writes its own death\nbanners); this list is only the keypress's receipt. Server-sorted,\nso the order is stable.",
+          "type": "object",
+          "properties": {
+            "kicked": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/WalkProgress/$defs/ProcessName"
+              }
+            }
+          },
+          "required": [
+            "kicked"
           ]
         },
         "WalkReceipt": {
@@ -1992,16 +1992,16 @@
               ]
             },
             {
-              "description": "`POST /processes/restart-crashed`'s reply — the kicked receipt.",
+              "description": "`POST /processes/revive`'s reply — the kicked receipt.",
               "type": "object",
               "properties": {
-                "restart-crashed": {
-                  "$ref": "#/$defs/WalkProgress/$defs/RestartCrashedResponse"
+                "revive": {
+                  "$ref": "#/$defs/WalkProgress/$defs/ReviveResponse"
                 }
               },
               "additionalProperties": false,
               "required": [
-                "restart-crashed"
+                "revive"
               ]
             }
           ]
@@ -2039,16 +2039,16 @@
           ]
         },
         {
-          "description": "`POST /processes/restart-crashed`'s reply — the kicked receipt.",
+          "description": "`POST /processes/revive`'s reply — the kicked receipt.",
           "type": "object",
           "properties": {
-            "restart-crashed": {
-              "$ref": "#/$defs/WalkReceipt/$defs/RestartCrashedResponse"
+            "revive": {
+              "$ref": "#/$defs/WalkReceipt/$defs/ReviveResponse"
             }
           },
           "additionalProperties": false,
           "required": [
-            "restart-crashed"
+            "revive"
           ]
         }
       ],
@@ -2092,21 +2092,6 @@
           "description": "A process's unique identity, as declared in `necroproc.yaml`. serde\nserializes the newtype transparently as its inner string (wire).",
           "type": "string"
         },
-        "RestartCrashedResponse": {
-          "description": "`POST /processes/restart-crashed` success — the batch rite\nkicked one walk per failed process found in its single pass\n(`Crashed` corpses through the rite; `deps-failed` holds through\nthe retry command — their own watchdogs run the cascades).\nThe walks proceed independently (each writes its own death\nbanners); this list is only the keypress's receipt. Server-sorted,\nso the order is stable.",
-          "type": "object",
-          "properties": {
-            "kicked": {
-              "type": "array",
-              "items": {
-                "$ref": "#/$defs/WalkReceipt/$defs/ProcessName"
-              }
-            }
-          },
-          "required": [
-            "kicked"
-          ]
-        },
         "RestartResponse": {
           "description": "`POST /processes/{name}/restart` success — the attempt number that\njust started (the summary's `restarts` + 1).",
           "type": "object",
@@ -2123,6 +2108,21 @@
           "required": [
             "name",
             "attempt"
+          ]
+        },
+        "ReviveResponse": {
+          "description": "`POST /processes/revive` success — the batch rite\nkicked one walk per failed process found in its single pass\n(`Crashed` corpses through the rite; `deps-failed` holds through\nthe retry command — their own watchdogs run the cascades).\nThe walks proceed independently (each writes its own death\nbanners); this list is only the keypress's receipt. Server-sorted,\nso the order is stable.",
+          "type": "object",
+          "properties": {
+            "kicked": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/WalkReceipt/$defs/ProcessName"
+              }
+            }
+          },
+          "required": [
+            "kicked"
           ]
         }
       }

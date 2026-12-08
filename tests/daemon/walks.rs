@@ -741,14 +741,14 @@ fn restart_revives_a_crashed_child_on_the_wire() {
     }
 }
 
-/// `POST /processes/restart-crashed`: ONE sweep claims every
+/// `POST /processes/revive`: ONE sweep claims every
 /// crashed corpse and kicks each rite as its own walk. The receipt
 /// names the corpses ALONE — the alive child keeps its pid, the idle
 /// process is never claimed — the walks land (fresh pids, restarts
 /// bumped), and a settled world refuses 409. The CLI verb rides the
 /// same wire: the receipt line, then the refusal.
 #[test]
-fn restart_crashed_walks_every_corpse_and_refuses_a_settled_world() {
+fn revive_walks_every_corpse_and_refuses_a_settled_world() {
     let dir = std::env::temp_dir().join(format!(
         // The tag stays short: the socket gains `.necroproc/daemon.sock`
         // (23 cells) under it, and macOS's sockaddr_un caps a path at
@@ -793,7 +793,7 @@ fn restart_crashed_walks_every_corpse_and_refuses_a_settled_world() {
 
     // THE SWEEP: the receipt names the corpse pair alone, in catalog
     // order — monk and hermit are alive, never claimed.
-    let (head, body) = post_json(&socket, "/processes/restart-crashed", "");
+    let (head, body) = post_json(&socket, "/processes/revive", "");
     assert!(head.starts_with("HTTP/1.1 200"), "{head}");
     let reply: Value = serde_json::from_str(&body).expect("the receipt parses");
     assert_eq!(
@@ -835,7 +835,7 @@ fn restart_crashed_walks_every_corpse_and_refuses_a_settled_world() {
 
     // A settled world refuses — the CLI speaks the same refusal (the
     // doomed pair's re-raised children are still inside their 2s).
-    let refused = run_cli(&dir, &["restart-crashed"]);
+    let refused = run_cli(&dir, &["revive"]);
     assert!(
         !refused.status.success(),
         "nothing is crashed — the verb must fail: {}",
@@ -855,7 +855,7 @@ fn restart_crashed_walks_every_corpse_and_refuses_a_settled_world() {
     necroproc::util::signal::signal_group(monk_pid_now as u32, libc::SIGKILL);
     wait_for_process(&socket, "monk", |p| p["state"].is_object());
 
-    let walked = run_cli(&dir, &["restart-crashed"]);
+    let walked = run_cli(&dir, &["revive"]);
     assert!(
         walked.status.success(),
         "the batch walks: {}",
@@ -918,7 +918,7 @@ fn the_sweep_revives_the_corpse_and_the_dependents_recover_themselves() {
 
     // THE SWEEP: the receipt names the corpse ALONE — the degraded
     // dependent is not a candidate (the match never grew).
-    let (head, body) = post_json(&socket, "/processes/restart-crashed", "");
+    let (head, body) = post_json(&socket, "/processes/revive", "");
     assert!(head.starts_with("HTTP/1.1 200"), "{head} {body}");
     let reply: Value = serde_json::from_str(&body).expect("the receipt parses");
     assert_eq!(
@@ -939,7 +939,7 @@ fn the_sweep_revives_the_corpse_and_the_dependents_recover_themselves() {
     assert_eq!(api["pid"], api_pid, "the recovery walks nothing: {api}");
     assert_eq!(api["restarts"], 0, "no new attempt was born: {api}");
 
-    let (head, body) = post_json(&socket, "/processes/restart-crashed", "");
+    let (head, body) = post_json(&socket, "/processes/revive", "");
     assert!(
         head.starts_with("HTTP/1.1 409"),
         "the recovered world is settled: {head} {body}"

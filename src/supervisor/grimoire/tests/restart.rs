@@ -143,7 +143,7 @@ async fn restart_revives_a_crashed_process() {
 /// and the kicked walk LANDS: the fresh attempt rises on the same
 /// slot. A settled world refuses.
 #[tokio::test]
-async fn restart_crashed_claims_only_corpses_and_kicks_landing_walks() {
+async fn revive_claims_only_corpses_and_kicks_landing_walks() {
     let grimoire = Arc::new(grimoire_from_yaml(
         "processes:\n  - name: doomed\n    cmd: /bin/sh\n    args: [-c, 'sleep 30']\n  - name: sleeper\n    cmd: /bin/sh\n    args: [-c, 'sleep 30']\n  - name: never\n    cmd: /bin/sh\n    args: [-c, 'sleep 30']\n",
     ));
@@ -177,7 +177,7 @@ async fn restart_crashed_claims_only_corpses_and_kicks_landing_walks() {
     wait_for(|| matches!(state_of(&grimoire, "doomed"), State::Crashed(_))).await;
 
     // THE SWEEP: one pass, the corpse alone claimed.
-    let kicked = grimoire.restart_crashed().expect("the corpse kickable");
+    let kicked = grimoire.revive().expect("the corpse kickable");
     assert_eq!(
         kicked,
         vec![doomed.clone()],
@@ -203,9 +203,7 @@ async fn restart_crashed_claims_only_corpses_and_kicks_landing_walks() {
     assert_ne!(pid_of(&grimoire, "doomed"), corpse_pid);
 
     // A settled world refuses: zero corpses, nothing to kick.
-    let err = grimoire
-        .restart_crashed()
-        .expect_err("nothing is crashed anymore");
+    let err = grimoire.revive().expect_err("nothing is crashed anymore");
     assert!(matches!(err, ForestError::NothingCrashed { .. }), "{err:?}");
 }
 

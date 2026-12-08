@@ -711,7 +711,7 @@ claim).
 
 ## The clients
 
-- **CLI verbs** — pin, unpin, restart, restart-crashed, status (the
+- **CLI verbs** — pin, unpin, restart, revive, status (the
   dependency forest), tail (follow live output; `--history` prepends the
   stored screen; claims the seat when it has a terminal), dump, attach
   (alternate-screen raw render), schema, shutdown. One discovery rule: a

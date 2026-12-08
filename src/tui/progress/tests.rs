@@ -115,7 +115,7 @@ fn the_cast_decides_the_shape() {
     );
     assert_eq!(
         shape_for(
-            "batch restart",
+            "batch revive",
             &summaries,
             &[ProcessName::new("postgres"), ProcessName::new("redis")]
         ),

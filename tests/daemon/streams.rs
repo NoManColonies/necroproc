@@ -456,7 +456,7 @@ fn the_preset_swap_streams_the_new_closure_then_the_kill() {
 /// family's stages never appear: a revive takes down nothing, and a
 /// hold has no child.
 #[test]
-fn restart_crashed_streams_the_batch_to_the_receipt() {
+fn revive_streams_the_batch_to_the_receipt() {
     let dir =
         std::env::temp_dir().join(format!("necroproc-e2e-stream-batch-{}", std::process::id()));
     std::fs::create_dir_all(&dir).expect("create the temp dir");
@@ -493,7 +493,7 @@ fn restart_crashed_streams_the_batch_to_the_receipt() {
     let _ = post_json(&socket, "/pin", r#"{"names":["api"]}"#);
     wait_for_process(&socket, "api", |p| p["state"] == "deps-failed");
 
-    let (mut stream, head) = open_progress(&socket, "/processes/restart-crashed", "{}");
+    let (mut stream, head) = open_progress(&socket, "/processes/revive", "{}");
     assert!(
         head.contains("200") && head.contains("text/event-stream"),
         "{head}"
@@ -555,7 +555,7 @@ fn restart_crashed_streams_the_batch_to_the_receipt() {
     let terminal = progress_terminal(&terminal_frame);
     assert_eq!(
         terminal,
-        serde_json::json!({ "success": { "restart-crashed": {
+        serde_json::json!({ "success": { "revive": {
             "kicked": ["api", "postgres"]
         }}}),
         "the receipt IS the reply DTO: {terminal}"

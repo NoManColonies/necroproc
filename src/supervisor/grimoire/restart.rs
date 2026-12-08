@@ -197,15 +197,14 @@ impl Grimoire {
     /// shape, still retryable. Returns the kicked names in catalog
     /// order (sorted — the reply is stable); zero targets refuses (the
     /// server's 409 feeds the TUI's footer note).
-    pub fn restart_crashed(self: &Arc<Self>) -> Result<Vec<ProcessName>, ForestError> {
-        self.restart_crashed_claims(None)
-            .map(|claims| claims.kicked)
+    pub fn revive(self: &Arc<Self>) -> Result<Vec<ProcessName>, ForestError> {
+        self.revive_claims(None).map(|claims| claims.kicked)
     }
 
     /// The batch sweep's DRY half: the candidate names, claimed by
     /// nothing — the pre-flight refusal surface for both faces (zero
     /// candidates refuses plainly, nothing streamed, no flip moved).
-    pub fn restart_crashed_candidates(&self) -> Vec<ProcessName> {
+    pub fn revive_candidates(&self) -> Vec<ProcessName> {
         let mut names: Vec<ProcessName> = self.metadata.read().keys().cloned().collect();
         names.sort();
         names
@@ -233,7 +232,7 @@ impl Grimoire {
     /// precede the claim (a seat after the flip races the drive and
     /// loses — the walk runs emitter-less). A claim that is NOT a hold
     /// retracts the seat (channel identity).
-    pub fn restart_crashed_claims(
+    pub fn revive_claims(
         self: &Arc<Self>,
         pre_seat: Option<&Emitter>,
     ) -> Result<BatchClaims, ForestError> {

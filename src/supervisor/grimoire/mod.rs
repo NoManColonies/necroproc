@@ -168,7 +168,7 @@ pub struct Grimoire {
     /// command itself (a bare state mark) carries no payload. One slot
     /// per process, take-once: the cascade's own dep flips install
     /// nothing, so the failed deps' raises stay merged into the
-    /// target's single dep stage. Two installers: `restart-crashed`'s
+    /// target's single dep stage. Two installers: `revive`'s
     /// batch walk and the single `restart` verb's streamed face (the
     /// plain face installs nothing — its reply is the flip, no stream
     /// follows its detached cascade).

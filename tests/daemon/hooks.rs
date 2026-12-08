@@ -254,7 +254,7 @@ fn a_failing_hook_crashes_the_raise_as_pre_spawn_failed_and_revive_rewalks() {
     // A revive RE-WALKS the hooks: the batch rite detaches the walk —
     // the reply is the claimed names; the re-walk's failure lands on
     // the state watch (still jinxed, still pre_spawn_failed).
-    let (head, body) = post_json(&socket, "/processes/restart-crashed", "");
+    let (head, body) = post_json(&socket, "/processes/revive", "");
     let reply: Value = serde_json::from_str(&body)
         .unwrap_or_else(|_| panic!("the receipt parses: {head} {body:?}"));
     assert_eq!(
@@ -268,7 +268,7 @@ fn a_failing_hook_crashes_the_raise_as_pre_spawn_failed_and_revive_rewalks() {
 
     // The jinx lifted: the revive's re-walk passes — alive again.
     std::fs::remove_file(&jinx).expect("lift the jinx");
-    let _ = post_json(&socket, "/processes/restart-crashed", "");
+    let _ = post_json(&socket, "/processes/revive", "");
     wait_for_process(&socket, "mortal", |p| p["state"] == "alive");
     wait_for_dump(&socket, "mortal", "alive-now");
 

@@ -276,7 +276,7 @@ fn conclude_stream(verb: &str, receipt: &crate::wire::WalkReceipt) {
                 reply.attempt
             );
         }
-        crate::wire::WalkReceipt::RestartCrashed(reply) => {
+        crate::wire::WalkReceipt::Revive(reply) => {
             let names = reply
                 .kicked
                 .iter()

@@ -590,10 +590,7 @@ fn the_r_key_walks_an_unchosen_corpse_and_the_refusal_speaks() {
         .expect("type up into the window");
     wait_until(&captured, &["> confirm"]);
     writer.write_all(b"\r").expect("type enter into the window");
-    wait_footer(
-        &captured,
-        "/processes/restart-crashed (409): nothing is crashed",
-    );
+    wait_footer(&captured, "/processes/revive (409): nothing is crashed");
     wait_footer(&captured, "no walk to kick");
     // A keypress acknowledges the note away (the footer's law) — the
     // whole-cycle needle leaves with it: the walk may already have

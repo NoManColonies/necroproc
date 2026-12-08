@@ -9,7 +9,7 @@
 //!
 //! THE MEMBERSHIP LAW: the registry is exclusive to the progress driver
 //! — a face registers iff it broadcasts `WalkProgress` (today: restart,
-//! restart-crashed, pin). Every other verb (unpin, apply, discard,
+//! revive, pin). Every other verb (unpin, apply, discard,
 //! rescan, shutdown) replies directly, exactly as ever; a verb that
 //! gains a progress face later joins by the same law.
 //!

@@ -302,31 +302,31 @@ pub async fn restart(
     Ok(())
 }
 
-/// `restart-crashed` — the batch rite: revive every failed process in
+/// `revive` — the batch rite: revive every failed process in
 /// ONE daemon pass, each rite its own walk. The verb rides the
 /// progress stream: `validated` names the kicked set, the walks'
 /// stages annotate its face as they pass, and the batch's terminal
 /// carries the kicked receipt's lines. A world with no corpses refuses
 /// 409 before anything streams, and the error speaks it.
-pub async fn restart_crashed(glyphs: &'static Glyphs, config: Option<&Path>) -> Result<(), Error> {
+pub async fn revive(glyphs: &'static Glyphs, config: Option<&Path>) -> Result<(), Error> {
     let face = throb::roll(glyphs.spinners);
     let client = connect_streaming(config, face).await?;
-    warn_version_mismatch(&client, config, "restart-crashed");
+    warn_version_mismatch(&client, config, "revive");
     let styles = Styles::STYLED;
     let mut out = anstream::stdout();
-    let route = "/processes/restart-crashed";
+    let route = "/processes/revive";
     let mut stream = client.post_sse(route, &()).await?;
     let receipt = pump_progress(
         &mut stream,
         &client,
-        "batch restart",
+        "batch revive",
         route,
         &mut out,
         styles,
         face,
     )
     .await?;
-    let WalkReceipt::RestartCrashed(reply) = receipt else {
+    let WalkReceipt::Revive(reply) = receipt else {
         return Err(wrong_receipt(route));
     };
     for name in &reply.kicked {

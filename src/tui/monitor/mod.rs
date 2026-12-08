@@ -464,7 +464,7 @@ impl Monitor {
     }
 
     /// The batch rite as a READY future (`R`): `POST
-    /// /processes/restart-crashed` on the stream face — the daemon
+    /// /processes/revive` on the stream face — the daemon
     /// claims every crashed corpse and hold in ONE sweep and the pump
     /// follows the walks (the corpse rites' stages, the holds'
     /// cascades) to the batch's terminal. GLOBAL: no chosen dependence
@@ -474,7 +474,7 @@ impl Monitor {
     pub fn revive(&self) -> StreamCall {
         let client = self.client.clone();
         Box::pin(async move {
-            let stream = client.post_sse("/processes/restart-crashed", &()).await?;
+            let stream = client.post_sse("/processes/revive", &()).await?;
             detach_at_validated("batch revive", stream).await
         })
     }

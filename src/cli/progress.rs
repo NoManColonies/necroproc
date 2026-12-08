@@ -473,11 +473,13 @@ fn reference(name: &ProcessName, why: &str) -> String {
 
 /// The bar's word for a verb — the -ing form the tree speaks
 /// (`restarting web`). The strings are the streamed verbs' own names
-/// (`pin`, `restart`, and the batch's `batch restart`).
+/// (`pin`, `restart`, and the batch's `batch revive` — the batch's
+/// own name still means a restart: each rite is a kill and a fresh
+/// attempt).
 fn verb_ing(verb: &str) -> String {
     match verb {
         "pin" => "pinning".to_owned(),
-        "restart" | "batch restart" => "restarting".to_owned(),
+        "restart" | "batch revive" => "restarting".to_owned(),
         other => other.to_owned(),
     }
 }
@@ -928,6 +930,6 @@ mod tests {
     fn the_ing_word_follows_the_verb() {
         assert_eq!(verb_ing("pin"), "pinning");
         assert_eq!(verb_ing("restart"), "restarting");
-        assert_eq!(verb_ing("batch restart"), "restarting");
+        assert_eq!(verb_ing("batch revive"), "restarting");
     }
 }

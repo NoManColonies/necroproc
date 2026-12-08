@@ -124,7 +124,7 @@ async fn the_restart_flip_refuses_the_busy_states() {
     );
 }
 
-/// attempt `Rising` forever (the restart-crashed wedge). Every
+/// attempt `Rising` forever (the revive wedge). Every
 /// claim speaks through `send_if_modified`.
 #[test]
 fn a_refused_claim_bumps_nothing_the_notify_is_the_transition() {

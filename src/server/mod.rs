@@ -63,7 +63,7 @@ use config::config_pending;
 use config::config_rescan;
 use lifecycle::pin;
 use lifecycle::restart;
-use lifecycle::restart_crashed;
+use lifecycle::revive;
 use lifecycle::shutdown_endpoint;
 use lifecycle::unpin;
 use resize::resize;
@@ -198,7 +198,7 @@ pub fn router(state: ApiState) -> Router {
         .route("/screen", get(screen))
         .route("/processes/{name}/output", get(output))
         .route("/processes/{name}/restart", post(restart))
-        .route("/processes/restart-crashed", post(restart_crashed))
+        .route("/processes/revive", post(revive))
         .route("/config/pending", get(config_pending))
         .route("/config/apply", post(config_apply))
         .route("/config/discard", post(config_discard))

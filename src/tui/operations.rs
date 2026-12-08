@@ -201,7 +201,7 @@ impl OperationsFeed {
 fn verb_word(kind: OperationKind) -> &'static str {
     match kind {
         OperationKind::Restart => "restart",
-        OperationKind::RestartCrashed => "batch revive",
+        OperationKind::Revive => "batch revive",
         OperationKind::Pin => "pin",
     }
 }
