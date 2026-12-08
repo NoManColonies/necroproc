@@ -164,13 +164,25 @@ fn the_table_header_pins_the_columns() {
     );
 }
 
-/// The state cell elides the crash reason — the column's budget
-/// holds every state word whole.
+/// The state cell elides the crash reason and SHORTENS the degraded
+/// cause — the column's budget holds every state word whole; the
+/// full faces (`degraded — check failed`, `degraded — dependency
+/// died`) are the tree's and the monitor's to tell.
 #[test]
 fn the_state_cell_elides_the_reason() {
     assert_eq!(
         super::rows::state_cell(&State::Crashed(CrashReason::Exited(Some(1)))),
         "crashed"
+    );
+    assert_eq!(
+        super::rows::state_cell(&State::Degraded(crate::entity::DegradedReason::Check)),
+        "degraded health",
+        "the check cause's short form: the column's budget holds"
+    );
+    assert_eq!(
+        super::rows::state_cell(&State::Degraded(crate::entity::DegradedReason::Dependency)),
+        "degraded deps",
+        "the dependency cause's short form"
     );
     assert_eq!(super::rows::state_cell(&State::DepsFailed), "deps-failed");
     assert_eq!(super::rows::state_cell(&State::Banished), "stopped");
