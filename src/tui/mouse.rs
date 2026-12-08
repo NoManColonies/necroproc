@@ -113,6 +113,22 @@ pub(super) fn handle_mouse(
                 mouse.row,
                 dashboard_driver.table_bare,
             );
+            // THE SIDEBAR'S HOVER: the same hit-test the clicks ride,
+            // gated by the column's rect (the hit-test maps rows
+            // alone) — the cyan carets while the pointer rests on a
+            // row, blank cells the moment it leaves. Pure sight: it
+            // seats nothing, drags no scroll (the seat alone drags).
+            dashboard_driver.sidebar_hover =
+                if rect_covers(&dashboard_driver.sidebar_area, mouse.column, mouse.row) {
+                    super::dashboard::sidebar_hit(
+                        dashboard_driver.sidebar_area,
+                        dashboard_driver.sidebar_scroll,
+                        dashboard_driver.categories.len() + 1,
+                        mouse.row,
+                    )
+                } else {
+                    None
+                };
         }
         // THE HINTS' HOVER: after the row checks — a cell is row or
         // hint, never both (a row's match clears the hover whole).

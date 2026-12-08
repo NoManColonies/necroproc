@@ -1,16 +1,20 @@
-//! The category sidebar's pure face: the column's rows (`<no
+//! The category sidebar: the column's whole face — its rows (`<no
 //! filter>` first, then the registry's `name · N` faces), its width
-//! arithmetic, its hit-test, and the filter's catalog view — the one
-//! vocabulary every surface (the render, the keys, the mouse) speaks,
-//! pure so the whole model is unit-tested without a terminal.
+//! arithmetic, its hit-test, the filter's catalog view, and its glass
+//! (the rule, the recessed floor, the seam) — the one vocabulary
+//! every surface (the render, the keys, the mouse) speaks. The
+//! arithmetic is pure so the whole model is unit-tested without a
+//! terminal; the render is the pure face's own drawing.
 
 use std::collections::BTreeSet;
 
+use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::style::Modifier;
 use ratatui::style::Style;
 use ratatui::text::Line;
 use ratatui::text::Span;
+use ratatui::widgets::Paragraph;
 
 use crate::entity::ProcessName;
 use crate::wire::CategorySummary;
@@ -41,20 +45,26 @@ pub(in crate::tui) const SIDEBAR_FLOOR: u16 = 18;
 
 /// THE COLUMN'S ROWS: `<no filter>` first — the DEFAULT SEAT, nothing
 /// selected — then the registry in its resolved order, each row the
-/// item-50 face (`name · N`, the count dim beside the name). The
-/// seated row speaks the table's own caret law: the head `>` and the
-/// tail `<` in the selection's yellow, every other row spending its
-/// blank head cell (the text column never shifts — the caret hangs
-/// outside it). An empty registry is ONE row, the lone `<no
-/// filter>`: the column's presence is width's business alone. Pure,
-/// unit-tested.
+/// item-50 face (`name · N`, the count dim beside the name). THE
+/// MARKS are the table's own law, split by the pointer: the SEATED
+/// row speaks the gutter's single yellow `>` ([`theme::CARET`]) —
+/// no tail, no inverted bar; the HOVERED row speaks the cyan `>` and
+/// the cyan tail `<` ([`theme::WORKING`]) — and ONLY while the
+/// pointer rests there (the carets are the hover's whole voice);
+/// hover wins the head when both land on one row (the chooser law);
+/// every other row spends its blank head cell — the text column
+/// never shifts, the carets hang outside it. An empty registry is
+/// ONE row, the lone `<no filter>`: the column's presence is width's
+/// business alone. Pure, unit-tested.
 pub(in crate::tui) fn sidebar_rows(
     seat: usize,
+    hover: Option<usize>,
     categories: &[CategorySummary],
 ) -> Vec<Line<'static>> {
     let mut rows = Vec::with_capacity(categories.len() + 1);
     rows.push(row_line(
         0 == seat,
+        Some(0) == hover,
         &[Span::raw(String::from("<no filter>"))],
     ));
     for (index, category) in categories.iter().enumerate() {
@@ -65,34 +75,42 @@ pub(in crate::tui) fn sidebar_rows(
                 Style::new().add_modifier(Modifier::DIM),
             ),
         ];
-        rows.push(row_line(index + 1 == seat, &text));
+        rows.push(row_line(index + 1 == seat, Some(index + 1) == hover, &text));
     }
     rows
 }
 
-/// One row: the head cell (`> ` seated, blanks otherwise), the text
-/// whole, the tail (` <`) seated-only — the seat's head and tail
-/// bookend the row the way the table's gutter and end cells do.
-fn row_line(seated: bool, text: &[Span<'static>]) -> Line<'static> {
-    let caret = Style::new().fg(theme::CARET);
-    let mut spans = Vec::with_capacity(text.len() + 2);
-    spans.push(if seated {
-        Span::styled(String::from("> "), caret)
-    } else {
-        Span::raw(String::from("  "))
-    });
-    spans.extend(text.iter().cloned());
-    if seated {
+/// One row: the head cell (`> ` seated — yellow — or hovered — cyan,
+/// the hover's word the fresher; blanks otherwise), the text whole,
+/// the tail (` <`) hovered-only — the table's gutter-and-end law,
+/// the seat's tail retired (the chooser's own doc). Pure sight.
+fn row_line(seated: bool, hovered: bool, text: &[Span<'static>]) -> Line<'static> {
+    let mut spans = Vec::with_capacity(text.len() + 3);
+    if hovered {
+        let caret = Style::new().fg(theme::WORKING);
+        spans.push(Span::styled(String::from("> "), caret));
+        spans.extend(text.iter().cloned());
         spans.push(Span::styled(String::from(" <"), caret));
+    } else if seated {
+        spans.push(Span::styled(
+            String::from("> "),
+            Style::new().fg(theme::CARET),
+        ));
+        spans.extend(text.iter().cloned());
+    } else {
+        spans.push(Span::raw(String::from("  ")));
+        spans.extend(text.iter().cloned());
     }
     Line::from(spans)
 }
 
-/// The column's width: the widest row's own (the seated row is the
-/// widest form — head, text, tail) — the caller clamps to the cap.
-/// Pure, unit-tested.
+/// The column's width: the widest row plus THE TAIL'S RESERVE — the
+/// two cells any row's hover carets may grow into — so the column
+/// never shifts on a hover or a seat (the geometry is the registry's
+/// business alone). The caller clamps to the floor and the cap. Pure,
+/// unit-tested.
 pub(in crate::tui) fn sidebar_width(rows: &[Line<'static>]) -> u16 {
-    rows.iter().map(|row| row.width()).max().unwrap_or(0) as u16
+    rows.iter().map(|row| row.width()).max().unwrap_or(0) as u16 + 2
 }
 
 /// THE COLUMN'S HIT-TEST: which row a click landed on. The rule row
@@ -128,4 +146,76 @@ pub(in crate::tui) fn filtered_catalog<'a>(
         .iter()
         .filter(|summary| selected(summary, filter))
         .collect()
+}
+/// The sidebar's half: its ONE rule — the top (`categories`, the
+/// focused face speaking, the tree rule's exact grammar) — then the
+/// column's rows, left-flush (the caret hangs in the head cell, the
+/// text column never shifts). THE BACKDROP: the body recessed on the
+/// monitor pane's own floor ([`theme::PANEL`]) — the column reads as
+/// a panel, not as loose text on the page. The clamp and the seat's
+/// ensure-visible drag settle here — the one site that always runs —
+/// the scroll never stranded past the last row, the seat always on
+/// the glass.
+pub(in crate::tui) fn render_sidebar_half(
+    frame: &mut Frame,
+    area: Rect,
+    focused: bool,
+    rows: &[Line<'static>],
+    seat: usize,
+    scroll: &mut usize,
+) {
+    if area.height < 2 || area.width == 0 {
+        *scroll = 0;
+        return;
+    }
+    // THE CLAMP, then the seat's drag: the window moves just enough
+    // to bring the seat back (the table's own ensure-visible law).
+    let budget = (area.height - 1) as usize;
+    *scroll = (*scroll).min(rows.len().saturating_sub(budget));
+    if seat < *scroll {
+        *scroll = seat;
+    } else if seat >= *scroll + budget {
+        *scroll = seat + 1 - budget;
+    }
+    let body = Rect {
+        y: area.y + 1,
+        height: area.height - 1,
+        ..area
+    };
+    // THE PANEL'S FLOOR: the monitor pane's own recess, painted under
+    // the rows first — the column's backdrop, not the page's wash.
+    frame
+        .buffer_mut()
+        .set_style(body, Style::new().bg(theme::PANEL));
+    let view: Vec<Line<'static>> = rows.iter().skip(*scroll).take(budget).cloned().collect();
+    frame.render_widget(Paragraph::new(view), body);
+    frame.render_widget(
+        Paragraph::new(super::top_rule(
+            "categories",
+            None,
+            None,
+            focused,
+            area.width,
+        )),
+        Rect { height: 1, ..area },
+    );
+}
+
+/// The column's SEAM: one dim `│` at the column's right edge, the
+/// tree half's height whole — the panel divide between the column
+/// and the tree, the rule caps' own quiet voice. Chrome: it routes
+/// nothing (the tree's recede pays its cell; a hit there is the
+/// tree's business). The caller sites it; the column owns its face.
+pub(in crate::tui) fn render_seam(frame: &mut Frame, area: Rect) {
+    if area.height == 0 {
+        return;
+    }
+    let seam: Vec<Line<'static>> = vec![
+        Line::from(Span::styled(
+            String::from("│"),
+            Style::new().add_modifier(Modifier::DIM),
+        ));
+        area.height as usize
+    ];
+    frame.render_widget(Paragraph::new(seam), area);
 }

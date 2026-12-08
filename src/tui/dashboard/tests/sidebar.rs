@@ -36,43 +36,72 @@ fn row_texts(rows: &[Line<'static>]) -> Vec<String> {
 
 /// THE COLUMN'S ROWS: `<no filter>` first, then the registry in its
 /// resolved order, each row the item-50 face (`name · N`, the count
-/// dim beside the name); the seat's row wears the caret's head and
-/// tail, every other row its blank head cell — the text column never
-/// shifts. An empty registry is ONE row.
+/// dim beside the name); the SEAT wears the table's single yellow
+/// `>` (no tail — the chooser's own doc), the HOVER its cyan `>` and
+/// `<` — hover winning the head — and every other row its blank head
+/// cell: the text column never shifts. An empty registry is ONE row.
 #[test]
 fn the_column_speaks_the_registry_and_the_seat_wears_the_caret() {
     let catalog = [
         category("data", &["alpha", "beta"]),
         category("web", &["beta", "solo"]),
     ];
-    let rows = sidebar_rows(2, &catalog);
+    let rows = sidebar_rows(2, None, &catalog);
     assert_eq!(
         row_texts(&rows),
         vec![
             String::from("  <no filter>"),
             String::from("  data · 2"),
-            String::from("> web · 2 <"),
+            String::from("> web · 2"),
         ],
         "the seat rides the second registry row; the counts derive \
-         from the members"
+         from the members; no tail — the seat is the gutter's `>` \
+         alone"
     );
+
+    // THE MARKS' COLORS: the seat's head the selection's yellow, the
+    // hover's head AND tail the cyan — hover winning when both land
+    // on one row (the chooser law).
+    let seat_head = &rows[2].spans[0];
+    assert_eq!(seat_head.content, String::from("> "));
+    assert_eq!(seat_head.style.fg, Some(super::super::super::theme::CARET));
+    let hovered = sidebar_rows(2, Some(1), &catalog);
+    let hover_head = &hovered[1].spans[0];
+    let hover_tail = hovered[1].spans.last().expect("the hover's tail");
+    assert_eq!(hover_head.content, String::from("> "));
+    assert_eq!(
+        hover_head.style.fg,
+        Some(super::super::super::theme::WORKING)
+    );
+    assert_eq!(hover_tail.content, String::from(" <"));
+    assert_eq!(
+        hover_tail.style.fg,
+        Some(super::super::super::theme::WORKING)
+    );
+    let both = sidebar_rows(2, Some(2), &catalog);
+    assert_eq!(
+        both[2].spans[0].style.fg,
+        Some(super::super::super::theme::WORKING),
+        "hover wins the head when both land on one row"
+    );
+    assert_eq!(row_texts(&both)[2], String::from("> web · 2 <"));
 
     // THE DEFAULT SEAT: nothing selected — `<no filter>` wears the
     // caret.
-    let rows = sidebar_rows(0, &catalog);
-    assert_eq!(row_texts(&rows)[0], String::from("> <no filter> <"));
+    let rows = sidebar_rows(0, None, &catalog);
+    assert_eq!(row_texts(&rows)[0], String::from("> <no filter>"));
 
     // THE EMPTY REGISTRY: the lone `<no filter>` — the column's
     // presence is width's business alone.
     assert_eq!(
-        row_texts(&sidebar_rows(0, &[])),
-        vec![String::from("> <no filter> <")],
+        row_texts(&sidebar_rows(0, None, &[])),
+        vec![String::from("> <no filter>")],
         "an empty registry is one row"
     );
 
     // A SEAT PAST THE CATALOG (the keys can run between the render's
     // clamps): no caret anywhere, every row whole.
-    let rows = sidebar_rows(9, &catalog);
+    let rows = sidebar_rows(9, None, &catalog);
     assert!(
         row_texts(&rows)
             .iter()
@@ -81,9 +110,11 @@ fn the_column_speaks_the_registry_and_the_seat_wears_the_caret() {
     );
 }
 
-/// THE WIDTH: the widest row's own — the seated form is the widest —
-/// and the cap clamps a wide registry (the rows truncate honestly).
-/// The lone `<no filter>` always fits: it can never scroll.
+/// THE WIDTH'S RESERVE: the widest row plus the tail's two cells —
+/// every row may grow the hover's ` <`, so the column never shifts
+/// on a hover or a seat — and the cap clamps a wide registry (the
+/// rows truncate honestly). The lone `<no filter>` always fits: it
+/// can never scroll.
 #[test]
 fn the_width_fits_the_widest_row_and_the_cap_clamps() {
     use super::super::sidebar::SIDEBAR_FLOOR;
@@ -91,7 +122,7 @@ fn the_width_fits_the_widest_row_and_the_cap_clamps() {
         category("data", &["alpha", "beta"]),
         category("web", &["beta", "solo"]),
     ];
-    let rows = sidebar_rows(2, &catalog);
+    let rows = sidebar_rows(2, None, &catalog);
     let widest = rows
         .iter()
         .map(|row| row.width())
@@ -99,11 +130,19 @@ fn the_width_fits_the_widest_row_and_the_cap_clamps() {
         .expect("rows exist");
     assert_eq!(
         sidebar_width(&rows) as usize,
-        widest,
-        "the raw width is the widest row's own"
+        widest + 2,
+        "the raw width reserves the hover tail's cells — stable \
+         across seat and hover"
+    );
+    let hovered = sidebar_rows(0, Some(1), &catalog);
+    assert_eq!(
+        sidebar_width(&hovered),
+        sidebar_width(&rows),
+        "a hovered row grows its tail INTO the reserve: the width \
+         does not move"
     );
     assert!(
-        widest < SIDEBAR_FLOOR as usize,
+        widest + 2 < SIDEBAR_FLOOR as usize,
         "this catalog's rows sit under the floor: the clamp is the \
          caller's"
     );
@@ -112,13 +151,13 @@ fn the_width_fits_the_widest_row_and_the_cap_clamps() {
         "a-very-long-category-name-that-overruns-every-budget",
         &[],
     )];
-    let wide = sidebar_rows(1, &long);
+    let wide = sidebar_rows(1, None, &long);
     assert!(
         sidebar_width(&wide) > SIDEBAR_CAP,
         "the cap's clamp is the caller's: the raw width overruns"
     );
     assert!(
-        sidebar_width(&sidebar_rows(0, &[])) <= SIDEBAR_FLOOR.min(SIDEBAR_CAP),
+        sidebar_width(&sidebar_rows(0, None, &[])) <= SIDEBAR_FLOOR.min(SIDEBAR_CAP),
         "the lone <no filter> fits the floor"
     );
 }

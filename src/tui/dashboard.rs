@@ -2,7 +2,9 @@
 //! top half, the whole catalog as a flat table on the bottom, and the
 //! tab strip both screens share. Past the width gate the tree half's
 //! left edge gains the CATEGORY SIDEBAR ([`sidebar`]): the registry's
-//! rows under their own rule, the seat IS the filter, and the filter
+//! rows under their own rule — the monitor pane's recessed floor
+//! beneath them, one dim `│` seam dividing column from tree — the
+//! seat IS the filter, and the filter
 //! reaches both halves — the table rendering the seated category's
 //! subset, the tree re-rooting over the filtered law ([`tree`]).
 //!
@@ -353,26 +355,31 @@ pub(super) fn render(
 
     // THE SIDEBAR'S GATE: width alone decides the column — its rows,
     // its width (the widest row, floored at the rule's own minimum,
-    // the cap clamping), and the tree's recede. Below the gate the
-    // view resets (the shrink law) and the focus falls home; the
-    // render is the one site that always runs.
+    // the cap clamping), and the tree's recede (the column's cells
+    // plus the seam's one), and the hover's clamp rides the seat's.
+    // Below the gate the view resets (the shrink law) and the focus
+    // falls home; the render is the one site that always runs.
     let column = if area.width >= SIDEBAR_MIN_COLS {
-        let rows = sidebar::sidebar_rows(driver.seat, &driver.categories);
+        let rows = sidebar::sidebar_rows(driver.seat, driver.sidebar_hover, &driver.categories);
         driver.seat = driver.seat.min(driver.categories.len());
+        driver.sidebar_hover = driver
+            .sidebar_hover
+            .map(|hover| hover.min(driver.categories.len()));
         let width = sidebar::sidebar_width(&rows)
             .clamp(sidebar::SIDEBAR_FLOOR, sidebar::SIDEBAR_CAP)
             .min(area.width);
         let column = Rect { width, ..tree_area };
         driver.sidebar_area = column;
         driver.tree_area = Rect {
-            x: area.x + width,
-            width: area.width.saturating_sub(width),
+            x: area.x + width + 1,
+            width: area.width.saturating_sub(width + 1),
             ..tree_area
         };
         Some((column, rows))
     } else {
         driver.seat = 0;
         driver.sidebar_scroll = 0;
+        driver.sidebar_hover = None;
         driver.sidebar_area = Rect::default();
         driver.tree_area = tree_area;
         if driver.focus == Half::Categories {
@@ -387,7 +394,16 @@ pub(super) fn render(
     let tree = tree_rows(summaries, glyphs, driver.throb_tick, filter.as_ref());
     match column {
         Some((rect, rows)) => {
-            render_sidebar_half(
+            sidebar::render_seam(
+                frame,
+                Rect {
+                    x: rect.x + rect.width,
+                    y: rect.y,
+                    width: 1,
+                    height: rect.height,
+                },
+            );
+            sidebar::render_sidebar_half(
                 frame,
                 rect,
                 driver.focus == Half::Categories,
@@ -518,47 +534,6 @@ fn render_tree_half(
         .map(|prose| Span::styled(prose, dim));
     frame.render_widget(
         Paragraph::new(top_rule("tree", None, needle, focused, area.width)),
-        Rect { height: 1, ..area },
-    );
-}
-
-/// The sidebar's half: its ONE rule — the top (`categories`, the
-/// focused face speaking, the tree rule's exact grammar) — then the
-/// column's rows, left-flush (the caret hangs in the head cell, the
-/// text column never shifts). The clamp and the seat's
-/// ensure-visible drag settle here — the one site that always runs —
-/// the scroll never stranded past the last row, the seat always on
-/// the glass.
-fn render_sidebar_half(
-    frame: &mut Frame,
-    area: Rect,
-    focused: bool,
-    rows: &[Line<'static>],
-    seat: usize,
-    scroll: &mut usize,
-) {
-    if area.height < 2 || area.width == 0 {
-        *scroll = 0;
-        return;
-    }
-    // THE CLAMP, then the seat's drag: the window moves just enough
-    // to bring the seat back (the table's own ensure-visible law).
-    let budget = (area.height - 1) as usize;
-    *scroll = (*scroll).min(rows.len().saturating_sub(budget));
-    if seat < *scroll {
-        *scroll = seat;
-    } else if seat >= *scroll + budget {
-        *scroll = seat + 1 - budget;
-    }
-    let body = Rect {
-        y: area.y + 1,
-        height: area.height - 1,
-        ..area
-    };
-    let view: Vec<Line<'static>> = rows.iter().skip(*scroll).take(budget).cloned().collect();
-    frame.render_widget(Paragraph::new(view), body);
-    frame.render_widget(
-        Paragraph::new(top_rule("categories", None, None, focused, area.width)),
         Rect { height: 1, ..area },
     );
 }

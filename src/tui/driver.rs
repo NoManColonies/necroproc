@@ -279,6 +279,13 @@ pub(super) struct DashboardDriver {
     /// the same law as the cursor). Pure sight: it seats nothing,
     /// dispatches nothing — the cyan marks are its whole voice.
     pub(super) hover: Option<usize>,
+    /// The sidebar's mouse-hover row — the column row the pointer
+    /// rests on (the `Moved` arm's `sidebar_hit` write, gated by the
+    /// column's rect; clamped at render by the seat's law). Pure
+    /// sight, same as the table's: the cyan carets are its whole
+    /// voice — the seated row's yellow `>` rides where the hover
+    /// doesn't.
+    pub(super) sidebar_hover: Option<usize>,
     /// Which half owns Up/Down.
     pub(super) focus: Half,
     /// The halves' screen geometry, written back at render — the
@@ -325,6 +332,7 @@ impl DashboardDriver {
             seat: 0,
             table_selected: None,
             hover: None,
+            sidebar_hover: None,
             focus: Half::Tree,
             tree_area: Rect::default(),
             table_area: Rect::default(),

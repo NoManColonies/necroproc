@@ -521,18 +521,21 @@ name beside it bare.
 
 **The category sidebar** rides the tree half's left edge whenever the
 window is at least 120 cells wide — its own top rule (`categories`,
-bold under the focus), the registry's rows beneath it: `<no filter>`
-first, then every declared category in the registry's resolved order,
-each with its member count beside it (`name · N`, the count dim). The
-column's width is the widest row's own, floored at the rule's minimum
-and capped, so a wide registry truncates honestly before it eats the
-tree; the column's PRESENCE is a function of width alone, so the
-dashboard's geometry never shifts under a config apply, and an empty
-registry is one row — the lone `<no filter>`. The seat IS the filter:
-the seated row wears the table's caret (`>` head, `<` tail, the
-selection's yellow), the arrows walk it (wrapping over `<no filter>`
-included) and the filter follows at once — no Enter step; a click in
-the column seats the row the same way. The filter's reach: the table
+bold under the focus), the registry's rows beneath it on the monitor
+pane's recessed floor, one dim `│` dividing the column from the tree:
+`<no filter>` first, then every declared category in the registry's
+resolved order, each with its member count beside it (`name · N`, the
+count dim). The column's width is the widest row's own plus the
+hover's reserve, floored at the rule's minimum and capped, so a wide
+registry truncates honestly before it eats the tree; the column's
+PRESENCE is a function of width alone, so the dashboard's geometry
+never shifts under a config apply, and an empty registry is one row —
+the lone `<no filter>`. The seat IS the filter: the seated row wears
+the table's gutter mark (a single yellow `>`, no tail), the arrows
+walk it (wrapping over `<no filter>` included) and the filter follows
+at once — no Enter step; a click in the column seats the row the same
+way, and the pointer's row wears the cyan `>`/`<` pair only while it
+hovers there. The filter's reach: the table
 renders the seated category's members only (the walk, the Enter menu,
 the quick verbs, and the click mapping address the visible rows —
 hidden rows are unaddressable), and the tree re-roots over the

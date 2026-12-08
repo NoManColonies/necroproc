@@ -3,9 +3,11 @@
 //! rule), a click SEATS a category and the filter follows — the table
 //! narrowing to the seated members, the tree re-rooting over the
 //! filtered law, the narrowed table's rule NAMING the category; the
-//! shrink resets the filter to `<no filter>` (an invisible filter is
-//! a trap); and an applied config re-fetches the wire, a refresh that
-//! removes the seated category resetting with it.
+//! pointer's hover wears the cyan `>`/`<` pair while it rests and
+//! blanks the moment it moves; the shrink resets the filter to `<no
+//! filter>` (an invisible filter is a trap); and an applied config
+//! re-fetches the wire, a refresh that removes the seated category
+//! resetting with it.
 
 use std::time::Duration;
 use std::time::Instant;
@@ -40,6 +42,51 @@ fn seat_category(
 ) {
     let row = wide_row_of(captured, cols, needle);
     click_at(writer, 5, row);
+}
+
+/// The named sidebar row's strip — the line's cells LEFT of the seam
+/// (`│`), trimmed — the carets' law is exact: the seat's bare `>` head,
+/// the hover's bookend pair, the rest blank. A substring or a whole
+/// line would bless cells the column does not own (the seam and the
+/// tree half ride the same screen rows).
+fn sidebar_line(
+    captured: &std::sync::Arc<std::sync::Mutex<Vec<u8>>>,
+    cols: u16,
+    needle: &str,
+) -> Option<String> {
+    screen_text_at(captured, 24, cols)
+        .lines()
+        .find(|line| line.contains(needle))
+        .map(|line| {
+            line.split('│')
+                .next()
+                .unwrap_or(line)
+                .trim_end()
+                .to_string()
+        })
+}
+
+/// Poll until the named row's line reads exactly `expected` — the
+/// carets' arrival AND their departure are whole-line faces.
+fn wait_sidebar_line(
+    captured: &std::sync::Arc<std::sync::Mutex<Vec<u8>>>,
+    cols: u16,
+    needle: &str,
+    expected: &str,
+) {
+    let start = Instant::now();
+    loop {
+        if sidebar_line(captured, cols, needle).as_deref() == Some(expected) {
+            return;
+        }
+        assert!(
+            start.elapsed() < Duration::from_secs(10),
+            "the {needle:?} row never read {expected:?} at 24×{cols} — \
+             screen so far: {:?}",
+            screen_text_at(captured, 24, cols),
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
 }
 
 /// Poll until neither REGION (the tree-and-sidebar block above the
@@ -101,7 +148,7 @@ fn the_sidebar_seats_the_filter_and_the_halves_narrow() {
     let cols = 130;
 
     // THE COLUMN: its rule, the default seat, the registry's rows.
-    wait_screen_at(&captured, 24, cols, "> <no filter> <");
+    wait_sidebar_line(&captured, cols, "<no filter>", "> <no filter>");
     let screen = screen_text_at(&captured, 24, cols);
     assert!(
         screen.contains(" categories ")
@@ -129,7 +176,7 @@ fn the_sidebar_seats_the_filter_and_the_halves_narrow() {
     // members, the tree roots only the selected, the narrowed
     // table's rule names the category.
     seat_category(&mut writer, &captured, cols, "web · 2");
-    wait_screen_at(&captured, 24, cols, "> web · 2 <");
+    wait_sidebar_line(&captured, cols, "web · 2", "> web · 2");
     wait_screen_at(&captured, 24, cols, "processes · web");
     wait_absent(&captured, cols, "alpha");
     let screen = screen_text_at(&captured, 24, cols);
@@ -146,17 +193,23 @@ fn the_sidebar_seats_the_filter_and_the_halves_narrow() {
     // tree (the sidebar's rect routed first); the seat holds.
     let tree_row = wide_row_of(&captured, cols, "● beta *");
     wheel_at(&mut writer, 60, tree_row + 2, true);
-    std::thread::sleep(Duration::from_millis(300));
-    let screen = screen_text_at(&captured, 24, cols);
-    assert!(
-        screen.contains("> web · 2 <"),
-        "the wheel left the seat alone: {screen:?}"
-    );
+    wait_sidebar_line(&captured, cols, "web · 2", "> web · 2");
+
+    // THE HOVER'S CARETS: motion over `data` — the cyan `>` and `<`
+    // bookend while the pointer rests (the seat's own `>` unmoved);
+    // motion away — blank cells again. Pure sight: no seat moves, no
+    // scroll drags.
+    let data_row = wide_row_of(&captured, cols, "data · 2");
+    move_at(&mut writer, 5, data_row);
+    wait_sidebar_line(&captured, cols, "data · 2", "> data · 2 <");
+    wait_sidebar_line(&captured, cols, "web · 2", "> web · 2");
+    move_at(&mut writer, 60, data_row);
+    wait_sidebar_line(&captured, cols, "data · 2", "  data · 2");
 
     // THE SEAT BACK: a click on `<no filter>` — the whole world
     // returns, the rule runs bare again.
     seat_category(&mut writer, &captured, cols, "<no filter>");
-    wait_screen_at(&captured, 24, cols, "> <no filter> <");
+    wait_sidebar_line(&captured, cols, "<no filter>", "> <no filter>");
     wait_screen_at(&captured, 24, cols, "● alpha *");
 
     writer.write_all(b"q").expect("type q into the window");
@@ -194,7 +247,7 @@ fn the_shrink_resets_the_filter_and_the_regrow_renders_the_default_seat() {
         master,
         reader_thread,
     } = spawn_tui_at(&dir, 24, 130, &[], &[]);
-    wait_screen_at(&captured, 24, 130, "> <no filter> <");
+    wait_sidebar_line(&captured, 130, "<no filter>", "> <no filter>");
     let mut writer = master.take_writer().expect("take the pty writer");
 
     // Seat `data`: alpha and beta selected, solo filtered out.
@@ -231,7 +284,7 @@ fn the_shrink_resets_the_filter_and_the_regrow_renders_the_default_seat() {
         })
         .expect("widen the glass");
     wait_screen_at(&captured, 24, 130, " categories ");
-    wait_screen_at(&captured, 24, 130, "> <no filter> <");
+    wait_sidebar_line(&captured, 130, "<no filter>", "> <no filter>");
 
     writer.write_all(b"q").expect("type q into the window");
     wait_for_exit(&mut child, &captured);
@@ -268,7 +321,7 @@ fn the_apply_refreshes_the_column_and_a_vanished_seat_resets() {
         master,
         reader_thread,
     } = spawn_tui_at(&dir, 24, 130, &[], &[]);
-    wait_screen_at(&captured, 24, 130, "> <no filter> <");
+    wait_sidebar_line(&captured, 130, "<no filter>", "> <no filter>");
     let mut writer = master.take_writer().expect("take the pty writer");
 
     // Seat `web`: alpha filtered out.
@@ -309,7 +362,7 @@ fn the_apply_refreshes_the_column_and_a_vanished_seat_resets() {
     // gone, the seat's category with it, the filter reset to `<no
     // filter>`: alpha's rows return, `data`'s count re-speaks.
     wait_screen_gone_at(&captured, 24, 130, "web · 2");
-    wait_screen_at(&captured, 24, 130, "> <no filter> <");
+    wait_sidebar_line(&captured, 130, "<no filter>", "> <no filter>");
     wait_screen_at(&captured, 24, 130, "● alpha *");
     let screen = screen_text_at(&captured, 24, 130);
     assert!(
