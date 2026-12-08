@@ -8,12 +8,13 @@ use unicode_truncate::UnicodeTruncateStr;
 use unicode_width::UnicodeWidthStr;
 
 /// The footer carousel's cadence: one char per step while a
-/// WIDE note walks its window.
-const CAROUSEL_STEP: Duration = Duration::from_millis(300);
+/// WIDE note walks its window — brisk enough to read as walking,
+/// slow enough to read the prose.
+const CAROUSEL_STEP: Duration = Duration::from_millis(150);
 /// The breath at each end (the user's addendum): the head seat
 /// before the walk begins, the tail seat before the walk restarts —
 /// the prose sits still long enough to be read at both ends.
-const CAROUSEL_HOLD: Duration = Duration::from_millis(1500);
+const CAROUSEL_HOLD: Duration = Duration::from_millis(3000);
 
 /// The footer note's carousel state: the last refusal's prose,
 /// LATEST-WINS — a fresh note resets the walk. A note WIDER than the
@@ -155,10 +156,13 @@ impl Note {
 
 #[cfg(test)]
 mod tests {
+    use std::time::Duration;
+
     use unicode_truncate::UnicodeTruncateStr;
     use unicode_width::UnicodeWidthStr;
 
     use super::CAROUSEL_HOLD;
+    use super::CAROUSEL_STEP;
     use super::Note;
     use super::Phase;
     use super::Seat;
@@ -323,5 +327,17 @@ mod tests {
             Some(now + CAROUSEL_HOLD),
             "the fresh walk's first wake is its breath"
         );
+    }
+
+    /// THE CADENCE, PINNED: the breath (the head and tail seats) is
+    /// 3 seconds — long enough to read the prose at rest — and the
+    /// walk is 150ms per char — brisk enough to read as walking. The
+    /// ruling, pinned against drift: the rest of the suite reads the
+    /// SYMBOLS (breath == HOLD, steps counted, not timed), so these
+    /// two values move only here.
+    #[test]
+    fn the_carousels_cadence_is_breath_3s_walk_150ms() {
+        assert_eq!(CAROUSEL_HOLD, Duration::from_secs(3), "the breath");
+        assert_eq!(CAROUSEL_STEP, Duration::from_millis(150), "the walk");
     }
 }
