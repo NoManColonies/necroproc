@@ -37,7 +37,8 @@
 //! swap dissolve, no freeze, no pages. THE KEYS are the widget's own
 //! table ([`handle_key`]): `q`/ctrl-c quit, the arrows their kind's
 //! verb (scroll or select), `enter` the tabular menu, `L` the
-//! diary, `R` the revive, `a`/`d` the config confirms — everything else
+//! diary, `R` the revive, `a`/`d` the config verbs (dispatching on
+//! the press, gate-free here) — everything else
 //! swallowed (no pages, no `s`, no monitor keys). A modal up rides
 //! the SHARED modal remap whole; the mouse rides the shared
 //! [`super::mouse::handle_mouse`] whole — its strip arm is
@@ -108,7 +109,7 @@ use super::throb_deadline;
 /// selection, and an unadvertised-but-mapped verb still speaks its
 /// refusal if pressed; `L logs` is permanent chrome (the diary
 /// always opens). The verb's whole mapped set is wider (`a`/`d` —
-/// the config confirms, the wheel precedent), but the footer names
+/// the config verbs, the wheel precedent), but the footer names
 /// exactly what the window answers.
 fn tree_legs(corpses: usize) -> Vec<(&'static str, &'static str)> {
     let mut legs: Vec<(&'static str, &'static str)> = vec![("q", "quit"), ("↑/↓", "scroll")];
@@ -555,7 +556,8 @@ pub(super) async fn bare_window(
 /// settles the seat); `enter` the tabular row's verb menu (the
 /// tree's Enter is unmapped — the tree is click-inert and owes
 /// nothing to the key); `L` the diary; `R` the revive, `a`/`d` the
-/// config confirms (the batch rite dispatches QUIETLY — the bare window IS
+/// config verbs (dispatching on the press — NO confirm glass, the
+/// batch rite dispatches QUIETLY — the bare window IS
 /// the progress view). EVERYTHING ELSE SWALLOWED: no pages (the bare
 /// window has one view), no `s` (the goodbye stays with the full
 /// window), no monitor keys (no pane). A MODAL UP rides the shared
@@ -701,18 +703,10 @@ pub(super) fn handle_key(
             Flow::Continue
         }
         KeyCode::Char('a') => {
-            state.modal = Some(Kind::confirm(
-                "apply the pending config?",
-                ConfirmAction::Apply,
-            ));
-            Flow::Continue
+            keys::config_flow(false, monitor.apply_config(), Settled::ConfigApplied)
         }
         KeyCode::Char('d') => {
-            state.modal = Some(Kind::confirm(
-                "discard the pending config?",
-                ConfirmAction::Discard,
-            ));
-            Flow::Continue
+            keys::config_flow(false, monitor.discard_config(), Settled::ConfigDiscarded)
         }
         _ => Flow::Continue,
     }

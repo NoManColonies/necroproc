@@ -6,8 +6,9 @@
 use super::*;
 
 /// THE WIDGET'S OWN TABLE: `q` and ctrl-c quit, the arrows scroll
-/// the tree (saturating), `L` raises the diary, `R`/`a`/`d` raise
-/// their confirms — and every foreign key is swallowed whole (no
+/// the tree (saturating), `L` raises the diary, `R` raises its
+/// confirm, `a`/`d` dispatch their config verbs on the press — and
+/// every foreign key is swallowed whole (no
 /// pages, no `s`, no monitor keys; nothing rises, nothing moves).
 #[test]
 fn the_bare_key_table_answers_its_own_and_swallows_the_rest() {
@@ -84,7 +85,9 @@ fn the_bare_key_table_answers_its_own_and_swallows_the_rest() {
     );
     assert_eq!(dashboard_driver.tree_scroll, 0, "the top saturates");
 
-    // THE GLOBAL CHROME: the diary and the three confirms rise.
+    // THE GLOBAL CHROME: the diary rises, `R` raises its confirm,
+    // and `a`/`d` dispatch their config verbs on the press — the
+    // bare window never gates, so the wire shape is the plain one.
     handle_key(
         key(KeyCode::Char('L')),
         BareKind::Tree,
@@ -99,24 +102,30 @@ fn the_bare_key_table_answers_its_own_and_swallows_the_rest() {
         "`L` raises the diary"
     );
     state.modal = None;
-    for (code, action, question) in [
-        (
-            KeyCode::Char('R'),
-            ConfirmAction::Revive,
-            "revive every crashed process?",
-        ),
-        (
-            KeyCode::Char('a'),
-            ConfirmAction::Apply,
-            "apply the pending config?",
-        ),
-        (
-            KeyCode::Char('d'),
-            ConfirmAction::Discard,
-            "discard the pending config?",
-        ),
-    ] {
-        handle_key(
+    handle_key(
+        key(KeyCode::Char('R')),
+        BareKind::Tree,
+        &mut state,
+        &mut monitor,
+        &mut monitor_driver,
+        &mut dashboard_driver,
+        &tee,
+    );
+    let Some(Kind::Confirm {
+        title, action: got, ..
+    }) = state.modal.as_ref()
+    else {
+        panic!("R must raise its confirm");
+    };
+    assert_eq!(got, &ConfirmAction::Revive, "R's own act");
+    assert_eq!(
+        &**title,
+        &format!(" {} ", "revive every crashed process?"),
+        "the question as title"
+    );
+    state.modal = None;
+    for code in [KeyCode::Char('a'), KeyCode::Char('d')] {
+        let flow = handle_key(
             key(code),
             BareKind::Tree,
             &mut state,
@@ -125,15 +134,11 @@ fn the_bare_key_table_answers_its_own_and_swallows_the_rest() {
             &mut dashboard_driver,
             &tee,
         );
-        let Some(Kind::Confirm {
-            title, action: got, ..
-        }) = state.modal.as_ref()
-        else {
-            panic!("{code:?} must raise its confirm");
-        };
-        assert_eq!(got, &action, "{code:?}'s own act");
-        assert_eq!(&**title, &format!(" {question} "), "the question as title");
-        state.modal = None;
+        assert!(
+            matches!(flow, Flow::Control(_)),
+            "{code:?} dispatches its config verb on the press"
+        );
+        assert!(state.modal.is_none(), "no glass over the bare window");
     }
 
     // THE FOREIGN KEYS: swallowed — nothing rises, nothing moves.

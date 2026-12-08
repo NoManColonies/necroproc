@@ -123,19 +123,12 @@ pub(super) enum ConfirmAction {
     /// daemon pass, the walk screen-scoped at dispatch (quiet on the
     /// dashboard, loud on the monitor — the old bare key's law).
     Revive,
-    /// `a` — accept the pending config change (the gate's own glass
-    /// or the bare global's; the dispatch builds the gate's
-    /// future shape when the gate still stands).
-    Apply,
     /// the version dialog's restart — the mismatch remedy's first
     /// half: the shutdown wire under the session's restart mark (the
     /// settle ends the window with [`super::ending::Ending::Restart`],
     /// the boot re-runs above it), never the goodbye. The glass's
     /// rows speak the choice: `restart` / `cancel`.
     RestartDaemon,
-    /// `d` — throw the pending config change away; the file on disk
-    /// stays as written.
-    Discard,
 }
 
 /// A modal on the glass — one variant per kind, each carrying only

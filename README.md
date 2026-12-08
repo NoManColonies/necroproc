@@ -285,7 +285,8 @@ newest.
 Acknowledging is deliberate: `a` in the TUI or `POST /config/apply`
 accepts it (the response echoes the digest), `d` or `POST
 /config/discard` throws it away (the file on disk stays exactly as
-you wrote it). In the TUI the pending note OWNS THE KEYBOARD: while
+you wrote it) — the keypress IS the deliberate step, no second ask.
+In the TUI the pending note OWNS THE KEYBOARD: while
 it is up, `a` and `d` are the only keys that answer — every other
 keybind is swallowed and the note cannot be dismissed any other way
 (ctrl-c alone keeps its reflex). Applying runs THE DIFF over the
@@ -534,17 +535,20 @@ itself.
 **The confirm glass** is the deliberate step between a bare keybind
 and its wire: every control verb a bare key can fire opens a small
 glass asking its question first — `p` (`pin "name"?` / `unpin
-"name"?`), `r` (`restart "name"?`), `R` (`revive every crashed process?`), `a` (`apply the pending config?`), `d` (`discard the
-pending config?`), and `s` (`shut down the daemon?`) — offering
+"name"?`), `r` (`restart "name"?`), `R` (`revive every crashed process?`), and `s` (`shut down the daemon?`) — offering
 exactly two rows, `confirm` / `cancel`, with the cursor **born on
 cancel**, so the bare Enter is always the safe close and firing takes
-the walk plus the Enter. The chooser's whole face rides along (the
+the walk plus the Enter. The config verbs ask nothing: `a`/`d`
+dispatch on the keypress itself (the pending note already names the
+keys; the 409 refusal still speaks through the note, apply is
+reversible — a newer edit re-pends — and discard never touches the
+file). The chooser's whole face rides along (the
 yellow arrow, the hover wrap, the row clicks, the keys' hint); `Esc`
 and the cancel row are its closers. The dispatch maps each action
 back to the exact flow its bare key built — the batch rite keeps its
 screen scoping (quiet on the dashboard, the monitor's dialog loud),
-and under the pending-config note `a`/`d` open their confirms through
-the gate, whose other keys stay swallowed. Menu- and
+and the pending-config note owns the keyboard while it is up: `a`/`d`
+are the only keys that answer, every other keybind swallowed. Menu- and
 picker-dispatched verbs ask nothing — a dialog dispatch is already
 deliberate. The `s` confirm is the goodbye: on its confirm row the
 window breaks its loop with the farewell frame, restores the shell,
@@ -657,7 +661,8 @@ reduced: the snapshot and the lifecycle stream only — no pane
 subscriptions, no stats, no aim — so a bare client coexists with a
 running full TUI like every CLI verb. The keys are the widget's own
 table: `↑/↓` and the wheel scroll, `q`/`Ctrl-c` quit, `L` the diary,
-`R` the revive and `a`/`d` the config confirms (the batch rite walks
+`R` the revive and `a`/`d` the config verbs (dispatching on the
+press, no confirm glass — the batch rite walks
 quietly — the
 tree IS the progress view); everything else is swallowed — no pages,
 no `s`, no monitor keys. The verb menu has no way in (no table, no
@@ -693,8 +698,10 @@ quick verbs — the same confirms the dashboard raises, the walk QUIET
 table) — the wheel scrolls, and the
 table's full reactive mouse set rides — the hover's cyan marks, a
 left click seating the cursor, a right-click opening the context
-menu where it lands. `q`/`Ctrl-c` quit; `L`/`R`/`a`/`d` ride as in
-the tree; everything else is swallowed.
+menu where it lands. `q`/`Ctrl-c` quit; `L`/`R` ride as in the tree,
+and `a`/`d` dispatch their config verbs on the press (the bare
+window never gates — the wire shape is the plain one); everything
+else is swallowed.
 
 | Key | Action |
 |---|---|
@@ -706,8 +713,8 @@ the tree; everything else is swallowed.
 | `p` | pin / unpin — names the toggle's current action, and its confirm glass asks after the process (`pin "name"?` / `unpin "name"?`) before the wire (monitor, on the chosen pane, hinted at the output panel's bottom-left slot; also the dashboard's table half and the bare tabular, on the SEATED row — the same confirms, the walk quiet where the table is the progress view) |
 | `r` | in-place restart: bounce when alive or degraded, revive when crashed, run the retry cascade when deps-failed — its confirm glass asks (`restart "name"?`) before the wire (monitor, on the chosen pane, hinted at the output panel's bottom-left slot; also the dashboard's table half and the bare tabular, on the SEATED row but only over the gate states — an idle or banished row hides the key) |
 | `R` | batch rite — the revive: kick every crashed corpse and deps-failed hold — its confirm glass asks (`revive every crashed process?`) before the wire (global; only advertised when failed processes exist — the walk is quiet on the dashboard, its tree the progress view; the monitor rises the dialog) |
-| `a` | config apply — accept the pending config change (global; its confirm glass asks `apply the pending config?` before the wire; the DIFF runs: removals released, additions installed, execution changes restarted in-place, continuous watches turned). While the pending note is up it owns the keyboard: `a`/`d` are the only keys that answer, each by its own confirm |
-| `d` | config discard — throw the pending config change away (global; its confirm glass asks `discard the pending config?` before the wire; the file on disk is untouched) |
+| `a` | config apply — accept the pending config change (global; dispatches on the keypress — no confirm glass: the deliberate press IS the confirm; the DIFF runs: removals released, additions installed, execution changes restarted in-place, continuous watches turned). While the pending note is up it owns the keyboard: `a`/`d` are the only keys that answer, each dispatching on its own press |
+| `d` | config discard — throw the pending config change away (global; dispatches on the keypress — no confirm glass; the file on disk is untouched) |
 | `L` | logging modal — the daemon's tracing diary |
 | `o` | the operation summary — every in-flight operation from the registry, one section each: the verb and its targets heading the section's own throbber (turning while the walk runs, wearing the verdict's terminal glyph once it lands), the affected processes as rows nesting the dep closure, a rule-fill separator between sections. A section that concludes while the dialog is open keeps its terminal and stays until the glass closes — the close is the flush, the next open seeding the in-flight set alone; the empty registry refuses with a footer note (global) |
 | `s` | the daemon's goodbye — opens the confirm glass (`confirm` / `cancel`, the cursor born on cancel); the confirm row fires `POST /shutdown`, the window exits and prints the finish line (`daemon shut down` — or the released count) on the ordinary terminal, and the daemon process dies |

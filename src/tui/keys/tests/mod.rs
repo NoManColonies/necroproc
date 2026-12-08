@@ -371,27 +371,16 @@ fn l_opens_the_diary_and_the_arrows_scroll_it() {
 }
 
 /// The config acknowledge (`a`) and refusal (`d`) are GLOBAL
-/// control verbs — and each ASKS FIRST: the key opens its confirm
-/// glass (the question as title, the action riding the variant), and
-/// the firing gesture walks up and Enter — the dispatch building the
-/// exact control call the bare keys used to. The future is never
-/// polled here — the assertion is the Flow, not the reply.
+/// control verbs — and each DISPATCHES ON ITS OWN PRESS (the
+/// deliberate press IS the confirm; the note names the keys): the
+/// wire call rides the flow directly — no glass, no walk-up-Enter
+/// dance. The future is never polled here — the assertion is the
+/// Flow, not the reply.
 #[test]
-fn a_and_d_ask_then_fire_the_config_verbs() {
+fn a_and_d_dispatch_the_config_verbs_directly() {
     let (mut monitor, mut state, tee, mut monitor_driver, mut dashboard_driver) = world();
 
-    for (code, action, title) in [
-        (
-            KeyCode::Char('a'),
-            ConfirmAction::Apply,
-            "apply the pending config?",
-        ),
-        (
-            KeyCode::Char('d'),
-            ConfirmAction::Discard,
-            "discard the pending config?",
-        ),
-    ] {
+    for code in [KeyCode::Char('a'), KeyCode::Char('d')] {
         let flow = handle_key(
             key(code),
             &mut state,
@@ -400,43 +389,22 @@ fn a_and_d_ask_then_fire_the_config_verbs() {
             &mut dashboard_driver,
             &tee,
         );
-        assert!(matches!(flow, Flow::Continue), "the glass rises quietly");
-        let Some(Kind::Confirm {
-            action: got,
-            title: ask,
-            cursor,
-            ..
-        }) = state.modal.as_ref()
-        else {
-            panic!("{code:?} opened its confirm glass");
-        };
-        assert_eq!(*got, action);
-        assert!(ask.contains(title), "the question: {ask:?}");
-        assert_eq!(*cursor, 1, "born on cancel");
-
-        let flow = fire_confirm(
-            &mut state,
-            &mut monitor,
-            &mut monitor_driver,
-            &mut dashboard_driver,
-            &tee,
-        );
         assert!(
             matches!(flow, Flow::Control(_)),
-            "the confirm row fires the config verb"
+            "{code:?} dispatches its config verb on the press"
         );
-        assert!(state.modal.is_none(), "the glass closed behind the verb");
+        assert!(state.modal.is_none(), "no glass rises");
     }
 }
 
 /// THE CONFIG GATE: with the pending note up, EVERY keybind
 /// except `a`/`d` is swallowed — no verb, no modal, no freeze, no
 /// quit (`q` is a keybind; ctrl-c alone keeps the reflex) — and
-/// the note cannot be dismissed by any of them. `a`/`d` open their
-/// CONFIRMS (the glass over the gate), and the glass answers its
-/// own keys THROUGH the gate: the walk plus Enter fires the wire,
-/// Esc closes back to the bare gate. The gate lifts only in the
-/// settle arms (not the keys' business).
+/// the note cannot be dismissed by any of them. `a`/`d` DISPATCH ON
+/// THE PRESS under the gate (the deliberate press IS the confirm —
+/// the gate-shaped future folds the refusal for the settle arm's
+/// re-check). The gate lifts only in the settle arms (not the keys'
+/// business).
 #[test]
 fn the_config_gate_swallows_every_keybind_but_a_and_d() {
     let (mut monitor, mut state, tee, mut monitor_driver, mut dashboard_driver) = world();
@@ -477,8 +445,9 @@ fn the_config_gate_swallows_every_keybind_but_a_and_d() {
         "the pending note stays up until a or d"
     );
 
-    // `a`: the glass rises OVER the gate — and the gate's other
-    // keys stay swallowed while it is up (`s` again: nothing).
+    // `a`: the wire goes out DIRECTLY under the gate (the
+    // gate-shaped future — never polled here), no glass — and the
+    // gate's other keys stay swallowed (`s` again: nothing).
     assert!(matches!(
         handle_key(
             key(KeyCode::Char('a')),
@@ -488,12 +457,9 @@ fn the_config_gate_swallows_every_keybind_but_a_and_d() {
             &mut dashboard_driver,
             &tee
         ),
-        Flow::Continue
+        Flow::Control(_)
     ));
-    let Some(Kind::Confirm { action, .. }) = state.modal.as_ref() else {
-        panic!("a opened its confirm under the gate");
-    };
-    assert_eq!(*action, ConfirmAction::Apply);
+    assert!(state.modal.is_none(), "no confirm rises over the gate");
     assert!(
         matches!(
             handle_key(
@@ -506,25 +472,12 @@ fn the_config_gate_swallows_every_keybind_but_a_and_d() {
             ),
             Flow::Continue
         ),
-        "the gate keeps swallowing while its glass is up"
+        "the gate keeps swallowing after the dispatch"
     );
-    assert!(state.note.is_some(), "the glass never cleared the note");
-
-    // The firing gesture THROUGH the gate: the wire goes out (the
-    // gate-shaped future — never polled here), the glass closes.
-    let flow = fire_confirm(
-        &mut state,
-        &mut monitor,
-        &mut monitor_driver,
-        &mut dashboard_driver,
-        &tee,
-    );
-    assert!(matches!(flow, Flow::Control(_)));
-    assert!(state.modal.is_none(), "the glass closed behind the verb");
+    assert!(state.note.is_some(), "the swallow never cleared the note");
     assert!(state.config_gate, "the gate lifts in the settle arm only");
 
-    // `d`: its own glass, and ESC closes back to the bare gate —
-    // the note still speaking, the still-pending waiting.
+    // `d`: its own dispatch on the press, the same gate-shaped wire.
     assert!(matches!(
         handle_key(
             key(KeyCode::Char('d')),
@@ -534,23 +487,11 @@ fn the_config_gate_swallows_every_keybind_but_a_and_d() {
             &mut dashboard_driver,
             &tee
         ),
-        Flow::Continue
+        Flow::Control(_)
     ));
-    assert!(state.modal.is_some(), "d opened its confirm");
-    assert!(matches!(
-        handle_key(
-            key(KeyCode::Esc),
-            &mut state,
-            &mut monitor,
-            &mut monitor_driver,
-            &mut dashboard_driver,
-            &tee
-        ),
-        Flow::Continue
-    ));
-    assert!(state.modal.is_none(), "esc closed the glass");
+    assert!(state.modal.is_none(), "no glass, no esc dance");
     assert!(state.config_gate, "the bare gate stands beneath");
-    assert!(state.note.is_some(), "the note outlives the glass");
+    assert!(state.note.is_some(), "the note outlives the dispatch");
 }
 
 /// Ctrl-c keeps the reflex under the gate — the panicking-operator

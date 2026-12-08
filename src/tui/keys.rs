@@ -86,57 +86,22 @@ pub(super) fn handle_key(
     }
 
     // THE CONFIG GATE: a pending change's footer note owns the
-    // keyboard. `a` applies, `d` discards — each by ITS CONFIRM now:
-    // the glass rises over the gate and answers its own keys THROUGH
-    // it (the arrows walk the two rows, Enter dispatches the same
-    // wire the bare keys built, Esc closes back to the bare gate).
-    // Every other key is swallowed — no verb, no modal, no
-    // note-clear (the note cannot be dismissed any other way; the
-    // world waits for the acknowledge). The gate lifts in the settle
-    // arms, when an acknowledge lands or a refusal proves the
-    // pending gone.
+    // keyboard. `a` applies, `d` discards — each DISPATCHES ON ITS
+    // OWN PRESS (the deliberate press IS the confirm: the note names
+    // the keys, the 409 refusal still speaks through the note, apply
+    // is reversible — a newer edit re-pends — and discard never
+    // touches the file). Every other key is swallowed — no verb, no
+    // modal, no note-clear (the note cannot be dismissed any other
+    // way; the world waits for the acknowledge). The gate lifts in
+    // the settle arms, when an acknowledge lands or a refusal proves
+    // the pending gone.
     if state.config_gate {
-        let confirm_up = matches!(state.modal.as_ref(), Some(Kind::Confirm { .. }));
         match key.code {
-            crossterm::event::KeyCode::Char('a') if !confirm_up => {
-                state.modal = Some(Kind::confirm(
-                    "apply the pending config?",
-                    ConfirmAction::Apply,
-                ));
-                return Flow::Continue;
+            crossterm::event::KeyCode::Char('a') => {
+                return config_flow(true, monitor.apply_config(), Settled::ConfigApplied);
             }
-            crossterm::event::KeyCode::Char('d') if !confirm_up => {
-                state.modal = Some(Kind::confirm(
-                    "discard the pending config?",
-                    ConfirmAction::Discard,
-                ));
-                return Flow::Continue;
-            }
-            // The risen glass's own keys — and ONLY its keys: the
-            // guards keep every other verb swallowed even while the
-            // glass is up.
-            crossterm::event::KeyCode::Esc if confirm_up => {
-                state.modal = None;
-                return Flow::Continue;
-            }
-            crossterm::event::KeyCode::Up if confirm_up => {
-                if let Some(kind) = state.modal.as_mut() {
-                    kind.up(&monitor.summaries);
-                }
-                return Flow::Continue;
-            }
-            crossterm::event::KeyCode::Down if confirm_up => {
-                if let Some(kind) = state.modal.as_mut() {
-                    kind.down(&monitor.summaries);
-                }
-                return Flow::Continue;
-            }
-            crossterm::event::KeyCode::Enter if confirm_up => {
-                let kind = state
-                    .modal
-                    .take()
-                    .expect("the guard guarantees the confirm");
-                return dispatch_modal(kind, state, monitor, monitor_driver, dashboard_driver);
+            crossterm::event::KeyCode::Char('d') => {
+                return config_flow(true, monitor.discard_config(), Settled::ConfigDiscarded);
             }
             _ => return Flow::Continue,
         }
@@ -316,33 +281,31 @@ pub(super) fn handle_key(
             // manual restart re-derives from
             // the synced views. GLOBAL —
             // nothing-pending refuses 409 and
-            // the footer note speaks it. THE
-            // CONFIRM FIRST: the glass asks
-            // before the wire (the dispatch
-            // builds this key's exact future,
-            // the gate's shape included when
-            // the gate still stands).
-            crossterm::event::KeyCode::Char('a') => {
-                state.modal = Some(Kind::confirm(
-                    "apply the pending config?",
-                    ConfirmAction::Apply,
-                ));
-                Flow::Continue
-            }
+            // the footer note speaks it. NO
+            // CONFIRM: the dispatch is the
+            // keypress itself (the gate arm
+            // above shares the shape, its gate
+            // truth up by construction — down
+            // here the gate block already
+            // returned, so the wire shape is
+            // the plain one).
+            crossterm::event::KeyCode::Char('a') => config_flow(
+                state.config_gate,
+                monitor.apply_config(),
+                Settled::ConfigApplied,
+            ),
             // The config refusal (`d`):
             // discard the pending change —
             // the FILE ON DISK STAYS AS
             // WRITTEN and the daemon keeps
             // respecting the old config.
-            // GLOBAL. THE CONFIRM FIRST: the
-            // glass asks before the wire.
-            crossterm::event::KeyCode::Char('d') => {
-                state.modal = Some(Kind::confirm(
-                    "discard the pending config?",
-                    ConfirmAction::Discard,
-                ));
-                Flow::Continue
-            }
+            // GLOBAL. NO CONFIRM: the
+            // dispatch is the keypress.
+            crossterm::event::KeyCode::Char('d') => config_flow(
+                state.config_gate,
+                monitor.discard_config(),
+                Settled::ConfigDiscarded,
+            ),
             // The logging dialog (the
             // letter's `L` — retired once for
             // `d`, restored when `d` became
@@ -708,6 +671,30 @@ pub(super) fn handle_key(
     }
 }
 
+/// THE CONFIG VERBS' FUTURE SHAPE — one body, three dispatch sites:
+/// the gate arm, the full window's global arms, and the bare
+/// window's arms, each feeding its own call and its gate truth (down
+/// by construction at the latter two — the gate arm returns first;
+/// the bare window never gates). Gated, the wire refusal folds into
+/// [`Settled::ConfigRefused`] — the settle arm re-checks the gate's
+/// truth against it; unguarded, the reply (or the error) rides raw.
+pub(super) fn config_flow<T: Send + 'static>(
+    gated: bool,
+    call: Pin<Box<dyn Future<Output = Result<T, ClientError>> + Send>>,
+    settled: fn(T) -> Settled,
+) -> Flow {
+    if gated {
+        Flow::Control(Box::pin(async move {
+            Ok(match call.await {
+                Ok(reply) => settled(reply),
+                Err(err) => Settled::ConfigRefused(err),
+            })
+        }))
+    } else {
+        Flow::Control(Box::pin(async move { call.await.map(settled) }))
+    }
+}
+
 /// THE CHOOSERS' DISPATCH — Enter's path at the cursor, the mouse's
 /// row-click path at the clicked row (the cursor seats there first).
 /// The modal is TAKEN before the call: every choice closes the glass
@@ -728,10 +715,10 @@ pub(super) fn dispatch_modal(
     // law; the cancel row (and any stray seat past the two rows)
     // closes without a wire. The cursor is BORN on cancel, so the
     // bare Enter is always the safe close. Each action maps back to
-    // the exact flow its bare key used to build — the config verbs
-    // rebuild the gate's future shape while the gate still stands,
-    // and the batch rite keeps its screen scoping (quiet on the
-    // dashboard, loud on the monitor).
+    // the exact flow its bare key builds — the batch rite keeps its
+    // screen scoping (quiet on the dashboard, loud on the monitor).
+    // The config verbs confirm NO MORE: their keys dispatch on the
+    // press itself (the gate arm and the global arms above).
     if let Kind::Confirm { action, cursor, .. } = kind {
         if cursor != 0 {
             return Flow::Continue;
@@ -778,39 +765,6 @@ pub(super) fn dispatch_modal(
                 Tab::Dashboard => Flow::Quiet(monitor.revive()),
                 Tab::Monitor => Flow::Control(monitor.revive()),
             },
-            ConfirmAction::Apply => {
-                let applying = monitor.apply_config();
-                if state.config_gate {
-                    // THE GATE'S SHAPE: the refusal folds into
-                    // [`Settled::ConfigRefused`] — the settle arm
-                    // re-checks the gate's truth against it.
-                    Flow::Control(Box::pin(async move {
-                        Ok(match applying.await {
-                            Ok(reply) => Settled::ConfigApplied(reply),
-                            Err(err) => Settled::ConfigRefused(err),
-                        })
-                    }))
-                } else {
-                    Flow::Control(Box::pin(async move {
-                        applying.await.map(Settled::ConfigApplied)
-                    }))
-                }
-            }
-            ConfirmAction::Discard => {
-                let discarding = monitor.discard_config();
-                if state.config_gate {
-                    Flow::Control(Box::pin(async move {
-                        Ok(match discarding.await {
-                            Ok(reply) => Settled::ConfigDiscarded(reply),
-                            Err(err) => Settled::ConfigRefused(err),
-                        })
-                    }))
-                } else {
-                    Flow::Control(Box::pin(async move {
-                        discarding.await.map(Settled::ConfigDiscarded)
-                    }))
-                }
-            }
         };
     }
     match kind.selected() {

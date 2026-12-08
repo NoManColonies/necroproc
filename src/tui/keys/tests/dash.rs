@@ -222,8 +222,8 @@ fn the_global_keys_keep_working_on_the_dashboard() {
         "the dashboard's batch rite walks quietly"
     );
     state.control = Box::pin(std::future::pending());
-    // The config acknowledge: the glass asks, the dispatch keeps
-    // the global control call.
+    // The config acknowledge: the dispatch is the press itself (no
+    // glass) — the control call rides the flow directly, global.
     assert!(matches!(
         handle_key(
             key(KeyCode::Char('a')),
@@ -233,21 +233,9 @@ fn the_global_keys_keep_working_on_the_dashboard() {
             &mut dashboard_driver,
             &tee
         ),
-        Flow::Continue
+        Flow::Control(_)
     ));
-    assert!(
-        matches!(
-            fire_confirm(
-                &mut state,
-                &mut monitor,
-                &mut monitor_driver,
-                &mut dashboard_driver,
-                &tee
-            ),
-            Flow::Control(_)
-        ),
-        "the config acknowledge is global"
-    );
+    assert!(state.modal.is_none(), "no glass over the acknowledge");
 }
 
 /// ENTER MENU NEEDS THE TABLE HALF: the verb menu opens from the
