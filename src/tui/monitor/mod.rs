@@ -106,6 +106,13 @@ pub struct Monitor {
     /// The process the pane shows (the first name, `--process`'s aim, or
     /// the dropdown's switch — `switch_to`).
     pub chosen: Option<ProcessName>,
+    /// The horde line's background throbber face — the walk-throbber's
+    /// own machinery (the progress dialog's rolled spinner, the crate's
+    /// single throbber), rolled ONCE at the raise: the bucket is the
+    /// window's persistent chrome, so its face is persistent chrome
+    /// too — one face for the window's life, walked only while the
+    /// registry holds anything.
+    pub horde_face: &'static crate::cli::glyphs::Spinner,
     /// The swap's dissolve — the panel's one animation: the chosen
     /// process changing dissolves the old body away over a fixed
     /// hundred milliseconds (the rules stay put). See [`swap`].
@@ -211,6 +218,9 @@ impl Monitor {
             client: client.clone(),
             glyphs,
             chosen,
+            // The horde's walk-throbber face: one roll per window
+            // (the bucket outlives any one walk).
+            horde_face: crate::cli::throb::roll(glyphs.spinners),
             swap: swap::SwapState::new(),
             summaries,
             parsers,
@@ -241,6 +251,9 @@ impl Monitor {
             client: client.clone(),
             glyphs,
             chosen: None,
+            // The bare window has no horde line — the face rolls
+            // only to keep the field total (it is never walked).
+            horde_face: crate::cli::throb::roll(glyphs.spinners),
             swap: swap::SwapState::new(),
             summaries: snapshot.processes,
             parsers: HashMap::new(),
@@ -621,9 +634,9 @@ impl Monitor {
     /// composer — the draw feeds it the world's throb tick (the
     /// shared beat counter the in-flight bucket's frames walk)
     /// beside the registry's background count (the feed's mirror)
-    /// and what the monitor already holds.
+    /// and the rolled walk-face the background throbber turns.
     pub fn horde_spans(&self, tick: usize, background: usize) -> Vec<Span<'static>> {
-        horde_spans(&self.summaries, tick, background)
+        horde_spans(&self.summaries, tick, background, self.horde_face)
     }
 }
 

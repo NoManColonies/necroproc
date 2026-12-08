@@ -1,15 +1,18 @@
 //! THE OPERATIONS THROBBER, black-box: the horde summary line's
-//! background bucket — `○↔◉ N Pending background task(s)` — speaking
-//! the operations registry's count on the real glass. The feed's
-//! seed-on-connect (the window boots while an operation is already
-//! in flight and counts it from frame one), the honest pluralization,
-//! the cadence's beat frame riding the shared tick, and the whole
-//! bucket — glyph and label alike — gone the moment the registry
-//! empties. The operations ride STREAMED verbs issued from outside
-//! the window (the face that broadcasts registers); the window is
-//! pure audience — passive chrome, no keybind ever pressed.
+//! background bucket — the walk-throbber itself (the progress
+//! dialog's rolled spinner face) beside `N Pending background
+//! task(s)` — speaking the operations registry's count on the real
+//! glass. The feed's seed-on-connect (the window boots while an
+//! operation is already in flight and counts it from frame one), the
+//! honest pluralization, the face's cycle turning on the shared tick
+//! while the registry holds anything, and the whole bucket — glyph
+//! and label alike — gone the moment the registry empties. The
+//! operations ride STREAMED verbs issued from outside the window
+//! (the face that broadcasts registers); the window is pure audience
+//! — passive chrome, no keybind ever pressed.
 
 use std::io::Write as _;
+use std::time::Duration;
 
 use crate::common::*;
 use crate::helpers::*;
@@ -87,10 +90,28 @@ fn the_summary_line_counts_the_registry_from_boot_to_empty() {
     } = spawn_tui(&dir, &[], &[]);
     wait_until(&captured, &["2 Pending background tasks"]);
 
-    // THE CADENCE'S BEAT FRAME: the background glyph walks the
-    // throbber's two frames off the world's shared tick while the
-    // registry holds anything — the pulse's proof on the glass.
-    wait_until(&captured, &["◉ 2 Pending background tasks"]);
+    // THE CADENCE'S WALK: the background glyph turns the
+    // walk-throbber's face — the classic four-stroke cycle — one
+    // stroke per pulse while the registry holds anything. The caller
+    // cannot know which stroke a poll catches (the world tick is
+    // shared with every pulsing surface); the CYCLE is the
+    // assertion: two distinct strokes seen riding the label.
+    let mut seen: Vec<&str> = Vec::new();
+    let start = std::time::Instant::now();
+    while seen.len() < 2 {
+        assert!(
+            start.elapsed() < Duration::from_secs(10),
+            "the background throbber never walked its cycle: {seen:?}"
+        );
+        let screen = screen_text(&captured);
+        for stroke in ["- ", "\\ ", "| ", "/ "] {
+            let needle = format!("{stroke}2 Pending background tasks");
+            if screen.contains(&needle) && !seen.contains(&stroke) {
+                seen.push(stroke);
+            }
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
 
     // THE WALKS LAND: the registry empties and the whole bucket —
     // glyph and label alike — is gone. The restarted pair stand

@@ -37,17 +37,23 @@ use crate::wire::ProcessSummary;
 ///
 /// Behind the world's own states rides the FIFTH bucket — the
 /// background throbber, the operations registry's voice on the line:
-/// `○`↔`◉ N pending background task(s)` cyan, present exactly while
-/// the registry holds ANY in-flight operation (the count the feed
-/// mirrors), pluralized honestly, and gone — glyph and label alike —
-/// the moment the list empties. It sits LAST: the line speaks the
-/// horde first, the daemon's own background work after. The pulse
-/// never wears an outcome — it disappears with the registry, the
-/// settled truth reading from `/processes` as always.
+/// the walk-throbber itself (the progress dialog's rolled spinner
+/// face, the crate's single throbber — NOT the state dot the
+/// in-flight bucket speaks), walking `face` by the tick while the
+/// registry holds ANY in-flight operation, the count riding the
+/// label (pluralized honestly), the glyph span in the face's own
+/// color for the tick (a themed face colors its glyph; the plain
+/// cycle rides bare — the dialog title's exact law), and the whole
+/// thing — glyph and label alike — gone the moment the list empties.
+/// It sits LAST: the line speaks the horde first, the daemon's own
+/// background work after. The pulse never wears an outcome — it
+/// disappears with the registry, the settled truth reading from
+/// `/processes` as always.
 pub(super) fn horde_spans(
     summaries: &[ProcessSummary],
     tick: usize,
     background: usize,
+    face: &'static crate::cli::glyphs::Spinner,
 ) -> Vec<Span<'static>> {
     let mut alive = 0usize;
     let mut busy = 0usize;
@@ -95,21 +101,28 @@ pub(super) fn horde_spans(
         spans.push(Span::styled(format!("{glyph} {count} {word}"), style));
     }
     // THE BACKGROUND THROBBER: the registry's voice, last — present
-    // exactly while operations are in flight, the throbber's two
-    // frames walking the same world tick, the count pluralized
-    // honestly, gone the moment the list empties. The label is the
-    // plan's own words, verbatim.
+    // exactly while operations are in flight, the rolled walk-face
+    // turning by the tick (the dialog title's own glyph-and-color
+    // law), the count pluralized honestly, gone the moment the list
+    // empties. The label is the plan's own words, verbatim.
     if background > 0 {
         if !spans.is_empty() {
             spans.push(Span::styled(" · ", rule_style()));
         }
+        let glyph = crate::cli::throb::glyph(face.glyphs, tick);
+        match face.color(tick) {
+            Some(color) => spans.push(Span::styled(
+                glyph.to_string(),
+                Style::new().fg(crate::tui::progress::glass_color(color)),
+            )),
+            None => spans.push(Span::raw(glyph.to_string())),
+        }
         spans.push(Span::styled(
             format!(
-                "{} {background} Pending background task{}",
-                crate::cli::glyphs::throb_glyph(tick).trim_end(),
+                " {background} Pending background task{}",
                 crate::cli::plural(background),
             ),
-            Style::new().fg(theme::WORKING),
+            Style::new(),
         ));
     }
     spans

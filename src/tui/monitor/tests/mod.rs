@@ -45,6 +45,7 @@ impl Monitor {
             client: Client::bind(std::path::Path::new("/necroproc-fixture.sock"))
                 .expect("bind does no I/O"),
             glyphs: &Glyphs::ASCII,
+            horde_face: crate::cli::throb::roll(Glyphs::ASCII.spinners),
             swap: super::swap::SwapState::new(),
             summaries,
             parsers: HashMap::new(),

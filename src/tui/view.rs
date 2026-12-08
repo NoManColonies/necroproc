@@ -231,11 +231,11 @@ pub(super) fn draw<B: Backend>(
         // in-flight glyph walks the throbber's two frames off the
         // world's shared throb tick (the tree rows' counter —
         // every pulse on either page advances it once), and behind
-        // the world's buckets rides the background throbber —
-        // `○↔◉ N Pending background task(s)`, the operations
-        // registry's count (the feed's mirror) — gone the moment
-        // the list empties. The crashed report lives HERE; the
-        // strip below stays bare.
+        // the world's buckets rides the background throbber — the
+        // walk-throbber's rolled face turning beside `N Pending
+        // background task(s)`, the operations registry's count (the
+        // feed's mirror) — gone the moment the list empties. The
+        // crashed report lives HERE; the strip below stays bare.
         // THE INDENT: the line rides at x + 4 — the block titles'
         // own column — and the truncation budget follows (the
         // rule's own cut, four cells short).
