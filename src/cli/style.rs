@@ -152,7 +152,7 @@ impl Styles {
     pub fn for_state(self, state: State) -> Style {
         match state {
             State::Alive => self.alive,
-            State::Degraded | State::DepsFailed => self.degraded,
+            State::Degraded(_) | State::DepsFailed => self.degraded,
             State::Crashed(_) => self.down,
             State::Idle | State::Banished => self.idle,
             State::Summoning
@@ -288,6 +288,7 @@ mod tests {
 
     use crate::cli::glyphs::Glyphs;
     use crate::entity::CrashReason;
+    use crate::entity::DegradedReason;
     use crate::entity::PresetName;
     use crate::entity::ProcessName;
     use crate::entity::State;
@@ -366,7 +367,7 @@ mod tests {
         let styles = Styles::STYLED;
         assert_eq!(styles.for_state(State::Alive), styles.alive);
         assert_eq!(
-            styles.for_state(State::Degraded),
+            styles.for_state(State::Degraded(DegradedReason::Check)),
             styles.degraded,
             "degraded speaks its own yellow warning row"
         );

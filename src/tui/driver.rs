@@ -674,7 +674,11 @@ mod tests {
     #[test]
     fn the_dashboard_beat_counts_every_live_attempt() {
         let alive = summary("api", State::Alive, Some(30_000));
-        let degraded = summary("pg", State::Degraded, Some(90_000));
+        let degraded = summary(
+            "pg",
+            State::Degraded(crate::entity::DegradedReason::Check),
+            Some(90_000),
+        );
         let corpse = summary(
             "corpse",
             State::Crashed(crate::entity::CrashReason::Exited(Some(1))),

@@ -231,7 +231,7 @@ async fn processes(State(grimoire): State<Shared>) -> Json<ProcessesSnapshot> {
             let handle = grimoire.handle(name).filter(|_| {
                 matches!(
                     *meta.state.borrow(),
-                    EntityState::Alive | EntityState::Degraded
+                    EntityState::Alive | EntityState::Degraded(_)
                 )
             });
             let pid = handle

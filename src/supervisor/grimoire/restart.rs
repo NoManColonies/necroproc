@@ -7,6 +7,7 @@ use super::Grimoire;
 use super::RestartPlan;
 use crate::config::ResolvedConfig;
 use crate::entity::Check;
+use crate::entity::DegradedReason;
 use crate::entity::PresetName;
 use crate::entity::ProcessHandle;
 use crate::entity::ProcessInstruction;
@@ -61,7 +62,13 @@ impl Grimoire {
         // flips `restarting` for the walk.
         let prior = meta.state.borrow().clone();
         match prior {
-            State::DepsFailed => {
+            // THE RETRY SHAPE — the hold, and (since the degrade) the
+            // dependency-degraded mark too: the retry cascade IS its
+            // re-kick (flip the dead direct deps into their own
+            // walks, await the gate, raise). A check-degraded mark
+            // stays the walk shape — a manual restart of an unwell
+            // child is a restart, not a dep re-kick.
+            State::DepsFailed | State::Degraded(DegradedReason::Dependency) => {
                 if !claim_retry(&meta) {
                     if let Some(emitter) = progress {
                         self.retract_progress(name, emitter);
@@ -77,7 +84,7 @@ impl Grimoire {
                     "the retry command landed — the cascade is running"
                 );
             }
-            State::Alive | State::Degraded | State::Crashed(_) => {
+            State::Alive | State::Degraded(DegradedReason::Check) | State::Crashed(_) => {
                 let plan = Arc::new(RestartPlan {
                     prior: prior.clone(),
                     reason: match prior {
@@ -92,7 +99,10 @@ impl Grimoire {
                 // refuses on the busy state. send_if_modified: a lost
                 // flip bumps nothing (the ghost-notify wedge).
                 let flipped = meta.state.send_if_modified(|state| {
-                    if matches!(state, State::Alive | State::Degraded | State::Crashed(_)) {
+                    if matches!(
+                        state,
+                        State::Alive | State::Degraded(DegradedReason::Check) | State::Crashed(_)
+                    ) {
                         *state = State::Restarting;
                         true
                     } else {
@@ -156,7 +166,7 @@ impl Grimoire {
         });
         let seat = self.seat_restart(name, Arc::clone(&plan));
         let flipped = meta.state.send_if_modified(|state| {
-            if matches!(state, State::Alive | State::Degraded) {
+            if matches!(state, State::Alive | State::Degraded(_)) {
                 *state = State::Restarting;
                 true
             } else {
@@ -542,7 +552,7 @@ impl Grimoire {
             }),
         );
         let flipped = meta.state.send_if_modified(|state| {
-            if matches!(state, State::Alive | State::Degraded) {
+            if matches!(state, State::Alive | State::Degraded(_)) {
                 *state = State::Restarting;
                 true
             } else {
@@ -631,16 +641,21 @@ impl Grimoire {
     }
 }
 
-/// The retry-cascade claim: `DepsFailed → RetryingDeps`, the atomic
-/// command flip — the restart verb's second behavior and the batch
-/// rite's deps-failed leg both speak through it. The process's own
-/// watchdog consumes the mark. `false` = lost (a rival claimed, a kill
-/// intervened): the caller's refusal path applies.
+/// The retry-cascade claim: `DepsFailed → RetryingDeps` (and the
+/// dependency-degraded mark joins the shape — the retry cascade IS
+/// its re-kick), the atomic command flip — the restart verb's second
+/// behavior and the batch rite's deps-failed leg both speak through
+/// it. The process's own watchdog consumes the mark. `false` = lost
+/// (a rival claimed, a kill intervened): the caller's refusal path
+/// applies.
 pub(super) fn claim_retry(meta: &ProcessMetadata) -> bool {
     // send_if_modified: a lost claim bumps nothing (the ghost-notify
     // wedge — see claim_spawn).
     meta.state.send_if_modified(|state| {
-        if matches!(state, State::DepsFailed) {
+        if matches!(
+            state,
+            State::DepsFailed | State::Degraded(DegradedReason::Dependency)
+        ) {
             *state = State::RetryingDeps;
             true
         } else {
@@ -683,12 +698,15 @@ fn turn_watch_over(
     if let Some(old) = handle.probe.lock().take() {
         old.abort();
     }
-    // 2. Fresh evaluation: the Degraded latch clears (the old check's
-    //    verdict retired with it; the new check never made it), and the
-    //    health fact resets: a check still armed (continuous, or
-    //    demoted to latch-only — the attempt's latched verdict stands)
-    //    speaks healthy; a check REMOVED leaves no verdict at all.
-    if matches!(*meta.state.borrow(), State::Degraded) {
+    // 2. Fresh evaluation: the CHECK-degraded latch clears (the old
+    //    check's verdict retired with it; the new check never made
+    //    it) — and ONLY that cause: a `Degraded(Dependency)` mark is
+    //    the dep-watchdog's truth, not a check verdict, and this
+    //    turnover has no opinion about it. The health fact resets: a
+    //    check still armed (continuous, or demoted to latch-only —
+    //    the attempt's latched verdict stands) speaks healthy; a
+    //    check REMOVED leaves no verdict at all.
+    if matches!(*meta.state.borrow(), State::Degraded(DegradedReason::Check)) {
         meta.state.send_replace(State::Alive);
     }
     meta.health.send_replace(match new_check.as_ref() {
@@ -735,7 +753,7 @@ fn restarts_by_diff(
     let Some(birth) = meta.selection.borrow().clone() else {
         return false; // unselected: nothing runs
     };
-    if !matches!(*meta.state.borrow(), State::Alive | State::Degraded) {
+    if !matches!(*meta.state.borrow(), State::Alive | State::Degraded(_)) {
         return false; // an in-flight walk completes on its own birth
     }
     match presets.get(&birth.preset) {

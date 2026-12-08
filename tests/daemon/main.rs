@@ -7,8 +7,9 @@
 //! supervisor under the temporary dev trigger; the REAL
 //! verb surface: `POST /pin` walks the dependency closure (gated topo
 //! spawn), unpin latches and cascades, preset swaps respawn the root and
-//! prune abandoned deps, restart revives, a killed dep heralds
-//! `LostDependency` — all through the wire, with poltergeist children on
+//! prune abandoned deps, restart revives, a killed dep degrades its
+//! dependents (and the sweep's revival recovers them) — all through the
+//! wire, with poltergeist children on
 //! real PTYs and the no-input guarantee re-proved. Then the
 //! REAL client (`rpc::Client`): JSON round-trips + `ApiError` mapping,
 //! the lifecycle SSE stream parsed into wire events, the connect
@@ -25,6 +26,7 @@
 mod common;
 
 mod apply;
+mod cascade;
 mod checks;
 mod cli;
 mod config;

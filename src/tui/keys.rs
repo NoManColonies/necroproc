@@ -653,7 +653,7 @@ pub(super) fn handle_key(
                             && matches!(
                                 summary.state,
                                 State::Alive
-                                    | State::Degraded
+                                    | State::Degraded(_)
                                     | State::Crashed(_)
                                     | State::DepsFailed
                             )

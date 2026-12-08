@@ -599,7 +599,7 @@ fn table_hints(
         legs.push(("p", if summary.pinned { "unpin" } else { "pin" }));
         if matches!(
             summary.state,
-            State::Alive | State::Degraded | State::Crashed(_) | State::DepsFailed
+            State::Alive | State::Degraded(_) | State::Crashed(_) | State::DepsFailed
         ) {
             legs.push(("r", "restart"));
         }

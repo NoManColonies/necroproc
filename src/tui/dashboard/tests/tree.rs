@@ -18,7 +18,9 @@ fn the_tree_is_the_living_story() {
     assert!(!is_member(&State::Idle), "Idle is out");
     assert!(!is_member(&State::Banished), "Banished is out");
     assert!(is_member(&State::Alive));
-    assert!(is_member(&State::Degraded));
+    assert!(is_member(&State::Degraded(
+        crate::entity::DegradedReason::Check
+    )));
     assert!(
         is_member(&State::Crashed(CrashReason::Exited(Some(1)))),
         "the corpse shows — it is revivable"

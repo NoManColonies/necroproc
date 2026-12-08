@@ -553,7 +553,7 @@ fn restart_warranted(
 ) -> bool {
     if !matches!(
         *meta.state.borrow(),
-        crate::entity::State::Alive | crate::entity::State::Degraded
+        crate::entity::State::Alive | crate::entity::State::Degraded(_)
     ) {
         return false; // not running: nothing to restart (the classification's scope)
     }

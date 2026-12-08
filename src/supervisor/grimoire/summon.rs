@@ -19,6 +19,7 @@ use crate::entity::ProcessMetadata;
 use crate::entity::ProcessName;
 use crate::entity::State;
 use crate::entity::WatchEvent;
+use crate::entity::land_alive;
 use crate::error::forest::ForestError;
 use crate::error::forest::GateSnafu as ForestGateSnafu;
 use crate::error::forest::SpawnSnafu;
@@ -102,7 +103,7 @@ impl Grimoire {
             .build()
         })?;
         let outcome = match meta.state.borrow().clone() {
-            State::Alive | State::Degraded | State::DepsFailed => Ok(()),
+            State::Alive | State::Degraded(_) | State::DepsFailed => Ok(()),
             State::Crashed(reason) => Err(SpawnLandedSnafu {
                 name: name.clone(),
                 reason,
@@ -137,7 +138,7 @@ impl Grimoire {
         loop {
             let state = rx.borrow_and_update().clone();
             match state {
-                State::Alive | State::Degraded | State::DepsFailed | State::Crashed(_) => {
+                State::Alive | State::Degraded(_) | State::DepsFailed | State::Crashed(_) => {
                     return Ok(());
                 }
                 State::Banished => {
@@ -446,7 +447,7 @@ impl Grimoire {
         })?;
         let state = meta.state.borrow().clone();
         match state {
-            State::Alive | State::Degraded | State::DepsFailed | State::Crashed(_) => Ok(handle),
+            State::Alive | State::Degraded(_) | State::DepsFailed | State::Crashed(_) => Ok(handle),
             state => ForestGateSnafu {
                 name: name.clone(),
                 state,
@@ -511,7 +512,7 @@ fn spawn_evaluator(
             tokio::spawn(crate::supervisor::health::watch_log(
                 feed,
                 meta.state.subscribe(),
-                meta.state.clone(),
+                meta.clone(),
                 meta.health.clone(),
                 handle.kill_tx.clone(),
                 check,
@@ -528,7 +529,7 @@ fn spawn_evaluator(
             drop(feed);
             tokio::spawn(crate::supervisor::health::watch_survival(
                 meta.state.subscribe(),
-                meta.state.clone(),
+                meta.clone(),
                 meta.health.clone(),
                 check,
             ));
@@ -544,7 +545,7 @@ fn spawn_evaluator(
             let banner = meta.clone();
             Some(tokio::spawn(crate::supervisor::health::probe_http(
                 meta.state.subscribe(),
-                meta.state.clone(),
+                meta.clone(),
                 meta.health.clone(),
                 handle.kill_tx.clone(),
                 check,
@@ -558,7 +559,7 @@ fn spawn_evaluator(
             let banner = meta.clone();
             Some(tokio::spawn(crate::supervisor::health::probe_port(
                 meta.state.subscribe(),
-                meta.state.clone(),
+                meta.clone(),
                 meta.health.clone(),
                 handle.kill_tx.clone(),
                 check,
@@ -572,7 +573,7 @@ fn spawn_evaluator(
             let banner = meta.clone();
             Some(tokio::spawn(crate::supervisor::health::probe_uds(
                 meta.state.subscribe(),
-                meta.state.clone(),
+                meta.clone(),
                 meta.health.clone(),
                 handle.kill_tx.clone(),
                 check,
@@ -688,7 +689,11 @@ pub(crate) fn raise_attempt(
             if let Some(check) = instruction.check.clone() {
                 *handle.probe.lock() = spawn_evaluator(handle, meta, Some(check), feed);
             } else {
-                verdict(meta, State::Alive);
+                // THE CHECK-LESS LANDING: ready the moment it executes
+                // — and the landing rule applies (the walk's one dep
+                // re-consult: a direct dep that died mid-raise marks
+                // the fresh body instead of seeding a stuck alive).
+                land_alive(meta);
             }
             tracing::info!(%name, pid = raised.pid, attempt, "{} started", name);
             Ok(attempt)

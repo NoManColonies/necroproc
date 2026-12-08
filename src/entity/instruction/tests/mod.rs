@@ -18,13 +18,20 @@ fn states_carry_their_reason_and_compare_structurally() {
         State::Crashed(CrashReason::Exited(Some(3))),
         State::Crashed(CrashReason::Exited(Some(3)))
     );
-    // THE NEW WORD: degraded rides the wire as the bare snake_case
-    // string beside `alive` — zero protocol shape change, the
-    // state watch → SSE → surfaces fan-out carries it untouched.
+    // THE DEGRADED WORDS: the two causes ride the wire as the
+    // externally-tagged object — `{"degraded": "check"}` and
+    // `{"degraded": "dependency"}` — the cause is ON the wire, every
+    // surface reads it (the schema regen rides the commit; 35's
+    // version checker explains an old daemon still seated).
     assert_eq!(
-        serde_json::to_value(State::Degraded).expect("serializes"),
-        serde_json::json!("degraded"),
-        "the wire word is the state's word"
+        serde_json::to_value(State::Degraded(DegradedReason::Check)).expect("serializes"),
+        serde_json::json!({"degraded": "check"}),
+        "the check cause's wire word is the state's word"
+    );
+    assert_eq!(
+        serde_json::to_value(State::Degraded(DegradedReason::Dependency)).expect("serializes"),
+        serde_json::json!({"degraded": "dependency"}),
+        "the dependency cause's wire word is the state's word"
     );
     // THE HOLD WORDS: the holds and the retry command
     // ride the wire as the hyphenated strings beside `alive` —
@@ -46,15 +53,20 @@ fn states_carry_their_reason_and_compare_structurally() {
     let back: State =
         serde_json::from_value(serde_json::json!("retrying-deps")).expect("round-trips");
     assert_eq!(back, State::RetryingDeps);
-    let back: State = serde_json::from_value(serde_json::json!("degraded")).expect("round-trips");
-    assert_eq!(back, State::Degraded);
+    let back: State =
+        serde_json::from_value(serde_json::json!({"degraded": "check"})).expect("round-trips");
+    assert_eq!(back, State::Degraded(DegradedReason::Check));
+    let back: State =
+        serde_json::from_value(serde_json::json!({"degraded": "dependency"})).expect("round-trips");
+    assert_eq!(back, State::Degraded(DegradedReason::Dependency));
     assert_ne!(
         State::Crashed(CrashReason::Exited(Some(3))),
         State::Crashed(CrashReason::Exited(None))
     );
     assert_ne!(
-        State::Crashed(CrashReason::SpawnFailed),
-        State::Crashed(CrashReason::LostDependency)
+        State::Degraded(DegradedReason::Check),
+        State::Degraded(DegradedReason::Dependency),
+        "the two causes are distinct verdicts"
     );
 }
 

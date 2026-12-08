@@ -93,12 +93,15 @@ pub enum State {
     Rising,
     /// Running.
     Alive,
-    /// Running but unwell — a continuous check's probe just failed.
-    /// Not a death: the child keeps running (same pid, the pump keeps
-    /// feeding, `attempts` unchanged), no banner speaks, no herald
-    /// fires. Self-recovery: the next passing probe returns it to
-    /// `Alive`. Behaves EXACTLY like `Alive` for every action.
-    Degraded,
+    /// Running but unwell — NOT a death: the child keeps running
+    /// (same pid, the pump keeps feeding, `attempts` unchanged), no
+    /// banner speaks, no cascade fires. The cause names WHY:
+    /// `Check` is the continuous probe's failing verdict, recovered
+    /// by the next passing probe; `Dependency` is a direct dep's
+    /// death, recovered by the dep-watchdog when every direct dep
+    /// reads alive again. Behaves EXACTLY like `Alive` for every
+    /// action.
+    Degraded(DegradedReason),
     /// Unexpected death — needs user action.
     Crashed(CrashReason),
     /// The healthy-deps gate refused: the node holds its closure's
@@ -164,12 +167,44 @@ impl State {
     }
 }
 
+/// Why a process is `Degraded` — degraded is a LIVE mark, and the
+/// cause names the watcher that owns its recovery: `Check` recovers
+/// through the probe (the next passing probe), `Dependency` through
+/// the dep-watchdog (every direct dep alive again). serde mirrors
+/// `State`'s conventions: `{"degraded": "check" | "dependency"}` on
+/// the wire.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DegradedReason {
+    /// The continuous check's probe just failed. The probe keeps
+    /// running on this cause; the next passing probe returns the
+    /// attempt to `Alive`.
+    Check,
+    /// A direct dependency died (the dep-watchdog's landing —
+    /// transitive dependents stay `Alive`: each node watches one hop
+    /// only, and a degradation is not a death). Recovered when every
+    /// direct dep reads `Alive` again — no walk runs, the child never
+    /// died.
+    Dependency,
+}
+
+impl DegradedReason {
+    /// The degradation's words — the SHARED vocabulary (the
+    /// one-vocabulary law): the status tree and the monitor strip
+    /// speak these, so a degraded child says the same thing on every
+    /// surface. Never a fourth dialect.
+    pub fn as_text(&self) -> String {
+        match self {
+            Self::Check => String::from("check failed"),
+            Self::Dependency => String::from("dependency died"),
+        }
+    }
+}
+
 /// Why a process is `Crashed`. serde mirrors `State`'s conventions.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum CrashReason {
-    /// A direct dependency died (transitive dependents stay `Alive`).
-    LostDependency,
     /// A manual restart failed.
     RestartFailed,
     /// The spawn attempt itself failed (unreadable env_file, cmd not found,
@@ -179,7 +214,8 @@ pub enum CrashReason {
     /// within the check's own timeout. The verdict is the daemon's —
     /// not the child's exit — so it carries its own variant, and the
     /// death banner speaks `healthcheck-failed`. A corpse like any
-    /// other: revivable, its deps still held, its dependents heralded.
+    /// other: revivable, its deps still held, its dependents degraded
+    /// by the dep-watchdog.
     HealthcheckFailed,
     /// A `pre_spawn` hook failed (non-zero exit, the script itself
     /// refusing to spawn, or its timeout group-killing it) — the whole
@@ -197,7 +233,6 @@ impl CrashReason {
     /// the same thing on every surface. Never a fourth dialect.
     pub fn as_text(&self) -> String {
         match self {
-            Self::LostDependency => String::from("dependency died"),
             Self::RestartFailed => String::from("restart failed"),
             Self::SpawnFailed => String::from("spawn failed"),
             Self::HealthcheckFailed => String::from("healthcheck-failed"),

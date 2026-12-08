@@ -33,6 +33,6 @@ fn at_rest_demands_terminal_states_everywhere() {
         .send_replace(State::Banished);
     assert!(grimoire.at_rest(), "banished is terminal");
     meta.state
-        .send_replace(State::Crashed(CrashReason::LostDependency));
+        .send_replace(State::Crashed(CrashReason::SpawnFailed));
     assert!(grimoire.at_rest(), "a corpse needs no teardown");
 }

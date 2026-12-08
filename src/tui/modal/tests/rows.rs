@@ -57,7 +57,11 @@ fn the_menu_offers_the_states_verdict() {
     );
     // DEGRADED behaves exactly like alive (a bounce is the verb).
     assert_eq!(
-        labels(State::Degraded, false, &two_presets()),
+        labels(
+            State::Degraded(crate::entity::DegradedReason::Check),
+            false,
+            &two_presets(),
+        ),
         vec!["view output", "pin", "presets", "restart"]
     );
 

@@ -872,3 +872,81 @@ fn restart_crashed_walks_every_corpse_and_refuses_a_settled_world() {
 
     std::fs::remove_dir_all(&dir).expect("clean the temp dir");
 }
+
+/// THE MASS-REVIVAL OVER THE DEGRADE: the dep dies, every live
+/// dependent's own watchdog lands `degraded(dependency)` (the
+/// children keep running); the sweep's candidates still match
+/// `Crashed(_) | DepsFailed` alone — the degraded dependent drops
+/// out AUTOMATICALLY, the receipt naming the corpse alone — and the
+/// mass-revival story is restored for free: the sweep re-kicks the
+/// corpse, the corpse lands alive, and every dependent's watchdog
+/// flips the mark back — NO verb touching the parents, the recovery
+/// IS the watchdog.
+#[test]
+fn the_sweep_revives_the_corpse_and_the_dependents_recover_themselves() {
+    let dir = std::env::temp_dir().join(format!("necroproc-e2e-revive-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let socket = dir.join("daemon.sock");
+    let config = write_forest_config(&dir, &socket);
+
+    let mut command = spawn_daemon(&config, &[]);
+    let mut daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket));
+
+    // The closure up: postgres (the dep) and api (its dependent).
+    post_json(&socket, "/pin", r#"{"names":["api"]}"#);
+    for name in ["postgres", "api"] {
+        wait_for_process(&socket, name, |p| p["state"] == "alive");
+    }
+    let api_pid = summary(&processes(&socket), "api")["pid"].clone();
+
+    // THE DEP DIES: postgres is a corpse, api is MARKED — the same
+    // child (pid unchanged), the degraded class on the tree.
+    let pg_pid = summary(&processes(&socket), "postgres")["pid"]
+        .as_u64()
+        .expect("the alive dep's pid");
+    necroproc::util::signal::signal_group(pg_pid as u32, libc::SIGKILL);
+    wait_for_process(&socket, "postgres", |p| {
+        p["state"].is_object() && p["state"]["crashed"]["exited"].is_null()
+    });
+    wait_for_process(&socket, "api", |p| is_degraded(p, "dependency"));
+    assert_eq!(
+        summary(&processes(&socket), "api")["pid"],
+        api_pid,
+        "the marked dependent never died"
+    );
+
+    // THE SWEEP: the receipt names the corpse ALONE — the degraded
+    // dependent is not a candidate (the match never grew).
+    let (head, body) = post_json(&socket, "/processes/restart-crashed", "");
+    assert!(head.starts_with("HTTP/1.1 200"), "{head} {body}");
+    let reply: Value = serde_json::from_str(&body).expect("the receipt parses");
+    assert_eq!(
+        reply["kicked"],
+        serde_json::json!(["postgres"]),
+        "the corpse alone — the degraded mark never sweeps: {reply}"
+    );
+
+    // THE MASS-REVIVAL, RESTORED FOR FREE: the corpse revives, the
+    // moment every direct dep reads alive the mark flips back — the
+    // dependent's pid NEVER moved, no restart verb ever touched it,
+    // and nothing is crashed afterwards (the sweep's settled-world
+    // law holds against the recovered world).
+    wait_for_process(&socket, "postgres", |p| p["state"] == "alive");
+    wait_for_process(&socket, "api", |p| p["state"] == "alive");
+    let snapshot = processes(&socket);
+    let api = summary(&snapshot, "api");
+    assert_eq!(api["pid"], api_pid, "the recovery walks nothing: {api}");
+    assert_eq!(api["restarts"], 0, "no new attempt was born: {api}");
+
+    let (head, body) = post_json(&socket, "/processes/restart-crashed", "");
+    assert!(
+        head.starts_with("HTTP/1.1 409"),
+        "the recovered world is settled: {head} {body}"
+    );
+
+    let _ = post_json(&socket, "/shutdown", "");
+    let _ = daemon.exited();
+    drop(daemon);
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}

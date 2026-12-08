@@ -72,7 +72,7 @@ pub(crate) fn sample(grimoire: &Grimoire, system: &mut System) -> StatsFrame {
         .read()
         .iter()
         .filter_map(|(name, meta)| {
-            if !matches!(*meta.state.borrow(), State::Alive | State::Degraded) {
+            if !matches!(*meta.state.borrow(), State::Alive | State::Degraded(_)) {
                 return None;
             }
             let handle = grimoire.handle(name)?;
@@ -191,7 +191,10 @@ mod tests {
     fn the_frame_carries_exactly_the_live_children() {
         let grimoire = grimoire_with_states(&[
             ("live", State::Alive),
-            ("soft", State::Degraded),
+            (
+                "soft",
+                State::Degraded(crate::entity::DegradedReason::Check),
+            ),
             ("corpse", State::Crashed(CrashReason::Exited(Some(1)))),
         ]);
         let mut system = System::new();

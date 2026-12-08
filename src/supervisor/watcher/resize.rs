@@ -52,7 +52,7 @@ pub(crate) fn apply_geometry(
     if let Some(handle) = grimoire.handle(name)
         && matches!(
             *handle.state.subscribe().borrow(),
-            State::Alive | State::Degraded
+            State::Alive | State::Degraded(_)
         )
     {
         let mut master = handle.master.lock();

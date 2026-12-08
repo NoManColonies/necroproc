@@ -406,7 +406,7 @@ impl Grimoire {
             let name = name.clone();
             let cmd = cmd.clone();
             tokio::spawn(async move {
-                watcher::run(name.clone(), meta, rx, Arc::clone(&grimoire)).await;
+                watcher::run(name.clone(), meta, rx, cmd.clone(), Arc::clone(&grimoire)).await;
                 // THE LIFETIME LAW: the watchdog's seat leaves the map
                 // with the banish that ended its handle. A respawn has
                 // seated a fresh channel by then — only THIS seat's
@@ -470,7 +470,7 @@ impl Grimoire {
                 State::Summoning
                     | State::Rising
                     | State::Alive
-                    | State::Degraded
+                    | State::Degraded(_)
                     | State::Dying
                     // The retry cascade's command state is a `*-ing`
                     // state: a shutdown racing a retry waits it out

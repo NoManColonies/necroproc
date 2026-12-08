@@ -129,7 +129,7 @@ pub(super) fn menu_items(
     }
     if matches!(
         state,
-        State::Alive | State::Degraded | State::Crashed(_) | State::DepsFailed
+        State::Alive | State::Degraded(_) | State::Crashed(_) | State::DepsFailed
     ) {
         items.push((MenuVerb::Restart, "restart"));
         if matches!(state, State::Crashed(_) | State::DepsFailed) {

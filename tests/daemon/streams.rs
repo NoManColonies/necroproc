@@ -381,8 +381,9 @@ fn restart_crashed_streams_the_batch_to_the_receipt() {
     // THE ARC, by verb: postgres's first attempt dies instantly (the
     // crash-once wrapper touches its marker and exits 1) — the corpse
     // the sweep claims — and THEN api's pin walks: the gate refuses on
-    // the corpse and the deps-failed hold lands. The herald cannot race
-    // the hold: it strikes LIVE dependents only, and api was gating.
+    // the corpse and the deps-failed hold lands. The dependency watch
+    // cannot race the hold: it strikes LIVE dependents only, and api
+    // was gating.
     let _ = post_json(&socket, "/pin", r#"{"names":["postgres"]}"#);
     wait_for_process(&socket, "postgres", |p| p["state"].get("crashed").is_some());
     let _ = post_json(&socket, "/pin", r#"{"names":["api"]}"#);

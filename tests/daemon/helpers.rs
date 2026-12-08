@@ -108,6 +108,14 @@ pub(crate) fn pin_and_wait(socket: &Path, names: &[&str]) {
     }
 }
 
+/// THE DEGRADED WIRE WORD: the externally-tagged object —
+/// `{"degraded": cause}` — with `cause` reading `"check"` (the
+/// continuous probe's verdict) or `"dependency"` (the dep-watchdog's
+/// landing). The tests speak the shape, never a bare string.
+pub(crate) fn is_degraded(p: &Value, cause: &str) -> bool {
+    p["state"] == serde_json::json!({ "degraded": cause })
+}
+
 pub(crate) fn processes(socket: &Path) -> Value {
     let (_, body) = get(socket, "/processes");
     serde_json::from_str(&body).expect("the snapshot parses")

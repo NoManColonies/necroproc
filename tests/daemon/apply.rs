@@ -347,7 +347,7 @@ fn a_continuous_turnover_swaps_the_watch_in_place() {
     // lands inside a couple of seconds.
     std::fs::remove_file(&flip).expect("remove the flip");
     wait_for_process(&socket, "postgres", |p| {
-        p["state"] == "degraded" && p["health"] == "failed"
+        is_degraded(p, "check") && p["health"] == "failed"
     });
     assert_eq!(
         summary(&processes(&socket), "postgres")["pid"],
@@ -401,7 +401,7 @@ fn a_continuous_removal_stops_the_watch_and_clears_the_verdict() {
     // Degraded under the OLD check.
     std::fs::remove_file(&flip).expect("remove the flip");
     wait_for_process(&socket, "postgres", |p| {
-        p["state"] == "degraded" && p["health"] == "failed"
+        is_degraded(p, "check") && p["health"] == "failed"
     });
 
     // THE EDIT: the frequency goes (latch-only) — the watch stops.

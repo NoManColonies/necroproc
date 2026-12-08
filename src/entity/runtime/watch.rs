@@ -45,7 +45,8 @@ pub enum WatchEvent {
     /// the attempt, the death banner speaks the daemon's verdict —
     /// `crashed #N (healthcheck-failed)` — and the state lands
     /// `Crashed(HealthcheckFailed)`: a corpse like any self-exit,
-    /// revivable, its deps still held, its dependents heralded. NO
+    /// revivable, its deps still held, its dependents degraded by the
+    /// dep-watchdog. NO
     /// banish, NO selection clear. The arm only owns a LIVE attempt —
     /// if the poll already reaped a self-exit (or a kill claimed
     /// `Dying`), the ending is spoken and this verdict retires
@@ -59,6 +60,31 @@ pub enum WatchEvent {
     /// drive: an unchanged write fires nothing at all. Fire-and-forget,
     /// NO state change.
     Resize,
+    /// From the dep-watchdog companion (the dependency watch): a
+    /// DIRECT dependency of the ACTIVE selection just landed
+    /// `Crashed(_)` or `DepsFailed` — the exact trigger set the old
+    /// relay herald carried — and this node is its dependent. The
+    /// watchdog's arm owns the write: a live self (`Alive` or either
+    /// degraded cause) lands `Degraded(Dependency)` (the
+    /// check-degraded cause OVERWRITES to Dependency, exactly the old
+    /// crash did); command states are untouched (the gate owns
+    /// those); a replay of an already-Dependency mark bumps nothing
+    /// (the ghost-notify law). The decision (membership, trigger) is
+    /// the companion's; the WRITE is this frame's — the task is the
+    /// mutex.
+    DependencyLost {
+        /// The dep that died — the log line names it.
+        lost: ProcessName,
+    },
+    /// From the dep-watchdog companion: every direct dep of the
+    /// ACTIVE selection reads `Alive` again and this node sits
+    /// `Degraded(Dependency)` — flip the mark back per the attempt's
+    /// CURRENT health fact (`Alive` when healthy or check-less,
+    /// `Degraded(Check)` when the continuous check is still failed —
+    /// no flicker). NO walk runs: the child never died, the mark just
+    /// follows reality. A replay against any other shape bumps
+    /// nothing.
+    DependencyRecovered,
 }
 
 /// The runtime handle — the `Arc`'d entity whose drop = death. Created

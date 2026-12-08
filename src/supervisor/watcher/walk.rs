@@ -218,7 +218,7 @@ pub(super) fn dispatch_walk_raise(
 ///    (the JoinSet — kept edges re-take the same handles, a
 ///    never-raised edge gets its construct kick) and installed as the
 ///    fresh keep-alive; the REMOVED edges' refs stay held in the
-///    frame, pruned only after the landing (their heralds must not
+///    frame, pruned only after the landing (their verdicts must not
 ///    strike mid-walk). THE SWAP EXTRAS ride at this consumption: the
 ///    SAME-PRESET REJECT — the mark's preset against the frame's
 ///    birth-preset capture; equal, nothing would change, the prior
@@ -434,7 +434,7 @@ pub(super) async fn drive_restart(
     //    ladder under the birth grace; a corpse takes the quiet pass.
     //    No death banner: the fresh attempt's raise banner IS the
     //    boundary.
-    let was_live = matches!(prior, State::Alive | State::Degraded);
+    let was_live = matches!(prior, State::Alive | State::Degraded(_));
     if was_live && let Some(emitter) = &progress {
         emitter.waiting_kill();
     }
@@ -531,7 +531,7 @@ pub(super) async fn drive_restart(
 }
 
 /// The removed edges' prune — the held refs drop AFTER the mark (their
-/// heralds must not strike a live walk). THE ATTRIBUTION rides the
+/// verdicts must not strike a live walk). THE ATTRIBUTION rides the
 /// registry's structural query: a sole-held dep gets its `Pruned`
 /// announcement and the `dying` mark (its own watchdog walks the
 /// ending); a co-held dep is only announced-worthy, never marked — its

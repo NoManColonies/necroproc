@@ -55,7 +55,7 @@ fn a_degraded_process_keeps_its_pid_and_self_recovers() {
     // riding WITH the state.
     std::fs::remove_file(&flip).expect("remove the flip");
     wait_for_process(&socket, "postgres", |p| {
-        p["state"] == "degraded" && p["health"] == "failed"
+        is_degraded(p, "check") && p["health"] == "failed"
     });
 
     // NOT A DEATH: the pid stays put, the attempt counter does not
@@ -137,7 +137,7 @@ fn a_restart_bounces_a_degraded_process_in_place() {
 
     // Degraded: the flip gone, the watch sour.
     std::fs::remove_file(&flip).expect("remove the flip");
-    wait_for_process(&socket, "postgres", |p| p["state"] == "degraded");
+    wait_for_process(&socket, "postgres", |p| is_degraded(p, "check"));
 
     // THE RESTART FROM DEGRADED: the same verb, the same rite — the
     // degraded claim is whitelisted exactly like Alive's.
@@ -197,7 +197,7 @@ fn an_unpin_kills_a_degraded_root_and_prunes_the_closure() {
 
     // The DEP degrades mid-life.
     std::fs::remove_file(&flip).expect("remove the flip");
-    wait_for_process(&socket, "postgres", |p| p["state"] == "degraded");
+    wait_for_process(&socket, "postgres", |p| is_degraded(p, "check"));
 
     // Unpin from a degraded closure: the release fires the same
     // kill ladder (the whitelist law — Degraded behaves exactly
@@ -252,7 +252,7 @@ fn an_attempt_killed_mid_watch_stays_dead_when_the_endpoint_recovers() {
 
     // Degraded (the watch is live and failing), then the kill.
     std::fs::remove_file(&flip).expect("remove the flip");
-    wait_for_process(&socket, "postgres", |p| p["state"] == "degraded");
+    wait_for_process(&socket, "postgres", |p| is_degraded(p, "check"));
     let (head, _) = post_json(&socket, "/unpin", r#"{"names":["postgres"]}"#);
     assert!(head.starts_with("HTTP/1.1 200"), "{head}");
     wait_for_process(&socket, "postgres", |p| p["state"] == "banished");
@@ -282,9 +282,9 @@ fn an_attempt_killed_mid_watch_stays_dead_when_the_endpoint_recovers() {
 
 /// The gate over a DEGRADED dep: Degraded is non-terminal and not
 /// healthy — a pending gate keeps waiting through the degradation
-/// (no `LostDependency`, no abort), and when the dep SELF-RECOVERS
-/// the gate opens on its own. The gate's predicate stays
-/// HEALTHY = alive-and-latched; degraded is simply not that.
+/// (no kill, no abort — a degradation is not a death), and when the
+/// dep SELF-RECOVERS the gate opens on its own. The gate's predicate
+/// stays HEALTHY = alive-and-latched; degraded is simply not that.
 #[test]
 fn a_degraded_dep_disturbs_nothing_and_self_recovers() {
     let dir = std::env::temp_dir().join(format!("necroproc-e2e-degr-gate-{}", std::process::id()));
@@ -318,17 +318,18 @@ fn a_degraded_dep_disturbs_nothing_and_self_recovers() {
     let api_pid = summary(&processes(&socket), "api")["pid"].clone();
 
     std::fs::remove_file(&flip).expect("remove the flip");
-    wait_for_process(&socket, "postgres", |p| p["state"] == "degraded");
+    wait_for_process(&socket, "postgres", |p| is_degraded(p, "check"));
 
     // THE DEGRADED DEP DISTURBS NOTHING: api keeps running (same pid,
-    // no restart, no herald) while postgres sits degraded.
+    // no restart, no cascade — a degradation is not a death, the
+    // structural one-hop law) while postgres sits degraded.
     std::thread::sleep(Duration::from_millis(1200));
     let snapshot = processes(&socket);
     let api = summary(&snapshot, "api");
     assert_eq!(api["pid"], api_pid, "the running attempt is untouched");
-    assert_eq!(
-        summary(&snapshot, "postgres")["state"],
-        "degraded",
+    assert_eq!(api["state"], "alive", "a degraded dep is no death: {api}");
+    assert!(
+        is_degraded(summary(&snapshot, "postgres"), "check"),
         "the degraded dep stands: {api}"
     );
 
@@ -382,7 +383,7 @@ fn a_blackout_flap_flaps_degraded_and_alive_in_anger() {
     // THE FLAP: down-phase → degraded; up-phase → alive. Two full
     // cycles, observed.
     for cycle in 1..=2 {
-        wait_for_process(&socket, "postgres", |p| p["state"] == "degraded");
+        wait_for_process(&socket, "postgres", |p| is_degraded(p, "check"));
         assert_eq!(
             summary(&processes(&socket), "postgres")["health"],
             "failed",
@@ -460,7 +461,7 @@ fn a_degraded_port_child_keeps_its_pid_and_self_recovers() {
     // connects refuse — a refused connect is a failed probe, and a
     // failed probe DEGRADES: the state and the fact move in the
     // same stroke while the child stays put.
-    wait_for_process(&socket, "postgres", |p| p["state"] == "degraded");
+    wait_for_process(&socket, "postgres", |p| is_degraded(p, "check"));
     let snapshot = processes(&socket);
     let degraded = summary(&snapshot, "postgres");
     assert_eq!(
@@ -541,7 +542,7 @@ fn a_restart_bounces_a_degraded_port_child_in_place() {
         p["state"] == "alive" && p["health"] == "healthy"
     });
     let old_pid = summary(&processes(&socket), "postgres")["pid"].clone();
-    wait_for_process(&socket, "postgres", |p| p["state"] == "degraded");
+    wait_for_process(&socket, "postgres", |p| is_degraded(p, "check"));
 
     // THE RESTART FROM DEGRADED: the same verb, the same rite — the
     // degraded claim is whitelisted exactly like Alive's. POSTed
@@ -617,7 +618,7 @@ fn a_degraded_uds_child_keeps_its_pid_and_self_recovers() {
     // connects refuse — the file STAYS (the deaf trap), and the
     // watch's stricter law degrades the attempt where the latch
     // would have stayed pending. The child stays put.
-    wait_for_process(&socket, "postgres", |p| p["state"] == "degraded");
+    wait_for_process(&socket, "postgres", |p| is_degraded(p, "check"));
     assert!(
         sock_path.exists(),
         "THE FLAVOR PIN: the path still exists — this is the \
@@ -708,7 +709,7 @@ fn an_unlinked_socket_degrades_and_the_rebind_recovers() {
     // NO window is open — only the missing path can explain the
     // next refusal.
     std::fs::remove_file(&sock_path).expect("the unlink lands");
-    wait_for_process(&socket, "postgres", |p| p["state"] == "degraded");
+    wait_for_process(&socket, "postgres", |p| is_degraded(p, "check"));
     assert!(
         !sock_path.exists(),
         "THE FLAVOR PIN: the path is gone — this is the unlink, \

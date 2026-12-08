@@ -109,7 +109,10 @@ fn the_horde_summary_speaks_the_world_in_four_glyphed_buckets() {
     let world = [
         summary("api", State::Alive),
         summary("web", State::Alive),
-        summary("unwell", State::Degraded),
+        summary(
+            "unwell",
+            State::Degraded(crate::entity::DegradedReason::Check),
+        ),
         summary("seed", State::Summoning),
         summary("sprout", State::Rising),
         summary("ghost", State::Dying),
@@ -210,30 +213,30 @@ fn an_alive_strip_carries_the_live_facts() {
 /// suffixes — `failed` is news, `healthy` is not.
 #[test]
 fn a_degraded_strip_keeps_the_live_facts_and_speaks_the_fact() {
-    let mut api = summary("api", State::Degraded);
+    let mut api = summary("api", State::Degraded(crate::entity::DegradedReason::Check));
     api.pid = Some(4211);
     api.uptime_ms = Some(65_000);
     api.health = crate::entity::Health::Failed;
     assert_eq!(
         words(&strip(&api, &Glyphs::ASCII)),
-        "api · degraded · pid 4211 · up 1m · failed",
+        "api · degraded — check failed · pid 4211 · up 1m · failed",
         "yellow word, live facts, failing fact"
     );
     // The palette: degraded keeps the warning yellow; the corpse
     // speaks its OWN red now — glyph and word together (the crashed
     // law), the split the glyph swap made.
     assert_eq!(
-        state_style(State::Degraded),
+        state_style(State::Degraded(crate::entity::DegradedReason::Check)),
         state_style(State::DepsFailed),
         "degraded and the deps-failed hold share the warning yellow"
     );
     assert_ne!(
-        state_style(State::Degraded),
+        state_style(State::Degraded(crate::entity::DegradedReason::Check)),
         state_style(State::Crashed(CrashReason::Exited(None))),
         "the corpse is no longer the warning yellow"
     );
     assert_ne!(
-        state_style(State::Degraded),
+        state_style(State::Degraded(crate::entity::DegradedReason::Check)),
         state_style(State::Alive),
         "degraded is not the green glance"
     );
@@ -260,7 +263,7 @@ fn the_state_colors_speak_their_roles() {
         "the corpse speaks its own red — glyph and word together"
     );
     assert_eq!(
-        state_style(State::Degraded).fg,
+        state_style(State::Degraded(crate::entity::DegradedReason::Check)).fg,
         Some(Color::Yellow),
         "the warning stays yellow"
     );
@@ -425,7 +428,16 @@ fn the_panel_hints_name_the_toggle_and_gate_the_restart() {
     // DEGRADED keeps the restart (the whitelist law); the transits
     // and the quiet states hide it — the verb would 409.
     assert_eq!(
-        leg_words(&process_hints(Some(&summary("api", State::Degraded)), false).unwrap()),
+        leg_words(
+            &process_hints(
+                Some(&summary(
+                    "api",
+                    State::Degraded(crate::entity::DegradedReason::Check)
+                )),
+                false
+            )
+            .unwrap()
+        ),
         "space presets · p pin · r restart",
         "the restart hint survives the degradation"
     );
@@ -442,7 +454,7 @@ fn the_panel_hints_name_the_toggle_and_gate_the_restart() {
         );
     }
     // The corpse's revive is the restart's own case.
-    let corpse = summary("api", State::Crashed(CrashReason::LostDependency));
+    let corpse = summary("api", State::Crashed(CrashReason::Exited(Some(9))));
     assert!(leg_words(&process_hints(Some(&corpse), false).unwrap()).contains("r restart"));
 
     // A bare catalog drops the presets leg alone.

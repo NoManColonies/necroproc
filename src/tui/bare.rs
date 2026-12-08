@@ -167,7 +167,7 @@ fn tabular_legs(
         legs.push(("p", if summary.pinned { "unpin" } else { "pin" }));
         if matches!(
             summary.state,
-            State::Alive | State::Degraded | State::Crashed(_) | State::DepsFailed
+            State::Alive | State::Degraded(_) | State::Crashed(_) | State::DepsFailed
         ) {
             legs.push(("r", "restart"));
         }
@@ -673,7 +673,7 @@ pub(super) fn handle_key(
                 .and_then(|selected| monitor.summaries.get(selected))
                 && matches!(
                     summary.state,
-                    State::Alive | State::Degraded | State::Crashed(_) | State::DepsFailed
+                    State::Alive | State::Degraded(_) | State::Crashed(_) | State::DepsFailed
                 )
             {
                 let name = summary.name.clone();

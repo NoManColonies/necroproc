@@ -27,6 +27,7 @@ use crate::supervisor::grimoire::Grimoire;
 use crate::wire::LifecycleEvent;
 
 mod death;
+mod dep;
 mod kill;
 mod postmortem;
 mod raise;

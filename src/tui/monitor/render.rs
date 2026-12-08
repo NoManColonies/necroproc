@@ -46,7 +46,7 @@ pub(super) fn horde_spans(summaries: &[ProcessSummary], tick: usize) -> Vec<Span
             // degradation rides the row's glyph and its word, not a
             // new bucket). A deps-failed hold is corpse-like: the
             // CRASHED bucket speaks for it.
-            State::Alive | State::Degraded => alive += 1,
+            State::Alive | State::Degraded(_) => alive += 1,
             State::Summoning
             | State::Rising
             | State::Dying
@@ -268,7 +268,7 @@ pub(crate) fn process_hints(
     legs.push(("p", if summary.pinned { "unpin" } else { "pin" }));
     if matches!(
         summary.state,
-        State::Alive | State::Degraded | State::Crashed(_) | State::DepsFailed
+        State::Alive | State::Degraded(_) | State::Crashed(_) | State::DepsFailed
     ) {
         legs.push(("r", "restart"));
     }
@@ -395,7 +395,7 @@ pub(crate) fn state_style(state: State) -> Style {
         // The warning pair: the degraded run and the deps-failed hold
         // stay the failed palette's yellow — a human should look, but
         // neither is the corpse's alarm.
-        State::Degraded | State::DepsFailed => Style::new().fg(theme::DEGRADED),
+        State::Degraded(_) | State::DepsFailed => Style::new().fg(theme::DEGRADED),
         // The corpse speaks red — glyph and word agree.
         State::Crashed(_) => Style::new().fg(theme::CRASHED),
         State::Idle | State::Banished | State::Dying => Style::new().add_modifier(Modifier::DIM),

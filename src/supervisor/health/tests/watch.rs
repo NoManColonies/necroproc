@@ -18,7 +18,7 @@ async fn the_latch_flips_a_rising_attempt_alive() {
     tokio::spawn(super::watch_log(
         feed,
         state,
-        meta.state.clone(),
+        meta.clone(),
         health.clone(),
         kill_tx,
         check,
@@ -57,7 +57,7 @@ async fn the_latch_never_overwrites_a_dying_claim() {
     let task = tokio::spawn(super::watch_log(
         feed,
         state,
-        meta.state.clone(),
+        meta.clone(),
         health.clone(),
         kill_tx,
         check,
@@ -96,7 +96,7 @@ async fn a_pattern_split_across_chunks_still_latches() {
     tokio::spawn(super::watch_log(
         feed,
         state,
-        meta.state.clone(),
+        meta.clone(),
         health.clone(),
         kill_tx,
         check,
@@ -136,7 +136,7 @@ async fn an_unspoken_pattern_stays_pending_and_the_task_retires_on_death() {
     let task = tokio::spawn(super::watch_log(
         feed,
         state,
-        meta.state.clone(),
+        meta.clone(),
         health.clone(),
         kill_tx,
         check,
@@ -199,7 +199,7 @@ async fn the_burned_window_names_the_verdict_through_the_kill_channel() {
     let task = tokio::spawn(super::watch_log(
         feed,
         state,
-        meta.state.clone(),
+        meta.clone(),
         health.clone(),
         kill_tx,
         check,
@@ -239,7 +239,7 @@ async fn the_survival_deadline_flips_a_survivor_alive() {
     let check = Check::Timeout(Duration::ZERO);
     tokio::spawn(super::watch_survival(
         state,
-        meta.state.clone(),
+        meta.clone(),
         health.clone(),
         check,
     ));
@@ -266,7 +266,7 @@ async fn a_death_before_the_deadline_retires_the_survival_watch_silently() {
     let check = Check::Timeout(Duration::from_secs(60));
     let task = tokio::spawn(super::watch_survival(
         state,
-        meta.state.clone(),
+        meta.clone(),
         health.clone(),
         check,
     ));
@@ -303,7 +303,7 @@ async fn the_survival_flip_never_overwrites_a_dying_claim() {
     let check = Check::Timeout(Duration::ZERO);
     let task = tokio::spawn(super::watch_survival(
         state,
-        meta.state.clone(),
+        meta.clone(),
         health.clone(),
         check,
     ));

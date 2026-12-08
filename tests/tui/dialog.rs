@@ -17,9 +17,10 @@ use crate::helpers::*;
 /// throbs (the walk raises postgres, then api's pre-spawn liturgy
 /// holds it open for two seconds) — and live ALL the way: the
 /// conclusion only stills the throbber, the glass keeps tracking the
-/// hub, so a kill outside the window (the herald taking the dependent
-/// down with its dep) repaints the dialog like any other beat. Esc
-/// closes it, aborting nothing.
+/// hub, so a kill outside the window (the dep-watchdog marking the
+/// dependent degraded — dependency died, the child still running)
+/// repaints the dialog like any other beat. Esc closes it, aborting
+/// nothing.
 #[test]
 fn the_pin_dialog_rises_the_tree_tracks_the_hub_live() {
     let dir = temp_dir("progress-dialog");
@@ -138,10 +139,11 @@ fn the_pin_dialog_rises_the_tree_tracks_the_hub_live() {
         std::thread::sleep(Duration::from_millis(20));
     }
 
-    // THE LIVE GLASS: postgres dies OUTSIDE the window and the herald
-    // takes api down with it — the horde counts both corpses, and the
-    // open dialog repaints the deaths like any other beat: both rows
-    // speak `crashed`.
+    // THE LIVE GLASS: postgres dies OUTSIDE the window and the
+    // dep-watchdog marks api `degraded — dependency died` (the child
+    // never died — the corpse count stays one), and the open dialog
+    // repaints the verdicts like any other beat: postgres speaks
+    // `crashed`, api speaks the degraded mark.
     let pg_pid = processes_json(&socket)["processes"]
         .as_array()
         .expect("processes array")
@@ -151,22 +153,23 @@ fn the_pin_dialog_rises_the_tree_tracks_the_hub_live() {
         .as_u64()
         .expect("the alive dep's pid");
     necroproc::util::signal::signal_group(pg_pid as u32, libc::SIGKILL);
-    wait_until(&captured, &["◉ 2 crashed"]);
+    wait_until(&captured, &["● 1 alive · ◉ 1 crashed"]);
     let start = Instant::now();
     loop {
         let screen = screen_text(&captured);
         let pg_dead = screen
             .lines()
             .any(|line| line.contains("postgres · preset default") && line.contains(" · crashed"));
-        let api_dead = screen
-            .lines()
-            .any(|line| line.contains("api * · preset default") && line.contains(" · crashed"));
-        if pg_dead && api_dead {
+        let api_marked = screen.lines().any(|line| {
+            line.contains("api * · preset default")
+                && line.contains(" · degraded — dependency died")
+        });
+        if pg_dead && api_marked {
             break;
         }
         assert!(
             start.elapsed() < Duration::from_secs(8),
-            "the dialog never repainted the deaths — screen so far: {screen:?}"
+            "the dialog never repainted the verdicts — screen so far: {screen:?}"
         );
         std::thread::sleep(Duration::from_millis(20));
     }

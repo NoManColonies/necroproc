@@ -193,29 +193,78 @@ whole life. A failed probe (wrong status, refusal, a deaf or vanished
 path, or an ask that
 exceeds the `timeout` — the dual role: the window governs the latch,
 the same value bounds each watch-probe) DEGRADES the attempt: the
-state rides `alive → degraded` and the health fact rides to `failed`
-in the same stroke. The next passing probe SELF-RECOVERS it
-(`degraded → alive`, `healthy`). No hysteresis: one failed probe
-degrades, one passing probe recovers. The continuous rule is
+state rides `alive → degraded(check)` and the health fact rides to
+`failed` in the same stroke. The next passing probe SELF-RECOVERS it
+(`degraded(check) → alive`, `healthy`). No hysteresis: one failed
+probe degrades, one passing probe recovers. The continuous rule is
 STRICTER than the latch rule: during the latch a deaf path keeps the
 check pending (the child may merely be slow to bind), but in the
 watch the same deafness is a failed probe — `uds`'s exists-but-deaf
 trap degrades, and so does a plain unlink.
 
 What `degraded` is NOT: not a death. The child keeps running (same
-pid, `attempts` unchanged), no banner speaks, no herald fires.
+pid, `attempts` unchanged), no banner speaks, no cascade fires.
 Death paths always win — a degraded attempt dies through the
 existing watcher exactly as an `alive` one does, and a recovery
 never resurrects a dying attempt. The whitelist: `degraded`
 behaves EXACTLY like `alive` — kill (unpin release), restart (the
-in-place bounce), unpin, preset swap, resize: all legal, same
-refusals otherwise. The gate: NONE by design — the spawn gate's
-predicate stays healthy = `alive` (+ latched), so a pending gate
-over a degraded dep keeps waiting (Degraded is non-terminal — no
-abort) and opens on the dep's self-recovery. No protocol shape
-change rides any of this: `degraded` is a new `State` variant on
-the existing fan-out, and `failed` was already in the health
-fact's vocabulary.
+in-place bounce for the check cause; the deps-failed shape — the
+re-kick — for the dependency cause), unpin, preset swap, resize:
+all legal, same refusals otherwise. The gate: NONE by design — the
+spawn gate's predicate stays healthy = `alive` (+ latched), so a
+pending gate over a degraded dep keeps waiting (Degraded is
+non-terminal — no abort) and opens on the dep's recovery. No
+protocol shape change rides any of this: `degraded` is a `State`
+variant on the existing fan-out, and `failed` was already in the
+health fact's vocabulary.
+
+### The dependency degrade — `degraded(dependency)`
+
+A direct dependency's death marks every live DIRECT dependent
+`degraded(dependency)` — degraded, ALIVE: the same child keeps
+running (same pid, `attempts` unchanged), no banner speaks, no walk
+runs. The mark lands by each dependent's OWN watchdog (the
+dependency watch), never by a relay cascade, and the stop is
+STRUCTURAL: each node watches one hop only, so a dependent-of-a-
+degraded-child stays `alive` — a degradation is not a death. The
+trigger set is exactly the death set: the dep lands `crashed(_)` or
+`deps-failed` (a hold is a dependency loss for every live
+dependent — the swap abort's kill included). The check cause
+overwrites to the dependency cause (the freshest verdict speaks);
+every command state is untouched (the gate owns those); replays
+bump nothing.
+
+The recovery is the WATCHDOG's: the moment every direct dep of the
+active selection reads `alive` again, the mark flips back — `alive`
+when healthy, `degraded(check)` when the continuous check is still
+failed (no flicker — the probe would only re-mark within one
+interval). NO walk runs on recovery: the child never died, the mark
+just follows reality — the no-auto-recovery rejection stays intact
+(it forbids resurrecting CORPSES; nothing here spawns anything).
+The probe keeps running over the mark on both causes — the child
+runs — and its guards are strict: a pass recovers ONLY
+`degraded(check)` (never a dead dependency), a fail degrades ONLY
+from `alive` (never overwriting the dependency cause with the check
+cause).
+
+The wire: `degraded` carries its cause — `{"degraded": "check"} |
+{"degraded": "dependency"}` — externally tagged beside the string
+states; every client reading `state` sees WHY the child is unwell.
+The status tree's face says the same words on every surface:
+`degraded — check failed`, `degraded — dependency died` (the
+em-dash law, shared with `crashed — <reason>`).
+
+### The sweep and the degrade
+
+`restart-crashed`'s candidates match `crashed(_) | deps-failed` — a
+degraded dependent drops out AUTOMATICALLY, and the mass-revival
+story is restored for free: the sweep re-kicks the corpse, the
+corpse lands `alive`, and every dependent's watchdog flips the mark
+back — no verb touches the parents, the recovery IS the watchdog.
+The single `restart` verb gains one entry row: a
+`degraded(dependency)` target follows the `deps-failed` shape — the
+retry cascade flips the dead direct deps into their own walks (the
+re-kick), awaits the gate, raises. One verb, the whole closure up.
 
 ### Geometry and the resize seat
 
@@ -261,11 +310,15 @@ One event name, `lifecycle`; the `data:` is a `LifecycleEvent` JSON:
 | `config_discarded` | `digest` | a pending change was THROWN AWAY (the `d` key, `POST /config/discard` — ours or a rival's): the daemon keeps respecting the old config, the file on disk untouched. Every window lifts the config gate and retires the pending note — nothing is left to choose |
 
 States serialize snake_case (`"idle"`, `"summoning"`, `"rising"`,
-`"alive"`, `"degraded"`, `"deps-failed"`, `"retrying-deps"`,
+States serialize snake_case (`"idle"`, `"summoning"`, `"rising"`,
+`"alive"`, `"deps-failed"`, `"retrying-deps"`,
 `"restarting"`, `"banished"`, `"dying"`); the payload shapes as
-one-key objects — `Crashed` as
+one-key objects — `Degraded` as
+`{"degraded": "check" | "dependency"}` (the check cause is the
+continuous probe's verdict, the dependency cause the dep-watchdog's
+landing) and `Crashed` as
 `{"crashed": <reason>}` with reasons `exited` (carrying `code`),
-`spawn-failed`, `restart-failed`, `dependency-died`, `pre_spawn_failed`
+`spawn-failed`, `restart-failed`, `pre_spawn_failed`
 (a `pre_spawn` hook failed — non-zero exit, the script refusing to
 spawn, or its `timeout` group-killing it; the raise never exec'd the
 command, and a revive re-walks the hooks), and the swap mark as

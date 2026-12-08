@@ -569,7 +569,7 @@ fn a_stalled_responder_degrades_through_the_probe_timeout() {
     // the timeout IS the failed probe.
     std::fs::write(&slow, b"stall").expect("plant the stall");
     wait_for_process(&socket, "postgres", |p| {
-        p["state"] == "degraded" && p["health"] == "failed"
+        is_degraded(p, "check") && p["health"] == "failed"
     });
     assert_eq!(
         summary(&processes(&socket), "postgres")["pid"],

@@ -10,8 +10,10 @@ use tokio::sync::watch;
 use crate::entity::Check;
 use crate::entity::DEFAULT_CHECK_TIMEOUT;
 use crate::entity::Health;
+use crate::entity::ProcessMetadata;
 use crate::entity::State;
 use crate::entity::WatchEvent;
+use crate::entity::land_alive;
 
 use super::PROBE_INTERVAL;
 use super::PROBE_REQUEST_TIMEOUT;
@@ -50,7 +52,7 @@ enum LatchOutcome {
 /// only a `Latched` ending.
 async fn run_probe_loop<F, Fut>(
     mut state: watch::Receiver<State>,
-    state_tx: watch::Sender<State>,
+    meta: std::sync::Arc<ProcessMetadata>,
     health: watch::Sender<Health>,
     kill_tx: tokio::sync::mpsc::UnboundedSender<WatchEvent>,
     window: Duration,
@@ -82,16 +84,13 @@ where
                     // late pass after the kill channel already named
                     // the verdict is equally impotent — the watcher's
                     // kill moves the state out of `Rising` first.
-                    // send_if_modified: the losing branch bumps
-                    // nothing.
-                    let ready = state_tx.send_if_modified(|attempt_state| {
-                        if matches!(attempt_state, State::Rising) {
-                            *attempt_state = State::Alive;
-                            true
-                        } else {
-                            false
-                        }
-                    });
+                    // THE LANDING RULE (land_alive): the flip carries
+                    // the walk's one dep re-consult — a direct dep
+                    // that died mid-raise marks the fresh body
+                    // `degraded(dependency)` instead of seeding a
+                    // stuck `alive` over a dead closure. The losing
+                    // branch bumps nothing.
+                    let ready = land_alive(&meta);
                     if ready {
                         health.send_replace(Health::Healthy);
                         return LatchOutcome::Latched;
@@ -140,7 +139,7 @@ where
 /// where it happened.
 pub async fn probe_http<S>(
     state: watch::Receiver<State>,
-    state_tx: watch::Sender<State>,
+    meta: std::sync::Arc<ProcessMetadata>,
     health: watch::Sender<Health>,
     kill_tx: tokio::sync::mpsc::UnboundedSender<WatchEvent>,
     check: Check,
@@ -179,7 +178,7 @@ pub async fn probe_http<S>(
     // decides hung-vs-answered).
     let outcome = run_probe_loop(
         state.clone(),
-        state_tx.clone(),
+        meta.clone(),
         health.clone(),
         kill_tx,
         window,
@@ -194,7 +193,7 @@ pub async fn probe_http<S>(
     if matches!(outcome, LatchOutcome::Latched)
         && let Some(frequency) = frequency
     {
-        run_watch_loop(state, state_tx, health, frequency, speak, || {
+        run_watch_loop(state, meta.state.clone(), health, frequency, speak, || {
             probe_once(&client, &url, expected, window)
         })
         .await;
@@ -250,7 +249,7 @@ pub(super) async fn probe_once(
 /// where it happened.
 pub async fn probe_port<S>(
     state: watch::Receiver<State>,
-    state_tx: watch::Sender<State>,
+    meta: std::sync::Arc<ProcessMetadata>,
     health: watch::Sender<Health>,
     kill_tx: tokio::sync::mpsc::UnboundedSender<WatchEvent>,
     check: Check,
@@ -279,7 +278,7 @@ pub async fn probe_port<S>(
     // decides hung-vs-answered).
     let outcome = run_probe_loop(
         state.clone(),
-        state_tx.clone(),
+        meta.clone(),
         health.clone(),
         kill_tx,
         window,
@@ -294,7 +293,7 @@ pub async fn probe_port<S>(
     if matches!(outcome, LatchOutcome::Latched)
         && let Some(frequency) = frequency
     {
-        run_watch_loop(state, state_tx, health, frequency, speak, || {
+        run_watch_loop(state, meta.state.clone(), health, frequency, speak, || {
             connect_once(&address, window)
         })
         .await;
@@ -333,7 +332,7 @@ pub async fn probe_port<S>(
 /// where it happened.
 pub async fn probe_uds<S>(
     state: watch::Receiver<State>,
-    state_tx: watch::Sender<State>,
+    meta: std::sync::Arc<ProcessMetadata>,
     health: watch::Sender<Health>,
     kill_tx: tokio::sync::mpsc::UnboundedSender<WatchEvent>,
     check: Check,
@@ -357,7 +356,7 @@ pub async fn probe_uds<S>(
     // decides hung-vs-answered).
     let outcome = run_probe_loop(
         state.clone(),
-        state_tx.clone(),
+        meta.clone(),
         health.clone(),
         kill_tx,
         window,
@@ -372,7 +371,7 @@ pub async fn probe_uds<S>(
     if matches!(outcome, LatchOutcome::Latched)
         && let Some(frequency) = frequency
     {
-        run_watch_loop(state, state_tx, health, frequency, speak, || {
+        run_watch_loop(state, meta.state.clone(), health, frequency, speak, || {
             connect_uds_once(&path, window)
         })
         .await;

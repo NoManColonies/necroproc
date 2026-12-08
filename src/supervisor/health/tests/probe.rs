@@ -22,7 +22,7 @@ async fn the_http_probe_flips_when_the_endpoint_answers_the_status() {
     };
     let task = tokio::spawn(super::probe_http(
         state,
-        meta.state.clone(),
+        meta.clone(),
         health.clone(),
         kill_tx,
         check,
@@ -67,7 +67,7 @@ async fn the_http_probe_names_the_verdict_when_the_status_never_matches() {
     };
     let task = tokio::spawn(super::probe_http(
         state,
-        meta.state.clone(),
+        meta.clone(),
         health.clone(),
         kill_tx,
         check,
@@ -118,7 +118,7 @@ async fn the_port_probe_flips_when_someone_is_listening() {
     };
     let task = tokio::spawn(super::probe_port(
         state,
-        meta.state.clone(),
+        meta.clone(),
         health.clone(),
         kill_tx,
         check,
@@ -172,7 +172,7 @@ async fn the_port_probe_names_the_verdict_when_nobody_ever_listens() {
     };
     let task = tokio::spawn(super::probe_port(
         state,
-        meta.state.clone(),
+        meta.clone(),
         health.clone(),
         kill_tx,
         check,
@@ -222,7 +222,7 @@ async fn the_uds_probe_flips_when_the_path_accepts_the_connect() {
     };
     let task = tokio::spawn(super::probe_uds(
         state,
-        meta.state.clone(),
+        meta.clone(),
         health.clone(),
         kill_tx,
         check,
@@ -271,7 +271,7 @@ async fn the_uds_probe_names_the_verdict_when_the_path_is_deaf() {
     };
     let task = tokio::spawn(super::probe_uds(
         state,
-        meta.state.clone(),
+        meta.clone(),
         health.clone(),
         kill_tx,
         check,

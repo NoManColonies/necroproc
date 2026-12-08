@@ -384,7 +384,7 @@ async fn settle_walk(grimoire: &Grimoire, name: &ProcessName) -> Result<(), Stri
             continue;
         }
         return match state {
-            EntityState::Alive | EntityState::Degraded => Ok(()),
+            EntityState::Alive | EntityState::Degraded(_) => Ok(()),
             other => Err(format!(
                 "the walk landed {} — the prior shape stands, still retryable",
                 crate::cli::status::state_text(other)

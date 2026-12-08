@@ -64,6 +64,7 @@
 //! the state.
 
 mod death;
+mod dep;
 mod kill;
 mod raise;
 mod resize;
@@ -78,11 +79,14 @@ use std::time::Instant;
 
 use portable_pty::Child;
 use tokio::sync::mpsc::UnboundedReceiver;
+use tokio::sync::mpsc::UnboundedSender;
 use tokio::sync::watch;
 
 use crate::entity::AttemptPump;
 use crate::entity::CrashReason;
 use crate::entity::DeathReason;
+use crate::entity::DegradedReason;
+use crate::entity::Health;
 use crate::entity::ProcessMetadata;
 use crate::entity::ProcessName;
 use crate::entity::State;
@@ -217,10 +221,40 @@ impl InFlight {
 /// must stay alive anyway). The registry is what makes prune attribution
 /// a structural query ([`Grimoire::solely_held`]) instead of a ref-count
 /// read.
+///
+/// THE DEPENDENCY WATCH rides this frame: a companion task (born
+/// here, buried here — the death watch's sender drops when the body
+/// below returns) holds the dep subscriptions and forwards resolved
+/// `DependencyLost`/`DependencyRecovered` commands into the same
+/// channel the body drains — every dependency verdict writes IN this
+/// task's frame, serialized behind every other drive (the task is
+/// the mutex).
 pub async fn run(
     name: ProcessName,
     meta: Arc<ProcessMetadata>,
     mut cmd_rx: UnboundedReceiver<WatchEvent>,
+    cmd_tx: UnboundedSender<WatchEvent>,
+    grimoire: Arc<Grimoire>,
+) {
+    let (death_tx, death_rx) = watch::channel(());
+    let dep_watch = tokio::spawn(dep::run(
+        name.clone(),
+        Arc::clone(&meta),
+        Arc::clone(&grimoire),
+        cmd_tx,
+        death_rx,
+    ));
+    drive(name, meta, &mut cmd_rx, grimoire).await;
+    drop(death_tx);
+    let _ = dep_watch.await;
+}
+
+/// The watchdog's body — every drive, every gate verdict. Wrapped by
+/// [`run`] so the dependency watch's lifetime is exactly this body's.
+async fn drive(
+    name: ProcessName,
+    meta: Arc<ProcessMetadata>,
+    cmd_rx: &mut UnboundedReceiver<WatchEvent>,
     grimoire: Arc<Grimoire>,
 ) {
     let mut child = ChildGuard(None);
@@ -256,7 +290,7 @@ pub async fn run(
 
     consume_marks(
         &mut state_rx,
-        &mut cmd_rx,
+        cmd_rx,
         &mut in_flight,
         &name,
         &meta,
@@ -338,8 +372,9 @@ pub async fn run(
                         }
                         // NO banish, NO selection clear: a corpse like any
                         // self-exit — revivable, its deps held, its
-                        // dependents heralded through the state watch. The
-                        // loop parks, awaiting a revive or the final drop.
+                        // dependents degraded by their own dependency
+                        // watches. The loop parks, awaiting a revive or
+                        // the final drop.
                     }
                     WatchEvent::Resize => {
                         // The geometry fact landed (the verb wrote it):
@@ -348,6 +383,67 @@ pub async fn run(
                         // Fire-and-forget — no state change, no banner
                         // beyond the resize boundary itself.
                         drive_resize(&grimoire, &name, &meta);
+                    }
+                    WatchEvent::DependencyLost { lost } => {
+                        // THE DEPENDENCY WATCH'S LANDING (the old relay
+                        // herald, rehomed into this frame): a direct dep
+                        // of the active selection died. A LIVE self rides
+                        // `Degraded(Dependency)` — the check-degraded
+                        // cause OVERWRITES to Dependency (exactly the old
+                        // crash did); every command state is untouched
+                        // (the gate owns those); a replay of the
+                        // already-Dependency mark bumps nothing
+                        // (send_if_modified + the strict guard — the
+                        // ghost-notify law). No banner speaks: degraded
+                        // is not death. The SSE relay picks the landing
+                        // off the same state watch.
+                        let landed = meta.state.send_if_modified(|state| {
+                            if matches!(
+                                state,
+                                State::Alive | State::Degraded(DegradedReason::Check)
+                            ) {
+                                *state = State::Degraded(DegradedReason::Dependency);
+                                true
+                            } else {
+                                false
+                            }
+                        });
+                        if landed {
+                            tracing::warn!(
+                                %name,
+                                lost = %lost.as_str(),
+                                "degraded — the dependency died"
+                            );
+                        }
+                    }
+                    WatchEvent::DependencyRecovered => {
+                        // THE DEPENDENCY WATCH'S RECOVERY: every direct
+                        // dep of the active selection reads `Alive`
+                        // again — the mark follows reality, flipping
+                        // back with NO walk (the child never died; the
+                        // no-auto-recovery rejection forbids
+                        // resurrecting CORPSES, not un-marking the
+                        // living). The landing reads the attempt's
+                        // CURRENT health fact: a continuous check still
+                        // failed lands `Degraded(Check)` (no flicker —
+                        // the probe would only re-mark within one
+                        // interval), anything else `Alive`. A replay
+                        // against any other shape bumps nothing.
+                        let landed = meta.state.send_if_modified(|state| {
+                            if matches!(state, State::Degraded(DegradedReason::Dependency)) {
+                                *state = if matches!(*meta.health.borrow(), Health::Failed) {
+                                    State::Degraded(DegradedReason::Check)
+                                } else {
+                                    State::Alive
+                                };
+                                true
+                            } else {
+                                false
+                            }
+                        });
+                        if landed {
+                            tracing::info!(%name, "recovered — every dependency lives again");
+                        }
                     }
                 }
             }
@@ -361,7 +457,7 @@ pub async fn run(
                 }
                 let terminate = consume_marks(
                     &mut state_rx,
-                    &mut cmd_rx,
+                    cmd_rx,
                     &mut in_flight,
                     &name,
                     &meta,

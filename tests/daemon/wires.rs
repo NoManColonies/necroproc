@@ -1,5 +1,6 @@
 //! The wire's records: the mid-walk visibility, the unpin's death
-//! record, the lost-dependency herald, the frozen write refusals.
+//! record, the lost-dependency degrade and the re-kick, the frozen
+//! write refusals.
 
 use std::time::Duration;
 use std::time::Instant;
@@ -154,11 +155,13 @@ fn the_unpins_ending_lands_on_the_wire_as_the_death_record() {
 }
 
 /// Failure semantics over the wire: a killed dep marks its ALIVE
-/// direct dependent `Crashed(LostDependency)` — and restarting the
-/// dependent over a still-dead dep refuses and stays
-/// `Crashed(RestartFailed)`.
+/// direct dependent `Degraded(Dependency)` (the same child keeps
+/// running) — and the dependent's restart follows the DEPS-FAILED
+/// shape: the re-kick flips the dead dep into its own walk, the
+/// corpse revives, the gate opens, and the marked dependent raises
+/// again — one verb, the whole closure up.
 #[test]
-fn a_killed_dependency_heralds_lost_dependency_and_gates_the_restart() {
+fn a_killed_dependency_degrades_the_dependent_and_the_restart_re_kicks() {
     let dir = std::env::temp_dir().join(format!("necroproc-e2e-lost-{}", std::process::id()));
     std::fs::create_dir_all(&dir).expect("create the temp dir");
     let socket = dir.join("daemon.sock");
@@ -175,36 +178,40 @@ fn a_killed_dependency_heralds_lost_dependency_and_gates_the_restart() {
         .expect("alive pid");
 
     // External SIGKILL to postgres's group (it is a session leader —
-    // pgid == pid): the watcher reaps, the herald fires.
+    // pgid == pid): the watcher reaps, the dep-watchdog fires.
     necroproc::util::signal::signal_group(postgres_pid as u32, libc::SIGKILL);
     wait_for_process(&socket, "postgres", |p| {
         p["state"].is_object() && p["state"]["crashed"]["exited"].is_null()
     });
-    wait_for_process(&socket, "api", |p| {
-        p["state"].is_object() && p["state"]["crashed"] == "lost_dependency"
-    });
+    wait_for_process(&socket, "api", |p| is_degraded(p, "dependency"));
+    let api_pid = summary(&processes(&socket), "api")["pid"].clone();
 
     // The daemon speaks postgres's ending; api is only MARKED by
-    // the herald (dependents keep running), so its screen carries
-    // no death banner at all. The state speaks that story; the screen
-    // is the child's alone.
+    // the dep-watchdog (dependents keep running), so its screen
+    // carries no death banner at all. The state speaks that story;
+    // the screen is the child's alone.
     wait_for_dump(&socket, "postgres", "crashed #1 (killed by signal)");
     let api_dump = wait_for_dump(&socket, "api", "server-up");
     assert!(
         !api_dump.contains("stopped #") && !api_dump.contains("crashed #"),
-        "the herald marks the state, never the screen: {api_dump:?}"
+        "the mark lands on the state, never the screen: {api_dump:?}"
     );
 
-    // The dependent's restart gates on the dead dep: the verb
-    // COMMANDS (the receipt answers at once), the walk on the
-    // watchdog refuses, and the refusal table lands the corpse row —
-    // the verdict keeps its record.
+    // THE RE-KICK (the new entry row): the dependent's restart
+    // follows the deps-failed shape — the retry cascade flips the
+    // dead dep into ITS OWN walk (the corpse revives), awaits the
+    // gate, and raises the marked dependent. One verb, the closure
+    // up, the mark cleared by the recovery as the dep reads alive.
     let (head, body) = post_json(&socket, "/processes/api/restart", "");
     assert!(head.starts_with("HTTP/1.1 200"), "{head}");
     assert!(body.contains("attempt"), "{body}");
-    wait_for_process(&socket, "api", |p| {
-        p["state"].is_object() && p["state"]["crashed"] == "restart_failed"
-    });
+    wait_for_process(&socket, "postgres", |p| p["state"] == "alive");
+    wait_for_process(&socket, "api", |p| p["state"] == "alive");
+    let fresh_pid = summary(&processes(&socket), "api")["pid"].clone();
+    assert_ne!(
+        fresh_pid, api_pid,
+        "the marked attempt is REPLACED by the re-kick's raise: {fresh_pid} vs {api_pid}"
+    );
 }
 
 /// The frozen status convention: 404 unknown names, 409 refused

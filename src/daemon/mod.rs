@@ -179,9 +179,10 @@ pub async fn serve(prepared: Prepared) -> Result<(), DaemonError> {
     let listener = bind_socket(&socket)?;
     let pid_path = write_pid_file()?;
     // State-watch → lifecycle-hub relays: from here on, any state change
-    // (the watchdog drives, the walks, tests' direct sends) flows to
-    // /sse/events, and a crash heralds LostDependency to direct
-    // dependents.
+    // (the watchdog drives, the walks, the dependency verdicts, tests'
+    // direct sends) flows to /sse/events — the hub is the SSE voice
+    // only; every lost-dependency verdict lives with the per-process
+    // watchdogs' dependency watches.
     prepared.grimoire.relay_state_changes();
     // The config watcher: the daemon notices its own config changing
     // — every settled edit lands as the PENDING config

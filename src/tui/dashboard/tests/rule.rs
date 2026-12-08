@@ -283,7 +283,10 @@ fn the_table_hint_gates_each_leg_on_its_own_verb() {
         words(&hints),
         "↑/↓ select · enter menu · space presets · p unpin · r restart"
     );
-    for state in &[State::Degraded, State::Crashed(CrashReason::SpawnFailed)] {
+    for state in &[
+        State::Degraded(crate::entity::DegradedReason::Check),
+        State::Crashed(CrashReason::SpawnFailed),
+    ] {
         let row = summary("corpse", state.clone());
         let hints = table_hints(Half::Table, 1, Some(&row), false).expect("the gated row");
         assert_eq!(

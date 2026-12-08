@@ -407,7 +407,7 @@ One `ProcessMetadata` per configured process. It holds:
 - `state`: a `watch` channel of `State` — the command marks
   (`Summoning`, `Restarting`, `SwappingPreset(preset)`, `RetryingDeps`,
   `Dying`) and the stable landings (`Idle`, `Rising`, `Alive`,
-  `Degraded`, `Crashed(reason)`, `DepsFailed`, `Banished`). Born
+  `Degraded(reason)`, `Crashed(reason)`, `DepsFailed`, `Banished`). Born
   `Idle`, metadata-only; the graph slot exists whether or not the
   process has ever spawned. A flip to a mark IS a command: the node's
   own watchdog consumes it and the landing state is the reply.
@@ -459,7 +459,7 @@ The state vocabulary, one table:
 | --- | --- | --- |
 | Command marks (the `*-ing` shapes) | `summoning`, `restarting`, `swapping-preset(preset)`, `retrying-deps`, `dying` | a flip is the whole command; transient by definition — each drive lands a stable state |
 | The rising phase | `rising` | an attempt executing toward its check verdict; an in-place walk's raise passes back through it |
-| Stable states | `idle`, `alive`, `degraded`, `crashed(reason)`, `deps-failed`, `banished` | where every walk lands; the shapes clients act on |
+| Stable states | `idle`, `alive`, `degraded(reason)`, `crashed(reason)`, `deps-failed`, `banished` | where every walk lands; the shapes clients act on |
 
 `idle` is the birth pad and NOTHING RESTS THERE: the metadata is born
 `Idle` — a configured fact, not a running one — and nothing ever
@@ -542,7 +542,7 @@ rewritten selection for a swap), the fresh deps gated `alive`+HEALTHY,
 the fresh attempt raised. Every landing is per the retention table:
 the gate refused — the new deps are KEPT (the deps vec is the
 keep-alive), the node marks `deps-failed`, and the abandoned deps
-prune (sole-holder cascade, after the mark — their herald must not
+prune (sole-holder cascade, after the mark — their verdicts must not
 strike a live node); a raise failure leaves the preset kept and the
 node `crashed`. The pin record follows the selection on every path —
 the record's truth is what is CHOSEN),
@@ -566,17 +566,19 @@ birth grace (the two-tempo).
 
 The DEGRADED loop hangs off `Alive`: a continuous check (`frequency` on
 one of the three probe methods — `http`, `port`, `uds`) whose probe
-fails moves `Alive → Degraded` — running but
+fails moves `Alive → Degraded(check)` — running but
 unwell, yellow in the palette, the health fact `failed` in the same
-stroke — and the next passing probe moves `Degraded → Alive`
-(self-recovery). Degraded is NOT death: same pid, no banner, no herald,
-every action whitelisted exactly as `Alive`'s, and the death paths
-(`Dying`/`Crashed`) land from it exactly as from `Alive` — the poller
-retires at the `Dying` move, so a recovery never resurrects a dying
-attempt. No hysteresis: one failed probe degrades, one passing probe
-recovers. Each landed transition speaks its separator line —
-`degraded` where it soured, `recovered` where it came back — the
-grammar's one mid-attempt voice.
+stroke — and the next passing probe moves `Degraded(check) → Alive`
+(self-recovery). Degraded is NOT death: same pid, no banner, no
+cascade, every action whitelisted exactly as `Alive`'s, and the death
+paths (`Dying`/`Crashed`) land from it exactly as from `Alive` — the
+poller retires at the `Dying` move, so a recovery never resurrects a
+dying attempt. No hysteresis: one failed probe degrades, one passing
+probe recovers. The probe's guards are strict: a pass recovers ONLY
+the check cause (never a dead dependency) and a fail never overwrites
+the dependency cause with the check cause. Each landed transition
+speaks its separator line — `degraded` where it soured, `recovered`
+where it came back — the grammar's one mid-attempt voice.
 
 ## Pins, dependencies, and the forest
 
@@ -613,6 +615,27 @@ the landed state the verdict, the emitter speaking the cascade's stages. The bat
 failed process in one daemon pass — `Crashed` corpses through the
 revive rite, `deps-failed` holds through the retry command — each its
 own detached walk.
+
+The lost-dependency verdict lives with the per-process watchdogs, not
+with a relay: each node's watchdog runs a DEPENDENCY WATCH — a
+companion task born and buried with it — holding one subscription per
+direct dep of the ACTIVE selection (never frozen at subscribe time:
+the selection watch re-derives the set on every apply — dropped edges
+release, added edges open AND re-consult once, and a sitting
+dependency mark recovers when the current set holds no dead dep). A
+dep landing `Crashed(_)` or `DepsFailed` — the death set, the swap
+abort's kill included — flips the live self to
+`Degraded(dependency)`; a dep's own degradation is NOTHING (the stop
+is structural: one hop per node, a dependent never reacts to a mere
+degradation). Every flip writes IN the watchdog's frame — the task is
+the mutex — guarded and idempotent (replays bump nothing), command
+states untouched. The recovery is the companion's other half: every
+direct dep reading `Alive` again flips the mark back, landing per the
+attempt's current health fact (`alive`, or `degraded(check)` while
+the continuous check is still failed) — no walk, the child never
+died. The state-to-hub relay is the SSE voice only: every `State`
+transition still fans out to `/sse/events`, and the verdicts about
+who lost a dependency belong to the nodes themselves.
 
 ## The screen truth
 

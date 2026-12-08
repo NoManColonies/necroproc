@@ -8,6 +8,7 @@ use tokio::sync::watch;
 
 use crate::entity::Check;
 use crate::entity::DEFAULT_CHECK_TIMEOUT;
+use crate::entity::DegradedReason;
 use crate::entity::Health;
 use crate::entity::State;
 
@@ -21,19 +22,22 @@ use super::probe::probe_once;
 /// whole life, and every answer moves the attempt through the
 /// metadata's state watch — the same voice the supervisor speaks.
 /// THE TWIN-STROKE LAW: a failed probe from `Alive` writes
-/// `degraded` AND health `failed` in the same closure — the state
-/// and the fact agree by construction, never by luck; a passing
-/// probe from `Degraded` writes `alive` AND health `healthy` the
-/// same way (SELF-RECOVERY — no operator action). The flips are
-/// GUARDED: only `Alive` degrades and only `Degraded` recovers, so
-/// a stale probe against a dying (or already-replaced) attempt
-/// touches nothing. NO HYSTERESIS: one failed probe degrades, one
+/// `degraded(check)` AND health `failed` in the same closure — the
+/// state and the fact agree by construction, never by luck; a passing
+/// probe from `degraded(check)` writes `alive` AND health `healthy`
+/// the same way (SELF-RECOVERY — no operator action). The flips are
+/// GUARDED: only `Alive` degrades (to `Check` — this watch's own
+/// cause) and only `degraded(check)` recovers — a `Dependency` cause
+/// is the dep-watchdog's mark, never this probe's to clear or
+/// overwrite (it keeps running over it — the child runs — so its own
+/// cause still speaks when it applies). A stale probe against a
+/// dying (or already-replaced) attempt touches nothing. NO HYSTERESIS: one failed probe degrades, one
 /// passing probe recovers — damping can join the knobs later; the
 /// flapping question is a decision, not an accident. NO VERDICT: a
 /// failing probe never kills — Degraded is not death; the kill
 /// channel does not ride here. The retire law: this watch lives
 /// only while the state is one of the two living shapes it owns
-/// (`Alive`/`Degraded`); ANYTHING else — `Dying`, a crash, a
+/// (`Alive`/`Degraded(_)` — both degraded causes, the child runs); ANYTHING else — `Dying`, a crash, a
 /// banish, or a new attempt's `Summoning`/`Rising` — is someone
 /// else's move, and the watch retires before it can disagree (its
 /// own guarded flips cannot fire against those states regardless —
@@ -72,11 +76,10 @@ pub(super) async fn run_watch_loop<F, Fut, S>(
             // shape is one of ours (our own twin-strokes also fire
             // this arm — borrow, glance, keep watching).
             _ = state.changed() => {
-                if !matches!(*state.borrow_and_update(), State::Alive | State::Degraded) {
+                if !matches!(*state.borrow_and_update(), State::Alive | State::Degraded(_)) {
                     return;
                 }
-            }
-            _ = tokio::time::sleep_until(next_probe) => {
+            }            _ = tokio::time::sleep_until(next_probe) => {
                 let passed = probe_once().await;
                 let mut degraded = false;
                 let mut recovered = false;
@@ -85,20 +88,31 @@ pub(super) async fn run_watch_loop<F, Fut, S>(
                 // every tick, and a version bump per tick would fan a
                 // ghost `State` event into the relay per tick (the
                 // ghost-notify wedge — see [`Grimoire::claim_spawn`]).
+                // THE TWO CAUSES, the probe's guards: a fail degrades
+                // ONLY from `Alive` (its own cause, `Check`); a pass
+                // recovers ONLY `Degraded(Check)` — it must never
+                // clear a dead dependency (the dep-watchdog owns that
+                // recovery), and a fail never overwrites a
+                // `Dependency` cause with `Check`. The probe keeps
+                // running on BOTH degraded causes — the child runs —
+                // so its verdict is honest whenever its own cause
+                // applies.
                 state_tx.send_if_modified(|attempt_state| match (passed, &*attempt_state) {
                     (false, State::Alive) => {
-                        *attempt_state = State::Degraded;
+                        *attempt_state = State::Degraded(DegradedReason::Check);
                         degraded = true;
                         true
                     }
-                    (true, State::Degraded) => {
+                    (true, State::Degraded(DegradedReason::Check)) => {
                         *attempt_state = State::Alive;
                         recovered = true;
                         true
                     }
                     // A failing probe twice in a row (already
-                    // degraded), a passing probe while alive, or any
-                    // probe against a shape we don't own: no stroke.
+                    // check-degraded) or against a dependency-degraded
+                    // attempt (not this cause's verdict to overwrite),
+                    // a passing probe while alive, or any probe
+                    // against a shape we don't own: no stroke.
                     _ => false,
                 });
                 if degraded {

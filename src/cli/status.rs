@@ -133,7 +133,7 @@ fn health_digest(out: &mut String, processes: &[ProcessSummary], styles: &Styles
     for process in processes {
         match &process.state {
             State::Alive => healthy += 1,
-            State::Degraded => degraded += 1,
+            State::Degraded(_) => degraded += 1,
             State::Crashed(_) | State::DepsFailed => down += 1,
             State::Idle | State::Banished => not_running += 1,
             State::Summoning
@@ -285,7 +285,7 @@ pub(crate) fn state_text(state: State) -> String {
         State::Summoning => String::from("summoning"),
         State::Rising => String::from("rising"),
         State::Alive => String::from("alive"),
-        State::Degraded => String::from("degraded"),
+        State::Degraded(reason) => format!("degraded — {}", reason.as_text()),
         State::Crashed(reason) => format!("crashed — {}", reason.as_text()),
         State::DepsFailed => String::from("deps-failed"),
         State::RetryingDeps => String::from("retrying-deps"),
@@ -376,6 +376,7 @@ mod tests {
 
     use crate::cli::glyphs::Glyphs;
     use crate::cli::style::Styles;
+    use crate::entity::DegradedReason;
     use crate::entity::PresetName;
     use crate::entity::ProcessName;
     use crate::entity::State;
@@ -599,7 +600,7 @@ mod tests {
         ghost.restarts = 1;
         let anchor = summary(
             "anchor",
-            State::Crashed(crate::entity::CrashReason::LostDependency),
+            State::Degraded(crate::entity::DegradedReason::Dependency),
         );
         let resting = summary("resting", State::Banished);
 
@@ -608,12 +609,15 @@ mod tests {
             &Glyphs::NERD,
             &Styles::PLAIN,
         );
+        // THE DEGRADED MARK SAYS WHY: the dependency cause wears the
+        // em-dash face on the tree — a live mark, the LIVE glyph, in
+        // the degraded class (not the corpse's `down`).
         assert_eq!(
             tree,
-            "3 processes — 2 down · 1 not running\n\
+            "3 processes — 1 degraded · 1 down · 1 not running\n\
              \n\
              ◉ ghost · crashed — exited (code 7) · attempt #2 · unpinned · pin would use preset \"default\"\n\
-             ◉ anchor · crashed — dependency died · unpinned · pin would use preset \"default\"\n\
+             ● anchor · degraded — dependency died · unpinned · pin would use preset \"default\"\n\
              ○ resting · stopped · unpinned · pin would use preset \"default\"\n"
         );
     }
@@ -695,7 +699,7 @@ mod tests {
     #[test]
     fn the_digest_counts_every_health_class() {
         let up = summary("up", State::Alive);
-        let unwell = summary("unwell", State::Degraded);
+        let unwell = summary("unwell", State::Degraded(DegradedReason::Check));
         let ghost = summary(
             "ghost",
             State::Crashed(crate::entity::CrashReason::Exited(Some(7))),
@@ -713,7 +717,7 @@ mod tests {
             "5 processes — 1 healthy · 1 degraded · 1 down · 1 not running · 1 in transit\n\
              \n\
              ● up · alive · unpinned · pin would use preset \"default\"\n\
-             ● unwell · degraded · unpinned · pin would use preset \"default\"\n\
+             ● unwell · degraded — check failed · unpinned · pin would use preset \"default\"\n\
              ◉ ghost · crashed — exited (code 7) · unpinned · pin would use preset \"default\"\n\
              ○ resting · stopped · unpinned · pin would use preset \"default\"\n\
              ○ pending · summoning · unpinned · pin would use preset \"default\"\n"

@@ -29,6 +29,7 @@ use tokio::sync::broadcast;
 use crate::wire::ScreenGeometry;
 
 use crate::entity::instruction::CrashReason;
+use crate::entity::instruction::DegradedReason;
 use crate::entity::instruction::Health;
 use crate::entity::instruction::PresetName;
 use crate::entity::instruction::ProcessInstruction;
@@ -229,6 +230,39 @@ pub struct ProcessMetadata {
     /// entry here. The catalog holds no ref of its own: unheld means
     /// unpinned and unneeded, and the handle's drop is the ending.
     pub deps: Mutex<Vec<Arc<ProcessHandle>>>,
+}
+
+/// THE LANDING RULE, shared by every `rising → alive` write: the flip
+/// is claim-guarded as always — and the walk's ONE RE-CONSULT of the
+/// dep set rides the same stroke. The gate opened on a healthy
+/// closure, but the exec and the latch run behind the deps' backs: a
+/// direct dep that died mid-raise must mark the FRESH body
+/// (`Degraded(Dependency)`) instead of seeding a stuck `alive` over a
+/// dead closure. The landing consults the CURRENT wiring (`deps`) —
+/// the trigger set is exactly the dep-watchdog's (`Crashed(_)` |
+/// `DepsFailed`); a dep's mere degradation is not a death and lands
+/// nothing (the structural one-hop law). Returns whether the write
+/// landed (the caller's speak/no-speak discipline).
+pub fn land_alive(meta: &ProcessMetadata) -> bool {
+    let lost = meta.deps.lock().iter().any(|handle| {
+        matches!(
+            *handle.state.borrow(),
+            State::Crashed(_) | State::DepsFailed
+        )
+    });
+    let landing = if lost {
+        State::Degraded(DegradedReason::Dependency)
+    } else {
+        State::Alive
+    };
+    meta.state.send_if_modified(|state| {
+        if matches!(state, State::Rising) {
+            *state = landing;
+            true
+        } else {
+            false
+        }
+    })
 }
 
 impl ProcessMetadata {

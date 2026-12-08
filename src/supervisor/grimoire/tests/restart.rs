@@ -210,7 +210,7 @@ async fn restart_crashed_claims_only_corpses_and_kicks_landing_walks() {
 }
 
 #[tokio::test]
-async fn a_dep_crash_heralds_lost_dependency_and_restart_then_fails_clean() {
+async fn a_dep_crash_degrades_the_dependent_and_the_restart_re_kicks() {
     let grimoire = Arc::new(grimoire_from_yaml(FOREST));
     grimoire.relay_state_changes();
     let mut events = grimoire.events.subscribe();
@@ -222,9 +222,10 @@ async fn a_dep_crash_heralds_lost_dependency_and_restart_then_fails_clean() {
         .expect("the pin");
     wait_for_named("api alive", || state_of(&grimoire, "api") == State::Alive).await;
 
-    // Postgres dies: the DIRECT dependent lands
-    // Crashed(LostDependency) via the relay's herald. Both waits need
-    // relay/executor beats — async polling, not std sleeps.
+    // Postgres dies: the DIRECT dependent lands Degraded(Dependency)
+    // via its own watchdog's dependency watch — the child never dies.
+    // Both waits need relay/executor beats — async polling, not std
+    // sleeps.
     crate::util::signal::signal_group(pid_of(&grimoire, "postgres"), libc::SIGKILL);
     wait_for(|| {
         matches!(
@@ -236,26 +237,22 @@ async fn a_dep_crash_heralds_lost_dependency_and_restart_then_fails_clean() {
     wait_for(|| {
         matches!(
             state_of(&grimoire, "api"),
-            State::Crashed(CrashReason::LostDependency)
+            State::Degraded(crate::entity::DegradedReason::Dependency)
         )
     })
     .await;
 
-    // Restarting api now re-gates on a dead dep — the verb
-    // COMMANDS (the receipt predicts the attempt), the walk on the
-    // watchdog refuses, and the refusal table lands the corpse
-    // row: Crashed(RestartFailed), still revivable.
+    // THE RE-KICK: the dependency-degraded mark follows the
+    // deps-failed shape — the verb's retry cascade flips the dead dep
+    // into ITS OWN walk (the corpse revives), the gate opens, and the
+    // marked dependent raises. The closure comes up on one verb; the
+    // mark clears as the dep reads alive.
     let attempt = grimoire
         .restart(&ProcessName::new("api"), None)
-        .expect("the flip — the walk owns the refusal now");
+        .expect("the flip — the retry owns the re-kick now");
     assert_eq!(attempt, 2, "the receipt predicts the second attempt");
-    wait_for(|| {
-        matches!(
-            state_of(&grimoire, "api"),
-            State::Crashed(CrashReason::RestartFailed)
-        )
-    })
-    .await;
+    wait_for(|| state_of(&grimoire, "postgres") == State::Alive).await;
+    wait_for(|| state_of(&grimoire, "api") == State::Alive).await;
     let _ = &mut events;
 }
 

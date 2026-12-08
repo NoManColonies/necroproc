@@ -111,7 +111,7 @@ impl Grimoire {
             && matches!(
                 *meta.state.borrow(),
                 State::Alive
-                    | State::Degraded
+                    | State::Degraded(_)
                     | State::Crashed(_)
                     | State::DepsFailed
                     | State::RetryingDeps
@@ -169,7 +169,7 @@ impl Grimoire {
             let Some(was) = was else {
                 continue;
             };
-            if !matches!(state, State::Alive | State::Degraded) {
+            if !matches!(state, State::Alive | State::Degraded(_)) {
                 continue;
             }
             let planned = &plan.instructions[&node];
@@ -188,7 +188,7 @@ impl Grimoire {
                 }),
             );
             let flipped = node_meta.state.send_if_modified(|state| {
-                if matches!(state, State::Alive | State::Degraded) {
+                if matches!(state, State::Alive | State::Degraded(_)) {
                     *state = State::Restarting;
                     true
                 } else {
@@ -216,12 +216,12 @@ impl Grimoire {
                 && root_active_at_entry.as_ref() != Some(&resolved)
                 && matches!(
                     state,
-                    State::Alive | State::Degraded | State::Crashed(_) | State::DepsFailed
+                    State::Alive | State::Degraded(_) | State::Crashed(_) | State::DepsFailed
                 );
             // The arms answer the root's hold; a refusal RETURNS the
             // walk's error — the block's tail is that answer, wrapped.
             Ok(match state {
-                State::Alive | State::Degraded | State::Crashed(_) | State::DepsFailed
+                State::Alive | State::Degraded(_) | State::Crashed(_) | State::DepsFailed
                     if swap_shape =>
                 {
                     // THE PRESET-SWAP MARK — all four start shapes, one
@@ -256,7 +256,10 @@ impl Grimoire {
                     let flipped = node_meta.state.send_if_modified(|state| {
                         if matches!(
                             state,
-                            State::Alive | State::Degraded | State::Crashed(_) | State::DepsFailed
+                            State::Alive
+                                | State::Degraded(_)
+                                | State::Crashed(_)
+                                | State::DepsFailed
                         ) {
                             *state = State::SwappingPreset(resolved.clone());
                             true
@@ -295,7 +298,7 @@ impl Grimoire {
                         }
                     }
                 }
-                State::Alive | State::Degraded | State::Crashed(_) | State::DepsFailed => {
+                State::Alive | State::Degraded(_) | State::Crashed(_) | State::DepsFailed => {
                     // REUSE — the instantiation stays (the pin law: a
                     // corpse or a hold is LEFT AS IT STANDS — restart
                     // is the retry verb; same preset, the entry

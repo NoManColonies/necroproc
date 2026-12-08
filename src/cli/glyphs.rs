@@ -132,7 +132,7 @@ pub const THROB_BEAT: &str = "◉ "; // U+25C9
 pub fn state_glyph(state: &State) -> &'static str {
     match state {
         State::Alive => ALIVE,
-        State::Degraded => DEGRADED,
+        State::Degraded(_) => DEGRADED,
         State::Crashed(_) => CRASHED,
         State::DepsFailed => DEPS_FAILED,
         State::Idle => IDLE,
@@ -445,6 +445,7 @@ mod tests {
     use crate::cli::glyphs::Glyphs;
     use crate::config::GlyphTheme;
     use crate::entity::CrashReason;
+    use crate::entity::DegradedReason;
     use crate::entity::State;
 
     #[test]
@@ -543,7 +544,10 @@ mod tests {
     #[test]
     fn every_state_speaks_its_resting_face() {
         assert_eq!(super::state_glyph(&State::Alive), super::ALIVE);
-        assert_eq!(super::state_glyph(&State::Degraded), super::DEGRADED);
+        assert_eq!(
+            super::state_glyph(&State::Degraded(DegradedReason::Check)),
+            super::DEGRADED
+        );
         assert_eq!(
             super::state_glyph(&State::Crashed(CrashReason::Exited(Some(7)))),
             super::CRASHED
@@ -571,7 +575,7 @@ mod tests {
 
         let settled = [
             State::Alive,
-            State::Degraded,
+            State::Degraded(DegradedReason::Check),
             State::Crashed(CrashReason::Exited(Some(7))),
             State::DepsFailed,
             State::Idle,

@@ -145,7 +145,7 @@ fn a_refused_claim_bumps_nothing_the_notify_is_the_transition() {
         "a refused claim_retry bumped the watch"
     );
     let idle_flip = meta.state.send_if_modified(|state| {
-        if matches!(state, State::Alive | State::Degraded | State::Crashed(_)) {
+        if matches!(state, State::Alive | State::Degraded(_) | State::Crashed(_)) {
             *state = State::Restarting;
             true
         } else {

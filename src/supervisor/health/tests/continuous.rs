@@ -33,7 +33,7 @@ async fn the_continuous_watch_degrades_and_self_recovers_in_twin_strokes() {
     let spoken_tx = spoken.clone();
     tokio::spawn(super::probe_http(
         state,
-        meta.state.clone(),
+        meta.clone(),
         health.clone(),
         kill_tx,
         check,
@@ -53,7 +53,10 @@ async fn the_continuous_watch_degrades_and_self_recovers_in_twin_strokes() {
     // The sour turn: the next watch-probe fails → degraded, and
     // the fact rides WITH it — one writer, two facts.
     healthy.store(false, Ordering::Relaxed);
-    wait_for(|| *meta.state.borrow() == crate::entity::State::Degraded).await;
+    wait_for(|| {
+        *meta.state.borrow() == crate::entity::State::Degraded(crate::entity::DegradedReason::Check)
+    })
+    .await;
     assert_eq!(
         *meta.health.borrow(),
         Health::Failed,
@@ -122,7 +125,7 @@ async fn the_port_watch_degrades_and_self_recovers_when_the_listener_moves() {
     let spoken_tx = spoken.clone();
     tokio::spawn(super::probe_port(
         state,
-        meta.state.clone(),
+        meta.clone(),
         health.clone(),
         kill_tx,
         check,
@@ -143,7 +146,10 @@ async fn the_port_watch_degrades_and_self_recovers_when_the_listener_moves() {
     // degraded, and the fact rides WITH it — one writer, two
     // facts.
     serving.store(false, Ordering::Relaxed);
-    wait_for(|| *meta.state.borrow() == crate::entity::State::Degraded).await;
+    wait_for(|| {
+        *meta.state.borrow() == crate::entity::State::Degraded(crate::entity::DegradedReason::Check)
+    })
+    .await;
     assert_eq!(
         *meta.health.borrow(),
         Health::Failed,
@@ -213,7 +219,7 @@ async fn the_uds_watch_degrades_and_self_recovers_when_the_path_moves() {
     let spoken_tx = spoken.clone();
     tokio::spawn(super::probe_uds(
         state,
-        meta.state.clone(),
+        meta.clone(),
         health.clone(),
         kill_tx,
         check,
@@ -234,7 +240,10 @@ async fn the_uds_watch_degrades_and_self_recovers_when_the_path_moves() {
     // file stays, the connect refuses → degraded, the fact rides
     // WITH it — one writer, two facts.
     serving.store(false, Ordering::Relaxed);
-    wait_for(|| *meta.state.borrow() == crate::entity::State::Degraded).await;
+    wait_for(|| {
+        *meta.state.borrow() == crate::entity::State::Degraded(crate::entity::DegradedReason::Check)
+    })
+    .await;
     assert_eq!(
         *meta.health.borrow(),
         Health::Failed,
@@ -254,7 +263,10 @@ async fn the_uds_watch_degrades_and_self_recovers_when_the_path_moves() {
     // ACT 2 — THE PLAIN UNLINK: the path vanishes while the
     // listener is still held — the connect's ENOENT degrades.
     std::fs::remove_file(&path).expect("the unlink lands");
-    wait_for(|| *meta.state.borrow() == crate::entity::State::Degraded).await;
+    wait_for(|| {
+        *meta.state.borrow() == crate::entity::State::Degraded(crate::entity::DegradedReason::Check)
+    })
+    .await;
     assert_eq!(
         *meta.health.borrow(),
         Health::Failed,
@@ -331,7 +343,7 @@ async fn the_watch_retires_on_a_death_and_never_strokes_a_shape_it_does_not_own(
     healthy.store(true, Ordering::Relaxed);
     let task = tokio::spawn(super::probe_http(
         state,
-        meta.state.clone(),
+        meta.clone(),
         health.clone(),
         kill_tx,
         check,
@@ -339,7 +351,10 @@ async fn the_watch_retires_on_a_death_and_never_strokes_a_shape_it_does_not_own(
     ));
     wait_for(|| *meta.state.borrow() == crate::entity::State::Alive).await;
     healthy.store(false, Ordering::Relaxed);
-    wait_for(|| *meta.state.borrow() == crate::entity::State::Degraded).await;
+    wait_for(|| {
+        *meta.state.borrow() == crate::entity::State::Degraded(crate::entity::DegradedReason::Check)
+    })
+    .await;
 
     // THE KILL IN FLIGHT: Dying lands under the watch.
     meta.state.send_replace(crate::entity::State::Dying);
@@ -392,7 +407,7 @@ async fn a_probe_slower_than_the_timeout_is_a_failed_probe_that_degrades() {
     };
     tokio::spawn(super::probe_http(
         state,
-        meta.state.clone(),
+        meta.clone(),
         health.clone(),
         kill_tx,
         check,
@@ -407,7 +422,10 @@ async fn a_probe_slower_than_the_timeout_is_a_failed_probe_that_degrades() {
     // THE STALL: 400ms answers against a 300ms bound — the
     // timeout IS the failed probe.
     stalled.store(true, Ordering::Relaxed);
-    wait_for(|| *meta.state.borrow() == crate::entity::State::Degraded).await;
+    wait_for(|| {
+        *meta.state.borrow() == crate::entity::State::Degraded(crate::entity::DegradedReason::Check)
+    })
+    .await;
     assert_eq!(
         *meta.health.borrow(),
         Health::Failed,
@@ -420,4 +438,129 @@ async fn a_probe_slower_than_the_timeout_is_a_failed_probe_that_degrades() {
         },
         "a stalled endpoint in the watch degrades — it never verdicts"
     );
+}
+
+// ---- THE TWO CAUSES, the probe's guards ----
+
+use std::sync::atomic::AtomicBool;
+use std::sync::atomic::Ordering;
+
+/// The probe NEVER overwrites a `Dependency` cause with `Check`: a
+/// failing probe against a dependency-degraded attempt strokes
+/// nothing — the state, the health fact, and the spoken line all
+/// stay put (the mark is the dep-watchdog's verdict, not this
+/// probe's to rewrite).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_failing_probe_over_a_dependency_cause_strokes_nothing() {
+    let meta = metadata();
+    meta.state.send_replace(crate::entity::State::Rising);
+    meta.health.send_replace(Health::Pending);
+    let serving = std::sync::Arc::new(AtomicBool::new(true));
+    let port = flip_listener_server(serving.clone()).await;
+    let state = meta.state.subscribe();
+    let health = meta.health.clone();
+    let (kill_tx, mut kill_rx) = kill_channel();
+    let check = Check::Port {
+        host: String::from("127.0.0.1"),
+        port,
+        timeout: Some(Duration::from_secs(2)),
+        frequency: Some(Duration::from_millis(50)),
+    };
+    let spoken = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let spoken_tx = spoken.clone();
+    tokio::spawn(super::probe_port(
+        state,
+        meta.clone(),
+        health.clone(),
+        kill_tx,
+        check,
+        move |body| {
+            spoken_tx
+                .lock()
+                .expect("the spoken lock")
+                .push(body.to_string())
+        },
+    ));
+
+    // The latch, then the DEPENDENCY mark lands over the live attempt
+    // (forced: the dep-watchdog's landing, the check's opinion absent).
+    wait_for(|| *meta.state.borrow() == crate::entity::State::Alive).await;
+    meta.state.send_replace(crate::entity::State::Degraded(
+        crate::entity::DegradedReason::Dependency,
+    ));
+
+    // The endpoint sours: failing probes rain — and stroke nothing.
+    serving.store(false, Ordering::Relaxed);
+    tokio::time::sleep(Duration::from_millis(250)).await;
+    assert_eq!(
+        *meta.state.borrow(),
+        crate::entity::State::Degraded(crate::entity::DegradedReason::Dependency),
+        "the cause keeps its owner: no check rewrite"
+    );
+    assert_eq!(
+        *meta.health.borrow(),
+        Health::Healthy,
+        "the twin-stroke pair is untouched: the fact moves with its stroke"
+    );
+    assert!(
+        spoken.lock().expect("the spoken lock").is_empty(),
+        "a stroke that never landed never speaks: {:?}",
+        spoken.lock().expect("the spoken lock")
+    );
+    assert!(
+        kill_rx.try_recv().is_err(),
+        "degraded is not death — no verdict rides the kill channel"
+    );
+
+    // The endpoint heals: a passing probe must not CLEAR the dead
+    // dependency either (the dep-watchdog owns that recovery).
+    serving.store(true, Ordering::Relaxed);
+    tokio::time::sleep(Duration::from_millis(250)).await;
+    assert_eq!(
+        *meta.state.borrow(),
+        crate::entity::State::Degraded(crate::entity::DegradedReason::Dependency),
+        "the pass never clears a dead dependency"
+    );
+    assert!(spoken.lock().expect("the spoken lock").is_empty());
+}
+
+/// The pass recovers ONLY `Degraded(Check)` — pinned beside the
+/// dependency guards: a check-degraded attempt over a HEALTHY
+/// endpoint recovers to alive, the twin stroke rides home, and the
+/// spoken line names it. (The Check cause's own law, unchanged.)
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_pass_recovers_only_the_check_cause() {
+    let meta = metadata();
+    meta.state.send_replace(crate::entity::State::Rising);
+    meta.health.send_replace(Health::Pending);
+    let serving = std::sync::Arc::new(AtomicBool::new(true));
+    let port = flip_listener_server(serving.clone()).await;
+    let state = meta.state.subscribe();
+    let health = meta.health.clone();
+    let (kill_tx, _kill_rx) = kill_channel();
+    let check = Check::Port {
+        host: String::from("127.0.0.1"),
+        port,
+        timeout: Some(Duration::from_secs(2)),
+        frequency: Some(Duration::from_millis(50)),
+    };
+    tokio::spawn(super::probe_port(
+        state,
+        meta.clone(),
+        health.clone(),
+        kill_tx,
+        check,
+        |_| {},
+    ));
+
+    wait_for(|| *meta.state.borrow() == crate::entity::State::Alive).await;
+    // The check's own verdict lands, then the endpoint heals.
+    serving.store(false, Ordering::Relaxed);
+    wait_for(|| {
+        *meta.state.borrow() == crate::entity::State::Degraded(crate::entity::DegradedReason::Check)
+    })
+    .await;
+    serving.store(true, Ordering::Relaxed);
+    wait_for(|| *meta.state.borrow() == crate::entity::State::Alive).await;
+    assert_eq!(*meta.health.borrow(), Health::Healthy);
 }

@@ -8,8 +8,10 @@ use tokio::sync::watch;
 use crate::entity::Check;
 use crate::entity::Health;
 use crate::entity::OutputChunk;
+use crate::entity::ProcessMetadata;
 use crate::entity::State;
 use crate::entity::WatchEvent;
+use crate::entity::land_alive;
 
 /// Watch one attempt's feed for its check's pattern. The state
 /// RECEIVER is the pre-subscribed death watch (subscribed at the
@@ -22,7 +24,7 @@ use crate::entity::WatchEvent;
 pub async fn watch_log(
     mut feed: broadcast::Receiver<OutputChunk>,
     mut state: watch::Receiver<State>,
-    state_tx: watch::Sender<State>,
+    meta: std::sync::Arc<ProcessMetadata>,
     health: watch::Sender<Health>,
     kill_tx: tokio::sync::mpsc::UnboundedSender<WatchEvent>,
     check: Check,
@@ -84,14 +86,12 @@ pub async fn watch_log(
             // attempt's ending owns the fact. send_if_modified: the
             // losing branch must bump nothing — the killer's write
             // already spoke.
-            let ready = state_tx.send_if_modified(|attempt_state| {
-                if matches!(attempt_state, State::Rising) {
-                    *attempt_state = State::Alive;
-                    true
-                } else {
-                    false
-                }
-            });
+            // THE LANDING RULE (land_alive): the guarded flip carries
+            // the walk's one dep re-consult — a direct dep that died
+            // mid-raise marks the fresh body `degraded(dependency)`
+            // instead of seeding a stuck `alive`. The losing branch
+            // bumps nothing.
+            let ready = land_alive(&meta);
             if ready {
                 health.send_replace(Health::Healthy);
             }
@@ -122,7 +122,7 @@ pub async fn watch_log(
 /// at the attempt's birth — the beat_deadline discipline.
 pub async fn watch_survival(
     mut state: watch::Receiver<State>,
-    state_tx: watch::Sender<State>,
+    meta: std::sync::Arc<ProcessMetadata>,
     health: watch::Sender<Health>,
     check: Check,
 ) {
@@ -140,14 +140,12 @@ pub async fn watch_survival(
         // (a stop landing in the deadline's instant) latches nothing.
         // send_if_modified: the losing branch bumps nothing.
         _ = tokio::time::sleep_until(deadline) => {
-            let ready = state_tx.send_if_modified(|attempt_state| {
-                if matches!(attempt_state, State::Rising) {
-                    *attempt_state = State::Alive;
-                    true
-                } else {
-                    false
-                }
-            });
+            // THE LANDING RULE (land_alive): the guarded flip carries
+            // the walk's one dep re-consult — a direct dep that died
+            // mid-raise marks the fresh body `degraded(dependency)`
+            // instead of seeding a stuck `alive`. The losing branch
+            // bumps nothing.
+            let ready = land_alive(&meta);
             if ready {
                 health.send_replace(Health::Healthy);
             }

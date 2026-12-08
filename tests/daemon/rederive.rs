@@ -192,7 +192,7 @@ fn a_continuous_turnover_clears_a_degraded_latch_until_the_new_check_fails() {
     // Degraded under the OLD check (slow cadence — the verdict stands).
     std::fs::remove_file(&flip).expect("remove the flip");
     wait_for_process(&socket, "postgres", |p| {
-        p["state"] == "degraded" && p["health"] == "failed"
+        is_degraded(p, "check") && p["health"] == "failed"
     });
 
     // THE EDIT: a NEW cadence on the same endpoint — the turnover
@@ -216,7 +216,7 @@ fn a_continuous_turnover_clears_a_degraded_latch_until_the_new_check_fails() {
     // AND THE NEW RULE SPEAKS: the endpoint never recovered — its
     // first failing probe (300ms) degrades again.
     wait_for_process(&socket, "postgres", |p| {
-        p["state"] == "degraded" && p["health"] == "failed"
+        is_degraded(p, "check") && p["health"] == "failed"
     });
 
     let _ = post_json(&socket, "/shutdown", "");

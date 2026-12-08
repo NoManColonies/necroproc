@@ -239,7 +239,7 @@ processes:
       - "3000"
     depends_on: ["crasher"]
 
-  # Goes to `deps-failed` after its nested dependency die mid-way
+  # Unaffected by child with dependency that die mid-way
   - name: bad-dependency-parent
     cmd: ./target/debug/poltergeist
     cwd: ..
