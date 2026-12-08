@@ -57,8 +57,12 @@ fn the_tabular_body_renders_the_catalog_over_the_whole_rect() {
         vec![summary("api", State::Alive), summary("web", State::Alive)],
         None,
     );
-    let mut dashboard =
-        DashboardDriver::new(Box::pin(tokio_stream::pending()), &monitor.summaries, 0);
+    let mut dashboard = DashboardDriver::new(
+        Box::pin(tokio_stream::pending()),
+        &monitor.summaries,
+        0,
+        Vec::new(),
+    );
     dashboard.table_bare = true;
     dashboard.table_selected = Some(0);
     dashboard.hover = Some(1);
@@ -152,8 +156,12 @@ fn the_tabular_lifts_the_name_to_its_catalog() {
             summaries[0] = summary("the-longest-named-process", State::Alive);
         }
         let mut monitor = Monitor::fixture(summaries, None);
-        let mut dashboard =
-            DashboardDriver::new(Box::pin(tokio_stream::pending()), &monitor.summaries, 0);
+        let mut dashboard = DashboardDriver::new(
+            Box::pin(tokio_stream::pending()),
+            &monitor.summaries,
+            0,
+            Vec::new(),
+        );
         dashboard.table_bare = true;
         let seat: SeatToken = Arc::new(parking_lot::Mutex::new(None));
         let mut state = Session::new(seat, Tab::Dashboard);

@@ -12,13 +12,11 @@ use crossterm::event::KeyEvent;
 use crossterm::event::KeyModifiers;
 use crossterm::terminal::size;
 
-use crate::entity::State;
 use crate::error::client::ClientError;
 use crate::util::logging::RingTee;
 
 use super::CHROME_ROWS;
 use super::driver::DashboardDriver;
-use super::driver::Half;
 use super::driver::MonitorDriver;
 use super::driver::Tab;
 use super::modal::ConfirmAction;
@@ -588,153 +586,10 @@ pub(super) fn handle_key(
                     }
                     _ => Flow::Continue,
                 },
-                // THE DASHBOARD: navigation plus the verb menu — Tab
-                // toggles the halves' focus (the dropdown is
-                // monitor-scoped); on the table half Up/Down walk the
-                // selection cursor (the view follows at the render),
-                // on the tree half they stay the scroll they always
-                // were (the wheel scrolls either half regardless); and
-                // Enter opens the selected row's verb menu — the one
-                // dispatch surface the dashboard owns.
-                Tab::Dashboard => match key_code {
-                    crossterm::event::KeyCode::Tab => {
-                        dashboard_driver.focus = match dashboard_driver.focus {
-                            Half::Tree => Half::Table,
-                            Half::Table => Half::Tree,
-                        };
-                        Flow::Continue
-                    }
-                    crossterm::event::KeyCode::Up => {
-                        if dashboard_driver.focus == Half::Table {
-                            dashboard_driver.move_selection(monitor.summaries.len(), -1);
-                        } else {
-                            scroll_half(dashboard_driver, -1);
-                        }
-                        Flow::Continue
-                    }
-                    crossterm::event::KeyCode::Down => {
-                        if dashboard_driver.focus == Half::Table {
-                            dashboard_driver.move_selection(monitor.summaries.len(), 1);
-                        } else {
-                            scroll_half(dashboard_driver, 1);
-                        }
-                        Flow::Continue
-                    }
-                    // THE VERB MENU: Enter on the selected row opens
-                    // the state-appropriate glass (the modal then owns
-                    // the keys; Esc closes, Enter dispatches). THE
-                    // TABLE HALF'S KEY: the tree half's Enter is
-                    // unmapped — the menu is the row's dispatch and
-                    // the tree is click-inert, so its focus owes
-                    // nothing to the key (the arrows walk its scroll
-                    // instead). No selection — the key is unmapped,
-                    // like every gated verb.
-                    crossterm::event::KeyCode::Enter if dashboard_driver.focus == Half::Table => {
-                        if let Some(selected) = dashboard_driver.table_selected
-                            && let Some(summary) = monitor.summaries.get(selected)
-                        {
-                            // The glass SEATS at the selected row — the
-                            // same strip arithmetic the hit-test reads
-                            // forward (rule + header above the glass,
-                            // the scroll window between them).
-                            let strip =
-                                selected.saturating_sub(dashboard_driver.table_scroll) as u16;
-                            let anchor = dashboard_driver.table_area.y + 2 + strip;
-                            state.modal = Some(Kind::menu(summary, anchor));
-                        }
-                        Flow::Continue
-                    }
-                    // THE PRESETS CHOOSER: `space`, the monitor's
-                    // `space presets` brought to the selection — the
-                    // same glass the pane's key raises, built from the
-                    // SEATED summary's own facts (the summary carries
-                    // its presets and the active bit) and bound to the
-                    // ROW's name (the dispatch reads the raiser, never
-                    // the monitor's chosen at Enter time). The glass
-                    // SEATS on the row — the menu's own anchor
-                    // arithmetic. Every state welcome: even a banished
-                    // row may re-summon INTO a preset (the pin API IS
-                    // the preset-selection API), the daemon's own gate
-                    // answering the wire. The toggle stays free — the
-                    // standing `space`-closes-the-picker arm is modal
-                    // chrome, answering every chooser regardless of
-                    // which face raised it.
-                    crossterm::event::KeyCode::Char(' ')
-                        if dashboard_driver.focus == Half::Table =>
-                    {
-                        if let Some(selected) = dashboard_driver.table_selected
-                            && let Some(summary) = monitor.summaries.get(selected)
-                        {
-                            let strip =
-                                selected.saturating_sub(dashboard_driver.table_scroll) as u16;
-                            let anchor = dashboard_driver.table_area.y + 2 + strip;
-                            if let Some(kind) = Kind::presets(
-                                &summary.presets,
-                                summary.active_preset.as_ref(),
-                                &summary.name,
-                                Some(anchor),
-                            ) {
-                                state.modal = Some(kind);
-                            }
-                        }
-                        Flow::Continue
-                    }
-                    // THE ROW'S QUICK VERBS: `p` and `r`, the
-                    // monitor's chosen-row pair brought to the
-                    // selection — scoped like Enter (the TABLE half's
-                    // keys, a seated cursor the gate; the tree half's
-                    // keys stay its scroll). `p` asks the pin bit's
-                    // own question — every state welcome, the bit
-                    // naming the toggle's direction; `r` asks only
-                    // where the daemon's gate would take the call —
-                    // the pane rule's restart set (`Alive`/`Degraded`
-                    // bounce, `Crashed` revives, `DepsFailed` runs the
-                    // cascade) — the at-rest states hiding the key.
-                    // The glass rises; the dispatch walks the wire
-                    // (quietly here — the table is the progress view).
-                    crossterm::event::KeyCode::Char('p')
-                        if dashboard_driver.focus == Half::Table =>
-                    {
-                        if let Some(summary) = dashboard_driver
-                            .table_selected
-                            .and_then(|selected| monitor.summaries.get(selected))
-                        {
-                            let name = summary.name.clone();
-                            state.modal = Some(if summary.pinned {
-                                Kind::confirm(
-                                    &format!("unpin \"{name}\"?"),
-                                    ConfirmAction::Unpin(name),
-                                )
-                            } else {
-                                Kind::confirm(&format!("pin \"{name}\"?"), ConfirmAction::Pin(name))
-                            });
-                        }
-                        Flow::Continue
-                    }
-                    crossterm::event::KeyCode::Char('r')
-                        if dashboard_driver.focus == Half::Table =>
-                    {
-                        if let Some(summary) = dashboard_driver
-                            .table_selected
-                            .and_then(|selected| monitor.summaries.get(selected))
-                            && matches!(
-                                summary.state,
-                                State::Alive
-                                    | State::Degraded(_)
-                                    | State::Crashed(_)
-                                    | State::DepsFailed
-                            )
-                        {
-                            let name = summary.name.clone();
-                            state.modal = Some(Kind::confirm(
-                                &format!("restart \"{name}\"?"),
-                                ConfirmAction::Restart(name),
-                            ));
-                        }
-                        Flow::Continue
-                    }
-                    _ => Flow::Continue,
-                },
+                // THE DASHBOARD: navigation plus the verb menu — the
+                // whole set lives beside the table
+                // ([`dash::dashboard_key`]), the file law's own split.
+                Tab::Dashboard => dash::dashboard_key(key_code, state, monitor, dashboard_driver),
             },
         },
     }
@@ -959,19 +814,10 @@ pub(super) fn switch_tab(
     Flow::Continue
 }
 
-/// The focused half's scroll: one row per press (the diary arrows'
-/// step), saturating at both ends — the render clamps the top against
-/// the real content, this saturates the bottom.
-fn scroll_half(driver: &mut DashboardDriver, lines: isize) {
-    match driver.focus {
-        Half::Tree => {
-            driver.tree_scroll = step_scroll(driver.tree_scroll, lines);
-        }
-        Half::Table => {
-            driver.table_scroll = step_scroll(driver.table_scroll, lines);
-        }
-    }
-}
+#[cfg(test)]
+mod tests;
+
+mod dash;
 
 /// One scroll step, saturating: down (positive) never wraps past the
 /// last row's neighborhood — the render is the final clamp; up stops
@@ -983,6 +829,3 @@ pub(super) fn step_scroll(offset: usize, lines: isize) -> usize {
         offset.saturating_add(lines as usize)
     }
 }
-
-#[cfg(test)]
-mod tests;

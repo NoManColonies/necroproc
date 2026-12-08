@@ -39,6 +39,7 @@ use ratatui::layout::Rect;
 use tokio::sync::watch;
 use tokio_stream::StreamExt;
 
+use crate::entity::ProcessName;
 use crate::error::client::ClientError;
 use crate::rpc::sse::SseEvent;
 use crate::wire::ProcessSummary;
@@ -57,14 +58,19 @@ pub(super) enum Tab {
     Monitor,
 }
 
-/// Which dashboard half owns Up/Down. Focus starts at the tree and
-/// toggles with the dashboard's own Tab (the dropdown is
-/// monitor-scoped); the wheel ignores it — the wheel always scrolls
-/// the half under the cursor.
+/// Which dashboard surface owns Up/Down. Focus starts at the tree and
+/// cycles with the dashboard's own Tab — Tree → Table → Categories →
+/// Tree where the sidebar renders (the width gate's truth; below it
+/// the cycle degrades to today's two-stop Tree ⇄ Table, the
+/// Categories stop being an invisible column); the wheel ignores it —
+/// the wheel always scrolls the surface under the cursor.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Half {
     Tree,
     Table,
+    /// The category sidebar: Up/Down move the seat and the filter
+    /// follows (the seat IS the filter); the sidebar owns no Enter.
+    Categories,
 }
 
 /// What the monitor screen's arms woke for — exactly the loop's three
@@ -249,6 +255,20 @@ pub(super) struct DashboardDriver {
     /// settles inside the render, the one site that always runs).
     pub(super) tree_scroll: usize,
     pub(super) table_scroll: usize,
+    /// The sidebar's own scroll offset, clamped at render — the seat's
+    /// ensure-visible drag lives there too. The wheel scrolls it like
+    /// any surface under the cursor.
+    pub(super) sidebar_scroll: usize,
+    /// THE SIDEBAR'S CATALOG: the category wire's registry (the boot
+    /// fetch beside `/processes`; the apply's event re-fetches — the
+    /// item-50 dialog keeps its fetch-at-open, both faces reading the
+    /// same endpoint).
+    pub(super) categories: Vec<crate::wire::CategorySummary>,
+    /// The sidebar's seated row — 0 is `<no filter>` (the default
+    /// seat: nothing selected), 1.. index the catalog in its resolved
+    /// order. THE SEAT IS THE FILTER: arrows move it, the filter
+    /// follows; the mouse seats it too.
+    pub(super) seat: usize,
     /// The table half's selection cursor — the row the Up/Down walk
     /// moves and the verb menu opens on (index into the synced
     /// summaries, clamped at render; `None` until the first walk and
@@ -266,6 +286,11 @@ pub(super) struct DashboardDriver {
     /// dashboard frame (the wheel routed nowhere before that).
     pub(super) tree_area: Rect,
     pub(super) table_area: Rect,
+    /// The sidebar column's screen geometry — the wheel's and the
+    /// click's routing read it. Zero until a rendering frame (and
+    /// zero below the width gate: the column is absent, its rect
+    /// routes nowhere).
+    pub(super) sidebar_area: Rect,
     /// The table's geometry law: FALSE in the full window — the top
     /// rule, the header, and the bottom rule bracket the glass —
     /// TRUE in the bare tabular window, whose body spends its first
@@ -285,6 +310,7 @@ impl DashboardDriver {
         stats: Pin<Box<dyn Stream<Item = Result<SseEvent, ClientError>> + Send>>,
         summaries: &[ProcessSummary],
         background: usize,
+        categories: Vec<crate::wire::CategorySummary>,
     ) -> Self {
         Self {
             stats,
@@ -294,11 +320,15 @@ impl DashboardDriver {
             throb_tick: 0,
             tree_scroll: 0,
             table_scroll: 0,
+            sidebar_scroll: 0,
+            categories,
+            seat: 0,
             table_selected: None,
             hover: None,
             focus: Half::Tree,
             tree_area: Rect::default(),
             table_area: Rect::default(),
+            sidebar_area: Rect::default(),
             table_bare: false,
         }
     }
@@ -331,6 +361,51 @@ impl DashboardDriver {
             return;
         };
         self.table_selected = Some((selected as isize + step).rem_euclid(len as isize) as usize);
+    }
+
+    /// THE SIDEBAR'S SEAT WALK: the house's wrapping ring over the
+    /// column's rows — `<no filter>` included — a step past either
+    /// end landing on the opposite row, a held key keeps circling.
+    /// The filter follows the seat (the seat IS the filter).
+    pub(super) fn move_seat(&mut self, step: isize) {
+        let rows = self.categories.len() + 1;
+        self.seat = (self.seat as isize + step).rem_euclid(rows as isize) as usize;
+    }
+
+    /// The seated category — `None` at `<no filter>` (seat 0) or past
+    /// a shrunken catalog (the render clamps the seat; the keys can
+    /// run between renders, so the read clamps too).
+    pub(super) fn seated_category(&self) -> Option<&crate::entity::CategoryName> {
+        let seat = self.seat.min(self.categories.len());
+        if seat == 0 {
+            None
+        } else {
+            Some(&self.categories[seat - 1].name)
+        }
+    }
+
+    /// THE FILTER'S SET: the seated category's members — `None`
+    /// selects everything (`<no filter>`, the unfiltered law
+    /// bit-for-bit). The tree's and the table's one filter voice.
+    pub(super) fn filter_set(&self) -> Option<std::collections::BTreeSet<ProcessName>> {
+        let seat = self.seat.min(self.categories.len());
+        (seat > 0).then(|| self.categories[seat - 1].members.iter().cloned().collect())
+    }
+
+    /// THE APPLY'S REFRESH: the fresh wire replaces the catalog — and
+    /// a refresh that REMOVES the seated category resets the filter
+    /// to `<no filter>` (a stale seat on a vanished category is the
+    /// invisible-filter trap, the shrink law's spirit); a seat the
+    /// fresh registry still holds keeps its row (by NAME — the
+    /// resolved order may shuffle).
+    pub(super) fn apply_categories(&mut self, fresh: Vec<crate::wire::CategorySummary>) {
+        let seated = self.seated_category().cloned();
+        self.categories = fresh;
+        if let Some(name) = seated
+            && !self.categories.iter().any(|category| category.name == name)
+        {
+            self.seat = 0;
+        }
     }
 
     /// The retirement: a dark daemon's stream becomes a future that
@@ -610,7 +685,8 @@ mod tests {
         monitor.activate(&alive, 0);
         assert!(monitor.beat_at.is_some(), "the fresh truth arms the beat");
 
-        let mut dashboard = DashboardDriver::new(Box::pin(tokio_stream::pending()), &[], 0);
+        let mut dashboard =
+            DashboardDriver::new(Box::pin(tokio_stream::pending()), &[], 0, Vec::new());
         assert_eq!(dashboard.beat_at, None);
         dashboard.activate(&alive, 0);
         assert!(dashboard.beat_at.is_some());
@@ -626,6 +702,7 @@ mod tests {
             Box::pin(tokio_stream::pending()),
             &[summary("api", State::Alive, Some(0))],
             0,
+            Vec::new(),
         );
         dashboard.latest.processes.push(stats_row("api"));
         dashboard.latest.sampled_at_ms = 7;
@@ -668,7 +745,8 @@ mod tests {
 
         // The driver raised in a settled world stands disarmed; the
         // fresh truth of an in-flight summary arms it.
-        let mut dashboard = DashboardDriver::new(Box::pin(tokio_stream::pending()), &[alive], 0);
+        let mut dashboard =
+            DashboardDriver::new(Box::pin(tokio_stream::pending()), &[alive], 0, Vec::new());
         assert_eq!(dashboard.throb_at, None);
         assert_eq!(dashboard.throb_tick, 0, "the counter starts at rest");
         dashboard.activate(std::slice::from_ref(&rising), 0);
@@ -703,7 +781,8 @@ mod tests {
         // registry already holding tasks (the feed's snapshot landed
         // before the boot truth was read) keeps the pulse armed from
         // frame one.
-        let mut dashboard = DashboardDriver::new(Box::pin(tokio_stream::pending()), &[], 2);
+        let mut dashboard =
+            DashboardDriver::new(Box::pin(tokio_stream::pending()), &[], 2, Vec::new());
         assert!(
             dashboard.throb_at.is_some(),
             "the seed arms the raise's pulse"
@@ -723,7 +802,7 @@ mod tests {
         let (tx, rx) = watch::channel(1u64);
         let (probe, witness) = ProbeStream::new();
         let mut monitor = MonitorDriver::new(rx, &[], 0);
-        let mut dashboard = DashboardDriver::new(Box::pin(probe), &[], 0);
+        let mut dashboard = DashboardDriver::new(Box::pin(probe), &[], 0, Vec::new());
 
         // The bump: a fresh receiver has already seen the channel's
         // boot value, so `changed()` answers the NEXT send — exactly
@@ -758,7 +837,7 @@ mod tests {
                 data: String::from("{not json"),
             }),
         ]);
-        let mut dashboard = DashboardDriver::new(Box::pin(frame_stream), &[], 0);
+        let mut dashboard = DashboardDriver::new(Box::pin(frame_stream), &[], 0, Vec::new());
 
         let wake = dashboard.wait().await;
         let DashboardWake::Frame(frame) = wake else {
@@ -819,7 +898,8 @@ mod tests {
     /// cursor at all.
     #[test]
     fn the_selection_walks_the_ring_and_lights_on_first_press() {
-        let mut dashboard = DashboardDriver::new(Box::pin(tokio_stream::pending()), &[], 0);
+        let mut dashboard =
+            DashboardDriver::new(Box::pin(tokio_stream::pending()), &[], 0, Vec::new());
         assert_eq!(dashboard.table_selected, None, "an untouched half is dark");
 
         dashboard.move_selection(3, 1);

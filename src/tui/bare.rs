@@ -235,7 +235,7 @@ pub(super) async fn bare_window(
     // no horde line — no background bucket to feed — so its throb
     // derives from the stage law alone (the zero background; the
     // operations feed is the full window's loop-level arm).
-    let mut dashboard_driver = DashboardDriver::new(facts.stats, &monitor.summaries, 0);
+    let mut dashboard_driver = DashboardDriver::new(facts.stats, &monitor.summaries, 0, Vec::new());
     dashboard_driver.table_bare = kind == BareKind::Table;
     let mut monitor_driver = MonitorDriver::new(redraw, &monitor.summaries, 0);
     let mut state = Session::new(seat_token, Tab::Dashboard);
@@ -768,6 +768,7 @@ fn draw_bare<B: Backend>(
                     &monitor.summaries,
                     monitor.glyphs,
                     dashboard.throb_tick,
+                    None,
                 );
                 dashboard::render_tree_body(frame, body_area, &tree, &mut dashboard.tree_scroll);
             }
@@ -894,8 +895,9 @@ fn bare_table_body(
     let (widest_name, widest_preset) = dashboard::column_facts(&monitor.summaries);
     let (air, widths) = dashboard::columns(area.width, widest_name, widest_preset);
     let header = dashboard::table_header();
+    let catalog: Vec<&ProcessSummary> = monitor.summaries.iter().collect();
     let rows = dashboard::table_rows(
-        &monitor.summaries,
+        &catalog,
         &dashboard.latest,
         monitor.glyphs,
         dashboard.table_selected,

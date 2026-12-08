@@ -149,20 +149,23 @@ pub(super) fn table_row(
     ])
 }
 
-/// The whole table: one row per configured process (the header rides
-/// the widget separately — pinned, never scrolled), each row wearing
-/// its stripe — even rows the panel's lighter stripe, odd rows the
-/// panel's floor. THE STRIPES ARE CONTINUOUS: the widget paints the
-/// row's style across its whole strip — the column gaps included — so
-/// a stripe is one unbroken band; the floor shows only where no row
-/// sits (the header's row, the below-last-row glass — the half paints
-/// it under everything). THE MARKS, NOT A BACKDROP: the selection
-/// keeps its stripe and speaks the gutter's yellow `>` — no inverted
-/// bar (the chooser's own doc); the hover speaks the cyan `>` and the
-/// end's cyan `<` — and hover wins the gutter when both land on one
-/// row (the chooser law).
+/// The whole table: one row per VISIBLE process — the seated
+/// category's subset under a filter, the whole catalog at `<no
+/// filter>` (the caller's list IS the view; the seat's walk, the
+/// hit-test, and the quick verbs address this same index space) —
+/// each row wearing its stripe — even rows the panel's lighter
+/// stripe, odd rows the panel's floor. THE STRIPES ARE CONTINUOUS:
+/// the widget paints the row's style across its whole strip — the
+/// column gaps included — so a stripe is one unbroken band; the floor
+/// shows only where no row sits (the header's row, the
+/// below-last-row glass — the half paints it under everything). THE
+/// MARKS, NOT A BACKDROP: the selection keeps its stripe and speaks
+/// the gutter's yellow `>` — no inverted bar (the chooser's own
+/// doc); the hover speaks the cyan `>` and the end's cyan `<` — and
+/// hover wins the gutter when both land on one row (the chooser
+/// law).
 pub(in crate::tui) fn table_rows(
-    summaries: &[ProcessSummary],
+    summaries: &[&ProcessSummary],
     stats: &StatsFrame,
     glyphs: &Glyphs,
     selected: Option<usize>,

@@ -30,6 +30,7 @@ use crate::wire::StatsFrame;
 
 mod columns;
 mod rule;
+mod sidebar;
 mod tree;
 
 fn summary(name: &str, state: State) -> ProcessSummary {
@@ -75,7 +76,8 @@ fn stats_row(name: &str, cpu: f32, memory: u64, read: u64, written: u64) -> Proc
 /// as production measures them ([`super::column_facts`]).
 fn table_screen(summaries: &[ProcessSummary], stats: &StatsFrame, width: u16) -> Vec<String> {
     let glyphs = &crate::cli::glyphs::Glyphs::ASCII;
-    let rows = table_rows(summaries, stats, glyphs, None, None);
+    let catalog: Vec<&ProcessSummary> = summaries.iter().collect();
+    let rows = table_rows(&catalog, stats, glyphs, None, None);
     let backend = TestBackend::new(width, rows.len() as u16 + 1);
     let mut terminal = Terminal::new(backend).expect("the test terminal");
     terminal
@@ -244,7 +246,7 @@ fn the_render_clamps_the_scroll_and_reports_the_halves() {
     let mut api = summary("api", State::Alive);
     api.pid = Some(1);
     let world = [api];
-    let mut driver = DashboardDriver::new(Box::pin(tokio_stream::pending()), &world, 0);
+    let mut driver = DashboardDriver::new(Box::pin(tokio_stream::pending()), &world, 0, Vec::new());
     driver.tree_scroll = 100;
     driver.table_scroll = 100;
 
@@ -295,7 +297,7 @@ fn the_pinned_wear_the_pin_suffix_on_both_halves() {
 
     // THE TREE: the suffix hugs the NAME — before the fact chain
     // joins in, never stranded at the line's tail — and rides blue.
-    let lines = tree_rows(&[pinned.clone(), unpinned.clone()], glyphs, 0);
+    let lines = tree_rows(&[pinned.clone(), unpinned.clone()], glyphs, 0, None);
     let api_row = lines
         .iter()
         .find(|row| row.to_string().contains("api"))
@@ -388,7 +390,7 @@ fn the_table_rows_alternate_the_two_shades_over_the_base() {
         summary.pid = Some(index as u32 + 1);
         summary
     });
-    let mut driver = DashboardDriver::new(Box::pin(tokio_stream::pending()), &world, 0);
+    let mut driver = DashboardDriver::new(Box::pin(tokio_stream::pending()), &world, 0, Vec::new());
 
     // 100 columns so the gaps ride two cells (the name 13): the gap
     // cells exist to be pinned.
@@ -463,7 +465,7 @@ fn the_table_rules_targets_sit_on_the_cells_the_hint_paints() {
         summary.pid = Some(index as u32 + 1);
         summary
     });
-    let mut driver = DashboardDriver::new(Box::pin(tokio_stream::pending()), &world, 0);
+    let mut driver = DashboardDriver::new(Box::pin(tokio_stream::pending()), &world, 0, Vec::new());
     driver.focus = Half::Table;
     driver.table_selected = Some(0);
 
@@ -560,7 +562,7 @@ fn the_selected_row_keeps_its_stripe_and_the_clamp_keeps_it_honest() {
         summary.pid = Some(index as u32 + 1);
         summary
     });
-    let mut driver = DashboardDriver::new(Box::pin(tokio_stream::pending()), &world, 0);
+    let mut driver = DashboardDriver::new(Box::pin(tokio_stream::pending()), &world, 0, Vec::new());
     driver.table_selected = Some(0);
 
     let mut hits = Vec::new();
@@ -672,7 +674,7 @@ fn the_hover_marks_its_row_at_both_ends_and_wins_the_gutter() {
         summary.pid = Some(index as u32 + 1);
         summary
     });
-    let mut driver = DashboardDriver::new(Box::pin(tokio_stream::pending()), &world, 0);
+    let mut driver = DashboardDriver::new(Box::pin(tokio_stream::pending()), &world, 0, Vec::new());
     driver.table_selected = Some(0);
     driver.hover = Some(1);
 
@@ -770,7 +772,7 @@ fn the_selection_drags_the_view() {
         summary.pid = Some(index as u32 + 1);
         summary
     });
-    let mut driver = DashboardDriver::new(Box::pin(tokio_stream::pending()), &world, 0);
+    let mut driver = DashboardDriver::new(Box::pin(tokio_stream::pending()), &world, 0, Vec::new());
     driver.table_selected = Some(9);
 
     let mut hits = Vec::new();

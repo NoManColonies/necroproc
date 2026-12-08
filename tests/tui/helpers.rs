@@ -39,7 +39,20 @@ pub(crate) struct Window {
 /// an interrupt), so those retry with a breath instead of ending the
 /// capture; only a true zero-byte read ends the thread.
 pub(crate) fn spawn_tui(dir: &Path, extra_args: &[&str], env_overrides: &[(&str, &str)]) -> Window {
-    spawn_window(dir, "tui", extra_args, env_overrides)
+    spawn_tui_at(dir, 24, 80, extra_args, env_overrides)
+}
+
+/// The dashboard's sidebar needs a WIDE glass: the window spawned at
+/// an explicit geometry (the same ritual, the size the test asks
+/// for).
+pub(crate) fn spawn_tui_at(
+    dir: &Path,
+    rows: u16,
+    cols: u16,
+    extra_args: &[&str],
+    env_overrides: &[(&str, &str)],
+) -> Window {
+    spawn_window_at(dir, "tui", rows, cols, extra_args, env_overrides)
 }
 
 /// Spawn `necroproc tree` — the bare window — on the same ritual
@@ -49,7 +62,7 @@ pub(crate) fn spawn_tree(
     extra_args: &[&str],
     env_overrides: &[(&str, &str)],
 ) -> Window {
-    spawn_window(dir, "tree", extra_args, env_overrides)
+    spawn_window_at(dir, "tree", 24, 80, extra_args, env_overrides)
 }
 
 /// Spawn `necroproc tabular` — the bare window's table face — on the
@@ -59,21 +72,23 @@ pub(crate) fn spawn_tabular(
     extra_args: &[&str],
     env_overrides: &[(&str, &str)],
 ) -> Window {
-    spawn_window(dir, "tabular", extra_args, env_overrides)
+    spawn_window_at(dir, "tabular", 24, 80, extra_args, env_overrides)
 }
 
 /// The pty ritual both window verbs share: the only difference is the
-/// subcommand.
-fn spawn_window(
+/// subcommand and the glass's geometry.
+fn spawn_window_at(
     dir: &Path,
     verb: &str,
+    rows: u16,
+    cols: u16,
     extra_args: &[&str],
     env_overrides: &[(&str, &str)],
 ) -> Window {
     let pair = native_pty_system()
         .openpty(PtySize {
-            rows: 24,
-            cols: 80,
+            rows,
+            cols,
             pixel_width: 0,
             pixel_height: 0,
         })
@@ -675,6 +690,41 @@ pub(crate) fn wheel(writer: &mut impl std::io::Write, notches: usize, up: bool) 
 /// opening line and sleeping. Two presets so the cursor has somewhere
 /// to go; distinct openings so the chosen preset's SPAWN is provable
 /// from the pane. `server.*` preserved — the harness lesson.
+/// The categories world: three INDEPENDENT poltergeist children (a
+/// category walk's cast is exactly its members, no closure riders) —
+/// `data` → [alpha, beta]; `web` → [beta, solo]. The dialog E2E's
+/// and the dashboard sidebar's shared fixture.
+pub(crate) fn write_categories_config(
+    dir: &std::path::Path,
+    socket: &std::path::Path,
+) -> std::path::PathBuf {
+    let poltergeist = env!("CARGO_BIN_EXE_poltergeist");
+    let path = dir.join("necroproc.yaml");
+    std::fs::write(
+        &path,
+        format!(
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\n\
+             categories: [data, web]\n\n\
+             processes:\n\
+             \x20 - name: alpha\n\
+             \x20   cmd: {poltergeist}\n\
+             \x20   args: [--stdout-text, alpha-verse, --stdout-every, 200]\n\
+             \x20   categories: [data]\n\
+             \x20 - name: beta\n\
+             \x20   cmd: {poltergeist}\n\
+             \x20   args: [--stdout-text, beta-verse, --stdout-every, 200]\n\
+             \x20   categories: [data, web]\n\
+             \x20 - name: solo\n\
+             \x20   cmd: {poltergeist}\n\
+             \x20   args: [--stdout-text, solo-verse, --stdout-every, 200]\n\
+             \x20   categories: [web]\n",
+            socket.display()
+        ),
+    )
+    .expect("write the temp config");
+    path
+}
+
 pub(crate) fn extend_with_choir(config: &Path, socket: &Path) {
     std::fs::write(
         config,

@@ -1,0 +1,329 @@
+//! The dashboard sidebar's E2E under a REAL wide pty: the column
+//! renders past the width gate (the registry's rows under their own
+//! rule), a click SEATS a category and the filter follows — the table
+//! narrowing to the seated members, the tree re-rooting over the
+//! filtered law, the narrowed table's rule NAMING the category; the
+//! shrink resets the filter to `<no filter>` (an invisible filter is
+//! a trap); and an applied config re-fetches the wire, a refresh that
+//! removes the seated category resetting with it.
+
+use std::time::Duration;
+use std::time::Instant;
+
+use portable_pty::PtySize;
+
+use super::*;
+
+/// The screen row (1-based, the SGR mouse's coordinates) of the line
+/// naming `needle` in the WIDE decode — the sidebar rows' own seats.
+fn wide_row_of(
+    captured: &std::sync::Arc<std::sync::Mutex<Vec<u8>>>,
+    cols: u16,
+    needle: &str,
+) -> u16 {
+    let lines: Vec<String> = screen_text_at(captured, 24, cols)
+        .lines()
+        .map(String::from)
+        .collect();
+    let hit = lines
+        .iter()
+        .position(|line| line.contains(needle))
+        .expect("the needle on the wide screen");
+    (hit as u16) + 1
+}
+
+fn seat_category(
+    writer: &mut impl std::io::Write,
+    captured: &std::sync::Arc<std::sync::Mutex<Vec<u8>>>,
+    cols: u16,
+    needle: &str,
+) {
+    let row = wide_row_of(captured, cols, needle);
+    click_at(writer, 5, row);
+}
+
+/// Poll until neither REGION (the tree-and-sidebar block above the
+/// table's header, the table's rows below it) carries `needle` — the
+/// strip's aim label lives above both, so a name that left the WORLD
+/// can still ride there (the chrome counts stay global; the strip is
+/// chrome).
+fn wait_absent(captured: &std::sync::Arc<std::sync::Mutex<Vec<u8>>>, cols: u16, needle: &str) {
+    let start = Instant::now();
+    loop {
+        let screen = screen_text_at(captured, 24, cols);
+        let lines: Vec<&str> = screen.lines().collect();
+        let tree_start = lines.iter().position(|line| line.contains(" tree "));
+        let header = lines.iter().position(|line| line.contains("memory"));
+        if let (Some(tree_start), Some(header)) = (tree_start, header) {
+            let top = lines[tree_start..header - 1].join("\n");
+            let table = lines[header + 1..].join("\n");
+            if !top.contains(needle) && !table.contains(needle) {
+                return;
+            }
+        }
+        assert!(
+            start.elapsed() < Duration::from_secs(10),
+            "the screen still carries {needle:?} at 24×{cols} — screen \
+             so far: {screen:?}"
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+/// THE SEAT IS THE FILTER: the column renders the registry past the
+/// gate; a click on `web` seats it — the table narrows to `web`'s
+/// members, the tree re-roots (the unselected pin's root gone, the
+/// inner deps riding where the walk reaches them), the narrowed
+/// table's rule names the category, and the wheel still scrolls the
+/// surfaces by position.
+#[test]
+fn the_sidebar_seats_the_filter_and_the_halves_narrow() {
+    let dir = temp_dir("sidebar-seat");
+    let socket = dir.join("daemon.sock");
+    let config = write_categories_config(&dir, &socket);
+    let mut command = spawn_daemon(&config, &[]);
+    let mut daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket), "the daemon boots for the window");
+
+    // The world alive: the tree speaks three unreferenced roots,
+    // name-sorted — the unfiltered face the filter will narrow.
+    post_json(&socket, "/pin", r#"{"names":["alpha","beta","solo"]}"#);
+    for name in ["alpha", "beta", "solo"] {
+        wait_process(&socket, name, |row| row["state"] == "alive");
+    }
+
+    let Window {
+        mut child,
+        captured,
+        master,
+        reader_thread,
+    } = spawn_tui_at(&dir, 24, 130, &[], &[]);
+    let cols = 130;
+
+    // THE COLUMN: its rule, the default seat, the registry's rows.
+    wait_screen_at(&captured, 24, cols, "> <no filter> <");
+    let screen = screen_text_at(&captured, 24, cols);
+    assert!(
+        screen.contains(" categories ")
+            && screen.contains("data · 2")
+            && screen.contains("web · 2"),
+        "the column speaks the registry: {screen:?}"
+    );
+    // THE RULE'S FLOOR: the `categories` title renders — a row-narrow
+    // column would retire it (the grammar's cascade).
+    assert!(
+        screen.contains("══ categories"),
+        "the rule names its face: {screen:?}"
+    );
+
+    // THE UNFILTERED FACE: three roots, the full table.
+    assert!(
+        screen.contains("● alpha *") && screen.contains("● beta *") && screen.contains("● solo *"),
+        "the unfiltered tree: {screen:?}"
+    );
+
+    let mut writer = master.take_writer().expect("take the pty writer");
+
+    // THE SEAT: a click on `web` — the caret moves, the filter
+    // follows at once (no Enter step): the table narrows to `web`'s
+    // members, the tree roots only the selected, the narrowed
+    // table's rule names the category.
+    seat_category(&mut writer, &captured, cols, "web · 2");
+    wait_screen_at(&captured, 24, cols, "> web · 2 <");
+    wait_screen_at(&captured, 24, cols, "processes · web");
+    wait_absent(&captured, cols, "alpha");
+    let screen = screen_text_at(&captured, 24, cols);
+    assert!(
+        screen.contains("● beta *") && screen.contains("● solo *"),
+        "the tree roots only the selected: {screen:?}"
+    );
+    assert!(
+        screen.contains(" categories "),
+        "the column stands behind the filter: {screen:?}"
+    );
+
+    // THE WHEEL'S ROUTING: a notch over the tree body scrolls the
+    // tree (the sidebar's rect routed first); the seat holds.
+    let tree_row = wide_row_of(&captured, cols, "● beta *");
+    wheel_at(&mut writer, 60, tree_row + 2, true);
+    std::thread::sleep(Duration::from_millis(300));
+    let screen = screen_text_at(&captured, 24, cols);
+    assert!(
+        screen.contains("> web · 2 <"),
+        "the wheel left the seat alone: {screen:?}"
+    );
+
+    // THE SEAT BACK: a click on `<no filter>` — the whole world
+    // returns, the rule runs bare again.
+    seat_category(&mut writer, &captured, cols, "<no filter>");
+    wait_screen_at(&captured, 24, cols, "> <no filter> <");
+    wait_screen_at(&captured, 24, cols, "● alpha *");
+
+    writer.write_all(b"q").expect("type q into the window");
+    wait_for_exit(&mut child, &captured);
+    reader_thread
+        .join()
+        .expect("the reader thread survives the run");
+    let _ = post_json(&socket, "/shutdown", "");
+    let _ = daemon.exited();
+    drop(daemon);
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}
+
+/// THE SHRINK LAW: crossing below the width gate resets the filter to
+/// `<no filter>` — the world returns whole (a filter the operator can
+/// neither see nor clear must not stand); crossing back up re-renders
+/// the column at the default seat.
+#[test]
+fn the_shrink_resets_the_filter_and_the_regrow_renders_the_default_seat() {
+    let dir = temp_dir("sidebar-shrink");
+    let socket = dir.join("daemon.sock");
+    let config = write_categories_config(&dir, &socket);
+    let mut command = spawn_daemon(&config, &[]);
+    let mut daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket), "the daemon boots for the window");
+
+    post_json(&socket, "/pin", r#"{"names":["alpha","beta","solo"]}"#);
+    for name in ["alpha", "beta", "solo"] {
+        wait_process(&socket, name, |row| row["state"] == "alive");
+    }
+
+    let Window {
+        mut child,
+        captured,
+        master,
+        reader_thread,
+    } = spawn_tui_at(&dir, 24, 130, &[], &[]);
+    wait_screen_at(&captured, 24, 130, "> <no filter> <");
+    let mut writer = master.take_writer().expect("take the pty writer");
+
+    // Seat `data`: alpha and beta selected, solo filtered out.
+    seat_category(&mut writer, &captured, 130, "data · 2");
+    wait_screen_at(&captured, 24, 130, "processes · data");
+    wait_absent(&captured, 130, "solo");
+
+    // THE SHRINK: below the gate the column is gone — and the filter
+    // with it: solo's rows return, the narrowed table's mark retired.
+    master
+        .resize(PtySize {
+            rows: 24,
+            cols: 80,
+            pixel_width: 0,
+            pixel_height: 0,
+        })
+        .expect("shrink the glass");
+    wait_screen_at(&captured, 24, 80, "● solo *");
+    wait_screen_gone_at(&captured, 24, 80, " categories ");
+    let screen = screen_text_at(&captured, 24, 80);
+    assert!(
+        !screen.contains("processes ·"),
+        "the narrowed table's mark retired with the seat: {screen:?}"
+    );
+
+    // THE REGROW: the column returns at the default seat — `<no
+    // filter>` wears the caret, nothing selected.
+    master
+        .resize(PtySize {
+            rows: 24,
+            cols: 130,
+            pixel_width: 0,
+            pixel_height: 0,
+        })
+        .expect("widen the glass");
+    wait_screen_at(&captured, 24, 130, " categories ");
+    wait_screen_at(&captured, 24, 130, "> <no filter> <");
+
+    writer.write_all(b"q").expect("type q into the window");
+    wait_for_exit(&mut child, &captured);
+    reader_thread
+        .join()
+        .expect("the reader thread survives the run");
+    let _ = post_json(&socket, "/shutdown", "");
+    let _ = daemon.exited();
+    drop(daemon);
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}
+
+/// THE APPLY REFRESHES THE WIRE: an applied config that re-cuts the
+/// registry re-fetches the column's rows — and a refresh that removes
+/// the seated category resets the filter to `<no filter>` (the stale
+/// seat is the trap); the survivors keep their counts honest.
+#[test]
+fn the_apply_refreshes_the_column_and_a_vanished_seat_resets() {
+    let dir = temp_dir("sidebar-apply");
+    let socket = dir.join("daemon.sock");
+    let config = write_categories_config(&dir, &socket);
+    let mut command = spawn_daemon(&config, &[]);
+    let mut daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket), "the daemon boots for the window");
+
+    post_json(&socket, "/pin", r#"{"names":["alpha","beta","solo"]}"#);
+    for name in ["alpha", "beta", "solo"] {
+        wait_process(&socket, name, |row| row["state"] == "alive");
+    }
+
+    let Window {
+        mut child,
+        captured,
+        master,
+        reader_thread,
+    } = spawn_tui_at(&dir, 24, 130, &[], &[]);
+    wait_screen_at(&captured, 24, 130, "> <no filter> <");
+    let mut writer = master.take_writer().expect("take the pty writer");
+
+    // Seat `web`: alpha filtered out.
+    seat_category(&mut writer, &captured, 130, "web · 2");
+    wait_screen_at(&captured, 24, 130, "processes · web");
+    wait_absent(&captured, 130, "alpha");
+
+    // THE APPLY: the registry re-cuts to `data` alone (solo's
+    // membership dropped with it) — the pending gate, then the
+    // acknowledge.
+    let poltergeist = env!("CARGO_BIN_EXE_poltergeist");
+    std::fs::write(
+        &config,
+        format!(
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\n\
+             categories: [data]\n\n\
+             processes:\n\
+             \x20 - name: alpha\n\
+             \x20   cmd: {poltergeist}\n\
+             \x20   args: [--stdout-text, alpha-verse, --stdout-every, 200]\n\
+             \x20   categories: [data]\n\
+             \x20 - name: beta\n\
+             \x20   cmd: {poltergeist}\n\
+             \x20   args: [--stdout-text, beta-verse, --stdout-every, 200]\n\
+             \x20   categories: [data]\n\
+             \x20 - name: solo\n\
+             \x20   cmd: {poltergeist}\n\
+             \x20   args: [--stdout-text, solo-verse, --stdout-every, 200]\n",
+            socket.display()
+        ),
+    )
+    .expect("rewrite the config");
+    wait_screen_at(&captured, 24, 130, "config change pending");
+    writer.write_all(b"a").expect("type a into the window");
+    wait_screen_at(&captured, 24, 130, "config applied");
+
+    // THE REFRESH: the column re-rendered from the fresh wire — `web`
+    // gone, the seat's category with it, the filter reset to `<no
+    // filter>`: alpha's rows return, `data`'s count re-speaks.
+    wait_screen_gone_at(&captured, 24, 130, "web · 2");
+    wait_screen_at(&captured, 24, 130, "> <no filter> <");
+    wait_screen_at(&captured, 24, 130, "● alpha *");
+    let screen = screen_text_at(&captured, 24, 130);
+    assert!(
+        screen.contains("data · 2") && !screen.contains("processes · web"),
+        "the fresh registry spoke, the stale mark gone: {screen:?}"
+    );
+
+    writer.write_all(b"q").expect("type q into the window");
+    wait_for_exit(&mut child, &captured);
+    reader_thread
+        .join()
+        .expect("the reader thread survives the run");
+    let _ = post_json(&socket, "/shutdown", "");
+    let _ = daemon.exited();
+    drop(daemon);
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}

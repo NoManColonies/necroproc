@@ -517,7 +517,41 @@ over the moment it doesn't. A pinned process's name wears the
 palette's pin glyph as a suffix, in the pin vocabulary's blue — the
 tree's rows and the monitor's rule line both; the table carries the
 glyph in its own first column instead (blank when unpinned), the
-name beside it bare. The bottom half is the
+name beside it bare.
+
+**The category sidebar** rides the tree half's left edge whenever the
+window is at least 120 cells wide — its own top rule (`categories`,
+bold under the focus), the registry's rows beneath it: `<no filter>`
+first, then every declared category in the registry's resolved order,
+each with its member count beside it (`name · N`, the count dim). The
+column's width is the widest row's own, floored at the rule's minimum
+and capped, so a wide registry truncates honestly before it eats the
+tree; the column's PRESENCE is a function of width alone, so the
+dashboard's geometry never shifts under a config apply, and an empty
+registry is one row — the lone `<no filter>`. The seat IS the filter:
+the seated row wears the table's caret (`>` head, `<` tail, the
+selection's yellow), the arrows walk it (wrapping over `<no filter>`
+included) and the filter follows at once — no Enter step; a click in
+the column seats the row the same way. The filter's reach: the table
+renders the seated category's members only (the walk, the Enter menu,
+the quick verbs, and the click mapping address the visible rows —
+hidden rows are unaddressable), and the tree re-roots over the
+filtered law — unselected processes lose their testimony (their holds
+count nothing), a pin roots only where the category selects it, an
+in-filter orphan nothing holds roots alone above the separator, and
+an unselected pin behaves unpinned: nesting whole under its single
+holder, or shallow under many and promoted behind the separator when
+it holds a living closure. The filter never prunes inside a kept
+tree — inner dependencies render wherever the walk reaches them — and
+it can never render more rows than the unfiltered tree did. The
+narrowed table marks itself (its rule names the active category in
+the caret's yellow) so it never masquerades as the world, and the
+chrome counts stay global — the filter is a view, not the world.
+Crossing below 120 cells resets the filter to `<no filter>` (an
+invisible filter is a trap), and an applied config re-fetches the
+registry — a refresh that removes the seated category resets with it.
+
+The bottom half is the
 flat table of the
 FULL catalog (the rested and never-summoned included): gutter · pin ·
 name · preset (`—` unselected) · state · pid · uptime · runs (the first run
@@ -679,10 +713,13 @@ own keys, Enter plays no part), and the log modal names its
 own two (`↑/↓ scroll · esc close` — the wheel and the `L` toggle stay
 unadvertised, the footer already speaks the toggle).
 
-Each dashboard half scrolls independently: the wheel scrolls the half
-under the cursor, `↑/↓` scroll the focused tree half (the table half's
-`↑/↓` walk its selection instead, the view following), and the
-dashboard's own `Tab` toggles which half that is (the dropdown is
+Each dashboard half scrolls independently: the wheel scrolls the
+surface under the cursor (the sidebar's rect routed first), `↑/↓`
+scroll the focused tree half (the table half's `↑/↓` walk its visible
+selection instead, the view following; the sidebar's `↑/↓` walk the
+seat, the filter following), and the dashboard's own `Tab` cycles the
+focus — Tree → Table → Categories where the sidebar renders, the
+two-stop toggle below its width gate (the dropdown is
 monitor-scoped).
 
 **The tree, bare** — `necroproc tree` opens the dashboard's tree view
@@ -744,7 +781,7 @@ else is swallowed.
 | `1` / `2` (or a strip click) | dashboard / the aimed monitor (global) |
 | `Tab` on the monitor | process dropdown (toggles; live — rows repaint while it's up) |
 | `←/→` on the monitor | cycle the chosen pane through the catalog — the neighbor in the table-and-dropdown's world order, WRAPPING both ends (nothing chosen: `→` claims the first, `←` the last; a one-process catalog is a no-op); unadvertised on the footer — the surplus key, like the wheel |
-| `Tab` on the dashboard | toggle which half owns `↑/↓` |
+| `Tab` on the dashboard | cycle the focus — Tree → Table → Categories where the category sidebar renders (≥120 cells; below it today's two-stop toggle): the tree keeps its scroll, the table its walk, and under the sidebar the arrows move the seat (the filter following; the sidebar owns no Enter) |
 | `space` | preset picker modal (toggles; monitor, on the chosen pane — the centered chooser; also the dashboard's table half and the bare tabular, on the SEATED row — the same chooser bound to the row's name, its glass SEATED on the row's own screen line, and the swap walking quietly where the table is the progress view; the verb menu's `presets` row re-raises it over the same row) — over a catalog of TWO OR MORE presets only: a chooser of one has nothing to choose, the key inerts wherever the seated catalog holds less |
 | `p` | pin / unpin — names the toggle's current action, and its confirm glass asks after the process (`pin "name"?` / `unpin "name"?`) before the wire (monitor, on the chosen pane, hinted at the output panel's bottom-left slot; also the dashboard's table half and the bare tabular, on the SEATED row — the same confirms, the walk quiet where the table is the progress view) |
 | `r` | in-place restart: bounce when alive or degraded, revive when crashed, run the retry cascade when deps-failed — its confirm glass asks (`restart "name"?`) before the wire (monitor, on the chosen pane, hinted at the output panel's bottom-left slot; also the dashboard's table half and the bare tabular, on the SEATED row but only over the gate states — an idle or banished row hides the key) |

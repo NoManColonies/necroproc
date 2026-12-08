@@ -159,8 +159,12 @@ fn the_bare_targets_sit_on_the_cells_the_footer_paints() {
         ],
         None,
     );
-    let mut dashboard =
-        DashboardDriver::new(Box::pin(tokio_stream::pending()), &monitor.summaries, 0);
+    let mut dashboard = DashboardDriver::new(
+        Box::pin(tokio_stream::pending()),
+        &monitor.summaries,
+        0,
+        Vec::new(),
+    );
     let seat: SeatToken = Arc::new(parking_lot::Mutex::new(None));
     let mut state = Session::new(seat, Tab::Dashboard);
     let backend = TestBackend::new(60, 10);

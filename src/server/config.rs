@@ -88,7 +88,12 @@ pub(super) async fn config_apply(
         );
     }
     let diff = grimoire.apply_diff(&appliable.resolved, GATE_TIMEOUT);
-    config.store_applied(appliable.server, appliable.digest.clone(), appliable.files);
+    config.store_applied(
+        appliable.server,
+        appliable.digest.clone(),
+        appliable.files,
+        appliable.resolved,
+    );
     // THE DIFF SPEAKS: the event reaches every client that did not
     // initiate the apply — the TUI re-targets (subscriptions drop for
     // released names, warm for added ones), a CLI `tail` on a released

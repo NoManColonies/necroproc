@@ -19,7 +19,7 @@ fn the_rules_reach_the_far_cap() {
         summary.pid = Some(index as u32 + 1);
         summary
     });
-    let mut driver = DashboardDriver::new(Box::pin(tokio_stream::pending()), &world, 0);
+    let mut driver = DashboardDriver::new(Box::pin(tokio_stream::pending()), &world, 0, Vec::new());
     driver.tree_scroll = 5;
     // The table seeded scrolled too: its needle's home is the BOTTOM
     // rule — the geography the render pins below.
@@ -154,7 +154,7 @@ fn the_tree_top_rule_carries_the_scroll_needle_as_its_tail() {
 fn the_table_rule_reads_title_alone() {
     let world: [ProcessSummary; 3] =
         std::array::from_fn(|index| summary(&format!("p{index:02}"), State::Idle));
-    let mut driver = DashboardDriver::new(Box::pin(tokio_stream::pending()), &world, 0);
+    let mut driver = DashboardDriver::new(Box::pin(tokio_stream::pending()), &world, 0, Vec::new());
     let stats = StatsFrame {
         sampled_at_ms: 1,
         processes: Vec::new(),
@@ -204,7 +204,7 @@ fn the_table_rule_reads_title_alone() {
 
     // One runner — the same bare title, the same line.
     let world = vec![summary("web", State::Alive)];
-    let mut driver = DashboardDriver::new(Box::pin(tokio_stream::pending()), &world, 0);
+    let mut driver = DashboardDriver::new(Box::pin(tokio_stream::pending()), &world, 0, Vec::new());
     terminal
         .draw(|frame| {
             render(

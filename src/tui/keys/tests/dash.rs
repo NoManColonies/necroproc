@@ -14,6 +14,9 @@ use super::*;
 fn the_dashboard_tab_toggles_focus_and_the_arrows_follow_the_half() {
     let (mut monitor, mut state, tee, mut monitor_driver, mut dashboard_driver) = world();
     state.active = Tab::Dashboard;
+    // BELOW THE GATE, deterministic: the two-stop toggle's law (the
+    // sidebar's width gate never holds here).
+    state.cols = 80;
 
     // Tab toggles focus — the dropdown never rises.
     handle_key(
@@ -538,4 +541,157 @@ fn the_row_quick_verbs_seat_the_confirm_glass() {
             "the tree half keeps its scroll: {code:?} opened no glass"
         );
     }
+}
+
+/// THE THREE-STOP CYCLE: where the sidebar renders (cols past the
+/// width gate), Tab cycles Tree → Table → Categories → Tree; below
+/// the gate it degrades to today's two-stop toggle — the cycle never
+/// lands on the invisible column.
+#[test]
+fn the_tab_cycles_three_stops_where_the_sidebar_renders() {
+    let (mut monitor, mut state, tee, mut monitor_driver, mut dashboard_driver) = world();
+    state.active = Tab::Dashboard;
+    dashboard_driver.categories = vec![crate::wire::CategorySummary {
+        name: crate::entity::CategoryName::new("web"),
+        members: vec![ProcessName::new("api")],
+    }];
+
+    // PAST THE GATE: the full cycle, wrapping back to the tree.
+    state.cols = super::super::super::dashboard::SIDEBAR_MIN_COLS;
+    handle_key(
+        key(KeyCode::Tab),
+        &mut state,
+        &mut monitor,
+        &mut monitor_driver,
+        &mut dashboard_driver,
+        &tee,
+    );
+    assert_eq!(dashboard_driver.focus, Half::Table);
+    handle_key(
+        key(KeyCode::Tab),
+        &mut state,
+        &mut monitor,
+        &mut monitor_driver,
+        &mut dashboard_driver,
+        &tee,
+    );
+    assert_eq!(dashboard_driver.focus, Half::Categories);
+    handle_key(
+        key(KeyCode::Tab),
+        &mut state,
+        &mut monitor,
+        &mut monitor_driver,
+        &mut dashboard_driver,
+        &tee,
+    );
+    assert_eq!(dashboard_driver.focus, Half::Tree, "the cycle wraps home");
+
+    // BELOW THE GATE: Table's Tab falls back to the tree — the
+    // two-stop toggle as it always was.
+    state.cols = 80;
+    dashboard_driver.focus = Half::Table;
+    handle_key(
+        key(KeyCode::Tab),
+        &mut state,
+        &mut monitor,
+        &mut monitor_driver,
+        &mut dashboard_driver,
+        &tee,
+    );
+    assert_eq!(dashboard_driver.focus, Half::Tree, "no invisible stop");
+}
+
+/// THE SIDEBAR'S OWN ARROWS: under the Categories focus, Up/Down walk
+/// the seat (the filter following, the ring wrapping over `<no
+/// filter>` included), the tree keeps its scroll, the table its
+/// cursor — and ENTER OWNS NO arm there (the seat is the
+/// application).
+#[test]
+fn the_sidebar_arrows_walk_the_seat_and_enter_is_inert() {
+    let (mut monitor, mut state, tee, mut monitor_driver, mut dashboard_driver) = world();
+    state.active = Tab::Dashboard;
+    state.cols = super::super::super::dashboard::SIDEBAR_MIN_COLS;
+    dashboard_driver.categories = vec![
+        crate::wire::CategorySummary {
+            name: crate::entity::CategoryName::new("data"),
+            members: vec![ProcessName::new("api")],
+        },
+        crate::wire::CategorySummary {
+            name: crate::entity::CategoryName::new("web"),
+            members: vec![ProcessName::new("web")],
+        },
+    ];
+    dashboard_driver.focus = Half::Categories;
+    dashboard_driver.table_selected = Some(0);
+
+    // THE FIRST WALK lights nothing — the seat EXISTS from the boot
+    // (0 = `<no filter>`) — Down moves it and the filter follows.
+    handle_key(
+        key(KeyCode::Down),
+        &mut state,
+        &mut monitor,
+        &mut monitor_driver,
+        &mut dashboard_driver,
+        &tee,
+    );
+    assert_eq!(dashboard_driver.seat, 1, "the seat walked to `data`");
+    assert!(
+        dashboard_driver.filter_set().is_some(),
+        "the filter follows the seat"
+    );
+    assert_eq!(
+        dashboard_driver.table_selected,
+        Some(0),
+        "the table's cursor held"
+    );
+    assert_eq!(dashboard_driver.tree_scroll, 0, "the tree held");
+
+    // THE WRAP: two more Downs pass `web` back to `<no filter>`; Up
+    // wraps the other way, to the last row.
+    handle_key(
+        key(KeyCode::Down),
+        &mut state,
+        &mut monitor,
+        &mut monitor_driver,
+        &mut dashboard_driver,
+        &tee,
+    );
+    handle_key(
+        key(KeyCode::Down),
+        &mut state,
+        &mut monitor,
+        &mut monitor_driver,
+        &mut dashboard_driver,
+        &tee,
+    );
+    assert_eq!(
+        dashboard_driver.filter_set(),
+        None,
+        "the ring turned over to <no filter>"
+    );
+    handle_key(
+        key(KeyCode::Up),
+        &mut state,
+        &mut monitor,
+        &mut monitor_driver,
+        &mut dashboard_driver,
+        &tee,
+    );
+    assert_eq!(
+        dashboard_driver.seat, 2,
+        "the top wraps back to the last row"
+    );
+
+    // ENTER OWNS NO ARM under the sidebar: the key answers nothing,
+    // opens nothing.
+    let flow = handle_key(
+        key(KeyCode::Enter),
+        &mut state,
+        &mut monitor,
+        &mut monitor_driver,
+        &mut dashboard_driver,
+        &tee,
+    );
+    assert!(matches!(flow, Flow::Continue));
+    assert!(state.modal.is_none(), "no glass under the sidebar's Enter");
 }

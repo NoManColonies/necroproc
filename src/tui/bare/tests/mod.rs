@@ -80,8 +80,12 @@ fn world() -> (Monitor, Session, RingTee, MonitorDriver, DashboardDriver) {
     let seat: SeatToken = Arc::new(parking_lot::Mutex::new(None));
     let state = Session::new(seat, Tab::Dashboard);
     let monitor_driver = MonitorDriver::new(tee_redraw(), &monitor.summaries, 0);
-    let dashboard_driver =
-        DashboardDriver::new(Box::pin(tokio_stream::pending()), &monitor.summaries, 0);
+    let dashboard_driver = DashboardDriver::new(
+        Box::pin(tokio_stream::pending()),
+        &monitor.summaries,
+        0,
+        Vec::new(),
+    );
     (
         monitor,
         state,

@@ -28,12 +28,12 @@ use crate::error::tui;
 use crate::rpc::Client;
 use crate::rpc::sse::SseEvent;
 use crate::util::logging::RingTee;
-use crate::wire::ResizeRequest;
-use crate::wire::ResizeResponse;
+use crate::wire::CategoriesResponse;
 
-use super::CHROME_ROWS;
 use super::LOG_TARGET;
 use super::SeatToken;
+use super::boot::boot_arms;
+use super::boot::post_resize_seat;
 use super::dashboard_beat_deadline;
 use super::driver::DashboardDriver;
 use super::driver::DashboardWake;
@@ -54,7 +54,6 @@ use super::monitor::Settled;
 use super::monitor::beat_deadline;
 use super::note::Note;
 use super::operations::FeedWake;
-use super::operations::OperationsFeed;
 use super::progress;
 use super::progress::Dialog;
 use super::session::Session;
@@ -101,39 +100,11 @@ pub(super) async fn window(
             .take()
             .expect("the monitor raises with its lifecycle stream"),
     );
-    // THE STATS STREAM: subscribed at the raise beside the lifecycle
-    // stream, owned by the dashboard's driver. A refusal to open it
-    // (a daemon that died between the raise and now) is a warn and a
-    // retirement, never a dead window — the same discipline the ended
-    // stream follows below.
-    let stats: Pin<Box<dyn Stream<Item = Result<SseEvent, ClientError>> + Send>> =
-        match client.sse("/sse/stats").await {
-            Ok(stream) => Box::pin(stream),
-            Err(err) => {
-                tracing::warn!(target: LOG_TARGET, "the stats stream did not open: {err}");
-                Box::pin(tokio_stream::pending())
-            }
-        };
-    // THE OPERATIONS FEED: subscribed at the raise beside the
-    // lifecycle and stats streams — the operations registry's client
-    // mirror, the horde summary's background throbber's voice. The
-    // subscription opens with the SNAPSHOT (an operation already
-    // running when the window boots counts from frame one), then the
-    // per-change events. A refusal to open it (a daemon that died
-    // between the raise and now) is a warn and a retirement, never a
-    // dead window — the same discipline the other streams follow.
-    // NOT a landing screen's arm: the summary line rides above both
-    // pages, so the feed is a loop-level arm (the lifecycle's own
-    // seat), polled whichever tab is active.
-    let mut operations = match client.sse("/sse/operations").await {
-        Ok(stream) => OperationsFeed::new(Box::pin(stream)),
-        Err(err) => {
-            tracing::warn!(target: LOG_TARGET, "the operations feed did not open: {err}");
-            let mut retired = OperationsFeed::new(Box::pin(tokio_stream::pending()));
-            retired.retire();
-            retired
-        }
-    };
+    // THE BOOT ARMS: the stats stream, the operations feed, and the
+    // category catalog — subscribed/fetched at the raise
+    // ([`boot_arms`]), the refusals warned into retirements, never a
+    // dead window.
+    let (stats, mut operations, categories) = boot_arms(&client).await;
 
     // THE LANDING: the dashboard unless `--process` aimed one (the
     // aimed landing keeps today's screen; its unknown-name refusal
@@ -143,7 +114,8 @@ pub(super) async fn window(
     let landing = if aimed { Tab::Monitor } else { Tab::Dashboard };
     let mut state = Session::new(seat_token, landing);
     let mut monitor_driver = MonitorDriver::new(redraw, &monitor.summaries, state.background());
-    let mut dashboard_driver = DashboardDriver::new(stats, &monitor.summaries, state.background());
+    let mut dashboard_driver =
+        DashboardDriver::new(stats, &monitor.summaries, state.background(), categories);
 
     // THE VERSION DIALOG: a boot-time divergence owns the first
     // sight — the confirm glass asking its question before any key
@@ -340,28 +312,9 @@ pub(super) async fn window(
                         // The holder speaks under its AIMED process's
                         // name — the seat conversation names its
                         // process; the resize still lands on the whole
-                        // world.
-                        if let Some(token) = state.seat_token.lock().clone()
-                            && let Some(name) = monitor.chosen.clone()
-                        {
-                            let request = ResizeRequest {
-                                process: name,
-                                rows: found_rows.saturating_sub(CHROME_ROWS).max(1),
-                                cols: found_cols.max(1),
-                                token,
-                            };
-                            let poster = client.clone();
-                            tokio::spawn(async move {
-                                if let Err(err) =
-                                    poster.post_json::<ResizeRequest, ResizeResponse>(
-                                        "/resize", &request,
-                                    )
-                                    .await
-                                {
-                                    tracing::warn!(target: LOG_TARGET, "the resize did not land: {err}");
-                                }
-                            });
-                        }
+                        // world (the post lives beside the boot,
+                        // [`post_resize_seat`]).
+                        post_resize_seat(&client, &state, &monitor, found_rows, found_cols);
                         state.advance_at = state.note.as_ref().and_then(|walk| {
                             walk.next_wake(state.cols.saturating_sub(2) as usize)
                         });
@@ -685,6 +638,31 @@ pub(super) async fn window(
                                 };
                                 tracing::info!(target: LOG_TARGET, "{prose}");
                                 monitor.refresh_world(&diff).await;
+                                // THE APPLY REFRESHES THE WIRE: the
+                                // applied config may re-cut the
+                                // registry and the memberships — the
+                                // sidebar's catalog re-fetches HERE,
+                                // the event arm (ONE point: the
+                                // broadcast reaches every window, the
+                                // initiator included; the discard and
+                                // the rescan touch nothing applied, so
+                                // they re-fetch nothing). A refresh
+                                // that removes the seated category
+                                // resets the filter to `<no filter>`
+                                // (the stale-seat trap). A failed
+                                // re-fetch warns and keeps the old
+                                // catalog — a transport death never
+                                // blanks the face.
+                                match client
+                                    .get_json::<CategoriesResponse>("/categories")
+                                    .await
+                                {
+                                    Ok(reply) => dashboard_driver.apply_categories(reply.categories),
+                                    Err(err) => tracing::warn!(
+                                        target: LOG_TARGET,
+                                        "the category refresh did not land: {err}"
+                                    ),
+                                }
                                 // THE RIVAL'S ACKNOWLEDGE REACHES THIS
                                 // WINDOW TOO: the gate lifts, the note
                                 // speaks the receipt (the operator

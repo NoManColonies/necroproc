@@ -13,6 +13,7 @@ use crate::common::*;
 use crate::helpers::*;
 
 mod mouse;
+mod sidebar;
 mod verbs;
 
 /// The screen split into its two halves' lines: the tree region from

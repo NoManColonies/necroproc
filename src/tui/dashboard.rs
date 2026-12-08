@@ -1,6 +1,10 @@
 //! The dashboard: the TUI's landing screen — the living tree on the
 //! top half, the whole catalog as a flat table on the bottom, and the
-//! tab strip both screens share.
+//! tab strip both screens share. Past the width gate the tree half's
+//! left edge gains the CATEGORY SIDEBAR ([`sidebar`]): the registry's
+//! rows under their own rule, the seat IS the filter, and the filter
+//! reaches both halves — the table rendering the seated category's
+//! subset, the tree re-rooting over the filtered law ([`tree`]).
 //!
 //! THE TOP HALF is the verb progress dialog's craft grown into a
 //! screen region: every configured process EXCEPT `Idle` and
@@ -87,10 +91,14 @@ use super::progress;
 use super::theme;
 
 mod rows;
+mod sidebar;
 mod tree;
 
 pub(super) use self::rows::table_header;
 pub(super) use self::rows::table_rows;
+pub(in crate::tui) use self::sidebar::SIDEBAR_MIN_COLS;
+pub(in crate::tui) use self::sidebar::filtered_catalog;
+pub(in crate::tui) use self::sidebar::sidebar_hit;
 use self::tree::tree_rows;
 // The bare window draws the tree body alone — the widget's one truth,
 // re-exported so `super::dashboard::tree_rows` reaches `tui::bare`.
@@ -301,12 +309,23 @@ pub(super) fn strip(
 /// The dashboard's frame: the content area split into the two halves
 /// — the tree on top, the catalog below — each half a bordered region
 /// whose border speaks the focus and whose bottom rule carries the
-/// scroll needle. The scroll offsets clamp HERE, at the render (the
-/// one site that always runs), the halves' geometry riding back to
-/// the driver for the wheel's under-cursor routing — the split
-/// EXPLICIT ARITHMETIC (the tree the top floor-half, the catalog the
-/// rest): no solver ambiguity on an odd height, the geometry every
-/// frame speaks the geometry the seat arithmetic reads. `modal_up`
+/// scroll needle. THE SIDEBAR: past the width gate the tree half's
+/// LEFT edge gains the category column (its own top rule `categories`,
+/// the focused face speaking) — the tree's rule and body recede to
+/// the remaining width, the table half below untouched; below the
+/// gate the filter RESETS to `<no filter>` and a Categories focus
+/// falls home to the tree (an invisible filter is a trap, a focused
+/// invisible column a stranded one). The scroll offsets clamp HERE,
+/// at the render (the one site that always runs), the halves'
+/// geometry riding back to the driver for the wheel's under-cursor
+/// routing — the split EXPLICIT ARITHMETIC (the tree the top
+/// floor-half, the catalog the rest): no solver ambiguity on an odd
+/// height, the geometry every frame speaks the geometry the seat
+/// arithmetic reads. THE FILTER: the seated category's member set —
+/// the table renders the subset (the seat addressing filtered rows
+/// only), the tree re-roots over the filtered law, the filtered
+/// table's rule NAMES the category so a narrowed table never
+/// masquerades as the world; the chrome counts stay global. `modal_up`
 /// is the footer's truth law reaching the panel: while a modal owns
 /// the keyboard, the half's in-panel hints (`↑/↓ select`, `enter
 /// menu`) hide — the keys they name answer the modal, not the
@@ -330,55 +349,112 @@ pub(super) fn render(
         height: area.height - tree_height,
         ..area
     };
-    driver.tree_area = tree_area;
     driver.table_area = table_area;
 
-    let tree = tree_rows(summaries, glyphs, driver.throb_tick);
-    render_tree_half(
-        frame,
-        tree_area,
-        driver.focus == Half::Tree,
-        &tree,
-        &mut driver.tree_scroll,
-    );
+    // THE SIDEBAR'S GATE: width alone decides the column — its rows,
+    // its width (the widest row, floored at the rule's own minimum,
+    // the cap clamping), and the tree's recede. Below the gate the
+    // view resets (the shrink law) and the focus falls home; the
+    // render is the one site that always runs.
+    let column = if area.width >= SIDEBAR_MIN_COLS {
+        let rows = sidebar::sidebar_rows(driver.seat, &driver.categories);
+        driver.seat = driver.seat.min(driver.categories.len());
+        let width = sidebar::sidebar_width(&rows)
+            .clamp(sidebar::SIDEBAR_FLOOR, sidebar::SIDEBAR_CAP)
+            .min(area.width);
+        let column = Rect { width, ..tree_area };
+        driver.sidebar_area = column;
+        driver.tree_area = Rect {
+            x: area.x + width,
+            width: area.width.saturating_sub(width),
+            ..tree_area
+        };
+        Some((column, rows))
+    } else {
+        driver.seat = 0;
+        driver.sidebar_scroll = 0;
+        driver.sidebar_area = Rect::default();
+        driver.tree_area = tree_area;
+        if driver.focus == Half::Categories {
+            driver.focus = Half::Tree;
+        }
+        None
+    };
+
+    // THE TREE: the seated filter's law — `None` (`<no filter>`) is
+    // the unfiltered law bit-for-bit.
+    let filter = driver.filter_set();
+    let tree = tree_rows(summaries, glyphs, driver.throb_tick, filter.as_ref());
+    match column {
+        Some((rect, rows)) => {
+            render_sidebar_half(
+                frame,
+                rect,
+                driver.focus == Half::Categories,
+                &rows,
+                driver.seat,
+                &mut driver.sidebar_scroll,
+            );
+            render_tree_half(
+                frame,
+                driver.tree_area,
+                driver.focus == Half::Tree,
+                &tree,
+                &mut driver.tree_scroll,
+            );
+        }
+        None => {
+            render_tree_half(
+                frame,
+                driver.tree_area,
+                driver.focus == Half::Tree,
+                &tree,
+                &mut driver.tree_scroll,
+            );
+        }
+    }
 
     // THE SELECTION'S CLAMP — the render's law, the same one the
-    // scrolls keep: a shrunken catalog can never leave the cursor
-    // dangling past the last row, and an empty catalog has no cursor
-    // at all. THE HOVER READS THE SAME LAW: the pointer's seat
-    // clamps to the fresh catalog at the render — motion holds the
-    // truth between frames, the render holds it against a catalog
-    // that moved under it.
+    // scrolls keep: a shrunken CATALOG — or a freshly seated filter —
+    // can never leave the cursor dangling past the last VISIBLE row,
+    // and an empty view has no cursor at all. THE HOVER READS THE
+    // SAME LAW: the pointer's seat clamps to the fresh view at the
+    // render — motion holds the truth between frames, the render
+    // holds it against a view that moved under it. BOTH ADDRESS THE
+    // FILTERED catalog: hidden rows are unaddressable.
+    let visible = filtered_catalog(summaries, filter.as_ref());
     driver.table_selected = match driver.table_selected {
-        Some(selected) if !summaries.is_empty() => Some(selected.min(summaries.len() - 1)),
+        Some(selected) if !visible.is_empty() => Some(selected.min(visible.len() - 1)),
         _ => None,
     };
     driver.hover = match driver.hover {
-        Some(hover) if !summaries.is_empty() => Some(hover.min(summaries.len() - 1)),
+        Some(hover) if !visible.is_empty() => Some(hover.min(visible.len() - 1)),
         _ => None,
     };
 
     let header = table_header();
-    let rows = table_rows(
-        summaries,
-        stats,
-        glyphs,
-        driver.table_selected,
-        driver.hover,
-    );
+    let rows = table_rows(&visible, stats, glyphs, driver.table_selected, driver.hover);
     // The half's own hint legs read the SEATED ROW — the summary
     // the cursor names, the pin bit and the restart gate the row
     // verbs' legs speak (the clamp already ran at the render).
     // THE CATALOG'S TWO COLUMN FACTS — the ladder's inputs,
-    // measured over the whole catalog (a scroll never reflows the
-    // header): the widest name and the widest active preset.
+    // measured over the WHOLE catalog (a scroll — and a filter seat —
+    // never reflows the header): the widest name and the widest
+    // active preset.
     let facts = column_facts(summaries);
+    // THE FILTERED TABLE'S MARK: the rule names the active category
+    // (the selection's yellow — the sidebar caret's own voice) so a
+    // narrowed table never masquerades as the world; `<no filter>`
+    // runs the bare title.
+    let rule_facts = driver
+        .seated_category()
+        .map(|name| Span::styled(name.to_string(), Style::new().fg(theme::CARET)));
     render_table_half(
         frame,
         table_area,
         top_rule(
             "processes",
-            None,
+            rule_facts,
             None,
             driver.focus == Half::Table,
             table_area.width,
@@ -386,7 +462,7 @@ pub(super) fn render(
         header,
         rows,
         facts,
-        driver.table_selected.and_then(|i| summaries.get(i)),
+        driver.table_selected.and_then(|i| visible.get(i).copied()),
         driver,
         hint,
     );
@@ -410,7 +486,9 @@ pub(super) fn render(
 ///
 /// The body is [`render_tree_body`]'s — the rule row spends this
 /// half's first row and the body render takes the rest, the clamp
-/// settling before the needle reads the scroll it names.
+/// settling before the needle reads the scroll it names. Under the
+/// sidebar the half's rect is the tree's own — right of the column,
+/// the rule and the body receding with it.
 fn render_tree_half(
     frame: &mut Frame,
     area: Rect,
@@ -440,6 +518,47 @@ fn render_tree_half(
         .map(|prose| Span::styled(prose, dim));
     frame.render_widget(
         Paragraph::new(top_rule("tree", None, needle, focused, area.width)),
+        Rect { height: 1, ..area },
+    );
+}
+
+/// The sidebar's half: its ONE rule — the top (`categories`, the
+/// focused face speaking, the tree rule's exact grammar) — then the
+/// column's rows, left-flush (the caret hangs in the head cell, the
+/// text column never shifts). The clamp and the seat's
+/// ensure-visible drag settle here — the one site that always runs —
+/// the scroll never stranded past the last row, the seat always on
+/// the glass.
+fn render_sidebar_half(
+    frame: &mut Frame,
+    area: Rect,
+    focused: bool,
+    rows: &[Line<'static>],
+    seat: usize,
+    scroll: &mut usize,
+) {
+    if area.height < 2 || area.width == 0 {
+        *scroll = 0;
+        return;
+    }
+    // THE CLAMP, then the seat's drag: the window moves just enough
+    // to bring the seat back (the table's own ensure-visible law).
+    let budget = (area.height - 1) as usize;
+    *scroll = (*scroll).min(rows.len().saturating_sub(budget));
+    if seat < *scroll {
+        *scroll = seat;
+    } else if seat >= *scroll + budget {
+        *scroll = seat + 1 - budget;
+    }
+    let body = Rect {
+        y: area.y + 1,
+        height: area.height - 1,
+        ..area
+    };
+    let view: Vec<Line<'static>> = rows.iter().skip(*scroll).take(budget).cloned().collect();
+    frame.render_widget(Paragraph::new(view), body);
+    frame.render_widget(
+        Paragraph::new(top_rule("categories", None, None, focused, area.width)),
         Rect { height: 1, ..area },
     );
 }

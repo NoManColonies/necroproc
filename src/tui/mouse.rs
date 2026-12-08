@@ -26,6 +26,17 @@ use super::modal::Kind;
 use super::monitor::Monitor;
 use super::session::Session;
 
+/// The dashboard's visible catalog — the walk, the hit-test, the
+/// context menu's shared index space (the seat's filter view, the
+/// keys' own helper's twin).
+fn visible_catalog<'a>(
+    monitor: &'a Monitor,
+    driver: &DashboardDriver,
+) -> Vec<&'a crate::wire::ProcessSummary> {
+    let filter = driver.filter_set();
+    super::dashboard::filtered_catalog(&monitor.summaries, filter.as_ref())
+}
+
 pub(super) fn handle_mouse(
     mouse: MouseEvent,
     state: &mut Session,
@@ -45,16 +56,24 @@ pub(super) fn handle_mouse(
             }
             // The monitor's pane: the wheel is its scrollback seat.
             _ if state.active == Tab::Monitor => monitor.scroll_chosen(lines),
-            // The dashboard's halves: the half UNDER THE CURSOR —
+            // The dashboard's halves: the surface UNDER THE CURSOR —
             // focus plays no part (the wheel is a pointing gesture).
-            // The wheel's sign flips here: the halves are top-anchored
-            // views, so wheel-up (positive, toward older/first rows)
-            // STEPS THE OFFSET DOWN — the pane's own seat scrolls from
-            // the bottom and keeps the raw sign.
+            // The wheel's sign flips here: the surfaces are
+            // top-anchored views, so wheel-up (positive, toward
+            // older/first rows) STEPS THE OFFSET DOWN — the pane's own
+            // seat scrolls from the bottom and keeps the raw sign. The
+            // sidebar's rect routes first (it lives inside the tree
+            // half's former area); its rect is zero below the width
+            // gate, routing nowhere.
             _ => {
+                let over_sidebar =
+                    rect_covers(&dashboard_driver.sidebar_area, mouse.column, mouse.row);
                 let over_tree = rect_covers(&dashboard_driver.tree_area, mouse.column, mouse.row);
                 let over_table = rect_covers(&dashboard_driver.table_area, mouse.column, mouse.row);
-                if over_tree {
+                if over_sidebar {
+                    dashboard_driver.sidebar_scroll =
+                        keys::step_scroll(dashboard_driver.sidebar_scroll, -lines);
+                } else if over_tree {
                     dashboard_driver.tree_scroll =
                         keys::step_scroll(dashboard_driver.tree_scroll, -lines);
                 } else if over_table {
@@ -82,14 +101,15 @@ pub(super) fn handle_mouse(
         } else if state.active == Tab::Dashboard {
             // THE TABLE'S HOVER: the same hit-test the row clicks
             // ride maps the screen row (off the rows clears); the
-            // render clamps the seat to the fresh catalog. Pure
-            // sight — the cyan marks, nothing else. The geometry
+            // render clamps the seat to the fresh VISIBLE catalog.
+            // Pure sight — the cyan marks, nothing else. The geometry
             // law rides the driver (the full half's rules bracket
             // the glass; the bare tabular body's header alone does).
+            let visible = visible_catalog(monitor, dashboard_driver);
             dashboard_driver.hover = super::dashboard::table_hit(
                 dashboard_driver.table_area,
                 dashboard_driver.table_scroll,
-                monitor.summaries.len(),
+                visible.len(),
                 mouse.row,
                 dashboard_driver.table_bare,
             );
@@ -192,6 +212,28 @@ pub(super) fn handle_mouse(
             }
         }
     }
+    // THE SIDEBAR'S SEAT: a left press inside the column's body seats
+    // the row — THE SEAT IS THE FILTER, the filter follows at once —
+    // and carries the focus like the table's own click. The rule row
+    // is chrome; the below-last-row glass clamps to the end (the
+    // table's own law). The right button stays unmapped here (the
+    // column has no context menu); below the width gate the rect is
+    // zero and routes nothing.
+    if let MouseEventKind::Down(crossterm::event::MouseButton::Left) = mouse.kind
+        && state.modal.is_none()
+        && state.active == Tab::Dashboard
+        && rect_covers(&dashboard_driver.sidebar_area, mouse.column, mouse.row)
+        && let Some(seat) = super::dashboard::sidebar_hit(
+            dashboard_driver.sidebar_area,
+            dashboard_driver.sidebar_scroll,
+            dashboard_driver.categories.len() + 1,
+            mouse.row,
+        )
+    {
+        dashboard_driver.seat = seat;
+        dashboard_driver.focus = Half::Categories;
+        return Flow::Continue;
+    }
     // THE TABLE'S ROW CLICKS: a press inside the catalog's glass
     // seats the cursor — the left button moves it (the keyboard's
     // Up/Down and Enter take over from there), the right button moves
@@ -201,7 +243,8 @@ pub(super) fn handle_mouse(
     // click-inert (the wheel is its whole mouse), the rules are
     // chrome, a modal owns the clicks as it owns the keys, and only
     // the dashboard's own geometry answers — the driver's areas are
-    // stale on the monitor screen.
+    // stale on the monitor screen. THE INDEX SPACE IS THE VISIBLE
+    // catalog: hidden rows are unaddressable.
     let context_click = match mouse.kind {
         MouseEventKind::Down(crossterm::event::MouseButton::Left) => Some(false),
         MouseEventKind::Down(crossterm::event::MouseButton::Right) => Some(true),
@@ -211,18 +254,20 @@ pub(super) fn handle_mouse(
         && state.modal.is_none()
         && state.active == Tab::Dashboard
         && rect_covers(&dashboard_driver.table_area, mouse.column, mouse.row)
-        && let Some(selected) = super::dashboard::table_hit(
+    {
+        let visible = visible_catalog(monitor, dashboard_driver);
+        if let Some(selected) = super::dashboard::table_hit(
             dashboard_driver.table_area,
             dashboard_driver.table_scroll,
-            monitor.summaries.len(),
+            visible.len(),
             mouse.row,
             dashboard_driver.table_bare,
-        )
-    {
-        dashboard_driver.table_selected = Some(selected);
-        dashboard_driver.focus = Half::Table;
-        if context && let Some(summary) = monitor.summaries.get(selected) {
-            state.modal = Some(Kind::menu(summary, mouse.row));
+        ) {
+            dashboard_driver.table_selected = Some(selected);
+            dashboard_driver.focus = Half::Table;
+            if context && let Some(summary) = visible.get(selected).copied() {
+                state.modal = Some(Kind::menu(summary, mouse.row));
+            }
         }
     }
     Flow::Continue

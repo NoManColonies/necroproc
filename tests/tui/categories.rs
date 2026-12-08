@@ -11,37 +11,6 @@ use std::io::Write as _;
 use crate::common::*;
 use crate::helpers::*;
 
-/// The categories world: three INDEPENDENT poltergeist children (a
-/// category walk's cast is exactly its members, no closure riders) —
-/// `data` → [alpha, beta]; `web` → [beta, solo].
-fn write_categories_config(dir: &std::path::Path, socket: &std::path::Path) -> std::path::PathBuf {
-    let poltergeist = env!("CARGO_BIN_EXE_poltergeist");
-    let path = dir.join("necroproc.yaml");
-    std::fs::write(
-        &path,
-        format!(
-            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\n\
-             categories: [data, web]\n\n\
-             processes:\n\
-             \x20 - name: alpha\n\
-             \x20   cmd: {poltergeist}\n\
-             \x20   args: [--stdout-text, alpha-verse, --stdout-every, 200]\n\
-             \x20   categories: [data]\n\
-             \x20 - name: beta\n\
-             \x20   cmd: {poltergeist}\n\
-             \x20   args: [--stdout-text, beta-verse, --stdout-every, 200]\n\
-             \x20   categories: [data, web]\n\
-             \x20 - name: solo\n\
-             \x20   cmd: {poltergeist}\n\
-             \x20   args: [--stdout-text, solo-verse, --stdout-every, 200]\n\
-             \x20   categories: [web]\n",
-            socket.display()
-        ),
-    )
-    .expect("write the temp config");
-    path
-}
-
 /// THE DIALOG'S FULL ARC: `g` raises the glass on the fetched
 /// snapshot; a click on the `web` row SEATS the cursor (and nothing
 /// else — the glass stays, the dialog is the seating-only chooser);

@@ -11,6 +11,25 @@
 //! PROMOTES to the top level behind a separator. A world with no
 //! pins and no shared dependencies renders exactly the old tree: a
 //! single-referent chain keeps its full depth.
+//!
+//! THE CATEGORY FILTER rides on top (the sidebar's seat): [`selected`]
+//! is the seated set's predicate, and `None` — the `<no filter>` seat —
+//! selects everything, the old law bit-for-bit. Under a filter the
+//! UNSELECTED lose their testimony (their edges count nothing in the
+//! ledger), lose the roots (a pin roots only where the category
+//! selects it, and an unreferenced member roots only where it is
+//! selected — an unselected orphan renders nowhere), and lose the
+//! walk's pin shortcut: a pinned child shallow-stops only while
+//! selected — an unselected pin behaves UNPINNED, nesting whole under
+//! its single referent (its closure riding along) or shallow-stopping
+//! under many, still able to PROMOTE below the separator (the gate's
+//! own law). The walk's children answer to the MEMBERSHIP alone — an
+//! inner dep renders wherever the walk reaches it, the filter never
+//! pruning inside a kept tree — and the promotion gate's closure half
+//! stays member-based, so a promoted owner rises while it holds a
+//! member dependency of its own. The row count can only shrink: the
+//! testimony only loses edges, and every row the filter renders, the
+//! unfiltered render spent too.
 
 use std::collections::BTreeSet;
 use std::collections::HashMap;
@@ -38,14 +57,30 @@ pub(super) fn is_member(state: &State) -> bool {
     !matches!(state, State::Idle | State::Banished)
 }
 
-/// THE LEDGER: how many MEMBER processes hold each name as a
+/// THE SELECTION PREDICATE: the seated category's members — `None`
+/// (`<no filter>`) selects everything, the unfiltered law
+/// bit-for-bit. The filter touches testimony, roots, and the walk's
+/// pin shortcut (the module header's law); it never touches the
+/// membership — an inner dep renders wherever the walk reaches it.
+/// Pure, unit-tested.
+pub(super) fn selected(summary: &ProcessSummary, filter: Option<&BTreeSet<ProcessName>>) -> bool {
+    filter.is_none_or(|set| set.contains(&summary.name))
+}
+
+/// THE LEDGER: how many SELECTED member processes hold each name as a
 /// dependency. An excluded parent's hold counts nothing — the
-/// `Idle`/`Banished` render nowhere and nest nothing, so their
-/// dependencies stand on the members' testimony alone. Pure,
-/// unit-tested.
-fn member_refs(summaries: &[ProcessSummary]) -> HashMap<&ProcessName, usize> {
+/// `Idle`/`Banished` render nowhere and nest nothing — and so does an
+/// unselected one's (the filter's law: testimony comes from the
+/// seated category's world alone). Pure, unit-tested.
+fn member_refs<'a>(
+    summaries: &'a [ProcessSummary],
+    filter: Option<&'a BTreeSet<ProcessName>>,
+) -> HashMap<&'a ProcessName, usize> {
     let mut refs: HashMap<&ProcessName, usize> = HashMap::new();
-    for summary in summaries.iter().filter(|summary| is_member(&summary.state)) {
+    for summary in summaries
+        .iter()
+        .filter(|summary| is_member(&summary.state) && selected(summary, filter))
+    {
         for dep in &summary.depends_on {
             *refs.entry(dep).or_default() += 1;
         }
@@ -65,17 +100,26 @@ fn holds_member_closure(summary: &ProcessSummary, summaries: &[ProcessSummary]) 
     })
 }
 
-/// THE ROOT RULE: every pinned member roots — regardless of nesting,
-/// its closure living in its own row — beside every member no member
-/// references (the ledger's zero-count names). THE ORDER: the
-/// unreferenced walk first (name-sorted), the pinned whose holds
-/// answer to other members after them (name-sorted) — a pinned
-/// parent's row never jumps ahead of the parent it answers to, so
-/// the pinned leaf reads shallow-row-then-root-row. Pure,
-/// unit-tested.
-pub(super) fn member_roots(summaries: &[ProcessSummary]) -> Vec<&ProcessSummary> {
-    let refs = member_refs(summaries);
-    let members = || summaries.iter().filter(|summary| is_member(&summary.state));
+/// THE ROOT RULE: every selected pinned member roots — regardless of
+/// nesting, its closure living in its own row — beside every SELECTED
+/// member no member references (the ledger's zero-count names; the
+/// filter's conjunct rides both clauses, so a pin the category does
+/// not select roots nothing and an unselected orphan renders
+/// nowhere). THE ORDER: the unreferenced walk first (name-sorted),
+/// the pinned whose holds answer to other members after them
+/// (name-sorted) — a pinned parent's row never jumps ahead of the
+/// parent it answers to, so the pinned leaf reads
+/// shallow-row-then-root-row. Pure, unit-tested.
+pub(super) fn member_roots<'a>(
+    summaries: &'a [ProcessSummary],
+    filter: Option<&'a BTreeSet<ProcessName>>,
+) -> Vec<&'a ProcessSummary> {
+    let refs = member_refs(summaries, filter);
+    let members = || {
+        summaries
+            .iter()
+            .filter(|summary| is_member(&summary.state) && selected(summary, filter))
+    };
     let mut roots: Vec<&ProcessSummary> = members()
         .filter(|summary| !refs.contains_key(&summary.name))
         .collect();
@@ -101,8 +145,9 @@ pub(in crate::tui) fn tree_rows(
     summaries: &[ProcessSummary],
     glyphs: &Glyphs,
     throb: usize,
+    filter: Option<&BTreeSet<ProcessName>>,
 ) -> Vec<Line<'static>> {
-    let refs = member_refs(summaries);
+    let refs = member_refs(summaries, filter);
     let mut walk = Walk {
         promoted: BTreeSet::new(),
         walked: HashSet::new(),
@@ -110,9 +155,10 @@ pub(in crate::tui) fn tree_rows(
         summaries,
         glyphs,
         throb,
+        filter,
     };
     let mut lines = Vec::new();
-    for root in member_roots(summaries) {
+    for root in member_roots(summaries, filter) {
         walk.visit(&mut lines, &root.name, 0);
     }
     // THE PROMOTED BLOCK: each shared owner walked once, its block
@@ -153,9 +199,9 @@ pub(in crate::tui) fn tree_rows(
 }
 
 /// One walk's furniture: the promoted names rising behind the
-/// separator, the walked set (the cycle defense), the ledger, and
-/// the world — shared by every visit, the recursion's context as
-/// one.
+/// separator, the walked set (the cycle defense), the ledger, the
+/// world, and the seated filter — shared by every visit, the
+/// recursion's context as one.
 struct Walk<'a> {
     promoted: BTreeSet<ProcessName>,
     walked: HashSet<ProcessName>,
@@ -163,18 +209,23 @@ struct Walk<'a> {
     summaries: &'a [ProcessSummary],
     glyphs: &'a Glyphs,
     throb: usize,
+    filter: Option<&'a BTreeSet<ProcessName>>,
 }
 
 impl<'a> Walk<'a> {
     /// One depth-first visit: the row (a new MEMBER — the walked set
     /// is the cycle defense), then the member children in name
-    /// order, each by THE WALK's law: a PINNED child or a child held
-    /// by ≥2 members renders its row and STOPS — the closure living
-    /// in the child's own root row (the pin) or in the promoted
-    /// block (the shared name, which rises only while the gate's
-    /// closure half holds); any other child — a single referent,
-    /// unpinned — NESTS WHOLE, the recursion applying the same rules
-    /// at each depth. An excluded child renders nothing, as ever.
+    /// order, each by THE WALK's law: a PINNED child (while the
+    /// seated category selects it — an unselected pin behaves
+    /// UNPINNED, the filter's law) or a child held by ≥2 members
+    /// renders its row and STOPS — the closure living in the child's
+    /// own root row (the pin) or in the promoted block (the shared
+    /// name, which rises only while the gate's closure half holds);
+    /// any other child — a single referent, unpinned or unselectedly
+    /// pinned — NESTS WHOLE, the recursion applying the same rules at
+    /// each depth. An excluded child renders nothing, as ever; the
+    /// filter never prunes inside a kept tree — the children answer
+    /// to the membership alone.
     fn visit(&mut self, lines: &mut Vec<Line<'static>>, name: &ProcessName, depth: usize) {
         if !self.walked.insert(name.clone()) {
             return;
@@ -202,7 +253,7 @@ impl<'a> Walk<'a> {
                 continue;
             }
             let shared = self.refs.get(&child).copied().unwrap_or(0) >= 2;
-            if child_summary.pinned || shared {
+            if (child_summary.pinned && selected(child_summary, self.filter)) || shared {
                 lines.push(progress::summary_row(
                     child_summary,
                     depth + 1,

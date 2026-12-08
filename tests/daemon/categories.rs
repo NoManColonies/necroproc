@@ -263,3 +263,62 @@ fn a_declared_but_unmembered_category_refuses() {
     drop(daemon);
     std::fs::remove_dir_all(&dir).expect("clean the temp dir");
 }
+
+/// THE APPLY RE-CUTS THE REGISTRY: an applied pending that edits the
+/// categories re-cuts the RESPECTED config — `/categories` speaks the
+/// fresh registry (the category verbs resolve against it too; a
+/// stale seat would have the wire answering the boot world forever).
+#[test]
+fn an_apply_recuts_the_registry_the_wire_speaks() {
+    let dir = std::env::temp_dir().join(format!("necro113-cats-apply-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let socket = dir.join("daemon.sock");
+    let config = write_category_config(&dir, &socket);
+    let mut command = spawn_daemon(&config, &[]);
+    let mut daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket), "the daemon boots");
+
+    // The boot registry: three categories, `web` speaking its
+    // members.
+    let (_, body) = get(&socket, "/categories");
+    assert!(
+        body.contains(r#""name":"web""#) && body.contains("solo"),
+        "the boot registry: {body}"
+    );
+
+    // The edit: the registry re-cuts to `data` alone, solo's
+    // membership gone.
+    let edited = std::fs::read_to_string(&config).expect("read the config");
+    let edited = edited.replace("categories: [data, web, lonely]", "categories: [data]");
+    let edited = edited.replace("categories: [data, web]", "categories: [data]");
+    let edited = edited.replace("\n    categories: [web]", "");
+    std::fs::write(&config, edited).expect("rewrite the config");
+    wait_for_pending(&socket);
+
+    let (status, _) = post_json(&socket, "/config/apply", "");
+    assert!(status.contains("200"), "the apply landed: {status}");
+
+    // THE FRESH WIRE: `web` and `lonely` gone, `data`'s members
+    // re-speaked (solo's membership dropped with its categories).
+    let (_, body) = get(&socket, "/categories");
+    assert!(
+        body.contains(r#""name":"data""#)
+            && !body.contains(r#""name":"web""#)
+            && !body.contains(r#""name":"lonely""#)
+            && !body.contains("solo"),
+        "the registry re-cut with the apply: {body}"
+    );
+
+    // AND THE CATEGORY VERBS RESOLVE FRESH: the stale registry would
+    // still resolve `web` — the fresh one refuses it named.
+    let (status, body) = post_json(&socket, "/pin", r#"{"names":[],"categories":["web"]}"#);
+    assert!(
+        status.contains("409") && body.contains("no such category"),
+        "the fresh registry answers the verbs: {status} {body}"
+    );
+
+    let _ = post_json(&socket, "/shutdown", "");
+    let _ = daemon.exited();
+    drop(daemon);
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}

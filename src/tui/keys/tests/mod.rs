@@ -81,8 +81,12 @@ fn world() -> (Monitor, Session, RingTee, MonitorDriver, DashboardDriver) {
     let mut state = Session::new(seat, Tab::Monitor);
     state.active = Tab::Monitor;
     let monitor_driver = MonitorDriver::new(tee_redraw(), &monitor.summaries, 0);
-    let dashboard_driver =
-        DashboardDriver::new(Box::pin(tokio_stream::pending()), &monitor.summaries, 0);
+    let dashboard_driver = DashboardDriver::new(
+        Box::pin(tokio_stream::pending()),
+        &monitor.summaries,
+        0,
+        Vec::new(),
+    );
     (
         monitor,
         state,

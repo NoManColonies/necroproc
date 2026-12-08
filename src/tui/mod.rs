@@ -60,6 +60,7 @@
 //! ANSI-free text by construction — so nothing here rides anstream, and
 //! nothing the TUI prints can ever be mistaken for PTY passthrough.
 
+mod boot;
 mod capacity;
 mod dashboard;
 mod driver;

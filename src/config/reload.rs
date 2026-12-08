@@ -391,10 +391,20 @@ impl ConfigLedger {
     /// moves the no-op gate's baseline (a re-observe of the applied
     /// content is then a no-op, not a pending), and its composition's
     /// files become the watch set (an `includes:` edit that adds or
-    /// drops files re-targets the watcher here).
-    pub fn store_applied(&self, server: EffectiveServer, digest: String, files: Arc<Vec<PathBuf>>) {
+    /// drops files re-targets the watcher here) — and the RESOLVED
+    /// copy itself takes `current`'s seat: the registry the category
+    /// wire and the category verbs read (a stale seat would have
+    /// `/categories` speaking the boot world forever).
+    pub fn store_applied(
+        &self,
+        server: EffectiveServer,
+        digest: String,
+        files: Arc<Vec<PathBuf>>,
+        current: Arc<ResolvedConfig>,
+    ) {
         let mut inner = self.inner.lock();
         inner.server = server;
+        inner.current = current;
         inner.current_digest = digest;
         inner.current_files = files;
     }
@@ -639,9 +649,10 @@ mod tests {
             server,
             digest,
             files,
+            resolved,
             ..
         } = ledger.take_appliable().expect("appliable");
-        ledger.store_applied(server, digest, files);
+        ledger.store_applied(server, digest, files, resolved);
         // The applied content is now CURRENT — re-observing it is a
         // no-op, not a pending.
         assert!(ledger.observe().is_none());
