@@ -432,7 +432,9 @@ its glyph in the face's own color, the plain cycle riding bare) —
 turning beside `N Pending background task(s)`, the operations
 registry's in-flight count as every window hears it
 (`/sse/operations`): it appears the moment an operation registers,
-pluralizes honestly, and vanishes — glyph and label alike — the
+rolling a fresh face for each new session (the count rising from
+empty — overlapping tasks share the session's face), pluralizes
+honestly, and vanishes — glyph and label alike — the
 moment the list empties. It is passive chrome: no keybind, no
 interaction, a glance's signal that the daemon is working. The
 crashed report lives HERE — the strips below stay bare.

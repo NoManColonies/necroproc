@@ -728,10 +728,20 @@ pub(super) async fn window(
             // settled world), and a settle disarms at the next pulse
             // (the stage law's own retirement). A stage frame never
             // reaches this arm — the label counts tasks, not stages.
+            // A rise from empty is a session's OPENING — the
+            // walk-throbber's face re-rolls exactly there, one roll
+            // per appearance (a new session, a new face).
             wake = operations.wait() => {
                 match wake {
-                    FeedWake::Count(count) => {
-                        state.background = count;
+                    FeedWake::Count { total, opened } => {
+                        // The opening's re-roll, before the session's
+                        // first stroke: the face draws from the
+                        // window's own glyph column, the dialog's
+                        // machinery.
+                        if opened {
+                            monitor.roll_horde_face();
+                        }
+                        state.background = total;
                         rearm_throb(
                             &mut monitor_driver,
                             &mut dashboard_driver,

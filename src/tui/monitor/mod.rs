@@ -107,11 +107,14 @@ pub struct Monitor {
     /// the dropdown's switch — `switch_to`).
     pub chosen: Option<ProcessName>,
     /// The horde line's background throbber face — the walk-throbber's
-    /// own machinery (the progress dialog's rolled spinner, the crate's
-    /// single throbber), rolled ONCE at the raise: the bucket is the
-    /// window's persistent chrome, so its face is persistent chrome
-    /// too — one face for the window's life, walked only while the
-    /// registry holds anything.
+    /// own machinery (the progress dialog's rolled spinner, the
+    /// crate's single throbber). One roll per APPEARANCE: the raise
+    /// initializes the field, and every new background session — the
+    /// registry's count rising from empty — re-rolls it before its
+    /// first stroke walks ([`Monitor::roll_horde_face`], the feed
+    /// arm's call). Overlapping operations share the session's face;
+    /// a retirement leaves it at rest, the next appearance rolling
+    /// a fresh one.
     pub horde_face: &'static crate::cli::glyphs::Spinner,
     /// The swap's dissolve — the panel's one animation: the chosen
     /// process changing dissolves the old body away over a fixed
@@ -218,8 +221,10 @@ impl Monitor {
             client: client.clone(),
             glyphs,
             chosen,
-            // The horde's walk-throbber face: one roll per window
-            // (the bucket outlives any one walk).
+            // The horde's walk-throbber face: the field's
+            // initialization — every APPEARANCE (a session's
+            // opening) re-rolls it before its first stroke, so this
+            // roll is never walked.
             horde_face: crate::cli::throb::roll(glyphs.spinners),
             swap: swap::SwapState::new(),
             summaries,
@@ -252,7 +257,8 @@ impl Monitor {
             glyphs,
             chosen: None,
             // The bare window has no horde line — the face rolls
-            // only to keep the field total (it is never walked).
+            // only to keep the field total (no feed rides here, so
+            // no session ever opens to walk it).
             horde_face: crate::cli::throb::roll(glyphs.spinners),
             swap: swap::SwapState::new(),
             summaries: snapshot.processes,
@@ -637,6 +643,17 @@ impl Monitor {
     /// and the rolled walk-face the background throbber turns.
     pub fn horde_spans(&self, tick: usize, background: usize) -> Vec<Span<'static>> {
         horde_spans(&self.summaries, tick, background, self.horde_face)
+    }
+
+    /// The walk-face re-rolls: a NEW background session opened (the
+    /// registry's count rising from empty — the feed's boundary
+    /// wake) and the throbber takes the session's own face. One roll
+    /// per appearance, never per stroke — overlapping operations
+    /// walk the session's face together; a retirement leaves it at
+    /// rest, the next appearance rolling fresh. The roll draws from
+    /// the window's own glyph column (the dialog's machinery).
+    pub(super) fn roll_horde_face(&mut self) {
+        self.horde_face = crate::cli::throb::roll(self.glyphs.spinners);
     }
 }
 

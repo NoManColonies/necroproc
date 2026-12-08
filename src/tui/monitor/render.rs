@@ -39,8 +39,9 @@ use crate::wire::ProcessSummary;
 /// background throbber, the operations registry's voice on the line:
 /// the walk-throbber itself (the progress dialog's rolled spinner
 /// face, the crate's single throbber — NOT the state dot the
-/// in-flight bucket speaks), walking `face` by the tick while the
-/// registry holds ANY in-flight operation, the count riding the
+/// in-flight bucket speaks), walking `face` — the session's own
+/// roll, taken when the count rose from empty — by the tick while
+/// the registry holds ANY in-flight operation, the count riding the
 /// label (pluralized honestly), the glyph span in the face's own
 /// color for the tick (a themed face colors its glyph; the plain
 /// cycle rides bare — the dialog title's exact law), and the whole
