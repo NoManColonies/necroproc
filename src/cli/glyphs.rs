@@ -264,8 +264,8 @@ const CIRCLE: Spinner = Spinner {
         "\u{f0aa5}",
     ],
     colors: &[PENDING],
-    success: "\u{f4a4}", // circle-check
-    failure: "\u{f530}", // circle-xmark
+    success: "\u{f058}", // check-circle
+    failure: "\u{f057}", // times-circle
 };
 
 /// The battery charges and discharges — the cell fills to full, holds
@@ -599,11 +599,11 @@ mod tests {
             "the circle arc, verbatim"
         );
         assert_eq!(
-            arcs[0].success, "\u{f4a4}",
+            arcs[0].success, "\u{f058}",
             "the circle's success terminal, verbatim"
         );
         assert_eq!(
-            arcs[0].failure, "\u{f530}",
+            arcs[0].failure, "\u{f057}",
             "the circle's failure terminal, verbatim"
         );
         assert_eq!(
