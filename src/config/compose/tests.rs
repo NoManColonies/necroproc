@@ -2,13 +2,18 @@
 //! cycle breaks free silently, nested includes anchor to their own
 //! file, per-process paths anchor at the declaring file, the
 //! visibility law's arms, the `$` refusal, a missing include naming
-//! both parties, the root-only sections, and duplicates naming the
-//! PRIOR declaring file (process and preset, same-file and cross-file).
+//! both parties, the root-only sections, duplicates naming the
+//! PRIOR declaring file (process and preset, same-file and
+//! cross-file), the category registries merging in walk order with
+//! duplicates ignored, and the categories' usage law (same-file use
+//! passes, a foreign file's category names both files, an undeclared
+//! one refuses bare, empty-everything boots).
 
 use std::path::Path;
 
 use super::load;
 use crate::config::normalize;
+use crate::entity::CategoryName;
 use crate::entity::PresetName;
 use crate::entity::ProcessName;
 use crate::error::config::ConfigError;
@@ -448,6 +453,191 @@ fn duplicate_presets_name_the_declaring_file() {
         err.to_string().contains("is already defined in"),
         "the same vocabulary as the process law: {err}"
     );
+
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+/// THE MERGE: the per-file registries union in WALK order, each list
+/// in declaration order, a repeated category IGNORED — the first
+/// declaration keeps its seat (categories are labels: twice declared
+/// is once declared — unlike processes and presets, which refuse).
+#[test]
+fn the_category_registries_merge_in_walk_order_and_duplicates_yield() {
+    let dir = temp_dir("cat-merge");
+    let root = dir.join("root.yaml");
+    write(
+        &root,
+        "includes: [a.yaml, b.yaml]\ncategories: [alpha, beta]\nprocesses:\n  - name: root-keeper\n    cmd: /bin/true\n",
+    );
+    write(
+        &dir.join("a.yaml"),
+        "categories: [beta, gamma]\nprocesses:\n  - name: a-keeper\n    cmd: /bin/true\n",
+    );
+    write(
+        &dir.join("b.yaml"),
+        "categories: [gamma, delta]\nprocesses:\n  - name: b-keeper\n    cmd: /bin/true\n",
+    );
+
+    let loaded = load(&root).expect("composes");
+    let registry = &loaded.composition.category_registry;
+    assert_eq!(
+        registry,
+        &[
+            CategoryName::new("alpha"),
+            CategoryName::new("beta"),
+            CategoryName::new("gamma"),
+            CategoryName::new("delta"),
+        ],
+        "walk order unions; beta's second seat (a) and gamma's (b) yield to the first"
+    );
+    // The per-file lists keep their own declaration order.
+    let a_file = loaded.composition.files[&ProcessName::new("a-keeper")].clone();
+    assert_eq!(
+        &loaded.composition.categories[&a_file],
+        &[CategoryName::new("beta"), CategoryName::new("gamma"),],
+        "each file's registry is its own, declaration order"
+    );
+
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+/// THE USAGE LAW'S PASSING ARM: a process joins categories its OWN
+/// file declares — the resolve carries the memberships in
+/// declaration order (not the registry's), and the merged registry
+/// rides the grimoire. Metadata only — the spawn facts are
+/// untouched.
+#[test]
+fn a_process_joins_its_own_files_categories() {
+    let dir = temp_dir("cat-own");
+    let root = dir.join("root.yaml");
+    write(
+        &root,
+        "categories: [batch, web]\nprocesses:\n  - name: api\n    cmd: /bin/true\n    categories: [web, batch]\n",
+    );
+
+    let home = crate::util::paths::home_dir();
+    let resolved = normalize(load(&root).expect("composes"), &home).expect("own file's registry");
+    let api = &resolved.processes[&ProcessName::new("api")];
+    assert_eq!(
+        api.categories,
+        vec![CategoryName::new("web"), CategoryName::new("batch")],
+        "memberships carry in DECLARATION order, not the registry's"
+    );
+    assert_eq!(
+        resolved.categories,
+        vec![CategoryName::new("batch"), CategoryName::new("web")],
+        "the merged registry rides the grimoire in declaration order"
+    );
+
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+/// THE USAGE LAW'S REFUSAL: a process naming another file's category
+/// refuses — categories are each file's LOCAL vocabulary, no
+/// cross-import even through `includes` (stricter than the
+/// dependency visibility law's closure). The verdict names the
+/// process, the category, the process's own file — and the foreign
+/// file where the category lives.
+#[test]
+fn a_foreign_files_category_refuses_and_names_both_files() {
+    let dir = temp_dir("cat-foreign");
+    let root = dir.join("root.yaml");
+    write(
+        &root,
+        "includes: [front.yaml]\ncategories: [batch]\nprocesses:\n  - name: root-keeper\n    cmd: /bin/true\n    categories: [batch]\n",
+    );
+    write(
+        &dir.join("front.yaml"),
+        "processes:\n  - name: front-keeper\n    cmd: /bin/true\n    categories: [batch]\n",
+    );
+
+    let home = crate::util::paths::home_dir();
+    let err =
+        normalize(load(&root).expect("composes"), &home).expect_err("the foreign category refuses");
+    match &err {
+        ConfigError::ForeignCategory { edge, .. } => {
+            assert_eq!(edge.process.as_str(), "front-keeper");
+            assert_eq!(edge.category.as_str(), "batch");
+            assert!(
+                edge.file.ends_with("front.yaml"),
+                "the process's OWN file: {:?}",
+                edge.file
+            );
+            assert!(
+                edge.home
+                    .as_ref()
+                    .expect("the home is found")
+                    .ends_with("root.yaml"),
+                "the category's home: {:?}",
+                edge.home
+            );
+        }
+        other => panic!("the usage verdict: {other:?}"),
+    }
+    let words = err.to_string();
+    assert!(
+        words.contains("not declared in") && words.contains("it is declared in"),
+        "both files named, the law spoken: {words}"
+    );
+
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+/// THE USAGE LAW'S BARE REFUSAL: a category declared NOWHERE refuses
+/// with the same verdict minus the home pointer — the suffix silent.
+#[test]
+fn an_undeclared_category_refuses_without_a_home() {
+    let dir = temp_dir("cat-ghost");
+    let root = dir.join("root.yaml");
+    write(
+        &root,
+        "processes:\n  - name: lonely\n    cmd: /bin/true\n    categories: [ghost]\n",
+    );
+
+    let home = crate::util::paths::home_dir();
+    let err = normalize(load(&root).expect("composes"), &home)
+        .expect_err("the undeclared category refuses");
+    match &err {
+        ConfigError::ForeignCategory { edge, .. } => {
+            assert_eq!(edge.process.as_str(), "lonely");
+            assert_eq!(edge.category.as_str(), "ghost");
+            assert!(edge.home.is_none(), "nowhere to point: {:?}", edge.home);
+        }
+        other => panic!("the usage verdict: {other:?}"),
+    }
+    assert!(
+        !err.to_string().contains("it is declared in"),
+        "no home, no pointer: {err}"
+    );
+
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+/// EMPTY EVERYTHING BOOTS: no registry, no memberships, anywhere —
+/// the empty registry resolves, the processes carry empty lists.
+#[test]
+fn an_empty_registry_boots_and_empty_memberships_resolve() {
+    let dir = temp_dir("cat-empty");
+    let root = dir.join("root.yaml");
+    write(
+        &root,
+        "includes: [deep/leaf.yaml]\nprocesses:\n  - name: bare\n    cmd: /bin/true\n",
+    );
+    write(
+        &dir.join("deep/leaf.yaml"),
+        "processes:\n  - name: leafy\n    cmd: /bin/true\n",
+    );
+
+    let home = crate::util::paths::home_dir();
+    let resolved = normalize(load(&root).expect("composes"), &home).expect("empty boots");
+    assert!(resolved.categories.is_empty(), "no labels anywhere");
+    for (name, node) in &resolved.processes {
+        assert!(
+            node.categories.is_empty(),
+            "{name} carries no memberships: {:?}",
+            node.categories
+        );
+    }
 
     std::fs::remove_dir_all(&dir).ok();
 }

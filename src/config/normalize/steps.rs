@@ -25,6 +25,7 @@ use crate::entity::ProcessName;
 use crate::error::config::ConfigError;
 use crate::error::config::CycleSnafu;
 use crate::error::config::EnvFileSnafu;
+use crate::error::config::ForeignCategorySnafu;
 use crate::error::config::HiddenDependencySnafu;
 use crate::error::config::NoSpawnInstructionSnafu;
 use crate::error::config::ShorthandConflictSnafu;
@@ -102,6 +103,11 @@ pub(super) fn normalize_process(
     Ok(ResolvedProcess {
         default_pin_preset,
         default_dep_preset,
+        categories: process
+            .categories
+            .iter()
+            .map(|category| crate::entity::CategoryName::new(category.clone()))
+            .collect(),
         presets,
     })
 }
@@ -354,6 +360,52 @@ pub(super) fn check_visibility(
                 }
                 .fail();
             }
+        }
+    }
+    Ok(())
+}
+
+/// The categories' usage law: a process's `categories:` membership
+/// names a category its OWN file's registry must declare — no
+/// cross-import, not even from a file the process's file includes
+/// (stricter than the dependency visibility law's closure: categories
+/// are each file's local vocabulary, the presets precedent). The
+/// refusal names the process, the category, and — where the category
+/// lives in another file — that file too. Untracked by the
+/// composition (a hand-built config): vacuous.
+pub(super) fn check_categories(
+    processes: &[crate::config::Process],
+    composition: &crate::config::compose::Composition,
+) -> Result<(), ConfigError> {
+    for process in processes {
+        if process.categories.is_empty() {
+            continue;
+        }
+        let name = ProcessName::new(process.name.clone());
+        let Some(file) = composition.files.get(&name) else {
+            continue;
+        };
+        let Some(registry) = composition.categories.get(file) else {
+            continue;
+        };
+        for category in &process.categories {
+            let category = crate::entity::CategoryName::new(category.clone());
+            if registry.contains(&category) {
+                continue;
+            }
+            let home = composition
+                .categories
+                .iter()
+                .find_map(|(other, registry)| registry.contains(&category).then(|| other.clone()));
+            return ForeignCategorySnafu {
+                edge: Box::new(crate::error::config::ForeignCategoryEdge {
+                    process: name,
+                    category,
+                    file: file.clone(),
+                    home,
+                }),
+            }
+            .fail();
         }
     }
     Ok(())

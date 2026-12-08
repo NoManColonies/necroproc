@@ -22,12 +22,22 @@
 //!   name within its process names the PRIOR declaring file. Presets
 //!   are per-process, per-file vocabulary — no cross-file preset
 //!   import.
+//! - **Categories are per-file vocabulary, merged silently** — each
+//!   file's `categories:` list is that file's registry (declaration
+//!   order); the composition unions the registries in walk order, a
+//!   repeated category IGNORED (the first declaration keeps its seat
+//!   — categories are labels: twice declared is once declared). A
+//!   process's `categories:` memberships may only name entries in the
+//!   process's OWN file's registry — no cross-import, not even
+//!   through `includes` (the usage law's check lives in
+//!   [`super::normalize`], where the refusal speaks).
 //!
 //! The walk also collects the composition's facts for the consumers
 //! downstream: process name → declaring file, each file's DECLARED
 //! include targets (the visibility law's edges — a dedup skip never
-//! hides a declaration), and the composed file list with its bytes
-//! (the ledger's composite digest, the watcher's watch set).
+//! hides a declaration), each file's category registry, and the
+//! composed file list with its bytes (the ledger's composite digest,
+//! the watcher's watch set).
 
 use std::collections::BTreeMap;
 use std::collections::BTreeSet;
@@ -37,6 +47,7 @@ use std::path::PathBuf;
 
 use snafu::prelude::*;
 
+use crate::entity::CategoryName;
 use crate::entity::PresetName;
 use crate::entity::ProcessName;
 use crate::error::config::ConfigError;
@@ -67,6 +78,15 @@ pub struct Composition {
     /// File → the canonical targets of its DECLARED `includes:` — the
     /// visibility law's edges, dedup-independent.
     pub(crate) declared: BTreeMap<PathBuf, BTreeSet<PathBuf>>,
+    /// File → that file's own category registry, declaration order,
+    /// in-file duplicates already dropped (first seat). The usage
+    /// law's lookup: a process may only name entries in its OWN
+    /// file's list.
+    pub(crate) categories: BTreeMap<PathBuf, Vec<CategoryName>>,
+    /// The MERGED registry: the per-file lists unioned in walk order,
+    /// first declaration keeping its seat. The grimoire's registry —
+    /// what bulk actions enumerate.
+    pub(crate) category_registry: Vec<CategoryName>,
     /// The composed set in walk order: (absolute path, text) — the
     /// digest's body and the watch set's source.
     pub(crate) composed: Vec<(PathBuf, String)>,
@@ -152,6 +172,7 @@ struct Walker {
     visited: BTreeSet<PathBuf>,
     files: BTreeMap<ProcessName, PathBuf>,
     declared: BTreeMap<PathBuf, BTreeSet<PathBuf>>,
+    categories: BTreeMap<PathBuf, Vec<CategoryName>>,
     composed: Vec<(PathBuf, String)>,
     processes: Vec<Process>,
     server: Option<super::Server>,
@@ -169,6 +190,7 @@ impl Walker {
             ui: self.ui.take(),
             processes: std::mem::take(&mut self.processes),
             includes: Vec::new(),
+            categories: Vec::new(),
         })
     }
 
@@ -270,6 +292,18 @@ impl Walker {
             self.files.insert(name, canonical.clone());
             self.processes.push(process.clone());
         }
+
+        // The file's own category registry: declaration order, an
+        // in-file duplicate dropped (first seat — categories are
+        // labels, never refusals).
+        let mut registry = Vec::new();
+        for category in &config.categories {
+            let category = CategoryName::new(category.clone());
+            if !registry.contains(&category) {
+                registry.push(category);
+            }
+        }
+        self.categories.insert(canonical.clone(), registry);
         self.composed.push((canonical.clone(), text));
 
         // The recursion, in declaration order.
@@ -280,9 +314,24 @@ impl Walker {
     }
 
     fn finish(self) -> Composition {
+        // The merged registry: walk order over the composed set, each
+        // file's own list joining in declaration order, a repeated
+        // category ignored — the first declaration keeps its seat.
+        let mut category_registry = Vec::new();
+        for (path, _) in &self.composed {
+            if let Some(registry) = self.categories.get(path) {
+                for category in registry {
+                    if !category_registry.contains(category) {
+                        category_registry.push(category.clone());
+                    }
+                }
+            }
+        }
         Composition {
             files: self.files,
             declared: self.declared,
+            categories: self.categories,
+            category_registry,
             composed: self.composed,
         }
     }

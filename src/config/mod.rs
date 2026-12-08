@@ -308,6 +308,16 @@ pub struct Config {
     /// declared in its own file or in a file that file includes.
     #[serde(default)]
     pub includes: Vec<PathBuf>,
+    /// THIS FILE's category registry, in declaration order — the
+    /// grouping vocabulary its own processes may join (bulk actions
+    /// select by it). Each file's registry is its own: a process may
+    /// only name categories declared in its OWN file — no
+    /// cross-import, not even through `includes`. At composition the
+    /// per-file registries union in walk order, a repeated category
+    /// IGNORED (the first declaration keeps its seat — categories are
+    /// labels: twice declared is once declared).
+    #[serde(default)]
+    pub categories: Vec<String>,
     /// Client presentation preferences. The daemon validates this section but
     /// never renders with it — CLI clients read it.
     pub ui: Option<Ui>,
@@ -425,6 +435,14 @@ pub struct Process {
     /// `default` preset; presets carry their own `depends_on` — edges change with preset choice.
     #[serde(default)]
     pub depends_on: Vec<String>,
+    /// The categories THIS process belongs to — labels for grouping
+    /// (bulk actions select by them). Each name must be declared in
+    /// THIS process's OWN file's `categories` registry — no
+    /// cross-import, not even from a file this file includes
+    /// (categories are each file's local vocabulary). Metadata only:
+    /// nothing here changes a spawn, a watch, or a restart.
+    #[serde(default)]
+    pub categories: Vec<String>,
     /// Grace window between SIGTERM and SIGKILL — bare seconds (`5`)
     /// or humanized (`"2m"`, `"500ms"`). Part of the implicit
     /// `default` preset.

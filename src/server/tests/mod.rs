@@ -123,6 +123,7 @@ async fn spawn_server_farewell(grimoire: Arc<Grimoire>) -> (PathBuf, watch::Rece
         std::path::PathBuf::from("/dev/null"),
         crate::config::ResolvedConfig {
             server: None,
+            categories: Vec::new(),
             processes: Default::default(),
         },
         crate::config::EffectiveServer {

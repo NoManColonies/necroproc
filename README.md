@@ -167,7 +167,7 @@ plus the split key:
   themeless set every surface speaks), `ring_capacity` (the TUI
   logging window's line budget).
 - `processes` — the forest. Each process: `name` (required), `cmd`, `cwd`,
-  `args`, `env`, `env_file`, `watchs`, `stop_timeout`, `depends_on`, `check`,
+  `args`, `env`, `env_file`, `watchs`, `stop_timeout`, `depends_on`, `categories`, `check`,
   `snapshot_file`, and
   `presets` — named spawn variants (`args`/`cmd`/`cwd`/`env`/`env_file`/
   `watchs`/`depends_on`/`check`/`pre_spawn`/`postmortem`) selectable at pin time. Durations (`stop_timeout`,
@@ -254,6 +254,21 @@ plus the split key:
   refuses, and the child receives the resolved strings.
   Status and the TUI show the config's `$VAR` form, not the resolved
   strings.
+- `categories` — the file's own category registry, a list of names in
+  declaration order: the grouping vocabulary its processes may join
+  (bulk actions select by it). Each process may also carry a
+  `categories` list — its memberships, process-level only (presets
+  carry none). Pure metadata: nothing here changes a spawn, a watch,
+  or a restart, and the daemon never serves it to clients. The laws:
+  a process may only name categories declared in its OWN file's
+  registry — no cross-import, not even from a file that file includes
+  (stricter than the `depends_on` visibility law: categories are each
+  file's local vocabulary), and the refusal names the process, the
+  category, and — where the category lives elsewhere — that file too.
+  At composition the per-file registries union in walk order (each
+  list in declaration order), and a repeated category is IGNORED, the
+  first declaration keeping its seat — categories are labels: twice
+  declared is once declared.
 - `includes` — other config files composed beneath this one, each a
   full config whose `processes` join the catalog, recursively: a list
   of paths, relative ones anchored against the DECLARING file's own

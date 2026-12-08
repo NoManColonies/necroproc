@@ -8,6 +8,7 @@ use std::path::PathBuf;
 
 use snafu::Snafu;
 
+use crate::entity::CategoryName;
 use crate::entity::PresetName;
 use crate::entity::ProcessName;
 
@@ -73,6 +74,27 @@ pub enum ConfigError {
     ))]
     HiddenDependency {
         edge: Box<HiddenEdge>,
+        backtrace: snafu::Backtrace,
+    },
+
+    /// A process's `categories:` membership names a category its OWN
+    /// file's registry does not declare — categories are each file's
+    /// local vocabulary, no cross-import even through `includes`
+    /// (stricter than the dependency visibility law's closure). The
+    /// verdict names the process, the category, the process's file —
+    /// and, where the category lives in another file, that file too.
+    /// (The edge's facts box into their own struct — the enum stays
+    /// inside the large-Err law.)
+    #[snafu(display(
+        "process `{}`: category `{}` is not declared in {}'s own \
+         `categories` — each file's registry is its own vocabulary{}",
+        edge.process.as_str(),
+        edge.category.as_str(),
+        edge.file.display(),
+        edge.home_display(),
+    ))]
+    ForeignCategory {
+        edge: Box<ForeignCategoryEdge>,
         backtrace: snafu::Backtrace,
     },
 
@@ -219,4 +241,33 @@ pub struct HiddenEdge {
     pub file: PathBuf,
     /// The dependency's declaring file (canonical absolute).
     pub dep_file: PathBuf,
+}
+
+/// The foreign-category refusal's payload — the usage law's boxed
+/// sibling of [`HiddenEdge`] (two names and two paths would otherwise
+/// bloat every `Result<_, ConfigError>` caller past the large-Err
+/// law).
+#[derive(Debug)]
+pub struct ForeignCategoryEdge {
+    /// The process carrying the membership.
+    pub process: ProcessName,
+    /// The category it names.
+    pub category: CategoryName,
+    /// The process's OWN file (canonical absolute).
+    pub file: PathBuf,
+    /// The file whose registry DOES declare the category, when one
+    /// does — the helpful pointer in the verdict; `None` where the
+    /// category is declared nowhere.
+    pub home: Option<PathBuf>,
+}
+
+impl ForeignCategoryEdge {
+    /// The verdict's suffix: the category's home where one exists,
+    /// silence where it is declared nowhere.
+    fn home_display(&self) -> String {
+        match &self.home {
+            Some(home) => format!(" (it is declared in {})", home.display()),
+            None => String::new(),
+        }
+    }
 }

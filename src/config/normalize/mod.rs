@@ -18,6 +18,7 @@ mod steps;
 pub(crate) use steps::expand_tilde;
 pub(crate) use steps::resolve_path;
 
+use steps::check_categories;
 use steps::check_cycles;
 use steps::check_dependencies;
 use steps::check_visibility;
@@ -31,6 +32,7 @@ use serde::Serialize;
 
 use super::Loaded;
 use super::Server;
+use crate::entity::CategoryName;
 use crate::entity::PresetName;
 use crate::entity::ProcessInstruction;
 use crate::entity::ProcessName;
@@ -47,6 +49,11 @@ pub struct ResolvedConfig {
     /// Flat daemon settings, passed through — envy env-var layering and the
     /// socket's tilde expansion happen at boot.
     pub server: Option<Server>,
+    /// The merged category registry: the per-file registries unioned
+    /// in walk order, first declaration keeping its seat (categories
+    /// are labels — duplicates ignored, never refused). Metadata only:
+    /// the supervisor never reads it, the client never sees it.
+    pub categories: Vec<CategoryName>,
     /// One entry per declared process, keyed by name (unique — checked).
     pub processes: BTreeMap<ProcessName, ResolvedProcess>,
 }
@@ -60,6 +67,10 @@ pub struct ResolvedProcess {
     pub default_pin_preset: PresetName,
     /// Preset used when this process is spawned as a dependency.
     pub default_dep_preset: PresetName,
+    /// The categories this process belongs to, declaration order —
+    /// each verified against the process's OWN file's registry (the
+    /// usage law). Metadata only.
+    pub categories: Vec<CategoryName>,
     /// The full catalog: one instruction per declared preset (TUI dropdown,
     /// preset swap).
     pub presets: BTreeMap<PresetName, ProcessInstruction>,
@@ -94,10 +105,12 @@ pub fn normalize(loaded: Loaded, home: &Path) -> Result<ResolvedConfig, ConfigEr
 
     check_dependencies(&processes)?;
     check_visibility(&processes, &composition)?;
+    check_categories(&config.processes, &composition)?;
     check_cycles(&processes)?;
 
     Ok(ResolvedConfig {
         server: config.server,
+        categories: composition.category_registry,
         processes,
     })
 }

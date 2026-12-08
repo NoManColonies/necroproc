@@ -629,6 +629,7 @@ fn the_whole_grimoire_normalizes_end_to_end() {
             },
         ],
         includes: Vec::new(),
+        categories: Vec::new(),
         ui: None,
     };
 

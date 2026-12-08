@@ -1,4 +1,8 @@
 # yaml-language-server: $schema=../../necroproc.schema.json
+categories:
+  - unstable
+  - weirdo
+
 processes:
   # Dies on its own after 10s with code 1 → `Crashed(Exited(Some(1)))`; the
   # first Crashed corpse to practice `restart` on.
@@ -12,6 +16,7 @@ processes:
       - "1000"
       - --crash-after
       - "10"
+    categories: [unstable]
     postmortem:
       - cmd: echo
         args:
@@ -28,6 +33,7 @@ processes:
       - --stdout-every
       - "3000"
       - --ignore-term
+    categories: [weirdo]
 
   # Exits CLEANLY (code 0) after 15s — in v1 any exit is `Crashed`, so this
   # shows the difference between `Exited(Some(0))` and a signal-style death.
@@ -37,6 +43,7 @@ processes:
     args:
       - --exit-after
       - "15"
+    categories: [weirdo]
     postmortem:
       - cmd: sh
         args:
@@ -52,7 +59,8 @@ processes:
       - "Some thing is wrong"
       - --stdout-every
       - "3000"
-    depends_on: ["crasher"]
+    depends_on: [crasher]
+    categories: [unstable]
 
   # Unaffected by child with dependency that die mid-way
   - name: bad-dependency-parent
@@ -63,4 +71,5 @@ processes:
       - "A chill goes down the spine"
       - --stdout-every
       - "3000"
-    depends_on: ["bad-dependency"]
+    depends_on: [bad-dependency]
+    categories: [unstable]

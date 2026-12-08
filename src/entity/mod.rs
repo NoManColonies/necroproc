@@ -9,6 +9,7 @@ mod runtime;
 
 pub use duration::humanize;
 pub use duration::parse;
+pub use instruction::CategoryName;
 pub use instruction::Check;
 pub use instruction::CrashReason;
 pub use instruction::DEFAULT_CHECK_TIMEOUT;

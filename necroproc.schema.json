@@ -4,6 +4,14 @@
   "description": "The grimoire: daemon settings and process definitions.",
   "type": "object",
   "properties": {
+    "categories": {
+      "description": "THIS FILE's category registry, in declaration order — the\ngrouping vocabulary its own processes may join (bulk actions\nselect by it). Each file's registry is its own: a process may\nonly name categories declared in its OWN file — no\ncross-import, not even through `includes`. At composition the\nper-file registries union in walk order, a repeated category\nIGNORED (the first declaration keeps its seat — categories are\nlabels: twice declared is once declared).",
+      "type": "array",
+      "default": [],
+      "items": {
+        "type": "string"
+      }
+    },
     "includes": {
       "description": "Other config files composed beneath this one — each path names a\nconfig file whose `processes` join the catalog, recursively.\nRelative paths anchor against THIS file's own directory; `~`\nexpands; `$` refuses (literal paths, no env expansion). Each\nfile composes once, so cycles break free silently. `server` and\n`ui` are root-only sections — an included file declaring either\nrefuses. A process's `depends_on` may only name processes\ndeclared in its own file or in a file that file includes.",
       "type": "array",
@@ -1428,6 +1436,14 @@
       "properties": {
         "args": {
           "description": "Arguments passed to the program; every element expands the same\ninline `$VAR` / `${VAR}` references (`$$` escapes). Part of the\nimplicit `default` preset.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          }
+        },
+        "categories": {
+          "description": "The categories THIS process belongs to — labels for grouping\n(bulk actions select by them). Each name must be declared in\nTHIS process's OWN file's `categories` registry — no\ncross-import, not even from a file this file includes\n(categories are each file's local vocabulary). Metadata only:\nnothing here changes a spawn, a watch, or a restart.",
           "type": "array",
           "default": [],
           "items": {

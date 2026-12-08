@@ -29,6 +29,11 @@ ui:
   # `--ring-capacity` flag both override this.
   ring_capacity: 2000
 
+categories:
+  - gateway
+  - service
+  - database
+
 processes:
   # Steady dependency: streams forever, never dies — pin `api` and watch it
   # auto-raise this through the gate.
@@ -44,6 +49,7 @@ processes:
     # after it — the previous life rides along. Relative paths resolve
     # against this config's dir.
     snapshot_file: ./dumps/postgres.screen.snapshot
+    categories: [database]
     check:
       timeout: "5s"
 
@@ -77,6 +83,7 @@ processes:
           - "export TEST_VAR=$OTHER_VAR; export"
         env: { OTHER_VAR: 'some_value' }
         stdout_as_env_bequest: true
+    categories: [database]
     check:
       port:
         host: "127.0.0.1"
@@ -98,6 +105,7 @@ processes:
                                         # which variant it talks to — auto-raising
                                         # `api` serves it through the tunnel
     env_file: ./api.env                 # process-level file — both presets see it
+    categories: [service]
     presets:
       - name: development
         cmd: ./target/debug/poltergeist
@@ -171,6 +179,7 @@ processes:
       - --uds-bind-blackout-for
       - "2000"
     depends_on: [api]
+    categories: [gateway]
     check:
       uds:
         path: './temp-uds.socket'
@@ -186,4 +195,5 @@ processes:
       - "api3 → 127.0.0.1:8080 → 200 ok"
       - --stdout-every
       - "3000"
-    depends_on: ["api", "redis"]
+    depends_on: [api, redis]
+    categories: [gateway]

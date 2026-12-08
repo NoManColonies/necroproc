@@ -40,6 +40,14 @@ pub struct ProcessName(String);
 )]
 pub struct PresetName(String);
 
+/// A category's name in a config file's registry — the grouping
+/// vocabulary (bulk actions select by it). Per-file declared, merged
+/// in walk order; a label, not an identity.
+#[derive(
+    Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, schemars::JsonSchema,
+)]
+pub struct CategoryName(String);
+
 impl ProcessName {
     pub fn new(name: impl Into<String>) -> Self {
         Self(name.into())
@@ -60,6 +68,16 @@ impl PresetName {
     }
 }
 
+impl CategoryName {
+    pub fn new(name: impl Into<String>) -> Self {
+        Self(name.into())
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
 impl fmt::Display for ProcessName {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(&self.0)
@@ -67,6 +85,12 @@ impl fmt::Display for ProcessName {
 }
 
 impl fmt::Display for PresetName {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl fmt::Display for CategoryName {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(&self.0)
     }
