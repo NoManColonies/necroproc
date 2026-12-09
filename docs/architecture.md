@@ -282,7 +282,13 @@ util · entity → error → config + schema + wire → supervisor → server �
   DETERMINISTIC (explicit arithmetic — the tree the top floor-half,
   the catalog the rest — no solver ambiguity on an odd height: the
   geometry the render writes back is the geometry every frame
-  speaks, the seat arithmetic never flickering), the halves' rules
+  speaks, the seat arithmetic never flickering; past 180 columns the
+  panels leave the stack for three columns — sidebar · tree · table,
+  left to right, each full height, the seams riding every
+  neighboring pair, the rest after the sidebar's budget split half
+  tree / half table with the tree taking the floor and the table the
+  odd cell — the recorded areas keeping the hover, the wheel, and
+  the clicks exact across every face), the halves' rules
   speaking the house grammar with the titles riding bare (the
   grammar's
   `══ ` and ` ` their whole air — the word at column 4, the horde

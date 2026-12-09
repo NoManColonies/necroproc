@@ -7,6 +7,9 @@ use super::*;
 
 use ratatui::text::Line;
 
+use super::super::rules::bottom_rule;
+use super::super::top_rule;
+
 /// THE RULES REACH THE FAR CAP: the composed grammar spends six
 /// cells of chrome around its information, so the `═` body runs
 /// exactly to the width and the trailing `─` cap lands on the last

@@ -1,0 +1,250 @@
+//! The dashboard's three-column face under a REAL wide pty: past 180
+//! columns the panels lay out side by side (sidebar · tree · table,
+//! left to right, the seams between), and the pointer routes by
+//! column — the wheel turns the pane UNDER THE CURSOR alone (the
+//! tree's notch leaves the table, the table's leaves the tree, the
+//! sidebar's bleeds nowhere), the click's seat rides the table's
+//! hit-test at its new address.
+
+use std::time::Duration;
+use std::time::Instant;
+
+use super::*;
+
+/// The window's geometry under test: 14 rows — strip, horde row,
+/// eleven rows of content, footer — and 200 columns, the gate's
+/// arithmetic landing the sidebar on its floored 18 (the overflow
+/// world has no categories), the seams at 18 and 109, the tree the
+/// floor half (19..109), the table the ceiling (110..200).
+const ROWS: u16 = 14;
+const COLS: u16 = 200;
+const TREE_FROM: usize = 19;
+const TREE_TO: usize = 109;
+const TABLE_FROM: usize = 110;
+
+/// The screen decoded into the three columns' bands — rows aligned,
+/// the seams cut away (the bands are disjoint, so a needle in one
+/// band is that pane's alone).
+fn columns_of(
+    captured: &std::sync::Arc<std::sync::Mutex<Vec<u8>>>,
+) -> (Vec<String>, Vec<String>, Vec<String>) {
+    let lines: Vec<String> = screen_text_at(captured, ROWS, COLS)
+        .lines()
+        .map(String::from)
+        .collect();
+    let band = |from: usize, to: usize| -> Vec<String> {
+        lines
+            .iter()
+            .map(|line| line.chars().skip(from).take(to - from).collect())
+            .collect()
+    };
+    (
+        band(0, TREE_FROM - 1),
+        band(TREE_FROM, TREE_TO),
+        band(TABLE_FROM, COLS as usize),
+    )
+}
+
+/// The band's first process row — the pane's top row once the pane
+/// overflows. THE CHROME RIDES EVERY BAND (a column split keeps the
+/// screen's rows): the strip names the monitor's aim — `p01` itself —
+/// so the search skips the chrome rows (strip, horde, rules) and
+/// reads the body alone.
+fn first_row(band: &[String]) -> String {
+    band.iter()
+        .skip(3)
+        .find(|line| line.contains("p0"))
+        .cloned()
+        .expect("the pane's first process row")
+}
+
+/// The screen row (1-based, the SGR mouse's coordinates) of the
+/// table's row naming `needle` — searched in the TABLE BAND alone:
+/// the three columns share the screen's rows, and an overflowing
+/// tree names the same processes beside the table (a whole-line
+/// search would find the tree's row and seat one high).
+fn table_row_of(captured: &std::sync::Arc<std::sync::Mutex<Vec<u8>>>, needle: &str) -> u16 {
+    let (_sidebar, _tree, table) = columns_of(captured);
+    let header = table
+        .iter()
+        .position(|line| line.contains("memory"))
+        .expect("the table header rules the right band");
+    let hit = header
+        + 1
+        + table[header + 1..]
+            .iter()
+            .position(|line| line.contains(needle))
+            .expect("the row in the table band");
+    (hit as u16) + 1
+}
+
+/// Poll the decode until `check` holds for the three bands.
+fn wait_columns(
+    captured: &std::sync::Arc<std::sync::Mutex<Vec<u8>>>,
+    check: impl Fn(&[String], &[String], &[String]) -> bool,
+    why: &'static str,
+) -> (Vec<String>, Vec<String>, Vec<String>) {
+    let start = Instant::now();
+    loop {
+        let (sidebar, tree, table) = columns_of(captured);
+        if check(&sidebar, &tree, &table) {
+            return (sidebar, tree, table);
+        }
+        assert!(
+            start.elapsed() < Duration::from_secs(10),
+            "{why} — screen so far: {:?}",
+            screen_text_at(captured, ROWS, COLS)
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+/// THE THREE COLUMNS ROUTE THE POINTER COLUMN BY COLUMN: the wide
+/// glass lays the three panes side by side; the wheel over the tree
+/// turns the tree alone, the wheel over the table turns the table
+/// alone, the wheel over the sidebar bleeds nowhere; a click on a
+/// table row in the far band seats the cursor through the same
+/// hit-test the stacked face speaks.
+#[test]
+fn the_three_columns_route_the_pointer_column_by_column() {
+    let dir = temp_dir("dashboard-threecol");
+    let socket = dir.join("daemon.sock");
+    let config = write_overflow_config(&dir, &socket);
+    let mut command = spawn_daemon(&config, &[]);
+    let _daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket), "the daemon boots for the window");
+
+    // All fourteen alive: the tree holds fourteen rows — past any
+    // column's glass at this height — and the table fourteen under
+    // its header.
+    let names: Vec<String> = (1..=14).map(|index| format!("p{index:02}")).collect();
+    let pinned: Vec<String> = names.iter().map(|name| format!("\"{name}\"")).collect();
+    post_json(
+        &socket,
+        "/pin",
+        &format!("{{\"names\":[{}]}}", pinned.join(",")),
+    );
+    for name in &names {
+        wait_process(&socket, name, |row| row["state"] == "alive");
+    }
+
+    let Window {
+        mut child,
+        captured,
+        master,
+        reader_thread,
+    } = spawn_tui_at(&dir, ROWS, COLS, &[], &[]);
+    wait_screen_at(&captured, ROWS, COLS, "[1] dashboard");
+
+    // THE LAYOUT: three panes side by side — the sidebar's rule in
+    // the left band, the tree's rule in the middle, the table's
+    // header at the right, the seams riding the body rows between.
+    let (sidebar, tree, table) = wait_columns(
+        &captured,
+        |sidebar, tree, table| {
+            sidebar.iter().any(|line| line.contains("══ categories"))
+                && tree.iter().any(|line| line.contains(" tree "))
+                && table.iter().any(|line| line.contains("memory"))
+        },
+        "the three panes never laid out side by side",
+    );
+    assert!(
+        first_row(&tree).contains("p01"),
+        "the tree opens on its first row: {tree:?}"
+    );
+    assert!(
+        first_row(&table).contains("p01"),
+        "the table opens on its first row: {table:?}"
+    );
+    assert!(
+        sidebar.iter().any(|line| line.contains("<no filter>")),
+        "the category-less registry leaves the column its one row: {sidebar:?}"
+    );
+    let raw = screen_text_at(&captured, ROWS, COLS);
+    for line in raw.lines().take(ROWS as usize).skip(3).take(8) {
+        assert_eq!(
+            line.chars().nth(18).expect("the seam cell"),
+            '│',
+            "the first seam rides the body rows: {line:?}"
+        );
+        assert_eq!(
+            line.chars().nth(109).expect("the seam cell"),
+            '│',
+            "the second seam rides the body rows: {line:?}"
+        );
+    }
+
+    let mut writer = master.take_writer().expect("take the pty writer");
+
+    // THE WHEEL OVER THE TABLE: one notch — the table turns (its
+    // bottom rule grows the needle, its first row becomes p04), the
+    // tree holds. (The wheels ride FIRST — no cursor seated anywhere,
+    // so the ensure-visible settle has nothing to drag.)
+    wheel_at(&mut writer, 160, 6, false);
+    wait_columns(
+        &captured,
+        |_sidebar, tree, table| {
+            table.iter().any(|line| line.contains("↑ 3"))
+                && first_row(table).contains("p04")
+                && first_row(tree).contains("p01")
+                && !tree.iter().any(|line| line.contains("↑ 3"))
+        },
+        "the table's notch never turned the table alone",
+    );
+
+    // THE WHEEL OVER THE TREE: the tree turns (its rule grows the
+    // needle, its first row becomes p04), the table holds its notch.
+    wheel_at(&mut writer, 60, 6, false);
+    wait_columns(
+        &captured,
+        |_sidebar, tree, table| {
+            tree.iter().any(|line| line.contains("↑ 3"))
+                && first_row(tree).contains("p04")
+                && table.iter().any(|line| line.contains("↑ 3"))
+                && first_row(table).contains("p04")
+        },
+        "the tree's notch never turned the tree alone",
+    );
+
+    // THE CLICK'S SEAT: a press on p05's row in the FAR band (the
+    // table's scrolled view holds it) seats the cursor through the
+    // table's hit-test — the gutter speaks.
+    let row = table_row_of(&captured, "p05");
+    click_at(&mut writer, 160, row);
+    wait_columns(
+        &captured,
+        |_sidebar, _tree, table| {
+            table
+                .iter()
+                .skip(3)
+                .find(|line| line.contains("p05"))
+                .is_some_and(|line| line.trim_start().starts_with('>'))
+        },
+        "the far-band click never seated the cursor",
+    );
+
+    // THE WHEEL OVER THE SIDEBAR: the one-row column cannot scroll,
+    // and the notch must bleed NOWHERE — after a settle window both
+    // panes hold their exact state.
+    wheel_at(&mut writer, 6, 6, false);
+    std::thread::sleep(Duration::from_millis(400));
+    let (_sidebar, tree, table) = columns_of(&captured);
+    assert!(
+        tree.iter().any(|line| line.contains("↑ 3")) && first_row(&tree).contains("p04"),
+        "the sidebar's notch bled into the tree: {tree:?}"
+    );
+    assert!(
+        table.iter().any(|line| line.contains("↑ 3")) && first_row(&table).contains("p04"),
+        "the sidebar's notch bled into the table: {table:?}"
+    );
+
+    // The farewell: `q` quits, the reader joins, the daemon drops.
+    writer.write_all(b"q").expect("type q into the window");
+    wait_for_exit(&mut child, &captured);
+    reader_thread
+        .join()
+        .expect("the reader thread survives the run");
+
+    drop(_daemon);
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}

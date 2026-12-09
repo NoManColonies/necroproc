@@ -31,6 +31,7 @@ use crate::wire::StatsFrame;
 mod columns;
 mod rule;
 mod sidebar;
+mod threecol;
 mod tree;
 
 fn summary(name: &str, state: State) -> ProcessSummary {

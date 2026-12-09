@@ -1,0 +1,190 @@
+//! The three-column face's tests: the wide gate's arithmetic (the
+//! recorded rects ARE the geometry every frame speaks), the seams'
+//! cells, and the stacked faces riding unchanged under the gate —
+//! the whole law without a terminal.
+
+use super::*;
+
+use ratatui::Terminal;
+use ratatui::backend::TestBackend;
+
+/// One dashboard render into a `width`×`height` test backend — no
+/// categories, so the sidebar runs its floored width (the `<no
+/// filter>` row alone under the 18 floor). The driver's recorded
+/// areas and the buffer return for the law's reading.
+fn draw_at(driver: &mut DashboardDriver, width: u16, height: u16) -> TestBackend {
+    let world = [summary("api", State::Alive)];
+    let mut hits = Vec::new();
+    let mut sink = crate::tui::hint::HintSink::new(
+        crate::tui::hint::HintSurface::TableRule,
+        None,
+        false,
+        &mut hits,
+    );
+    let mut terminal = Terminal::new(TestBackend::new(width, height)).expect("the test terminal");
+    terminal
+        .draw(|frame| {
+            render(
+                frame,
+                frame.area(),
+                &world,
+                &StatsFrame::unsampled(),
+                &crate::cli::glyphs::Glyphs::ASCII,
+                driver,
+                &mut sink,
+            )
+        })
+        .expect("the draw");
+    terminal.backend().clone()
+}
+
+/// The backend's grid decoded line by line — the cell math the
+/// seams' columns read by (chars, never bytes — the `│` and `═` are
+/// multi-byte).
+fn screen_of(backend: &TestBackend) -> Vec<String> {
+    let buffer = backend.buffer();
+    let area = buffer.area;
+    (0..area.height)
+        .map(|y| {
+            (0..area.width)
+                .map(|x| buffer[(x, y)].symbol())
+                .collect::<String>()
+        })
+        .collect()
+}
+
+/// The line's chars from `from` up to (not including) `to`.
+fn cells(line: &str, from: usize, to: usize) -> String {
+    line.chars().skip(from).take(to - from).collect()
+}
+
+fn driver() -> DashboardDriver {
+    DashboardDriver::new(
+        Box::pin(tokio_stream::pending()),
+        &[summary("api", State::Alive)],
+        0,
+        Vec::new(),
+    )
+}
+
+/// THE WIDE FACE: past 180 the three columns lay out left to right,
+/// the recorded rects exact — the sidebar full height at the left
+/// (its floored width over a category-less registry), one seam cell,
+/// the tree the floor half of the rest, one seam cell, the table the
+/// ceiling — and the rules naming their own columns in order.
+#[test]
+fn the_wide_glass_lays_out_three_columns() {
+    let mut driver = driver();
+    let backend = draw_at(&mut driver, 200, 20);
+
+    // THE ARITHMETIC: sidebar floored 18 (no categories), two seams,
+    // the rest 180 split half/half — tree 90, table 90, each full
+    // height.
+    assert_eq!(
+        driver.sidebar_area,
+        Rect::new(0, 0, 18, 20),
+        "the sidebar rides the left column, full height"
+    );
+    assert_eq!(
+        driver.tree_area,
+        Rect::new(19, 0, 90, 20),
+        "the tree the floor half after the seams"
+    );
+    assert_eq!(
+        driver.table_area,
+        Rect::new(110, 0, 90, 20),
+        "the table the ceiling half at the right"
+    );
+
+    // THE SEAMS: the `│` at 18 and 109, every row of the glass.
+    let screen = screen_of(&backend);
+    for (index, row) in screen.iter().enumerate() {
+        assert_eq!(cells(row, 18, 19), "│", "seam one at row {index}");
+        assert_eq!(cells(row, 109, 110), "│", "seam two at row {index}");
+    }
+
+    // THE ORDER: sidebar · tree · table — the rules speak their own
+    // columns, left to right.
+    let rule_row = &screen[0];
+    assert!(
+        cells(rule_row, 0, 14).starts_with("─══ categories"),
+        "the sidebar's rule rides the left column: {rule_row:?}"
+    );
+    let tree_rule = cells(rule_row, 19, 109);
+    assert!(
+        tree_rule.contains(" tree "),
+        "the tree's rule rides the middle column: {tree_rule:?}"
+    );
+    assert!(
+        cells(rule_row, 110, 124).starts_with("─══ processes"),
+        "the table's rule rides the right column: {rule_row:?}"
+    );
+}
+
+/// THE ODD WIDTH: the rest after the sidebar and the two seams is
+/// odd at 201 — the tree takes the FLOOR half, the table the odd
+/// cell's ceiling (the stacked face's own precedent: the tree half's
+/// floor-half). The second seam lands exactly between the halves.
+#[test]
+fn the_odd_width_gives_the_tree_the_floor_half() {
+    let mut driver = driver();
+    draw_at(&mut driver, 201, 20);
+
+    // 201 − 18 − 2 = 181: the tree 90, the table 91.
+    assert_eq!(driver.tree_area.width, 90, "the tree the floor half");
+    assert_eq!(driver.table_area.width, 91, "the table the ceiling");
+    assert_eq!(
+        driver.tree_area.x + driver.tree_area.width + 1,
+        driver.table_area.x,
+        "the second seam sits exactly between the halves"
+    );
+    assert_eq!(
+        driver.table_area.x + driver.table_area.width,
+        201,
+        "the columns close the glass with no gap"
+    );
+}
+
+/// THE STACKED FACES UNCHANGED: 120–179 keeps today's law — the
+/// sidebar beside the tree HALF alone (its rect riding the tree
+/// half's height), the table the full width below — and below 120
+/// the sidebar-less stack, the column zeroed, the seat reset, the
+/// focus fallen home.
+#[test]
+fn the_mid_and_narrow_glasses_keep_the_stacked_faces() {
+    let mut driver = driver();
+    draw_at(&mut driver, 179, 20);
+
+    assert_eq!(
+        driver.sidebar_area,
+        Rect::new(0, 0, 18, 10),
+        "the sidebar rides the tree half's height, not the glass's"
+    );
+    assert_eq!(
+        driver.tree_area,
+        Rect::new(19, 0, 160, 10),
+        "the tree recedes by the column and its seam"
+    );
+    assert_eq!(
+        driver.table_area,
+        Rect::new(0, 10, 179, 10),
+        "the table the full width below"
+    );
+
+    // THE NARROW GLASS: the sidebar-less stack — the shrink law's
+    // reset riding the gate (the stale seat and focus set after the
+    // mid draw, the render the one site that clears them).
+    driver.seat = 2;
+    driver.focus = Half::Categories;
+    draw_at(&mut driver, 119, 20);
+
+    assert_eq!(driver.sidebar_area, Rect::default(), "the column zeroed");
+    assert_eq!(driver.seat, 0, "the seat reset");
+    assert_eq!(driver.focus, Half::Tree, "the focus fell home");
+    assert_eq!(driver.tree_area.height, 10, "the stack keeps the split");
+    assert_eq!(
+        driver.table_area,
+        Rect::new(0, 10, 119, 10),
+        "the table the full width below the tree"
+    );
+}

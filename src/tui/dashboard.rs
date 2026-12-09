@@ -7,6 +7,15 @@
 //! seat IS the filter, and the filter
 //! reaches both halves — the table rendering the seated category's
 //! subset, the tree re-rooting over the filtered law ([`tree`]).
+//! THE WIDE FACE: past 180 columns the panels leave the stack for
+//! THREE columns — sidebar · tree · table, left to right, each full
+//! height, the seam riding every neighboring pair — the sidebar's
+//! budget its own law (the widest row, floored 18, capped 28), the
+//! rest splitting half tree / half table, the tree taking the floor
+//! (the stacked face's own precedent, the tree half's floor-half);
+//! 120–179 keeps the stack (the sidebar beside the tree half alone)
+//! and below 120 the sidebar is absent — the recorded areas keep the
+//! hover, the wheel, and the clicks exact across every face.
 //!
 //! THE TOP HALF is the verb progress dialog's craft grown into a
 //! screen region: every configured process EXCEPT `Idle` and
@@ -95,11 +104,14 @@ use super::progress;
 use super::theme;
 
 mod rows;
+mod rules;
 mod sidebar;
 mod tree;
 
 pub(super) use self::rows::table_header;
 pub(super) use self::rows::table_rows;
+use self::rules::render_bottom_rule;
+pub(in crate::tui) use self::rules::top_rule;
 pub(in crate::tui) use self::sidebar::SIDEBAR_MIN_COLS;
 pub(in crate::tui) use self::sidebar::filtered_catalog;
 pub(in crate::tui) use self::sidebar::sidebar_hit;
@@ -107,6 +119,13 @@ use self::tree::tree_rows;
 // The bare window draws the tree body alone — the widget's one truth,
 // re-exported so `super::dashboard::tree_rows` reaches `tui::bare`.
 pub(super) use self::tree::tree_rows as bare_tree_rows;
+
+/// THE WIDE FACE'S GATE: past 180 columns the panels leave the
+/// stack for three columns — sidebar · tree · table, left to right,
+/// each full height — 120–179 keeping today's law (the sidebar
+/// beside the tree-over-table stack) and below 120 the sidebar-less
+/// stack.
+const THREE_COL_MIN_COLS: u16 = 180;
 
 /// The table's column budgets: fixed cells for every fact but the
 /// name and the preset — the surplus lifted toward those two
@@ -344,16 +363,20 @@ pub(super) fn render(
     hint: &mut crate::tui::hint::HintSink,
 ) {
     let tree_height = area.height / 2;
-    let tree_area = Rect {
+    let stacked_tree_area = Rect {
         height: tree_height,
         ..area
     };
-    let table_area = Rect {
+    let mut table_area = Rect {
         y: area.y + tree_height,
         height: area.height - tree_height,
         ..area
     };
-    driver.table_area = table_area;
+
+    // THE WIDE FACE'S GATE: width alone decides the columns' face —
+    // past 180 the panels lay out side by side (the arithmetic in
+    // the sidebar's gate below), under it the stacked law stands.
+    let wide = area.width >= THREE_COL_MIN_COLS;
 
     // THE SIDEBAR'S GATE: width alone decides the column — its rows,
     // its width (the widest row, floored at the rule's own minimum,
@@ -370,25 +393,57 @@ pub(super) fn render(
         let width = sidebar::sidebar_width(&rows)
             .clamp(sidebar::SIDEBAR_FLOOR, sidebar::SIDEBAR_CAP)
             .min(area.width);
-        let column = Rect { width, ..tree_area };
-        driver.sidebar_area = column;
-        driver.tree_area = Rect {
-            x: area.x + width + 1,
-            width: area.width.saturating_sub(width + 1),
-            ..tree_area
-        };
-        Some((column, rows))
+        if wide {
+            // THE THREE COLUMNS: sidebar · tree · table, left to
+            // right, each full height. The sidebar's budget its own
+            // law (the widest row, floored 18, capped 28 — the
+            // stacked face's arithmetic bit-for-bit); the rest after
+            // the two seams splits half tree / half table, the tree
+            // taking the FLOOR (the stacked face's own precedent —
+            // the tree half's floor-half), the table the odd cell's
+            // ceiling. Explicit arithmetic, no solver — the recorded
+            // areas are the geometry every frame speaks.
+            let remaining = area.width - width - 2;
+            let tree_width = remaining / 2;
+            let sidebar_rect = Rect { width, ..area };
+            let tree_rect = Rect {
+                x: area.x + width + 1,
+                width: tree_width,
+                ..area
+            };
+            table_area = Rect {
+                x: tree_rect.x + tree_width + 1,
+                width: remaining - tree_width,
+                ..area
+            };
+            driver.sidebar_area = sidebar_rect;
+            driver.tree_area = tree_rect;
+            Some((sidebar_rect, rows))
+        } else {
+            let sidebar_rect = Rect {
+                width,
+                ..stacked_tree_area
+            };
+            driver.sidebar_area = sidebar_rect;
+            driver.tree_area = Rect {
+                x: area.x + width + 1,
+                width: area.width.saturating_sub(width + 1),
+                ..stacked_tree_area
+            };
+            Some((sidebar_rect, rows))
+        }
     } else {
         driver.seat = 0;
         driver.sidebar_scroll = 0;
         driver.sidebar_hover = None;
         driver.sidebar_area = Rect::default();
-        driver.tree_area = tree_area;
+        driver.tree_area = stacked_tree_area;
         if driver.focus == Half::Categories {
             driver.focus = Half::Tree;
         }
         None
     };
+    driver.table_area = table_area;
 
     // THE TREE: the seated filter's law — `None` (`<no filter>`) is
     // the unfiltered law bit-for-bit.
@@ -396,15 +451,28 @@ pub(super) fn render(
     let tree = tree_rows(summaries, glyphs, driver.throb_tick, filter.as_ref());
     match column {
         Some((rect, rows)) => {
+            // THE SEAMS: the sidebar's grammar extending right — one
+            // dim `│` per neighboring pair, the column's height its
+            // own (the tree half's in the stack, the full glass in
+            // the three columns' face).
             sidebar::render_seam(
                 frame,
                 Rect {
                     x: rect.x + rect.width,
-                    y: rect.y,
                     width: 1,
-                    height: rect.height,
+                    ..rect
                 },
             );
+            if wide {
+                sidebar::render_seam(
+                    frame,
+                    Rect {
+                        x: driver.tree_area.x + driver.tree_area.width,
+                        width: 1,
+                        ..area
+                    },
+                );
+            }
             // THE COLUMN'S OWN HINT SURFACE: the shared session sink
             // re-addressed to the sidebar's float — the table rule's
             // legs and the float's legs recording under distinct
@@ -741,218 +809,6 @@ pub(super) fn table_hit(
         return None;
     }
     Some(((row - first) as usize).saturating_add(scroll).min(last))
-}
-
-/// The bottom rule with the scroll needle hugging the right edge —
-/// `↑ N` once the view is scrolled, bare body otherwise (a top-of-
-/// half owes no needle) — and, table-half days, the hint legs hugging
-/// the LEFT edge behind `══` (the template's own face): the
-/// half's own keybinds, advertised only where they can work (the
-/// keybind-table law). At narrow widths the hints truncate FIRST —
-/// the cut never splits a glyph — retiring whole when nothing fits;
-/// the needle keeps its own floor (below needle + 8 the row runs
-/// bare, the needle retiring rather than cramp).
-fn render_bottom_rule(
-    frame: &mut Frame,
-    area: Rect,
-    legs: Option<Vec<(&'static str, &'static str)>>,
-    scroll: usize,
-    hint: &mut crate::tui::hint::HintSink,
-) {
-    let dim = Style::new().add_modifier(Modifier::DIM);
-    let needle = (scroll > 0)
-        .then(|| format!("↑ {scroll}"))
-        .map(|prose| Span::styled(prose, dim));
-    let hover = hint.hovered();
-    let hints = legs
-        .as_ref()
-        .map(|legs| crate::tui::hint::compose(legs, hover));
-    frame.render_widget(
-        Paragraph::new(bottom_rule(hints.as_deref(), needle.clone(), area.width)),
-        Rect {
-            y: area.y + area.height - 1,
-            height: 1,
-            ..area
-        },
-    );
-    // THE HINTS' TARGETS: the left slot's legs — behind `─══ ` (the
-    // cap, the pair, the air: offset 4, the rule's own chrome) —
-    // recorded against the rule row, the budget the rule's own
-    // arithmetic (both slots' chrome, ten cells, minus the needle's
-    // own). A leg the budget cut records nothing — an invisible hint
-    // is no target.
-    if let Some(legs) = legs {
-        let needle_cells = needle.as_ref().map_or(0, |span| span.width()) as u16;
-        hint.row(
-            &legs,
-            area.x + 4,
-            area.y + area.height.saturating_sub(1),
-            area.width.saturating_sub(10 + needle_cells),
-            false,
-        );
-    }
-}
-
-/// One rule row — the house grammar ([`super::monitor`]'s composed
-/// rules): the `─` caps, the `═` body, the information keeping its
-/// own style behind one space of air — the TITLE rides bare, the
-/// grammar's `══ ` before it and ` ` after it its whole air, so the
-/// word sits exactly at column 4 (the horde summary's own indent).
-/// The dashboard's halves carry
-/// the focus in the TITLE (bold where the other half recedes dim),
-/// and the info slot may carry FACTS beside the title — the table
-/// half's daemon-wide link — joined by the three-cell ` · `; the
-/// TAIL slot (the tree's one rule is its only bearer — the table
-/// passes `None`) carries the scroll needle hugging the right cap.
-/// The accounting: cap, `══`, air, info, air, body, [air, tail, air,
-/// `══`], cap — six cells of chrome around the whole information
-/// (ten with a tail, the bottom rule's own arithmetic), so the body
-/// runs `width − 6 − info` (− tail − 4 more on tail days) and the
-/// line lands exactly on the width. THE NARROW
-/// CASCADE: the needle wins over the `═` body — the body shrinks to
-/// nothing before the tail retires whole (rather cramps than lies,
-/// the bottom rule's own law) — and the mid-zone law stands under
-/// both: below the rule's minimum the title retires and the body
-/// runs bare between the caps, the tail gone with it.
-fn top_rule(
-    title: &'static str,
-    facts: Option<Span<'static>>,
-    tail: Option<Span<'static>>,
-    focused: bool,
-    width: u16,
-) -> Line<'static> {
-    let dim = Style::new().add_modifier(Modifier::DIM);
-    let title_style = if focused {
-        Style::new().add_modifier(Modifier::BOLD)
-    } else {
-        dim
-    };
-    // THE INFO SLOT: the title, then — facts days — the three-cell
-    // join and the facts themselves.
-    let info_cells =
-        title.width() as u16 + facts.as_ref().map_or(0, |span| span.width() as u16 + 3);
-    let tail_cells = tail.as_ref().map_or(0, |span| span.width() as u16);
-    let mut spans = vec![Span::styled("─", dim)];
-    // THE TAIL'S RULE: ten cells of chrome around info + tail; the
-    // body takes what remains (its floor is nothing — the airs merge
-    // at the fit's edge). Below the fit the tail retires whole and
-    // today's rule runs on.
-    if let Some(tail) = tail.filter(|_| width >= info_cells + tail_cells + 10) {
-        let body = Span::styled(
-            "═".repeat(width as usize - 10 - info_cells as usize - tail_cells as usize),
-            dim,
-        );
-        spans.push(Span::styled("══ ", dim));
-        spans.push(Span::styled(title, title_style));
-        if let Some(facts) = facts {
-            spans.push(Span::styled(" · ", dim));
-            spans.push(facts);
-        }
-        spans.push(Span::styled(" ", dim));
-        spans.push(body);
-        spans.push(Span::styled(" ", dim));
-        spans.push(tail);
-        spans.push(Span::styled(" ", dim));
-        spans.push(Span::styled("══", dim));
-        spans.push(Span::styled("─", dim));
-        return Line::from(spans);
-    }
-    if width < info_cells + 8 {
-        if width >= 2 {
-            spans.push(Span::styled("═".repeat(width as usize - 2), dim));
-            spans.push(Span::styled("─", dim));
-        }
-        return Line::from(spans);
-    }
-    let body = Span::styled("═".repeat(width as usize - 6 - info_cells as usize), dim);
-    spans.push(Span::styled("══ ", dim));
-    spans.push(Span::styled(title, title_style));
-    if let Some(facts) = facts {
-        spans.push(Span::styled(" · ", dim));
-        spans.push(facts);
-    }
-    spans.push(Span::styled(" ", dim));
-    spans.push(body);
-    spans.push(Span::styled("─", dim));
-    Line::from(spans)
-}
-
-/// THE NET RULE'S GATE: whether the horde holds something running —
-/// the link facts only speak while a child serves or a walk moves.
-/// The bottom rule, two-slot: the hint legs hug the LEFT edge behind
-/// `══` (`─══ ↑/↓ select ═══════ ↑ 3 ══─` — the house grammar), the
-/// scroll needle hugs the RIGHT edge before `══`. The hints truncate
-/// first (both slots' chrome is ten cells plus the needle; nothing
-/// left for even one cell retires the hints whole — the needle keeps
-/// the row's job); the needle's own floor stands (`width < needle +
-/// 8` runs the row bare). The accounting: cap, [`══`, air, hints,
-/// air], body, [air, needle, air], `══`, cap. Either way the line
-/// lands exactly on the width. Pure — the tests own the arithmetic.
-fn bottom_rule(
-    hints: Option<&[Span<'static>]>,
-    needle: Option<Span<'static>>,
-    width: u16,
-) -> Line<'static> {
-    let dim = Style::new().add_modifier(Modifier::DIM);
-    let needle_cells = needle.as_ref().map_or(0, |span| span.width() as u16);
-    let mut spans = vec![Span::styled("─", dim)];
-    if width < 8 || (needle.is_some() && width < needle_cells + 8) {
-        if width >= 2 {
-            spans.push(Span::styled("═".repeat(width as usize - 2), dim));
-            spans.push(Span::styled("─", dim));
-        }
-        return Line::from(spans);
-    }
-    // The hints' budget: both slots' chrome (10) plus the needle;
-    // nothing left retires them whole (the cut never splits a glyph).
-    let hints = hints.and_then(|spans| {
-        let budget = width.saturating_sub(10 + needle_cells);
-        let cut = super::monitor::truncate_spans(spans, budget);
-        cut.iter()
-            .map(|span| span.width())
-            .sum::<usize>()
-            .gt(&0)
-            .then_some(cut)
-    });
-    let hint_cells = hints
-        .as_ref()
-        .map(|spans| spans.iter().map(|span| span.width() as u16).sum::<u16>())
-        .unwrap_or(0);
-    // The body fills whatever the slots leave: cap + `══` + cap is the
-    // bare floor (4); the needle spends its cells and two airs; the
-    // hints spend theirs and their four (`══` pair included).
-    let body = Span::styled(
-        "═".repeat(
-            width as usize
-                - 4
-                - if needle.is_some() {
-                    needle_cells as usize + 2
-                } else {
-                    0
-                }
-                - if hints.is_some() {
-                    hint_cells as usize + 4
-                } else {
-                    0
-                },
-        ),
-        dim,
-    );
-    if let Some(hints) = hints {
-        spans.push(Span::styled("══", dim));
-        spans.push(Span::styled(" ", dim));
-        spans.extend(hints);
-        spans.push(Span::styled(" ", dim));
-    }
-    spans.push(body);
-    if let Some(needle) = needle {
-        spans.push(Span::styled(" ", dim));
-        spans.push(needle);
-        spans.push(Span::styled(" ", dim));
-    }
-    spans.push(Span::styled("══", dim));
-    spans.push(Span::styled("─", dim));
-    Line::from(spans)
 }
 
 #[cfg(test)]

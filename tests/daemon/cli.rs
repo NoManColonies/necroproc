@@ -47,14 +47,10 @@ fn status_renders_the_forest_tree() {
     // word and what a pin would choose; the unselected preset is
     // invisible (the server owns the catalog).
     assert!(
-        stdout.contains("redis · idle")
-            && stdout.contains("· unpinned · pin would use [default]"),
+        stdout.contains("redis · idle") && stdout.contains("· unpinned · pin would use [default]"),
         "{stdout}"
     );
-    assert!(
-        stdout.contains("pin would use [default]"),
-        "{stdout}"
-    );
+    assert!(stdout.contains("pin would use [default]"), "{stdout}");
     assert!(!stdout.contains("debug"), "{stdout}");
 }
 
@@ -100,10 +96,7 @@ fn status_expands_a_pin_less_forest() {
         stdout.contains("api · idle") && stdout.contains("unpinned"),
         "{stdout}"
     );
-    assert!(
-        stdout.contains("pin would use [production]"),
-        "{stdout}"
-    );
+    assert!(stdout.contains("pin would use [production]"), "{stdout}");
     // …and the would-be closure nested beneath it as a real subtree —
     // postgres drawn exactly once, never re-rooted.
     assert!(stdout.contains("└─ ◌ postgres · idle"), "{stdout}");
