@@ -601,6 +601,116 @@ fn the_tab_cycles_three_stops_where_the_sidebar_renders() {
     assert_eq!(dashboard_driver.focus, Half::Tree, "no invisible stop");
 }
 
+/// THE CYCLE'S NEW KEYS: Left and Right ride Tab's exact forward
+/// sequence (the same three stops past the width gate, the same
+/// two-stop toggle below it), and shift-tab (BackTab) rides the
+/// REVERSE — the true inverse past the gate, the same toggle below
+/// it (a two-cycle's inverse is itself). The monitor page keeps all
+/// three unmapped — the cycle is dashboard chrome.
+#[test]
+fn the_arrows_cycle_forward_and_backtab_reverses() {
+    let (mut monitor, mut state, tee, mut monitor_driver, mut dashboard_driver) = world();
+    state.active = Tab::Dashboard;
+    dashboard_driver.categories = vec![crate::wire::CategorySummary {
+        name: crate::entity::CategoryName::new("web"),
+        members: vec![ProcessName::new("api")],
+    }];
+    state.cols = super::super::super::dashboard::SIDEBAR_MIN_COLS;
+
+    // THE ARROWS RIDE THE FORWARD CYCLE: from the tree, Right and
+    // Left walk the same stops Tab does, wrapping home each time.
+    for (code, expected, note) in [
+        (KeyCode::Right, Half::Table, "Right walks to the table"),
+        (
+            KeyCode::Right,
+            Half::Categories,
+            "Right walks to the column",
+        ),
+        (KeyCode::Right, Half::Tree, "Right wraps home"),
+        (KeyCode::Left, Half::Table, "Left rides the same cycle"),
+        (KeyCode::Left, Half::Categories, "Left wraps to the column"),
+        (KeyCode::Left, Half::Tree, "Left wraps home too"),
+    ] {
+        handle_key(
+            key(code),
+            &mut state,
+            &mut monitor,
+            &mut monitor_driver,
+            &mut dashboard_driver,
+            &tee,
+        );
+        assert_eq!(dashboard_driver.focus, expected, "{}", note);
+    }
+
+    // THE REVERSE GEAR: BackTab walks the inverse — from the tree
+    // around to the column, the column back through the table to
+    // the tree.
+    for (expected, note) in [
+        (Half::Categories, "the reverse reaches the column"),
+        (Half::Table, "the reverse steps back"),
+        (Half::Tree, "the reverse lands home"),
+        (Half::Categories, "the reverse wraps the same ring"),
+    ] {
+        handle_key(
+            key(KeyCode::BackTab),
+            &mut state,
+            &mut monitor,
+            &mut monitor_driver,
+            &mut dashboard_driver,
+            &tee,
+        );
+        assert_eq!(dashboard_driver.focus, expected, "{}", note);
+    }
+
+    // BELOW THE GATE: the two-stop toggle for every key — the
+    // reverse of a two-cycle is itself, the arrows' cycle the same
+    // toggle they always rode.
+    state.cols = 80;
+    dashboard_driver.focus = Half::Tree;
+    for (code, expected, note) in [
+        (KeyCode::Right, Half::Table, "Right's narrow face"),
+        (KeyCode::Right, Half::Tree, "Right's narrow wrap"),
+        (KeyCode::BackTab, Half::Table, "BackTab's narrow face"),
+        (KeyCode::BackTab, Half::Tree, "BackTab's narrow wrap"),
+        (KeyCode::Left, Half::Table, "Left's narrow face"),
+        (KeyCode::Left, Half::Tree, "Left's narrow wrap"),
+    ] {
+        handle_key(
+            key(code),
+            &mut state,
+            &mut monitor,
+            &mut monitor_driver,
+            &mut dashboard_driver,
+            &tee,
+        );
+        assert_eq!(dashboard_driver.focus, expected, "{}", note);
+    }
+
+    // THE MONITOR KEEPS ITS OWN ARROWS: ←/→ cycle the chosen pane
+    // there (the monitor's own law, untouched — the new arms live in
+    // the dashboard's dispatch alone); the monitor page's BackTab
+    // stays unmapped (the reverse gear is dashboard chrome).
+    state.active = Tab::Monitor;
+    let flow = handle_key(
+        key(KeyCode::BackTab),
+        &mut state,
+        &mut monitor,
+        &mut monitor_driver,
+        &mut dashboard_driver,
+        &tee,
+    );
+    assert!(
+        matches!(flow, Flow::Continue),
+        "BackTab is unmapped on the monitor"
+    );
+    assert_eq!(
+        monitor.chosen,
+        Some(ProcessName::new("api")),
+        "BackTab answers nothing on the monitor"
+    );
+    assert!(state.modal.is_none(), "BackTab raises nothing");
+}
+
 /// THE SIDEBAR'S OWN ARROWS: under the Categories focus, Up/Down walk
 /// the seat (the filter following, the ring wrapping over `<no
 /// filter>` included), the tree keeps its scroll, the table its

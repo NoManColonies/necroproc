@@ -20,8 +20,9 @@ use crate::tui::modal::Kind;
 use crate::tui::monitor::Monitor;
 use crate::tui::session::Session;
 
-/// The dashboard's own dispatch: Tab cycles the focus (the dropdown
-/// is monitor-scoped); on the table half Up/Down walk the selection
+/// The dashboard's own dispatch: Tab and the horizontal arrows cycle
+/// the focus (the reverse gear on shift-tab; the dropdown is
+/// monitor-scoped); on the table half Up/Down walk the selection
 /// cursor over the VISIBLE catalog (the view follows at the render),
 /// under the sidebar they walk the seat (the filter following), on
 /// the tree half they stay the scroll they always were (the wheel
@@ -36,20 +37,25 @@ pub(super) fn dashboard_key(
     dashboard_driver: &mut DashboardDriver,
 ) -> Flow {
     match key_code {
-        KeyCode::Tab => {
-            // THE CYCLE: Tree → Table → Categories → Tree where the
-            // sidebar renders (the width gate's truth, the session's
-            // cols); below the gate today's two-stop toggle — the
-            // cycle can't degrade onto a dead stop, and the render
-            // resets a Categories focus the shrink left standing.
-            dashboard_driver.focus = match dashboard_driver.focus {
-                Half::Tree => Half::Table,
-                Half::Table if state.cols >= super::super::dashboard::SIDEBAR_MIN_COLS => {
-                    Half::Categories
-                }
-                Half::Table => Half::Tree,
-                Half::Categories => Half::Tree,
-            };
+        KeyCode::Tab | KeyCode::Left | KeyCode::Right => {
+            // THE CYCLE, THREE KEYS DEEP: Tab and the horizontal
+            // arrows ride the same forward sequence — Tree → Table →
+            // Categories → Tree where the sidebar renders (the width
+            // gate's truth, the session's cols); below the gate the
+            // two-stop toggle — the cycle can't degrade onto a dead
+            // stop, and the render resets a Categories focus the
+            // shrink left standing.
+            dashboard_driver.focus = cycle_forward(state, dashboard_driver.focus);
+            Flow::Continue
+        }
+        KeyCode::BackTab => {
+            // THE REVERSE GEAR: shift-tab rides the inverse —
+            // Categories → Table → Tree where the sidebar renders;
+            // below the gate the two-stop toggle, whose inverse is
+            // itself. A focus the shrink stranded on Categories
+            // still answers (the render homes it; the dispatch
+            // never meets a dead stop either way).
+            dashboard_driver.focus = cycle_reverse(state, dashboard_driver.focus);
             Flow::Continue
         }
         KeyCode::Up => {
@@ -217,6 +223,35 @@ pub(super) fn dashboard_key(
 fn visible_catalog<'a>(monitor: &'a Monitor, driver: &DashboardDriver) -> Vec<&'a ProcessSummary> {
     let filter = driver.filter_set();
     super::super::dashboard::filtered_catalog(&monitor.summaries, filter.as_ref())
+}
+
+/// The focus cycle's forward step — Tab and the horizontal arrows'
+/// shared face: Tree → Table → Categories → Tree where the sidebar
+/// renders (the width gate's truth, the session's cols), the
+/// two-stop toggle below it. Pure — the unit tests pin every stop.
+fn cycle_forward(state: &Session, focus: Half) -> Half {
+    match focus {
+        Half::Tree => Half::Table,
+        Half::Table if state.cols >= super::super::dashboard::SIDEBAR_MIN_COLS => Half::Categories,
+        Half::Table => Half::Tree,
+        Half::Categories => Half::Tree,
+    }
+}
+
+/// The focus cycle's reverse step — shift-tab's own face, the true
+/// inverse: Categories → Table → Tree where the sidebar renders; a
+/// Tree focus comes home around to Categories. Below the gate the
+/// two-stop toggle, whose inverse is itself (Tree ↔ Table both
+/// ways); a Categories focus the shrink stranded (the render homes
+/// it before the dispatch can meet it) still answers — Table.
+/// Pure — the unit tests pin every stop.
+fn cycle_reverse(state: &Session, focus: Half) -> Half {
+    match focus {
+        Half::Tree if state.cols >= super::super::dashboard::SIDEBAR_MIN_COLS => Half::Categories,
+        Half::Tree => Half::Table,
+        Half::Table => Half::Tree,
+        Half::Categories => Half::Table,
+    }
 }
 
 /// The focused half's scroll: one row per press (the diary arrows'

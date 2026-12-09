@@ -257,7 +257,7 @@ fn the_no_flag_landing_is_the_dashboard() {
     }
 
     // THE FOOTER: the read-only screen speaks its own set.
-    wait_footer(&captured, "q quit · tab focus");
+    wait_footer(&captured, "q quit · tab/←/→ focus");
 
     // The farewell: `q` quits, the reader joins, the daemon drops.
     master
@@ -582,7 +582,7 @@ fn the_tabs_round_trip_and_keep_each_side() {
     // tree's scroll came home with it (the state persisted in the
     // driver across the trip).
     click_at(&mut writer, 8, 1);
-    wait_until(&captured, &["[1] dashboard", "tab focus"]);
+    wait_until(&captured, &["[1] dashboard", "tab/←/→ focus"]);
     let start = Instant::now();
     loop {
         let (tree, _table) = wait_halves(&captured);

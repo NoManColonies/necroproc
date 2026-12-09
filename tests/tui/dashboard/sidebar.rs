@@ -512,3 +512,88 @@ fn the_quick_verbs_ask_the_glass_and_pin_the_seated_category() {
     drop(daemon);
     std::fs::remove_dir_all(&dir).expect("clean the temp dir");
 }
+
+/// THE FOCUS CYCLE'S ARROWS AND REVERSE GEAR: the column seated (the
+/// float speaking — the focus's text-visible needle), Right walks
+/// the forward cycle away from and back to the column, Left rides
+/// the same ring, shift-tab walks the inverse, and a click on the
+/// footer's `→` glyph (the grouped `tab/←/→ focus` leg's own cell)
+/// fires the real dispatch — the synthesized key cycling the focus
+/// exactly like the keyboard's.
+#[test]
+fn the_arrows_cycle_the_focus_and_the_footer_arrow_clicks_forward() {
+    let dir = temp_dir("sidebar-cycle");
+    let socket = dir.join("daemon.sock");
+    let config = write_categories_config(&dir, &socket);
+    let mut command = spawn_daemon(&config, &[]);
+    let mut daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket), "the daemon boots for the window");
+
+    // The world alive: the pins summon the registry's three, the
+    // dashboard speaking its tree.
+    post_json(&socket, "/pin", r#"{"names":["alpha","beta","solo"]}"#);
+    for name in ["alpha", "beta", "solo"] {
+        wait_process(&socket, name, |row| row["state"] == "alive");
+    }
+
+    let Window {
+        mut child,
+        captured,
+        master,
+        reader_thread,
+    } = spawn_tui_at(&dir, 24, 130, &[], &[]);
+    let cols = 130;
+    wait_sidebar_line(&captured, cols, "<no filter>", "> <no filter>");
+    let mut writer = master.take_writer().expect("take the pty writer");
+
+    // THE SEAT: a click on `web` — the focus follows the click (the
+    // float speaks: the focus's text-visible needle).
+    seat_category(&mut writer, &captured, cols, "web · 2");
+    wait_sidebar_line(&captured, cols, "web · 2", "> web · 2");
+    wait_sidebar_line(&captured, cols, "P unpin", "p pin · P unpin");
+
+    // THE FORWARD CYCLE: Right leaves the column for the tree (the
+    // float empties — the hints are the focused face), walks the
+    // table, and comes around home to the column.
+    writer.write_all(b"\x1b[C").expect("type Right");
+    wait_screen_gone_at(&captured, 24, cols, "P unpin");
+    writer.write_all(b"\x1b[C").expect("type Right");
+    writer.write_all(b"\x1b[C").expect("type Right");
+    wait_sidebar_line(&captured, cols, "P unpin", "p pin · P unpin");
+
+    // LEFT RIDES THE SAME RING: column → tree → table → column.
+    writer.write_all(b"\x1b[D").expect("type Left");
+    wait_screen_gone_at(&captured, 24, cols, "P unpin");
+    writer.write_all(b"\x1b[D").expect("type Left");
+    writer.write_all(b"\x1b[D").expect("type Left");
+    wait_sidebar_line(&captured, cols, "P unpin", "p pin · P unpin");
+
+    // THE REVERSE GEAR: shift-tab walks the inverse — out through
+    // the table and the tree, and back around to the column.
+    writer.write_all(b"\x1b[Z").expect("type BackTab");
+    wait_screen_gone_at(&captured, 24, cols, "P unpin");
+    writer.write_all(b"\x1b[Z").expect("type BackTab");
+    writer.write_all(b"\x1b[Z").expect("type BackTab");
+    wait_sidebar_line(&captured, cols, "P unpin", "p pin · P unpin");
+
+    // THE FOOTER'S OWN ARROW: a click on the `→` glyph (the grouped
+    // `tab/←/→ focus` leg's last cell — the slashes inert between)
+    // fires the real dispatch: the synthesized Right cycles the
+    // focus off the column, the float empties. (The footer is the
+    // screen's last row; the first `→` on it is the focus leg's.)
+    let screen = screen_text_at(&captured, 24, cols);
+    let footer = screen.lines().last().expect("the footer row");
+    let arrow_col = footer.chars().take_while(|&ch| ch != '→').count() as u16 + 1;
+    click_at(&mut writer, arrow_col, 24);
+    wait_screen_gone_at(&captured, 24, cols, "P unpin");
+
+    writer.write_all(b"q").expect("type q into the window");
+    wait_for_exit(&mut child, &captured);
+    reader_thread
+        .join()
+        .expect("the reader thread survives the run");
+    let _ = post_json(&socket, "/shutdown", "");
+    let _ = daemon.exited();
+    drop(daemon);
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}

@@ -277,9 +277,10 @@ fn the_motion_marks_its_row_at_both_ends_and_clears_off_the_rows() {
 /// its keybind through the REAL dispatch — `L logs` opens the diary,
 /// the diary's corner `esc close` closes it (the click rides inside
 /// the glass, so the dismissal never sees it — the corner's own
-/// work), and `tab focus` flips the halves' focus (the footer's
-/// `enter menu` joining the moment the table half owns the arrows).
-/// The columns derive from the needles the screen itself speaks.
+/// work), and the grouped `tab/←/→ focus` leg's `→` cell fires its
+/// OWN key (the footer's `enter menu` joining the moment the table
+/// half owns the arrows). The columns derive from the needles the
+/// screen itself speaks.
 #[test]
 fn the_hint_legs_answer_the_mouse() {
     let dir = temp_dir("dashboard-hints");
@@ -301,17 +302,17 @@ fn the_hint_legs_answer_the_mouse() {
 
     // THE FOOTER'S LEG, at the needle's own column: the dashboard
     // footer speaks ` L logs ` — its cell (SGR 1-based) is where the
-    // click lands.
+    // click lands. THE COUNT IS IN CELLS: the palette law keeps every
+    // glyph single-width, so counting CHARS to the needle counts
+    // cells (a byte `find` would drift wide past the new grouped
+    // leg's multibyte arrows).
     let footer_row = screen_text(&captured).lines().count() as u16;
     let footer = screen_text(&captured)
         .lines()
         .last()
         .expect("the footer row")
         .to_owned();
-    let logs_col = footer
-        .find("L logs")
-        .expect("the dashboard footer advertises the diary") as u16
-        + 1;
+    let logs_col = footer.chars().take_while(|&ch| ch != 'L').count() as u16 + 1;
 
     // THE CLICK OPENS THE DIARY: the synthesized `L` rides the real
     // dispatch — the glass rises exactly as the key's press would
@@ -339,20 +340,19 @@ fn the_hint_legs_answer_the_mouse() {
     click_at(&mut writer, corner_col, corner_row);
     wait_until_gone(&captured, " logging ");
 
-    // THE `tab` LEG FLIPS THE FOCUS: the dashboard's `tab focus`
-    // clicked — the table half takes the arrows, and its own rule
-    // speaks `↑/↓ select` (the hint only where the verb can work —
-    // the flip's own needle; the footer keeps its one line).
+    // THE FOCUS LEG'S ARROW CLICKS ITS OWN KEY: the grouped
+    // `tab/←/→ focus` leg splits per key — the `→` cell fires the
+    // synthesized Right, the table half takes the arrows, and its
+    // own rule speaks `↑/↓ select` (the hint only where the verb can
+    // work — the flip's own needle; the footer keeps its one line;
+    // the slashes between the keys stay inert).
     let footer = screen_text(&captured)
         .lines()
         .last()
         .expect("the footer row")
         .to_owned();
-    let tab_col = footer
-        .find("tab focus")
-        .expect("the dashboard footer advertises the focus flip") as u16
-        + 1;
-    click_at(&mut writer, tab_col, footer_row);
+    let arrow_col = footer.chars().take_while(|&ch| ch != '→').count() as u16 + 1;
+    click_at(&mut writer, arrow_col, footer_row);
     wait_until(&captured, &["↑/↓ select"]);
 
     // The farewell: `q` quits, the reader joins, the daemon drops.

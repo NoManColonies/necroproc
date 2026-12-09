@@ -161,10 +161,11 @@ fn the_monitor_footer_records_each_legs_target() {
     );
 }
 
-/// THE DASHBOARD FOOTER'S TARGETS: the row's legs land whole —
-/// single keys only (the grouped `up/down scroll` leg retired to
-/// the table's own rule — the dedup law), each carrying its
-/// keybind through the real dispatch.
+/// THE DASHBOARD FOOTER'S TARGETS: the row's legs land — the
+/// focus leg THE FIRST GROUP (the `tab/←/→` word and arrows their
+/// own cells, the slashes inert — the granularity law's three-key
+/// group), the rest whole, each carrying its keybind through the
+/// real dispatch.
 #[test]
 fn the_dashboard_footer_records_each_legs_target() {
     let (_, hits) = dash_footer(0, 80);
@@ -186,12 +187,14 @@ fn the_dashboard_footer_records_each_legs_target() {
         summary,
         vec![
             (1, 6, "'q'".to_owned()),
-            (10, 9, "tab".to_owned()),
-            (22, 6, "'L'".to_owned()),
-            (31, 10, "'s'".to_owned()),
-            (44, 8, "'c'".to_owned()),
+            (10, 3, "tab".to_owned()),
+            (14, 1, "Left".to_owned()),
+            (16, 1, "Right".to_owned()),
+            (26, 6, "'L'".to_owned()),
+            (35, 10, "'s'".to_owned()),
+            (48, 8, "'c'".to_owned()),
         ],
-        "every leg a target whole"
+        "the group splits per key, the rest a target whole"
     );
     // The heights are one row and the rects start at the origin
     // the draw passed (here the pins').
@@ -301,54 +304,54 @@ fn the_dashboard_footer_speaks_its_set() {
     // table's rule now.
     assert_eq!(
         text(dash_footer(0, 80).0),
-        " q quit · tab focus · L logs · s shutdown · c rescan "
+        " q quit · tab/←/→ focus · L logs · s shutdown · c rescan "
     );
     // The census speaks; the row holds the leg at any working
-    // width — the full batch line is 64 cells.
+    // width — the full batch line is 68 cells.
     assert_eq!(
         text(dash_footer(1, 80).0),
-        " q quit · tab focus · R revive · L logs · s shutdown · c rescan "
+        " q quit · tab/←/→ focus · R revive · L logs · s shutdown · c rescan "
     );
-    // THE BUDGET LAW, ALL THREE CLAIMS: the base row is 30 cells,
-    // with `s shutdown` 42 — a 41-col row yields the goodbye whole,
-    // the 42-col one holds it. The manual stroke is the cheaper
-    // claim (41 cells) — at 41 it HOLDS where the goodbye yielded.
-    // The batch line with everything aboard is 64 cells — a
-    // 63-col row yields R (the permanent claims are the scarcer
-    // seats), the 64-col row holds all of it.
+    // THE BUDGET LAW, ALL THREE CLAIMS: the base row is 33 cells,
+    // with `s shutdown` 46 — a 45-col row yields the goodbye whole,
+    // the 46-col one holds it. The manual stroke is the cheaper
+    // claim (44 cells) — at 45 it HOLDS where the goodbye yielded.
+    // The batch line with everything aboard is 68 cells — a 67-col
+    // row yields R (the permanent claims are the scarcer seats),
+    // the 68-col row holds all of it.
     assert_eq!(
-        text(dash_footer(0, 41).0),
-        " q quit · tab focus · L logs · c rescan ",
+        text(dash_footer(0, 45).0),
+        " q quit · tab/←/→ focus · L logs · c rescan ",
         "the goodbye yields; the cheaper stroke holds"
     );
     assert_eq!(
-        text(dash_footer(0, 42).0),
-        " q quit · tab focus · L logs · s shutdown ",
+        text(dash_footer(0, 46).0),
+        " q quit · tab/←/→ focus · L logs · s shutdown ",
         "the wider row holds the goodbye"
     );
     assert_eq!(
-        text(dash_footer(1, 52).0),
-        " q quit · tab focus · L logs · s shutdown ",
+        text(dash_footer(1, 56).0),
+        " q quit · tab/←/→ focus · L logs · s shutdown ",
         "the batch leg yields before the permanent claims"
     );
     assert_eq!(
-        text(dash_footer(1, 53).0),
-        " q quit · tab focus · L logs · s shutdown · c rescan ",
+        text(dash_footer(1, 57).0),
+        " q quit · tab/←/→ focus · L logs · s shutdown · c rescan ",
         "the wider row holds the goodbye and the stroke"
     );
     assert_eq!(
-        text(dash_footer(1, 64).0),
-        " q quit · tab focus · R revive · L logs · s shutdown · c rescan ",
+        text(dash_footer(1, 68).0),
+        " q quit · tab/←/→ focus · R revive · L logs · s shutdown · c rescan ",
         "the widest row holds all of it"
     );
     // The narrow surprise, pinned: below the goodbye's own
     // boundary the batch check runs against the SHORTER row — the
-    // goodbye yields, the stroke (41 cells) holds the row, and the
-    // batch leg (52 cells against that) yields after it.
+    // goodbye yields, the stroke (44 cells) holds the row, and the
+    // batch leg (55 cells against that) yields after it.
     assert_eq!(
-        text(dash_footer(1, 41).0),
-        " q quit · tab focus · L logs · c rescan ",
-        "at 41 the goodbye yields, the stroke holds, the batch yields"
+        text(dash_footer(1, 45).0),
+        " q quit · tab/←/→ focus · L logs · c rescan ",
+        "at 45 the goodbye yields, the stroke holds, the batch yields"
     );
 }
 

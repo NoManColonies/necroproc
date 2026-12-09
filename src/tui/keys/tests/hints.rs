@@ -165,10 +165,11 @@ fn the_right_click_stays_inert_on_hints() {
 }
 
 /// THE SYNTHETIC `tab` FLIPS THE DASHBOARD'S FOCUS: the footer leg
-/// `tab focus` clicked lands on the dispatch's own arm — the halves'
-/// focus flip, exactly the keyboard's gesture (the monitor's `tab
-/// procs` opens the dropdown through the same synthesized event; the
-/// dispatch IS the table).
+/// THE FOCUS LEG'S `tab` CELL FLIPS THE FOCUS: the grouped
+/// `tab/←/→ focus` leg's word clicked lands on the dispatch's own
+/// arm — the halves' focus flip, exactly the keyboard's gesture (the
+/// monitor's `tab procs` opens the dropdown through the same
+/// synthesized event; the dispatch IS the table).
 #[test]
 fn the_tab_leg_flips_the_focus() {
     let (mut monitor, mut state, tee, mut monitor_driver, mut dashboard_driver) = world();

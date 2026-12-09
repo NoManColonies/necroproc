@@ -115,9 +115,9 @@ fn footer_line(
 }
 
 /// The dashboard page's keybinding footer — its navigation plus
-/// the global chrome: `q quit · tab focus · L logs · s shutdown`,
-/// ONE line on both halves (the table's own rule carries the
-/// halves' differences — `↑/↓ select` and `enter menu` speak at
+/// the global chrome: `q quit · tab/←/→ focus · L logs · s
+/// shutdown`, ONE line on both halves (the table's own rule carries
+/// the halves' differences — `↑/↓ select` and `enter menu` speak at
 /// [`table_hints`]' slot under their own gates; the footer does not
 /// repeat the rule's words — the dedup law). `R revive` joins only
 /// when crashed corpses exist
@@ -135,9 +135,14 @@ fn footer_line(
 /// budget like every leg ([`footer_line`]'s own law; the permanent
 /// claims' checks run
 /// after, so the row's scarcest cells go to the permanent legs
-/// first). THE MOUSE: the sink's hover bolds its leg, the row's
-/// targets land in the session — every leg whole (single keys, no
-/// group). Pure — the unit tests pin the line and its targets.
+/// first). THE FOCUS LEG IS THE FIRST GROUP: `tab/←/→` — three keys,
+/// one label, the same forward cycle all three ride (shift-tab's
+/// reverse stays unadvertised — the reverse gear needs no key of
+/// its own; the group's law speaks the gesture's keys). THE MOUSE:
+/// the sink's hover bolds its leg, the row's targets land in the
+/// session — the group splitting per key ([`hint::targets`]' own
+/// law), the rest whole. Pure — the unit tests pin the line and its
+/// targets.
 fn dashboard_footer_line(
     crashed: usize,
     width: u16,
@@ -145,7 +150,7 @@ fn dashboard_footer_line(
     y: u16,
     sink: &mut crate::tui::hint::HintSink,
 ) -> Line<'static> {
-    let mut legs: Vec<(&str, &str)> = vec![("q", "quit"), ("tab", "focus"), ("L", "logs")];
+    let mut legs: Vec<(&str, &str)> = vec![("q", "quit"), ("tab/←/→", "focus"), ("L", "logs")];
     // The permanent chrome: each claim joins when the row can hold
     // it, its own budget check — the goodbye first, the manual
     // stroke second (the checks run BEFORE the batch rite's, so the

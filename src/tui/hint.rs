@@ -167,7 +167,8 @@ impl<'a> HintSink<'a> {
 /// WHOLE, key and action cells alike (the words are the key's own
 /// name); a GROUPED leg splits per key (`↑/↓` → one cell each, the
 /// `/` joining the glyphs inert, `up/down` → the words, the slash
-/// inert) and its label stays inert. Unmapped key strings speak but
+/// inert, `tab/←/→` → the word and each arrow, the slashes inert)
+/// and its label stays inert. Unmapped key strings speak but
 /// don't click.
 pub(crate) fn targets(key: &str, action: &str) -> Vec<(KeyCode, Range<usize>)> {
     let whole = Span::raw(key).width() + 1 + Span::raw(action).width();
@@ -175,6 +176,11 @@ pub(crate) fn targets(key: &str, action: &str) -> Vec<(KeyCode, Range<usize>)> {
         // THE GROUPS: each key its own cells, the glue inert.
         "↑/↓" => vec![(KeyCode::Up, 0..1), (KeyCode::Down, 2..3)],
         "up/down" => vec![(KeyCode::Up, 0..2), (KeyCode::Down, 3..7)],
+        "tab/←/→" => vec![
+            (KeyCode::Tab, 0..3),
+            (KeyCode::Left, 4..5),
+            (KeyCode::Right, 6..7),
+        ],
         // THE WHOLE LEGS: the named keybind's own cells, words
         // included.
         "tab" => vec![(KeyCode::Tab, 0..whole)],
@@ -349,7 +355,9 @@ mod tests {
 
     /// THE GROUPS: `↑/↓` splits per glyph — one cell each, the `/`
     /// joining the glyphs and the label inert; `up/down` splits per
-    /// word — the slash inert, the label inert.
+    /// word — the slash inert, the label inert; `tab/←/→` splits per
+    /// key — the word and each arrow their own cells, the slashes
+    /// and the label inert.
     #[test]
     fn the_grouped_legs_split_per_key_with_the_glue_inert() {
         assert_eq!(
@@ -362,6 +370,16 @@ mod tests {
             targets("up/down", "scroll"),
             vec![(KeyCode::Up, 0..2), (KeyCode::Down, 3..7)],
             "the words click, the slash and the label do not"
+        );
+        assert_eq!(
+            targets("tab/←/→", "focus"),
+            vec![
+                (KeyCode::Tab, 0..3),
+                (KeyCode::Left, 4..5),
+                (KeyCode::Right, 6..7),
+            ],
+            "the word and each arrow click, the slashes and the label \
+             do not"
         );
     }
 

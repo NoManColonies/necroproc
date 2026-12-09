@@ -671,9 +671,10 @@ target and a hover surface — the footers, the table rule's
 floating verb row, every chooser
 glass's corner, the diary's. A click on a leg fires that keybind
 through the **real dispatch** (a click on `L logs` opens the diary,
-`tab focus` flips the dashboard's focus, `r restart` meets its
-confirm glass — every law riding free); a **grouped leg** splits per
-key (`↑/↓ select` clicks `↑` and `↓` separately — the slash and the
+the dashboard focus leg's `→` cell flips the focus, `r restart` meets
+its confirm glass — every law riding free); a **grouped leg** splits
+per key (`↑/↓ select` clicks `↑` and `↓` separately, `tab/←/→ focus`
+clicks each of its three keys — the slashes and the
 label inert); and **motion** over a leg bolds it — colors and width
 untouched — clearing off it.
 
@@ -697,7 +698,7 @@ scroll word (`live tail` / `history ↑ N`) keeping the right — the
 footer not repeating the rule's words: `space presets` is the
 chosen's own hint, advertised where its gates live. The dashboard's
 footer speaks ONE line on both halves — its navigation (`q quit ·
-tab focus · L logs · s shutdown · c rescan`) plus the same batch leg — the
+tab/←/→ focus · L logs · s shutdown · c rescan`) plus the same batch leg — the
 table's own rule carrying the halves' differences (`↑/↓ select ·
 enter menu` over the focus and the cursor, the SEATED ROW's quick
 verbs behind them — `space presets` leading the pair where the
@@ -735,10 +736,13 @@ Each dashboard half scrolls independently: the wheel scrolls the
 surface under the cursor (the sidebar's rect routed first), `↑/↓`
 scroll the focused tree half (the table half's `↑/↓` walk its visible
 selection instead, the view following; the sidebar's `↑/↓` walk the
-seat, the filter following), and the dashboard's own `Tab` cycles the
-focus — Tree → Table → Categories where the sidebar renders, the
-two-stop toggle below its width gate (the dropdown is
-monitor-scoped).
+seat, the filter following), and the dashboard's own `Tab`, `←`, and
+`→` cycle the focus — one forward sequence, Tree → Table → Categories
+where the sidebar renders, the two-stop toggle below its width gate;
+`Shift+Tab` rides the reverse (Categories → Table → Tree, the same
+toggle below the gate, whose reverse is itself). The footer speaks
+the forward gear as one grouped leg (`tab/←/→ focus`); the dropdown
+is monitor-scoped.
 
 **The tree, bare** — `necroproc tree` opens the dashboard's tree view
 alone: no strip, no horde line, no table, no rules — the centered
@@ -799,7 +803,7 @@ else is swallowed.
 | `1` / `2` (or a strip click) | dashboard / the aimed monitor (global) |
 | `Tab` on the monitor | process dropdown (toggles; live — rows repaint while it's up) |
 | `←/→` on the monitor | cycle the chosen pane through the catalog — the neighbor in the table-and-dropdown's world order, WRAPPING both ends (nothing chosen: `→` claims the first, `←` the last; a one-process catalog is a no-op); unadvertised on the footer — the surplus key, like the wheel |
-| `Tab` on the dashboard | cycle the focus — Tree → Table → Categories where the category sidebar renders (≥120 cells; below it today's two-stop toggle): the tree keeps its scroll, the table its walk, and under the sidebar the arrows move the seat (the filter following; the sidebar owns no Enter) |
+| `Tab` / `←` / `→` on the dashboard | cycle the focus, one forward sequence — Tree → Table → Categories where the category sidebar renders (≥120 cells; below it the two-stop toggle); `Shift+Tab` rides the reverse: the tree keeps its scroll, the table its walk, and under the sidebar the arrows move the seat (the filter following; the sidebar owns no Enter) |
 | `space` | preset picker modal (toggles; monitor, on the chosen pane — the centered chooser; also the dashboard's table half and the bare tabular, on the SEATED row — the same chooser bound to the row's name, its glass SEATED on the row's own screen line, and the swap walking quietly where the table is the progress view; the verb menu's `presets` row re-raises it over the same row) — over a catalog of TWO OR MORE presets only: a chooser of one has nothing to choose, the key inerts wherever the seated catalog holds less |
 | `p` | pin / unpin — names the toggle's current action, and its confirm glass asks after the process (`pin "name"?` / `unpin "name"?`) before the wire (monitor, on the chosen pane, hinted at the output panel's bottom-left slot; also the dashboard's table half and the bare tabular, on the SEATED row — the same confirms, the walk quiet where the table is the progress view) |
 | `r` | in-place restart: bounce when alive or degraded, revive when crashed, run the retry cascade when deps-failed — its confirm glass asks (`restart "name"?`) before the wire (monitor, on the chosen pane, hinted at the output panel's bottom-left slot; also the dashboard's table half and the bare tabular, on the SEATED row but only over the gate states — an idle or banished row hides the key) |
