@@ -143,11 +143,14 @@ pub(super) fn failure_node(err: &ForestError) -> Option<ProcessName> {
         // armed set's order, so the frame's node stays deterministic.
         ForestError::PinSwarm { failures, .. } => failures.first().map(|(name, _)| name.clone()),
         // The aim-level refusals name a category, not a process — the
-        // handler refuses them before any stream exists.
+        // handler refuses them before any stream exists. The unpin's
+        // aggregate rides a plain POST's reply body — the verb has no
+        // stream, so no frame ever carries it.
         ForestError::MixedAim { .. }
         | ForestError::UnknownCategory { .. }
         | ForestError::EmptyCategory { .. }
-        | ForestError::NothingCrashed { .. } => None,
+        | ForestError::NothingCrashed { .. }
+        | ForestError::UnpinSwarm { .. } => None,
     }
 }
 

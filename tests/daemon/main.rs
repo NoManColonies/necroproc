@@ -48,6 +48,7 @@ mod streams;
 mod summon;
 mod swarm;
 mod tree;
+mod unpin;
 mod version;
 mod walks;
 mod watchs;

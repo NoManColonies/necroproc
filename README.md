@@ -32,7 +32,9 @@ From there the daemon keeps the horde honest:
   variant and the process respawns with it.
 - **Restarts are in-place** — same screen, same scrollback, a fresh attempt
   number — and **unpinning releases** a process only when nothing else
-  still needs it.
+  still needs it. Batch releases are tolerant: `unpin a b c` releases
+  what it can (a name that isn't pinned just skips), and only a batch
+  that could release nothing fails, naming its targets.
 
 No more terminal-tab archaeology or a hand-rolled bootstrap script: one
 daemon holds the whole horde, and every window you open sees the same

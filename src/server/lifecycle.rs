@@ -17,6 +17,7 @@ use crate::error::forest::ForestError;
 use crate::error::forest::MixedAimSnafu;
 use crate::error::forest::UnknownCategorySnafu;
 use crate::error::forest::UnknownSnafu as ForestUnknownSnafu;
+use crate::error::forest::UnpinSwarmSnafu;
 use crate::supervisor::GATE_TIMEOUT;
 use crate::supervisor::Grimoire;
 use crate::wire::CategoriesResponse;
@@ -351,6 +352,14 @@ pub(super) async fn pin(
 /// memberships (the catalog's name order) into the name list — names
 /// and categories are exclusive (both non-empty refuses), an unknown
 /// category and a declared-but-unmembered one both refuse, named.
+///
+/// THE TOLERANT BATCH: every aimed name must exist — a stranger refuses
+/// the whole request (the frozen 404) before any pin moves — then each
+/// release attempts whole and a not-pinned target SKIPS (never in the
+/// reply). The batch succeeds when at least one target released; only a
+/// batch that released nothing fails, the aggregate naming every held
+/// target in the request's order. The tolerance lives in this walk, so
+/// every client inherits it.
 pub(super) async fn unpin(
     State(grimoire): State<Shared>,
     State(config): State<ConfigShared>,
@@ -366,13 +375,32 @@ pub(super) async fn unpin(
     } else {
         request.names
     };
+    // THE VALIDATION, before anything releases: every aimed name must
+    // exist — the frozen 404, the whole batch refusing before any pin
+    // moves (the pin verb's own shape: a stranger never half-applies).
+    for name in &names {
+        if grimoire.metadata(name).is_none() {
+            return Err(ForestUnknownSnafu { name: name.clone() }.build().into());
+        }
+    }
+    // THE TOLERANT WALK: each target's release attempts whole; a
+    // not-pinned target skips; the batch succeeds when at least one
+    // released — only a nothing-released batch fails, the aggregate
+    // naming every held target in the request's order.
     let mut unpinned = Vec::new();
+    let mut held = Vec::new();
     for name in names {
         // The reply lands at rest: the kill ladder walked to its end,
         // the child reaped (the unpin latch keeps a co-held node alive —
         // no mark, no wait).
-        grimoire.unpin(&name).await?;
-        unpinned.push(name);
+        match grimoire.unpin(&name).await {
+            Ok(()) => unpinned.push(name),
+            Err(ForestError::NotPinned { .. }) => held.push((name, "not pinned".to_owned())),
+            Err(err) => held.push((name, err.to_string())),
+        }
+    }
+    if unpinned.is_empty() && !held.is_empty() {
+        return Err(UnpinSwarmSnafu { held }.build().into());
     }
     Ok(Json(UnpinResponse { unpinned }))
 }

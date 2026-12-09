@@ -71,6 +71,24 @@ pub enum ForestError {
         backtrace: snafu::Backtrace,
     },
 
+    /// The batch unpin's aggregate verdict (the tolerant walk's only
+    /// failure): every aimed name existed (a stranger refuses upstream,
+    /// the frozen 404) and every release was attempted — yet nothing
+    /// released, so every held target is named with its own verdict,
+    /// in the request's order.
+    #[snafu(display(
+        "unpin failed: {}",
+        held
+            .iter()
+            .map(|(name, reason)| format!("{name}: {reason}"))
+            .collect::<Vec<_>>()
+            .join("; ")
+    ))]
+    UnpinSwarm {
+        held: Vec<(ProcessName, String)>,
+        backtrace: snafu::Backtrace,
+    },
+
     /// A closure edge points at a name that is not configured (or, at
     /// spawn time, not instantiated — the topo order guarantees it should
     /// be, so this is also the internal-invariant breach type).

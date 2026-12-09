@@ -519,6 +519,13 @@ frames interleaving by root, and the law is RIDE TO END: a walk's
 refusal never stops its peers — the landed stay pinned (the
 declaration's own law) — and the verb fails only when something
 refused, the aggregate naming every refused root with its verdict.
+THE BATCH RELEASE IS TOLERANT: the unpin's walk attempts every aimed
+name whole — a stranger refuses the whole request first (the frozen
+404, nothing released) — a not-pinned target skips (never in the
+reply), the request succeeds when at least one target released, and
+only a batch that released nothing fails, the aggregate naming every
+held target in the request's order. Each release lands at rest, and
+the tolerance lives in the daemon's walk — every client inherits it.
 THE PRESET IS KEPT REGARDLESS OF OUTCOME: the announcement rides the
 decision — the selection is rewritten right after the walk validates
 (the user sees the chosen preset immediately; the separator banner

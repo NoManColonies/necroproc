@@ -406,11 +406,13 @@ fn the_cli_unpin_severs_pins_and_the_closure_cascades() {
     wait_for_process(&socket, "api", |p| p["state"] == "banished");
     wait_for_process(&socket, "postgres", |p| p["state"] == "banished");
 
-    // Unpinning an unpinned name is a refusal: error line, exit 1.
+    // Unpinning an unpinned name is a refusal: error line, exit 1 —
+    // the single name is a one-target batch, the aggregate speaking
+    // just it (the tolerant walk's law, item 55).
     let output = run_cli(&dir, &["unpin", "api"]);
     assert_eq!(output.status.code(), Some(1));
     let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(stderr.contains("api is not pinned"), "{stderr}");
+    assert!(stderr.contains("unpin failed: api: not pinned"), "{stderr}");
 }
 
 #[test]
