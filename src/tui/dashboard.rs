@@ -15,7 +15,12 @@
 //! (the stacked face's own precedent, the tree half's floor-half);
 //! 120–179 keeps the stack (the sidebar beside the tree half alone)
 //! and below 120 the sidebar is absent — the recorded areas keep the
-//! hover, the wheel, and the clicks exact across every face.
+//! hover, the wheel, and the clicks exact across every face. THE
+//! WIDE TREE'S FOOTER: in this face the tree half spends its last
+//! row on the bottom rule — the needle's slot moving down with it
+//! (the top rule title-alone), the `↑/↓ scroll` pair speaking where
+//! the verbs can work; the sidebar's float and the table's rule
+//! their own laws, untouched.
 //!
 //! THE TOP HALF is the verb progress dialog's craft grown into a
 //! screen region: every configured process EXCEPT `Idle` and
@@ -494,6 +499,8 @@ pub(super) fn render(
                 driver.focus == Half::Tree,
                 &tree,
                 &mut driver.tree_scroll,
+                wide,
+                hint,
             );
         }
         None => {
@@ -503,6 +510,8 @@ pub(super) fn render(
                 driver.focus == Half::Tree,
                 &tree,
                 &mut driver.tree_scroll,
+                false,
+                hint,
             );
         }
     }
@@ -563,19 +572,24 @@ pub(super) fn render(
 
 /// The tree's half: its ONE rule — the top (the bottom border
 /// retired; the body grew the freed row) — then the body rows. THE
-/// NEEDLE'S NEW HOME: the scroll needle rides the top rule's right
-/// end, in the rule grammar's tail slot, built AFTER the clamp (the
-/// settled scroll is the only truth the needle may speak — a stale
-/// count over a fit view would be a lie). THE CENTERING: the whole
-/// tree block centers in the half, both ways. Horizontal — the pad
-/// measured against the widest row of ALL rows (not the visible
-/// window, so scrolling never shifts the block sideways), and every
-/// row carries the same pad, so the nesting's left edge stays a left
-/// edge. Vertical — when the tree FITS the body, blank rows open the
-/// view (half the slack, floored) and the block floats mid-panel;
-/// the moment it overflows, the air retires and the scroll owns the
-/// glass. The offset clamps against the real content; an overflowed
-/// budget is worth nothing (the half never renders).
+/// NEEDLE'S HOME: the scroll needle rides the rule grammar's tail
+/// slot, built AFTER the clamp (the settled scroll is the only truth
+/// the needle may speak — a stale count over a fit view would be a
+/// lie) — the TOP rule's tail in the stacked face; the three-columns
+/// face spends the half's last row on the BOTTOM rule ([`rules`]'s
+/// own two slots), the needle moving down with it — the top rule
+/// title-alone, the `↑/↓ scroll` pair speaking where the verbs can
+/// work (the focus and the overflow; [`tree_hints`]). THE CENTERING:
+/// the whole tree block centers in the half, both ways. Horizontal —
+/// the pad measured against the widest row of ALL rows (not the
+/// visible window, so scrolling never shifts the block sideways),
+/// and every row carries the same pad, so the nesting's left edge
+/// stays a left edge. Vertical — when the tree FITS the body, blank
+/// rows open the view (half the slack, floored) and the block floats
+/// mid-panel; the moment it overflows, the air retires and the
+/// scroll owns the glass. The offset clamps against the real
+/// content; an overflowed budget is worth nothing (the half never
+/// renders).
 ///
 /// The body is [`render_tree_body`]'s — the rule row spends this
 /// half's first row and the body render takes the rest, the clamp
@@ -588,6 +602,8 @@ fn render_tree_half(
     focused: bool,
     rows: &[Line<'static>],
     scroll: &mut usize,
+    footer: bool,
+    hint: &mut crate::tui::hint::HintSink,
 ) {
     if area.height < 2 || area.width == 0 {
         *scroll = 0;
@@ -595,24 +611,55 @@ fn render_tree_half(
     }
     // THE BODY, first — the clamp inside settles the scroll the
     // needle below reads (the settled scroll is the only truth the
-    // needle may speak).
+    // needle may speak). THE FOOTER'S ROW: the three-columns face
+    // spends the half's last row on the bottom rule, the body's
+    // budget one row smaller for it.
     let body = Rect {
         y: area.y + 1,
-        height: area.height - 1,
+        height: area.height - if footer { 2 } else { 1 },
         ..area
     };
     render_tree_body(frame, body, rows, scroll);
-    // THE SCROLL NEEDLE: the top rule's tail — `↑ N` hugging the
-    // right cap once the view is scrolled (a top-of-half owes no
-    // needle), the same dim face the bottom rule speaks.
-    let dim = Style::new().add_modifier(Modifier::DIM);
-    let needle = (*scroll > 0)
-        .then(|| format!("↑ {scroll}"))
-        .map(|prose| Span::styled(prose, dim));
+    // THE NEEDLE'S SLOT: `↑ N` hugging the right cap once the view
+    // is scrolled (a top-of-half owes no needle) — the top rule's
+    // tail in the stacked face; in the footer face the needle moves
+    // DOWN with the rule (the table half's own law), the top rule
+    // running title-alone.
+    let needle = if footer {
+        None
+    } else if *scroll > 0 {
+        Some(Span::styled(
+            format!("↑ {scroll}"),
+            Style::new().add_modifier(Modifier::DIM),
+        ))
+    } else {
+        None
+    };
+    if footer {
+        let legs = tree_hints(focused, rows.len() > body.height as usize, hint.modal_up);
+        render_bottom_rule(frame, area, legs, *scroll, hint);
+    }
     frame.render_widget(
         Paragraph::new(top_rule("tree", None, needle, focused, area.width)),
         Rect { height: 1, ..area },
     );
+}
+
+/// The tree half's footer legs — the scroll pair only: `↑/↓ scroll`
+/// rides the tree OWNING the arrows (the focus) and the tree
+/// OVERFLOWING its glass (a fit tree has nothing to walk — the
+/// keybind-table law: a hint only where the verb can work). A MODAL
+/// up hides the slot whole (the keys the leg names answer the
+/// modal). Pure.
+fn tree_hints(
+    focused: bool,
+    overflow: bool,
+    modal_up: bool,
+) -> Option<Vec<(&'static str, &'static str)>> {
+    if modal_up || !focused || !overflow {
+        return None;
+    }
+    Some(vec![("↑/↓", "scroll")])
 }
 
 /// The tree's BODY, split from the half so the bare window can draw

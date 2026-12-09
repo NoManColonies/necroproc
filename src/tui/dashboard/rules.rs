@@ -15,7 +15,7 @@ use unicode_width::UnicodeWidthStr;
 
 /// The bottom rule with the scroll needle hugging the right edge —
 /// `↑ N` once the view is scrolled, bare body otherwise (a top-of-
-/// half owes no needle) — and, table-half days, the hint legs hugging
+/// half owes no needle) — and the owning half's hint legs hugging
 /// the LEFT edge behind `══` (the template's own face): the
 /// half's own keybinds, advertised only where they can work (the
 /// keybind-table law). At narrow widths the hints truncate FIRST —

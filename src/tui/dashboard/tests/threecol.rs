@@ -10,10 +10,14 @@ use ratatui::backend::TestBackend;
 
 /// One dashboard render into a `width`×`height` test backend — no
 /// categories, so the sidebar runs its floored width (the `<no
-/// filter>` row alone under the 18 floor). The driver's recorded
-/// areas and the buffer return for the law's reading.
-fn draw_at(driver: &mut DashboardDriver, width: u16, height: u16) -> TestBackend {
-    let world = [summary("api", State::Alive)];
+/// filter>` row alone under the 18 floor) — over a world of
+/// `processes` members (the overflow the tree's scroll needs). The
+/// driver's recorded areas and the buffer return for the law's
+/// reading.
+fn draw_at(driver: &mut DashboardDriver, width: u16, height: u16, processes: usize) -> TestBackend {
+    let world: Vec<ProcessSummary> = (0..processes)
+        .map(|index| summary(&format!("p{index:02}"), State::Alive))
+        .collect();
     let mut hits = Vec::new();
     let mut sink = crate::tui::hint::HintSink::new(
         crate::tui::hint::HintSurface::TableRule,
@@ -58,7 +62,7 @@ fn cells(line: &str, from: usize, to: usize) -> String {
     line.chars().skip(from).take(to - from).collect()
 }
 
-fn driver() -> DashboardDriver {
+fn fresh_driver() -> DashboardDriver {
     DashboardDriver::new(
         Box::pin(tokio_stream::pending()),
         &[summary("api", State::Alive)],
@@ -74,8 +78,8 @@ fn driver() -> DashboardDriver {
 /// ceiling — and the rules naming their own columns in order.
 #[test]
 fn the_wide_glass_lays_out_three_columns() {
-    let mut driver = driver();
-    let backend = draw_at(&mut driver, 200, 20);
+    let mut driver = fresh_driver();
+    let backend = draw_at(&mut driver, 200, 20, 1);
 
     // THE ARITHMETIC: sidebar floored 18 (no categories), two seams,
     // the rest 180 split half/half — tree 90, table 90, each full
@@ -127,8 +131,8 @@ fn the_wide_glass_lays_out_three_columns() {
 /// floor-half). The second seam lands exactly between the halves.
 #[test]
 fn the_odd_width_gives_the_tree_the_floor_half() {
-    let mut driver = driver();
-    draw_at(&mut driver, 201, 20);
+    let mut driver = fresh_driver();
+    draw_at(&mut driver, 201, 20, 1);
 
     // 201 − 18 − 2 = 181: the tree 90, the table 91.
     assert_eq!(driver.tree_area.width, 90, "the tree the floor half");
@@ -152,8 +156,8 @@ fn the_odd_width_gives_the_tree_the_floor_half() {
 /// focus fallen home.
 #[test]
 fn the_mid_and_narrow_glasses_keep_the_stacked_faces() {
-    let mut driver = driver();
-    draw_at(&mut driver, 179, 20);
+    let mut driver = fresh_driver();
+    draw_at(&mut driver, 179, 20, 1);
 
     assert_eq!(
         driver.sidebar_area,
@@ -176,7 +180,7 @@ fn the_mid_and_narrow_glasses_keep_the_stacked_faces() {
     // mid draw, the render the one site that clears them).
     driver.seat = 2;
     driver.focus = Half::Categories;
-    draw_at(&mut driver, 119, 20);
+    draw_at(&mut driver, 119, 20, 1);
 
     assert_eq!(driver.sidebar_area, Rect::default(), "the column zeroed");
     assert_eq!(driver.seat, 0, "the seat reset");
@@ -186,5 +190,78 @@ fn the_mid_and_narrow_glasses_keep_the_stacked_faces() {
         driver.table_area,
         Rect::new(0, 10, 119, 10),
         "the table the full width below the tree"
+    );
+}
+
+/// THE WIDE TREE'S FOOTER: the three-columns face spends the tree
+/// column's last row on the bottom rule — the needle's slot moving
+/// DOWN with it (the top rule runs title-alone) and the scroll pair
+/// speaking where the verbs can work: the focus on the tree, the
+/// tree overflowing its glass (a fit tree has nothing to walk). The
+/// stacked face keeps today's law bit-for-bit: the needle in the top
+/// rule's tail, no footer row.
+#[test]
+fn the_wide_trees_footer_carries_the_needle_and_the_scroll_pair() {
+    // THE FULL FACE: scrolled, focused — the footer speaks both
+    // slots, the top rule bare-tailed.
+    let mut driver = fresh_driver();
+    driver.tree_scroll = 3;
+    driver.focus = Half::Tree;
+    let screen = screen_of(&draw_at(&mut driver, 200, 20, 30));
+    let footer = cells(&screen[19], 19, 109);
+    assert!(
+        footer.contains("↑ 3"),
+        "the needle rides the footer's right slot: {footer:?}"
+    );
+    assert!(
+        footer.contains("↑/↓ scroll"),
+        "the scroll pair rides the footer's left slot: {footer:?}"
+    );
+    let rule = cells(&screen[0], 19, 109);
+    assert!(
+        !rule.contains("↑"),
+        "the needle left the top rule's tail: {rule:?}"
+    );
+
+    // UNFOCUSED: the pair retires (the arrows answer the focused
+    // half), the needle stays.
+    driver.focus = Half::Table;
+    let screen = screen_of(&draw_at(&mut driver, 200, 20, 30));
+    let footer = cells(&screen[19], 19, 109);
+    assert!(
+        footer.contains("↑ 3"),
+        "the needle keeps its slot: {footer:?}"
+    );
+    assert!(
+        !footer.contains("↑/↓"),
+        "the pair rides the focus alone: {footer:?}"
+    );
+
+    // THE FIT TREE: nothing to walk — the pair retires over a glass
+    // the tree fits (and the clamp zeroes the needle with it).
+    driver.focus = Half::Tree;
+    let screen = screen_of(&draw_at(&mut driver, 200, 20, 1));
+    let footer = cells(&screen[19], 19, 109);
+    assert!(
+        !footer.contains("↑/↓") && !footer.contains("↑"),
+        "a fit tree advertises no scroll: {footer:?}"
+    );
+
+    // THE STACKED FACE: the needle rides the top rule's tail, the
+    // half's last row a body row — no footer frame anywhere. (The
+    // stacked tree spans to the glass's edge — the band rides ITS
+    // width, not the wide face's.)
+    let mut driver = fresh_driver();
+    driver.tree_scroll = 3;
+    let screen = screen_of(&draw_at(&mut driver, 179, 20, 30));
+    let rule = cells(&screen[0], 19, 179);
+    assert!(
+        rule.contains("↑ 3"),
+        "the stacked needle rides the tail slot: {rule:?}"
+    );
+    let last_body = cells(&screen[8], 19, 179);
+    assert!(
+        !last_body.contains("══"),
+        "the stacked half grows no footer: {last_body:?}"
     );
 }

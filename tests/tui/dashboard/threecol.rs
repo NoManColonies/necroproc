@@ -192,16 +192,21 @@ fn the_three_columns_route_the_pointer_column_by_column() {
         "the table's notch never turned the table alone",
     );
 
-    // THE WHEEL OVER THE TREE: the tree turns (its rule grows the
-    // needle, its first row becomes p04), the table holds its notch.
+    // THE WHEEL OVER THE TREE: one notch — the tree turns (the
+    // footer grows the needle, its first row becomes p04), the table
+    // holds. THE FOOTER: the wide tree's bottom rule carries the
+    // needle's slot and the scroll pair (the tree holds the default
+    // focus), the top rule running title-alone.
     wheel_at(&mut writer, 60, 6, false);
     wait_columns(
         &captured,
         |_sidebar, tree, table| {
-            tree.iter().any(|line| line.contains("↑ 3"))
+            tree[12].contains("↑ 3")
+                && tree[12].contains("↑/↓ scroll")
+                && !tree[2].contains("↑ 3")
                 && first_row(tree).contains("p04")
-                && table.iter().any(|line| line.contains("↑ 3"))
                 && first_row(table).contains("p04")
+                && !table.iter().any(|line| line.contains("↑ 6"))
         },
         "the tree's notch never turned the tree alone",
     );
