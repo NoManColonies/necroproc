@@ -539,10 +539,12 @@ hovers there. The column's bottom row floats the focused quick verbs
 — `p pin · P unpin`, the words alone with no border grammar — present
 only while the column is focused over a real category (a modal hides
 them, `<no filter>` empties them): `p` pins every member of the
-seated category, `P` unpins them, both walking QUIETLY — no confirm
-glass, no progress dialog; the dashboard is the quiet law's page, the
-rows speak the walk as the marks flip, and a refusal rides the footer
-note. (On the table half `p` keeps its row meaning — the pin
+seated category, `P` unpins them, each asking through the confirm
+glass like every control verb (`pin "cat"?` / `unpin "cat"?`, the
+cursor born on cancel) and the confirm walking QUIETLY — no progress
+dialog; the dashboard is the quiet law's page, the rows speak the
+walk as the marks flip, and a refusal rides the footer note. (On the
+table half `p` keeps its row meaning — the pin
 toggle's confirm; the focus repoints the key.) The filter's reach: the table
 renders the seated category's members only (the walk, the Enter menu,
 the quick verbs, and the click mapping address the visible rows —
@@ -615,7 +617,8 @@ itself.
 **The confirm glass** is the deliberate step between a bare keybind
 and its wire: every control verb a bare key can fire opens a small
 glass asking its question first — `p` (`pin "name"?` / `unpin
-"name"?`), `r` (`restart "name"?`), `R` (`revive every crashed process?`), and `s` (`shut down the daemon?`) — offering
+"name"?`), the sidebar's `p`/`P` (`pin "cat"?` / `unpin "cat"?` over
+the seated category), `r` (`restart "name"?`), `R` (`revive every crashed process?`), and `s` (`shut down the daemon?`) — offering
 exactly two rows, `confirm` / `cancel`, with the cursor **born on
 cancel**, so the bare Enter is always the safe close and firing takes
 the walk plus the Enter. The config verbs ask nothing: `a`/`d`

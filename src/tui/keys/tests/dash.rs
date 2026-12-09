@@ -696,15 +696,16 @@ fn the_sidebar_arrows_walk_the_seat_and_enter_is_inert() {
     assert!(state.modal.is_none(), "no glass under the sidebar's Enter");
 }
 
-/// THE CATEGORY'S QUICK VERBS: under the sidebar's focus, `p` pins
-/// the seated category QUIETLY (no confirm glass, no dialog — the
-/// dashboard is the quiet law's page) and `P` unpins it the same
-/// quiet way; over `<no filter>` both keys are unmapped (the
-/// gated-verb law — nothing moves, no glass rises); and the TABLE's
-/// `p` keeps its row meaning — the confirm glass — the focus
-/// repointing the key, `P` unmapped there as everywhere else.
+/// THE CATEGORY'S QUICK VERBS: under the sidebar's focus, `p` asks
+/// its confirm glass (`pin "cat"?` — the cursor born on cancel) and
+/// `P` asks `unpin "cat"?`; the confirms dispatch the QUIET walk (no
+/// progress dialog — the dashboard is the quiet law's page); over
+/// `<no filter>` both keys are unmapped (the gated-verb law —
+/// nothing moves, no glass rises); and the TABLE's `p` keeps its row
+/// meaning — the pin toggle's confirm — the focus repointing the
+/// key, `P` unmapped there as everywhere else.
 #[test]
-fn the_sidebar_quick_verbs_walk_quietly_and_the_gates_hold() {
+fn the_sidebar_quick_verbs_ask_the_glass_and_walk_quietly() {
     let (mut monitor, mut state, tee, mut monitor_driver, mut dashboard_driver) = world();
     state.active = Tab::Dashboard;
     state.cols = super::super::super::dashboard::SIDEBAR_MIN_COLS;
@@ -715,8 +716,8 @@ fn the_sidebar_quick_verbs_walk_quietly_and_the_gates_hold() {
     dashboard_driver.focus = Half::Categories;
     dashboard_driver.seat = 1;
 
-    // THE PIN: the category-aimed request rides the quiet flow —
-    // the walk detaches, no glass ever rises.
+    // THE PIN'S GLASS: the key raises the question naming the seated
+    // category; the confirm dispatches the quiet walk.
     let flow = handle_key(
         key(KeyCode::Char('p')),
         &mut state,
@@ -726,19 +727,23 @@ fn the_sidebar_quick_verbs_walk_quietly_and_the_gates_hold() {
         &tee,
     );
     assert!(
-        matches!(flow, Flow::Quiet(_)),
-        "the seated category pins quietly"
+        matches!(flow, Flow::Continue),
+        "the glass rises, no walk yet"
     );
-    assert!(
-        state.modal.is_none(),
-        "no confirm glass — the rows speak the walk"
+    let Some(Kind::Confirm { action, title, .. }) = state.modal.as_ref() else {
+        panic!("the quick verb asks like every control verb");
+    };
+    assert_eq!(
+        title.as_str(),
+        " pin \"web\"? ",
+        "the question names the seated category (the glass's own air)"
     );
-    assert_eq!(dashboard_driver.seat, 1, "the seat holds");
-
-    // THE UNPIN: `P` — the same quiet law, the release settling
-    // whole.
-    let flow = handle_key(
-        key(KeyCode::Char('P')),
+    assert_eq!(
+        *action,
+        ConfirmAction::PinCategory(crate::entity::CategoryName::new("web")),
+        "the payload aims the seated category"
+    );
+    let flow = fire_confirm(
         &mut state,
         &mut monitor,
         &mut monitor_driver,
@@ -747,12 +752,37 @@ fn the_sidebar_quick_verbs_walk_quietly_and_the_gates_hold() {
     );
     assert!(
         matches!(flow, Flow::Quiet(_)),
-        "the seated category unpins quietly"
+        "the confirm walks the category pin quietly"
+    );
+    assert!(state.modal.is_none(), "the glass closed with the dispatch");
+
+    // THE UNPIN'S GLASS: `P` asks the release question; the same
+    // quiet law rides the confirm.
+    let flow = handle_key(
+        key(KeyCode::Char('P')),
+        &mut state,
+        &mut monitor,
+        &mut monitor_driver,
+        &mut dashboard_driver,
+        &tee,
+    );
+    assert!(matches!(flow, Flow::Continue));
+    assert!(state.modal.is_some(), "the release asks its own question");
+    let flow = fire_confirm(
+        &mut state,
+        &mut monitor,
+        &mut monitor_driver,
+        &mut dashboard_driver,
+        &tee,
+    );
+    assert!(
+        matches!(flow, Flow::Quiet(_)),
+        "the confirm walks the category unpin quietly"
     );
     assert!(state.modal.is_none());
 
     // THE GATE: over `<no filter>` (seat 0) both keys are unmapped —
-    // the flow answers nothing, nothing rises.
+    // the flow answers nothing, no glass rises.
     dashboard_driver.seat = 0;
     for code in [KeyCode::Char('p'), KeyCode::Char('P')] {
         let flow = handle_key(
@@ -771,7 +801,7 @@ fn the_sidebar_quick_verbs_walk_quietly_and_the_gates_hold() {
     }
 
     // THE FOCUS SPLIT: under the TABLE's focus `p` keeps the row
-    // toggle's confirm — the glass, not the quiet walk — and `P`
+    // toggle's confirm — its own glass, the row's question — and `P`
     // stays unmapped there.
     dashboard_driver.focus = Half::Table;
     dashboard_driver.table_selected = Some(0);

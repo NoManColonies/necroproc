@@ -683,6 +683,19 @@ pub(super) fn dispatch_modal(
                 Tab::Dashboard => Flow::Quiet(monitor.restart_process(name)),
                 Tab::Monitor => Flow::Control(monitor.restart_process(name)),
             },
+            // THE SIDEBAR'S QUICK VERBS: the glass asked (like every
+            // control verb); the confirm walks QUIETLY — the dashboard
+            // is the quiet law's page, no progress dialog (the rows
+            // speak the walk). No screen split: the sidebar only ever
+            // stands on the dashboard, the glass cannot be raised
+            // anywhere else.
+            ConfirmAction::PinCategory(category) => Flow::Quiet(monitor.pin_category(category)),
+            ConfirmAction::UnpinCategory(category) => {
+                let unpinning = monitor.unpin_category(category);
+                Flow::Quiet(Box::pin(
+                    async move { unpinning.await.map(Settled::Unpinned) },
+                ))
+            }
             ConfirmAction::Revive => match state.active {
                 // THE QUIET LAW: on the dashboard the tree half IS
                 // the progress view — the same walk, no dialog.

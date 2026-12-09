@@ -62,6 +62,7 @@ use super::operations::Summary;
 use super::progress::Dialog;
 use super::progress::Face;
 use super::theme;
+use crate::entity::CategoryName;
 use crate::entity::PresetName;
 use crate::entity::ProcessName;
 use crate::util::logging::RingTee;
@@ -125,6 +126,14 @@ pub(super) enum ConfirmAction {
     /// daemon pass, the walk screen-scoped at dispatch (quiet on the
     /// dashboard, loud on the monitor — the old bare key's law).
     Revive,
+    /// The sidebar's quick verbs — the SEATED category's pin/unpin,
+    /// the glass asking like every control verb (`pin "cat"?` /
+    /// `unpin "cat"?`). The dispatch rides the dashboard's quiet law
+    /// (the walk detaching with no progress dialog): the sidebar only
+    /// ever stands on the dashboard, so there is no loud arm to
+    /// split.
+    PinCategory(CategoryName),
+    UnpinCategory(CategoryName),
     /// the version dialog's restart — the mismatch remedy's first
     /// half: the shutdown wire under the session's restart mark (the
     /// settle ends the window with [`super::ending::Ending::Restart`],

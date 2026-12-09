@@ -381,17 +381,17 @@ fn the_apply_refreshes_the_column_and_a_vanished_seat_resets() {
     std::fs::remove_dir_all(&dir).expect("clean the temp dir");
 }
 
-/// THE QUICK VERBS: the column focused over a real seat, `p` pins
-/// every member of the seated category QUIETLY — the rows flip their
-/// pin marks, no confirm glass, no progress dialog — and `P` unpins
-/// them the same quiet way; the float speaks `p pin · P unpin` while
-/// the verbs can work and empties over `<no filter>`; a non-member
-/// keeps its bare face (the aim is the seated category's members
-/// alone). The world: alpha pinned at boot, its dependencies holding
-/// beta and solo alive and UNPINNED — the marks the verbs flip are
-/// the verbs' own.
+/// THE QUICK VERBS: the column focused over a real seat, `p` asks its
+/// confirm glass (`pin "web"?`) and the confirm row fires the QUIET
+/// walk — every member of the seated category flips its pin mark, no
+/// progress dialog — and `P` asks `unpin "web"?` the same way; the
+/// float speaks `p pin · P unpin` while the verbs can work and
+/// empties over `<no filter>`; a non-member keeps its bare face (the
+/// aim is the seated category's members alone). The world: alpha
+/// pinned at boot, its dependencies holding beta and solo alive and
+/// UNPINNED — the marks the verbs flip are the verbs' own.
 #[test]
-fn the_quick_verbs_pin_and_unpin_the_seated_category_quietly() {
+fn the_quick_verbs_ask_the_glass_and_pin_the_seated_category() {
     let dir = temp_dir("sidebar-verbs");
     let socket = dir.join("daemon.sock");
     let poltergeist = env!("CARGO_BIN_EXE_poltergeist");
@@ -453,32 +453,44 @@ fn the_quick_verbs_pin_and_unpin_the_seated_category_quietly() {
     wait_screen_at(&captured, 24, cols, "processes · web");
     wait_sidebar_line(&captured, cols, "P unpin", "p pin · P unpin");
 
-    // THE QUIET PIN: `p` aims the seated category — beta and solo
-    // (its members) flip their marks; alpha (no membership) stays
-    // bare; no confirm glass ever rises, no progress dialog.
+    // THE PIN'S GLASS: `p` asks the question naming the seated
+    // category; the confirm row (the cursor born on cancel — one Up)
+    // fires the quiet walk: beta and solo (the members) flip their
+    // marks, alpha (no membership) stays bare, no progress dialog.
     writer.write_all(b"p").expect("type p into the window");
+    wait_screen_at(&captured, 24, cols, "pin \"web\"?");
+    writer
+        .write_all(b"\x1b[A")
+        .expect("walk up to the confirm row");
+    writer.write_all(b"\r").expect("Enter fires the pin");
     wait_screen_at(&captured, 24, cols, "● beta *");
     wait_screen_at(&captured, 24, cols, "● solo *");
+    wait_screen_gone_at(&captured, 24, cols, "pin \"web\"?");
     let screen = screen_text_at(&captured, 24, cols);
     assert!(
         !screen.contains("● alpha *"),
         "the aim is the seated category's members alone: {screen:?}"
     );
-    wait_screen_gone_at(&captured, 24, cols, "pin \"web\"?");
-    let screen = screen_text_at(&captured, 24, cols);
     assert!(
         screen.contains("p pin · P unpin"),
         "the float stands behind the quiet walk: {screen:?}"
     );
 
-    // THE QUIET UNPIN: `P` releases the category whole — the marks
-    // drop, the same glassless quiet.
+    // THE UNPIN'S GLASS: `P` asks the release question; the confirm
+    // releases the category whole — the marks drop, the same
+    // glassless quiet.
     writer.write_all(b"P").expect("type P into the window");
+    wait_screen_at(&captured, 24, cols, "unpin \"web\"?");
+    writer
+        .write_all(b"\x1b[A")
+        .expect("walk up to the confirm row");
+    writer.write_all(b"\r").expect("Enter fires the unpin");
     wait_screen_gone_at(&captured, 24, cols, "● beta *");
     wait_screen_gone_at(&captured, 24, cols, "● solo *");
+    wait_screen_gone_at(&captured, 24, cols, "unpin \"web\"?");
 
     // THE GATE'S FACE: over `<no filter>` the verbs cannot aim — the
-    // float empties, and `p` answers nothing (no marks return).
+    // float empties, and `p` answers nothing (no glass, no marks).
     seat_category(&mut writer, &captured, cols, "<no filter>");
     wait_sidebar_line(&captured, cols, "<no filter>", "> <no filter>");
     wait_screen_gone_at(&captured, 24, cols, "P unpin");
@@ -486,11 +498,9 @@ fn the_quick_verbs_pin_and_unpin_the_seated_category_quietly() {
     std::thread::sleep(Duration::from_millis(300));
     let screen = screen_text_at(&captured, 24, cols);
     assert!(
-        !screen.contains("● beta *"),
-        "unmapped over <no filter> — nothing pinned, no glass: \
-         {screen:?}"
+        !screen.contains("pin \"") && !screen.contains("● beta *"),
+        "unmapped over <no filter> — no glass, nothing pinned: {screen:?}"
     );
-    assert!(!screen.contains("pin \""), "no confirm glass: {screen:?}");
 
     writer.write_all(b"q").expect("type q into the window");
     wait_for_exit(&mut child, &captured);
