@@ -406,7 +406,7 @@ pub(super) fn strip(summary: &ProcessSummary, glyphs: &Glyphs) -> Vec<Span<'stat
         fact(format!("attempt #{}", summary.restarts + 1));
     }
     if let Some(preset) = &summary.active_preset {
-        fact(format!("preset {preset}"));
+        fact(format!("[{preset}]"));
     }
     // The health fact: the strip suffixes only the news — a checked
     // attempt's pending (or, once continuous checks land, failed)

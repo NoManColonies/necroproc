@@ -21,10 +21,10 @@
 //!   a `↪` reference: one instantiation per name, never duplicated;
 //! - unpinned strays stand as full roots too — their `depends_on`
 //!   closure (what a pin WOULD start) nests beneath them — with the
-//!   explicit `unpinned` word and the chosen-preset tail (`pin would use
-//!   preset "…"`). A stray that another stray's closure already
-//!   drew nests there instead of re-rooting; `status` itself stays
-//!   exit-0 whatever the digest says.
+//!   explicit `unpinned` word and the chosen-preset tail (`pin would
+//!   use […]` — the bracket template). A stray that another stray's
+//!   closure already drew nests there instead of re-rooting; `status`
+//!   itself stays exit-0 whatever the digest says.
 
 use std::collections::HashMap;
 use std::collections::HashSet;
@@ -98,15 +98,15 @@ pub fn render(snapshot: &ProcessesSnapshot, glyphs: &Glyphs, styles: &Styles) ->
             continue;
         }
         describe(&mut out, process, styles);
-        // The hypothetical tail is one dim annotation; the preset name
-        // inside keeps its own italic role.
+        // The hypothetical tail is one dim annotation; the bracketed
+        // preset wears its own italic role (the template: the whole
+        // bracketed form, the `preset ` prefix and the quotes retired).
+        styled(&mut out, styles.tree, " · unpinned · pin would use ");
         styled(
             &mut out,
-            styles.tree,
-            " · unpinned · pin would use preset \"",
+            styles.preset,
+            &format!("[{}]", process.default_pin_preset),
         );
-        styled(&mut out, styles.preset, process.default_pin_preset.as_str());
-        styled(&mut out, styles.tree, "\"");
         out.push('\n');
         draw_deps(
             &mut out,
@@ -263,7 +263,7 @@ fn describe(out: &mut String, process: &ProcessSummary, styles: &Styles) {
     }
     if let Some(preset) = &process.active_preset {
         out.push_str(" · ");
-        styled(out, styles.preset, preset.as_str());
+        styled(out, styles.preset, &format!("[{preset}]"));
     }
     // The health fact: the row suffixes only the news (pending or
     // failed) — none and healthy are the quiet defaults. The same
@@ -480,9 +480,9 @@ mod tests {
             tree,
             "3 processes — 2 healthy · 1 not running\n\
              \n\
-             \u{f08d} ● api · alive · pid 4211 · up 5m · attempt #3 · production\n\
+             \u{f08d} ● api · alive · pid 4211 · up 5m · attempt #3 · [production]\n\
              └─ ● postgres · alive · pid 99 · up 4m\n\
-             ◌ redis · idle · unpinned · pin would use preset \"default\"\n"
+             ◌ redis · idle · unpinned · pin would use [default]\n"
         );
     }
 
@@ -517,11 +517,11 @@ mod tests {
              \n\
              * ● api · alive · pid 4211\n\
              └─ ◌ postgres · idle\n\
-             ◉ ghost · crashed — exited (code 7) · unpinned · pin would use preset \"default\"\n\
-             ○ pending · summoning · unpinned · pin would use preset \"default\"\n\
-             ○ stopping · stopping · unpinned · pin would use preset \"default\"\n\
-             ○ resting · stopped · unpinned · pin would use preset \"default\"\n\
-             ○ rising · rising · unpinned · pin would use preset \"default\"\n"
+             ◉ ghost · crashed — exited (code 7) · unpinned · pin would use [default]\n\
+             ○ pending · summoning · unpinned · pin would use [default]\n\
+             ○ stopping · stopping · unpinned · pin would use [default]\n\
+             ○ resting · stopped · unpinned · pin would use [default]\n\
+             ○ rising · rising · unpinned · pin would use [default]\n"
         );
     }
 
@@ -619,6 +619,38 @@ mod tests {
         );
     }
 
+    /// THE BRACKET TEMPLATE (item 57): every preset mention renders
+    /// `[<name>]` — the row's fact, the stray's hypothetical tail —
+    /// and the `preset ` prefix retires from the tree entirely, the
+    /// word itself no longer appearing anywhere in a render (the
+    /// quotes retired with it).
+    #[test]
+    fn the_preset_mentions_speak_the_bracket_template() {
+        let mut api = summary("api", State::Alive);
+        api.pinned = true;
+        api.pid = Some(4211);
+        api.active_preset = Some(PresetName::new("production"));
+        let lonely = summary("lonely", State::Idle);
+
+        let tree = render(&snapshot(vec![api, lonely]), &Glyphs::ASCII, &Styles::PLAIN);
+        assert!(
+            tree.contains("· [production]"),
+            "the row's fact wears brackets: {tree}"
+        );
+        assert!(
+            tree.contains("pin would use [default]"),
+            "the stray's tail wears brackets: {tree}"
+        );
+        assert!(
+            !tree.contains("preset"),
+            "the prefix dialect is gone — the word itself retired: {tree}"
+        );
+        assert!(
+            !tree.contains('"'),
+            "the quotes retired with the prefix: {tree}"
+        );
+    }
+
     #[test]
     fn crashes_and_strays_tell_their_story() {
         let mut ghost = summary(
@@ -644,9 +676,9 @@ mod tests {
             tree,
             "3 processes — 1 degraded · 1 down · 1 not running\n\
              \n\
-             ◉ ghost · crashed — exited (code 7) · attempt #2 · unpinned · pin would use preset \"default\"\n\
-             ● anchor · degraded deps · unpinned · pin would use preset \"default\"\n\
-             ○ resting · stopped · unpinned · pin would use preset \"default\"\n"
+             ◉ ghost · crashed — exited (code 7) · attempt #2 · unpinned · pin would use [default]\n\
+             ● anchor · degraded deps · unpinned · pin would use [default]\n\
+             ○ resting · stopped · unpinned · pin would use [default]\n"
         );
     }
 
@@ -667,7 +699,7 @@ mod tests {
             tree,
             "2 processes — 1 healthy · 1 not running\n\
              \n\
-             ● api · alive · unpinned · pin would use preset \"default\"\n\
+             ● api · alive · unpinned · pin would use [default]\n\
              └─ ◌ postgres · idle\n"
         );
     }
@@ -692,7 +724,7 @@ mod tests {
              \n\
              \u{f08d} ● web · alive\n\
              └─ ● cache · alive\n\
-             ● api · alive · unpinned · pin would use preset \"default\"\n\
+             ● api · alive · unpinned · pin would use [default]\n\
              └─ ↪ cache (already drawn)\n"
         );
     }
@@ -717,7 +749,7 @@ mod tests {
             tree,
             "3 processes — 1 healthy · 2 not running\n\
              \n\
-             ● api · alive · unpinned · pin would use preset \"default\"\n\
+             ● api · alive · unpinned · pin would use [default]\n\
              ├─ ◌ postgres · idle\n\
              │  └─ ◌ redis · idle\n\
              └─ ↪ redis (already drawn)\n"
@@ -744,11 +776,11 @@ mod tests {
             tree,
             "5 processes — 1 healthy · 1 degraded · 1 down · 1 not running · 1 in transit\n\
              \n\
-             ● up · alive · unpinned · pin would use preset \"default\"\n\
-             ● unwell · degraded health · unpinned · pin would use preset \"default\"\n\
-             ◉ ghost · crashed — exited (code 7) · unpinned · pin would use preset \"default\"\n\
-             ○ resting · stopped · unpinned · pin would use preset \"default\"\n\
-             ○ pending · summoning · unpinned · pin would use preset \"default\"\n"
+             ● up · alive · unpinned · pin would use [default]\n\
+             ● unwell · degraded health · unpinned · pin would use [default]\n\
+             ◉ ghost · crashed — exited (code 7) · unpinned · pin would use [default]\n\
+             ○ resting · stopped · unpinned · pin would use [default]\n\
+             ○ pending · summoning · unpinned · pin would use [default]\n"
         );
     }
 
@@ -763,7 +795,7 @@ mod tests {
             tree,
             "1 process — 1 healthy\n\
              \n\
-             ● lone · alive · unpinned · pin would use preset \"default\"\n"
+             ● lone · alive · unpinned · pin would use [default]\n"
         );
     }
 
@@ -866,9 +898,9 @@ mod tests {
             tree,
             "\u{1b}[1m3\u{1b}[0m processes — 1 \u{1b}[32mhealthy\u{1b}[0m · 1 \u{1b}[31mdown\u{1b}[0m · 1 \u{1b}[2mnot running\u{1b}[0m\n\
              \n\
-             \u{1b}[34m* \u{1b}[0m\u{1b}[32m● \u{1b}[0m\u{1b}[1mapi\u{1b}[0m · \u{1b}[32malive\u{1b}[0m · \u{1b}[2mpid 4211\u{1b}[0m · \u{1b}[2mup 5m\u{1b}[0m · \u{1b}[2mattempt #3\u{1b}[0m · \u{1b}[3mproduction\u{1b}[0m\n\
+             \u{1b}[34m* \u{1b}[0m\u{1b}[32m● \u{1b}[0m\u{1b}[1mapi\u{1b}[0m · \u{1b}[32malive\u{1b}[0m · \u{1b}[2mpid 4211\u{1b}[0m · \u{1b}[2mup 5m\u{1b}[0m · \u{1b}[2mattempt #3\u{1b}[0m · \u{1b}[3m[production]\u{1b}[0m\n\
              \u{1b}[2m└─\u{1b}[0m \u{1b}[2m◌ \u{1b}[0m\u{1b}[1mpostgres\u{1b}[0m · \u{1b}[2midle\u{1b}[0m\n\
-             \u{1b}[31m◉ \u{1b}[0m\u{1b}[1mghost\u{1b}[0m · \u{1b}[31mcrashed — exited (code 7)\u{1b}[0m\u{1b}[2m · unpinned · pin would use preset \"\u{1b}[0m\u{1b}[3mdefault\u{1b}[0m\u{1b}[2m\"\u{1b}[0m\n"
+             \u{1b}[31m◉ \u{1b}[0m\u{1b}[1mghost\u{1b}[0m · \u{1b}[31mcrashed — exited (code 7)\u{1b}[0m\u{1b}[2m · unpinned · pin would use \u{1b}[0m\u{1b}[3m[default]\u{1b}[0m\n"
         );
     }
 

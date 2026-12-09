@@ -138,7 +138,7 @@ fn the_no_flag_landing_is_the_dashboard() {
     let (tree, table) = loop {
         let (tree, table) = wait_halves(&captured);
         let joined = tree.join("\n");
-        if joined.contains("api * · preset default · alive")
+        if joined.contains("api * · [default] · alive")
             && joined.contains("crashed — exited (code 1)")
         {
             break (tree, table);
@@ -156,7 +156,7 @@ fn the_no_flag_landing_is_the_dashboard() {
     // excluded NEVER do.
     let tree_text = tree.join("\n");
     assert!(
-        tree_text.contains("api * · preset default · alive"),
+        tree_text.contains("api * · [default] · alive"),
         "the root's fact chain rides the dialog's face: {tree_text:?}"
     );
     // THE PIN'S SUFFIX: api rides pinned — its tree row (and table
@@ -165,10 +165,10 @@ fn the_no_flag_landing_is_the_dashboard() {
     // NAME — the fact chain after it, never the line's tail.
     let api_tree_row = tree
         .iter()
-        .find(|row| row.contains("api * · preset"))
+        .find(|row| row.contains("api * · ["))
         .expect("api's tree row");
     assert!(
-        api_tree_row.contains("api * · preset"),
+        api_tree_row.contains("api * · [default]"),
         "the pinned root wears the pin suffix beside its name: {api_tree_row:?}"
     );
     assert!(
@@ -314,9 +314,9 @@ fn the_pinned_dependency_roots_beside_its_parent() {
         let joined = tree.join("\n");
         let postgres_rows = tree
             .iter()
-            .filter(|row| row.contains("postgres * · preset default · alive · pid "))
+            .filter(|row| row.contains("postgres * · [default] · alive · pid "))
             .count();
-        if joined.contains("api * · preset default · alive") && postgres_rows >= 2 {
+        if joined.contains("api * · [default] · alive") && postgres_rows >= 2 {
             break tree;
         }
         assert!(
@@ -328,12 +328,12 @@ fn the_pinned_dependency_roots_beside_its_parent() {
     let lead = |row: &str| row.len() - row.trim_start().len();
     let api_lead = tree
         .iter()
-        .find(|row| row.contains("api * · preset default · alive"))
+        .find(|row| row.contains("api * · [default] · alive"))
         .map(|row| lead(row))
         .expect("api's root row");
     let postgres_leads: Vec<usize> = tree
         .iter()
-        .filter(|row| row.contains("postgres * · preset default · alive · pid "))
+        .filter(|row| row.contains("postgres * · [default] · alive · pid "))
         .map(|row| lead(row))
         .collect();
     assert_eq!(

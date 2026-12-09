@@ -171,7 +171,7 @@ fn rows_speak_the_horde_letter_glyph_name_pin_preset() {
     // The static set: `● ` alive, `◌ ` idle, `◉ ` crashed — and `* `
     // pin — each glyph's own trailing blank is the separator. The
     // theme column moves nothing.
-    assert_eq!(name(&rows[0]), "● api * · preset production");
+    assert_eq!(name(&rows[0]), "● api * · [production]");
     assert_eq!(name(&rows[1]), "◌ web");
     assert_eq!(name(&rows[2]), "◉ corpse");
 }

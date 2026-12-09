@@ -40,7 +40,7 @@ fn status_renders_the_forest_tree() {
     // The pinned root, its preset, and the nested dep — postgres drawn
     // exactly once (inside the tree, never as a stray root).
     assert!(stdout.contains("\u{f08d} ● api · alive"), "{stdout}");
-    assert!(stdout.contains("· production"), "{stdout}");
+    assert!(stdout.contains("· [production]"), "{stdout}");
     assert!(stdout.contains("└─ ● postgres · alive"), "{stdout}");
     assert_eq!(stdout.matches("postgres").count(), 1, "{stdout}");
     // The unpinned stray — IDLE under the lazy law — with the explicit
@@ -48,11 +48,11 @@ fn status_renders_the_forest_tree() {
     // invisible (the server owns the catalog).
     assert!(
         stdout.contains("redis · idle")
-            && stdout.contains("· unpinned · pin would use preset \"default\""),
+            && stdout.contains("· unpinned · pin would use [default]"),
         "{stdout}"
     );
     assert!(
-        stdout.contains("pin would use preset \"default\""),
+        stdout.contains("pin would use [default]"),
         "{stdout}"
     );
     assert!(!stdout.contains("debug"), "{stdout}");
@@ -101,7 +101,7 @@ fn status_expands_a_pin_less_forest() {
         "{stdout}"
     );
     assert!(
-        stdout.contains("pin would use preset \"production\""),
+        stdout.contains("pin would use [production]"),
         "{stdout}"
     );
     // …and the would-be closure nested beneath it as a real subtree —
@@ -357,7 +357,7 @@ fn the_cli_pin_walks_the_closure() {
     let output = run_cli(&dir, &["pin", "api"]);
     assert!(output.status.success(), "{:?}", output.status);
     let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
-    assert!(stdout.contains("* api pinned (production)"), "{stdout}");
+    assert!(stdout.contains("* api pinned [production]"), "{stdout}");
     assert!(stdout.contains("1 process pinned"), "{stdout}");
     wait_for_process(&socket, "postgres", |p| p["state"] == "alive");
     wait_for_process(&socket, "api", |p| p["state"] == "alive");
@@ -370,7 +370,7 @@ fn the_cli_pin_walks_the_closure() {
     let output = run_cli(&dir, &["pin", "api", "--preset", "debug"]);
     assert!(output.status.success(), "{:?}", output.status);
     let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
-    assert!(stdout.contains("* api pinned (debug)"), "{stdout}");
+    assert!(stdout.contains("* api pinned [debug]"), "{stdout}");
     wait_for_process(&socket, "api", |p| p["state"] == "alive");
     assert_eq!(
         summary(&processes(&socket), "api")["active_preset"],
@@ -532,8 +532,8 @@ fn the_pin_takes_categories_refuses_the_mix_and_speaks_the_dropped_preset() {
     let output = run_cli(&dir, &["pin", "--categories", "data"]);
     assert!(output.status.success(), "{output:?}");
     let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
-    assert!(stdout.contains("alpha pinned (default)"), "{stdout}");
-    assert!(stdout.contains("beta pinned (default)"), "{stdout}");
+    assert!(stdout.contains("alpha pinned [default]"), "{stdout}");
+    assert!(stdout.contains("beta pinned [default]"), "{stdout}");
     wait_for_process(&socket, "alpha", |p| p["state"] == "alive");
     wait_for_process(&socket, "beta", |p| p["state"] == "alive");
 

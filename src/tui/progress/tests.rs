@@ -17,6 +17,7 @@ use super::THROB_STEP;
 use super::glass_color;
 use super::rows;
 use super::shape_for;
+use super::summary_row;
 use crate::cli::glyphs::Glyphs;
 use crate::entity::PresetName;
 use crate::entity::ProcessName;
@@ -159,13 +160,10 @@ fn the_tree_nests_the_closure_and_the_facts_dim() {
     );
 
     assert_eq!(lines.len(), 2, "root and dep: {lines:?}");
-    assert_eq!(
-        name(&lines[0]),
-        "● api · preset production · alive · pid 52"
-    );
+    assert_eq!(name(&lines[0]), "● api · [production] · alive · pid 52");
     assert_eq!(
         name(&lines[1]),
-        "  ● postgres · preset default · alive · pid 7",
+        "  ● postgres · [default] · alive · pid 7",
         "one indent per depth: {:?}",
         name(&lines[1])
     );
@@ -524,7 +522,7 @@ fn the_rows_track_the_hub_before_and_after_the_conclusion() {
     assert!(
         risen_screen
             .iter()
-            .any(|row| row.contains("● api · preset default · alive · pid 99")),
+            .any(|row| row.contains("● api · [default] · alive · pid 99")),
         "the rows kept tracking past the conclusion: {risen_screen:?}"
     );
 
@@ -669,5 +667,27 @@ async fn a_dropped_pump_lands_the_failure_terminal() {
         outcome,
         Some(Outcome::Failed),
         "the dropped pump wears the failure face"
+    );
+}
+
+/// THE BRACKET TEMPLATE (item 57): the row fact speaks `[<name>]` —
+/// the shared builder (the dashboard's tree rows are the SAME rows),
+/// the `preset ` prefix retired from every TUI surface; the pin
+/// suffix still hugs the name ahead of the bracketed fact.
+#[test]
+fn the_row_facts_speak_the_bracket_template() {
+    let mut api = summary("api", State::Alive);
+    api.pinned = true;
+    api.pid = Some(4211);
+    api.active_preset = Some(PresetName::new("production"));
+
+    let text = name(&summary_row(&api, 0, &Glyphs::ASCII, 0));
+    assert!(
+        text.contains("api * · [production] · alive"),
+        "the pinned row's fact wears brackets: {text:?}"
+    );
+    assert!(
+        !text.contains("preset"),
+        "the prefix dialect is gone from the row: {text:?}"
     );
 }

@@ -195,18 +195,17 @@ impl Styles {
         out
     }
 
-    /// `* api pinned (production)` — the pin verb's per-root line. The
+    /// `* api pinned [production]` — the pin verb's per-root line. The
     /// pin glyph blue (its span covering the trailing blank), the name
-    /// bold, the resolved preset italic; the parenthetical wraps a
-    /// NAME, so like the stray tail's quotes the structure stays plain
-    /// and the name keeps its own role.
+    /// bold, the whole bracketed preset italic — the bracket template,
+    /// the old parenthetical retired with the stray tail's quotes.
     pub fn pinned_line(self, glyphs: &Glyphs, name: &ProcessName, preset: &PresetName) -> String {
         let mut out = String::new();
         styled(&mut out, self.pin, glyphs.pin);
         styled(&mut out, self.name, name.as_str());
-        out.push_str(" pinned (");
-        styled(&mut out, self.preset, preset.as_str());
-        out.push_str(")\n");
+        out.push_str(" pinned ");
+        styled(&mut out, self.preset, &format!("[{preset}]"));
+        out.push('\n');
         out
     }
 
@@ -402,7 +401,7 @@ mod tests {
                 &ProcessName::new("api"),
                 &PresetName::new("production")
             ),
-            "\u{1b}[34m* \u{1b}[0m\u{1b}[1mapi\u{1b}[0m pinned (\u{1b}[3mproduction\u{1b}[0m)\n"
+            "\u{1b}[34m* \u{1b}[0m\u{1b}[1mapi\u{1b}[0m pinned \u{1b}[3m[production]\u{1b}[0m\n"
         );
         assert_eq!(
             styles.unpinned_line(&glyphs, &ProcessName::new("api")),
@@ -431,7 +430,7 @@ mod tests {
                 &ProcessName::new("api"),
                 &PresetName::new("production")
             ),
-            "* api pinned (production)\n"
+            "* api pinned [production]\n"
         );
         assert_eq!(
             styles.unpinned_line(&glyphs, &ProcessName::new("api")),

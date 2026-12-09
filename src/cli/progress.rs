@@ -457,7 +457,7 @@ fn bar_message(verb_ing: &str, name: &ProcessName, stage: Option<&str>) -> Strin
 fn row_text(summary: &ProcessSummary) -> String {
     let mut text = summary.name.to_string();
     if let Some(preset) = &summary.active_preset {
-        text.push_str(&format!(" · preset {preset}"));
+        text.push_str(&format!(" · [{preset}]"));
     }
     text.push_str(" · ");
     text.push_str(&status::state_text(summary.state.clone()));
@@ -920,7 +920,7 @@ mod tests {
             vec![
                 "restarting web".to_owned(),
                 "api · idle".to_owned(),
-                "postgres · preset production · alive · pid 4121".to_owned(),
+                "postgres · [production] · alive · pid 4121".to_owned(),
             ],
             "the fact chain, the absent facts spent no cells: {words:?}"
         );

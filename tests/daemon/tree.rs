@@ -146,7 +146,7 @@ fn restart_draws_the_tree_and_concludes_on_a_real_terminal() {
         &captured,
         &[
             "restarting web (waiting-kill)",
-            "postgres · preset default · alive · pid",
+            "postgres · [default] · alive · pid",
         ],
     );
 
@@ -226,7 +226,7 @@ fn pin_draws_the_tree_while_the_closure_gates_on_a_real_terminal() {
     assert_eq!(status.exit_code(), 0, "the pin succeeds");
     let screen = pty_text(&captured, 30, 100);
     assert!(
-        screen.contains("pinned (") && screen.contains("1 process pinned"),
+        screen.contains("pinned [") && screen.contains("1 process pinned"),
         "the receipt: {screen:?}"
     );
     // The bar STAYS, wearing the success terminal beside the verb's
@@ -309,7 +309,7 @@ fn the_tree_dresses_its_bars_in_a_themed_face_under_nerd_font() {
     assert_eq!(status.exit_code(), 0, "the pin succeeds");
     let screen = pty_text(&captured, 30, 100);
     assert!(
-        screen.contains("pinned (") && screen.contains("1 process pinned"),
+        screen.contains("pinned [") && screen.contains("1 process pinned"),
         "the receipt: {screen:?}"
     );
 
@@ -347,7 +347,7 @@ fn the_tree_degrades_to_plain_lines_under_a_pipe() {
     for expected in [
         "validated: web",
         "waiting-healthy-deps",
-        "pinned (",
+        "pinned [",
         "1 process pinned",
     ] {
         assert!(

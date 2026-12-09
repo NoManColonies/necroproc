@@ -441,7 +441,7 @@ pub(super) fn summary_row(
     }
     if let Some(preset) = &summary.active_preset {
         spans.push(Span::raw(" · "));
-        spans.push(Span::styled(format!("preset {preset}"), dim));
+        spans.push(Span::styled(format!("[{preset}]"), dim));
     }
     spans.push(Span::raw(" · "));
     spans.push(Span::styled(status::state_text(summary.state.clone()), dim));

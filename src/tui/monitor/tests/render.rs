@@ -309,7 +309,7 @@ fn an_alive_strip_carries_the_live_facts() {
     api.active_preset = Some(PresetName::new("production"));
     assert_eq!(
         words(&strip(&api, &Glyphs::ASCII)),
-        "api · alive · pid 4211 · up 1m · preset production"
+        "api · alive · pid 4211 · up 1m · [production]"
     );
 }
 

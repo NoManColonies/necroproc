@@ -78,7 +78,7 @@ fn the_tab_dropdown_toggles_and_switches_the_monitored_process() {
     writer.write_all(b"\t").expect("Tab opens the dropdown");
     wait_until(
         &captured,
-        &["processes · api", "> ● api * · preset default", "◌ web"],
+        &["processes · api", "> ● api * · [default]", "◌ web"],
     );
 
     // Down to web, Enter: the strip flips and the pane RE-POINTS — the
@@ -245,10 +245,7 @@ fn a_death_outside_the_window_repaints_the_still_open_dropdown() {
     // Tab opens the dropdown on the monitored api: the alive icon
     // under the cursor — the frame the death will flip.
     writer.write_all(b"\t").expect("Tab opens the dropdown");
-    wait_until(
-        &captured,
-        &["processes · api", "> ● api * · preset default"],
-    );
+    wait_until(&captured, &["processes · api", "> ● api * · [default]"]);
 
     // THE DEATH, from outside: a SIGTERM straight from the suite.
     std::process::Command::new("kill")
@@ -259,10 +256,7 @@ fn a_death_outside_the_window_repaints_the_still_open_dropdown() {
     // The STILL-OPEN chooser repaints the truth: the icon flips under
     // an unmoved cursor, the pin glyph and preset fact riding (the
     // pin survives a crash). No close, no reopen — no key was sent.
-    wait_until(
-        &captured,
-        &["processes · api", "> ◉ api * · preset default"],
-    );
+    wait_until(&captured, &["processes · api", "> ◉ api * · [default]"]);
     let live = screen_text(&captured);
     assert!(
         live.contains("● web"),

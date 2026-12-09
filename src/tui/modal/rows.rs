@@ -54,7 +54,7 @@ pub(super) fn process_rows(
                 let separator = if summary.pinned { "· " } else { " · " };
                 spans.push(Span::raw(separator));
                 spans.push(Span::styled(
-                    format!("preset {preset}"),
+                    format!("[{preset}]"),
                     Style::new().add_modifier(Modifier::DIM),
                 ));
             }

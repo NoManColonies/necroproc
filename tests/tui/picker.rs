@@ -120,7 +120,7 @@ fn the_picker_pins_the_chosen_preset_and_the_keys_pin_and_unpin() {
     std::thread::sleep(Duration::from_millis(200));
     click_at(&mut writer, 1, 1);
     wait_until_gone(&captured, "pin · choir");
-    wait_until(&captured, &["choir * · alive", "· preset chant"]);
+    wait_until(&captured, &["choir * · alive", "· [chant]"]);
 
     // The OUTSIDE press dismisses the reopened picker (the chooser
     // law), and one more `space` brings it back for the keys' leg.
@@ -149,7 +149,7 @@ fn the_picker_pins_the_chosen_preset_and_the_keys_pin_and_unpin() {
     std::thread::sleep(Duration::from_millis(200));
     writer.write_all(b"\x1b").expect("tap escape");
     wait_until_gone(&captured, "pin · choir");
-    wait_until(&captured, &["choir * · alive", "· preset hum", "hum-begin"]);
+    wait_until(&captured, &["choir * · alive", "· [hum]", "hum-begin"]);
 
     // `p` on the pinned choir: the unpin leg, BY ITS CONFIRM — the
     // glass names the reversed toggle, the walk up plus Enter fires
@@ -202,10 +202,7 @@ fn the_picker_pins_the_chosen_preset_and_the_keys_pin_and_unpin() {
     std::thread::sleep(Duration::from_millis(200));
     writer.write_all(b"\x1b").expect("tap escape");
     wait_until_gone(&captured, "pin · choir");
-    wait_until(
-        &captured,
-        &["choir * · alive", "· preset chant", "chant-begin"],
-    );
+    wait_until(&captured, &["choir * · alive", "· [chant]", "chant-begin"]);
 
     writer.write_all(b"q").expect("type q into the window");
     wait_for_exit(&mut child, &captured);

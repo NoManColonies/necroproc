@@ -120,7 +120,7 @@ fn the_unpinned_unshared_world_nests_as_it_always_did() {
     assert_eq!(
         text,
         vec![
-            String::from("● api · preset default · alive · pid 4211"),
+            String::from("● api · [default] · alive · pid 4211"),
             String::from("  ● postgres · alive · pid 77"),
             String::from("  ● queue · alive · pid 9"),
             String::from("◉ corpse · crashed — exited (code 1)"),
@@ -154,7 +154,7 @@ fn the_tree_rows_speak_the_tables_terse_degraded_words() {
         text,
         vec![
             String::from("● starved · degraded deps · pid 77"),
-            String::from("● unwell · preset default · degraded health · pid 4211"),
+            String::from("● unwell · [default] · degraded health · pid 4211"),
         ],
         "both degraded faces in the table's words"
     );

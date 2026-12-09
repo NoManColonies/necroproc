@@ -94,7 +94,7 @@ fn the_pin_dialog_rises_the_tree_tracks_the_hub_live() {
         let screen = screen_text(&captured);
         let row = screen
             .lines()
-            .find(|line| line.contains("postgres · preset default") && line.contains(" · pid "));
+            .find(|line| line.contains("postgres · [default]") && line.contains(" · pid "));
         let title = screen.lines().find(|line| line.contains("pin · api"));
         if let (Some(row), Some(title)) = (row, title)
             && throbbed(title, "pin")
@@ -122,10 +122,10 @@ fn the_pin_dialog_rises_the_tree_tracks_the_hub_live() {
         let title = screen.lines().find(|line| line.contains("pin · api"));
         let postgres = screen
             .lines()
-            .find(|line| line.contains("postgres · preset default") && line.contains(" · pid "));
+            .find(|line| line.contains("postgres · [default]") && line.contains(" · pid "));
         let api = screen
             .lines()
-            .find(|line| line.contains("● api * · preset default") && line.contains(" · pid "));
+            .find(|line| line.contains("● api * · [default]") && line.contains(" · pid "));
         if let Some(title) = title
             && postgres.is_some()
             && api.is_some()
@@ -160,10 +160,10 @@ fn the_pin_dialog_rises_the_tree_tracks_the_hub_live() {
         let screen = screen_text(&captured);
         let pg_dead = screen
             .lines()
-            .any(|line| line.contains("postgres · preset default") && line.contains(" · crashed"));
-        let api_marked = screen.lines().any(|line| {
-            line.contains("api * · preset default") && line.contains(" · degraded deps")
-        });
+            .any(|line| line.contains("postgres · [default]") && line.contains(" · crashed"));
+        let api_marked = screen
+            .lines()
+            .any(|line| line.contains("api * · [default]") && line.contains(" · degraded deps"));
         if pg_dead && api_marked {
             break;
         }

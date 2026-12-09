@@ -78,7 +78,10 @@ speak it (`crashed #N (exited (code 0))`, `killed by signal`, `stopped #N
 joined the law: `degraded health` / `degraded deps` are THE words, the
 dashboard table's terse phrases spoken identically by the status tree, the
 TUI tree rows, the monitor's live strip, and the progress rows — the
-verbose cause forms retired from every state line. The
+verbose cause forms retired from every state line. The preset's mention
+joined too: every surface renders `[<name>]` — the bracket template, the
+`preset ` prefix and the quote-wrapped forms retired — save the dashboard
+table's preset column, whose header already speaks the role. The
 same discipline covers the boot line's geometry order (`rows×cols`
 everywhere the daemon speaks geometry).
 

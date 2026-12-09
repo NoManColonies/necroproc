@@ -287,7 +287,7 @@ fn conclude_stream(verb: &str, receipt: &crate::wire::WalkReceipt) {
             for outcome in &reply.pinned {
                 tracing::info!(
                     target: super::LOG_TARGET,
-                    "{} pinned (preset {}",
+                    "{} pinned [{}]",
                     outcome.name,
                     outcome.preset
                 );

@@ -235,7 +235,7 @@ fn the_p_key_toggles_the_pin_state_adaptively_and_the_retired_keys_stay_dead() {
     std::thread::sleep(Duration::from_millis(500));
     let screen = screen_text(&captured);
     assert!(
-        screen.contains("api · idle") && !screen.contains("· preset default"),
+        screen.contains("api · idle") && !screen.contains("· [default]"),
         "the retired `S` never pinned: {screen:?}"
     );
 
@@ -269,10 +269,7 @@ fn the_p_key_toggles_the_pin_state_adaptively_and_the_retired_keys_stay_dead() {
     // returns with the glass's departure (the read below waits for
     // it: the glass blanks the footer while it owns the keys).
     wait_until_gone(&captured, "pin · api");
-    wait_until(
-        &captured,
-        &["api * · alive", "· preset default", "api-ready"],
-    );
+    wait_until(&captured, &["api * · alive", "· [default]", "api-ready"]);
 
     // The chrome follows the daemon: the FOOTER keeps the global
     // chrome (the batch rite waits on a census), and the PANEL rule
@@ -299,7 +296,7 @@ fn the_p_key_toggles_the_pin_state_adaptively_and_the_retired_keys_stay_dead() {
     wait_until(&captured, &["up 5s"]);
     let screen = screen_text(&captured);
     assert!(
-        screen.contains("api * · alive") && screen.contains("· preset default"),
+        screen.contains("api * · alive") && screen.contains("· [default]"),
         "the retired `u` never unpinned a pinned process: {screen:?}"
     );
     assert!(
@@ -312,8 +309,8 @@ fn the_p_key_toggles_the_pin_state_adaptively_and_the_retired_keys_stay_dead() {
     // the release. The pin-ref releases, nothing else holds it, the
     // daemon's stop lands — the strip reads `stopped`, the death
     // banner rides the pane, and the strip's preset fact drops (the
-    // separator-names needle — the log pane's own `api pinned (preset
-    // default)` line stays and must not count).
+    // separator-names needle — the log pane's own `api pinned [default]`
+    // line stays and must not count).
     writer.write_all(b"p").expect("type p into the window");
     wait_until(&captured, &["unpin \"api\"?", "> cancel"]);
     writer
@@ -328,7 +325,7 @@ fn the_p_key_toggles_the_pin_state_adaptively_and_the_retired_keys_stay_dead() {
     wait_until_gone(&captured, "pin · api");
     let screen = screen_text(&captured);
     assert!(
-        !screen.contains("· preset default"),
+        !screen.contains("· [default]"),
         "the unpin dropped the strip's preset fact: {screen:?}"
     );
 
