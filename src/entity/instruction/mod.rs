@@ -213,14 +213,15 @@ pub enum DegradedReason {
 }
 
 impl DegradedReason {
-    /// The degradation's words — the SHARED vocabulary (the
-    /// one-vocabulary law): the status tree and the monitor strip
-    /// speak these, so a degraded child says the same thing on every
-    /// surface. Never a fourth dialect.
+    /// The degraded STATE's words — THE one vocabulary (the
+    /// one-vocabulary law): the full state phrase, spoken identically
+    /// by the CLI status tree, the TUI tree rows, the monitor's live
+    /// strip, the progress rows, and the dashboard table's cell. Never
+    /// a fourth dialect; the crash keeps its own cause words.
     pub fn as_text(&self) -> String {
         match self {
-            Self::Check => String::from("check failed"),
-            Self::Dependency => String::from("dependency died"),
+            Self::Check => String::from("degraded health"),
+            Self::Dependency => String::from("degraded deps"),
         }
     }
 }

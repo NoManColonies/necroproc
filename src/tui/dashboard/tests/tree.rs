@@ -129,6 +129,37 @@ fn the_unpinned_unshared_world_nests_as_it_always_did() {
     );
 }
 
+/// THE ONE VOCABULARY (item 56): the tree row's state slot speaks the
+/// table's terse words — `degraded health` / `degraded deps`, the
+/// same phrases the CLI status tree and the monitor's live strip
+/// speak. No em-dash cause form on any row.
+#[test]
+fn the_tree_rows_speak_the_tables_terse_degraded_words() {
+    let mut unwell = summary(
+        "unwell",
+        State::Degraded(crate::entity::DegradedReason::Check),
+    );
+    unwell.pid = Some(4211);
+    unwell.active_preset = Some(PresetName::new("default"));
+    let mut starved = summary(
+        "starved",
+        State::Degraded(crate::entity::DegradedReason::Dependency),
+    );
+    starved.pid = Some(77);
+    let world = [starved, unwell];
+
+    let lines = tree_rows(&world, &crate::cli::glyphs::Glyphs::ASCII, 0, None);
+    let text: Vec<String> = lines.iter().map(|line| line.to_string()).collect();
+    assert_eq!(
+        text,
+        vec![
+            String::from("● starved · degraded deps · pid 77"),
+            String::from("● unwell · preset default · degraded health · pid 4211"),
+        ],
+        "both degraded faces in the table's words"
+    );
+}
+
 /// THE SHARED OWNER PROMOTES: `a`→`z`, `b`→`z`, `z`→`c` with a and
 /// b pinned — z answers to two members and holds a member closure,
 /// so it rides shallow under each referent and rises to the top

@@ -74,7 +74,11 @@ replaced), and so does every other rhythm in the tree.
 A corpse says the same words on every surface. Death reasons have one text
 form — the status tree, the TUI's horde strip, and the separator banners all
 speak it (`crashed #N (exited (code 0))`, `killed by signal`, `stopped #N
-(unpin)`, `dependency died`) — and no surface invents a fourth dialect. The
+(unpin)`) — and no surface invents a fourth dialect. The degraded faces
+joined the law: `degraded health` / `degraded deps` are THE words, the
+dashboard table's terse phrases spoken identically by the status tree, the
+TUI tree rows, the monitor's live strip, and the progress rows — the
+verbose cause forms retired from every state line. The
 same discipline covers the boot line's geometry order (`rows×cols`
 everywhere the daemon speaks geometry).
 

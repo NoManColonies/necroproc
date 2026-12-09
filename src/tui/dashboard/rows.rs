@@ -11,7 +11,6 @@ use ratatui::widgets::Row;
 
 use crate::cli::glyphs::Glyphs;
 use crate::cli::status;
-use crate::entity::DegradedReason;
 use crate::entity::State;
 use crate::tui::monitor::state_style;
 use crate::tui::theme;
@@ -29,14 +28,14 @@ fn dim_cell(text: impl Into<String>) -> Cell<'static> {
 }
 
 /// The table's state word: [`status::state_text`] with the crash
-/// reason elided and the degraded cause in its SHORT form — the
-/// column's budget holds every state word whole, the reason's story
-/// the tree's and the monitor's to tell.
+/// reason elided — THE one vocabulary everywhere else (the degraded
+/// faces speak the terse words globally now), the column's budget
+/// holding every state word whole. The crash's elision is the one
+/// divergence: the reason's story is the tree's and the monitor's to
+/// tell.
 pub(super) fn state_cell(state: &State) -> String {
     match state {
         State::Crashed(_) => String::from("crashed"),
-        State::Degraded(DegradedReason::Check) => String::from("degraded health"),
-        State::Degraded(DegradedReason::Dependency) => String::from("degraded deps"),
         other => status::state_text(other.clone()),
     }
 }

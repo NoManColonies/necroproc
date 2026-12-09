@@ -270,9 +270,12 @@ cause).
 The wire: `degraded` carries its cause — `{"degraded": "check"} |
 {"degraded": "dependency"}` — externally tagged beside the string
 states; every client reading `state` sees WHY the child is unwell.
-The status tree's face says the same words on every surface:
-`degraded — check failed`, `degraded — dependency died` (the
-em-dash law, shared with `crashed — <reason>`).
+The spoken face is ONE vocabulary on every surface — the status
+tree's rows, the TUI tree rows, the monitor's live strip, the
+progress rows, and the dashboard table's cell all say `degraded
+health` / `degraded deps` (the table's terse words ARE the global
+words; no em-dash cause form — the crash keeps its
+`crashed — <reason>` dialect).
 
 ### The sweep and the degrade
 

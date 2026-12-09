@@ -19,7 +19,7 @@ use crate::helpers::*;
 /// conclusion swaps the throbber to its terminal glyph, the glass
 /// keeps tracking the
 /// hub, so a kill outside the window (the dep-watchdog marking the
-/// dependent degraded — dependency died, the child still running)
+/// dependent degraded deps, the child still running)
 /// repaints the dialog like any other beat. Esc closes it, aborting
 /// nothing.
 #[test]
@@ -141,7 +141,7 @@ fn the_pin_dialog_rises_the_tree_tracks_the_hub_live() {
     }
 
     // THE LIVE GLASS: postgres dies OUTSIDE the window and the
-    // dep-watchdog marks api `degraded — dependency died` (the child
+    // dep-watchdog marks api `degraded deps` (the child
     // never died — the corpse count stays one), and the open dialog
     // repaints the verdicts like any other beat: postgres speaks
     // `crashed`, api speaks the degraded mark.
@@ -162,8 +162,7 @@ fn the_pin_dialog_rises_the_tree_tracks_the_hub_live() {
             .lines()
             .any(|line| line.contains("postgres · preset default") && line.contains(" · crashed"));
         let api_marked = screen.lines().any(|line| {
-            line.contains("api * · preset default")
-                && line.contains(" · degraded — dependency died")
+            line.contains("api * · preset default") && line.contains(" · degraded deps")
         });
         if pg_dead && api_marked {
             break;

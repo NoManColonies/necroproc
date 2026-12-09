@@ -324,7 +324,7 @@ fn a_degraded_strip_keeps_the_live_facts_and_speaks_the_fact() {
     api.health = crate::entity::Health::Failed;
     assert_eq!(
         words(&strip(&api, &Glyphs::ASCII)),
-        "api · degraded — check failed · pid 4211 · up 1m · failed",
+        "api · degraded health · pid 4211 · up 1m · failed",
         "yellow word, live facts, failing fact"
     );
     // The palette: degraded keeps the warning yellow; the corpse

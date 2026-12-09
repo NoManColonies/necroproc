@@ -275,17 +275,20 @@ fn describe(out: &mut String, process: &ProcessSummary, styles: &Styles) {
 }
 
 /// The state's words; a crash names its cause (`CrashReason`).
-/// Shared vocabulary — the monitor's live-state strip speaks
-/// the same words as the status tree, never its own dialect. The crash's
-/// words themselves live ON [`crate::entity::CrashReason`] (`as_text`)
-/// so the death banner speaks them too.
+/// Shared vocabulary — the monitor's live strip, the dashboard table,
+/// the TUI tree rows, and the progress rows speak the same words as
+/// the status tree, never their own dialect. The degraded faces speak
+/// the table's terse words (`DegradedReason::as_text` IS the state
+/// phrase); the crash's words themselves live ON
+/// [`crate::entity::CrashReason`] (`as_text`) so the death banner
+/// speaks them too.
 pub(crate) fn state_text(state: State) -> String {
     match state {
         State::Idle => String::from("idle"),
         State::Summoning => String::from("summoning"),
         State::Rising => String::from("rising"),
         State::Alive => String::from("alive"),
-        State::Degraded(reason) => format!("degraded — {}", reason.as_text()),
+        State::Degraded(reason) => reason.as_text(),
         State::Crashed(reason) => format!("crashed — {}", reason.as_text()),
         State::DepsFailed => String::from("deps-failed"),
         State::RetryingDeps => String::from("retrying-deps"),
@@ -373,6 +376,7 @@ mod tests {
     use super::humanize_uptime;
     use super::next_uptime_step_ms;
     use super::render;
+    use super::state_text;
 
     use crate::cli::glyphs::Glyphs;
     use crate::cli::style::Styles;
@@ -591,6 +595,30 @@ mod tests {
         );
     }
 
+    /// THE ONE VOCABULARY (item 56): the degraded state's words are the
+    /// table's terse phrases, everywhere — `state_text` speaks exactly
+    /// `degraded health` / `degraded deps`, and the crash keeps its own
+    /// cause words (`crashed — exited (code 7)`): only the degraded
+    /// lines changed, the crash dialect untouched.
+    #[test]
+    fn the_degraded_faces_speak_the_tables_terse_words() {
+        assert_eq!(
+            state_text(State::Degraded(DegradedReason::Check)),
+            "degraded health",
+            "the check face: the table's word, no em-dash cause"
+        );
+        assert_eq!(
+            state_text(State::Degraded(DegradedReason::Dependency)),
+            "degraded deps",
+            "the dependency face: the table's word, no em-dash cause"
+        );
+        assert_eq!(
+            state_text(State::Crashed(crate::entity::CrashReason::Exited(Some(7)))),
+            "crashed — exited (code 7)",
+            "the crash dialect keeps its cause words"
+        );
+    }
+
     #[test]
     fn crashes_and_strays_tell_their_story() {
         let mut ghost = summary(
@@ -617,7 +645,7 @@ mod tests {
             "3 processes — 1 degraded · 1 down · 1 not running\n\
              \n\
              ◉ ghost · crashed — exited (code 7) · attempt #2 · unpinned · pin would use preset \"default\"\n\
-             ● anchor · degraded — dependency died · unpinned · pin would use preset \"default\"\n\
+             ● anchor · degraded deps · unpinned · pin would use preset \"default\"\n\
              ○ resting · stopped · unpinned · pin would use preset \"default\"\n"
         );
     }
@@ -717,7 +745,7 @@ mod tests {
             "5 processes — 1 healthy · 1 degraded · 1 down · 1 not running · 1 in transit\n\
              \n\
              ● up · alive · unpinned · pin would use preset \"default\"\n\
-             ● unwell · degraded — check failed · unpinned · pin would use preset \"default\"\n\
+             ● unwell · degraded health · unpinned · pin would use preset \"default\"\n\
              ◉ ghost · crashed — exited (code 7) · unpinned · pin would use preset \"default\"\n\
              ○ resting · stopped · unpinned · pin would use preset \"default\"\n\
              ○ pending · summoning · unpinned · pin would use preset \"default\"\n"

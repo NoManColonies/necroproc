@@ -412,7 +412,7 @@ async fn drive(
                             tracing::warn!(
                                 %name,
                                 lost = %lost.as_str(),
-                                "degraded — the dependency died"
+                                "degraded deps"
                             );
                         }
                     }
