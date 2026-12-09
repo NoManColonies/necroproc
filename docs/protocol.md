@@ -40,7 +40,7 @@ Errors are non-2xx statuses with an `ApiError` body:
 | `GET /processes/{name}/output` | — | the whole stored screen (screen + scrollback, ANSI-colored) |
 | `POST /processes/{name}/restart` | — | `RestartResponse` — kill, then a fresh attempt; on a `deps-failed` hold the verb is the RETRY COMMAND: an atomic flip to `retrying-deps`, the process's own watchdog raising it (the plain face replies at the flip — the attempt number the cascade is expected to start; the streamed face settles on the hold's state watch, the receipt the verdict) |
 | `POST /processes/revive` | — | `ReviveResponse` — every failed process kicked in one pass: `Crashed` corpses through the revive rite, `deps-failed` holds through the retry command, each its own detached walk |
-| `POST /pin` | `PinRequest { names, preset?, categories? }` — names and categories are exclusive (both non-empty refuses); `categories` names entries of the respected config's registry, each resolving to its member processes in the catalog's name order, an unknown category AND a declared-but-unmembered one refusing the verb with the category named | `PinResponse` — per-name outcomes (the RESOLVED set); pins the dependency closure, each node gated on its own direct deps. The pin is DECLARED on entry: the registry record and its `pinned` event speak at the walk's population stroke — the glyph flips while the closure still raises — and the record is not a transaction: a failed walk's declaration stands (the user unpins explicitly). A mid-walk kill landing `banished` — an unpin racing the pin — concludes the walk cleanly, the resolved preset still the reply |
+| `POST /pin` | `PinRequest { names, preset?, categories? }` — names and categories are exclusive (both non-empty refuses); `categories` names entries of the respected config's registry, each resolving to its member processes in the catalog's name order, an unknown category AND a declared-but-unmembered one refusing the verb with the category named. The explicit `preset` seats ONLY on the single-name aim — a multi-name or category pin drops it (no single preset can be known to fit every process), and the arming sweep resolves every targeted name its own preset instead: a pinned name keeps its armed preset (a bare re-pin never re-configures it — the explicit single-name `--preset` is the only preset-change gesture), an unpinned name arms its `default_pin_preset`, duplicates dedupe; an unknown preset on the aimed name refuses whole before anything arms | `PinResponse` — per-name outcomes (the RESOLVED set); the armed walks run CONCURRENTLY and RIDE TO END: a walk's refusal never stops its peers, the landed staying pinned (the pin declaration's own law), and the verb fails only when something refused — the aggregate naming every refused root with its verdict. Pins the dependency closure, each node gated on its own direct deps. The pin is DECLARED on entry: the registry record and its `pinned` event speak at the walk's population stroke — the glyph flips while the closure still raises — and the record is not a transaction: a failed walk's declaration stands (the user unpins explicitly). A mid-walk kill landing `banished` — an unpin racing the pin — concludes the walk cleanly, the resolved preset still the reply |
 | `POST /unpin` | `UnpinRequest { names, categories? }` — the same exclusive aim, the same resolution, the same named refusals | `UnpinResponse` — the released names (the RESOLVED set); death only when nothing else holds the process |
 | `POST /resize` | `ResizeRequest { rows, cols, token }` | `ResizeResponse` — the seat holder speaks the world's new geometry |
 | `GET /config/pending` | — | `PendingConfigResponse` — the pending state: `none`, `pending {digest}`, or `error {message}` (the loader's verdict verbatim) |
@@ -85,11 +85,12 @@ always.
 
 The frames follow the `State` dialect: the walk's stages are bare
 hyphenated strings, and the payload frames are objects. `validated` is the
-one stage with a payload — the operation's DIRECTLY-AFFECTED set (the
-pinned names for `pin` and the preset swap, the restarted name — beside
-it, for a `deps-failed` hold, the affected closure its cascade will
-flip — the kicked corpses and holds), so a client can render the
-operation's rows
+one stage with a payload — the operation's DIRECTLY-AFFECTED set, each
+target carrying the preset its walk arms (the pin swarm's per-name
+resolution; `preset: null` on the preset-less verbs — the restarted
+name — beside it, for a `deps-failed` hold, the affected closure its
+cascade will flip — the kicked corpses and holds), so a client can
+render the operation's rows
 before anything waits. Every target's dependency closure rides the
 snapshot's dep edges, never this stream: the closure's own spawns,
 checks, and hooks merge into the target's single dep stage

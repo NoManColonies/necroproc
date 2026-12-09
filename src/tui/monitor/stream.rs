@@ -193,7 +193,9 @@ pub(super) async fn detach_at_validated(
             conclude_stream(verb, receipt);
             return Ok(Settled::StreamConcluded);
         }
-        crate::wire::WalkProgress::Validated(named) => roots = named.clone(),
+        crate::wire::WalkProgress::Validated(named) => {
+            roots = named.iter().map(|target| target.name.clone()).collect()
+        }
         _ => {}
     }
     // Frame two: the walk's first move — the last beat the control

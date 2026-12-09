@@ -228,7 +228,11 @@ impl Section {
         Self {
             id: entry.id,
             verb: verb_word(entry.kind).to_string(),
-            targets: entry.targets.clone(),
+            targets: entry
+                .targets
+                .iter()
+                .map(|target| target.name.clone())
+                .collect(),
             face: throb::roll(glyphs.spinners),
             terminal: None,
         }

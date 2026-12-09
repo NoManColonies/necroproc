@@ -507,6 +507,18 @@ kill landing `banished` before the pin completes — an unpin racing the
 pin — is the settle hold's user-dropped exit: the walk concludes
 cleanly, the resolved preset still the reply, and the record's removal
 is the user's unpin speaking, never the walk's.
+THE ARMING SWEEP AND THE SWARM: the explicit `--preset` seats only on
+the single-name aim — a multi-name or category pin drops the flag (no
+single preset can be known to fit every process), and before any walk
+starts every targeted name resolves its own preset: a pinned name
+keeps its armed preset (a bare re-pin never re-configures a pinned
+process's preset — the explicit single-name `--preset` is the only
+preset-change gesture), an unpinned name arms its `default_pin_preset`,
+duplicates dedupe. The armed walks then run CONCURRENTLY, the streamed
+frames interleaving by root, and the law is RIDE TO END: a walk's
+refusal never stops its peers — the landed stay pinned (the
+declaration's own law) — and the verb fails only when something
+refused, the aggregate naming every refused root with its verdict.
 THE PRESET IS KEPT REGARDLESS OF OUTCOME: the announcement rides the
 decision — the selection is rewritten right after the walk validates
 (the user sees the chosen preset immediately; the separator banner

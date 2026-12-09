@@ -139,6 +139,9 @@ pub(super) fn failure_node(err: &ForestError) -> Option<ProcessName> {
         | ForestError::Spawn { name, .. } => Some(name.clone()),
         ForestError::MissingDep { node, .. } => Some(node.clone()),
         ForestError::Cycle { chain, .. } => chain.first().map(ProcessName::new),
+        // The swarm's aggregate names its FIRST refused root — the
+        // armed set's order, so the frame's node stays deterministic.
+        ForestError::PinSwarm { failures, .. } => failures.first().map(|(name, _)| name.clone()),
         // The aim-level refusals name a category, not a process — the
         // handler refuses them before any stream exists.
         ForestError::MixedAim { .. }

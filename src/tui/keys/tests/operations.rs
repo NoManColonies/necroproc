@@ -15,7 +15,7 @@ use crate::wire::OperationView;
 /// A registry entry over `api` — the mirror fixture's stand-in.
 fn view(id: u64) -> OperationView {
     serde_json::from_str(&format!(
-        r#"{{"id":{id},"kind":"restart","targets":["api"],"stage":null,"registered_at":"2026-01-01T00:00:00Z"}}"#
+        r#"{{"id":{id},"kind":"restart","targets":[{{"name":"api","preset":null}}],"stage":null,"registered_at":"2026-01-01T00:00:00Z"}}"#
     ))
     .expect("the fixture decodes")
 }

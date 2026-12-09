@@ -567,15 +567,31 @@ pub(crate) fn progress_word(frame: &str) -> String {
     panic!("unrecognizable progress frame: {data}");
 }
 
-/// The `validated` frame's directly-affected set, in request order.
+/// The `validated` frame's directly-affected set, in request order —
+/// the armed pairs' names (each target carries its preset beside the
+/// name; the swarm tests that want the presets read the objects).
 pub(crate) fn progress_targets(frame: &str) -> Vec<String> {
+    progress_targets_full(frame)
+        .into_iter()
+        .map(|(name, _)| name)
+        .collect()
+}
+
+/// The `validated` frame's (name, preset) pairs, in request order —
+/// the swarm's resolution on the record.
+pub(crate) fn progress_targets_full(frame: &str) -> Vec<(String, Option<String>)> {
     let data = sse_data(frame);
     let value: Value = serde_json::from_str(data).expect("the frame's payload parses as JSON");
     value["validated"]
         .as_array()
         .expect("validated carries the target list")
         .iter()
-        .map(|name| name.as_str().expect("a target name").to_owned())
+        .map(|target| {
+            (
+                target["name"].as_str().expect("a target's name").to_owned(),
+                target["preset"].as_str().map(str::to_owned),
+            )
+        })
         .collect()
 }
 

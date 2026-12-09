@@ -1,5 +1,8 @@
 use super::*;
+use crate::error::forest::PinSwarmSnafu;
+use crate::server::lifecycle::run_pin;
 use crate::server::lifecycle::settle_walk;
+use crate::server::sse::failure_node;
 
 /// The goodbye: an idle grimoire is already at rest, so
 /// `POST /shutdown` releases nothing, answers the frozen shape, and
@@ -95,5 +98,59 @@ async fn the_catch_all_still_speaks_the_retryable_verdict_for_its_own_words() {
         outcome,
         Err("the walk landed deps-failed — the prior shape stands, still retryable".to_owned()),
         "the catch-all keeps its own words — the banished landing never rides it"
+    );
+}
+
+/// THE SWARM'S RIDE-TO-END LAW (item 54), on the real collection: one
+/// refusing walk never stops its peers — every armed walk runs, the
+/// landed and the refused come back TOGETHER in the armed set's order
+/// (whatever the completion order was), and the aggregate error names
+/// the refused root with its verdict, the failure frame's node riding
+/// the same root.
+#[tokio::test]
+async fn the_swarm_rides_to_end_and_collects_in_armed_order() {
+    let (grimoire, _meta) = shared();
+    // THE ARM: api first (its walk runs — the spawn's landing is an
+    // outcome, the pin law), ghost second (absent from the catalog —
+    // its walk refuses at its own name lookup, instantly). The
+    // completion order is ghost-then-api; the ARMED order is the
+    // reply's.
+    let armed = vec![
+        (ProcessName::new("api"), PresetName::new("default")),
+        (ProcessName::new("ghost"), PresetName::new("default")),
+    ];
+    let outcome = run_pin(&grimoire, armed, None).await;
+
+    assert_eq!(
+        outcome.failed.len(),
+        1,
+        "the refusal rode along: {:?}",
+        outcome.failed
+    );
+    assert_eq!(outcome.failed[0].0.as_str(), "ghost");
+    assert!(
+        outcome.failed[0].1.contains("no such process"),
+        "the verdict rides the name: {:?}",
+        outcome.failed[0]
+    );
+    assert_eq!(outcome.pinned.len(), 1, "the peer landed beside it");
+    assert_eq!(outcome.pinned[0].name.as_str(), "api");
+    assert_eq!(outcome.pinned[0].preset.as_str(), "default");
+
+    // THE AGGREGATE: the verb's verdict names the refused with its
+    // verdict, and the failure frame's node rides the same root.
+    let err = PinSwarmSnafu {
+        failures: outcome.failed,
+    }
+    .build();
+    assert!(
+        err.to_string()
+            .contains("pin failed: ghost: no such process"),
+        "the aggregate speaks: {err}"
+    );
+    assert_eq!(
+        failure_node(&err).map(|node| node.as_str().to_owned()),
+        Some("ghost".to_owned()),
+        "the failure frame's node is the refused root"
     );
 }

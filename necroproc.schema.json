@@ -670,7 +670,7 @@
           ]
         },
         "OperationView": {
-          "description": "One in-flight operation's registry entry — `/sse/operations`' snapshot\nand `registered` events carry it. A client rendering a foreign\noperation needs nothing more: the dialog's roots are the affected set,\nthe closure rides `/processes`' dep edges, the per-node truth stays\nwith the lifecycle stream. The `targets` are the streamed face's\n`validated` payload — the processes the verb itself targets; `stage`\nis the latest walk frame (never a terminal — a terminal is the\nconclusion, and the entry leaves the snapshot with it), `None` only in\nthe registered-to-first-frame instant.",
+          "description": "One in-flight operation's registry entry — `/sse/operations`' snapshot\nand `registered` events carry it. A client rendering a foreign\noperation needs nothing more: the dialog's roots are the affected set,\nthe closure rides `/processes`' dep edges, the per-node truth stays\nwith the lifecycle stream. The `targets` are the streamed face's\n`validated` payload — the processes the verb itself targets, each\nwith the preset its walk arms (the pin swarm's resolution; `None` on\nthe preset-less verbs); `stage`\nis the latest walk frame (never a terminal — a terminal is the\nconclusion, and the entry leaves the snapshot with it), `None` only in\nthe registered-to-first-frame instant.",
           "type": "object",
           "properties": {
             "id": {
@@ -699,10 +699,10 @@
               ]
             },
             "targets": {
-              "description": "The affected set.",
+              "description": "The affected set, each target with its armed preset.",
               "type": "array",
               "items": {
-                "$ref": "#/$defs/OperationEvent/$defs/ProcessName"
+                "$ref": "#/$defs/OperationEvent/$defs/ValidatedTarget"
               }
             }
           },
@@ -785,17 +785,41 @@
             "kicked"
           ]
         },
+        "ValidatedTarget": {
+          "description": "One validated target of a streamed walk: the process the verb aims\nat, and — when the verb arms one — the preset its walk resolves to.\nThe pin swarm's `validated` frame speaks each target's own resolved\npreset (the sweep's per-name arming, visible before anything walks);\nthe preset-less verbs (restart, revive) speak `None`.",
+          "type": "object",
+          "properties": {
+            "name": {
+              "description": "The process the verb itself targets.",
+              "$ref": "#/$defs/OperationEvent/$defs/ProcessName"
+            },
+            "preset": {
+              "description": "The preset the target's walk arms — the pin sweep's resolution\n(explicit, the armed keep, or the default-pin preset); `None`\nwhen the verb has no preset face.",
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/OperationEvent/$defs/PresetName"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "name"
+          ]
+        },
         "WalkProgress": {
-          "description": "One frame of a control verb's progress stream. The dialect follows\n`State`'s house shape (externally tagged): the walk's stages are bare\nkebab-case strings (`\"waiting-kill\"`), and the terminals carry their\npayloads as objects (`{\"failure\": {...}}`) — a stage names no node\nbecause the steps concern the operation's directly-affected set as a\nwhole, while a failure names the node that actually failed, dep or not.\n\n[`WalkProgress::Validated`] is the one stage with a payload: the\noperation's DIRECTLY-AFFECTED set — the processes the verb itself\ntargets (the pinned names for `pin` and the preset swap, the restarted\nname for `restart`, the kicked corpses and holds for\n`revive`) — so a client can render the operation's rows\nbefore anything waits. Every target's dependency closure rides the\nsnapshot's dep edges, never this stream: the closure's own spawns,\nchecks, and hooks merge into the target's single dep stage, and the\nper-process truth stays with the lifecycle stream.",
+          "description": "One frame of a control verb's progress stream. The dialect follows\n`State`'s house shape (externally tagged): the walk's stages are bare\nkebab-case strings (`\"waiting-kill\"`), and the terminals carry their\npayloads as objects (`{\"failure\": {...}}`) — a stage names no node\nbecause the steps concern the operation's directly-affected set as a\nwhole, while a failure names the node that actually failed, dep or not.\n\n[`WalkProgress::Validated`] is the one stage with a payload: the\noperation's DIRECTLY-AFFECTED set — the processes the verb itself\ntargets, each with the preset its walk arms (the pin swarm's\nper-name resolution — `None` for the verbs without a preset face:\nrestart, revive) — so a client can render the operation's rows\nbefore anything waits. Every target's dependency closure rides the\nsnapshot's dep edges, never this stream: the closure's own spawns,\nchecks, and hooks merge into the target's single dep stage, and the\nper-process truth stays with the lifecycle stream.",
           "oneOf": [
             {
-              "description": "The walk validated and named its targets — the first frame of\nevery streamed operation.",
+              "description": "The walk validated and named its targets — the first frame of\nevery streamed operation. Each target carries the preset its\nwalk arms (the pin swarm's resolution; `None` on the\npreset-less verbs).",
               "type": "object",
               "properties": {
                 "validated": {
                   "type": "array",
                   "items": {
-                    "$ref": "#/$defs/OperationEvent/$defs/ProcessName"
+                    "$ref": "#/$defs/OperationEvent/$defs/ValidatedTarget"
                   }
                 }
               },
@@ -943,7 +967,7 @@
     },
     "OperationView": {
       "title": "OperationView",
-      "description": "One in-flight operation's registry entry — `/sse/operations`' snapshot\nand `registered` events carry it. A client rendering a foreign\noperation needs nothing more: the dialog's roots are the affected set,\nthe closure rides `/processes`' dep edges, the per-node truth stays\nwith the lifecycle stream. The `targets` are the streamed face's\n`validated` payload — the processes the verb itself targets; `stage`\nis the latest walk frame (never a terminal — a terminal is the\nconclusion, and the entry leaves the snapshot with it), `None` only in\nthe registered-to-first-frame instant.",
+      "description": "One in-flight operation's registry entry — `/sse/operations`' snapshot\nand `registered` events carry it. A client rendering a foreign\noperation needs nothing more: the dialog's roots are the affected set,\nthe closure rides `/processes`' dep edges, the per-node truth stays\nwith the lifecycle stream. The `targets` are the streamed face's\n`validated` payload — the processes the verb itself targets, each\nwith the preset its walk arms (the pin swarm's resolution; `None` on\nthe preset-less verbs); `stage`\nis the latest walk frame (never a terminal — a terminal is the\nconclusion, and the entry leaves the snapshot with it), `None` only in\nthe registered-to-first-frame instant.",
       "type": "object",
       "properties": {
         "id": {
@@ -972,10 +996,10 @@
           ]
         },
         "targets": {
-          "description": "The affected set.",
+          "description": "The affected set, each target with its armed preset.",
           "type": "array",
           "items": {
-            "$ref": "#/$defs/OperationView/$defs/ProcessName"
+            "$ref": "#/$defs/OperationView/$defs/ValidatedTarget"
           }
         }
       },
@@ -1078,17 +1102,41 @@
             "kicked"
           ]
         },
+        "ValidatedTarget": {
+          "description": "One validated target of a streamed walk: the process the verb aims\nat, and — when the verb arms one — the preset its walk resolves to.\nThe pin swarm's `validated` frame speaks each target's own resolved\npreset (the sweep's per-name arming, visible before anything walks);\nthe preset-less verbs (restart, revive) speak `None`.",
+          "type": "object",
+          "properties": {
+            "name": {
+              "description": "The process the verb itself targets.",
+              "$ref": "#/$defs/OperationView/$defs/ProcessName"
+            },
+            "preset": {
+              "description": "The preset the target's walk arms — the pin sweep's resolution\n(explicit, the armed keep, or the default-pin preset); `None`\nwhen the verb has no preset face.",
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/OperationView/$defs/PresetName"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "name"
+          ]
+        },
         "WalkProgress": {
-          "description": "One frame of a control verb's progress stream. The dialect follows\n`State`'s house shape (externally tagged): the walk's stages are bare\nkebab-case strings (`\"waiting-kill\"`), and the terminals carry their\npayloads as objects (`{\"failure\": {...}}`) — a stage names no node\nbecause the steps concern the operation's directly-affected set as a\nwhole, while a failure names the node that actually failed, dep or not.\n\n[`WalkProgress::Validated`] is the one stage with a payload: the\noperation's DIRECTLY-AFFECTED set — the processes the verb itself\ntargets (the pinned names for `pin` and the preset swap, the restarted\nname for `restart`, the kicked corpses and holds for\n`revive`) — so a client can render the operation's rows\nbefore anything waits. Every target's dependency closure rides the\nsnapshot's dep edges, never this stream: the closure's own spawns,\nchecks, and hooks merge into the target's single dep stage, and the\nper-process truth stays with the lifecycle stream.",
+          "description": "One frame of a control verb's progress stream. The dialect follows\n`State`'s house shape (externally tagged): the walk's stages are bare\nkebab-case strings (`\"waiting-kill\"`), and the terminals carry their\npayloads as objects (`{\"failure\": {...}}`) — a stage names no node\nbecause the steps concern the operation's directly-affected set as a\nwhole, while a failure names the node that actually failed, dep or not.\n\n[`WalkProgress::Validated`] is the one stage with a payload: the\noperation's DIRECTLY-AFFECTED set — the processes the verb itself\ntargets, each with the preset its walk arms (the pin swarm's\nper-name resolution — `None` for the verbs without a preset face:\nrestart, revive) — so a client can render the operation's rows\nbefore anything waits. Every target's dependency closure rides the\nsnapshot's dep edges, never this stream: the closure's own spawns,\nchecks, and hooks merge into the target's single dep stage, and the\nper-process truth stays with the lifecycle stream.",
           "oneOf": [
             {
-              "description": "The walk validated and named its targets — the first frame of\nevery streamed operation.",
+              "description": "The walk validated and named its targets — the first frame of\nevery streamed operation. Each target carries the preset its\nwalk arms (the pin swarm's resolution; `None` on the\npreset-less verbs).",
               "type": "object",
               "properties": {
                 "validated": {
                   "type": "array",
                   "items": {
-                    "$ref": "#/$defs/OperationView/$defs/ProcessName"
+                    "$ref": "#/$defs/OperationView/$defs/ValidatedTarget"
                   }
                 }
               },
@@ -1901,16 +1949,16 @@
     },
     "WalkProgress": {
       "title": "WalkProgress",
-      "description": "One frame of a control verb's progress stream. The dialect follows\n`State`'s house shape (externally tagged): the walk's stages are bare\nkebab-case strings (`\"waiting-kill\"`), and the terminals carry their\npayloads as objects (`{\"failure\": {...}}`) — a stage names no node\nbecause the steps concern the operation's directly-affected set as a\nwhole, while a failure names the node that actually failed, dep or not.\n\n[`WalkProgress::Validated`] is the one stage with a payload: the\noperation's DIRECTLY-AFFECTED set — the processes the verb itself\ntargets (the pinned names for `pin` and the preset swap, the restarted\nname for `restart`, the kicked corpses and holds for\n`revive`) — so a client can render the operation's rows\nbefore anything waits. Every target's dependency closure rides the\nsnapshot's dep edges, never this stream: the closure's own spawns,\nchecks, and hooks merge into the target's single dep stage, and the\nper-process truth stays with the lifecycle stream.",
+      "description": "One frame of a control verb's progress stream. The dialect follows\n`State`'s house shape (externally tagged): the walk's stages are bare\nkebab-case strings (`\"waiting-kill\"`), and the terminals carry their\npayloads as objects (`{\"failure\": {...}}`) — a stage names no node\nbecause the steps concern the operation's directly-affected set as a\nwhole, while a failure names the node that actually failed, dep or not.\n\n[`WalkProgress::Validated`] is the one stage with a payload: the\noperation's DIRECTLY-AFFECTED set — the processes the verb itself\ntargets, each with the preset its walk arms (the pin swarm's\nper-name resolution — `None` for the verbs without a preset face:\nrestart, revive) — so a client can render the operation's rows\nbefore anything waits. Every target's dependency closure rides the\nsnapshot's dep edges, never this stream: the closure's own spawns,\nchecks, and hooks merge into the target's single dep stage, and the\nper-process truth stays with the lifecycle stream.",
       "oneOf": [
         {
-          "description": "The walk validated and named its targets — the first frame of\nevery streamed operation.",
+          "description": "The walk validated and named its targets — the first frame of\nevery streamed operation. Each target carries the preset its\nwalk arms (the pin swarm's resolution; `None` on the\npreset-less verbs).",
           "type": "object",
           "properties": {
             "validated": {
               "type": "array",
               "items": {
-                "$ref": "#/$defs/WalkProgress/$defs/ProcessName"
+                "$ref": "#/$defs/WalkProgress/$defs/ValidatedTarget"
               }
             }
           },
@@ -2059,6 +2107,30 @@
           },
           "required": [
             "kicked"
+          ]
+        },
+        "ValidatedTarget": {
+          "description": "One validated target of a streamed walk: the process the verb aims\nat, and — when the verb arms one — the preset its walk resolves to.\nThe pin swarm's `validated` frame speaks each target's own resolved\npreset (the sweep's per-name arming, visible before anything walks);\nthe preset-less verbs (restart, revive) speak `None`.",
+          "type": "object",
+          "properties": {
+            "name": {
+              "description": "The process the verb itself targets.",
+              "$ref": "#/$defs/WalkProgress/$defs/ProcessName"
+            },
+            "preset": {
+              "description": "The preset the target's walk arms — the pin sweep's resolution\n(explicit, the armed keep, or the default-pin preset); `None`\nwhen the verb has no preset face.",
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/WalkProgress/$defs/PresetName"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "name"
           ]
         },
         "WalkReceipt": {

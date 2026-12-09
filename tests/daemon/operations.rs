@@ -42,7 +42,11 @@ fn snapshot_view(frame: &str) -> Value {
     );
     let view = &views[0];
     assert_eq!(view["kind"], "restart", "{view}");
-    assert_eq!(view["targets"], serde_json::json!(["api"]), "{view}");
+    assert_eq!(
+        view["targets"],
+        serde_json::json!([{"name": "api", "preset": null}]),
+        "{view}"
+    );
     assert!(
         view["id"].is_u64(),
         "the id is the daemon-lifetime counter: {view}"
@@ -243,7 +247,7 @@ fn a_refused_task_never_registers_and_an_orphaned_issuer_leaves_the_story_on_the
                 assert_eq!(event["operation"]["kind"], "restart", "{event}");
                 assert_eq!(
                     event["operation"]["targets"],
-                    serde_json::json!(["api"]),
+                    serde_json::json!([{"name": "api", "preset": null}]),
                     "{event}"
                 );
             }

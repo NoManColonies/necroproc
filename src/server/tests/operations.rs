@@ -3,11 +3,13 @@
 //! single broadcast + the entry's exit, and the no-gaps subscription.
 
 use super::*;
+use crate::entity::PresetName;
 use crate::supervisor::progress::Emitter;
 use crate::wire::OperationEvent;
 use crate::wire::OperationKind;
 use crate::wire::PinOutcome;
 use crate::wire::PinResponse;
+use crate::wire::ValidatedTarget;
 use crate::wire::WalkProgress;
 use crate::wire::WalkReceipt;
 use std::time::Duration;
@@ -36,7 +38,10 @@ async fn a_registered_operation_is_on_the_record_with_its_view() {
     let (emitter, _nobody) = Emitter::channel();
     let id = operations.register(
         OperationKind::Restart,
-        vec![ProcessName::new("api")],
+        vec![ValidatedTarget {
+            name: ProcessName::new("api"),
+            preset: None,
+        }],
         emitter.tap(),
     );
     let (mut rx, snapshot) = operations.subscribe_and_snapshot();
@@ -44,7 +49,13 @@ async fn a_registered_operation_is_on_the_record_with_its_view() {
     let view = &snapshot[0];
     assert_eq!(view.id, id);
     assert_eq!(view.kind, OperationKind::Restart);
-    assert_eq!(view.targets, vec![ProcessName::new("api")]);
+    assert_eq!(
+        view.targets,
+        vec![ValidatedTarget {
+            name: ProcessName::new("api"),
+            preset: None,
+        }]
+    );
     assert_eq!(view.stage, None, "no stage until the walk speaks");
     // The stamp is the separator's format: ISO-8601 UTC at second
     // precision — a real calendar word, parseable back.
@@ -72,7 +83,10 @@ async fn every_stage_updates_the_entry_and_lands_on_the_feed_in_order() {
     let (emitter, _nobody) = Emitter::channel();
     let id = operations.register(
         OperationKind::Pin,
-        vec![ProcessName::new("api")],
+        vec![ValidatedTarget {
+            name: ProcessName::new("api"),
+            preset: Some(PresetName::new("default")),
+        }],
         emitter.tap(),
     );
 
@@ -80,7 +94,10 @@ async fn every_stage_updates_the_entry_and_lands_on_the_feed_in_order() {
     // `registered` (already spoken) plus every stage, in walk order.
     let (mut rx, _) = operations.subscribe_and_snapshot();
 
-    emitter.validated(vec![ProcessName::new("api")]);
+    emitter.validated(vec![ValidatedTarget {
+        name: ProcessName::new("api"),
+        preset: Some(PresetName::new("default")),
+    }]);
     emitter.waiting_healthy_deps();
     emitter.waiting_pre_spawn();
     until("advanced the stage to pre-spawn", || {
@@ -117,7 +134,10 @@ async fn every_stage_updates_the_entry_and_lands_on_the_feed_in_order() {
     assert_eq!(
         stages,
         vec![
-            WalkProgress::Validated(vec![ProcessName::new("api")]),
+            WalkProgress::Validated(vec![ValidatedTarget {
+                name: ProcessName::new("api"),
+                preset: Some(PresetName::new("default")),
+            }]),
             WalkProgress::WaitingHealthyDeps,
             WalkProgress::WaitingPreSpawn,
         ],
@@ -132,7 +152,10 @@ async fn the_conclusion_broadcasts_once_and_the_entry_leaves_the_snapshot() {
     let (emitter, _nobody) = Emitter::channel();
     let id = operations.register(
         OperationKind::Revive,
-        vec![ProcessName::new("api")],
+        vec![ValidatedTarget {
+            name: ProcessName::new("api"),
+            preset: None,
+        }],
         emitter.tap(),
     );
     let (mut rx, _) = operations.subscribe_and_snapshot();
@@ -219,12 +242,18 @@ async fn the_no_gaps_subscription_drops_only_pre_snapshot_events() {
     let (emitter, _nobody) = Emitter::channel();
     let id = operations.register(
         OperationKind::Restart,
-        vec![ProcessName::new("api")],
+        vec![ValidatedTarget {
+            name: ProcessName::new("api"),
+            preset: None,
+        }],
         emitter.tap(),
     );
     // A stage spoken BEFORE the subscription — its fact lands in the
     // snapshot (the entry's stage), its event in nobody's buffer.
-    emitter.validated(vec![ProcessName::new("api")]);
+    emitter.validated(vec![ValidatedTarget {
+        name: ProcessName::new("api"),
+        preset: None,
+    }]);
     until("advanced the stage to validated", || {
         operations.subscribe_and_snapshot().1[0].stage.is_some()
     })

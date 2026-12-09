@@ -148,7 +148,7 @@ async fn plain(
             WalkProgress::Validated(targets) => {
                 let names = targets
                     .iter()
-                    .map(|name| name.as_str())
+                    .map(|target| target.name.as_str())
                     .collect::<Vec<_>>()
                     .join(", ");
                 emit(
@@ -229,7 +229,9 @@ async fn tree(
                                 if let Some(latest) = refetch(client).await {
                                     summaries = latest;
                                 }
-                                tree = rise(&multi, &summaries, &targets, &verb_ing, face);
+                                let names: Vec<ProcessName> =
+                                    targets.into_iter().map(|target| target.name).collect();
+                                tree = rise(&multi, &summaries, &names, &verb_ing, face);
                             }
                             WalkProgress::Success(receipt) => {
                                 tree.conclude(face, &verb_ing);

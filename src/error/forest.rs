@@ -53,6 +53,24 @@ pub enum ForestError {
         backtrace: snafu::Backtrace,
     },
 
+    /// The pin swarm's aggregate verdict (the ride-to-end law): some
+    /// armed walks refused — every walk still ran to its own verdict,
+    /// the landed staying pinned (the early declaration's own law),
+    /// and the verb fails naming every refused root with its own
+    /// verdict, in the armed set's order.
+    #[snafu(display(
+        "pin failed: {}",
+        failures
+            .iter()
+            .map(|(name, reason)| format!("{name}: {reason}"))
+            .collect::<Vec<_>>()
+            .join("; ")
+    ))]
+    PinSwarm {
+        failures: Vec<(ProcessName, String)>,
+        backtrace: snafu::Backtrace,
+    },
+
     /// A closure edge points at a name that is not configured (or, at
     /// spawn time, not instantiated — the topo order guarantees it should
     /// be, so this is also the internal-invariant breach type).

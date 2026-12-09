@@ -693,3 +693,118 @@ async fn a_concurrent_identical_pin_no_ops_mid_walk() {
     }
     assert_eq!(pinned, 1, "the declaration spoke once; the no-op silence");
 }
+
+/// THE ARMING SWEEP (item 54): every targeted name resolves its OWN
+/// preset before any walk — an unpinned name arms its default-pin
+/// preset (api's first-declared `production`, the shorthand's implicit
+/// `default`), an explicit choice seats after its validation (an
+/// unknown refuses whole), and duplicates dedupe in request order.
+#[test]
+fn the_sweep_arms_each_name_its_own_preset() {
+    let grimoire = grimoire_from_yaml(FOREST);
+
+    // THE DEFAULTS: api's default-pin preset is its first declared
+    // (production); the shorthand's implicit preset is `default`.
+    let armed = grimoire
+        .arm_pin(
+            &[ProcessName::new("api"), ProcessName::new("postgres")],
+            None,
+        )
+        .expect("the sweep arms");
+    assert_eq!(
+        armed,
+        vec![
+            (ProcessName::new("api"), PresetName::new("production")),
+            (ProcessName::new("postgres"), PresetName::new("default")),
+        ],
+        "each name its own default-pin preset"
+    );
+
+    // THE DEDUPE: the request's duplicate drops, the first seat keeps.
+    let armed = grimoire
+        .arm_pin(
+            &[
+                ProcessName::new("api"),
+                ProcessName::new("postgres"),
+                ProcessName::new("api"),
+            ],
+            None,
+        )
+        .expect("the sweep arms");
+    assert_eq!(armed.len(), 2, "the duplicate dropped");
+    assert_eq!(armed[0].0.as_str(), "api", "request order kept");
+
+    // THE EXPLICIT seats after its validation: a known preset lands,
+    // an unknown refuses the whole sweep — nothing armed.
+    let armed = grimoire
+        .arm_pin(&[ProcessName::new("api")], Some(&PresetName::new("debug")))
+        .expect("the known preset seats");
+    assert_eq!(armed[0].1.as_str(), "debug");
+    let err = grimoire
+        .arm_pin(
+            &[ProcessName::new("api"), ProcessName::new("postgres")],
+            Some(&PresetName::new("staging")),
+        )
+        .expect_err("the unknown preset refuses whole");
+    assert!(
+        matches!(err, ForestError::UnknownPreset { .. }),
+        "the refusal names the process and the preset: {err}"
+    );
+}
+
+/// THE KEEP LAW (item 54, uniform every aim): a name already pinned
+/// arms its OWN armed preset — never the default — and the walk on
+/// that armed choice is the keep: the attempt is reused, no swap.
+#[tokio::test]
+async fn a_pinned_name_keeps_its_armed_preset_through_the_sweep() {
+    let grimoire = Arc::new(grimoire_from_yaml(FOREST));
+    grimoire.relay_state_changes();
+
+    // Pin api onto the NON-default preset — the armed entry says debug.
+    grimoire
+        .pin(
+            &ProcessName::new("api"),
+            Some(&PresetName::new("debug")),
+            GATE,
+            None,
+        )
+        .await
+        .expect("the debug pin");
+    wait_for_named("api alive", || state_of(&grimoire, "api") == State::Alive).await;
+    assert_eq!(
+        grimoire
+            .armed_preset(&ProcessName::new("api"))
+            .expect("pinned")
+            .as_str(),
+        "debug"
+    );
+
+    // THE SWEEP'S KEEP: a bare resolution arms the armed preset, NOT
+    // the default — the default would drag the pin off debug.
+    let armed = grimoire
+        .arm_pin(&[ProcessName::new("api")], None)
+        .expect("the sweep arms");
+    assert_eq!(
+        armed[0].1.as_str(),
+        "debug",
+        "a pinned name arms its own preset, never the default"
+    );
+
+    // THE WALK ON THE ARMED CHOICE IS THE KEEP: same attempt, no swap.
+    let pid = pid_of(&grimoire, "api");
+    let resolved = grimoire
+        .pin(
+            &ProcessName::new("api"),
+            Some(&PresetName::new("debug")),
+            GATE,
+            None,
+        )
+        .await
+        .expect("the keep");
+    assert_eq!(resolved.as_str(), "debug");
+    wait_for_named("api still alive", || {
+        state_of(&grimoire, "api") == State::Alive
+    })
+    .await;
+    assert_eq!(pid_of(&grimoire, "api"), pid, "the attempt was reused");
+}

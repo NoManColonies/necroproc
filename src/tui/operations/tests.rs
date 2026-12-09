@@ -13,7 +13,7 @@ use crate::rpc::sse::SseEvent;
 /// a restart over `api`, the stage-less registered instant.
 fn operation_json(id: u64) -> String {
     format!(
-        r#"{{"id":{id},"kind":"restart","targets":["api"],"stage":null,"registered_at":"2026-01-01T00:00:00Z"}}"#
+        r#"{{"id":{id},"kind":"restart","targets":[{{"name":"api","preset":null}}],"stage":null,"registered_at":"2026-01-01T00:00:00Z"}}"#
     )
 }
 
@@ -39,7 +39,7 @@ fn view(id: u64) -> OperationView {
 fn entry(id: u64, kind: &str, targets: &[&str]) -> OperationView {
     let targets = targets
         .iter()
-        .map(|name| format!("\"{name}\""))
+        .map(|name| format!(r#"{{"name":"{name}","preset":null}}"#))
         .collect::<Vec<_>>()
         .join(",");
     serde_json::from_str(&format!(

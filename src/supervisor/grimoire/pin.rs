@@ -48,6 +48,53 @@ impl Grimoire {
     /// USER-DROPPED exit: the walk concludes cleanly, the resolved
     /// preset still the reply.
     ///
+    /// THE ARMING SWEEP: before any walk starts, every targeted name
+    /// resolves its own preset — the swarm's (name, preset) pairs, in
+    /// request order, duplicates deduped. A name already pinned keeps
+    /// its armed preset UNTOUCHED (uniform, every aim: a bare re-pin
+    /// never re-configures a pinned process's preset — the walk's keep
+    /// sifts it out); an unpinned name arms its own `default_pin_preset`
+    /// (the normalize layer's first-declared-preset fallback beneath);
+    /// an explicit `choice` seats after its `contains_preset`
+    /// validation — an unknown preset refuses whole, nothing armed (the
+    /// route drops the flag for every aim broader than one name).
+    /// Unknown names refuse here too, though the route refuses them
+    /// first (nothing armed, nothing walked either way).
+    pub fn arm_pin(
+        &self,
+        names: &[ProcessName],
+        choice: Option<&crate::entity::PresetName>,
+    ) -> Result<Vec<(ProcessName, crate::entity::PresetName)>, ForestError> {
+        let mut armed = Vec::new();
+        let mut seen = HashSet::new();
+        for name in names {
+            if !seen.insert(name.clone()) {
+                continue;
+            }
+            let meta = self
+                .metadata(name)
+                .ok_or_else(|| ForestUnknownSnafu { name: name.clone() }.build())?;
+            let preset = match choice {
+                Some(chosen) => {
+                    if !meta.contains_preset(chosen) {
+                        return UnknownPresetSnafu {
+                            name: name.clone(),
+                            preset: chosen.clone(),
+                        }
+                        .fail();
+                    }
+                    chosen.clone()
+                }
+                None => match self.armed_preset(name) {
+                    Some(armed) => armed,
+                    None => meta.default_pin_name(),
+                },
+            };
+            armed.push((name.clone(), preset));
+        }
+        Ok(armed)
+    }
+
     /// Returns the preset the pin resolved to (explicit or the default-pin
     /// preset).
     pub async fn pin(
@@ -60,6 +107,22 @@ impl Grimoire {
         let meta = self
             .metadata(name)
             .ok_or_else(|| ForestUnknownSnafu { name: name.clone() }.build())?;
+        // THE EARLY KEEP: a choice equal to the armed entry is the keep
+        // gesture — a no-op BEFORE any validation (the sweep arms every
+        // pinned name with its own armed preset, and the view may have
+        // moved under the entry; the keep does not re-validate what it
+        // does not re-configure).
+        if let Some(chosen) = choice {
+            let keeper = self
+                .pins
+                .read()
+                .iter()
+                .find(|pin| &pin.name == name)
+                .is_some_and(|existing| &existing.preset == chosen);
+            if keeper {
+                return Ok(chosen.clone());
+            }
+        }
         let resolved = match choice {
             Some(preset) => {
                 if !meta.contains_preset(preset) {

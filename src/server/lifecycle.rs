@@ -92,25 +92,68 @@ impl Default for Repose {
     }
 }
 
-/// The pin walk, shared verbatim by both faces: pre-validate every name
-/// (a typo fails the whole request before anything applies), then pin in
-/// request order, fail fast. The emitter (`Some` on the streamed face)
-/// hears each walk's stages; the conclusion is the caller's (the JSON
-/// face replies, the streamed task writes the terminal frame).
-async fn run_pin(
+/// THE PIN SWARM, shared verbatim by both faces: every armed (name,
+/// preset) pair walks CONCURRENTLY — each its own task, the stages
+/// landing per-root as each passes (the frames interleaving on the
+/// shared emitter, the registry's tap hearing the same mix) — and the
+/// law is RIDE TO END: a walk's refusal never stops its peers. The
+/// collection returns the landed and the refused together (both in the
+/// armed set's order, whatever the completion order was); the verb's
+/// verdict is the caller's cut — any refusal fails it, the aggregate
+/// naming every refused root. `pub(crate)`: the swarm-law unit drives
+/// it directly.
+pub(crate) async fn run_pin(
     grimoire: &std::sync::Arc<Grimoire>,
-    names: Vec<ProcessName>,
-    preset: Option<crate::entity::PresetName>,
+    armed: Vec<(ProcessName, crate::entity::PresetName)>,
     progress: Option<&crate::supervisor::progress::Emitter>,
-) -> Result<PinResponse, ForestError> {
-    let mut pinned = Vec::new();
-    for name in names {
-        let preset = grimoire
-            .pin(&name, preset.as_ref(), GATE_TIMEOUT, progress)
-            .await?;
-        pinned.push(PinOutcome { name, preset });
+) -> SwarmOutcome {
+    let mut joins = tokio::task::JoinSet::new();
+    for (index, (name, preset)) in armed.into_iter().enumerate() {
+        let grimoire = Arc::clone(grimoire);
+        let progress = progress.cloned();
+        joins.spawn(async move {
+            let outcome = grimoire
+                .pin(&name, Some(&preset), GATE_TIMEOUT, progress.as_ref())
+                .await;
+            (index, name, preset, outcome)
+        });
     }
-    Ok(PinResponse { pinned })
+    let mut rows = Vec::new();
+    while let Some(joined) = joins.join_next().await {
+        rows.push(joined.expect("the swarm's walk task never panics"));
+    }
+    // THE ARMED SET'S ORDER: the reply's rows and the aggregate's
+    // names stay deterministic whatever the completion order was.
+    rows.sort_by_key(|(index, _, _, _)| *index);
+    let mut pinned = Vec::new();
+    let mut failed = Vec::new();
+    for (_, name, _armed, outcome) in rows {
+        match outcome {
+            Ok(resolved) => pinned.push(PinOutcome {
+                name,
+                preset: resolved,
+            }),
+            Err(err) => failed.push((name, err.to_string())),
+        }
+    }
+    SwarmOutcome { pinned, failed }
+}
+
+/// The swarm's settled truth: the landed rows (the reply's own
+/// `pinned`) and the refused (name + verdict, armed order) — the
+/// ride-to-end law's collection.
+pub(crate) struct SwarmOutcome {
+    pub(crate) pinned: Vec<PinOutcome>,
+    pub(crate) failed: Vec<(ProcessName, String)>,
+}
+
+/// The name list's plain cast — the verbs without a preset face
+/// (restart, revive) speak `preset: None` on the validated frame.
+fn plain_targets(names: Vec<ProcessName>) -> Vec<crate::wire::ValidatedTarget> {
+    names
+        .into_iter()
+        .map(|name| crate::wire::ValidatedTarget { name, preset: None })
+        .collect()
 }
 
 /// The categories' resolution: each requested category resolves
@@ -174,17 +217,23 @@ pub(super) async fn categories(State(config): State<ConfigShared>) -> Json<Categ
 }
 
 /// `POST /pin` — THE preset-selection verb: pin each named process
-/// and auto-start its transitive closure. Names are validated before the
-/// first mutation, then processed in request order and fail fast: a
-/// refused name aborts the rest (earlier names stay pinned — closures are
-/// independent).
+/// and auto-start its transitive closure. Names are validated before
+/// the first mutation; the explicit `--preset` seats ONLY on the
+/// single-name aim (a multi-name or category pin drops the flag — no
+/// single preset can be known to fit every process), and the arming
+/// sweep resolves every targeted name its own preset before the swarm
+/// starts.
 ///
 /// TWO FACES: the plain POST holds and replies the JSON; `Accept:
 /// text/event-stream` streams the walk instead — `validated` names the
-/// request's targets, the stages land as the walk passes them, and the
-/// terminal frame carries the same reply (or the failure that refused a
-/// name mid-loop). The walk runs in its own task either way: a client
-/// dying mid-walk never interrupts the daemon.
+/// resolved set with each name's own armed preset, the stages land
+/// per-root as the walks pass them (the frames interleaving on the
+/// swarm), and the terminal frame carries the same reply — or the
+/// aggregate failure naming every refused root: the law is RIDE TO
+/// END, a walk's refusal never stops its peers, the landed staying
+/// pinned (the early declaration's own law). The walks run in their
+/// own task either way: a client dying mid-walk never interrupts the
+/// daemon.
 pub(super) async fn pin(
     State(grimoire): State<Shared>,
     State(config): State<ConfigShared>,
@@ -200,9 +249,9 @@ pub(super) async fn pin(
     }
     // THE RESOLUTION: category aims resolve against the respected
     // world's memberships into the name list; the EXISTING path
-    // (pre-validation, the registry entry, the walk, the aggregate
-    // reply) runs unchanged beneath it — the `validated` frame and
-    // the operations registry name the RESOLVED set.
+    // (pre-validation, the arming sweep, the registry entry, the
+    // swarm, the aggregate reply) runs beneath it — the `validated`
+    // frame and the operations registry name the RESOLVED set.
     let names = if request.names.is_empty() && !request.categories.is_empty() {
         match resolve_categories(&config.current(), &request.categories) {
             Ok(names) => names,
@@ -220,37 +269,78 @@ pub(super) async fn pin(
                 .into_response();
         }
     }
+    // THE AIM LAW: the explicit preset seats only on the single-name
+    // aim — a multi-name or category pin drops the flag, and the sweep
+    // arms every non-pinned target its own default instead.
+    let choice = if request.categories.is_empty() && names.len() == 1 {
+        request.preset
+    } else {
+        None
+    };
+    // THE ARMING SWEEP: every targeted name resolves its own preset
+    // before anything walks — the explicit seats after its validation
+    // (an unknown preset refuses whole, nothing armed, nothing walked),
+    // a pinned name keeps its armed preset, an unpinned one arms its
+    // own default-pin preset, duplicates dedupe.
+    let armed = match grimoire.arm_pin(&names, choice.as_ref()) {
+        Ok(armed) => armed,
+        Err(err) => return Failure::from(err).into_response(),
+    };
+    let targets = armed
+        .iter()
+        .map(|(name, preset)| crate::wire::ValidatedTarget {
+            name: name.clone(),
+            preset: Some(preset.clone()),
+        })
+        .collect::<Vec<_>>();
     if wants_stream(&headers) {
         let (emitter, rx) = crate::supervisor::progress::Emitter::channel();
         // THE REGISTRY, entered after validation: the registry only ever
         // receives a valid task — a refused name never registers. The
         // tap rides the emitter: every frame the issuer's stream hears,
-        // the feed hears too.
+        // the feed hears too. The entry carries the resolved set with
+        // each name's own armed preset.
         operations.register(
             crate::wire::OperationKind::Pin,
-            names.clone(),
+            targets.clone(),
             emitter.tap(),
         );
         let task_grimoire = Arc::clone(&grimoire);
-        let preset = request.preset.clone();
         tokio::spawn(async move {
             // The validated frame names the operation's
-            // directly-affected set — the processes the verb itself
-            // targets.
-            emitter.validated(names.clone());
-            match run_pin(&task_grimoire, names, preset, Some(&emitter)).await {
-                Ok(reply) => emitter.success(crate::wire::WalkReceipt::Pin(reply)),
-                Err(err) => {
-                    let node = failure_node(&err).unwrap_or_else(|| ProcessName::new(""));
-                    emitter.failure(node, err.to_string());
+            // directly-affected set, each target with its armed preset —
+            // the sweep's resolution, visible before anything walks.
+            emitter.validated(targets);
+            let outcome = run_pin(&task_grimoire, armed, Some(&emitter)).await;
+            if outcome.failed.is_empty() {
+                emitter.success(crate::wire::WalkReceipt::Pin(PinResponse {
+                    pinned: outcome.pinned,
+                }));
+            } else {
+                let err = crate::error::forest::PinSwarmSnafu {
+                    failures: outcome.failed,
                 }
+                .build();
+                let node = failure_node(&err).unwrap_or_else(|| ProcessName::new(""));
+                emitter.failure(node, err.to_string());
             }
         });
         progress_response(rx)
     } else {
-        match run_pin(&grimoire, names, request.preset, None).await {
-            Ok(reply) => Json(reply).into_response(),
-            Err(err) => Failure::from(err).into_response(),
+        let outcome = run_pin(&grimoire, armed, None).await;
+        if outcome.failed.is_empty() {
+            Json(PinResponse {
+                pinned: outcome.pinned,
+            })
+            .into_response()
+        } else {
+            Failure::from(
+                crate::error::forest::PinSwarmSnafu {
+                    failures: outcome.failed,
+                }
+                .build(),
+            )
+            .into_response()
         }
     }
 }
@@ -320,11 +410,11 @@ pub(super) async fn restart(
         // affected set the entry carries.
         operations.register(
             crate::wire::OperationKind::Restart,
-            cast.clone(),
+            plain_targets(cast.clone()),
             emitter.tap(),
         );
         tokio::spawn(async move {
-            emitter.validated(cast);
+            emitter.validated(plain_targets(cast));
             match task_grimoire.restart(&target, Some(&emitter)) {
                 Ok(attempt) => {
                     // THE FLIP: the walk runs detached in the process's
@@ -389,13 +479,13 @@ pub(super) async fn revive(
         // are the affected set the entry carries.
         operations.register(
             crate::wire::OperationKind::Revive,
-            candidates.clone(),
+            plain_targets(candidates.clone()),
             emitter.tap(),
         );
         tokio::spawn(async move {
             // THE CAST, at the pre-flip truth: the dialog leads with the
             // affected set — the claims (and their flips) follow.
-            emitter.validated(candidates.clone());
+            emitter.validated(plain_targets(candidates.clone()));
             let claims = match task_grimoire.revive_claims(Some(&emitter)) {
                 Ok(claims) => claims,
                 Err(err) => {

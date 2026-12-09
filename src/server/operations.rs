@@ -42,6 +42,7 @@ use crate::util::time::iso8601_utc;
 use crate::wire::OperationEvent;
 use crate::wire::OperationKind;
 use crate::wire::OperationView;
+use crate::wire::ValidatedTarget;
 use crate::wire::WalkProgress;
 
 /// The feed's ring capacity. One operation speaks a handful of frames (a
@@ -95,7 +96,7 @@ impl Operations {
     pub fn register(
         &self,
         kind: OperationKind,
-        targets: Vec<ProcessName>,
+        targets: Vec<ValidatedTarget>,
         tap: broadcast::Receiver<WalkProgress>,
     ) -> u64 {
         let id;

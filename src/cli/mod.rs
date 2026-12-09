@@ -228,17 +228,27 @@ pub async fn pin(
     glyphs: &'static Glyphs,
     config: Option<&Path>,
 ) -> Result<(), Error> {
-    // THE ONE-AIM LAW, then the spoken drop: `--preset` under
-    // `--categories` is IGNORED and SPOKEN — the category aim picks
-    // each member's own default; the flag has no seat on this walk.
+    // THE ONE-AIM LAW, then the spoken drop: `--preset` seats only on
+    // the SINGLE-NAME pin — a category aim and a multi-name pin both
+    // IGNORE it and speak the drop (no single preset can be known to
+    // fit every process); the daemon drops the flag regardless, the
+    // sweep arming every non-pinned target its own default.
     let categories = parse_categories("pin", &names, categories)?;
-    let preset = if categories.is_empty() {
-        preset
-    } else {
+    let preset = if !categories.is_empty() {
         if let Some(spoken) = &preset {
             eprintln!("--preset {spoken} ignored — pinning by category");
         }
         None
+    } else if names.len() > 1 {
+        if let Some(spoken) = &preset {
+            eprintln!(
+                "--preset {spoken} ignored — pinning {} processes",
+                names.len()
+            );
+        }
+        None
+    } else {
+        preset
     };
     // One roll per walk: the connect throbber and every bar share the
     // face (the ASCII column's single template makes the roll the

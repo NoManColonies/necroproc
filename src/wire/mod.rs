@@ -228,9 +228,9 @@ pub struct ShutdownResponse {
 ///
 /// [`WalkProgress::Validated`] is the one stage with a payload: the
 /// operation's DIRECTLY-AFFECTED set — the processes the verb itself
-/// targets (the pinned names for `pin` and the preset swap, the restarted
-/// name for `restart`, the kicked corpses and holds for
-/// `revive`) — so a client can render the operation's rows
+/// targets, each with the preset its walk arms (the pin swarm's
+/// per-name resolution — `None` for the verbs without a preset face:
+/// restart, revive) — so a client can render the operation's rows
 /// before anything waits. Every target's dependency closure rides the
 /// snapshot's dep edges, never this stream: the closure's own spawns,
 /// checks, and hooks merge into the target's single dep stage, and the
@@ -239,8 +239,10 @@ pub struct ShutdownResponse {
 #[serde(rename_all = "kebab-case")]
 pub enum WalkProgress {
     /// The walk validated and named its targets — the first frame of
-    /// every streamed operation.
-    Validated(Vec<ProcessName>),
+    /// every streamed operation. Each target carries the preset its
+    /// walk arms (the pin swarm's resolution; `None` on the
+    /// preset-less verbs).
+    Validated(Vec<ValidatedTarget>),
     /// The walk is waiting for a dependency closure to prove itself
     /// healthy — ONE stage no matter how deep the closure runs or how
     /// many nodes raise beneath it. `pin`'s closure stage.
@@ -281,6 +283,21 @@ impl WalkProgress {
     }
 }
 
+/// One validated target of a streamed walk: the process the verb aims
+/// at, and — when the verb arms one — the preset its walk resolves to.
+/// The pin swarm's `validated` frame speaks each target's own resolved
+/// preset (the sweep's per-name arming, visible before anything walks);
+/// the preset-less verbs (restart, revive) speak `None`.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, schemars::JsonSchema)]
+pub struct ValidatedTarget {
+    /// The process the verb itself targets.
+    pub name: ProcessName,
+    /// The preset the target's walk arms — the pin sweep's resolution
+    /// (explicit, the armed keep, or the default-pin preset); `None`
+    /// when the verb has no preset face.
+    pub preset: Option<PresetName>,
+}
+
 /// A streamed operation's success payload: the verb's reply DTO, wrapped
 /// so one frame vocabulary carries all three streamed verbs.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, schemars::JsonSchema)]
@@ -317,7 +334,9 @@ pub enum OperationKind {
 /// operation needs nothing more: the dialog's roots are the affected set,
 /// the closure rides `/processes`' dep edges, the per-node truth stays
 /// with the lifecycle stream. The `targets` are the streamed face's
-/// `validated` payload — the processes the verb itself targets; `stage`
+/// `validated` payload — the processes the verb itself targets, each
+/// with the preset its walk arms (the pin swarm's resolution; `None` on
+/// the preset-less verbs); `stage`
 /// is the latest walk frame (never a terminal — a terminal is the
 /// conclusion, and the entry leaves the snapshot with it), `None` only in
 /// the registered-to-first-frame instant.
@@ -327,8 +346,8 @@ pub struct OperationView {
     pub id: u64,
     /// The verb that owns the walk.
     pub kind: OperationKind,
-    /// The affected set.
-    pub targets: Vec<ProcessName>,
+    /// The affected set, each target with its armed preset.
+    pub targets: Vec<ValidatedTarget>,
     /// The latest walk stage, in the streamed face's own vocabulary.
     pub stage: Option<WalkProgress>,
     /// The registration's stamp — ISO-8601 UTC at second precision, the

@@ -46,6 +46,7 @@ mod snapshots;
 mod stats;
 mod streams;
 mod summon;
+mod swarm;
 mod tree;
 mod version;
 mod walks;

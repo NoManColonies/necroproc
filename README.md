@@ -103,13 +103,15 @@ cargo run -- shutdown         # release every pin, let children exit, exit
 
 The category aim: `pin --categories data,web` (comma-delimited) resolves
 each category against the daemon's respected config — every process whose
-`categories` membership carries it — and pins the members in one walk (the
+`categories` membership carries it — and pins the members in one swarm (the
 reply and the progress stream name the RESOLVED set). `unpin --categories`
 releases the same way. The law: names and categories are exclusive —
 positional names beside the flag refuse the mix (the daemon refuses it
-regardless of how the request arrives); `--preset` under `--categories` is
-IGNORED and SPOKEN — one stderr line names the dropped flag (the category
-aim picks each member's own default preset). A category declared nowhere
+regardless of how the request arrives); `--preset` seats only on the
+SINGLE-NAME pin — a multi-name or `--categories` pin IGNORES it and speaks
+the drop (one stderr line names the dropped flag; no single preset can be
+known to fit every process, so each member arms its own default instead).
+A category declared nowhere
 AND a category nobody joined both refuse the verb, the category named: the
 operator aimed and hit nothing.
 

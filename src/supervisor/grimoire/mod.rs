@@ -447,6 +447,17 @@ impl Grimoire {
         self.pins.read().iter().any(|pin| &pin.name == name)
     }
 
+    /// The pinned entry's armed preset — the arming sweep's keep law
+    /// reads it (a name already pinned arms its own preset, never a
+    /// fresh resolution).
+    pub fn armed_preset(&self, name: &ProcessName) -> Option<crate::entity::PresetName> {
+        self.pins
+            .read()
+            .iter()
+            .find(|pin| &pin.name == name)
+            .map(|pin| pin.preset.clone())
+    }
+
     /// The authoritative holder query: will `dep` die when `released_by`
     /// lets its ref go? TRUE iff no pin holds it and no OTHER process's
     /// live deps vec holds it. This is the structural answer — the graph

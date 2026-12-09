@@ -24,6 +24,7 @@
 use tokio::sync::broadcast;
 
 use crate::entity::ProcessName;
+use crate::wire::ValidatedTarget;
 use crate::wire::WalkProgress;
 use crate::wire::WalkReceipt;
 
@@ -99,8 +100,9 @@ impl Emitter {
     }
 
     /// The walk validated: the operation's directly-affected set is on
-    /// the record.
-    pub fn validated(&self, targets: Vec<ProcessName>) {
+    /// the record, each target with the preset its walk arms (the pin
+    /// swarm's resolution; `None` on the preset-less verbs).
+    pub fn validated(&self, targets: Vec<ValidatedTarget>) {
         self.emit(WalkProgress::Validated(targets));
     }
 
@@ -153,12 +155,16 @@ mod tests {
     use crate::entity::ProcessName;
     use crate::wire::PinOutcome;
     use crate::wire::PinResponse;
+    use crate::wire::ValidatedTarget;
     use crate::wire::WalkProgress;
     use crate::wire::WalkReceipt;
 
     /// The golden walk, abbreviated: a pin of one root over two deps.
     fn emit_pin_story(emitter: &Emitter) {
-        emitter.validated(vec![ProcessName::new("api")]);
+        emitter.validated(vec![ValidatedTarget {
+            name: ProcessName::new("api"),
+            preset: Some(PresetName::new("default")),
+        }]);
         emitter.waiting_healthy_deps();
         emitter.waiting_healthy_deps();
         emitter.waiting_healthy_deps();
@@ -179,10 +185,13 @@ mod tests {
         let mut words = Vec::new();
         while let Ok(frame) = rx.try_recv() {
             words.push(match frame {
-                WalkProgress::Validated(names) => {
+                WalkProgress::Validated(targets) => {
                     format!(
                         "validated:{}",
-                        names.iter().map(|n| n.as_str()).collect::<String>()
+                        targets
+                            .iter()
+                            .map(|target| target.name.as_str())
+                            .collect::<String>()
                     )
                 }
                 WalkProgress::WaitingHealthyDeps => "healthy-deps".to_owned(),
