@@ -221,14 +221,36 @@ impl Grimoire {
         // the swap shape included — and the swap-pending root (whose
         // selection deliberately stays unpopulated below) is declared
         // by the same upsert, `SwappingPreset` wearing its glyph.
+        // THE KEEP-ALIVE TAKES THE DUTY AT THE DECLARATION: an
+        // instantiation that already exists (the swap shape — a live
+        // root, a corpse, a deps-failed hold) hands its Arc to the
+        // entry HERE, at the same stroke that makes `is_pinned` true.
+        // The structural claim must be PHYSICALLY true the same
+        // instant, or a co-holder's release mid-walk (unpinning a
+        // dependent while this swap is in flight) passes the
+        // sole-holder verdict on the pin claim, then drops the LAST
+        // strong ref — and the Arc's drop IS the kill: a pinned node
+        // dies mid-swap, its own closure cascading free behind it.
+        // The tail fill still lands the walk-constructed handle (the
+        // fresh raise has nothing to take yet); for the swap shape it
+        // re-speaks the same Arc. A banished landing never strands a
+        // stale Arc: every kill that could banish a declared root
+        // (its own unpin, the shutdown release) removes the entry
+        // with the kill itself.
+        let live_handle = self.handle(name);
         {
             let mut pins = self.pins.write();
             match pins.iter_mut().find(|pin| &pin.name == name) {
-                Some(entry) => entry.preset = resolved.clone(),
+                Some(entry) => {
+                    entry.preset = resolved.clone();
+                    if let Some(handle) = live_handle.clone() {
+                        entry.handle = Some(handle);
+                    }
+                }
                 None => pins.push(PinnedRoot {
                     name: name.clone(),
                     preset: resolved.clone(),
-                    handle: None,
+                    handle: live_handle,
                 }),
             }
         }
@@ -497,10 +519,12 @@ impl Grimoire {
         match execution.await {
             Ok(root_handle) => {
                 // THE HANDLE FILLS: the walk settled a live root — the
-                // entry takes the keep-alive Arc from the walk (the duty
-                // never lapses: the walk owned the root Arc until this
-                // stroke; a banished landing handed over nothing — an
-                // idle, crashed, or banished root needs no keep-alive).
+                // entry takes the walk-CONSTRUCTED Arc (the fresh
+                // raise's handle did not exist at the declaration;
+                // the swap shape's Arc was taken THERE, so this
+                // overwrite re-speaks the same object). The duty never
+                // lapses: a banished landing handed over nothing — an
+                // idle, crashed, or banished root needs no keep-alive.
                 // THE SUCCESS PATH RE-SPEAKS NOTHING: the declaration
                 // already said it. And it re-adds nothing: the entry's
                 // removal is the user's unpin speaking, never the

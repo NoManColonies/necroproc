@@ -94,13 +94,15 @@ pub struct Summoned {
 
 /// One pin: a forest root with the preset it was pinned with and the
 /// strong `Arc<ProcessHandle>` that keeps it alive — only pins and
-/// dependents' deps vecs hold strong refs. The handle is DECLARED
-/// empty: the entry enters at the pin walk's population stroke (the
-/// glyph and the `Pinned` event speak while the closure still raises),
-/// and the walk FILLS the slot when it settles a live root — the
-/// keep-alive duty taken from the walk's Arc. A failed walk's entry
-/// simply waits for the next one: an idle, crashed, or banished root
-/// needs no keep-alive.
+/// dependents' deps vecs hold strong refs. The slot fills at the pin
+/// walk's DECLARATION when an instantiation already exists (the swap
+/// shape's root, a corpse, a hold — the structural claim
+/// `is_pinned` makes must be physically true the same instant, or a
+/// co-holder's mid-walk release drops the last Arc and the Arc's drop
+/// IS the kill), and at the walk's landing for a handle the walk
+/// CONSTRUCTED (the fresh raise has nothing to take earlier). A failed
+/// walk's entry simply waits for the next one: an idle, crashed, or
+/// banished root needs no keep-alive.
 pub struct PinnedRoot {
     pub name: ProcessName,
     pub preset: crate::entity::PresetName,

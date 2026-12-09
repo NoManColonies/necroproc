@@ -499,9 +499,15 @@ the glyph flipping while the closure still raises (a whole-closure
 raise can take seconds, and the mark must not lag the decision). The
 declaration is not a transaction: the record stays through a failed
 walk — the pin decision stands, and the user unpins explicitly — and
-the record's handle slot fills when the walk settles a live root (the
-keep-alive duty taken from the walk's own Arc; an idle, crashed, or
-banished root needs no keep-alive). An identical re-pin reads the
+the record's handle slot fills THE SAME STROKE when an instantiation
+already exists (the swap shape's live root, a corpse, a hold — the
+pin's keep-alive claim must be physically true the instant
+`is_pinned` reads true, or a co-holder's release mid-walk drops the
+last strong ref and the Arc's drop IS the kill: a pinned node would
+die mid-swap, its closure cascading free behind it). A handle the
+walk CONSTRUCTS (the fresh raise) fills the slot at the landing; an
+idle, crashed, or banished root needs no keep-alive. An identical
+re-pin reads the
 early record and no-ops mid-walk instead of racing a second walk. A
 kill landing `banished` before the pin completes — an unpin racing the
 pin — is the settle hold's user-dropped exit: the walk concludes
