@@ -1,10 +1,11 @@
 //! The category sidebar: the column's whole face — its rows (`<no
 //! filter>` first, then the registry's `name · N` faces), its width
-//! arithmetic, its hit-test, the filter's catalog view, and its glass
-//! (the rule, the recessed floor, the seam) — the one vocabulary
-//! every surface (the render, the keys, the mouse) speaks. The
-//! arithmetic is pure so the whole model is unit-tested without a
-//! terminal; the render is the pure face's own drawing.
+//! arithmetic, its hit-test, the filter's catalog view, and its
+//! glass (the rule, the recessed floor, the seam, the focused quick
+//! verbs' floating hint row) — the one vocabulary every surface (the
+//! render, the keys, the mouse) speaks. The arithmetic is pure so
+//! the whole model is unit-tested without a terminal; the render is
+//! the pure face's own drawing.
 
 use std::collections::BTreeSet;
 
@@ -114,10 +115,12 @@ pub(in crate::tui) fn sidebar_width(rows: &[Line<'static>]) -> u16 {
 }
 
 /// THE COLUMN'S HIT-TEST: which row a click landed on. The rule row
-/// is chrome; the body's rows map through the scroll window, a click
-/// on the below-last-row glass clamping to the end (the table's own
-/// law), `None` off the column entirely. Pure, so the geometry is
-/// unit-tested without a terminal.
+/// and the float row are chrome (the float's own cells answer its
+/// hint targets alone); the body's rows map through the scroll
+/// window — the body spending the rect's rows between the rule and
+/// the float — a click on the below-last-row glass clamping to the
+/// end (the table's own law), `None` off the column entirely. Pure,
+/// so the geometry is unit-tested without a terminal.
 pub(in crate::tui) fn sidebar_hit(
     area: Rect,
     scroll: usize,
@@ -126,7 +129,7 @@ pub(in crate::tui) fn sidebar_hit(
 ) -> Option<usize> {
     let last = len.checked_sub(1)?;
     let first = area.y + 1;
-    let floor = area.y.saturating_add(area.height);
+    let floor = area.y.saturating_add(area.height.saturating_sub(1));
     if row < first || row >= floor {
         return None;
     }
@@ -147,15 +150,42 @@ pub(in crate::tui) fn filtered_catalog<'a>(
         .filter(|summary| selected(summary, filter))
         .collect()
 }
+/// THE FLOAT'S OWN GATE: the quick verbs' hint legs (`p pin · P
+/// unpin`), spoken only where they can work — the gated-verb law. A
+/// MODAL up hides the slot whole (the keys the legs name answer the
+/// modal); an UNFOCUSED column advertises nothing (the float is the
+/// focused face's own chrome); over `<no filter>` (seat 0) the verbs
+/// cannot work — the slot empties; a seat past the shrunken catalog
+/// is no seat at all. The legs are UNIFORM labels — the category
+/// verbs aim by seat, not by any row's pin bit (the row's own `p`
+/// flips its label; the column's does not). Pure, unit-tested.
+pub(in crate::tui) fn sidebar_hints(
+    focused: bool,
+    seat: usize,
+    categories: usize,
+    modal_up: bool,
+) -> Option<Vec<(&'static str, &'static str)>> {
+    if modal_up || !focused || seat == 0 || seat > categories {
+        return None;
+    }
+    Some(vec![("p", "pin"), ("P", "unpin")])
+}
+
 /// The sidebar's half: its ONE rule — the top (`categories`, the
 /// focused face speaking, the tree rule's exact grammar) — then the
 /// column's rows, left-flush (the caret hangs in the head cell, the
-/// text column never shifts). THE BACKDROP: the body recessed on the
-/// monitor pane's own floor ([`theme::PANEL`]) — the column reads as
-/// a panel, not as loose text on the page. The clamp and the seat's
-/// ensure-visible drag settle here — the one site that always runs —
-/// the scroll never stranded past the last row, the seat always on
-/// the glass.
+/// text column never shifts), and THE FLOAT: the column's last row
+/// carries the focused quick verbs' hint legs — the words alone, NO
+/// border grammar (the rule's `─══ … ══─` chrome stays the one
+/// rule's) — the gated legs present only while the column is
+/// focused over a real seat, blank floor otherwise. THE BACKDROP:
+/// the body and the float recess on the monitor pane's own floor
+/// ([`theme::PANEL`]) — the column reads as a panel, not as loose
+/// text on the page. The clamp and the seat's ensure-visible drag
+/// settle here — the one site that always runs — the scroll never
+/// stranded past the last row, the seat always on the glass; the
+/// float row is chrome (the hit-test excludes it), its targets
+/// recorded at the render (the strip_hits law).
 pub(in crate::tui) fn render_sidebar_half(
     frame: &mut Frame,
     area: Rect,
@@ -163,14 +193,17 @@ pub(in crate::tui) fn render_sidebar_half(
     rows: &[Line<'static>],
     seat: usize,
     scroll: &mut usize,
+    hint: &mut crate::tui::hint::HintSink,
 ) {
-    if area.height < 2 || area.width == 0 {
+    if area.height < 3 || area.width == 0 {
         *scroll = 0;
         return;
     }
     // THE CLAMP, then the seat's drag: the window moves just enough
     // to bring the seat back (the table's own ensure-visible law).
-    let budget = (area.height - 1) as usize;
+    // The float row spends the rect's last row — the body's budget
+    // is the height minus the rule and the float, both chrome.
+    let budget = (area.height - 2) as usize;
     *scroll = (*scroll).min(rows.len().saturating_sub(budget));
     if seat < *scroll {
         *scroll = seat;
@@ -179,14 +212,20 @@ pub(in crate::tui) fn render_sidebar_half(
     }
     let body = Rect {
         y: area.y + 1,
-        height: area.height - 1,
+        height: area.height - 2,
         ..area
     };
     // THE PANEL'S FLOOR: the monitor pane's own recess, painted under
-    // the rows first — the column's backdrop, not the page's wash.
-    frame
-        .buffer_mut()
-        .set_style(body, Style::new().bg(theme::PANEL));
+    // the rows and the float first — the column's backdrop, not the
+    // page's wash.
+    frame.buffer_mut().set_style(
+        Rect {
+            y: area.y + 1,
+            height: area.height - 1,
+            ..area
+        },
+        Style::new().bg(theme::PANEL),
+    );
     let view: Vec<Line<'static>> = rows.iter().skip(*scroll).take(budget).cloned().collect();
     frame.render_widget(Paragraph::new(view), body);
     frame.render_widget(
@@ -199,6 +238,21 @@ pub(in crate::tui) fn render_sidebar_half(
         )),
         Rect { height: 1, ..area },
     );
+    // THE FLOAT: the gated legs, composed on the column's last row —
+    // the words alone on the panel floor, the hover's bold riding the
+    // template — and their clickable targets recorded against the
+    // row (the budget the column's own width; a leg the width cut
+    // records nothing — an invisible hint is no target).
+    if let Some(legs) = sidebar_hints(focused, seat, rows.len().saturating_sub(1), hint.modal_up) {
+        let float = Rect {
+            y: area.y + area.height - 1,
+            height: 1,
+            ..area
+        };
+        let spans: Vec<Span<'static>> = crate::tui::hint::compose(&legs, hint.hovered());
+        frame.render_widget(Paragraph::new(Line::from(spans)), float);
+        hint.row(&legs, float.x, float.y, float.width, false);
+    }
 }
 
 /// The column's SEAM: one dim `│` at the column's right edge, the

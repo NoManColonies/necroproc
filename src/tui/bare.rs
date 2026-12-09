@@ -796,7 +796,7 @@ fn draw_bare<B: Backend>(
                     true,
                     &mut state.hint_hits,
                 );
-                let hover = sink.hover;
+                let hover = sink.hovered();
                 bare_footer(&[leg], footer_area, hover, &mut sink)
             }
             None if state.modal.is_some() => Line::from(""),
@@ -807,7 +807,7 @@ fn draw_bare<B: Backend>(
                     false,
                     &mut state.hint_hits,
                 );
-                let hover = sink.hover;
+                let hover = sink.hovered();
                 // THE KIND'S OWN LEGS: the tree's walk set, the
                 // table's gated set — each grown by the global
                 // chrome (the revive leg over corpses, the diary's

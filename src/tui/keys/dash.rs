@@ -18,6 +18,7 @@ use crate::tui::driver::Tab;
 use crate::tui::modal::ConfirmAction;
 use crate::tui::modal::Kind;
 use crate::tui::monitor::Monitor;
+use crate::tui::monitor::Settled;
 use crate::tui::session::Session;
 
 /// The dashboard's own dispatch: Tab cycles the focus (the dropdown
@@ -170,6 +171,39 @@ pub(super) fn dashboard_key(
                 ));
             }
             Flow::Continue
+        }
+        // THE CATEGORY'S QUICK VERBS: `p` and `P` under the SIDEBAR's
+        // focus — the item-50 dialog's pair brought to the seated
+        // category, dispatched DIRECT: no confirm glass, no progress
+        // dialog (the dashboard is the quiet law's page — the walk
+        // speaks in the rows as they flip; a refusal rides the footer
+        // note, the quiet path's own arm). The request is the
+        // category-aimed shape (no names): the daemon resolves the
+        // members, the pin walks loud on the monitor only — here the
+        // future detaches quietly at `validated`. THE GATES: the key
+        // answers only where the seat is a REAL category — over `<no
+        // filter>` (seat 0) and past a shrunken catalog it is
+        // unmapped (the gated-verb law; below the width gate the
+        // focus can never stand here at all). `p`'s TABLE arm above
+        // keeps the row toggle's confirm — the focus repoints the
+        // key; `P` is the column's own (the uppercase unmapped
+        // everywhere else).
+        KeyCode::Char('p') if dashboard_driver.focus == Half::Categories => {
+            match dashboard_driver.seated_category().cloned() {
+                Some(category) => Flow::Quiet(monitor.pin_category(category)),
+                None => Flow::Continue,
+            }
+        }
+        KeyCode::Char('P') if dashboard_driver.focus == Half::Categories => {
+            match dashboard_driver.seated_category().cloned() {
+                Some(category) => {
+                    let unpinning = monitor.unpin_category(category);
+                    Flow::Quiet(Box::pin(
+                        async move { unpinning.await.map(Settled::Unpinned) },
+                    ))
+                }
+                None => Flow::Continue,
+            }
         }
         _ => Flow::Continue,
     }

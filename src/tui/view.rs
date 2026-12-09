@@ -108,7 +108,7 @@ fn footer_line(
             legs = with_batch;
         }
     }
-    let hover = sink.hover;
+    let hover = sink.hovered();
     let line = Line::from(crate::tui::hint::padded(&legs, hover));
     sink.row(&legs, x, y, width, true);
     line
@@ -164,7 +164,7 @@ fn dashboard_footer_line(
             legs = with_batch;
         }
     }
-    let hover = sink.hover;
+    let hover = sink.hovered();
     let line = Line::from(crate::tui::hint::padded(&legs, hover));
     sink.row(&legs, x, y, width, true);
     line
@@ -305,7 +305,7 @@ pub(super) fn draw<B: Backend>(
                     state.modal.is_some(),
                     &mut state.hint_hits,
                 );
-                let hint_hover = pane_hint.hover;
+                let hint_hover = pane_hint.hovered();
                 let hint_legs = process_hints(monitor.chosen_summary(), state.modal.is_some());
                 let hints = hint_legs
                     .as_ref()
@@ -436,7 +436,7 @@ pub(super) fn draw<B: Backend>(
                         true,
                         &mut state.hint_hits,
                     );
-                    let hover = sink.hover;
+                    let hover = sink.hovered();
                     sink.row(
                         &[leg],
                         footer_area.x,

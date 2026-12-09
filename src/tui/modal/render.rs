@@ -129,7 +129,7 @@ impl Kind {
             })
             .collect();
         let mut state = ListState::default().with_selected(Some(cursor));
-        let hint_hover = hint.hover;
+        let hint_hover = hint.hovered();
         let corner = Line::from(crate::tui::hint::padded(legs, hint_hover)).right_aligned();
         let list = List::new(painted)
             .block(
@@ -254,7 +254,7 @@ impl Kind {
         } else {
             format!("{} · ↑{} ", diary.title.trim_end(), diary.offset)
         };
-        let hint_hover = hint.hover;
+        let hint_hover = hint.hovered();
         let pane = Paragraph::new(body).block(
             Block::default()
                 .borders(Borders::ALL)

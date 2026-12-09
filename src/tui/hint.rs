@@ -37,6 +37,10 @@ pub(crate) enum HintSurface {
     ModalFooter,
     /// The dashboard table half's bottom rule's left slot.
     TableRule,
+    /// The dashboard sidebar's floating hint row — the column's
+    /// bottom row, the legs alone (no border grammar), present only
+    /// while the column is focused over a real seat.
+    SidebarRule,
     /// The monitor pane's bottom rule's left slot — the chosen
     /// process's own verbs.
     PaneRule,
@@ -63,24 +67,27 @@ pub(crate) struct HintHit {
 }
 
 /// One hint site's render context: the surface the hits name, the
-/// session's hover filtered to it (the bold's seat), the modal's
-/// truth (the slots that hide under a modal read it — the footer
-/// sites read their own arms instead), and the session's sink the
-/// target rects land in. One sink threaded through every hint site;
-/// the vector is cleared and refilled each frame (the strip_hits
-/// law: the geometry settles at the render, the one site that
-/// always runs).
+/// session's raw hover address ([`HintSink::hovered`] filters it to
+/// the sink's own surface — a render site that shares its sink
+/// re-addresses via [`HintSink::with_surface`]), the modal's truth
+/// (the slots that hide under a modal read it — the footer sites
+/// read their own arms instead), and the session's sink the target
+/// rects land in. One sink threaded through every hint site; the
+/// vector is cleared and refilled each frame (the strip_hits law:
+/// the geometry settles at the render, the one site that always
+/// runs).
 pub(crate) struct HintSink<'a> {
     pub(crate) surface: HintSurface,
-    pub(crate) hover: Option<usize>,
+    hover: Option<(HintSurface, usize)>,
     pub(crate) modal_up: bool,
     hits: &'a mut Vec<(Rect, HintHit)>,
 }
 
 impl<'a> HintSink<'a> {
     /// The frame's hint context: the session's hover address
-    /// (`(surface, leg)`) filtered to this sink's own surface — a
-    /// hover on another site bolds nothing here.
+    /// (`(surface, leg)`) kept raw — the filter to this sink's own
+    /// surface reads at [`HintSink::hovered`], so a shared sink can
+    /// re-address to another site's surface whole.
     pub(crate) fn new(
         surface: HintSurface,
         hover: Option<(HintSurface, usize)>,
@@ -89,12 +96,33 @@ impl<'a> HintSink<'a> {
     ) -> Self {
         Self {
             surface,
-            hover: hover
-                .filter(|(hit_surface, _)| *hit_surface == surface)
-                .map(|(_, leg)| leg),
+            hover,
             modal_up,
             hits,
         }
+    }
+
+    /// The same context re-addressed to another surface: a render
+    /// that hosts two hint sites under one session sink (the
+    /// dashboard's table rule and the sidebar's float) reborrows the
+    /// hits once per site — the hover address kept raw, the new
+    /// surface's own [`HintSink::hovered`] doing the filtering.
+    pub(crate) fn with_surface(&mut self, surface: HintSurface) -> HintSink<'_> {
+        HintSink {
+            surface,
+            hover: self.hover,
+            modal_up: self.modal_up,
+            hits: &mut *self.hits,
+        }
+    }
+
+    /// The session's hover address filtered to this sink's own
+    /// surface — the bold's seat; another site's hover bolds nothing
+    /// here.
+    pub(crate) fn hovered(&self) -> Option<usize> {
+        self.hover
+            .filter(|(hit_surface, _)| *hit_surface == self.surface)
+            .map(|(_, leg)| leg)
     }
 
     /// Records a composed hint row's targets against the origin: the
@@ -435,13 +463,46 @@ mod tests {
             false,
             &mut hits,
         );
-        assert_eq!(sink.hover, None, "another surface's hover is not mine");
+        assert_eq!(sink.hovered(), None, "another surface's hover is not mine");
         let sink = HintSink::new(
             HintSurface::PaneRule,
             Some((HintSurface::PaneRule, 2)),
             false,
             &mut hits,
         );
-        assert_eq!(sink.hover, Some(2), "my own hover seats the bold");
+        assert_eq!(sink.hovered(), Some(2), "my own hover seats the bold");
+    }
+
+    /// THE SHARED SINK: [`HintSink::with_surface`] re-addresses the
+    /// context to another site's surface — the raw hover kept, the
+    /// new surface's own filter reading it, the hits reborrowed for
+    /// the re-addressed sink alone.
+    #[test]
+    fn the_shared_sink_readdresses_the_surface_keeping_the_raw_hover() {
+        let mut hits = Vec::new();
+        let mut sink = HintSink::new(
+            HintSurface::TableRule,
+            Some((HintSurface::SidebarRule, 1)),
+            false,
+            &mut hits,
+        );
+        assert_eq!(
+            sink.hovered(),
+            None,
+            "the sidebar's hover is not the table rule's"
+        );
+        let sidebar = sink.with_surface(HintSurface::SidebarRule);
+        assert_eq!(
+            sidebar.hovered(),
+            Some(1),
+            "the re-addressed sink reads its own surface's hover"
+        );
+        // The reborrow ends with the re-addressed sink's scope; the
+        // host sink stands after it.
+        assert_eq!(
+            sink.hovered(),
+            None,
+            "the host sink stands after the reborrow ends"
+        );
     }
 }

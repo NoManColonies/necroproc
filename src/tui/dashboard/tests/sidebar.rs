@@ -8,6 +8,7 @@ use super::*;
 
 use super::super::sidebar::SIDEBAR_CAP;
 use super::super::sidebar::filtered_catalog;
+use super::super::sidebar::sidebar_hints;
 use super::super::sidebar::sidebar_hit;
 use super::super::sidebar::sidebar_rows;
 use super::super::sidebar::sidebar_width;
@@ -162,21 +163,26 @@ fn the_width_fits_the_widest_row_and_the_cap_clamps() {
     );
 }
 
-/// THE HIT-TEST: the rule row is chrome, the body's rows map through
-/// the scroll window, the below-last-row glass clamps to the end
-/// (the table's own law), and off the column is nothing.
+/// THE HIT-TEST: the rule row and the float row are chrome, the
+/// body's rows map through the scroll window, the below-last-row
+/// glass clamps to the end (the table's own law), and off the column
+/// is nothing.
 #[test]
-fn the_hit_test_maps_the_rows_and_the_rule_is_chrome() {
+fn the_hit_test_maps_the_rows_and_the_chrome_is_chrome() {
     let area = Rect {
         x: 2,
         y: 4,
         width: 12,
-        height: 4, // the rule + three row rows
+        height: 5, // the rule + three body rows + the float
     };
     assert_eq!(sidebar_hit(area, 0, 3, 4), None, "the rule is chrome");
     assert_eq!(sidebar_hit(area, 0, 3, 5), Some(0), "the first body row");
-    assert_eq!(sidebar_hit(area, 0, 3, 7), Some(2), "the last row");
-    assert_eq!(sidebar_hit(area, 0, 3, 8), None, "off the column");
+    assert_eq!(sidebar_hit(area, 0, 3, 7), Some(2), "the last body row");
+    assert_eq!(
+        sidebar_hit(area, 0, 3, 8),
+        None,
+        "the float row is chrome — its cells answer its hint targets"
+    );
     assert_eq!(sidebar_hit(area, 0, 3, 9), None, "past the rect is nothing");
     assert_eq!(
         sidebar_hit(area, 1, 5, 7),
@@ -185,13 +191,15 @@ fn the_hit_test_maps_the_rows_and_the_rule_is_chrome() {
     );
 
     // THE BELOW-LAST GLASS: a body taller than the catalog — the
-    // glass rows clamp to the end, off the rect is still nothing.
+    // glass rows clamp to the end, the float stays chrome, off the
+    // rect is still nothing.
     let tall = Rect {
-        height: 6, // the rule + five row rows, three named
+        height: 7, // the rule + five body rows + the float, three named
         ..area
     };
-    assert_eq!(sidebar_hit(tall, 0, 3, 8), Some(2), "the glass clamps");
-    assert_eq!(sidebar_hit(tall, 0, 3, 10), None, "past the rect");
+    assert_eq!(sidebar_hit(tall, 0, 3, 9), Some(2), "the glass clamps");
+    assert_eq!(sidebar_hit(tall, 0, 3, 10), None, "the float is chrome");
+    assert_eq!(sidebar_hit(tall, 0, 3, 11), None, "past the rect");
 }
 
 /// THE FILTER'S CATALOG VIEW: the selected subset in catalog order;
@@ -279,5 +287,47 @@ fn the_seat_wraps_the_filter_follows_and_the_refresh_respects_the_name() {
         driver.filter_set(),
         None,
         "a vanished seat resets to <no filter>"
+    );
+}
+
+/// THE FLOAT'S GATE: the quick verbs' hint legs speak only where
+/// they can work — focused over a REAL seat, no modal up. Over `<no
+/// filter>` (the verbs cannot aim), unfocused, under a modal, or on
+/// a seat past a shrunken catalog: the slot empties. The legs
+/// themselves are uniform labels (the column aims by seat, not by a
+/// row's pin bit), composing to the template's own face.
+#[test]
+fn the_float_speaks_the_verbs_only_where_they_can_work() {
+    let legs = sidebar_hints(true, 1, 2, false);
+    assert_eq!(
+        legs.as_deref(),
+        Some(&[("p", "pin"), ("P", "unpin")][..]),
+        "focused over a real seat: the pair"
+    );
+    let face: String = crate::tui::hint::compose(&legs.expect("the pair"), None)
+        .iter()
+        .map(|span| span.content.as_ref())
+        .collect();
+    assert_eq!(face, "p pin · P unpin", "the template's own face");
+
+    assert_eq!(
+        sidebar_hints(true, 0, 2, false),
+        None,
+        "over <no filter> the verbs cannot aim — the slot empties"
+    );
+    assert_eq!(
+        sidebar_hints(false, 1, 2, false),
+        None,
+        "unfocused, the float advertises nothing"
+    );
+    assert_eq!(
+        sidebar_hints(true, 1, 2, true),
+        None,
+        "a modal owns the keys — the slot hides whole"
+    );
+    assert_eq!(
+        sidebar_hints(true, 3, 2, false),
+        None,
+        "a seat past a shrunken catalog is no seat"
     );
 }

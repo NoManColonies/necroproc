@@ -535,7 +535,15 @@ the table's gutter mark (a single yellow `>`, no tail), the arrows
 walk it (wrapping over `<no filter>` included) and the filter follows
 at once — no Enter step; a click in the column seats the row the same
 way, and the pointer's row wears the cyan `>`/`<` pair only while it
-hovers there. The filter's reach: the table
+hovers there. The column's bottom row floats the focused quick verbs
+— `p pin · P unpin`, the words alone with no border grammar — present
+only while the column is focused over a real category (a modal hides
+them, `<no filter>` empties them): `p` pins every member of the
+seated category, `P` unpins them, both walking QUIETLY — no confirm
+glass, no progress dialog; the dashboard is the quiet law's page, the
+rows speak the walk as the marks flip, and a refusal rides the footer
+note. (On the table half `p` keeps its row meaning — the pin
+toggle's confirm; the focus repoints the key.) The filter's reach: the table
 renders the seated category's members only (the walk, the Enter menu,
 the quick verbs, and the click mapping address the visible rows —
 hidden rows are unaddressable), and the tree re-roots over the
@@ -656,7 +664,8 @@ menu up over an in-flight tree still throbs, dimmed.
 
 **The hints answer the mouse too**: every keybind hint is a click
 target and a hover surface — the footers, the table rule's
-`↑/↓ select · enter menu`, the pane rule's verbs, every chooser
+`↑/↓ select · enter menu`, the pane rule's verbs, the sidebar's
+floating verb row, every chooser
 glass's corner, the diary's. A click on a leg fires that keybind
 through the **real dispatch** (a click on `L logs` opens the diary,
 `tab focus` flips the dashboard's focus, `r restart` meets its

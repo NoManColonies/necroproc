@@ -405,6 +405,12 @@ pub(super) fn render(
                     height: rect.height,
                 },
             );
+            // THE COLUMN'S OWN HINT SURFACE: the shared session sink
+            // re-addressed to the sidebar's float — the table rule's
+            // legs and the float's legs recording under distinct
+            // surfaces (the hover-bold's address names the site that
+            // owns the leg).
+            let mut sidebar_sink = hint.with_surface(crate::tui::hint::HintSurface::SidebarRule);
             sidebar::render_sidebar_half(
                 frame,
                 rect,
@@ -412,6 +418,7 @@ pub(super) fn render(
                 &rows,
                 driver.seat,
                 &mut driver.sidebar_scroll,
+                &mut sidebar_sink,
             );
             render_tree_half(
                 frame,
@@ -756,7 +763,7 @@ fn render_bottom_rule(
     let needle = (scroll > 0)
         .then(|| format!("↑ {scroll}"))
         .map(|prose| Span::styled(prose, dim));
-    let hover = hint.hover;
+    let hover = hint.hovered();
     let hints = legs
         .as_ref()
         .map(|legs| crate::tui::hint::compose(legs, hover));
