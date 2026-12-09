@@ -20,8 +20,8 @@ use crate::tui::modal::Kind;
 use crate::tui::monitor::Monitor;
 use crate::tui::session::Session;
 
-/// The dashboard's own dispatch: Tab and the horizontal arrows cycle
-/// the focus (the reverse gear on shift-tab; the dropdown is
+/// The dashboard's own dispatch: Tab and Right cycle the focus
+/// forward, Left and shift-tab the reverse (the dropdown is
 /// monitor-scoped); on the table half Up/Down walk the selection
 /// cursor over the VISIBLE catalog (the view follows at the render),
 /// under the sidebar they walk the seat (the filter following), on
@@ -37,24 +37,26 @@ pub(super) fn dashboard_key(
     dashboard_driver: &mut DashboardDriver,
 ) -> Flow {
     match key_code {
-        KeyCode::Tab | KeyCode::Left | KeyCode::Right => {
-            // THE CYCLE, THREE KEYS DEEP: Tab and the horizontal
-            // arrows ride the same forward sequence — Tree → Table →
-            // Categories → Tree where the sidebar renders (the width
-            // gate's truth, the session's cols); below the gate the
-            // two-stop toggle — the cycle can't degrade onto a dead
-            // stop, and the render resets a Categories focus the
-            // shrink left standing.
+        // THE CYCLE, TWO PAIRS: Tab and Right ride the forward
+        // sequence; Left and shift-tab ride the reverse — the arrows
+        // opposite each other exactly as the tab pair is (one
+        // gesture per direction, two keys per gear).
+        KeyCode::Tab | KeyCode::Right => {
+            // THE FORWARD GEAR: Tree → Table → Categories → Tree
+            // where the sidebar renders (the width gate's truth, the
+            // session's cols); below the gate the two-stop toggle —
+            // the cycle can't degrade onto a dead stop, and the
+            // render resets a Categories focus the shrink left
+            // standing.
             dashboard_driver.focus = cycle_forward(state, dashboard_driver.focus);
             Flow::Continue
         }
-        KeyCode::BackTab => {
-            // THE REVERSE GEAR: shift-tab rides the inverse —
-            // Categories → Table → Tree where the sidebar renders;
-            // below the gate the two-stop toggle, whose inverse is
-            // itself. A focus the shrink stranded on Categories
-            // still answers (the render homes it; the dispatch
-            // never meets a dead stop either way).
+        KeyCode::Left | KeyCode::BackTab => {
+            // THE REVERSE GEAR: Categories → Table → Tree where the
+            // sidebar renders; below the gate the two-stop toggle,
+            // whose inverse is itself. A focus the shrink stranded
+            // on Categories still answers (the render homes it; the
+            // dispatch never meets a dead stop either way).
             dashboard_driver.focus = cycle_reverse(state, dashboard_driver.focus);
             Flow::Continue
         }

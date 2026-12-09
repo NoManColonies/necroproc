@@ -601,14 +601,15 @@ fn the_tab_cycles_three_stops_where_the_sidebar_renders() {
     assert_eq!(dashboard_driver.focus, Half::Tree, "no invisible stop");
 }
 
-/// THE CYCLE'S NEW KEYS: Left and Right ride Tab's exact forward
-/// sequence (the same three stops past the width gate, the same
-/// two-stop toggle below it), and shift-tab (BackTab) rides the
-/// REVERSE — the true inverse past the gate, the same toggle below
-/// it (a two-cycle's inverse is itself). The monitor page keeps all
-/// three unmapped — the cycle is dashboard chrome.
+/// THE CYCLE'S TWO PAIRS: Right rides Tab's forward sequence and
+/// Left rides shift-tab's reverse — the arrows opposite each other
+/// exactly as the tab pair is. Past the width gate the three stops,
+/// below it the two-stop toggle (whose reverse is itself, both gears
+/// the same walk); the monitor page keeps its own arrows (the
+/// chosen-pane cycle) and its BackTab unmapped — the gears are
+/// dashboard chrome.
 #[test]
-fn the_arrows_cycle_forward_and_backtab_reverses() {
+fn the_arrows_ride_opposite_gears_and_backtab_reverses() {
     let (mut monitor, mut state, tee, mut monitor_driver, mut dashboard_driver) = world();
     state.active = Tab::Dashboard;
     dashboard_driver.categories = vec![crate::wire::CategorySummary {
@@ -617,19 +618,18 @@ fn the_arrows_cycle_forward_and_backtab_reverses() {
     }];
     state.cols = super::super::super::dashboard::SIDEBAR_MIN_COLS;
 
-    // THE ARROWS RIDE THE FORWARD CYCLE: from the tree, Right and
-    // Left walk the same stops Tab does, wrapping home each time.
+    // THE FORWARD GEAR: from the tree, Tab and Right walk the same
+    // stops, wrapping home.
     for (code, expected, note) in [
-        (KeyCode::Right, Half::Table, "Right walks to the table"),
+        (KeyCode::Tab, Half::Table, "Tab walks to the table"),
         (
             KeyCode::Right,
             Half::Categories,
             "Right walks to the column",
         ),
         (KeyCode::Right, Half::Tree, "Right wraps home"),
-        (KeyCode::Left, Half::Table, "Left rides the same cycle"),
-        (KeyCode::Left, Half::Categories, "Left wraps to the column"),
-        (KeyCode::Left, Half::Tree, "Left wraps home too"),
+        (KeyCode::Tab, Half::Table, "Tab rides again"),
+        (KeyCode::Tab, Half::Categories, "Tab reaches the column"),
     ] {
         handle_key(
             key(code),
@@ -642,17 +642,16 @@ fn the_arrows_cycle_forward_and_backtab_reverses() {
         assert_eq!(dashboard_driver.focus, expected, "{}", note);
     }
 
-    // THE REVERSE GEAR: BackTab walks the inverse — from the tree
-    // around to the column, the column back through the table to
-    // the tree.
-    for (expected, note) in [
-        (Half::Categories, "the reverse reaches the column"),
-        (Half::Table, "the reverse steps back"),
-        (Half::Tree, "the reverse lands home"),
-        (Half::Categories, "the reverse wraps the same ring"),
+    // THE REVERSE GEAR: Left and BackTab walk the same inverse —
+    // from the column back through the table to the tree.
+    for (code, expected, note) in [
+        (KeyCode::BackTab, Half::Table, "BackTab steps back"),
+        (KeyCode::Left, Half::Tree, "Left steps back too"),
+        (KeyCode::BackTab, Half::Categories, "BackTab wraps the ring"),
+        (KeyCode::Left, Half::Table, "Left rides the inverse again"),
     ] {
         handle_key(
-            key(KeyCode::BackTab),
+            key(code),
             &mut state,
             &mut monitor,
             &mut monitor_driver,
@@ -662,18 +661,64 @@ fn the_arrows_cycle_forward_and_backtab_reverses() {
         assert_eq!(dashboard_driver.focus, expected, "{}", note);
     }
 
+    // THE CROSSING: the two directions genuinely oppose — back to
+    // the column first (two reverse steps from the table), then one
+    // Left lands the TABLE (the reverse's first stop), one Right
+    // climbs back to the column (the forward's last). A
+    // same-direction pair would strand the walk at the tree.
+    for _ in 0..2 {
+        handle_key(
+            key(KeyCode::BackTab),
+            &mut state,
+            &mut monitor,
+            &mut monitor_driver,
+            &mut dashboard_driver,
+            &tee,
+        );
+    }
+    assert_eq!(
+        dashboard_driver.focus,
+        Half::Categories,
+        "the reverse wraps home to the column"
+    );
+    handle_key(
+        key(KeyCode::Left),
+        &mut state,
+        &mut monitor,
+        &mut monitor_driver,
+        &mut dashboard_driver,
+        &tee,
+    );
+    assert_eq!(
+        dashboard_driver.focus,
+        Half::Table,
+        "Left's first reverse stop is the table"
+    );
+    handle_key(
+        key(KeyCode::Right),
+        &mut state,
+        &mut monitor,
+        &mut monitor_driver,
+        &mut dashboard_driver,
+        &tee,
+    );
+    assert_eq!(
+        dashboard_driver.focus,
+        Half::Categories,
+        "Right climbs the forward ring back to the column"
+    );
+
     // BELOW THE GATE: the two-stop toggle for every key — the
-    // reverse of a two-cycle is itself, the arrows' cycle the same
-    // toggle they always rode.
+    // reverse of a two-cycle is itself, both gears the same walk.
     state.cols = 80;
     dashboard_driver.focus = Half::Tree;
     for (code, expected, note) in [
         (KeyCode::Right, Half::Table, "Right's narrow face"),
         (KeyCode::Right, Half::Tree, "Right's narrow wrap"),
-        (KeyCode::BackTab, Half::Table, "BackTab's narrow face"),
-        (KeyCode::BackTab, Half::Tree, "BackTab's narrow wrap"),
         (KeyCode::Left, Half::Table, "Left's narrow face"),
         (KeyCode::Left, Half::Tree, "Left's narrow wrap"),
+        (KeyCode::BackTab, Half::Table, "BackTab's narrow face"),
+        (KeyCode::BackTab, Half::Tree, "BackTab's narrow wrap"),
     ] {
         handle_key(
             key(code),
@@ -687,7 +732,7 @@ fn the_arrows_cycle_forward_and_backtab_reverses() {
     }
 
     // THE MONITOR KEEPS ITS OWN ARROWS: ←/→ cycle the chosen pane
-    // there (the monitor's own law, untouched — the new arms live in
+    // there (the monitor's own law, untouched — the gears live in
     // the dashboard's dispatch alone); the monitor page's BackTab
     // stays unmapped (the reverse gear is dashboard chrome).
     state.active = Tab::Monitor;

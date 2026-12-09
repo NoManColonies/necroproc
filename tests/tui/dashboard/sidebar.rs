@@ -514,12 +514,13 @@ fn the_quick_verbs_ask_the_glass_and_pin_the_seated_category() {
 }
 
 /// THE FOCUS CYCLE'S ARROWS AND REVERSE GEAR: the column seated (the
-/// float speaking — the focus's text-visible needle), Right walks
-/// the forward cycle away from and back to the column, Left rides
-/// the same ring, shift-tab walks the inverse, and a click on the
-/// footer's `→` glyph (the grouped `tab/←/→ focus` leg's own cell)
-/// fires the real dispatch — the synthesized key cycling the focus
-/// exactly like the keyboard's.
+/// float speaking — the focus's text-visible needle), Right rides
+/// the forward cycle and Left the reverse — the arrows opposite
+/// each other exactly as the tab pair is (the crossing proving the
+/// two directions apart) — shift-tab walks the inverse beside it,
+/// and a click on the footer's `→` glyph (the grouped
+/// `tab/←/→ focus` leg's own cell) fires the real dispatch — the
+/// synthesized key cycling the focus exactly like the keyboard's.
 #[test]
 fn the_arrows_cycle_the_focus_and_the_footer_arrow_clicks_forward() {
     let dir = temp_dir("sidebar-cycle");
@@ -561,9 +562,15 @@ fn the_arrows_cycle_the_focus_and_the_footer_arrow_clicks_forward() {
     writer.write_all(b"\x1b[C").expect("type Right");
     wait_sidebar_line(&captured, cols, "P unpin", "p pin · P unpin");
 
-    // LEFT RIDES THE SAME RING: column → tree → table → column.
+    // THE CROSSING: the arrows ride opposite gears — one Left from
+    // the column lands the TABLE (the reverse's first stop), one
+    // Right climbs straight back (the forward's last). Then the
+    // full reverse ring: table → tree → column.
     writer.write_all(b"\x1b[D").expect("type Left");
     wait_screen_gone_at(&captured, 24, cols, "P unpin");
+    writer.write_all(b"\x1b[C").expect("type Right");
+    wait_sidebar_line(&captured, cols, "P unpin", "p pin · P unpin");
+    writer.write_all(b"\x1b[D").expect("type Left");
     writer.write_all(b"\x1b[D").expect("type Left");
     writer.write_all(b"\x1b[D").expect("type Left");
     wait_sidebar_line(&captured, cols, "P unpin", "p pin · P unpin");

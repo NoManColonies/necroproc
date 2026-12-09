@@ -135,14 +135,14 @@ fn footer_line(
 /// budget like every leg ([`footer_line`]'s own law; the permanent
 /// claims' checks run
 /// after, so the row's scarcest cells go to the permanent legs
-/// first). THE FOCUS LEG IS THE FIRST GROUP: `tab/←/→` — three keys,
-/// one label, the same forward cycle all three ride (shift-tab's
-/// reverse stays unadvertised — the reverse gear needs no key of
-/// its own; the group's law speaks the gesture's keys). THE MOUSE:
-/// the sink's hover bolds its leg, the row's targets land in the
-/// session — the group splitting per key ([`hint::targets`]' own
-/// law), the rest whole. Pure — the unit tests pin the line and its
-/// targets.
+/// first). THE FOCUS LEG IS THE FIRST GROUP: `tab/←/→` — three
+/// keys, one label; the label speaks the gesture, the gears stay
+/// unadvertised (Tab and Right the forward, Left and shift-tab the
+/// reverse — the arrows opposite each other exactly as the tab
+/// pair is). THE MOUSE: the sink's hover bolds its leg, the row's
+/// targets land in the session — the group splitting per key
+/// ([`hint::targets`]' own law), the rest whole. Pure — the unit
+/// tests pin the line and its targets.
 fn dashboard_footer_line(
     crashed: usize,
     width: u16,
