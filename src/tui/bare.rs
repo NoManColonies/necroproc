@@ -82,6 +82,7 @@ use crate::wire::ProcessSummary;
 use super::LOG_TARGET;
 use super::SeatToken;
 use super::dashboard;
+use super::dashboard::Membership;
 use super::dashboard_beat_deadline;
 use super::driver::DashboardDriver;
 use super::driver::DashboardWake;
@@ -769,6 +770,7 @@ fn draw_bare<B: Backend>(
                     monitor.glyphs,
                     dashboard.throb_tick,
                     None,
+                    Membership::Living,
                 );
                 dashboard::render_tree_body(frame, body_area, &tree, &mut dashboard.tree_scroll);
             }

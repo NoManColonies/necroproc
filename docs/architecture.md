@@ -269,7 +269,11 @@ util · entity → error → config + schema + wire → supervisor → server �
   stripe —, the tree's
   centered block — its in-flight rows throbbing `○`↔`◉` on the
   driver's counter, the shared row face's own beat, `tree.rs` the
-  ownership law (the ledger counting member holds — an excluded
+  ownership law over two named memberships — the dashboard's
+  `Living` (the never-summoned and the laid-to-rest render nowhere)
+  and the dialogs' `All` (the whole story: an `Idle` dep renders
+  where the walk touches it, a corpse's restart still shows the
+  corpse) — (the ledger counting member holds — an excluded
   referent counting nothing —, the roots the unreferenced beside
   the pinned, the walk nesting a single-referent child whole and
   stopping shallow at a pinned or held-by-many child, the shared
@@ -407,7 +411,9 @@ util · entity → error → config + schema + wire → supervisor → server �
   act, two rows, the cursor born on cancel, the bare keybinds'
   reusable pause before the wire), `progress.rs` the verb
   progress dialog
-  (the streamed verbs' tree of rows — live from the synced summaries
+  (the streamed verbs' rows — the dashboard's ownership tree over
+  the affected set through the thin adapter, the dialogs' wider
+  membership riding — live from the synced summaries
   throughout, the conclusion swapping the border title's throbber to
   the verdict's terminal glyph — one face rolled from the palette's
   spinner set per dialog-open, its cyan riding the glyph's span while

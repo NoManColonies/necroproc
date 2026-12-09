@@ -3,15 +3,13 @@
 //! (`validated` — the seed the control future carries out on the
 //! detach beat), shows the operation's cast as rows — name · preset ·
 //! state · pid, the selection dialog's prefix icon colored by the
-//! strip's own state palette — and nests the rows as a tree of the
-//! snapshot's dep edges rooted at the validated set. The rows' shape
-//! is the cast's (decided per frame, `shape_for`): `pin` and the
-//! preset swap ride the closure walk — their tree unconditional, the
-//! rows free to vanish as the old preset drops them; every other
-//! dialog reads dep edges among its own validated names — a
-//! `deps-failed` hold's restart nests the deps its cascade flips and
-//! the batch nests its holds' failed deps, while a crashed rite's
-//! single name and a batch of unrelated corpses stay flat. The live
+//! strip's own state palette — and nests the rows as the DASHBOARD's
+//! ownership tree over the affected set: the thin adapter
+//! ([`rows`]) pipes the validated names into the tree's filtered
+//! seat with the glass's wider membership (`All`), so an un-summoned
+//! dep shows its `Idle` row from the first beat and flips live as
+//! the walk raises it, and a restart-of-corpse dialog still shows
+//! the corpse. The live
 //! state/pid read the same synced
 //! summaries the strip and the dropdown read — one fact, every
 //! surface, zero drift — so the rows track the hub frame by frame,
@@ -38,7 +36,7 @@
 //! disarms the moment the conclusion lands or a close retires the
 //! glass. A quiet world still draws nothing.
 
-use std::collections::HashSet;
+use std::collections::BTreeSet;
 use std::time::Duration;
 
 use ratatui::Frame;
@@ -82,38 +80,6 @@ pub(super) fn esc_hint() -> Line<'static> {
     Line::from(crate::tui::hint::padded(&[("esc", "close")], None)).right_aligned()
 }
 
-/// The rows' nesting shape, decided per frame from the cast — see
-/// [`shape_for`].
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Shape {
-    Tree,
-    Flat,
-}
-
-/// The cast decides the shape. `pin` (the preset swap riding it) is
-/// unconditional: its walk IS a dependency closure — the tree is its
-/// story. Every other dialog reads its own cast: dep edges among the
-/// validated names render the hierarchy (a hold's restart nests the
-/// deps its cascade flips, the batch nests its holds' failed deps),
-/// while a cast that is only roots — the restarted rite's single
-/// name, a batch of unrelated corpses — stays flat (the rite touches
-/// no deps; nesting a bystander would cast it in a walk it has no
-/// part in). The verb strings are the control futures' own names.
-/// Pure, so the law stays unit-tested.
-pub(super) fn shape_for(verb: &str, summaries: &[ProcessSummary], roots: &[ProcessName]) -> Shape {
-    if verb == "pin" {
-        return Shape::Tree;
-    }
-    let cast: HashSet<&ProcessName> = roots.iter().collect();
-    let nested = roots.iter().any(|root| {
-        summaries
-            .iter()
-            .find(|summary| &summary.name == root)
-            .is_some_and(|summary| summary.depends_on.iter().any(|dep| cast.contains(dep)))
-    });
-    if nested { Shape::Tree } else { Shape::Flat }
-}
-
 /// The streamed walk's dialog seed, carried out of the control future
 /// on the detach beat: the verb (the title's word), the
 /// operation's directly-affected set (`validated` — the tree's
@@ -153,9 +119,9 @@ pub(super) struct Dialog {
 impl Dialog {
     /// The dialog from the detach beat's seed: live, empty until the
     /// first render builds the rows from the synced summaries. The
-    /// face rolls here — one per dialog-open. The shape is nobody's
-    /// at construction time — the cast decides it per frame, from the
-    /// same summaries the rows read.
+    /// face rolls here — one per dialog-open. The rows' shape is no
+    /// one's at construction time — the ownership law shapes them
+    /// per frame, from the same summaries the rows read.
     pub(super) fn new(seed: ProgressSeed, glyphs: &'static Glyphs) -> Self {
         Self {
             verb: seed.verb,
@@ -217,17 +183,14 @@ impl Dialog {
         self.rows = rows(
             summaries,
             &self.roots,
-            shape_for(&self.verb, summaries, &self.roots),
+            glyphs,
             // The rows throb in step with the title — the walk's own
             // tick walking the in-flight rows' two frames — and rest
             // at the conclusion, where the title wears the terminal.
-            &Face {
-                glyphs,
-                throb: if self.outcome().is_some() {
-                    0
-                } else {
-                    self.tick
-                },
+            if self.outcome().is_some() {
+                0
+            } else {
+                self.tick
             },
         );
         let title = self.title();
@@ -346,52 +309,32 @@ pub(super) struct Face<'a> {
     pub(super) throb: usize,
 }
 
-/// The dialog's rows: the validated set as roots, each nested per the
-/// snapshot's dep edges in the tree shape (flat rows in the flat
-/// shape — no children walked). Render-once: a root renders at its
-/// own top level, and a dep already rendered — as a root or under an
-/// earlier root — is never repeated; each process appears exactly
-/// once. Children sort by name; the roots keep the daemon's own
-/// order. Pure, so the words stay unit-tested.
+/// The dialog's rows — THE THIN ADAPTER: the affected set piped
+/// straight into the dashboard tree's filtered seat, the glass's
+/// own wider membership (`All`) riding beside it. The
+/// law lives in exactly one place (`dashboard::tree_rows`): the
+/// roots re-root to the ownership rule (name-sorted, unreferenced
+/// first then pinned — the request's order is not the glass's), an
+/// affected process referenced by another affected one nests under
+/// its holder, unaffected pins behave unpinned, a dep shared by ≥2
+/// affected roots shallow-stops and can promote behind the
+/// separator, and the flat face emerges naturally — edge-less
+/// affected roots each render at the top level. Pure, so the words
+/// stay unit-tested.
 pub(super) fn rows(
     summaries: &[ProcessSummary],
     roots: &[ProcessName],
-    shape: Shape,
-    face: &Face<'_>,
+    glyphs: &Glyphs,
+    throb: usize,
 ) -> Vec<Line<'static>> {
-    let mut lines = Vec::new();
-    let mut seen = HashSet::new();
-    for root in roots {
-        push_row(&mut lines, &mut seen, summaries, root, 0, shape, face);
-    }
-    lines
-}
-
-/// One depth-first visit: the row (if new), then the children in the
-/// tree shape.
-fn push_row(
-    lines: &mut Vec<Line<'static>>,
-    seen: &mut HashSet<ProcessName>,
-    summaries: &[ProcessSummary],
-    name: &ProcessName,
-    depth: usize,
-    shape: Shape,
-    face: &Face<'_>,
-) {
-    if !seen.insert(name.clone()) {
-        return;
-    }
-    let Some(summary) = summaries.iter().find(|summary| &summary.name == name) else {
-        return;
-    };
-    lines.push(summary_row(summary, depth, face.glyphs, face.throb));
-    if shape == Shape::Tree {
-        let mut children = summary.depends_on.clone();
-        children.sort();
-        for child in children {
-            push_row(lines, seen, summaries, &child, depth + 1, shape, face);
-        }
-    }
+    let affected: BTreeSet<ProcessName> = roots.iter().cloned().collect();
+    crate::tui::dashboard::tree_rows(
+        summaries,
+        glyphs,
+        throb,
+        Some(&affected),
+        crate::tui::dashboard::Membership::All,
+    )
 }
 
 /// The pin's suffix face: the palette's thumbtack after one space of

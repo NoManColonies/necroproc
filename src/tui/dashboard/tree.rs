@@ -1,15 +1,20 @@
 //! The tree's law: OWNERSHIP, not once-only. The rows speak who
-//! holds whom. THE MEMBERSHIP is the living story's predicate
-//! ([`is_member`]); THE LEDGER counts, over the member set, how many
-//! members hold each name as a dependency ([`member_refs`]) — an
-//! excluded referent counts nothing; THE ROOTS are every pinned
-//! member beside every member no member references
-//! ([`member_roots`]); THE WALK nests a child whole under its single
-//! referent but stops shallow when the child answers to another
-//! owner — a pinned child's closure lives in its own root row (a
-//! selected pin NEVER promotes — it already roots, and the block
-//! would speak it twice), an unpinned shared child's row rides under
-//! each referent and the child itself
+//! holds whom. THE MEMBERSHIP is the walk's world — a NAMED LAW with
+//! two faces ([`Membership`], [`is_member`] the one switch):
+//! `Living`, the dashboard's predicate, tells the LIVING story (the
+//! never-summoned and the laid-to-rest render nowhere); `All`, the
+//! dialogs', tells the WHOLE story (an un-summoned dep shows its
+//! `Idle` row from the first beat and flips live as the walk raises
+//! it; a restart-of-corpse dialog still shows the corpse). THE
+//! LEDGER counts, over the member set, how many members hold each
+//! name as a dependency ([`member_refs`]) — an excluded referent
+//! counts nothing; THE ROOTS are every pinned member beside every
+//! member no member references ([`member_roots`]); THE WALK nests a
+//! child whole under its single referent but stops shallow when the
+//! child answers to another owner — a pinned child's closure lives
+//! in its own root row (a selected pin NEVER promotes — it already
+//! roots, and the block would speak it twice), an unpinned shared
+//! child's row rides under each referent and the child itself
 //! PROMOTES to the top level behind a separator. A world with no
 //! pins and no shared dependencies renders exactly the old tree: a
 //! single-referent chain keeps its full depth.
@@ -53,14 +58,34 @@ use crate::wire::ProcessSummary;
 
 use super::progress;
 
-/// THE MEMBERSHIP PREDICATE: the tree is the living story — every
-/// configured process EXCEPT the never-summoned (`Idle`) and the
-/// laid-to-rest (`Banished`). The corpses show (their deps are held;
-/// they are revivable). Pure, unit-tested — the one fn the whole
-/// half's membership speaks through. A pinned `Idle` is still no
+/// THE MEMBERSHIP: the walk's world, a named law with two faces.
+/// [`Membership::Living`] is the dashboard's — the tree is the
+/// LIVING story, every configured process EXCEPT the never-summoned
+/// (`Idle`) and the laid-to-rest (`Banished`); the corpses show
+/// there not at all (their deps are held; they are revivable — but
+/// that is the dialogs' glass, not the dashboard's). [`Membership::All`]
+/// is the dialogs' — the glass speaks the WHOLE story: an `Idle` dep
+/// renders where the walk touches it from the first beat and flips
+/// live as the walk raises it, and a restart-of-corpse dialog still
+/// shows the corpse. Pure, unit-tested — the one fn the whole walk's
+/// membership speaks through. A pinned `Idle` is still no `Living`
 /// member: the pin roots nothing the world never summoned.
-pub(super) fn is_member(state: &State) -> bool {
-    !matches!(state, State::Idle | State::Banished)
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(in crate::tui) enum Membership {
+    /// The dashboard's face: the living story alone.
+    Living,
+    /// The dialogs' face: the whole story, `Idle` and `Banished`
+    /// rendering where the walk touches them.
+    All,
+}
+
+/// The one membership switch: `Living` excludes the never-summoned
+/// and the laid-to-rest, `All` admits the world. Pure, unit-tested.
+pub(super) fn is_member(state: &State, membership: Membership) -> bool {
+    match membership {
+        Membership::All => true,
+        Membership::Living => !matches!(state, State::Idle | State::Banished),
+    }
 }
 
 /// THE SELECTION PREDICATE: the seated category's members — `None`
@@ -74,18 +99,19 @@ pub(super) fn selected(summary: &ProcessSummary, filter: Option<&BTreeSet<Proces
 }
 
 /// THE LEDGER: how many SELECTED member processes hold each name as a
-/// dependency. An excluded parent's hold counts nothing — the
-/// `Idle`/`Banished` render nowhere and nest nothing — and so does an
+/// dependency. An excluded parent's hold counts nothing — outside the
+/// membership's world the render nests nothing — and so does an
 /// unselected one's (the filter's law: testimony comes from the
 /// seated category's world alone). Pure, unit-tested.
 fn member_refs<'a>(
     summaries: &'a [ProcessSummary],
     filter: Option<&'a BTreeSet<ProcessName>>,
+    membership: Membership,
 ) -> HashMap<&'a ProcessName, usize> {
     let mut refs: HashMap<&ProcessName, usize> = HashMap::new();
     for summary in summaries
         .iter()
-        .filter(|summary| is_member(&summary.state) && selected(summary, filter))
+        .filter(|summary| is_member(&summary.state, membership) && selected(summary, filter))
     {
         for dep in &summary.depends_on {
             *refs.entry(dep).or_default() += 1;
@@ -96,13 +122,18 @@ fn member_refs<'a>(
 
 /// THE PROMOTION GATE'S CLOSURE HALF: the process holds at least one
 /// MEMBER dependency. A shared LEAF stays exactly where it is
-/// referenced — shallow rows under each parent, nothing promoted; an
-/// `Idle`-only closure is no closure. Pure, unit-tested.
-fn holds_member_closure(summary: &ProcessSummary, summaries: &[ProcessSummary]) -> bool {
+/// referenced — shallow rows under each parent, nothing promoted;
+/// outside the membership's world an `Idle`-only closure is no
+/// closure. Pure, unit-tested.
+fn holds_member_closure(
+    summary: &ProcessSummary,
+    summaries: &[ProcessSummary],
+    membership: Membership,
+) -> bool {
     summary.depends_on.iter().any(|dep| {
         summaries
             .iter()
-            .any(|candidate| &candidate.name == dep && is_member(&candidate.state))
+            .any(|candidate| &candidate.name == dep && is_member(&candidate.state, membership))
     })
 }
 
@@ -119,12 +150,13 @@ fn holds_member_closure(summary: &ProcessSummary, summaries: &[ProcessSummary]) 
 pub(super) fn member_roots<'a>(
     summaries: &'a [ProcessSummary],
     filter: Option<&'a BTreeSet<ProcessName>>,
+    membership: Membership,
 ) -> Vec<&'a ProcessSummary> {
-    let refs = member_refs(summaries, filter);
+    let refs = member_refs(summaries, filter, membership);
     let members = || {
         summaries
             .iter()
-            .filter(|summary| is_member(&summary.state) && selected(summary, filter))
+            .filter(|summary| is_member(&summary.state, membership) && selected(summary, filter))
     };
     let mut roots: Vec<&ProcessSummary> = members()
         .filter(|summary| !refs.contains_key(&summary.name))
@@ -145,15 +177,19 @@ pub(super) fn member_roots<'a>(
 /// walked whole, name-sorted. A child answers to ONE owner (nesting
 /// whole, the walk recursing) or to MANY (a shallow row under every
 /// referent, the closure living in the owner's own top-level block).
-/// The rows are the dialog's own face, with the in-flight rows
-/// throbbing on `throb` — the driver's beat counter.
+/// The rows are the dialogs' own face, with the in-flight rows
+/// throbbing on `throb` — the driver's beat counter. The
+/// [`Membership`] picks the world: the dashboard seats [`Membership::Living`],
+/// the dialogs ride [`Membership::All`] through the thin adapter —
+/// one law, one place.
 pub(in crate::tui) fn tree_rows(
     summaries: &[ProcessSummary],
     glyphs: &Glyphs,
     throb: usize,
     filter: Option<&BTreeSet<ProcessName>>,
+    membership: Membership,
 ) -> Vec<Line<'static>> {
-    let refs = member_refs(summaries, filter);
+    let refs = member_refs(summaries, filter, membership);
     let mut walk = Walk {
         promoted: BTreeSet::new(),
         walked: HashSet::new(),
@@ -162,9 +198,10 @@ pub(in crate::tui) fn tree_rows(
         glyphs,
         throb,
         filter,
+        membership,
     };
     let mut lines = Vec::new();
-    for root in member_roots(summaries, filter) {
+    for root in member_roots(summaries, filter, membership) {
         walk.visit(&mut lines, &root.name, 0);
     }
     // THE PROMOTED BLOCK: each shared owner walked once, its block
@@ -206,9 +243,9 @@ pub(in crate::tui) fn tree_rows(
 
 /// One walk's furniture: the promoted names rising behind the
 /// separator, the walked set (the traversal guard — it blocks the
-/// further descent, never the row), the ledger, the world, and the
-/// seated filter — shared by every visit, the recursion's context as
-/// one.
+/// further descent, never the row), the ledger, the world, the
+/// seated filter, and the membership — shared by every visit, the
+/// recursion's context as one.
 struct Walk<'a> {
     promoted: BTreeSet<ProcessName>,
     walked: HashSet<ProcessName>,
@@ -217,6 +254,7 @@ struct Walk<'a> {
     glyphs: &'a Glyphs,
     throb: usize,
     filter: Option<&'a BTreeSet<ProcessName>>,
+    membership: Membership,
 }
 
 impl<'a> Walk<'a> {
@@ -247,7 +285,7 @@ impl<'a> Walk<'a> {
         let Some(summary) = self.summaries.iter().find(|summary| &summary.name == name) else {
             return;
         };
-        if !is_member(&summary.state) {
+        if !is_member(&summary.state, self.membership) {
             return;
         }
         lines.push(progress::summary_row(
@@ -266,7 +304,7 @@ impl<'a> Walk<'a> {
             else {
                 continue;
             };
-            if !is_member(&child_summary.state) {
+            if !is_member(&child_summary.state, self.membership) {
                 continue;
             }
             let shared = self.refs.get(&child).copied().unwrap_or(0) >= 2;
@@ -291,7 +329,7 @@ impl<'a> Walk<'a> {
                 // where its closure lives.
                 if shared
                     && !(child_summary.pinned && selected(child_summary, self.filter))
-                    && holds_member_closure(child_summary, self.summaries)
+                    && holds_member_closure(child_summary, self.summaries, self.membership)
                 {
                     self.promoted.insert(child);
                 }

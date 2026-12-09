@@ -412,8 +412,10 @@ nothing is lost.
 | `progress` | `id`, `stage` (a `WalkProgress` frame) | a walk stage landed — the frame verbatim, the issuer's streamed face's own words |
 | `concluded` | `id`, `terminal` (the terminal `WalkProgress`) | the walk concluded — broadcast ONCE, the terminal the verb's reply DTO (`{"success": …}` or `{"failure": …}`); the entry leaves the snapshot at this stroke |
 
-The view is the whole story a foreign client needs: the dialog's roots
-are the `targets`, the closure rides `/processes`' dep edges, the
+The view is the whole story a foreign client needs: the dialog re-roots
+the `targets` under the ownership law (name-sorted — the unreferenced
+first, then the pinned — an affected process nested under the affected
+holder that names it), the closure rides `/processes`' dep edges, the
 per-node truth stays with the lifecycle stream. A late subscriber sees
 what is still running — the settled truth reads from `GET /processes`.
 An issuer's own streamed face is unchanged byte for byte: the registry

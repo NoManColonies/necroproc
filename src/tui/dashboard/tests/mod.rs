@@ -1,5 +1,6 @@
 //! The dashboard's tests: the membership predicate, the root rule,
-//! the tree's nesting and centering, the table's widget face (the
+//! the tree's nesting and centering, the category filter's seat (its
+//! own tests file), the table's widget face (the
 //! exact strings are the E2Es' needles' law), the breathing columns,
 //! the rules' far-cap arithmetic, and the strip's click rects — the
 //! whole model without a terminal.
@@ -24,11 +25,13 @@ use super::Tab;
 use super::render;
 use super::tab_label;
 use super::table_header;
+use super::tree::Membership;
 use super::tree::tree_rows;
 use crate::wire::ProcessStats;
 use crate::wire::StatsFrame;
 
 mod columns;
+mod filter;
 mod rule;
 mod sidebar;
 mod threecol;
@@ -326,7 +329,13 @@ fn the_pinned_wear_the_pin_suffix_on_both_halves() {
 
     // THE TREE: the suffix hugs the NAME — before the fact chain
     // joins in, never stranded at the line's tail — and rides blue.
-    let lines = tree_rows(&[pinned.clone(), unpinned.clone()], glyphs, 0, None);
+    let lines = tree_rows(
+        &[pinned.clone(), unpinned.clone()],
+        glyphs,
+        0,
+        None,
+        Membership::Living,
+    );
     let api_row = lines
         .iter()
         .find(|row| row.to_string().contains("api"))

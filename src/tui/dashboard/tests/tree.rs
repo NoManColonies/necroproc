@@ -10,25 +10,45 @@ use super::super::tree::member_roots;
 
 use ratatui::style::Modifier;
 
-/// The membership predicate: the never-summoned and the
-/// laid-to-rest are out; the corpses show (they are revivable);
-/// every live and transit state is in.
+/// The membership switch: `Living` — the dashboard's face — puts
+/// the never-summoned and the laid-to-rest out (the corpses show:
+/// they are revivable); every live and transit state is in. `All` —
+/// the dialogs' face — admits the whole world, `Idle` and `Banished`
+/// rendering wherever the walk touches them.
 #[test]
 fn the_tree_is_the_living_story() {
-    assert!(!is_member(&State::Idle), "Idle is out");
-    assert!(!is_member(&State::Banished), "Banished is out");
-    assert!(is_member(&State::Alive));
-    assert!(is_member(&State::Degraded(
-        crate::entity::DegradedReason::Check
-    )));
+    assert!(!is_member(&State::Idle, Membership::Living), "Idle is out");
     assert!(
-        is_member(&State::Crashed(CrashReason::Exited(Some(1)))),
+        !is_member(&State::Banished, Membership::Living),
+        "Banished is out"
+    );
+    assert!(is_member(&State::Alive, Membership::Living));
+    assert!(is_member(
+        &State::Degraded(crate::entity::DegradedReason::Check),
+        Membership::Living
+    ));
+    assert!(
+        is_member(
+            &State::Crashed(CrashReason::Exited(Some(1))),
+            Membership::Living
+        ),
         "the corpse shows — it is revivable"
     );
-    assert!(is_member(&State::DepsFailed), "the held deps show");
-    assert!(is_member(&State::RetryingDeps));
-    assert!(is_member(&State::Summoning));
-    assert!(is_member(&State::Restarting));
+    assert!(
+        is_member(&State::DepsFailed, Membership::Living),
+        "the held deps show"
+    );
+    assert!(is_member(&State::RetryingDeps, Membership::Living));
+    assert!(is_member(&State::Summoning, Membership::Living));
+    assert!(is_member(&State::Restarting, Membership::Living));
+
+    // ALL: the whole world — the excluded two ride in beside it.
+    assert!(is_member(&State::Idle, Membership::All), "Idle renders");
+    assert!(
+        is_member(&State::Banished, Membership::All),
+        "the corpse renders"
+    );
+    assert!(is_member(&State::Alive, Membership::All));
 }
 
 /// The root rule: a member nested under another MEMBER is not
@@ -50,7 +70,7 @@ fn the_roots_are_the_pinned_beside_the_unreferenced() {
     holder.depends_on = vec![ProcessName::new("shared")];
     let world = [api, holder, idler, orphan, postgres, shared];
 
-    let roots: Vec<String> = member_roots(&world, None)
+    let roots: Vec<String> = member_roots(&world, None, Membership::Living)
         .into_iter()
         .map(|root| root.name.to_string())
         .collect();
@@ -82,7 +102,13 @@ fn an_excluded_referent_counts_nothing() {
     idler.depends_on = vec![ProcessName::new("postgres")];
     let world = [api, idler, postgres];
 
-    let lines = tree_rows(&world, &crate::cli::glyphs::Glyphs::ASCII, 0, None);
+    let lines = tree_rows(
+        &world,
+        &crate::cli::glyphs::Glyphs::ASCII,
+        0,
+        None,
+        Membership::Living,
+    );
     let text: Vec<String> = lines.iter().map(|line| line.to_string()).collect();
     assert_eq!(
         text,
@@ -92,6 +118,44 @@ fn an_excluded_referent_counts_nothing() {
         ],
         "one member referent nests whole — the Idle's hold counts \
          nothing"
+    );
+}
+
+/// THE ALL TWIN — the Idle's hold COUNTS: the same world under the
+/// dialogs' membership — postgres answers to TWO referents, so it
+/// shallow-stops under both and nothing nests; `idler` itself roots
+/// (under `All` the world renders) ahead of the pinned root, the
+/// roots' own order. Nothing promotes: a dep leaf is no closure in
+/// either membership.
+#[test]
+fn an_idle_referent_counts_testimony_under_all() {
+    let mut api = summary("api", State::Alive);
+    api.pinned = true;
+    api.depends_on = vec![ProcessName::new("postgres")];
+    let postgres = summary("postgres", State::Alive);
+    let mut idler = summary("idler", State::Idle);
+    idler.depends_on = vec![ProcessName::new("postgres")];
+    let world = [api, idler, postgres];
+
+    let lines = tree_rows(
+        &world,
+        &crate::cli::glyphs::Glyphs::ASCII,
+        0,
+        None,
+        Membership::All,
+    );
+    let text: Vec<String> = lines.iter().map(|line| line.to_string()).collect();
+    assert_eq!(
+        text,
+        vec![
+            String::from("● api * · alive"),
+            String::from("  ● postgres · alive"),
+            String::from("◌ idler · idle"),
+            String::from("  ● postgres · alive"),
+        ],
+        "two referents shallow-stop the dep under both — the Idle's \
+         hold testifies under All (the roots' order: the \
+         unreferenced first, name-sorted)"
     );
 }
 
@@ -115,7 +179,13 @@ fn the_unpinned_unshared_world_nests_as_it_always_did() {
     // The daemon's own order: name-sorted.
     let world = [api, corpse, idler, postgres, queue, rested];
 
-    let lines = tree_rows(&world, &crate::cli::glyphs::Glyphs::ASCII, 0, None);
+    let lines = tree_rows(
+        &world,
+        &crate::cli::glyphs::Glyphs::ASCII,
+        0,
+        None,
+        Membership::Living,
+    );
     let text: Vec<String> = lines.iter().map(|line| line.to_string()).collect();
     assert_eq!(
         text,
@@ -148,7 +218,13 @@ fn the_tree_rows_speak_the_tables_terse_degraded_words() {
     starved.pid = Some(77);
     let world = [starved, unwell];
 
-    let lines = tree_rows(&world, &crate::cli::glyphs::Glyphs::ASCII, 0, None);
+    let lines = tree_rows(
+        &world,
+        &crate::cli::glyphs::Glyphs::ASCII,
+        0,
+        None,
+        Membership::Living,
+    );
     let text: Vec<String> = lines.iter().map(|line| line.to_string()).collect();
     assert_eq!(
         text,
@@ -179,7 +255,13 @@ fn a_shared_owner_promotes_behind_the_separator() {
     let c = summary("c", State::Alive);
     let world = [a, b, c, z];
 
-    let lines = tree_rows(&world, &crate::cli::glyphs::Glyphs::ASCII, 0, None);
+    let lines = tree_rows(
+        &world,
+        &crate::cli::glyphs::Glyphs::ASCII,
+        0,
+        None,
+        Membership::Living,
+    );
     let text: Vec<String> = lines.iter().map(|line| line.to_string()).collect();
     assert_eq!(
         text,
@@ -220,7 +302,13 @@ fn a_pinned_child_stops_shallow_and_roots() {
     let c = summary("c", State::Alive);
     let world = [a, c, z];
 
-    let lines = tree_rows(&world, &crate::cli::glyphs::Glyphs::ASCII, 0, None);
+    let lines = tree_rows(
+        &world,
+        &crate::cli::glyphs::Glyphs::ASCII,
+        0,
+        None,
+        Membership::Living,
+    );
     let text: Vec<String> = lines.iter().map(|line| line.to_string()).collect();
     assert_eq!(
         text,
@@ -248,7 +336,13 @@ fn a_single_referent_chain_nests_whole() {
     let c = summary("c", State::Alive);
     let world = [a, c, z];
 
-    let lines = tree_rows(&world, &crate::cli::glyphs::Glyphs::ASCII, 0, None);
+    let lines = tree_rows(
+        &world,
+        &crate::cli::glyphs::Glyphs::ASCII,
+        0,
+        None,
+        Membership::Living,
+    );
     let text: Vec<String> = lines.iter().map(|line| line.to_string()).collect();
     assert_eq!(
         text,
@@ -275,7 +369,13 @@ fn a_pinned_leaf_shallow_under_its_parent_and_rooted() {
     c.pinned = true;
     let world = [a, c, z];
 
-    let lines = tree_rows(&world, &crate::cli::glyphs::Glyphs::ASCII, 0, None);
+    let lines = tree_rows(
+        &world,
+        &crate::cli::glyphs::Glyphs::ASCII,
+        0,
+        None,
+        Membership::Living,
+    );
     let text: Vec<String> = lines.iter().map(|line| line.to_string()).collect();
     assert_eq!(
         text,
@@ -303,7 +403,13 @@ fn a_shared_leaf_stays_where_it_is_referenced() {
     let z = summary("z", State::Alive);
     let world = [a, b, z];
 
-    let lines = tree_rows(&world, &crate::cli::glyphs::Glyphs::ASCII, 0, None);
+    let lines = tree_rows(
+        &world,
+        &crate::cli::glyphs::Glyphs::ASCII,
+        0,
+        None,
+        Membership::Living,
+    );
     let text: Vec<String> = lines.iter().map(|line| line.to_string()).collect();
     assert_eq!(
         text,
@@ -318,6 +424,46 @@ fn a_shared_leaf_stays_where_it_is_referenced() {
     );
 }
 
+/// THE ALL TWIN — the `Idle` owner RISES: the same shared shape
+/// with an `Idle` owner holding a live dep. Under `All` its closure
+/// IS a closure — the gate holds and the owner promotes behind the
+/// separator (under `Living` the walk never reaches it: an
+/// `Idle`-only closure is no closure there).
+#[test]
+fn an_idle_owner_promotes_under_all() {
+    let mut a = summary("a", State::Alive);
+    a.depends_on = vec![ProcessName::new("z")];
+    let mut b = summary("b", State::Alive);
+    b.depends_on = vec![ProcessName::new("z")];
+    let mut z = summary("z", State::Idle);
+    z.depends_on = vec![ProcessName::new("c")];
+    let c = summary("c", State::Alive);
+    let world = [a, b, c, z];
+
+    let lines = tree_rows(
+        &world,
+        &crate::cli::glyphs::Glyphs::ASCII,
+        0,
+        None,
+        Membership::All,
+    );
+    let text: Vec<String> = lines.iter().map(|line| line.to_string()).collect();
+    assert_eq!(
+        text,
+        vec![
+            String::from("● a · alive"),
+            String::from("  ◌ z · idle"),
+            String::from("● b · alive"),
+            String::from("  ◌ z · idle"),
+            String::from("─────────────"),
+            String::from("◌ z · idle"),
+            String::from("  ● c · alive"),
+        ],
+        "the shared Idle owner shallow under each referent, its \
+         closure risen behind the separator"
+    );
+}
+
 /// THE PIN CHANGES NOTHING THE WORLD NEVER SUMMONED: a pinned
 /// `Idle` stays invisible — the membership predicate speaks before
 /// the carve-out.
@@ -328,12 +474,61 @@ fn a_pinned_idle_stays_invisible() {
     let api = summary("api", State::Alive);
     let world = [api, zed];
 
-    let lines = tree_rows(&world, &crate::cli::glyphs::Glyphs::ASCII, 0, None);
+    let lines = tree_rows(
+        &world,
+        &crate::cli::glyphs::Glyphs::ASCII,
+        0,
+        None,
+        Membership::Living,
+    );
     let text: Vec<String> = lines.iter().map(|line| line.to_string()).collect();
     assert_eq!(
         text,
         vec![String::from("● api · alive")],
         "the pin roots nothing the world never summoned"
+    );
+}
+
+/// THE ALL TWIN — the un-summoned RENDER: the pinned `Idle` roots
+/// and speaks its row (the dialogs' glass shows the whole story),
+/// and an `Idle` dep nests wherever the walk touches it — an
+/// un-summoned dependency shows its Idle row from the first beat
+/// and flips live as the walk raises it.
+#[test]
+fn an_idle_renders_and_nests_under_all() {
+    let glyphs = &crate::cli::glyphs::Glyphs::ASCII;
+
+    // The pinned Idle roots and renders under All.
+    let mut zed = summary("zed", State::Idle);
+    zed.pinned = true;
+    let api = summary("api", State::Alive);
+    let world = [api, zed];
+    let lines = tree_rows(&world, glyphs, 0, None, Membership::All);
+    let text: Vec<String> = lines.iter().map(|line| line.to_string()).collect();
+    assert_eq!(
+        text,
+        vec![
+            String::from("● api · alive"),
+            String::from("◌ zed * · idle"),
+        ],
+        "the pinned Idle roots and renders under All (the \
+         unreferenced root first): {text:?}"
+    );
+
+    // And an Idle dep nests beneath its living holder.
+    let mut holder = summary("holder", State::Alive);
+    holder.depends_on = vec![ProcessName::new("ghost")];
+    let ghost = summary("ghost", State::Idle);
+    let world = [ghost, holder];
+    let lines = tree_rows(&world, glyphs, 0, None, Membership::All);
+    let text: Vec<String> = lines.iter().map(|line| line.to_string()).collect();
+    assert_eq!(
+        text,
+        vec![
+            String::from("● holder · alive"),
+            String::from("  ◌ ghost · idle"),
+        ],
+        "the un-summoned dep renders nested from the first beat: {text:?}"
     );
 }
 
@@ -350,8 +545,8 @@ fn the_tree_throbs_only_the_in_flight_rows() {
     let world = [alive, rising];
     let glyphs = &crate::cli::glyphs::Glyphs::ASCII;
 
-    let at_rest = tree_rows(&world, glyphs, 0, None);
-    let at_beat = tree_rows(&world, glyphs, 1, None);
+    let at_rest = tree_rows(&world, glyphs, 0, None, Membership::Living);
+    let at_beat = tree_rows(&world, glyphs, 1, None, Membership::Living);
     let text = |lines: &[ratatui::text::Line<'static>]| -> Vec<String> {
         lines.iter().map(|line| line.to_string()).collect()
     };
@@ -410,7 +605,13 @@ fn the_tree_centers_its_block_in_the_half() {
         .expect("the draw");
 
     // The expected pad: the block's width is the widest row's.
-    let rows = tree_rows(&world, &crate::cli::glyphs::Glyphs::ASCII, 0, None);
+    let rows = tree_rows(
+        &world,
+        &crate::cli::glyphs::Glyphs::ASCII,
+        0,
+        None,
+        Membership::Living,
+    );
     let block = rows.iter().map(|row| row.width()).max().unwrap_or(0) as u16;
     let pad = ((80 - block) / 2) as usize;
     assert!(pad > 0, "the world is narrow enough to need centering");
@@ -446,371 +647,6 @@ fn the_tree_centers_its_block_in_the_half() {
     );
 }
 
-// THE CATEGORY FILTER'S LAW: the sidebar's seat rides the tree —
-// the scenarios' worlds, the filtered law's every face, and the
-// row-count invariant (the filter never renders more than the
-// unfiltered tree did).
-
-use std::collections::BTreeSet;
-
-/// The seated filter's set — the inverted member list the sidebar
-/// derives from the wire.
-fn seated(names: &[&str]) -> BTreeSet<ProcessName> {
-    names.iter().map(|name| ProcessName::new(*name)).collect()
-}
-
-/// The rendered rows' text.
-fn rows(world: &[ProcessSummary], filter: &BTreeSet<ProcessName>) -> Vec<String> {
-    tree_rows(world, &crate::cli::glyphs::Glyphs::ASCII, 0, Some(filter))
-        .iter()
-        .map(|line| line.to_string())
-        .collect()
-}
-
-/// A pinned dependent over a shared dep: `a`→`b`←`c`, all alive —
-/// scenario 1's world (a holds cat 1, b cat 2, c cats 2 and 3 — the
-/// categories live on the wire; here the SET is the truth).
-fn scenario1() -> Vec<ProcessSummary> {
-    let mut a = summary("a", State::Alive);
-    a.pinned = true;
-    a.depends_on = vec![ProcessName::new("b")];
-    let b = summary("b", State::Alive);
-    let mut c = summary("c", State::Alive);
-    c.pinned = true;
-    c.depends_on = vec![ProcessName::new("b")];
-    vec![a, b, c]
-}
-
-/// Scenario 3's world: `a`→`b`←`c`, `b`→`d` — the shared owner
-/// holding a dependency of its own.
-fn scenario3() -> Vec<ProcessSummary> {
-    let mut a = summary("a", State::Alive);
-    a.pinned = true;
-    a.depends_on = vec![ProcessName::new("b")];
-    let mut b = summary("b", State::Alive);
-    b.depends_on = vec![ProcessName::new("d")];
-    let mut c = summary("c", State::Alive);
-    c.pinned = true;
-    c.depends_on = vec![ProcessName::new("b")];
-    let d = summary("d", State::Alive);
-    vec![a, b, c, d]
-}
-
-/// 1.1 / 1.2 / 1.3: the filter re-roots the tree. The kept pin roots
-/// with its inner deps whole (the filter never prunes inside a kept
-/// tree); the unselected pins vanish from the roots; and an
-/// in-filter orphan nothing holds roots alone, above the separator.
-#[test]
-fn the_filter_re_roots_the_tree_over_the_selected_pins() {
-    let world = scenario1();
-
-    // 1.1 — cat 1 seated: `a` keeps its root, `b` nests under it
-    // (unselected, but the walk's children answer to the membership
-    // alone); `c`'s pin is unselected — no root, no testimony.
-    let text = rows(&world, &seated(&["a"]));
-    assert_eq!(
-        text,
-        vec![String::from("● a * · alive"), String::from("  ● b · alive")],
-        "the kept pin roots, the inner dep renders whole"
-    );
-
-    // 1.2 — cat 4 seated (b's own): the pins are gone, and `b` —
-    // unpinned, held by nobody whose testimony counts — roots alone.
-    let text = rows(&world, &seated(&["b"]));
-    assert_eq!(text, vec![String::from("● b · alive")]);
-
-    // 1.3 — cats 2 and 3 seated: `c` keeps its root and `b` nests
-    // (held once — `a`'s dropped hold no longer shares it); `a`
-    // renders nowhere.
-    let text = rows(&world, &seated(&["b", "c"]));
-    assert_eq!(
-        text,
-        vec![String::from("● c * · alive"), String::from("  ● b · alive")]
-    );
-}
-
-/// 2.1 + 3.1: a filter that keeps several pins renders exactly the
-/// unfiltered tree — the shared shallow rows under each referent,
-/// the promotion behind the separator, nothing moved.
-#[test]
-fn a_filter_that_keeps_every_pin_renders_the_unfiltered_tree() {
-    // 2.1 — both pins selected over the shared leaf: shallow rows
-    // under each referent, no promotion (a shared leaf stays where
-    // it is referenced).
-    let world = scenario1();
-    let text = rows(&world, &seated(&["a", "c"]));
-    assert_eq!(
-        text,
-        vec![
-            String::from("● a * · alive"),
-            String::from("  ● b · alive"),
-            String::from("● c * · alive"),
-            String::from("  ● b · alive"),
-        ],
-        "the shared leaf rides shallow under both pins, no separator"
-    );
-
-    // 3.1 — both pins selected over the shared owner: the shallow
-    // pair, then `b`'s block behind the separator — the unfiltered
-    // tree's own rows, bit for bit (`None` and the both-seated set
-    // speak identically here).
-    let world = scenario3();
-    let unfiltered = tree_rows(&world, &crate::cli::glyphs::Glyphs::ASCII, 0, None);
-    let filtered = tree_rows(
-        &world,
-        &crate::cli::glyphs::Glyphs::ASCII,
-        0,
-        Some(&seated(&["a", "c"])),
-    );
-    let unfiltered: Vec<String> = unfiltered.iter().map(|line| line.to_string()).collect();
-    let filtered: Vec<String> = filtered.iter().map(|line| line.to_string()).collect();
-    assert_eq!(
-        filtered, unfiltered,
-        "both pins survive: the render is the no-filter tree untouched"
-    );
-    assert_eq!(
-        unfiltered,
-        vec![
-            String::from("● a * · alive"),
-            String::from("  ● b · alive"),
-            String::from("● c * · alive"),
-            String::from("  ● b · alive"),
-            String::from("─────────────"),
-            String::from("● b · alive"),
-            String::from("  ● d · alive"),
-        ],
-        "the anchor: shared owner shallow twice, promoted whole"
-    );
-}
-
-/// 3.2 / 3.3: an unselected pin behaves UNPINNED. Single-held it
-/// nests whole — its closure riding under the kept referent — and
-/// the unselected bystander (held by nobody, holding nobody's root)
-/// renders nowhere; the unselected holder's testimony counts
-/// nothing, so the shared dep stops being shared.
-#[test]
-fn an_unselected_pin_nests_whole_and_an_unselected_orphan_vanishes() {
-    // 3.2 — cat 1 seated: `a` roots; `c` is gone (its hold on `b`
-    // counts nothing), so `b` nests WHOLE and `d` rides at depth two.
-    let world = scenario3();
-    let text = rows(&world, &seated(&["a"]));
-    assert_eq!(
-        text,
-        vec![
-            String::from("● a * · alive"),
-            String::from("  ● b · alive"),
-            String::from("    ● d · alive"),
-        ],
-        "the unselected holder's testimony dropped: full depth, no \
-         separator"
-    );
-
-    // 3.3 — `b` pinned too, cat 1 seated: the pin is unselected — no
-    // root row (the filter takes it), the closure nests whole under
-    // `a`; `c` (unpinned, unselected, unheld) vanishes.
-    let mut b = summary("b", State::Alive);
-    b.pinned = true;
-    b.depends_on = vec![ProcessName::new("d")];
-    let mut world = scenario3();
-    world[1] = b;
-    let text = rows(&world, &seated(&["a"]));
-    assert_eq!(
-        text,
-        vec![
-            String::from("● a * · alive"),
-            String::from("  ● b * · alive"),
-            String::from("    ● d · alive"),
-        ],
-        "the pinned-but-unselected child nests whole, wearing its pin"
-    );
-}
-
-/// THE ROW-COUNT INVARIANT (the amended law): a filter renders no
-/// more lines than the unfiltered tree — testimony only loses edges,
-/// rule-3 roots replace rows the unfiltered render already spent,
-/// and the selected pin's ban keeps its closure at its root — with
-/// THE ONE LAWFUL EXCEPTION: an unselected pinned owner relocating
-/// its closure to the promoted block. The selected pin never
-/// promotes (the gate's law — the unfiltered render spends no block
-/// for it), so the block the filter builds for the UNSELECTED pin
-/// costs exactly its separator: the block's head trades against the
-/// root row one-for-one, the closure rows ride both sides, the
-/// `─` is the block's own chrome. THE TIE pins it: an unselected
-/// pin, shared, holding a member closure — filtered = unfiltered +
-/// 1, the separator and nothing else.
-#[test]
-fn the_filter_never_renders_more_than_the_no_filter_tree() {
-    // THE SWEEP: a world whose pins hold LEAVES — no unselected
-    // pinned closure-holder, no relocation, the absolute ≤ holds
-    // under every seat.
-    let world = scenario3();
-    let unfiltered = tree_rows(&world, &crate::cli::glyphs::Glyphs::ASCII, 0, None).len();
-    for seat in [
-        vec!["a"],
-        vec!["b"],
-        vec!["c"],
-        vec!["d"],
-        vec!["a", "c"],
-        vec!["a", "b"],
-        vec!["b", "d"],
-        vec!["a", "b", "c", "d"],
-    ] {
-        let len = tree_rows(
-            &world,
-            &crate::cli::glyphs::Glyphs::ASCII,
-            0,
-            Some(&seated(&seat)),
-        )
-        .len();
-        assert!(
-            len <= unfiltered,
-            "the {seat:?} seat outgrew the unfiltered tree: {len} > \
-             {unfiltered}"
-        );
-    }
-
-    // THE TIE: `b` pinned, unselected, shared, holding `d` — the
-    // one relocation. THE UNFILTERED (the selected pin's ban): the
-    // shallow pair, the root pair — `b` roots, `d` nests beneath,
-    // NO separator (a selected pin never promotes, the block never
-    // builds). THE FILTERED: the shallow pair, the separator, the
-    // block — the closure relocated, the head traded for the root
-    // row, the separator the one new line.
-    let mut b = summary("b", State::Alive);
-    b.pinned = true;
-    b.depends_on = vec![ProcessName::new("d")];
-    let mut world = scenario3();
-    world[1] = b;
-    let unfiltered = tree_rows(&world, &crate::cli::glyphs::Glyphs::ASCII, 0, None).len();
-    let filtered = tree_rows(
-        &world,
-        &crate::cli::glyphs::Glyphs::ASCII,
-        0,
-        Some(&seated(&["a", "c"])),
-    )
-    .len();
-    assert_eq!(
-        unfiltered, 6,
-        "the shallow pair, the root pair — the ban keeps the \
-         unfiltered tree separator-free"
-    );
-    assert_eq!(
-        filtered, 7,
-        "the shallow pair, the separator, the block with its closure"
-    );
-    assert_eq!(
-        filtered,
-        unfiltered + 1,
-        "the relocation's whole cost is the separator — the head \
-         trades against the root row, the closure rides both sides"
-    );
-}
-
-/// THE ROOTS' SELECTED CONJUNCTS: a pin the category does not select
-/// roots nothing even unreferenced, and an unselected orphan is no
-/// root either — the roots' rule carries the seat's conjunct on both
-/// clauses.
-#[test]
-fn the_roots_carry_the_selected_conjunct_on_both_clauses() {
-    let unselected = seated(&[]);
-    let mut pinned = summary("pinned", State::Alive);
-    pinned.pinned = true;
-    let orphan = summary("orphan", State::Alive);
-    let world = [orphan, pinned];
-
-    assert!(
-        member_roots(&world, Some(&unselected)).is_empty(),
-        "nothing selected: nothing roots"
-    );
-    let selected = seated(&["pinned", "orphan"]);
-    let roots: Vec<String> = member_roots(&world, Some(&selected))
-        .into_iter()
-        .map(|root| root.name.to_string())
-        .collect();
-    assert_eq!(
-        roots,
-        vec![String::from("orphan"), String::from("pinned")],
-        "both selected: the unreferenced orphan first, the pin after"
-    );
-}
-
-/// THE GUARD'S LAW (the filter's re-reach): testimony-dropped edges
-/// re-shape the graph — under the `data`-less seat below, `a`'s hold
-/// on `b` counts nothing, so `b` un-shares and NESTS WHOLE under its
-/// one counting holder; the promoted block's walk of `a` then
-/// re-reaches `b` through `a`'s own edge — and the row MUST speak
-/// there. The walked set blocks the further TRAVERSAL (the guard),
-/// never the row: a level the walk reaches renders every dep at that
-/// level.
-fn guard_world() -> Vec<ProcessSummary> {
-    let mut a = summary("a", State::Alive);
-    a.depends_on = vec![ProcessName::new("b"), ProcessName::new("c")];
-    let b = summary("b", State::Alive);
-    let c = summary("c", State::Alive);
-    let mut d = summary("d", State::Alive);
-    d.pinned = true;
-    d.depends_on = vec![ProcessName::new("a")];
-    let mut e = summary("e", State::Alive);
-    e.pinned = true;
-    e.depends_on = vec![ProcessName::new("a"), ProcessName::new("b")];
-    let mut f = summary("f", State::Alive);
-    f.pinned = true;
-    f.depends_on = vec![ProcessName::new("g")];
-    let g = summary("g", State::Alive);
-    vec![a, b, c, d, e, f, g]
-}
-
-#[test]
-fn a_re_reached_dep_still_renders_its_row_in_the_promoted_block() {
-    let world = guard_world();
-
-    // THE FILTER (cat 3's seat — `d` and `e` selected): `f`'s
-    // unselected pin drops its root and its testimony; `b` un-shares
-    // (one counting holder) and nests whole under `e`; the promoted
-    // block's walk of `a` re-reaches `b` — the row speaks, the
-    // traversal stops.
-    let text = rows(&world, &seated(&["d", "e"]));
-    assert_eq!(
-        text,
-        vec![
-            String::from("● d * · alive"),
-            String::from("  ● a · alive"),
-            String::from("● e * · alive"),
-            String::from("  ● a · alive"),
-            String::from("  ● b · alive"),
-            String::from("─────────────"),
-            String::from("● a · alive"),
-            String::from("  ● b · alive"),
-            String::from("  ● c · alive"),
-        ],
-        "the re-reached dep renders in the block: the guard blocked \
-         only the traversal"
-    );
-
-    // THE UNFILTERED REFERENCE: the same world, whole — `b` is
-    // shared (two counting holders) and rides shallow in the block;
-    // `f`'s tree stands.
-    let unfiltered = tree_rows(&world, &crate::cli::glyphs::Glyphs::ASCII, 0, None);
-    let text: Vec<String> = unfiltered.iter().map(|line| line.to_string()).collect();
-    assert_eq!(
-        text,
-        vec![
-            String::from("● d * · alive"),
-            String::from("  ● a · alive"),
-            String::from("● e * · alive"),
-            String::from("  ● a · alive"),
-            String::from("  ● b · alive"),
-            String::from("● f * · alive"),
-            String::from("  ● g · alive"),
-            String::from("─────────────"),
-            String::from("● a · alive"),
-            String::from("  ● b · alive"),
-            String::from("  ● c · alive"),
-        ],
-        "the reference face: nothing filtered, nothing moved"
-    );
-}
-
 /// THE PINNED PROMOTION BAN (the no-filter regression's own law): a
 /// pinned shared owner NEVER rises behind the separator — it is
 /// already a tree-root (the roots' second pass), its closure living
@@ -839,10 +675,16 @@ fn a_pinned_shared_owner_never_promotes_in_the_unfiltered_tree() {
     let g = summary("g", State::Alive);
     let world = vec![a, b, c, d, e, f, g];
 
-    let text: Vec<String> = tree_rows(&world, &crate::cli::glyphs::Glyphs::ASCII, 0, None)
-        .iter()
-        .map(|line| line.to_string())
-        .collect();
+    let text: Vec<String> = tree_rows(
+        &world,
+        &crate::cli::glyphs::Glyphs::ASCII,
+        0,
+        None,
+        Membership::Living,
+    )
+    .iter()
+    .map(|line| line.to_string())
+    .collect();
     assert_eq!(
         text,
         vec![

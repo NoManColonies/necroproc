@@ -287,9 +287,9 @@ impl Section {
 /// same cadence: the glyph turns by the world's shared tick while the
 /// walk runs, and the verdict swaps the face's terminal in when it
 /// lands — the frozen section keeps its terminal glyph); the progress
-/// dialog's own tree rows sit beneath:
-/// roots = the operation's affected set, the closure nested from the
-/// snapshot's dep edges, the rows' states tracking the hub frame by
+/// dialog's own tree rows sit beneath: the affected set piped into
+/// the dashboard's ownership tree (the thin adapter, the wider
+/// membership), the rows' states tracking the hub frame by
 /// frame — live ALL the way, the same synced summaries every other
 /// surface reads. A SEPARATOR line of the rule fill's own vocabulary
 /// (`═`, single-width, no border boxes) runs between sections: each
@@ -371,10 +371,11 @@ impl Summary {
         tick: usize,
     ) {
         // The sections' bodies: heading + tree rows per operation —
-        // the progress dialog's own composer per section (the
-        // machinery law), the rows throb-bounding with the section's
-        // life (a frozen section rests its rows at 0, its glyph
-        // speaking the still).
+        // the thin adapter per section (the machinery law: the
+        // ownership law lives in exactly one place, the affected set
+        // piped straight into the seat), the rows throb-bounding
+        // with the section's life (a frozen section rests its rows
+        // at 0, its glyph speaking the still).
         let groups: Vec<Vec<Line<'static>>> = self
             .sections
             .iter()
@@ -383,14 +384,11 @@ impl Summary {
                 lines.extend(progress::rows(
                     summaries,
                     &section.targets,
-                    progress::shape_for(&section.verb, summaries, &section.targets),
+                    glyphs,
                     // The rows throb in step with the headings — the
                     // world tick walking the in-flight rows' two
                     // frames — and rest where the section landed.
-                    &progress::Face {
-                        glyphs,
-                        throb: if section.is_live() { tick } else { 0 },
-                    },
+                    if section.is_live() { tick } else { 0 },
                 ));
                 lines
             })

@@ -9,14 +9,11 @@ use ratatui::style::Color;
 use ratatui::style::Modifier;
 
 use super::Dialog;
-use super::Face;
 use super::Outcome;
 use super::ProgressSeed;
-use super::Shape;
 use super::THROB_STEP;
 use super::glass_color;
 use super::rows;
-use super::shape_for;
 use super::summary_row;
 use crate::cli::glyphs::Glyphs;
 use crate::entity::PresetName;
@@ -85,59 +82,11 @@ fn seed(
     )
 }
 
-/// The cast law: dep edges among the validated names render the
-/// tree — the hold's restart (target + the dep its cascade flips)
-/// and the batch (holds + their failed deps) nest; the crashed
-/// rite's single name and a batch of unrelated corpses stay flat,
-/// whatever deps the members carry into the snapshot; `pin`'s
-/// closure walk is the tree unconditionally; a vanished root is
-/// flat, never a panic.
-#[test]
-fn the_cast_decides_the_shape() {
-    let mut api = summary("api", State::DepsFailed);
-    api.depends_on = vec![ProcessName::new("postgres")];
-    let postgres = summary("postgres", State::Alive);
-    let redis = summary("redis", State::Alive);
-    let summaries = vec![api, postgres, redis];
-
-    assert_eq!(
-        shape_for(
-            "restart",
-            &summaries,
-            &[ProcessName::new("api"), ProcessName::new("postgres")]
-        ),
-        Shape::Tree,
-        "the hold's cast carries the edge its cascade will walk"
-    );
-    assert_eq!(
-        shape_for("restart", &summaries, &[ProcessName::new("api")]),
-        Shape::Flat,
-        "the crashed rite's cast is one — the rite touches no deps"
-    );
-    assert_eq!(
-        shape_for(
-            "batch revive",
-            &summaries,
-            &[ProcessName::new("postgres"), ProcessName::new("redis")]
-        ),
-        Shape::Flat,
-        "unrelated corpses stay beside each other"
-    );
-    assert_eq!(
-        shape_for("restart", &summaries, &[ProcessName::new("ghost")]),
-        Shape::Flat,
-        "a root the snapshot lost is flat, never a panic"
-    );
-    assert_eq!(
-        shape_for("pin", &summaries, &[ProcessName::new("api")]),
-        Shape::Tree,
-        "the closure walk's tree is unconditional"
-    );
-}
-
-/// The tree shape: the root's row, then its dependency nested one
+/// The glass nests the closure: the affected root's dep rides one
 /// indent deep — the prefix icon colored by the strip's state
-/// palette, the facts dim, the absent facts spending no cells.
+/// palette, the facts dim, the absent facts spending no cells. The
+/// thin adapter's own pin: the affected set piped into the
+/// dashboard's ownership tree, the wider membership riding.
 #[test]
 fn the_tree_nests_the_closure_and_the_facts_dim() {
     let mut api = summary("api", State::Alive);
@@ -149,15 +98,7 @@ fn the_tree_nests_the_closure_and_the_facts_dim() {
     postgres.pid = Some(7);
     let summaries = vec![api, postgres];
 
-    let lines = rows(
-        &summaries,
-        &[ProcessName::new("api")],
-        Shape::Tree,
-        &Face {
-            glyphs: &Glyphs::ASCII,
-            throb: 0,
-        },
-    );
+    let lines = rows(&summaries, &[ProcessName::new("api")], &Glyphs::ASCII, 0);
 
     assert_eq!(lines.len(), 2, "root and dep: {lines:?}");
     assert_eq!(name(&lines[0]), "● api · [production] · alive · pid 52");
@@ -179,20 +120,14 @@ fn the_tree_nests_the_closure_and_the_facts_dim() {
     );
 }
 
-/// An idle cast member: no preset, no pid — the row is the icon,
-/// the name, the state word, nothing else.
+/// An idle cast member — the glass's WIDER membership: an affected
+/// `Idle` root renders from the first beat (`All` admits the world
+/// the dashboard's `Living` face excludes), and no preset, no pid —
+/// the row is the icon, the name, the state word, nothing else.
 #[test]
 fn an_idle_row_spends_no_cells_on_absent_facts() {
     let api = summary("api", State::Idle);
-    let lines = rows(
-        &[api],
-        &[ProcessName::new("api")],
-        Shape::Flat,
-        &Face {
-            glyphs: &Glyphs::ASCII,
-            throb: 0,
-        },
-    );
+    let lines = rows(&[api], &[ProcessName::new("api")], &Glyphs::ASCII, 0);
     assert_eq!(name(&lines[0]), "◌ api · idle");
 }
 
@@ -205,21 +140,10 @@ fn an_in_flight_row_throbs_on_the_beat() {
     let at_rest = rows(
         std::slice::from_ref(&api),
         &[ProcessName::new("api")],
-        Shape::Flat,
-        &Face {
-            glyphs: &Glyphs::ASCII,
-            throb: 0,
-        },
+        &Glyphs::ASCII,
+        0,
     );
-    let at_beat = rows(
-        &[api],
-        &[ProcessName::new("api")],
-        Shape::Flat,
-        &Face {
-            glyphs: &Glyphs::ASCII,
-            throb: 1,
-        },
-    );
+    let at_beat = rows(&[api], &[ProcessName::new("api")], &Glyphs::ASCII, 1);
     assert_eq!(name(&at_rest[0]), "○ api · rising");
     assert_eq!(name(&at_beat[0]), "◉ api · rising", "one pulse, one flip");
     // The frame changes; the color does not — the state's own
@@ -227,39 +151,71 @@ fn an_in_flight_row_throbs_on_the_beat() {
     assert_eq!(at_rest[0].spans[0].style, at_beat[0].spans[0].style);
 }
 
-/// Render-once: a dep shared by two roots renders under the first
-/// root only, and a validated root that is also another root's
-/// dep renders at its own top level — each process exactly once.
+/// The swap's vanish law, pinned at the pure layer: the same
+/// roots over CHANGED dep edges rebuild different rows — the old
+/// preset's dropped dep simply leaves (the live render follows
+/// without a close or a reopen).
 #[test]
-fn a_process_appears_exactly_once() {
-    let mut api = summary("api", State::Idle);
+fn changed_edges_rebuild_the_rows() {
+    let mut api = summary("api", State::Alive);
     api.depends_on = vec![ProcessName::new("postgres")];
-    let mut web = summary("web", State::Idle);
-    web.depends_on = vec![ProcessName::new("postgres")];
-    let mut postgres = summary("postgres", State::Idle);
-    postgres.depends_on = vec![ProcessName::new("api")];
-    let summaries = vec![api, postgres, web];
+    let postgres = summary("postgres", State::Alive);
+    let mut swapped = summary("api", State::Alive);
+    swapped.depends_on = vec![ProcessName::new("redis")];
+    let redis = summary("redis", State::Alive);
+    let roots = [ProcessName::new("api")];
 
+    let before = rows(&[api, postgres], &roots, &Glyphs::ASCII, 0);
+    let after = rows(&[swapped, redis], &roots, &Glyphs::ASCII, 1);
+
+    assert!(name(&before[1]).contains("postgres"));
+    assert!(
+        name(&after[1]).contains("redis"),
+        "the old dep's row vanished: {:?}",
+        name(&after[1])
+    );
+    assert!(!name(&after[1]).contains("postgres"));
+}
+
+/// THE CORPSE'S DIALOG (the wider membership): a restart-of-corpse
+/// glass still shows the corpse — its row roots and speaks the
+/// crashed word — and its deps nest beneath (under `All` the walk
+/// renders whatever it touches). A root the snapshot lost stays
+/// silent, never a panic.
+#[test]
+fn a_corpses_restart_shows_the_corpse_and_nests_its_deps() {
+    let mut api = summary(
+        "api",
+        State::Crashed(crate::entity::CrashReason::Exited(Some(1))),
+    );
+    api.depends_on = vec![ProcessName::new("postgres")];
+    let postgres = || summary("postgres", State::DepsFailed);
     let lines = rows(
-        &summaries,
-        &[ProcessName::new("api"), ProcessName::new("web")],
-        Shape::Tree,
-        &Face {
-            glyphs: &Glyphs::ASCII,
-            throb: 0,
-        },
+        &[api, postgres()],
+        &[ProcessName::new("api")],
+        &Glyphs::ASCII,
+        0,
+    );
+    assert_eq!(lines.len(), 2, "the corpse and its held dep: {lines:?}");
+    let text = name(&lines[0]);
+    assert!(
+        text.contains("api") && text.contains("crashed"),
+        "the corpse's row speaks its state word: {text:?}"
+    );
+    assert!(
+        name(&lines[1]).contains("postgres"),
+        "the held dep nests beneath the corpse: {:?}",
+        name(&lines[1])
     );
 
-    let text = lines.iter().map(|line| name(line)).collect::<Vec<_>>();
-    assert_eq!(
-        text,
-        vec![
-            "◌ api · idle",
-            "  ◌ postgres · idle", // api's dep — the shared closure
-            "◌ web · idle",        // second root; postgres not repeated
-        ],
-        "postgres renders once, as the first root's child; the root beats the nested mention: {text:?}"
+    // The snapshot lost the root: no rows, no panic.
+    let ghost = rows(
+        &[postgres()],
+        &[ProcessName::new("ghost")],
+        &Glyphs::ASCII,
+        0,
     );
+    assert!(ghost.is_empty(), "a lost root renders nothing: {ghost:?}");
 }
 
 /// The dialog's rows throb in step with the title: an in-flight
@@ -306,75 +262,6 @@ fn the_rows_throb_with_the_title_and_rest_at_the_conclusion() {
     assert!(
         stilled.contains("○ doomed · rising"),
         "the conclusion stills the row: {stilled:?}"
-    );
-}
-
-/// The swap's vanish law, pinned at the pure layer: the same
-/// roots over CHANGED dep edges rebuild different rows — the old
-/// preset's dropped dep simply leaves (the live render follows
-/// without a close or a reopen).
-#[test]
-fn changed_edges_rebuild_the_rows() {
-    let mut api = summary("api", State::Alive);
-    api.depends_on = vec![ProcessName::new("postgres")];
-    let postgres = summary("postgres", State::Alive);
-    let mut swapped = summary("api", State::Alive);
-    swapped.depends_on = vec![ProcessName::new("redis")];
-    let redis = summary("redis", State::Alive);
-    let roots = [ProcessName::new("api")];
-
-    let before = rows(
-        &[api, postgres],
-        &roots,
-        Shape::Tree,
-        &Face {
-            glyphs: &Glyphs::ASCII,
-            throb: 0,
-        },
-    );
-    let after = rows(
-        &[swapped, redis],
-        &roots,
-        Shape::Tree,
-        &Face {
-            glyphs: &Glyphs::ASCII,
-            throb: 1,
-        },
-    );
-
-    assert!(name(&before[1]).contains("postgres"));
-    assert!(
-        name(&after[1]).contains("redis"),
-        "the old dep's row vanished: {:?}",
-        name(&after[1])
-    );
-    assert!(!name(&after[1]).contains("postgres"));
-}
-
-/// The flat shape: `restart` and the batch rite walk no closure —
-/// the roots' own rows, nothing nested.
-#[test]
-fn the_flat_shape_walks_no_closure() {
-    let mut api = summary(
-        "api",
-        State::Crashed(crate::entity::CrashReason::Exited(Some(1))),
-    );
-    api.depends_on = vec![ProcessName::new("postgres")];
-    let postgres = summary("postgres", State::DepsFailed);
-    let lines = rows(
-        &[api, postgres],
-        &[ProcessName::new("api")],
-        Shape::Flat,
-        &Face {
-            glyphs: &Glyphs::ASCII,
-            throb: 0,
-        },
-    );
-    assert_eq!(lines.len(), 1, "flat rows: no children: {lines:?}");
-    let text = name(&lines[0]);
-    assert!(
-        text.contains("api") && text.contains("crashed"),
-        "the corpse's row speaks its state word: {text:?}"
     );
 }
 

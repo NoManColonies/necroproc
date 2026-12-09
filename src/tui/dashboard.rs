@@ -120,7 +120,8 @@ pub(in crate::tui) use self::rules::top_rule;
 pub(in crate::tui) use self::sidebar::SIDEBAR_MIN_COLS;
 pub(in crate::tui) use self::sidebar::filtered_catalog;
 pub(in crate::tui) use self::sidebar::sidebar_hit;
-use self::tree::tree_rows;
+pub(in crate::tui) use self::tree::Membership;
+pub(in crate::tui) use self::tree::tree_rows;
 // The bare window draws the tree body alone — the widget's one truth,
 // re-exported so `super::dashboard::tree_rows` reaches `tui::bare`.
 pub(super) use self::tree::tree_rows as bare_tree_rows;
@@ -451,9 +452,17 @@ pub(super) fn render(
     driver.table_area = table_area;
 
     // THE TREE: the seated filter's law — `None` (`<no filter>`) is
-    // the unfiltered law bit-for-bit.
+    // the unfiltered law bit-for-bit — over the LIVING world (the
+    // dashboard's membership; the dialogs ride `All` through the
+    // thin adapter).
     let filter = driver.filter_set();
-    let tree = tree_rows(summaries, glyphs, driver.throb_tick, filter.as_ref());
+    let tree = tree_rows(
+        summaries,
+        glyphs,
+        driver.throb_tick,
+        filter.as_ref(),
+        Membership::Living,
+    );
     match column {
         Some((rect, rows)) => {
             // THE SEAMS: the sidebar's grammar extending right — one

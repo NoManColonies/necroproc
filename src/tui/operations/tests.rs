@@ -514,15 +514,7 @@ fn the_rows_are_the_progress_dialogs_own_tree() {
         crate::entity::ProcessName::new("api"),
         crate::entity::ProcessName::new("db"),
     ];
-    let expected = progress::rows(
-        &world,
-        roots,
-        progress::shape_for("restart", &world, roots),
-        &progress::Face {
-            glyphs: &Glyphs::ASCII,
-            throb: 0,
-        },
-    );
+    let expected = progress::rows(&world, roots, &Glyphs::ASCII, 0);
     let expected_words: Vec<String> = expected
         .iter()
         .map(|line| {

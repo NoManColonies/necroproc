@@ -818,7 +818,7 @@ else is swallowed.
 | `c` | config rescan — the watcher's stroke on demand: the daemon re-reads the config and re-derives the pending state (global; dispatches on the keypress). The rescue for an accidental `d`: the discard never moves the no-op gate's baseline, so re-observing the same bytes re-derives the SAME pending — the note rises and the gate closes again. Nothing pending: the footer speaks `config ok — nothing pending`. A pending or invalid verdict rides the `ConfigChanged` event's own prose. Under the pending note the key is swallowed (the gate names `a`/`d` only); the bare windows never map it — they keep no notes, the stroke would be invisible |
 | `d` | config discard — throw the pending config change away (global; dispatches on the keypress — no confirm glass; the file on disk is untouched) |
 | `L` | logging modal — the daemon's tracing diary |
-| `o` | the operation summary — every in-flight operation from the registry, one section each: the verb and its targets heading the section's own throbber (turning while the walk runs, wearing the verdict's terminal glyph once it lands), the affected processes as rows nesting the dep closure, a rule-fill separator between sections. A section that concludes while the dialog is open keeps its terminal and stays until the glass closes — the close is the flush, the next open seeding the in-flight set alone; the empty registry refuses with a footer note (global) |
+| `o` | the operation summary — every in-flight operation from the registry, one section each: the verb and its targets heading the section's own throbber (turning while the walk runs, wearing the verdict's terminal glyph once it lands), the affected set as the ownership tree (the dep closure nested, shared deps shallow under each holder), a rule-fill separator between sections. A section that concludes while the dialog is open keeps its terminal and stays until the glass closes — the close is the flush, the next open seeding the in-flight set alone; the empty registry refuses with a footer note (global) |
 | `s` | the daemon's goodbye — opens the confirm glass (`confirm` / `cancel`, the cursor born on cancel); the confirm row fires `POST /shutdown`, the window exits and prints the finish line (`daemon shut down` — or the released count) on the ordinary terminal, and the daemon process dies |
 | `↑/↓` in the diary | scroll a row at a time; `PgUp`/`PgDn` a glassful; `G`/`End` release back to the live tail |
 | `↑/↓` on the dashboard | walk the table half's selection cursor (wrapping — the ends hand to each other; the view follows; the chosen row carries the gutter's yellow `>` over its untouched stripe), or scroll the focused tree half — the table's own hints ride its bottom rule's left slot: `↑/↓ select` while it owns the focus, `enter menu` while it owns the focus and the cursor exists, the row's quick verbs behind them (`space presets` where the seated catalog holds a choice, `p pin`/`p unpin` by the bit, `r restart` uniform over the gate states — an at-rest row hides the leg); any modal up hides the slot whole (the keys answer the modal). The pointer hover speaks the gutter's cyan `>` and the row-end's `<` — pure sight, seats nothing |
@@ -835,10 +835,14 @@ else is swallowed.
 
 Pin, restart, and the batch rite stream their walk — from the
 monitor's keys a **progress dialog**
-rises as soon as the daemon names the operation's targets — the affected
-processes as rows (name · preset · state · pid, the dependency closure
-nested beneath its dependents for pins and preset swaps; flat rows for the
-restarts), live while the walk runs with a throbber riding its border — and
+rises as soon as the daemon names the operation's targets — the
+affected set rendered as the dashboard's ownership tree (name · preset ·
+state · pid rows re-rooted name-sorted, the dependency closure nested
+beneath its holders, a dep held by two affected roots shallow under
+both and its own closure rising behind a separator — and the whole
+world speaking: an un-summoned dep shows its `idle` row from the first
+beat and flips live as the walk raises it, a restart of a corpse still
+shows the corpse), live while the walk runs with a throbber riding its border — and
 still live after: the conclusion swaps the throbber to the verdict's
 terminal glyph (green success, red failure) and disarms the pulse, the rows
 keeping on tracking the hub. The bottom border hints the one key (`esc close`). `Esc`
