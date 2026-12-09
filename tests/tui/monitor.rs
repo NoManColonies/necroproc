@@ -124,9 +124,9 @@ fn the_space_key_toggles_the_preset_picker_and_p_waits_behind_it() {
     // 409 a handle-less verb), and no retired key advertised anywhere.
     wait_until(&captured, &["api · idle", "q quit"]);
     let screen = screen_text(&captured);
-    let footer = screen.lines().last().unwrap_or_default().trim().to_owned();
+    let footer = footer_text(&captured);
     assert_eq!(
-        footer, "q quit · tab procs · z freeze · L logs · s shutdown · c rescan · g category",
+        footer, "q quit · tab procs · z freeze · L logs · s shutdown · c rescan",
         "the idle footer speaks the global chrome: {footer:?}"
     );
     let rule = screen.lines().nth_back(1).unwrap_or_default();
@@ -244,10 +244,9 @@ fn the_p_key_toggles_the_pin_state_adaptively_and_the_retired_keys_stay_dead() {
     // line; the adaptive chrome standing intact is the proof.
     writer.write_all(b"u").expect("type the retired u");
     std::thread::sleep(Duration::from_millis(500));
-    let screen = screen_text(&captured);
-    let footer = screen.lines().last().unwrap_or_default().trim().to_owned();
+    let footer = footer_text(&captured);
     assert_eq!(
-        footer, "q quit · tab procs · z freeze · L logs · s shutdown · c rescan · g category",
+        footer, "q quit · tab procs · z freeze · L logs · s shutdown · c rescan",
         "the retired `u` never refused nor unpinned — controls standing: {footer:?}"
     );
 
@@ -277,9 +276,9 @@ fn the_p_key_toggles_the_pin_state_adaptively_and_the_retired_keys_stay_dead() {
     // restart hint landing beside it (the verb works on the alive
     // process it just summoned).
     let screen = screen_text(&captured);
-    let footer = screen.lines().last().unwrap_or_default().trim().to_owned();
+    let footer = footer_text(&captured);
     assert_eq!(
-        footer, "q quit · tab procs · z freeze · L logs · s shutdown · c rescan · g category",
+        footer, "q quit · tab procs · z freeze · L logs · s shutdown · c rescan",
         "the footer speaks the global chrome: {footer:?}"
     );
     let rule = screen.lines().nth_back(1).unwrap_or_default();
@@ -333,9 +332,9 @@ fn the_p_key_toggles_the_pin_state_adaptively_and_the_retired_keys_stay_dead() {
     // handle went with its pin, so the restart hint hides again and
     // the panel's toggle names the pin it would apply now — the
     // footer unchanged in its global chrome.
-    let footer = screen.lines().last().unwrap_or_default().trim().to_owned();
+    let footer = footer_text(&captured);
     assert_eq!(
-        footer, "q quit · tab procs · z freeze · L logs · s shutdown · c rescan · g category",
+        footer, "q quit · tab procs · z freeze · L logs · s shutdown · c rescan",
         "the stopped footer keeps the global chrome: {footer:?}"
     );
     let rule = screen.lines().nth_back(1).unwrap_or_default();
@@ -417,7 +416,7 @@ fn the_d_key_opens_the_live_log_modal_and_toggles_it_shut() {
     // the footer keeps its own closing key's leg — `L logs` alone,
     // the chrome's other words gone while the glass owns the keys.
     let under = screen_text(&captured);
-    let footer = under.lines().last().unwrap_or_default().trim();
+    let footer = footer_text(&captured);
     assert_eq!(
         footer, "L logs",
         "the diary's leg is the footer's whole truth: {under:?}"
@@ -713,8 +712,8 @@ fn the_wheel_scrolls_the_pane_back_through_the_history() {
     let rows = screen.lines().collect::<Vec<_>>();
     assert_eq!(rows.len(), 24, "the decode is the full screen");
     assert!(
-        rows[0].starts_with(" [1] dashboard · [2] monitor: monk"),
-        "the tab strip rules the first row: {:?}",
+        rows[0].starts_with(" NECROPROC  [1] dashboard · [2] monitor: monk"),
+        "the tab strip rules the first row, the logo leading: {:?}",
         rows[0]
     );
     assert_eq!(
@@ -909,14 +908,9 @@ fn the_arrows_cycle_the_chosen_pane_through_the_catalog() {
         .expect("type left into the window");
     wait_until(&captured, &["api * · alive", "api-ready"]);
     wait_until_gone(&captured, "pg-ready");
-    let footer = screen_text(&captured)
-        .lines()
-        .last()
-        .unwrap_or_default()
-        .trim()
-        .to_owned();
+    let footer = footer_text(&captured);
     assert_eq!(
-        footer, "q quit · tab procs · z freeze · L logs · s shutdown · c rescan · g category",
+        footer, "q quit · tab procs · z freeze · L logs · s shutdown · c rescan",
         "the arrows stay unadvertised: {footer:?}"
     );
 

@@ -51,7 +51,7 @@ fn the_pin_dialog_rises_the_tree_tracks_the_hub_live() {
     writer.write_all(b"p").expect("type p into the window");
     wait_until(&captured, &["pin \"api\"?", "> cancel"]);
     let under = screen_text(&captured);
-    let footer = under.lines().last().unwrap_or_default().trim();
+    let footer = footer_text(&captured);
     assert_eq!(footer, "", "the confirm glass blanks the footer: {under:?}");
     writer
         .write_all(b"\x1b[A")
@@ -73,7 +73,7 @@ fn the_pin_dialog_rises_the_tree_tracks_the_hub_live() {
     // dialog's one key, spoken where the hand rests.
     wait_until(&captured, &["esc close"]);
     let under = screen_text(&captured);
-    let footer = under.lines().last().unwrap_or_default().trim();
+    let footer = footer_text(&captured);
     assert_eq!(
         footer, "",
         "the progress dialog blanks the footer: {under:?}"

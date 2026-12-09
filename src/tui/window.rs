@@ -138,10 +138,9 @@ pub(super) async fn window(
     if let Some(prose) = monitor.config_pending_prose.take() {
         tracing::info!(target: LOG_TARGET, "{prose}");
         state.note = Some(Note::new(prose, tokio::time::Instant::now()));
-        state.advance_at = state
-            .note
-            .as_ref()
-            .and_then(|walk| walk.next_wake(state.cols.saturating_sub(2) as usize));
+        state.advance_at = state.note.as_ref().and_then(|walk| {
+            walk.next_wake(super::view::footer_printable(state.cols).saturating_sub(2) as usize)
+        });
         state.config_gate = true;
     }
 
@@ -316,7 +315,7 @@ pub(super) async fn window(
                         // [`post_resize_seat`]).
                         post_resize_seat(&client, &state, &monitor, found_rows, found_cols);
                         state.advance_at = state.note.as_ref().and_then(|walk| {
-                            walk.next_wake(state.cols.saturating_sub(2) as usize)
+                            walk.next_wake(super::view::footer_printable(state.cols).saturating_sub(2) as usize)
                         });
                     }
                     _ => {}
@@ -330,12 +329,16 @@ pub(super) async fn window(
             // arm, so unrelated wakeups never restart the cadence.
             _ = advance => {
                 if let Some(walk) = &mut state.note {
-                    walk.advance(state.cols.saturating_sub(2) as usize, tokio::time::Instant::now());
+                    walk.advance(
+                        super::view::footer_printable(state.cols).saturating_sub(2) as usize,
+                        tokio::time::Instant::now(),
+                    );
                 }
-                state.advance_at = state
-                    .note
-                    .as_ref()
-                    .and_then(|walk| walk.next_wake(state.cols.saturating_sub(2) as usize));
+                state.advance_at = state.note.as_ref().and_then(|walk| {
+                    walk.next_wake(
+                        super::view::footer_printable(state.cols).saturating_sub(2) as usize,
+                    )
+                });
             }
             // A control verb settled: the footer note speaks
             // the refusals, the ring keeps the permanent line, and the
@@ -393,7 +396,7 @@ pub(super) async fn window(
                             tokio::time::Instant::now(),
                         ));
                         state.advance_at = state.note.as_ref().and_then(|walk| {
-                            walk.next_wake(state.cols.saturating_sub(2) as usize)
+                            walk.next_wake(super::view::footer_printable(state.cols).saturating_sub(2) as usize)
                         });
                     }
                     Ok(Settled::ConfigApplied(reply)) => {
@@ -445,7 +448,7 @@ pub(super) async fn window(
                                 tokio::time::Instant::now(),
                             ));
                             state.advance_at = state.note.as_ref().and_then(|walk| {
-                                walk.next_wake(state.cols.saturating_sub(2) as usize)
+                                walk.next_wake(super::view::footer_printable(state.cols).saturating_sub(2) as usize)
                             });
                             state.config_gate = false;
                         }
@@ -463,7 +466,7 @@ pub(super) async fn window(
                             tokio::time::Instant::now(),
                         ));
                         state.advance_at = state.note.as_ref().and_then(|walk| {
-                            walk.next_wake(state.cols.saturating_sub(2) as usize)
+                            walk.next_wake(super::view::footer_printable(state.cols).saturating_sub(2) as usize)
                         });
                         if monitor.config_pending_none().await {
                             state.config_gate = false;
@@ -492,7 +495,7 @@ pub(super) async fn window(
                                     tokio::time::Instant::now(),
                                 ));
                                 state.advance_at = state.note.as_ref().and_then(|walk| {
-                                    walk.next_wake(state.cols.saturating_sub(2) as usize)
+                                    walk.next_wake(super::view::footer_printable(state.cols).saturating_sub(2) as usize)
                                 });
                             }
                         }
@@ -534,7 +537,7 @@ pub(super) async fn window(
                             tokio::time::Instant::now(),
                         ));
                         state.advance_at = state.note.as_ref().and_then(|walk| {
-                            walk.next_wake(state.cols.saturating_sub(2) as usize)
+                            walk.next_wake(super::view::footer_printable(state.cols).saturating_sub(2) as usize)
                         });
                     }
                 }
@@ -607,7 +610,7 @@ pub(super) async fn window(
                                     tokio::time::Instant::now(),
                                 ));
                                 state.advance_at = state.note.as_ref().and_then(|walk| {
-                                    walk.next_wake(state.cols.saturating_sub(2) as usize)
+                                    walk.next_wake(super::view::footer_printable(state.cols).saturating_sub(2) as usize)
                                 });
                                 // THE GATE CLOSES: the world waits for
                                 // `a` or `d` — every other keybind
@@ -673,7 +676,7 @@ pub(super) async fn window(
                                 state.note =
                                     Some(Note::new(prose, tokio::time::Instant::now()));
                                 state.advance_at = state.note.as_ref().and_then(|walk| {
-                                    walk.next_wake(state.cols.saturating_sub(2) as usize)
+                                    walk.next_wake(super::view::footer_printable(state.cols).saturating_sub(2) as usize)
                                 });
                             }
                             // THE RIVAL'S DISCARD: the pending is gone —
@@ -691,7 +694,7 @@ pub(super) async fn window(
                                     tokio::time::Instant::now(),
                                 ));
                                 state.advance_at = state.note.as_ref().and_then(|walk| {
-                                    walk.next_wake(state.cols.saturating_sub(2) as usize)
+                                    walk.next_wake(super::view::footer_printable(state.cols).saturating_sub(2) as usize)
                                 });
                             }
                             // The seat's handovers re-arm through the

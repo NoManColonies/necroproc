@@ -260,6 +260,25 @@ fn the_no_flag_landing_is_the_dashboard() {
     // THE FOOTER: the read-only screen speaks its own set.
     wait_footer(&captured, "q quit · tab/←/→ focus");
 
+    // THE CORNERS: the logo leads the strip, the version trails the
+    // footer — the build's own fact, read here so a bump never rots
+    // the pin.
+    let screen = screen_text(&captured);
+    let rows: Vec<&str> = screen.lines().collect();
+    assert!(
+        rows.first().unwrap_or(&"").starts_with(" NECROPROC "),
+        "the logo leads the strip: {:?}",
+        rows.first()
+    );
+    assert!(
+        rows.last()
+            .unwrap_or(&"")
+            .trim_end()
+            .ends_with(&format!("v{}", env!("CARGO_PKG_VERSION"))),
+        "the version trails the footer: {:?}",
+        rows.last()
+    );
+
     // The farewell: `q` quits, the reader joins, the daemon drops.
     master
         .take_writer()
@@ -579,10 +598,11 @@ fn the_tabs_round_trip_and_keep_each_side() {
         &["[2] monitor: p01", "p01 * · alive", "tab procs"],
     );
 
-    // THE CLICK: a press on the dashboard's label goes home — and the
-    // tree's scroll came home with it (the state persisted in the
-    // driver across the trip).
-    click_at(&mut writer, 8, 1);
+    // THE CLICK: a press on the dashboard's label goes home — the
+    // logo's cells leading the strip are chrome, the label's own
+    // cells start past them — and the tree's scroll came home with
+    // it (the state persisted in the driver across the trip).
+    click_at(&mut writer, 16, 1);
     wait_until(&captured, &["[1] dashboard", "tab/←/→ focus"]);
     let start = Instant::now();
     loop {

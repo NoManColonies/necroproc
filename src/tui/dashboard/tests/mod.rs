@@ -234,9 +234,11 @@ fn the_tab_labels_name_their_screens() {
     assert_eq!(tab_label(Tab::Monitor, None), "[2] monitor: —");
 }
 
-/// The strip's spans and click rects: the active tab bold, the
-/// other dim, one hit rect per label — exactly the cells the
-/// label spends, so a MouseDown routes by label.
+/// The strip's spans and click rects: the LOGO leading (the brand
+/// block's own cells, no click target), then the labels — the
+/// active tab bold, the other dim, one hit rect per label — exactly
+/// the cells the label spends, so a MouseDown routes by label, the
+/// rects shifted by the logo's geometry (the render-time law).
 #[test]
 fn the_strip_highlights_the_active_tab_and_names_its_clicks() {
     let area = ratatui::layout::Rect {
@@ -249,22 +251,29 @@ fn the_strip_highlights_the_active_tab_and_names_its_clicks() {
     let text: Vec<String> = spans.iter().map(|span| span.to_string()).collect();
     assert_eq!(
         text.join(""),
-        " [1] dashboard · [2] monitor: api",
-        "the strip is the two labels and their join"
+        " NECROPROC  [1] dashboard · [2] monitor: api",
+        "the logo leads, the two labels and their join follow"
     );
-    assert_eq!(hits.len(), 2, "one click rect per label");
-    // The active tab's span carries BOLD; the other carries DIM.
-    let active = &spans[1];
+    assert_eq!(hits.len(), 2, "one click rect per label — the logo none");
+    // The logo's span wears the inversion, letters bold; the active
+    // tab's span carries BOLD; the other carries DIM.
+    let logo = &spans[0];
+    assert_eq!(logo.style.bg, Some(crate::tui::theme::BRAND));
+    assert_eq!(logo.style.fg, Some(crate::tui::theme::PAGE));
+    assert!(logo.style.add_modifier.contains(Modifier::BOLD));
+    let active = &spans[2];
     assert!(active.style.add_modifier.contains(Modifier::BOLD));
-    let inactive = &spans[3];
+    let inactive = &spans[4];
     assert!(inactive.style.add_modifier.contains(Modifier::DIM));
-    // The hit rects sit where the labels sit: label 1 right after
-    // the leading space, label 2 after the three-cell join.
-    assert_eq!(hits[0].0.x, 1);
+    // The hit rects sit where the labels sit: label 1 after the
+    // logo's cells and the one cell of air, label 2 after the
+    // three-cell join — the geometry the logo shifted.
+    let lead = 1 + " NECROPROC ".width() as u16;
+    assert_eq!(hits[0].0.x, lead);
     assert_eq!(hits[0].0.width, "[1] dashboard".width() as u16);
     assert_eq!(
         hits[1].0.x,
-        1 + "[1] dashboard".width() as u16 + 3,
+        lead + "[1] dashboard".width() as u16 + 3,
         "one space of air before the join, three cells of join"
     );
     assert_eq!(hits[1].1, Tab::Monitor);

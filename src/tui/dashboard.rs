@@ -295,20 +295,24 @@ fn tab_label(tab: Tab, chosen: Option<&ProcessName>) -> String {
     }
 }
 
-/// The tab strip: both screens' topmost row — the two labels joined
-/// by ` · `, the ACTIVE tab bold where the other recedes dim. The
-/// click rects ride back with the spans: one per label, exactly the
-/// cells the label spends, so a MouseDown routes by label. Pure, so
-/// the arithmetic is unit-tested.
+/// The tab strip: both screens' topmost row — THE LOGO leading (the
+/// brand block's ` NECROPROC ` at the row's own left edge — identity
+/// chrome, no click target), then the two labels joined by ` · `,
+/// the ACTIVE tab bold where the other recedes dim. The click rects
+/// ride back with the spans: one per label, exactly the cells the
+/// label spends, so a MouseDown routes by label — their geometry
+/// shifted by the logo's cells (the render-time law). Pure, so the
+/// arithmetic is unit-tested.
 pub(super) fn strip(
     active: Tab,
     chosen: Option<&ProcessName>,
     area: Rect,
 ) -> (Vec<Span<'static>>, Vec<(Rect, Tab)>) {
     let dim = Style::new().add_modifier(Modifier::DIM);
-    let mut spans = vec![Span::raw(" ")];
+    let logo = crate::tui::theme::brand_block("NECROPROC");
+    let mut spans = vec![logo.clone(), Span::raw(" ")];
     let mut hits = Vec::new();
-    let mut x = area.x + 1;
+    let mut x = area.x + logo.width() as u16 + 1;
     for (index, tab) in [Tab::Dashboard, Tab::Monitor].into_iter().enumerate() {
         let label = tab_label(tab, chosen);
         if index > 0 {

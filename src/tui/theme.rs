@@ -96,12 +96,76 @@ pub(crate) const CARET: Color = Color::Yellow;
 /// [`crate::tui::modal::glass::dim_field`]).
 pub(crate) const DIM_TEXT: Color = Color::Rgb(0x62, 0x72, 0xa4);
 
+/// The brand voice — Dracula's purple, the ramp's third step (the
+/// palette names no literal primary; the purple IS the brand): the
+/// window's corner blocks' background, the page's own wash their fg,
+/// so a block reads as the theme's inversion.
+pub(crate) const BRAND: Color = RAMP[2];
+
+/// The corner block: the brand voice as a unit — the text wrapped in
+/// one cell of padding each side, every cell `bg` the brand's purple,
+/// `fg` the page's wash, the letters BOLD — the identity read at a
+/// glance. One helper, both corners (the logo
+/// leading the tab strip, the version trailing the footer);
+/// identity chrome — no click targets, no sink rows.
+pub(crate) fn brand_block(text: &str) -> ratatui::text::Span<'static> {
+    ratatui::text::Span::styled(
+        format!(" {text} "),
+        ratatui::style::Style::new()
+            .bg(BRAND)
+            .fg(PAGE)
+            .add_modifier(ratatui::style::Modifier::BOLD),
+    )
+}
+
+/// The version corner's block: ` v{version} ` — the mismatch
+/// checker's own fact, read at build.
+pub(crate) fn version_block() -> ratatui::text::Span<'static> {
+    brand_block(concat!("v", env!("CARGO_PKG_VERSION")))
+}
+
 #[cfg(test)]
 mod tests {
+    use super::BRAND;
     use super::PAGE;
     use super::PANEL;
     use super::PANEL_STRIPE;
     use super::RAMP;
+
+    /// THE BLOCK'S UNIT LAW: one cell of padding each side, every
+    /// cell wearing the inversion — `bg` the brand's purple, `fg`
+    /// the page's wash, the letters BOLD — the logo and the version
+    /// alike (one helper, both corners).
+    #[test]
+    fn the_brand_block_speaks_the_inversion() {
+        let logo = super::brand_block("NECROPROC");
+        assert_eq!(logo.content, " NECROPROC ", "one cell of padding a side");
+        assert_eq!(logo.width(), 11, "the logo spends exactly its cells");
+        assert_eq!(logo.style.bg, Some(BRAND), "the block's floor is the brand");
+        assert_eq!(logo.style.fg, Some(PAGE), "the block's voice is the wash");
+        assert!(
+            logo.style
+                .add_modifier
+                .contains(ratatui::style::Modifier::BOLD),
+            "the block's letters are bold"
+        );
+
+        let version = super::version_block();
+        assert_eq!(
+            version.content,
+            concat!(" v", env!("CARGO_PKG_VERSION"), " "),
+            "the version reads the build's own fact"
+        );
+        assert_eq!(version.style.bg, Some(BRAND), "both corners wear the brand");
+        assert_eq!(version.style.fg, Some(PAGE), "both corners speak the wash");
+        assert!(
+            version
+                .style
+                .add_modifier
+                .contains(ratatui::style::Modifier::BOLD),
+            "both corners' letters are bold"
+        );
+    }
 
     /// A color's weight: the channel sum — crude, but the surface
     /// law below only needs ORDERING, and one family of purple

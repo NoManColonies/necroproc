@@ -272,6 +272,23 @@ pub(crate) fn wait_until_gone(captured: &Arc<Mutex<Vec<u8>>>, needle: &str) {
     }
 }
 
+/// The footer row's own text: the last screen line with the version
+/// corner's cells carved off the tail — the corner is identity
+/// chrome; the row's truth is its legs. The corner's text rides the
+/// build's own version, read here so a bump never rots a pin.
+pub(crate) fn footer_text(captured: &Arc<Mutex<Vec<u8>>>) -> String {
+    let row = screen_text(captured)
+        .lines()
+        .last()
+        .unwrap_or_default()
+        .trim()
+        .to_owned();
+    row.strip_suffix(&format!("v{}", env!("CARGO_PKG_VERSION")))
+        .unwrap_or(&row)
+        .trim()
+        .to_owned()
+}
+
 /// The footer-row poll: the carousel walks a WIDE note, so a
 /// fragment is only ever up at SOME phase — the TEST-DETERMINISM LAW
 /// says never an exact scroll offset. Poll the decode's LAST row (the

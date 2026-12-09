@@ -1,6 +1,9 @@
-//! The widget drawer: one frame's geometry — the tab strip, the horde
+//! The widget drawer: one frame's geometry — the tab strip (the
+//! brand block's logo leading it), the horde
 //! strip, the monitor pane (or the dashboard's two halves), the
-//! footer row — plus the pure helpers the frame and
+//! footer row (the version block trailing it, its cells reserved
+//! from every text path on the row) — plus the pure helpers the
+//! frame and
 //! the diary glass share (the footer lines, the severity palette, the
 //! wrap accounting).
 
@@ -15,6 +18,7 @@ use ratatui::widgets::Paragraph;
 use tui_term::widget::PseudoTerminal;
 
 use super::dashboard;
+
 use super::driver::DashboardDriver;
 use super::driver::Tab;
 use super::monitor::Monitor;
@@ -26,6 +30,14 @@ use super::progress;
 use super::session::Session;
 use super::term::PaneScreen;
 use super::theme;
+
+/// The footer row's printable width: the row's own cells minus the
+/// version corner's reservation — the corner never yields, so every
+/// text path on the row budgets against it, the loop's carousel
+/// clock included (the walk's window IS this width minus the inset).
+pub(crate) fn footer_printable(cols: u16) -> u16 {
+    cols.saturating_sub(theme::version_block().width() as u16)
+}
 
 /// The window's fixed chrome, in rows: the tab strip takes the
 /// topmost row (both screens' landing labels), the horde summary the
@@ -425,9 +437,18 @@ pub(super) fn draw<B: Backend>(
         // toggle_leg`]), a non-toggleable one (the verb menu, the
         // progress dialog, the confirm glass) blanks the row
         // whole; the note, when one stands, still wins.
+        // THE VERSION CORNER: the block trails the footer row — the
+        // identity chrome at the bottom-right (no click target, no
+        // sink row). The corner never yields: every text path on
+        // this row budgets its width against the reservation, so a
+        // leg that only fit by borrowing the corner's cells drops
+        // first — the footer's line itself byte-identical.
+        let corner = theme::version_block();
+        let corner_cells = corner.width() as u16;
+        let footer_width = footer_printable(footer_area.width);
         let footer = match state.note.as_ref() {
             Some(note) => {
-                let text = note.visible(footer_area.width.saturating_sub(2) as usize);
+                let text = note.visible(footer_width.saturating_sub(2) as usize);
                 Line::styled(text, Style::new().fg(theme::ERROR))
             }
             None => {
@@ -442,13 +463,7 @@ pub(super) fn draw<B: Backend>(
                         &mut state.hint_hits,
                     );
                     let hover = sink.hovered();
-                    sink.row(
-                        &[leg],
-                        footer_area.x,
-                        footer_area.y,
-                        footer_area.width,
-                        true,
-                    );
+                    sink.row(&[leg], footer_area.x, footer_area.y, footer_width, true);
                     Line::from(crate::tui::hint::padded(&[leg], hover))
                 } else if state.modal.is_some() {
                     Line::from("")
@@ -463,7 +478,7 @@ pub(super) fn draw<B: Backend>(
                             );
                             footer_line(
                                 monitor.failed_count(),
-                                footer_area.width,
+                                footer_width,
                                 footer_area.x,
                                 footer_area.y,
                                 &mut sink,
@@ -478,7 +493,7 @@ pub(super) fn draw<B: Backend>(
                             );
                             dashboard_footer_line(
                                 monitor.failed_count(),
-                                footer_area.width,
+                                footer_width,
                                 footer_area.x,
                                 footer_area.y,
                                 &mut sink,
@@ -489,6 +504,19 @@ pub(super) fn draw<B: Backend>(
             }
         };
         frame.render_widget(Paragraph::new(footer), footer_area);
+
+        // THE CORNER PAINTS LAST: the block at the row's right edge,
+        // over the page's wash — a leg's tail never borrows its
+        // cells (the budgets above), and nothing under it yields it.
+        frame.render_widget(
+            Paragraph::new(Line::from(vec![corner])),
+            Rect {
+                x: footer_area.x + footer_width,
+                y: footer_area.y,
+                width: corner_cells,
+                height: 1,
+            },
+        );
 
         // The modal floats LAST, over everything (a centered
         // modal list overlay) — the loop's own arms keep the world

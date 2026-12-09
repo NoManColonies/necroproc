@@ -335,7 +335,7 @@ fn the_apply_refresh_retargets_the_window() {
         screen.contains("api * · alive"),
         "the kept strip rides untouched: {screen:?}"
     );
-    let footer = screen.lines().last().unwrap_or_default().trim();
+    let footer = footer_text(&captured);
     assert_eq!(
         footer, "tab procs",
         "the dropdown's own leg — the chrome never re-bootstrapped: {screen:?}"

@@ -481,7 +481,11 @@ output pane's colors stay the child's own: its ANSI output passes
 through whole, only a default background landing on the panel's
 floor.
 
-Two landing screens under one tab strip — `[1] dashboard · [2] monitor:
+Two landing screens under one tab strip — the ` NECROPROC ` logo
+block leading the row in the theme's own inversion (the brand's
+purple floor, the page's wash for its bold letters — identity
+chrome, no
+click target), then `[1] dashboard · [2] monitor:
 <aimed>`, the active tab lit, every label a click target, `1`/`2`
 selecting directly. Without `--process` the window opens on the
 **dashboard**; `--process <name>` keeps the aimed landing. Above both
@@ -692,8 +696,11 @@ freeze · L logs · s shutdown · c rescan · g category` — the global chrome 
 monitor's dialog key; the batch rite only where a
 census exists AND the row holds the line — the full batch line is 88
 cells, a narrower row yields it whole — and the
-budget-yielding legs when the row can't hold
-the line), and the output panel's bottom rule carrying the chosen
+budget-yielding legs when the row can't hold the line, the
+` v{version} ` block reserving its cells at the row's right edge
+first so a leg that only fit by borrowing the corner's cells drops
+before the corner ever moves), and the output panel's
+bottom rule carrying the chosen
 process's OWN verbs at its bottom-left slot — `space presets · p
 pin|unpin · r restart`, each leg keeping its state-adaptive gate (the
 presets leg only where the chosen's catalog holds TWO OR MORE presets

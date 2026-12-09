@@ -79,7 +79,7 @@ fn the_picker_pins_the_chosen_preset_and_the_keys_pin_and_unpin() {
     // the refusal's words forever (that is its job), so the last row —
     // the footer's — is where the controls must be back (the picker's
     // own leg, the only word left).
-    let footer = modal.lines().last().unwrap_or_default().trim();
+    let footer = footer_text(&captured);
     assert_eq!(
         footer, "space presets",
         "the keypress acknowledged the refusal — the picker's leg stands: {modal:?}"
@@ -652,13 +652,12 @@ fn the_r_key_walks_an_unchosen_corpse_and_the_refusal_speaks() {
     // The census splits the chrome: the FOOTER speaks the permanent
     // claims and the batch leg YIELDS (the full line with `R` is 88
     // cells against the 80-col row — the claims are the scarcer
-    // seats). `R` answers its key either way: an
+    // seats; the version corner's cells ride the same budget). `R`
+    // answers its key either way: an
     // unadvertised-but-mapped verb still fires (the wire below is
     // the proof).
     assert!(
-        census.contains(
-            "q quit · tab procs · z freeze · L logs · s shutdown · c rescan · g category"
-        ),
+        census.contains("q quit · tab procs · z freeze · L logs · s shutdown · c rescan"),
         "the footer holds the chrome — the batch leg yields: {census:?}"
     );
     let rule = census

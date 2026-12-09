@@ -64,7 +64,7 @@ fn the_selection_opens_the_menu_and_view_output_opens_the_pane() {
     // by the same law — the menu glass covers the rule, and the
     // needles below watch only the last row).
     let under = screen_text(&captured);
-    let footer = under.lines().last().unwrap_or_default().trim();
+    let footer = footer_text(&captured);
     assert_eq!(footer, "", "the verb menu blanks the footer: {under:?}");
 
     // ESC CLOSES: the glass leaves, the cursor keeps its row.
@@ -200,10 +200,10 @@ fn the_dashboard_fires_the_batch_holds_still_and_hints_the_selection() {
         !under.contains("↑/↓ select") && !under.contains("enter menu"),
         "the modal hides the panel's hints: {under:?}"
     );
-    let footer = under.lines().last().unwrap_or_default().trim();
+    let footer = footer_text(&captured);
     assert_eq!(
         footer, "L logs",
-        "the diary's own leg is the footer's whole truth: {under:?}"
+        "the diary's own leg is the footer's whole truth: {footer:?}"
     );
     writer.write_all(b"\x1b").expect("Esc closes the diary");
     wait_until_gone(&captured, " logging (capacity ");
@@ -228,7 +228,7 @@ fn the_dashboard_fires_the_batch_holds_still_and_hints_the_selection() {
     writer.write_all(b"R").expect("type R into the dashboard");
     wait_until(&captured, &["revive every crashed process?", "> cancel"]);
     let under = screen_text(&captured);
-    let footer = under.lines().last().unwrap_or_default().trim();
+    let footer = footer_text(&captured);
     assert_eq!(footer, "", "the confirm glass blanks the footer: {under:?}");
     wait_until(&captured, &["revive every crashed process?", "> cancel"]);
     writer

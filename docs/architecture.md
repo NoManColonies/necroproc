@@ -185,7 +185,9 @@ util · entity → error → config + schema + wire → supervisor → server �
   `theme.rs` the palette — the one home for every color the
   interface speaks: consumers name ROLES (the page wash, the panel
   floor, the alive green) and the module alone decides what each
-  looks like, so a re-theme revises one file — the whole page
+  looks like, so a re-theme revises one file — the brand voice a
+  named const beside the ramp it steps from, the corner blocks'
+  inversion its one helper — the whole page
   washing in the splash's backdrop, the sections (the output pane,
   the dashboard halves, the dialog glasses) recessing one shade
   darker onto the panel's floor, the stripes re-cut to the same
@@ -334,10 +336,15 @@ util · entity → error → config + schema + wire → supervisor → server �
   the chooser's OWN name dispatching — the raiser's referent, never
   the monitor's chosen at Enter time), the config gate's own glass
   answering through the gate), `view.rs`
-  the widget drawer (strip, horde — its summary line indented to
+  the widget drawer (strip — the brand block's ` NECROPROC `
+  leading the row, the tabs' click rects shifted past its cells —,
+  horde — its summary line indented to
   the titles' column, the truncation budget following —, screen
   branch, footers — the
-  page-aware compositions of the hint template; under a modal the
+  page-aware compositions of the hint template, the version block
+  trailing the row's right edge on a reservation no leg borrows (a
+  leg that only fit by the corner's cells drops first, the loop's
+  carousel clock walking the same window); under a modal the
   footer tells the truth — a toggleable modal keeps its own
   closing key's leg, a non-toggleable one blanks the row, and the
   in-panel hints hide by the same law (the dashboard's table slot
