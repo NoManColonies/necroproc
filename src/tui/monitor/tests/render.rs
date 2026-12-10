@@ -68,10 +68,12 @@ fn the_pinned_title_suffixes_the_name_on_both_palettes() {
     );
 }
 
-/// The health fact's strip law: a checked attempt's pending (and,
-/// once continuous checks land, failed) rides the row's end in
-/// the dim fact style; none and healthy are the quiet defaults.
-/// The same word the status tree speaks.
+/// The health fact's strip law: a checked attempt's pending rides
+/// the row's end in the dim fact style — the news the lifecycle
+/// state cannot speak (an `alive` process still checking); none and
+/// healthy stay quiet, and a FAILED check is the state's own word
+/// now (`degraded health`, the one dialect) — the strip adds
+/// nothing.
 #[test]
 fn the_strip_suffixes_the_health_fact_only_when_it_is_news() {
     let mut alive = summary("api", State::Alive);
@@ -81,6 +83,12 @@ fn the_strip_suffixes_the_health_fact_only_when_it_is_news() {
         words(&strip(&alive, &Glyphs::ASCII)),
         "api · alive · pid 4211 · pending",
         "the pending attempt carries its fact"
+    );
+    alive.health = crate::entity::Health::Failed;
+    assert_eq!(
+        words(&strip(&alive, &Glyphs::ASCII)),
+        "api · alive · pid 4211",
+        "a failed check is the state's own word — the strip adds nothing"
     );
     alive.health = crate::entity::Health::Healthy;
     assert_eq!(
@@ -313,9 +321,10 @@ fn an_alive_strip_carries_the_live_facts() {
     );
 }
 
-/// A degraded strip: the word is the state's word, the pid and
-/// uptime STILL FLOW (the child runs), and the failing fact
-/// suffixes — `failed` is news, `healthy` is not.
+/// A degraded strip: the word is the state's word — `degraded
+/// health` is the failing check's whole voice (the one dialect; the
+/// strip adds no second saying) — and the pid and uptime STILL FLOW
+/// (the child runs).
 #[test]
 fn a_degraded_strip_keeps_the_live_facts_and_speaks_the_fact() {
     let mut api = summary("api", State::Degraded(crate::entity::DegradedReason::Check));
@@ -324,8 +333,8 @@ fn a_degraded_strip_keeps_the_live_facts_and_speaks_the_fact() {
     api.health = crate::entity::Health::Failed;
     assert_eq!(
         words(&strip(&api, &Glyphs::ASCII)),
-        "api · degraded health · pid 4211 · up 1m · failed",
-        "yellow word, live facts, failing fact"
+        "api · degraded health · pid 4211 · up 1m",
+        "yellow word, live facts — the state's own word, no second saying"
     );
     // The palette: degraded keeps the warning yellow; the corpse
     // speaks its OWN red now — glyph and word together (the crashed

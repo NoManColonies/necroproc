@@ -266,8 +266,7 @@ fn describe(out: &mut String, process: &ProcessSummary, styles: &Styles) {
         styled(out, styles.preset, &format!("[{preset}]"));
     }
     // The health fact: the row suffixes only the news (pending or
-    // failed) — none and healthy are the quiet defaults. The same
-    // rule the TUI strip speaks ([`Health::as_fact`]).
+    // failed) — none and healthy are the quiet defaults.
     if let Some(word) = process.health.as_fact() {
         out.push_str(" · ");
         styled(out, styles.fact, word);

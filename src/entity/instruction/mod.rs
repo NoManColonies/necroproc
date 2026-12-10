@@ -301,10 +301,9 @@ pub enum Health {
 }
 
 impl Health {
-    /// The summary fact's word — `None` when there is no news (no
-    /// check configured, or healthy): `pending` and `failed` are the
-    /// only facts the surfaces suffix. The one-vocabulary law: the
-    /// status row and the TUI strip speak the same word.
+    /// The status row's fact word — `None` when there is no news
+    /// (no check configured, or healthy): `pending` and `failed` are
+    /// the only facts the status tree suffixes.
     pub fn as_fact(&self) -> Option<&'static str> {
         match self {
             Self::None | Self::Healthy => None,

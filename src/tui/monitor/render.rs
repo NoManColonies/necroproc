@@ -408,13 +408,13 @@ pub(super) fn strip(summary: &ProcessSummary, glyphs: &Glyphs) -> Vec<Span<'stat
     if let Some(preset) = &summary.active_preset {
         fact(format!("[{preset}]"));
     }
-    // The health fact: the strip suffixes only the news — a checked
-    // attempt's pending (or, once continuous checks land, failed)
-    // rides at the row's end, the same word the status tree speaks
-    // ([`crate::entity::Health::as_fact`]). The beat and the lifecycle
-    // re-syncs repaint it.
-    if let Some(word) = summary.health.as_fact() {
-        fact(word.to_string());
+    // The health fact: the strip suffixes only `pending` — a warming
+    // check is news the lifecycle state cannot speak (an `alive`
+    // process still checking). A failed check is the state's own word
+    // now (`degraded health`, the one dialect); none and healthy stay
+    // quiet. The beat and the lifecycle re-syncs repaint it.
+    if summary.health == crate::entity::Health::Pending {
+        fact("pending".to_string());
     }
     spans
 }
