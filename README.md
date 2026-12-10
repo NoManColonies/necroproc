@@ -54,7 +54,7 @@ truth.
                  ~/.necroproc/daemon.sock (HTTP + SSE over UDS)
    ┌────────────┐   ┌────────────┐   ┌────────────┐
    │ necroproc  │   │ necroproc  │   │ necroproc  │      clients: views only
-   │   tui      │   │   tail/dump│   │   pin/...  │
+   │  (the UI)  │   │   tail/dump│   │   pin/...  │
    └──────┬─────┘   └──────┬─────┘   └──────┬─────┘
           └────────────────┼────────────────┘
                      ┌─────┴──────┐
@@ -88,7 +88,7 @@ cargo run -- daemon --config examples/necroproc.yaml
 cargo run -- pin api          # pins `api` and auto-raises its dependency closure
 cargo run -- pin --categories data,web  # pin by category — each resolves to its members
 cargo run -- status           # the dependency forest: pins, states, presets
-cargo run -- tui              # the terminal UI
+cargo run --                 # the terminal UI — bare necroproc IS the TUI
 cargo run -- tree             # the tree, bare — the dependency forest alone, its own footer
 cargo run -- tabular          # the table, bare — the full catalog with its stat columns, its own footer
 cargo run -- tail api         # follow a child's live PTY output

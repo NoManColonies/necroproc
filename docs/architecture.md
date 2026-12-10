@@ -7,8 +7,8 @@ Everything else is this model applied relentlessly.
 ## The module map
 
 Mono-crate, folders as modules, one `lib.rs` so the bins and `tests/` import
-the crate; `main.rs` is a thin clap dispatcher (client verbs / `tui` /
-`daemon` / `schema`). Layers, bottom-up, no cycles:
+the crate; `main.rs` is a thin clap dispatcher (client verbs / `daemon` /
+`schema` — bare `necroproc` IS the TUI). Layers, bottom-up, no cycles:
 
 ```
 util · entity → error → config + schema + wire → supervisor → server → daemon

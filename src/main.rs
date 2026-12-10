@@ -6,7 +6,6 @@ use std::future::Future;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use clap::Args;
 use clap::Parser;
 use clap::Subcommand;
 use clap::ValueEnum;
@@ -20,12 +19,33 @@ use necroproc::util::logging::LogFormat;
 #[global_allocator]
 static GLOBAL: tikv_jemallocator::Jemalloc = tikv_jemallocator::Jemalloc;
 
-/// Spawn, pin, and stop processes — one config, one socket.
+/// Spawn, pin, and stop processes — one config, one socket. Bare, the
+/// binary IS the terminal UI: the subcommand is optional, and its
+/// absence launches the window.
 #[derive(Debug, Parser)]
 #[command(name = "necroproc", version, about)]
 struct Cli {
+    /// Config file path. Search order when absent: `./necroproc.yaml`
+    /// → the XDG config dir's `necroproc.yaml`
+    #[arg(long, global = true, value_name = "PATH")]
+    config: Option<PathBuf>,
+    /// Use Nerd Font glyphs instead of ASCII characters. Wins over the
+    /// `NECROPROC_GLYPHS` env var and the config's `ui.glyphs`
+    #[arg(long, global = true)]
+    nerd_font: bool,
+    /// How many recent log lines the logging window keeps before the
+    /// oldest fall off the far end (default 1000). Wins over the
+    /// `NECROPROC_RING_CAPACITY` env var and the config's
+    /// `ui.ring_capacity`; a value outside 1–1,000,000 skips the layer
+    #[arg(long, global = true, value_name = "N")]
+    ring_capacity: Option<usize>,
+    /// Which process the monitor pane shows. Defaults to the first
+    /// configured one; a name that is not in the daemon's catalog
+    /// fails before any window opens.
+    #[arg(long, value_name = "NAME")]
+    process: Option<String>,
     #[command(subcommand)]
-    command: Command,
+    command: Option<Command>,
 }
 
 #[derive(Debug, Subcommand)]
@@ -45,8 +65,6 @@ enum Command {
         /// Pin with this preset instead of each process's first declared one
         #[arg(long, value_name = "PRESET")]
         preset: Option<String>,
-        #[command(flatten)]
-        client: ClientArgs,
     },
     /// Break a pin: a pinned process swaps to unselected; unregistered names
     /// become free top-level roots
@@ -59,27 +77,17 @@ enum Command {
         /// Names and categories are exclusive.
         #[arg(long, value_name = "CATEGORIES")]
         categories: Option<String>,
-        #[command(flatten)]
-        client: ClientArgs,
     },
     /// Restart a process in place: kill, then start again with a fresh attempt
     Restart {
         /// Process names to restart
         #[arg(value_name = "NAME")]
         names: Vec<String>,
-        #[command(flatten)]
-        client: ClientArgs,
     },
     /// Revive every crashed process in one batch (each rite its own walk)
-    Revive {
-        #[command(flatten)]
-        client: ClientArgs,
-    },
+    Revive,
     /// Print the dependency forest (pin tree + states)
-    Status {
-        #[command(flatten)]
-        client: ClientArgs,
-    },
+    Status,
     /// Follow a process's live PTY output (docker-logs-follow style)
     Tail {
         /// Process to follow
@@ -88,8 +96,6 @@ enum Command {
         /// Prepend the stored screen + scrollback before going live
         #[arg(long)]
         history: bool,
-        #[command(flatten)]
-        client: ClientArgs,
     },
     /// Dump a process's current screen (ANSI-colored)
     Dump {
@@ -99,16 +105,12 @@ enum Command {
         /// Prepend the stored scrollback before the current screen
         #[arg(long)]
         history: bool,
-        #[command(flatten)]
-        client: ClientArgs,
     },
     /// Raw full-screen render of a process's live output
     Attach {
         /// Process to attach to
         #[arg(value_name = "NAME")]
         name: String,
-        #[command(flatten)]
-        client: ClientArgs,
     },
     /// The config ledger's verbs: the pre-flight, the acknowledge,
     /// the rejection, the manual rescan
@@ -117,26 +119,16 @@ enum Command {
         command: ConfigCommand,
     },
     /// Emit the config JSON Schema (for the YAML LSP mapping)
-    Schema {
-        #[command(flatten)]
-        client: ClientArgs,
-    },
+    Schema,
     /// Shut the daemon down: release every pin, let the children exit,
     /// then exit
-    Shutdown {
-        #[command(flatten)]
-        client: ClientArgs,
-    },
+    Shutdown,
     /// Run the daemon in the foreground (debugging mode: tracing to the terminal;
     /// a client's auto-start re-execs this same subcommand detached)
     Daemon {
         /// tracing output format
         #[arg(long, value_enum, default_value_t = LogFormatArg::Pretty)]
         log_format: LogFormatArg,
-        /// Config file path. Search order: `--config` → `./necroproc.yaml`
-        /// → the XDG config dir's `necroproc.yaml`
-        #[arg(long, value_name = "PATH")]
-        config: Option<PathBuf>,
         /// Env file seeded beneath the envy layer (KEY=VALUE lines;
         /// repeatable; values expand against the boot env — a missing
         /// variable refuses the boot)
@@ -155,103 +147,40 @@ enum Command {
         #[arg(long, value_name = "N")]
         default_parser_col: Option<u16>,
     },
-    /// Run the terminal UI
-    Tui {
-        /// How many recent log lines the logging window keeps before the
-        /// oldest fall off the far end (default 1000). Wins over the
-        /// `NECROPROC_RING_CAPACITY` env var and the config's
-        /// `ui.ring_capacity`; a value outside 1–1,000,000 skips the layer
-        #[arg(long, value_name = "N")]
-        ring_capacity: Option<usize>,
-        /// Which process the monitor pane shows. Defaults to the first
-        /// configured one; a name that is not in the daemon's catalog
-        /// fails before any window opens. (Live switching arrives with the
-        /// process picker.)
-        #[arg(long, value_name = "NAME")]
-        process: Option<String>,
-        #[command(flatten)]
-        client: ClientArgs,
-    },
     /// The tree, bare: the dashboard's tree view alone — no strip, no
     /// horde line, no table, no rules — with its own hint footer;
     /// raises no pane subscriptions and aims at nothing, so it
     /// coexists with a running full TUI
-    Tree {
-        /// How many recent log lines the logging window keeps before the
-        /// oldest fall off the far end (default 1000). Wins over the
-        /// `NECROPROC_RING_CAPACITY` env var and the config's
-        /// `ui.ring_capacity`; a value outside 1–1,000,000 skips the layer
-        #[arg(long, value_name = "N")]
-        ring_capacity: Option<usize>,
-        #[command(flatten)]
-        client: ClientArgs,
-    },
+    Tree,
     /// The table, bare: the dashboard's table view alone — no strip,
     /// no horde line, no tree, no rules — the full catalog with its
     /// stat columns, the hint footer naming the walk and the row's
     /// verb menu; raises no pane subscriptions (the stats stream
     /// beside the raise is the one live wire it adds) and aims at
     /// nothing, so it coexists with a running full TUI
-    Tabular {
-        /// How many recent log lines the logging window keeps before the
-        /// oldest fall off the far end (default 1000). Wins over the
-        /// `NECROPROC_RING_CAPACITY` env var and the config's
-        /// `ui.ring_capacity`; a value outside 1–1,000,000 skips the layer
-        #[arg(long, value_name = "N")]
-        ring_capacity: Option<usize>,
-        #[command(flatten)]
-        client: ClientArgs,
-    },
+    Tabular,
 }
 
 /// The `config` verb family's subcommands. All four share the family's
 /// connect law: one probe, no summon — with no daemon, `verify` judges
 /// the file alone and the other three do nothing (the note, exit 0).
-/// The client flags ride each subcommand (`config verify --config …`
+/// The global flags serve them at both seats (`config verify --config …`
 /// reads left to right).
 #[derive(Debug, Subcommand)]
 enum ConfigCommand {
     /// The pre-flight: is the edited config valid, and is anything
     /// pending? Three faces — nothing pending, a change awaits (the
     /// digest), or the broken file's verdict verbatim (exit non-zero)
-    Verify {
-        #[command(flatten)]
-        client: ClientArgs,
-    },
+    Verify,
     /// Apply the pending config change — the diff runs: removals
     /// released, additions installed, execution changes restarted
     /// in place
-    Apply {
-        #[command(flatten)]
-        client: ClientArgs,
-    },
+    Apply,
     /// Throw the pending config change away (the file on disk stays)
-    Discard {
-        #[command(flatten)]
-        client: ClientArgs,
-    },
+    Discard,
     /// Re-run the daemon's config scan on demand — the rescue when
     /// the last pending change was discarded by accident
-    Rescan {
-        #[command(flatten)]
-        client: ClientArgs,
-    },
-}
-
-/// The flags every client verb shares (daemon parity): where the
-/// daemon's config lives — its `server.socket` is where the verb looks
-/// for the daemon, and an auto-summon raises the daemon from this very
-/// file — and which glyph theme prints.
-#[derive(Debug, Args)]
-struct ClientArgs {
-    /// Config file path. Search order when absent: `./necroproc.yaml`
-    /// → the XDG config dir's `necroproc.yaml`
-    #[arg(long, value_name = "PATH")]
-    config: Option<PathBuf>,
-    /// Use Nerd Font glyphs instead of ASCII characters. Wins over the
-    /// `NECROPROC_GLYPHS` env var and the config's `ui.glyphs`
-    #[arg(long)]
-    nerd_font: bool,
+    Rescan,
 }
 
 /// CLI mirror of `util::logging::LogFormat` — keeps the bottom layer free of
@@ -272,90 +201,57 @@ impl From<LogFormatArg> for LogFormat {
 }
 
 fn main() -> ExitCode {
-    let parsed = Cli::parse();
-    match parsed.command {
-        Command::Pin {
+    let Cli {
+        config,
+        nerd_font,
+        ring_capacity,
+        process,
+        command,
+    } = Cli::parse();
+    let config = config.as_deref();
+    match command {
+        // Bare `necroproc` IS the TUI: the verb retired, its body is the
+        // default arm. The window's knobs are the root's own flags.
+        None => {
+            let glyphs = glyphs::resolve_theme(nerd_font, config);
+            let capacity = necroproc::tui::resolve_capacity(ring_capacity, config);
+            tui_window(necroproc::tui::run(capacity, config, process, glyphs))
+        }
+        Some(Command::Pin {
             names,
             categories,
             preset,
-            client,
-        } => {
-            let glyphs = glyphs::resolve_theme(client.nerd_font, client.config.as_deref());
-            client_verb(cli::pin(
-                names,
-                categories,
-                preset,
-                glyphs,
-                client.config.as_deref(),
-            ))
+        }) => {
+            let glyphs = glyphs::resolve_theme(nerd_font, config);
+            client_verb(cli::pin(names, categories, preset, glyphs, config))
         }
-        Command::Unpin {
-            names,
-            categories,
-            client,
-        } => {
-            let glyphs = glyphs::resolve_theme(client.nerd_font, client.config.as_deref());
-            client_verb(cli::unpin(
-                names,
-                categories,
-                glyphs,
-                client.config.as_deref(),
-            ))
+        Some(Command::Unpin { names, categories }) => {
+            let glyphs = glyphs::resolve_theme(nerd_font, config);
+            client_verb(cli::unpin(names, categories, glyphs, config))
         }
-        Command::Restart { names, client } => {
-            let glyphs = glyphs::resolve_theme(client.nerd_font, client.config.as_deref());
-            client_verb(cli::restart(names, glyphs, client.config.as_deref()))
+        Some(Command::Restart { names }) => {
+            let glyphs = glyphs::resolve_theme(nerd_font, config);
+            client_verb(cli::restart(names, glyphs, config))
         }
-        Command::Revive { client } => {
-            let glyphs = glyphs::resolve_theme(client.nerd_font, client.config.as_deref());
-            client_verb(cli::revive(glyphs, client.config.as_deref()))
+        Some(Command::Revive) => {
+            let glyphs = glyphs::resolve_theme(nerd_font, config);
+            client_verb(cli::revive(glyphs, config))
         }
-        Command::Status { client } => {
-            let glyphs = glyphs::resolve_theme(client.nerd_font, client.config.as_deref());
-            client_verb(cli::status(glyphs, client.config.as_deref()))
+        Some(Command::Status) => {
+            let glyphs = glyphs::resolve_theme(nerd_font, config);
+            client_verb(cli::status(glyphs, config))
         }
-        Command::Tail {
-            name,
-            history,
-            client,
-        } => client_verb(cli::tail(name, history, client.config.as_deref())),
-        Command::Dump {
-            name,
-            history,
-            client,
-        } => client_verb(cli::dump(name, history, client.config.as_deref())),
-        Command::Attach { name, client } => {
-            client_verb(cli::attach(name, client.config.as_deref()))
-        }
-        Command::Config { command } => {
-            // The flags ride each subcommand; the owned pair pulls out
-            // first (the dispatch reads it). Then the dispatch — one
-            // erased future type, the four verbs' opaque futures
-            // unify only under the trait object. No theme resolves
-            // here: the config verbs speak no glyphs.
-            let config_flag = match &command {
-                ConfigCommand::Verify { client }
-                | ConfigCommand::Apply { client }
-                | ConfigCommand::Discard { client }
-                | ConfigCommand::Rescan { client } => client.config.clone(),
-            };
-            let future: std::pin::Pin<
-                Box<dyn std::future::Future<Output = Result<(), necroproc::error::cli::Error>>>,
-            > = match command {
-                ConfigCommand::Verify { .. } => {
-                    Box::pin(cli::config_verify(config_flag.as_deref()))
-                }
-                ConfigCommand::Apply { .. } => Box::pin(cli::config_apply(config_flag.as_deref())),
-                ConfigCommand::Discard { .. } => {
-                    Box::pin(cli::config_discard(config_flag.as_deref()))
-                }
-                ConfigCommand::Rescan { .. } => {
-                    Box::pin(cli::config_rescan(config_flag.as_deref()))
-                }
-            };
-            client_verb(future)
-        }
-        Command::Schema { client: _ } => {
+        Some(Command::Tail { name, history }) => client_verb(cli::tail(name, history, config)),
+        Some(Command::Dump { name, history }) => client_verb(cli::dump(name, history, config)),
+        Some(Command::Attach { name }) => client_verb(cli::attach(name, config)),
+        Some(Command::Config { command }) => match command {
+            // No theme resolves here: the config verbs speak no glyphs.
+            ConfigCommand::Verify => client_verb(cli::config_verify(config)),
+            ConfigCommand::Apply => client_verb(cli::config_apply(config)),
+            ConfigCommand::Discard => client_verb(cli::config_discard(config)),
+            ConfigCommand::Rescan => client_verb(cli::config_rescan(config)),
+        },
+        Some(Command::Schema) => {
             match necroproc::config::write_schema() {
                 Ok(path) => {
                     println!("schema written to {}", path.display());
@@ -376,14 +272,13 @@ fn main() -> ExitCode {
                 }
             }
         }
-        Command::Shutdown { client } => client_verb(cli::shutdown(client.config.as_deref())),
-        Command::Daemon {
+        Some(Command::Shutdown) => client_verb(cli::shutdown(config)),
+        Some(Command::Daemon {
             log_format,
-            config,
             env_file,
             default_parser_row,
             default_parser_col,
-        } => {
+        }) => {
             // The daemon actually rises. The sync boot (env
             // seeding, grimoire validation, envy layering) runs first, then
             // the async serve loop owns the process until ctrl-c. The
@@ -391,7 +286,7 @@ fn main() -> ExitCode {
             // this process never probes terminals itself.
             match necroproc::daemon::run(
                 log_format.into(),
-                config.as_deref(),
+                config,
                 &env_file,
                 (default_parser_row, default_parser_col),
             ) {
@@ -405,46 +300,15 @@ fn main() -> ExitCode {
                 }
             }
         }
-        Command::Tui {
-            ring_capacity,
-            process,
-            client,
-        } => {
-            let glyphs = glyphs::resolve_theme(client.nerd_font, client.config.as_deref());
-            let capacity =
-                necroproc::tui::resolve_capacity(ring_capacity, client.config.as_deref());
-            tui_window(necroproc::tui::run(
-                capacity,
-                client.config.as_deref(),
-                process,
-                glyphs,
-            ))
+        Some(Command::Tree) => {
+            let glyphs = glyphs::resolve_theme(nerd_font, config);
+            let capacity = necroproc::tui::resolve_capacity(ring_capacity, config);
+            tui_window(necroproc::tui::run_tree(capacity, config, glyphs))
         }
-        Command::Tree {
-            ring_capacity,
-            client,
-        } => {
-            let glyphs = glyphs::resolve_theme(client.nerd_font, client.config.as_deref());
-            let capacity =
-                necroproc::tui::resolve_capacity(ring_capacity, client.config.as_deref());
-            tui_window(necroproc::tui::run_tree(
-                capacity,
-                client.config.as_deref(),
-                glyphs,
-            ))
-        }
-        Command::Tabular {
-            ring_capacity,
-            client,
-        } => {
-            let glyphs = glyphs::resolve_theme(client.nerd_font, client.config.as_deref());
-            let capacity =
-                necroproc::tui::resolve_capacity(ring_capacity, client.config.as_deref());
-            tui_window(necroproc::tui::run_tabular(
-                capacity,
-                client.config.as_deref(),
-                glyphs,
-            ))
+        Some(Command::Tabular) => {
+            let glyphs = glyphs::resolve_theme(nerd_font, config);
+            let capacity = necroproc::tui::resolve_capacity(ring_capacity, config);
+            tui_window(necroproc::tui::run_tabular(capacity, config, glyphs))
         }
     }
 }

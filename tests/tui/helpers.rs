@@ -113,7 +113,8 @@ pub(crate) fn wait_slide_landed() {
 
 /// The dashboard's sidebar needs a WIDE glass: the window spawned at
 /// an explicit geometry (the same ritual, the size the test asks
-/// for).
+/// for). Bare `necroproc` IS the TUI — no verb, the extras are the
+/// root flags.
 pub(crate) fn spawn_tui_at(
     dir: &Path,
     rows: u16,
@@ -121,17 +122,20 @@ pub(crate) fn spawn_tui_at(
     extra_args: &[&str],
     env_overrides: &[(&str, &str)],
 ) -> Window {
-    spawn_window_at(dir, "tui", rows, cols, extra_args, env_overrides)
+    spawn_window_at(dir, rows, cols, extra_args, env_overrides)
 }
 
 /// Spawn `necroproc tree` — the bare window — on the same ritual
-/// (the pty pair, the scrubbed env, the capture thread).
+/// (the pty pair, the scrubbed env, the capture thread); the tree
+/// still names its verb, the one subcommand this window rides.
 pub(crate) fn spawn_tree(
     dir: &Path,
     extra_args: &[&str],
     env_overrides: &[(&str, &str)],
 ) -> Window {
-    spawn_window_at(dir, "tree", 24, 80, extra_args, env_overrides)
+    let mut args = vec!["tree"];
+    args.extend_from_slice(extra_args);
+    spawn_window_at(dir, 24, 80, &args, env_overrides)
 }
 
 /// Spawn `necroproc tabular` — the bare window's table face — on the
@@ -141,14 +145,16 @@ pub(crate) fn spawn_tabular(
     extra_args: &[&str],
     env_overrides: &[(&str, &str)],
 ) -> Window {
-    spawn_window_at(dir, "tabular", 24, 80, extra_args, env_overrides)
+    let mut args = vec!["tabular"];
+    args.extend_from_slice(extra_args);
+    spawn_window_at(dir, 24, 80, &args, env_overrides)
 }
 
-/// The pty ritual both window verbs share: the only difference is the
-/// subcommand and the glass's geometry.
+/// The pty ritual all the windows share: the pty pair, the scrubbed
+/// env, the capture thread — the args ride as given, so the TUI E2Es
+/// prove the bare command by construction.
 fn spawn_window_at(
     dir: &Path,
-    verb: &str,
     rows: u16,
     cols: u16,
     extra_args: &[&str],
@@ -163,7 +169,6 @@ fn spawn_window_at(
         })
         .expect("open the pty pair");
     let mut command = CommandBuilder::new(env!("CARGO_BIN_EXE_necroproc"));
-    command.arg(verb);
     for extra in extra_args {
         command.arg(extra);
     }
