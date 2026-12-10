@@ -313,9 +313,15 @@ pub(super) fn draw<B: Backend>(
                 // page's cells (the shared frame let the outgoing
                 // page bleed through the incoming page's holes, and
                 // the arrival's direct render popped them off: the
-                // artifact). The camera blits the clean slices.
+                // artifact). THE WASH RIDES EACH GLASS: the buffers
+                // are born with the page's shade, the baseline the
+                // frame wash used to give — a widget that paints no
+                // background (the tree's rows, the sidebar's gaps)
+                // keeps the wash, never the terminal's default. The
+                // camera blits the clean slices.
                 let mut scratch = Vec::new();
                 let mut outgoing = ratatui::buffer::Buffer::empty(content_area);
+                outgoing.set_style(content_area, Style::new().bg(theme::PAGE));
                 render_page(
                     &mut outgoing,
                     content_area,
@@ -327,6 +333,7 @@ pub(super) fn draw<B: Backend>(
                     &mut scratch,
                 );
                 let mut incoming = ratatui::buffer::Buffer::empty(content_area);
+                incoming.set_style(content_area, Style::new().bg(theme::PAGE));
                 render_page(
                     &mut incoming,
                     content_area,

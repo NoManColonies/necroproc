@@ -27,9 +27,17 @@ fn unix_ms() -> u128 {
 }
 
 /// THE RECEIVED FRAME: the decoded screen's fingerprint — the same
-/// hash-and-edge summary the app's flush trace speaks, so the two
-/// compare cell for cell.
+/// hash-and-edge summary the app's flush trace speaks, symbols AND
+/// background colors, so the two compare cell for cell, style for
+/// style.
 fn received(bytes: &[u8], len: usize) -> String {
+    fn bg_byte(bg: vt100::Color) -> u8 {
+        match bg {
+            vt100::Color::Default => 1,
+            vt100::Color::Idx(i) => 32u8.wrapping_add(i % 32),
+            vt100::Color::Rgb(..) => 31,
+        }
+    }
     let mut parser = vt100::Parser::new(
         std::num::NonZeroU16::new(ROWS).unwrap(),
         std::num::NonZeroU16::new(COLS).unwrap(),
@@ -49,6 +57,12 @@ fn received(bytes: &[u8], len: usize) -> String {
                 hash ^= u64::from(*byte);
                 hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
             }
+            let bg = screen
+                .cell(row, col)
+                .map(|cell| bg_byte(cell.bgcolor()))
+                .unwrap_or(0);
+            hash ^= u64::from(bg);
+            hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
         }
     }
     let mut edge = String::new();

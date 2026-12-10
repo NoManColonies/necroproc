@@ -22,16 +22,46 @@ pub(crate) fn scratch(line: &str) {
 }
 
 /// THE INTENDED FRAME: the whole buffer's FNV-1a over the cells'
-/// symbols, and the right edge's last four columns row by row (the
-/// non-blank rows only) — the flicker-hunter's per-flush fingerprint.
+/// symbols AND background colors, plus the right edge's last four
+/// columns row by row (the non-blank rows only) — the
+/// flicker-hunter's per-flush fingerprint, styles included: a
+/// backdrop vanishing is a style pop, and this must see it.
 pub(crate) fn summarize(buffer: &ratatui::buffer::Buffer) -> String {
+    fn bg_byte(bg: Option<ratatui::prelude::Color>) -> u8 {
+        use ratatui::prelude::Color;
+        match bg {
+            None => 0,
+            Some(Color::Reset) => 1,
+            Some(Color::Black) => 2,
+            Some(Color::Red) => 3,
+            Some(Color::Green) => 4,
+            Some(Color::Yellow) => 5,
+            Some(Color::Blue) => 6,
+            Some(Color::Magenta) => 7,
+            Some(Color::Cyan) => 8,
+            Some(Color::Gray) => 9,
+            Some(Color::DarkGray) => 10,
+            Some(Color::LightRed) => 11,
+            Some(Color::LightGreen) => 12,
+            Some(Color::LightYellow) => 13,
+            Some(Color::LightBlue) => 14,
+            Some(Color::LightMagenta) => 15,
+            Some(Color::LightCyan) => 16,
+            Some(Color::White) => 17,
+            Some(Color::Indexed(i)) => 32u8.wrapping_add(i % 32),
+            Some(Color::Rgb(..)) => 31,
+        }
+    }
     let mut hash: u64 = 0xcbf2_9f48_4222_325f;
     for y in 0..buffer.area.height {
         for x in 0..buffer.area.width {
-            for byte in buffer[(x, y)].symbol().as_bytes() {
+            let cell = &buffer[(x, y)];
+            for byte in cell.symbol().as_bytes() {
                 hash ^= u64::from(*byte);
                 hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
             }
+            hash ^= u64::from(bg_byte(cell.style().bg));
+            hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
         }
     }
     let width = buffer.area.width;
