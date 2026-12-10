@@ -1,0 +1,745 @@
+# Contributing
+
+The contributor's entry point: the reference lives here, the ritual
+lives in the docs. How to work on the horde — toolchain, the gate
+ritual, the testing conventions — is
+[`docs/development.md`](docs/development.md); the invariants the code
+is built around are [`docs/laws.md`](docs/laws.md); how the daemon
+works is [`docs/architecture.md`](docs/architecture.md).
+
+The ritual in one breath: `cargo +nightly fmt` is canonical; clippy
+runs at zero warnings across all targets; no `.rs` file grows past
+1,000 lines (a guard test walks the tree); and every change runs the
+full suite green — three back-to-back on the day — before it commits.
+The agent never runs `git commit`: every change is reviewed as a diff
+and committed by hand. The full story is the README's
+[AI disclosure](README.md#ai-disclosure).
+
+Build the two binaries and run the battery:
+
+```sh
+cargo build --release   # necroproc + poltergeist
+cargo test              # the full battery
+just install            # necroproc onto your PATH, native-CPU codegen
+```
+
+Below, the two reference blocks: the config, then the terminal UI.
+
+## The config reference
+
+YAML, validated against `necroproc.schema.json` (checked into the repo;
+`cargo run -- schema` re-emits it for a YAML LSP mapping). Three sections
+plus the split key:
+
+- `server` — `socket`, `rows`, `cols`, `scrollback`: the daemon's endpoint
+  and every process screen's birth geometry (24×80 floors stand beneath).
+  ROOT-ONLY: an included file declaring `[server]` (or `[ui]`) refuses —
+  the daemon must stay visible to the client's discovery peek.
+- `ui` — `glyphs` (`nerd-font`/`ascii` — under `nerd-font` the throbbers
+  roll among three themed glyph arcs (a circle, a battery, an outlined
+  clock), one face per walk, every face spinning cyan while it turns and
+  wearing the verdict's terminal at the conclusion, and the pin marker
+  takes the Nerd thumbtack; `ascii` keeps the plain spinner with its own
+  `✔` / `𐄂` terminal pair and the `*` pin. The lifecycle state glyphs
+  ride NO
+  theme — `●` alive/degraded, `◉` crashed/deps-failed, `○` banished,
+  `◌` idle, and the in-flight states throbbing `○`↔`◉` — one static,
+  themeless set every surface speaks), `ring_capacity` (the TUI
+  logging window's line budget).
+- `processes` — the forest. Each process: `name` (required), `cmd`, `cwd`,
+  `args`, `env`, `env_file`, `watchs`, `stop_timeout`, `depends_on`, `categories`, `check`,
+  `snapshot_file`, and
+  `presets` — named spawn variants (`args`/`cmd`/`cwd`/`env`/`env_file`/
+  `watchs`/`depends_on`/`check`/`pre_spawn`/`postmortem`) selectable at pin time. Durations (`stop_timeout`,
+  every check's `timeout`) speak one vocabulary: bare numbers are
+  seconds, humanized strings (`"500ms"`, `"2m"`) the same words.
+  `default_pin_preset` / `default_dep_preset` name which preset a pin
+  picks versus which a dependency-role spawn picks; with no explicit
+  presets the process has one implicit `default` preset. Every
+  `env_file` path a process declares — process-level and across its
+  presets — is WATCHED (resolved to its expanded form, never a literal
+  `$VAR`): a settled edit to a file feeding the selected preset of a
+  running process restarts it in place (`spawn #N (file-change)`, the
+  fresh attempt re-reads the file at raise; rapid edits land one
+  restart), while a file feeding only unselected presets does nothing
+  until the next swap or summon reads it naturally. The `watchs` list
+  — process-level ⊕ the SELECTED preset's — joins the same watch (the
+  dev loop's declaration: watch the app's own config; an edit restarts
+  the app under the same `file-change` voice). A preset swap
+  re-targets the watcher onto the new selection's `watchs`; editing
+  the `watchs` field itself is a config sync — no restart, the
+  watcher re-targets onto the fresh set. A deleted file
+  restarts nothing — the failure surfaces at the next raise, through
+  the spawn-failure family. `snapshot_file`
+  is PROCESS-level — one screen snapshot per process however many
+  presets it declares; relative paths resolve against the config dir;
+  the screen dumps there at shutdown and RESTORES from it at the next
+  boot (a file without the dump separator is warned and skipped — a
+  snapshot is runtime data, never worth failing a boot over).
+  `pre_spawn` is a PER-PRESET list of hook scripts run in order
+  before EVERY raise of that preset (summon, restart, revive,
+  preset-swap respawn — every raise re-walks the liturgy; a preset
+  swap swaps the liturgy), on the process's screen between
+  the daemon's stamped separators. Each hook execs exactly its
+  `{cmd, args}` (a hook needing shell context invokes the shell
+  itself — the daemon never wraps, never sources), with its own
+  optional `cwd` (absent: the process's resolved cwd), `env`,
+  `env_file` (its layers shape the hook's execution only), and
+  `timeout` (bare or humanized; absent: unbounded — the deadline
+  group-kills a hung hook and the raise crashes as `pre_spawn_failed`).
+  A hook with `stdout_as_env_bequest: true` declares its stdout the
+  env bequest: parsed tolerantly as env lines (`KEY=VALUE`,
+  `export KEY=VALUE`), diffed against the env the hook was sent, and
+  only the DELTAS bequeathed — hook N sees hook N−1's deltas, and the
+  deltas OVERLAY the expanded, agg'ed env maps (the config's env
+  layers stand beneath; the delta rides on top; no deltas: the base
+  rule untouched). Every hook's own fields go through the same env
+  expansion process as any other instruction — the full layered agg,
+  its own `env`/`env_file` joining last. Unflagged hooks echo both
+  channels and parse nothing. Any hook failure — non-zero exit,
+  the script refusing to spawn, its timeout — crashes the WHOLE raise
+  as `pre_spawn_failed`, revivable (a revive re-walks the hooks).
+  `postmortem` is the SAME shape at the SAME layer — the preset's
+  postmortem liturgy (the process-level form is the implicit-default
+  shorthand; beside explicit presets it is the same shorthand
+  conflict) — run in order after every WITNESSED death while that
+  preset held the slot: a crash the death poll reaps, a kill ladder's
+  ending, a healthcheck verdict — never a transition (a restart or
+  preset swap is not a death, and walks nothing). The walk starts right after the
+  death banner, with the state already landed — nothing a hook does
+  can move it — and its context vars gain `NECROPROC_DEATH_REASON`
+  (the banner's own words: `exited (code 7)`, `unpin`,
+  `healthcheck-failed` — quote the reference in shell scripts; the
+  words carry spaces). A failure here only WARNS: the walk continues
+  to the next hook and the lifecycle state is untouched. At shutdown
+  the walks run inside the settle — kill ladders, walks, at-rest,
+  snapshot dump — so a `snapshot_file` capture carries the walk's
+  lines.
+  The launcher fields expand inline env references: `cmd`, every `args`
+  element, `cwd`, and every `env_file` path may carry `$VAR` / `${VAR}`
+  (`$$` escapes a literal `$`), expanded when the attempt SPAWNS against
+  the LAYERED env — the daemon's env, then each env layer (file
+  contents, then hardcoded maps; process level before preset level)
+  joining as it loads, so a preset's own `env` and `env_file` feed that
+  preset's own fields. A file's path expands before its contents load —
+  a file cannot feed its own path — and the file's VALUES expand in
+  LINE order against the layers above it (a reference to the same
+  layer's `env` map refuses: the map joins after the file). An
+  undefined variable fails the attempt with the variable named — no
+  empty expansions, no pass-throughs; a restart re-runs the
+  expansion. The env maps expand too: each value resolves SEQUENTIALLY
+  in declaration order (shell-style) — `DEF: "$ABC/456"` resolves
+  against ABC's value, and a later entry referencing DEF gets the
+  expanded one; a reference to a key defined later in the same map
+  refuses, and the child receives the resolved strings.
+  Status and the TUI show the config's `$VAR` form, not the resolved
+  strings.
+- `categories` — the file's own category registry, a list of names in
+  declaration order: the grouping vocabulary its processes may join
+  (bulk actions select by it). Each process may also carry a
+  `categories` list — its memberships, process-level only (presets
+  carry none). Pure metadata: nothing here changes a spawn, a watch,
+  or a restart, and the daemon never serves it to clients. The laws:
+  a process may only name categories declared in its OWN file's
+  registry — no cross-import, not even from a file that file includes
+  (stricter than the `depends_on` visibility law: categories are each
+  file's local vocabulary), and the refusal names the process, the
+  category, and — where the category lives elsewhere — that file too.
+  At composition the per-file registries union in walk order (each
+  list in declaration order), and a repeated category is IGNORED, the
+  first declaration keeping its seat — categories are labels: twice
+  declared is once declared.
+- `includes` — other config files composed beneath this one, each a
+  full config whose `processes` join the catalog, recursively: a list
+  of paths, relative ones anchored against the DECLARING file's own
+  directory (a nested file's includes anchor beside the nested file,
+  never the root), `~` expanding, `$` refusing (includes are literal
+  paths, no env expansion). Each file composes ONCE, so cycles break
+  free silently; a missing include refuses the boot naming includer
+  and included. The laws the split obeys: a process's relative paths
+  (`cwd`, `env_file`, `watchs`, `snapshot_file`) anchor against its
+  OWN file's dir, so splitting a file never changes a relative path's
+  meaning; every `depends_on` edge may only name a process declared in
+  the edge's own file or in a file that file includes (the refusal
+  names both files — the root's closure is everything composed, so
+  the law only bites non-root files); a repeated process or preset
+  name refuses naming the PRIOR declaring file; `[server]` and `[ui]`
+  stay root-only.
+
+The daemon watches its config file AND every file its composition
+includes (each beside its parent dir, and the watch set re-targets
+when an apply changes the composition). A saved edit to ANY member
+becomes the PENDING change — the composite digest fingerprints the
+whole composed set, so an include's edit is as much a change as the
+root's — the SSE `config_changed` event
+announces it (the TUI's footer note names the keys), `GET
+/config/pending` reports it (`none` / `pending {digest}` / `error
+{message}` — a broken composition is a pending ERROR, the daemon
+unaffected), and LAST ONE WINS: rapid saves leave one pending, the
+newest.
+Acknowledging is deliberate: `a` in the TUI or `POST /config/apply`
+accepts it (the response echoes the digest), `d` or `POST
+/config/discard` throws it away (the file on disk stays exactly as
+you wrote it) — the keypress IS the deliberate step, no second ask.
+In the TUI the pending note OWNS THE KEYBOARD: while
+it is up, `a` and `d` are the only keys that answer — every other
+keybind is swallowed and the note cannot be dismissed any other way
+(ctrl-c alone keeps its reflex). Discarded by accident? `c` rescans
+once the note is gone: the daemon re-reads the config and the SAME
+pending re-derives — the note rises and the gate closes again (the
+discard never moves the no-op gate's baseline; only the apply does).
+Applying runs THE DIFF over the
+catalog, keyed by process NAME: a process you REMOVED is RELEASED
+surgically (unpinned, killed under the grace it was born under, its
+`tail` ends); a name you ADDED is INSTALLED fresh `Idle` (pin it when
+you want it); a kept process's EXECUTION change (`cmd`, `cwd`,
+`args`, `env`, `env_file`) in the running preset restarts it
+IN-PLACE — `spawn #N (config-apply)`, the screen persists, followers
+stay — while a continuous healthcheck's cadence change just TURNS THE
+WATCH (the pid never moves; a stale `degraded` clears); grace
+windows, hooks, latch checks, and role defaults sync silently (the
+next raise speaks them). The response and a lifecycle event carry the
+same `{released, restarted, added}` diff. The birth law holds — a
+live attempt's own death edge (its kill grace, its postmortem
+requiem) speaks what it was BORN under until it ends. `[server]`
+changes cannot hot-reload (the socket cannot move mid-flight) —
+warned and applied to the stored copy only.
+
+A preset's `check` is its readiness test: the spawn gate holds the
+dependents until every dep is `alive` AND its check has passed — up is
+not ready (a process still binding, still migrating, still printing its
+banner does not open its dependents' gates). The methods are `log`, a
+substring the attempt's output must grow; `timeout`, the survival
+proxy — still running at the deadline is ready; `http`, the
+daemon-side probe — the daemon GETs the URL and readiness is the
+expected status answering; `port`, the connect probe — a bare
+TCP connect succeeding means someone is listening; and `uds`, the
+Unix-socket connect probe — the path must ACCEPT the connect (a
+socket file can outlive its listener, so existence alone never
+opens a gate):
+
+```yaml
+processes:
+  - name: postgres
+    cmd: postgres
+    check:
+      log:
+        pattern: "database system is ready to accept connections"
+  - name: migrations
+    cmd: ./migrate
+    check:
+      timeout: "30s"
+  - name: api
+    cmd: ./api
+    check:
+      http:
+        url: "http://127.0.0.1:8080/healthz"
+  - name: cache
+    cmd: ./cache
+    check:
+      port:
+        host: 127.0.0.1
+        port: 6379
+  - name: worker
+    cmd: ./worker
+    check:
+      uds:
+        path: /tmp/worker.sock
+```
+
+A check is attempt-scoped and latched — once it passes it stays passed
+for that attempt's life, and a restart re-evaluates from scratch. The
+pass is also the `rising → alive` transition itself: a checked attempt
+executes as `rising` (alive means READY, not merely executing), and the
+summary carries `health: pending` until the check passes. Every method
+carries a `timeout` — the verdict window (default 10s; durations speak
+one vocabulary, bare numbers are seconds — `10` — and humanized strings
+`"10s"`, `"500ms"`, `"2m"` say the same thing) — a check
+that has not passed within it is the DAEMON's verdict, and the daemon
+ends the attempt itself — the death banner reads
+`crashed #N (healthcheck-failed)`, the process lands `crashed`, and the
+waiting dependents' gates refuse on the corpse (no burning their own
+gate window on theater). The corpse is revivable like any other. Absent
+`check`, `alive` is ready — byte-for-byte the old behavior.
+
+### Continuous checks — `degraded`
+
+Give a probe method a `frequency` and it never stops asking:
+
+```yaml
+  - name: api
+    cmd: ./api
+    check:
+      http:
+        url: "http://127.0.0.1:8080/healthz"
+        frequency: "300ms"
+```
+
+The first pass still opens the gates (the latch is the entry) — and the
+probe keeps re-asking at that cadence for the attempt's whole life. A
+failed probe DEGRADES the process: the state rides `alive → degraded`
+(yellow — running but unwell) with `health: failed` in the same stroke,
+while the pid stays put: not a death, no banner, every action (kill,
+restart, unpin, preset swap) still legal exactly as when alive. The
+next passing probe self-recovers it — `degraded → alive`, `healthy`
+again, no operator action. One failed probe degrades and one passing
+probe recovers — no hysteresis. In the watch, the `timeout` doubles as
+the per-probe bound: an ask that exceeds it is a failed probe (which
+degrades); during the latch it stays the verdict window. Zero
+`frequency` is refused — a zero cadence is a hot loop, not a schedule;
+`log` and `timeout` stay edge-triggered forever and refuse
+`frequency`. A degraded dep is not healthy, so a pending gate over it
+keeps waiting — and opens on its self-recovery. Each landed transition
+speaks a separator line in the process's own dump — `degraded` where it
+soured, `recovered` where it came back — so a flap reads as alternating
+boundaries right in the output.
+
+See `examples/necroproc.yaml` for a working forest, and `examples/*.env` for
+env-file shapes.
+
+## The terminal UI
+
+Every session opens on the **splash** — the window's first paint, on
+the glass while the daemon connection runs underneath it. The title
+stands in big bold ASCII art (a slant sculpt of `/` and `_`) in a
+fit-content thick bold border card hugging the banner, floating
+centered on
+the screen, its clustered purple gradient rotating clockwise around
+the card — a dark climb, the bright head dragging a few cells, a
+glide back down, tiled whole around the ring (each repeat dilated by
+the perimeter's surplus, so the wrap lands shade on shade) — for the
+splash's stay, the whole screen behind it washed in a dark
+purple-grey. Two rows below the card, centered, the boot line
+throbs on the crate's shared beat — `Connecting to daemon...` — and
+two rows above the card, centered, the subtitle names the beast:
+`The terminal process manager`. The
+page the session boots
+to replaces it
+as soon as the dwell has passed and the snapshot has landed — the
+splash delays nothing; a daemon that never answers yields it at once
+and the error prints on the ordinary terminal.
+
+One animation rides the pages: the **swap dissolve**. When the
+monitor's chosen process changes — the dropdown's pick, the menu's
+`view output` (arriving on the pane, so it goes instant), a released
+process's re-aim — the panel's body dissolves away over a fixed
+hundred milliseconds (`tachyonfx`'s `dissolve_to`, a fixed-seed
+random blank order that only grows) while the new process's screen
+stands behind it. The frozen body is the glass's own truth (captured
+after the last paint), re-stamped every frame and eaten in real time
+— a redraw burst never fast-forwards it; the two rule rows, the
+strip, the horde line, and the footer stay put; a tab flip or a
+resize drops the whole state (the panel was not visibly swapping);
+a second swap while one flies supersedes it, never queues.
+
+Every surface wears the **theme**: one palette home (`tui/theme.rs`)
+speaks in roles — nothing outside the module names a raw color. The
+whole page washes in the splash's backdrop (the dark purple-grey the
+boot card floated on), and every section that renders its own floor
+recesses one shade darker onto the panel's tint — the monitor's
+output pane, the dashboard's two halves (rows striped a breath
+lighter, the cursor row lit above them), the floating dialog glasses
+— so the page reads as a field and the panels as objects on it. The
+output pane's colors stay the child's own: its ANSI output passes
+through whole, only a default background landing on the panel's
+floor.
+
+Two landing screens under one tab strip — the ` NECROPROC ` logo
+block leading the row in the theme's own inversion (the brand's
+purple floor, the page's wash for its bold letters — identity
+chrome, no
+click target), then `[1] dashboard · [2] monitor:
+<aimed>`, the active tab lit, every label a click target, `1`/`2`
+selecting directly. A switch is a slide, not a teleport: the two
+pages share one axis and the camera eases between them for a bounded
+flick — the flight's landing band composes the arriving page whole,
+so no departing cell ever lingers at the glass's edge — the strip,
+the summary line, and the footer stay anchored
+above the composition, both pages render live through the flight,
+switching again mid-slide reverses from wherever it is, and the
+arriving page re-syncs on landing. Without `--process` the window
+opens on the **dashboard**; `--process <name>` keeps the aimed
+landing. Above both
+pages a borderless summary line speaks the whole world at a glance in
+glyphed buckets — `● 2 alive · ○↔◉ 1 in-progress · ◉ 1 crashed · ○ 3
+idle` — indented to the block titles' column (four cells, the line
+the rules' words align to), each bucket wearing the themeless state glyph beside its count
+and the bucket's own color (green, the throbber's cyan, red, dim),
+only the non-empty ones spending cells; the in-flight glyph walks its
+two frames while a walk holds the stage. Behind the world's own
+buckets rides the background throbber — the walk-throbber itself, the
+progress dialog's rolled spinner face (the crate's single throbber,
+its glyph in the face's cyan while it turns) —
+turning beside `N Pending background task(s)`, the operations
+registry's in-flight count as every window hears it
+(`/sse/operations`): it appears the moment an operation registers,
+rolling a fresh face for each new session (the count rising from
+empty — overlapping tasks share the session's face), pluralizes
+honestly, and vanishes — glyph and label alike — the
+moment the list empties. It is passive chrome: no keybind, no
+interaction, a glance's signal that the daemon is working. The
+crashed report lives HERE — the strips below stay bare.
+
+**The dashboard** splits the screen. The top half is the living tree —
+every configured process except `Idle` and `Banished`, the corpses
+(`Crashed`, `DepsFailed`) included: they are revivable, their deps are
+held. The tree speaks ownership. Every pinned process roots beside
+every process nothing holds; a dependency answers to one owner (it
+nests whole beneath it) or to many (a shallow row under each, the
+process itself promoted to the top level behind a dim separator —
+when it holds a living closure of its own; a shared leaf stays
+exactly where it is referenced). A world with no pins and no shared
+dependencies nests to the full depth. The block centers
+in its half — one pad for every row (the nesting's left edge stays a
+left edge), and vertically too while the tree fits; the scroll takes
+over the moment it doesn't. A pinned process's name wears the
+palette's pin glyph as a suffix, in the pin vocabulary's blue — the
+tree's rows and the monitor's rule line both; the table carries the
+glyph in its own first column instead (blank when unpinned), the
+name beside it bare.
+
+**The category sidebar** rides the tree half's left edge whenever the
+window is at least 120 cells wide — its own top rule (`categories`,
+bold under the focus, the word at the house seat with air its only
+chrome), the registry's rows beneath it on the monitor pane's
+recessed floor, the column one seamless panel running to the tree's
+edge: `<no filter>` first, then every declared category in the
+registry's
+resolved order, each with its member count beside it (`name · N`, the
+count dim). The column's width is the widest row's own plus the
+hover's reserve, floored at the title's own minimum and capped, so a
+wide registry truncates honestly before it eats the tree; the column's
+PRESENCE is a function of width alone, so the dashboard's geometry
+never shifts under a config apply, and an empty registry is one row —
+the lone `<no filter>`. The seat IS the filter: the seated row wears
+the table's gutter mark (a single yellow `>`, no tail), the arrows
+walk it (wrapping over `<no filter>` included) and the filter follows
+at once — no Enter step; a click in the column seats the row the same
+way, and the pointer's row wears the cyan `>`/`<` pair only while it
+hovers there. The column's bottom row floats the focused quick verbs
+— `p pin · P unpin`, the words alone with no border grammar — present
+only while the column is focused over a real category (a modal hides
+them, `<no filter>` empties them): `p` pins every member of the
+seated category, `P` unpins them, each asking through the confirm
+glass like every control verb (`pin "cat"?` / `unpin "cat"?`, the
+cursor born on cancel) and the confirm walking QUIETLY — no progress
+dialog; the dashboard is the quiet law's page, the rows speak the
+walk as the marks flip, and a refusal rides the footer note. (On the
+table half `p` keeps its row meaning — the pin
+toggle's confirm; the focus repoints the key.) The filter's reach: the table
+renders the seated category's members only (the walk, the Enter menu,
+the quick verbs, and the click mapping address the visible rows —
+hidden rows are unaddressable), and the tree re-roots over the
+filtered law — unselected processes lose their testimony (their holds
+count nothing), a pin roots only where the category selects it, an
+in-filter orphan nothing holds roots alone above the separator, and
+an unselected pin behaves unpinned: nesting whole under its single
+holder, or shallow under many and promoted behind the separator when
+it holds a living closure — the one relocation, costing exactly the
+separator (the block's head trades against the root row, the closure
+riding both sides). The filter never prunes inside a kept
+tree — inner dependencies render wherever the walk reaches them — and
+a selected pin never promotes at all: its closure already lives in
+its own root row. The
+narrowed halves mark themselves (their rules name the active
+category in the caret's yellow — the tree's the table's mark
+verbatim) so neither masquerades as the world, and the
+chrome counts stay global — the filter is a view, not the world.
+Crossing below 120 cells resets the filter to `<no filter>` (an
+invisible filter is a trap), and an applied config re-fetches the
+registry — a refresh that removes the seated category resets with it.
+
+The bottom half is the
+flat table of the
+FULL catalog (the rested and never-summoned included): gutter · pin ·
+name · preset (`—` unselected) · state · pid · uptime · runs (the first run
+plus every restart — the never-spawned Idle exempt, its bare restart
+count standing) · cpu · memory ·
+disk (the accumulated read/write pair, `5.3MiB/1.2GiB`) · hover-end —
+ratatui's own
+table widget, fixed budgets per fact, and the surplus spent by a
+ladder when the width holds more than the minimum: the name and the
+preset lift toward their widest catalog text first (content before
+air — a long name or a long preset finally shows whole when the
+width holds it), the gaps' second cell rides only behind both
+contents (one cell per gap, then two, never more), and the name
+absorbs the remainder; the widths are measured over the whole
+catalog, so a scroll never reflows the columns; the rows striped
+between two greys, each stripe one
+continuous band over the darker base. The last three columns are
+joined by name against the daemon's telemetry stream, `—` wherever no
+live child answers, and the table's top rule reads TITLE-ALONE — the
+bare title, the tree rule's exact shape, at any width and over any
+horde (resting, running, or empty; the stream is the columns' source
+alone, the rule spending nothing from it).
+Up/Down walk the table's **selection cursor** — the chosen row
+speaking the gutter's yellow `>` over its untouched stripe (no
+inverted bar — the chooser's own mark), the walk WRAPPING: a step
+past either edge lands on the opposite end, so a held key keeps
+circling the catalog, the
+view scrolling past it to keep it seated — and the POINTER hover
+speaks the gutter's cyan `>` and the row-end's cyan `<` (hover wins
+the gutter when it rests on the selected row; motion off the rows
+clears the seat — pure sight, it seats nothing). `Enter` opens the
+selected row's
+**verb menu**: a small glass naming the process, offering exactly what
+its state allows (`view output` always; pin/unpin by the pin bit;
+`presets` only where the row's catalog holds two or more — a chooser
+of one has nothing to choose; `restart` where the daemon's gate would
+take it; `revive` —
+the global batch rite — only on the corpses; a walk in motion sees the
+view alone). `j`/`k` and the arrows walk the menu, `1`–`9` jump to a
+row, `Enter` dispatches, `Esc` closes. The menu's verbs fire
+**quietly** — no progress dialog rides them: the tree above is the
+progress view (its in-flight rows throbbing the walk), the diary
+(`L`) carries the stages, and a refusal still speaks the footer
+note. `view output` is the one verb that opens a surface — the pane
+itself.
+
+**The confirm glass** is the deliberate step between a bare keybind
+and its wire: every control verb a bare key can fire opens a small
+glass asking its question first — `p` (`pin "name"?` / `unpin
+"name"?`), the sidebar's `p`/`P` (`pin "cat"?` / `unpin "cat"?` over
+the seated category), `r` (`restart "name"?`), `R` (`revive every crashed process?`), and `s` (`shut down the daemon?`) — offering
+exactly two rows, `confirm` / `cancel`, with the cursor **born on
+cancel**, so the bare Enter is always the safe close and firing takes
+the walk plus the Enter. The config verbs ask nothing: `a`/`d`
+dispatch on the keypress itself (the pending note already names the
+keys; the 409 refusal still speaks through the note, apply is
+reversible — a newer edit re-pends — and discard never touches the
+file). The chooser's whole face rides along (the
+yellow arrow, the hover wrap, the row clicks, the keys' hint); `Esc`
+and the cancel row are its closers. The dispatch maps each action
+back to the exact flow its bare key built — the batch rite keeps its
+screen scoping (quiet on the dashboard, the monitor's dialog loud),
+and the pending-config note owns the keyboard while it is up: `a`/`d`
+are the only keys that answer, every other keybind swallowed. Menu- and
+picker-dispatched verbs ask nothing — a dialog dispatch is already
+deliberate. The `s` confirm is the goodbye: on its confirm row the
+window breaks its loop with the farewell frame, restores the shell,
+and prints the CLI's exact finish line on the ordinary terminal —
+`daemon shut down`, or the released-pin count when the goodbye cost. A
+failed POST speaks the footer note and the window stays.
+
+**The mouse answers the dialogs**: a **left click** on a dashboard
+row seats the cursor (the half's focus follows — the keys answer the
+row the click chose), a **right click** seats it and opens the verb
+menu directly, the below-last-row glass seats the last row, and the
+tree half stays click-inert (the wheel is its whole mouse). The
+menu's glass **seats at the row that opened it** — the keyboard's
+seat is the selected row's own strip — sliding up just enough to fit
+when the row sits near the floor. Every chooser answers a click on
+one of its rows as that row's **choice** (the dropdown's pane switch,
+the picker's pin, the menu's verb, the confirm's choice — the quiet
+laws included); the
+glass's chrome is not a row. And **motion** is the hover's whole
+story: the row under the cursor wraps `> row <` in the working cyan —
+sight only, seating no cursor, dispatching nothing — and clears the
+moment the cursor leaves the rows. And the close is a **global rule**: a
+press outside ANY modal's glass — chooser, diary, progress dialog —
+dismisses it, the click consumed (Esc's mouse twin; the walk dialog
+closes aborting nothing). The dim is the rule's visual half: while a
+dialog floats, every cell outside its glass recedes to the theme's
+one dim voice — foreground and background overridden, `DIM` riding
+the conventions stack, the words' bold/italic/underline riding
+through untouched and no word repainted (the patch dims in place) —
+and everything dimmed answers the click that closes. The glass's own
+speech keeps its faces, and the world underneath keeps beating — a
+menu up over an in-flight tree still throbs, dimmed.
+
+**The hints answer the mouse too**: every keybind hint is a click
+target and a hover surface — the footers, the table rule's
+`↑/↓ select · enter menu`, the pane rule's verbs, the sidebar's
+floating verb row, every chooser
+glass's corner, the diary's. A click on a leg fires that keybind
+through the **real dispatch** (a click on `L logs` opens the diary,
+the dashboard focus leg's `→` cell flips the focus, `r restart` meets
+its confirm glass — every law riding free); a **grouped leg** splits
+per key (`↑/↓ select` clicks `↑` and `↓` separately, `tab/←/→ focus`
+clicks each of its three keys — the slashes and the
+label inert); and **motion** over a leg bolds it — colors and width
+untouched — clearing off it.
+
+**The monitor** is a chosen process pane (live PTY render through a real
+terminal emulator) wrapped in chrome: the horde strip (one row per
+process, states and uptime), the chosen process's rule line (a pinned
+name wearing the pin suffix there — the pinned fact's home on this
+pane), a state-adaptive keybinding footer that only advertises verbs
+that can currently work (`q quit · tab procs · z
+freeze · L logs · ? hint · s shutdown · c rescan · g category` — the global chrome plus the
+monitor's dialog key; the batch rite only where a
+census exists AND the row holds the line — the full batch line is 97
+cells, a narrower row yields it whole — and the
+budget-yielding legs when the row can't hold the line, the `?
+hint` leg claiming FIRST so the scarcest cells go to it (an 80-col
+row holds the hint and yields the category dialog), the
+` v{version} ` block reserving its cells at the row's right edge
+first so a leg that only fit by borrowing the corner's cells drops
+before the corner ever moves), and the output panel's
+bottom rule carrying the chosen
+process's OWN verbs at its bottom-left slot — `space presets · p
+pin|unpin · r restart`, each leg keeping its state-adaptive gate (the
+presets leg only where the chosen's catalog holds TWO OR MORE presets
+— a chooser of one has nothing to choose), the
+scroll word (`live tail` / `history ↑ N`) keeping the right — the
+footer not repeating the rule's words: `space presets` is the
+chosen's own hint, advertised where its gates live. The dashboard's
+footer speaks ONE line on both halves — its navigation (`q quit ·
+tab/←/→ focus · L logs · ? hint · s shutdown · c rescan`) plus the same batch leg — the
+table's own rule carrying the halves' differences (`↑/↓ select ·
+enter menu` over the focus and the cursor, the SEATED ROW's quick
+verbs behind them — `space presets` leading the pair where the
+seated catalog holds a choice (the monitor
+rule's own face), `p pin`/`p unpin` by the bit, `r restart`
+uniform over the gate states, an at-rest row hiding the leg — each
+leg its own gate) so the footer repeats nothing; the
+menu carries the selected row's
+verbs (the `presets` row among them where the row's catalog holds
+two or more — every state's reachability, a choice to make —
+its Enter re-raising the chooser over the same row), so the
+monitor's chosen-pane keys stay unadvertised there.
+THE FOOTER TELLS THE TRUTH UNDER A MODAL: while a modal owns the
+keyboard, the row advertises only what still answers — a toggleable
+modal keeps its own closing key's leg (the dropdown `tab procs`, the
+picker `space presets`, the diary `L logs`), a non-toggleable one
+(the verb menu, the category dialog, the progress dialog, the
+confirm glass) blanks the
+row whole, and the in-panel hints hide by the same law — the table
+half's `↑/↓ select` / `enter menu` slot AND the monitor pane's
+chosen-verb slot while any modal is up (the pane's rule runs bare to
+its scroll word; the toggleable kinds' closing legs speak from the
+footer alone).
+Every hint on every surface renders the same template: `<key>
+<action>` with the key white, the action dim, the `·` separators dim
+— and every selector glass (the process dropdown, the preset picker,
+the verb menu, the confirm glass) names its own map at its bottom border's right corner:
+`↑/↓ select · enter select · esc close`, the category dialog its own
+three (`p pin · P unpin · esc close` — the dialog's dispatch is its
+own keys, Enter plays no part), and the log modal names its
+own two (`↑/↓ scroll · esc close` — the wheel and the `L` toggle stay
+unadvertised, the footer already speaks the toggle).
+
+Each dashboard half scrolls independently: the wheel scrolls the
+surface under the cursor (the sidebar's rect routed first), `↑/↓`
+scroll the focused tree half (the table half's `↑/↓` walk its visible
+selection instead, the view following; the sidebar's `↑/↓` walk the
+seat, the filter following), and the dashboard's own cycle — `Tab`
+and `→` ride the forward sequence (Tree → Table → Categories where
+the sidebar renders, the two-stop toggle below its width gate), `←`
+and `Shift+Tab` the reverse (Categories → Table → Tree, the same
+toggle below the gate, whose reverse is itself): the arrows opposite
+each other exactly as the tab pair is. The footer speaks the
+forward gear as one grouped leg (`tab/←/→ focus`); the dropdown
+is monitor-scoped.
+
+**The tree, bare** — `necroproc tree` opens the dashboard's tree view
+alone: no strip, no horde line, no table, no rules — the centered
+block over the whole glass minus one row, with its own footer below
+it in the rules' own grammar (`─══ q quit · ↑/↓ scroll · L logs
+════════─` — `R revive` joining over corpses: the keybind-table law
+— the chrome dim, the legs the
+hint template's, every leg a click target, hover-bold riding, the
+budget yielding legs while the chrome holds the row). The raise is
+reduced: the snapshot and the lifecycle stream only — no pane
+subscriptions, no stats, no aim — so a bare client coexists with a
+running full TUI like every CLI verb. The keys are the widget's own
+table: `↑/↓` and the wheel scroll, `q`/`Ctrl-c` quit, `L` the diary,
+`R` the revive and `a`/`d` the config verbs (dispatching on the
+press, no confirm glass — the batch rite walks
+quietly — the
+tree IS the progress view); everything else is swallowed — no pages,
+no `s`, no monitor keys. The verb menu has no way in (no table, no
+selection), refused verbs speak the ring only (the bare footer
+carries hints, not notes), a pending config change names itself in
+the diary, and the modals float intact — the outside-click dismiss,
+the chooser clicks, and the corner hints all ride.
+
+**The table, bare** — `necroproc tabular` opens the dashboard's table
+view alone on the same machinery: the header and the full catalog
+over the whole glass minus one row (the columns computed over the
+whole body's width by the dashboard's ONE `columns` law — the
+surplus ladder and the name-floor holding, both faces inheriting), its own footer
+below it in the rules' own grammar — `─══ q quit · ↑/↓ select ·
+enter menu · p pin · r restart · L logs ════════─`, the legs GATED
+(the select leg over
+a catalog
+to walk, the menu leg over a cursor, the row verbs behind them — the
+pin by the bit, the restart uniform over the gate states — `R revive`
+over corpses: the
+keybind-table law), every
+leg a click target. The raise is the tree's reduced one, grown by
+the stats stream (`/sse/stats` — the stat columns need the
+telemetry; the tree never subscribed). The keys: `↑/↓` walk the
+selection cursor (wrapping both ends, the view following the seat),
+`enter` opens the walked row's verb menu, `space` raises the
+walked row's presets chooser where the row's catalog holds two or
+more presets — the same glass the monitor's pane
+raises, bound to the row's name, its glass SEATED on the row — and
+`p`/`r` the seated row's
+quick verbs — the same confirms the dashboard raises, the walk QUIET
+(the bare window is a Dashboard face; no dialog rises over the
+table) — the wheel scrolls, and the
+table's full reactive mouse set rides — the hover's cyan marks, a
+left click seating the cursor, a right-click opening the context
+menu where it lands. `q`/`Ctrl-c` quit; `L`/`R` ride as in the tree,
+and `a`/`d` dispatch their config verbs on the press (the bare
+window never gates — the wire shape is the plain one); everything
+else is swallowed.
+
+| Key | Action |
+|---|---|
+| `1` / `2` (or a strip click) | dashboard / the aimed monitor (global) |
+| `Tab` on the monitor | process dropdown (toggles; live — rows repaint while it's up) |
+| `←/→` on the monitor | cycle the chosen pane through the catalog — the neighbor in the table-and-dropdown's world order, WRAPPING both ends (nothing chosen: `→` claims the first, `←` the last; a one-process catalog is a no-op); unadvertised on the footer — the surplus key, like the wheel |
+| `Tab` / `→` forward, `←` / `Shift+Tab` reverse — on the dashboard | cycle the focus: Tree → Table → Categories where the category sidebar renders (≥120 cells; below it the two-stop toggle, whose reverse is itself); the tree keeps its scroll, the table its walk, and under the sidebar the arrows move the seat (the filter following; the sidebar owns no Enter) |
+| `space` | preset picker modal (toggles; monitor, on the chosen pane — the centered chooser; also the dashboard's table half and the bare tabular, on the SEATED row — the same chooser bound to the row's name, its glass SEATED on the row's own screen line, and the swap walking quietly where the table is the progress view; the verb menu's `presets` row re-raises it over the same row) — over a catalog of TWO OR MORE presets only: a chooser of one has nothing to choose, the key inerts wherever the seated catalog holds less |
+| `p` | pin / unpin — names the toggle's current action, and its confirm glass asks after the process (`pin "name"?` / `unpin "name"?`) before the wire (monitor, on the chosen pane, hinted at the output panel's bottom-left slot; also the dashboard's table half and the bare tabular, on the SEATED row — the same confirms, the walk quiet where the table is the progress view) |
+| `r` | in-place restart: bounce when alive or degraded, revive when crashed, run the retry cascade when deps-failed — its confirm glass asks (`restart "name"?`) before the wire (monitor, on the chosen pane, hinted at the output panel's bottom-left slot; also the dashboard's table half and the bare tabular, on the SEATED row but only over the gate states — an idle or banished row hides the key) |
+| `g` | category dialog — the monitor's category selector (monitor-scoped: the dashboard's category face is the tree-side filter, the bare windows unmapped). The glass fetches `GET /categories` fresh at every open — rows `name · N`, the corner `p pin · P unpin · esc close` (arrows wrap, a click seats, Enter inert); `p` closes the glass and pins the seated category, the loud walk naming the RESOLVED member set; `P` releases it settle-whole — no dialog, the ring lines speaking. An empty registry speaks the footer note instead of a dead glass |
+| `R` | batch rite — the revive: kick every crashed corpse and deps-failed hold — its confirm glass asks (`revive every crashed process?`) before the wire (global; only advertised when failed processes exist — the walk is quiet on the dashboard, its tree the progress view; the monitor rises the dialog) |
+| `a` | config apply — accept the pending config change (global; dispatches on the keypress — no confirm glass: the deliberate press IS the confirm; the DIFF runs: removals released, additions installed, execution changes restarted in-place, continuous watches turned). While the pending note is up it owns the keyboard: `a`/`d` are the only keys that answer, each dispatching on its own press |
+| `c` | config rescan — the watcher's stroke on demand: the daemon re-reads the config and re-derives the pending state (global; dispatches on the keypress). The rescue for an accidental `d`: the discard never moves the no-op gate's baseline, so re-observing the same bytes re-derives the SAME pending — the note rises and the gate closes again. Nothing pending: the footer speaks `config ok — nothing pending`. A pending or invalid verdict rides the `ConfigChanged` event's own prose. Under the pending note the key is swallowed (the gate names `a`/`d` only); the bare windows never map it — they keep no notes, the stroke would be invisible |
+| `d` | config discard — throw the pending config change away (global; dispatches on the keypress — no confirm glass; the file on disk is untouched) |
+| `L` | logging modal — the daemon's tracing diary |
+| `o` | the operation summary — every in-flight operation from the registry, one section each: the verb and its targets heading the section's own throbber (turning while the walk runs, wearing the verdict's terminal glyph once it lands), the affected set as the ownership tree (the dep closure nested, shared deps shallow under each holder), a rule-fill separator between sections. A section that concludes while the dialog is open keeps its terminal and stays until the glass closes — the close is the flush, the next open seeding the in-flight set alone; the empty registry refuses with a footer note (global) |
+| `s` | the daemon's goodbye — opens the confirm glass (`confirm` / `cancel`, the cursor born on cancel); the confirm row fires `POST /shutdown`, the window exits and prints the finish line (`daemon shut down` — or the released count) on the ordinary terminal, and the daemon process dies |
+| `↑/↓` in the diary | scroll a row at a time; `PgUp`/`PgDn` a glassful; `G`/`End` release back to the live tail |
+| `↑/↓` on the dashboard | walk the table half's selection cursor (wrapping — the ends hand to each other; the view follows; the chosen row carries the gutter's yellow `>` over its untouched stripe), or scroll the focused tree half — the table's own hints ride its bottom rule's left slot: `↑/↓ select` while it owns the focus, `enter menu` while it owns the focus and the cursor exists, the row's quick verbs behind them (`space presets` where the seated catalog holds a choice, `p pin`/`p unpin` by the bit, `r restart` uniform over the gate states — an at-rest row hides the leg); any modal up hides the slot whole (the keys answer the modal). The pointer hover speaks the gutter's cyan `>` and the row-end's `<` — pure sight, seats nothing |
+| `Enter` on the dashboard | open the selected row's verb menu — `view output` / pin / the presets row (where the catalog holds a choice) / restart, exactly what the state allows — the TABLE half's key (the tree half's Enter is unmapped; the tree is click-inert) |
+| `z` | freeze the live pane to inspect its history (any key re-enters; monitor — the dashboard holds no freeze, the key answers nothing there) |
+| `?` | the keybind catalog — the active page's every keybind and its action, grouped by surface, one read-only glass a quarter of the screen wide (the keys left-aligned in the page's one key column — its width the page's widest key — the actions and the flanked `── header ──` separators meeting at its shared edge, the separator the theme's primary voice; `esc close` always; `↑/↓ scroll` joins the corner only while the content overflows the screen; the wheel scrolls it too; a row click is inert — the rows are words, not verbs; the footer blanks under it). The listing is the canonical, unconditional face — `R revive` always, `p pin/unpin` the slash-joined form — where the footers keep their state gates and yield order (`? hint` claims FIRST in both page footers' budget: a constrained row drops every other leg ahead of it). Both full-window pages speak the key — and the key toggles its own glass (`?` again closes it, every other key staying swallowed under it); the bare windows stay unmapped-and-unhinted; any other modal and the config gate swallow it |
+| wheel | scroll the chosen pane's history (monitor), or the half under the cursor (dashboard) |
+| left click / right click on a dashboard row | seat the cursor on the clicked row / seat it and open its verb menu (the tree is click-inert) |
+| click on a chooser's row | that row's choice — the dropdown's pane switch, the picker's pin, the menu's verb; the category dialog is the one seating-only chooser (its verbs are its own keys — the click seats the cursor, the glass stays) |
+| mouse motion over a chooser's row | the wrap's sight — the hovered row wraps `> row <` in the working cyan, seating nothing, dispatching nothing; off the rows it clears |
+| click on a hint leg | the leg's keybind through the real dispatch — the confirm glasses and the quiet laws riding free; a grouped leg splits per key (`↑/↓`, `up/down`), its slash and label inert; motion over a leg bolds it, clearing off it |
+| click outside any dialog | dismiss it — the click consumed (Esc's mouse twin; the walk dialog closes aborting nothing) |
+| `↑/↓`, `j`/`k`, `1`–`9`, `Enter`, `Esc` | navigate / select / jump / dispatch / close modals (the walk and the digits answer in the verb menu) |
+| `q` / `Ctrl-c` | quit |
+
+Pin, restart, and the batch rite stream their walk — from the
+monitor's keys a **progress dialog**
+rises as soon as the daemon names the operation's targets — the
+affected set rendered as the dashboard's ownership tree (name · preset ·
+state · pid rows re-rooted name-sorted, the dependency closure nested
+beneath its holders, a dep held by two affected roots shallow under
+both and its own closure rising behind a separator — and the whole
+world speaking: an un-summoned dep shows its `idle` row from the first
+beat and flips live as the walk raises it, a restart of a corpse still
+shows the corpse), live while the walk runs with a throbber riding its border — and
+still live after: the conclusion swaps the throbber to the verdict's
+terminal glyph (green success, red failure) and disarms the pulse, the rows
+keeping on tracking the hub. The bottom border hints the one key (`esc close`). `Esc`
+closes it at any time and aborts nothing. (The dashboard verb menu
+dispatches the same walks quietly — its tree is the progress view —
+and so do the table's ROW verbs: the dashboard's and the bare
+tabular's `p`/`r` walk quietly, the seated row throbbing its own
+walk, and the preset swap too — the seated chooser's Enter walks
+quietly there, the loud dialog staying the monitor's face of the
+rite; the dashboard's own batch key too: `R` walks quietly there.)
+
+Terminal resize: the focused window claims the daemon's **resize seat** and
+becomes the geometry's holder — its window (minus chrome) becomes every
+child's new screen size, and every other window mirrors its parsers to stay
+faithful. The seat has one holder at a time; when the holder goes away the
+seat is freed and the next claimant picks it up.

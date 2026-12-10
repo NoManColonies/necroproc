@@ -1,6 +1,7 @@
 //! necroproc — a necromantic process manager.
 //!
-//! One binary, several roles: client verbs, `tui`, `daemon`, `schema`. The
+//! One binary, several roles: the bare TUI, client verbs, `daemon`,
+//! `schema`. The
 //! daemon raises processes behind PTYs and shepherds their lifecycle; clients
 //! speak to it over a Unix domain socket. The authoritative design lives in
 //! this repository's docs: `README.md` + `docs/` (architecture, laws,
