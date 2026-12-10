@@ -12,6 +12,7 @@ use ratatui::backend::Backend;
 use ratatui::layout::Constraint;
 use ratatui::layout::Layout;
 use ratatui::layout::Rect;
+use ratatui::prelude::Widget;
 use ratatui::style::Style;
 use ratatui::text::Line;
 use ratatui::widgets::Paragraph;
@@ -306,9 +307,17 @@ pub(super) fn draw<B: Backend>(
         match state.pager {
             Some(flight) if !flight.done(now) => {
                 let (from_x, to_x) = flight.offsets(flight.progress(now), content_area.width);
+                // THE PAGES' OWN GLASSES: each page renders into its
+                // OWN clean buffer — never the shared frame — so a
+                // page's unpainted cells hold air, never the OTHER
+                // page's cells (the shared frame let the outgoing
+                // page bleed through the incoming page's holes, and
+                // the arrival's direct render popped them off: the
+                // artifact). The camera blits the clean slices.
                 let mut scratch = Vec::new();
-                let outgoing = render_page_snapshot(
-                    frame,
+                let mut outgoing = ratatui::buffer::Buffer::empty(content_area);
+                render_page(
+                    &mut outgoing,
                     content_area,
                     flight.from(),
                     monitor,
@@ -317,8 +326,9 @@ pub(super) fn draw<B: Backend>(
                     state.modal.is_some(),
                     &mut scratch,
                 );
-                let incoming = render_page_snapshot(
-                    frame,
+                let mut incoming = ratatui::buffer::Buffer::empty(content_area);
+                render_page(
+                    &mut incoming,
                     content_area,
                     flight.to(),
                     monitor,
@@ -338,7 +348,7 @@ pub(super) fn draw<B: Backend>(
                 crate::tui::pager::blit(frame.buffer_mut(), &incoming, to_x);
             }
             _ => render_page(
-                frame,
+                frame.buffer_mut(),
                 content_area,
                 state.active,
                 monitor,
@@ -474,6 +484,20 @@ pub(super) fn draw<B: Backend>(
         }
     })?;
 
+    // THE SCRATCH INSTRUMENT (removed with the verdict): every
+    // flush's intended frame — the content hash and the right edge's
+    // own text — at the exact wall-clock instant the bytes went out.
+    crate::tui::trace::scratch(&format!(
+        "FLUSH {} pager={} active={:?} {}",
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_millis())
+            .unwrap_or(0),
+        state.pager.is_some(),
+        state.active,
+        crate::tui::trace::summarize(completed.buffer),
+    ));
+
     // THE SWAP'S STASH: the body's cells as this paint left them —
     // the next arm's dissolve freezes exactly what the operator sees.
     // Only the monitor paints a panel; the dashboard's halves are no
@@ -499,7 +523,7 @@ pub(super) fn draw<B: Backend>(
 /// truth).
 #[allow(clippy::too_many_arguments)]
 fn render_page(
-    frame: &mut ratatui::Frame,
+    buf: &mut ratatui::buffer::Buffer,
     area: Rect,
     tab: Tab,
     monitor: &mut Monitor,
@@ -521,7 +545,7 @@ fn render_page(
             // hardcopies verbatim. No `Block`: the body is the span
             // between the two rule rows, drawn by hand.
             let top = top_border(Some(&monitor.info_spans()), area.width);
-            frame.render_widget(Paragraph::new(top), area);
+            Paragraph::new(top).render(area, buf);
             // The panel's hint legs: the chosen process's own
             // verbs, state-adaptive — no chosen, no hints (the
             // rule runs bare to its scroll word). The compose
@@ -547,9 +571,7 @@ fn render_page(
             // default backgrounds ON this floor), and a quiet pane
             // — no screen yet — keeps the bare floor between its
             // rules.
-            frame
-                .buffer_mut()
-                .set_style(body, Style::new().bg(theme::PANEL));
+            buf.set_style(body, Style::new().bg(theme::PANEL));
             if let Some(parser) = monitor.chosen_screen() {
                 let guard = parser.lock();
                 // The scroll state reads under THIS lock — the ruling:
@@ -558,25 +580,25 @@ fn render_page(
                 let scrollback = guard.screen().scrollback();
                 let bottom = bottom_border(hints.as_deref(), scrollback, area.width);
                 let pane = PaneScreen::new(guard.screen(), body.height, body.width);
-                frame.render_widget(PseudoTerminal::new(&pane), body);
-                frame.render_widget(
-                    Paragraph::new(bottom),
+                PseudoTerminal::new(&pane).render(body, buf);
+                Paragraph::new(bottom).render(
                     Rect {
                         y: area.y + area.height.saturating_sub(1),
                         height: 1,
                         ..area
                     },
+                    buf,
                 );
                 record_pane_hints(&mut pane_hint, hint_legs.as_deref(), area, scrollback);
             } else {
                 let bottom = bottom_border(hints.as_deref(), 0, area.width);
-                frame.render_widget(
-                    Paragraph::new(bottom),
+                Paragraph::new(bottom).render(
                     Rect {
                         y: area.y + area.height.saturating_sub(1),
                         height: 1,
                         ..area
                     },
+                    buf,
                 );
                 record_pane_hints(&mut pane_hint, hint_legs.as_deref(), area, 0);
             }
@@ -596,7 +618,6 @@ fn render_page(
             if stale {
                 monitor.swap.abandon();
             } else if let Some(flight) = monitor.swap.flight() {
-                let buf = frame.buffer_mut();
                 flight.overlay(buf);
                 flight.step(buf, dt);
                 if flight.is_done() {
@@ -611,6 +632,15 @@ fn render_page(
             // rides along — the table rule's slot records its
             // legs (the modal's truth gating the slot whole).
             let latest = dashboard.latest.clone();
+            // THE SCRATCH INSTRUMENT (removed with the verdict): the
+            // dashboard render's input fingerprint, per call, both
+            // paths — the boundary frames' inputs compared directly.
+            crate::tui::trace::scratch(&format!(
+                "DASH-IN throb={} sums={} latest={}",
+                dashboard.throb_tick,
+                format!("{:?}", monitor.summaries).len(),
+                format!("{:?}", dashboard.latest).len(),
+            ));
             let mut table_hint = crate::tui::hint::HintSink::new(
                 crate::tui::hint::HintSurface::TableRule,
                 hint_hover,
@@ -618,7 +648,7 @@ fn render_page(
                 hits,
             );
             dashboard::render(
-                frame,
+                buf,
                 area,
                 &monitor.summaries,
                 &latest,
@@ -628,34 +658,6 @@ fn render_page(
             );
         }
     }
-}
-
-/// One page's paint, captured: [`render_page`]'s whole glass as its
-/// own buffer — the pager's raw material, the camera slicing it at
-/// the offsets. The page renders at its true rect (the frame's own
-/// band), the copy lifts the cells out.
-#[allow(clippy::too_many_arguments)]
-fn render_page_snapshot(
-    frame: &mut ratatui::Frame,
-    area: Rect,
-    tab: Tab,
-    monitor: &mut Monitor,
-    dashboard: &mut DashboardDriver,
-    hint_hover: Option<(crate::tui::hint::HintSurface, usize)>,
-    modal_up: bool,
-    hits: &mut Vec<(Rect, crate::tui::hint::HintHit)>,
-) -> ratatui::buffer::Buffer {
-    render_page(
-        frame, area, tab, monitor, dashboard, hint_hover, modal_up, hits,
-    );
-    let mut page = ratatui::buffer::Buffer::empty(area);
-    let buf = frame.buffer_mut();
-    for y in area.top()..area.bottom() {
-        for x in area.left()..area.right() {
-            page[(x, y)] = buf[(x, y)].clone();
-        }
-    }
-    page
 }
 
 /// The pane rule's hint targets: the left slot's legs — behind `─══

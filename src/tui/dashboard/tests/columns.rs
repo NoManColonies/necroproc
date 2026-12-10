@@ -112,9 +112,10 @@ fn draw_dashboard(world: &[ProcessSummary], scroll: usize) -> (DashboardDriver, 
     let mut terminal = Terminal::new(TestBackend::new(110, 24)).expect("the test terminal");
     terminal
         .draw(|frame| {
+            let area = frame.area();
             render(
-                frame,
-                frame.area(),
+                frame.buffer_mut(),
+                area,
                 world,
                 &StatsFrame::unsampled(),
                 &crate::cli::glyphs::Glyphs::ASCII,

@@ -80,6 +80,7 @@ mod splash;
 mod term;
 mod text;
 mod theme;
+mod trace;
 mod view;
 mod window;
 

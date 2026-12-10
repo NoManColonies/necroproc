@@ -46,9 +46,10 @@ fn the_rules_reach_the_far_cap() {
     let mut terminal = Terminal::new(backend).expect("the test terminal");
     terminal
         .draw(|frame| {
+            let area = frame.area();
             render(
-                frame,
-                frame.area(),
+                frame.buffer_mut(),
+                area,
                 &world,
                 &stats,
                 &crate::cli::glyphs::Glyphs::ASCII,
@@ -247,9 +248,10 @@ fn the_table_rule_reads_title_alone() {
     let mut terminal = Terminal::new(backend).expect("the test terminal");
     terminal
         .draw(|frame| {
+            let area = frame.area();
             render(
-                frame,
-                frame.area(),
+                frame.buffer_mut(),
+                area,
                 &world,
                 &stats,
                 &crate::cli::glyphs::Glyphs::ASCII,
@@ -283,9 +285,10 @@ fn the_table_rule_reads_title_alone() {
     let mut driver = DashboardDriver::new(Box::pin(tokio_stream::pending()), &world, 0, Vec::new());
     terminal
         .draw(|frame| {
+            let area = frame.area();
             render(
-                frame,
-                frame.area(),
+                frame.buffer_mut(),
+                area,
                 &world,
                 &stats,
                 &crate::cli::glyphs::Glyphs::ASCII,
@@ -338,9 +341,10 @@ fn the_tree_rule_names_the_filter_as_the_table_does() {
     let mut terminal = Terminal::new(backend).expect("the test terminal");
     terminal
         .draw(|frame| {
+            let area = frame.area();
             render(
-                frame,
-                frame.area(),
+                frame.buffer_mut(),
+                area,
                 &world,
                 &stats,
                 &crate::cli::glyphs::Glyphs::ASCII,
@@ -381,9 +385,10 @@ fn the_tree_rule_names_the_filter_as_the_table_does() {
     );
     terminal
         .draw(|frame| {
+            let area = frame.area();
             render(
-                frame,
-                frame.area(),
+                frame.buffer_mut(),
+                area,
                 &world,
                 &stats,
                 &crate::cli::glyphs::Glyphs::ASCII,

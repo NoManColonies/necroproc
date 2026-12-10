@@ -489,7 +489,9 @@ click target), then `[1] dashboard · [2] monitor:
 <aimed>`, the active tab lit, every label a click target, `1`/`2`
 selecting directly. A switch is a slide, not a teleport: the two
 pages share one axis and the camera eases between them for a bounded
-flick — the strip, the summary line, and the footer stay anchored
+flick — the flight's landing band composes the arriving page whole,
+so no departing cell ever lingers at the glass's edge — the strip,
+the summary line, and the footer stay anchored
 above the composition, both pages render live through the flight,
 switching again mid-slide reverses from wherever it is, and the
 arriving page re-syncs on landing. Without `--process` the window

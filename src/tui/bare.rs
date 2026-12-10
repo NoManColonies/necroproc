@@ -778,7 +778,12 @@ fn draw_bare<B: Backend>(
                     None,
                     Membership::Living,
                 );
-                dashboard::render_tree_body(frame, body_area, &tree, &mut dashboard.tree_scroll);
+                dashboard::render_tree_body(
+                    frame.buffer_mut(),
+                    body_area,
+                    &tree,
+                    &mut dashboard.tree_scroll,
+                );
             }
             // THE TABLE, bare: the header + the full catalog over the
             // whole body — the columns computed over the body's own

@@ -353,13 +353,19 @@ util · entity → error → config + schema + wire → supervisor → server �
   the page axis' slide: the screen switch's flight — one offset
   easing (tachyonfx's smooth step) from the outgoing page's seat to
   the incoming one's, the camera rounding once so the two pages'
-  slices tile the band (the dashboard exits left, the monitor slides
+  slices tile the band and sitting at the incoming seat within the
+  landing band — the flight's last frames compose the outcome whole,
+  no departing cell lingering at the glass's edge where the easing's
+  tail would park it (the dashboard exits left, the monitor slides
   in from the right, the commute mirrored); the re-switch flips the
   target and mirrors the clock (the symmetric easing landing the
   offset exactly where it stands), the arrival re-syncs the incoming
   driver, and the render composes both pages LIVE beneath the
   anchored chrome (each page paints at its own true width, the
-  camera blitting the slices), `view.rs`
+  camera blitting the slices — each slice its OWN clean buffer, the
+  pages never rendering into the shared frame: a page's unpainted
+  cells hold air, never the other page's cells, the landing
+  pixel-identical to the frame before it), `view.rs`
   the widget drawer (strip — the brand block's ` NECROPROC `
   leading the row, the tabs' click rects shifted past its cells —,
   horde — its summary line indented to

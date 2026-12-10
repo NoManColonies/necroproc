@@ -592,9 +592,10 @@ fn the_tree_centers_its_block_in_the_half() {
     let mut terminal = Terminal::new(backend).expect("the test terminal");
     terminal
         .draw(|frame| {
+            let area = frame.area();
             render(
-                frame,
-                frame.area(),
+                frame.buffer_mut(),
+                area,
                 &world,
                 &StatsFrame::unsampled(),
                 &crate::cli::glyphs::Glyphs::ASCII,

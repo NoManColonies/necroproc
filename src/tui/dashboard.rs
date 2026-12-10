@@ -86,7 +86,7 @@
 //! the FOCUSED half, and the focused half's border speaks (its title
 //! bold where the other recedes dim).
 
-use ratatui::Frame;
+use ratatui::buffer::Buffer;
 use ratatui::layout::Constraint;
 use ratatui::layout::Rect;
 use ratatui::style::Modifier;
@@ -95,8 +95,10 @@ use ratatui::text::Line;
 use ratatui::text::Span;
 use ratatui::widgets::Paragraph;
 use ratatui::widgets::Row;
+use ratatui::widgets::StatefulWidget;
 use ratatui::widgets::Table;
 use ratatui::widgets::TableState;
+use ratatui::widgets::Widget;
 use unicode_width::UnicodeWidthStr;
 
 use crate::cli::glyphs::Glyphs;
@@ -368,7 +370,7 @@ pub(super) fn strip(
 /// menu`) hide — the keys they name answer the modal, not the
 /// table.
 pub(super) fn render(
-    frame: &mut Frame,
+    buf: &mut Buffer,
     area: Rect,
     summaries: &[ProcessSummary],
     stats: &StatsFrame,
@@ -500,7 +502,7 @@ pub(super) fn render(
             // the former seam's cell the column's own air).
             if wide {
                 rules::render_seam(
-                    frame,
+                    buf,
                     Rect {
                         x: driver.tree_area.x + driver.tree_area.width,
                         width: 1,
@@ -515,7 +517,7 @@ pub(super) fn render(
             // owns the leg).
             let mut sidebar_sink = hint.with_surface(crate::tui::hint::HintSurface::SidebarRule);
             sidebar::render_sidebar_half(
-                frame,
+                buf,
                 rect,
                 driver.focus == Half::Categories,
                 &rows,
@@ -524,7 +526,7 @@ pub(super) fn render(
                 &mut sidebar_sink,
             );
             render_tree_half(
-                frame,
+                buf,
                 driver.tree_area,
                 driver.focus == Half::Tree,
                 &tree,
@@ -536,7 +538,7 @@ pub(super) fn render(
         }
         None => {
             render_tree_half(
-                frame,
+                buf,
                 driver.tree_area,
                 driver.focus == Half::Tree,
                 &tree,
@@ -577,7 +579,7 @@ pub(super) fn render(
     // active preset.
     let facts = column_facts(summaries);
     render_table_half(
-        frame,
+        buf,
         table_area,
         top_rule(
             "processes",
@@ -628,7 +630,7 @@ pub(super) fn render(
 /// the rule and the body receding with it.
 #[allow(clippy::too_many_arguments)]
 fn render_tree_half(
-    frame: &mut Frame,
+    buf: &mut Buffer,
     area: Rect,
     focused: bool,
     rows: &[Line<'static>],
@@ -651,7 +653,7 @@ fn render_tree_half(
         height: area.height - if footer { 2 } else { 1 },
         ..area
     };
-    render_tree_body(frame, body, rows, scroll);
+    render_tree_body(buf, body, rows, scroll);
     // THE NEEDLE'S SLOT: `↑ N` hugging the right cap once the view
     // is scrolled (a top-of-half owes no needle) — the top rule's
     // tail in the stacked face (beside the facts); in the footer face
@@ -669,12 +671,10 @@ fn render_tree_half(
     };
     if footer {
         let legs = tree_hints(focused, rows.len() > body.height as usize, hint.modal_up);
-        render_bottom_rule(frame, area, legs, *scroll, hint);
+        render_bottom_rule(buf, area, legs, *scroll, hint);
     }
-    frame.render_widget(
-        Paragraph::new(top_rule("tree", facts, needle, focused, area.width)),
-        Rect { height: 1, ..area },
-    );
+    Paragraph::new(top_rule("tree", facts, needle, focused, area.width))
+        .render(Rect { height: 1, ..area }, buf);
 }
 
 /// The tree half's footer legs — the scroll pair only: `↑/↓ scroll`
@@ -709,7 +709,7 @@ fn tree_hints(
 /// plus its rule row; the bare window is this render plus its
 /// footer — one body, two frames.
 pub(super) fn render_tree_body(
-    frame: &mut Frame,
+    buf: &mut Buffer,
     area: Rect,
     rows: &[Line<'static>],
     scroll: &mut usize,
@@ -736,7 +736,7 @@ pub(super) fn render_tree_body(
             .take(budget)
             .map(|row| centered(row, pad)),
     );
-    frame.render_widget(Paragraph::new(view), area);
+    Paragraph::new(view).render(area, buf);
 }
 
 /// One row with the block's centering pad: leading air, then the row
@@ -764,7 +764,7 @@ fn centered(row: &Line<'static>, pad: u16) -> Line<'static> {
 /// holds no rows and owes no offset.
 #[allow(clippy::too_many_arguments)]
 fn render_table_half(
-    frame: &mut Frame,
+    buf: &mut Buffer,
     area: Rect,
     rule: Line<'static>,
     header: Row<'static>,
@@ -780,7 +780,7 @@ fn render_table_half(
         *scroll = 0;
         return;
     }
-    frame.render_widget(Paragraph::new(rule), Rect { height: 1, ..area });
+    Paragraph::new(rule).render(Rect { height: 1, ..area }, buf);
 
     let body = Rect {
         y: area.y + 1,
@@ -791,21 +791,24 @@ fn render_table_half(
     // THE FLOOR, under everything: the panel's own shade — paint
     // patches only the bg the rows don't speak — the stripes land
     // over one floor.
-    frame
-        .buffer_mut()
-        .set_style(body, Style::new().bg(theme::PANEL));
+    buf.set_style(body, Style::new().bg(theme::PANEL));
 
     let (air, widths) = columns(body.width, facts.0, facts.1);
     let catalog = rows.len();
     let table = Table::new(rows, widths).header(header).column_spacing(air);
-    frame.render_stateful_widget(table, body, &mut TableState::new().with_offset(*scroll));
+    StatefulWidget::render(
+        table,
+        body,
+        buf,
+        &mut TableState::new().with_offset(*scroll),
+    );
     // The half's own hint legs, read AFTER the clamp (the cursor the
     // rule names is the cursor the body shows) — and under the
     // modal's truth law: a modal owning the keys hides the hints
     // whole. The legs ride to the rule's render, where the compose
     // (the hover's bold) and the targets' recording live.
     let hints = table_hints(driver.focus, catalog, selected_summary, hint.modal_up);
-    render_bottom_rule(frame, area, hints, *scroll, hint);
+    render_bottom_rule(buf, area, hints, *scroll, hint);
 }
 
 /// The table half's own hint legs — its bottom rule's left slot, each

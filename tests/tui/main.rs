@@ -27,6 +27,7 @@ mod monitor;
 mod operations;
 mod pane;
 mod picker;
+mod probe_bytes;
 mod ritual;
 mod seats;
 mod shutdown;

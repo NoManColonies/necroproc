@@ -303,9 +303,10 @@ fn the_render_clamps_the_scroll_and_reports_the_halves() {
     let mut terminal = Terminal::new(backend).expect("the test terminal");
     terminal
         .draw(|frame| {
+            let area = frame.area();
             render(
-                frame,
-                frame.area(),
+                frame.buffer_mut(),
+                area,
                 &world,
                 &StatsFrame::unsampled(),
                 &crate::cli::glyphs::Glyphs::ASCII,
@@ -453,9 +454,10 @@ fn the_table_rows_alternate_the_two_shades_over_the_base() {
     let mut terminal = Terminal::new(backend).expect("the test terminal");
     terminal
         .draw(|frame| {
+            let area = frame.area();
             render(
-                frame,
-                frame.area(),
+                frame.buffer_mut(),
+                area,
                 &world,
                 &StatsFrame::unsampled(),
                 &crate::cli::glyphs::Glyphs::ASCII,
@@ -528,9 +530,10 @@ fn the_table_rules_targets_sit_on_the_cells_the_hint_paints() {
     let mut terminal = Terminal::new(backend).expect("the test terminal");
     terminal
         .draw(|frame| {
+            let area = frame.area();
             render(
-                frame,
-                frame.area(),
+                frame.buffer_mut(),
+                area,
                 &world,
                 &StatsFrame::unsampled(),
                 &crate::cli::glyphs::Glyphs::ASCII,
@@ -624,9 +627,10 @@ fn the_selected_row_keeps_its_stripe_and_the_clamp_keeps_it_honest() {
     let mut terminal = Terminal::new(backend).expect("the test terminal");
     terminal
         .draw(|frame| {
+            let area = frame.area();
             render(
-                frame,
-                frame.area(),
+                frame.buffer_mut(),
+                area,
                 &world,
                 &StatsFrame::unsampled(),
                 &crate::cli::glyphs::Glyphs::ASCII,
@@ -672,9 +676,10 @@ fn the_selected_row_keeps_its_stripe_and_the_clamp_keeps_it_honest() {
     driver.table_selected = Some(9);
     terminal
         .draw(|frame| {
+            let area = frame.area();
             render(
-                frame,
-                frame.area(),
+                frame.buffer_mut(),
+                area,
                 &world,
                 &StatsFrame::unsampled(),
                 &crate::cli::glyphs::Glyphs::ASCII,
@@ -694,9 +699,10 @@ fn the_selected_row_keeps_its_stripe_and_the_clamp_keeps_it_honest() {
     driver.table_selected = Some(0);
     terminal
         .draw(|frame| {
+            let area = frame.area();
             render(
-                frame,
-                frame.area(),
+                frame.buffer_mut(),
+                area,
                 &empty,
                 &StatsFrame::unsampled(),
                 &crate::cli::glyphs::Glyphs::ASCII,
@@ -741,9 +747,10 @@ fn the_hover_marks_its_row_at_both_ends_and_wins_the_gutter() {
                 sink: &mut crate::tui::hint::HintSink| {
         terminal
             .draw(|frame| {
+                let area = frame.area();
                 render(
-                    frame,
-                    frame.area(),
+                    frame.buffer_mut(),
+                    area,
                     world,
                     &StatsFrame::unsampled(),
                     &crate::cli::glyphs::Glyphs::ASCII,
@@ -834,9 +841,10 @@ fn the_selection_drags_the_view() {
     let mut terminal = Terminal::new(backend).expect("the test terminal");
     terminal
         .draw(|frame| {
+            let area = frame.area();
             render(
-                frame,
-                frame.area(),
+                frame.buffer_mut(),
+                area,
                 &world,
                 &StatsFrame::unsampled(),
                 &crate::cli::glyphs::Glyphs::ASCII,
@@ -857,9 +865,10 @@ fn the_selection_drags_the_view() {
     driver.table_selected = Some(1);
     terminal
         .draw(|frame| {
+            let area = frame.area();
             render(
-                frame,
-                frame.area(),
+                frame.buffer_mut(),
+                area,
                 &world,
                 &StatsFrame::unsampled(),
                 &crate::cli::glyphs::Glyphs::ASCII,

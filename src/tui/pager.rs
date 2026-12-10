@@ -44,6 +44,18 @@ pub(crate) const PAGER_DURATION: Duration = Duration::from_millis(240);
 /// lands the flipped flight exactly on the rendered position.
 const EASE: Interpolation = Interpolation::SmoothStep;
 
+/// THE OUTCOME BAND: the easing's tail decelerates — the camera's
+/// last ticks park a cell or three short of the landing, each parked
+/// frame showing the outgoing page's border cells lingering at the
+/// glass's edge until the arrival pops them (the artifact). So
+/// within this band of the incoming seat the flight composes THE
+/// OUTCOME: the last frames of the flight are the landing itself,
+/// the arrival lands on pixels identical to the frame before it,
+/// and no outgoing cell ever paints inside the band. The declared
+/// cost: a flip landing the camera inside the band jumps those
+/// cells at the gesture's own instant.
+const OUTCOME_BAND: i32 = 4;
+
 /// One screen switch's flight: the page leaving, the page arriving,
 /// and the real-time clock the easing reads (the stored-deadline
 /// discipline — the loop's tick reads the elapsed, the draw never
@@ -133,13 +145,22 @@ impl Pager {
     /// camera — the dashboard exits LEFT and the monitor slides in
     /// from the right on the trip out, the mirror on the trip home.
     /// The camera rounds ONCE, both offsets deriving from the one
-    /// integer — the two slices always tile the band, no gap.
+    /// integer — the two slices always tile the band, no gap — and
+    /// SITS AT THE INCOMING SEAT within [`OUTCOME_BAND`] of it: the
+    /// flight's last frames compose the outcome whole (both blits
+    /// then paint the incoming page alone — the outgoing offset is a
+    /// full width offscreen, every cell clipped).
     pub(crate) fn offsets(&self, p: f32, width: u16) -> (i32, i32) {
         let w = width as f32;
-        let camera = ((pos(self.from) + (pos(self.to) - pos(self.from)) * p) * w).round() as i32;
-        let from_x = (pos(self.from) * w) as i32 - camera;
-        let to_x = (pos(self.to) * w) as i32 - camera;
-        (from_x, to_x)
+        let from_seat = (pos(self.from) * w) as i32;
+        let to_seat = (pos(self.to) * w) as i32;
+        let raw = ((pos(self.from) + (pos(self.to) - pos(self.from)) * p) * w).round() as i32;
+        let camera = if (raw - to_seat).abs() <= OUTCOME_BAND {
+            to_seat
+        } else {
+            raw
+        };
+        (from_seat - camera, to_seat - camera)
     }
 }
 
@@ -223,25 +244,29 @@ mod tests {
     /// arrival exactly at the duration's boundary.
     #[test]
     fn the_flight_eases_clamps_and_lands() {
-        let pager = Pager::arm(Tab::Dashboard, Tab::Monitor, t0());
+        // ONE clock basis: the arm and every read share the same
+        // instant — a separate now() per read carries its own gap,
+        // and the half's pin crosses the tolerance on a stall.
+        let start = t0();
+        let pager = Pager::arm(Tab::Dashboard, Tab::Monitor, start);
         assert!(
-            !pager.done(t0() + Duration::from_millis(1)),
+            !pager.done(start + Duration::from_millis(1)),
             "a fresh flight owes its duration"
         );
         assert!(
-            pager.done(t0() + PAGER_DURATION),
+            pager.done(start + PAGER_DURATION),
             "the arrival lands exactly at the boundary"
         );
         assert!(
-            pager.done(t0() + PAGER_DURATION * 2),
+            pager.done(start + PAGER_DURATION * 2),
             "a stalled world arrives whole"
         );
         assert!(
-            near(pager.progress(t0() + Duration::from_millis(120)), 0.5),
+            near(pager.progress(start + Duration::from_millis(120)), 0.5),
             "the smooth step reads a half at the half"
         );
         assert_eq!(
-            pager.progress(t0() + PAGER_DURATION * 5),
+            pager.progress(start + PAGER_DURATION * 5),
             1.0,
             "the progress clamps at the landing"
         );
@@ -281,6 +306,32 @@ mod tests {
         pager.flip(Tab::Monitor, t0());
         assert_eq!(pager.from(), Tab::Dashboard);
         assert_eq!(pager.to(), Tab::Monitor);
+    }
+
+    /// THE OUTCOME BAND: within four cells of the incoming seat the
+    /// flight composes the outcome — the incoming page whole, the
+    /// outgoing page's border cells never painting at the glass's
+    /// edge (the easing's tail parks the camera there, and a parked
+    /// sliver that lingers until the arrival pops it is the
+    /// artifact). The motion above the band is real: nine cells out,
+    /// the page still travels, and the birth sits on the outgoing
+    /// seat untouched. The mirror, bit for bit, both directions.
+    #[test]
+    fn the_landing_band_composes_the_outcome() {
+        // THE TRIP HOME: the monitor leaves right — the artifact's
+        // direction. The parked frames (the camera one and three
+        // cells short) both compose the dashboard whole.
+        let home = Pager::arm(Tab::Monitor, Tab::Dashboard, t0());
+        assert_eq!(home.offsets(0.9875, 80), (80, 0), "the parked landing");
+        assert_eq!(home.offsets(0.9625, 80), (80, 0), "the crawl frame");
+        assert_eq!(home.offsets(0.8875, 80), (71, -9), "the motion is real");
+        assert_eq!(home.offsets(0.0, 80), (0, -80), "the birth is untouched");
+
+        // THE TRIP OUT: the monitor enters from the right — the same
+        // band seats the camera on the monitor's side of the story.
+        let away = Pager::arm(Tab::Dashboard, Tab::Monitor, t0());
+        assert_eq!(away.offsets(0.9625, 80), (-80, 0), "the mirrored crawl");
+        assert_eq!(away.offsets(0.8875, 80), (-71, 9), "the mirrored motion");
     }
 
     /// THE BLIT: a page's glass re-drawn at the offset — the cells

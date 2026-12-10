@@ -10,13 +10,14 @@
 
 use std::collections::BTreeSet;
 
-use ratatui::Frame;
+use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 use ratatui::style::Modifier;
 use ratatui::style::Style;
 use ratatui::text::Line;
 use ratatui::text::Span;
 use ratatui::widgets::Paragraph;
+use ratatui::widgets::Widget;
 
 use unicode_width::UnicodeWidthStr;
 
@@ -214,7 +215,7 @@ pub(in crate::tui) fn sidebar_rule(focused: bool, width: u16) -> Line<'static> {
 /// hit-test excludes it), its targets recorded at the render (the
 /// strip_hits law).
 pub(in crate::tui) fn render_sidebar_half(
-    frame: &mut Frame,
+    buf: &mut Buffer,
     area: Rect,
     focused: bool,
     rows: &[Line<'static>],
@@ -245,15 +246,10 @@ pub(in crate::tui) fn render_sidebar_half(
     // THE PANEL'S FLOOR: the monitor pane's own recess, painted under
     // the rows and the float first — the column's backdrop, not the
     // page's wash.
-    frame
-        .buffer_mut()
-        .set_style(area, Style::new().bg(theme::PANEL));
+    buf.set_style(area, Style::new().bg(theme::PANEL));
     let view: Vec<Line<'static>> = rows.iter().skip(*scroll).take(budget).cloned().collect();
-    frame.render_widget(Paragraph::new(view), body);
-    frame.render_widget(
-        Paragraph::new(sidebar_rule(focused, area.width)),
-        Rect { height: 1, ..area },
-    );
+    Paragraph::new(view).render(body, buf);
+    Paragraph::new(sidebar_rule(focused, area.width)).render(Rect { height: 1, ..area }, buf);
     // THE FLOAT: the gated legs, composed on the column's last row —
     // the words alone on the panel floor, the hover's bold riding the
     // template — and their clickable targets recorded against the
@@ -266,7 +262,7 @@ pub(in crate::tui) fn render_sidebar_half(
             ..area
         };
         let spans: Vec<Span<'static>> = crate::tui::hint::compose(&legs, hint.hovered());
-        frame.render_widget(Paragraph::new(Line::from(spans)), float);
+        Paragraph::new(Line::from(spans)).render(float, buf);
         hint.row(&legs, float.x, float.y, float.width, false);
     }
 }

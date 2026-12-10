@@ -5,13 +5,14 @@
 //! chrome the halves speak, split beside the module (the house
 //! tests-file law's mirror).
 
-use ratatui::Frame;
+use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 use ratatui::style::Modifier;
 use ratatui::style::Style;
 use ratatui::text::Line;
 use ratatui::text::Span;
 use ratatui::widgets::Paragraph;
+use ratatui::widgets::Widget;
 use unicode_width::UnicodeWidthStr;
 
 /// The bottom rule with the scroll needle hugging the right edge —
@@ -24,7 +25,7 @@ use unicode_width::UnicodeWidthStr;
 /// the needle keeps its own floor (below needle + 8 the row runs
 /// bare, the needle retiring rather than cramp).
 pub(super) fn render_bottom_rule(
-    frame: &mut Frame,
+    buf: &mut Buffer,
     area: Rect,
     legs: Option<Vec<(&'static str, &'static str)>>,
     scroll: usize,
@@ -38,13 +39,13 @@ pub(super) fn render_bottom_rule(
     let hints = legs
         .as_ref()
         .map(|legs| crate::tui::hint::compose(legs, hover));
-    frame.render_widget(
-        Paragraph::new(bottom_rule(hints.as_deref(), needle.clone(), area.width)),
+    Paragraph::new(bottom_rule(hints.as_deref(), needle.clone(), area.width)).render(
         Rect {
             y: area.y + area.height - 1,
             height: 1,
             ..area
         },
+        buf,
     );
     // THE HINTS' TARGETS: the left slot's legs — behind `─══ ` (the
     // cap, the pair, the air: offset 4, the rule's own chrome) —
@@ -233,7 +234,7 @@ pub(super) fn bottom_rule(
 /// cell the column's own air). Chrome: it routes nothing (the tree's
 /// recede pays its cell; a hit there is the tree's business). The
 /// caller sites it; the grammar owns its face.
-pub(super) fn render_seam(frame: &mut Frame, area: Rect) {
+pub(super) fn render_seam(buf: &mut Buffer, area: Rect) {
     if area.height == 0 {
         return;
     }
@@ -244,5 +245,5 @@ pub(super) fn render_seam(frame: &mut Frame, area: Rect) {
         ));
         area.height as usize
     ];
-    frame.render_widget(Paragraph::new(seam), area);
+    Paragraph::new(seam).render(area, buf);
 }

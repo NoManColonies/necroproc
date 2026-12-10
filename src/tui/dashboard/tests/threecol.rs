@@ -28,9 +28,10 @@ fn draw_at(driver: &mut DashboardDriver, width: u16, height: u16, processes: usi
     let mut terminal = Terminal::new(TestBackend::new(width, height)).expect("the test terminal");
     terminal
         .draw(|frame| {
+            let area = frame.area();
             render(
-                frame,
-                frame.area(),
+                frame.buffer_mut(),
+                area,
                 &world,
                 &StatsFrame::unsampled(),
                 &crate::cli::glyphs::Glyphs::ASCII,
