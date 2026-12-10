@@ -323,14 +323,29 @@ struct ScreenQuery {
     process: Option<ProcessName>,
 }
 
-/// `GET /processes/{name}/output` — the ANSI-colored dump of screen +
-/// scrollback (powers `dump`).
+/// `/processes/{name}/output`'s query: `history=true` takes the Full
+/// capture — scrollback + viewport — where the default speaks the
+/// current screen alone (`dump --history`'s wire form).
+#[derive(Debug, serde::Deserialize)]
+struct OutputQuery {
+    history: Option<bool>,
+}
+
+/// `GET /processes/{name}/output` — the ANSI-colored dump of the
+/// current screen; `?history=true` prepends the stored scrollback
+/// (powers `dump`, whose `--history` rides the param).
 async fn output(
     State(grimoire): State<Shared>,
     Path(name): Path<String>,
+    Query(query): Query<OutputQuery>,
 ) -> Result<Response, ApiError> {
     let meta = lookup(&grimoire, &name)?;
-    let text = screen_dump(meta.screen.lock().screen());
+    let screen = meta.screen.lock();
+    let text = if query.history.unwrap_or(false) {
+        screen_dump(screen.screen())
+    } else {
+        screen_dump_viewport(screen.screen())
+    };
     Ok(([(CONTENT_TYPE, "text/plain; charset=utf-8")], text).into_response())
 }
 
@@ -386,7 +401,8 @@ impl IntoResponse for Failure {
 /// sits, so the live byte stream that follows continues seamlessly.
 /// (This replaced `contents_formatted`, whose leading home + clear-below
 /// would erase the just-replayed history in the client — a
-/// viewport-only seed besides.)
+/// viewport-only seed besides.) The viewport-only twin — `dump`'s
+/// default — is `screen_dump_viewport`.
 ///
 /// vt100 joins rows with a BARE LF — faithful only into a terminal with
 /// output processing, where ONLCR turns it into CRLF. A vt100 parser
@@ -417,14 +433,34 @@ impl IntoResponse for Failure {
 /// printed block, and live bytes began REPLACING history lines
 /// instead of appending after them (the tail --history report).
 /// `pub(crate)`: the settle ritual's snapshot dump (the grimoire's
-/// `dump_snapshots`) captures the same replay-safe stream — the file
-/// is the screen's truth, byte-for-byte what a `dump` client sees.
+/// `dump_snapshots`) captures this stream — the file is the screen's
+/// truth, byte-for-byte what `dump --history` sees.
 pub(crate) fn screen_dump(screen: &Screen) -> String {
+    capture_dump(screen, true)
+}
+
+/// The viewport-only twin: the CURRENT SCREEN alone — vt100's
+/// `Visible` capture, the same basic-formatted discipline (SGR runs
+/// and newlines only), the same CRLF separators and trailing cursor
+/// restore (the capture ends on the viewport's bottom row under both
+/// ranges, so the tail math is one law). `dump`'s default wire; the
+/// `--history` flag takes `screen_dump` instead.
+pub(crate) fn screen_dump_viewport(screen: &Screen) -> String {
+    capture_dump(screen, false)
+}
+
+/// The shared capture core: the range is the caller's shape; the CRLF
+/// rewrite and the relative cursor restore are every shape's law.
+fn capture_dump(screen: &Screen, full: bool) -> String {
     let mut out = String::new();
     let mut state = BasicFormattedCaptureState::new();
-    screen
-        .write_contents_formatted_basic(&mut out, BasicFormattedCaptureRange::Full(&mut state))
-        .expect("a String writer never fails");
+    let written = if full {
+        screen
+            .write_contents_formatted_basic(&mut out, BasicFormattedCaptureRange::Full(&mut state))
+    } else {
+        screen.write_contents_formatted_basic(&mut out, BasicFormattedCaptureRange::Visible)
+    };
+    written.expect("a String writer never fails");
     let mut dump = out.replace('\n', "\r\n");
     let (row, col) = screen.cursor_position();
     let bottom = screen.size().0.get() - 1;

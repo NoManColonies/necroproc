@@ -689,15 +689,18 @@ pub async fn tail(name: String, history: bool, config: Option<&Path>) -> Result<
     }
 }
 
-/// `dump <name>` — fetch the stored screen (screen + scrollback,
-/// ANSI-colored) and print it. One reply, one write; the stream's
-/// trailing cursor restore is part of the render, not an error.
-pub async fn dump(name: String, config: Option<&Path>) -> Result<(), Error> {
+/// `dump <name>` — fetch the process's current screen (ANSI-colored)
+/// and print it; `--history` prepends the stored scrollback. One
+/// reply, one write; the stream's trailing cursor restore is part of
+/// the render, not an error.
+pub async fn dump(name: String, history: bool, config: Option<&Path>) -> Result<(), Error> {
     let client = connect(config).await?;
     warn_version_mismatch(&client, config, &format!("dump {name}"));
-    let bytes = client
-        .get_bytes(&format!("/processes/{name}/output"))
-        .await?;
+    let mut route = format!("/processes/{name}/output");
+    if history {
+        route.push_str("?history=true");
+    }
+    let bytes = client.get_bytes(&route).await?;
     emit(&mut stdout(), &bytes)
 }
 

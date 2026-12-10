@@ -104,7 +104,7 @@ fn an_unselected_preset_watchs_edit_does_nothing_until_a_swap() {
         "no restart from an unselected list: {row}"
     );
     assert_eq!(row["state"], "alive");
-    let dump = get(&socket, "/processes/split/output").1;
+    let dump = get(&socket, "/processes/split/output?history=true").1;
     assert!(
         !dump.contains("file-change"),
         "the running attempt is byte-identical: {dump}"
@@ -205,7 +205,7 @@ fn a_watchs_field_edit_retargets_the_watcher_without_a_restart() {
     let snapshot = processes(&socket);
     let row = summary(&snapshot, "retarget");
     assert_eq!(row["restarts"], 1, "the abandoned path is unwatched: {row}");
-    let dump = get(&socket, "/processes/retarget/output").1;
+    let dump = get(&socket, "/processes/retarget/output?history=true").1;
     assert!(
         !dump.contains("spawn #3"),
         "no restart from the old path: {dump}"

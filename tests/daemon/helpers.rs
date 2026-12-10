@@ -210,7 +210,10 @@ pub(crate) fn visible_text(line: &str) -> String {
 }
 
 /// Poll the output dump until it contains the marker (the first bytes
-/// land ~100ms after spawn — a single GET races them).
+/// land ~100ms after spawn — a single GET races them). The poll rides
+/// `?history=true`: the wait speaks the whole stored screen — a marker
+/// that scrolled past stays found — and the returned text is the full
+/// stream the count and ordering assertions read.
 pub(crate) fn wait_for_dump(socket: &Path, name: &str, marker: &str) -> String {
     // 10s: the gate is generous, the failure is real — the poll is
     // truth-waiting (the marker's arrival), the deadline only has to
@@ -218,7 +221,7 @@ pub(crate) fn wait_for_dump(socket: &Path, name: &str, marker: &str) -> String {
     let deadline = Instant::now() + Duration::from_secs(10);
     let mut dump = String::new();
     while Instant::now() < deadline {
-        let (_, fresh) = get(socket, &format!("/processes/{name}/output"));
+        let (_, fresh) = get(socket, &format!("/processes/{name}/output?history=true"));
         dump = fresh;
         if dump.contains(marker) {
             return dump;

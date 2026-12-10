@@ -55,7 +55,7 @@ fn a_child_reading_stdin_blocks_with_no_writer_ever_taken() {
         "alive",
         "the stdin reader finished early: {snapshot}"
     );
-    let (_, dump) = get(&socket, "/processes/haunt/output");
+    let (_, dump) = get(&socket, "/processes/haunt/output?history=true");
     assert!(
         !dump.contains("stdin:"),
         "poltergeist completed its stdin read: {dump}"

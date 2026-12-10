@@ -365,6 +365,37 @@ async fn the_output_dump_serves_the_screen_content() {
     assert!(body.contains("dumped bytes"), "{body}");
 }
 
+/// The default/current-screen law and the history param: the spill
+/// world — 30 lines on the 24-row screen, scrollback holding lines
+/// 0..6, the viewport the rest — speaks the viewport ALONE by
+/// default, and `?history=true` (the `dump --history` wire) prepends
+/// the scrollback.
+#[tokio::test]
+async fn the_output_dump_defaults_to_the_current_screen_and_history_prepends_the_scrollback() {
+    let (grimoire, meta) = shared();
+    {
+        let mut screen = meta.screen.lock();
+        for i in 0..30 {
+            screen.process(format!("wal flush ok {i}\r\n").as_bytes());
+        }
+    }
+    let path = spawn_server(grimoire).await;
+
+    // The default: the current screen — the early rows live only in
+    // the daemon's scrollback. (The needles target the numbered lines,
+    // not any bare occurrence — `ok 20` never carries `ok 0`.)
+    let (head, body) = get(&path, "/processes/api/output").await;
+    assert!(head.starts_with("HTTP/1.1 200"), "{head}");
+    assert!(body.contains("wal flush ok 29"), "{body}");
+    assert!(!body.contains("wal flush ok 0"), "{body}");
+
+    // The param: the scrollback prepends — line 0 rides again.
+    let (head, full) = get(&path, "/processes/api/output?history=true").await;
+    assert!(head.starts_with("HTTP/1.1 200"), "{head}");
+    assert!(full.contains("wal flush ok 0"), "{full}");
+    assert!(full.contains("wal flush ok 29"), "{full}");
+}
+
 /// The replay-safety contract, proved the way the stair-step bug broke
 /// it: a
 /// screen full of history, dumped, fed into a FRESH vt100 parser —

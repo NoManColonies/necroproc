@@ -91,11 +91,14 @@ enum Command {
         #[command(flatten)]
         client: ClientArgs,
     },
-    /// Dump a process's whole stored screen (screen + scrollback, ANSI-colored)
+    /// Dump a process's current screen (ANSI-colored)
     Dump {
         /// Process to dump
         #[arg(value_name = "NAME")]
         name: String,
+        /// Prepend the stored scrollback before the current screen
+        #[arg(long)]
+        history: bool,
         #[command(flatten)]
         client: ClientArgs,
     },
@@ -316,7 +319,11 @@ fn main() -> ExitCode {
             history,
             client,
         } => client_verb(cli::tail(name, history, client.config.as_deref())),
-        Command::Dump { name, client } => client_verb(cli::dump(name, client.config.as_deref())),
+        Command::Dump {
+            name,
+            history,
+            client,
+        } => client_verb(cli::dump(name, history, client.config.as_deref())),
         Command::Attach { name, client } => {
             client_verb(cli::attach(name, client.config.as_deref()))
         }

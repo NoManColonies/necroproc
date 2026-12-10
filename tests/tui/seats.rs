@@ -190,13 +190,13 @@ fn the_holder_window_drives_the_children_and_the_survivor_takes_over() {
     // carries EXACTLY ONE boundary line at the window's truth — monk's
     // from its original resize, hermit's from its switch-in takeover —
     // and the switches back and forth added none.
-    let (_, body) = get(&socket, "/processes/monk/output");
+    let (_, body) = get(&socket, "/processes/monk/output?history=true");
     assert_eq!(
         body.matches("resized to 25×100").count(),
         1,
         "monk's screen holds exactly one 25×100 boundary: {body:?}"
     );
-    let (_, body) = get(&socket, "/processes/hermit/output");
+    let (_, body) = get(&socket, "/processes/hermit/output?history=true");
     assert_eq!(
         body.matches("resized to 25×100").count(),
         1,

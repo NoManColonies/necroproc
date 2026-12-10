@@ -314,6 +314,46 @@ fn dump_prints_the_screen_and_names_unknown_spirits() {
     let stdout = String::from_utf8_lossy(&output.stdout);
     assert!(stdout.contains("monk-rune"), "{stdout}");
 
+    // The flag's proof: herald chants forever — pinned here (the
+    // birth law summons through the pin, monk's own settle shape), so
+    // the daemon's scrollback accumulates rows the viewport scrolls
+    // away. Wait for the spill (the daemon's OWN history dump carrying
+    // 30 chants — the param's first client), then the pair: the
+    // default speaks the current screen alone, `--history` is
+    // strictly bigger.
+    let (status, _) = post_json(&socket, "/pin", r#"{"names":["herald"]}"#);
+    assert!(status.contains("200"), "herald rises: {status}");
+    let deadline = std::time::Instant::now() + Duration::from_secs(10);
+    let mut spilled = 0;
+    while std::time::Instant::now() < deadline {
+        let (_, dump) = get(&socket, "/processes/herald/output?history=true");
+        spilled = dump.matches("herald-verse").count();
+        if spilled >= 30 {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    assert!(
+        spilled >= 30,
+        "herald never spilled the viewport: {spilled} chants"
+    );
+
+    let output = run_cli(&dir, &["dump", "herald"]);
+    assert!(output.status.success(), "{:?}", output.status);
+    let screen = String::from_utf8_lossy(&output.stdout);
+    assert!(screen.contains("herald-verse"), "{screen}");
+    let screen_lines = screen.lines().count();
+
+    let output = run_cli(&dir, &["dump", "--history", "herald"]);
+    assert!(output.status.success(), "{:?}", output.status);
+    let full = String::from_utf8_lossy(&output.stdout);
+    assert!(full.contains("herald-verse"), "{full}");
+    let full_lines = full.lines().count();
+    assert!(
+        screen_lines < full_lines,
+        "the scrollback prepends: {screen_lines} viewport lines vs {full_lines} with history"
+    );
+
     // The read surface's only refusal, named by the ApiError body.
     let output = run_cli(&dir, &["dump", "ghost"]);
     assert_eq!(output.status.code(), Some(1));
