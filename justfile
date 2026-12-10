@@ -9,3 +9,9 @@ install:
 # Run the repo's internal test spirit — any args ride through.
 poltergeist *args:
     cargo run --bin poltergeist -- {{args}}
+
+# Record the demo tapes — every tape under tapes/ renders its GIF into
+# docs/assets/ (boot the example grimoire, play the scenario, quit,
+# kill). Runs from the repo root; each tape is self-contained.
+record:
+    vhs tapes/*.tape

@@ -48,11 +48,34 @@ use crate::error::config::ConfigError;
 use crate::error::config::ReadSnafu;
 use crate::util::paths;
 
-/// Resolve the config file location per the search order: explicit
-/// `--config` path → `./necroproc.yaml` → the XDG fallback.
+/// The `NECROPROC_CONFIG` env var — the resolution's middle rung. An
+/// explicit `--config` flag beats it; it beats the file search. The
+/// demo tapes' own trick: the var points at the example grimoire and
+/// no path ever paints the recording.
+pub const CONFIG_ENV: &str = "NECROPROC_CONFIG";
+
+/// Resolve the config file location per the search order — the layer
+/// law flag > env > file: explicit `--config` path → `NECROPROC_CONFIG`
+/// → `./necroproc.yaml` → the XDG fallback.
 pub fn resolve_path(explicit: Option<&Path>) -> PathBuf {
+    resolve_layered(explicit, std::env::var_os(CONFIG_ENV).as_deref())
+}
+
+/// The layered core — the env value passed in, so the precedence pin
+/// judges it without touching the process env (parallel tests stay
+/// honest).
+fn resolve_layered(explicit: Option<&Path>, env: Option<&std::ffi::OsStr>) -> PathBuf {
     if let Some(path) = explicit {
         return path.to_path_buf();
+    }
+    // The env rung: set and non-empty is a pointing, taken as named —
+    // a missing file surfaces its path in the load error (honest
+    // refusal, no silent fall-through). The empty string reads as
+    // unset, the XDG rung's own convention.
+    if let Some(value) = env
+        && !value.is_empty()
+    {
+        return PathBuf::from(value);
     }
     let local = PathBuf::from("necroproc.yaml");
     if local.exists() {
@@ -599,6 +622,32 @@ pub struct Preset {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// THE PRECEDENCE PIN — the search order is the layer law flag >
+    /// env > file: an explicit `--config` beats `NECROPROC_CONFIG`,
+    /// the env beats the file search, and the empty string reads as
+    /// unset (the file search answers, exactly as when the var never
+    /// existed). The env value rides in as a parameter — the process
+    /// env is never touched, so parallel tests stay honest.
+    #[test]
+    fn the_config_search_order_is_flag_then_env_then_the_file_defaults() {
+        let env = std::ffi::OsStr::new("/env/pointed.yaml");
+        assert_eq!(
+            resolve_layered(Some(Path::new("/flag/set.yaml")), Some(env)),
+            PathBuf::from("/flag/set.yaml"),
+            "the flag beats the env"
+        );
+        assert_eq!(
+            resolve_layered(None, Some(env)),
+            PathBuf::from("/env/pointed.yaml"),
+            "the env beats the file search"
+        );
+        assert_eq!(
+            resolve_layered(None, Some(std::ffi::OsStr::new(""))),
+            resolve_layered(None, None),
+            "an empty env is unset — the file search answers"
+        );
+    }
 
     /// The config example, essentially verbatim.
     const EXAMPLE: &str = r#"

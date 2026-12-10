@@ -177,7 +177,8 @@ util · entity → error → config + schema + wire → supervisor → server �
   const; two rows below the card, centered, the boot line — the
   session's own throbber (the crate's rule: the face rolled once per
   walk, one pulse per the shared `throb::STEP` even though the
-  splash's frames run faster) beside `Connecting to daemon...`, and
+  splash's frames run faster) beside `Making local development
+  awesome again...`, and
   two rows above the card, centered, the subtitle
   (`The terminal process manager`); the
   gradient

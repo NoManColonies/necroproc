@@ -64,6 +64,38 @@ truth.
                    pty1 pty2 pty3 …   the children (any command)
 ```
 
+## See it
+
+Every clip records the repo's own example grimoire — the processes are all
+`poltergeist`, so the demos run on a plain dev box (`just record` re-renders
+them; the tapes live in `tapes/`).
+
+The boot: the splash holds the first paint while the daemon comes up.
+
+![the boot splash](docs/assets/demo-splash.gif)
+
+The dashboard, stacked: pinning `api` raises its whole dependency closure,
+and pinning `bad-dependency` — whose own dependency dies ten seconds in —
+flips it to a deps-failed hold, live on the table.
+
+![the dashboard](docs/assets/demo-dashboard.gif)
+
+The monitor: the process dropdown aims `api`, the pin's walk names the
+resolved set as an ownership tree, the stdout flows, the unpin releases.
+
+![the monitor](docs/assets/demo-monitor.gif)
+
+The CLI: the first status auto-summons the daemon (the throbber walks while
+it boots), `pin api` raises the closure, the status shows the colored tree,
+the unpin releases.
+
+![the CLI](docs/assets/demo-cli.gif)
+
+The continuous check: `api`'s healthz route blacks out every ten seconds,
+and the monitor page catches the state flip — degraded, then recovered.
+
+![the healthcheck](docs/assets/demo-healthcheck.gif)
+
 ## Build
 
 Rust 1.100.1, pinned by `rust-toolchain.toml` (rustup fetches it on first
@@ -80,7 +112,7 @@ example config spawns nothing but poltergeists, so everything is exercisable
 on a plain dev box.
 
 First run: seed the config. `necroproc` reads it from `--config` when
-given, else `./necroproc.yaml`, else
+given, else `NECROPROC_CONFIG` when set, else `./necroproc.yaml`, else
 `~/.config/necroproc/necroproc.yaml` — and a missing slot kills the
 daemon's boot, so a verb against a virgin machine refuses fast with the
 slot named and the seed taught: `processes: []` alone is a valid
@@ -165,8 +197,12 @@ seed — `processes: []` alone is a complete (empty) grimoire — with
 examples. Seed the slot and the next verb raises the daemon on it.
 Environment overrides: `NECROPROC_SOCKET`,
 `NECROPROC_ROWS`, `NECROPROC_COLS` (server side, layered over `[server]`);
-`NECROPROC_GLYPHS`, `NECROPROC_RING_CAPACITY` (client side). An env file can
-be seeded beneath the env layer with `--env-file` (repeatable).
+`NECROPROC_GLYPHS`, `NECROPROC_RING_CAPACITY` (client side);
+`NECROPROC_CONFIG` (the config search's middle rung — the flag beats it,
+it beats the file search); `NECROPROC_SPLASH_DWELL` (milliseconds — the
+boot splash's stay, riding over its default; the demo tapes' knob). An
+env file can be seeded beneath the env layer with `--env-file`
+(repeatable).
 
 Runtime artifacts live in `~/.necroproc/`: `daemon.sock`, `daemon.pid`,
 `daemon.log`.
@@ -176,10 +212,11 @@ Runtime artifacts live in `~/.necroproc/`: `daemon.sock`, `daemon.pid`,
 YAML, validated against `necroproc.schema.json` (`cargo run -- schema`
 re-emits it for a YAML LSP mapping). Three sections — `server`, `ui`,
 `processes` — plus `categories` and `includes`; the search order is
-`--config PATH` → `./necroproc.yaml` → the XDG config dir's
-`necroproc.yaml`. The full reference — every field, the env-expansion
-law, the hook liturgies, the pending-apply ledger — lives in
-[`CONTRIBUTING.md`](CONTRIBUTING.md). The shapes every config grows from:
+`--config PATH` → `NECROPROC_CONFIG` → `./necroproc.yaml` → the XDG
+config dir's `necroproc.yaml`. The full reference — every field, the
+env-expansion law, the hook liturgies, the pending-apply ledger —
+lives in [`CONTRIBUTING.md`](CONTRIBUTING.md). The shapes every config
+grows from:
 
 ### A single process
 

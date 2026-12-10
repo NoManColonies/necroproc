@@ -23,6 +23,23 @@ cargo test              # the full battery
 just install            # necroproc onto your PATH, native-CPU codegen
 ```
 
+## The demo tapes
+
+The README's clips render from the tapes in `tapes/` — one `.tape` per
+clip, each self-contained: a private `HOME` (the tape's own daemon,
+never anyone else's runtime), the example grimoire aimed at by
+`NECROPROC_CONFIG` (no flag, no path on screen), the scenario, the
+quit, the daemon shutdown. `poltergeist` must be built (the example
+config spawns nothing else), the installed `necroproc` must carry the
+changes the tapes show, and `vhs` (+ its `ttyd` backend) does the
+rendering.
+
+Re-record ritual: edit the tape → `just record` (renders every tape
+into `docs/assets/`) → commit the assets beside the tape. One tape
+alone: `vhs tapes/demo-dashboard.tape`. The GIFs are the README's
+proof — a changed boot, dashboard, monitor, CLI, or check behavior
+owe their clip a re-record in the same change.
+
 Below, the two reference blocks: the config, then the terminal UI.
 
 ## The config reference
@@ -310,7 +327,8 @@ glide back down, tiled whole around the ring (each repeat dilated by
 the perimeter's surplus, so the wrap lands shade on shade) — for the
 splash's stay, the whole screen behind it washed in a dark
 purple-grey. Two rows below the card, centered, the boot line
-throbs on the crate's shared beat — `Connecting to daemon...` — and
+throbs on the crate's shared beat — `Making local development
+awesome again...` — and
 two rows above the card, centered, the subtitle names the beast:
 `The terminal process manager`. The
 page the session boots

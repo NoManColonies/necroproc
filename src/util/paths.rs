@@ -16,7 +16,8 @@ pub fn config_dir() -> PathBuf {
 }
 
 /// The XDG fallback config file: `<config_dir>/necroproc.yaml`. Boot-time
-/// resolution: `--config` flag → `./necroproc.yaml` → this.
+/// resolution: `--config` flag → `NECROPROC_CONFIG` → `./necroproc.yaml`
+/// → this.
 pub fn config_path() -> PathBuf {
     config_dir().join("necroproc.yaml")
 }

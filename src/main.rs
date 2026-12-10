@@ -25,8 +25,8 @@ static GLOBAL: tikv_jemallocator::Jemalloc = tikv_jemallocator::Jemalloc;
 #[derive(Debug, Parser)]
 #[command(name = "necroproc", version, about)]
 struct Cli {
-    /// Config file path. Search order when absent: `./necroproc.yaml`
-    /// → the XDG config dir's `necroproc.yaml`
+    /// Config file path. Search order when absent: `NECROPROC_CONFIG`
+    /// → `./necroproc.yaml` → the XDG config dir's `necroproc.yaml`
     #[arg(long, global = true, value_name = "PATH")]
     config: Option<PathBuf>,
     /// Use Nerd Font glyphs instead of ASCII characters. Wins over the

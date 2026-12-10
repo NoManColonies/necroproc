@@ -19,7 +19,8 @@
 //! field. Two rows below the card, centered, the boot line: the
 //! session's own throbber (the crate's rule — the face rolled once
 //! per walk, one pulse per [`throb::STEP`]) and the plain truth,
-//! `Connecting to daemon...`. Two rows above the card, centered, the
+//! `Making local development awesome again...`. Two rows above the
+//! card, centered, the
 //! subtitle: `The terminal process manager` — the splash's word in
 //! the ordinary tongue.
 //!
@@ -81,11 +82,23 @@ const ART: &str = r"   ____  ___  ______________  ____  _________  _____
                           /_/";
 
 /// THE DWELL: how long the splash stays once the truth has landed —
-/// the plan's "a second or two", one constant. The dismissal gate is
-/// dwell AND truth: a fast daemon still waits out the dwell (the art
-/// earns its moment), a slow daemon keeps the splash walking (the
-/// frames keep animating past [`DWELL`] until the truth lands).
+/// the plan's "a second or two", one constant. The `NECROPROC_SPLASH_DWELL`
+/// env var (milliseconds) rides over it — the demo tapes' knob, a
+/// longer stay for the recording; a production boot never sets the
+/// var and keeps the constant. The dismissal gate is dwell AND truth:
+/// a fast daemon still waits out the dwell (the art earns its
+/// moment), a slow daemon keeps the splash walking (the frames keep
+/// animating past [`DWELL`] until the truth lands).
 const DWELL: Duration = Duration::from_millis(1200);
+
+/// The dwell from the env's raw value: parseable milliseconds win
+/// over [`DWELL`]; absent, empty, or unparseable falls back to the
+/// constant — a typoed var never stretches the boot.
+fn dwell_from(raw: Option<&str>) -> Duration {
+    raw.and_then(|value| value.parse::<u64>().ok())
+        .map(Duration::from_millis)
+        .unwrap_or(DWELL)
+}
 
 /// The splash's frame cadence — its own beat, slightly faster than
 /// the window's dialogs (the throbber's 120ms [`STEP`]): a boot
@@ -328,7 +341,7 @@ impl Splash {
             )),
             None => spans.push(Span::raw(glyph.to_string())),
         }
-        spans.push(Span::raw(" Connecting to daemon..."));
+        spans.push(Span::raw(" Making local development awesome again..."));
         frame.render_widget(
             Paragraph::new(Line::from(spans)).alignment(Alignment::Center),
             Rect {
@@ -373,6 +386,8 @@ where
     F: Future<Output = Result<T, tui::Error>> + Unpin,
 {
     let mut splash = Splash::new(glyphs);
+    // The dwell: the constant, or the env knob riding over it.
+    let dwell = dwell_from(std::env::var("NECROPROC_SPLASH_DWELL").ok().as_deref());
     // THE FIRST PAINT — before any await, the art is on the glass.
     terminal
         .draw(|frame| splash.paint(frame))
@@ -389,7 +404,7 @@ where
             return Err(err);
         }
         // The dismissal gate: dwell AND truth, both stood.
-        if started.elapsed() >= DWELL
+        if started.elapsed() >= dwell
             && let Some(pair) = truth.take()
         {
             return Ok(pair);
@@ -726,36 +741,52 @@ mod tests {
 
         // The line lives at row 16 — two below the card's bottom
         // edge (row 14) — and centers: the ASCII face's glyph, one
-        // space, and the truth are 25 cells; ratatui's centered line
-        // puts the odd slack on the LEFT, so x starts at 28.
-        assert_eq!(screen[(27, 16)].symbol(), " ", "the left padding");
-        assert_eq!(screen[(28, 16)].symbol(), "-", "the throb's first glyph");
-        assert_eq!(screen[(29, 16)].symbol(), " ", "the separator");
+        // space, and the truth are 43 cells; ratatui's centered line
+        // puts the odd slack on the LEFT, so x starts at 19.
+        assert_eq!(screen[(18, 16)].symbol(), " ", "the left padding");
+        assert_eq!(screen[(19, 16)].symbol(), "-", "the throb's first glyph");
+        assert_eq!(screen[(20, 16)].symbol(), " ", "the separator");
         let mut text = String::new();
-        for x in 30..53 {
+        for x in 21..62 {
             text.push(screen[(x, 16)].symbol().chars().next().unwrap_or(' '));
         }
-        assert_eq!(text, "Connecting to daemon...");
-        assert_eq!(screen[(53, 16)].symbol(), " ", "the right padding");
+        assert_eq!(text, "Making local development awesome again...");
+        assert_eq!(screen[(62, 16)].symbol(), " ", "the right padding");
         // The truth rides bare — the terminal's default fg (Reset),
         // never a themed color: only the glyph would carry one.
-        assert_eq!(screen[(30, 16)].style().fg, Some(Color::Reset));
+        assert_eq!(screen[(21, 16)].style().fg, Some(Color::Reset));
 
         // THE CRATE'S BEAT: one splash frame later (100ms) the throb
         // has not turned — 100ms is not yet a pulse.
         splash.tick = 1;
         terminal.draw(|frame| splash.paint(frame)).expect("frame 1");
         let screen = terminal.backend().buffer();
-        assert_eq!(screen[(28, 16)].symbol(), "-", "no pulse yet");
+        assert_eq!(screen[(19, 16)].symbol(), "-", "no pulse yet");
 
         // Two frames (200ms): one full pulse — the cycle turns.
         splash.tick = 2;
         terminal.draw(|frame| splash.paint(frame)).expect("frame 2");
         let screen = terminal.backend().buffer();
         assert_eq!(
-            screen[(28, 16)].symbol(),
+            screen[(19, 16)].symbol(),
             "\\",
             "one pulse — the cycle turned"
+        );
+    }
+
+    /// THE DWELL KNOB: `NECROPROC_SPLASH_DWELL` rides over the
+    /// constant only when it parses as milliseconds — absent, empty,
+    /// or garbage falls back, so a typoed var never stretches a
+    /// production boot.
+    #[test]
+    fn the_dwell_knob_wins_only_when_parseable() {
+        assert_eq!(dwell_from(None), DWELL, "absent is the constant");
+        assert_eq!(dwell_from(Some("")), DWELL, "empty is the constant");
+        assert_eq!(dwell_from(Some("soon")), DWELL, "garbage is the constant");
+        assert_eq!(
+            dwell_from(Some("4000")),
+            Duration::from_millis(4000),
+            "parseable milliseconds ride over"
         );
     }
 
