@@ -39,7 +39,12 @@ util · entity → error → config + schema + wire → supervisor → server �
   prune cascade + world geometry), `forest` (dependency closure, the
   topological plan the populate phase walks, the health gates, pin
   validation), `spawn` (env-resolution call, PTY open,
-  separator banners), `hooks` (the liturgies' runner — the
+  separator banners), `pty_alloc` (the PTY open behind a
+  transient-failure retry — the platform's pty table flinches under
+  load (`ENXIO`, fork pressure's `EAGAIN`/`ENOMEM`), and a raise that
+  dies there never began, so the ask repeats before the first banner
+  paints; real refusals surface at once), `hooks` (the liturgies'
+  runner — the
   preset's `pre_spawn` walk before every raise and its `postmortem`
   walk after every witnessed death; plain-pipe hook execution between
   the separators, the env-bequest contract),

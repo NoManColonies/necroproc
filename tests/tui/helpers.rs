@@ -160,14 +160,50 @@ fn spawn_window_at(
     extra_args: &[&str],
     env_overrides: &[(&str, &str)],
 ) -> Window {
-    let pair = native_pty_system()
-        .openpty(PtySize {
+    // The fixture's own pty ask rides the daemon's retry law: the
+    // platform's pty table flinches under parallel load (ENXIO on a
+    // storm — `Os error -6`), and the window the test wants is a
+    // transient refusal away, not a real one.
+    let pair = {
+        let size = PtySize {
             rows,
             cols,
             pixel_width: 0,
             pixel_height: 0,
-        })
-        .expect("open the pty pair");
+        };
+        let mut pair = Err(anyhow::anyhow!("no ask yet"));
+        for attempt in 0..3 {
+            match native_pty_system().openpty(size) {
+                Ok(opened) => {
+                    pair = Ok(opened);
+                    break;
+                }
+                Err(error)
+                    if attempt + 1 < 3
+                        && error
+                            .chain()
+                            .find_map(|e| e.downcast_ref::<std::io::Error>())
+                            .is_some_and(|e| {
+                                matches!(
+                                    e.raw_os_error(),
+                                    Some(libc::EINTR)
+                                        | Some(libc::EAGAIN)
+                                        | Some(libc::ENOMEM)
+                                        | Some(libc::ENXIO)
+                                )
+                            }) =>
+                {
+                    eprintln!("the pty ask flinched ({error}) — asking again");
+                    std::thread::sleep(std::time::Duration::from_millis(50));
+                }
+                Err(error) => {
+                    pair = Err(error);
+                    break;
+                }
+            }
+        }
+        pair.expect("open the pty pair")
+    };
     let mut command = CommandBuilder::new(env!("CARGO_BIN_EXE_necroproc"));
     for extra in extra_args {
         command.arg(extra);

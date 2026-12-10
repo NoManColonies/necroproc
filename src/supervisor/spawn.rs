@@ -14,7 +14,6 @@
 use portable_pty::CommandBuilder;
 use portable_pty::MasterPty;
 use portable_pty::PtySize;
-use portable_pty::native_pty_system;
 use snafu::ResultExt;
 
 use crate::config::ParsedEnvLayers;
@@ -204,14 +203,13 @@ pub fn raise(
         let geometry = meta.geometry.borrow();
         (geometry.rows, geometry.cols)
     };
-    let pair = native_pty_system()
-        .openpty(PtySize {
-            rows,
-            cols,
-            pixel_width: 0,
-            pixel_height: 0,
-        })
-        .context(PtyOpenSnafu)?;
+    let pair = crate::supervisor::pty_alloc::openpty_with_retry(PtySize {
+        rows,
+        cols,
+        pixel_width: 0,
+        pixel_height: 0,
+    })
+    .context(PtyOpenSnafu)?;
 
     write_separator(meta, attempt, reason);
 
