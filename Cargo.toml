@@ -114,3 +114,20 @@ sysinfo = { version = "0.39", default-features = false, features = ["system"] }
 # Test-only: the feature joins the tree for the test profile alone.
 [dev-dependencies]
 tokio = { version = "1.54.1", features = ["test-util"] }
+
+# The release shape: the level is the default, spelled for the
+# record; one codegen unit for maximum inlining and specialization
+# across the crate; fat LTO at link (jemalloc is C — LTO never
+# crosses into it, no interaction). The symbol table STAYS: snafu's
+# release backtraces (the feature is on in the error modules) keep
+# their function names — debug info and line numbers go, and the
+# binary shrinks hard. Abort on panic: nothing in production
+# catches a panic and the terminal's restore is the explicit exit
+# path only, so the landing pads are dead weight — the test world
+# never sees any of this (its profile inherits dev, not release).
+[profile.release]
+opt-level = 3
+codegen-units = 1
+lto = "fat"
+strip = "debuginfo"
+panic = "abort"
