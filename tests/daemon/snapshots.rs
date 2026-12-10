@@ -57,7 +57,7 @@ fn a_shutdown_dumps_each_summoned_screen_to_its_snapshot_file() {
         "the child's printed history is in the file: {content:?}"
     );
     assert!(
-        content.contains("· default · dumped to snapshot ───"),
+        content.contains("· [default] · dumped to snapshot ───"),
         "the dump edge speaks the separator grammar, preset named: {content:?}"
     );
     // THE STAMP IS SELF-STYLED: the dim header is the stamp's OWN
@@ -105,7 +105,8 @@ fn a_shutdown_dumps_each_summoned_screen_to_its_snapshot_file() {
     // THE ABSOLUTE PATH: passes through untouched, same law.
     let content = std::fs::read_to_string(&absolute).expect("the absolute snapshot exists");
     assert!(
-        content.contains("the-api-is-up") && content.contains("· default · dumped to snapshot ───"),
+        content.contains("the-api-is-up")
+            && content.contains("· [default] · dumped to snapshot ───"),
         "the absolute snapshot is complete and stamped: {content:?}"
     );
 

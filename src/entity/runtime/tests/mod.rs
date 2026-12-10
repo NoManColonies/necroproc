@@ -289,7 +289,7 @@ fn resize_screen_resizes_and_speaks_the_boundary() {
         "the boundary speaks on the new grid: {screen:?}"
     );
     assert!(
-        screen.contains("· default ·"),
+        screen.contains("· [default] ·"),
         "the unselected edge speaks the DEFAULT-PIN preset — no \
              selection was ever set on this metadata, so the boundary \
              cannot name a last selection: {screen:?}"

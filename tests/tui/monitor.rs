@@ -235,7 +235,7 @@ fn the_p_key_toggles_the_pin_state_adaptively_and_the_retired_keys_stay_dead() {
     std::thread::sleep(Duration::from_millis(500));
     let screen = screen_text(&captured);
     assert!(
-        screen.contains("api · idle") && !screen.contains("· [default]"),
+        screen.contains("api · idle") && !screen.contains("api · [default]"),
         "the retired `S` never pinned: {screen:?}"
     );
 
@@ -324,7 +324,7 @@ fn the_p_key_toggles_the_pin_state_adaptively_and_the_retired_keys_stay_dead() {
     wait_until_gone(&captured, "pin · api");
     let screen = screen_text(&captured);
     assert!(
-        !screen.contains("· [default]"),
+        !screen.contains("api · [default]"),
         "the unpin dropped the strip's preset fact: {screen:?}"
     );
 

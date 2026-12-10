@@ -443,7 +443,8 @@ impl ProcessMetadata {
     }
 
     /// One banner line's raw bytes — the dim boundary with the
-    /// timestamp and the preset in the middle, exactly what
+    /// timestamp and the bracketed preset in the middle
+    /// (`[development]` — the operator's own line), exactly what
     /// [`Self::write_banner`] processes into the screen and fans out.
     fn banner_line(&self, body: &str) -> String {
         // Cloned out of the watch guard — the guard's borrow ends with
@@ -453,7 +454,7 @@ impl ProcessMetadata {
             None => self.default_pin_name(),
         };
         format!(
-            "\x1b[2m─── {} · {preset} · {body} ───\x1b[0m\r\n",
+            "\x1b[2m─── {} · [{preset}] · {body} ───\x1b[0m\r\n",
             crate::util::time::iso8601_utc(jiff::Timestamp::now()),
         )
     }

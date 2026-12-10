@@ -517,12 +517,12 @@ fn a_preset_swap_respawns_the_root_and_prunes_the_abandoned_dep() {
     // it), while the old attempt's history — production's verse —
     // stays untouched above the boundary.
     assert!(
-        dump.contains("· debug · spawn #2 (preset-swap)"),
+        dump.contains("· [debug] · spawn #2 (preset-swap)"),
         "the fresh separator speaks the NEW preset: {dump:?}"
     );
     match (
         dump.find("server-up"),
-        dump.find("· debug · spawn #2 (preset-swap)"),
+        dump.find("· [debug] · spawn #2 (preset-swap)"),
     ) {
         (Some(old), Some(new)) => assert!(
             old < new,
@@ -544,10 +544,10 @@ fn a_preset_swap_respawns_the_root_and_prunes_the_abandoned_dep() {
     // The death banner speaks the attempt's OWN preset: postgres never
     // swapped, so the selection is stable across this non-swap death —
     // and a preset-less process speaks its resolved default.
-    let dump = wait_for_dump(&socket, "postgres", "· default · stopped #1 (unpin)");
+    let dump = wait_for_dump(&socket, "postgres", "· [default] · stopped #1 (unpin)");
     match (
         dump.find("wal-flush"),
-        dump.find("· default · stopped #1 (unpin)"),
+        dump.find("· [default] · stopped #1 (unpin)"),
     ) {
         (Some(out), Some(banner)) => assert!(
             out < banner,

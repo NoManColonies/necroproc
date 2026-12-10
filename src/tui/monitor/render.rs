@@ -18,13 +18,16 @@ use crate::wire::ProcessSummary;
 
 /// The horde summary's composer: one borderless line at the
 /// very top of the frame — ABOVE the title rule — speaking the whole
-/// world at a glance. Four buckets in fixed order, only the
+/// world at a glance. Five buckets in fixed order, only the
 /// non-empty ones spending cells, each wearing its glyph beside its
 /// count: `● N alive` green, `○`↔`◉ N in-progress` cyan (the
 /// work-in-flight transits — `Summoning`, `Rising`, `Dying` —
 /// something is happening right now; the glyph walks the throbber's
 /// two frames by the tick's parity, [`throb_glyph`], the beat
-/// counter the dashboard's tree rows share), `◉ N crashed` red
+/// counter the dashboard's tree rows share), `● N degraded`
+/// warning-yellow (the state's own unwell news — `Degraded(check)`
+/// runs but should be looked at; the deps-failed hold stays
+/// corpse-classified below), `◉ N crashed` red
 /// (the operator's palette for this row — louder than the strip's
 /// amber; a summary is a glance, not a strip), `○ N idle` dim — the
 /// WIDE quiet bucket: `Idle` AND the stopped (`Banished`) rest here.
@@ -58,16 +61,18 @@ pub(super) fn horde_spans(
 ) -> Vec<Span<'static>> {
     let mut alive = 0usize;
     let mut busy = 0usize;
+    let mut degraded = 0usize;
     let mut crashed = 0usize;
     let mut idle = 0usize;
     for summary in summaries {
         match &summary.state {
-            // Degraded keeps the ALIVE bucket: running is running —
-            // the horde row's arithmetic is unchanged (the
-            // degradation rides the row's glyph and its word, not a
-            // new bucket). A deps-failed hold is corpse-like: the
-            // CRASHED bucket speaks for it.
-            State::Alive | State::Degraded(_) => alive += 1,
+            // Degraded speaks its OWN bucket — warning-yellow,
+            // BEFORE crashed: unwell is news the alive bucket cannot
+            // carry (running, but a human should look). A
+            // deps-failed hold is corpse-like: the CRASHED bucket
+            // speaks for it (the hold is retryable — its own law).
+            State::Alive => alive += 1,
+            State::Degraded(_) => degraded += 1,
             State::Summoning
             | State::Rising
             | State::Dying
@@ -89,6 +94,14 @@ pub(super) fn horde_spans(
             busy,
             "in-progress",
             Style::new().fg(theme::WORKING),
+        ),
+        (
+            // The warning yellow — the strip's degraded hue, the
+            // same palette the state word speaks.
+            "●",
+            degraded,
+            "degraded",
+            Style::new().fg(theme::DEGRADED),
         ),
         ("◉", crashed, "crashed", Style::new().fg(theme::CRASHED)),
         ("○", idle, "idle", rule_style()),

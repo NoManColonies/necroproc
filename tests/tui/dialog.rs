@@ -154,7 +154,7 @@ fn the_pin_dialog_rises_the_tree_tracks_the_hub_live() {
         .as_u64()
         .expect("the alive dep's pid");
     necroproc::util::signal::signal_group(pg_pid as u32, libc::SIGKILL);
-    wait_until(&captured, &["● 1 alive · ◉ 1 crashed"]);
+    wait_until(&captured, &["● 1 degraded · ◉ 1 crashed"]);
     let start = Instant::now();
     loop {
         let screen = screen_text(&captured);

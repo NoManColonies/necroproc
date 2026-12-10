@@ -60,7 +60,7 @@ async fn restart_bounces_a_live_process_in_place() {
         "the retire writes no death banner: {text:?}"
     );
     assert_eq!(
-        text.matches("· production ·").count(),
+        text.matches("· [production] ·").count(),
         2,
         "two attempts, two raise banners, nothing between — both \
              speak the selection's preset: {text:?}"

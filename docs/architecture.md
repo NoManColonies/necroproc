@@ -515,7 +515,8 @@ One `ProcessMetadata` per configured process. It holds:
   it; the history is the point).
 - The banner voice: `write_banner` speaks the dim separator line through
   screen + fan-out under one lock hold — the line's middle token names the
-  attempt's preset, read from the same selection watchable every other
+  attempt's preset in brackets (`[development]` — the operator's own
+  line), read from the same selection watchable every other
   consumer sees (the default-pin preset when nothing is selected);
   `resize_screen` takes the new grid and speaks the resize boundary.
 

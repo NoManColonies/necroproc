@@ -109,7 +109,7 @@ fn the_dump_writes_a_stamped_complete_screen_for_a_summoned_process() {
         .expect("the stamp carries its own dim header");
     let stamp = &content[stamp_at..];
     assert!(
-        stamp.contains("· default · dumped to snapshot ───\x1b[0m"),
+        stamp.contains("· [default] · dumped to snapshot ───\x1b[0m"),
         "the stamp names the act and closes its own style: {stamp:?}"
     );
     // THE TRAILING SHAPE: the viewport's emptiness trails the
@@ -289,7 +289,7 @@ fn the_restore_rebuilds_the_dumped_screen_byte_faithfully() {
         "the previous life reads as everything-before-the-line: {dump:?}"
     );
     assert!(
-        dump.contains("· default · restored from snapshot ───"),
+        dump.contains("· [default] · restored from snapshot ───"),
         "the unselected edge speaks the default-pin preset: {dump:?}"
     );
     // SCREEN ONLY: the counters stay fresh — the restored history
