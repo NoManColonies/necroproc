@@ -284,7 +284,13 @@ pub(super) fn handle_mouse(
             dashboard_driver.table_selected = Some(selected);
             dashboard_driver.focus = Half::Table;
             if context && let Some(summary) = visible.get(selected).copied() {
-                state.modal = Some(Kind::menu(summary, mouse.row));
+                state.modal = Some(Kind::menu(
+                    summary,
+                    super::modal::Anchor {
+                        row: mouse.row,
+                        band: dashboard_driver.table_area,
+                    },
+                ));
             }
         }
     }

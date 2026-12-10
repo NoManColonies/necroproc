@@ -354,7 +354,11 @@ fn the_presets_swap_dispatches_by_the_choosers_own_name_and_tab() {
     match state.modal.as_ref() {
         Some(Kind::Presets { name, anchor, .. }) => {
             assert_eq!(name.as_str(), "api", "the row's own name binds");
-            assert_eq!(*anchor, Some(6), "the seat rides the table arithmetic");
+            assert_eq!(
+                anchor.as_ref().map(|a| a.row),
+                Some(6),
+                "the seat rides the table arithmetic"
+            );
         }
         _ => panic!("the chooser rises over the seated row"),
     }

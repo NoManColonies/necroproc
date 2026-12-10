@@ -183,7 +183,13 @@ fn the_symbols_stand_beneath_the_dim() {
 #[test]
 fn the_seated_menu_dims_its_field() {
     let mut terminal = Terminal::new(TestBackend::new(60, 12)).expect("the test terminal");
-    let mut kind = Kind::menu(&summary("choir", State::Alive), 5);
+    let mut kind = Kind::menu(
+        &summary("choir", State::Alive),
+        crate::tui::modal::Anchor {
+            row: 5,
+            band: ratatui::layout::Rect::new(0, 0, 60, 12),
+        },
+    );
     let up = field_frame(&mut kind, &mut terminal);
     let glass: Rect = *kind.modal_glass().expect("the glass painted");
     assert_eq!(glass.y, 5, "the glass seats at the row");

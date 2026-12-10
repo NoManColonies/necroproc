@@ -11,6 +11,16 @@ use crate::entity::PresetName;
 /// cursor (WRAPPING — the ends hand to each other), Enter opens the
 /// row's verb menu (the title is the row's name), Esc closes, and
 /// Enter with no selection is unmapped.
+/// The test's seat: the row the glass rides (the band is the raise's
+/// own arithmetic — the key-path tests pin the row alone; the two
+/// raise pins below assert the band against the driver's area).
+fn seat(row: u16) -> crate::tui::modal::Anchor {
+    crate::tui::modal::Anchor {
+        row,
+        band: ratatui::layout::Rect::default(),
+    }
+}
+
 #[test]
 fn the_dashboard_walks_its_selection_and_opens_the_menu() {
     let (mut monitor, mut state, tee, mut monitor_driver, mut dashboard_driver) = world();
@@ -154,7 +164,7 @@ fn the_menu_dispatches_the_rows_verbs() {
     // dashboard; the pane opening carries the tab switch), the glass
     // closes.
     dashboard_driver.table_selected = Some(1);
-    state.modal = Some(Kind::menu(&monitor.summaries[1], 0));
+    state.modal = Some(Kind::menu(&monitor.summaries[1], seat(0)));
     assert!(matches!(
         handle_key(
             key(KeyCode::Enter),
@@ -181,7 +191,7 @@ fn the_menu_dispatches_the_rows_verbs() {
     monitor.summaries[0].state = State::Alive;
     state.active = Tab::Dashboard;
     dashboard_driver.table_selected = Some(0);
-    state.modal = Some(Kind::menu(&monitor.summaries[0], 0));
+    state.modal = Some(Kind::menu(&monitor.summaries[0], seat(0)));
     handle_key(
         key(KeyCode::Char('4')),
         &mut state,
@@ -208,7 +218,7 @@ fn the_menu_dispatches_the_rows_verbs() {
     // seating on the SAME row (the menu's own anchor carried over),
     // bound to the menu's own name.
     state.active = Tab::Dashboard;
-    state.modal = Some(Kind::menu(&monitor.summaries[0], 0));
+    state.modal = Some(Kind::menu(&monitor.summaries[0], seat(0)));
     handle_key(
         key(KeyCode::Char('3')),
         &mut state,
@@ -229,7 +239,11 @@ fn the_menu_dispatches_the_rows_verbs() {
     match state.modal.as_ref() {
         Some(Kind::Presets { name, anchor, .. }) => {
             assert_eq!(name.as_str(), "api", "the menu's own name binds");
-            assert_eq!(*anchor, Some(0), "the menu's own anchor carries over");
+            assert_eq!(
+                anchor.as_ref().map(|a| a.row),
+                Some(0),
+                "the menu's own anchor carries over"
+            );
         }
         _ => panic!("the presets row re-raises the chooser"),
     }
@@ -238,7 +252,7 @@ fn the_menu_dispatches_the_rows_verbs() {
     // claims every crashed corpse in one call — no name rides it,
     // the same quiet face.
     monitor.summaries[1].state = State::Crashed(crate::entity::CrashReason::Exited(Some(1)));
-    state.modal = Some(Kind::menu(&monitor.summaries[1], 0));
+    state.modal = Some(Kind::menu(&monitor.summaries[1], seat(0)));
     handle_key(
         key(KeyCode::Char('5')),
         &mut state,
@@ -262,7 +276,7 @@ fn the_menu_dispatches_the_rows_verbs() {
     // `unpin` (the pinned flip): the release rides back as control,
     // quiet like its siblings.
     monitor.summaries[1].pinned = true;
-    state.modal = Some(Kind::menu(&monitor.summaries[1], 0));
+    state.modal = Some(Kind::menu(&monitor.summaries[1], seat(0)));
     handle_key(
         key(KeyCode::Char('2')),
         &mut state,
@@ -341,7 +355,7 @@ fn the_menu_owns_jk_and_the_digits() {
     );
 
     // The menu: j walks down, k walks back up.
-    state.modal = Some(Kind::menu(&monitor.summaries[0], 0));
+    state.modal = Some(Kind::menu(&monitor.summaries[0], seat(0)));
     handle_key(
         key(KeyCode::Char('j')),
         &mut state,
@@ -487,7 +501,11 @@ fn the_mouse_seats_the_cursor_and_the_right_button_opens_the_menu() {
         panic!("the right click opens the menu");
     };
     assert_eq!(title, " web ", "the menu on the clicked row");
-    assert_eq!(*anchor, 16, "the glass seats at the clicked strip");
+    assert_eq!(anchor.row, 16, "the glass seats at the clicked strip");
+    assert_eq!(
+        anchor.band, dashboard_driver.table_area,
+        "the band rides the pane"
+    );
     assert!(glass.is_none(), "the rect waits for the render");
 
     // A MODAL OWNS THE CLICKS: with the glass up, a right click on
@@ -593,7 +611,11 @@ fn the_keyboard_menu_seats_at_the_selected_row() {
     let Some(Kind::Menu { anchor, glass, .. }) = state.modal.as_ref() else {
         panic!("Enter opens the menu");
     };
-    assert_eq!(*anchor, 14, "the rule and header spent, the scroll too");
+    assert_eq!(anchor.row, 14, "the rule and header spent, the scroll too");
+    assert_eq!(
+        anchor.band, dashboard_driver.table_area,
+        "the band rides the pane"
+    );
     assert!(glass.is_none(), "the rect waits for the render");
 }
 
@@ -848,7 +870,7 @@ fn the_choosers_rows_answer_the_click() {
     // THE MENU: the verb under the click walks quietly (the mouse
     // row-click and Enter share the dispatch).
     state.active = Tab::Dashboard;
-    state.modal = Some(Kind::menu(&monitor.summaries[0], 0)); // api alive: view, pin, restart
+    state.modal = Some(Kind::menu(&monitor.summaries[0], seat(0))); // api alive: view, pin, restart
     paint_glass(&mut state);
     handle_mouse(
         mouse(15, 9), // the fourth interior row — `4 restart`
@@ -862,7 +884,7 @@ fn the_choosers_rows_answer_the_click() {
 
     // THE CHROME IS NOT A ROW: the title border and the below-the-
     // rows glass answer nothing — the menu stays up, nothing fires.
-    state.modal = Some(Kind::menu(&monitor.summaries[0], 0));
+    state.modal = Some(Kind::menu(&monitor.summaries[0], seat(0)));
     paint_glass(&mut state);
     handle_mouse(
         mouse(15, 5), // the title border

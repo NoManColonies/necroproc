@@ -500,7 +500,13 @@ fn the_footer_tells_the_truth_under_a_modal() {
 
     // The non-toggleable three blank the row whole — nothing the
     // footer names answers while they own the keys.
-    let menu = Kind::menu(&summary(), 4);
+    let menu = Kind::menu(
+        &summary(),
+        crate::tui::modal::Anchor {
+            row: 4,
+            band: ratatui::layout::Rect::default(),
+        },
+    );
     assert_eq!(
         footer_of(
             menu,

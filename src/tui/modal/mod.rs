@@ -156,6 +156,18 @@ pub(super) enum ConfirmAction {
 /// ring itself — the other LIVE render — plus the scroll SEAT
 /// ([`Diary`]): detached, the window's content is pinned while the
 /// tail moves beneath it — the pin, not a snapshot.
+/// The seated glass's seat: the screen row that raised it (the
+/// glass's top lands there, sliding up just enough to fit) and the
+/// raising panel's band — the glass centers its x within the band,
+/// so a row's menu hugs its own pane in the wide face (the stacked
+/// faces' band IS the screen, the arithmetic degenerating to the
+/// screen-center those faces always spoke).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct Anchor {
+    pub(in crate::tui) row: u16,
+    pub(in crate::tui) band: Rect,
+}
+
 pub(super) enum Kind {
     /// The confirm glass: one deliberate act (`action`) asking its
     /// question, two rows — `confirm` / `cancel` — the cursor BORN ON
@@ -191,10 +203,12 @@ pub(super) enum Kind {
     /// same glass, and the dispatch reads the raiser's name — never
     /// the monitor's chosen at Enter time (the two referents part
     /// ways the moment the dashboard raises). The glass SEATS on its
-    /// row where a row raised it: `anchor` is the screen row that
-    /// opened it (the menu's own law — the glass's top lands there,
-    /// sliding up just enough to fit); `None` centers (the monitor's
-    /// pane-raised face, unchanged).
+    /// row where a row raised it: `anchor` is the seat that opened
+    /// it — the screen row (the glass's top lands there, sliding up
+    /// just enough to fit) and the raising panel's band (the x
+    /// centers within it — the glass hugs its pane in the wide
+    /// face); `None` centers (the monitor's pane-raised face,
+    /// unchanged).
     Presets {
         title: String,
         name: ProcessName,
@@ -204,7 +218,7 @@ pub(super) enum Kind {
         /// The mouse's hover seat — sight only, the cursor's own law
         /// untouched ([`Self::set_hover`]).
         hover: Option<usize>,
-        anchor: Option<u16>,
+        anchor: Option<Anchor>,
         glass: Option<Rect>,
     },
     /// The category selector (`g`, the monitor's dialog): the
@@ -231,9 +245,11 @@ pub(super) enum Kind {
     /// state and pin ONCE at open (the rows are the state's verdict,
     /// and the state cannot flip while the menu owns the keys);
     /// j/k + the arrows walk, a number jumps, Enter dispatches, Esc
-    /// closes. The glass is SEATED: `anchor` is the screen row that
-    /// opened it (the click's strip, or the selection's own strip) —
-    /// the glass's top lands there, sliding up just enough to fit;
+    /// closes. The glass is SEATED: `anchor` is the seat that
+    /// opened it — the click's or the selection's strip (the glass's
+    /// top lands on the row, sliding up just enough to fit) and the
+    /// table's band (the x centers within it — the menu hugs its
+    /// pane in the wide face);
     /// `glass` is the rendered rect, written back at the render (the
     /// one site that always runs) — the outside-click dismiss's
     /// "outside".
@@ -246,7 +262,7 @@ pub(super) enum Kind {
         /// The mouse's hover seat — sight only, the cursor's own law
         /// untouched ([`Self::set_hover`]).
         hover: Option<usize>,
-        anchor: u16,
+        anchor: Anchor,
         glass: Option<Rect>,
     },
     /// The diary: the ring's live source and its scroll seat.
@@ -307,8 +323,9 @@ impl Kind {
     /// raiser's own name (the monitor's chosen pane, the dashboard's
     /// seated row, the bare tabular's walked row — the dispatch's
     /// authoritative referent). `anchor` seats the glass on the row
-    /// that opened it where a row did; `None` keeps the centered
-    /// chooser (the monitor's pane-raised face). `None` return below
+    /// that opened it where a row did (its x centered in the
+    /// raising panel's band); `None` keeps the centered chooser (the
+    /// monitor's pane-raised face). `None` return below
     /// TWO presets — a chooser of one has nothing to choose, `default`
     /// or not; the count is the gate (normalize guarantees at least
     /// one, so `< 2` is the whole law), every raise path no-opping
@@ -317,7 +334,7 @@ impl Kind {
         presets: &[PresetName],
         active: Option<&PresetName>,
         chosen: &ProcessName,
-        anchor: Option<u16>,
+        anchor: Option<Anchor>,
     ) -> Option<Self> {
         if presets.len() < 2 {
             return None;
@@ -370,7 +387,7 @@ impl Kind {
     /// take it; revive (the global batch rite) only on the corpses.
     /// No `None` case: view output exists in every state, so the
     /// menu always has a row to open on.
-    pub(super) fn menu(summary: &ProcessSummary, anchor: u16) -> Self {
+    pub(super) fn menu(summary: &ProcessSummary, anchor: Anchor) -> Self {
         let items = menu_items(&summary.state, summary.pinned, &summary.presets);
         Self::Menu {
             title: format!(" {} ", summary.name),
@@ -531,7 +548,7 @@ impl Kind {
                 // menu's own law); the pane raised it: the centered
                 // chooser stands.
                 *glass = Some(match *anchor {
-                    Some(y) => Self::render_seated_list(
+                    Some(seat) => Self::render_seated_list(
                         frame,
                         area,
                         title,
@@ -539,7 +556,7 @@ impl Kind {
                         *cursor,
                         *hover,
                         &mut hint,
-                        y,
+                        seat,
                         &glass::chooser_legs(),
                     ),
                     None => Self::render_list(

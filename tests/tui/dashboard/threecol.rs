@@ -356,3 +356,116 @@ fn the_hover_stops_at_its_glass_in_the_three_columns() {
     drop(_daemon);
     std::fs::remove_dir_all(&dir).expect("clean the temp dir");
 }
+
+/// THE WIDE FACE'S SEATS HUG THEIR PANEL: the verb menu and the
+/// preset chooser raised from the table's band seat INSIDE it — the
+/// glass centering its x within the raising pane's rect, not the
+/// whole screen (the stacked faces' band IS the screen, the
+/// arithmetic degenerating to the center those faces always spoke).
+#[test]
+fn the_wide_faces_seats_hug_their_panel() {
+    let dir = temp_dir("threecol-seats");
+    let socket = dir.join("daemon.sock");
+    let config = write_overflow_config(&dir, &socket);
+    let mut command = spawn_daemon(&config, &[]);
+    let _daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket), "the daemon boots for the window");
+
+    let names: Vec<String> = (1..=14).map(|index| format!("p{index:02}")).collect();
+    let pinned: Vec<String> = names.iter().map(|name| format!("\"{name}\"")).collect();
+    post_json(
+        &socket,
+        "/pin",
+        &format!("{{\"names\":[{}]}}", pinned.join(",")),
+    );
+    for name in &names {
+        wait_process(&socket, name, |row| row["state"] == "alive");
+    }
+
+    let Window {
+        mut child,
+        captured,
+        master,
+        reader_thread,
+    } = spawn_tui_at(&dir, ROWS, COLS, &[], &[]);
+    wait_screen_at(&captured, ROWS, COLS, "[1] dashboard");
+    wait_columns(
+        &captured,
+        |sidebar, tree, table| {
+            sidebar.iter().any(|line| line.contains("══ categories"))
+                && tree.iter().any(|line| line.contains(" tree "))
+                && table.iter().any(|line| line.contains("memory"))
+        },
+        "the three panes never laid out side by side",
+    );
+
+    let mut writer = master.take_writer().expect("take the pty writer");
+
+    // THE CONTEXT MENU: the right click on p05's row opens the verb
+    // glass SEATED at the row — and its cap rides inside the table's
+    // band (110..200), never the screen's middle the old centering
+    // spoke (the screen-centered cap lands near 80 — tree country).
+    let row = table_row_of(&captured, "p05");
+    right_click_at(&mut writer, 160, row);
+    wait_screen_at(&captured, ROWS, COLS, "╓ p05 ");
+    let lines: Vec<String> = screen_text_at(&captured, ROWS, COLS)
+        .lines()
+        .map(String::from)
+        .collect();
+    let title = lines
+        .iter()
+        .find(|line| line.contains("╓ p05 "))
+        .expect("the menu's glass");
+    let cap = title.find('╓').expect("the cap");
+    assert!(
+        cap >= TABLE_FROM,
+        "the menu's cap rides the table's band, not the screen: {title:?}"
+    );
+
+    // THE PRESET CHOOSER: the click seats the row (the focus rides),
+    // `space` raises the seated chooser — the same band law.
+    writer.write_all(b"\x1b").expect("tap escape");
+    wait_until_gone(&captured, "╓ p05 ");
+    click_at(&mut writer, 160, row);
+    wait_columns(
+        &captured,
+        |_sidebar, _tree, table| {
+            table
+                .iter()
+                .skip(3)
+                .find(|line| line.contains("p05"))
+                .is_some_and(|line| line.trim_start().starts_with('>'))
+        },
+        "the click never seated the row",
+    );
+    writer
+        .write_all(b" ")
+        .expect("space raises the seated chooser");
+    wait_screen_at(&captured, ROWS, COLS, "presets · p05");
+    let lines: Vec<String> = screen_text_at(&captured, ROWS, COLS)
+        .lines()
+        .map(String::from)
+        .collect();
+    let title = lines
+        .iter()
+        .find(|line| line.contains("╓ presets · p05 "))
+        .expect("the chooser's glass");
+    let cap = title.find('╓').expect("the cap");
+    assert!(
+        cap >= TABLE_FROM,
+        "the chooser's cap rides the table's band, not the screen: {title:?}"
+    );
+
+    // The farewell: Esc closes the chooser, `q` quits, the reader
+    // joins, the daemon drops.
+    writer.write_all(b"\x1b").expect("tap escape");
+    wait_until_gone(&captured, "presets · p05");
+    writer.write_all(b"q").expect("type q into the window");
+    wait_for_exit(&mut child, &captured);
+    reader_thread
+        .join()
+        .expect("the reader thread survives the run");
+
+    drop(_daemon);
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}

@@ -52,10 +52,14 @@ impl Kind {
     /// The SEATED list: the chooser's content-fit glass with its top
     /// on the anchor — the verb menu's own law, shared with the
     /// presets chooser's row-raised face (one arithmetic, two
-    /// glasses). The seat: top on the anchor, clamped into the screen
-    /// both ways — a stale anchor (a resize under a closed glass
-    /// never happens; a walked-onto row at the window's floor) slides
-    /// the glass up, never off.
+    /// glasses). The seat: top on the anchor's row, clamped into the
+    /// screen — a walked-onto row at the window's floor slides the
+    /// glass up, never off — and the x CENTERED IN THE ANCHOR'S
+    /// BAND, the raising panel's own rect: a menu hugs its pane in
+    /// the wide face (the stacked faces' band IS the screen, the
+    /// arithmetic degenerating to the screen-center those faces
+    /// always spoke; a band narrower than the glass left-aligns it
+    /// into the band, the band already on-screen).
     #[allow(clippy::too_many_arguments)]
     pub(super) fn render_seated_list(
         frame: &mut Frame,
@@ -65,14 +69,15 @@ impl Kind {
         cursor: usize,
         hover: Option<usize>,
         hint: &mut crate::tui::hint::HintSink,
-        anchor: u16,
+        anchor: super::Anchor,
         legs: &[(&'static str, &'static str)],
     ) -> Rect {
         let hint_width = crate::tui::hint::width(&crate::tui::hint::padded(legs, None)) as u16;
         let (width, height) = glass::list_size(area, title, rows, hover, hint_width);
         let seated = Rect {
-            x: area.x + (area.width.saturating_sub(width)) / 2,
+            x: anchor.band.x + (anchor.band.width.saturating_sub(width)) / 2,
             y: anchor
+                .row
                 .max(area.y)
                 .min(area.y + area.height.saturating_sub(height)),
             width,

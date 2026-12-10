@@ -529,7 +529,11 @@ fn the_tabular_space_seats_the_presets_chooser_on_the_row() {
     match state.modal.as_ref() {
         Some(Kind::Presets { name, anchor, .. }) => {
             assert_eq!(name.as_str(), "api", "the row's own name binds");
-            assert_eq!(*anchor, Some(4), "the seat rides the bare arithmetic");
+            assert_eq!(
+                anchor.as_ref().map(|a| a.row),
+                Some(4),
+                "the seat rides the bare arithmetic"
+            );
         }
         _ => panic!("the chooser rises over the walked row"),
     }

@@ -641,7 +641,10 @@ pub(super) fn handle_key(
                 && let Some(summary) = monitor.summaries.get(selected)
             {
                 let strip = selected.saturating_sub(dashboard_driver.table_scroll) as u16;
-                let anchor = dashboard_driver.table_area.y + 1 + strip;
+                let anchor = crate::tui::modal::Anchor {
+                    row: dashboard_driver.table_area.y + 1 + strip,
+                    band: dashboard_driver.table_area,
+                };
                 state.modal = Some(Kind::menu(summary, anchor));
             }
             Flow::Continue
@@ -658,7 +661,10 @@ pub(super) fn handle_key(
                 && let Some(summary) = monitor.summaries.get(selected)
             {
                 let strip = selected.saturating_sub(dashboard_driver.table_scroll) as u16;
-                let anchor = dashboard_driver.table_area.y + 1 + strip;
+                let anchor = crate::tui::modal::Anchor {
+                    row: dashboard_driver.table_area.y + 1 + strip,
+                    band: dashboard_driver.table_area,
+                };
                 if let Some(kind) = Kind::presets(
                     &summary.presets,
                     summary.active_preset.as_ref(),

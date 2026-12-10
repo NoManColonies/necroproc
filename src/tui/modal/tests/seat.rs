@@ -1,22 +1,27 @@
 //! The choosers' seat tests: the glass's placement facts — the
-//! anchor row, the floor's slide-up clamp, the pane's centered
-//! face — rendered through the test backend, the rect read back
-//! from the variant.
+//! anchor row, the band's centered x, the floor's slide-up clamp,
+//! the pane's centered face — rendered through the test backend,
+//! the rect read back from the variant.
 
 use super::*;
 
-/// THE MENU'S SEAT: the glass's top lands ON the anchor row, the x
-/// keeps the choosers' centering, a floor-bound anchor slides the
-/// glass up just enough to fit, and the rect rides back in the
+/// THE MENU'S SEAT: the glass's top lands ON the anchor's row, the
+/// x centers within the anchor's BAND, a floor-bound anchor slides
+/// the glass up just enough to fit, and the rect rides back in the
 /// variant — the outside-click dismiss's "outside".
 #[test]
 fn the_menu_seats_at_its_anchor_and_slides_at_the_floor() {
     let corpse = summary("api", State::Crashed(CrashReason::Exited(Some(1))));
     let mut terminal = Terminal::new(TestBackend::new(80, 24)).expect("the test terminal");
+    // The stacked face's band: the whole screen — the x centers as
+    // the narrow world always spoke.
+    let screen_band = |row| crate::tui::modal::Anchor {
+        row,
+        band: ratatui::layout::Rect::new(0, 0, 80, 24),
+    };
 
-    // MID-SCREEN: the top on the anchor; the x centered on the
-    // glass's own width.
-    let mut kind = Kind::menu(&corpse, 5);
+    // MID-SCREEN: the top on the anchor; the x centered in the band.
+    let mut kind = Kind::menu(&corpse, screen_band(5));
     let rows = rows_of(&mut kind, &mut terminal);
     let Kind::Menu {
         glass: Some(glass),
@@ -26,9 +31,13 @@ fn the_menu_seats_at_its_anchor_and_slides_at_the_floor() {
     else {
         panic!("the render rides the glass back in the variant");
     };
-    assert_eq!(*anchor, 5);
+    assert_eq!(anchor.row, 5);
     assert_eq!(glass.y, 5, "the top on the anchor row");
-    assert_eq!(glass.x, (80 - glass.width) / 2, "the x centered");
+    assert_eq!(
+        glass.x,
+        (80 - glass.width) / 2,
+        "the x centered in the band"
+    );
     assert!(
         rows[5].contains("╓ api "),
         "the title on the anchor: {:?}",
@@ -42,7 +51,7 @@ fn the_menu_seats_at_its_anchor_and_slides_at_the_floor() {
     // THE FLOOR: an anchor near the bottom slides the glass up just
     // enough to fit (the quintet's glass is seven rows tall — 5+2
     // borders — so the top parks at 17 of 24).
-    let mut kind = Kind::menu(&corpse, 22);
+    let mut kind = Kind::menu(&corpse, screen_band(22));
     let rows = rows_of(&mut kind, &mut terminal);
     let Kind::Menu {
         glass: Some(glass), ..
@@ -62,6 +71,43 @@ fn the_menu_seats_at_its_anchor_and_slides_at_the_floor() {
     );
 }
 
+/// THE BAND'S LAW: the seated glass centers its x within the raising
+/// panel's band, not the screen — a menu raised from the wide face's
+/// right band hugs its own pane (the stacked faces' band IS the
+/// screen, so those faces never moved).
+#[test]
+fn the_seated_glass_centers_in_the_anchors_band() {
+    let corpse = summary("api", State::Crashed(CrashReason::Exited(Some(1))));
+    // The wide face's geometry: 200 columns, the table the right
+    // band 110..200.
+    let mut terminal = Terminal::new(TestBackend::new(200, 14)).expect("the test terminal");
+    let mut kind = Kind::menu(
+        &corpse,
+        crate::tui::modal::Anchor {
+            row: 5,
+            band: ratatui::layout::Rect::new(110, 3, 90, 11),
+        },
+    );
+    let rows = rows_of(&mut kind, &mut terminal);
+    let Kind::Menu {
+        glass: Some(glass), ..
+    } = &kind
+    else {
+        panic!("the render rides the glass back in the variant");
+    };
+    assert_eq!(glass.x, 110 + (90 - glass.width) / 2, "the x in the band");
+    assert!(
+        glass.x >= 110 && glass.x + glass.width <= 200,
+        "the glass rides inside the table's band, not the screen"
+    );
+    let title = &rows[glass.y as usize];
+    let at = title.find('╓').expect("the glass's cap on the title row") as u16;
+    assert!(
+        at >= 110,
+        "the cap sits in the band, never the screen's middle: {title:?}"
+    );
+}
+
 /// THE PICKER'S OWN SEAT: a row-raised chooser SEATS on its row (the
 /// menu's shared helper), the pane-raised one CENTERS (the
 /// monitor's face, unchanged). Same glass, two seats.
@@ -70,8 +116,18 @@ fn the_presets_chooser_seats_on_its_row_or_centers_for_the_pane() {
     let choir = vec![PresetName::new("chant"), PresetName::new("hum")];
     let mut terminal = Terminal::new(TestBackend::new(80, 24)).expect("the test terminal");
 
-    // SEATED: the top on the anchor; the x centered on the width.
-    let mut kind = Kind::presets(&choir, None, &ProcessName::new("choir"), Some(5)).expect("opens");
+    // SEATED: the top on the anchor; the x centered in the band (the
+    // whole-screen band here — the stacked face's arithmetic).
+    let mut kind = Kind::presets(
+        &choir,
+        None,
+        &ProcessName::new("choir"),
+        Some(crate::tui::modal::Anchor {
+            row: 5,
+            band: ratatui::layout::Rect::new(0, 0, 80, 24),
+        }),
+    )
+    .expect("opens");
     let rows = rows_of(&mut kind, &mut terminal);
     let Kind::Presets {
         glass: Some(glass), ..
@@ -90,8 +146,16 @@ fn the_presets_chooser_seats_on_its_row_or_centers_for_the_pane() {
     // THE FLOOR: the clamp slides the glass up, never off (the
     // duo's glass is four rows tall — 2+2 borders — so the top
     // parks at 20 of 24).
-    let mut kind =
-        Kind::presets(&choir, None, &ProcessName::new("choir"), Some(22)).expect("opens");
+    let mut kind = Kind::presets(
+        &choir,
+        None,
+        &ProcessName::new("choir"),
+        Some(crate::tui::modal::Anchor {
+            row: 22,
+            band: ratatui::layout::Rect::new(0, 0, 80, 24),
+        }),
+    )
+    .expect("opens");
     let rows = rows_of(&mut kind, &mut terminal);
     let Kind::Presets {
         glass: Some(glass), ..
@@ -268,7 +332,13 @@ fn the_choosers_ride_their_glass_back() {
 #[test]
 fn the_menu_digits_jump_and_overrange_ignores() {
     let corpse = summary("api", State::Crashed(CrashReason::Exited(Some(1))));
-    let mut kind = Kind::menu(&corpse, 0);
+    let mut kind = Kind::menu(
+        &corpse,
+        crate::tui::modal::Anchor {
+            row: 0,
+            band: ratatui::layout::Rect::default(),
+        },
+    );
 
     kind.jump(4);
     assert_eq!(

@@ -778,7 +778,10 @@ claim).
   summaries while it is up, the cursor anchored by name), the preset picker
   (a snapshot of the catalog, the RAISER's own name riding in the
   variant — the monitor's chosen pane centers it, the dashboard's
-  seated row and the bare tabular's walked row seat it on their row —
+  seated row and the bare tabular's walked row seat it on their row
+  with its x centered in the raising panel's band (the menu alike —
+  a glass hugs its own pane in the wide face, the stacked faces'
+  band being the screen) —
   the COUNT the gate: a catalog below two presets never opens it and
   every raise path no-ops through its fallthrough —
   and the verb menu's `presets` row (pushed only where the row's

@@ -402,7 +402,7 @@ fn write_overflow_config(dir: &std::path::Path, socket: &std::path::Path) -> std
     for index in 1..=14 {
         let name = format!("p{index:02}");
         yaml.push_str(&format!(
-            "  - name: {name}\n    presets:\n      - name: default\n        cmd: /bin/sleep\n        args: [60]\n"
+            "  - name: {name}\n    presets:\n      - name: default\n        cmd: /bin/sleep\n        args: [60]\n      - name: pool\n        cmd: /bin/sleep\n        args: [75]\n"
         ));
     }
     let config = dir.join("necroproc.yaml");

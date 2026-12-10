@@ -115,7 +115,13 @@ fn the_hover_across_a_menu_dispatches_nothing() {
     let (mut monitor, mut state, tee, mut monitor_driver, mut dashboard_driver) = world();
     state.active = Tab::Dashboard;
     monitor.summaries[0].state = State::Alive;
-    state.modal = Some(Kind::menu(&monitor.summaries[0], 0)); // api alive: view, pin, restart
+    state.modal = Some(Kind::menu(
+        &monitor.summaries[0],
+        crate::tui::modal::Anchor {
+            row: 0,
+            band: ratatui::layout::Rect::default(),
+        },
+    )); // api alive: view, pin, restart
     paint_glass(&mut state, 5); // the borders plus the three rows
 
     let payload_before = state

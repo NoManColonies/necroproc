@@ -782,7 +782,13 @@ fn a_state_flip_moves_the_icon_and_never_the_cursor() {
 #[test]
 fn the_menu_opens_on_the_rows_verdict() {
     let mut corpse = summary("api", State::Crashed(CrashReason::Exited(Some(1))));
-    let kind = Kind::menu(&corpse, 0);
+    let kind = Kind::menu(
+        &corpse,
+        crate::tui::modal::Anchor {
+            row: 0,
+            band: ratatui::layout::Rect::default(),
+        },
+    );
     let Kind::Menu {
         title,
         name,
@@ -817,7 +823,13 @@ fn the_menu_opens_on_the_rows_verdict() {
 
     // A walk in motion opens a one-row menu — view alone.
     corpse.state = State::Rising;
-    let kind = Kind::menu(&corpse, 0);
+    let kind = Kind::menu(
+        &corpse,
+        crate::tui::modal::Anchor {
+            row: 0,
+            band: ratatui::layout::Rect::default(),
+        },
+    );
     let Kind::Menu { rows, .. } = &kind else {
         panic!("the menu is the Menu kind");
     };
