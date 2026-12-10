@@ -141,7 +141,10 @@ fn the_bare_key_table_answers_its_own_and_swallows_the_rest() {
         assert!(state.modal.is_none(), "no glass over the bare window");
     }
 
-    // THE FOREIGN KEYS: swallowed — nothing rises, nothing moves.
+    // THE FOREIGN KEYS: swallowed — nothing rises, nothing moves
+    // (`?` among them — the keybind catalog is the full window's
+    // documentation face; the bare windows stay
+    // unmapped-and-unhinted, the keybind-table law's shape).
     dashboard_driver.tree_scroll = 7;
     for code in [
         KeyCode::Char('1'),
@@ -151,6 +154,7 @@ fn the_bare_key_table_answers_its_own_and_swallows_the_rest() {
         KeyCode::Char(' '),
         KeyCode::Char('p'),
         KeyCode::Char('r'),
+        KeyCode::Char('?'),
         KeyCode::Tab,
         KeyCode::Enter,
         KeyCode::Right,

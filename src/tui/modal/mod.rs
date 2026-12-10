@@ -45,6 +45,7 @@
 //! and while one is up the world keeps spinning underneath (the
 //! deferred-render law paints it around the overlay).
 
+mod catalog;
 mod diary;
 mod glass;
 mod render;
@@ -65,6 +66,7 @@ use super::theme;
 use crate::entity::CategoryName;
 use crate::entity::PresetName;
 use crate::entity::ProcessName;
+use crate::tui::driver::Tab;
 use crate::util::logging::RingTee;
 use crate::wire::ProcessSummary;
 
@@ -279,6 +281,27 @@ pub(super) enum Kind {
     /// concludes freezes in place and stays until Esc — the close is
     /// the flush. Esc closes and aborts nothing.
     Operations(Summary),
+    /// The keybind catalog (`?`): the page's every keybind and its
+    /// action, grouped by surface — the full window's documentation
+    /// face, the footers staying the LIVE face. The one read-only
+    /// chooser: NO cursor, NO hover, NO dispatch — a row click is
+    /// inert (the rows are words, not verbs); Esc closes, the
+    /// outside-click dismisses (the global law), and the arrows work
+    /// the scroll seat when the content overflows the screen (the
+    /// corner hint advertising the scroll only while it exists — the
+    /// chooser dropdown's own law). The content is the STATIC catalog
+    /// ([`catalog`] — the listing is the law, unconditional), the
+    /// separators sized at the render (the glass's inner width, the
+    /// operations summary's separator law grown a centered header).
+    Hints {
+        title: String,
+        sections: Vec<catalog::Section>,
+        /// The scroll seat — body rows above the window; clamped at
+        /// the render, the one site that always runs (the diary's
+        /// own shape).
+        scroll: usize,
+        glass: Option<Rect>,
+    },
 }
 
 impl Kind {
@@ -463,6 +486,20 @@ impl Kind {
             view: 0,
             glass: None,
         })
+    }
+
+    /// The keybind catalog (under the operator's key `?`): the ACTIVE
+    /// page's listing — the dashboard's surfaces or the monitor's —
+    /// from the static catalog ([`catalog::for_page`]). Content-fit,
+    /// centered, read-only: the rows are words, not verbs, so no
+    /// cursor is born and nothing is seated.
+    pub(super) fn hints(tab: Tab) -> Self {
+        Self::Hints {
+            title: String::from(" keybinds "),
+            sections: catalog::for_page(tab),
+            scroll: 0,
+            glass: None,
+        }
     }
 
     /// Paint the modal onto the frame. The dropdown renders its rows
@@ -690,6 +727,26 @@ impl Kind {
             Self::Operations(summary) => {
                 summary.render(frame, area, summaries, face.glyphs, face.throb)
             }
+            // The keybind catalog paints its static body — the
+            // sections' rows between the flanked-header separators
+            // (each header at the page's shared action column),
+            // windowed by the scroll seat when the content overflows.
+            Self::Hints {
+                title,
+                sections,
+                scroll,
+                glass,
+            } => {
+                let mut hint = crate::tui::hint::HintSink::new(
+                    crate::tui::hint::HintSurface::HintsHint,
+                    hint_hover,
+                    true,
+                    hits,
+                );
+                *glass = Some(Self::render_hints(
+                    frame, area, title, sections, scroll, &mut hint,
+                ));
+            }
         }
 
         // THE FIELD'S RECEDE: the kind painted, the rect stands — the
@@ -706,7 +763,8 @@ impl Kind {
             | Self::Presets { glass, .. }
             | Self::Menu { glass, .. }
             | Self::Categories { glass, .. }
-            | Self::Confirm { glass, .. } => *glass,
+            | Self::Confirm { glass, .. }
+            | Self::Hints { glass, .. } => *glass,
             Self::Logs(diary) => diary.glass,
             Self::Progress(dialog) => dialog.glass,
             Self::Operations(summary) => summary.glass,

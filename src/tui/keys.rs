@@ -178,6 +178,16 @@ pub(super) fn handle_key(
                 state.modal = None;
                 Flow::Continue
             }
+            // The keybind catalog's toggle: `?` a second time closes
+            // the glass — the same law the dropdown's Tab, the
+            // picker's space, and the logs' `L` ride (each modal
+            // closes on its own key's second press). Every OTHER key
+            // stays swallowed: the glass owns the keyboard, the
+            // catalog is read-only documentation.
+            crossterm::event::KeyCode::Char('?') if kind.is_hints() => {
+                state.modal = None;
+                Flow::Continue
+            }
             // The diary's scroll seat: the
             // arrows walk it a row at a time, a
             // page rides a glassful, `G`/End
@@ -189,6 +199,18 @@ pub(super) fn handle_key(
                 Flow::Continue
             }
             crossterm::event::KeyCode::Down if kind.is_logs() => {
+                kind.scroll_down(1);
+                Flow::Continue
+            }
+            // The keybind catalog's scroll seat: the arrows climb the
+            // static body a row at a time (the render's clamp holds
+            // the window on the body's tail) — the arrows never walk
+            // a cursor here, the catalog has none.
+            crossterm::event::KeyCode::Up if kind.is_hints() => {
+                kind.scroll_up(1);
+                Flow::Continue
+            }
+            crossterm::event::KeyCode::Down if kind.is_hints() => {
                 kind.scroll_down(1);
                 Flow::Continue
             }
@@ -246,7 +268,8 @@ pub(super) fn handle_key(
                 if !kind.is_logs()
                     && !kind.is_progress()
                     && !kind.is_operations()
-                    && !kind.is_categories() =>
+                    && !kind.is_categories()
+                    && !kind.is_hints() =>
             {
                 // THE DISPATCH: the modal is taken — the helper owns
                 // it (every choice closes the glass behind it; the
@@ -400,6 +423,20 @@ pub(super) fn handle_key(
                         monitor.glyphs,
                     )));
                 }
+                Flow::Continue
+            }
+            // THE KEYBIND CATALOG (`?`): the ACTIVE page's every
+            // keybind, grouped by surface — the full window's
+            // documentation face, the footers staying the live face.
+            // GLOBAL chrome — both pages speak the key; the bare
+            // windows stay unmapped-and-unhinted (the keybind-table
+            // law's shape). The config gate above swallows it; a
+            // modal up swallows it — the catalog's OWN glass
+            // excepted (`?` again closes it, the toggle law's arm
+            // above) — so this arm runs with no modal: the glass
+            // owns the keys, the catalog never stacks.
+            crossterm::event::KeyCode::Char('?') => {
+                state.modal = Some(Kind::hints(state.active));
                 Flow::Continue
             }
             // THE SCREEN-SCOPED SETS: the monitor's verbs act on the

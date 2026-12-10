@@ -703,11 +703,13 @@ process, states and uptime), the chosen process's rule line (a pinned
 name wearing the pin suffix there — the pinned fact's home on this
 pane), a state-adaptive keybinding footer that only advertises verbs
 that can currently work (`q quit · tab procs · z
-freeze · L logs · s shutdown · c rescan · g category` — the global chrome plus the
+freeze · L logs · ? hint · s shutdown · c rescan · g category` — the global chrome plus the
 monitor's dialog key; the batch rite only where a
-census exists AND the row holds the line — the full batch line is 88
+census exists AND the row holds the line — the full batch line is 97
 cells, a narrower row yields it whole — and the
-budget-yielding legs when the row can't hold the line, the
+budget-yielding legs when the row can't hold the line, the `?
+hint` leg claiming FIRST so the scarcest cells go to it (an 80-col
+row holds the hint and yields the category dialog), the
 ` v{version} ` block reserving its cells at the row's right edge
 first so a leg that only fit by borrowing the corner's cells drops
 before the corner ever moves), and the output panel's
@@ -720,7 +722,7 @@ scroll word (`live tail` / `history ↑ N`) keeping the right — the
 footer not repeating the rule's words: `space presets` is the
 chosen's own hint, advertised where its gates live. The dashboard's
 footer speaks ONE line on both halves — its navigation (`q quit ·
-tab/←/→ focus · L logs · s shutdown · c rescan`) plus the same batch leg — the
+tab/←/→ focus · L logs · ? hint · s shutdown · c rescan`) plus the same batch leg — the
 table's own rule carrying the halves' differences (`↑/↓ select ·
 enter menu` over the focus and the cursor, the SEATED ROW's quick
 verbs behind them — `space presets` leading the pair where the
@@ -842,6 +844,7 @@ else is swallowed.
 | `↑/↓` on the dashboard | walk the table half's selection cursor (wrapping — the ends hand to each other; the view follows; the chosen row carries the gutter's yellow `>` over its untouched stripe), or scroll the focused tree half — the table's own hints ride its bottom rule's left slot: `↑/↓ select` while it owns the focus, `enter menu` while it owns the focus and the cursor exists, the row's quick verbs behind them (`space presets` where the seated catalog holds a choice, `p pin`/`p unpin` by the bit, `r restart` uniform over the gate states — an at-rest row hides the leg); any modal up hides the slot whole (the keys answer the modal). The pointer hover speaks the gutter's cyan `>` and the row-end's `<` — pure sight, seats nothing |
 | `Enter` on the dashboard | open the selected row's verb menu — `view output` / pin / the presets row (where the catalog holds a choice) / restart, exactly what the state allows — the TABLE half's key (the tree half's Enter is unmapped; the tree is click-inert) |
 | `z` | freeze the live pane to inspect its history (any key re-enters; monitor — the dashboard holds no freeze, the key answers nothing there) |
+| `?` | the keybind catalog — the active page's every keybind and its action, grouped by surface, one read-only glass a quarter of the screen wide (the keys left-aligned in the page's one key column — its width the page's widest key — the actions and the flanked `── header ──` separators meeting at its shared edge, the separator the theme's primary voice; `esc close` always; `↑/↓ scroll` joins the corner only while the content overflows the screen; the wheel scrolls it too; a row click is inert — the rows are words, not verbs; the footer blanks under it). The listing is the canonical, unconditional face — `R revive` always, `p pin/unpin` the slash-joined form — where the footers keep their state gates and yield order (`? hint` claims FIRST in both page footers' budget: a constrained row drops every other leg ahead of it). Both full-window pages speak the key — and the key toggles its own glass (`?` again closes it, every other key staying swallowed under it); the bare windows stay unmapped-and-unhinted; any other modal and the config gate swallow it |
 | wheel | scroll the chosen pane's history (monitor), or the half under the cursor (dashboard) |
 | left click / right click on a dashboard row | seat the cursor on the clicked row / seat it and open its verb menu (the tree is click-inert) |
 | click on a chooser's row | that row's choice — the dropdown's pane switch, the picker's pin, the menu's verb; the category dialog is the one seating-only chooser (its verbs are its own keys — the click seats the cursor, the glass stays) |

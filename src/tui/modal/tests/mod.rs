@@ -18,6 +18,7 @@ use crate::entity::State;
 use crate::util::logging::RingTee;
 use crate::wire::ProcessSummary;
 
+mod catalog;
 mod diary;
 mod field;
 mod rows;

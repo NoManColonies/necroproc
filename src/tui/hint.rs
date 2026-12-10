@@ -50,6 +50,9 @@ pub(crate) enum HintSurface {
     ChooserHint,
     /// The log diary's right corner.
     DiaryHint,
+    /// The keybind catalog's right corner — the close always, the
+    /// scroll only while the content overflows.
+    HintsHint,
     /// The bare windows' own footer (`necroproc tree`,
     /// `necroproc tabular`) — the rules' grammar's `─══ … ══─` row's
     /// legs.

@@ -122,9 +122,11 @@ fn a_pane_bigger_than_the_childs_grid_keeps_its_floor() {
 
 /// THE VERSION CORNER'S BUDGET, through the real `draw`: the block
 /// trails the footer row and NEVER yields — a leg that only fit by
-/// borrowing the corner's cells drops first (`g category` at 80
-/// columns), and joins the moment the row honestly holds it beside
-/// the block (88). The strip's logo leads the same law: the tabs'
+/// borrowing the corner's cells drops first (`c rescan` at 80
+/// columns — the hint leg claims before it now, pushing the third
+/// claim out of the printable row), and joins the moment the row
+/// honestly holds it beside the block (88; the category dialog's
+/// own join at 94). The strip's logo leads the same law: the tabs'
 /// click rects shift past its cells, the block itself targetless —
 /// no strip hit, no footer target touching the corner.
 #[test]
@@ -140,7 +142,8 @@ fn the_version_corner_reserves_its_cells_and_the_logo_leads_targetless() {
 
     // 80 COLUMNS: the monitor's third permanent claim only fit by
     // borrowing the corner's cells — it drops; the claims before it
-    // hold, and the block sits at the row's tail.
+    // hold (the hint leg among them — its claim runs first), and
+    // the block sits at the row's tail.
     let backend = TestBackend::new(80, 12);
     let mut terminal = Terminal::new(backend).expect("the test terminal");
     draw(&mut terminal, &mut monitor, &mut dashboard, &mut session).expect("the draw");
@@ -149,11 +152,11 @@ fn the_version_corner_reserves_its_cells_and_the_logo_leads_targetless() {
         .map(|x| buffer[(x, 11)].symbol().to_string())
         .collect();
     assert!(
-        !row.contains("g category"),
+        !row.contains("c rescan"),
         "the borrowed-cells leg dropped: {row:?}"
     );
     assert!(
-        row.contains("c rescan"),
+        row.contains("? hint") && row.contains("s shutdown"),
         "the claims before it hold: {row:?}"
     );
     let tail: String = (80 - corner..80)
@@ -188,7 +191,9 @@ fn the_version_corner_reserves_its_cells_and_the_logo_leads_targetless() {
     );
 
     // 88 COLUMNS: the row honestly holds the third claim beside the
-    // block — the leg joins, the corner still trailing.
+    // block — the stroke joins, the corner still trailing. The
+    // category dialog's own join needs the wider row (86 printable
+    // cells): 94 holds it, the corner never moving.
     let backend = TestBackend::new(88, 12);
     let mut terminal = Terminal::new(backend).expect("the test terminal");
     draw(&mut terminal, &mut monitor, &mut dashboard, &mut session).expect("the draw");
@@ -197,8 +202,8 @@ fn the_version_corner_reserves_its_cells_and_the_logo_leads_targetless() {
         .map(|x| buffer[(x, 11)].symbol().to_string())
         .collect();
     assert!(
-        row.contains("g category"),
-        "the leg joins where the row holds it honestly: {row:?}"
+        row.contains("c rescan") && !row.contains("g category"),
+        "the stroke joins where the row holds it honestly, the dialog still yielding: {row:?}"
     );
     let tail: String = (88 - corner..88)
         .map(|x| buffer[(x, 11)].symbol().to_string())
@@ -207,6 +212,20 @@ fn the_version_corner_reserves_its_cells_and_the_logo_leads_targetless() {
         tail,
         concat!(" v", env!("CARGO_PKG_VERSION"), " "),
         "the corner never moves off the right edge"
+    );
+
+    // 94 COLUMNS: the printable row holds every claim — the dialog
+    // joins beside the block.
+    let backend = TestBackend::new(94, 12);
+    let mut terminal = Terminal::new(backend).expect("the test terminal");
+    draw(&mut terminal, &mut monitor, &mut dashboard, &mut session).expect("the draw");
+    let buffer = terminal.backend().buffer();
+    let row: String = (0..94)
+        .map(|x| buffer[(x, 11)].symbol().to_string())
+        .collect();
+    assert!(
+        row.contains("g category"),
+        "the dialog joins where the row holds it honestly: {row:?}"
     );
 }
 

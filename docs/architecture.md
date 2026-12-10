@@ -436,7 +436,7 @@ util · entity → error → config + schema + wire → supervisor → server �
   the one dim voice (fg/bg overridden, `DIM` riding the conventions
   stack, the standing decorations never removed, no word repainted,
   the glass's own cells never walked), one site in the kinds' shared
-  render entry dimming for all six kinds and all three faces, the
+  render entry dimming for all seven kinds and all three faces, the
   throb underneath still beating dimmed, the dim the visual half of
   the outside-click law (everything dimmed answers the click that
   closes); one const and one walk each, every dialog riding both,
@@ -448,7 +448,29 @@ util · entity → error → config + schema + wire → supervisor → server �
   its keys at the bottom border's right corner, the glass fitted to
   hold the hint; the CONFIRM glass among the kinds — one deliberate
   act, two rows, the cursor born on cancel, the bare keybinds'
-  reusable pause before the wire), `progress.rs` the verb
+  reusable pause before the wire; the KEYBIND CATALOG (`?`) among
+  them — `catalog.rs` the static listing, each full-window page's
+  every keybind grouped by surface, the canonical unconditional
+  words (the listing is the law: it never derives from the live
+  hint machinery, the footers keeping their state gates and yield
+  order — `? hint` claims FIRST in both footers' budget, the
+  scarcest cells going to the hint leg); the one read-only chooser —
+  a quarter of the screen wide, no cursor, no hover, no dispatch, a
+  row click inert — the
+  keys left-aligned in the page's ONE key column (its width the
+  page's widest key, the actions meeting at its shared edge), the
+  sections' headers flanked by the dialog rail (`── header ──`,
+  the theme's primary voice) at that shared column — the separator
+  never measuring, never filling the width — the arrows working the
+  scroll seat when the
+  content overflows the screen (the corner advertising the scroll
+  only while it exists), Esc closing, the outside-click
+  dismissing, `?` itself toggling the glass closed (the
+  modal-toggle family's law — Tab the dropdown, space the picker,
+  `L` the logs, `?` the catalog — every other key swallowed under
+  it), both pages speaking the key, the bare windows
+  unmapped-and-unhinted, every other modal and the config gate
+  swallowing it), `progress.rs` the verb
   progress dialog
   (the streamed verbs' rows — the dashboard's ownership tree over
   the affected set through the thin adapter, the dialogs' wider

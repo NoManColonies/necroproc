@@ -32,8 +32,9 @@ impl Kind {
             // part there either.
             Self::Confirm { .. } | Self::Categories { .. } => None,
             // The diary is not a chooser; neither is the progress
-            // dialog.
-            Self::Logs(_) | Self::Progress(_) | Self::Operations(_) => None,
+            // dialog, the operation summary, or the keybind catalog —
+            // the catalog's rows are words, not verbs.
+            Self::Logs(_) | Self::Progress(_) | Self::Operations(_) | Self::Hints { .. } => None,
         }
     }
 
@@ -90,6 +91,7 @@ impl Kind {
             | Self::Categories { .. }
             | Self::Progress(_)
             | Self::Operations(_)
+            | Self::Hints { .. }
             | Self::Confirm { .. } => None,
         }
     }
@@ -107,6 +109,14 @@ impl Kind {
     /// only Esc closes it.
     pub(in crate::tui) fn is_operations(&self) -> bool {
         matches!(self, Self::Operations(_))
+    }
+
+    /// The keybind catalog's own test: cursorless and seatless — Enter
+    /// no-ops on it (the rows are documentation, not choices), no
+    /// toggle key (`?` under a glass is swallowed — a modal owns the
+    /// keys), and the arrows work its scroll seat, not a cursor.
+    pub(in crate::tui) fn is_hints(&self) -> bool {
+        matches!(self, Self::Hints { .. })
     }
 
     /// The verb menu's own test: j/k and the number jumps answer only
@@ -177,8 +187,10 @@ impl Kind {
                 *cursor = (*cursor + 1) % 2;
             }
             // The diary has no cursor and neither has the progress
-            // dialog — the arrows are swallowed on both.
-            Self::Logs(_) | Self::Progress(_) | Self::Operations(_) => {}
+            // dialog, the operation summary, or the keybind catalog —
+            // the arrows are swallowed on all of them (the catalog's
+            // arrows work its scroll seat, a separate route).
+            Self::Logs(_) | Self::Progress(_) | Self::Operations(_) | Self::Hints { .. } => {}
         }
     }
 
@@ -220,7 +232,7 @@ impl Kind {
             Self::Confirm { cursor, .. } => {
                 *cursor = (*cursor + 1) % 2;
             }
-            Self::Logs(_) | Self::Progress(_) | Self::Operations(_) => {}
+            Self::Logs(_) | Self::Progress(_) | Self::Operations(_) | Self::Hints { .. } => {}
         }
     }
 
@@ -254,7 +266,8 @@ impl Kind {
             | Self::Presets { glass, .. }
             | Self::Menu { glass, .. }
             | Self::Categories { glass, .. }
-            | Self::Confirm { glass, .. } => glass.as_ref(),
+            | Self::Confirm { glass, .. }
+            | Self::Hints { glass, .. } => glass.as_ref(),
             Self::Logs(diary) => diary.glass.as_ref(),
             Self::Progress(dialog) => dialog.glass.as_ref(),
             Self::Operations(summary) => summary.glass.as_ref(),
@@ -272,7 +285,8 @@ impl Kind {
             | Self::Presets { glass, .. }
             | Self::Menu { glass, .. }
             | Self::Categories { glass, .. }
-            | Self::Confirm { glass, .. } => Some(glass),
+            | Self::Confirm { glass, .. }
+            | Self::Hints { glass, .. } => Some(glass),
             Self::Logs(diary) => Some(&mut diary.glass),
             Self::Progress(dialog) => Some(&mut dialog.glass),
             Self::Operations(summary) => Some(&mut summary.glass),
@@ -313,7 +327,11 @@ impl Kind {
             Self::Categories { payloads, .. } => payloads.len(),
             // The confirm's two rows: the choice's whole surface.
             Self::Confirm { .. } => 2,
-            Self::Logs(_) | Self::Progress(_) | Self::Operations(_) => return None,
+            // The catalog's rows are words, not verbs: no row answers
+            // a click — the glass is click-inert but its corner.
+            Self::Logs(_) | Self::Progress(_) | Self::Operations(_) | Self::Hints { .. } => {
+                return None;
+            }
         };
         if index >= len {
             return None;
@@ -342,7 +360,7 @@ impl Kind {
             Self::Confirm { cursor, .. } => {
                 *cursor = index;
             }
-            Self::Logs(_) | Self::Progress(_) | Self::Operations(_) => {}
+            Self::Logs(_) | Self::Progress(_) | Self::Operations(_) | Self::Hints { .. } => {}
         }
     }
 
@@ -358,27 +376,30 @@ impl Kind {
             | Self::Menu { hover: seat, .. }
             | Self::Categories { hover: seat, .. }
             | Self::Confirm { hover: seat, .. } => *seat = hover,
-            Self::Logs(_) | Self::Progress(_) | Self::Operations(_) => {}
+            Self::Logs(_) | Self::Progress(_) | Self::Operations(_) | Self::Hints { .. } => {}
         }
     }
 
-    /// The diary's scroll seat: `rows` wrapped rows toward
-    /// OLDER lines. The seat is END-ANCHORED — [`Diary::settle`] pins
-    /// the window against the moving tail at every render — and the
-    /// oldest-row clamp lands at that same settle, so over-scrolling
-    /// past the retained depth costs nothing: the frame this key
-    /// triggers seats the window on the first rows.
+    /// The scroll seat: `rows` wrapped rows toward the body's top.
+    /// The diary detaches from its moving tail (the settle pins the
+    /// window at every render); the keybind catalog climbs its STATIC
+    /// body (the render's clamp holds the deepest window on the
+    /// tail). Both seats ride the same two verbs.
     pub(in crate::tui) fn scroll_up(&mut self, rows: usize) {
-        if let Self::Logs(diary) = self {
-            diary.offset += rows;
+        match self {
+            Self::Logs(diary) => diary.offset += rows,
+            Self::Hints { scroll, .. } => *scroll = scroll.saturating_add(rows),
+            _ => {}
         }
     }
 
-    /// Toward NEWER lines. The live edge clamps at 0 — the seat
-    /// releases and the tail follows again.
+    /// Toward the live edge — the diary's tail, the catalog's first
+    /// rows. The zero floor clamps both.
     pub(in crate::tui) fn scroll_down(&mut self, rows: usize) {
-        if let Self::Logs(diary) = self {
-            diary.offset = diary.offset.saturating_sub(rows);
+        match self {
+            Self::Logs(diary) => diary.offset = diary.offset.saturating_sub(rows),
+            Self::Hints { scroll, .. } => *scroll = scroll.saturating_sub(rows),
+            _ => {}
         }
     }
 

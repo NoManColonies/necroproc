@@ -146,15 +146,19 @@ fn the_dashboard_fires_the_batch_holds_still_and_hints_the_selection() {
         captured,
         master,
         reader_thread,
-    } = spawn_tui(&dir, &[], &[]);
-    wait_until(&captured, &["[1] dashboard · [2] monitor: api"]);
+    } = spawn_tui_at(&dir, 24, 100, &[], &[]);
+    wait_screen_at(&captured, 24, 100, "[1] dashboard · [2] monitor: api");
 
     // THE CENSUS CHROME: the horde's crashed bucket, the footer's
     // batch leg — and the table's rule BARE (the tree owns the
-    // arrows; a selection hint here would lie).
-    wait_until(&captured, &["◉ 1 crashed"]);
+    // arrows; a selection hint here would lie). The window rides
+    // WIDE (100 cols): the hint leg claims the budget first now, so
+    // the batch leg needs the room to hold its cells beside it —
+    // at 80 the leg yields (the scarcest cells go to the hint), the
+    // census bucket alone speaking the corpses.
+    wait_screen_at(&captured, 24, 100, "◉ 1 crashed");
     wait_footer(&captured, "R revive");
-    let screen = screen_text(&captured);
+    let screen = screen_text_at(&captured, 24, 100);
     assert!(
         !screen.contains("↑/↓ select"),
         "the unfocused table hints nothing: {screen:?}"
@@ -167,7 +171,7 @@ fn the_dashboard_fires_the_batch_holds_still_and_hints_the_selection() {
     // proof).
     writer.write_all(b"z").expect("type z into the dashboard");
     std::thread::sleep(std::time::Duration::from_millis(400));
-    let screen = screen_text(&captured);
+    let screen = screen_text_at(&captured, 24, 100);
     assert!(
         screen.contains("q quit · tab procs") || screen.contains("q quit"),
         "z holds still on the dashboard — no freeze rose: {screen:?}"
@@ -176,7 +180,7 @@ fn the_dashboard_fires_the_batch_holds_still_and_hints_the_selection() {
     // TAB: the table owns the arrows — the hint appears on the
     // table's bottom rule, and the walk answers.
     writer.write_all(b"\t").expect("Tab hands the arrows over");
-    wait_until(&captured, &["↑/↓ select"]);
+    wait_screen_at(&captured, 24, 100, "↑/↓ select");
     writer
         .write_all(b"\x1b[B")
         .expect("Down walks the selection");
@@ -195,19 +199,19 @@ fn the_dashboard_fires_the_batch_holds_still_and_hints_the_selection() {
     // hides whole (the arrows and Enter answer the diary now) and the
     // footer keeps only the diary's own leg. Esc returns both.
     writer.write_all(b"L").expect("type L into the window");
-    wait_until(&captured, &[" logging (capacity "]);
-    let under = screen_text(&captured);
+    wait_screen_at(&captured, 24, 100, " logging (capacity ");
+    let under = screen_text_at(&captured, 24, 100);
     assert!(
         !under.contains("↑/↓ select") && !under.contains("enter menu"),
         "the modal hides the panel's hints: {under:?}"
     );
-    let footer = footer_text(&captured);
+    let footer = footer_text_at(&captured, 24, 100);
     assert_eq!(
         footer, "L logs",
         "the diary's own leg is the footer's whole truth: {footer:?}"
     );
     writer.write_all(b"\x1b").expect("Esc closes the diary");
-    wait_until_gone(&captured, " logging (capacity ");
+    wait_screen_gone_at(&captured, 24, 100, " logging (capacity ");
     wait_until(
         &captured,
         &["↑/↓ select · enter menu · space presets · p unpin · r restart"],
@@ -217,8 +221,8 @@ fn the_dashboard_fires_the_batch_holds_still_and_hints_the_selection() {
     // Enter is unmapped (the menu is the table half's key); the
     // cursor persists, waiting for the table's focus to speak again.
     writer.write_all(b"\t").expect("Tab takes the arrows back");
-    wait_until_gone(&captured, "↑/↓ select");
-    wait_until_gone(&captured, "enter menu");
+    wait_screen_gone_at(&captured, 24, 100, "↑/↓ select");
+    wait_screen_gone_at(&captured, 24, 100, "enter menu");
 
     // THE BATCH, FROM THE DASHBOARD — QUIET NOW, BY ITS CONFIRM: the
     // glass asks over the dashboard, the walk up plus Enter fires the
@@ -227,20 +231,22 @@ fn the_dashboard_fires_the_batch_holds_still_and_hints_the_selection() {
     // wire's own conclusion is the proof. The confirm blanks the
     // footer while it asks (the non-toggleable law).
     writer.write_all(b"R").expect("type R into the dashboard");
-    wait_until(&captured, &["revive every crashed process?", "> cancel"]);
-    let under = screen_text(&captured);
-    let footer = footer_text(&captured);
+    wait_screen_at(&captured, 24, 100, "revive every crashed process?");
+    wait_screen_at(&captured, 24, 100, "> cancel");
+    let under = screen_text_at(&captured, 24, 100);
+    let footer = footer_text_at(&captured, 24, 100);
     assert_eq!(footer, "", "the confirm glass blanks the footer: {under:?}");
-    wait_until(&captured, &["revive every crashed process?", "> cancel"]);
+    wait_screen_at(&captured, 24, 100, "revive every crashed process?");
+    wait_screen_at(&captured, 24, 100, "> cancel");
     writer
         .write_all(b"\x1b[A")
         .expect("type up into the window");
-    wait_until(&captured, &["> confirm"]);
+    wait_screen_at(&captured, 24, 100, "> confirm");
     writer.write_all(b"\r").expect("type enter into the window");
     wait_process(&socket, "crasher", |row| row["state"] == "alive");
-    wait_until_gone(&captured, "◉ 1 crashed");
-    wait_until_gone(&captured, "R revive");
-    let settled_screen = screen_text(&captured);
+    wait_screen_gone_at(&captured, 24, 100, "◉ 1 crashed");
+    wait_screen_gone_at(&captured, 24, 100, "R revive");
+    let settled_screen = screen_text_at(&captured, 24, 100);
     assert!(
         !settled_screen.contains("batch revive"),
         "the dashboard's batch rite walked quietly — no dialog ever rose: {settled_screen:?}"

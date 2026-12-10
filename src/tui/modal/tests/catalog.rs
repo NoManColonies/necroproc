@@ -1,0 +1,242 @@
+//! The keybind catalog's pins: the listing IS the law — each page's
+//! sections and rows pinned byte-for-byte (the static catalog's own
+//! words, the page's one key column and all), the rows speaking the
+//! hint template's face, and the separator's flanked shape pinned at
+//! the cells.
+
+use ratatui::Terminal;
+use ratatui::backend::TestBackend;
+use ratatui::style::Modifier;
+use ratatui::style::Style;
+
+use super::Kind;
+use super::field::field_frame;
+use crate::tui::driver::Tab;
+
+/// The row's plain words — the spans' text, concatenated (the
+/// byte-for-byte face of one catalog row).
+fn words(line: &ratatui::text::Line<'static>) -> String {
+    line.spans
+        .iter()
+        .map(|span| span.content.as_ref())
+        .collect()
+}
+
+/// THE DASHBOARD'S LISTING: the four surfaces and their rows, in
+/// order, byte-for-byte — the words the glass paints, unpinned from
+/// the live hint machinery (the canonical list is unconditional).
+/// The page's ONE key column: the widest key (`tab/←/→`, 7 cells)
+/// opens it, every key left-aligned inside, the actions meeting at
+/// the shared eighth cell.
+#[test]
+fn the_dashboard_catalog_speaks_its_surfaces_byte_for_byte() {
+    let kind = Kind::hints(Tab::Dashboard);
+    let Kind::Hints { sections, .. } = kind else {
+        panic!("the dashboard raises the catalog");
+    };
+    let painted: Vec<Vec<String>> = sections
+        .iter()
+        .map(|section| {
+            let mut lines = vec![section.header.to_owned()];
+            lines.extend(section.rows.iter().map(words));
+            lines
+        })
+        .collect();
+    assert_eq!(
+        painted,
+        vec![
+            vec![
+                "Dashboard",
+                "q       quit",
+                "tab/←/→ focus",
+                "R       revive",
+                "L       logs",
+                "s       shutdown",
+                "c       rescan",
+                "?       hint",
+            ],
+            vec![
+                "Categories",
+                "↑/↓     select",
+                "p       pin",
+                "P       unpin"
+            ],
+            vec!["Tree", "↑/↓     scroll"],
+            vec![
+                "Table",
+                "↑/↓     select",
+                "enter   menu",
+                "p       pin/unpin",
+                "r       restart",
+                "space   presets",
+            ],
+        ],
+        "the dashboard's listing is the law"
+    );
+}
+
+/// THE MONITOR'S LISTING: the two surfaces and their rows,
+/// byte-for-byte — the canonical, unconditional words (the footers
+/// keep their state gates; the catalog speaks every keybind whole).
+/// The page's ONE key column: the widest key (`space`, 5 cells)
+/// opens it, the actions meeting at the shared sixth cell.
+#[test]
+fn the_monitor_catalog_speaks_its_surfaces_byte_for_byte() {
+    let kind = Kind::hints(Tab::Monitor);
+    let Kind::Hints { sections, .. } = kind else {
+        panic!("the monitor raises the catalog");
+    };
+    let painted: Vec<Vec<String>> = sections
+        .iter()
+        .map(|section| {
+            let mut lines = vec![section.header.to_owned()];
+            lines.extend(section.rows.iter().map(words));
+            lines
+        })
+        .collect();
+    assert_eq!(
+        painted,
+        vec![
+            vec![
+                "Monitor",
+                "q     quit",
+                "tab   procs",
+                "R     revive",
+                "z     freeze",
+                "L     logs",
+                "s     shutdown",
+                "c     rescan",
+                "g     category",
+                "?     hint",
+            ],
+            vec![
+                "Output",
+                "space presets",
+                "p     pin/unpin",
+                "r     restart",
+            ],
+        ],
+        "the monitor's listing is the law"
+    );
+}
+
+/// THE ROWS' FACE: the key white with its column padding riding the
+/// same span, the action dim behind it — the hint template's own
+/// unhovered leg, the catalog speaking the same voice the footers do
+/// (the footers' legs just carry no padding: their rows are inline).
+#[test]
+fn the_catalog_rows_speak_the_hints_own_face() {
+    let kind = Kind::hints(Tab::Dashboard);
+    let Kind::Hints { sections, .. } = kind else {
+        panic!("the dashboard raises the catalog");
+    };
+    let row = &sections[0].rows[0];
+    let key = &row.spans[0];
+    assert_eq!(
+        key.content.as_ref(),
+        "q      ",
+        "the key's word leads, the column's padding riding its span"
+    );
+    assert_eq!(
+        key.style.fg,
+        Some(crate::tui::theme::KEY),
+        "the key keeps its white"
+    );
+    let action = &row.spans[1];
+    assert_eq!(action.content.as_ref(), " quit", "the action follows");
+    assert!(
+        action.style.add_modifier.contains(Modifier::DIM),
+        "the action recedes dim"
+    );
+    assert_eq!(
+        action.style.fg, None,
+        "the action keeps no color of its own"
+    );
+}
+
+/// THE SEPARATOR'S SHAPE: the header flanked by the dialog border's
+/// own rail — `── header ──`, one air each side — indented to the
+/// page's shared action column (the key column's edge), the whole
+/// word the theme's primary voice. Never a fill: the rule no longer
+/// pads the remaining width.
+#[test]
+fn the_separator_flanks_the_header_at_the_action_column() {
+    // The dashboard's indent: the key column's 7 cells + the joining
+    // air = the eighth cell, where every action stands.
+    let line = super::super::render::separator_line("Table", 8);
+    let text: String = line.spans.iter().map(|s| s.content.as_ref()).collect();
+    assert_eq!(
+        text, "        ── Table ──",
+        "the indent rides, the word flanked one air each side"
+    );
+    let word = &line.spans[1];
+    assert_eq!(
+        word.style.fg,
+        Some(crate::tui::theme::BRAND),
+        "the separator speaks the theme's primary"
+    );
+    assert_eq!(
+        line.spans[0].style,
+        Style::new(),
+        "the indent keeps no style of its own"
+    );
+
+    // No indent: the word sits at the glass's own edge, same shape.
+    let line = super::super::render::separator_line("Tree", 0);
+    let text: String = line.spans.iter().map(|s| s.content.as_ref()).collect();
+    assert_eq!(text, "── Tree ──", "the flanked word, unindented");
+}
+
+/// THE GLASS'S WIDE FACE: the catalog is documentation — its glass
+/// rides a QUARTER OF THE SCREEN's width as the floor (the words
+/// breathing wider than their longest row), the content's own floors
+/// (the corner hint's, the title's) holding beneath it, the screen
+/// capping it. The separators never measure — short flanked words
+/// beside the rows.
+#[test]
+fn the_catalogs_glass_takes_a_quarter_of_the_screen() {
+    // 120 cols: the quarter (30) out-measures the content's own
+    // floor (the corner hint's 26) — the wide face wins.
+    let mut kind = Kind::hints(Tab::Monitor);
+    let terminal = &mut Terminal::new(TestBackend::new(120, 30)).expect("the test terminal");
+    let _ = field_frame(&mut kind, terminal);
+    let glass = *kind.modal_glass().expect("the render seats the glass");
+    assert_eq!(
+        glass.width, 30,
+        "the quarter-screen floor: 120 cols → 30 wide"
+    );
+
+    // A screen narrower than the words: the content keeps its own
+    // floor — the glass fits its rows, never clipping them.
+    let mut kind = Kind::hints(Tab::Monitor);
+    let terminal = &mut Terminal::new(TestBackend::new(40, 30)).expect("the test terminal");
+    let _ = field_frame(&mut kind, terminal);
+    let glass = *kind.modal_glass().expect("the render seats the glass");
+    assert!(
+        glass.width > 10 && glass.width <= 40,
+        "the narrow screen holds the words whole: {} wide",
+        glass.width
+    );
+}
+
+/// THE GLASS'S OPEN: each page raises its OWN listing — the active
+/// tab choosing the sections the glass paints.
+#[test]
+fn the_catalog_opens_on_the_active_pages_listing() {
+    let dashboard = Kind::hints(Tab::Dashboard);
+    let monitor_kind = Kind::hints(Tab::Monitor);
+    let Kind::Hints { sections, .. } = monitor_kind else {
+        panic!("the monitor raises the catalog");
+    };
+    assert_eq!(
+        sections[0].header, "Monitor",
+        "the monitor page opens on its own listing"
+    );
+    let Kind::Hints { sections, .. } = dashboard else {
+        panic!("the dashboard raises the catalog");
+    };
+    assert_eq!(
+        sections[0].header, "Dashboard",
+        "the dashboard page opens on its own listing"
+    );
+}

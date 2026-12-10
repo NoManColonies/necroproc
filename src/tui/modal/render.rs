@@ -288,4 +288,128 @@ impl Kind {
             true,
         );
     }
+
+    /// The keybind catalog's glass: content-fit with the WIDE FACE —
+    /// a quarter of the screen's width as the floor (documentation
+    /// breathes; the words never clip), the widest row, the title,
+    /// and the corner hint holding their own floors beneath it —
+    /// and centered, the separators NEVER measuring (short flanked
+    /// words beside the rows, never a span to fit). The body is the
+    /// sections' rows under their flanked-header separators — each
+    /// header indented to the page's shared action column, the key
+    /// column's own edge — windowed by the scroll seat when the
+    /// content overflows the screen. No cursor,
+    /// no hover: a [`Paragraph`] paints the words — documentation,
+    /// not verbs — and the seat's clamp rides the render (the one
+    /// site that always runs, the diary's own shape). The corner
+    /// advertises the scroll only while it exists.
+    pub(super) fn render_hints(
+        frame: &mut Frame,
+        area: Rect,
+        title: &str,
+        sections: &[super::catalog::Section],
+        scroll: &mut usize,
+        hint: &mut crate::tui::hint::HintSink,
+    ) -> Rect {
+        let rows_width = sections
+            .iter()
+            .flat_map(|section| section.rows.iter())
+            .map(|row| row.width())
+            .max()
+            .unwrap_or(0) as u16;
+        // The floor speaks the OVERFLOWING corner — the wider map —
+        // so the glass fits its affordance whatever the screen's
+        // height decides (the hint floor's own law).
+        let hint_width =
+            crate::tui::hint::width(&crate::tui::hint::padded(&glass::hints_legs(true), None))
+                as u16;
+        let width = rows_width
+            .saturating_add(2) // borders — no highlight gutter, no cursor
+            .max(unicode_width::UnicodeWidthStr::width(title) as u16 + 2)
+            .max(hint_width + 2)
+            // THE WIDE FACE: the catalog is documentation, not a
+            // chooser hugging its longest row — a quarter of the
+            // screen's width is its floor, the words breathing wider
+            // than their longest leg. The content still holds its own
+            // floor: a glass narrower than its words would clip them
+            // into a lie (the hint floor's own law).
+            .max(area.width / 4)
+            .min(area.width);
+        // The flat body: per section, its header flanked at the page's
+        // shared action column (the key column's own edge), then its
+        // rows.
+        let mut body: Vec<Line<'static>> = Vec::new();
+        for section in sections {
+            body.push(separator_line(
+                section.header,
+                section.keycol.saturating_add(1),
+            ));
+            body.extend(section.rows.iter().cloned());
+        }
+        let height = (body.len() as u16 + 2).min(area.height);
+        let glass = Rect {
+            x: area.x + (area.width.saturating_sub(width)) / 2,
+            y: area.y + (area.height.saturating_sub(height)) / 2,
+            width,
+            height,
+        };
+        let view = glass.height.saturating_sub(2) as usize;
+        let overflowing = body.len() > view;
+        // The seat's clamp: the deepest window holds the body's tail
+        // — over-scrolling past it costs nothing, the window simply
+        // rests on the last rows.
+        *scroll = (*scroll).min(body.len().saturating_sub(view));
+
+        frame.render_widget(Clear, glass);
+        // The dialog's floor: the same panel shade every glass
+        // recesses onto.
+        frame
+            .buffer_mut()
+            .set_style(glass, Style::new().bg(theme::PANEL));
+        let hint_hover = hint.hovered();
+        let legs = glass::hints_legs(overflowing);
+        let corner = Line::from(crate::tui::hint::padded(&legs, hint_hover)).right_aligned();
+        let window: Vec<Line<'static>> = body.iter().skip(*scroll).take(view).cloned().collect();
+        let pane = Paragraph::new(window).block(
+            Block::default()
+                .borders(Borders::ALL)
+                .border_set(glass::DIALOG_BORDER)
+                .title(title.to_owned())
+                // The keys' hint: the bottom border's right corner,
+                // the template's own face — the close always, the
+                // scroll only while the content overflows. The
+                // hovered leg bolds; the targets record below.
+                .title_bottom(corner),
+        );
+        frame.render_widget(pane, glass);
+        // The frame's recede: the same post-render dim the choosers
+        // ride — the glyphs quiet, the title and the hint's white
+        // keys untouched.
+        glass::dim_border(frame.buffer_mut(), glass);
+        // THE CORNER'S TARGETS: the chooser corner's own arithmetic
+        // (right-aligned behind its air, the floor keeping it whole).
+        let width = crate::tui::hint::width(&crate::tui::hint::padded(&legs, None)) as u16;
+        hint.row(
+            &legs,
+            glass.x + glass.width.saturating_sub(1 + width),
+            glass.y + glass.height.saturating_sub(1),
+            width,
+            true,
+        );
+        glass
+    }
+}
+
+/// The section separator: the header flanked by the dialog border's
+/// own rail — `── header ──`, one air each side — the whole word the
+/// theme's primary voice ([`theme::BRAND`] — the palette names no
+/// literal primary; the purple IS the brand). The word never
+/// measures and never fills: the caller indents it to the page's
+/// shared action column, the glass breathing whatever width remains.
+/// Pure, so the shape stays unit-tested.
+pub(super) fn separator_line(header: &str, indent: usize) -> Line<'static> {
+    Line::from(vec![
+        Span::raw(" ".repeat(indent)),
+        Span::styled(format!("── {header} ──"), Style::new().fg(theme::BRAND)),
+    ])
 }

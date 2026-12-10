@@ -45,7 +45,13 @@ fn page_frame(terminal: &mut Terminal<TestBackend>) -> ratatui::buffer::Buffer {
 
 /// The field's frame: the page paints first, the modal floats last
 /// — the production order.
-fn field_frame(kind: &mut Kind, terminal: &mut Terminal<TestBackend>) -> ratatui::buffer::Buffer {
+/// The field's frame: the page paints first, the modal floats last
+/// — the production order. Shared by the sibling test files (the
+/// catalog's width pin rides the same shape).
+pub(super) fn field_frame(
+    kind: &mut Kind,
+    terminal: &mut Terminal<TestBackend>,
+) -> ratatui::buffer::Buffer {
     terminal
         .draw(|frame| {
             paint_page(frame);

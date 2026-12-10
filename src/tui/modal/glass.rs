@@ -175,6 +175,18 @@ pub(super) fn diary_legs() -> Vec<(&'static str, &'static str)> {
     vec![("↑/↓", "scroll"), ("esc", "close")]
 }
 
+/// The keybind catalog's corner legs: `esc close` always — the
+/// `↑/↓ scroll` joining only while the content overflows the screen
+/// (the chooser dropdown's own law: the hint advertises only what
+/// answers). The wheel and the `?` swallow stay unadvertised.
+pub(super) fn hints_legs(overflowing: bool) -> Vec<(&'static str, &'static str)> {
+    if overflowing {
+        vec![("↑/↓", "scroll"), ("esc", "close")]
+    } else {
+        vec![("esc", "close")]
+    }
+}
+
 /// The diary keys' hint — the log modal's bottom border's right
 /// corner, the same corner the selector glasses speak from: the
 /// scroll and the close in the hint template's own face (key white,

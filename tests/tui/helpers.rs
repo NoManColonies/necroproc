@@ -302,6 +302,21 @@ pub(crate) fn footer_text(captured: &Arc<Mutex<Vec<u8>>>) -> String {
         .to_owned()
 }
 
+/// The geometry-aware footer row: [`footer_text`] at an explicit
+/// decode geometry — the companion of [`screen_text_at`].
+pub(crate) fn footer_text_at(captured: &Arc<Mutex<Vec<u8>>>, rows: u16, cols: u16) -> String {
+    let row = screen_text_at(captured, rows, cols)
+        .lines()
+        .last()
+        .unwrap_or_default()
+        .trim()
+        .to_owned();
+    row.strip_suffix(&format!("v{}", env!("CARGO_PKG_VERSION")))
+        .unwrap_or(&row)
+        .trim()
+        .to_owned()
+}
+
 /// The footer-row poll: the carousel walks a WIDE note, so a
 /// fragment is only ever up at SOME phase — the TEST-DETERMINISM LAW
 /// says never an exact scroll offset. Poll the decode's LAST row (the

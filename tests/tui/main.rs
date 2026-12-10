@@ -22,6 +22,7 @@ mod configs;
 mod dashboard;
 mod dialog;
 mod helpers;
+mod hints;
 mod logging;
 mod monitor;
 mod operations;

@@ -69,14 +69,17 @@ pub const CHROME_ROWS: u16 = STRIP_ROWS + FOOTER_ROWS + 3; // + horde row + top/
 /// with it: the leg yields to the budget (the wheel's precedent,
 /// measured — an unadvertised-but-mapped verb still speaks its
 /// refusal if pressed). The freeze is the monitor's own (`z` holds
-/// still HERE). `s shutdown` is the daemon's goodbye — GLOBAL like
+/// still HERE). `? hint` is the keybind catalog's leg — GLOBAL,
+/// its claim running FIRST in the budget order (a constrained row
+/// drops every other claim ahead of it — the scarcest cells go to
+/// the hint). `s shutdown` is the daemon's goodbye — GLOBAL like
 /// the batch rite, either screen speaks it, and its confirm glass is
-/// the deliberate step between the key and the wire; the leg sits in
-/// the base row and yields to the budget like every leg (the row
+/// the deliberate step between the key and the wire; the leg is the
+/// goodbye claim and yields to the budget like every leg (the row
 /// must hold the line it makes). `c rescan` is the manual stroke —
 /// the watcher's on-demand pass, GLOBAL, its reply settling as the
 /// footer's own note (`none`) or the pending announcement (the
-/// other faces); the same base-row claim, the same budget yield.
+/// other faces); the same claim, the same budget yield.
 /// `g category` is the category dialog's key — MONITOR-SCOPED (the
 /// dashboard's face is the sidebar, the bare windows unmapped), the
 /// third permanent claim with the same yield law. The legs speak
@@ -102,12 +105,18 @@ fn footer_line(
         ("L", "logs"),
     ];
     // The permanent chrome: each claim joins when the row can hold
-    // it, its own budget check — the goodbye first, the manual
-    // stroke second, the category dialog third (the checks run
-    // before the batch rite's, so the row's scarcest cells go to
-    // the permanent legs first; the base row is chrome, the legs
-    // are claims).
-    for (key, verb) in [("s", "shutdown"), ("c", "rescan"), ("g", "category")] {
+    // it, its own budget check — the hint leg first (its claim runs
+    // FIRST: a constrained row drops every other leg ahead of it,
+    // the scarcest cells going to the hint), then the goodbye, the
+    // manual stroke, the category dialog (the checks run before the
+    // batch rite's, so the row's scarcest cells go to the permanent
+    // legs first; the base row is chrome, the legs are claims).
+    for (key, verb) in [
+        ("?", "hint"),
+        ("s", "shutdown"),
+        ("c", "rescan"),
+        ("g", "category"),
+    ] {
         let mut with_leg = legs.clone();
         with_leg.push((key, verb));
         if crate::tui::hint::width(&crate::tui::hint::padded(&with_leg, None)) <= width as usize {
@@ -140,7 +149,9 @@ fn footer_line(
 /// unadvertised here — the chosen pane is not the dashboard's story;
 /// the menu carries the ROW's verbs instead, state-appropriate, and
 /// the freeze has no dashboard key (`z` holds still on the monitor
-/// only). `s shutdown` sits in the base row — the goodbye is GLOBAL
+/// only). `? hint` claims FIRST (the scarcest cells go to the hint
+/// leg — a constrained row drops every other claim ahead of it),
+/// `s shutdown` the goodbye — GLOBAL
 /// chrome like `L logs`, its confirm glass the deliberate step
 /// between the key and the wire — and `c rescan` the manual stroke,
 /// the same GLOBAL chrome, its reply settling as the footer's own
@@ -165,10 +176,12 @@ fn dashboard_footer_line(
 ) -> Line<'static> {
     let mut legs: Vec<(&str, &str)> = vec![("q", "quit"), ("tab/←/→", "focus"), ("L", "logs")];
     // The permanent chrome: each claim joins when the row can hold
-    // it, its own budget check — the goodbye first, the manual
-    // stroke second (the checks run BEFORE the batch rite's, so the
+    // it, its own budget check — the hint leg first (its claim runs
+    // FIRST: a constrained row drops every other leg ahead of it,
+    // the scarcest cells going to the hint), then the goodbye, the
+    // manual stroke (the checks run BEFORE the batch rite's, so the
     // row's scarcest cells go to the permanent legs first).
-    for (key, verb) in [("s", "shutdown"), ("c", "rescan")] {
+    for (key, verb) in [("?", "hint"), ("s", "shutdown"), ("c", "rescan")] {
         let mut with_leg = legs.clone();
         with_leg.push((key, verb));
         if crate::tui::hint::width(&crate::tui::hint::padded(&with_leg, None)) <= width as usize {
@@ -215,7 +228,8 @@ fn dashboard_footer_line(
 /// (the seat's law) — the bottom rule naming the position (`live
 /// tail` / `history ↑ N`); on the dashboard the wheel scrolls the
 /// half under the cursor and Up/Down the focused half. `q` quits,
-/// `z` freezes, Tab toggles the process dropdown (monitor) or the
+/// `?` opens the keybind catalog (the active page's listing — the
+/// documentation face), `z` freezes, Tab toggles the process dropdown (monitor) or the
 /// half focus (dashboard), `1`/`2` and a label click switch tabs,
 /// `space` the preset picker, `p` pins and unpins (the state-adaptive
 /// verb), `r` restarts, `g` the category dialog (monitor only — the

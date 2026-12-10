@@ -896,6 +896,7 @@ fn the_dialog_p_p_dispatch_and_close_and_enter_is_inert() {
     assert!(state.modal.is_none(), "esc closed the dialog");
 }
 
+mod catalog;
 mod confirm;
 mod dash;
 mod hints;
