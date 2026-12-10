@@ -734,6 +734,23 @@ pub(crate) fn wait_pty(captured: &Arc<Mutex<Vec<u8>>>, rows: u16, cols: u16, nee
     }
 }
 
+/// Notches of the wheel into a viewer: the SGR mouse sequences
+/// (`ESC[<64;…M` up, `ESC[<65;…M` down), the bytes a terminal sends
+/// once the window has taken the wheel over. Each notch is one input
+/// event — three rows (the wheel's law).
+pub(crate) fn wheel(writer: &mut impl std::io::Write, notches: usize, up: bool) {
+    let byte: &[u8] = if up {
+        b"\x1b[<64;40;10M"
+    } else {
+        b"\x1b[<65;40;10M"
+    };
+    for _ in 0..notches {
+        writer
+            .write_all(byte)
+            .expect("wheel a notch into the viewer");
+    }
+}
+
 // === The streamed verbs' tree face — the REAL binary on a REAL
 // === terminal (the pty): the two-stream mirror end to end. The bars
 // === ride stderr while stdout stays chrome-free; the same verbs

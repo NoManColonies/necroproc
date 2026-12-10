@@ -93,7 +93,7 @@ cargo run -- tree             # the tree, bare — the dependency forest alone, 
 cargo run -- tabular          # the table, bare — the full catalog with its stat columns, its own footer
 cargo run -- tail api         # follow a child's live PTY output
 cargo run -- dump api         # current screen, ANSI-colored (--history adds the scrollback)
-cargo run -- attach api       # raw full-screen render, no chrome
+cargo run -- attach api       # the child's screen, fullscreen — the wheel scrolls back, q quits
 cargo run -- revive           # kick every failed corpse and hold in one pass
 cargo run -- unpin api        # release the pin (dies only when nothing holds it)
 cargo run -- config verify    # is the edited config valid? is anything pending?

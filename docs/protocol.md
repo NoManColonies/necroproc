@@ -312,8 +312,8 @@ and the next claimant picks the seat up.
    the pump feeds the parser. Restart-immune: the new attempt's spawn
    separator arrives as bytes, not as a re-snapshot.
 
-`tail` consumes this stream raw; the TUI's pane feeds it through a vt100
-parser (the mirror law).
+`tail` consumes this stream raw; `attach` and the TUI's pane feed it
+through a vt100 parser (the mirror law).
 
 ### `GET /sse/events` — the lifecycle hub
 

@@ -316,8 +316,9 @@ const WHEEL_STEP: isize = 3;
 
 /// The wheel's meaning: up toward older output, down toward newer, and
 /// every other mouse gesture (clicks, drags, motion) unmapped. Pure, so
-/// the mapping is unit-tested without a terminal.
-fn wheel_delta(kind: MouseEventKind) -> Option<isize> {
+/// the mapping is unit-tested without a terminal — and shared, so the
+/// monitor pane and the attach viewer wheel identically.
+pub(crate) fn wheel_delta(kind: MouseEventKind) -> Option<isize> {
     match kind {
         MouseEventKind::ScrollUp => Some(WHEEL_STEP),
         MouseEventKind::ScrollDown => Some(-WHEEL_STEP),

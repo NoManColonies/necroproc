@@ -369,7 +369,7 @@ fn spans_width(spans: &[Span<'static>]) -> usize {
 /// `delta` notches' worth of rows, never below zero. The upper clamp is
 /// vt100's own — `set_scrollback` clamps to the history's depth — so
 /// this stays one pure, honest saturating step.
-pub(super) fn scrolled(current: usize, delta: isize) -> usize {
+pub(crate) fn scrolled(current: usize, delta: isize) -> usize {
     current.saturating_add_signed(delta)
 }
 

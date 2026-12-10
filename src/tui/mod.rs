@@ -88,6 +88,13 @@ mod bare;
 
 pub use self::capacity::resolve_capacity;
 pub use self::view::CHROME_ROWS;
+// The attach viewer's shares: the laws the monitor pane and the
+// minimal viewer speak identically — the parser's shaping, the wheel's
+// arithmetic and mapping, the pane's screen bridge.
+pub(crate) use monitor::fresh_parser;
+pub(crate) use monitor::scrolled;
+pub(crate) use mouse::wheel_delta;
+pub(crate) use term::PaneScreen;
 
 use self::driver::dashboard_beat_deadline;
 use self::driver::throb_deadline;
@@ -710,9 +717,10 @@ pub async fn run_tabular(
 
 /// The shell gets its view back no matter how the window ended; after
 /// a vanished terminal even the restore fails — best effort from here
-/// on, exactly like `attach`. The wheel goes with the screen: the
-/// terminal's own scroll-back resumes where the window took it over.
-fn restore_shell() {
+/// on. The wheel goes with the screen: the terminal's own scroll-back
+/// resumes where the window took it over. attach shares the one
+/// restore law.
+pub(crate) fn restore_shell() {
     let _ = execute!(std::io::stdout(), LeaveAlternateScreen, DisableMouseCapture);
     let _ = disable_raw_mode();
     let _ = std::io::Write::flush(&mut std::io::stdout());

@@ -14,7 +14,7 @@
 //! also what every piped E2E greps.
 //!
 //! The boundary: the styled stream wraps ONLY chrome —
-//! `tail`/`dump`/`attach` PTY passthrough keeps writing raw bytes to
+//! `tail`/`dump` PTY passthrough keeps writing raw bytes to
 //! std stdout, because the CHILD's colors must survive `dump | cat`.
 //! The daemon never styles (it speaks tracing, which colors its own
 //! level badges). Explicit `--color <auto|always|never>` stays parked

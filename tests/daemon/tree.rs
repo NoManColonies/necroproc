@@ -4,6 +4,8 @@
 
 use std::path::Path;
 use std::path::PathBuf;
+use std::time::Duration;
+use std::time::Instant;
 
 use crate::common::*;
 use crate::helpers::*;
@@ -495,6 +497,12 @@ fn a_failed_walk_abandons_the_bar_and_names_the_verdict() {
     std::fs::remove_dir_all(&dir).expect("clean the temp dir");
 }
 
+/// The attach viewer's render ritual, on a REAL terminal: the enters
+/// arrive (the alternate screen, SGR mouse capture), the parse is
+/// RENDERED — ratatui paints the local parser's cells, monk-rune
+/// readable on the glass — and ctrl-c (the signal, the terminal's own
+/// semantics) quits clean with the shell restored. The order is the
+/// vision: enter → render → restore.
 #[test]
 fn attach_paints_the_alt_screen_and_restores_on_ctrl_c() {
     let dir = temp_e2e_dir("necroproc-e2e-cli-attach-");
@@ -507,16 +515,39 @@ fn attach_paints_the_alt_screen_and_restores_on_ctrl_c() {
     assert!(wait_for_socket(&socket));
     settle_monk(&socket);
 
-    let mut attach = spawn_cli(&dir, &["attach", "monk"], &[])
-        .spawn()
-        .expect("spawn attach");
-    let pipe = Pipe::take(&mut attach);
-    wait_pipe(&pipe, "\x1b[?1049h", 3);
-    wait_pipe(&pipe, "monk-rune", 3);
-    necroproc::util::signal::signal_group(attach.id(), libc::SIGINT);
-    let status = wait_exit(&mut attach, 15);
-    assert_eq!(status.code(), Some(0), "ctrl-c is a deliberate quit");
-    let text = pipe.text();
+    let PtyRun {
+        mut child,
+        captured,
+        master,
+        reader_thread,
+    } = spawn_cli_pty(&dir, &["attach", "monk"], 30, 100);
+    wait_pty_raw(&captured, &["\x1b[?1049h", "\x1b[?1006h"]);
+    wait_pty(&captured, 30, 100, &["monk-rune"]);
+
+    necroproc::util::signal::signal_group(
+        child.process_id().expect("the viewer published its pid"),
+        libc::SIGINT,
+    );
+    let deadline = Instant::now() + Duration::from_secs(15);
+    loop {
+        match child.try_wait() {
+            Ok(Some(status)) => {
+                assert!(
+                    status.success(),
+                    "ctrl-c is a deliberate quit: {:?}",
+                    status.exit_code()
+                );
+                break;
+            }
+            Ok(None) => assert!(Instant::now() < deadline, "attach never quit"),
+            Err(err) => panic!("waiting on the viewer failed: {err}"),
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let text = {
+        let guard = captured.lock().expect("the capture lock");
+        String::from_utf8_lossy(&guard[..]).into_owned()
+    };
     let entered = text.find("\x1b[?1049h").expect("alt screen entered");
     let painted = text.find("monk-rune").expect("snapshot painted");
     let restored = text.rfind("\x1b[?1049l").expect("alt screen restored");
@@ -524,4 +555,115 @@ fn attach_paints_the_alt_screen_and_restores_on_ctrl_c() {
         entered < painted && painted < restored,
         "the vision ran enter → render → restore: {text:?}"
     );
+    reader_thread
+        .join()
+        .expect("the reader thread survives the run");
+    drop(master);
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}
+
+/// THE WHEEL SCROLLS THE VIEWER'S OWN POOL — and the seat never moves.
+/// attach herald (spilled: the chants have scrolled the spawn banner
+/// into the daemon's scrollback) on a 30×100 window: the stored
+/// geometries stay the config truth (24×80 — no seat, no PTY resize;
+/// tail holds the seat, attach never asks), the spawn banner returns
+/// under the wheel-up (the monitor's exact math — three rows a notch),
+/// recedes under the wheel-down, and the LOCAL `q` key quits clean.
+/// (The temp prefix stays SHORT: the socket path rides it, and the
+/// Unix-socket address caps a path at 104 bytes.)
+#[test]
+fn attach_never_claims_the_seat_and_the_wheel_scrolls_back() {
+    let dir = temp_e2e_dir("attach-wheel-");
+    let socket = dir.join(".necroproc").join("daemon.sock");
+    std::fs::create_dir_all(socket.parent().expect("parent exists")).expect("create runtime dir");
+    let config = write_monk_config(&dir, &socket);
+
+    let mut command = spawn_daemon(&config, &[]);
+    let _daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket));
+    settle_monk(&socket);
+
+    // Herald chants forever: pinned now, spilled soon — the wheel's
+    // pool fills while the banner retreats above the fold.
+    let (status, _) = post_json(&socket, "/pin", r#"{"names":["herald"]}"#);
+    assert!(status.contains("200"), "herald rises: {status}");
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        let (_, dump) = get(&socket, "/processes/herald/output?history=true");
+        if dump.matches("herald-verse").count() >= 30 {
+            break;
+        }
+        assert!(Instant::now() < deadline, "herald never spilled");
+        std::thread::sleep(Duration::from_millis(100));
+    }
+
+    let PtyRun {
+        mut child,
+        captured,
+        master,
+        reader_thread,
+    } = spawn_cli_pty(&dir, &["attach", "herald"], 30, 100);
+    wait_pty(&captured, 30, 100, &["herald-verse"]);
+
+    // THE SEAT NEVER MOVES: both stored geometries stay the config
+    // truth while the viewer rides a 30×100 window.
+    let (_, body) = get(&socket, "/screen?process=monk");
+    assert!(body.contains("\"rows\":24"), "monk's rows unmoved: {body}");
+    assert!(body.contains("\"cols\":80"), "monk's cols unmoved: {body}");
+    let (_, body) = get(&socket, "/screen?process=herald");
+    assert!(
+        body.contains("\"rows\":24"),
+        "herald's rows unmoved: {body}"
+    );
+    assert!(
+        body.contains("\"cols\":80"),
+        "herald's cols unmoved: {body}"
+    );
+
+    // THE WHEEL UP: twelve notches, thirty-six rows — the spawn
+    // banner (scrolled off by the chants) back on the glass.
+    let mut writer = master.take_writer().expect("take the pty writer");
+    wheel(&mut writer, 12, true);
+    wait_pty(&captured, 30, 100, &["· [default] · spawn #1 (spawn)"]);
+
+    // THE WHEEL DOWN: live again — the banner recedes, the chants
+    // return.
+    wheel(&mut writer, 12, false);
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        let screen = pty_text(&captured, 30, 100);
+        if !screen.contains("· [default] · spawn #1 (spawn)") {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "the banner never receded: {screen:?}"
+        );
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    assert!(pty_text(&captured, 30, 100).contains("herald-verse"));
+
+    // The LOCAL key quits: `q` is the viewer's own.
+    writer.write_all(b"q").expect("type q into the viewer");
+    let deadline = Instant::now() + Duration::from_secs(15);
+    loop {
+        match child.try_wait() {
+            Ok(Some(status)) => {
+                assert!(
+                    status.success(),
+                    "q is a deliberate quit: {:?}",
+                    status.exit_code()
+                );
+                break;
+            }
+            Ok(None) => assert!(Instant::now() < deadline, "attach never quit"),
+            Err(err) => panic!("waiting on the viewer failed: {err}"),
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    reader_thread
+        .join()
+        .expect("the reader thread survives the run");
+    drop(master);
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
 }

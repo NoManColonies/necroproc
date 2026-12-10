@@ -61,10 +61,11 @@ portable-pty = "0.9.0"
 reqwest = { version = "0.13", default-features = false, features = ["stream"] }
 # The type `bytes_stream` yields — named by the SSE re-assembly buffer.
 bytes = "1"
-# `attach`: alternate-screen enter/leave around the raw render —
-# the minimal viewer stays input-free (no stdin path, ever), so the
-# events machinery stays off until the TUI needs it.
-# `event-stream` joins for the TUI: the loop is tokio-select over
+# `attach`: raw mode + the alternate screen around the local parser's
+# render — no stdin FORWARDING ever (the viewer stays read-only to the
+# child), but LOCAL input (wheel scroll, ctrl-c/q quit) is handled —
+# the events machinery serves attach too, as it serves the TUI.
+# `event-stream` joins for both: the loops are tokio-select over
 # crossterm's EventStream (futures-core already rides the tree).
 crossterm = { version = "0.29", default-features = false, features = ["event-stream"] }
 # The TUI renderer: the logging pane, the monitor panes, the styling

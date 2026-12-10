@@ -41,6 +41,7 @@ pub(crate) use render::bottom_border;
 pub(crate) use render::process_hints;
 pub(super) use render::rule_style;
 pub(crate) use render::scroll_word;
+pub(crate) use render::scrolled;
 pub(crate) use render::state_style;
 pub(crate) use render::top_border;
 pub(crate) use render::truncate_spans;
@@ -733,11 +734,11 @@ impl Monitor {
     }
 }
 
-/// A parser shaped by the daemon's geometry — the raise's grids
-/// and any future re-seed's are the same shape, so a client screen is
-/// indistinguishable from the server's: same rows, same cols, same
-/// scrollback depth.
-fn fresh_parser(geometry: &ScreenGeometry) -> Parser {
+/// A parser shaped by the daemon's geometry — the raise's grids,
+/// any future re-seed's, and attach's viewer are the same shape, so a
+/// client screen is indistinguishable from the server's: same rows,
+/// same cols, same scrollback depth.
+pub(crate) fn fresh_parser(geometry: &ScreenGeometry) -> Parser {
     Parser::new(
         geometry
             .rows

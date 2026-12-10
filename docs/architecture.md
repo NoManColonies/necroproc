@@ -819,7 +819,10 @@ claim).
 - **CLI verbs** — pin, unpin, restart, revive, status (the
   dependency forest), tail (follow live output; `--history` prepends the
   stored screen; claims the seat when it has a terminal), dump, attach
-  (alternate-screen raw render), schema, shutdown. One discovery rule: a
+  (the minimal viewer: a local vt100 parser fed by the same SSE stream,
+  tui-term's `PseudoTerminal` fullscreen, no chrome — the wheel scrolls
+  the parser's scrollback, `q`/ctrl-c quits; no seat, no stdin
+  forwarding), schema, shutdown. One discovery rule: a
   client finding no daemon re-executes `necroproc daemon` detached, handing
   its own terminal size down as the default geometry rungs — but only
   after the summon pre-flight judges the config file by the boot
@@ -848,8 +851,11 @@ claim).
   with their reason. When a verb cannot be spoken (the daemon refused a
   preset swap mid-scroll), the picker's footer note walks a carousel: the
   note scrolls a window at a time, breathing at both ends, latest note wins.
-- **attach** — the minimal non-ratatui viewer: alternate screen, raw bytes
-  replayed from the snapshot then live, one key to leave.
+- **attach** — the minimal viewer: raw mode + the alternate screen, a
+  local vt100 parser seeded by the same SSE snapshot, live chunks
+  feeding it, tui-term's `PseudoTerminal` fullscreen with no chrome —
+  the wheel scrolls the parser's scrollback, `q`/ctrl-c leaves. No
+  seat, no stdin forwarding — the viewer stays read-only to the child.
 
 ## Graceful shutdown
 

@@ -26,11 +26,13 @@
 //! Streams write straight to stdout — raw PTY bytes, ANSI intact —
 //! and never buffer a whole follow.
 //! THE STYLED-CHROME BOUNDARY: the styled stream wraps ONLY chrome (the status
-//! tree); the passthrough verbs (`tail`/`dump`/`attach`) keep writing
+//! tree); the passthrough verbs (`tail`/`dump`) keep writing
 //! raw bytes to std stdout, because AutoStream would strip the CHILD's
 //! ANSI when stdout is a pipe — `dump | cat` must keep the child's
-//! colors. The one input rule holds everywhere: nothing here
-//! reads stdin; ctrl-c on a follower is the user ending their own view.
+//! colors (attach renders instead — the parser's screen, chrome-free).
+//! The input rule: no stdin FORWARDING anywhere — the verbs never
+//! speak to the child; attach's viewer handles its LOCAL keys (wheel
+//! scroll, ctrl-c/q quit), everything else stays input-free.
 
 pub mod glyphs;
 pub mod progress;
@@ -44,9 +46,15 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
+use crossterm::event::EnableMouseCapture;
+use crossterm::event::Event;
+use crossterm::event::EventStream;
+use crossterm::event::KeyCode;
+use crossterm::event::KeyEventKind;
+use crossterm::event::KeyModifiers;
 use crossterm::execute;
 use crossterm::terminal::EnterAlternateScreen;
-use crossterm::terminal::LeaveAlternateScreen;
+use crossterm::terminal::enable_raw_mode;
 use snafu::IntoError;
 use snafu::prelude::*;
 use tokio_stream::StreamExt;
@@ -60,6 +68,17 @@ use crate::entity::CategoryName;
 use crate::entity::OutputChunk;
 use crate::entity::PresetName;
 use crate::entity::ProcessName;
+use crate::tui::PaneScreen;
+use crate::tui::fresh_parser;
+use crate::tui::restore_shell;
+use crate::tui::scrolled;
+use crate::tui::wheel_delta;
+use ratatui::Terminal;
+use ratatui::backend::CrosstermBackend;
+use ratatui::prelude::Widget;
+use tui_term::widget::PseudoTerminal;
+use vt100::Parser;
+
 use crate::error::cli::Error;
 use crate::error::cli::FrameSnafu;
 use crate::error::cli::IoSnafu;
@@ -81,6 +100,7 @@ use crate::wire::PinRequest;
 use crate::wire::ProcessesSnapshot;
 use crate::wire::ResizeRequest;
 use crate::wire::ResizeResponse;
+use crate::wire::ScreenGeometry;
 use crate::wire::ShutdownResponse;
 use crate::wire::UnpinRequest;
 use crate::wire::UnpinResponse;
@@ -704,47 +724,121 @@ pub async fn dump(name: String, history: bool, config: Option<&Path>) -> Result<
     emit(&mut stdout(), &bytes)
 }
 
-/// `attach <name>` — the minimal viewer: the raw render on the
-/// alternate screen. The terminal itself is the client — the snapshot's
-/// replayable ANSI paints history + live viewport, the trailing cursor
-/// restore seats the cursor where the child sits, and every subsequent
-/// chunk continues seamlessly. Read-only by nature (no stdin
-/// forwarding, ever) — ctrl-c ends the viewer, restoring the shell's
-/// view first. No raw mode, no alt-screen resize handshake: that is the
-/// TUI's craft; the daemon's server-side screen size is the summon
-/// truth until a seat holder moves it.
+/// `attach <name>` — the minimal viewer: raw mode + the alternate
+/// screen, a LOCAL vt100 parser seeded by the same SSE snapshot (the
+/// replayable ANSI lands in its scrollback), live chunks feeding it —
+/// the monitor pane's client-side model. tui-term's `PseudoTerminal`
+/// fullscreen, NO chrome: no rules, no horde, no footer — the widget
+/// alone. The wheel scrolls the parser's stored scrollback (the
+/// monitor's exact math); `q` and ctrl-c end the viewer. No stdin
+/// FORWARDING ever — the viewer stays read-only to the child; the
+/// LOCAL keys are the viewer's own. The daemon's server-side screen
+/// size is the summon truth (no seat, no PTY resize — tail holds the
+/// seat, attach never asks); a client-side resize just redraws.
 pub async fn attach(name: String, config: Option<&Path>) -> Result<(), Error> {
     let client = connect(config).await?;
     warn_version_mismatch(&client, config, &format!("attach {name}"));
     let route = format!("/sse/output/{name}");
-    let mut stream = client.sse(&route).await?;
-    let mut out = stdout();
     // Subscribe BEFORE entering the alternate screen: a 404 for an
     // unknown name must fail on the ordinary terminal, with the ordinary
     // error line.
-    execute!(&mut out, EnterAlternateScreen).context(IoSnafu)?;
+    let mut stream = client.sse(&route).await?;
+    // The daemon's server-side screen size is the summon truth: the
+    // parser is its exact shape — the same law the monitor's panes
+    // wear (a client screen indistinguishable from the server's).
+    let geometry: ScreenGeometry = client.get_json(&format!("/screen?process={name}")).await?;
+    let mut parser = fresh_parser(&geometry);
 
-    let outcome = tokio::select! {
-        followed = follow(&mut stream, &route, &mut out, true) => Some(followed),
-        _ = tokio::signal::ctrl_c() => None,
-    };
+    // The TUI's ritual — raw mode, the alternate screen, the mouse
+    // wheel. Every fallible step stays on the ordinary terminal.
+    enable_raw_mode().context(IoSnafu)?;
+    execute!(std::io::stdout(), EnterAlternateScreen, EnableMouseCapture).context(IoSnafu)?;
+    let mut terminal = Terminal::new(CrosstermBackend::new(std::io::stdout())).context(IoSnafu)?;
+
+    let mut events = EventStream::new();
+    let outcome = view(&mut stream, &route, &mut parser, &mut terminal, &mut events).await;
     // The shell gets its view back no matter how the vision ended; after
     // a broken pipe even the restore fails — best effort from here on.
-    let _ = execute!(&mut out, LeaveAlternateScreen);
-    let _ = out.flush();
+    restore_shell();
     match outcome {
-        Some(Ok(())) => Ok(()),
-        Some(Err(err)) => Err(err),
-        None => {
+        Ok(()) => {
             eprintln!("detached");
             Ok(())
+        }
+        Err(err) => Err(err),
+    }
+}
+
+/// The viewer's loop: draw the parser's pane fullscreen, then wait on
+/// the three wakes — a fed frame (the snapshot seeds, live bytes
+/// continue; drawn next pass), a local event (the wheel scrolls, `q`
+/// and ctrl-c quit, a resize redraws), or the signal. The single owner
+/// means no lock: the parser is this loop's alone, unlike the
+/// monitor's (whose subscription tasks share it under a mutex).
+async fn view(
+    stream: &mut rpc::sse::SseStream,
+    route: &str,
+    parser: &mut Parser,
+    terminal: &mut Terminal<CrosstermBackend<std::io::Stdout>>,
+    events: &mut EventStream,
+) -> Result<(), Error> {
+    loop {
+        terminal
+            .draw(|frame| {
+                let area = frame.area();
+                let pane = PaneScreen::new(parser.screen(), area.height, area.width);
+                PseudoTerminal::new(&pane).render(area, frame.buffer_mut());
+            })
+            .context(IoSnafu)?;
+        tokio::select! {
+            frame = stream.next() => {
+                let Some(event) = frame else {
+                    return Err(StreamEndedSnafu {
+                        route: route.to_owned(),
+                    }
+                    .build()
+                    .into());
+                };
+                let event = event?;
+                match event.name.as_str() {
+                    SNAPSHOT_EVENT | OUTPUT_EVENT => {
+                        let chunk = decode(&event.data)?;
+                        parser.process(chunk.as_slice());
+                    }
+                    _ => {} // unknown names ride for forward compatibility
+                }
+            }
+            maybe_event = events.next() => {
+                match maybe_event {
+                    Some(Ok(Event::Key(key))) if key.kind == KeyEventKind::Press => {
+                        if key.code == KeyCode::Char('q')
+                            || (key.code == KeyCode::Char('c')
+                                && key.modifiers.contains(KeyModifiers::CONTROL))
+                        {
+                            return Ok(());
+                        }
+                    }
+                    Some(Ok(Event::Mouse(mouse))) => {
+                        if let Some(delta) = wheel_delta(mouse.kind) {
+                            let current = parser.screen().scrollback();
+                            parser.screen_mut().set_scrollback(scrolled(current, delta));
+                        }
+                    }
+                    // A resize redraws (the loop top); every other
+                    // gesture is nobody's.
+                    Some(Ok(_)) => {}
+                    // The event source died — detach quietly.
+                    _ => return Ok(()),
+                }
+            }
+            _ = tokio::signal::ctrl_c() => return Ok(()),
         }
     }
 }
 
-/// The shared output-stream loop (tail + attach): decode each frame and
-/// write it raw. The snapshot prints only under `history`; live chunks
-/// always. A clean end-of-body is the daemon closing its side —
+/// tail's output-stream loop: decode each frame and write it raw. The
+/// snapshot prints only under `history`; live chunks always. A clean
+/// end-of-body is the daemon closing its side —
 /// [`ClientError::StreamEnded`]; a broken stdout pipe is the consumer
 /// ending the follow on purpose, and quits quietly.
 async fn follow(
