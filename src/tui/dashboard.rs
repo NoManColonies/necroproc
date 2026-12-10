@@ -2,14 +2,16 @@
 //! top half, the whole catalog as a flat table on the bottom, and the
 //! tab strip both screens share. Past the width gate the tree half's
 //! left edge gains the CATEGORY SIDEBAR ([`sidebar`]): the registry's
-//! rows under their own rule — the monitor pane's recessed floor
-//! beneath them, one dim `│` seam dividing column from tree — the
+//! rows under their own rule — the title at the house grammar's
+//! seat, air its only chrome — the whole column recessed on the
+//! monitor pane's floor, running seamless to the tree's edge — the
 //! seat IS the filter, and the filter
 //! reaches both halves — the table rendering the seated category's
 //! subset, the tree re-rooting over the filtered law ([`tree`]).
 //! THE WIDE FACE: past 180 columns the panels leave the stack for
 //! THREE columns — sidebar · tree · table, left to right, each full
-//! height, the seam riding every neighboring pair — the sidebar's
+//! height, one seam dividing tree from table (the sidebar's own
+//! retired — its panel seamless) — the sidebar's
 //! budget its own law (the widest row, floored 18, capped 28), the
 //! rest splitting half tree / half table, the tree taking the floor
 //! (the stacked face's own precedent, the tree half's floor-half);
@@ -390,10 +392,13 @@ pub(super) fn render(
 
     // THE SIDEBAR'S GATE: width alone decides the column — its rows,
     // its width (the widest row, floored at the rule's own minimum,
-    // the cap clamping), and the tree's recede (the column's cells
-    // plus the seam's one), and the hover's clamp rides the seat's.
-    // Below the gate the view resets (the shrink law) and the focus
-    // falls home; the render is the one site that always runs.
+    // the cap clamping), and the recorded rect: the column's cells
+    // PLUS the retired seam's cell (the panel seamless — paint and
+    // routing alike), while the tree keeps paying `width + 1` (the
+    // geometry arithmetic untouched, only ownership moves), and the
+    // hover's clamp rides the seat's. Below the gate the view resets
+    // (the shrink law) and the focus falls home; the render is the
+    // one site that always runs.
     let column = if area.width >= SIDEBAR_MIN_COLS {
         let rows = sidebar::sidebar_rows(driver.seat, driver.sidebar_hover, &driver.categories);
         driver.seat = driver.seat.min(driver.categories.len());
@@ -415,7 +420,14 @@ pub(super) fn render(
             // areas are the geometry every frame speaks.
             let remaining = area.width - width - 2;
             let tree_width = remaining / 2;
-            let sidebar_rect = Rect { width, ..area };
+            // THE RETIRED SEAM'S CELL: the column's rect grows by it
+            // (the panel seamless — the backdrop paints it, the
+            // routing answers it); the tree's x keeps paying
+            // `width + 1`.
+            let sidebar_rect = Rect {
+                width: width + 1,
+                ..area
+            };
             let tree_rect = Rect {
                 x: area.x + width + 1,
                 width: tree_width,
@@ -430,8 +442,11 @@ pub(super) fn render(
             driver.tree_area = tree_rect;
             Some((sidebar_rect, rows))
         } else {
+            // THE RETIRED SEAM'S CELL: the wide face's growth, the
+            // stacked face alike — the column's rect covers the cell
+            // the tree still pays.
             let sidebar_rect = Rect {
-                width,
+                width: width + 1,
                 ..stacked_tree_area
             };
             driver.sidebar_area = sidebar_rect;
@@ -469,20 +484,12 @@ pub(super) fn render(
     );
     match column {
         Some((rect, rows)) => {
-            // THE SEAMS: the sidebar's grammar extending right — one
-            // dim `│` per neighboring pair, the column's height its
-            // own (the tree half's in the stack, the full glass in
-            // the three columns' face).
-            sidebar::render_seam(
-                frame,
-                Rect {
-                    x: rect.x + rect.width,
-                    width: 1,
-                    ..rect
-                },
-            );
+            // THE SURVIVING SEAM: the tree│table divide in the three
+            // columns' face alone — the sidebar's own seam retired
+            // (the column's panel runs seamless to the tree's edge,
+            // the former seam's cell the column's own air).
             if wide {
-                sidebar::render_seam(
+                rules::render_seam(
                     frame,
                     Rect {
                         x: driver.tree_area.x + driver.tree_area.width,

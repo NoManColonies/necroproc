@@ -44,11 +44,12 @@ fn seat_category(
     click_at(writer, 5, row);
 }
 
-/// The named sidebar row's strip — the line's cells LEFT of the seam
-/// (`│`), trimmed — the carets' law is exact: the seat's bare `>` head,
-/// the hover's bookend pair, the rest blank. A substring or a whole
-/// line would bless cells the column does not own (the seam and the
-/// tree half ride the same screen rows).
+/// The named sidebar row's strip — the line's first 19 cells (the
+/// column's floored 18 grown across its retired seam's cell at this
+/// fixture), trimmed — the carets' law is exact: the seat's bare `>`
+/// head, the hover's bookend pair, the rest blank. A substring or a
+/// whole line would bless cells the column does not own (the tree
+/// half rides the same screen rows).
 fn sidebar_line(
     captured: &std::sync::Arc<std::sync::Mutex<Vec<u8>>>,
     cols: u16,
@@ -58,9 +59,9 @@ fn sidebar_line(
         .lines()
         .find(|line| line.contains(needle))
         .map(|line| {
-            line.split('│')
-                .next()
-                .unwrap_or(line)
+            line.chars()
+                .take(19)
+                .collect::<String>()
                 .trim_end()
                 .to_string()
         })
@@ -156,10 +157,10 @@ fn the_sidebar_seats_the_filter_and_the_halves_narrow() {
             && screen.contains("web · 2"),
         "the column speaks the registry: {screen:?}"
     );
-    // THE RULE'S FLOOR: the `categories` title renders — a row-narrow
-    // column would retire it (the grammar's cascade).
+    // THE RULE'S FACE: the `categories` title renders at its seat —
+    // air its only chrome, no cascade retiring it.
     assert!(
-        screen.contains("══ categories"),
+        screen.contains("    categories"),
         "the rule names its face: {screen:?}"
     );
 

@@ -876,4 +876,5 @@ mod hover;
 mod menu;
 mod operations;
 mod shutdown;
+mod sidebar;
 mod version;

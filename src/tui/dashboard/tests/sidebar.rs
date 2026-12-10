@@ -1,8 +1,8 @@
 //! The sidebar's law tests: the column's rows (the `<no filter>`
 //! head, the registry's `name · N` faces, the seat's caret), the
-//! width's cap, the hit-test's geometry, the filter's catalog view,
-//! and the seat/filter's driver arithmetic — the model without a
-//! terminal.
+//! rule's own chrome-less face, the width's cap, the hit-test's
+//! geometry, the filter's catalog view, and the seat/filter's
+//! driver arithmetic — the model without a terminal.
 
 use super::*;
 
@@ -200,6 +200,51 @@ fn the_hit_test_maps_the_rows_and_the_chrome_is_chrome() {
     assert_eq!(sidebar_hit(tall, 0, 3, 9), Some(2), "the glass clamps");
     assert_eq!(sidebar_hit(tall, 0, 3, 10), None, "the float is chrome");
     assert_eq!(sidebar_hit(tall, 0, 3, 11), None, "past the rect");
+}
+
+/// THE COLUMN'S OWN RULE: air, the word at the grammar's seat
+/// (column 4), air — the chrome the shared grammar paints retired to
+/// whitespace of the same width — and the voice kept: bold under the
+/// focus, dim beside it.
+#[test]
+fn the_rule_is_the_word_at_its_seat_between_air() {
+    use super::super::sidebar::sidebar_rule;
+
+    let focused = sidebar_rule(true, 18);
+    assert_eq!(
+        focused.to_string(),
+        "    categories    ",
+        "air, the word, air — the line lands exactly on the width"
+    );
+    assert!(
+        focused.spans[0].content == "    " && focused.spans[0].style.add_modifier.is_empty(),
+        "the leading air is plain"
+    );
+    assert_eq!(focused.spans[1].content, String::from("categories"));
+    assert!(
+        focused.spans[1]
+            .style
+            .add_modifier
+            .contains(ratatui::style::Modifier::BOLD),
+        "the focused face speaks"
+    );
+
+    let unfocused = sidebar_rule(false, 18);
+    assert_eq!(unfocused.to_string(), "    categories    ");
+    assert!(
+        unfocused.spans[1]
+            .style
+            .add_modifier
+            .contains(ratatui::style::Modifier::DIM),
+        "the dim face beside the focus"
+    );
+
+    let wide = sidebar_rule(true, 28);
+    assert_eq!(
+        wide.to_string(),
+        "    categories              ",
+        "the trailing air fills the width"
+    );
 }
 
 /// THE FILTER'S CATALOG VIEW: the selected subset in catalog order;

@@ -1,7 +1,8 @@
 //! The dashboard's rules: the house grammar's two rows — the top
 //! rule (the title, the facts, the needle's tail slot) and the
-//! bottom rule (the hint legs' slot and the needle) — the chrome the
-//! halves and the sidebar speak, split beside the module (the house
+//! bottom rule (the hint legs' slot and the needle) — plus the one
+//! surviving seam painter (the wide face's tree│table divide), the
+//! chrome the halves speak, split beside the module (the house
 //! tests-file law's mirror).
 
 use ratatui::Frame;
@@ -223,4 +224,25 @@ pub(super) fn bottom_rule(
     spans.push(Span::styled("══", dim));
     spans.push(Span::styled("─", dim));
     Line::from(spans)
+}
+
+/// THE TREE│TABLE SEAM: one dim `│` between the wide face's middle
+/// and right columns, the glass's height whole — the one divide the
+/// three columns' face still paints (the sidebar's own seam retired:
+/// its panel runs seamless to the tree's edge, the former seam's
+/// cell the column's own air). Chrome: it routes nothing (the tree's
+/// recede pays its cell; a hit there is the tree's business). The
+/// caller sites it; the grammar owns its face.
+pub(super) fn render_seam(frame: &mut Frame, area: Rect) {
+    if area.height == 0 {
+        return;
+    }
+    let seam: Vec<Line<'static>> = vec![
+        Line::from(Span::styled(
+            String::from("│"),
+            Style::new().add_modifier(Modifier::DIM),
+        ));
+        area.height as usize
+    ];
+    frame.render_widget(Paragraph::new(seam), area);
 }

@@ -529,13 +529,15 @@ name beside it bare.
 
 **The category sidebar** rides the tree half's left edge whenever the
 window is at least 120 cells wide — its own top rule (`categories`,
-bold under the focus), the registry's rows beneath it on the monitor
-pane's recessed floor, one dim `│` dividing the column from the tree:
-`<no filter>` first, then every declared category in the registry's
+bold under the focus, the word at the house seat with air its only
+chrome), the registry's rows beneath it on the monitor pane's
+recessed floor, the column one seamless panel running to the tree's
+edge: `<no filter>` first, then every declared category in the
+registry's
 resolved order, each with its member count beside it (`name · N`, the
 count dim). The column's width is the widest row's own plus the
-hover's reserve, floored at the rule's minimum and capped, so a wide
-registry truncates honestly before it eats the tree; the column's
+hover's reserve, floored at the title's own minimum and capped, so a
+wide registry truncates honestly before it eats the tree; the column's
 PRESENCE is a function of width alone, so the dashboard's geometry
 never shifts under a config apply, and an empty registry is one row —
 the lone `<no filter>`. The seat IS the filter: the seated row wears

@@ -1,11 +1,12 @@
 //! The category sidebar: the column's whole face — its rows (`<no
 //! filter>` first, then the registry's `name · N` faces), its width
 //! arithmetic, its hit-test, the filter's catalog view, and its
-//! glass (the rule, the recessed floor, the seam, the focused quick
-//! verbs' floating hint row) — the one vocabulary every surface (the
-//! render, the keys, the mouse) speaks. The arithmetic is pure so
-//! the whole model is unit-tested without a terminal; the render is
-//! the pure face's own drawing.
+//! glass (the rule — the column's own chrome-less face —, the
+//! recessed floor grown over the rule row and across the retired
+//! seam's cell, the focused quick verbs' floating hint row) — the
+//! one vocabulary every surface (the render, the keys, the mouse)
+//! speaks. The arithmetic is pure so the whole model is unit-tested
+//! without a terminal; the render is the pure face's own drawing.
 
 use std::collections::BTreeSet;
 
@@ -16,6 +17,8 @@ use ratatui::style::Style;
 use ratatui::text::Line;
 use ratatui::text::Span;
 use ratatui::widgets::Paragraph;
+
+use unicode_width::UnicodeWidthStr;
 
 use crate::entity::ProcessName;
 use crate::wire::CategorySummary;
@@ -38,10 +41,10 @@ pub(in crate::tui) const SIDEBAR_MIN_COLS: u16 = 120;
 /// every budgeted fact speaks.
 pub(in crate::tui) const SIDEBAR_CAP: u16 = 28;
 
-/// The column's floor: the rule's own minimum — the `categories`
-/// title and its chrome (the grammar retires a title below its fit;
-/// a ruleless column would be an unnamed face). The width is the
-/// widest row clamped between this and the cap.
+/// The column's floor: the `categories` title at its seat — the
+/// word at column 4, air its only chrome either side — with room
+/// for the rows' `name · N` faces. The width is the widest row
+/// clamped between this and the cap.
 pub(in crate::tui) const SIDEBAR_FLOOR: u16 = 18;
 
 /// THE COLUMN'S ROWS: `<no filter>` first — the DEFAULT SEAT, nothing
@@ -171,21 +174,45 @@ pub(in crate::tui) fn sidebar_hints(
     Some(vec![("p", "pin"), ("P", "unpin")])
 }
 
-/// The sidebar's half: its ONE rule — the top (`categories`, the
-/// focused face speaking, the tree rule's exact grammar) — then the
-/// column's rows, left-flush (the caret hangs in the head cell, the
-/// text column never shifts), and THE FLOAT: the column's last row
-/// carries the focused quick verbs' hint legs — the words alone, NO
-/// border grammar (the rule's `─══ … ══─` chrome stays the one
-/// rule's) — the gated legs present only while the column is
+/// The column's OWN rule: the `categories` title at the house
+/// grammar's seat (column 4 — exactly where the tree's and table's
+/// words ride) and AIR either side — the chrome the shared grammar
+/// paints (`─══ ` and the `══─`/`═` run) retired to whitespace of
+/// the same width, the row landing pure: air, the word, air. The
+/// grammar's VOICE keeps: bold under the focus, dim beside it.
+/// Pure, unit-tested.
+pub(in crate::tui) fn sidebar_rule(focused: bool, width: u16) -> Line<'static> {
+    let title_style = if focused {
+        Style::new().add_modifier(Modifier::BOLD)
+    } else {
+        Style::new().add_modifier(Modifier::DIM)
+    };
+    let mut spans = vec![Span::raw(String::from("    "))];
+    spans.push(Span::styled(String::from("categories"), title_style));
+    let spent = 4 + "categories".width() as u16;
+    if width > spent {
+        spans.push(Span::raw(" ".repeat((width - spent) as usize)));
+    }
+    Line::from(spans)
+}
+
+/// The sidebar's half: its ONE rule — the top ([`sidebar_rule`], the
+/// column's own face) — then the column's rows, left-flush (the
+/// caret hangs in the head cell, the text column never shifts), and
+/// THE FLOAT: the column's last row carries the focused quick
+/// verbs' hint legs — the words alone on the panel floor, NO border
+/// grammar — the gated legs present only while the column is
 /// focused over a real seat, blank floor otherwise. THE BACKDROP:
-/// the body and the float recess on the monitor pane's own floor
-/// ([`theme::PANEL`]) — the column reads as a panel, not as loose
-/// text on the page. The clamp and the seat's ensure-visible drag
-/// settle here — the one site that always runs — the scroll never
-/// stranded past the last row, the seat always on the glass; the
-/// float row is chrome (the hit-test excludes it), its targets
-/// recorded at the render (the strip_hits law).
+/// the WHOLE column recesses on the monitor pane's own floor
+/// ([`theme::PANEL`]) — from the column's top edge (the rule row
+/// under the floor) and out across the retired seam's cell (the
+/// recorded rect grown by it, paint and routing alike) — the column
+/// reads as one seamless panel, not as loose text on the page. The
+/// clamp and the seat's ensure-visible drag settle here — the one
+/// site that always runs — the scroll never stranded past the last
+/// row, the seat always on the glass; the float row is chrome (the
+/// hit-test excludes it), its targets recorded at the render (the
+/// strip_hits law).
 pub(in crate::tui) fn render_sidebar_half(
     frame: &mut Frame,
     area: Rect,
@@ -218,24 +245,13 @@ pub(in crate::tui) fn render_sidebar_half(
     // THE PANEL'S FLOOR: the monitor pane's own recess, painted under
     // the rows and the float first — the column's backdrop, not the
     // page's wash.
-    frame.buffer_mut().set_style(
-        Rect {
-            y: area.y + 1,
-            height: area.height - 1,
-            ..area
-        },
-        Style::new().bg(theme::PANEL),
-    );
+    frame
+        .buffer_mut()
+        .set_style(area, Style::new().bg(theme::PANEL));
     let view: Vec<Line<'static>> = rows.iter().skip(*scroll).take(budget).cloned().collect();
     frame.render_widget(Paragraph::new(view), body);
     frame.render_widget(
-        Paragraph::new(super::top_rule(
-            "categories",
-            None,
-            None,
-            focused,
-            area.width,
-        )),
+        Paragraph::new(sidebar_rule(focused, area.width)),
         Rect { height: 1, ..area },
     );
     // THE FLOAT: the gated legs, composed on the column's last row —
@@ -253,23 +269,4 @@ pub(in crate::tui) fn render_sidebar_half(
         frame.render_widget(Paragraph::new(Line::from(spans)), float);
         hint.row(&legs, float.x, float.y, float.width, false);
     }
-}
-
-/// The column's SEAM: one dim `│` at the column's right edge, the
-/// tree half's height whole — the panel divide between the column
-/// and the tree, the rule caps' own quiet voice. Chrome: it routes
-/// nothing (the tree's recede pays its cell; a hit there is the
-/// tree's business). The caller sites it; the column owns its face.
-pub(in crate::tui) fn render_seam(frame: &mut Frame, area: Rect) {
-    if area.height == 0 {
-        return;
-    }
-    let seam: Vec<Line<'static>> = vec![
-        Line::from(Span::styled(
-            String::from("│"),
-            Style::new().add_modifier(Modifier::DIM),
-        ));
-        area.height as usize
-    ];
-    frame.render_widget(Paragraph::new(seam), area);
 }

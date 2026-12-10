@@ -73,26 +73,27 @@ fn fresh_driver() -> DashboardDriver {
 
 /// THE WIDE FACE: past 180 the three columns lay out left to right,
 /// the recorded rects exact — the sidebar full height at the left
-/// (its floored width over a category-less registry), one seam cell,
-/// the tree the floor half of the rest, one seam cell, the table the
-/// ceiling — and the rules naming their own columns in order.
+/// (its floored width over a category-less registry, GROWN across
+/// its retired seam's cell), the tree the floor half of the rest
+/// (paying the cell still), one seam cell, the table the ceiling —
+/// and the rules naming their own columns in order.
 #[test]
 fn the_wide_glass_lays_out_three_columns() {
     let mut driver = fresh_driver();
     let backend = draw_at(&mut driver, 200, 20, 1);
 
-    // THE ARITHMETIC: sidebar floored 18 (no categories), two seams,
-    // the rest 180 split half/half — tree 90, table 90, each full
-    // height.
+    // THE ARITHMETIC: sidebar floored 18 (no categories) plus the
+    // retired seam's cell, the rest 180 split half/half — tree 90
+    // (from 19, the cell paid), table 90, each full height.
     assert_eq!(
         driver.sidebar_area,
-        Rect::new(0, 0, 18, 20),
-        "the sidebar rides the left column, full height"
+        Rect::new(0, 0, 19, 20),
+        "the sidebar rides the left column grown by the retired seam's cell"
     );
     assert_eq!(
         driver.tree_area,
         Rect::new(19, 0, 90, 20),
-        "the tree the floor half after the seams"
+        "the tree the floor half, the cell still its recede"
     );
     assert_eq!(
         driver.table_area,
@@ -100,19 +101,26 @@ fn the_wide_glass_lays_out_three_columns() {
         "the table the ceiling half at the right"
     );
 
-    // THE SEAMS: the `│` at 18 and 109, every row of the glass.
+    // THE SEAMS: the sidebar's retired (the cell air now), the
+    // tree│table's `│` at 109, every row of the glass.
     let screen = screen_of(&backend);
     for (index, row) in screen.iter().enumerate() {
-        assert_eq!(cells(row, 18, 19), "│", "seam one at row {index}");
-        assert_eq!(cells(row, 109, 110), "│", "seam two at row {index}");
+        assert_ne!(
+            cells(row, 18, 19),
+            "│",
+            "the sidebar's seam retired at row {index}"
+        );
+        assert_eq!(cells(row, 109, 110), "│", "the seam at row {index}");
     }
 
     // THE ORDER: sidebar · tree · table — the rules speak their own
-    // columns, left to right.
+    // columns, left to right. THE SIDEBAR'S FACE: air, the word at
+    // its seat, air — across the grown band, no chrome anywhere.
     let rule_row = &screen[0];
-    assert!(
-        cells(rule_row, 0, 14).starts_with("─══ categories"),
-        "the sidebar's rule rides the left column: {rule_row:?}"
+    assert_eq!(
+        cells(rule_row, 0, 19),
+        "    categories     ",
+        "the sidebar's rule: the word at column 4 between air: {rule_row:?}"
     );
     let tree_rule = cells(rule_row, 19, 109);
     assert!(
@@ -122,6 +130,43 @@ fn the_wide_glass_lays_out_three_columns() {
     assert!(
         cells(rule_row, 110, 124).starts_with("─══ processes"),
         "the table's rule rides the right column: {rule_row:?}"
+    );
+}
+
+/// THE FLOOR'S EXTENT: the PANEL backdrop covers the rule row (from
+/// the column's top edge, not below it) and runs out across the
+/// former seam's cell — the cell the tree still pays, now the
+/// column's own air, painted and routed alike.
+#[test]
+fn the_floor_covers_the_rule_row_and_the_former_seam_cell() {
+    let mut driver = fresh_driver();
+    let backend = draw_at(&mut driver, 200, 20, 1);
+    let buffer = backend.buffer();
+    let bg = |x: u16, y: u16| buffer[(x, y)].bg;
+    assert_eq!(
+        bg(5, 0),
+        crate::tui::theme::PANEL,
+        "the rule row rides the floor"
+    );
+    assert_eq!(
+        bg(18, 0),
+        crate::tui::theme::PANEL,
+        "the rule row's grown band rides the floor"
+    );
+    assert_eq!(
+        bg(18, 10),
+        crate::tui::theme::PANEL,
+        "the former seam cell rides the floor"
+    );
+    assert_eq!(
+        bg(0, 5),
+        crate::tui::theme::PANEL,
+        "the body rides the floor"
+    );
+    assert_ne!(
+        bg(19, 0),
+        crate::tui::theme::PANEL,
+        "the tree's band keeps the page"
     );
 }
 
@@ -161,8 +206,8 @@ fn the_mid_and_narrow_glasses_keep_the_stacked_faces() {
 
     assert_eq!(
         driver.sidebar_area,
-        Rect::new(0, 0, 18, 10),
-        "the sidebar rides the tree half's height, not the glass's"
+        Rect::new(0, 0, 19, 10),
+        "the sidebar rides the tree half's height grown by the retired seam's cell"
     );
     assert_eq!(
         driver.tree_area,

@@ -1,10 +1,10 @@
 //! The dashboard's three-column face under a REAL wide pty: past 180
 //! columns the panels lay out side by side (sidebar · tree · table,
-//! left to right, the seams between), and the pointer routes by
-//! column — the wheel turns the pane UNDER THE CURSOR alone (the
-//! tree's notch leaves the table, the table's leaves the tree, the
-//! sidebar's bleeds nowhere), the click's seat rides the table's
-//! hit-test at its new address.
+//! left to right, the tree│table seam between), and the pointer
+//! routes by column — the wheel turns the pane UNDER THE CURSOR
+//! alone (the tree's notch leaves the table, the table's leaves the
+//! tree, the sidebar's bleeds nowhere), the click's seat rides the
+//! table's hit-test at its new address.
 
 use std::time::Duration;
 use std::time::Instant;
@@ -13,9 +13,10 @@ use super::*;
 
 /// The window's geometry under test: 14 rows — strip, horde row,
 /// eleven rows of content, footer — and 200 columns, the gate's
-/// arithmetic landing the sidebar on its floored 18 (the overflow
-/// world has no categories), the seams at 18 and 109, the tree the
-/// floor half (19..109), the table the ceiling (110..200).
+/// arithmetic landing the sidebar on its floored 18 grown across its
+/// retired seam's cell (the overflow world has no categories; the
+/// column rides 0..19 seamless), the tree the floor half (19..109),
+/// the surviving seam at 109, the table the ceiling (110..200).
 const ROWS: u16 = 14;
 const COLS: u16 = 200;
 const TREE_FROM: usize = 19;
@@ -23,8 +24,10 @@ const TREE_TO: usize = 109;
 const TABLE_FROM: usize = 110;
 
 /// The screen decoded into the three columns' bands — rows aligned,
-/// the seams cut away (the bands are disjoint, so a needle in one
-/// band is that pane's alone).
+/// the sidebar's band through its retired seam's cell (the column's
+/// own air now), the tree's at its edge, the surviving seam's cell
+/// cut between tree and table (the bands are disjoint, so a needle
+/// in one band is that pane's alone).
 fn columns_of(
     captured: &std::sync::Arc<std::sync::Mutex<Vec<u8>>>,
 ) -> (Vec<String>, Vec<String>, Vec<String>) {
@@ -39,7 +42,7 @@ fn columns_of(
             .collect()
     };
     (
-        band(0, TREE_FROM - 1),
+        band(0, TREE_FROM),
         band(TREE_FROM, TREE_TO),
         band(TABLE_FROM, COLS as usize),
     )
@@ -142,7 +145,7 @@ fn the_three_columns_route_the_pointer_column_by_column() {
     let (sidebar, tree, table) = wait_columns(
         &captured,
         |sidebar, tree, table| {
-            sidebar.iter().any(|line| line.contains("══ categories"))
+            sidebar.iter().any(|line| line.contains("    categories"))
                 && tree.iter().any(|line| line.contains(" tree "))
                 && table.iter().any(|line| line.contains("memory"))
         },
@@ -162,15 +165,15 @@ fn the_three_columns_route_the_pointer_column_by_column() {
     );
     let raw = screen_text_at(&captured, ROWS, COLS);
     for line in raw.lines().take(ROWS as usize).skip(3).take(8) {
-        assert_eq!(
-            line.chars().nth(18).expect("the seam cell"),
-            '│',
-            "the first seam rides the body rows: {line:?}"
+        assert_ne!(
+            line.chars().nth(18),
+            Some('│'),
+            "the sidebar's seam retired: {line:?}"
         );
         assert_eq!(
             line.chars().nth(109).expect("the seam cell"),
             '│',
-            "the second seam rides the body rows: {line:?}"
+            "the tree│table seam rides the body rows: {line:?}"
         );
     }
 
@@ -292,7 +295,7 @@ fn the_hover_stops_at_its_glass_in_the_three_columns() {
     wait_columns(
         &captured,
         |sidebar, tree, table| {
-            sidebar.iter().any(|line| line.contains("══ categories"))
+            sidebar.iter().any(|line| line.contains("    categories"))
                 && tree.iter().any(|line| line.contains(" tree "))
                 && table.iter().any(|line| line.contains("memory"))
         },
@@ -392,7 +395,7 @@ fn the_wide_faces_seats_hug_their_panel() {
     wait_columns(
         &captured,
         |sidebar, tree, table| {
-            sidebar.iter().any(|line| line.contains("══ categories"))
+            sidebar.iter().any(|line| line.contains("    categories"))
                 && tree.iter().any(|line| line.contains(" tree "))
                 && table.iter().any(|line| line.contains("memory"))
         },
