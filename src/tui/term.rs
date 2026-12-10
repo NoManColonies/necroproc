@@ -7,7 +7,12 @@
 //!
 //! The wrapper is a WINDOW, not the whole screen: the child's viewport
 //! is the daemon's configured rows×cols (24×80 by default), while the
-//! pane is whatever the user's terminal gives. The window anchors at
+//! pane is whatever the user's terminal gives. Where the pane is
+//! bigger than the viewport (a viewer whose window is bigger than the
+//! resize seat holder's — the child keeps the holder's geometry), the
+//! wrapper answers [`PaneCell::Floor`]: the renderer wipes its whole
+//! area before painting, and the pane's margin must carry the panel's
+//! recess, never the wipe's bare default. The window anchors at
 //! the child's cursor — its bottom rides the line being written, the
 //! way a follow-tail viewer does — and clamps into the viewport when
 //! the child has barely printed, so a young process's first lines are
@@ -40,9 +45,14 @@ use super::theme;
 /// near the viewport's top so the window never underflows.
 pub struct PaneScreen<'a> {
     /// The window's cells, row-major: `row * width + col`. Positions
-    /// past the child's viewport (a pane taller than the screen) hold
-    /// `None` and the renderer skips them.
-    cells: Vec<Option<PaneCell<'a>>>,
+    /// past the child's viewport (a pane bigger than the screen — a
+    /// viewer wider or taller than the resize seat holder's window)
+    /// hold [`PaneCell::Floor`]: the renderer wipes its whole area
+    /// before the first cell, and a skipped position would leave the
+    /// wipe standing — the terminal's bare default bared through the
+    /// pane's margin. The floor answers instead, the same shade the
+    /// child's own default background lands on.
+    cells: Vec<PaneCell<'a>>,
     height: u16,
     width: u16,
     /// The child's cursor mapped into window coordinates.
@@ -60,7 +70,11 @@ impl<'a> PaneScreen<'a> {
         let (cursor_row, cursor_col) = screen.cursor_position();
         for row in 0..height {
             for col in 0..width {
-                cells.push(screen.cell(row + offset, col).map(PaneCell));
+                cells.push(
+                    screen
+                        .cell(row + offset, col)
+                        .map_or(PaneCell::Floor, PaneCell::Ref),
+                );
             }
         }
         // The cursor's coordinate INSIDE the scrolled window: `cell()`
@@ -95,7 +109,7 @@ impl<'a> ScreenTrait for PaneScreen<'a> {
         if row >= self.height || col >= self.width {
             return None;
         }
-        self.cells[usize::from(row) * usize::from(self.width) + usize::from(col)].as_ref()
+        Some(&self.cells[usize::from(row) * usize::from(self.width) + usize::from(col)])
     }
 
     fn hide_cursor(&self) -> bool {
@@ -134,44 +148,66 @@ pub(crate) fn window_start(screen: &VtScreen, height: u16) -> u16 {
     }
 }
 
-/// A borrowed view of one child cell. The wrapper exists so the
+/// One pane cell: a borrowed view of a child cell, or the pane's own
+/// floor where the child's grid ends. The enum exists so the
 /// orphan-rule-compliant [`CellTrait`] impl can live beside the
-/// windowing logic — the mapping itself is tui-term's own vt100 shape,
-/// pointed at our 0.18 types.
-pub struct PaneCell<'a>(&'a VtCell);
+/// windowing logic — the mapping itself is tui-term's own vt100
+/// shape, pointed at our 0.18 types.
+pub enum PaneCell<'a> {
+    /// A child cell inside the viewport.
+    Ref(&'a VtCell),
+    /// A position past the child's viewport. The renderer wipes its
+    /// whole area before painting (the `Clear` opening its render),
+    /// so an unanswered position would keep the wipe — bare terminal
+    /// default bared through the pane's margin wherever the pane is
+    /// bigger than the child's grid (a viewer whose window is bigger
+    /// than the resize seat holder's). The floor answers instead,
+    /// the same shade the child's default background lands on.
+    Floor,
+}
 
 /// The cell mapping, adapted from tui-term's vt100 0.16 impl: text and
 /// style onto a ratatui buffer cell. The child's colors ARE the pane's
 /// colors — a passthrough surface, like the CLI's.
 impl CellTrait for PaneCell<'_> {
     fn has_contents(&self) -> bool {
-        self.0.has_contents()
+        match self {
+            Self::Ref(cell) => cell.has_contents(),
+            Self::Floor => false,
+        }
     }
 
     fn apply(&self, cell: &mut BufCell) {
-        if self.0.has_contents() {
-            cell.set_symbol(self.0.contents());
+        let Self::Ref(inner) = self else {
+            // THE FLOOR'S ANSWER: the panel's recess — the same
+            // background the child's own default lands on — never the
+            // wipe the renderer opened with.
+            cell.set_style(Style::reset().bg(theme::PANEL));
+            return;
+        };
+        if inner.has_contents() {
+            cell.set_symbol(inner.contents());
         }
 
         let mut modifier = Modifier::empty();
-        if self.0.bold() {
+        if inner.bold() {
             modifier |= Modifier::BOLD;
         }
-        if self.0.italic() {
+        if inner.italic() {
             modifier |= Modifier::ITALIC;
         }
-        if self.0.underline() {
+        if inner.underline() {
             modifier |= Modifier::UNDERLINED;
         }
-        if self.0.inverse() {
+        if inner.inverse() {
             modifier |= Modifier::REVERSED;
         }
-        if self.0.dim() {
+        if inner.dim() {
             modifier |= Modifier::DIM;
         }
 
-        let fg = map_color(self.0.fgcolor());
-        let bg = map_bg(self.0.bgcolor());
+        let fg = map_color(inner.fgcolor());
+        let bg = map_bg(inner.bgcolor());
 
         cell.set_style(Style::reset().fg(fg).bg(bg).add_modifier(modifier));
     }
@@ -204,9 +240,12 @@ fn map_bg(color: vt100::Color) -> Color {
 #[cfg(test)]
 impl PaneCell<'_> {
     /// The cell's text — the tests' vocabulary for "this is the char
-    /// that rendered".
+    /// that rendered". The floor carries none.
     fn contents_text(&self) -> String {
-        self.0.contents().to_owned()
+        match self {
+            Self::Ref(cell) => cell.contents().to_owned(),
+            Self::Floor => String::new(),
+        }
     }
 }
 
@@ -274,15 +313,35 @@ mod tests {
     }
 
     #[test]
-    fn rows_past_the_childs_viewport_answer_none_but_empties_inside_answer_some() {
-        // A taller pane than the child's viewport: every in-bounds
+    fn cells_past_the_childs_viewport_carry_the_floor_not_the_wipe() {
+        // A bigger pane than the child's viewport: every in-bounds
         // screen row answers Some (blanks included — the renderer
-        // styles them), and rows past the screen answer None.
+        // styles them), and the rows PAST the screen answer the
+        // Floor — the renderer wipes its whole area before painting,
+        // and the margin must land the panel's recess, never the
+        // wipe's bare default (the bigger-viewer bug: a viewer whose
+        // window is bigger than the seat holder's lost the pane's
+        // backdrop past the holder's geometry).
         let parser = screen(&["only"]);
         let pane = PaneScreen::new(parser.screen(), 10, 20);
         assert!(pane.cell(0, 0).is_some());
         assert!(pane.cell(2, 0).is_some(), "in-viewport blank: still a cell");
-        assert!(pane.cell(6, 0).is_none(), "row 6 is past the 6-row screen");
+        let floor = pane
+            .cell(6, 0)
+            .expect("row 6 is past the 6-row screen: the floor answers");
+        let mut cell = BufCell::EMPTY;
+        floor.apply(&mut cell);
+        assert_eq!(
+            cell.style().bg,
+            Some(theme::PANEL),
+            "the past-viewport cell carries the panel's floor"
+        );
+        assert_eq!(
+            cell.style().fg,
+            Some(Color::Reset),
+            "the floor's fg rides reset, as a default child cell's does"
+        );
+        assert!(!floor.has_contents(), "the floor carries no symbol");
     }
 
     #[test]

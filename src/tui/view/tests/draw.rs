@@ -67,6 +67,59 @@ fn the_page_washes_and_the_panel_recesses() {
     );
 }
 
+/// THE MARGIN'S FLOOR: a chosen pane whose child grid is smaller than
+/// the pane — a viewer whose window is bigger than the resize seat
+/// holder's (the child keeps the holder's geometry, the viewer's own
+/// resize posts nothing) — still recesses across its WHOLE body. The
+/// renderer wipes its area before painting, and the cells past the
+/// child's viewport must answer the floor, never the wipe's bare
+/// default: the holder's smaller geometry must not bare a band
+/// through the pane's margin.
+#[test]
+fn a_pane_bigger_than_the_childs_grid_keeps_its_floor() {
+    let name = ProcessName::new("proc");
+    let mut monitor = Monitor::fixture(vec![], Some(name.clone()));
+    monitor.attach_parser(&name);
+    monitor
+        .chosen_screen()
+        .expect("the attached pane")
+        .lock()
+        .process(b"hello\r\n");
+
+    let mut dashboard = DashboardDriver::new(Box::pin(tokio_stream::pending()), &[], 0, Vec::new());
+    let mut session = Session::new(
+        std::sync::Arc::new(parking_lot::Mutex::new(None)),
+        Tab::Monitor,
+    );
+
+    // 100×30 against the child's 24×80: every body cell past col 80
+    // or row 24 sits past the viewport. The bands: 0 the strip, 1 the
+    // horde, 2 the top rule, 3..27 the body, 28 the bottom rule, 29
+    // the footer.
+    let backend = TestBackend::new(100, 30);
+    let mut terminal = Terminal::new(backend).expect("the test terminal");
+    draw(&mut terminal, &mut monitor, &mut dashboard, &mut session).expect("the draw");
+
+    let buffer = terminal.backend().buffer();
+    let bg = |x: u16, y: u16| buffer[(x, y)].bg;
+    assert_eq!(
+        bg(95, 20),
+        theme::PANEL,
+        "past the child's cols: the floor, not the wipe"
+    );
+    assert_eq!(
+        bg(5, 27),
+        theme::PANEL,
+        "past the child's rows: the floor, not the wipe"
+    );
+    assert_eq!(bg(99, 27), theme::PANEL, "the body's far corner: the floor");
+    assert_eq!(
+        bg(5, 4),
+        theme::PANEL,
+        "the child's own default rides the floor inside the viewport too"
+    );
+}
+
 /// THE VERSION CORNER'S BUDGET, through the real `draw`: the block
 /// trails the footer row and NEVER yields — a leg that only fit by
 /// borrowing the corner's cells drops first (`g category` at 80

@@ -461,7 +461,11 @@ util · entity → error → config + schema + wire → supervisor → server �
   hardcopy. `tui-term` renders
   the chosen process's `vt100::Screen` through its trait seam,
   implemented for the crate's own parser so exactly one vt100 lives in
-  the tree.
+  the tree; where the pane is bigger than the child's grid (a viewer
+  whose window is bigger than the resize seat holder's — the child
+  keeps the holder's geometry), the wrapper's floor answers past the
+  viewport, so the renderer's pre-paint wipe never bares the terminal
+  default through the pane's margin.
 - `bin/poltergeist.rs` — the test spirit.
 
 ## ProcessMetadata — the per-process record
