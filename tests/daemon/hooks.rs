@@ -430,11 +430,8 @@ fn chatty_junk_stdout_warns_without_poisoning_the_deltas() {
         assert!(Instant::now() < deadline, "the daemon never exited");
         std::thread::sleep(Duration::from_millis(20));
     }
-    let mut stderr = daemon.stderr();
-    let mut stdout = daemon.stdout();
-    let mut log = Vec::new();
-    std::io::Read::read_to_end(&mut stderr, &mut log).expect("read the daemon log");
-    std::io::Read::read_to_end(&mut stdout, &mut log).expect("read the daemon log");
+    let mut log = daemon.stderr_log();
+    log.extend_from_slice(&daemon.stdout_log());
     let log = String::from_utf8_lossy(&log).to_string();
     assert!(
         log.contains("not KEY=VALUE"),

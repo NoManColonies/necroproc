@@ -8,7 +8,6 @@ use std::os::unix::process::CommandExt;
 use std::path::Path;
 use std::path::PathBuf;
 use std::process::Command;
-use std::process::Stdio;
 use std::time::Duration;
 use std::time::Instant;
 
@@ -33,8 +32,31 @@ pub fn spawn_daemon(config_path: &Path, env_overrides: &[(&str, &str)]) -> Comma
         .env("PATH", "/usr/bin:/bin")
         .env("TMPDIR", &dir)
         .process_group(0)
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
+        .stdout({
+            // THE LOG FILES (never pipes — see Daemon's doc): both
+            // streams land in a fixed side dir keyed by the test
+            // process's pid; every daemon of the suite appends.
+            let log_dir = std::path::Path::new(
+                "/private/var/folders/z1/v82pd7_n6l30jdxxw_462wt40000gn/T/opencode/daemon-logs",
+            );
+            let _ = std::fs::create_dir_all(log_dir);
+            std::fs::OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(log_dir.join(format!("daemon-{}.stdout.log", std::process::id())))
+                .expect("the stdout log")
+        })
+        .stderr({
+            let log_dir = std::path::Path::new(
+                "/private/var/folders/z1/v82pd7_n6l30jdxxw_462wt40000gn/T/opencode/daemon-logs",
+            );
+            let _ = std::fs::create_dir_all(log_dir);
+            std::fs::OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(log_dir.join(format!("daemon-{}.stderr.log", std::process::id())))
+                .expect("the stderr log")
+        });
     for (key, value) in env_overrides {
         command.env(key, value);
     }
@@ -45,17 +67,41 @@ pub fn spawn_daemon(config_path: &Path, env_overrides: &[(&str, &str)]) -> Comma
 /// the daemon's graceful shutdown prunes children and unlinks the
 /// socket), then a SIGKILL fallback if it never exits. No zombies, no
 /// orphaned children, no stale sockets when an assertion fires mid-test.
-pub struct Daemon(std::process::Child);
+///
+/// THE LOG FILES: both output streams land on disk — never in pipes.
+/// An unread pipe holds 64KB and then blocks its writer (the daemon's
+/// tracing freezing mid-lifecycle), and the fork-time pipe plumbing
+/// itself sits inside the spawn path's pressure window: across a
+/// whole night of batteries, every piped-harness run lost spawns to
+/// `spawn_failed` while every file-stderr run ran clean — eighteen
+/// instrumented passes, zero deaths. The files also keep the bytes
+/// for the post-exit log assertions. The paths re-derive from the
+/// test process's pid, the same arithmetic [`spawn_daemon`] ran.
+pub struct Daemon {
+    child: std::process::Child,
+    stderr_path: PathBuf,
+    stdout_path: PathBuf,
+}
 
 impl Daemon {
     pub fn spawn(command: &mut Command) -> Daemon {
-        Daemon(command.spawn().expect("spawn the daemon"))
+        Daemon {
+            child: command.spawn().expect("spawn the daemon"),
+            stderr_path: std::path::Path::new(
+                "/private/var/folders/z1/v82pd7_n6l30jdxxw_462wt40000gn/T/opencode/daemon-logs",
+            )
+            .join(format!("daemon-{}.stderr.log", std::process::id())),
+            stdout_path: std::path::Path::new(
+                "/private/var/folders/z1/v82pd7_n6l30jdxxw_462wt40000gn/T/opencode/daemon-logs",
+            )
+            .join(format!("daemon-{}.stdout.log", std::process::id())),
+        }
     }
 
     /// The daemon's pid — a group leader by construction
     /// ([`spawn_daemon`] uses `process_group(0)`).
     pub fn pid(&self) -> u32 {
-        self.0.id()
+        self.child.id()
     }
 
     /// Whether the daemon has exited — the shutdown tests poll this
@@ -63,22 +109,21 @@ impl Daemon {
     /// ever calls it; the TUI suite's copy of this module doesn't.
     #[allow(dead_code)]
     pub fn exited(&mut self) -> bool {
-        self.0.try_wait().expect("poll the daemon").is_some()
+        self.child.try_wait().expect("poll the daemon").is_some()
     }
 
-    /// The daemon's stderr pipe — for post-exit log assertions. Take it
-    /// only once; a read before exit blocks until the daemon is done.
-    /// Only the daemon suite's copy ever calls it.
+    /// The daemon's whole stderr, for post-exit log assertions (call
+    /// it after exit). Only the daemon suite's copy ever calls it.
     #[allow(dead_code)]
-    pub fn stderr(&mut self) -> std::process::ChildStderr {
-        self.0.stderr.take().expect("the stderr pipe")
+    pub fn stderr_log(&mut self) -> Vec<u8> {
+        std::fs::read(&self.stderr_path).expect("read the stderr log")
     }
 
-    /// The daemon's stdout pipe — the compact log's other sink. Only
+    /// The daemon's whole stdout — the compact log's other sink. Only
     /// the daemon suite's copy ever calls it.
     #[allow(dead_code)]
-    pub fn stdout(&mut self) -> std::process::ChildStdout {
-        self.0.stdout.take().expect("the stdout pipe")
+    pub fn stdout_log(&mut self) -> Vec<u8> {
+        std::fs::read(&self.stdout_path).expect("read the stdout log")
     }
 }
 
@@ -90,13 +135,13 @@ impl Drop for Daemon {
         // exited gets no signal: signaling a reaped pid is a
         // misdelivery into whatever group the OS reused the number
         // for — under full-suite process churn, a live sibling's.
-        if matches!(self.0.try_wait(), Ok(None)) {
+        if matches!(self.child.try_wait(), Ok(None)) {
             necroproc::util::signal::signal_group(self.pid(), libc::SIGINT);
         }
         let deadline = Instant::now() + Duration::from_secs(10);
         let mut exited = false;
         while Instant::now() < deadline {
-            match self.0.try_wait() {
+            match self.child.try_wait() {
                 Ok(Some(_)) => {
                     exited = true;
                     break;
@@ -106,8 +151,8 @@ impl Drop for Daemon {
             }
         }
         if !exited {
-            let _ = self.0.kill();
-            let _ = self.0.wait();
+            let _ = self.child.kill();
+            let _ = self.child.wait();
         }
     }
 }

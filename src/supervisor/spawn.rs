@@ -213,15 +213,34 @@ pub fn raise(
 
     write_separator(meta, attempt, reason);
 
-    let child = pair.slave.spawn_command(cmd).context(ExecSnafu {
-        cmd: plan.cmd.clone(),
-    })?;
+    let mut child =
+        crate::supervisor::pty_alloc::exec_with_retry(&*pair.slave, &cmd).context(ExecSnafu {
+            cmd: plan.cmd.clone(),
+        })?;
     let pid = child
         .process_id()
         .expect("a spawned child always has a pid");
 
-    // The pump owns a reader clone; the handle's master keeps resize rights.
-    let reader = pair.master.try_clone_reader().context(PtyOpenSnafu)?;
+    // The pump owns a reader clone; the handle's master keeps resize
+    // rights. THE CHILD IS ALIVE from here: a reader that finally
+    // refuses must reap it, not orphan it — the abandoned law (group
+    // SIGKILL, reaped, the corpse records spawn_failed with no stray
+    // behind it).
+    let reader = match crate::supervisor::pty_alloc::reader_with_retry(&*pair.master) {
+        Ok(reader) => reader,
+        Err(error) => {
+            crate::util::signal::signal_group(pid, libc::SIGKILL);
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+            while std::time::Instant::now() < deadline {
+                match child.try_wait() {
+                    Ok(Some(_)) => break, // reaped
+                    Ok(None) => std::thread::sleep(std::time::Duration::from_millis(10)),
+                    Err(_) => break,
+                }
+            }
+            return Err(error).context(PtyOpenSnafu);
+        }
+    };
 
     // No input path, ever. The master writer is NEVER taken — and
     // this is load-bearing, not an omission: portable-pty's

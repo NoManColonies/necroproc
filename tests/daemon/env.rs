@@ -143,11 +143,8 @@ fn a_missing_variable_refuses_the_attempt_and_the_daemon_stays_up() {
         assert!(Instant::now() < deadline, "the daemon never exited");
         std::thread::sleep(Duration::from_millis(20));
     }
-    let mut stderr = daemon.stderr();
-    let mut stdout = daemon.stdout();
-    let mut log = Vec::new();
-    std::io::Read::read_to_end(&mut stderr, &mut log).expect("read the daemon log");
-    std::io::Read::read_to_end(&mut stdout, &mut log).expect("read the daemon log");
+    let mut log = daemon.stderr_log();
+    log.extend_from_slice(&daemon.stdout_log());
     let log = String::from_utf8_lossy(&log).into_owned();
     assert!(
         log.contains("NECRO9_MISSING_VAR is not set"),
@@ -538,9 +535,8 @@ fn a_deleted_env_file_surfaces_only_at_the_next_raise() {
         assert!(Instant::now() < deadline, "the daemon never exited");
         std::thread::sleep(Duration::from_millis(20));
     }
-    let mut log = Vec::new();
-    std::io::Read::read_to_end(&mut daemon.stderr(), &mut log).expect("read the daemon log");
-    std::io::Read::read_to_end(&mut daemon.stdout(), &mut log).expect("read the daemon log");
+    let mut log = daemon.stderr_log();
+    log.extend_from_slice(&daemon.stdout_log());
     let log = String::from_utf8_lossy(&log).into_owned();
     assert!(
         log.contains("gone.env"),
