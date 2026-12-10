@@ -253,3 +253,106 @@ fn the_three_columns_route_the_pointer_column_by_column() {
     drop(_daemon);
     std::fs::remove_dir_all(&dir).expect("clean the temp dir");
 }
+
+/// THE HOVER STOPS AT ITS GLASS IN THE THREE COLUMNS: the panes
+/// share screen rows — the row axis alone would let the pointer
+/// resting in the TREE's band keep the TABLE's mark lit. The
+/// table's own band marks its row; the tree's band, on the very
+/// same screen row, blanks it (the hit-test's x gate — the bare
+/// body inherits it, any future layout for free).
+#[test]
+fn the_hover_stops_at_its_glass_in_the_three_columns() {
+    let dir = temp_dir("threecol-hover");
+    let socket = dir.join("daemon.sock");
+    let config = write_overflow_config(&dir, &socket);
+    let mut command = spawn_daemon(&config, &[]);
+    let _daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket), "the daemon boots for the window");
+
+    // All fourteen alive: both body panes overflow their glasses at
+    // this height, every screen row shared by tree and table.
+    let names: Vec<String> = (1..=14).map(|index| format!("p{index:02}")).collect();
+    let pinned: Vec<String> = names.iter().map(|name| format!("\"{name}\"")).collect();
+    post_json(
+        &socket,
+        "/pin",
+        &format!("{{\"names\":[{}]}}", pinned.join(",")),
+    );
+    for name in &names {
+        wait_process(&socket, name, |row| row["state"] == "alive");
+    }
+
+    let Window {
+        mut child,
+        captured,
+        master,
+        reader_thread,
+    } = spawn_tui_at(&dir, ROWS, COLS, &[], &[]);
+    wait_screen_at(&captured, ROWS, COLS, "[1] dashboard");
+    wait_columns(
+        &captured,
+        |sidebar, tree, table| {
+            sidebar.iter().any(|line| line.contains("══ categories"))
+                && tree.iter().any(|line| line.contains(" tree "))
+                && table.iter().any(|line| line.contains("memory"))
+        },
+        "the three panes never laid out side by side",
+    );
+
+    let mut writer = master.take_writer().expect("take the pty writer");
+
+    // THE TABLE'S OWN BAND MARKS: p05's row under the pointer at the
+    // far band — the gutter speaks (the positive control: the
+    // harness sends the hover and the table answers it).
+    let row = table_row_of(&captured, "p05");
+    move_at(&mut writer, 160, row);
+    wait_columns(
+        &captured,
+        |_sidebar, _tree, table| {
+            table
+                .iter()
+                .skip(3)
+                .find(|line| line.contains("p05"))
+                .is_some_and(|line| line.trim_start().starts_with('>'))
+        },
+        "the table's own band never marked its row",
+    );
+
+    // THE TREE'S BAND, THE SAME SCREEN ROW, BLANKS IT: the pointer
+    // moves to the tree's column — the panes share the row, and the
+    // row axis alone would keep the table's mark standing here.
+    move_at(&mut writer, 60, row);
+    let start = Instant::now();
+    loop {
+        let (_sidebar, _tree, table) = columns_of(&captured);
+        let clear = table
+            .iter()
+            .skip(3)
+            .all(|line| !line.trim_start().starts_with('>'));
+        if clear {
+            break;
+        }
+        assert!(
+            start.elapsed() < Duration::from_secs(10),
+            "the tree-band motion never cleared the table's hover: {:?}",
+            screen_text_at(&captured, ROWS, COLS)
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
+
+    // PURE SIGHT both ways: the hover never seated — no menu glass
+    // rose through the whole walk.
+    assert!(
+        !screen_text_at(&captured, ROWS, COLS).contains("╓ "),
+        "the hover seats nothing"
+    );
+
+    writer.write_all(b"q").expect("type q into the window");
+    wait_for_exit(&mut child, &captured);
+    reader_thread
+        .join()
+        .expect("the reader thread survives the run");
+
+    drop(_daemon);
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}

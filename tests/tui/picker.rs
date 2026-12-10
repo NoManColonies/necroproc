@@ -707,3 +707,67 @@ fn the_r_key_walks_an_unchosen_corpse_and_the_refusal_speaks() {
     drop(daemon);
     std::fs::remove_dir_all(&dir).expect("clean the temp dir");
 }
+
+/// THE HOVER BESIDE THE GLASS NEVER LIGHTS THE PICKER: the chooser's
+/// glass is content-fit centered — its rows' y band spans the
+/// screen's width, and a pointer resting BESIDE the glass on an
+/// aligned row is not on the chooser (the column gates the glass's
+/// x extent — the hover was the one arm the outside-click dismiss
+/// never covered). On-glass motion wraps its row; beside-glass
+/// motion on the very same row unwraps it.
+#[test]
+fn the_hover_beside_the_glass_never_lights_the_picker() {
+    let dir = temp_dir("picker-hover");
+    let socket = dir.join("daemon.sock");
+    let config = write_config(&dir, &socket);
+    extend_with_choir(&config, &socket);
+    let mut command = spawn_daemon(&config, &[]);
+    let _daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket), "the daemon boots for the window");
+
+    let Window {
+        mut child,
+        captured,
+        master,
+        reader_thread,
+    } = spawn_tui(&dir, &["--process", "choir"], &[]);
+    wait_until(&captured, &["choir · idle"]);
+
+    let mut writer = master.take_writer().expect("take the pty writer");
+
+    // The picker up: two rows under a centered glass, the cursor on
+    // `chant` (the fresh-open law).
+    writer.write_all(b" ").expect("type space into the window");
+    wait_until(&captured, &["presets · choir"]);
+
+    // ON-GLASS MOTION WRAPS ITS ROW: hum's line under the pointer —
+    // the wrap speaks (the positive control: the harness sends the
+    // hover and the picker answers it).
+    let title_row = line_row_of(&captured, "presets · choir");
+    move_at(&mut writer, 40, title_row + 2);
+    wait_until(&captured, &["> hum <"]);
+
+    // BESIDE-GLASS MOTION ON THE SAME ROW UNWRAPS: column 1 shares
+    // hum's screen row but sits left of the glass — the old world
+    // kept the wrap lit from here. The cursor's own mark (`chant`)
+    // is the proof the glass still stands through the motion.
+    move_at(&mut writer, 1, title_row + 2);
+    wait_until_gone(&captured, "> hum <");
+    assert!(
+        screen_text(&captured).contains("> chant"),
+        "the glass stands through the beside-glass motion"
+    );
+
+    // The farewell rides the picker's OWN key first — the modal owns
+    // the keys, `q` answers only after the toggle closes it.
+    writer.write_all(b" ").expect("space closes the picker");
+    wait_until_gone(&captured, "presets · choir");
+    writer.write_all(b"q").expect("type q into the window");
+    wait_for_exit(&mut child, &captured);
+    reader_thread
+        .join()
+        .expect("the reader thread survives the run");
+
+    drop(_daemon);
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}

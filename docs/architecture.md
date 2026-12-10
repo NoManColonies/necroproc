@@ -315,11 +315,15 @@ util · entity → error → config + schema + wire → supervisor → server �
   dispatch lives beside it in
   `mouse.rs`: the row clicks
   seat the cursor, the right button opens the verb menu, a press on
-  a chooser's row fires that row's choice, a motion over a
-  chooser's row is the hover's sight (it seats nothing, dispatches
-  nothing) and over the dashboard's table maps the hovered row
-  through the same hit-test (the cyan marks' seat; off the rows it
-  clears) — and after the chooser rows, the HINTS' arms: the
+  a chooser's row fires that row's choice, a motion on a chooser's
+  row — inside the glass's band, both axes gating (the glass rides
+  centered, its y band spanning the screen: the column alone tells
+  beside from on) — is the hover's sight (it seats nothing,
+  dispatches nothing) and over the dashboard's table maps the
+  hovered row through the same hit-test (the cyan marks' seat; off
+  the rows — either axis, the pane sharing screen rows with its
+  neighbors in the wide face — it clears) — and after the chooser
+  rows, the HINTS' arms: the
   motion's hint hover addressing the leg under the pointer (a cell
   is row or hint, never both) and a left press on a recorded hint
   target firing the leg's keybind through the REAL dispatch — a

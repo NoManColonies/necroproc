@@ -95,7 +95,7 @@ pub(super) fn handle_mouse(
     if let MouseEventKind::Moved = mouse.kind {
         let mut on_rows = false;
         if let Some(kind) = state.modal.as_mut() {
-            let row = kind.chooser_row(mouse.row, &monitor.summaries);
+            let row = kind.chooser_row(mouse.column, mouse.row, &monitor.summaries);
             kind.set_hover(row);
             on_rows = row.is_some();
         } else if state.active == Tab::Dashboard {
@@ -110,6 +110,7 @@ pub(super) fn handle_mouse(
                 dashboard_driver.table_area,
                 dashboard_driver.table_scroll,
                 visible.len(),
+                mouse.column,
                 mouse.row,
                 dashboard_driver.table_bare,
             );
@@ -179,7 +180,7 @@ pub(super) fn handle_mouse(
         && let Some(index) = state
             .modal
             .as_ref()
-            .and_then(|kind| kind.chooser_row(mouse.row, &monitor.summaries))
+            .and_then(|kind| kind.chooser_row(mouse.column, mouse.row, &monitor.summaries))
     {
         let categories_only = state.modal.as_ref().is_some_and(Kind::is_categories);
         if let Some(kind) = state.modal.as_mut() {
@@ -276,6 +277,7 @@ pub(super) fn handle_mouse(
             dashboard_driver.table_area,
             dashboard_driver.table_scroll,
             visible.len(),
+            mouse.column,
             mouse.row,
             dashboard_driver.table_bare,
         ) {

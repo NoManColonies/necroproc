@@ -855,6 +855,7 @@ pub(super) fn table_hit(
     area: Rect,
     scroll: usize,
     len: usize,
+    column: u16,
     row: u16,
     bare: bool,
 ) -> Option<usize> {
@@ -866,6 +867,9 @@ pub(super) fn table_hit(
         area.y.saturating_add(area.height.saturating_sub(1))
     };
     if row < first || row >= floor {
+        return None;
+    }
+    if column < area.x || column >= area.x.saturating_add(area.width) {
         return None;
     }
     Some(((row - first) as usize).saturating_add(scroll).min(last))

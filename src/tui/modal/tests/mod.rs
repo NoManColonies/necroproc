@@ -318,6 +318,61 @@ fn the_hover_takes_the_gutter_on_coincide_and_the_yellow_returns() {
     assert_eq!(screen[(x, y)].style().fg, Some(Color::Yellow), "it returns");
 }
 
+/// THE CHOOSER'S COLUMN LAW: the glass is content-fit centered — its
+/// y band spans the screen's width, so the row axis alone cannot
+/// tell a pointer BESIDE the glass from one ON it (every screen row
+/// aligned with a glass row would light the hover). The column
+/// gates against the glass's x extent: on-glass columns hit their
+/// row, off-glass columns — left and right alike — answer nothing.
+/// The hover and the row clicks ride this one hit-test.
+#[test]
+fn the_chooser_rows_column_gates_the_glasss_x_extent() {
+    let mut kind = Kind::presets(
+        &[PresetName::new("chant"), PresetName::new("hum")],
+        None,
+        &ProcessName::new("choir"),
+        None,
+    )
+    .expect("the catalog opens");
+    // The painted glass, pre-seated (the slot is the tests' stand-in
+    // for the render's write-back): x 20..60, the title border y 5,
+    // the two rows y 6 and 7, the bottom border y 8.
+    *kind
+        .modal_glass_slot()
+        .expect("the chooser owns a glass slot") = Some(ratatui::layout::Rect {
+        x: 20,
+        y: 5,
+        width: 40,
+        height: 4,
+    });
+
+    // THE GLASS: an on-glass column hits its row — the edges
+    // inclusive (the glass's own cells are the surface).
+    assert_eq!(kind.chooser_row(20, 6, &[]), Some(0));
+    assert_eq!(kind.chooser_row(30, 6, &[]), Some(0));
+    assert_eq!(kind.chooser_row(59, 7, &[]), Some(1));
+
+    // THE X GATE: rows aligned with the glass, columns beside it —
+    // the old world lit these; the law blanks them.
+    assert_eq!(
+        kind.chooser_row(19, 6, &[]),
+        None,
+        "a column left of the glass is not the chooser"
+    );
+    assert_eq!(
+        kind.chooser_row(60, 6, &[]),
+        None,
+        "a column past the right edge is not the chooser"
+    );
+
+    // THE Y GATE rides unchanged: the borders and the off-glass rows
+    // answer nothing even on an on-glass column.
+    assert_eq!(kind.chooser_row(30, 5, &[]), None, "the title border");
+    assert_eq!(kind.chooser_row(30, 8, &[]), None, "the bottom border");
+    assert_eq!(kind.chooser_row(30, 9, &[]), None, "below the glass");
+    assert_eq!(kind.chooser_row(30, 4, &[]), None, "above the glass");
+}
+
 /// THE WRAP FITS: hovering the widest row — the row the glass's
 /// width was cut to — grows the glass the wrap's own two cells, so
 /// the `<` lands whole. A wrap clipped is a wrap half-true: the

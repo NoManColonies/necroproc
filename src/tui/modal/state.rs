@@ -280,14 +280,20 @@ impl Kind {
     }
 
     /// The chooser's row hit-test: which row of the painted glass a
-    /// press landed on — the title border spends the glass's first
-    /// line, the bottom border the last, the rows one line each.
-    /// `None` off the glass, on the chrome, or past the last row (the
-    /// below-the-rows glass is not a row — a click there is inert).
+    /// press or motion landed on — the title border spends the
+    /// glass's first line, the bottom border the last, the rows one
+    /// line each. BOTH AXES gate: the row against the glass's y
+    /// band, the column against the glass's x extent — the glass is
+    /// content-fit centered, its y band spans the screen width, and
+    /// a pointer beside the glass on an aligned row is NOT on the
+    /// chooser. `None` off the glass (either axis), on the chrome,
+    /// or past the last row (the below-the-rows glass is not a row —
+    /// a click there is inert).
     /// The dropdown's row count is the LIVE catalog's (its rows
     /// render fresh every frame); the picker and the menu own theirs.
     pub(in crate::tui) fn chooser_row(
         &self,
+        column: u16,
         row: u16,
         summaries: &[ProcessSummary],
     ) -> Option<usize> {
@@ -295,6 +301,9 @@ impl Kind {
         let first = glass.y.saturating_add(1);
         let floor = glass.y.saturating_add(glass.height.saturating_sub(1));
         if row < first || row >= floor {
+            return None;
+        }
+        if column < glass.x || column >= glass.x.saturating_add(glass.width) {
             return None;
         }
         let index = (row - first) as usize;
