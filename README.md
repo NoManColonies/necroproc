@@ -70,13 +70,22 @@ Rust 1.100.1, pinned by `rust-toolchain.toml` (rustup fetches it on first
 use). One crate, two binaries:
 
 ```sh
-cargo build --release   # necroproc + poltergeist
+cargo build --release   # necroproc + poltergeist, in target/release
+cargo install --path .  # both binaries onto your PATH
 ```
 
 `poltergeist` is the controllable test spirit — a process that streams,
 crashes, ignores SIGTERM, or reports its winsize on demand. The repo's
 example config spawns nothing but poltergeists, so everything is exercisable
 on a plain dev box.
+
+First run: seed the config. `necroproc` reads it from `--config` when
+given, else `./necroproc.yaml`, else
+`~/.config/necroproc/necroproc.yaml` — and a missing slot kills the
+daemon's boot, so a verb against a virgin machine refuses fast with the
+slot named and the seed taught: `processes: []` alone is a valid
+grimoire, and `examples/necroproc.yaml` plus the JSON Schema
+(`necroproc schema`) are the worked examples.
 
 ## Run
 

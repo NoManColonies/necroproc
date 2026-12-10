@@ -4,6 +4,16 @@ Everything a client can say to the daemon and hear back. Both halves —
 server (`wire` serialization) and client (`rpc` parsing) — share the DTOs in
 `src/wire/`, so the halves cannot drift.
 
+## Stability
+
+The wire holds a versioned promise: the DTOs and the SSE frames do not
+break without a version bump. The teeth are `necroproc.schema.json` —
+emitted from the DTOs by `necroproc schema` — and its two guard tests:
+one compares the committed file against a fresh schema byte-for-byte,
+the other resolves every `$ref`. A wire change that skips the schema
+regen fails the suite. The promise is a contract stated at the release,
+not a semver guarantee — the version is its unit.
+
 ## Transport
 
 HTTP/1.1 over a Unix domain socket: default `~/.necroproc/daemon.sock`,
