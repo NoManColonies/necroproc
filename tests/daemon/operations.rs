@@ -69,8 +69,7 @@ fn snapshot_view(frame: &str) -> Value {
 /// conclusion; a late subscriber sees only what still runs.`
 #[test]
 fn a_second_connection_watches_the_operation_the_issuer_streams() {
-    let dir = std::env::temp_dir().join(format!("necro113-ops1-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let dir = temp_e2e_dir("necro113-ops1-");
     let socket = dir.join("daemon.sock");
     let config = write_ops_config(&dir, &socket);
 
@@ -182,8 +181,7 @@ fn a_second_connection_watches_the_operation_the_issuer_streams() {
 /// leaves the operation running — the feed carries it to the end.`
 #[test]
 fn a_refused_task_never_registers_and_an_orphaned_issuer_leaves_the_story_on_the_feed() {
-    let dir = std::env::temp_dir().join(format!("necro113-ops2-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let dir = temp_e2e_dir("necro113-ops2-");
     let socket = dir.join("daemon.sock");
     let config = write_ops_config(&dir, &socket);
 

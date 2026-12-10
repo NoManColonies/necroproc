@@ -54,9 +54,7 @@ fn write_unpin_config(dir: &Path, socket: &Path) -> PathBuf {
 /// its pin, the batch never half-applies around a stranger.
 #[test]
 fn the_mixed_batch_releases_the_pinned_and_skips_the_rest() {
-    let dir =
-        std::env::temp_dir().join(format!("necroproc-e2e-unpin-mixed-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let dir = temp_e2e_dir("necroproc-e2e-unpin-mixed-");
     let socket = dir.join("daemon.sock");
     let config = write_unpin_config(&dir, &socket);
 
@@ -109,8 +107,7 @@ fn the_mixed_batch_releases_the_pinned_and_skips_the_rest() {
 /// aggregate speaking just it).
 #[test]
 fn the_all_held_batch_fails_naming_every_target() {
-    let dir = std::env::temp_dir().join(format!("necroproc-e2e-unpin-held-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let dir = temp_e2e_dir("necroproc-e2e-unpin-held-");
     let socket = dir.join("daemon.sock");
     let config = write_unpin_config(&dir, &socket);
 
@@ -148,8 +145,7 @@ fn the_all_held_batch_fails_naming_every_target() {
 /// with nothing pinned, the same aggregate names both members.
 #[test]
 fn the_category_aim_rides_the_same_tolerant_walk() {
-    let dir = std::env::temp_dir().join(format!("necroproc-e2e-unpin-cats-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let dir = temp_e2e_dir("necroproc-e2e-unpin-cats-");
     let socket = dir.join("daemon.sock");
     let config = write_unpin_config(&dir, &socket);
 
@@ -203,11 +199,7 @@ fn the_category_aim_rides_the_same_tolerant_walk() {
 /// lands the swap alive and still pinned, and the new closure stays.
 #[test]
 fn the_mid_swap_release_of_a_coholder_spares_the_swapping_root() {
-    let dir = std::env::temp_dir().join(format!(
-        "necroproc-e2e-unpin-swaprace-{}",
-        std::process::id()
-    ));
-    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let dir = temp_e2e_dir("necroproc-e2e-unpin-swaprace-");
     let socket = dir.join("daemon.sock");
     let config = dir.join("necroproc.yaml");
     std::fs::write(

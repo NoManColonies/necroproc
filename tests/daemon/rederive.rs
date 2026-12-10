@@ -14,8 +14,7 @@ use crate::helpers::*;
 /// voices speak `config-apply`.
 #[test]
 fn a_vanished_running_preset_re_derives_by_role() {
-    let dir = std::env::temp_dir().join(format!("necro11-e2e-rederive-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let dir = temp_e2e_dir("necro11-e2e-rederive-");
     let socket = dir.join("daemon.sock");
     let poltergeist = env!("CARGO_BIN_EXE_poltergeist");
     let config = dir.join("necroproc.yaml");
@@ -96,8 +95,7 @@ fn a_vanished_running_preset_re_derives_by_role() {
 /// to the NEW path (the view's process-level fact spoke).
 #[test]
 fn a_snapshot_file_change_dumps_to_the_new_path_at_shutdown() {
-    let dir = std::env::temp_dir().join(format!("necro11-e2e-snap-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let dir = temp_e2e_dir("necro11-e2e-snap-");
     let socket = dir.join("daemon.sock");
     let poltergeist = env!("CARGO_BIN_EXE_poltergeist");
     let old_snap = dir.join("old-snap.bin");
@@ -164,8 +162,7 @@ fn a_snapshot_file_change_dumps_to_the_new_path_at_shutdown() {
 /// still soured, so its first failing probe degrades again.
 #[test]
 fn a_continuous_turnover_clears_a_degraded_latch_until_the_new_check_fails() {
-    let dir = std::env::temp_dir().join(format!("necro11-e2e-turnover-deg-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let dir = temp_e2e_dir("necro11-e2e-turnover-deg-");
     let socket = dir.join("daemon.sock");
     let flip = dir.join("flip-me");
     let port: u16 = 33_000 + (std::process::id() % 10_000) as u16;
@@ -235,9 +232,7 @@ fn a_continuous_turnover_clears_a_degraded_latch_until_the_new_check_fails() {
 /// revert is a REAL swap, not an idempotent no-op.
 #[test]
 fn a_role_re_derivation_brings_the_new_deps_and_the_pin_record_along() {
-    let dir =
-        std::env::temp_dir().join(format!("necro11-e2e-rederive-deps-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let dir = temp_e2e_dir("necro11-e2e-rederive-deps-");
     let socket = dir.join("daemon.sock");
     let poltergeist = env!("CARGO_BIN_EXE_poltergeist");
     let config = dir.join("necroproc.yaml");
@@ -352,8 +347,7 @@ fn a_role_re_derivation_brings_the_new_deps_and_the_pin_record_along() {
 /// the flip's landing is what releases it).
 #[test]
 fn an_apply_replies_before_the_walks_land() {
-    let dir = std::env::temp_dir().join(format!("necro11-e2e-detach-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let dir = temp_e2e_dir("necro11-e2e-detach-");
     let socket = dir.join("daemon.sock");
     let flip_b = dir.join("flip-b");
     let port: u16 = 34_000 + (std::process::id() % 10_000) as u16;
@@ -449,8 +443,7 @@ fn an_apply_replies_before_the_walks_land() {
 /// chosen preset's raise.
 #[test]
 fn a_vanished_preset_swap_keeps_the_preset_when_deps_fail() {
-    let dir = std::env::temp_dir().join(format!("necro11-e2e-gatehold-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let dir = temp_e2e_dir("necro11-e2e-gatehold-");
     let socket = dir.join("daemon.sock");
     let flip = dir.join("flip-me");
     let poltergeist = env!("CARGO_BIN_EXE_poltergeist");

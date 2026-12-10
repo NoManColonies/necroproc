@@ -16,8 +16,7 @@ use crate::helpers::*;
 /// holds (no death banner, `last_death` untouched).
 #[test]
 fn a_watchs_edit_restarts_the_running_app_under_the_file_change_voice() {
-    let dir = std::env::temp_dir().join(format!("necro115-dev-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let dir = temp_e2e_dir("necro115-dev-");
     let socket = dir.join("daemon.sock");
     let config = dir.join("necroproc.yaml");
     let app_conf = dir.join("app.conf");
@@ -72,8 +71,7 @@ fn a_watchs_edit_restarts_the_running_app_under_the_file_change_voice() {
 /// naturally.
 #[test]
 fn an_unselected_preset_watchs_edit_does_nothing_until_a_swap() {
-    let dir = std::env::temp_dir().join(format!("necro115-unsel-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let dir = temp_e2e_dir("necro115-unsel-");
     let socket = dir.join("daemon.sock");
     let config = dir.join("necroproc.yaml");
     let side_conf = dir.join("side.conf");
@@ -146,8 +144,7 @@ fn an_unselected_preset_watchs_edit_does_nothing_until_a_swap() {
 /// the voice, the old path's no longer does.
 #[test]
 fn a_watchs_field_edit_retargets_the_watcher_without_a_restart() {
-    let dir = std::env::temp_dir().join(format!("necro115-retgt-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let dir = temp_e2e_dir("necro115-retgt-");
     let socket = dir.join("daemon.sock");
     let config = dir.join("necroproc.yaml");
     let old_conf = dir.join("old.conf");
@@ -226,8 +223,7 @@ fn a_watchs_field_edit_retargets_the_watcher_without_a_restart() {
 /// the abandoned selection's file edits to nothing.
 #[test]
 fn a_preset_swap_retargets_the_watcher_to_the_new_selection() {
-    let dir = std::env::temp_dir().join(format!("necro115-swap-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let dir = temp_e2e_dir("necro115-swap-");
     let socket = dir.join("daemon.sock");
     let config = dir.join("necroproc.yaml");
     let a_conf = dir.join("a.conf");
@@ -305,8 +301,7 @@ fn a_preset_swap_retargets_the_watcher_to_the_new_selection() {
 /// the voice.
 #[test]
 fn a_watchs_path_expands_its_env_references_at_both_levels() {
-    let dir = std::env::temp_dir().join(format!("necro115-exp-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let dir = temp_e2e_dir("necro115-exp-");
     let socket = dir.join("daemon.sock");
     let config = dir.join("necroproc.yaml");
     let proc_conf = dir.join("proc.conf");
@@ -370,7 +365,7 @@ fn a_watchs_path_expands_its_env_references_at_both_levels() {
 /// path's edit now restarts, the old path's no longer does.
 #[test]
 fn an_env_change_moving_a_resolved_watchs_path_retargets_through_the_apply() {
-    let dir = std::env::temp_dir().join(format!("necro115-move-{}", std::process::id()));
+    let dir = temp_e2e_dir("necro115-move-");
     let dir1 = dir.join("home-one");
     let dir2 = dir.join("home-two");
     std::fs::create_dir_all(&dir1).expect("create dir one");

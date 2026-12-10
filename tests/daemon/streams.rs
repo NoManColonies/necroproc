@@ -14,8 +14,7 @@ use std::time::Duration;
 /// dialog rides one stream.
 #[test]
 fn pin_streams_the_golden_from_validated_to_the_receipt() {
-    let dir = std::env::temp_dir().join(format!("necroproc-e2e-stream-pin-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let dir = temp_e2e_dir("necroproc-e2e-stream-pin-");
     let socket = dir.join("daemon.sock");
     let config = write_forest_config(&dir, &socket);
 
@@ -72,11 +71,7 @@ fn pin_streams_the_golden_from_validated_to_the_receipt() {
 /// terminal's payload.
 #[test]
 fn restart_streams_the_rite_from_the_kill_to_the_receipt() {
-    let dir = std::env::temp_dir().join(format!(
-        "necroproc-e2e-stream-restart-{}",
-        std::process::id()
-    ));
-    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let dir = temp_e2e_dir("necroproc-e2e-stream-restart-");
     let socket = dir.join("daemon.sock");
     let config = write_forest_config(&dir, &socket);
 
@@ -132,9 +127,7 @@ fn restart_streams_the_rite_from_the_kill_to_the_receipt() {
 /// shape) would still the dialog before a single cascade frame.
 #[test]
 fn restart_streams_the_holds_cascade_from_validated_to_the_verdict() {
-    let dir =
-        std::env::temp_dir().join(format!("necroproc-e2e-stream-hold-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let dir = temp_e2e_dir("necroproc-e2e-stream-hold-");
     let socket = dir.join("daemon.sock");
     let poltergeist = env!("CARGO_BIN_EXE_poltergeist");
     // The crash-once wrapper (the batch rite's own fixture): the first
@@ -210,11 +203,7 @@ fn restart_streams_the_holds_cascade_from_validated_to_the_verdict() {
 /// started (both retryable).
 #[test]
 fn restart_streams_the_holds_gate_refusal_as_the_failure() {
-    let dir = std::env::temp_dir().join(format!(
-        "necroproc-e2e-stream-refusal-{}",
-        std::process::id()
-    ));
-    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let dir = temp_e2e_dir("necroproc-e2e-stream-refusal-");
     let socket = dir.join("daemon.sock");
     let poltergeist = env!("CARGO_BIN_EXE_poltergeist");
     let config = dir.join("necroproc.yaml");
@@ -288,11 +277,7 @@ fn restart_streams_the_holds_gate_refusal_as_the_failure() {
 /// the failure names the target, the kill owns the ending.
 #[test]
 fn restart_streams_the_banished_landing_as_the_failure() {
-    let dir = std::env::temp_dir().join(format!(
-        "necroproc-e2e-stream-banish-{}",
-        std::process::id()
-    ));
-    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let dir = temp_e2e_dir("necroproc-e2e-stream-banish-");
     let socket = dir.join("daemon.sock");
     let poltergeist = env!("CARGO_BIN_EXE_poltergeist");
     let config = dir.join("necroproc.yaml");
@@ -390,9 +375,7 @@ fn restart_streams_the_banished_landing_as_the_failure() {
 /// point.
 #[test]
 fn the_preset_swap_streams_the_new_closure_then_the_kill() {
-    let dir =
-        std::env::temp_dir().join(format!("necroproc-e2e-stream-swap-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let dir = temp_e2e_dir("necroproc-e2e-stream-swap-");
     let socket = dir.join("daemon.sock");
     let config = write_forest_config(&dir, &socket);
 
@@ -457,9 +440,7 @@ fn the_preset_swap_streams_the_new_closure_then_the_kill() {
 /// hold has no child.
 #[test]
 fn revive_streams_the_batch_to_the_receipt() {
-    let dir =
-        std::env::temp_dir().join(format!("necroproc-e2e-stream-batch-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let dir = temp_e2e_dir("necroproc-e2e-stream-batch-");
     let socket = dir.join("daemon.sock");
     let poltergeist = env!("CARGO_BIN_EXE_poltergeist");
     // The crash-once wrapper: postgres's FIRST attempt dies instantly
@@ -575,8 +556,7 @@ fn revive_streams_the_batch_to_the_receipt() {
 /// real 0.5s latch, so the mid-walk window is wide enough to observe.
 #[test]
 fn the_glyph_lights_while_the_pin_walk_still_runs() {
-    let dir = std::env::temp_dir().join(format!("necroproc-e2e-declare-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let dir = temp_e2e_dir("necroproc-e2e-declare-");
     let socket = dir.join("daemon.sock");
     let poltergeist = env!("CARGO_BIN_EXE_poltergeist");
     let config = dir.join("necroproc.yaml");

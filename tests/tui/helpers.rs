@@ -27,12 +27,68 @@ pub(crate) use crate::configs::*;
 /// One live window under test: the child, the screen bytes it has
 /// emitted so far, the pty master for typing keys, and the capture
 /// thread's handle (joined before the final assertions so the last
-/// bytes are in).
+/// bytes are in). Plainly destructurable — no drop law ON the seat:
+/// the law rides the child itself ([`WindowChild`]).
 pub(crate) struct Window {
-    pub(crate) child: Box<dyn Child + Send + Sync>,
+    pub(crate) child: WindowChild,
     pub(crate) captured: Arc<Mutex<Vec<u8>>>,
     pub(crate) master: Box<dyn MasterPty + Send>,
     pub(crate) reader_thread: std::thread::JoinHandle<()>,
+}
+
+/// THE WINDOW CHILD'S DROP LAW — [`crate::common::Daemon`]'s shape on
+/// the pty seat: a failed test's litter stops at the assertion. The
+/// newtype rides the `child` binding every test destructures, so its
+/// drop fires at the test frame's end — a panicking assert included —
+/// reaping what the tail never got to. SIGINT to the child's group
+/// first (the pid IS the group — a session leader by construction,
+/// the portable-pty spawn `setsid`s; a child that ALREADY exited gets
+/// no signal: signaling a reaped pid is a misdelivery into whatever
+/// group the OS reused the number for). Then the grace: poll to a
+/// deadline, SIGKILL the straggler, and the `wait` reaps. The master
+/// pty beside it closes around the same teardown — the reader's EOF
+/// lands and the capture thread ends by itself at the read that never
+/// comes again.
+pub(crate) struct WindowChild(pub(crate) Box<dyn Child + Send + Sync>);
+
+impl std::ops::Deref for WindowChild {
+    type Target = dyn Child + Send + Sync;
+
+    fn deref(&self) -> &(dyn Child + Send + Sync) {
+        self.0.as_ref()
+    }
+}
+
+impl std::ops::DerefMut for WindowChild {
+    fn deref_mut(&mut self) -> &mut (dyn Child + Send + Sync) {
+        self.0.as_mut()
+    }
+}
+
+impl Drop for WindowChild {
+    fn drop(&mut self) {
+        if matches!(self.0.try_wait(), Ok(None))
+            && let Some(pid) = self.0.process_id()
+        {
+            necroproc::util::signal::signal_group(pid, libc::SIGINT);
+        }
+        let deadline = Instant::now() + Duration::from_secs(10);
+        let mut exited = false;
+        while Instant::now() < deadline {
+            match self.0.try_wait() {
+                Ok(Some(_)) => {
+                    exited = true;
+                    break;
+                }
+                Ok(None) => std::thread::sleep(Duration::from_millis(50)),
+                Err(_) => break,
+            }
+        }
+        if !exited {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
 }
 
 /// Spawn `necroproc tui` attached to a fresh 24×80 pty, its env scrubbed
@@ -119,7 +175,7 @@ fn spawn_window_at(
     for (key, value) in env_overrides {
         command.env(key, value);
     }
-    let child = pair.slave.spawn_command(command).expect("spawn the tui");
+    let child = WindowChild(pair.slave.spawn_command(command).expect("spawn the tui"));
     drop(pair.slave);
     let reader = pair
         .master
@@ -375,10 +431,7 @@ pub(crate) fn throbbed(title: &str, verb: &str) -> bool {
 /// Wait for the child to exit, asserting a clean success; a hung window
 /// is killed after a grace period so the failure names the screen, not a
 /// silent timeout.
-pub(crate) fn wait_for_exit(
-    child: &mut Box<dyn Child + Send + Sync>,
-    captured: &Arc<Mutex<Vec<u8>>>,
-) {
+pub(crate) fn wait_for_exit(child: &mut WindowChild, captured: &Arc<Mutex<Vec<u8>>>) {
     let start = Instant::now();
     loop {
         match child.try_wait() {
@@ -577,11 +630,14 @@ pub(crate) fn open_log_modal(writer: &mut dyn std::io::Write, captured: &Arc<Mut
 /// box-drawing glyphs and prose; nothing else paints `/_/ /_/\___`).
 pub(crate) const BANNER_ROW: &str = "_/ /_/\\___";
 
-/// A temp home for the run — no config file inside, deliberately.
-pub(crate) fn temp_dir(tag: &str) -> std::path::PathBuf {
+/// A temp home for the run — no config file inside, deliberately. THE
+/// DIR GUARD rides the return: the dir cleans through the unwind, the
+/// manual tail each test carries staying as the passing path's
+/// second, harmless clean.
+pub(crate) fn temp_dir(tag: &str) -> TempDir {
     let dir = std::env::temp_dir().join(format!("necroproc-e2e-tui-{}-{tag}", std::process::id()));
     std::fs::create_dir_all(&dir).expect("create the temp dir");
-    dir
+    TempDir::forge(dir)
 }
 
 /// A live daemon bound to the socket the dir's config names: the
@@ -602,7 +658,7 @@ pub(crate) fn raise_daemon(dir: &Path) -> (Daemon, PathBuf) {
 /// The budget is load, not behavior: the ritual's boot-then-refuse arc
 /// is fork/exec-bound (3.2s bare under full-suite load), so the
 /// deadline has headroom — a hang is a test bug.
-pub(crate) fn wait_for_failure(child: &mut Box<dyn Child + Send + Sync>) {
+pub(crate) fn wait_for_failure(child: &mut WindowChild) {
     let start = Instant::now();
     loop {
         match child.try_wait() {

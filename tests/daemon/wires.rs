@@ -16,11 +16,7 @@ use crate::helpers::*;
 /// number proves to be the truth.
 #[test]
 fn restarting_is_visible_mid_walk_on_the_wire() {
-    let dir = std::env::temp_dir().join(format!(
-        "necroproc-e2e-restarting-word-{}",
-        std::process::id()
-    ));
-    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let dir = temp_e2e_dir("necroproc-e2e-restarting-word-");
     let socket = dir.join("daemon.sock");
     let poltergeist = env!("CARGO_BIN_EXE_poltergeist");
     let config = dir.join("necroproc.yaml");
@@ -91,13 +87,9 @@ fn restarting_is_visible_mid_walk_on_the_wire() {
 /// the record is exactly what its summary row will speak.
 #[test]
 fn the_unpins_ending_lands_on_the_wire_as_the_death_record() {
-    let dir = std::env::temp_dir().join(format!(
-        // Short tag: the socket gains `.necroproc/daemon.sock` under
-        // it and macOS caps a UDS path at SUN_LEN (~104).
-        "necroproc-e2e-death-{}",
-        std::process::id()
-    ));
-    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    // Short tag: the socket gains `.necroproc/daemon.sock` under
+    // it and macOS caps a UDS path at SUN_LEN (~104).
+    let dir = temp_e2e_dir("necroproc-e2e-death-");
     let socket = dir.join(".necroproc").join("daemon.sock");
     std::fs::create_dir_all(socket.parent().expect("parent exists"))
         .expect("create the runtime dir");
@@ -162,8 +154,7 @@ fn the_unpins_ending_lands_on_the_wire_as_the_death_record() {
 /// again — one verb, the whole closure up.
 #[test]
 fn a_killed_dependency_degrades_the_dependent_and_the_restart_re_kicks() {
-    let dir = std::env::temp_dir().join(format!("necroproc-e2e-lost-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let dir = temp_e2e_dir("necroproc-e2e-lost-");
     let socket = dir.join("daemon.sock");
     let config = write_forest_config(&dir, &socket);
 
@@ -218,8 +209,7 @@ fn a_killed_dependency_degrades_the_dependent_and_the_restart_re_kicks() {
 /// rites — and refusals never disturb the daemon.
 #[test]
 fn the_write_endpoints_refuse_with_the_frozen_statuses() {
-    let dir = std::env::temp_dir().join(format!("necroproc-e2e-refuse-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let dir = temp_e2e_dir("necroproc-e2e-refuse-");
     let socket = dir.join("daemon.sock");
     let config = write_forest_config(&dir, &socket);
 

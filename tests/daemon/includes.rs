@@ -12,12 +12,8 @@ use crate::helpers::*;
 /// The split fixture: the root names the socket and `web`
 /// (depends_on db); `db` lives in the INCLUDED file — the closure
 /// walks across the file boundary.
-fn split_world(tag: &str) -> (PathBuf, PathBuf, PathBuf, PathBuf) {
-    let dir = std::env::temp_dir().join(format!(
-        "necroproc-e2e-include-{tag}-{}",
-        std::process::id()
-    ));
-    std::fs::create_dir_all(&dir).expect("create the temp dir");
+fn split_world(tag: &str) -> (TempDir, PathBuf, PathBuf, PathBuf) {
+    let dir = temp_e2e_dir(&format!("necroproc-e2e-include-{tag}-"));
     let socket = dir.join("daemon.sock");
     let poltergeist = env!("CARGO_BIN_EXE_poltergeist");
     let root = dir.join("necroproc.yaml");
@@ -87,11 +83,7 @@ fn a_split_config_boots_and_honors_a_cross_file_dep() {
 /// the boot pipeline, both absolute paths named.
 #[test]
 fn the_visibility_refusal_surfaces_through_verify() {
-    let dir = std::env::temp_dir().join(format!(
-        "necroproc-e2e-include-hidden-{}",
-        std::process::id()
-    ));
-    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let dir = temp_e2e_dir("necroproc-e2e-include-hidden-");
     let socket = dir.join("daemon.sock");
     let poltergeist = env!("CARGO_BIN_EXE_poltergeist");
     let root = dir.join("necroproc.yaml");

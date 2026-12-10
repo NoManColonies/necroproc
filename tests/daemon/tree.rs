@@ -21,11 +21,7 @@ use crate::helpers::*;
 /// line22`). Both facts are read off the rendered cells.
 #[test]
 fn tail_history_replay_appends_live_bytes_below_the_history() {
-    let dir = std::env::temp_dir().join(format!(
-        "necroproc-e2e-cli-tail-cursor-{}",
-        std::process::id()
-    ));
-    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let dir = temp_e2e_dir("necroproc-e2e-cli-tail-cursor-");
     // Bound at the dir's root: the macOS UDS path cap (~103 bytes)
     // rules out the nested .necroproc spelling for a tag this long.
     // The follow discovers it through the cwd's ./necroproc.yaml (the
@@ -115,9 +111,7 @@ fn write_tree_config(dir: &Path, socket: &Path) -> PathBuf {
 /// verb's.
 #[test]
 fn restart_draws_the_tree_and_concludes_on_a_real_terminal() {
-    let dir =
-        std::env::temp_dir().join(format!("necroproc-e2e-tree-restart-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let dir = temp_e2e_dir("necroproc-e2e-tree-restart-");
     let socket = dir.join("daemon.sock");
     let config = write_tree_config(&dir, &socket);
 
@@ -195,8 +189,7 @@ fn restart_draws_the_tree_and_concludes_on_a_real_terminal() {
 /// stilled bar (the success terminal swapped in, the bar staying).
 #[test]
 fn pin_draws_the_tree_while_the_closure_gates_on_a_real_terminal() {
-    let dir = std::env::temp_dir().join(format!("necroproc-e2e-tree-pin-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let dir = temp_e2e_dir("necroproc-e2e-tree-pin-");
     let socket = dir.join("daemon.sock");
     let port = std::net::TcpListener::bind("127.0.0.1:0")
         .expect("pick a port")
@@ -248,8 +241,7 @@ fn pin_draws_the_tree_while_the_closure_gates_on_a_real_terminal() {
 /// and the walk concludes on the receipt like any other.
 #[test]
 fn the_tree_dresses_its_bars_in_a_themed_face_under_nerd_font() {
-    let dir = std::env::temp_dir().join(format!("necroproc-e2e-tree-nerd-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let dir = temp_e2e_dir("necroproc-e2e-tree-nerd-");
     let socket = dir.join("daemon.sock");
     let port = std::net::TcpListener::bind("127.0.0.1:0")
         .expect("pick a port")
@@ -326,8 +318,7 @@ fn the_tree_dresses_its_bars_in_a_themed_face_under_nerd_font() {
 /// of tree on stderr.
 #[test]
 fn the_tree_degrades_to_plain_lines_under_a_pipe() {
-    let dir = std::env::temp_dir().join(format!("necroproc-e2e-tree-pipe-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let dir = temp_e2e_dir("necroproc-e2e-tree-pipe-");
     let socket = dir.join("daemon.sock");
     let port = std::net::TcpListener::bind("127.0.0.1:0")
         .expect("pick a port")
@@ -367,8 +358,7 @@ fn the_tree_degrades_to_plain_lines_under_a_pipe() {
 /// non-zero.
 #[test]
 fn a_dead_daemon_wears_the_failure_terminal_and_names_the_dark() {
-    let dir = std::env::temp_dir().join(format!("necroproc-e2e-tree-dark-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let dir = temp_e2e_dir("necroproc-e2e-tree-dark-");
     let socket = dir.join("daemon.sock");
     let config = write_tree_config(&dir, &socket);
 
@@ -451,8 +441,7 @@ fn a_dead_daemon_wears_the_failure_terminal_and_names_the_dark() {
 /// second (`waiting-pre-spawn`), so the bar draws before the verdict.
 #[test]
 fn a_failed_walk_abandons_the_bar_and_names_the_verdict() {
-    let dir = std::env::temp_dir().join(format!("necroproc-e2e-tree-fail-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let dir = temp_e2e_dir("necroproc-e2e-tree-fail-");
     let socket = dir.join("daemon.sock");
     let poltergeist = env!("CARGO_BIN_EXE_poltergeist");
     let config = dir.join("necroproc.yaml");
@@ -508,8 +497,7 @@ fn a_failed_walk_abandons_the_bar_and_names_the_verdict() {
 
 #[test]
 fn attach_paints_the_alt_screen_and_restores_on_ctrl_c() {
-    let dir = std::env::temp_dir().join(format!("necroproc-e2e-cli-attach-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let dir = temp_e2e_dir("necroproc-e2e-cli-attach-");
     let socket = dir.join(".necroproc").join("daemon.sock");
     std::fs::create_dir_all(socket.parent().expect("parent exists")).expect("create runtime dir");
     let config = write_monk_config(&dir, &socket);

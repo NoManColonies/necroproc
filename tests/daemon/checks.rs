@@ -52,8 +52,7 @@ fn write_checked_config(
 /// yesterday's world.
 #[test]
 fn a_log_check_holds_the_gate_until_the_line_lands() {
-    let dir = std::env::temp_dir().join(format!("necroproc-e2e-check-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let dir = temp_e2e_dir("necroproc-e2e-check-");
     let socket = dir.join("daemon.sock");
     let config = write_checked_config(&dir, &socket, "database system is ready", true, None);
 
@@ -130,11 +129,7 @@ fn a_log_check_holds_the_gate_until_the_line_lands() {
 /// lands the initial-raise hold, the crashed dep HELD beneath it.
 #[test]
 fn a_check_that_never_passes_kills_the_attempt_as_healthcheck_failed() {
-    let dir = std::env::temp_dir().join(format!(
-        "necroproc-e2e-check-refusal-{}",
-        std::process::id()
-    ));
-    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let dir = temp_e2e_dir("necroproc-e2e-check-refusal-");
     let socket = dir.join("daemon.sock");
     let config = write_checked_config(&dir, &socket, "never spoken", false, Some(2));
 
@@ -219,8 +214,7 @@ fn a_check_that_never_passes_kills_the_attempt_as_healthcheck_failed() {
 /// healthy lands exactly at the deadline, where api's gate opens.
 #[test]
 fn a_survival_check_holds_the_gate_until_the_deadline() {
-    let dir = std::env::temp_dir().join(format!("necroproc-e2e-survive-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let dir = temp_e2e_dir("necroproc-e2e-survive-");
     let socket = dir.join("daemon.sock");
     let poltergeist = env!("CARGO_BIN_EXE_poltergeist");
     let config = dir.join("necroproc.yaml");
@@ -288,11 +282,7 @@ fn a_survival_check_holds_the_gate_until_the_deadline() {
 /// and the gate never opens on a corpse.
 #[test]
 fn a_death_before_the_survival_deadline_never_opens_the_gate() {
-    let dir = std::env::temp_dir().join(format!(
-        "necroproc-e2e-survive-refusal-{}",
-        std::process::id()
-    ));
-    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let dir = temp_e2e_dir("necroproc-e2e-survive-refusal-");
     let socket = dir.join("daemon.sock");
     let poltergeist = env!("CARGO_BIN_EXE_poltergeist");
     let config = dir.join("necroproc.yaml");
@@ -379,8 +369,7 @@ fn a_death_before_the_survival_deadline_never_opens_the_gate() {
 /// hold), and the gate opens only at the flip, never a probe sooner.
 #[test]
 fn an_http_check_gates_on_the_flip_not_the_first_probe() {
-    let dir = std::env::temp_dir().join(format!("necroproc-e2e-http-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let dir = temp_e2e_dir("necroproc-e2e-http-");
     let socket = dir.join("daemon.sock");
     let flip = dir.join("flip-me");
     let port: u16 = 20_000 + (std::process::id() % 10_000) as u16;
@@ -461,8 +450,7 @@ fn an_http_check_gates_on_the_flip_not_the_first_probe() {
 /// opens only once someone is listening, never a probe sooner.
 #[test]
 fn a_port_check_gates_on_the_bind_not_the_refusal() {
-    let dir = std::env::temp_dir().join(format!("necroproc-e2e-port-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let dir = temp_e2e_dir("necroproc-e2e-port-");
     let socket = dir.join("daemon.sock");
     let port: u16 = 21_000 + (std::process::id() % 10_000) as u16;
     let poltergeist = env!("CARGO_BIN_EXE_poltergeist");
@@ -536,8 +524,7 @@ fn a_port_check_gates_on_the_bind_not_the_refusal() {
 /// the stall self-recovers it through the same path.
 #[test]
 fn a_stalled_responder_degrades_through_the_probe_timeout() {
-    let dir = std::env::temp_dir().join(format!("necroproc-e2e-degr-stall-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let dir = temp_e2e_dir("necroproc-e2e-degr-stall-");
     let socket = dir.join("daemon.sock");
     let slow = dir.join("slow-me");
     let port: u16 = 28_000 + (std::process::id() % 10_000) as u16;
@@ -590,8 +577,7 @@ fn a_stalled_responder_degrades_through_the_probe_timeout() {
 
 #[test]
 fn a_uds_check_gates_on_the_bind_not_the_deaf_path() {
-    let dir = std::env::temp_dir().join(format!("necroproc-e2e-uds-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let dir = temp_e2e_dir("necroproc-e2e-uds-");
     let socket = dir.join("daemon.sock");
     let sock_path = dir.join("postgres.sock");
     // THE TRAP: a plain file at the socket's path — it exists from

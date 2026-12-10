@@ -112,6 +112,77 @@ impl Drop for Daemon {
     }
 }
 
+// ---- THE DIR GUARD ----
+// The daemon PROCESS rests through [`Daemon`]'s drop; what leaked past
+// a failing assert was the temp DIR — every manual `remove_dir_all`
+// tail is skipped by the panic that fired before it, the accumulating
+// `necroproc-e2e-*` litter. The guard arms at the dir's creation and
+// removes the dir on scope exit, panic included.
+
+/// A temp dir that cleans through the unwind. Armed at creation (the
+/// fixture [`temp_e2e_dir`] joins, creates, and wraps in one call),
+/// its drop runs `remove_dir_all` on scope exit — a panicking assert
+/// included, so a failing test's litter stops at the assertion. THE
+/// IDEMPOTENCY LAW: the manual tails stay — a passing test removes
+/// the dir at its tail first, and the guard's `let _ =` swallows the
+/// gone-dir error: passing tests clean twice harmlessly, failing
+/// tests clean once. The derefs keep every existing call site reading
+/// the dir through the guard untouched.
+#[derive(Debug)]
+pub struct TempDir(std::path::PathBuf);
+
+impl TempDir {
+    /// Wrap an already-created dir — the guard's seat. Only the TUI
+    /// suite calls it (its `temp_dir` fixture wraps its own create);
+    /// the law is the suites' shared copy's, so the fn rides both.
+    #[allow(dead_code)]
+    pub fn forge(dir: std::path::PathBuf) -> TempDir {
+        TempDir(dir)
+    }
+}
+
+impl std::ops::Deref for TempDir {
+    type Target = std::path::PathBuf;
+
+    fn deref(&self) -> &std::path::PathBuf {
+        &self.0
+    }
+}
+
+impl AsRef<Path> for TempDir {
+    fn as_ref(&self) -> &Path {
+        &self.0
+    }
+}
+
+impl AsRef<std::ffi::OsStr> for TempDir {
+    fn as_ref(&self) -> &std::ffi::OsStr {
+        self.0.as_os_str()
+    }
+}
+
+impl Drop for TempDir {
+    fn drop(&mut self) {
+        // The idempotency law: a gone dir is FINE — the manual tail
+        // may have run first; `let _ =` keeps the guard's own pass
+        // silent about it.
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+/// The E2E dir fixture: join, create, wrap — the three-line inline
+/// create collapsed to one call, the guard armed at the creation.
+/// `prefix` is the test's tag verbatim (the existing dir names ride
+/// unchanged — short tags, the UDS path-length law). Only the daemon
+/// suite calls it — the TUI suite's fixture is its own `temp_dir` —
+/// but the law is the suites' shared copy's, so the fn rides both.
+#[allow(dead_code)]
+pub fn temp_e2e_dir(prefix: &str) -> TempDir {
+    let dir = std::env::temp_dir().join(format!("{prefix}{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    TempDir(dir)
+}
+
 /// A config that points the socket at a temp path — nothing else, so boot
 /// exercises the defaults + layering without env files or processes.
 pub fn write_config(dir: &Path, socket: &Path) -> PathBuf {

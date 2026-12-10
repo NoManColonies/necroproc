@@ -46,8 +46,7 @@ fn write_category_config(dir: &std::path::Path, socket: &std::path::Path) -> std
 /// deterministic order, not the request's).
 #[test]
 fn a_category_pin_raises_every_member_in_catalog_order() {
-    let dir = std::env::temp_dir().join(format!("necro113-cats-pin-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let dir = temp_e2e_dir("necro113-cats-pin-");
     let socket = dir.join("daemon.sock");
     let config = write_category_config(&dir, &socket);
     let mut command = spawn_daemon(&config, &[]);
@@ -95,8 +94,7 @@ fn a_category_pin_raises_every_member_in_catalog_order() {
 /// holds survives the release (the unpin latch, unchanged).
 #[test]
 fn a_category_unpin_releases_every_member() {
-    let dir = std::env::temp_dir().join(format!("necro113-cats-unpin-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let dir = temp_e2e_dir("necro113-cats-unpin-");
     let socket = dir.join("daemon.sock");
     let config = write_category_config(&dir, &socket);
     let mut command = spawn_daemon(&config, &[]);
@@ -151,8 +149,7 @@ fn a_category_unpin_releases_every_member() {
 /// refuses it regardless).
 #[test]
 fn the_wire_refuses_the_names_and_categories_mix() {
-    let dir = std::env::temp_dir().join(format!("necro113-cats-mix-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let dir = temp_e2e_dir("necro113-cats-mix-");
     let socket = dir.join("daemon.sock");
     let config = write_category_config(&dir, &socket);
     let mut command = spawn_daemon(&config, &[]);
@@ -191,8 +188,7 @@ fn the_wire_refuses_the_names_and_categories_mix() {
 /// verbs, the name spoken — the operator aimed and hit nothing.
 #[test]
 fn an_unknown_category_refuses_named() {
-    let dir = std::env::temp_dir().join(format!("necro113-cats-unknown-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let dir = temp_e2e_dir("necro113-cats-unknown-");
     let socket = dir.join("daemon.sock");
     let config = write_category_config(&dir, &socket);
     let mut command = spawn_daemon(&config, &[]);
@@ -230,8 +226,7 @@ fn an_unknown_category_refuses_named() {
 /// the refusal says so (aimed, hit nothing).
 #[test]
 fn a_declared_but_unmembered_category_refuses() {
-    let dir = std::env::temp_dir().join(format!("necro113-cats-lonely-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let dir = temp_e2e_dir("necro113-cats-lonely-");
     let socket = dir.join("daemon.sock");
     let config = write_category_config(&dir, &socket);
     let mut command = spawn_daemon(&config, &[]);
@@ -270,8 +265,7 @@ fn a_declared_but_unmembered_category_refuses() {
 /// stale seat would have the wire answering the boot world forever).
 #[test]
 fn an_apply_recuts_the_registry_the_wire_speaks() {
-    let dir = std::env::temp_dir().join(format!("necro113-cats-apply-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let dir = temp_e2e_dir("necro113-cats-apply-");
     let socket = dir.join("daemon.sock");
     let config = write_category_config(&dir, &socket);
     let mut command = spawn_daemon(&config, &[]);

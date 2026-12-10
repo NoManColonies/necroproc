@@ -70,8 +70,7 @@ fn assert_sorted(frame: &Value) {
 /// when the first ticks carry the honest 0.
 #[test]
 fn the_stats_stream_carries_the_live_children() {
-    let dir = std::env::temp_dir().join(format!("necroproc-e2e-stats-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let dir = temp_e2e_dir("necroproc-e2e-stats-");
     let socket = dir.join("daemon.sock");
     let (config, _spool) = write_stats_config(&dir, &socket);
 
@@ -146,8 +145,7 @@ fn the_stats_stream_carries_the_live_children() {
 /// sibling keeps flowing through the same frames.
 #[test]
 fn absence_is_the_none_on_the_stats_stream() {
-    let dir = std::env::temp_dir().join(format!("necroproc-e2e-stats-none-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let dir = temp_e2e_dir("necroproc-e2e-stats-none-");
     let socket = dir.join("daemon.sock");
     let (config, _spool) = write_stats_config(&dir, &socket);
 

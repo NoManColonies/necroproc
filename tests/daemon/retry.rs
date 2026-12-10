@@ -16,8 +16,7 @@ use crate::helpers::*;
 /// and the retry finished what the refusal started.
 #[test]
 fn a_live_bounce_over_a_killed_dep_lands_the_hold_and_the_retry_completes_it() {
-    let dir = std::env::temp_dir().join(format!("necroproc-e2e-live-hold-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let dir = temp_e2e_dir("necroproc-e2e-live-hold-");
     let socket = dir.join("daemon.sock");
     let poltergeist = env!("CARGO_BIN_EXE_poltergeist");
     let config = dir.join("necroproc.yaml");
@@ -113,8 +112,7 @@ fn a_live_bounce_over_a_killed_dep_lands_the_hold_and_the_retry_completes_it() {
 /// HEALED view, and the arc completes — both alive again.
 #[test]
 fn the_days_scenario_dep_burn_degrade_both_changed_hold_and_the_retry_arc() {
-    let dir = std::env::temp_dir().join(format!("necro11-e2e-day-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let dir = temp_e2e_dir("necro11-e2e-day-");
     let socket = dir.join("daemon.sock");
     let poltergeist = env!("CARGO_BIN_EXE_poltergeist");
     let config = dir.join("necroproc.yaml");

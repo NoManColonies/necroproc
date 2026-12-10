@@ -17,8 +17,7 @@ use crate::helpers::*;
 /// to rest through the cascade.
 #[test]
 fn pin_raises_a_process_and_the_lifecycle_runs_end_to_end() {
-    let dir = std::env::temp_dir().join(format!("necroproc-e2e-pin-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let dir = temp_e2e_dir("necroproc-e2e-pin-");
     let socket = dir.join("daemon.sock");
     let config_path = dir.join("necroproc.yaml");
     std::fs::write(
@@ -150,8 +149,7 @@ fn pin_raises_a_process_and_the_lifecycle_runs_end_to_end() {
 /// root pinned.
 #[test]
 fn pin_walks_the_dependency_closure_gated() {
-    let dir = std::env::temp_dir().join(format!("necroproc-e2e-forest-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let dir = temp_e2e_dir("necroproc-e2e-forest-");
     let socket = dir.join("daemon.sock");
     let config = write_forest_config(&dir, &socket);
 
@@ -211,8 +209,7 @@ fn pin_walks_the_dependency_closure_gated() {
 /// pin — long before the first landing could ever occur.
 #[test]
 fn the_closure_rises_in_parallel_and_never_shows_idle() {
-    let dir = std::env::temp_dir().join(format!("necroproc-e2e-parallel-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let dir = temp_e2e_dir("necroproc-e2e-parallel-");
     let socket = dir.join("daemon.sock");
     let poltergeist = env!("CARGO_BIN_EXE_poltergeist");
     let config = dir.join("necroproc.yaml");
@@ -293,11 +290,7 @@ fn the_closure_rises_in_parallel_and_never_shows_idle() {
 /// the hold lands pinned, and nothing half-spawned.
 #[test]
 fn a_pin_over_a_dep_that_fell_succeeds_into_the_hold() {
-    let dir = std::env::temp_dir().join(format!(
-        "necroproc-e2e-stream-faildep-{}",
-        std::process::id()
-    ));
-    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let dir = temp_e2e_dir("necroproc-e2e-stream-faildep-");
     let socket = dir.join("daemon.sock");
     let poltergeist = env!("CARGO_BIN_EXE_poltergeist");
     let config = dir.join("necroproc.yaml");
@@ -365,11 +358,7 @@ fn a_pin_over_a_dep_that_fell_succeeds_into_the_hold() {
 /// surfaces — the snapshot's attempt counter.
 #[test]
 fn a_client_that_disconnects_mid_walk_leaves_the_walk_concluding() {
-    let dir = std::env::temp_dir().join(format!(
-        "necroproc-e2e-stream-disconnect-{}",
-        std::process::id()
-    ));
-    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let dir = temp_e2e_dir("necroproc-e2e-stream-disconnect-");
     let socket = dir.join("daemon.sock");
     let config = write_forest_config(&dir, &socket);
 
@@ -414,8 +403,7 @@ fn a_client_that_disconnects_mid_walk_leaves_the_walk_concluding() {
 /// cascades both.
 #[test]
 fn the_unpin_latch_and_cascade_over_the_wire() {
-    let dir = std::env::temp_dir().join(format!("necroproc-e2e-latch-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let dir = temp_e2e_dir("necroproc-e2e-latch-");
     let socket = dir.join("daemon.sock");
     let config = write_forest_config(&dir, &socket);
 
@@ -477,8 +465,7 @@ fn the_unpin_latch_and_cascade_over_the_wire() {
 /// swaps postgres for redis, and marks the screen `preset-swap`.
 #[test]
 fn a_preset_swap_respawns_the_root_and_prunes_the_abandoned_dep() {
-    let dir = std::env::temp_dir().join(format!("necroproc-e2e-swap-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let dir = temp_e2e_dir("necroproc-e2e-swap-");
     let socket = dir.join("daemon.sock");
     let config = write_forest_config(&dir, &socket);
 
@@ -582,8 +569,7 @@ fn a_preset_swap_respawns_the_root_and_prunes_the_abandoned_dep() {
 /// acquisition).
 #[test]
 fn a_swap_back_over_dying_deps_awaits_the_ladder_and_reraises_them() {
-    let dir = std::env::temp_dir().join(format!("necroproc-e2e-swapback-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let dir = temp_e2e_dir("necroproc-e2e-swapback-");
     let socket = dir.join("daemon.sock");
     let poltergeist = env!("CARGO_BIN_EXE_poltergeist");
     let config = dir.join("necroproc.yaml");
@@ -667,8 +653,7 @@ fn a_swap_back_over_dying_deps_awaits_the_ladder_and_reraises_them() {
 /// restarts bumped, `revive` separator, the pin intact.
 #[test]
 fn restart_revives_a_crashed_child_on_the_wire() {
-    let dir = std::env::temp_dir().join(format!("necroproc-e2e-restart-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let dir = temp_e2e_dir("necroproc-e2e-restart-");
     let socket = dir.join("daemon.sock");
     let config_path = dir.join("necroproc.yaml");
     std::fs::write(
@@ -749,14 +734,10 @@ fn restart_revives_a_crashed_child_on_the_wire() {
 /// same wire: the receipt line, then the refusal.
 #[test]
 fn revive_walks_every_corpse_and_refuses_a_settled_world() {
-    let dir = std::env::temp_dir().join(format!(
-        // The tag stays short: the socket gains `.necroproc/daemon.sock`
-        // (23 cells) under it, and macOS's sockaddr_un caps a path at
-        // SUN_LEN (~104) — the long e2e tags do not fit.
-        "necroproc-e2e-batch-{}",
-        std::process::id()
-    ));
-    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    // The tag stays short: the socket gains `.necroproc/daemon.sock`
+    // (23 cells) under it, and macOS's sockaddr_un caps a path at
+    // SUN_LEN (~104) — the long e2e tags do not fit.
+    let dir = temp_e2e_dir("necroproc-e2e-batch-");
     // The CLI children discover their socket HOME-anchored (no
     // --config), so the daemon listens exactly there — the status
     // verb's idiom.
@@ -884,8 +865,7 @@ fn revive_walks_every_corpse_and_refuses_a_settled_world() {
 /// IS the watchdog.
 #[test]
 fn the_sweep_revives_the_corpse_and_the_dependents_recover_themselves() {
-    let dir = std::env::temp_dir().join(format!("necroproc-e2e-revive-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let dir = temp_e2e_dir("necroproc-e2e-revive-");
     let socket = dir.join("daemon.sock");
     let config = write_forest_config(&dir, &socket);
 

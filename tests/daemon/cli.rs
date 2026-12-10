@@ -8,8 +8,7 @@ use crate::helpers::*;
 
 #[test]
 fn status_renders_the_forest_tree() {
-    let dir = std::env::temp_dir().join(format!("necroproc-e2e-cli-status-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let dir = temp_e2e_dir("necroproc-e2e-cli-status-");
     // The CLI never reads the config: it probes the home-anchored
     // default socket, so the daemon must bind exactly there.
     let socket = dir.join(".necroproc").join("daemon.sock");
@@ -59,8 +58,7 @@ fn status_renders_the_forest_tree() {
 /// each stray and the digest in the header.
 #[test]
 fn status_expands_a_pin_less_forest() {
-    let dir = std::env::temp_dir().join(format!("necroproc-e2e-cli-strays-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let dir = temp_e2e_dir("necroproc-e2e-cli-strays-");
     // The CLI never reads the config: it probes the home-anchored
     // default socket, so the daemon must bind exactly there.
     let socket = dir.join(".necroproc").join("daemon.sock");
@@ -109,8 +107,7 @@ fn status_expands_a_pin_less_forest() {
 /// socket.
 #[test]
 fn glyphs_layer_flag_over_env_over_config() {
-    let dir = std::env::temp_dir().join(format!("necroproc-e2e-glyphs-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let dir = temp_e2e_dir("necroproc-e2e-glyphs-");
     let socket = dir.join(".necroproc").join("daemon.sock");
     std::fs::create_dir_all(socket.parent().expect("parent exists")).expect("create runtime dir");
     // A pin-less stray pair with the CONFIG layer set to nerd-font. The
@@ -179,8 +176,7 @@ fn glyphs_layer_flag_over_env_over_config() {
 /// the stderr error lines alike.
 #[test]
 fn styled_chrome_follows_the_term_conventions() {
-    let dir = std::env::temp_dir().join(format!("necroproc-e2e-style-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let dir = temp_e2e_dir("necroproc-e2e-style-");
     let socket = dir.join(".necroproc").join("daemon.sock");
     std::fs::create_dir_all(socket.parent().expect("parent exists")).expect("create runtime dir");
     // One never-started process: the tree names it, nothing more needed.
@@ -253,8 +249,7 @@ fn styled_chrome_follows_the_term_conventions() {
 
 #[test]
 fn tail_follows_history_and_live_bytes() {
-    let dir = std::env::temp_dir().join(format!("necroproc-e2e-cli-tail-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let dir = temp_e2e_dir("necroproc-e2e-cli-tail-");
     let socket = dir.join(".necroproc").join("daemon.sock");
     std::fs::create_dir_all(socket.parent().expect("parent exists")).expect("create runtime dir");
     let config = write_monk_config(&dir, &socket);
@@ -304,8 +299,7 @@ fn tail_follows_history_and_live_bytes() {
 
 #[test]
 fn dump_prints_the_screen_and_names_unknown_spirits() {
-    let dir = std::env::temp_dir().join(format!("necroproc-e2e-cli-dump-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let dir = temp_e2e_dir("necroproc-e2e-cli-dump-");
     let socket = dir.join(".necroproc").join("daemon.sock");
     std::fs::create_dir_all(socket.parent().expect("parent exists")).expect("create runtime dir");
     let config = write_monk_config(&dir, &socket);
@@ -334,8 +328,7 @@ fn the_cli_pin_walks_the_closure() {
     // default socket, and a UDS path fits 103 bytes — the macOS temp
     // base is 48 of them, so the longest name here leaves margin
     // (the `-e2e` prefixes of older tests run one byte from the cliff).
-    let dir = std::env::temp_dir().join(format!("necroproc-cli-pin-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let dir = temp_e2e_dir("necroproc-cli-pin-");
     let socket = dir.join(".necroproc").join("daemon.sock");
     std::fs::create_dir_all(socket.parent().expect("parent exists")).expect("create runtime dir");
     let config = write_forest_config(&dir, &socket);
@@ -375,8 +368,7 @@ fn the_cli_pin_walks_the_closure() {
 
 #[test]
 fn the_cli_unpin_severs_pins_and_the_closure_cascades() {
-    let dir = std::env::temp_dir().join(format!("necroproc-cli-unpin-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let dir = temp_e2e_dir("necroproc-cli-unpin-");
     let socket = dir.join(".necroproc").join("daemon.sock");
     std::fs::create_dir_all(socket.parent().expect("parent exists")).expect("create runtime dir");
     let config = write_forest_config(&dir, &socket);
@@ -410,8 +402,7 @@ fn the_cli_unpin_severs_pins_and_the_closure_cascades() {
 
 #[test]
 fn the_cli_restart_walks_again() {
-    let dir = std::env::temp_dir().join(format!("necroproc-cli-restart-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let dir = temp_e2e_dir("necroproc-cli-restart-");
     let socket = dir.join(".necroproc").join("daemon.sock");
     std::fs::create_dir_all(socket.parent().expect("parent exists")).expect("create runtime dir");
     let poltergeist = env!("CARGO_BIN_EXE_poltergeist");
@@ -487,7 +478,7 @@ fn the_cli_restart_walks_again() {
 /// line names the dropped flag, the walk still lands.
 #[test]
 fn the_pin_takes_categories_refuses_the_mix_and_speaks_the_dropped_preset() {
-    let dir = std::env::temp_dir().join(format!("necro-e2e-cli-cats-{}", std::process::id()));
+    let dir = temp_e2e_dir("necro-e2e-cli-cats-");
     std::fs::create_dir_all(dir.join(".necroproc")).expect("create the runtime dir");
     // The CLI never reads the config: it probes the home-anchored
     // default socket, so the daemon must bind exactly there.

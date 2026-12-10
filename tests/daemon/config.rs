@@ -30,10 +30,9 @@ fn run_config_verb(home: &Path, config: &Path, args: &[&str]) -> std::process::O
 }
 
 /// The family's shared fixture: the ledger config (runner, idler,
-/// third) in its own temp dir.
-fn config_verb_world(tag: &str) -> (PathBuf, PathBuf, PathBuf) {
-    let dir = std::env::temp_dir().join(format!("necro116-{tag}-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("create the temp dir");
+/// third) in its own temp dir — the dir guard riding the first leg.
+fn config_verb_world(tag: &str) -> (TempDir, PathBuf, PathBuf) {
+    let dir = temp_e2e_dir(&format!("necro116-{tag}-"));
     let socket = dir.join("daemon.sock");
     let poltergeist = env!("CARGO_BIN_EXE_poltergeist");
     let config = write_ledger_config(&dir, &socket, poltergeist);

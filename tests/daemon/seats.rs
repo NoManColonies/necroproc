@@ -21,8 +21,7 @@ use crate::helpers::*;
 /// EOT).
 #[test]
 fn a_child_reading_stdin_blocks_with_no_writer_ever_taken() {
-    let dir = std::env::temp_dir().join(format!("necroproc-e2e-stdin-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let dir = temp_e2e_dir("necroproc-e2e-stdin-");
     let socket = dir.join("daemon.sock");
     let config_path = dir.join("necroproc.yaml");
     std::fs::write(
@@ -70,8 +69,7 @@ fn a_child_reading_stdin_blocks_with_no_writer_ever_taken() {
 /// `env < YAML < --default-parser-* < 24×80`, per field.
 #[test]
 fn the_launchers_flags_fill_the_unconfigured_ladder() {
-    let dir = std::env::temp_dir().join(format!("necroproc-parser-flags-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let dir = temp_e2e_dir("necroproc-parser-flags-");
 
     // Boot A: nothing configured — the flags speak.
     let socket_a = dir.join("daemon-a.sock");
@@ -129,8 +127,7 @@ fn the_launchers_flags_fill_the_unconfigured_ladder() {
 /// probes a thing, and serves 27×100.
 #[test]
 fn the_auto_execer_scans_its_terminal_into_the_flags() {
-    let dir = std::env::temp_dir().join(format!("necroproc-autoexec-scan-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let dir = temp_e2e_dir("necroproc-autoexec-scan-");
     let socket = dir.join("daemon.sock");
     let config = dir.join("necroproc.yaml");
     std::fs::write(
@@ -197,8 +194,7 @@ fn the_auto_execer_scans_its_terminal_into_the_flags() {
 /// jiggle crept back in; the scan is the auto-exec'er's job alone.
 #[test]
 fn a_bare_daemon_ignores_its_own_terminal() {
-    let dir = std::env::temp_dir().join(format!("necroproc-bare-tty-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let dir = temp_e2e_dir("necroproc-bare-tty-");
     let socket = dir.join("daemon.sock");
     let config = dir.join("necroproc.yaml");
     std::fs::write(
@@ -259,8 +255,7 @@ fn a_bare_daemon_ignores_its_own_terminal() {
 /// other holder keeps holding.
 #[test]
 fn the_resize_seat_drives_the_children_and_a_new_summon_inherits() {
-    let dir = std::env::temp_dir().join(format!("necroproc-e2e-rseat-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let dir = temp_e2e_dir("necroproc-e2e-rseat-");
     let socket = dir.join("daemon.sock");
     let poltergeist = env!("CARGO_BIN_EXE_poltergeist");
     let config = write_config(&dir, &socket);
@@ -629,8 +624,7 @@ fn the_resize_seat_drives_the_children_and_a_new_summon_inherits() {
 /// (the seat is taken; the world stands).
 #[test]
 fn tail_claims_the_seat_and_its_window_drives_the_children() {
-    let dir = std::env::temp_dir().join(format!("necroproc-e2e-tailseat-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let dir = temp_e2e_dir("necroproc-e2e-tailseat-");
     let socket = dir.join("daemon.sock");
     let poltergeist = env!("CARGO_BIN_EXE_poltergeist");
     let config = write_config(&dir, &socket);

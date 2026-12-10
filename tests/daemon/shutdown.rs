@@ -29,8 +29,7 @@ fn wait_pid_gone(pid: u32) {
 /// socket, pid file, and process itself gone.
 #[test]
 fn shutdown_lays_the_whole_crypt_to_rest() {
-    let dir = std::env::temp_dir().join(format!("necroproc-cli-shutdown-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let dir = temp_e2e_dir("necroproc-cli-shutdown-");
     let socket = dir.join(".necroproc").join("daemon.sock");
     std::fs::create_dir_all(socket.parent().expect("parent exists")).expect("create runtime dir");
     let config = write_forest_config(&dir, &socket);
@@ -103,8 +102,7 @@ fn shutdown_lays_the_whole_crypt_to_rest() {
 /// verb's E2E runs, now against the ctrl-c entry.
 #[test]
 fn ctrl_c_walks_the_shutdown_verbs_path() {
-    let dir = std::env::temp_dir().join(format!("necroproc-cli-sigint-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let dir = temp_e2e_dir("necroproc-cli-sigint-");
     let socket = dir.join(".necroproc").join("daemon.sock");
     std::fs::create_dir_all(socket.parent().expect("parent exists")).expect("create runtime dir");
     let config = write_forest_config(&dir, &socket);
@@ -170,8 +168,7 @@ fn ctrl_c_walks_the_shutdown_verbs_path() {
 /// completes and the client sees EOF), never hang for a manual kill.
 #[test]
 fn a_follower_ends_when_the_daemon_shuts_down() {
-    let dir = std::env::temp_dir().join(format!("necroproc-cli-follow-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let dir = temp_e2e_dir("necroproc-cli-follow-");
     let socket = dir.join(".necroproc").join("daemon.sock");
     std::fs::create_dir_all(socket.parent().expect("parent exists")).expect("create runtime dir");
     let config = write_monk_config(&dir, &socket);

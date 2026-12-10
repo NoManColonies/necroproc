@@ -19,8 +19,7 @@ use crate::helpers::*;
 /// anywhere in the recovery.
 #[test]
 fn a_degraded_process_keeps_its_pid_and_self_recovers() {
-    let dir = std::env::temp_dir().join(format!("necroproc-e2e-degrade-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let dir = temp_e2e_dir("necroproc-e2e-degrade-");
     let socket = dir.join("daemon.sock");
     let flip = dir.join("flip-me");
     let port: u16 = 22_000 + (std::process::id() % 10_000) as u16;
@@ -109,9 +108,7 @@ fn a_degraded_process_keeps_its_pid_and_self_recovers() {
 /// the process is alive again with the attempt counter moved.
 #[test]
 fn a_restart_bounces_a_degraded_process_in_place() {
-    let dir =
-        std::env::temp_dir().join(format!("necroproc-e2e-degr-restart-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let dir = temp_e2e_dir("necroproc-e2e-degr-restart-");
     let socket = dir.join("daemon.sock");
     let flip = dir.join("flip-me");
     let port: u16 = 23_000 + (std::process::id() % 10_000) as u16;
@@ -168,8 +165,7 @@ fn a_restart_bounces_a_degraded_process_in_place() {
 /// banished — and the auto-raised dep is pruned with it.
 #[test]
 fn an_unpin_kills_a_degraded_root_and_prunes_the_closure() {
-    let dir = std::env::temp_dir().join(format!("necroproc-e2e-degr-unpin-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let dir = temp_e2e_dir("necroproc-e2e-degr-unpin-");
     let socket = dir.join("daemon.sock");
     let flip = dir.join("flip-me");
     let port: u16 = 24_000 + (std::process::id() % 10_000) as u16;
@@ -224,9 +220,7 @@ fn an_unpin_kills_a_degraded_root_and_prunes_the_closure() {
 /// attempt is nobody's to flip).
 #[test]
 fn an_attempt_killed_mid_watch_stays_dead_when_the_endpoint_recovers() {
-    let dir =
-        std::env::temp_dir().join(format!("necroproc-e2e-degr-retire-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let dir = temp_e2e_dir("necroproc-e2e-degr-retire-");
     let socket = dir.join("daemon.sock");
     let flip = dir.join("flip-me");
     let port: u16 = 25_000 + (std::process::id() % 10_000) as u16;
@@ -287,8 +281,7 @@ fn an_attempt_killed_mid_watch_stays_dead_when_the_endpoint_recovers() {
 /// stays HEALTHY = alive-and-latched; degraded is simply not that.
 #[test]
 fn a_degraded_dep_disturbs_nothing_and_self_recovers() {
-    let dir = std::env::temp_dir().join(format!("necroproc-e2e-degr-gate-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let dir = temp_e2e_dir("necroproc-e2e-degr-gate-");
     let socket = dir.join("daemon.sock");
     let flip = dir.join("flip-me");
     let port: u16 = 26_000 + (std::process::id() % 10_000) as u16;
@@ -352,8 +345,7 @@ fn a_degraded_dep_disturbs_nothing_and_self_recovers() {
 /// could never see.
 #[test]
 fn a_blackout_flap_flaps_degraded_and_alive_in_anger() {
-    let dir = std::env::temp_dir().join(format!("necroproc-e2e-flap-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let dir = temp_e2e_dir("necroproc-e2e-flap-");
     let socket = dir.join("daemon.sock");
     let port: u16 = 27_000 + (std::process::id() % 10_000) as u16;
     let poltergeist = env!("CARGO_BIN_EXE_poltergeist");
@@ -429,9 +421,7 @@ fn a_blackout_flap_flaps_degraded_and_alive_in_anger() {
 /// where it soured, `recovered` where it came back.
 #[test]
 fn a_degraded_port_child_keeps_its_pid_and_self_recovers() {
-    let dir =
-        std::env::temp_dir().join(format!("necroproc-e2e-port-degrade-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let dir = temp_e2e_dir("necroproc-e2e-port-degrade-");
     let socket = dir.join("daemon.sock");
     let port: u16 = 29_000 + (std::process::id() % 10_000) as u16;
     let poltergeist = env!("CARGO_BIN_EXE_poltergeist");
@@ -516,9 +506,7 @@ fn a_degraded_port_child_keeps_its_pid_and_self_recovers() {
 /// old watch retires at the `Dying` move without a fight.
 #[test]
 fn a_restart_bounces_a_degraded_port_child_in_place() {
-    let dir =
-        std::env::temp_dir().join(format!("necroproc-e2e-port-restart-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let dir = temp_e2e_dir("necroproc-e2e-port-restart-");
     let socket = dir.join("daemon.sock");
     let port: u16 = 30_000 + (std::process::id() % 10_000) as u16;
     let poltergeist = env!("CARGO_BIN_EXE_poltergeist");
@@ -584,9 +572,7 @@ fn a_restart_bounces_a_degraded_port_child_in_place() {
 /// separator lines in order.
 #[test]
 fn a_degraded_uds_child_keeps_its_pid_and_self_recovers() {
-    let dir =
-        std::env::temp_dir().join(format!("necroproc-e2e-uds-degrade-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let dir = temp_e2e_dir("necroproc-e2e-uds-degrade-");
     let socket = dir.join("daemon.sock");
     let sock_path = dir.join("postgres.sock");
     let poltergeist = env!("CARGO_BIN_EXE_poltergeist");
@@ -676,8 +662,7 @@ fn a_degraded_uds_child_keeps_its_pid_and_self_recovers() {
 /// flavors: the continuous rule is stricter than the latch rule.
 #[test]
 fn an_unlinked_socket_degrades_and_the_rebind_recovers() {
-    let dir = std::env::temp_dir().join(format!("necroproc-e2e-uds-unlink-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let dir = temp_e2e_dir("necroproc-e2e-uds-unlink-");
     let socket = dir.join("daemon.sock");
     let sock_path = dir.join("postgres.sock");
     let poltergeist = env!("CARGO_BIN_EXE_poltergeist");

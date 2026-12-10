@@ -99,8 +99,7 @@ fn holds_in_order(frames: &[(String, String)], wanted: &[(&str, &str)]) -> bool 
 /// in holds until the verb completes the arc.
 #[test]
 fn a_deps_retry_cascade_flips_down_and_raises_up() {
-    let dir = std::env::temp_dir().join(format!("necro113-cascade-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let dir = temp_e2e_dir("necro113-cascade-");
     let socket = dir.join("daemon.sock");
     let flip = dir.join("flip-me");
     let config = write_chain_config(&dir, &socket, &flip);
@@ -178,8 +177,7 @@ fn a_deps_retry_cascade_flips_down_and_raises_up() {
 /// touching the middle, the recovery IS the watchdog.
 #[test]
 fn a_degraded_middle_degrades_nothing_above_it_and_recovers_itself() {
-    let dir = std::env::temp_dir().join(format!("necro113-hop-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let dir = temp_e2e_dir("necro113-hop-");
     let socket = dir.join("daemon.sock");
     let poltergeist = env!("CARGO_BIN_EXE_poltergeist");
     let config = dir.join("necroproc.yaml");
@@ -260,8 +258,7 @@ fn a_degraded_middle_degrades_nothing_above_it_and_recovers_itself() {
 /// raises happened (the attempts counted); the holds stand again.
 #[test]
 fn a_failed_retry_burns_back_to_deps_failed() {
-    let dir = std::env::temp_dir().join(format!("necro113-burnback-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let dir = temp_e2e_dir("necro113-burnback-");
     let socket = dir.join("daemon.sock");
     let flip = dir.join("flip-me");
     let config = write_chain_config(&dir, &socket, &flip);
@@ -339,8 +336,7 @@ fn a_failed_retry_burns_back_to_deps_failed() {
 /// The healthy dep's pid never changes across the retry.
 #[test]
 fn a_retry_flips_only_the_unsatisfied_deps() {
-    let dir = std::env::temp_dir().join(format!("necro113-mixed-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let dir = temp_e2e_dir("necro113-mixed-");
     let socket = dir.join("daemon.sock");
     let flip = dir.join("flip-me");
     let poltergeist = env!("CARGO_BIN_EXE_poltergeist");
@@ -400,8 +396,7 @@ fn a_retry_flips_only_the_unsatisfied_deps() {
 /// lands `banished`. No survivor, no zombie.
 #[test]
 fn an_unpin_preempts_a_retry_mid_cascade() {
-    let dir = std::env::temp_dir().join(format!("necro113-preempt-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let dir = temp_e2e_dir("necro113-preempt-");
     let socket = dir.join("daemon.sock");
     let flip = dir.join("flip-me");
     let config = write_chain_config(&dir, &socket, &flip);
@@ -457,8 +452,7 @@ fn an_unpin_preempts_a_retry_mid_cascade() {
 /// the manual restart completes it once the check can pass.
 #[test]
 fn a_burned_check_leaves_a_revivable_corpse_the_pin_no_ops_and_the_restart_completes_it() {
-    let dir = std::env::temp_dir().join(format!("necro113-loner-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let dir = temp_e2e_dir("necro113-loner-");
     let socket = dir.join("daemon.sock");
     let flip = dir.join("flip-me");
     let config = dir.join("necroproc.yaml");
@@ -522,8 +516,7 @@ fn a_burned_check_leaves_a_revivable_corpse_the_pin_no_ops_and_the_restart_compl
 /// root — restart is the retry verb, the pin verb adds nothing.
 #[test]
 fn a_pin_over_a_deps_failed_hold_refuses_and_the_retry_verb_owns_the_hold() {
-    let dir = std::env::temp_dir().join(format!("necro113-repin-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let dir = temp_e2e_dir("necro113-repin-");
     let socket = dir.join("daemon.sock");
     let flip = dir.join("flip-me");
     let config = dir.join("necroproc.yaml");
@@ -597,8 +590,7 @@ fn a_pin_over_a_deps_failed_hold_refuses_and_the_retry_verb_owns_the_hold() {
 /// cascades, fully detached.
 #[test]
 fn the_batch_rite_sweeps_deps_failed_holds() {
-    let dir = std::env::temp_dir().join(format!("necro113-batch-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let dir = temp_e2e_dir("necro113-batch-");
     let socket = dir.join("daemon.sock");
     let flip = dir.join("flip-me");
     let config = dir.join("necroproc.yaml");
@@ -656,8 +648,7 @@ fn the_batch_rite_sweeps_deps_failed_holds() {
 /// the verdict burns on schedule and both legs settle.
 #[test]
 fn a_skipped_cascade_flip_never_stands_down_the_dep_verdict() {
-    let dir = std::env::temp_dir().join(format!("necro113-ghost-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let dir = temp_e2e_dir("necro113-ghost-");
     let socket = dir.join("daemon.sock");
     let config = dir.join("necroproc.yaml");
     std::fs::write(
@@ -738,8 +729,7 @@ fn a_skipped_cascade_flip_never_stands_down_the_dep_verdict() {
 /// from the next kill. The announce never binds a grace to a kill.
 #[test]
 fn a_pin_preset_swap_kills_under_the_birth_grace() {
-    let dir = std::env::temp_dir().join(format!("necro113-ptempo-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let dir = temp_e2e_dir("necro113-ptempo-");
     let socket = dir.join("daemon.sock");
     let config = dir.join("necroproc.yaml");
     std::fs::write(

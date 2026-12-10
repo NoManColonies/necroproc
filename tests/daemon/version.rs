@@ -15,8 +15,7 @@ use crate::helpers::*;
 /// warning is SOFT, never a gate): the status tree renders, exit 0.
 #[test]
 fn a_stale_daemon_warns_the_cli_and_the_verb_completes() {
-    let dir = std::env::temp_dir().join(format!("necroproc-e2e-v-cli-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let dir = temp_e2e_dir("necroproc-e2e-v-cli-");
     let socket = dir.join("fixture.sock");
     spawn_version_fixture(&socket);
     // The client aims at the fixture socket by env (the env layer's
@@ -65,8 +64,7 @@ fn a_stale_daemon_warns_the_cli_and_the_verb_completes() {
 /// warning (the stderr stays clean), and the shutdown completes.
 #[test]
 fn the_warning_never_gates_its_own_remedy() {
-    let dir = std::env::temp_dir().join(format!("necroproc-e2e-v-shut-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let dir = temp_e2e_dir("necroproc-e2e-v-shut-");
     let socket = dir.join("fixture.sock");
     spawn_version_fixture(&socket);
     let env = [("NECROPROC_SOCKET", socket.to_str().expect("utf-8"))];
@@ -94,8 +92,7 @@ fn the_warning_never_gates_its_own_remedy() {
 /// renders. (The real daemon, the real raise.)
 #[test]
 fn a_matched_daemon_boots_the_verb_silent() {
-    let dir = std::env::temp_dir().join(format!("necroproc-e2e-v-match-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let dir = temp_e2e_dir("necroproc-e2e-v-match-");
     let config_dir = dir.join(".config").join("necroproc");
     std::fs::create_dir_all(&config_dir).expect("create the xdg dir");
     let socket = dir.join(".necroproc").join("daemon.sock");

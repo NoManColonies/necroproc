@@ -37,11 +37,7 @@ fn write_swarm_config(dir: &Path, socket: &Path) -> PathBuf {
 /// seconds on the same request.
 #[test]
 fn the_swarm_walks_two_roots_together_not_one_then_the_other() {
-    let dir = std::env::temp_dir().join(format!(
-        "necroproc-e2e-swarm-together-{}",
-        std::process::id()
-    ));
-    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let dir = temp_e2e_dir("necroproc-e2e-swarm-together-");
     let socket = dir.join("daemon.sock");
     let config = write_swarm_config(&dir, &socket);
 
@@ -87,9 +83,7 @@ fn the_swarm_walks_two_roots_together_not_one_then_the_other() {
 /// drops it and arms defaults instead).
 #[test]
 fn the_refusals_walk_nothing() {
-    let dir =
-        std::env::temp_dir().join(format!("necroproc-e2e-swarm-refuse-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let dir = temp_e2e_dir("necroproc-e2e-swarm-refuse-");
     let socket = dir.join("daemon.sock");
     let config = write_swarm_config(&dir, &socket);
 
@@ -155,8 +149,7 @@ fn the_refusals_walk_nothing() {
 /// its armed preset through a bare multi-name pin.
 #[test]
 fn the_preset_seats_only_on_the_single_name_aim() {
-    let dir = std::env::temp_dir().join(format!("necroproc-e2e-swarm-aim-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let dir = temp_e2e_dir("necroproc-e2e-swarm-aim-");
     let socket = dir.join("daemon.sock");
 
     let config = write_swarm_config(&dir, &socket);
@@ -245,8 +238,7 @@ fn the_preset_seats_only_on_the_single_name_aim() {
 /// ignored flag on stderr and pins anyway — each root its own default.
 #[test]
 fn the_cli_speaks_the_multi_name_preset_drop() {
-    let dir = std::env::temp_dir().join(format!("necroproc-e2e-swarm-cli-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let dir = temp_e2e_dir("necroproc-e2e-swarm-cli-");
     let socket = dir.join("daemon.sock");
     let config = write_swarm_config(&dir, &socket);
 

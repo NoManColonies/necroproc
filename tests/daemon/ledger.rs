@@ -13,8 +13,7 @@ use crate::helpers::*;
 /// first — one pending, the newest content's digest.
 #[test]
 fn a_config_edit_becomes_pending_and_the_event_fires() {
-    let dir = std::env::temp_dir().join(format!("necro11-e2e-pending-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let dir = temp_e2e_dir("necro11-e2e-pending-");
     let socket = dir.join("daemon.sock");
     let poltergeist = env!("CARGO_BIN_EXE_poltergeist");
     let config = write_ledger_config(&dir, &socket, poltergeist);
@@ -91,8 +90,7 @@ fn a_config_edit_becomes_pending_and_the_event_fires() {
 /// the daemon runs on unaffected; a later good edit supersedes it.
 #[test]
 fn a_broken_config_is_a_pending_error_and_the_daemon_is_unaffected() {
-    let dir = std::env::temp_dir().join(format!("necro11-e2e-broken-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let dir = temp_e2e_dir("necro11-e2e-broken-");
     let socket = dir.join("daemon.sock");
     let poltergeist = env!("CARGO_BIN_EXE_poltergeist");
     let config = write_ledger_config(&dir, &socket, poltergeist);
@@ -159,8 +157,7 @@ fn a_broken_config_is_a_pending_error_and_the_daemon_is_unaffected() {
 /// stored wholesale, the apply still lands on the OLD socket).
 #[test]
 fn the_verbs_refuse_nothing_pending_and_the_socket_cannot_move() {
-    let dir = std::env::temp_dir().join(format!("necro11-e2e-409-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let dir = temp_e2e_dir("necro11-e2e-409-");
     let socket = dir.join("daemon.sock");
     let poltergeist = env!("CARGO_BIN_EXE_poltergeist");
     let config = write_ledger_config(&dir, &socket, poltergeist);
@@ -211,8 +208,7 @@ fn the_verbs_refuse_nothing_pending_and_the_socket_cannot_move() {
 /// config (the pin raises the OLD body).
 #[test]
 fn discard_keeps_the_old_config_and_the_disk_untouched() {
-    let dir = std::env::temp_dir().join(format!("necro11-e2e-discard-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let dir = temp_e2e_dir("necro11-e2e-discard-");
     let socket = dir.join("daemon.sock");
     let poltergeist = env!("CARGO_BIN_EXE_poltergeist");
     let config = write_ledger_config(&dir, &socket, poltergeist);

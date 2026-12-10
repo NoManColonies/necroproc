@@ -25,8 +25,7 @@ use crate::helpers::*;
 
 #[test]
 fn the_daemon_serves_health_over_the_configured_socket() {
-    let dir = std::env::temp_dir().join(format!("necroproc-e2e-health-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let dir = temp_e2e_dir("necroproc-e2e-health-");
     let socket = dir.join("daemon.sock");
     let config = write_config(&dir, &socket);
 
@@ -55,8 +54,7 @@ fn the_daemon_serves_health_over_the_configured_socket() {
 
 #[test]
 fn the_env_layer_overrides_the_yaml_socket() {
-    let dir = std::env::temp_dir().join(format!("necroproc-e2e-env-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let dir = temp_e2e_dir("necroproc-e2e-env-");
     let yaml_socket = dir.join("from-yaml.sock");
     let env_socket = dir.join("from-env.sock");
     let config = write_config(&dir, &yaml_socket);
@@ -89,8 +87,7 @@ fn the_env_layer_overrides_the_yaml_socket() {
 /// behavior, now a proper status code).
 #[test]
 fn the_pin_refuses_an_unknown_process_and_the_daemon_still_serves() {
-    let dir = std::env::temp_dir().join(format!("necroproc-e2e-bogus-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let dir = temp_e2e_dir("necroproc-e2e-bogus-");
     let socket = dir.join("daemon.sock");
     let config = write_config(&dir, &socket);
 
@@ -115,8 +112,7 @@ fn the_pin_refuses_an_unknown_process_and_the_daemon_still_serves() {
 
 #[test]
 fn the_read_surface_reports_the_grimoire_over_the_socket() {
-    let dir = std::env::temp_dir().join(format!("necroproc-e2e-read-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let dir = temp_e2e_dir("necroproc-e2e-read-");
     let socket = dir.join("daemon.sock");
     let config_path = dir.join("necroproc.yaml");
     std::fs::write(
@@ -210,8 +206,7 @@ fn the_read_surface_reports_the_grimoire_over_the_socket() {
 
 #[test]
 fn the_rpc_client_round_trips_json_and_maps_api_errors() {
-    let dir = std::env::temp_dir().join(format!("necroproc-e2e-rpc-json-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let dir = temp_e2e_dir("necroproc-e2e-rpc-json-");
     let socket = dir.join("daemon.sock");
     let config = write_config(&dir, &socket);
 
@@ -249,8 +244,7 @@ fn the_rpc_client_round_trips_json_and_maps_api_errors() {
 
 #[test]
 fn the_rpc_client_parses_the_lifecycle_stream_into_wire_events() {
-    let dir = std::env::temp_dir().join(format!("necroproc-e2e-rpc-sse-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let dir = temp_e2e_dir("necroproc-e2e-rpc-sse-");
     let socket = dir.join("daemon.sock");
     let config = write_forest_config(&dir, &socket);
 
@@ -321,8 +315,7 @@ fn the_rpc_client_parses_the_lifecycle_stream_into_wire_events() {
 
 #[test]
 fn the_connect_ritual_waits_out_a_late_daemon_without_a_summon() {
-    let dir = std::env::temp_dir().join(format!("necroproc-e2e-rpc-late-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let dir = temp_e2e_dir("necroproc-e2e-rpc-late-");
     let socket = dir.join("daemon.sock");
     let config = write_config(&dir, &socket);
 
@@ -358,8 +351,7 @@ fn the_connect_ritual_waits_out_a_late_daemon_without_a_summon() {
 
 #[test]
 fn the_connect_ritual_gives_up_when_the_window_closes() {
-    let dir = std::env::temp_dir().join(format!("necroproc-e2e-rpc-dead-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let dir = temp_e2e_dir("necroproc-e2e-rpc-dead-");
     let socket = dir.join("daemon.sock");
 
     // No daemon, no summon: the window closes and the ritual reports
@@ -378,8 +370,7 @@ fn the_connect_ritual_gives_up_when_the_window_closes() {
 
 #[test]
 fn the_connect_ritual_summons_the_daemon_and_the_pid_file_tells_the_tale() {
-    let dir = std::env::temp_dir().join(format!("necroproc-e2e-rpc-summon-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let dir = temp_e2e_dir("necroproc-e2e-rpc-summon-");
     let socket = dir.join("daemon.sock");
     let config = write_config(&dir, &socket);
 
@@ -444,7 +435,7 @@ fn the_connect_ritual_summons_the_daemon_and_the_pid_file_tells_the_tale() {
 
 #[test]
 fn status_summons_the_daemon_when_none_answers() {
-    let dir = std::env::temp_dir().join(format!("necroproc-e2e-cli-summon-{}", std::process::id()));
+    let dir = temp_e2e_dir("necroproc-e2e-cli-summon-");
     // The XDG fallback config is where a summoned server looks when no
     // flags and no ./necroproc.yaml exist — the CLIENT never reads it
     // it exists purely so the raised daemon has a grimoire.
@@ -506,10 +497,7 @@ fn status_summons_the_daemon_when_none_answers() {
 /// window, no `daemon starting` in the log, no socket, no pid file.
 #[test]
 fn a_broken_catalog_refuses_the_summon_with_the_verdict_and_fast() {
-    let dir = std::env::temp_dir().join(format!(
-        "necroproc-e2e-guard-verdict-{}",
-        std::process::id()
-    ));
+    let dir = temp_e2e_dir("necroproc-e2e-guard-verdict-");
     let config_dir = dir.join(".config").join("necroproc");
     std::fs::create_dir_all(&config_dir).expect("create the xdg config dir");
     // No [server] section: the socket is the home-anchored default, and
@@ -558,7 +546,7 @@ fn a_broken_catalog_refuses_the_summon_with_the_verdict_and_fast() {
 /// a summon is about to exec).
 #[test]
 fn a_running_daemon_is_the_authority_over_a_broken_catalog() {
-    let dir = std::env::temp_dir().join(format!("necroproc-e2e-guard-gate-{}", std::process::id()));
+    let dir = temp_e2e_dir("necroproc-e2e-guard-gate-");
     let config_dir = dir.join(".config").join("necroproc");
     std::fs::create_dir_all(&config_dir).expect("create the xdg config dir");
     let socket = dir.join(".necroproc").join("daemon.sock");
@@ -606,8 +594,7 @@ fn a_running_daemon_is_the_authority_over_a_broken_catalog() {
 /// will never answer.
 #[test]
 fn a_summon_that_dies_at_the_bind_fails_fast_with_the_death_line() {
-    let dir =
-        std::env::temp_dir().join(format!("necroproc-e2e-guard-death-{}", std::process::id()));
+    let dir = temp_e2e_dir("necroproc-e2e-guard-death-");
     let config_dir = dir.join(".config").join("necroproc");
     std::fs::create_dir_all(&config_dir).expect("create the xdg config dir");
     let runtime = dir.join(".necroproc");
@@ -650,12 +637,10 @@ fn a_summon_that_dies_at_the_bind_fails_fast_with_the_death_line() {
 /// no socket, a daemon never doomed enough to spawn.
 #[test]
 fn a_virgin_slot_refuses_the_summon_with_the_seed_and_fast() {
-    let dir =
-        std::env::temp_dir().join(format!("necroproc-e2e-guard-virgin-{}", std::process::id()));
+    let dir = temp_e2e_dir("necroproc-e2e-guard-virgin-");
     // The home exists — a virgin machine's does — but holds no config:
     // no `./necroproc.yaml` in the child's cwd, no XDG file. The whole
     // search runs empty (run_cli points the XDG root at `dir`).
-    std::fs::create_dir_all(&dir).expect("create the virgin home");
     let started = Instant::now();
     let output = run_cli(&dir, &["status"]);
     let elapsed = started.elapsed();
@@ -706,7 +691,7 @@ fn a_virgin_slot_refuses_the_summon_with_the_seed_and_fast() {
 /// afterward for a follow-up verb.
 #[test]
 fn racing_summons_stay_harmless() {
-    let dir = std::env::temp_dir().join(format!("necroproc-e2e-guard-race-{}", std::process::id()));
+    let dir = temp_e2e_dir("necroproc-e2e-guard-race-");
     let config_dir = dir.join(".config").join("necroproc");
     std::fs::create_dir_all(&config_dir).expect("create the xdg config dir");
     let runtime = dir.join(".necroproc");
@@ -780,8 +765,7 @@ fn racing_summons_stay_harmless() {
 
 #[test]
 fn the_client_finds_a_daemon_on_a_custom_socket() {
-    let dir = std::env::temp_dir().join(format!("necroproc-e2e-cli-custom-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let dir = temp_e2e_dir("necroproc-e2e-cli-custom-");
     // The drift scenario: the daemon's config binds a CUSTOM socket, far
     // from the home-anchored default. The client reads ONLY the socket
     // section of the same file (the catalog stays server-owned) — and
@@ -819,9 +803,7 @@ fn the_client_finds_a_daemon_on_a_custom_socket() {
 
 #[test]
 fn the_env_socket_layer_moves_the_client_too() {
-    let dir =
-        std::env::temp_dir().join(format!("necroproc-e2e-cli-envsock-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let dir = temp_e2e_dir("necroproc-e2e-cli-envsock-");
     // The env layer sits ABOVE the yaml for the daemon boot; the client
     // shares `layer_socket`, so NECROPROC_SOCKET moves BOTH sides — the
     // config's socket is never even created.
@@ -866,8 +848,7 @@ fn the_env_socket_layer_moves_the_client_too() {
 
 #[test]
 fn the_config_flag_pins_the_whole_story() {
-    let dir = std::env::temp_dir().join(format!("necroproc-e2e-cli-flag-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let dir = temp_e2e_dir("necroproc-e2e-cli-flag-");
     // Two configs, two sockets: the XDG fallback names one socket, the
     // flag names another. The flag must win BOTH sides of the story —
     // discovery (the client probes its socket) and the summon (a raised
@@ -921,9 +902,7 @@ fn the_config_flag_pins_the_whole_story() {
 
 #[test]
 fn a_missing_explicit_config_fails_fast_like_the_daemon() {
-    let dir =
-        std::env::temp_dir().join(format!("necroproc-e2e-cli-flagbad-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let dir = temp_e2e_dir("necroproc-e2e-cli-flagbad-");
     let missing = dir.join("nope.yaml");
 
     let started = Instant::now();

@@ -17,8 +17,7 @@ use crate::helpers::*;
 /// The response AND the `ConfigApplied` event carry the same diff.
 #[test]
 fn an_apply_diff_releases_restarts_and_installs() {
-    let dir = std::env::temp_dir().join(format!("necro11-e2e-apply-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let dir = temp_e2e_dir("necro11-e2e-apply-");
     let socket = dir.join("daemon.sock");
     let poltergeist = env!("CARGO_BIN_EXE_poltergeist");
     let config = write_ledger_config(&dir, &socket, poltergeist);
@@ -185,8 +184,7 @@ fn an_apply_diff_releases_restarts_and_installs() {
 /// fresh attempt prints the new verse — and never the old one.
 #[test]
 fn a_pin_post_apply_raises_the_new_body() {
-    let dir = std::env::temp_dir().join(format!("necro11-e2e-pin-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let dir = temp_e2e_dir("necro11-e2e-pin-");
     let socket = dir.join("daemon.sock");
     let poltergeist = env!("CARGO_BIN_EXE_poltergeist");
     let config = write_ledger_config(&dir, &socket, poltergeist);
@@ -226,8 +224,7 @@ fn a_pin_post_apply_raises_the_new_body() {
 /// birth.
 #[test]
 fn the_birth_law_survives_an_apply() {
-    let dir = std::env::temp_dir().join(format!("necro11-e2e-birth-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let dir = temp_e2e_dir("necro11-e2e-birth-");
     let socket = dir.join("daemon.sock");
     let poltergeist = env!("CARGO_BIN_EXE_poltergeist");
     let config = dir.join("necroproc.yaml");
@@ -290,8 +287,7 @@ fn the_birth_law_survives_an_apply() {
 /// probe's pace, and a flip back recovers — through the new watch.
 #[test]
 fn a_continuous_turnover_swaps_the_watch_in_place() {
-    let dir = std::env::temp_dir().join(format!("necro11-e2e-turnover-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let dir = temp_e2e_dir("necro11-e2e-turnover-");
     let socket = dir.join("daemon.sock");
     let flip = dir.join("flip-me");
     let port: u16 = 31_000 + (std::process::id() % 10_000) as u16;
@@ -373,8 +369,7 @@ fn a_continuous_turnover_swaps_the_watch_in_place() {
 /// latch-only check.
 #[test]
 fn a_continuous_removal_stops_the_watch_and_clears_the_verdict() {
-    let dir = std::env::temp_dir().join(format!("necro11-e2e-turnover-off-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let dir = temp_e2e_dir("necro11-e2e-turnover-off-");
     let socket = dir.join("daemon.sock");
     let flip = dir.join("flip-me");
     let port: u16 = 32_000 + (std::process::id() % 10_000) as u16;
@@ -449,8 +444,7 @@ fn a_continuous_removal_stops_the_watch_and_clears_the_verdict() {
 /// other holder. The dependent itself never restarts.
 #[test]
 fn a_removed_dep_releases_under_the_sole_holder_latch() {
-    let dir = std::env::temp_dir().join(format!("necro11-e2e-arcs-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let dir = temp_e2e_dir("necro11-e2e-arcs-");
     let socket = dir.join("daemon.sock");
     let poltergeist = env!("CARGO_BIN_EXE_poltergeist");
     let config = dir.join("necroproc.yaml");
@@ -518,8 +512,7 @@ fn a_removed_dep_releases_under_the_sole_holder_latch() {
 /// itself never restarts; the dep's pid never moves.
 #[test]
 fn an_added_dep_is_raised_gated_or_claimed_live() {
-    let dir = std::env::temp_dir().join(format!("necro11-e2e-addep-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let dir = temp_e2e_dir("necro11-e2e-addep-");
     let socket = dir.join("daemon.sock");
     let poltergeist = env!("CARGO_BIN_EXE_poltergeist");
     let config = dir.join("necroproc.yaml");
@@ -589,8 +582,7 @@ fn an_added_dep_is_raised_gated_or_claimed_live() {
 /// proves that half).
 #[test]
 fn an_unselected_preset_change_swaps_only() {
-    let dir = std::env::temp_dir().join(format!("necro11-e2e-scope-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let dir = temp_e2e_dir("necro11-e2e-scope-");
     let socket = dir.join("daemon.sock");
     let poltergeist = env!("CARGO_BIN_EXE_poltergeist");
     let config = dir.join("necroproc.yaml");
@@ -659,8 +651,7 @@ fn an_unselected_preset_change_swaps_only() {
 /// attempt).
 #[test]
 fn a_latch_check_change_is_sync_only_until_the_next_raise() {
-    let dir = std::env::temp_dir().join(format!("necro11-e2e-latch-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let dir = temp_e2e_dir("necro11-e2e-latch-");
     let socket = dir.join("daemon.sock");
     let poltergeist = env!("CARGO_BIN_EXE_poltergeist");
     let config = dir.join("necroproc.yaml");
@@ -732,8 +723,7 @@ fn a_latch_check_change_is_sync_only_until_the_next_raise() {
 /// walks the new one.
 #[test]
 fn a_pre_spawn_change_walks_the_new_liturgy_at_the_next_raise() {
-    let dir = std::env::temp_dir().join(format!("necro11-e2e-hook-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let dir = temp_e2e_dir("necro11-e2e-hook-");
     let socket = dir.join("daemon.sock");
     let poltergeist = env!("CARGO_BIN_EXE_poltergeist");
     let config = dir.join("necroproc.yaml");
@@ -790,8 +780,7 @@ fn a_pre_spawn_change_walks_the_new_liturgy_at_the_next_raise() {
 /// full 8s).
 #[test]
 fn a_stop_timeout_change_is_sync_only_and_the_tempo_holds() {
-    let dir = std::env::temp_dir().join(format!("necro11-e2e-tempo-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let dir = temp_e2e_dir("necro11-e2e-tempo-");
     let socket = dir.join("daemon.sock");
     let config = dir.join("necroproc.yaml");
     std::fs::write(

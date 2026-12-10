@@ -63,6 +63,14 @@ CLI uses. The hard-won rules:
   temp dir. Tags stay **short** — macOS UDS addresses cap out around 104
   bytes — and the harness unlinks stale per-pid socket corpses before
   binding (pids recycle; a corpse becomes a mystery `AddrInUse`).
+- **The guards clean through the unwind.** The temp dir arms at its
+  creation (`temp_e2e_dir` — the suite fixture, the guard riding the
+  return) and the window child rests through the `Window` drop (SIGINT
+  to the session leader, the grace poll, the SIGKILL fallback, the
+  master's EOF ending the capture thread) — a failing assert's litter
+  stops at the assertion, no strays. The manual `remove_dir_all` tails
+  stay: a passing test cleans twice harmlessly (the guard's `let _ =`
+  swallows the gone-dir error), a failing test cleans once.
 - **Wire gates for sequencing.** Wait for state transitions via the
   lifecycle facts (`wait_process` / `wait_for_process` helpers), never by
   sleeping alone.

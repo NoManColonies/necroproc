@@ -17,8 +17,7 @@ use crate::helpers::*;
 /// NEVER-SUMMONED process writes nothing (no fabricated history).
 #[test]
 fn a_shutdown_dumps_each_summoned_screen_to_its_snapshot_file() {
-    let dir = std::env::temp_dir().join(format!("necroproc-e2e-snapshot-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let dir = temp_e2e_dir("necroproc-e2e-snapshot-");
     let socket = dir.join("daemon.sock");
     let poltergeist = env!("CARGO_BIN_EXE_poltergeist");
     let config = dir.join("necroproc.yaml");
@@ -133,8 +132,7 @@ fn a_shutdown_dumps_each_summoned_screen_to_its_snapshot_file() {
 /// separators, two restored separators, ordered.
 #[test]
 fn a_restored_screen_spans_daemon_restarts_and_the_separators_stack() {
-    let dir = std::env::temp_dir().join(format!("necroproc-e2e-restore-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let dir = temp_e2e_dir("necroproc-e2e-restore-");
     let socket = dir.join("daemon.sock");
     let poltergeist = env!("CARGO_BIN_EXE_poltergeist");
     let config = dir.join("necroproc.yaml");
@@ -257,9 +255,7 @@ fn a_restored_screen_spans_daemon_restarts_and_the_separators_stack() {
 /// foreign bytes never render, the process pins and runs normally.
 #[test]
 fn a_foreign_snapshot_file_boots_fresh_and_never_bricks_the_daemon() {
-    let dir =
-        std::env::temp_dir().join(format!("necroproc-e2e-restore-bad-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let dir = temp_e2e_dir("necroproc-e2e-restore-bad-");
     let socket = dir.join("daemon.sock");
     let poltergeist = env!("CARGO_BIN_EXE_poltergeist");
     let config = dir.join("necroproc.yaml");
@@ -309,8 +305,7 @@ fn a_foreign_snapshot_file_boots_fresh_and_never_bricks_the_daemon() {
 /// between the spawn banner and the dump separator.
 #[test]
 fn a_shutdown_settles_through_the_walks_and_the_snapshot_carries_their_lines() {
-    let dir = std::env::temp_dir().join(format!("necro10-e2e-settle-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let dir = temp_e2e_dir("necro10-e2e-settle-");
     let socket = dir.join("daemon.sock");
     let poltergeist = env!("CARGO_BIN_EXE_poltergeist");
     let config = dir.join("necroproc.yaml");

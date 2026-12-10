@@ -13,11 +13,7 @@ use crate::helpers::*;
 /// verdict — after the pre-spawn stage it died in.
 #[test]
 fn the_failing_pre_spawn_hook_fails_the_stream_at_the_liturgy() {
-    let dir = std::env::temp_dir().join(format!(
-        "necroproc-e2e-stream-failhook-{}",
-        std::process::id()
-    ));
-    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let dir = temp_e2e_dir("necroproc-e2e-stream-failhook-");
     let socket = dir.join("daemon.sock");
     let poltergeist = env!("CARGO_BIN_EXE_poltergeist");
     let config = dir.join("necroproc.yaml");
@@ -95,8 +91,7 @@ fn the_failing_pre_spawn_hook_fails_the_stream_at_the_liturgy() {
 /// (the bequest).
 #[test]
 fn a_flagged_hook_bequeaths_its_deltas_over_the_base_rule() {
-    let dir = std::env::temp_dir().join(format!("necro10-e2e-bequest-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let dir = temp_e2e_dir("necro10-e2e-bequest-");
     let socket = dir.join("daemon.sock");
     let poltergeist = env!("CARGO_BIN_EXE_poltergeist");
     let config = dir.join("necroproc.yaml");
@@ -150,7 +145,7 @@ fn a_flagged_hook_bequeaths_its_deltas_over_the_base_rule() {
 /// its layers shape its execution only.
 #[test]
 fn a_hook_runs_where_it_is_told_with_its_own_layers() {
-    let dir = std::env::temp_dir().join(format!("necro10-e2e-hookplace-{}", std::process::id()));
+    let dir = temp_e2e_dir("necro10-e2e-hookplace-");
     std::fs::create_dir_all(dir.join("sub")).expect("create the temp dirs");
     std::fs::create_dir_all(dir.join("other")).expect("create the process cwd");
     // macOS /var → /private/var: the hook's `pwd` speaks the canonical
@@ -210,8 +205,7 @@ fn a_hook_runs_where_it_is_told_with_its_own_layers() {
 /// the jinx stands, then lives once it is gone).
 #[test]
 fn a_failing_hook_crashes_the_raise_as_pre_spawn_failed_and_revive_rewalks() {
-    let dir = std::env::temp_dir().join(format!("necro10-e2e-jinx-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let dir = temp_e2e_dir("necro10-e2e-jinx-");
     let jinx = dir.join("jinx");
     let socket = dir.join("daemon.sock");
     let poltergeist = env!("CARGO_BIN_EXE_poltergeist");
@@ -283,8 +277,7 @@ fn a_failing_hook_crashes_the_raise_as_pre_spawn_failed_and_revive_rewalks() {
 /// proceeds.
 #[test]
 fn hooks_are_stdin_dead() {
-    let dir = std::env::temp_dir().join(format!("necro10-e2e-stdin-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let dir = temp_e2e_dir("necro10-e2e-stdin-");
     let socket = dir.join("daemon.sock");
     let poltergeist = env!("CARGO_BIN_EXE_poltergeist");
     let config = dir.join("necroproc.yaml");
@@ -321,8 +314,7 @@ fn hooks_are_stdin_dead() {
 /// other kind of hook, unbroken).
 #[test]
 fn an_unflagged_hook_echoes_but_bequeaths_nothing() {
-    let dir = std::env::temp_dir().join(format!("necro10-e2e-plain-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let dir = temp_e2e_dir("necro10-e2e-plain-");
     let socket = dir.join("daemon.sock");
     let poltergeist = env!("CARGO_BIN_EXE_poltergeist");
     let config = dir.join("necroproc.yaml");
@@ -402,8 +394,7 @@ fn an_unflagged_hook_echoes_but_bequeaths_nothing() {
 /// and is skipped — the lines that parse still apply.
 #[test]
 fn chatty_junk_stdout_warns_without_poisoning_the_deltas() {
-    let dir = std::env::temp_dir().join(format!("necro10-e2e-junk-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let dir = temp_e2e_dir("necro10-e2e-junk-");
     let socket = dir.join("daemon.sock");
     let poltergeist = env!("CARGO_BIN_EXE_poltergeist");
     let config = dir.join("necroproc.yaml");
@@ -458,8 +449,7 @@ fn chatty_junk_stdout_warns_without_poisoning_the_deltas() {
 /// not on a deltas-only contract.
 #[test]
 fn an_empty_bequest_keeps_the_base_rule() {
-    let dir = std::env::temp_dir().join(format!("necro10-e2e-empty-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let dir = temp_e2e_dir("necro10-e2e-empty-");
     let socket = dir.join("daemon.sock");
     let poltergeist = env!("CARGO_BIN_EXE_poltergeist");
     let config = dir.join("necroproc.yaml");
@@ -496,8 +486,7 @@ fn an_empty_bequest_keeps_the_base_rule() {
 /// the timeout, and the daemon stays up for a healthy neighbor.
 #[test]
 fn a_hook_past_its_timeout_is_group_killed_and_the_raise_crashes() {
-    let dir = std::env::temp_dir().join(format!("necro10-e2e-timeout-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let dir = temp_e2e_dir("necro10-e2e-timeout-");
     let socket = dir.join("daemon.sock");
     let poltergeist = env!("CARGO_BIN_EXE_poltergeist");
     let config = dir.join("necroproc.yaml");
@@ -562,8 +551,7 @@ fn a_hook_past_its_timeout_is_group_killed_and_the_raise_crashes() {
 /// the old preset's hooks never run again for the new attempt.
 #[test]
 fn a_preset_swap_swaps_the_pre_spawn_liturgy() {
-    let dir = std::env::temp_dir().join(format!("necro10-e2e-swaplit-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let dir = temp_e2e_dir("necro10-e2e-swaplit-");
     let socket = dir.join("daemon.sock");
     let poltergeist = env!("CARGO_BIN_EXE_poltergeist");
     let config = dir.join("necroproc.yaml");
@@ -618,8 +606,7 @@ fn a_preset_swap_swaps_the_pre_spawn_liturgy() {
 /// ending.
 #[test]
 fn a_crash_walks_the_postmortem_liturgy_and_the_reason_reaches_the_hook() {
-    let dir = std::env::temp_dir().join(format!("necro10-e2e-requiem-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let dir = temp_e2e_dir("necro10-e2e-requiem-");
     let socket = dir.join("daemon.sock");
     let poltergeist = env!("CARGO_BIN_EXE_poltergeist");
     let config = dir.join("necroproc.yaml");

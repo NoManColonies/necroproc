@@ -17,7 +17,7 @@ use crate::helpers::*;
 /// the summary's `cwd` is the `$VAR` form, untouched.
 #[test]
 fn an_expanded_cwd_and_env_file_land_in_the_child() {
-    let dir = std::env::temp_dir().join(format!("necroproc-e2e-expand-{}", std::process::id()));
+    let dir = temp_e2e_dir("necroproc-e2e-expand-");
     let base = dir.join("base");
     std::fs::create_dir_all(base.join("dir")).expect("create the resolved cwd");
     std::fs::create_dir_all(dir.join("conf")).expect("create the conf dir");
@@ -87,9 +87,7 @@ fn an_expanded_cwd_and_env_file_land_in_the_child() {
 /// and refuses again: no cached half-truths.
 #[test]
 fn a_missing_variable_refuses_the_attempt_and_the_daemon_stays_up() {
-    let dir =
-        std::env::temp_dir().join(format!("necroproc-e2e-missing-var-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let dir = temp_e2e_dir("necroproc-e2e-missing-var-");
     let socket = dir.join("daemon.sock");
     let poltergeist = env!("CARGO_BIN_EXE_poltergeist");
     let config = dir.join("necroproc.yaml");
@@ -171,8 +169,7 @@ fn a_missing_variable_refuses_the_attempt_and_the_daemon_stays_up() {
 /// The wire still speaks the raw `$VAR` forms.
 #[test]
 fn a_preset_env_feeds_its_own_instruction() {
-    let dir = std::env::temp_dir().join(format!("necroproc-e2e-preset-env-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let dir = temp_e2e_dir("necroproc-e2e-preset-env-");
     std::fs::write(
         dir.join("dev.env"),
         "PRESET_FROM_FILE=file-loaded\nPRESET_SHARED=from-file\n",
@@ -220,8 +217,7 @@ fn a_preset_env_feeds_its_own_instruction() {
 /// the raise banner IS the boundary.
 #[test]
 fn an_env_file_edit_restarts_the_running_selection_under_the_file_change_voice() {
-    let dir = std::env::temp_dir().join(format!("necro114-voice-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let dir = temp_e2e_dir("necro114-voice-");
     let socket = dir.join("daemon.sock");
     let config = dir.join("necroproc.yaml");
     let env_file = dir.join("feeder.env");
@@ -281,8 +277,7 @@ fn an_env_file_edit_restarts_the_running_selection_under_the_file_change_voice()
 /// swap... and not even that on the wire).
 #[test]
 fn an_unselected_preset_env_file_edit_does_nothing_until_a_swap() {
-    let dir = std::env::temp_dir().join(format!("necro114-unsel-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let dir = temp_e2e_dir("necro114-unsel-");
     let socket = dir.join("daemon.sock");
     let config = dir.join("necroproc.yaml");
     let prod_env = dir.join("prod.env");
@@ -351,8 +346,7 @@ fn an_unselected_preset_env_file_edit_does_nothing_until_a_swap() {
 /// never binds backwards.
 #[test]
 fn a_file_change_restart_kills_under_the_birth_grace() {
-    let dir = std::env::temp_dir().join(format!("necro114-tempo-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let dir = temp_e2e_dir("necro114-tempo-");
     let socket = dir.join("daemon.sock");
     let config = dir.join("necroproc.yaml");
     let env_file = dir.join("tempo.env");
@@ -439,8 +433,7 @@ fn a_file_change_restart_kills_under_the_birth_grace() {
 /// NEWEST verse.
 #[test]
 fn rapid_env_file_edits_land_one_restart() {
-    let dir = std::env::temp_dir().join(format!("necro114-debounce-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let dir = temp_e2e_dir("necro114-debounce-");
     let socket = dir.join("daemon.sock");
     let config = dir.join("necroproc.yaml");
     let env_file = dir.join("storm.env");
@@ -489,8 +482,7 @@ fn rapid_env_file_edits_land_one_restart() {
 /// unbothered.
 #[test]
 fn a_deleted_env_file_surfaces_only_at_the_next_raise() {
-    let dir = std::env::temp_dir().join(format!("necro114-del-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let dir = temp_e2e_dir("necro114-del-");
     let socket = dir.join("daemon.sock");
     let config = dir.join("necroproc.yaml");
     let env_file = dir.join("gone.env");
@@ -566,7 +558,7 @@ fn a_deleted_env_file_surfaces_only_at_the_next_raise() {
 /// (`file-change`), the abandoned path's edits do nothing.
 #[test]
 fn an_apply_moving_a_resolved_env_file_path_moves_the_watch_with_it() {
-    let dir = std::env::temp_dir().join(format!("necro114-move-{}", std::process::id()));
+    let dir = temp_e2e_dir("necro114-move-");
     let dir1 = dir.join("home-one");
     let dir2 = dir.join("home-two");
     std::fs::create_dir_all(&dir1).expect("create dir one");
