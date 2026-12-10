@@ -16,12 +16,18 @@ use std::time::Duration;
 
 /// The asks the allocation gets before the raise gives up. Three:
 /// the first usually lands — the storm sightings were one-in-many —
-/// and the two retries cover the flinch window.
-const ATTEMPTS: usize = 3;
+/// and the retries cover the flinch window. FIVE, not three: a
+/// co-tenant's own battery stretches the refusal window past a
+/// quarter-second (battery 62's census — three legs of `spawn_failed`
+/// under a concurrent test run), and the whole window sits before the
+/// raise's first banner, so the deeper patience never paints.
+const ATTEMPTS: usize = 5;
 
-/// The backoff between asks: 25ms, then 50ms. The refusal window is
-/// brief (the concurrent allocations drain fast); this covers it
-/// without holding a raise hostage.
+/// The backoff between asks: 25ms doubling per retry — 25, 50, 100,
+/// 200. The refusal window is usually brief (the concurrent
+/// allocations drain fast); the ladder covers the stretched one
+/// without holding a raise hostage (the whole wait caps under half a
+/// second).
 const BACKOFF: Duration = Duration::from_millis(25);
 
 /// The errnos a pty allocation may flinch with under load — worth one

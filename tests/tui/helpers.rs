@@ -172,14 +172,14 @@ fn spawn_window_at(
             pixel_height: 0,
         };
         let mut pair = Err(anyhow::anyhow!("no ask yet"));
-        for attempt in 0..3 {
+        for attempt in 0..5 {
             match native_pty_system().openpty(size) {
                 Ok(opened) => {
                     pair = Ok(opened);
                     break;
                 }
                 Err(error)
-                    if attempt + 1 < 3
+                    if attempt + 1 < 5
                         && error
                             .chain()
                             .find_map(|e| e.downcast_ref::<std::io::Error>())
@@ -194,7 +194,7 @@ fn spawn_window_at(
                             }) =>
                 {
                     eprintln!("the pty ask flinched ({error}) — asking again");
-                    std::thread::sleep(std::time::Duration::from_millis(50));
+                    std::thread::sleep(std::time::Duration::from_millis(50 * (attempt + 1)));
                 }
                 Err(error) => {
                     pair = Err(error);
