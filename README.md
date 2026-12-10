@@ -487,8 +487,14 @@ purple floor, the page's wash for its bold letters — identity
 chrome, no
 click target), then `[1] dashboard · [2] monitor:
 <aimed>`, the active tab lit, every label a click target, `1`/`2`
-selecting directly. Without `--process` the window opens on the
-**dashboard**; `--process <name>` keeps the aimed landing. Above both
+selecting directly. A switch is a slide, not a teleport: the two
+pages share one axis and the camera eases between them for a bounded
+flick — the strip, the summary line, and the footer stay anchored
+above the composition, both pages render live through the flight,
+switching again mid-slide reverses from wherever it is, and the
+arriving page re-syncs on landing. Without `--process` the window
+opens on the **dashboard**; `--process <name>` keeps the aimed
+landing. Above both
 pages a borderless summary line speaks the whole world at a glance in
 glyphed buckets — `● 2 alive · ○↔◉ 1 in-progress · ◉ 1 crashed · ○ 3
 idle` — indented to the block titles' column (four cells, the line

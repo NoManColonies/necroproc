@@ -263,20 +263,8 @@ pub(super) fn handle_key(
             // is both screens'), gated like any key (the config gate
             // above swallows it; a modal above that — drivers swap on
             // no-modal passes only).
-            crossterm::event::KeyCode::Char('1') => switch_tab(
-                state,
-                monitor,
-                monitor_driver,
-                dashboard_driver,
-                Tab::Dashboard,
-            ),
-            crossterm::event::KeyCode::Char('2') => switch_tab(
-                state,
-                monitor,
-                monitor_driver,
-                dashboard_driver,
-                Tab::Monitor,
-            ),
+            crossterm::event::KeyCode::Char('1') => switch_tab(state, monitor, Tab::Dashboard),
+            crossterm::event::KeyCode::Char('2') => switch_tab(state, monitor, Tab::Monitor),
             // The batch rite (the capital of
             // `r`): revive EVERY crashed corpse in one
             // daemon pass, each rite its own walk. GLOBAL
@@ -630,8 +618,8 @@ pub(super) fn dispatch_modal(
     kind: Kind,
     state: &mut Session,
     monitor: &mut Monitor,
-    monitor_driver: &mut MonitorDriver,
-    dashboard_driver: &mut DashboardDriver,
+    _monitor_driver: &mut MonitorDriver,
+    _dashboard_driver: &mut DashboardDriver,
 ) -> Flow {
     // THE CONFIRM: the act under the cursor IS the choice. The
     // confirm row (cursor 0) fires the action's wire work — the
@@ -746,13 +734,7 @@ pub(super) fn dispatch_modal(
                 // needed.
                 MenuVerb::View => {
                     monitor.switch_to(&name);
-                    switch_tab(
-                        state,
-                        monitor,
-                        monitor_driver,
-                        dashboard_driver,
-                        Tab::Monitor,
-                    );
+                    switch_tab(state, monitor, Tab::Monitor);
                     Flow::Continue
                 }
                 // The QUIET dispatches: the menu's verbs fire without
@@ -798,21 +780,29 @@ pub(super) fn dispatch_modal(
     }
 }
 
-/// THE SCREEN SWITCH: the incoming side derives its deadlines fresh
-/// from the current summaries (its activation rule); the outgoing
-/// side's stored state — scroll offsets, half focus, the latest
-/// frame — persists in its struct untouched, so the round-trip loses
-/// nothing. A no-op on the tab already up. Gated like any key by the
-/// caller: the config gate swallows it, a modal owns the keyboard.
-pub(super) fn switch_tab(
-    state: &mut Session,
-    monitor: &mut Monitor,
-    monitor_driver: &mut MonitorDriver,
-    dashboard_driver: &mut DashboardDriver,
-    to: Tab,
-) -> Flow {
+/// THE SCREEN SWITCH: the gesture arms the pager's slide instead of
+/// teleporting — the session's truth is the DESTINATION from the
+/// arm's instant (the strip's bold label, the footer, the keys all
+/// answer it while the glass still travels), and the completion lands
+/// the ARRIVAL, where the incoming side derives its deadlines fresh
+/// from the current summaries (its activation rule — the loop's
+/// slide arm); the outgoing side's stored state — scroll offsets,
+/// half focus, the latest frame — persists in its struct untouched,
+/// so the round-trip loses nothing. Mid-flight the target FLIPS (the
+/// pager's own law: the offset continuing from wherever it is). A
+/// no-op on the tab already up. Gated like any key by the caller:
+/// the config gate swallows it, a modal owns the keyboard.
+pub(super) fn switch_tab(state: &mut Session, monitor: &mut Monitor, to: Tab) -> Flow {
     if state.active == to {
         return Flow::Continue;
+    }
+    match state.pager.as_mut() {
+        Some(flight) => flight.flip(to, tokio::time::Instant::now()),
+        None => {
+            let now = tokio::time::Instant::now();
+            state.pager = Some(crate::tui::pager::Pager::arm(state.active, to, now));
+            state.pager_at = Some(now + crate::tui::pager::PAGER_TICK);
+        }
     }
     state.active = to;
     // The flip drops the swap whole: the panel was not visibly
@@ -820,11 +810,26 @@ pub(super) fn switch_tab(
     // aims AND flips) goes instant, a mid-flight dissolve dies, and
     // a monitor-era stash cannot freeze itself into a later arrival.
     monitor.swap.reset();
-    match to {
+    Flow::Continue
+}
+
+/// THE ARRIVAL: the flight's completion, the loop's slide arm's
+/// whole body — the pager retires and the incoming side derives its
+/// deadlines fresh from the current summaries (the activation rule).
+/// The keys' own fn: the switch's second half, one convergence point
+/// beside [`switch_tab`].
+pub(super) fn arrive(
+    state: &mut Session,
+    monitor: &Monitor,
+    monitor_driver: &mut MonitorDriver,
+    dashboard_driver: &mut DashboardDriver,
+) {
+    state.pager = None;
+    state.pager_at = None;
+    match state.active {
         Tab::Monitor => monitor_driver.activate(&monitor.summaries, state.background()),
         Tab::Dashboard => dashboard_driver.activate(&monitor.summaries, state.background()),
     }
-    Flow::Continue
 }
 
 #[cfg(test)]

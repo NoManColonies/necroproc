@@ -207,10 +207,13 @@ util · entity → error → config + schema + wire → supervisor → server �
   changing (same name, unknown name, the boot aim, the menu's
   arrival) goes instant,
   `window.rs` the render loop (the GLOBAL arms — input, lifecycle,
-  note, control verbs — and ONE driver arm for the active screen; the
-  shutdown settle composes the goodbye and breaks the loop through
-  the farewell frame, the line landing on the ordinary terminal after
-  the shell restores),
+  note, control verbs — ONE driver arm for the active screen, and
+  the pager's slide tick (the flight's frame beat; the completion
+  lands the ARRIVAL — the incoming driver re-syncs from the current
+  summaries, the pager retiring — while the flight re-arms the tick
+  per step); the shutdown settle composes the goodbye and breaks the
+  loop through the farewell frame, the line landing on the ordinary
+  terminal after the shell restores),
   `bare.rs` the bare windows (`necroproc tree` and `necroproc
   tabular` — the dashboard's halves alone: no strip, no horde line,
   no rules, the body-only render over the whole glass minus one
@@ -346,12 +349,24 @@ util · entity → error → config + schema + wire → supervisor → server �
   table is the progress view, the loud dialog the monitor's face,
   the chooser's OWN name dispatching — the raiser's referent, never
   the monitor's chosen at Enter time), the config gate's own glass
-  answering through the gate), `view.rs`
+  answering through the gate), `pager.rs`
+  the page axis' slide: the screen switch's flight — one offset
+  easing (tachyonfx's smooth step) from the outgoing page's seat to
+  the incoming one's, the camera rounding once so the two pages'
+  slices tile the band (the dashboard exits left, the monitor slides
+  in from the right, the commute mirrored); the re-switch flips the
+  target and mirrors the clock (the symmetric easing landing the
+  offset exactly where it stands), the arrival re-syncs the incoming
+  driver, and the render composes both pages LIVE beneath the
+  anchored chrome (each page paints at its own true width, the
+  camera blitting the slices), `view.rs`
   the widget drawer (strip — the brand block's ` NECROPROC `
   leading the row, the tabs' click rects shifted past its cells —,
   horde — its summary line indented to
   the titles' column, the truncation budget following —, screen
-  branch, footers — the
+  branch — the settled glass rendering the active page whole, the
+  flight composing both at the camera's offsets, the hints answering
+  nothing mid-flight —, footers — the
   page-aware compositions of the hint template, the version block
   trailing the row's right edge on a reservation no leg borrows (a
   leg that only fit by the corner's cells drops first, the loop's

@@ -70,5 +70,6 @@ fn the_splash_is_the_first_paint_and_yields_to_the_world() {
     // the monitor, whose footer speaks `z freeze` (the dashboard's
     // arm never carries it).
     writer.write_all(b"2").expect("switch to the monitor");
+    wait_slide_landed();
     wait_until(&captured, &["z freeze"]);
 }

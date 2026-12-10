@@ -73,6 +73,7 @@ mod monitor;
 mod mouse;
 mod note;
 mod operations;
+mod pager;
 mod progress;
 mod session;
 mod splash;

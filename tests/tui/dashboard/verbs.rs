@@ -101,6 +101,7 @@ fn the_selection_opens_the_menu_and_view_output_opens_the_pane() {
     writer.write_all(b"\r").expect("Enter reopens the menu");
     wait_until(&captured, &["╓ api ", "1 view output"]);
     writer.write_all(b"\r").expect("Enter fires view output");
+    wait_slide_landed();
     wait_until(&captured, &["[2] monitor: api", "─══ api * · alive"]);
 
     // The farewell.

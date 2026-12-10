@@ -132,6 +132,21 @@ pub(super) struct Session {
     // False for every other shutdown: the settle is the ordinary
     // goodbye.
     pub(super) restarting: bool,
+    // THE PAGER'S FLIGHT: armed by the screen switch (the keys, the
+    // strip's label clicks — one convergence point), it carries the
+    // page axis' transition — the page leaving, the page arriving,
+    // the clock the easing reads ([`super::pager::Pager`]). `None`
+    // is the settled glass: one page whole. Mid-flight BOTH pages
+    // render live (the drivers persist; the camera composes the
+    // band); the completion lands the ARRIVAL — the incoming driver
+    // re-syncs from the current summaries (the activation rule), the
+    // pager retires.
+    pub(super) pager: Option<super::pager::Pager>,
+    // The slide's stored wake: the tick's absolute instant, armed at
+    // the arm/flip/step moments only (the beat_deadline discipline —
+    // unrelated wakeups never restart the cadence). `None` is the
+    // quiet glass.
+    pub(super) pager_at: Option<tokio::time::Instant>,
 }
 
 impl Session {
@@ -165,6 +180,8 @@ impl Session {
             seat_token,
             config_gate: false,
             restarting: false,
+            pager: None,
+            pager_at: None,
         }
     }
 }

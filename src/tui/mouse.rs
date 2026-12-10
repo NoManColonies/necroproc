@@ -224,7 +224,7 @@ pub(super) fn handle_mouse(
     {
         for (rect, tab) in &state.strip_hits {
             if rect_covers(rect, mouse.column, mouse.row) {
-                keys::switch_tab(state, monitor, monitor_driver, dashboard_driver, *tab);
+                keys::switch_tab(state, monitor, *tab);
                 return Flow::Continue;
             }
         }

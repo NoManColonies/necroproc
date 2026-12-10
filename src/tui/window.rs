@@ -172,6 +172,15 @@ pub(super) async fn window(
                 None => std::future::pending::<()>().await,
             }
         };
+        // THE SLIDE'S TICK: the stored-deadline discipline — armed by
+        // the pager's arm/flip, re-armed per step; `None` never wakes.
+        let pager_at = state.pager_at;
+        let slide = async move {
+            match pager_at {
+                Some(at) => tokio::time::sleep_until(at).await,
+                None => std::future::pending::<()>().await,
+            }
+        };
         // THE DRIVER ARM: only the ACTIVE screen's futures exist this
         // pass — the match runs at future construction, so a hidden
         // page's deadline arithmetic and wake assembly never run (its
@@ -339,6 +348,26 @@ pub(super) async fn window(
                         super::view::footer_printable(state.cols).saturating_sub(2) as usize,
                     )
                 });
+            }
+            // THE SLIDE'S STEP: one pager tick per arm. The completion
+            // lands the ARRIVAL — the incoming driver re-syncs from the
+            // current summaries (the activation rule), the pager
+            // retires, the next draw paints one page whole; otherwise
+            // the flight re-arms the tick (nowhere else derives it).
+            _ = slide => {
+                let now = tokio::time::Instant::now();
+                if state.pager.as_ref().is_some_and(|flight| flight.done(now)) {
+                    keys::arrive(
+                        &mut state,
+                        &monitor,
+                        &mut monitor_driver,
+                        &mut dashboard_driver,
+                    );
+                } else if state.pager.is_some() {
+                    state.pager_at = Some(now + crate::tui::pager::PAGER_TICK);
+                } else {
+                    state.pager_at = None;
+                }
             }
             // A control verb settled: the footer note speaks
             // the refusals, the ring keeps the permanent line, and the

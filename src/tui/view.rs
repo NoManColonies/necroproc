@@ -292,133 +292,61 @@ pub(super) fn draw<B: Backend>(
             },
         );
 
-        // THE ACTIVE SCREEN: the monitor's pane, or the
-        // dashboard's halves. The hidden screen is simply not
-        // drawn — its state lives in its driver.
-        match state.active {
-            Tab::Monitor => {
-                // The arm becomes the flight (if one stands) before
-                // anything renders — the dissolve overlays the fresh
-                // body this very frame.
-                monitor.swap.begin();
-                // The monitor pane: composed rules — the live-state
-                // strip rides the top rule, the scroll state the bottom
-                // (the rule grammar): caps and `=` fill dim, the information keeping its
-                // own styles, no side junk — which the freeze (17)
-                // hardcopies verbatim. No `Block`: the body is the span
-                // between the two rule rows, drawn by hand.
-                let top = top_border(Some(&monitor.info_spans()), content_area.width);
-                frame.render_widget(Paragraph::new(top), content_area);
-                // The panel's hint legs: the chosen process's own
-                // verbs, state-adaptive — no chosen, no hints (the
-                // rule runs bare to its scroll word). The compose
-                // rides here so the hover's bold lands; the targets
-                // record against each bottom rule's own scrollback —
-                // the rule the body names is the rule the targets
-                // name.
-                let mut pane_hint = crate::tui::hint::HintSink::new(
-                    crate::tui::hint::HintSurface::PaneRule,
-                    state.hint_hover,
-                    state.modal.is_some(),
-                    &mut state.hint_hits,
-                );
-                let hint_hover = pane_hint.hovered();
-                let hint_legs = process_hints(monitor.chosen_summary(), state.modal.is_some());
-                let hints = hint_legs
-                    .as_ref()
-                    .map(|legs| crate::tui::hint::compose(legs, hint_hover));
-                let body = panel_body(content_area);
-                // THE PANEL'S FLOOR: the body recessed one shade below
-                // the page — the distinction the wash serves. The pane
-                // paints over it (the vt100 mapping lands the child's
-                // default backgrounds ON this floor), and a quiet pane
-                // — no screen yet — keeps the bare floor between its
-                // rules.
-                frame
-                    .buffer_mut()
-                    .set_style(body, Style::new().bg(theme::PANEL));
-                if let Some(parser) = monitor.chosen_screen() {
-                    let guard = parser.lock();
-                    // The scroll state reads under THIS lock — the ruling:
-                    // the bottom rule names exactly the window the body
-                    // renders, one consistent snapshot.
-                    let scrollback = guard.screen().scrollback();
-                    let bottom = bottom_border(hints.as_deref(), scrollback, content_area.width);
-                    let pane = PaneScreen::new(guard.screen(), body.height, body.width);
-                    frame.render_widget(PseudoTerminal::new(&pane), body);
-                    frame.render_widget(
-                        Paragraph::new(bottom),
-                        Rect {
-                            y: content_area.y + content_area.height.saturating_sub(1),
-                            height: 1,
-                            ..content_area
-                        },
-                    );
-                    record_pane_hints(
-                        &mut pane_hint,
-                        hint_legs.as_deref(),
-                        content_area,
-                        scrollback,
-                    );
-                } else {
-                    let bottom = bottom_border(hints.as_deref(), 0, content_area.width);
-                    frame.render_widget(
-                        Paragraph::new(bottom),
-                        Rect {
-                            y: content_area.y + content_area.height.saturating_sub(1),
-                            height: 1,
-                            ..content_area
-                        },
-                    );
-                    record_pane_hints(&mut pane_hint, hint_legs.as_deref(), content_area, 0);
-                }
-                // THE SWAP'S FLIGHT: the frozen body stamped over
-                // the fresh render, one real-time notch eaten — the
-                // frame dt (not the draw count) drives it, so a
-                // redraw burst never fast-forwards the dissolve. A
-                // resize mid-flight abandons (the frozen rect no
-                // longer names the body — the fresh body stands);
-                // a finished flight concludes and owes the heal
-                // beat that paints this fresh body next pass.
-                let dt = monitor.swap.frame_dt();
-                let stale = monitor
-                    .swap
-                    .flight()
-                    .is_some_and(|flight| flight.rect_moved(body));
-                if stale {
-                    monitor.swap.abandon();
-                } else if let Some(flight) = monitor.swap.flight() {
-                    let buf = frame.buffer_mut();
-                    flight.overlay(buf);
-                    flight.step(buf, dt);
-                    if flight.is_done() {
-                        monitor.swap.conclude();
-                    }
-                }
-            }
-            Tab::Dashboard => {
-                // The frame copies out first: the driver is
-                // borrowed mutably for the geometry write-back,
-                // and the render reads the snapshot. The hint sink
-                // rides along — the table rule's slot records its
-                // legs (the modal's truth gating the slot whole).
-                let latest = dashboard.latest.clone();
-                let mut table_hint = crate::tui::hint::HintSink::new(
-                    crate::tui::hint::HintSurface::TableRule,
-                    state.hint_hover,
-                    state.modal.is_some(),
-                    &mut state.hint_hits,
-                );
-                dashboard::render(
+        // THE ACTIVE SCREEN — or, mid-slide, BOTH: the pager's flight
+        // composes the glass — each page paints WHOLE (the page fns'
+        // internal laws never see the camera; the widths the gates
+        // read are always their own), the pager snapshots each and
+        // blits the camera's slices at the offsets — while the strip,
+        // the horde line, and the footer stay anchored above it and
+        // the modals float as ever. Mid-flight the hints answer
+        // nothing (both pages would claim the same rows; the landing
+        // rewrites the truth). The settled glass renders the active
+        // page whole — the hidden screen's state lives in its driver.
+        let now = tokio::time::Instant::now();
+        match state.pager {
+            Some(flight) if !flight.done(now) => {
+                let (from_x, to_x) = flight.offsets(flight.progress(now), content_area.width);
+                let mut scratch = Vec::new();
+                let outgoing = render_page_snapshot(
                     frame,
                     content_area,
-                    &monitor.summaries,
-                    &latest,
-                    monitor.glyphs,
+                    flight.from(),
+                    monitor,
                     dashboard,
-                    &mut table_hint,
+                    state.hint_hover,
+                    state.modal.is_some(),
+                    &mut scratch,
                 );
+                let incoming = render_page_snapshot(
+                    frame,
+                    content_area,
+                    flight.to(),
+                    monitor,
+                    dashboard,
+                    state.hint_hover,
+                    state.modal.is_some(),
+                    &mut scratch,
+                );
+                // THE CAMERA'S CLEAR: the wash's shade back over the
+                // content band before the slices land (the blits tile
+                // the whole band — the two pages meet at the camera's
+                // edge, no gap).
+                frame
+                    .buffer_mut()
+                    .set_style(content_area, Style::new().bg(theme::PAGE));
+                crate::tui::pager::blit(frame.buffer_mut(), &outgoing, from_x);
+                crate::tui::pager::blit(frame.buffer_mut(), &incoming, to_x);
             }
+            _ => render_page(
+                frame,
+                content_area,
+                state.active,
+                monitor,
+                dashboard,
+                state.hint_hover,
+                state.modal.is_some(),
+                &mut state.hint_hits,
+            ),
         }
 
         // The footer: the window's mapped controls, one row — or
@@ -557,6 +485,177 @@ pub(super) fn draw<B: Backend>(
             .stash(completed.buffer, panel_body(content_area));
     }
     Ok(())
+}
+
+/// One page's paint: the monitor's composed rules around the pane
+/// (the swap's dissolve riding the body), or the dashboard's two
+/// halves. Split from [`draw`] so the pager paints BOTH pages whole
+/// per mid-flight frame (the camera composes the glass) and the
+/// settled glass paints one — the page's internal laws never see the
+/// camera. The hints' targets land in the caller's vec: the idle
+/// glass records the session's own (the dispatch answers them), a
+/// mid-flight frame records a scratch (both pages would claim the
+/// same rows — the slide answers no hints; the landing rewrites the
+/// truth).
+#[allow(clippy::too_many_arguments)]
+fn render_page(
+    frame: &mut ratatui::Frame,
+    area: Rect,
+    tab: Tab,
+    monitor: &mut Monitor,
+    dashboard: &mut DashboardDriver,
+    hint_hover: Option<(crate::tui::hint::HintSurface, usize)>,
+    modal_up: bool,
+    hits: &mut Vec<(Rect, crate::tui::hint::HintHit)>,
+) {
+    match tab {
+        Tab::Monitor => {
+            // The arm becomes the flight (if one stands) before
+            // anything renders — the dissolve overlays the fresh
+            // body this very frame.
+            monitor.swap.begin();
+            // The monitor pane: composed rules — the live-state
+            // strip rides the top rule, the scroll state the bottom
+            // (the rule grammar): caps and `=` fill dim, the information keeping its
+            // own styles, no side junk — which the freeze (17)
+            // hardcopies verbatim. No `Block`: the body is the span
+            // between the two rule rows, drawn by hand.
+            let top = top_border(Some(&monitor.info_spans()), area.width);
+            frame.render_widget(Paragraph::new(top), area);
+            // The panel's hint legs: the chosen process's own
+            // verbs, state-adaptive — no chosen, no hints (the
+            // rule runs bare to its scroll word). The compose
+            // rides here so the hover's bold lands; the targets
+            // record against each bottom rule's own scrollback —
+            // the rule the body names is the rule the targets
+            // name.
+            let mut pane_hint = crate::tui::hint::HintSink::new(
+                crate::tui::hint::HintSurface::PaneRule,
+                hint_hover,
+                modal_up,
+                hits,
+            );
+            let hint_hover = pane_hint.hovered();
+            let hint_legs = process_hints(monitor.chosen_summary(), modal_up);
+            let hints = hint_legs
+                .as_ref()
+                .map(|legs| crate::tui::hint::compose(legs, hint_hover));
+            let body = panel_body(area);
+            // THE PANEL'S FLOOR: the body recessed one shade below
+            // the page — the distinction the wash serves. The pane
+            // paints over it (the vt100 mapping lands the child's
+            // default backgrounds ON this floor), and a quiet pane
+            // — no screen yet — keeps the bare floor between its
+            // rules.
+            frame
+                .buffer_mut()
+                .set_style(body, Style::new().bg(theme::PANEL));
+            if let Some(parser) = monitor.chosen_screen() {
+                let guard = parser.lock();
+                // The scroll state reads under THIS lock — the ruling:
+                // the bottom rule names exactly the window the body
+                // renders, one consistent snapshot.
+                let scrollback = guard.screen().scrollback();
+                let bottom = bottom_border(hints.as_deref(), scrollback, area.width);
+                let pane = PaneScreen::new(guard.screen(), body.height, body.width);
+                frame.render_widget(PseudoTerminal::new(&pane), body);
+                frame.render_widget(
+                    Paragraph::new(bottom),
+                    Rect {
+                        y: area.y + area.height.saturating_sub(1),
+                        height: 1,
+                        ..area
+                    },
+                );
+                record_pane_hints(&mut pane_hint, hint_legs.as_deref(), area, scrollback);
+            } else {
+                let bottom = bottom_border(hints.as_deref(), 0, area.width);
+                frame.render_widget(
+                    Paragraph::new(bottom),
+                    Rect {
+                        y: area.y + area.height.saturating_sub(1),
+                        height: 1,
+                        ..area
+                    },
+                );
+                record_pane_hints(&mut pane_hint, hint_legs.as_deref(), area, 0);
+            }
+            // THE SWAP'S FLIGHT: the frozen body stamped over
+            // the fresh render, one real-time notch eaten — the
+            // frame dt (not the draw count) drives it, so a
+            // redraw burst never fast-forwards the dissolve. A
+            // resize mid-flight abandons (the frozen rect no
+            // longer names the body — the fresh body stands);
+            // a finished flight concludes and owes the heal
+            // beat that paints this fresh body next pass.
+            let dt = monitor.swap.frame_dt();
+            let stale = monitor
+                .swap
+                .flight()
+                .is_some_and(|flight| flight.rect_moved(body));
+            if stale {
+                monitor.swap.abandon();
+            } else if let Some(flight) = monitor.swap.flight() {
+                let buf = frame.buffer_mut();
+                flight.overlay(buf);
+                flight.step(buf, dt);
+                if flight.is_done() {
+                    monitor.swap.conclude();
+                }
+            }
+        }
+        Tab::Dashboard => {
+            // The frame copies out first: the driver is
+            // borrowed mutably for the geometry write-back,
+            // and the render reads the snapshot. The hint sink
+            // rides along — the table rule's slot records its
+            // legs (the modal's truth gating the slot whole).
+            let latest = dashboard.latest.clone();
+            let mut table_hint = crate::tui::hint::HintSink::new(
+                crate::tui::hint::HintSurface::TableRule,
+                hint_hover,
+                modal_up,
+                hits,
+            );
+            dashboard::render(
+                frame,
+                area,
+                &monitor.summaries,
+                &latest,
+                monitor.glyphs,
+                dashboard,
+                &mut table_hint,
+            );
+        }
+    }
+}
+
+/// One page's paint, captured: [`render_page`]'s whole glass as its
+/// own buffer — the pager's raw material, the camera slicing it at
+/// the offsets. The page renders at its true rect (the frame's own
+/// band), the copy lifts the cells out.
+#[allow(clippy::too_many_arguments)]
+fn render_page_snapshot(
+    frame: &mut ratatui::Frame,
+    area: Rect,
+    tab: Tab,
+    monitor: &mut Monitor,
+    dashboard: &mut DashboardDriver,
+    hint_hover: Option<(crate::tui::hint::HintSurface, usize)>,
+    modal_up: bool,
+    hits: &mut Vec<(Rect, crate::tui::hint::HintHit)>,
+) -> ratatui::buffer::Buffer {
+    render_page(
+        frame, area, tab, monitor, dashboard, hint_hover, modal_up, hits,
+    );
+    let mut page = ratatui::buffer::Buffer::empty(area);
+    let buf = frame.buffer_mut();
+    for y in area.top()..area.bottom() {
+        for x in area.left()..area.right() {
+            page[(x, y)] = buf[(x, y)].clone();
+        }
+    }
+    page
 }
 
 /// The pane rule's hint targets: the left slot's legs — behind `─══

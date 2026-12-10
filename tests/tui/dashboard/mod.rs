@@ -591,8 +591,10 @@ fn the_tabs_round_trip_and_keep_each_side() {
 
     // `2` OPENS THE AIMED MONITOR: the strip highlights the monitor,
     // the pane speaks p01's living screen, the footer is the
-    // monitor's.
+    // monitor's. The slide's bound waits out first — the landing is
+    // the only truth the polls read.
     writer.write_all(b"2").expect("type 2 into the window");
+    wait_slide_landed();
     wait_until(
         &captured,
         &["[2] monitor: p01", "p01 * · alive", "tab procs"],
@@ -603,6 +605,7 @@ fn the_tabs_round_trip_and_keep_each_side() {
     // cells start past them — and the tree's scroll came home with
     // it (the state persisted in the driver across the trip).
     click_at(&mut writer, 16, 1);
+    wait_slide_landed();
     wait_until(&captured, &["[1] dashboard", "tab/←/→ focus"]);
     let start = Instant::now();
     loop {
@@ -621,6 +624,7 @@ fn the_tabs_round_trip_and_keep_each_side() {
     // AND BACK: `2` again — the monitor keeps its aim (p01) without
     // re-raising anything (the parser was warm all along).
     writer.write_all(b"2").expect("type 2 into the window");
+    wait_slide_landed();
     wait_until(&captured, &["[2] monitor: p01", "tab procs"]);
 
     // The farewell.

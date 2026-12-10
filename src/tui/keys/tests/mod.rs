@@ -666,7 +666,7 @@ fn the_digits_switch_screens_and_activation_derives_fresh() {
     alive.uptime_ms = Some(30_000);
     monitor.summaries = vec![alive.clone(), summary("web", State::Idle)];
 
-    // The monitor is up: pressing `2` is a no-op.
+    // The monitor is up: pressing `2` is a no-op — no flight armed.
     assert!(matches!(
         handle_key(
             key(KeyCode::Char('2')),
@@ -679,9 +679,13 @@ fn the_digits_switch_screens_and_activation_derives_fresh() {
         Flow::Continue
     ));
     assert_eq!(state.active, Tab::Monitor);
+    assert!(state.pager.is_none(), "the standing tab arms nothing");
 
-    // `1` goes home; the dashboard derives its beat from the
-    // alive summary.
+    // `1` goes home — THE ARM: the session's truth is the
+    // destination, the flight carries the transit (the monitor
+    // leaving, the dashboard arriving), the tick deadline stands.
+    // The beat does NOT derive yet: the activation rides the
+    // ARRIVAL (the flight's completion), not the arm.
     handle_key(
         key(KeyCode::Char('1')),
         &mut state,
@@ -691,12 +695,28 @@ fn the_digits_switch_screens_and_activation_derives_fresh() {
         &tee,
     );
     assert_eq!(state.active, Tab::Dashboard);
+    let flight = state.pager.expect("the arm raises the flight");
+    assert_eq!(flight.from(), Tab::Monitor, "the monitor departs");
+    assert_eq!(flight.to(), Tab::Dashboard, "the dashboard arrives");
+    assert!(state.pager_at.is_some(), "the tick stands");
+
+    // THE ARRIVAL: the flight's completion — the pager retires and
+    // the dashboard derives its beat from the alive summary.
+    super::arrive(
+        &mut state,
+        &monitor,
+        &mut monitor_driver,
+        &mut dashboard_driver,
+    );
+    assert!(state.pager.is_none(), "the arrival retires the flight");
+    assert!(state.pager_at.is_none(), "the tick stands down");
     assert!(
         dashboard_driver.beat_at.is_some(),
         "the incoming side derives its beat fresh"
     );
 
-    // `2` comes back; the monitor's beat derives fresh too.
+    // `2` comes back mid-nothing: a fresh arm, then the arrival —
+    // the monitor's beat derives fresh too.
     handle_key(
         key(KeyCode::Char('2')),
         &mut state,
@@ -706,6 +726,13 @@ fn the_digits_switch_screens_and_activation_derives_fresh() {
         &tee,
     );
     assert_eq!(state.active, Tab::Monitor);
+    assert!(state.pager.is_some(), "the return trip arms its own flight");
+    super::arrive(
+        &mut state,
+        &monitor,
+        &mut monitor_driver,
+        &mut dashboard_driver,
+    );
     assert!(monitor_driver.beat_at.is_some());
 }
 

@@ -19,6 +19,11 @@ use std::time::Instant;
 
 use crate::common::*;
 
+// THE CONFIG WRITERS' HOME: the suites' YAML fixtures live beside the
+// window helpers as one family (the file law's split); the glob keeps
+// every consumer's import untouched.
+pub(crate) use crate::configs::*;
+
 /// One live window under test: the child, the screen bytes it has
 /// emitted so far, the pty master for typing keys, and the capture
 /// thread's handle (joined before the final assertions so the last
@@ -35,11 +40,19 @@ pub(crate) struct Window {
 /// child's screen bytes until EOF. `extra_args` and `env_overrides` let
 /// a test steer the knob layers (flag > env > config). The slave is
 /// dropped after spawn so the child's exit flows an EOF to the reader —
-/// but a pty master read can also answer transiently (an empty buffer,
-/// an interrupt), so those retry with a breath instead of ending the
+/// but a pty master read can answer transiently (an empty buffer, an
+/// interrupt), so those retry with a breath instead of ending the
 /// capture; only a true zero-byte read ends the thread.
 pub(crate) fn spawn_tui(dir: &Path, extra_args: &[&str], env_overrides: &[(&str, &str)]) -> Window {
     spawn_tui_at(dir, 24, 80, extra_args, env_overrides)
+}
+
+/// THE SLIDE'S BOUND: the screen switch is a bounded flick (the
+/// render loop's flight duration, mirrored here) — every E2E waits
+/// it out after a switch gesture (the keys, a label click, the
+/// menu's `view output`); no needle ever sees a half-slid frame.
+pub(crate) fn wait_slide_landed() {
+    std::thread::sleep(std::time::Duration::from_millis(600));
 }
 
 /// The dashboard's sidebar needs a WIDE glass: the window spawned at
@@ -597,35 +610,22 @@ pub(crate) fn wait_for_failure(child: &mut Box<dyn Child + Send + Sync>) {
     }
 }
 
-/// The dir's config, extended with the two-process catalog (`api` then
-/// `web`, none started): the SAME server section preserved — the
-/// harness lesson, never drop it — plus ABSOLUTE cmds (the config-cwd
-/// law). `api` sorts first, so it is the one the default choice picks.
-pub(crate) fn extend_with_catalog(config: &Path, socket: &Path) {
-    std::fs::write(
-        config,
-        format!(
-            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\n\
-             processes:\n\
-             \x20 - name: api\n\
-             \x20   presets:\n\
-             \x20     - name: default\n\
-             \x20       cmd: /bin/sh\n\
-             \x20       args: [-c, \"echo api-ready; sleep 30\"]\n\
-             \x20     - name: pool\n\
-             \x20       cmd: /bin/sleep\n\
-             \x20       args: [75]\n\
-             \x20 - name: web\n\
-             \x20   presets:\n\
-             \x20     - name: default\n\
-             \x20       cmd: /bin/sleep\n\
-             \x20       args: [30]\n",
-            socket.display()
-        ),
-    )
-    .expect("extend the config with the catalog");
+/// Type `notches` of wheel motion into the window: real SGR mouse
+/// sequences (`ESC[<64;…M` up, `ESC[<65;…M` down), the bytes a terminal
+/// sends once the window has taken the wheel over. Each notch is one
+/// input event — three rows (the `WHEEL_STEP`).
+pub(crate) fn wheel(writer: &mut impl std::io::Write, notches: usize, up: bool) {
+    let byte: &[u8] = if up {
+        b"\x1b[<64;40;10M"
+    } else {
+        b"\x1b[<65;40;10M"
+    };
+    for _ in 0..notches {
+        writer
+            .write_all(byte)
+            .expect("wheel a notch into the window");
+    }
 }
-
 /// One left-button press + release at an explicit cell — the tab
 /// strip's click, or a chooser's row choice. SGR: button 0, `M`
 /// press, `m` release.
@@ -664,225 +664,6 @@ pub(crate) fn line_row_of(
     (hit as u16) + 1
 }
 
-/// The dir's config, extended with the wheel testbed: one process,
-/// `monk`, whose default preset chants THIRTY numbered verses
-/// (`verse 10`..`verse 39`, two digits so no needle prefixes another)
-/// and then sleeps. `server.*` preserved — the harness lesson.
-pub(crate) fn extend_with_monk(config: &Path, socket: &Path) {
-    std::fs::write(
-        config,
-        format!(
-            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\n\
-             processes:\n\
-             \x20 - name: monk\n\
-             \x20   presets:\n\
-             \x20     - name: default\n\
-             \x20       cmd: /bin/sh\n\
-             \x20       args: [-c, \"for i in $(seq 10 39); do echo verse $$i; done; sleep 60\"]\n",
-            socket.display()
-        ),
-    )
-    .expect("extend the config with the monk");
-}
-
-/// Type `notches` of wheel motion into the window: real SGR mouse
-/// sequences (`ESC[<64;…M` up, `ESC[<65;…M` down), the bytes a terminal
-/// sends once the window has taken the wheel over. Each notch is one
-/// input event — three rows (the `WHEEL_STEP`).
-pub(crate) fn wheel(writer: &mut impl std::io::Write, notches: usize, up: bool) {
-    let byte: &[u8] = if up {
-        b"\x1b[<64;40;10M"
-    } else {
-        b"\x1b[<65;40;10M"
-    };
-    for _ in 0..notches {
-        writer
-            .write_all(byte)
-            .expect("wheel a notch into the window");
-    }
-}
-
-/// The dir's config, extended with the picker's testbed: one process,
-/// `choir`, with TWO presets — `chant` and `hum` — each echoing its own
-/// opening line and sleeping. Two presets so the cursor has somewhere
-/// to go; distinct openings so the chosen preset's SPAWN is provable
-/// from the pane. `server.*` preserved — the harness lesson.
-/// The categories world: three INDEPENDENT poltergeist children (a
-/// category walk's cast is exactly its members, no closure riders) —
-/// `data` → [alpha, beta]; `web` → [beta, solo]. The dialog E2E's
-/// and the dashboard sidebar's shared fixture.
-pub(crate) fn write_categories_config(
-    dir: &std::path::Path,
-    socket: &std::path::Path,
-) -> std::path::PathBuf {
-    let poltergeist = env!("CARGO_BIN_EXE_poltergeist");
-    let path = dir.join("necroproc.yaml");
-    std::fs::write(
-        &path,
-        format!(
-            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\n\
-             categories: [data, web]\n\n\
-             processes:\n\
-             \x20 - name: alpha\n\
-             \x20   cmd: {poltergeist}\n\
-             \x20   args: [--stdout-text, alpha-verse, --stdout-every, 200]\n\
-             \x20   categories: [data]\n\
-             \x20 - name: beta\n\
-             \x20   cmd: {poltergeist}\n\
-             \x20   args: [--stdout-text, beta-verse, --stdout-every, 200]\n\
-             \x20   categories: [data, web]\n\
-             \x20 - name: solo\n\
-             \x20   cmd: {poltergeist}\n\
-             \x20   args: [--stdout-text, solo-verse, --stdout-every, 200]\n\
-             \x20   categories: [web]\n",
-            socket.display()
-        ),
-    )
-    .expect("write the temp config");
-    path
-}
-
-pub(crate) fn extend_with_choir(config: &Path, socket: &Path) {
-    std::fs::write(
-        config,
-        format!(
-            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\n\
-             processes:\n\
-             \x20 - name: choir\n\
-             \x20   presets:\n\
-             \x20     - name: chant\n\
-             \x20       cmd: /bin/sh\n\
-             \x20       args: [-c, \"echo chant-begin; sleep 60\"]\n\
-             \x20     - name: hum\n\
-             \x20       cmd: /bin/sh\n\
-             \x20       args: [-c, \"echo hum-begin; sleep 60\"]\n",
-            socket.display()
-        ),
-    )
-    .expect("extend the config with the choir");
-}
-
-/// The forest: api depends on postgres — the pin family's tree dialog
-/// needs a closure to nest. API's pre-spawn hook sleeps two seconds,
-/// so the walk (and the dialog's live window) outlasts the test's own
-/// poll by a wide margin — the closure rises in the first moments
-/// (postgres's pid lands while the dialog lives) and the receipt
-/// waits on api's liturgy. A no-check raise concludes within
-/// milliseconds and nothing would be catchable.
-pub(crate) fn extend_with_forest(config: &Path, socket: &Path) {
-    std::fs::write(
-        config,
-        format!(
-            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\n\
-             processes:\n\
-             \x20 - name: api\n\
-             \x20   presets:\n\
-             \x20     - name: default\n\
-             \x20       cmd: /bin/sh\n\
-             \x20       args: [-c, \"echo api-ready; sleep 30\"]\n\
-             \x20       depends_on: [postgres]\n\
-             \x20       pre_spawn:\n\
-             \x20         - cmd: /bin/sh\n\
-             \x20           args: [-c, \"sleep 2\"]\n\
-             \x20 - name: postgres\n\
-             \x20   presets:\n\
-             \x20     - name: default\n\
-             \x20       cmd: /bin/sh\n\
-             \x20       args: [-c, \"echo pg-ready; sleep 30\"]\n",
-            socket.display()
-        ),
-    )
-    .expect("extend the config with the forest");
-}
-
-/// The grove: twenty-six independent sleepers, `t01`..`t26` — the
-/// bare window's wheel testbed. Twenty-six root rows overflow the
-/// 24-row pty's body (23 rows above the footer), so the first rows
-/// scroll out of view and the last rows wait below the fold.
-pub(crate) fn extend_with_grove(config: &Path, socket: &Path) {
-    let mut processes = String::new();
-    for index in 1..=26 {
-        processes.push_str(&format!(
-            " - name: t{index:02}\n   presets:\n     - name: default\n       \
-             cmd: /bin/sleep\n       args: [60]\n     - name: pool\n       \
-             cmd: /bin/sleep\n       args: [75]\n"
-        ));
-    }
-    std::fs::write(
-        config,
-        format!(
-            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\n\
-             processes:\n{processes}",
-            socket.display()
-        ),
-    )
-    .expect("extend the config with the grove");
-}
-
-/// The mixed world: two livers (one depending on the other), a
-/// scheduled crasher, and two at-rest shapes — the row verbs' and
-/// the menus' testbed (the gates speak over the finished truth: the
-/// livers alive, the crasher dead on schedule, the idler and the
-/// banisher never summoned).
-pub(crate) fn write_mixed_config(
-    dir: &std::path::Path,
-    socket: &std::path::Path,
-) -> std::path::PathBuf {
-    let poltergeist = env!("CARGO_BIN_EXE_poltergeist");
-    let config = dir.join("necroproc.yaml");
-    std::fs::write(
-        &config,
-        format!(
-            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\n\
-             processes:\n\
-             \x20 - name: api\n\
-             \x20   presets:\n\
-             \x20     - name: default\n\
-             \x20       cmd: /bin/sh\n\
-             \x20       args: [-c, \"echo api-ready; sleep 30\"]\n\
-             \x20       depends_on: [postgres]\n\
-             \x20     - name: pool\n\
-             \x20       cmd: /bin/sleep\n\
-             \x20       args: [75]\n\
-             \x20 - name: postgres\n\
-             \x20   presets:\n\
-             \x20     - name: default\n\
-             \x20       cmd: /bin/sleep\n\
-             \x20       args: [30]\n\
-             \x20     - name: pool\n\
-             \x20       cmd: /bin/sleep\n\
-             \x20       args: [75]\n\
-             \x20 - name: crasher\n\
-             \x20   presets:\n\
-             \x20     - name: default\n\
-             \x20       cmd: {poltergeist}\n\
-             \x20       args: [--crash-after, 1]\n\
-             \x20     - name: pool\n\
-             \x20       cmd: {poltergeist}\n\
-             \x20       args: [--crash-after, 1]\n\
-             \x20 - name: idler\n\
-             \x20   presets:\n\
-             \x20     - name: default\n\
-             \x20       cmd: /bin/sleep\n\
-             \x20       args: [30]\n\
-             \x20     - name: pool\n\
-             \x20       cmd: /bin/sleep\n\
-             \x20       args: [75]\n\
-             \x20 - name: banisher\n\
-             \x20   presets:\n\
-             \x20     - name: default\n\
-             \x20       cmd: /bin/sleep\n\
-             \x20       args: [30]\n",
-            socket.display()
-        ),
-    )
-    .expect("write the mixed config");
-    config
-}
-
-/// `GET /processes` — the snapshot for facts OUTSIDE the window: the
-/// batch rite's census counts the UNCHOSEN process's state, whose
-/// strip never renders, so the E2E needs the wire's own truth.
 /// A raw POST over the socket — the config verbs' acknowledge in the
 /// integration tests.
 pub(crate) fn http_post(socket: &Path, route: &str) {
@@ -925,6 +706,9 @@ pub(crate) fn http_get_body(socket: &Path, route: &str) -> String {
         .to_owned()
 }
 
+/// `GET /processes` — the snapshot for facts OUTSIDE the window: the
+/// batch rite's census counts the UNCHOSEN process's state, whose
+/// strip never renders, so the E2E needs the wire's own truth.
 pub(crate) fn processes_json(socket: &Path) -> serde_json::Value {
     let mut stream =
         std::os::unix::net::UnixStream::connect(socket).expect("connect to the daemon socket");

@@ -143,6 +143,7 @@ fn the_empty_registry_speaks_the_refusal_note_instead_of_a_glass() {
     // the reply's settle finds the registry empty and the footer
     // speaks the refusal.
     writer.write_all(b"2").expect("type 2 into the window");
+    wait_slide_landed();
     wait_until(&captured, &["q quit · tab procs"]);
     writer.write_all(b"g").expect("type g into the window");
     wait_footer(&captured, "no categories declared");

@@ -18,6 +18,7 @@ mod common;
 mod bare;
 mod categories;
 mod config;
+mod configs;
 mod dashboard;
 mod dialog;
 mod helpers;
