@@ -4,6 +4,7 @@ version = "0.1.0"
 edition = "2024"
 rust-version = "1.100"
 description = "Necromantic process manager — raise, pin, and banish processes from one grimoire."
+license = "MIT"
 publish = false
 default-run = "necroproc"
 

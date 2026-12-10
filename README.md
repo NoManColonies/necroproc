@@ -913,3 +913,8 @@ it says so here in full:
   voice, checked by human review; run the suite yourself before you trust
   it; treat nothing as vetted beyond what the gates and your own eyes
   cover.
+
+## License
+
+MIT — see [LICENSE](LICENSE).
+
