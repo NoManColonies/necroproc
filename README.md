@@ -570,8 +570,9 @@ riding both sides). The filter never prunes inside a kept
 tree — inner dependencies render wherever the walk reaches them — and
 a selected pin never promotes at all: its closure already lives in
 its own root row. The
-narrowed table marks itself (its rule names the active category in
-the caret's yellow) so it never masquerades as the world, and the
+narrowed halves mark themselves (their rules name the active
+category in the caret's yellow — the tree's the table's mark
+verbatim) so neither masquerades as the world, and the
 chrome counts stay global — the filter is a view, not the world.
 Crossing below 120 cells resets the filter to `<no filter>` (an
 invisible filter is a trap), and an applied config re-fetches the

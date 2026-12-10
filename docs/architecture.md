@@ -304,7 +304,11 @@ util · entity → error → config + schema + wire → supervisor → server �
   line's indent), the tree's ONE
   rule carrying the scroll needle in its tail slot (the bottom
   border retired, the needle winning over the `═` body at narrow
-  widths), and the table half's bottom rule two-slotted: its hint
+  widths) and the filter's mark in the facts slot — the table's
+  verbatim (the caret's yellow naming the seated category after the
+  title, `tree · web`, bare `tree` over `<no filter>` — the mark
+  both narrowed halves' own, the grammar's narrow cascade retiring
+  it at tight widths), and the table half's bottom rule two-slotted: its hint
   legs (`↑/↓ select` / `enter menu` over the focus and the cursor,
   the SEATED ROW's quick verbs behind them — `space presets`
   leading the pair where the seated catalog holds a choice (the

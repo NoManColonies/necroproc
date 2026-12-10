@@ -74,9 +74,11 @@
 //! MARKS: the selector's law — the keyboard-selected row speaks the
 //! gutter's yellow `>`, the mouse-hovered row the cyan `>` and the
 //! end's cyan `<` (hover wins when they coincide), no inverted bar
-//! anywhere. And the
-//! half's top rule reads TITLE-ALONE — the bare title, the tree
-//! rule's exact shape, the focus keeping the title's bold face.
+//! anywhere. And under a seated filter the narrowed halves mark
+//! themselves — the table's and the tree's top rules alike name the
+//! active category in the caret's yellow, one facts slot one voice
+//! (`processes · web`, `tree · web`); over `<no filter>` both run
+//! title-alone (the bare title, the focus keeping the bold face).
 //!
 //! Each half scrolls independently when its content overflows: the
 //! wheel scrolls the half under the cursor (the geometry written
@@ -482,6 +484,14 @@ pub(super) fn render(
         filter.as_ref(),
         Membership::Living,
     );
+    // THE NARROWED HALVES' MARK: the rules name the active category
+    // (the selection's yellow — the sidebar caret's own voice) so a
+    // narrowed half never masquerades as the world; `<no filter>`
+    // runs the bare titles. One build, both bearers — the tree
+    // threads it into its rule beside the table's own.
+    let rule_facts = driver
+        .seated_category()
+        .map(|name| Span::styled(name.to_string(), Style::new().fg(theme::CARET)));
     match column {
         Some((rect, rows)) => {
             // THE SURVIVING SEAM: the tree│table divide in the three
@@ -520,6 +530,7 @@ pub(super) fn render(
                 &tree,
                 &mut driver.tree_scroll,
                 wide,
+                rule_facts.clone(),
                 hint,
             );
         }
@@ -531,6 +542,7 @@ pub(super) fn render(
                 &tree,
                 &mut driver.tree_scroll,
                 false,
+                rule_facts.clone(),
                 hint,
             );
         }
@@ -564,13 +576,6 @@ pub(super) fn render(
     // never reflows the header): the widest name and the widest
     // active preset.
     let facts = column_facts(summaries);
-    // THE FILTERED TABLE'S MARK: the rule names the active category
-    // (the selection's yellow — the sidebar caret's own voice) so a
-    // narrowed table never masquerades as the world; `<no filter>`
-    // runs the bare title.
-    let rule_facts = driver
-        .seated_category()
-        .map(|name| Span::styled(name.to_string(), Style::new().fg(theme::CARET)));
     render_table_half(
         frame,
         table_area,
@@ -597,9 +602,14 @@ pub(super) fn render(
 /// the needle may speak — a stale count over a fit view would be a
 /// lie) — the TOP rule's tail in the stacked face; the three-columns
 /// face spends the half's last row on the BOTTOM rule ([`rules`]'s
-/// own two slots), the needle moving down with it — the top rule
-/// title-alone, the `↑/↓ scroll` pair speaking where the verbs can
-/// work (the focus and the overflow; [`tree_hints`]). THE CENTERING:
+/// own two slots), the needle moving down with it — the `↑/↓ scroll`
+/// pair speaking where the verbs can work (the focus and the
+/// overflow; [`tree_hints`]). THE FILTER'S MARK: the seated category
+/// rides the rule's facts slot in BOTH faces — the table's mark
+/// verbatim (the caret's yellow after the title, the grammar's own
+/// narrow cascade retiring it at tight widths), bare `tree` over
+/// `<no filter>` — threaded in as a param from the render site,
+/// beside the table's own build. THE CENTERING:
 /// the whole tree block centers in the half, both ways. Horizontal —
 /// the pad measured against the widest row of ALL rows (not the
 /// visible window, so scrolling never shifts the block sideways),
@@ -616,6 +626,7 @@ pub(super) fn render(
 /// settling before the needle reads the scroll it names. Under the
 /// sidebar the half's rect is the tree's own — right of the column,
 /// the rule and the body receding with it.
+#[allow(clippy::too_many_arguments)]
 fn render_tree_half(
     frame: &mut Frame,
     area: Rect,
@@ -623,6 +634,7 @@ fn render_tree_half(
     rows: &[Line<'static>],
     scroll: &mut usize,
     footer: bool,
+    facts: Option<Span<'static>>,
     hint: &mut crate::tui::hint::HintSink,
 ) {
     if area.height < 2 || area.width == 0 {
@@ -642,9 +654,9 @@ fn render_tree_half(
     render_tree_body(frame, body, rows, scroll);
     // THE NEEDLE'S SLOT: `↑ N` hugging the right cap once the view
     // is scrolled (a top-of-half owes no needle) — the top rule's
-    // tail in the stacked face; in the footer face the needle moves
-    // DOWN with the rule (the table half's own law), the top rule
-    // running title-alone.
+    // tail in the stacked face (beside the facts); in the footer face
+    // the needle moves DOWN with the rule (the table half's own law),
+    // the top rule keeping the title and the facts.
     let needle = if footer {
         None
     } else if *scroll > 0 {
@@ -660,7 +672,7 @@ fn render_tree_half(
         render_bottom_rule(frame, area, legs, *scroll, hint);
     }
     frame.render_widget(
-        Paragraph::new(top_rule("tree", None, needle, focused, area.width)),
+        Paragraph::new(top_rule("tree", facts, needle, focused, area.width)),
         Rect { height: 1, ..area },
     );
 }

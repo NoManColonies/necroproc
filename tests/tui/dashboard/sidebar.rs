@@ -2,7 +2,8 @@
 //! renders past the width gate (the registry's rows under their own
 //! rule), a click SEATS a category and the filter follows — the table
 //! narrowing to the seated members, the tree re-rooting over the
-//! filtered law, the narrowed table's rule NAMING the category; the
+//! filtered law, the narrowed rules NAMING the category (the tree's
+//! the table's mark verbatim); the
 //! pointer's hover wears the cyan `>`/`<` pair while it rests and
 //! blanks the moment it moves; the shrink resets the filter to `<no
 //! filter>` (an invisible filter is a trap); and an applied config
@@ -122,7 +123,7 @@ fn wait_absent(captured: &std::sync::Arc<std::sync::Mutex<Vec<u8>>>, cols: u16, 
 /// gate; a click on `web` seats it — the table narrows to `web`'s
 /// members, the tree re-roots (the unselected pin's root gone, the
 /// inner deps riding where the walk reaches them), the narrowed
-/// table's rule names the category, and the wheel still scrolls the
+/// rules name the category, and the wheel still scrolls the
 /// surfaces by position.
 #[test]
 fn the_sidebar_seats_the_filter_and_the_halves_narrow() {
@@ -174,11 +175,12 @@ fn the_sidebar_seats_the_filter_and_the_halves_narrow() {
 
     // THE SEAT: a click on `web` — the caret moves, the filter
     // follows at once (no Enter step): the table narrows to `web`'s
-    // members, the tree roots only the selected, the narrowed
-    // table's rule names the category.
+    // members, the tree roots only the selected, the narrowed rules
+    // name the category (the tree's the table's mark verbatim).
     seat_category(&mut writer, &captured, cols, "web · 2");
     wait_sidebar_line(&captured, cols, "web · 2", "> web · 2");
     wait_screen_at(&captured, 24, cols, "processes · web");
+    wait_screen_at(&captured, 24, cols, "tree · web");
     wait_absent(&captured, cols, "alpha");
     let screen = screen_text_at(&captured, 24, cols);
     assert!(
@@ -251,13 +253,16 @@ fn the_shrink_resets_the_filter_and_the_regrow_renders_the_default_seat() {
     wait_sidebar_line(&captured, 130, "<no filter>", "> <no filter>");
     let mut writer = master.take_writer().expect("take the pty writer");
 
-    // Seat `data`: alpha and beta selected, solo filtered out.
+    // Seat `data`: alpha and beta selected, solo filtered out — the
+    // narrowed rules name the category, both halves.
     seat_category(&mut writer, &captured, 130, "data · 2");
     wait_screen_at(&captured, 24, 130, "processes · data");
+    wait_screen_at(&captured, 24, 130, "tree · data");
     wait_absent(&captured, 130, "solo");
 
     // THE SHRINK: below the gate the column is gone — and the filter
-    // with it: solo's rows return, the narrowed table's mark retired.
+    // with it: solo's rows return, the narrowed halves' marks
+    // retired.
     master
         .resize(PtySize {
             rows: 24,
@@ -270,8 +275,8 @@ fn the_shrink_resets_the_filter_and_the_regrow_renders_the_default_seat() {
     wait_screen_gone_at(&captured, 24, 80, " categories ");
     let screen = screen_text_at(&captured, 24, 80);
     assert!(
-        !screen.contains("processes ·"),
-        "the narrowed table's mark retired with the seat: {screen:?}"
+        !screen.contains("processes ·") && !screen.contains("tree ·"),
+        "the narrowed halves' marks retired with the seat: {screen:?}"
     );
 
     // THE REGROW: the column returns at the default seat — `<no

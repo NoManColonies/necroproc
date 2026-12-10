@@ -1,5 +1,6 @@
 //! The dashboard's rule-face tests: the composed grammar's far-cap
-//! arithmetic, the table rule's title-alone face, and the hint slot
+//! arithmetic, the table rule's title-alone face, the tree rule's
+//! facts face (the filter's mark, both halves), and the hint slot
 //! the table half's bottom rule carries — the model without a
 //! terminal.
 
@@ -148,6 +149,78 @@ fn the_tree_top_rule_carries_the_scroll_needle_as_its_tail() {
     );
 }
 
+/// THE TREE'S FACTS SLOT: the seated category rides the rule's info
+/// slot in the caret's yellow — the table's mark verbatim (`tree ·
+/// web`), bare `tree` over `<no filter>` — beside the needle's tail
+/// on stacked days (facts and tail co-existing in the grammar), the
+/// narrow cascade retiring title-and-facts whole below the fit. The
+/// grammar passes the facts' style through untouched. Pure — the
+/// exact grammar pinned.
+#[test]
+fn the_tree_rule_names_the_filter_beside_the_needle() {
+    use ratatui::text::Span;
+
+    let glyphs = |line: Line<'static>| -> String {
+        line.spans
+            .iter()
+            .map(|span| span.content.as_ref())
+            .collect()
+    };
+    let facts = || {
+        Some(Span::styled(
+            String::from("web"),
+            Style::new().fg(crate::tui::theme::CARET),
+        ))
+    };
+    let needle = |count: usize| {
+        Some(Span::styled(
+            format!("↑ {count}"),
+            Style::new().add_modifier(Modifier::DIM),
+        ))
+    };
+
+    // Seated, no needle (the footer face): the mark after the title —
+    // `tree` spends four, ` · web` seven more, the body the rest.
+    let line = top_rule("tree", facts(), None, false, 80);
+    assert_eq!(
+        glyphs(line.clone()),
+        format!("─══ tree · web {}─", "═".repeat(80 - 6 - 10)),
+        "the tree names its filter in the facts slot"
+    );
+    assert_eq!(line.spans[4].content, "web");
+    assert_eq!(
+        line.spans[4].style.fg,
+        Some(crate::tui::theme::CARET),
+        "the mark speaks the caret's yellow through the grammar"
+    );
+
+    // Bare over `<no filter>`: the title-alone face.
+    let line = top_rule("tree", None, None, false, 80);
+    assert_eq!(
+        glyphs(line),
+        format!("─══ tree {}─", "═".repeat(80 - 6 - 4))
+    );
+
+    // Stacked days: the facts AND the needle — the ten-cell tail
+    // accounting around info + tail.
+    let line = top_rule("tree", facts(), needle(2), false, 80);
+    assert_eq!(
+        glyphs(line),
+        format!("─══ tree · web {} ↑ 2 ══─", "═".repeat(80 - 10 - 10 - 3)),
+        "facts and tail co-exist in the grammar"
+    );
+
+    // The fit's edge: the body floor is nothing at exactly the fit.
+    let line = top_rule("tree", facts(), None, false, 18);
+    assert_eq!(glyphs(line), "─══ tree · web ══─");
+
+    // Below the fit the cascade retires title-and-facts whole — the
+    // row runs bare between the caps (the table's mark obeys the
+    // same law).
+    let line = top_rule("tree", facts(), None, false, 17);
+    assert_eq!(glyphs(line), format!("─{}─", "═".repeat(15)));
+}
+
 /// THE TABLE'S RULE READS TITLE-ALONE: the machine-wide link retired
 /// with the pair — the rule's whole line is the bare title, edge to
 /// edge, the tree rule's exact shape, over a resting horde and a
@@ -227,6 +300,109 @@ fn the_table_rule_reads_title_alone() {
         format!("─══ processes {}─", "═".repeat(80 - 6 - 9)),
         "the running horde's rule is the same bare title: {:?}",
         running[10]
+    );
+}
+
+/// THE TREE'S RULE SPEAKS THE FILTER, the table's mark verbatim:
+/// under a seated filter the tree's top rule names the category in
+/// the caret's yellow beside the table's own (`tree · web`,
+/// `processes · web` — one facts slot, one voice); over `<no
+/// filter>` both run title-alone. The stacked face — the sidebar's
+/// gate holds the seat, the tree's rule row riding above the
+/// table's.
+#[test]
+fn the_tree_rule_names_the_filter_as_the_table_does() {
+    use crate::tui::theme;
+
+    let world: [ProcessSummary; 3] =
+        std::array::from_fn(|index| summary(&format!("p{index:02}"), State::Idle));
+    let catalog = vec![crate::wire::CategorySummary {
+        name: crate::entity::CategoryName::new("web"),
+        members: vec![ProcessName::new("p00")],
+    }];
+    let mut driver = DashboardDriver::new(Box::pin(tokio_stream::pending()), &world, 0, catalog);
+    driver.move_seat(1);
+    let stats = StatsFrame {
+        sampled_at_ms: 1,
+        processes: Vec::new(),
+    };
+
+    let mut hits = Vec::new();
+    let mut sink = crate::tui::hint::HintSink::new(
+        crate::tui::hint::HintSurface::TableRule,
+        None,
+        false,
+        &mut hits,
+    );
+    let backend = TestBackend::new(130, 20);
+    let mut terminal = Terminal::new(backend).expect("the test terminal");
+    terminal
+        .draw(|frame| {
+            render(
+                frame,
+                frame.area(),
+                &world,
+                &stats,
+                &crate::cli::glyphs::Glyphs::ASCII,
+                &mut driver,
+                &mut sink,
+            )
+        })
+        .expect("the draw");
+
+    // THE TREE'S MARK: the rule names the seat in the caret's yellow;
+    // the table's own rides below — one facts slot, one voice.
+    let buffer = terminal.backend().buffer();
+    let row0: Vec<&str> = (0..130u16).map(|x| buffer[(x, 0)].symbol()).collect();
+    let text: String = row0.concat();
+    let at = text
+        .match_indices("tree · web")
+        .map(|(byte, _)| text[..byte].chars().count())
+        .next()
+        .expect("the tree's rule names the filter");
+    let mark = &buffer[(at as u16 + 7, 0)];
+    assert_eq!(mark.symbol(), "w", "the mark's own cell");
+    assert_eq!(mark.style().fg, Some(theme::CARET), "the caret's yellow");
+    let seated = screen(&terminal);
+    assert!(
+        seated[10].contains("processes · web"),
+        "the table's mark beside the tree's: {:?}",
+        seated[10]
+    );
+
+    // THE BARE FACE: over `<no filter>` both run title-alone.
+    let mut driver = DashboardDriver::new(Box::pin(tokio_stream::pending()), &world, 0, Vec::new());
+    let mut hits = Vec::new();
+    let mut sink = crate::tui::hint::HintSink::new(
+        crate::tui::hint::HintSurface::TableRule,
+        None,
+        false,
+        &mut hits,
+    );
+    terminal
+        .draw(|frame| {
+            render(
+                frame,
+                frame.area(),
+                &world,
+                &stats,
+                &crate::cli::glyphs::Glyphs::ASCII,
+                &mut driver,
+                &mut sink,
+            )
+        })
+        .expect("the draw");
+    let bare = screen(&terminal);
+    assert!(
+        !bare[0].contains("· web") && !bare[10].contains("processes ·"),
+        "the bare titles over `<no filter>`: {:?} / {:?}",
+        bare[0],
+        bare[10]
+    );
+    assert!(
+        bare[0].contains(" tree "),
+        "the tree's rule still names its face: {:?}",
+        bare[0]
     );
 }
 
