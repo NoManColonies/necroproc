@@ -17,33 +17,32 @@ Require necroproc
 
 Set Shell "bash"
 Set FontSize 16
-Set Width 1000
-Set Height 640
+Set Columns 97
+Set Rows 33
 Set Padding 0
 Set Framerate 30
 
-Env HOME "/private/var/folders/z1/v82pd7_n6l30jdxxw_462wt40000gn/T/opencode/nh-dash"
-Env NECROPROC_CONFIG "examples/necroproc.yaml"
+Env NECROPROC_CONFIG "examples/tape-recording.yaml"
+Env NECROPROC_SPLASH_DWELL "0"
 Env NECROPROC_GLYPHS "ascii"
 
 Hide
-Ctrl+L
-Type "necroproc" Sleep 600ms Enter
-Sleep 1600ms
+Type@0ms "necroproc" Enter
+Sleep 100ms
+
 Show
 Tab
 Sleep 400ms
 Down
 Sleep 400ms
 Type "p" Sleep 600ms Up Enter
-Sleep 4s
-Down
-Sleep 400ms
+Sleep 10s
 Type "p" Sleep 600ms Up Enter
-Sleep 14s
+Sleep 2s
+
 Hide
 Ctrl+C
 Sleep 500ms
 Ctrl+L
-Type "kill -INT $(cat ~/.necroproc/daemon.pid) 2>/dev/null" Sleep 300ms Enter
+Type "necroproc shutdown" Sleep 300ms Enter
 Sleep 6s

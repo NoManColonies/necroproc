@@ -15,28 +15,36 @@ Require necroproc
 
 Set Shell "bash"
 Set FontSize 16
-Set Width 820
-Set Height 520
+Set Columns 79
+Set Rows 17
 Set Padding 0
-Set Framerate 30
+Set Framerate 60
 
-Env HOME "/private/var/folders/z1/v82pd7_n6l30jdxxw_462wt40000gn/T/opencode/nh-cli"
-Env NECROPROC_CONFIG "examples/necroproc.yaml"
+Env NECROPROC_CONFIG "examples/tape-recording.yaml"
+Env NECROPROC_SPLASH_DWELL "0"
 Env NECROPROC_GLYPHS "ascii"
 
-Ctrl+L
-Type "necroproc status" Sleep 400ms Enter
-Sleep 1s
-Ctrl+L
+Type "Pin process to start them up" Sleep 2s
+Backspace@15ms 28 Sleep 400ms
+
 Type "necroproc pin api" Sleep 400ms Enter
 Sleep 8s
+
 Ctrl+L
+Type "Check for process status" Sleep 2s
+Backspace@15ms 24 Sleep 400ms
+
 Type "necroproc status" Sleep 400ms Enter
-Sleep 1s
-Ctrl+L
-Type "necroproc unpin api" Sleep 400ms Enter
 Sleep 2s
+
+Ctrl+L
+Type "Unpin to stop the process" Sleep 2s
+Backspace@15ms 25 Sleep 400ms
+
+Type "necroproc unpin api" Sleep 400ms Enter
+Sleep 1s
+
 Hide
 Ctrl+L
-Type "kill -INT $(cat ~/.necroproc/daemon.pid) 2>/dev/null" Sleep 300ms Enter
+Type "necroproc shutdown" Sleep 300ms Enter
 Sleep 3s

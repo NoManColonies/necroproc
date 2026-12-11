@@ -4,11 +4,11 @@ default:
 
 # Install necroproc for this machine — native-CPU codegen, inline so the flag never leaks.
 install:
-    RUSTFLAGS="-C target-cpu=native" cargo install --path . --bin necroproc
+    RUSTFLAGS="-C target-cpu=native" cargo +stable install --path . --bin necroproc
 
 # Run the repo's internal test spirit — any args ride through.
 poltergeist *args:
-    cargo run --bin poltergeist -- {{args}}
+    cargo +stable run --bin poltergeist -- {{args}}
 
 # Record the demo tapes: vhs renders every tape to WebM (25fps), and
 # img2webp packs the lossless WebP the README embeds. The logo clip
@@ -23,16 +23,15 @@ poltergeist *args:
 record:
     #!/bin/sh
     set -e
-    vhs tapes/*.tape
+    for f in tapes/*tape; do
+        vhs "$f"
+    done
     for home in $(grep -h 'Env HOME' tapes/*.tape | sed 's/.*"\(.*\)"/\1/' | sort -u); do
-        [ -f "$home/.necroproc/daemon.pid" ] || continue
-        kill -INT "$(cat "$home/.necroproc/daemon.pid")" 2>/dev/null || true
+        [ -f "$home/.necroproc/tape-recording.pid" ] || continue
+        kill -INT "$(cat "$home/.necroproc/tape-recording.pid")" 2>/dev/null || true
     done
     sleep 2
     tmp=$(mktemp -d)
-    ffmpeg -y -loglevel error -ss 1.2 -i docs/assets/logo.webm -frames:v 200 "$tmp/logo-%04d.png"
-    img2webp -lossless -d 40 -loop 0 -o docs/assets/logo.webp "$tmp"/logo-*.png
-    rm docs/assets/logo.webm
     for f in docs/assets/demo-*.webm; do
         [ -e "$f" ] || continue
         ffmpeg -y -loglevel error -i "$f" "$tmp/clip-%04d.png"

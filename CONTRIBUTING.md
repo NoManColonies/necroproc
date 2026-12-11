@@ -34,9 +34,13 @@ config spawns nothing else), the installed `necroproc` must carry the
 changes the tapes show, and `vhs` (+ its `ttyd` backend) does the
 rendering.
 
-Re-record ritual: edit the tape → `just record` (renders every tape
-into `docs/assets/`) → commit the assets beside the tape. One tape
-alone: `vhs tapes/demo-dashboard.tape`. The GIFs are the README's
+Re-record ritual: edit the tape → `just record` (vhs renders every
+tape to WebM, ffmpeg cuts the frames, `img2webp` packs the lossless
+WebP into `docs/assets/`, the WebM never lands, and every tape's
+private daemon takes the pid-file SIGINT so a recording never strands
+one) → commit the assets beside the tape. One tape alone: `vhs
+tapes/demo-dashboard.tape`, the convert step by hand, and the same
+SIGINT to its daemon's `daemon.pid`. The clips are the README's
 proof — a changed boot, dashboard, monitor, CLI, or check behavior
 owe their clip a re-record in the same change.
 

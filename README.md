@@ -1,3 +1,5 @@
+![the necroproc logo — the boot splash, looping](docs/assets/logo.webp)
+
 # necroproc
 
 *necro*mancer + *proc*ess. A necromantic process manager: raise, pin, and
@@ -68,33 +70,31 @@ truth.
 
 Every clip records the repo's own example grimoire — the processes are all
 `poltergeist`, so the demos run on a plain dev box (`just record` re-renders
-them; the tapes live in `tapes/`).
-
-The boot: the splash holds the first paint while the daemon comes up.
-
-![the boot splash](docs/assets/demo-splash.gif)
+them from the tapes in `tapes/`: vhs to WebM, ffmpeg to frames, `img2webp`
+packing the lossless WebP — the logo up top trimmed to its looping window;
+every boot and goodbye elsewhere stays off-camera).
 
 The dashboard, stacked: pinning `api` raises its whole dependency closure,
 and pinning `bad-dependency` — whose own dependency dies ten seconds in —
 flips it to a deps-failed hold, live on the table.
 
-![the dashboard](docs/assets/demo-dashboard.gif)
+![the dashboard](docs/assets/demo-dashboard.webp)
 
 The monitor: the process dropdown aims `api`, the pin's walk names the
 resolved set as an ownership tree, the stdout flows, the unpin releases.
 
-![the monitor](docs/assets/demo-monitor.gif)
+![the monitor](docs/assets/demo-monitor.webp)
 
 The CLI: the first status auto-summons the daemon (the throbber walks while
 it boots), `pin api` raises the closure, the status shows the colored tree,
 the unpin releases.
 
-![the CLI](docs/assets/demo-cli.gif)
+![the CLI](docs/assets/demo-cli.webp)
 
 The continuous check: `api`'s healthz route blacks out every ten seconds,
 and the monitor page catches the state flip — degraded, then recovered.
 
-![the healthcheck](docs/assets/demo-healthcheck.gif)
+![the healthcheck](docs/assets/demo-healthcheck.webp)
 
 ## Build
 
