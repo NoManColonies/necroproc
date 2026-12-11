@@ -30,6 +30,21 @@ the CLI's runtime alone).
   (`just cargo test --lib`, `just cargo +nightly fmt`); `just dev`
   brings the rig up by hand. `devcontainer exec` auto-starts the rig
   when it is down, so nothing guards the door.
+- **The env law.** The container's environment is the image's ENV plus
+  the rig's `containerEnv` — the CLI forwards no host environment.
+  The door adds exactly one namespace by name: the host's
+  `NECROPROC_*` variables ride along (`--remote-env`); everything else
+  — secrets, proxies, toolchain overrides — stays on the host.
+  Space-free values by house law (our own namespace).
+- **The user face.** Every exec face runs as the non-root `rust` user
+  (uid 1000) — the small committed Dockerfile creates it and seeds the
+  toolchain homes rust-owned, so the named volumes initialize that
+  way; the runtime's bind mapping presents the workspace as owned by
+  the container's own uid, so the user writes source files natively.
+  The container itself starts as root only for the post-create; the
+  fresh `target` volume is pre-owned host-side by the
+  `initializeCommand` (a lifecycle script runs as the remote user, and
+  only root chowns). The uid stays 1000 — nothing needs the host's.
 - **The same-path mount.** The workspace bind-mounts at its own host
   absolute path (`${localWorkspaceFolder}` on both sides), so in-container
   file URIs match the host byte-for-byte; the caches ride named volumes
@@ -37,9 +52,9 @@ the CLI's runtime alone).
   container churn.
 - **One toolchain truth, two seats.** `rust-toolchain.toml` rides the
   mount and rustup honors it inside; the post-create installs nightly
-  rustfmt beside it (the fmt gate's tool) and rust-analyzer as the
-  pinned toolchain's component — any editor's LSP finds it
-  in-container. The HOST ARTIFACT is the one named exception:
+  rustfmt beside it (the fmt gate's tool) and clippy + rust-analyzer
+  as the pinned toolchain's components — any editor's LSP finds its
+  analyzer in-container. The HOST ARTIFACT is the one named exception:
   `just install` builds natively on the host (both binaries onto the
   PATH) — a container build is a Linux ELF, and the host's own
   consumers cannot execute it: the recording rig spawns `necroproc` as
@@ -47,13 +62,23 @@ the CLI's runtime alone).
   other cargo face — gates, schema, tests — rides the container.
 - **The strays stay inside.** The container's daemons and UDS sockets
   live in the container; nothing leaks to the host census. Git stays a
-  host act.
+  host act. The seat runs the battery serially (`RUST_TEST_THREADS=1`
+  in the rig's `containerEnv`) — the TUI tests share state under
+  parallelism, and the container trades suite wall-time for
+  determinism; the host keeps its fast parallel suite.
+- **The seat's known edge.** The runtime (Docker on OrbStack) has a
+  stale-mount family — a long-lived rig's volume view can go empty or
+  stale while the storage is intact (fresh containers see it fine).
+  The battery fails loudly (ENOENT on the daemon binary, watcher
+  stalls) — the remedy is recreating the rig (`docker rm` the
+  container, `devcontainer up` again) and rerunning, never chasing
+  test ghosts.
 - **Editor faces are runtime layers.** VS Code and Zed open the rig
   natively; JetBrains rides its own devcontainer support; nvim stays
-  host-native — its opt-in attach (the git-ignored `.nvim.lua`) pipes
-  the LSP through `devcontainer exec rust-analyzer` (the analyzer's
-  stdio mode is its default; the session is a long-lived pipe through
-  the door), the recipe lives in CONTRIBUTING.md.
+  host-native — the nvim attach is one dynamic `cmd` in the global
+  rustaceanvim config (a buffer's project carrying the rig's
+  `.devcontainer/` is the consent; every other project attaches
+  natively), the recipe lives in CONTRIBUTING.md.
 
 ## The gate ritual
 

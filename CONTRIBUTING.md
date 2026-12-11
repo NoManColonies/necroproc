@@ -26,11 +26,55 @@ just cargo test         # the full battery, in the rig
 just install            # both binaries onto your PATH — the one host-native cargo face
 ```
 
-### The nvim attach (opt-in, personal)
+### The nvim attach (global, per-project decision)
 
-nvim stays host-native; the container carries no editor. Whoever wants
-the LSP inside the rig writes a git-ignored `.nvim.lua` (nvim's
-`vim.secure` trust prompt is the consent) — five lines:
+nvim stays host-native; the container carries no editor. With
+`mrcjkb/rustaceanvim`, the attach is one dynamic `cmd` in the GLOBAL
+config — the decision is per buffer's project, so no `.nvim.lua` and no
+per-repo override: a project that carries a `.devcontainer/devcontainer.json`
+and finds the `devcontainer` CLI on the PATH attaches through the door;
+every other project attaches natively. Lazy's `init` (which runs before
+the plugin loads) is the sanctioned home:
+
+```lua
+-- ~/.config/nvim — the rustaceanvim spec's init, or before it loads
+vim.g.rustaceanvim = {
+  server = {
+    cmd = function()
+      local path = vim.api.nvim_buf_get_name(0)
+      local root = path ~= "" and vim.fs.root(path, { ".devcontainer", "Cargo.toml" }) or nil
+      if root
+        and vim.uv.fs_stat(vim.fs.joinpath(root, ".devcontainer", "devcontainer.json"))
+        and vim.fn.executable("devcontainer") == 1
+      then
+        return { "devcontainer", "exec", "--workspace-folder", root, "rust-analyzer" }
+      end
+      return { "rust-analyzer" }
+    end,
+    -- Optional: save-fmt with the gate's seat — the pinned stable's
+    -- rustfmt refuses this tree's unstable rustfmt.toml options, so
+    -- the nightly formats (RA reads rustfmt.toml from the project root).
+    default_settings = {
+      ["rust-analyzer"] = {
+        rustfmt = {
+          overrideCommand = { "rustup", "run", "nightly", "rustfmt", "--edition", "2024" },
+        },
+      },
+    },
+  },
+}
+```
+
+The same-path mount keeps rust-analyzer's file URIs identical to the
+host buffers, so diagnostics, jump-to-definition, and rename land on
+real files. `devcontainer exec` auto-starts the rig when it is down.
+The CLI rides the nvm-selected PATH — `nvm alias default 26` makes it
+visible to every editor. The consent is the project's own
+`.devcontainer/` directory: no rig, no door, no difference.
+
+For nvim-lspconfig setups instead of rustaceanvim, the same decision
+lives in a git-ignored `.nvim.lua` exrc (nvim's `vim.secure` trust
+prompt is the consent):
 
 ```lua
 -- .nvim.lua  (git-ignored; per-checkout, per-person)
@@ -39,15 +83,6 @@ require("lspconfig").rust_analyzer.setup({
           "rust-analyzer" },
 })
 ```
-
-The same-path mount keeps rust-analyzer's file URIs identical to the
-host buffers, so diagnostics, jump-to-definition, and rename land on
-real files. `devcontainer exec` auto-starts the rig when it is down.
-Set `exrc` in the personal nvim config to enable the file. Save-fmt
-rides the same door with the same seat as the gate:
-`devcontainer exec --workspace-folder <root> rustup run nightly
-rustfmt --edition 2024` (stdin mode) — the pinned stable's rustfmt
-refuses the tree's unstable options, so the nightly formats.
 
 ## The demo tapes
 

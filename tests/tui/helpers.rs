@@ -19,6 +19,13 @@ use std::time::Instant;
 
 use crate::common::*;
 
+/// The wait budget: the FAILURE path's deadline, never the success
+/// path's cost — every gate returns the instant its needle lands, so
+/// a fast machine never feels this number. The dev container's seat
+/// (a VM pty's slower echo-render cadence) doubled it from the host's
+/// 10s; the diagnosis lives in the plan's re-baseline record.
+const WAIT_BUDGET: Duration = Duration::from_secs(20);
+
 // THE CONFIG WRITERS' HOME: the suites' YAML fixtures live beside the
 // window helpers as one family (the file law's split); the glob keeps
 // every consumer's import untouched.
@@ -72,7 +79,7 @@ impl Drop for WindowChild {
         {
             necroproc::util::signal::signal_group(pid, libc::SIGINT);
         }
-        let deadline = Instant::now() + Duration::from_secs(10);
+        let deadline = Instant::now() + WAIT_BUDGET;
         let mut exited = false;
         while Instant::now() < deadline {
             match self.0.try_wait() {
@@ -292,7 +299,7 @@ pub(crate) fn wait_screen_at(captured: &Arc<Mutex<Vec<u8>>>, rows: u16, cols: u1
             return;
         }
         assert!(
-            start.elapsed() < Duration::from_secs(10),
+            start.elapsed() < WAIT_BUDGET,
             "the window never rendered {needle:?} at {rows}×{cols} — screen so far: {screen:?}"
         );
         std::thread::sleep(Duration::from_millis(20));
@@ -313,7 +320,7 @@ pub(crate) fn wait_screen_gone_at(
             return;
         }
         assert!(
-            start.elapsed() < Duration::from_secs(10),
+            start.elapsed() < WAIT_BUDGET,
             "the screen still carries {needle:?} at {rows}×{cols} — screen so far: {screen:?}"
         );
         std::thread::sleep(Duration::from_millis(20));
@@ -355,7 +362,7 @@ pub(crate) fn wait_until(captured: &Arc<Mutex<Vec<u8>>>, needles: &[&str]) {
             return;
         }
         assert!(
-            start.elapsed() < Duration::from_secs(10),
+            start.elapsed() < WAIT_BUDGET,
             "the window never rendered {needles:?} — screen so far: {screen:?}"
         );
         std::thread::sleep(Duration::from_millis(20));
@@ -375,7 +382,7 @@ pub(crate) fn wait_until_gone(captured: &Arc<Mutex<Vec<u8>>>, needle: &str) {
             return;
         }
         assert!(
-            start.elapsed() < Duration::from_secs(10),
+            start.elapsed() < WAIT_BUDGET,
             "the screen still carries {needle:?} — screen so far: {screen:?}"
         );
         std::thread::sleep(Duration::from_millis(20));
@@ -433,7 +440,7 @@ pub(crate) fn wait_footer(captured: &Arc<Mutex<Vec<u8>>>, needle: &str) {
             return;
         }
         assert!(
-            start.elapsed() < Duration::from_secs(10),
+            start.elapsed() < WAIT_BUDGET,
             "the footer never surfaced {needle:?} — last row so far: {footer:?}"
         );
         std::thread::sleep(Duration::from_millis(20));

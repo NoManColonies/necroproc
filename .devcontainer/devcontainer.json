@@ -13,11 +13,13 @@
 {
   "name": "necroproc",
 
-  // The Debian rust base carries the pinned toolchain tag, the C
-  // toolchain jemalloc needs, and pkg-config. The flavor is the
-  // gate's as-built ruling: Debian bookworm via `image` (no
-  // Dockerfile — the post-create installs carry the delta).
-  "image": "rust:1.100.1-bookworm",
+  // The gate argued for `build` over `image`: the image ships no
+  // non-root user, and the user must exist at container creation (the
+  // door execs as them). The Dockerfile seeds the toolchain homes
+  // rust-owned, so the named volumes initialize that way.
+  "build": {
+    "dockerfile": "Dockerfile"
+  },
 
   // The same-path mount: the workspace bind-mounted AT ITS OWN HOST
   // ABSOLUTE PATH. The committed file names no path — the spec's own
@@ -42,21 +44,43 @@
   // container's daemons and sockets live inside; nothing leaks to the
   // host census). The harness reads this knob, the host tmp path stays
   // its fallback.
+  // The containerEnv's RUST_TEST_THREADS=1 is the seat's resource
+  // law: the TUI tests share state under parallelism (the
+  // fixture-writers' home — see the plan's re-baseline record), so
+  // the container trades suite wall-time for determinism. The host
+  // keeps its fast parallel suite; the gates' ×3 ritual runs serial
+  // in the rig.
   "containerEnv": {
-    "NECROPROC_DAEMON_LOG_DIR": "/tmp/necroproc-daemon-logs"
+    "NECROPROC_DAEMON_LOG_DIR": "/tmp/necroproc-daemon-logs",
+    "RUST_TEST_THREADS": "1"
   },
 
-  // The image's default user is root; the named volumes initialize
-  // root-owned, and the runtime (OrbStack's Docker engine) maps
-  // bind-mount writes back to the host user. Git stays a host act.
-  "remoteUser": "root",
+  // Every exec face drops to the non-root user; the container itself
+  // starts as root so the post-create can chown the fresh `target`
+  // volume (a named volume initializes root-owned — the Dockerfile's
+  // chown only covers paths that exist in the image). The uid stays
+  // 1000 — the runtime's bind mapping presents the workspace as owned
+  // by the container's own uid, so nothing needs the host's uid.
+  "remoteUser": "rust",
+  "updateRemoteUserUID": false,
+
+  // The lifecycle user is the remoteUser (rust), so root-owned things
+  // get fixed where root actually lives: THE HOST. The
+  // initializeCommand runs on the host before the container exists —
+  // it creates the target volume if missing and chowns it to the
+  // Dockerfile's uid (a named volume initializes root-owned; a mount
+  // of an empty volume never re-reads the image's ownership). Self-
+  // healing: a stale root-owned volume from an older rig is fixed on
+  // the next `up`. The 1000 here is the Dockerfile's uid — the two
+  // hold hands.
+  "initializeCommand": "docker run --rm -v necroproc-target:/t rust:1.100.1-bookworm chown 1000:1000 /t",
 
   // The toolchain facts keep ONE source: rust-toolchain.toml (the
   // stable pin, riding the mount) governs every build; the post-create
-  // installs NIGHTLY beside it (the fmt-only toolchain — never a
-  // build default) and rust-analyzer as the pinned toolchain's own
-  // component (the LSP's in-container runtime, version-matched for
-  // free). The check line pins the C toolchain + pkg-config the tree
-  // needs (jemalloc, the libgit2-era builds).
-  "postCreateCommand": "rustup toolchain install nightly --profile minimal --component rustfmt && rustup component add clippy rust-analyzer && cc --version >/dev/null && pkg-config --version >/dev/null && mkdir -p /tmp/necroproc-daemon-logs"
+  // (as rust — the remoteUser) installs NIGHTLY beside it (the
+  // fmt-only toolchain — never a build default) and rust-analyzer with
+  // clippy as the pinned toolchain's components (the LSP's
+  // in-container runtime, version-matched for free). The check line
+  // pins the C toolchain + pkg-config the tree needs (jemalloc).
+  "postCreateCommand": "rustup toolchain install nightly --profile minimal --component rustfmt && rustup component add clippy rust-analyzer && cc --version >/dev/null && pkg-config --version >/dev/null"
 }

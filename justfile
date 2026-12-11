@@ -14,9 +14,21 @@ dev:
 
 # The ONLY cargo door: every cargo invocation rides the container (the
 # gates, the schema regen, the item-work builds — same commands, new
-# seat). `just cargo test --lib`, `just cargo +nightly fmt`.
+# seat). `just cargo test --lib`, `just cargo +nightly fmt`. The env
+# law: the container env is the image's + the rig's containerEnv — the
+# CLI forwards NO host env — plus exactly the host's NECROPROC_*
+# namespace (our knob: NECROPROC_DAEMON_LOG_DIR and friends), passed by
+# name. Space-free by house law (our own namespace and our own args —
+# just hands the recipe's args over by interpolation, unquoted).
 cargo *args:
-    @{{_nvm}} && exec devcontainer exec --workspace-folder "$PWD" cargo {{args}}
+    #!/bin/sh
+    set -e
+    . "$HOME/.nvm/nvm.sh" && nvm use >/dev/null
+    remote_env=""
+    for kv in $(env | grep '^NECROPROC_' || true); do
+        remote_env="$remote_env --remote-env=$kv"
+    done
+    exec devcontainer exec $remote_env --workspace-folder "$PWD" cargo {{args}}
 
 # Install necroproc for this machine — THE ONE HOST-NATIVE CARGO FACE
 # (the ruling: the tree's faces ride the container, but a container
@@ -27,9 +39,18 @@ cargo *args:
 install:
     RUSTFLAGS="-C target-cpu=native" cargo +stable install --path .
 
-# Run the repo's internal test spirit — any args ride through.
+# Run the repo's internal test spirit — any args ride through. The
+# same env law as the cargo door: the host's NECROPROC_* namespace
+# rides along, nothing else.
 poltergeist *args:
-    {{_nvm}} && devcontainer exec --workspace-folder "$PWD" cargo run --bin poltergeist -- {{args}}
+    #!/bin/sh
+    set -e
+    . "$HOME/.nvm/nvm.sh" && nvm use >/dev/null
+    remote_env=""
+    for kv in $(env | grep '^NECROPROC_' || true); do
+        remote_env="$remote_env --remote-env=$kv"
+    done
+    exec devcontainer exec $remote_env --workspace-folder "$PWD" cargo run --bin poltergeist -- {{args}}
 
 # Record the demo tapes: vhs renders every tape to WebM (25fps), and
 # img2webp packs the lossless WebP the README embeds. The logo clip
