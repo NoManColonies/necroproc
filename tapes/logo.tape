@@ -16,11 +16,11 @@ Output docs/assets/logo.webm
 Require necroproc
 
 Set Shell "bash"
-Set FontSize 20
+Set FontSize 24
 Set Columns 62
-Set Rows 18
+Set Rows 13
 Set Padding 0
-Set Framerate 30
+Set Framerate 60
 
 Env NECROPROC_CONFIG "examples/tape-recording.yaml"
 Env NECROPROC_SPLASH_DWELL "20000"

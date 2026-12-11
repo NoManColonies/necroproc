@@ -16,11 +16,11 @@ Output docs/assets/demo-dashboard.webm
 Require necroproc
 
 Set Shell "bash"
-Set FontSize 16
+Set FontSize 24
 Set Columns 97
 Set Rows 33
 Set Padding 0
-Set Framerate 30
+Set Framerate 60
 
 Env NECROPROC_CONFIG "examples/tape-recording.yaml"
 Env NECROPROC_SPLASH_DWELL "0"

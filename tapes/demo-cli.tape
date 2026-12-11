@@ -14,11 +14,14 @@ Output docs/assets/demo-cli.webm
 Require necroproc
 
 Set Shell "bash"
-Set FontSize 16
-Set Columns 79
-Set Rows 17
-Set Padding 0
+Set FontSize 24
+Set Columns 70
+Set Rows 12
 Set Framerate 60
+Set Padding 20
+Set Margin 20
+Set MarginFill "#674EFF"
+Set BorderRadius 10
 
 Env NECROPROC_CONFIG "examples/tape-recording.yaml"
 Env NECROPROC_SPLASH_DWELL "0"

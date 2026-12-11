@@ -32,7 +32,7 @@ record:
     done
     sleep 2
     tmp=$(mktemp -d)
-    for f in docs/assets/demo-*.webm; do
+    for f in docs/assets/*.webm; do
         [ -e "$f" ] || continue
         ffmpeg -y -loglevel error -i "$f" "$tmp/clip-%04d.png"
         img2webp -lossless -d 40 -loop 0 -o "${f%.webm}.webp" "$tmp"/clip-*.png
