@@ -17,13 +17,52 @@ and the debugging idioms that the tree has already paid for.
 - `#[global_allocator]` (jemalloc) is set in `main.rs` only — the daemon
   bin; `poltergeist` keeps the system allocator. Never in `lib`.
 
+## The development container
+
+Every cargo invocation rides the dev container — same commands, one seat
+moved. The rig is the Dev Containers standard (containers.dev, the open
+multi-vendor specification): `.devcontainer/devcontainer.json` is its one
+source, driven by the `devcontainer` CLI (node rides nvm — the committed
+`.nvmrc` pins the version; `nvm use` is the CLI's first breath; node is
+the CLI's runtime alone).
+
+- **The door.** `just cargo …` runs any cargo command in-container
+  (`just cargo test --lib`, `just cargo +nightly fmt`); `just dev`
+  brings the rig up by hand. `devcontainer exec` auto-starts the rig
+  when it is down, so nothing guards the door.
+- **The same-path mount.** The workspace bind-mounts at its own host
+  absolute path (`${localWorkspaceFolder}` on both sides), so in-container
+  file URIs match the host byte-for-byte; the caches ride named volumes
+  (the nested `target/`, the cargo home, the rustup home) and survive
+  container churn.
+- **One toolchain truth, two seats.** `rust-toolchain.toml` rides the
+  mount and rustup honors it inside; the post-create installs nightly
+  rustfmt beside it (the fmt gate's tool) and rust-analyzer as the
+  pinned toolchain's component — any editor's LSP finds it
+  in-container. The HOST ARTIFACT is the one named exception:
+  `just install` builds natively on the host (both binaries onto the
+  PATH) — a container build is a Linux ELF, and the host's own
+  consumers cannot execute it: the recording rig spawns `necroproc` as
+  a macOS process, and the user's TUI session runs host-native. Every
+  other cargo face — gates, schema, tests — rides the container.
+- **The strays stay inside.** The container's daemons and UDS sockets
+  live in the container; nothing leaks to the host census. Git stays a
+  host act.
+- **Editor faces are runtime layers.** VS Code and Zed open the rig
+  natively; JetBrains rides its own devcontainer support; nvim stays
+  host-native — its opt-in attach (the git-ignored `.nvim.lua`) pipes
+  the LSP through `devcontainer exec rust-analyzer` (the analyzer's
+  stdio mode is its default; the session is a long-lived pipe through
+  the door), the recipe lives in CONTRIBUTING.md.
+
 ## The gate ritual
 
-Every change passes the same three gates before it is handed over:
+Every change passes the same three gates before it is handed over — the
+commands are unchanged; their seat is the container:
 
-1. `cargo +nightly fmt && cargo +nightly fmt --check` — canonical.
-2. `cargo clippy --all-targets` — **zero** warnings, not a quiet handful.
-3. `cargo test` **three times back-to-back** — the suite must be green
+1. `just cargo +nightly fmt && just cargo +nightly fmt --check` — canonical.
+2. `just cargo clippy --all-targets` — **zero** warnings, not a quiet handful.
+3. `just cargo test` **three times back-to-back** — the suite must be green
    every run (`grep -c FAILED` reports 0 each time). Timing-sensitive E2Es
    only earn trust by passing consecutively.
 

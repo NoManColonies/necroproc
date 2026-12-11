@@ -8,6 +8,7 @@ use portable_pty::MasterPty;
 use portable_pty::PtySize;
 use portable_pty::native_pty_system;
 use serde_json::Value;
+use std::io::ErrorKind;
 use std::io::Read;
 use std::io::Write;
 use std::os::unix::net::UnixStream;
@@ -66,11 +67,19 @@ pub(crate) fn post_json(socket: &Path, route: &str, body: &str) -> (String, Stri
 
 /// The same call with a longer read window — the pin against a gate
 /// whose own timeout (30s) bounds the wait; the read must outlast it.
+///
+/// The read loop is framing-aware: one read syscall over a busy
+/// container's scheduler can outlast ANY single timeout, and a
+/// `read_to_end` under that deadline returns a PARTIAL response that
+/// reads as a full one (the truncation accident the dev container's
+/// busier schedule exposed). Each read polls on a small window while
+/// the total deadline holds — the response is only ever judged whole
+/// (EOF) or refused by name (the deadline, with the bytes counted).
 pub(crate) fn post_json_with_timeout(
     socket: &Path,
     route: &str,
     body: &str,
-    read_timeout: Duration,
+    total: Duration,
 ) -> (String, String) {
     let mut stream = UnixStream::connect(socket).expect("connect to the daemon socket");
     let request = format!(
@@ -80,11 +89,31 @@ pub(crate) fn post_json_with_timeout(
     stream
         .write_all(request.as_bytes())
         .expect("write the request");
+    let start = Instant::now();
     let mut raw = Vec::new();
-    stream
-        .set_read_timeout(Some(read_timeout))
-        .expect("set a read timeout");
-    stream.read_to_end(&mut raw).expect("read the response");
+    let mut buf = [0u8; 8192];
+    loop {
+        stream
+            .set_read_timeout(Some(Duration::from_millis(250)))
+            .expect("set a read timeout");
+        match stream.read(&mut buf) {
+            Ok(0) => break, // EOF — the response is whole
+            Ok(n) => raw.extend_from_slice(&buf[..n]),
+            Err(e)
+                if matches!(
+                    e.kind(),
+                    ErrorKind::WouldBlock | ErrorKind::TimedOut | ErrorKind::Interrupted
+                ) =>
+            {
+                assert!(
+                    start.elapsed() < total,
+                    "the daemon's reply never finished in {total:?} ({} bytes read so far)",
+                    raw.len()
+                );
+            }
+            Err(e) => panic!("read the response: {e}"),
+        }
+    }
     let text = String::from_utf8_lossy(&raw).into_owned();
     let (head, body) = text
         .split_once("\r\n\r\n")

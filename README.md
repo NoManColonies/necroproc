@@ -99,11 +99,16 @@ and the monitor page catches the state flip — degraded, then recovered.
 ## Build
 
 Rust 1.100.1, pinned by `rust-toolchain.toml` (rustup fetches it on first
-use). One crate, two binaries:
+use) — and every cargo invocation rides the dev container: the rig is the
+Dev Containers standard (`.devcontainer/devcontainer.json`), driven by the
+`devcontainer` CLI (node rides nvm; the committed `.nvmrc` pins the
+version). `just cargo …` is the door — `devcontainer exec` auto-starts the
+rig when it is down. One crate, two binaries:
 
 ```sh
-cargo build --release   # necroproc + poltergeist, in target/release
-cargo install --path .  # both binaries onto your PATH
+just dev                     # bring the rig up
+just cargo build --release   # necroproc + poltergeist, in the rig
+just install                 # both binaries onto your PATH (the one host-native cargo face)
 ```
 
 `poltergeist` is the controllable test spirit — a process that streams,
@@ -121,23 +126,26 @@ grimoire, and `examples/necroproc.yaml` plus the JSON Schema
 
 ## Run
 
+The door rides every command (`just cargo run -- …`; the examples below
+show the verbs):
+
 ```sh
 # terminal 1 — the daemon (foreground; tracing to the terminal)
-cargo run -- daemon --config examples/necroproc.yaml
+just cargo run -- daemon --config examples/necroproc.yaml
 
 # terminal 2 — raise the horde
-cargo run -- pin api          # pins `api` and auto-raises its dependency closure
-cargo run -- pin --categories data,web  # pin by category — each resolves to its members
-cargo run -- status           # the dependency forest: pins, states, presets
-cargo run --                 # the terminal UI — bare necroproc IS the TUI
-cargo run -- tree             # the tree, bare — the dependency forest alone, its own footer
-cargo run -- tabular          # the table, bare — the full catalog with its stat columns, its own footer
-cargo run -- tail api         # follow a child's live PTY output
-cargo run -- dump api         # current screen, ANSI-colored (--history adds the scrollback)
-cargo run -- attach api       # the child's screen, fullscreen — the wheel scrolls back, q quits
-cargo run -- revive           # kick every failed corpse and hold in one pass
-cargo run -- unpin api        # release the pin (dies only when nothing holds it)
-cargo run -- config verify    # is the edited config valid? is anything pending?
+just cargo run -- pin api          # pins `api` and auto-raises its dependency closure
+just cargo run -- pin --categories data,web  # pin by category — each resolves to its members
+just cargo run -- status           # the dependency forest: pins, states, presets
+just cargo run --                 # the terminal UI — bare necroproc IS the TUI
+just cargo run -- tree             # the tree, bare — the dependency forest alone, its own footer
+just cargo run -- tabular          # the table, bare — the full catalog with its stat columns, its own footer
+just cargo run -- tail api         # follow a child's live PTY output
+just cargo run -- dump api         # current screen, ANSI-colored (--history adds the scrollback)
+just cargo run -- attach api       # the child's screen, fullscreen — the wheel scrolls back, q quits
+just cargo run -- revive           # kick every failed corpse and hold in one pass
+just cargo run -- unpin api        # release the pin (dies only when nothing holds it)
+just cargo run -- config verify    # is the edited config valid? is anything pending?
 cargo run -- config apply     # accept the pending change — the diff runs
 cargo run -- config discard   # throw the pending change away (file untouched)
 cargo run -- config rescan    # re-scan on demand — rescue a discarded pending

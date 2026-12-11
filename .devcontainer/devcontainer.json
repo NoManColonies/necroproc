@@ -1,0 +1,62 @@
+// The development container: EVERY cargo invocation rides in here —
+// the gates (fmt, clippy, the battery), the schema regen, `just
+// install`, `just poltergeist`, the item-work builds. The host keeps
+// the runtime, the editor front, the recording rig, and the user's own
+// TUI session.
+//
+// Editor-neutral by construction: CORE SPEC FIELDS ONLY (containers.dev
+// — the open multi-vendor Dev Containers specification). No editor
+// keys, no extension lists; rust-analyzer is provisioned by the
+// toolchain (a rustup component), never by an editor. Any
+// spec-implementing editor (VS Code, Zed, JetBrains, the open CLI)
+// opens this rig the same way; `devcontainer exec` is the one door.
+{
+  "name": "necroproc",
+
+  // The Debian rust base carries the pinned toolchain tag, the C
+  // toolchain jemalloc needs, and pkg-config. The flavor is the
+  // gate's as-built ruling: Debian bookworm via `image` (no
+  // Dockerfile — the post-create installs carry the delta).
+  "image": "rust:1.100.1-bookworm",
+
+  // The same-path mount: the workspace bind-mounted AT ITS OWN HOST
+  // ABSOLUTE PATH. The committed file names no path — the spec's own
+  // substitution fills both sides, so every checkout mounts its own
+  // path to itself. The nvim attach (the git-ignored `.nvim.lua`)
+  // needs the URIs to match the host buffers byte-for-byte.
+  "workspaceFolder": "${localWorkspaceFolder}",
+  "workspaceMount": "source=${localWorkspaceFolder},target=${localWorkspaceFolder},type=bind",
+
+  // The caches ride named volumes (they survive container churn):
+  // the nested `target/` and the toolchain/registry homes — macOS
+  // bind-mount build performance. The rustup volume caches the
+  // nightly fmt toolchain and the pinned stable with rust-analyzer,
+  // so a rebuild never re-downloads a toolchain.
+  "mounts": [
+    "type=volume,source=necroproc-target,target=${localWorkspaceFolder}/target",
+    "type=volume,source=necroproc-cargo-home,target=/usr/local/cargo",
+    "type=volume,source=necroproc-rustup-home,target=/usr/local/rustup"
+  ],
+
+  // The E2E harness's daemon logs resolve in-container (the
+  // container's daemons and sockets live inside; nothing leaks to the
+  // host census). The harness reads this knob, the host tmp path stays
+  // its fallback.
+  "containerEnv": {
+    "NECROPROC_DAEMON_LOG_DIR": "/tmp/necroproc-daemon-logs"
+  },
+
+  // The image's default user is root; the named volumes initialize
+  // root-owned, and the runtime (OrbStack's Docker engine) maps
+  // bind-mount writes back to the host user. Git stays a host act.
+  "remoteUser": "root",
+
+  // The toolchain facts keep ONE source: rust-toolchain.toml (the
+  // stable pin, riding the mount) governs every build; the post-create
+  // installs NIGHTLY beside it (the fmt-only toolchain — never a
+  // build default) and rust-analyzer as the pinned toolchain's own
+  // component (the LSP's in-container runtime, version-matched for
+  // free). The check line pins the C toolchain + pkg-config the tree
+  // needs (jemalloc, the libgit2-era builds).
+  "postCreateCommand": "rustup toolchain install nightly --profile minimal --component rustfmt && rustup component add clippy rust-analyzer && cc --version >/dev/null && pkg-config --version >/dev/null && mkdir -p /tmp/necroproc-daemon-logs"
+}

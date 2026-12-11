@@ -7,10 +7,12 @@ ritual, the testing conventions — is
 is built around are [`docs/laws.md`](docs/laws.md); how the daemon
 works is [`docs/architecture.md`](docs/architecture.md).
 
-The ritual in one breath: `cargo +nightly fmt` is canonical; clippy
-runs at zero warnings across all targets; no `.rs` file grows past
-1,000 lines (a guard test walks the tree); and every change runs the
-full suite green — three back-to-back on the day — before it commits.
+The ritual in one breath: every cargo invocation rides the dev container
+(`just cargo …` is the door; the rig is the Dev Containers standard, the
+committed `.nvmrc` pins the CLI's node); `just cargo +nightly fmt` is
+canonical; clippy runs at zero warnings across all targets; no `.rs` file
+grows past 1,000 lines (a guard test walks the tree); and every change runs
+the full suite green — three back-to-back on the day — before it commits.
 The agent never runs `git commit`: every change is reviewed as a diff
 and committed by hand. The full story is the README's
 [AI disclosure](README.md#ai-disclosure).
@@ -18,10 +20,34 @@ and committed by hand. The full story is the README's
 Build the two binaries and run the battery:
 
 ```sh
-cargo build --release   # necroproc + poltergeist
-cargo test              # the full battery
-just install            # necroproc onto your PATH, native-CPU codegen
+just dev                # bring the rig up (exec auto-starts it too)
+just cargo build --release   # necroproc + poltergeist, in the rig
+just cargo test         # the full battery, in the rig
+just install            # both binaries onto your PATH — the one host-native cargo face
 ```
+
+### The nvim attach (opt-in, personal)
+
+nvim stays host-native; the container carries no editor. Whoever wants
+the LSP inside the rig writes a git-ignored `.nvim.lua` (nvim's
+`vim.secure` trust prompt is the consent) — five lines:
+
+```lua
+-- .nvim.lua  (git-ignored; per-checkout, per-person)
+require("lspconfig").rust_analyzer.setup({
+  cmd = { "devcontainer", "exec", "--workspace-folder", vim.fs.root(0, "Cargo.toml"),
+          "rust-analyzer" },
+})
+```
+
+The same-path mount keeps rust-analyzer's file URIs identical to the
+host buffers, so diagnostics, jump-to-definition, and rename land on
+real files. `devcontainer exec` auto-starts the rig when it is down.
+Set `exrc` in the personal nvim config to enable the file. Save-fmt
+rides the same door with the same seat as the gate:
+`devcontainer exec --workspace-folder <root> rustup run nightly
+rustfmt --edition 2024` (stdin mode) — the pinned stable's rustfmt
+refuses the tree's unstable options, so the nightly formats.
 
 ## The demo tapes
 
@@ -31,7 +57,8 @@ never anyone else's runtime), the example grimoire aimed at by
 `NECROPROC_CONFIG` (no flag, no path on screen), the scenario, the
 quit, the daemon shutdown. `poltergeist` must be built (the example
 config spawns nothing else), the installed `necroproc` must carry the
-changes the tapes show, and `vhs` (+ its `ttyd` backend) does the
+changes the tapes show (`just install` — the host face; the tapes run
+host-native beside `vhs`), and `vhs` (+ its `ttyd` backend) does the
 rendering.
 
 Re-record ritual: edit the tape → `just record` (vhs renders every
@@ -49,7 +76,7 @@ Below, the two reference blocks: the config, then the terminal UI.
 ## The config reference
 
 YAML, validated against `necroproc.schema.json` (checked into the repo;
-`cargo run -- schema` re-emits it for a YAML LSP mapping). Three sections
+`just cargo run -- schema` re-emits it for a YAML LSP mapping). Three sections
 plus the split key:
 
 - `server` — `socket`, `rows`, `cols`, `scrollback`: the daemon's endpoint

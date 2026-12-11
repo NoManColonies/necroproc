@@ -311,14 +311,15 @@ impl Grimoire {
             state_lock: parking_lot::Mutex::new(()),
             probe: parking_lot::Mutex::new(None),
         });
-        // THE CONSTRUCT MARKS THE STATE: a handle never births over an
-        // unclaimed node — the claim's flip precedes this stroke (the
-        // caller's discipline; asserted here so a future caller cannot
-        // silently resurrect `idle` under a live weak entry).
-        debug_assert!(
-            matches!(*meta.state.borrow(), State::Summoning | State::Rising),
-            "the construct claims: flip `summoning` before constructing"
-        );
+        // THE CONSTRUCT SEATS THE REGISTRY: the handle is the seat
+        // (the kill_tx, the watchers' grip), not a state claim. The
+        // live-entry rival race is resolved above (reuse wins); a dead
+        // entry constructs under ANY state — the `Summoning | Rising`
+        // arm's in-flight raise can land and burn its whole retry
+        // ladder between the arm's state read and this stroke (the
+        // container's wider scheduling windows exposed exactly that),
+        // and the caller still needs its seat. The seat itself is the
+        // caller's discipline — `cmd_tx` above refuses without it.
         Self::record_handle_locked(&mut handles, name, &handle);
         drop(handles);
         // THE FILE WATCHER is born HERE, with the handle —

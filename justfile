@@ -1,14 +1,35 @@
 # The file's own table of contents: bare `just` renders the list.
+# The container door's nvm breath: the CLI rides the node the
+# committed .nvmrc pins (the version is node's alone — the product
+# grows no node dependency).
+_nvm := ". \"$HOME/.nvm/nvm.sh\" && nvm use >/dev/null"
+
 default:
     @just --list
 
-# Install necroproc for this machine — native-CPU codegen, inline so the flag never leaks.
+# Bring the rig up by hand (`devcontainer exec` auto-starts it when it
+# is down, so this is never a prerequisite — it is the front door).
+dev:
+    {{_nvm}} && exec devcontainer up --workspace-folder "$PWD"
+
+# The ONLY cargo door: every cargo invocation rides the container (the
+# gates, the schema regen, the item-work builds — same commands, new
+# seat). `just cargo test --lib`, `just cargo +nightly fmt`.
+cargo *args:
+    @{{_nvm}} && exec devcontainer exec --workspace-folder "$PWD" cargo {{args}}
+
+# Install necroproc for this machine — THE ONE HOST-NATIVE CARGO FACE
+# (the ruling: the tree's faces ride the container, but a container
+# build is a Linux ELF and the host's own consumers cannot execute it —
+# the recording rig spawns necroproc as a macOS process, and the
+# user's TUI session runs host-native). Native-CPU codegen, inline so
+# the flag never leaks; both binaries onto your PATH.
 install:
-    RUSTFLAGS="-C target-cpu=native" cargo +stable install --path . --bin necroproc
+    RUSTFLAGS="-C target-cpu=native" cargo +stable install --path .
 
 # Run the repo's internal test spirit — any args ride through.
 poltergeist *args:
-    cargo +stable run --bin poltergeist -- {{args}}
+    {{_nvm}} && devcontainer exec --workspace-folder "$PWD" cargo run --bin poltergeist -- {{args}}
 
 # Record the demo tapes: vhs renders every tape to WebM (25fps), and
 # img2webp packs the lossless WebP the README embeds. The logo clip
@@ -23,6 +44,9 @@ poltergeist *args:
 record:
     #!/bin/sh
     set -e
+    # The tapes speak to the HOST binary (`just install`'s artifact —
+    # the one host-native cargo face; the container's build is a Linux
+    # ELF no macOS process can execute).
     for f in tapes/*tape; do
         vhs "$f"
     done

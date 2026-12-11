@@ -13,7 +13,16 @@ use std::time::Instant;
 
 /// The file-logged harness's one log home (see [`spawn_daemon`]): both
 /// streams land in a fixed side dir keyed by the test process's pid.
+/// The `NECROPROC_DAEMON_LOG_DIR` env knob moves the home when the rig
+/// provides one (the dev container points it at a container-local dir
+/// — the container's daemons never leak to the host census); the host
+/// tmp path stays the fallback.
 pub(crate) fn daemon_log_dir() -> PathBuf {
+    if let Some(dir) = std::env::var_os("NECROPROC_DAEMON_LOG_DIR") {
+        let dir = PathBuf::from(dir);
+        let _ = std::fs::create_dir_all(&dir);
+        return dir;
+    }
     PathBuf::from("/private/var/folders/z1/v82pd7_n6l30jdxxw_462wt40000gn/T/opencode/daemon-logs")
 }
 
