@@ -30,6 +30,43 @@ Every change passes the same three gates before it is handed over:
 A change is not done because its own test passes; it is done when the whole
 suite passes three times in a row.
 
+## The dependency ritual
+
+Housekeeping keeps the dependency tree honest along four laws:
+
+- **The age law.** A dependency version is adopted only after it has
+  seasoned — a minimum release age of **14 days** measured from the
+  crates.io publish stamp (`created_at`) to the adoption day. The law binds
+  both faces of drift: the direct bumps (a `Cargo.toml` requirement move)
+  and the transitive reshuffle (`cargo update` touching the lockfile — the
+  quiet face where most supply-chain risk lives). A release younger than
+  the floor holds at its current version until the next pass; the held
+  versions are named where the change is recorded.
+- **The exemption.** RustSec advisories override the age law: a security
+  fix adopts immediately. The age law governs freshness, never patches. A
+  yanked stamp in the lockfile is remediated the same way — the oldest
+  unyanked releases that satisfy the tree win.
+- **The audit.** `cargo audit` runs green on every dependency-touching
+  change and every release. Vulnerabilities adopt the patched floor; the
+  yanked warnings clear by the same remediation.
+- **The sweep.** `cargo machete` reports no unused dependencies;
+  `cargo tree -d` duplicates are named and explained (or resolved);
+  the feature discipline stays exactly as the `Cargo.toml` comments speak
+  — every `default-features = false` law and every spelled feature list —
+  and a bump that renames or re-gates a feature re-cuts its comment in the
+  same change.
+
+Direct requirement bumps are deliberate, never housekeeping: a `Cargo.toml`
+version move happens only when the tree wants the new API or the fix.
+The deliberate pins stay deliberate — `tokio 1.54.1`, `vt100 0.18.1` with
+tui-term's `default-features = false` seam, `snafu 0.9.2`,
+`portable-pty 0.9.0` — and the bump-sensitive surfaces each walk their own
+law: a jemalloc bump smoke-runs the release binary (`just install`'s
+build), a tachyonfx bump re-runs the golden renders, a wire-trio bump
+(schema-generating serde/schemars/axum) fires the schema tripwire
+(`cargo test --test schema`), and a vt100 bump re-checks the seam and the
+monitor pane's renders.
+
 ## Testing philosophy
 
 - **No mocking seams, no dependency injection.** Behavior is split into
