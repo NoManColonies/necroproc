@@ -2,6 +2,10 @@
 //! verbs path, the follower's end.
 
 use std::io::Read;
+use std::io::Write;
+use std::os::unix::net::UnixStream;
+use std::path::Path;
+use std::path::PathBuf;
 use std::time::Duration;
 use std::time::Instant;
 
@@ -160,6 +164,102 @@ fn ctrl_c_walks_the_shutdown_verbs_path() {
         std::thread::sleep(Duration::from_millis(50));
     }
     assert!(exited, "the daemon process itself must exit");
+}
+
+/// The rip test's config: postgres ignores SIGTERM (`--ignore-term`),
+/// so the kill ladder walks its full stop_timeout grace — a seconds-wide
+/// settle window the rip lands inside, deterministic without sleeps.
+fn write_ignore_term_config(dir: &Path, socket: &Path) -> PathBuf {
+    let poltergeist = env!("CARGO_BIN_EXE_poltergeist");
+    let path = dir.join("necroproc.yaml");
+    std::fs::write(
+        &path,
+        format!(
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: postgres\n    cmd: {poltergeist}\n    args: [--stdout-text, wal-flush, --stdout-every, 200, --ignore-term]\n    stop_timeout: \"3s\"\n",
+            socket.display()
+        ),
+    )
+    .expect("write the temp config");
+    path
+}
+
+/// A client ripped MID-SHUTDOWN never strands the daemon: the settle
+/// runs in a daemon-owned task, so the farewell fires from the settle's
+/// own tail and the goodbye completes even though nobody holds the
+/// reply pipe. The stranded shape: the endpoint ran the settle inline
+/// in the request task, the rip dropped it mid-settle, the farewell
+/// never fired, the graceful shutdown never engaged — the daemon kept
+/// serving past its own goodbye with its listener still answering.
+#[test]
+fn a_client_ripped_mid_shutdown_never_strands_the_daemon() {
+    let dir = temp_e2e_dir("necroproc-cli-rip-");
+    let socket = dir.join(".necroproc").join("daemon.sock");
+    std::fs::create_dir_all(socket.parent().expect("parent exists")).expect("create runtime dir");
+    let config = write_ignore_term_config(&dir, &socket);
+
+    let mut command = spawn_daemon(&config, &[]);
+    let mut daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket));
+
+    pin_and_wait(&socket, &["postgres"]);
+    let postgres_pid = summary(&processes(&socket), "postgres")["pid"]
+        .as_u64()
+        .expect("alive pid") as u32;
+
+    // The goodbye over a RAW pipe, held open: the request is out, the
+    // reply is never read.
+    let mut client = UnixStream::connect(&socket).expect("connect for the shutdown");
+    client
+        .write_all(
+            b"POST /shutdown HTTP/1.1\r\nHost: necroproc\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+        )
+        .expect("write the shutdown request");
+
+    // THE MID-SETTLE GATE, over the wire: the `dying` state means the
+    // marks landed and the kill ladder is running — the reply is still
+    // unsent, the settle provably mid-flight. The rip lands HERE,
+    // inside the settle, not after it. (`--ignore-term` +
+    // `stop_timeout` widen the window when the grace holds; whether the
+    // fresh child's signal handler beat the SIGTERM or not, the dying
+    // state is the gate's truth, never a sleep.)
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        let state = summary(&processes(&socket), "postgres")["state"]
+            .as_str()
+            .expect("the state is a string")
+            .to_owned();
+        if state == "dying" {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "postgres never read dying (the rip window is gone); last state: {state}"
+        );
+        std::thread::sleep(Duration::from_millis(3));
+    }
+
+    // THE RIP: drop the client while the settle is waiting the grace
+    // out — the reply's pipe is gone from under the goodbye.
+    drop(client);
+
+    // The daemon dies ON ITS OWN — no second verb, no INT. The children
+    // are reaped first (the cascade walked to its end), then the
+    // epilogue unlinks the runtime files, then the process exits.
+    wait_pid_gone(postgres_pid);
+    let pid_path = dir.join(".necroproc").join("daemon.pid");
+    let deadline = Instant::now() + Duration::from_secs(15);
+    let mut gone = false;
+    while Instant::now() < deadline {
+        if !socket.exists() && !pid_path.exists() && daemon.exited() {
+            gone = true;
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    assert!(
+        gone,
+        "the daemon must complete its own goodbye with the client gone mid-request"
+    );
 }
 
 /// The follower-hang regression, end to end: `tail` follows a live

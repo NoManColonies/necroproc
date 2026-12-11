@@ -66,9 +66,10 @@ impl Repose {
     /// Lay the crypt to rest — once. Returns the released-pin count of
     /// the run that actually walked; a concurrent or later caller waits
     /// on the same settle and reads the same truth. The FAREWELL is the
-    /// caller's, never this routine's: the endpoint fires it into its
-    /// reply, the daemon fires it into its exit — both only after this
-    /// resolves, so the goodbye never outruns the kill ladders. The
+    /// caller's, never this routine's: the endpoint fires it from the
+    /// settle task's tail into its reply, the daemon fires it into its
+    /// exit — both only after this resolves, so the goodbye never
+    /// outruns the kill ladders. The
     /// ritual's TAIL is the snapshot dump — after the grimoire rests
     /// (children reaped, screens quiet, captures final), before the
     /// farewell ends the streams and serve's epilogue unlinks the
@@ -661,10 +662,35 @@ pub(super) async fn shutdown_endpoint(
     State(farewell): State<Farewell>,
     State(repose): State<Repose>,
 ) -> Json<ShutdownResponse> {
-    let unpinned = repose.run(&grimoire).await;
-    // The goodbye: every SSE body ends itself on this watch (a body that
-    // never completes would hold the graceful shutdown open forever).
-    let _ = farewell.send(true);
+    // THE DETACHED SETTLE: the cascade runs in a task the daemon owns,
+    // never in this request. A client dying mid-shutdown (the TUI killed
+    // between the request and the reply) drops THIS future — the reply's
+    // pipe rips — while the settle task finishes the once-guarded cascade
+    // and fires the farewell from its own tail: the goodbye is true even
+    // when nobody stays to read the reply. An inline settle would die
+    // with the request and strand the daemon — farewell unsent, the
+    // graceful shutdown never engaged, the daemon serving past its own
+    // goodbye with its listener still answering.
+    let settle = tokio::spawn({
+        let grimoire = Arc::clone(&grimoire);
+        let farewell = farewell.clone();
+        async move {
+            let unpinned = repose.run(&grimoire).await;
+            // The goodbye fires only AFTER the settle (never racing live
+            // children): every SSE body ends itself on this watch — a
+            // body that never completes would hold the graceful shutdown
+            // open forever.
+            let _ = farewell.send(true);
+            unpinned
+        }
+    });
+    // The belt over the braces: a settle that PANICKED before its tail
+    // (a bug, never a client) still fires the farewell from here — the
+    // daemon exits rather than hanging past a broken goodbye.
+    let unpinned = settle.await.unwrap_or_else(|_| {
+        let _ = farewell.send(true);
+        0
+    });
     Json(ShutdownResponse { unpinned })
 }
 

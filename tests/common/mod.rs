@@ -11,6 +11,26 @@ use std::process::Command;
 use std::time::Duration;
 use std::time::Instant;
 
+/// The file-logged harness's one log home (see [`spawn_daemon`]): both
+/// streams land in a fixed side dir keyed by the test process's pid.
+pub(crate) fn daemon_log_dir() -> PathBuf {
+    PathBuf::from("/private/var/folders/z1/v82pd7_n6l30jdxxw_462wt40000gn/T/opencode/daemon-logs")
+}
+
+/// This test process's daemon stderr log — the daemon's own words,
+/// readable WHILE it lives (the mid-flight gates read it; the post-exit
+/// assertions use [`Daemon::stderr_log`]).
+pub(crate) fn daemon_stderr_log() -> PathBuf {
+    daemon_log_dir().join(format!("daemon-{}.stderr.log", std::process::id()))
+}
+
+/// This test process's daemon stdout log — the DAEMON's tracing voice
+/// (the daemon's appender writes stdout; the mid-flight gates read it
+/// while it lives).
+pub(crate) fn daemon_stdout_log() -> PathBuf {
+    daemon_log_dir().join(format!("daemon-{}.stdout.log", std::process::id()))
+}
+
 /// Spawn `necroproc daemon` with a temp config and a scrubbed env, in its
 /// own process group (the harness's graceful SIGINT needs a group
 /// leader; see [`Daemon`]'s drop).
@@ -36,10 +56,8 @@ pub fn spawn_daemon(config_path: &Path, env_overrides: &[(&str, &str)]) -> Comma
             // THE LOG FILES (never pipes — see Daemon's doc): both
             // streams land in a fixed side dir keyed by the test
             // process's pid; every daemon of the suite appends.
-            let log_dir = std::path::Path::new(
-                "/private/var/folders/z1/v82pd7_n6l30jdxxw_462wt40000gn/T/opencode/daemon-logs",
-            );
-            let _ = std::fs::create_dir_all(log_dir);
+            let log_dir = daemon_log_dir();
+            let _ = std::fs::create_dir_all(&log_dir);
             std::fs::OpenOptions::new()
                 .create(true)
                 .append(true)
@@ -47,10 +65,8 @@ pub fn spawn_daemon(config_path: &Path, env_overrides: &[(&str, &str)]) -> Comma
                 .expect("the stdout log")
         })
         .stderr({
-            let log_dir = std::path::Path::new(
-                "/private/var/folders/z1/v82pd7_n6l30jdxxw_462wt40000gn/T/opencode/daemon-logs",
-            );
-            let _ = std::fs::create_dir_all(log_dir);
+            let log_dir = daemon_log_dir();
+            let _ = std::fs::create_dir_all(&log_dir);
             std::fs::OpenOptions::new()
                 .create(true)
                 .append(true)
@@ -87,14 +103,8 @@ impl Daemon {
     pub fn spawn(command: &mut Command) -> Daemon {
         Daemon {
             child: command.spawn().expect("spawn the daemon"),
-            stderr_path: std::path::Path::new(
-                "/private/var/folders/z1/v82pd7_n6l30jdxxw_462wt40000gn/T/opencode/daemon-logs",
-            )
-            .join(format!("daemon-{}.stderr.log", std::process::id())),
-            stdout_path: std::path::Path::new(
-                "/private/var/folders/z1/v82pd7_n6l30jdxxw_462wt40000gn/T/opencode/daemon-logs",
-            )
-            .join(format!("daemon-{}.stdout.log", std::process::id())),
+            stderr_path: daemon_stderr_log(),
+            stdout_path: daemon_stdout_log(),
         }
     }
 

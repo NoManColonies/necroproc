@@ -162,8 +162,11 @@ fn write_pid_file() -> Result<PathBuf, DaemonError> {
 /// signals resolve it — the terminal's ctrl-c and `POST
 /// /shutdown`'s [`server::Farewell`] — and BOTH walk the same
 /// once-guarded cascade (release the pins, settle at rest) before the
-/// farewell ends the SSE bodies, so serve's epilogue never races live
-/// children. The socket and pid files are unlinked on the way out —
+/// farewell ends the SSE bodies; the verb's settle runs DETACHED from
+/// its request (a daemon-owned task — a client dying mid-shutdown
+/// drops the reply, never the goodbye), so serve's epilogue never
+/// races live children and never strands. The socket and pid files
+/// are unlinked on the way out —
 /// cleanly or after a serve error — so a graceful exit leaves no corpse
 /// for the next boot to clean.
 pub async fn serve(prepared: Prepared) -> Result<(), DaemonError> {
@@ -222,7 +225,9 @@ pub async fn serve(prepared: Prepared) -> Result<(), DaemonError> {
             // the same once-guarded cascade the endpoint runs, pins
             // released and the grimoire settled BEFORE the farewell
             // marks the watch — while the farewell resolves on the
-            // endpoint's send (its cascade is then already behind it).
+            // settle task's send (its cascade is then already behind
+            // it; the task is daemon-owned, so a client dying
+            // mid-shutdown never keeps the watch unmarked).
             // Whichever lands first ends the select — and the watch must
             // be marked either way: the SSE bodies end themselves on it,
             // which is what lets the graceful shutdown's wait for
