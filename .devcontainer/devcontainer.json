@@ -18,8 +18,21 @@
   // door execs as them). The Dockerfile seeds the toolchain homes
   // rust-owned, so the named volumes initialize that way.
   "build": {
-    "dockerfile": "Dockerfile"
+    "dockerfile": "Dockerfile",
+    // The rig's name on the image: `necroproc-dev` follows every
+    // rebuild alongside the CLI's own hash tag (docker build takes
+    // multiple `-t`), so the runtime's image list reads like the
+    // project instead of a hash.
+    "options": ["-t", "necroproc-dev"]
   },
+
+  // The rig's name on the container: `docker ps --filter
+  // name=necroproc-dev` finds it from any tool, and the runtime's
+  // container list reads like the project instead of a random pair of
+  // words. The CLI tracks the rig by its id-label (never the name), so
+  // reuse and recreation are untouched; a rig created before this line
+  // adopts the name on its next recreation.
+  "runArgs": ["--name", "necroproc-dev"],
 
   // The same-path mount: the workspace bind-mounted AT ITS OWN HOST
   // ABSOLUTE PATH. The committed file names no path — the spec's own

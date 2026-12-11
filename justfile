@@ -68,7 +68,7 @@ record:
     # The tapes speak to the HOST binary (`just install`'s artifact —
     # the one host-native cargo face; the container's build is a Linux
     # ELF no macOS process can execute).
-    for f in tapes/*tape; do
+    for f in tapes/*.tape; do
         vhs "$f"
     done
     for home in $(grep -h 'Env HOME' tapes/*.tape | sed 's/.*"\(.*\)"/\1/' | sort -u); do

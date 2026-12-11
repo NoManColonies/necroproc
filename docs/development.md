@@ -66,6 +66,14 @@ the CLI's runtime alone).
   in the rig's `containerEnv`) — the TUI tests share state under
   parallelism, and the container trades suite wall-time for
   determinism; the host keeps its fast parallel suite.
+- **The rig has a name.** The container is `necroproc-dev` and the
+  image builds as `necroproc-dev` (an extra `-t` beside the CLI's own
+  hash tag) — every runtime view reads like the project instead of a
+  hash or a random pair of words. Both names live in the committed
+  spec (`runArgs`, `build.options`), so they hold no matter who starts
+  the rig. The CLI tracks rigs by their id-label, never the name, so
+  reuse and recreation are untouched; a rig created before the line
+  adopts the name on its next recreation.
 - **The seat's known edge.** The runtime (Docker on OrbStack) has a
   stale-mount family — a long-lived rig's volume view can go empty or
   stale while the storage is intact (fresh containers see it fine).
