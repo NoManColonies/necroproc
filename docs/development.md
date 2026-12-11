@@ -36,16 +36,29 @@ Housekeeping keeps the dependency tree honest along four laws:
 
 - **The age law.** A dependency version is adopted only after it has
   seasoned — a minimum release age of **14 days** measured from the
-  crates.io publish stamp (`created_at`) to the adoption day. The law binds
-  both faces of drift: the direct bumps (a `Cargo.toml` requirement move)
-  and the transitive reshuffle (`cargo update` touching the lockfile — the
-  quiet face where most supply-chain risk lives). A release younger than
-  the floor holds at its current version until the next pass; the held
-  versions are named where the change is recorded.
+  crates.io publish stamp to the adoption day. The law is
+  resolver-enforced, not prose: `.cargo/config.toml` sets
+  `registry.global-min-publish-age = "14 days"` (RFC 3923, stable since
+  cargo 1.100), and the resolver refuses any younger version —
+  fail-closed: if no seasoned version satisfies a requirement,
+  resolution errors, it never falls back onto the too-fresh release.
+  Versions already in `Cargo.lock` are kept regardless of age, so
+  enabling the cooldown never downgrades; `cargo update` reports what it
+  held back, and the held names ride the change's record until the next
+  pass adopts them. The law binds both faces of drift: the transitive
+  reshuffle (`cargo update` — the quiet face where most supply-chain
+  risk lives) and the direct bumps (a `Cargo.toml` requirement move —
+  resolution fails on a too-young pin, and the override below is the
+  only way through).
 - **The exemption.** RustSec advisories override the age law: a security
-  fix adopts immediately. The age law governs freshness, never patches. A
-  yanked stamp in the lockfile is remediated the same way — the oldest
-  unyanked releases that satisfy the tree win.
+  fix adopts immediately. The age law governs freshness, never patches.
+  The override is a per-invocation act, recorded by the lockfile and
+  named in the change:
+  `CARGO_RESOLVER_INCOMPATIBLE_PUBLISH_AGE=allow cargo update -p crate
+  --precise X.Y.Z`. A yanked stamp in the lockfile is remediated the
+  same way — the oldest unyanked releases that satisfy the tree win.
+  `cargo install` ignores the cooldown entirely; pin a version there if
+  it matters.
 - **The audit.** `cargo audit` runs green on every dependency-touching
   change and every release. Vulnerabilities adopt the patched floor; the
   yanked warnings clear by the same remediation.

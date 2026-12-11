@@ -1,0 +1,23 @@
+# The dependency cooldown: the resolver refuses any crates.io version
+# younger than 14 days (RFC 3923, `min-publish-age`, stable since cargo
+# 1.100). Fail-closed — if no seasoned version satisfies a requirement,
+# resolution errors rather than falling back to the too-fresh one.
+# Versions already in Cargo.lock are kept regardless of age, so turning
+# this on never downgrades; `cargo update` reports what it held back.
+#
+# The one exemption is RustSec (the age law governs freshness, never
+# patches) and it is a per-invocation act, recorded by the lockfile and
+# named in the change:
+#
+#   CARGO_RESOLVER_INCOMPATIBLE_PUBLISH_AGE=allow \
+#     cargo update -p crate --precise X.Y.Z
+#
+# `cargo install` ignores the cooldown (pin a version there if it
+# matters). The dev container (Item 77's mount) inherits this file like
+# any cargo invocation on the tree.
+#
+# Per-registry granularity exists (`registries.<name>.min-publish-age`);
+# a per-package standing allowlist does NOT — every exception is an
+# explicit, recorded act. That is the law's shape on purpose.
+[registry]
+global-min-publish-age = "14 days"
