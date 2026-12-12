@@ -92,6 +92,7 @@ impl Grimoire {
                         _ => RaiseReason::ManualRestart,
                     },
                     birth_grace: birth_grace_of(&meta),
+                    retiring: None,
                 });
                 let seat = self.seat_restart(name, Arc::clone(&plan));
                 // THE FLIP: atomic, whitelisted — a rival that claimed
@@ -163,6 +164,7 @@ impl Grimoire {
             prior: prior.clone(),
             reason: RaiseReason::FileChange,
             birth_grace: birth_grace_of(&meta),
+            retiring: None,
         });
         let seat = self.seat_restart(name, Arc::clone(&plan));
         let flipped = meta.state.send_if_modified(|state| {
@@ -287,6 +289,7 @@ impl Grimoire {
                 prior: prior.clone(),
                 reason: RaiseReason::Revive,
                 birth_grace: birth_grace_of(&meta),
+                retiring: None,
             });
             let seat = self.seat_restart(&name, Arc::clone(&plan));
             if let Some(emitter) = pre_seat {
@@ -548,6 +551,7 @@ impl Grimoire {
                 prior: prior.clone(),
                 reason: RaiseReason::ConfigApply,
                 birth_grace: birth.stop_timeout,
+                retiring: None,
             }),
         );
         let flipped = meta.state.send_if_modified(|state| {

@@ -152,9 +152,11 @@ pub fn raise(
 
     // THE BIRTH GATE: the `before_init` walk — the body's init speech,
     // BEFORE the pre-spawn stage (the birth's first words on the
-    // glass). The trigger is [`before_init_speaks`]: a birth always;
-    // an apply/preset-swap only when the incoming body's array differs
-    // from the birth capture's; every other voice never. Either way
+    // glass). The trigger is [`before_init_speaks`]: a birth always; a
+    // preset swap always (the arc's second half — its drive walked the
+    // retiring body's cleanup before the raise); an apply only when
+    // the incoming body's array differs from the birth capture's;
+    // every other voice never. Either way
     // the capture rewrites to the incoming array — every raise is a
     // new birth, and the capture is what the NEXT gate compares
     // against. A refusal here crashes the whole birth
@@ -342,20 +344,24 @@ pub fn raise(
 /// arrays — the unit pins' subject and the raise's one decision. The
 /// trigger is EXACTLY: `Spawn`/`Respawn` (the two births — a pin's
 /// first raise and a banished node's re-summon) always speak;
-/// `ConfigApply`/`PresetSwap` (the body-swap voices) speak only when
-/// the incoming body's `before_init` differs from the birth capture's
-/// (an unchanged body re-rises silent — the process re-runs its life
-/// without re-speaking its init); every other voice — a manual
-/// restart, a revive, a deps-retry, a file-change — NEVER speaks it,
-/// whatever the arrays say.
+/// `PresetSwap` always speaks too — the swap IS an era boundary (the
+/// same-preset reject upstream means only a real change reaches this
+/// raise, and the swap drive has already walked the OLD body's
+/// `post_cleanup` — the arc: old ending, then new birth);
+/// `ConfigApply` speaks only when the incoming body's `before_init`
+/// differs from the birth capture's (an unchanged body re-rises
+/// silent — the process re-runs its life without re-speaking its
+/// init); every other voice — a manual restart, a revive, a
+/// deps-retry, a file-change — NEVER speaks it, whatever the arrays
+/// say.
 fn before_init_speaks(
     reason: RaiseReason,
     incoming: &[crate::entity::LifecycleHook],
     birth: &[crate::entity::LifecycleHook],
 ) -> bool {
     match reason {
-        RaiseReason::Spawn | RaiseReason::Respawn => true,
-        RaiseReason::ConfigApply | RaiseReason::PresetSwap => incoming != birth,
+        RaiseReason::Spawn | RaiseReason::Respawn | RaiseReason::PresetSwap => true,
+        RaiseReason::ConfigApply => incoming != birth,
         RaiseReason::ManualRestart
         | RaiseReason::Revive
         | RaiseReason::DepsRetry

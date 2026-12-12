@@ -311,6 +311,11 @@ impl Grimoire {
                     prior: state.clone(),
                     reason: RaiseReason::PresetSwap,
                     birth_grace: was.stop_timeout,
+                    // THE RETIRING BODY — the running body the swap
+                    // moves, captured before the populate rewrote the
+                    // selections. Its `post_cleanup` walks in the
+                    // drive, between the kill and the fresh birth.
+                    retiring: Some(was.clone()),
                 }),
             );
             let flipped = node_meta.state.send_if_modified(|state| {
@@ -371,6 +376,12 @@ impl Grimoire {
                             .as_ref()
                             .map(|birth| birth.stop_timeout)
                             .unwrap_or(crate::entity::DEFAULT_STOP_TIMEOUT),
+                        // THE RETIRING BODY — the birth truth captured
+                        // at the walk's entry (the selection still
+                        // names it; the populate skipped this root).
+                        // Its `post_cleanup` walks in the drive,
+                        // between the kill and the fresh birth.
+                        retiring: root_birth.clone(),
                     });
                     let seat = self.seat_restart(name, Arc::clone(&plan));
                     // THE STREAM'S SLOT, seated before the flip — the

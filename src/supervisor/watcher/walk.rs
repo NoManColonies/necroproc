@@ -457,6 +457,27 @@ pub(super) async fn drive_restart(
         emitter.waiting_postmortem();
     }
 
+    // THE RETIRING ERA'S ENDING — the swap arc's first half: the seat
+    // carries the OLD body (captured before any selection rewrite),
+    // and its `post_cleanup` walks here, between the old attempt's
+    // death and the fresh birth (the raise's gate then speaks the NEW
+    // body's `before_init` — the arc the swap promises: old ending,
+    // then new birth). Same warn-and-continue law as the banish ride;
+    // the layers read off the RETIRING body (the selection already
+    // names the fresh one). A corpse-shape swap — no kill — walks it
+    // here all the same: the era ends at the swap, wherever its
+    // attempt stood.
+    if let Some(retiring) = plan.retiring.as_ref() {
+        let daemon_env: std::collections::BTreeMap<String, String> = std::env::vars().collect();
+        crate::supervisor::hooks::run_retiring_cleanup(
+            name,
+            meta,
+            retiring,
+            meta.attempts.load(std::sync::atomic::Ordering::Relaxed),
+            &daemon_env,
+        );
+    }
+
     // THE ANNOUNCE — between the death and the birth, the raise's own
     // words: clients see the new body exactly when the new attempt is
     // about to exist. (The swap voice announced at its entry — this

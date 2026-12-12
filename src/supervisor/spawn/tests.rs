@@ -485,7 +485,7 @@ fn unique_marker(tag: &str) -> PathBuf {
 }
 
 #[test]
-fn the_birth_gate_predicate_speaks_exactly_the_birth_and_changed_bodies() {
+fn the_birth_gate_predicate_speaks_the_births_the_swap_and_changed_applies() {
     let born = vec![lifecycle_hook("true")];
     let other = vec![lifecycle_hook("false")];
     // The two births speak whatever the arrays say — even identical.
@@ -495,10 +495,12 @@ fn the_birth_gate_predicate_speaks_exactly_the_birth_and_changed_bodies() {
         &born,
         &other
     ));
-    // The body-swap voices speak only on a difference.
+    // THE SWAP speaks ALWAYS — the era boundary: the same-preset
+    // reject upstream means only a real change reaches the raise, and
+    // the swap drive has already walked the retiring body's cleanup.
     assert!(super::before_init_speaks(
-        RaiseReason::ConfigApply,
-        &other,
+        RaiseReason::PresetSwap,
+        &born,
         &born
     ));
     assert!(super::before_init_speaks(
@@ -506,13 +508,15 @@ fn the_birth_gate_predicate_speaks_exactly_the_birth_and_changed_bodies() {
         &other,
         &born
     ));
+    // The apply speaks only on a difference.
+    assert!(super::before_init_speaks(
+        RaiseReason::ConfigApply,
+        &other,
+        &born
+    ));
     assert!(
         !super::before_init_speaks(RaiseReason::ConfigApply, &born, &born),
         "an unchanged apply re-rises silent"
-    );
-    assert!(
-        !super::before_init_speaks(RaiseReason::PresetSwap, &born, &born),
-        "an unchanged swap re-rises silent"
     );
     // Every other voice never speaks, whatever the arrays say.
     for reason in [

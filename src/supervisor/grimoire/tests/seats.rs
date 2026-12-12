@@ -20,6 +20,7 @@ fn the_restart_seat_installs_takes_once_and_retracts_by_identity() {
         prior: State::Alive,
         reason: RaiseReason::ManualRestart,
         birth_grace: crate::entity::DEFAULT_STOP_TIMEOUT,
+        retiring: None,
     });
     let seated = grimoire.seat_restart(&name, Arc::clone(&mine));
     assert!(Arc::ptr_eq(&seated, &mine), "first come: ours is seated");
@@ -28,6 +29,7 @@ fn the_restart_seat_installs_takes_once_and_retracts_by_identity() {
         prior: State::Crashed(CrashReason::Exited(None)),
         reason: RaiseReason::Revive,
         birth_grace: crate::entity::DEFAULT_STOP_TIMEOUT,
+        retiring: None,
     });
     let rival_seat = grimoire.seat_restart(&name, Arc::clone(&rival));
     assert!(
@@ -81,6 +83,7 @@ async fn the_restart_flip_refuses_the_busy_states() {
             prior: State::Alive,
             reason: RaiseReason::ManualRestart,
             birth_grace: crate::entity::DEFAULT_STOP_TIMEOUT,
+            retiring: None,
         }),
     );
     meta.state.send_replace(State::Restarting);

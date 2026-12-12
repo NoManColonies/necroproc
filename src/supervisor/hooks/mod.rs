@@ -5,12 +5,16 @@
 //! WITNESSED death (exactly the set that gets death banners — never a
 //! retire). The book-ends flank the pair: the `before_init` walk is
 //! the BIRTH GATE (the body's init speech inside the raise, before
-//! the pre-spawn stage, on the birth voices — a failure crashes the
-//! whole birth as `before-init-failed`), and the `post_cleanup` walk
+//! the pre-spawn stage, on the birth voices — the preset swap's raise
+//! among them — a failure crashes the whole birth as
+//! `before-init-failed`), and the `post_cleanup` walk
 //! is the ENDING's (riding every `banish()` unconditionally — after
-//! the postmortem on a witnessed kill, alone on a quiet corpse;
+//! the postmortem on a witnessed kill, alone on a quiet corpse; and
+//! riding a preset swap as the RETIRING era's ending, between its
+//! kill and the fresh birth, the verb's seat carrying the old body;
 //! failure is warn-and-continue, the banish completes regardless). A
-//! preset swap swaps all four liturgies. The execution shape is
+//! preset swap swaps all four liturgies — and walks the arc: the old
+//! body's ending, then the new body's init at the raise's gate. The execution shape is
 //! the managed command's CARE with plain pipes: no
 //! PTY (the pty/session/pump machinery mirrors children's screens;
 //! hooks have none — this runner feeds their speech to the separators
@@ -639,24 +643,53 @@ pub(super) fn run_before_init(
 ///   deps release ride after this walk whatever it did. A prep
 ///   failure warns one banner and skips the walk; a hook failure
 ///   warns and goes on.
+///
+/// The banish entry — it reads the ended attempt's instruction off
+/// the selection (which survives every ending until `banish` clears
+/// it, so THIS walk reads it BEFORE that clear — the caller's order
+/// law).
 pub(super) fn run_post_cleanup(
     name: &ProcessName,
     meta: &Arc<ProcessMetadata>,
     attempt: u32,
     daemon_env: &BTreeMap<String, String>,
 ) {
-    // The ended attempt's instruction — the selection survives every
-    // ending until `banish` clears it, and THIS walk reads it before
-    // that clear (the caller's order law).
     let Some(instruction) = meta.selection.borrow().clone() else {
         return;
     };
+    post_cleanup_walk(name, meta, &instruction, attempt, daemon_env);
+}
+
+/// The swap voice's ending entry: the RETIRING body, carried by the
+/// verb's seat (captured before any selection rewrite — by the time
+/// the swap drive walks, the selection already names the FRESH body,
+/// the announce having spoken it at the walk's entry). Same
+/// warn-and-continue law as the banish ride; the same four-layer
+/// prep, read off the retiring body.
+pub(super) fn run_retiring_cleanup(
+    name: &ProcessName,
+    meta: &Arc<ProcessMetadata>,
+    instruction: &ProcessInstruction,
+    attempt: u32,
+    daemon_env: &BTreeMap<String, String>,
+) {
+    post_cleanup_walk(name, meta, instruction, attempt, daemon_env);
+}
+
+/// The walk's one body — both entries above.
+fn post_cleanup_walk(
+    name: &ProcessName,
+    meta: &Arc<ProcessMetadata>,
+    instruction: &ProcessInstruction,
+    attempt: u32,
+    daemon_env: &BTreeMap<String, String>,
+) {
     let hooks = &instruction.post_cleanup;
     if hooks.is_empty() {
         return;
     }
 
-    let (base, default_cwd) = match postmortem_prep(&instruction, daemon_env.clone()) {
+    let (base, default_cwd) = match postmortem_prep(instruction, daemon_env.clone()) {
         Ok(prep) => prep,
         Err(err) => {
             meta.write_banner(&format!("post-cleanup failed ({err})"));

@@ -238,6 +238,7 @@ async fn a_live_bounce_over_a_dead_dep_lands_the_hold() {
             prior: State::Alive,
             reason: crate::supervisor::spawn::RaiseReason::ManualRestart,
             birth_grace: crate::entity::DEFAULT_STOP_TIMEOUT,
+            retiring: None,
         }),
     );
     // THE CONSTRUCT LAW: the claim (summoning) precedes the
@@ -325,6 +326,7 @@ async fn a_corpse_restart_over_a_dead_dep_stands_restart_failed() {
             prior: State::Crashed(CrashReason::Exited(Some(9))),
             reason: crate::supervisor::spawn::RaiseReason::Revive,
             birth_grace: crate::entity::DEFAULT_STOP_TIMEOUT,
+            retiring: None,
         }),
     );
     meta.state.send_replace(State::Summoning);
@@ -387,6 +389,7 @@ async fn a_spawn_failure_lands_the_spawn_row() {
             prior: State::Alive,
             reason: crate::supervisor::spawn::RaiseReason::ManualRestart,
             birth_grace: crate::entity::DEFAULT_STOP_TIMEOUT,
+            retiring: None,
         }),
     );
     // THE CONSTRUCT LAW: the claim (summoning) precedes the
@@ -470,6 +473,7 @@ async fn the_gate_waits_a_restarting_dep_s_real_verdict() {
             prior: State::Alive,
             reason: crate::supervisor::spawn::RaiseReason::ManualRestart,
             birth_grace: crate::entity::DEFAULT_STOP_TIMEOUT,
+            retiring: None,
         }),
     );
     // THE CONSTRUCT LAW: the claim (summoning) precedes the
@@ -514,6 +518,127 @@ async fn the_gate_waits_a_restarting_dep_s_real_verdict() {
         meta.attempts.load(std::sync::atomic::Ordering::Relaxed),
         1,
         "the walk raised after the dep's real verdict"
+    );
+    let _ = tx;
+}
+
+/// THE SWAP ARC's first half, at the drive itself: a preset-swap seat
+/// carrying the RETIRING body — its `post_cleanup` walks between the
+/// old attempt's death (a corpse prior takes the quiet pass) and the
+/// fresh birth, reading the SEAT's layers even though the announce
+/// has already rewritten the selection to the fresh body. The gate's
+/// refusal (a dead dep) lands the corpse row regardless — the era's
+/// ending spoke before the word landed.
+#[tokio::test]
+async fn a_preset_swap_walks_the_retiring_cleanup_before_the_fresh_birth() {
+    // THE FRESH BODY — what the swap moves TO; its own layer names
+    // the new era (the walk must never read it). The dep edge rides
+    // INTO the swap: the gate must have something to REFUSE (the
+    // corpse row) — the retiring walk sits before that gate.
+    let mut fresh = instruction("/usr/bin/env");
+    fresh.env.process_env.set("RETIRING_LAYER", "new-body");
+    fresh.depends_on = vec![ProcessName::new("dep")];
+    let mut presets = HashMap::new();
+    presets.insert(PresetName::new("default"), fresh);
+    let meta = Arc::new(ProcessMetadata::new(
+        presets,
+        PresetName::new("default"),
+        PresetName::new("default"),
+        std::num::NonZeroU16::new(24).unwrap(),
+        std::num::NonZeroU16::new(80).unwrap(),
+        1000,
+    ));
+    let grimoire = Arc::new(grimoire(Arc::clone(&meta)));
+    // A dead dep: the gate refuses — the retiring walk must ALREADY
+    // have spoken (it sits before the gate in the drive).
+    let dep_meta = Arc::new(ProcessMetadata::new(
+        {
+            let mut presets = HashMap::new();
+            presets.insert(PresetName::new("default"), instruction("/usr/bin/true"));
+            presets
+        },
+        PresetName::new("default"),
+        PresetName::new("default"),
+        std::num::NonZeroU16::new(24).unwrap(),
+        std::num::NonZeroU16::new(80).unwrap(),
+        1000,
+    ));
+    dep_meta
+        .state
+        .send_replace(State::Crashed(CrashReason::Exited(Some(1))));
+    grimoire
+        .metadata
+        .write()
+        .insert(ProcessName::new("dep"), Arc::clone(&dep_meta));
+    // THE RETIRING BODY — what the attempt ran BEFORE the swap; its
+    // own layer names the old era.
+    let mut retiring = instruction("/usr/bin/true");
+    retiring.env.process_env.set("RETIRING_LAYER", "old-body");
+    retiring.post_cleanup = vec![crate::entity::LifecycleHook {
+        cmd: "/bin/sh".to_string(),
+        args: vec![String::from("-c"), String::from("echo era=$RETIRING_LAYER")],
+        ..Default::default()
+    }];
+    // THE VERB'S SHAPE: seat the swap plan (the retiring body
+    // aboard), flip `swapping-preset` over a corpse prior.
+    grimoire.seat_restart(
+        &ProcessName::new(NAME),
+        Arc::new(crate::supervisor::grimoire::RestartPlan {
+            prior: State::Crashed(CrashReason::Exited(Some(9))),
+            reason: crate::supervisor::spawn::RaiseReason::PresetSwap,
+            birth_grace: crate::entity::DEFAULT_STOP_TIMEOUT,
+            retiring: Some(retiring),
+        }),
+    );
+    meta.state.send_replace(State::Summoning);
+    grimoire.ensure_watchdog(&ProcessName::new(NAME), Arc::clone(&meta));
+    // THE KEEP-ALIVE: the test holds the claim's Arc — a dropped
+    // strong ref fires `dying` and the weak dies under the walk.
+    let _keep_handle = grimoire.ensure_handle(&ProcessName::new(NAME), &meta);
+    // THE SETTLED WORLD: the selection still names the OLD body (the
+    // pin captured it at the seat) — the announce rewrites it at the
+    // drive's entry.
+    meta.selection
+        .send_replace(Some(instruction("/usr/bin/true")));
+    meta.state
+        .send_replace(State::Crashed(CrashReason::Exited(Some(9))));
+    let tx = grimoire
+        .watchdogs
+        .lock()
+        .get(&ProcessName::new(NAME))
+        .expect("the seat")
+        .cmd
+        .clone();
+    meta.state
+        .send_replace(State::SwappingPreset(PresetName::new("default")));
+
+    wait_for_async(|| {
+        matches!(
+            *meta.state.borrow(),
+            State::Crashed(CrashReason::RestartFailed)
+        )
+    })
+    .await;
+    let screen = screen_text(&meta);
+    assert!(
+        screen.contains("post-cleanup #1: /bin/sh -c echo era=") && screen.contains("era=old-body"),
+        "the retiring era's ending spoke the seat's layers: {screen:?}"
+    );
+    assert!(
+        !screen.contains("era=new-body"),
+        "the fresh body's layer stayed unread: {screen:?}"
+    );
+    assert_eq!(
+        meta.attempts.load(std::sync::atomic::Ordering::Relaxed),
+        0,
+        "the corpse row never raised — the ending spoke regardless"
+    );
+    assert!(
+        meta.selection
+            .borrow()
+            .as_ref()
+            .is_some_and(|selected| selected.cmd == "/usr/bin/env"),
+        "the announce landed — the selection names the fresh body"
     );
     let _ = tx;
 }

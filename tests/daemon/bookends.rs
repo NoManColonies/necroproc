@@ -182,3 +182,60 @@ fn the_syncs_removal_face_speaks_the_cleanup_and_its_restart_face_stays_silent()
     drop(daemon);
     std::fs::remove_dir_all(&dir).expect("clean the temp dir");
 }
+
+/// THE SWAP ARC, the daemon's own walk: pinning a live process under a
+/// DIFFERENT preset kills the old attempt, walks the OLD preset's
+/// `post_cleanup`, then raises the fresh attempt — whose gate speaks
+/// the NEW preset's `before_init`. The dump's order is the proof:
+/// the retiring ending lands BEFORE the new birth.
+#[test]
+fn a_preset_swap_walks_the_retiring_cleanup_then_the_new_birth() {
+    let dir = temp_e2e_dir("necroproc-e2e-swap-arc-");
+    let socket = dir.join("daemon.sock");
+    let poltergeist = env!("CARGO_BIN_EXE_poltergeist");
+    let config = dir.join("necroproc.yaml");
+    std::fs::write(
+        &config,
+        format!(
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: mortal\n    default_pin_preset: first\n    presets:\n      - name: first\n        cmd: {poltergeist}\n        args: [--stdout-text, verse-1, --stdout-every, \"200\"]\n        before_init:\n          - cmd: /bin/sh\n            args: [-c, \"echo born-firs''t\"]\n        post_cleanup:\n          - cmd: /bin/sh\n            args: [-c, \"echo swept-firs''t\"]\n      - name: second\n        cmd: {poltergeist}\n        args: [--stdout-text, verse-2, --stdout-every, \"200\"]\n        before_init:\n          - cmd: /bin/sh\n            args: [-c, \"echo born-seco''nd\"]\n        post_cleanup:\n          - cmd: /bin/sh\n            args: [-c, \"echo swept-seco''nd\"]\n",
+            socket.display()
+        ),
+    )
+    .expect("write the temp config");
+
+    let mut command = spawn_daemon(&config, &[]);
+    let mut daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket));
+    let _ = post_json(&socket, "/pin", r#"{"names":["mortal"],"preset":"first"}"#);
+    wait_for_process(&socket, "mortal", |p| p["state"] == "alive");
+    let dump = wait_for_dump(&socket, "mortal", "verse-1");
+    assert!(
+        dump.contains("born-first") && !dump.contains("post-cleanup"),
+        "the first pin's birth spoke its init, nothing has ended yet: {dump}"
+    );
+
+    // THE SWAP: the second preset — the old attempt dies, its era's
+    // cleanup walks, the fresh birth's gate speaks the new init.
+    let _ = post_json(&socket, "/pin", r#"{"names":["mortal"],"preset":"second"}"#);
+    wait_for_process(&socket, "mortal", |p| p["state"] == "alive");
+    let dump = wait_for_dump(&socket, "mortal", "verse-2");
+    assert!(
+        dump.contains("swept-first") && dump.contains("born-second"),
+        "the arc's both halves spoke: {dump}"
+    );
+    let swept = dump.find("swept-first").expect("the retiring ending spoke");
+    let born = dump.find("born-second").expect("the new birth spoke");
+    assert!(
+        swept < born,
+        "the retiring cleanup walked BEFORE the new birth: {dump}"
+    );
+    assert!(
+        dump.contains("preset-swap"),
+        "the fresh attempt's separator names the swap: {dump}"
+    );
+
+    let _ = post_json(&socket, "/shutdown", "");
+    let _ = daemon.exited();
+    drop(daemon);
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}

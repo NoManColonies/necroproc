@@ -6,7 +6,9 @@ use super::*;
 // vars WITHOUT a death reason, a failure the birth's Err shape.
 // `post_cleanup` is the ending's walk: detached, the selection's
 // layers read before the banish clears them, every failure
-// warn-and-continue — the banish completes regardless.
+// warn-and-continue — the banish completes regardless. The swap's
+// retiring entry reads the SEAT-carried old body instead — by then
+// the selection already names the fresh one.
 
 use crate::entity::LifecycleHook;
 
@@ -227,5 +229,62 @@ fn a_cleanup_without_a_selection_is_quiet() {
     assert!(
         !screen.contains("post-cleanup"),
         "no selection, no walk: {screen:?}"
+    );
+}
+
+#[test]
+fn the_retiring_cleanup_walks_the_retiring_bodys_layers_not_the_selections() {
+    // THE SWAP ARC's first half: the seat carries the OLD body — by
+    // the time the drive walks, the selection already names the FRESH
+    // one (the announce spoke it at the walk's entry). The walk reads
+    // the instruction it is GIVEN: the retiring body's own layer
+    // feeds the env, the selection's never does.
+    let meta = bare_meta();
+    let mut fresh = instruction();
+    fresh.env.process_env.set("RETIRING_LAYER", "new-body");
+    meta.selection.send_replace(Some(fresh));
+    let mut retiring = instruction();
+    retiring.env.process_env.set("RETIRING_LAYER", "old-body");
+    retiring.post_cleanup = vec![bookend("echo era=$RETIRING_LAYER")];
+    run_retiring_cleanup(
+        &ProcessName::new("hooked"),
+        &meta,
+        &retiring,
+        3,
+        &daemon(&[]),
+    );
+    let screen = meta.screen.lock().screen().contents();
+    assert!(
+        screen.contains("post-cleanup #1: /bin/sh -c echo era=") && screen.contains("era=old-body"),
+        "the retiring body's layer feeds the walk, never the selection's: {screen}"
+    );
+    assert!(
+        screen.contains("post-cleanup #1 ok (exit 0)"),
+        "the retiring ending settles ok: {screen}"
+    );
+    assert!(
+        !screen.contains("era=new-body"),
+        "the fresh body's layer stays unread: {screen:?}"
+    );
+}
+
+#[test]
+fn the_retiring_cleanup_stays_quiet_on_zero_work() {
+    // A retiring body without hooks: the swap's ending half is
+    // silence — the fresh birth's gate speaks alone.
+    let meta = bare_meta();
+    let mut retiring = instruction();
+    retiring.post_cleanup = Vec::new();
+    run_retiring_cleanup(
+        &ProcessName::new("hooked"),
+        &meta,
+        &retiring,
+        1,
+        &daemon(&[]),
+    );
+    let screen = meta.screen.lock().screen().contents();
+    assert!(
+        !screen.contains("post-cleanup"),
+        "no hooks, no retiring speech: {screen:?}"
     );
 }

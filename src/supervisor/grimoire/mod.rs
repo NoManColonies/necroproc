@@ -79,12 +79,17 @@ const LANDING_LIMIT: Duration = Duration::from_secs(60);
 /// its attempt was born under, captured at the seat (the apply voice's
 /// callside announce precedes the flip, so the selection at consumption
 /// is no longer the birth truth for it; the announce rides the
-/// decision, the grace rides the kill).
+/// decision, the grace rides the kill). `retiring` is the swap voice's
+/// OLD body — the arc's first half: its `post_cleanup` walks between
+/// the old attempt's death and the fresh birth (captured at the seat,
+/// before any selection rewrite; `None` for every voice that keeps
+/// the liturgy — the plain restarts and revives).
 #[derive(Debug, Clone)]
 pub struct RestartPlan {
     pub prior: State,
     pub reason: RaiseReason,
     pub birth_grace: Duration,
+    pub retiring: Option<crate::entity::ProcessInstruction>,
 }
 
 pub struct Summoned {

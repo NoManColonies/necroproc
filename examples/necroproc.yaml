@@ -141,6 +141,9 @@ processes:
             url: 'http://localhost:8079/healthz'
             timeout: "1500ms"
             frequency: "1s"
+        before_init:
+          - cmd: echo
+            args: [Preparing dev server...]
       - name: staging
         cmd: ./target/debug/poltergeist
         cwd: ..
@@ -163,7 +166,10 @@ processes:
           - cmd: sh
             args:
               - -c
-              - "for i in examples/*; do sleep 1 && echo \"Examples include...: $$i\"; done"
+              - "for i in examples/*; do sleep 1 && echo \"Examples include: $$i\"; done"
+        post_cleanup:
+          - cmd: echo
+            args: [cleaning up remote proxy...]
 
   # The consumer: it pins a dependency, not a server variant. `api2` needs
   # an http server on :8080 and does not care whether `api` came up as the

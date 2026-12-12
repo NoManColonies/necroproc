@@ -365,12 +365,16 @@ pub struct ProcessInstruction {
     /// walk runs inside the raise, after the plan build and before the
     /// `pre_spawn` stage, on exactly the birth voices: `Spawn` (the
     /// `Idle → Summoning` pin) and `Respawn` (the `Banished →
-    /// Summoning` re-summon) always; `ConfigApply` and `PresetSwap`
-    /// only when the incoming body's array DIFFERS from the birth
-    /// capture's (a `PartialEq` compare — the capture lives on the
-    /// metadata, written at every raise, never under a live attempt's
-    /// feet), so an unchanged body re-rises silent. A restart, a
-    /// revive, a deps-retry, a file-change NEVER speak it. The env is
+    /// Summoning` re-summon) always; `PresetSwap` always too — the
+    /// swap IS an era boundary (the same-preset reject upstream means
+    /// only a real change reaches the raise, and the swap drive has
+    /// already walked the retiring body's `post_cleanup`);
+    /// `ConfigApply` only when the incoming body's array DIFFERS from
+    /// the birth capture's (a `PartialEq` compare — the capture lives
+    /// on the metadata, written at every raise, never under a live
+    /// attempt's feet), so an unchanged body re-rises silent. A
+    /// restart, a revive, a deps-retry, a file-change NEVER speak it.
+    /// The env is
     /// the pre-spawn agg (daemon ⊕ the plan's four layers) plus
     /// `NECROPROC_PROCESS` and `NECROPROC_ATTEMPT` — no death reason;
     /// a failure crashes the whole birth (`before-init-failed`, the
