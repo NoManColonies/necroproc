@@ -86,6 +86,7 @@ pub fn normalize(loaded: Loaded, home: &Path) -> Result<ResolvedConfig, ConfigEr
         config,
         dir,
         composition,
+        ..
     } = loaded;
     let mut processes = BTreeMap::new();
     for process in &config.processes {

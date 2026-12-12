@@ -5,6 +5,7 @@
 use std::path::Path;
 use std::path::PathBuf;
 use std::time::Duration;
+use std::time::Instant;
 
 use crate::common::*;
 use crate::helpers::*;
@@ -405,5 +406,116 @@ fn the_family_and_shutdown_without_a_daemon_summon_nothing() {
     std::thread::sleep(Duration::from_millis(1500));
     assert!(!socket.exists(), "the family never summons a daemon");
 
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}
+
+// ── the deprecation registry's two surfaces ──
+//
+// The registry (config::deprecate) collects sightings at load; these
+// pins are its voices. The daemon's boot warns each once; `config
+// verify` renders them on both faces, exit 0 — warnings never fail
+// the pre-flight. The summon pre-flight is the stated exemption (its
+// message is the exec; the boot it starts warns in its own log).
+
+/// The registry's fixture: a bootable one-process catalog whose
+/// pre-spawn hook still speaks the deprecated alias — one sighting,
+/// addressed `process '<name>' pre-spawn hook #1`. The name is the
+/// caller's: the daemon log is append-shared per test process, so a
+/// countable address needs a name no sibling test boots.
+fn deprecation_world(tag: &str, name: &str) -> (TempDir, PathBuf, PathBuf) {
+    let dir = temp_e2e_dir(&format!("necro90-{tag}-"));
+    let socket = dir.join("daemon.sock");
+    let config = dir.join("necroproc.yaml");
+    std::fs::write(
+        &config,
+        format!(
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: {name}\n    cmd: /bin/true\n    pre_spawn:\n      - cmd: /usr/bin/true\n        stdout_as_env_bequest: true\n",
+            socket.display()
+        ),
+    )
+    .expect("write the legacy config");
+    (dir, socket, config)
+}
+
+/// THE VERIFY VOICE, both faces: the deprecated alias renders as one
+/// styled warning line beside the verdict — exit 0, the scriptable
+/// law. No daemon: the file alone is judged. With one: the same local
+/// lint (best-effort), the pending story rendered beside the warning.
+#[test]
+fn config_verify_renders_its_deprecations_on_both_faces() {
+    let (dir, socket, config) = deprecation_world("verify", "web");
+
+    // The NO-DAEMON face: the boot pipeline's sightings, one warning
+    // line naming the address and the file, the clean verdict — exit 0.
+    let output = run_config_verb(&dir, &config, &["verify"]);
+    assert!(output.status.success(), "{:?}", output.status);
+    let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
+    assert!(
+        stdout.contains("process 'web' pre-spawn hook #1"),
+        "the sighting addresses its hook: {stdout}"
+    );
+    assert!(stdout.contains("is deprecated"), "{stdout}");
+    assert!(
+        stdout.contains(config.display().to_string().as_str()),
+        "the sighting names its file: {stdout}"
+    );
+    assert!(stdout.contains("config ok — nothing pending"), "{stdout}");
+    assert_eq!(
+        stdout.matches("is deprecated").count(),
+        1,
+        "one sighting, one line: {stdout}"
+    );
+
+    // The WITH-DAEMON face: the same file judged locally purely for
+    // the deprecations, the pending story beside them.
+    let mut command = spawn_daemon(&config, &[]);
+    let mut daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket));
+    let output = run_config_verb(&dir, &config, &["verify"]);
+    assert!(output.status.success(), "{:?}", output.status);
+    let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
+    assert!(stdout.contains("is deprecated"), "{stdout}");
+    assert!(stdout.contains("config ok — nothing pending"), "{stdout}");
+
+    let _ = post_json(&socket, "/shutdown", "");
+    let _ = daemon.exited();
+    drop(daemon);
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}
+
+/// THE BOOT VOICE: each sighting warns ONCE per boot, in the daemon's
+/// own narration — the address and the teaching in one line. The boot
+/// still succeeds: deprecated is a posture, not a refusal.
+#[test]
+fn the_daemon_boot_warns_each_deprecation_once() {
+    let (dir, socket, config) = deprecation_world("boot-warn", "scribe");
+
+    let mut command = spawn_daemon(&config, &[]);
+    let mut daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket));
+
+    let _ = post_json(&socket, "/shutdown", "");
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while !daemon.exited() {
+        assert!(Instant::now() < deadline, "the daemon never exited");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let mut log = daemon.stderr_log();
+    log.extend_from_slice(&daemon.stdout_log());
+    let log = String::from_utf8_lossy(&log).to_string();
+    // The address is countable: 'scribe' boots nowhere else in the
+    // suite, and the log is append-shared per test process — sibling
+    // tests' own sightings never read as ours.
+    assert_eq!(
+        log.matches("process 'scribe' pre-spawn hook #1").count(),
+        1,
+        "one sighting, one warn per boot: {log}"
+    );
+    assert!(
+        log.contains("`stdout_piped_to: env_bequest`"),
+        "the warn teaches the write: {log}"
+    );
+
+    drop(daemon);
     std::fs::remove_dir_all(&dir).expect("clean the temp dir");
 }

@@ -63,6 +63,8 @@ use super::Config;
 use super::Process;
 use super::Ui;
 use super::config_anchor;
+use super::deprecate;
+use super::deprecate::Deprecation;
 use super::normalize::expand_tilde;
 
 /// The composition a load produced: the merged config plus the facts
@@ -133,6 +135,12 @@ pub struct Loaded {
     pub config: Config,
     pub dir: PathBuf,
     pub composition: Composition,
+    /// The deprecation registry's sightings: one per deprecated key
+    /// found in any composed file's text, addressed in the config's
+    /// vocabulary. Consumers choose their surface (the daemon's boot
+    /// warns; `config verify` renders; the ledger's parses ignore) —
+    /// the collection never refuses.
+    pub deprecations: Vec<Deprecation>,
 }
 
 /// Parse config TEXT into the raw DTO, composing whatever the file
@@ -148,10 +156,12 @@ pub fn parse_loaded(text: &str, path: &Path) -> Result<Loaded, ConfigError> {
     let dir = config_anchor(path)?;
     let mut walker = Walker::default();
     let config = walker.walk_root(path, text)?;
+    let deprecations = std::mem::take(&mut walker.deprecations);
     Ok(Loaded {
         config,
         dir,
         composition: walker.finish(),
+        deprecations,
     })
 }
 
@@ -177,6 +187,7 @@ struct Walker {
     processes: Vec<Process>,
     server: Option<super::Server>,
     ui: Option<Ui>,
+    deprecations: Vec<Deprecation>,
 }
 
 impl Walker {
@@ -231,6 +242,12 @@ impl Walker {
         if !self.visited.insert(canonical.clone()) {
             return Ok(());
         }
+
+        // THE VALUE LINT rides every text, before the typed parse: the
+        // registry reads the raw tree (includes included — every text
+        // this walk visits is linted), the DTOs untouched. A sighting
+        // collects; it never refuses.
+        self.deprecations.extend(deprecate::lint(&text, &canonical));
 
         let config: Config = yaml_serde::from_str(&text).context(ParseSnafu {
             path: resolved.clone(),

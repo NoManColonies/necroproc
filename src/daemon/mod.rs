@@ -70,6 +70,12 @@ fn prepare(
 
     let path = crate::config::resolve_path(config);
     let loaded = crate::config::load(&path).context(ConfigSnafu)?;
+    // THE REGISTRY'S BOOT VOICE: each sighting warns once per boot —
+    // the foreground stderr when attached, the log when detached. The
+    // load still succeeds: deprecated is a posture, not a refusal.
+    for deprecation in &loaded.deprecations {
+        tracing::warn!("{deprecation}");
+    }
     let config_dir = loaded.dir.clone();
     let resolved = crate::config::normalize(loaded, &home).context(ConfigSnafu)?;
     let server = crate::config::resolve_server(

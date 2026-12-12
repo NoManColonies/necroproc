@@ -37,6 +37,7 @@ fn normalize_of(config: Config) -> Result<ResolvedConfig, ConfigError> {
             config,
             dir: PathBuf::from(CFG_DIR),
             composition: crate::config::compose::Composition::default(),
+            deprecations: Vec::new(),
         },
         Path::new(HOME),
     )
@@ -538,6 +539,7 @@ fn env_files_are_carried_raw_and_static_paths_are_still_checked_at_load() {
             config,
             dir: dir.clone(),
             composition: crate::config::compose::Composition::default(),
+            deprecations: Vec::new(),
         },
         Path::new(HOME),
     )
@@ -565,6 +567,7 @@ fn env_files_are_carried_raw_and_static_paths_are_still_checked_at_load() {
             config,
             dir: dir.clone(),
             composition: crate::config::compose::Composition::default(),
+            deprecations: Vec::new(),
         },
         Path::new(HOME),
     )
@@ -588,6 +591,7 @@ fn env_files_are_carried_raw_and_static_paths_are_still_checked_at_load() {
             config,
             dir: dir.clone(),
             composition: crate::config::compose::Composition::default(),
+            deprecations: Vec::new(),
         },
         Path::new(HOME),
     )

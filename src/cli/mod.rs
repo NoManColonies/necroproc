@@ -508,19 +508,58 @@ fn joined(names: &[ProcessName]) -> String {
         .join(", ")
 }
 
-/// `config verify` — the pre-flight: is the edited config valid, and
-/// is anything pending? With a daemon, the pending story's three
-/// faces. Without one, the verdict covers the file alone (see
-/// [`verify_file`]) — the family's one fallback.
+/// `config verify` — the pre-flight: is the edited config valid, is
+/// anything deprecated, and is anything pending? With a daemon, the
+/// pending story's three faces (the deprecations judged LOCALLY and
+/// best-effort — the daemon is the authority on the verdict, the file
+/// is the authority on the registry). Without one, the verdict covers
+/// the file alone (see [`verify_file`]) — the family's one fallback.
 pub async fn config_verify(config: Option<&Path>) -> Result<(), Error> {
     match probe(config).await? {
         Some(client) => {
             warn_version_mismatch(&client, config, "config verify");
+            // The local pipeline, run purely for the deprecations: the
+            // same strokes the no-daemon face runs, so both faces teach
+            // identically. Best-effort — a file the local pipeline
+            // refuses is the DAEMON'S pending ERROR face to speak (the
+            // verdict verbatim), never this lint's to preempt.
+            let deprecations = local_deprecations(config);
+            render_deprecations(&deprecations)?;
             let reply: PendingConfigResponse = client.get_json("/config/pending").await?;
             render_pending(reply.pending)
         }
         None => verify_file(config),
     }
+}
+
+/// The with-daemon face's local lint, best-effort: the config
+/// discovery's file through the boot pipeline, the sightings kept.
+/// A discovery or pipeline fault renders nothing — when a daemon is
+/// up, its ledger holds the file's authoritative verdict, and a
+/// pre-flight lint never outranks it. Nothing found anywhere in the
+/// search? Nothing to lint.
+fn local_deprecations(config: Option<&Path>) -> Vec<config::Deprecation> {
+    let Ok(target) = config::resolve_client_target(config) else {
+        return Vec::new();
+    };
+    let Some(path) = target.config else {
+        return Vec::new();
+    };
+    config::boot_pipeline(&path).unwrap_or_default()
+}
+
+/// The registry's verify voice: one styled warning line per sighting,
+/// stdout beside the verdict — exit 0, warnings never fail the
+/// pre-flight.
+fn render_deprecations(deprecations: &[config::Deprecation]) -> Result<(), Error> {
+    if deprecations.is_empty() {
+        return Ok(());
+    }
+    let mut out = anstream::stdout();
+    for deprecation in deprecations {
+        emit(&mut out, Styles::STYLED.warn_line(deprecation).as_bytes())?;
+    }
+    Ok(())
 }
 
 /// The no-daemon verdict: the boot pipeline over the file discovery
@@ -536,7 +575,8 @@ fn verify_file(config: Option<&Path>) -> Result<(), Error> {
     let Some(path) = target.config else {
         return render_pending(PendingConfig::None);
     };
-    config::boot_pipeline(&path)?;
+    let deprecations = config::boot_pipeline(&path)?;
+    render_deprecations(&deprecations)?;
     render_pending(PendingConfig::None)
 }
 

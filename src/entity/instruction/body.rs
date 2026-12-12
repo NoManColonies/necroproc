@@ -181,14 +181,14 @@ impl<'de> Deserialize<'de> for HookScript {
                 ));
             }
             (Some(pipe), None) => pipe,
-            // THE ALIAS: the old key reads, translated exactly, and
-            // the load warns — deprecated in posture only.
+            // THE ALIAS: the old key reads, translated exactly. THE
+            // TEACHING VOICE is the deprecation registry's
+            // (`config::deprecate` lints the raw tree — the daemon's
+            // boot warns once per sighting, `config verify` renders),
+            // never a warn at deserialize time: a reload re-warns with
+            // no surface, and a registry row is one line, not scattered
+            // warns.
             (None, Some(flag)) => {
-                tracing::warn!(
-                    "`stdout_as_env_bequest` is deprecated — write \
-                     `stdout_piped_to: {}`",
-                    if flag { "env_bequest" } else { "screen" }
-                );
                 if flag {
                     StdoutPipe::EnvBequest
                 } else {

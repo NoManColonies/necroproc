@@ -467,7 +467,12 @@ pub async fn connect(socket: &Path, options: &ConnectOptions) -> Result<Client, 
 pub fn summon(spec: &SummonSpec) -> Result<std::process::Child, ClientError> {
     match spec.config.as_deref() {
         // The found file's verdict — judged exactly as a boot would be.
-        Some(config) => crate::config::boot_pipeline(config)?,
+        // THE DEPRECATIONS ARE THE EXEMPTION: the pipeline's sightings
+        // drop here — the summon's message is the exec, its stderr is
+        // the daemon's boot (which warns them itself, once per boot).
+        Some(config) => {
+            crate::config::boot_pipeline(config)?;
+        }
         // The never-found verdict: this spec's `config: None` is the
         // caller's discovery having run the whole search empty, so the
         // daemon's own boot re-runs the same search and lands on the
