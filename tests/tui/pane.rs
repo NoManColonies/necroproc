@@ -142,7 +142,7 @@ fn a_dark_daemon_quiets_the_window_without_ending_it() {
 
     // The window survived the dark daemon — the glass comes down, and
     // `q` (swallowed while it was up) still closes the window.
-    writer.write_all(b"L").expect("type L to close the diary");
+    writer.write_all(b"D").expect("type D to close the diary");
     std::thread::sleep(Duration::from_millis(100));
     writer.write_all(b"q").expect("type q into the window");
     wait_for_exit(&mut child, &captured);
@@ -182,7 +182,7 @@ fn the_process_flag_aims_the_pane_at_the_named_process() {
     let mut writer = master.take_writer().expect("take the pty writer");
     open_log_modal(&mut writer, &captured);
     wait_until(&captured, &["monitor::stream", "to api", "to web"]);
-    writer.write_all(b"L").expect("type L to close the diary");
+    writer.write_all(b"D").expect("type D to close the diary");
     std::thread::sleep(Duration::from_millis(100));
     writer.write_all(b"q").expect("type q into the window");
     wait_for_exit(&mut child, &captured);

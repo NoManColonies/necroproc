@@ -79,14 +79,14 @@ impl Kind {
     /// The footer's truth under THIS modal — the leg the footer
     /// speaks while the kind owns the keyboard: the toggleable kinds
     /// keep their own closing key (`tab procs`, `space presets`,
-    /// `L logs`), the non-toggleable (the verb menu, the progress
+    /// `D debug`), the non-toggleable (the verb menu, the progress
     /// dialog, the confirm glass) speak none — the footer blanks
     /// while they are up, advertising only what still answers.
     pub(in crate::tui) fn toggle_leg(&self) -> Option<(&'static str, &'static str)> {
         match self {
             Self::Processes { .. } => Some(("tab", "procs")),
             Self::Presets { .. } => Some(("space", "presets")),
-            Self::Logs(_) => Some(("L", "logs")),
+            Self::Logs(_) => Some(("D", "debug")),
             Self::Menu { .. }
             | Self::Categories { .. }
             | Self::Progress(_)

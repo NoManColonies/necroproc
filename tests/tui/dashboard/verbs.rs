@@ -195,7 +195,7 @@ fn the_dashboard_fires_the_batch_holds_still_and_hints_the_selection() {
     // the dashboard — a modal owns the keys, so the table's hint slot
     // hides whole (the arrows and Enter answer the diary now) and the
     // footer keeps only the diary's own leg. Esc returns both.
-    writer.write_all(b"L").expect("type L into the window");
+    writer.write_all(b"D").expect("type D into the window");
     wait_screen_at(&captured, 42, 100, " logging (capacity ");
     let under = screen_text_at(&captured, 42, 100);
     assert!(
@@ -204,7 +204,7 @@ fn the_dashboard_fires_the_batch_holds_still_and_hints_the_selection() {
     );
     let footer = footer_text_at(&captured, 42, 100);
     assert_eq!(
-        footer, "L logs",
+        footer, "D debug",
         "the diary's own leg is the footer's whole truth: {footer:?}"
     );
     writer.write_all(b"\x1b").expect("Esc closes the diary");

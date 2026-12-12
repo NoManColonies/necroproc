@@ -363,3 +363,68 @@ fn the_dropdown_rows_throb_while_a_daemon_side_walk_holds_the_stage() {
     drop(daemon);
     std::fs::remove_dir_all(&dir).expect("clean the temp dir");
 }
+
+/// THE TAB CYCLE: `H` previous and `L` next walk the strip WRAPPING
+/// both ends — the same global chrome the digits speak, the labels
+/// keeping their digit faces. The walk lands on the differing
+/// footers (the dashboard's `tab/←/→ focus` row against the
+/// monitor's `tab procs`): a flip is a whole new vocabulary, not a
+/// bold swap the eye could miss.
+#[test]
+fn the_h_and_l_cycle_the_strip_and_wrap() {
+    let dir = temp_dir("tab-cycle");
+    let socket = dir.join("daemon.sock");
+    let config = write_config(&dir, &socket);
+    let mut command = spawn_daemon(&config, &[]);
+    let daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket), "the daemon boots for the window");
+
+    let Window {
+        mut child,
+        captured,
+        master,
+        reader_thread,
+    } = spawn_tui(&dir, &[], &[]);
+
+    // The landing is the dashboard: its footer speaks the focus row
+    // (the monitor's own says `tab procs`), the strip's digit faces
+    // painted over both.
+    wait_until(
+        &captured,
+        &["tab/←/→ focus", "[1] dashboard", "[2] monitor"],
+    );
+
+    let mut writer = master.take_writer().expect("take the pty writer");
+
+    // L: the next stop — the monitor page, wrap or not (the ring's
+    // forward edge).
+    writer.write_all(b"L").expect("type L into the window");
+    wait_until(&captured, &["tab procs"]);
+
+    // L again: past the last stop, WRAPPING home to the dashboard.
+    writer.write_all(b"L").expect("type L into the window");
+    wait_until(&captured, &["tab/←/→ focus"]);
+
+    // H: the previous stop from the first — wrapping forward to the
+    // monitor.
+    writer.write_all(b"H").expect("type H into the window");
+    wait_until(&captured, &["tab procs"]);
+
+    // H again: wrapping back to the dashboard. The digit faces ride
+    // the whole walk — the cycle never relabels the strip.
+    writer.write_all(b"H").expect("type H into the window");
+    wait_until(&captured, &["tab/←/→ focus"]);
+    let screen = screen_text(&captured);
+    assert!(
+        screen.contains("[1] dashboard") && screen.contains("[2] monitor"),
+        "the strip keeps its digit faces: {screen:?}"
+    );
+
+    writer.write_all(b"q").expect("type q into the window");
+    wait_for_exit(&mut child, &captured);
+    reader_thread
+        .join()
+        .expect("the reader thread survives the run");
+    drop(daemon);
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}

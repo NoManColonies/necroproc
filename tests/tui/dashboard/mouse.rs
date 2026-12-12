@@ -274,7 +274,7 @@ fn the_motion_marks_its_row_at_both_ends_and_clears_off_the_rows() {
 }
 
 /// THE HINTS ANSWER THE MOUSE: a click on a recorded hint leg fires
-/// its keybind through the REAL dispatch — `L logs` opens the diary,
+/// its keybind through the REAL dispatch — `D debug` opens the diary,
 /// the diary's corner `esc close` closes it (the click rides inside
 /// the glass, so the dismissal never sees it — the corner's own
 /// work), and the grouped `tab/←/→ focus` leg's `→` cell fires its
@@ -300,7 +300,7 @@ fn the_hint_legs_answer_the_mouse() {
     let mut writer = master.take_writer().expect("take the pty writer");
 
     // THE FOOTER'S LEG, at the needle's own column: the dashboard
-    // footer speaks ` L logs ` — its cell (SGR 1-based) is where the
+    // footer speaks ` D debug ` — its cell (SGR 1-based) is where the
     // click lands. THE COUNT IS IN CELLS: the palette law keeps every
     // glyph single-width, so counting CHARS to the needle counts
     // cells (a byte `find` would drift wide past the new grouped
@@ -311,9 +311,9 @@ fn the_hint_legs_answer_the_mouse() {
         .last()
         .expect("the footer row")
         .to_owned();
-    let logs_col = footer.chars().take_while(|&ch| ch != 'L').count() as u16 + 1;
+    let logs_col = footer.chars().take_while(|&ch| ch != 'D').count() as u16 + 1;
 
-    // THE CLICK OPENS THE DIARY: the synthesized `L` rides the real
+    // THE CLICK OPENS THE DIARY: the synthesized `D` rides the real
     // dispatch — the glass rises exactly as the key's press would
     // rise it, and the footer under it tells the diary's truth (the
     // lone toggle leg).

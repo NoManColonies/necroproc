@@ -23,7 +23,7 @@ fn the_logging_window_opens_on_the_alt_screen_and_q_closes_it() {
 
     // The first frame: the dashboard (the no-flag landing) and the
     // footer — and, the retirement, NO ring content anywhere: the
-    // fixed pane is gone, the diary waits behind `L`.
+    // fixed pane is gone, the diary waits behind `D`.
     wait_until(&captured, &["[1] dashboard", "q quit"]);
     let bare = screen_text(&captured);
     assert!(
@@ -31,7 +31,7 @@ fn the_logging_window_opens_on_the_alt_screen_and_q_closes_it() {
         "the fixed pane retired — the bare screen carries no diary: {bare:?}"
     );
 
-    // `L` opens the diary: the startup event carried through the ring
+    // `D` opens the diary: the startup event carried through the ring
     // tee into the overlay, exactly as the pane once carried it.
     let mut writer = master.take_writer().expect("take the pty writer");
     open_log_modal(&mut writer, &captured);
@@ -51,7 +51,7 @@ fn the_logging_window_opens_on_the_alt_screen_and_q_closes_it() {
     // THE GLASS'S BOTTOM ROW GROWS CONTENT: the diary earns its
     // hint — the scroll and the close speak from the same corner
     // the selector glasses do (the wheel and the toggle stay
-    // unadvertised; the footer's `L logs` leg already speaks the
+    // unadvertised; the footer's `D debug` leg already speaks the
     // toggle, so the glass never names it twice).
     let under = screen_text(&captured);
     let bottom = under.lines().nth(21).unwrap_or_default().trim_end();
@@ -71,12 +71,12 @@ fn the_logging_window_opens_on_the_alt_screen_and_q_closes_it() {
 
     // The toggle closes its own modal; `q` (swallowed while it was up)
     // quits only behind the close.
-    writer.write_all(b"L").expect("type L to close the diary");
+    writer.write_all(b"D").expect("type D to close the diary");
     std::thread::sleep(Duration::from_millis(150));
     let closed = screen_text(&captured);
     assert!(
         !closed.contains("logging (capacity"),
-        "the second L closed the diary: {closed:?}"
+        "the second D closed the diary: {closed:?}"
     );
     writer.write_all(b"q").expect("type q into the window");
     wait_for_exit(&mut child, &captured);
@@ -276,7 +276,7 @@ fn the_ring_capacity_layers_stack_flag_over_env_over_config() {
             .chars()
             .take_while(char::is_ascii_digit)
             .collect();
-        writer.write_all(b"L").expect("type L to close the diary");
+        writer.write_all(b"D").expect("type D to close the diary");
         std::thread::sleep(Duration::from_millis(100));
         writer.write_all(b"q").expect("type q into the window");
         wait_for_exit(&mut child, &captured);

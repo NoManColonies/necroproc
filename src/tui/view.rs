@@ -81,7 +81,7 @@ const FOOTER_ROWS: u16 = 1;
 pub const CHROME_ROWS: u16 = STRIP_ROWS + FOOTER_ROWS + 3; // + horde row + top/bottom rules
 
 /// The monitor page's keybinding footer — the GLOBAL chrome only:
-/// `q quit · tab procs · z freeze · L logs`. The chosen process's
+/// `q quit · tab procs · z freeze · D debug`. The chosen process's
 /// own verbs live at the output panel's bottom rule — their
 /// state-adaptive gates at [`process_hints`]' home, and `space
 /// presets` with them (the keybind is the chosen's own; the footer
@@ -126,7 +126,7 @@ fn footer_line(
         ("q", "quit"),
         ("tab", "procs"),
         ("z", "freeze"),
-        ("L", "logs"),
+        ("D", "debug"),
     ];
     // The permanent chrome: each claim joins when the row can hold
     // it, its own budget check — the hint leg first (its claim runs
@@ -161,7 +161,7 @@ fn footer_line(
 }
 
 /// The dashboard page's keybinding footer — its navigation plus
-/// the global chrome: `q quit · tab/←/→ focus · L logs · s
+/// the global chrome: `q quit · tab/←/→ focus · D debug · s
 /// shutdown`, ONE line on both halves (the table's own rule carries
 /// the halves' differences — `↑/↓ select` and `enter menu` speak at
 /// [`table_hints`]' slot under their own gates; the footer does not
@@ -176,7 +176,7 @@ fn footer_line(
 /// only). `? hint` claims FIRST (the scarcest cells go to the hint
 /// leg — a constrained row drops every other claim ahead of it),
 /// `s shutdown` the goodbye — GLOBAL
-/// chrome like `L logs`, its confirm glass the deliberate step
+/// chrome like `D debug`, its confirm glass the deliberate step
 /// between the key and the wire — and `c rescan` the manual stroke,
 /// the same GLOBAL chrome, its reply settling as the footer's own
 /// note (`none`) or the pending announcement — each yielding to the
@@ -198,7 +198,7 @@ fn dashboard_footer_line(
     y: u16,
     sink: &mut crate::tui::hint::HintSink,
 ) -> Line<'static> {
-    let mut legs: Vec<(&str, &str)> = vec![("q", "quit"), ("tab/←/→", "focus"), ("L", "logs")];
+    let mut legs: Vec<(&str, &str)> = vec![("q", "quit"), ("tab/←/→", "focus"), ("D", "debug")];
     // The permanent chrome: each claim joins when the row can hold
     // it, its own budget check — the hint leg first (its claim runs
     // FIRST: a constrained row drops every other leg ahead of it,

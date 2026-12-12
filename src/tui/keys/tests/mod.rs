@@ -351,15 +351,16 @@ fn the_arrows_walk_the_dropdown_and_fall_through_without_one() {
     assert!(state.modal.is_none(), "no modal, no chooser to walk");
 }
 
-/// The diary opens under `L` and the arrows route to its scroll
-/// seat, not to a chooser.
+/// The diary opens under `D` — and closes on the same key's second
+/// press (the toggleable kinds' law) — while the arrows route to its
+/// scroll seat, not to a chooser.
 #[test]
-fn l_opens_the_diary_and_the_arrows_scroll_it() {
+fn d_opens_the_diary_and_the_arrows_scroll_it() {
     let (mut monitor, mut state, tee, mut monitor_driver, mut dashboard_driver) = world();
 
     assert!(matches!(
         handle_key(
-            key(KeyCode::Char('L')),
+            key(KeyCode::Char('D')),
             &mut state,
             &mut monitor,
             &mut monitor_driver,
@@ -381,6 +382,54 @@ fn l_opens_the_diary_and_the_arrows_scroll_it() {
     assert!(
         state.modal.as_ref().is_some_and(|kind| kind.is_logs()),
         "the diary stays up — the arrow scrolled its seat"
+    );
+
+    // THE TOGGLE: the same key's second press closes — and `L` is
+    // NOT that key anymore (it cycles the strip; the close is `D`'s
+    // alone).
+    assert!(matches!(
+        handle_key(
+            key(KeyCode::Char('D')),
+            &mut state,
+            &mut monitor,
+            &mut monitor_driver,
+            &mut dashboard_driver,
+            &tee
+        ),
+        Flow::Continue
+    ));
+    assert!(state.modal.is_none(), "the second D closed the diary");
+    assert!(matches!(
+        handle_key(
+            key(KeyCode::Char('D')),
+            &mut state,
+            &mut monitor,
+            &mut monitor_driver,
+            &mut dashboard_driver,
+            &tee
+        ),
+        Flow::Continue
+    ));
+    assert!(state.modal.is_some(), "the third D reopened it");
+    assert!(matches!(
+        handle_key(
+            key(KeyCode::Char('L')),
+            &mut state,
+            &mut monitor,
+            &mut monitor_driver,
+            &mut dashboard_driver,
+            &tee
+        ),
+        Flow::Continue
+    ));
+    assert!(
+        state.modal.as_ref().is_some_and(|kind| kind.is_logs()),
+        "nothing claims L under a modal — the diary stays up"
+    );
+    assert_eq!(
+        state.active,
+        Tab::Monitor,
+        "the strip never cycled under the glass"
     );
 }
 
@@ -470,10 +519,14 @@ fn the_config_gate_swallows_every_keybind_but_a_and_d() {
 
     // The verbs: swallowed — the manual stroke with them (the gate
     // law absolute: the note names `a`/`d` and never `c`), the
-    // category dialog's key with them (`g` waits like every verb).
+    // category dialog's key with them (`g` waits like every verb),
+    // the diary's `D` with them (the toggle waits), and the tab
+    // cycle's `H`/`L` with them (the strip waits too).
     for code in [
         KeyCode::Char('p'),
         KeyCode::Char('r'),
+        KeyCode::Char('D'),
+        KeyCode::Char('H'),
         KeyCode::Char('L'),
         KeyCode::Char('q'),
         KeyCode::Char('s'),
@@ -917,4 +970,5 @@ mod operations;
 mod pane;
 mod shutdown;
 mod sidebar;
+mod tabs;
 mod version;

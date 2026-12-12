@@ -38,7 +38,7 @@ fn the_window_connects_through_the_shared_story_and_names_the_socket() {
     open_log_modal(&mut writer, &captured);
     wait_until(&captured, &["the daemon answers ", ".sock"]);
 
-    writer.write_all(b"L").expect("type L to close the diary");
+    writer.write_all(b"D").expect("type D to close the diary");
     std::thread::sleep(Duration::from_millis(100));
     writer.write_all(b"q").expect("type q into the window");
     wait_for_exit(&mut child, &captured);
@@ -97,7 +97,7 @@ fn the_window_summons_the_daemon_when_none_answers() {
         "the summoned daemon bound the default socket"
     );
 
-    writer.write_all(b"L").expect("type L to close the diary");
+    writer.write_all(b"D").expect("type D to close the diary");
     std::thread::sleep(Duration::from_millis(100));
     writer.write_all(b"q").expect("type q into the window");
     wait_for_exit(&mut child, &captured);

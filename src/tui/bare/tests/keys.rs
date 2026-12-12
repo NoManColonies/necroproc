@@ -6,7 +6,7 @@
 use super::*;
 
 /// THE WIDGET'S OWN TABLE: `q` and ctrl-c quit, the arrows scroll
-/// the tree (saturating), `L` raises the diary, `R` raises its
+/// the tree (saturating), `D` raises the diary, `R` raises its
 /// confirm, `a`/`d` dispatch their config verbs on the press — and
 /// every foreign key is swallowed whole (no
 /// pages, no `s`, no monitor keys; nothing rises, nothing moves).
@@ -89,7 +89,7 @@ fn the_bare_key_table_answers_its_own_and_swallows_the_rest() {
     // and `a`/`d` dispatch their config verbs on the press — the
     // bare window never gates, so the wire shape is the plain one.
     handle_key(
-        key(KeyCode::Char('L')),
+        key(KeyCode::Char('D')),
         BareKind::Tree,
         &mut state,
         &mut monitor,
@@ -99,7 +99,7 @@ fn the_bare_key_table_answers_its_own_and_swallows_the_rest() {
     );
     assert!(
         state.modal.as_ref().is_some_and(Kind::is_logs),
-        "`L` raises the diary"
+        "`D` raises the diary"
     );
     state.modal = None;
     handle_key(
@@ -186,7 +186,7 @@ fn the_modal_owns_the_bare_keyboard_through_the_shared_remap() {
     let (mut monitor, mut state, tee, mut monitor_driver, mut dashboard_driver) = world();
     dashboard_driver.tree_scroll = 4;
     handle_key(
-        key(KeyCode::Char('L')),
+        key(KeyCode::Char('D')),
         BareKind::Tree,
         &mut state,
         &mut monitor,

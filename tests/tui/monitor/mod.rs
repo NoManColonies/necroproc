@@ -36,7 +36,7 @@ fn the_monitor_names_the_chosen_process_and_follows_it_alive() {
         reader_thread,
     } = spawn_tui(&dir, &["--process", "api"], &[]);
 
-    // Startup: the fan-out in the ring (its diary waits behind `L`
+    // Startup: the fan-out in the ring (its diary waits behind `D`
     // now — the strip's presence already implies the subscriptions,
     // which the monitor raises before the first frame), the chosen
     // strip IDLE (the lazy law — nothing runs until a verb), the
@@ -117,7 +117,7 @@ fn the_space_key_toggles_the_preset_picker_and_p_waits_behind_it() {
 
     // Startup: the chosen strip IDLE (the lazy law) — and the chrome
     // speaking the adaptive map: the FOOTER holds the global chrome
-    // (`q quit · tab procs · z freeze · L logs` —
+    // (`q quit · tab procs · z freeze · D debug` —
     // the batch rite waits on a census), and the PANEL rule carries
     // the chosen's own verbs at its left slot: `p pin` naming the
     // toggle's current action, `r restart` hidden (the daemon would
@@ -126,7 +126,7 @@ fn the_space_key_toggles_the_preset_picker_and_p_waits_behind_it() {
     let screen = screen_text(&captured);
     let footer = footer_text(&captured);
     assert_eq!(
-        footer, "q quit · tab procs · z freeze · L logs · ? hint · s shutdown",
+        footer, "q quit · tab procs · z freeze · D debug · ? hint · s shutdown",
         "the idle footer speaks the global chrome: {footer:?}"
     );
     let rule = screen.lines().nth_back(1).unwrap_or_default();
@@ -246,7 +246,7 @@ fn the_p_key_toggles_the_pin_state_adaptively_and_the_retired_keys_stay_dead() {
     std::thread::sleep(Duration::from_millis(500));
     let footer = footer_text(&captured);
     assert_eq!(
-        footer, "q quit · tab procs · z freeze · L logs · ? hint · s shutdown",
+        footer, "q quit · tab procs · z freeze · D debug · ? hint · s shutdown",
         "the retired `u` never refused nor unpinned — controls standing: {footer:?}"
     );
 
@@ -278,7 +278,7 @@ fn the_p_key_toggles_the_pin_state_adaptively_and_the_retired_keys_stay_dead() {
     let screen = screen_text(&captured);
     let footer = footer_text(&captured);
     assert_eq!(
-        footer, "q quit · tab procs · z freeze · L logs · ? hint · s shutdown",
+        footer, "q quit · tab procs · z freeze · D debug · ? hint · s shutdown",
         "the footer speaks the global chrome: {footer:?}"
     );
     let rule = screen.lines().nth_back(1).unwrap_or_default();
@@ -334,7 +334,7 @@ fn the_p_key_toggles_the_pin_state_adaptively_and_the_retired_keys_stay_dead() {
     // footer unchanged in its global chrome.
     let footer = footer_text(&captured);
     assert_eq!(
-        footer, "q quit · tab procs · z freeze · L logs · ? hint · s shutdown",
+        footer, "q quit · tab procs · z freeze · D debug · ? hint · s shutdown",
         "the stopped footer keeps the global chrome: {footer:?}"
     );
     let rule = screen.lines().nth_back(1).unwrap_or_default();
@@ -359,7 +359,7 @@ fn the_p_key_toggles_the_pin_state_adaptively_and_the_retired_keys_stay_dead() {
 /// reopen: the proof rides a `p` pin started right before the `L` —
 /// the daemon's summon walk outlasts the keystroke, so `pinned
 /// (preset …)` must surface in the open glass. The footer tells the
-/// truth under the glass — its own `L logs` leg, the chrome's other
+/// truth under the glass — its own `D debug` leg, the chrome's other
 /// words gone. The toggle law holds:
 /// the second `L` closes, Esc closes, `q` is swallowed while it is up
 /// and quits only behind the close — and the world keeps spinning: the
@@ -409,16 +409,16 @@ fn the_d_key_opens_the_live_log_modal_and_toggles_it_shut() {
     wait_until(&captured, &["> confirm"]);
     writer.write_all(b"\r").expect("type enter into the window");
     wait_process(&socket, "api", |row| row["pinned"] == false);
-    writer.write_all(b"L").expect("type L into the window");
+    writer.write_all(b"D").expect("type D into the window");
     wait_until(&captured, &[" logging (capacity ", "the logging window"]);
 
     // THE FOOTER'S TRUTH UNDER THE GLASS: the diary is toggleable, so
-    // the footer keeps its own closing key's leg — `L logs` alone,
+    // the footer keeps its own closing key's leg — `D debug` alone,
     // the chrome's other words gone while the glass owns the keys.
     let under = screen_text(&captured);
     let footer = footer_text(&captured);
     assert_eq!(
-        footer, "L logs",
+        footer, "D debug",
         "the diary's leg is the footer's whole truth: {under:?}"
     );
 
@@ -450,7 +450,7 @@ fn the_d_key_opens_the_live_log_modal_and_toggles_it_shut() {
     // The toggle closes its own modal: the diary leaves the glass.
     // And the strip — under the glass until now — speaks the pin's
     // settle: the walk landed while the glass was up.
-    writer.write_all(b"L").expect("type L to close the diary");
+    writer.write_all(b"D").expect("type D to close the diary");
     std::thread::sleep(Duration::from_millis(150));
     let closed = screen_text(&captured);
     assert!(
@@ -463,7 +463,7 @@ fn the_d_key_opens_the_live_log_modal_and_toggles_it_shut() {
     );
 
     // Esc closes too: `L` opens, Esc shuts.
-    writer.write_all(b"L").expect("type L to reopen the diary");
+    writer.write_all(b"D").expect("type D to reopen the diary");
     wait_until(&captured, &[" logging (capacity "]);
     writer.write_all(b"\x1b").expect("type Esc into the window");
     std::thread::sleep(Duration::from_millis(150));
@@ -635,7 +635,7 @@ fn the_diary_scrolls_back_and_g_returns_to_the_live_tail() {
 
     // The toggle still closes its own modal; `q` behind the close
     // quits clean.
-    writer.write_all(b"L").expect("type L to close the diary");
+    writer.write_all(b"D").expect("type D to close the diary");
     std::thread::sleep(Duration::from_millis(150));
     let closed = screen_text(&captured);
     assert!(

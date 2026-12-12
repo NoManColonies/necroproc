@@ -49,7 +49,7 @@ pub(super) struct Session {
     // dropdown (Tab) as a centered LIVE chooser — its rows repaint
     // from the synced summaries every frame, the cursor anchored by
     // name — the preset picker (`space`) as a centered snapshot, and
-    // the log modal (`L`) as a NEAR-FULL LIVE overlay —
+    // the log modal (`D`) as a NEAR-FULL LIVE overlay —
     // each TOGGLING: the opening key's second press closes its own
     // modal; Esc closes any. While one is up it owns every keypress
     // but ctrl-c — arrows move the choosers' cursors (wrapping around

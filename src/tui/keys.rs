@@ -131,7 +131,7 @@ pub(super) fn handle_key(
             // The toggles: each modal closes on
             // its own key's second press — Tab
             // for the dropdown, `space` for the
-            // picker, `L` for the
+            // picker, `D` for the
             // log modal. The OTHER
             // toggle keys are swallowed while a
             // modal is up (a modal owns the
@@ -174,13 +174,13 @@ pub(super) fn handle_key(
                     async move { unpinning.await.map(Settled::Unpinned) },
                 ))
             }
-            crossterm::event::KeyCode::Char('L') if kind.is_logs() => {
+            crossterm::event::KeyCode::Char('D') if kind.is_logs() => {
                 state.modal = None;
                 Flow::Continue
             }
             // The keybind catalog's toggle: `?` a second time closes
             // the glass — the same law the dropdown's Tab, the
-            // picker's space, and the logs' `L` ride (each modal
+            // picker's space, and the logs' `D` ride (each modal
             // closes on its own key's second press). Every OTHER key
             // stays swallowed: the glass owns the keyboard, the
             // catalog is read-only documentation.
@@ -294,6 +294,20 @@ pub(super) fn handle_key(
             // no-modal passes only).
             crossterm::event::KeyCode::Char('1') => switch_tab(state, monitor, Tab::Dashboard),
             crossterm::event::KeyCode::Char('2') => switch_tab(state, monitor, Tab::Monitor),
+            // THE TAB CYCLE: `H` previous, `L` next, WRAPPING the
+            // strip — the same global chrome the digits speak, beside
+            // them, riding [`switch_tab`] through the same pager.
+            // Nothing claims the capitals anywhere (the menu claims
+            // only digits, plus item 84's j/k), and the strip keeps
+            // its digit faces — the cycle is keyboard vocabulary.
+            crossterm::event::KeyCode::Char('H') => {
+                switch_tab(state, monitor, cycle_tab(state.active, false));
+                Flow::Continue
+            }
+            crossterm::event::KeyCode::Char('L') => {
+                switch_tab(state, monitor, cycle_tab(state.active, true));
+                Flow::Continue
+            }
             // The batch rite (the capital of
             // `r`): revive EVERY crashed corpse in one
             // daemon pass, each rite its own walk. GLOBAL
@@ -372,20 +386,23 @@ pub(super) fn handle_key(
                 Settled::ConfigRescanned,
             ),
             // The logging dialog (the
-            // letter's `L` — retired once for
+            // letter's `L`, retired once for
             // `d`, restored when `d` became
-            // the config discard's): the
+            // the config discard's — and now
+            // the capital `D` debug: the
+            // discard and the diary live on
+            // different keys for good): the
             // ring's tail as a NEAR-FULL
             // centered overlay, LIVE — the
             // ring has recorded from TUI
             // start and the modal repaints
             // from it every frame; only the
             // old pane's render site moved
-            // into it. `L` TOGGLES: the
+            // into it. `D` TOGGLES: the
             // second press closes. GLOBAL
             // chrome — the diary floats over
             // either screen.
-            crossterm::event::KeyCode::Char('L') => {
+            crossterm::event::KeyCode::Char('D') => {
                 state.modal = Some(Kind::logs(tee.clone()));
                 Flow::Continue
             }
@@ -882,6 +899,22 @@ pub(super) fn dispatch_modal(
 /// pager's own law: the offset continuing from wherever it is). A
 /// no-op on the tab already up. Gated like any key by the caller:
 /// the config gate swallows it, a modal owns the keyboard.
+/// The strip's ring — the order the labels paint, the order `H`/`L`
+/// cycle. The dashboard::strip paints the same sequence.
+const TAB_RING: [Tab; 2] = [Tab::Dashboard, Tab::Monitor];
+
+/// The cycle's stop: one step along [`TAB_RING`], WRAPPING both ends
+/// (the previous of the first is the last, the next of the last is
+/// the first).
+fn cycle_tab(from: Tab, forward: bool) -> Tab {
+    let index = TAB_RING
+        .iter()
+        .position(|tab| *tab == from)
+        .expect("the session only sits on ring tabs");
+    let step = if forward { 1 } else { TAB_RING.len() - 1 };
+    TAB_RING[(index + step) % TAB_RING.len()]
+}
+
 pub(super) fn switch_tab(state: &mut Session, monitor: &mut Monitor, to: Tab) -> Flow {
     if state.active == to {
         return Flow::Continue;

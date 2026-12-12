@@ -202,7 +202,7 @@ fn the_global_keys_keep_working_on_the_dashboard() {
     state.active = Tab::Dashboard;
 
     handle_key(
-        key(KeyCode::Char('L')),
+        key(KeyCode::Char('D')),
         &mut state,
         &mut monitor,
         &mut monitor_driver,

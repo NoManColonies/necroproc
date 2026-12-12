@@ -60,7 +60,7 @@ fn the_wheel_scrolls_the_pane_back_through_the_history() {
     } = spawn_tui(&dir, &["--process", "monk"], &[]);
 
     // Startup: the chosen strip ALIVE — the chant already running (the
-    // fan-out's diary lines wait behind `L`; the strip's presence
+    // fan-out's diary lines wait behind `D`; the strip's presence
     // implies the subscriptions). The strip rides the composed top
     // rule — one row BELOW the horde panel — and the bottom rule
     // speaks the live tail.
@@ -267,7 +267,7 @@ fn the_arrows_cycle_the_chosen_pane_through_the_catalog() {
     wait_until_gone(&captured, "pg-ready");
     let footer = footer_text(&captured);
     assert_eq!(
-        footer, "q quit · tab procs · z freeze · L logs · ? hint · s shutdown",
+        footer, "q quit · tab procs · z freeze · D debug · ? hint · s shutdown",
         "the arrows stay unadvertised: {footer:?}"
     );
 

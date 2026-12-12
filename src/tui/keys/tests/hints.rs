@@ -379,7 +379,7 @@ fn the_toggle_leg_closes_its_modal() {
         HintHit {
             surface: HintSurface::ModalFooter,
             leg: 0,
-            key: KeyCode::Char('L'),
+            key: KeyCode::Char('D'),
         },
     ));
     handle_mouse(

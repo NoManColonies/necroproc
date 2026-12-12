@@ -501,7 +501,7 @@ pub(crate) fn footer_text_at(captured: &Arc<Mutex<Vec<u8>>>, rows: u16, cols: u1
 /// The footer-row poll: the carousel walks a WIDE note, so a
 /// fragment is only ever up at SOME phase — the TEST-DETERMINISM LAW
 /// says never an exact scroll offset. Poll the decode's LAST row (the
-/// footer's; the ring's permanent copy stays behind `L`) until the
+/// footer's; the ring's permanent copy stays behind `D`) until the
 /// fragment surfaces, or starve at the usual budget. The needle must
 /// be chosen phase-robust: visible across a run of steps, not one
 /// instant of the walk.
@@ -746,7 +746,7 @@ pub(crate) fn open_progress(
 }
 
 pub(crate) fn open_log_modal(writer: &mut dyn std::io::Write, captured: &Arc<Mutex<Vec<u8>>>) {
-    writer.write_all(b"L").expect("type L into the window");
+    writer.write_all(b"D").expect("type D into the window");
     wait_until(captured, &[" logging (capacity "]);
 }
 

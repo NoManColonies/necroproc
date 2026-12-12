@@ -57,7 +57,7 @@ fn the_config_note_gates_the_keyboard_until_the_acknowledge() {
     );
 
     // `L` is SWALLOWED: the diary never opens.
-    writer.write_all(b"L").expect("type L into the window");
+    writer.write_all(b"D").expect("type D into the window");
     std::thread::sleep(Duration::from_millis(300));
     let screen = screen_text(&captured);
     assert!(
@@ -77,10 +77,10 @@ fn the_config_note_gates_the_keyboard_until_the_acknowledge() {
     wait_until_gone(&captured, "config change pending");
 
     // The diary answers again — and it carries the apply's receipt.
-    writer.write_all(b"L").expect("type L into the window");
+    writer.write_all(b"D").expect("type D into the window");
     wait_until_gated(&captured, &["logging (capacity", "config applied"]);
 
-    writer.write_all(b"L").expect("type L to close the diary");
+    writer.write_all(b"D").expect("type D to close the diary");
 
     let _ = child.kill();
     let _ = child.wait();
@@ -133,9 +133,9 @@ fn a_rival_apply_lifts_the_gate_and_retires_the_stale_note() {
 
     // THE GATE LIFTED: the diary answers again.
     let mut writer = master.take_writer().expect("take the pty writer");
-    writer.write_all(b"L").expect("type L into the window");
+    writer.write_all(b"D").expect("type D into the window");
     wait_until(&captured, &["logging (capacity"]);
-    writer.write_all(b"L").expect("type L to close the diary");
+    writer.write_all(b"D").expect("type D to close the diary");
 
     let _ = child.kill();
     let _ = child.wait();
@@ -186,9 +186,9 @@ fn a_rival_discard_lifts_the_gate_and_retires_the_stale_note() {
 
     // THE GATE LIFTED: the diary answers again.
     let mut writer = master.take_writer().expect("take the pty writer");
-    writer.write_all(b"L").expect("type L into the window");
+    writer.write_all(b"D").expect("type D into the window");
     wait_until(&captured, &["logging (capacity"]);
-    writer.write_all(b"L").expect("type L to close the diary");
+    writer.write_all(b"D").expect("type D to close the diary");
 
     let _ = child.kill();
     let _ = child.wait();

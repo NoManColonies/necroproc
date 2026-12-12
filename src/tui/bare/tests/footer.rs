@@ -33,8 +33,8 @@ fn the_bare_footer_speaks_the_wrapped_line() {
     assert_eq!(
         text,
         format!(
-            "─══ q quit · ↑/↓ scroll · R revive · L logs {}─",
-            "═".repeat(15)
+            "─══ q quit · ↑/↓ scroll · R revive · D debug {}─",
+            "═".repeat(14)
         ),
         "the bars run the row's surplus to the far cap"
     );
@@ -73,16 +73,16 @@ fn the_bare_footer_speaks_the_wrapped_line() {
     assert_eq!(line.spans[9].style.fg, Some(crate::tui::theme::KEY));
     assert_eq!(line.spans[10].content, " revive");
     assert!(line.spans[10].style.add_modifier.contains(Modifier::DIM));
-    assert_eq!(line.spans[12].content, "L");
+    assert_eq!(line.spans[12].content, "D");
     assert_eq!(line.spans[12].style.fg, Some(crate::tui::theme::KEY));
-    assert_eq!(line.spans[13].content, " logs");
+    assert_eq!(line.spans[13].content, " debug");
     assert!(line.spans[13].style.add_modifier.contains(Modifier::DIM));
 
     // THE GATE: a quiet world (no corpses) speaks the walk and the
     // diary alone — the batch rite's leg retires whole.
     assert_eq!(
         tree_legs(0),
-        vec![("q", "quit"), ("↑/↓", "scroll"), ("L", "logs")],
+        vec![("q", "quit"), ("↑/↓", "scroll"), ("D", "debug")],
         "no corpses, no revive leg"
     );
 }
@@ -203,7 +203,7 @@ fn the_bare_targets_sit_on_the_cells_the_footer_paints() {
             (13, 1, "up".to_owned()),
             (15, 1, "down".to_owned()),
             (26, 8, format!("{:?}", KeyCode::Char('R'))),
-            (37, 6, format!("{:?}", KeyCode::Char('L'))),
+            (37, 7, format!("{:?}", KeyCode::Char('D'))),
         ],
         "the whole quit leg, the group split around the slash, the globals whole"
     );
@@ -224,12 +224,12 @@ fn the_bare_targets_sit_on_the_cells_the_footer_paints() {
     assert_eq!(label, " scroll", "the label's cells are nobody's target");
     let revive: String = (0..8).map(|offset| cell(26 + offset, 9)).collect();
     assert_eq!(revive, "R revive", "the batch rite's leg whole");
-    let logs: String = (0..6).map(|offset| cell(37 + offset, 9)).collect();
-    assert_eq!(logs, "L logs", "the diary's leg whole");
+    let logs: String = (0..7).map(|offset| cell(37 + offset, 9)).collect();
+    assert_eq!(logs, "D debug", "the diary's leg whole");
     // THE FILL: the air, then the `═` bars eating the surplus to the
     // far cap — the rules' own grammar, the row held whole.
-    assert_eq!(cell(43, 9), " ", "the air between the legs and the fill");
-    assert_eq!(cell(44, 9), "═", "the fill begins where the legs end");
+    assert_eq!(cell(44, 9), " ", "the air between the legs and the fill");
+    assert_eq!(cell(45, 9), "═", "the fill begins where the legs end");
     assert_eq!(cell(58, 9), "═", "the floor's bars before the cap");
     assert_eq!(cell(59, 9), "─", "the far cap hugs the row's last cell");
 }
@@ -239,7 +239,7 @@ fn the_bare_targets_sit_on_the_cells_the_footer_paints() {
 /// to walk, `enter menu` riding the cursor's existence, THE ROW'S
 /// QUICK VERBS behind the nav set (`p pin` by the bit, `r restart`
 /// uniform over the daemon's gate), the globals after (`R revive`
-/// daemon-wide, `L logs` permanent). No cursor, the menu and row
+/// daemon-wide, `D debug` permanent). No cursor, the menu and row
 /// legs retire; an empty catalog retires the select leg with it
 /// (the keybind-table law: a hint only where the verb can work).
 /// The wrapper's arithmetic the tree's pins already speak — this
@@ -258,7 +258,7 @@ fn the_tabular_footer_names_the_select_set() {
             ("p", "pin"),
             ("r", "restart"),
             ("R", "revive"),
-            ("L", "logs"),
+            ("D", "debug"),
         ],
         "the whole set behind a live cursor and a corpse"
     );
@@ -285,7 +285,7 @@ fn the_tabular_footer_names_the_select_set() {
                 ("enter", "menu"),
                 ("space", "presets"),
                 ("p", "pin"),
-                ("L", "logs"),
+                ("D", "debug"),
             ],
             "{state:?} hides the restart leg"
         );
@@ -296,17 +296,17 @@ fn the_tabular_footer_names_the_select_set() {
 
     assert_eq!(
         tabular_legs(2, None, 0),
-        vec![("q", "quit"), ("↑/↓", "select"), ("L", "logs")],
+        vec![("q", "quit"), ("↑/↓", "select"), ("D", "debug")],
         "no cursor, no menu or row legs; no corpse, no revive leg"
     );
     assert_eq!(
         tabular_legs(0, None, 0),
-        vec![("q", "quit"), ("L", "logs")],
+        vec![("q", "quit"), ("D", "debug")],
         "an empty catalog walks nothing"
     );
 
     // THE EXACT LINE at 80 with the cursor and a corpse up: the
-    // budget yields the tail legs whole (`R revive`, `L logs` — the
+    // budget yields the tail legs whole (`R revive`, `D debug` — the
     // kept set 68 cells) behind `─══ `, the air, the floor's own
     // bars, the far cap.
     let mut hits = Vec::new();
@@ -431,7 +431,7 @@ fn the_space_leg_hides_below_two_presets() {
             ("p", "pin"),
             ("r", "restart"),
             ("R", "revive"),
-            ("L", "logs"),
+            ("D", "debug"),
         ],
         "the space leg vacates, the rest keep their order"
     );

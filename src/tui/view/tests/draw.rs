@@ -126,7 +126,7 @@ fn a_pane_bigger_than_the_childs_grid_keeps_its_floor() {
 /// columns — the hint leg claims before it now, pushing the third
 /// claim out of the printable row), and joins the moment the row
 /// honestly holds it beside the block (88; the category dialog's
-/// own join at 94). The strip's logo leads the same law: the tabs'
+/// own join at 95). The strip's logo leads the same law: the tabs'
 /// click rects shift past its cells, the block itself targetless —
 /// no strip hit, no footer target touching the corner.
 #[test]
@@ -192,8 +192,8 @@ fn the_version_corner_reserves_its_cells_and_the_logo_leads_targetless() {
 
     // 88 COLUMNS: the row honestly holds the third claim beside the
     // block — the stroke joins, the corner still trailing. The
-    // category dialog's own join needs the wider row (86 printable
-    // cells): 94 holds it, the corner never moving.
+    // category dialog's own join needs the wider row (87 printable
+    // cells): 95 holds it, the corner never moving.
     let backend = TestBackend::new(88, 12);
     let mut terminal = Terminal::new(backend).expect("the test terminal");
     draw(&mut terminal, &mut monitor, &mut dashboard, &mut session).expect("the draw");
@@ -214,13 +214,13 @@ fn the_version_corner_reserves_its_cells_and_the_logo_leads_targetless() {
         "the corner never moves off the right edge"
     );
 
-    // 94 COLUMNS: the printable row holds every claim — the dialog
+    // 95 COLUMNS: the printable row holds every claim — the dialog
     // joins beside the block.
-    let backend = TestBackend::new(94, 12);
+    let backend = TestBackend::new(95, 12);
     let mut terminal = Terminal::new(backend).expect("the test terminal");
     draw(&mut terminal, &mut monitor, &mut dashboard, &mut session).expect("the draw");
     let buffer = terminal.backend().buffer();
-    let row: String = (0..94)
+    let row: String = (0..95)
         .map(|x| buffer[(x, 11)].symbol().to_string())
         .collect();
     assert!(
@@ -329,7 +329,7 @@ fn the_hover_bolds_its_leg_through_the_draw() {
         draw(terminal, &mut monitor, &mut dashboard, session).expect("the draw");
         let buffer = terminal.backend().buffer();
         // The monitor footer at 40 columns: the budget yields
-        // `s shutdown` — ` q quit · tab procs · z freeze · L logs `
+        // `s shutdown` — ` q quit · tab procs · z freeze · D debug `
         // is 41 cells... at 40 even more yields; the q leg sits at
         // cells 1..7 whatever the budget cut behind it. The bold is
         // the question: which cells wear it.
@@ -566,7 +566,7 @@ fn the_scroll_legs_record_the_arrows_split_and_the_tail_snap() {
 /// THE FOOTER'S TRUTH UNDER A MODAL, pinned per kind through the
 /// real `draw`: a modal owns the keyboard, so the row advertises
 /// only what still answers — the toggleable kinds keep their own
-/// closing key's leg (`tab procs`, `space presets`, `L logs`),
+/// closing key's leg (`tab procs`, `space presets`, `D debug`),
 /// the non-toggleable (the verb menu, the progress dialog, the
 /// confirm glass) blank the row whole. The note, when one
 /// stands, still wins over every kind.
@@ -675,7 +675,7 @@ fn the_footer_tells_the_truth_under_a_modal() {
             &mut dashboard,
             &mut session
         ),
-        "L logs",
+        "D debug",
         "the diary's own leg"
     );
 

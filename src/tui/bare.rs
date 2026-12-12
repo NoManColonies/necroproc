@@ -4,7 +4,7 @@
 //! restored on every exit. NO CHROME: no strip, no horde line, no
 //! rules, no page — the widget's body over the whole frame minus one
 //! row, and the bare window's OWN footer below it (`─══ q quit ·
-//! ↑/↓ scroll · L logs ══─` in the tree, `R revive` joining over
+//! ↑/↓ scroll · D debug ══─` in the tree, `R revive` joining over
 //! corpses — the rules' own grammar, the chrome dim, the legs the
 //! hint template's — since the hints answer the mouse,
 //! every leg a click target, hover-bold riding).
@@ -36,7 +36,7 @@
 //! speaks its prose to the ring; another window acknowledges it), no
 //! swap dissolve, no freeze, no pages. THE KEYS are the widget's own
 //! table ([`handle_key`]): `q`/ctrl-c quit, the arrows their kind's
-//! verb (scroll or select), `enter` the tabular menu, `L` the
+//! verb (scroll or select), `enter` the tabular menu, `D` the
 //! diary, `R` the revive, `a`/`d` the config verbs (dispatching on
 //! the press, gate-free here) — everything else
 //! swallowed (no pages, no `s`, no monitor keys). A modal up rides
@@ -103,12 +103,12 @@ use super::throb_deadline;
 
 /// The bare windows' own hint legs — the widget's own table,
 /// advertised, plus the global chrome the full footers speak:
-/// `q quit · ↑/↓ scroll · R revive · L logs` in the tree. THE
+/// `q quit · ↑/↓ scroll · R revive · D debug` in the tree. THE
 /// GATES (the keybind-table law — a hint only where the verb can
 /// work): `R revive` joins only when crashed corpses exist somewhere
 /// in the world — the batch rite is daemon-wide, it needs no
 /// selection, and an unadvertised-but-mapped verb still speaks its
-/// refusal if pressed; `L logs` is permanent chrome (the diary
+/// refusal if pressed; `D debug` is permanent chrome (the diary
 /// always opens). The verb's whole mapped set is wider (`a`/`d` —
 /// the config verbs, the wheel precedent), but the footer names
 /// exactly what the window answers.
@@ -117,7 +117,7 @@ fn tree_legs(corpses: usize) -> Vec<(&'static str, &'static str)> {
     if corpses > 0 {
         legs.push(("R", "revive"));
     }
-    legs.push(("L", "logs"));
+    legs.push(("D", "debug"));
     legs
 }
 
@@ -148,7 +148,7 @@ pub(super) enum BareKind {
 /// restart gate (the at-rest states hiding the leg, the label
 /// uniform per the rule-slot law); `R revive` over corpses (the
 /// batch rite is daemon-wide — no row-scoped revive repeats it);
-/// `L logs` permanent. The legs speak the hint template — the
+/// `D debug` permanent. The legs speak the hint template — the
 /// compose (the hover's bold) and the targets' recording live at
 /// the footer's render. Pure, unit-tested.
 fn tabular_legs(
@@ -178,7 +178,7 @@ fn tabular_legs(
     if corpses > 0 {
         legs.push(("R", "revive"));
     }
-    legs.push(("L", "logs"));
+    legs.push(("D", "debug"));
     legs
 }
 
@@ -314,7 +314,7 @@ pub(super) async fn bare_window(
                         // render records no strip hits and writes no
                         // table geometry). A hint click synthesizes
                         // only keys the bare footer and the glasses
-                        // advertise (`q`, the arrows, `L`, `esc`) —
+                        // advertise (`q`, the arrows, `D`, `esc`) —
                         // the freeze cannot arrive.
                         match super::mouse::handle_mouse(
                             mouse,
@@ -572,7 +572,7 @@ pub(super) async fn bare_window(
 /// top; the table walks the selection cursor, 19's wrap — the render
 /// settles the seat); `enter` the tabular row's verb menu (the
 /// tree's Enter is unmapped — the tree is click-inert and owes
-/// nothing to the key); `L` the diary; `R` the revive, `a`/`d` the
+/// nothing to the key); `D` the diary; `R` the revive, `a`/`d` the
 /// config verbs (dispatching on the press — NO confirm glass, the
 /// batch rite dispatches QUIETLY — the bare window IS
 /// the progress view). EVERYTHING ELSE SWALLOWED: no pages (the bare
@@ -714,7 +714,7 @@ pub(super) fn handle_key(
             }
             Flow::Continue
         }
-        KeyCode::Char('L') => {
+        KeyCode::Char('D') => {
             state.modal = Some(Kind::logs(tee.clone()));
             Flow::Continue
         }
