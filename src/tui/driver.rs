@@ -596,18 +596,52 @@ pub(super) fn settle_table_view(
     len: usize,
     selected: Option<usize>,
 ) {
-    let budget = (body_height as usize).saturating_sub(1);
+    settle_view(
+        scroll,
+        (body_height as usize).saturating_sub(1),
+        len,
+        selected,
+    );
+}
+
+/// The cursor's air at the window's edges: the OPTIMISTIC MARGIN —
+/// the seated row keeps this many rows of company below (and asks
+/// this many above) instead of riding the bare edge.
+pub(super) const EDGE_MARGIN: usize = 2;
+
+/// THE SHARED SETTLE LAW — the one viewport arithmetic every seated
+/// window speaks: [`settle_table_view`]'s clamp, then the cursor's
+/// drag with a margin. The clamp stands first (a shrink can never
+/// strand the view past the last row), then the margin drag: the
+/// cursor nearer the top edge than the margin pulls the window down
+/// to its seat (floor 0), the cursor within the margin of the bottom
+/// edge pushes the window up until the seat parks `margin` rows above
+/// it — rows scrolling underneath, blanks where the catalog ends.
+/// THE GUARD: the margin lives only while the fixed point does —
+/// `budget ≥ 2·margin + 1` (a dragged seat must quiet both edges, or
+/// the top and bottom drags fight across frames) — so the working
+/// margin is [`EDGE_MARGIN`] capped at `(budget − 1) / 2`: full air
+/// from budget 5, and tiny glasses degrade toward the edge-tight law
+/// one rung at a time, never flip-flopping. A zero margin IS the old
+/// ensure-visible law bit-for-bit. A zero budget (a one-row glass)
+/// parks the offset at the top. Callers own the budget's arithmetic
+/// (each face's own chrome); the window the law returns speaks one
+/// truth for the table half, the bare tabular, the sidebar's seat,
+/// and the choosers' paint and hit-test alike.
+pub(super) fn settle_view(scroll: &mut usize, budget: usize, len: usize, cursor: Option<usize>) {
     if budget == 0 {
         *scroll = 0;
         return;
     }
     *scroll = (*scroll).min(len.saturating_sub(budget));
-    if let Some(selected) = selected {
-        if selected < *scroll {
-            *scroll = selected;
-        } else if selected >= *scroll + budget {
-            *scroll = selected + 1 - budget;
-        }
+    let Some(cursor) = cursor else {
+        return;
+    };
+    let margin = EDGE_MARGIN.min((budget - 1) / 2);
+    if cursor < *scroll + margin {
+        *scroll = cursor.saturating_sub(margin);
+    } else if cursor + margin >= *scroll + budget {
+        *scroll = cursor + margin + 1 - budget;
     }
 }
 

@@ -8,6 +8,7 @@ use super::*;
 
 use super::super::sidebar::SIDEBAR_CAP;
 use super::super::sidebar::filtered_catalog;
+use super::super::sidebar::render_sidebar_half;
 use super::super::sidebar::sidebar_hints;
 use super::super::sidebar::sidebar_hit;
 use super::super::sidebar::sidebar_rows;
@@ -400,4 +401,96 @@ fn the_float_speaks_the_verbs_only_where_they_can_work() {
         None,
         "a seat past a shrunken catalog is no seat"
     );
+}
+
+/// THE SEAT'S CHURN through the SHARED SETTLE LAW: a five-row body
+/// over a twelve-row registry — the seat walking one row at a time
+/// past the margin's seat drags the window one row at a time (the
+/// seat parking two rows above the float), the last row's park
+/// spending blank body below the registry's end, and the walk home
+/// eating back to the floor. The column's own render, no terminal.
+#[test]
+fn the_seat_churn_drags_the_window_and_parks_margin_high() {
+    use ratatui::buffer::Buffer;
+
+    let area = Rect {
+        x: 0,
+        y: 0,
+        width: 20,
+        height: 7, // the rule + five body rows + the float
+    };
+    let rows: Vec<Line<'static>> = (0..12)
+        .map(|index| Line::raw(format!("row {index:02}")))
+        .collect();
+    let mut hits = Vec::new();
+    let mut sink = crate::tui::hint::HintSink::new(
+        crate::tui::hint::HintSurface::SidebarRule,
+        None,
+        false,
+        &mut hits,
+    );
+
+    let mut churn = |seat: usize, scroll: &mut usize| {
+        let mut buf = Buffer::empty(area);
+        render_sidebar_half(&mut buf, area, true, false, &rows, seat, scroll, &mut sink);
+        buf
+    };
+
+    // THE QUIET WALK: seats 0..=2 sit inside the margin's patience —
+    // the window holds at the floor.
+    let mut scroll = 0usize;
+    for seat in 0..=2 {
+        churn(seat, &mut scroll);
+        assert_eq!(scroll, 0, "seat {seat} rides the floor window");
+    }
+
+    // THE DRAG: from the margin's seat on, one row of seat costs one
+    // row of window — the seat parked two body rows above the float.
+    for (step, seat) in (3..=6).enumerate() {
+        churn(seat, &mut scroll);
+        assert_eq!(scroll, step + 1, "seat {seat} drags the window");
+        let buf = churn(seat, &mut scroll);
+        let body_row = |index: u16| {
+            (0..area.width)
+                .map(|x| buf[(x, area.y + 1 + index)].symbol())
+                .collect::<String>()
+        };
+        assert!(
+            body_row(2).contains(&format!("row {seat:02}")),
+            "the seat parks at body row 2: {:?}",
+            body_row(2)
+        );
+    }
+
+    // THE LAST ROW'S PARK: the window rides past the registry's end
+    // — the seat two above the float, BLANK body below the last row
+    // (the optimism's own air, nowhere to fill it from).
+    churn(11, &mut scroll);
+    assert_eq!(scroll, 9, "the last seat parks the window at the end");
+    let buf = churn(11, &mut scroll);
+    let body_row = |index: u16| {
+        (0..area.width)
+            .map(|x| buf[(x, area.y + 1 + index)].symbol())
+            .collect::<String>()
+    };
+    assert!(
+        body_row(2).contains("row 11"),
+        "the seat two above the float: {:?}",
+        body_row(2)
+    );
+    assert_eq!(
+        body_row(3).trim(),
+        String::new(),
+        "the registry's end spends blank body"
+    );
+    assert_eq!(
+        body_row(4).trim(),
+        String::new(),
+        "and one more row of the same air"
+    );
+
+    // THE WALK HOME: the top drag eats the whole window back to the
+    // floor (the 0 floor eating the margin's overflow).
+    churn(0, &mut scroll);
+    assert_eq!(scroll, 0, "the walk home parks at the floor");
 }

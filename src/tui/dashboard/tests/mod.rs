@@ -35,6 +35,7 @@ mod columns;
 mod filter;
 mod hit;
 mod rule;
+mod settle;
 mod sidebar;
 mod threecol;
 mod tree;
@@ -858,9 +859,10 @@ fn the_selection_drags_the_view() {
     // The halves split 20/20: the table's body (area − rule) is 18
     // tall, the header spends one — 17 data rows seat in the window.
     // A cursor at row 18 cannot sit in a window parked at 0: the
-    // minimal drag is 18 + 1 − 17 = 2, the cursor on the window's
-    // last row.
-    assert_eq!(driver.table_scroll, 2, "the minimal drag seats the cursor");
+    // margin drag pushes the window to 18 + 3 − 17 = 4, the cursor
+    // parked TWO rows above the window's bottom edge (the optimistic
+    // park — the old edge-tight law would have said 2).
+    assert_eq!(driver.table_scroll, 4, "the margin drag parks the cursor");
 
     // A cursor above the window drags back to the top.
     driver.table_selected = Some(1);
@@ -878,5 +880,8 @@ fn the_selection_drags_the_view() {
             )
         })
         .expect("the draw");
-    assert_eq!(driver.table_scroll, 1, "the window snapped to the top");
+    // A cursor above the window drags back to the top — the margin's
+    // air asking two rows above the seat, the 0 floor eating the
+    // overflow (the old law's minimal snap would have said 1).
+    assert_eq!(driver.table_scroll, 0, "the window snapped to the top");
 }

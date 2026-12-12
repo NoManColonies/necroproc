@@ -374,6 +374,67 @@ fn the_chooser_rows_column_gates_the_glasss_x_extent() {
     assert_eq!(kind.chooser_row(30, 4, &[]), None, "above the glass");
 }
 
+/// THE SCROLLED GLASS'S ONE ARITHMETIC: paint and hit-test speak the
+/// SHARED SETTLE LAW — on a glass capped short of the catalog, a
+/// click maps to the PAINTED index (the law's window re-derived from
+/// the cursor), never the raw geometry. Without the re-derivation a
+/// scrolled click seats the wrong row — the latent mis-seat, killed
+/// here before a long catalog ever bites.
+#[test]
+fn the_scrolled_chooser_maps_the_painted_index() {
+    let presets: Vec<PresetName> = (0..40)
+        .map(|index| PresetName::new(format!("preset-{index:02}")))
+        .collect();
+    let mut kind =
+        Kind::presets(&presets, None, &ProcessName::new("choir"), None).expect("the catalog opens");
+    // The capped glass (the slot the tests' stand-in): the title
+    // border y 5, twenty-two body rows, the bottom border y 28 — a
+    // catalog of forty needs the window.
+    *kind
+        .modal_glass_slot()
+        .expect("the chooser owns a glass slot") = Some(ratatui::layout::Rect {
+        x: 20,
+        y: 5,
+        width: 40,
+        height: 24,
+    });
+
+    // THE WALK to the last row — the picker's own wrap walk.
+    for _ in 0..39 {
+        kind.down(&[]);
+    }
+
+    // THE WINDOW: the law parks the seat two rows above the bottom
+    // border — offset 20. The FIRST body row is preset 20 (the raw
+    // geometry would have said 0: the mis-seat itself); the cursor's
+    // own row preset 39; the margin's air past the catalog's end and
+    // the borders answer nothing.
+    assert_eq!(
+        kind.chooser_row(30, 6, &[]),
+        Some(20),
+        "the first painted row is the window's own head"
+    );
+    for index in 21..=39 {
+        let row = 6 + (index - 20) as u16;
+        assert_eq!(kind.chooser_row(30, row, &[]), Some(index), "row {row}");
+    }
+    assert_eq!(
+        kind.chooser_row(30, 26, &[]),
+        None,
+        "the blank air below the catalog's end"
+    );
+    assert_eq!(
+        kind.chooser_row(30, 27, &[]),
+        None,
+        "the last row of the same air"
+    );
+    assert_eq!(
+        kind.chooser_row(30, 28, &[]),
+        None,
+        "the bottom border is chrome"
+    );
+}
+
 /// THE WRAP FITS: hovering the widest row — the row the glass's
 /// width was cut to — grows the glass the wrap's own two cells, so
 /// the `<` lands whole. A wrap clipped is a wrap half-true: the

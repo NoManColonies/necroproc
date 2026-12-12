@@ -22,6 +22,7 @@ use super::Kind;
 use super::diary::Diary;
 use super::glass;
 use super::theme;
+use crate::tui::driver::settle_view;
 use crate::tui::text::diary_rows;
 use crate::tui::text::tail_rows;
 
@@ -133,7 +134,25 @@ impl Kind {
                 }
             })
             .collect();
-        let mut state = ListState::default().with_selected(Some(cursor));
+        // THE WINDOW'S SEED: the SHARED SETTLE LAW's answer — the
+        // chooser's window derives from the cursor alone, fresh each
+        // render (no scroll state lives in the variant), so the law
+        // runs from zero and the bottom edge's margin does the only
+        // dragging a fresh window can do. ratatui won't fight a
+        // window that already holds the cursor — and the hit-test
+        // ([`Kind::chooser_row`]) re-derives this SAME arithmetic,
+        // paint and hit-test speaking one truth (a scrolled glass
+        // maps a click to the PAINTED index).
+        let mut offset = 0usize;
+        settle_view(
+            &mut offset,
+            (glass.height as usize).saturating_sub(2),
+            rows.len(),
+            Some(cursor),
+        );
+        let mut state = ListState::default()
+            .with_selected(Some(cursor))
+            .with_offset(offset);
         let hint_hover = hint.hovered();
         let corner = Line::from(crate::tui::hint::padded(legs, hint_hover)).right_aligned();
         let list = List::new(painted)

@@ -884,3 +884,101 @@ fn the_tree_rows_throb_while_a_daemon_side_walk_holds_the_stage() {
     drop(_daemon);
     std::fs::remove_dir_all(&dir).expect("clean the temp dir");
 }
+
+/// THE OPTIMISTIC PARK: the table's cursor wrapped to the last row
+/// of the thirty — the SHARED SETTLE LAW drags the window until the
+/// seat parks two rows above the half's bottom rule, rows scrolling
+/// underneath (the window's head fifteen deep), blanks where the
+/// catalog ends. The old law rode the seat ON the rule; the margin's
+/// air is the point.
+#[test]
+fn the_cursor_parks_two_rows_above_the_rule() {
+    let dir = temp_dir("dashboard-park");
+    let socket = dir.join("daemon.sock");
+    let config = write_overflow_config(&dir, &socket);
+    let mut command = spawn_daemon(&config, &[]);
+    let _daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket), "the daemon boots for the window");
+
+    // All thirty alive: the table thirty under its header, seventeen
+    // the body's budget at the 42-row window — the walk's own rig.
+    let names: Vec<String> = (1..=30).map(|index| format!("p{index:02}")).collect();
+    let pinned: Vec<String> = names.iter().map(|name| format!("\"{name}\"")).collect();
+    post_json(
+        &socket,
+        "/pin",
+        &format!("{{\"names\":[{}]}}", pinned.join(",")),
+    );
+    for name in &names {
+        wait_process(&socket, name, |row| row["state"] == "alive");
+    }
+
+    let Window {
+        mut child,
+        captured,
+        master,
+        reader_thread,
+    } = spawn_tui_at(&dir, 42, 80, &[], &[]);
+    wait_tall(&captured, &["[1] dashboard"]);
+
+    let mut writer = master.take_writer().expect("take the pty writer");
+
+    // THE FIRST PRESS lights row 0 — the `>` on p01 at the body's
+    // head (header 22, body 23), no window moved.
+    writer
+        .write_all(b"\x1b[B")
+        .expect("type Down into the window");
+    let start = Instant::now();
+    loop {
+        let lines: Vec<String> = tall_screen(&captured).lines().map(String::from).collect();
+        let lit = lines.len() == 42 && lines[23].starts_with(">*") && lines[23].contains("p01");
+        if lit {
+            break;
+        }
+        assert!(
+            start.elapsed() < Duration::from_secs(10),
+            "the first press never lit row 0: {:?}",
+            lines.join("\n")
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
+
+    // THE WRAP: Up from row 0 wraps to the last row — the law drags
+    // the window to offset 15: the `>` parks at row 37 (two rows
+    // above the bottom rule at 40), p16 the window's new head, rows
+    // 38 and 39 the catalog's end air, the nav leg still on the rule.
+    writer
+        .write_all(b"\x1b[A")
+        .expect("type Up into the window");
+    let start = Instant::now();
+    loop {
+        let lines: Vec<String> = tall_screen(&captured).lines().map(String::from).collect();
+        let parked = lines.len() == 42
+            && lines[23].starts_with(" *")
+            && lines[23].contains("p16")
+            && lines[37].starts_with(">*")
+            && lines[37].contains("p30")
+            && lines[38].trim().is_empty()
+            && lines[39].trim().is_empty()
+            && lines[40].contains("↑/↓ select");
+        if parked {
+            break;
+        }
+        assert!(
+            start.elapsed() < Duration::from_secs(10),
+            "the cursor never parked two above the rule: {:?}",
+            lines.join("\n")
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
+
+    // The farewell.
+    writer.write_all(b"q").expect("type q into the window");
+    wait_for_exit(&mut child, &captured);
+    reader_thread
+        .join()
+        .expect("the reader thread survives the run");
+
+    drop(_daemon);
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}

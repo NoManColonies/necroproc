@@ -305,6 +305,13 @@ impl Kind {
     /// a click there is inert).
     /// The dropdown's row count is the LIVE catalog's (its rows
     /// render fresh every frame); the picker and the menu own theirs.
+    /// THE SCROLLED GLASS: the rows map through the SHARED SETTLE
+    /// LAW's window — the SAME arithmetic [`paint_list`](super::render)
+    /// seeds the paint with (fresh from zero, the cursor the only
+    /// input) — so a click maps to the PAINTED index, never the
+    /// glass's raw geometry. The glass caps at the screen height on
+    /// long catalogs; without the re-derivation a scrolled click
+    /// would seat the wrong row.
     pub(in crate::tui) fn chooser_row(
         &self,
         column: u16,
@@ -320,19 +327,35 @@ impl Kind {
         if column < glass.x || column >= glass.x.saturating_add(glass.width) {
             return None;
         }
-        let index = (row - first) as usize;
-        let len = match self {
-            Self::Processes { .. } => summaries.len(),
-            Self::Presets { payloads, .. } | Self::Menu { payloads, .. } => payloads.len(),
-            Self::Categories { payloads, .. } => payloads.len(),
+        let (len, cursor) = match self {
+            // The dropdown's cursor is name-anchored: the index
+            // derives from the live catalog, the walk's own truth.
+            Self::Processes { .. } => (summaries.len(), self.processes_cursor_index(summaries)),
+            Self::Presets {
+                payloads, cursor, ..
+            }
+            | Self::Menu {
+                payloads, cursor, ..
+            } => (payloads.len(), *cursor),
+            Self::Categories {
+                payloads, cursor, ..
+            } => (payloads.len(), *cursor),
             // The confirm's two rows: the choice's whole surface.
-            Self::Confirm { .. } => 2,
+            Self::Confirm { cursor, .. } => (2, *cursor),
             // The catalog's rows are words, not verbs: no row answers
             // a click — the glass is click-inert but its corner.
             Self::Logs(_) | Self::Progress(_) | Self::Operations(_) | Self::Hints { .. } => {
                 return None;
             }
         };
+        let mut offset = 0usize;
+        crate::tui::driver::settle_view(
+            &mut offset,
+            (glass.height as usize).saturating_sub(2),
+            len,
+            Some(cursor),
+        );
+        let index = offset + (row - first) as usize;
         if index >= len {
             return None;
         }

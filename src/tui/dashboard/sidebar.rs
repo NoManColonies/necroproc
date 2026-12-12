@@ -27,6 +27,7 @@ use crate::wire::ProcessSummary;
 
 use super::theme;
 use super::tree::selected;
+use crate::tui::driver::settle_view;
 
 /// THE WIDTH GATE: the sidebar renders only past this many cells —
 /// below it the column is absent, the filter is RESET to `<no
@@ -235,17 +236,15 @@ pub(in crate::tui) fn render_sidebar_half(
         *scroll = 0;
         return;
     }
-    // THE CLAMP, then the seat's drag: the window moves just enough
-    // to bring the seat back (the table's own ensure-visible law).
-    // The float row spends the rect's last row — the body's budget
-    // is the height minus the rule and the float, both chrome.
+    // THE CLAMP, then the seat's drag — the SHARED SETTLE LAW (the
+    // table's own, [`crate::tui::driver::settle_view`]): the window
+    // moves just enough to bring the seat back, the seat keeping the
+    // margin's air above the float (rows scrolling underneath, blanks
+    // where the registry ends). The float row spends the rect's last
+    // row — the body's budget is the height minus the rule and the
+    // float, both chrome.
     let budget = (area.height - 2) as usize;
-    *scroll = (*scroll).min(rows.len().saturating_sub(budget));
-    if seat < *scroll {
-        *scroll = seat;
-    } else if seat >= *scroll + budget {
-        *scroll = seat + 1 - budget;
-    }
+    settle_view(scroll, budget, rows.len(), Some(seat));
     let body = Rect {
         y: area.y + 1,
         height: area.height - 2,
