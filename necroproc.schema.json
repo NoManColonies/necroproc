@@ -579,6 +579,67 @@
         "cmd"
       ]
     },
+    "LifecycleHook": {
+      "description": "One BOOK-END hook script: the shared option set — `cmd`, `args`,\n`cwd`, `env_file`, `env`, `timeout` — WITHOUT the stdout voices.\nThe unit of the two lifecycle book-end liturgies, the preset's\n`before_init` walk (the birth gate, before the process's first\nraise of a body) and its `post_cleanup` walk (the ending's walk,\nriding every banish). PLAIN SCRIPTS ONLY, by ruling: a book-end\nhook's stdout has no next process to pipe to and no walk to\nbequeath to — the screen voice is its only voice — so the struct\ncarries no `stdout_piped_to` at all, and `deny_unknown_fields`\nmakes a stray stdout key (new or deprecated alias) a parse error\nnaming the key. Everything else — the expansion law, the env\nlayering, the process-group discipline, the timeout group-kill —\nis the main hook's own law ([`HookScript`]), shared verbatim.",
+      "type": "object",
+      "properties": {
+        "args": {
+          "description": "Arguments passed to the program; every element expands the same\ninline `$VAR` / `${VAR}` references (`$$` escapes).",
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          }
+        },
+        "cmd": {
+          "description": "Program to execute — no shell involved (a hook needing shell\ncontext invokes it itself: `{cmd: \"zsh\", args: [\"-c\", \"…\"]}` —\nthe daemon never wraps and never sources). Inline `$VAR` /\n`${VAR}` references expand at run time against the hook's\nlayered env; `$$` escapes a literal `$`; an undefined variable\nfails the walk with the variable named.",
+          "type": "string"
+        },
+        "cwd": {
+          "description": "Working directory for this hook; relative paths resolve against\nthe config file's directory. Absent: the hook runs in the\nprocess's own resolved cwd.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "env": {
+          "description": "Hardcoded env vars for this hook — its highest-precedence layer,\nvalues expanding SEQUENTIALLY in declaration order (shell-style).\nShapes this hook's execution only; the process's and presets'\nenv layers are never touched by it.",
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "default": {}
+        },
+        "env_file": {
+          "description": "KEY=VALUE env file layered beneath this hook's `env` map —\nfile then map, map wins (the main command's own convention).\nRelative paths resolve against the config file's directory;\nthe path's inline `$VAR` / `${VAR}` references expand before\nthe file's contents load. Shapes THIS hook's execution only.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "timeout": {
+          "description": "Bound on the hook's run — bare seconds (`5`) or humanized\n(`\"2m\"`, `\"500ms\"`). The deadline lands, the hook's whole\nprocess GROUP is killed (a daemonized pipe-holder dies with it)\nand the walk treats it as the hook's FAILURE: a before-init\ntimeout crashes the birth (`before-init-failed`); a\npost-cleanup timeout warns and the banish continues. Absent:\nthe hook is unbounded — a birth's walk can still be aborted by\nthe `Dying` state (the kill's escape hatch), a cleanup's walk\nnever (nothing moves a banish).",
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "integer",
+              "minimum": 0
+            },
+            {
+              "type": "string",
+              "pattern": "^[0-9]+(ms|s|m|h)$"
+            }
+          ],
+          "default": null
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "cmd"
+      ]
+    },
     "OperationEvent": {
       "title": "OperationEvent",
       "description": "One `/sse/operations` change event (the snapshot rides its own event).\nThe conclusion broadcasts ONCE — the terminal frame (receipt or\nfailure; the payload IS the reply DTO, today's law) — and the entry\nleaves the snapshot at that stroke; late subscribers see what is still\nrunning, the settled truth reads from `GET /processes`.",
@@ -1460,6 +1521,14 @@
             "type": "string"
           }
         },
+        "before_init": {
+          "description": "THIS preset's `before_init` hooks — the birth gate: the body's\ninit speech inside the raise, before the `pre_spawn` stage, on\nthe birth voices (a `Spawn`/`Respawn` always; an apply or\npreset-swap restart only when this array differs from the\nbirth capture's). A failure crashes the whole birth\n(`before-init-failed`). Plain scripts only — the screen voice\nis a book-end hook's only voice, and a stdout key here refuses\nthe config (nothing follows a book-end to pipe to).",
+          "type": "array",
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/LifecycleHook"
+          }
+        },
         "check": {
           "description": "Readiness check gating this preset's dependents: the spawn gate holds until\nthe check passes. A check only holds gates — it never stops the process.\nAbsent: `alive` is ready.",
           "anyOf": [
@@ -1508,6 +1577,14 @@
         "name": {
           "description": "Preset name — selectable via `necroproc pin --preset` and the `default_*_preset` keys.",
           "type": "string"
+        },
+        "post_cleanup": {
+          "description": "THIS preset's `post_cleanup` hooks — the ending's walk, riding\nevery banish of this preset's attempts (after the postmortem\non a witnessed kill, alone on a quiet corpse-banish; the sync's\nin-place restart never reaches it). Failure is warn-and-\ncontinue: the banish completes regardless. Plain scripts only —\na stdout key here refuses the config.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/LifecycleHook"
+          }
         },
         "postmortem": {
           "description": "THIS preset's postmortem hook scripts, run in order after every\nWITNESSED death while this preset held the slot (a crash, a\nkill, a healthcheck verdict — never a retire). Failure is\nwarn-and-continue: the lifecycle state is untouched.\n`NECROPROC_DEATH_REASON` names the ending. A preset swap swaps\nthe liturgy.",
@@ -1567,6 +1644,14 @@
           "default": [],
           "items": {
             "type": "string"
+          }
+        },
+        "before_init": {
+          "description": "Hook scripts run in order before this process's FIRST speech of\na body — the birth gate (`Spawn`/`Respawn` always; an apply or\npreset-swap restart only when the array changed). A failure\ncrashes the birth (`before-init-failed`). THE IMPLICIT-DEFAULT\nSHORTHAND: without explicit `presets` these are the implicit\ndefault preset's hooks; beside explicit `presets` the field is\nthe same shorthand conflict every preset-owned field speaks.\nPlain scripts only — a stdout voice here refuses the config\n(the book-end hooks have no next process and no bequest).",
+          "type": "array",
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/LifecycleHook"
           }
         },
         "categories": {
@@ -1642,6 +1727,14 @@
         "name": {
           "description": "Unique process identity — clients pin, tail, and dump by it.",
           "type": "string"
+        },
+        "post_cleanup": {
+          "description": "Hook scripts run in order at this process's every banish (the\nending's walk — unpin, stop, prune, the sync's removal face).\nFailure is warn-and-continue: the banish completes regardless.\nTHE IMPLICIT-DEFAULT SHORTHAND: without explicit `presets`\nthese are the implicit default preset's hooks; beside explicit\n`presets` the field is the same shorthand conflict every\npreset-owned field speaks. Plain scripts only — a stdout voice\nhere refuses the config.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/LifecycleHook"
+          }
         },
         "postmortem": {
           "description": "Hook scripts run in order after EVERY witnessed death of this\nprocess (a crash, a kill, a healthcheck verdict — never a\nretire). Failure is warn-and-continue: the lifecycle state is\nuntouched. `NECROPROC_DEATH_REASON` names the ending. THE\nIMPLICIT-DEFAULT SHORTHAND: without explicit `presets` these\nare the implicit default preset's hooks; beside explicit\n`presets` the field is the same shorthand conflict every\npreset-owned field speaks.",

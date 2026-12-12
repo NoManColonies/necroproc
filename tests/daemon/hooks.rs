@@ -710,3 +710,67 @@ fn a_piping_walk_injects_its_stdout_into_the_main_command() {
     drop(daemon);
     std::fs::remove_dir_all(&dir).expect("clean the temp dir");
 }
+
+/// THE BIRTH GATE: a `before_init` hook that fails crashes the birth
+/// before the exec window ever opens — the pin's summon lands the
+/// corpse with the pinned WIRE WORD (`before-init-failed`), the
+/// gate's speech streams onto the glass, and the raise separator
+/// never speaks. The needle is runtime-assembled (`gate''d`): the
+/// separator echoes the expanded argv with quotes, so only the
+/// STREAM can match the plain word.
+#[test]
+fn a_failing_before_init_hook_crashes_the_birth_at_the_gate() {
+    let dir = temp_e2e_dir("necroproc-e2e-gate-failhook-");
+    let socket = dir.join("daemon.sock");
+    let poltergeist = env!("CARGO_BIN_EXE_poltergeist");
+    let config = dir.join("necroproc.yaml");
+    std::fs::write(
+        &config,
+        format!(
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: mortal\n    cmd: {poltergeist}\n    args: [--stdout-text, alive-now, --stdout-every, \"200\"]\n    before_init:\n      - cmd: /bin/sh\n        args: [-c, \"echo gate''d; exit 7\"]\n",
+            socket.display()
+        ),
+    )
+    .expect("write the temp config");
+
+    let mut command = spawn_daemon(&config, &[]);
+    let mut daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket));
+
+    // THE PIN dies in the gate (off-thread — the reply is the settled
+    // arc): the corpse is on record, the wire word pinned.
+    let mortal_socket = socket.clone();
+    let mortal_pin = std::thread::spawn(move || {
+        let _ = post_json(&mortal_socket, "/pin", r#"{"names":["mortal"]}"#);
+    });
+    wait_for_process(&socket, "mortal", |p| {
+        p["state"]["crashed"] == "before-init-failed"
+    });
+    let _ = mortal_pin.join();
+
+    // The wait anchors on the FAILURE SETTLE: the gate's line STREAMED
+    // during the hook; the failure separator provably follows it.
+    let dump = wait_for_dump(&socket, "mortal", "before-init #1 failed (exit 7)");
+    assert!(
+        dump.contains("gated"),
+        "the gate's line streamed live: {dump}"
+    );
+    assert!(
+        dump.contains("before-init #1: /bin/sh -c echo gate''d; exit 7"),
+        "the separator carries the expanded argv: {dump}"
+    );
+    assert!(
+        !dump.contains("spawn #1"),
+        "the gate crashed before the exec window opened: {dump}"
+    );
+    assert_eq!(
+        summary(&processes(&socket), "mortal")["pinned"],
+        true,
+        "the corpse keeps its pin — the revive owns the retry arc"
+    );
+
+    let _ = post_json(&socket, "/shutdown", "");
+    let _ = daemon.exited();
+    drop(daemon);
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}

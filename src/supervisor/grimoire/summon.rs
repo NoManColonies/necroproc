@@ -718,11 +718,14 @@ pub(crate) fn raise_attempt(
                 _ => {
                     // The hooks' liturgy is its own reason family: a
                     // `PreSpawn` failure lands as `PreSpawnFailed`,
-                    // never the plain spawn failure — the screen's
-                    // pre-spawn separators and the wire word must
+                    // a `BeforeInit` failure as `BeforeInitFailed`
+                    // (the birth gate refused even earlier) — never
+                    // the plain spawn failure: the screen's hook
+                    // separators and the wire word must
                     // agree about what died.
                     let fail_reason = match err {
                         SpawnError::PreSpawn { .. } => CrashReason::PreSpawnFailed,
+                        SpawnError::BeforeInit { .. } => CrashReason::BeforeInitFailed,
                         _ => fail_reason,
                     };
                     verdict(meta, State::Crashed(fail_reason));

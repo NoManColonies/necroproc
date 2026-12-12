@@ -216,6 +216,16 @@ pub struct ProcessMetadata {
     /// fact speaks only for a live attempt. One channel per process,
     /// birth to banishment.
     pub health: watch::Sender<Health>,
+    /// The birth capture of the `before_init` array — the config-apply
+    /// gate's baseline. Written at EVERY raise inside the spawner (the
+    /// birth law: every raise is a new birth, so the capture always
+    /// names the array the CURRENT attempt was born under), never by a
+    /// config sync — a live attempt's feet never feel it move. The
+    /// gate reads the PREVIOUS birth's array before the write: an
+    /// apply/preset-swap raise speaks `before_init` only when its
+    /// incoming body differs from what the last birth spoke. Plain
+    /// mutex: one writer (the spawner), brief sync holds.
+    pub birth_before_init: Mutex<Vec<crate::entity::LifecycleHook>>,
     /// Strong refs to DIRECT dependencies — the forest's keep-alive,
     /// held by the catalog entry rather than the handle: the kill is a
     /// state mark (`dying`) the process's own watchdog consumes, and a
@@ -301,6 +311,7 @@ impl ProcessMetadata {
             attempts: AtomicU32::new(0),
             last_death: Mutex::new(None),
             health: watch::channel(Health::None).0,
+            birth_before_init: Mutex::new(Vec::new()),
             deps: Mutex::new(Vec::new()),
         }
     }

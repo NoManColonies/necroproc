@@ -263,6 +263,114 @@ fn the_postmortem_hooks_land_by_every_route() {
     );
 }
 
+/// The BOOK-END hooks inherit the SAME placement law, both arrays:
+/// the process-level list is the implicit default preset's liturgy;
+/// explicit presets carry their own (a swap swaps them); a
+/// process-level list beside explicit presets is the conflict.
+#[test]
+fn the_bookend_hooks_land_by_every_route() {
+    let hooks = |marker: &str| {
+        vec![crate::entity::LifecycleHook {
+            cmd: marker.to_string(),
+            ..crate::entity::LifecycleHook::default()
+        }]
+    };
+
+    // The shorthand route: the process-level lists ARE the implicit
+    // default preset's book-ends.
+    let config = Config {
+        processes: vec![Process {
+            name: "redis".to_string(),
+            cmd: Some("redis-server".to_string()),
+            before_init: hooks("shorthand-gate"),
+            post_cleanup: hooks("shorthand-sweep"),
+            ..Process::default()
+        }],
+        ..Config::default()
+    };
+    let resolved = normalize_of(config).expect("valid shorthand");
+    let node = &resolved.processes[&ProcessName::new("redis")];
+    let values: Vec<_> = node.presets.values().collect();
+    let [instruction] = values.as_slice() else {
+        panic!("shorthand yields exactly one preset");
+    };
+    assert_eq!(
+        instruction.before_init[0].cmd, "shorthand-gate",
+        "the gate's shorthand carries into the implicit default preset"
+    );
+    assert_eq!(
+        instruction.post_cleanup[0].cmd, "shorthand-sweep",
+        "the sweep's shorthand carries into the implicit default preset"
+    );
+
+    // The explicit-preset route: each preset owns its book-ends.
+    let config = Config {
+        processes: vec![Process {
+            name: "api".to_string(),
+            presets: vec![
+                Preset {
+                    name: "development".to_string(),
+                    cmd: "node".to_string(),
+                    before_init: hooks("dev-gate"),
+                    post_cleanup: hooks("dev-sweep"),
+                    ..Preset::default()
+                },
+                Preset {
+                    name: "staging".to_string(),
+                    cmd: "kubectl".to_string(),
+                    ..Preset::default()
+                },
+            ],
+            ..Process::default()
+        }],
+        ..Config::default()
+    };
+    let resolved = normalize_of(config).expect("valid presets");
+    let node = &resolved.processes[&ProcessName::new("api")];
+    let development = &node.presets[&PresetName::new("development")];
+    assert_eq!(development.before_init[0].cmd, "dev-gate");
+    assert_eq!(development.post_cleanup[0].cmd, "dev-sweep");
+    assert!(
+        node.presets[&PresetName::new("staging")]
+            .before_init
+            .is_empty()
+            && node.presets[&PresetName::new("staging")]
+                .post_cleanup
+                .is_empty(),
+        "the other preset's book-ends stay its own"
+    );
+
+    // The conflict: either process-level list beside explicit presets.
+    let config = Config {
+        processes: vec![Process {
+            name: "api".to_string(),
+            before_init: hooks("shorthand-gate"),
+            presets: vec![preset("production", "node")],
+            ..Process::default()
+        }],
+        ..Config::default()
+    };
+    let err = normalize_of(config).expect_err("the shorthand conflict fires");
+    assert!(
+        matches!(err, crate::error::config::ConfigError::ShorthandConflict { ref field, .. } if field == &"before_init"),
+        "before_init is a preset-owned field: {err:?}"
+    );
+    let config = Config {
+        processes: vec![Process {
+            name: "api".to_string(),
+            post_cleanup: hooks("shorthand-sweep"),
+            presets: vec![preset("production", "node")],
+            ..Process::default()
+        }],
+        ..Config::default()
+    };
+    let err = normalize_of(config).expect_err("the shorthand conflict fires");
+    assert!(
+        matches!(err, crate::error::config::ConfigError::ShorthandConflict { ref field, .. } if field == &"post_cleanup"),
+        "post_cleanup is a preset-owned field: {err:?}"
+    );
+}
+
 /// The check rides every mapping path: the preset's own field is
 /// the instruction's gate predicate; the shorthand carries the
 /// process-level one; and a process-level check beside explicit

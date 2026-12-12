@@ -343,3 +343,36 @@ fn the_seed_the_summon_teaches_boots() {
     boot_pipeline(&seed).expect("the taught seed boots");
     std::fs::remove_dir_all(&dir).ok();
 }
+
+/// A book-end hook takes the shared option set ONLY — the stdout
+/// voices are the raised walks' property (nothing follows a book-end
+/// to pipe to, nothing bequeaths), so a stray stdout key — new or
+/// deprecated alias — on either array refuses the config, the key
+/// named. `deny_unknown_fields` is the law's carrier.
+#[test]
+fn a_stdout_voice_on_a_bookend_hook_refuses_naming_the_key() {
+    for (field, key) in [
+        ("before_init", "stdout_piped_to"),
+        ("post_cleanup", "stdout_piped_to"),
+        ("before_init", "stdout_as_env_bequest"),
+        ("post_cleanup", "stdout_as_env_bequest"),
+    ] {
+        let bad = format!(
+            "processes:\n  - name: api\n    cmd: /bin/true\n    {field}:\n      - cmd: /bin/true\n        {key}: env_bequest\n"
+        );
+        let err = yaml_serde::from_str::<Config>(&bad)
+            .expect_err("a stdout voice has no business on a book-end hook");
+        let words = err.to_string();
+        assert!(
+            words.contains("unknown field"),
+            "the refusal names the shape: {words}"
+        );
+        assert!(
+            words.contains(key),
+            "the refusal names the offending key `{key}`: {words}"
+        );
+    }
+    // The plain script parses — the shared option set stands.
+    let good = "processes:\n  - name: api\n    cmd: /bin/true\n    before_init:\n      - cmd: /bin/true\n        args: [prepare]\n        timeout: 5\n    post_cleanup:\n      - cmd: /bin/true\n";
+    yaml_serde::from_str::<Config>(good).expect("a plain book-end hook parses");
+}

@@ -6,8 +6,11 @@
 
 use std::collections::BTreeMap;
 use std::path::Path;
+use std::time::Duration;
 
+use crate::config::EnvMap;
 use crate::entity::HookScript;
+use crate::entity::LifecycleHook;
 use crate::error::spawn::SpawnError;
 
 use super::BuiltHook;
@@ -18,6 +21,63 @@ use crate::supervisor::spawn::expand_env_map;
 use crate::supervisor::spawn::expand_field;
 use crate::supervisor::spawn::field_of_args;
 use crate::supervisor::spawn::load_env_layer;
+
+/// The launcher fields every hook struct shares — the build law's one
+/// input set (`cmd`, `args`, `cwd`, `env_file`, `env`, `timeout`).
+/// [`HookScript`] speaks it with the stdout voices on top;
+/// [`LifecycleHook`] speaks it bare (the book-end walks — plain
+/// scripts only). The build reads exactly these, so one generic body
+/// serves both liturgies and the book-end walks verbatim.
+pub(super) trait HookFields {
+    fn cmd(&self) -> &str;
+    fn args(&self) -> &[String];
+    fn cwd(&self) -> Option<&Path>;
+    fn env_file(&self) -> Option<&Path>;
+    fn env(&self) -> &EnvMap;
+    fn timeout(&self) -> Option<Duration>;
+}
+
+impl HookFields for HookScript {
+    fn cmd(&self) -> &str {
+        &self.cmd
+    }
+    fn args(&self) -> &[String] {
+        &self.args
+    }
+    fn cwd(&self) -> Option<&Path> {
+        self.cwd.as_deref()
+    }
+    fn env_file(&self) -> Option<&Path> {
+        self.env_file.as_deref()
+    }
+    fn env(&self) -> &EnvMap {
+        &self.env
+    }
+    fn timeout(&self) -> Option<Duration> {
+        self.timeout
+    }
+}
+
+impl HookFields for LifecycleHook {
+    fn cmd(&self) -> &str {
+        &self.cmd
+    }
+    fn args(&self) -> &[String] {
+        &self.args
+    }
+    fn cwd(&self) -> Option<&Path> {
+        self.cwd.as_deref()
+    }
+    fn env_file(&self) -> Option<&Path> {
+        self.env_file.as_deref()
+    }
+    fn env(&self) -> &EnvMap {
+        &self.env
+    }
+    fn timeout(&self) -> Option<Duration> {
+        self.timeout
+    }
+}
 
 /// Build one hook's exec vocabulary — the mini-instruction through the
 /// SAME expansion process as any other. The agg starts at the full
@@ -30,9 +90,9 @@ use crate::supervisor::spawn::load_env_layer;
 /// context vars join topmost — in the agg (so a hook field may
 /// reference them like any daemon-env var) and in the delivered env —
 /// the daemon's facts outrank every layer.
-pub(super) fn build_hook(
+pub(super) fn build_hook<H: HookFields>(
     facts: &HookFacts,
-    hook: &HookScript,
+    hook: &H,
     process_base: &BTreeMap<String, String>,
     deltas: &BTreeMap<String, String>,
     config_dir: &Path,
@@ -48,10 +108,10 @@ pub(super) fn build_hook(
     for (key, value) in deltas {
         agg.insert(key.clone(), value.clone());
     }
-    let hook_file = load_env_layer(hook.env_file.as_deref(), &mut agg, &|field, raw, env| {
+    let hook_file = load_env_layer(hook.env_file(), &mut agg, &|field, raw, env| {
         expand_and_anchor(field, raw, env, config_dir)
     })?;
-    let hook_env = expand_env_map(&hook.env, &mut agg)?;
+    let hook_env = expand_env_map(hook.env(), &mut agg)?;
 
     // The daemon's facts join the EXPANSION vocabulary too, topmost —
     // over the base, the deltas, and the hook's own layers (nothing a
@@ -76,14 +136,14 @@ pub(super) fn build_hook(
     }
 
     Ok(BuiltHook {
-        cmd: expand_field("cmd", &hook.cmd, &agg)?,
+        cmd: expand_field("cmd", hook.cmd(), &agg)?,
         args: hook
-            .args
+            .args()
             .iter()
             .enumerate()
             .map(|(index, arg)| expand_field(field_of_args(index), arg, &agg))
             .collect::<Result<Vec<_>, _>>()?,
-        cwd: match hook.cwd.as_deref() {
+        cwd: match hook.cwd() {
             Some(raw) => Some(expand_and_anchor(
                 "cwd",
                 &raw.to_string_lossy(),

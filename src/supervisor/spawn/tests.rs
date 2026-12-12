@@ -18,6 +18,7 @@ use crate::entity::PresetName;
 use crate::entity::ProcessInstruction;
 use crate::entity::ProcessMetadata;
 use crate::entity::ProcessName;
+use crate::entity::State;
 use crate::error::spawn::SpawnError;
 
 const NAME: &str = "testling";
@@ -41,6 +42,8 @@ fn instruction(cmd: &str, args: &[&str]) -> ProcessInstruction {
         snapshot_file: None,
         pre_spawn: Vec::new(),
         postmortem: Vec::new(),
+        before_init: Vec::new(),
+        post_cleanup: Vec::new(),
         check: None,
         watchs: crate::entity::WatchLayers::default(),
     }
@@ -455,4 +458,211 @@ fn paths_anchor_after_expansion() {
     let expected = crate::util::paths::home_dir().join("somewhere");
     assert_eq!(plan.cwd, Some(expected));
     std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}
+
+// ---- the birth gate's laws ----
+// `before_init` speaks on the births (Spawn, Respawn) and on an
+// apply/preset-swap whose array CHANGED against the birth capture —
+// never on any other voice, never on an unchanged body. The capture
+// itself is written at every raise (every raise is a new birth).
+
+fn lifecycle_hook(script: &str) -> crate::entity::LifecycleHook {
+    crate::entity::LifecycleHook {
+        cmd: "/bin/sh".to_string(),
+        args: vec![String::from("-c"), script.to_string()],
+        ..Default::default()
+    }
+}
+
+fn unique_marker(tag: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!(
+        "necro92-{tag}-{}-{}",
+        std::process::id(),
+        Instant::now().elapsed().as_nanos()
+    ));
+    std::fs::create_dir_all(&dir).expect("the marker dir creates");
+    dir.join("marker")
+}
+
+#[test]
+fn the_birth_gate_predicate_speaks_exactly_the_birth_and_changed_bodies() {
+    let born = vec![lifecycle_hook("true")];
+    let other = vec![lifecycle_hook("false")];
+    // The two births speak whatever the arrays say — even identical.
+    assert!(super::before_init_speaks(RaiseReason::Spawn, &born, &born));
+    assert!(super::before_init_speaks(
+        RaiseReason::Respawn,
+        &born,
+        &other
+    ));
+    // The body-swap voices speak only on a difference.
+    assert!(super::before_init_speaks(
+        RaiseReason::ConfigApply,
+        &other,
+        &born
+    ));
+    assert!(super::before_init_speaks(
+        RaiseReason::PresetSwap,
+        &other,
+        &born
+    ));
+    assert!(
+        !super::before_init_speaks(RaiseReason::ConfigApply, &born, &born),
+        "an unchanged apply re-rises silent"
+    );
+    assert!(
+        !super::before_init_speaks(RaiseReason::PresetSwap, &born, &born),
+        "an unchanged swap re-rises silent"
+    );
+    // Every other voice never speaks, whatever the arrays say.
+    for reason in [
+        RaiseReason::ManualRestart,
+        RaiseReason::Revive,
+        RaiseReason::DepsRetry,
+        RaiseReason::FileChange,
+    ] {
+        assert!(
+            !super::before_init_speaks(reason, &other, &born),
+            "{reason:?} never re-speaks the init"
+        );
+    }
+}
+
+#[test]
+fn a_spawn_birth_walks_before_init_and_the_marker_lands() {
+    let meta = metadata();
+    // The attempt's own claim: the gate's abort watch holds `Rising`,
+    // exactly as the summon path writes it before the raise.
+    meta.state.send_replace(State::Rising);
+    let marker = unique_marker("spawn");
+    let mut instruction = instruction("/bin/sh", &["-c", "sleep 0.3"]);
+    instruction.before_init = vec![lifecycle_hook(&format!("touch {}", marker.display()))];
+    let raised = raise(
+        &ProcessName::new(NAME),
+        &meta,
+        &instruction,
+        1,
+        RaiseReason::Spawn,
+        None,
+    )
+    .expect("the birth rises past its gate");
+    wait_for(|| marker.exists());
+    let text = meta.screen.lock().screen().contents();
+    let init = text.find("before-init #1:").expect("the gate separator");
+    let ok = text.find("before-init #1 ok").expect("the ok settle");
+    let separator = text.find("spawn #1").expect("the raise separator");
+    assert!(
+        init < ok && ok < separator,
+        "the gate speaks its liturgy BEFORE the raise separator: {text:?}"
+    );
+    drop(raised);
+    std::fs::remove_dir_all(marker.parent().expect("dir")).expect("clean");
+}
+
+#[test]
+fn a_failing_before_init_hook_crashes_the_birth_before_any_pty() {
+    let meta = metadata();
+    meta.state.send_replace(State::Rising);
+    let mut instruction = instruction("/usr/bin/true", &[]);
+    instruction.before_init = vec![lifecycle_hook("echo doomed; exit 7")];
+    let err = match raise(
+        &ProcessName::new(NAME),
+        &meta,
+        &instruction,
+        1,
+        RaiseReason::Spawn,
+        None,
+    ) {
+        Err(err) => err,
+        Ok(_) => panic!("the gate must refuse the birth"),
+    };
+    assert!(
+        matches!(err, SpawnError::BeforeInit { .. }),
+        "the hooks' own reason family: {err:?}"
+    );
+    // The walk precedes the pty: the raise separator never spoke.
+    let text = meta.screen.lock().screen().contents();
+    assert!(
+        !text.contains("spawn #1"),
+        "the gate crashes before the exec window opens: {text:?}"
+    );
+    assert!(
+        text.contains("before-init #1 failed (exit 7)"),
+        "the failure speaks its separator: {text:?}"
+    );
+}
+
+#[test]
+fn an_unchanged_apply_stays_silent_and_a_changed_one_speaks_again() {
+    let meta = metadata();
+    meta.state.send_replace(State::Rising);
+    let birth_marker = unique_marker("birth");
+    let changed_marker = unique_marker("changed");
+    let birth_hooks = vec![lifecycle_hook(&format!("touch {}", birth_marker.display()))];
+
+    // The birth: Spawn speaks and captures.
+    let mut instruction = instruction("/bin/sh", &["-c", "sleep 0.2"]);
+    instruction.before_init = birth_hooks.clone();
+    let raised = raise(
+        &ProcessName::new(NAME),
+        &meta,
+        &instruction,
+        1,
+        RaiseReason::Spawn,
+        None,
+    )
+    .expect("the birth rises");
+    wait_for(|| birth_marker.exists());
+    drop(raised);
+
+    // The UNCHANGED apply: the same array re-rises silent — no second
+    // speech, no changed marker (the identical hook would have
+    // touched the birth path again, and a second before-init
+    // separator would prove the re-speak).
+    let raised = raise(
+        &ProcessName::new(NAME),
+        &meta,
+        &instruction,
+        2,
+        RaiseReason::ConfigApply,
+        None,
+    )
+    .expect("the unchanged apply re-rises");
+    wait_for(|| {
+        let text = meta.screen.lock().screen().contents();
+        text.contains("spawn #2")
+    });
+    let text = meta.screen.lock().screen().contents();
+    assert_eq!(
+        text.matches("before-init #1:").count(),
+        1,
+        "an unchanged body never re-speaks its init: {text:?}"
+    );
+    drop(raised);
+
+    // The CHANGED apply: the new array speaks its own frame.
+    instruction.before_init = vec![lifecycle_hook(&format!(
+        "touch {}",
+        changed_marker.display()
+    ))];
+    let raised = raise(
+        &ProcessName::new(NAME),
+        &meta,
+        &instruction,
+        3,
+        RaiseReason::ConfigApply,
+        None,
+    )
+    .expect("the changed apply re-rises");
+    wait_for(|| changed_marker.exists());
+    drop(raised);
+    let text = meta.screen.lock().screen().contents();
+    assert_eq!(
+        text.matches("before-init #1:").count(),
+        2,
+        "a changed body speaks its init again: {text:?}"
+    );
+    for marker in [birth_marker, changed_marker] {
+        std::fs::remove_dir_all(marker.parent().expect("dir")).expect("clean");
+    }
 }

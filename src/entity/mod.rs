@@ -18,6 +18,7 @@ pub use instruction::DegradedReason;
 pub use instruction::EnvLayers;
 pub use instruction::Health;
 pub use instruction::HookScript;
+pub use instruction::LifecycleHook;
 pub use instruction::PresetName;
 pub use instruction::ProcessInstruction;
 pub use instruction::ProcessName;

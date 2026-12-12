@@ -1,9 +1,10 @@
 //! Spawn errors: the per-attempt failure surface — every variant here
 //! lands as `Crashed(SpawnFailed)` on the state watch (the spawn attempt
 //! itself failed), except [`SpawnError::Gate`], which reports an action
-//! rejected by the state whitelist, [`SpawnError::PreSpawn`], which
-//! lands as `Crashed(PreSpawnFailed)` (the hooks' own reason family),
-//! and [`SpawnError::Abandoned`], which lands as NOTHING — the killer
+//! rejected by the state whitelist, [`SpawnError::PreSpawn`] and
+//! [`SpawnError::BeforeInit`], which land as `Crashed(PreSpawnFailed)`
+//! and `Crashed(BeforeInitFailed)` (the hooks' own reason family), and
+//! [`SpawnError::Abandoned`], which lands as NOTHING — the killer
 //! already owns the ending.
 
 use std::path::PathBuf;
@@ -97,6 +98,21 @@ pub enum SpawnError {
     /// the corpse is revivable — a revive re-walks the hooks.
     #[snafu(display("pre-spawn hook #{index} `{cmd}` failed: {detail}"))]
     PreSpawn {
+        index: usize,
+        cmd: String,
+        detail: String,
+        backtrace: snafu::Backtrace,
+    },
+
+    /// A `before_init` hook failed — the birth gate refused the raise
+    /// (non-zero exit, the script refusing to spawn, its `timeout`
+    /// group-killing it, or a field's expansion naming a missing
+    /// variable). The whole birth crashes as
+    /// `Crashed(BeforeInitFailed)` (the hooks' own reason family,
+    /// beside `PreSpawn`): the corpse is revivable — a revive re-runs
+    /// the gate.
+    #[snafu(display("before-init hook #{index} `{cmd}` failed: {detail}"))]
+    BeforeInit {
         index: usize,
         cmd: String,
         detail: String,

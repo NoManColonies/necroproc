@@ -3,7 +3,14 @@
 //! daemon's stamped separators. The `pre_spawn` walk runs before the
 //! command on EVERY raise; the `postmortem` walk runs after every
 //! WITNESSED death (exactly the set that gets death banners — never a
-//! retire). A preset swap swaps both liturgies. The execution shape is
+//! retire). The book-ends flank the pair: the `before_init` walk is
+//! the BIRTH GATE (the body's init speech inside the raise, before
+//! the pre-spawn stage, on the birth voices — a failure crashes the
+//! whole birth as `before-init-failed`), and the `post_cleanup` walk
+//! is the ENDING's (riding every `banish()` unconditionally — after
+//! the postmortem on a witnessed kill, alone on a quiet corpse;
+//! failure is warn-and-continue, the banish completes regardless). A
+//! preset swap swaps all four liturgies. The execution shape is
 //! the managed command's CARE with plain pipes: no
 //! PTY (the pty/session/pump machinery mirrors children's screens;
 //! hooks have none — this runner feeds their speech to the separators
@@ -67,11 +74,19 @@
 //! abort watches the state (a hook's `timeout` is its only bound), and
 //! a failure is warn-and-continue: the lifecycle state is untouched.
 //! Its context vars gain `NECROPROC_DEATH_REASON` — the hook that
-//! fires on a crash knows it is a crash.
+//! fires on a crash knows it is a crash. THE BOOK-ENDS inherit both
+//! postures by their stage: a `before_init` walk runs mid-raise (the
+//! `Rising` abort watches it; a failure crashes the birth) with no
+//! death reason in its env, and a `post_cleanup` walk runs mid-banish
+//! (detached; a failure warns and the banish completes) with none
+//! either — the ending's walk needs no verdict, only the last rites.
+//! Both take [`LifecycleHook`]s — plain scripts, the screen voice is
+//! their only voice, so they stream live from birth.
 
 mod build;
 mod run;
 
+use build::HookFields;
 use build::build_hook;
 use run::postmortem_prep;
 use run::run_one_hook;
@@ -90,6 +105,7 @@ use crate::entity::ProcessName;
 use crate::entity::StdoutPipe;
 use crate::entity::duration::humanize;
 use crate::error::spawn::AbandonedSnafu;
+use crate::error::spawn::BeforeInitSnafu;
 use crate::error::spawn::PreSpawnSnafu;
 use crate::error::spawn::SpawnError;
 
@@ -158,6 +174,31 @@ enum Watch {
 /// the walk's end) — the main command's stdin bytes.
 pub(super) type PreSpawnYield = (BTreeMap<String, String>, Option<Vec<u8>>);
 
+/// The spawn-time agg — daemon ⊕ the plan's four expanded env maps
+/// (process file, process map, preset file, preset map, in merge
+/// order). The raise-time walks' shared base: a hook is any other
+/// instruction, its fields expanding against the same agg the main
+/// command's launcher fields expanded against.
+pub(super) fn spawn_agg_base(
+    daemon_env: &BTreeMap<String, String>,
+    plan: &SpawnPlan,
+) -> BTreeMap<String, String> {
+    let mut base = daemon_env.clone();
+    for (key, value) in &plan.process_file {
+        base.insert(key.clone(), value.clone());
+    }
+    for (key, value) in &plan.process_env {
+        base.insert(key.clone(), value.clone());
+    }
+    for (key, value) in &plan.preset_file {
+        base.insert(key.clone(), value.clone());
+    }
+    for (key, value) in &plan.preset_env {
+        base.insert(key.clone(), value.clone());
+    }
+    base
+}
+
 /// THE PRE-SPAWN WALK: every hook in order, its deltas accumulating,
 /// its stdout — when it pipes — carried to the NEXT hook's stdin (or,
 /// past the last hook, returned for the main command's injection).
@@ -186,20 +227,10 @@ pub(super) fn run_pre_spawn(
     // preset map, in merge order). A hook is any other instruction:
     // its fields expand against the same agg the main command's
     // launcher fields expanded against, and the bequest deltas will
-    // overlay this same map for the delivered env.
-    let mut base = daemon_env.clone();
-    for (key, value) in &plan.process_file {
-        base.insert(key.clone(), value.clone());
-    }
-    for (key, value) in &plan.process_env {
-        base.insert(key.clone(), value.clone());
-    }
-    for (key, value) in &plan.preset_file {
-        base.insert(key.clone(), value.clone());
-    }
-    for (key, value) in &plan.preset_env {
-        base.insert(key.clone(), value.clone());
-    }
+    // overlay this same map for the delivered env. The before_init
+    // walk shares the law verbatim (one base builder, two raise-time
+    // walks).
+    let base = spawn_agg_base(daemon_env, plan);
 
     let facts = HookFacts {
         name,
@@ -240,7 +271,7 @@ pub(super) fn run_pre_spawn(
         let run = run_one_hook(
             meta,
             &built,
-            hook.timeout,
+            hook.timeout(),
             Watch::Rising,
             carried.take(),
             hook.stdout_piped_to,
@@ -268,7 +299,7 @@ pub(super) fn run_pre_spawn(
                     &facts,
                     meta,
                     &format!("pre-spawn #{number}"),
-                    hook,
+                    hook.stdout_piped_to,
                     &run,
                     &built,
                     &mut deltas,
@@ -401,7 +432,7 @@ pub(super) fn run_postmortem(
         let run = run_one_hook(
             meta,
             &built,
-            hook.timeout,
+            hook.timeout(),
             Watch::Detached,
             None,
             hook.stdout_piped_to,
@@ -426,7 +457,7 @@ pub(super) fn run_postmortem(
                     &facts,
                     meta,
                     &format!("postmortem #{number}"),
-                    hook,
+                    hook.stdout_piped_to,
                     &run,
                     &built,
                     &mut deltas,
@@ -447,6 +478,272 @@ pub(super) fn run_postmortem(
                 }
                 meta.write_banner(&format!("postmortem #{number} failed ({detail})"));
                 tracing::warn!(%name, hook = number, "postmortem hook failed: {detail}");
+                continue;
+            }
+        }
+    }
+}
+
+/// THE BIRTH GATE'S WALK: the birth body's `before_init` hooks, in
+/// order, inside the raise — after the plan build, before the
+/// pre-spawn stage (the birth's first speech on the glass). The SAME
+/// runner as the pre-spawn walk — execution shape, channels,
+/// separators, expansion — with the gate's own differences:
+///
+/// - The hooks are [`crate::entity::LifecycleHook`]s — plain scripts,
+///   no stdout voices, so no deltas accumulate and no stdin is ever
+///   fed; the screen voice is the only voice and the lines STREAM live.
+/// - The base is the pre-spawn agg (daemon ⊕ the plan's four layers —
+///   [`spawn_agg_base`], the same law verbatim); the context vars are
+///   `NECROPROC_PROCESS` + `NECROPROC_ATTEMPT` (the attempt the birth
+///   raises — no death reason; a birth is not a death).
+/// - A failure — non-zero exit, the script refusing to spawn, its
+///   timeout — crashes the WHOLE birth: `Err(BeforeInit)`, the raise
+///   lands `Crashed(BeforeInitFailed)` and a revive re-runs the gate.
+/// - The `Rising` abort watches the walk (the birth holds `Rising`):
+///   a kill landing mid-walk group-kills and returns
+///   `Err(Abandoned)` — the killer owns the ending.
+///
+/// The caller owns the trigger law (which reasons speak at all — the
+/// pure [`crate::supervisor::spawn`] predicate beside `raise`); this
+/// walk runs whenever it is called.
+pub(super) fn run_before_init(
+    name: &ProcessName,
+    meta: &Arc<ProcessMetadata>,
+    instruction: &ProcessInstruction,
+    plan: &SpawnPlan,
+    attempt: u32,
+    daemon_env: &BTreeMap<String, String>,
+) -> Result<(), SpawnError> {
+    let hooks = &instruction.before_init;
+    if hooks.is_empty() {
+        return Ok(());
+    }
+
+    let base = spawn_agg_base(daemon_env, plan);
+    let facts = HookFacts {
+        name,
+        attempt,
+        death_reason: None,
+    };
+    // Plain scripts: no bequest voice exists on a book-end hook, so
+    // the delta set is born empty and stays that way — the walks'
+    // build law still takes it (one body, both structs).
+    let no_deltas = BTreeMap::new();
+    for (index, hook) in hooks.iter().enumerate() {
+        let number = index + 1;
+        let built = match build_hook(
+            &facts,
+            hook,
+            &base,
+            &no_deltas,
+            &instruction.config_dir,
+            plan.cwd.as_deref(),
+        ) {
+            Ok(built) => built,
+            Err(err) => {
+                meta.write_banner(&format!("before-init #{number} failed ({err})"));
+                return Err(BeforeInitSnafu {
+                    index: number,
+                    cmd: hook.cmd.clone(),
+                    detail: err.to_string(),
+                }
+                .build());
+            }
+        };
+
+        // The start separator — the daemon signs the edges, the hook
+        // speaks between them.
+        meta.write_banner(&format!("before-init #{number}: {}", argv_line(&built)));
+
+        let run = run_one_hook(
+            meta,
+            &built,
+            hook.timeout,
+            Watch::Rising,
+            None,
+            StdoutPipe::Screen,
+        );
+        match run.ending {
+            HookEnding::Abandoned => {
+                meta.write_banner(&format!("before-init #{number} aborted"));
+                return Err(AbandonedSnafu {
+                    detail: format!("before-init hook #{number} was aborted mid-run"),
+                }
+                .build());
+            }
+            HookEnding::TimedOut(window) => {
+                let detail = format!("timeout after {}", humanize(window));
+                meta.write_banner(&format!("before-init #{number} failed ({detail})"));
+                return Err(BeforeInitSnafu {
+                    index: number,
+                    cmd: hook.cmd.clone(),
+                    detail,
+                }
+                .build());
+            }
+            HookEnding::Exited(status) if status.success() => {
+                let mut deltas = BTreeMap::new();
+                settle_ok_hook(
+                    &facts,
+                    meta,
+                    &format!("before-init #{number}"),
+                    StdoutPipe::Screen,
+                    &run,
+                    &built,
+                    &mut deltas,
+                );
+            }
+            HookEnding::Exited(status) => {
+                let detail = match status.code() {
+                    Some(code) => format!("exit {code}"),
+                    None => String::from("killed by signal"),
+                };
+                // The screen voice already spoke — its channels
+                // streamed live; re-dumping would double them. The
+                // gate crashes the birth.
+                meta.write_banner(&format!("before-init #{number} failed ({detail})"));
+                return Err(BeforeInitSnafu {
+                    index: number,
+                    cmd: hook.cmd.clone(),
+                    detail,
+                }
+                .build());
+            }
+        }
+    }
+    Ok(())
+}
+
+/// THE ENDING'S WALK: the ended attempt's `post_cleanup` hooks, in
+/// order, riding the `banish()` site — UNCONDITIONALLY, never nested
+/// in the postmortem walk. Every entry into `Banished` passes here:
+/// after the postmortem on a witnessed unpin-kill, ALONE on a quiet
+/// corpse-banish; covering unpin, stop, the prune cascade, and the
+/// config sync's removal face. Never on crashes (a corpse holds, no
+/// banish) and never during restarts (the kill leg skips `banish()`).
+/// The SAME runner as the postmortem walk — execution shape,
+/// channels, separators, expansion, the prep law — with the ending's
+/// own differences:
+///
+/// - The hooks are [`crate::entity::LifecycleHook`]s — plain scripts,
+///   the screen voice streaming live; no deltas, no feed.
+/// - The base is the postmortem prep law verbatim (daemon ⊕ the
+///   ended attempt's four layers, fresh-reloaded, the resolved cwd
+///   beside) — read from the selection BEFORE `banish()` clears it.
+///   The context vars are `NECROPROC_PROCESS` +
+///   `NECROPROC_ATTEMPT` (the ended attempt) — no death reason: the
+///   cleanup follows every ending alike, it does not judge them.
+/// - EVERY ending is warn-and-continue: the caller (`banish`) must
+///   complete — the selection clear, the `Banished` mark, and the
+///   deps release ride after this walk whatever it did. A prep
+///   failure warns one banner and skips the walk; a hook failure
+///   warns and goes on.
+pub(super) fn run_post_cleanup(
+    name: &ProcessName,
+    meta: &Arc<ProcessMetadata>,
+    attempt: u32,
+    daemon_env: &BTreeMap<String, String>,
+) {
+    // The ended attempt's instruction — the selection survives every
+    // ending until `banish` clears it, and THIS walk reads it before
+    // that clear (the caller's order law).
+    let Some(instruction) = meta.selection.borrow().clone() else {
+        return;
+    };
+    let hooks = &instruction.post_cleanup;
+    if hooks.is_empty() {
+        return;
+    }
+
+    let (base, default_cwd) = match postmortem_prep(&instruction, daemon_env.clone()) {
+        Ok(prep) => prep,
+        Err(err) => {
+            meta.write_banner(&format!("post-cleanup failed ({err})"));
+            tracing::warn!(
+                %name,
+                "the post-cleanup walk could not prepare its env — skipped: {err}"
+            );
+            return;
+        }
+    };
+
+    let facts = HookFacts {
+        name,
+        attempt,
+        death_reason: None,
+    };
+    let no_deltas = BTreeMap::new();
+    for (index, hook) in hooks.iter().enumerate() {
+        let number = index + 1;
+        let built = match build_hook(
+            &facts,
+            hook,
+            &base,
+            &no_deltas,
+            &instruction.config_dir,
+            default_cwd.as_deref(),
+        ) {
+            Ok(built) => built,
+            Err(err) => {
+                meta.write_banner(&format!("post-cleanup #{number} failed ({err})"));
+                tracing::warn!(
+                    %name,
+                    hook = number,
+                    "post-cleanup hook could not build — skipped: {err}"
+                );
+                continue;
+            }
+        };
+
+        // The start separator — the daemon signs the edges, the hook
+        // speaks between them.
+        meta.write_banner(&format!("post-cleanup #{number}: {}", argv_line(&built)));
+        let run = run_one_hook(
+            meta,
+            &built,
+            hook.timeout,
+            Watch::Detached,
+            None,
+            StdoutPipe::Screen,
+        );
+        match run.ending {
+            // Unreachable under `Detached` — nothing watches the state
+            // mid-walk. A warned skip anyway: never a crash over a
+            // hook, and the banish must complete.
+            HookEnding::Abandoned => {
+                meta.write_banner(&format!("post-cleanup #{number} failed (aborted)"));
+                tracing::warn!(%name, hook = number, "post-cleanup hook was aborted mid-run");
+                continue;
+            }
+            HookEnding::TimedOut(window) => {
+                let detail = format!("timeout after {}", humanize(window));
+                meta.write_banner(&format!("post-cleanup #{number} failed ({detail})"));
+                tracing::warn!(%name, hook = number, "post-cleanup hook timed out: {detail}");
+                continue;
+            }
+            HookEnding::Exited(status) if status.success() => {
+                let mut deltas = BTreeMap::new();
+                settle_ok_hook(
+                    &facts,
+                    meta,
+                    &format!("post-cleanup #{number}"),
+                    StdoutPipe::Screen,
+                    &run,
+                    &built,
+                    &mut deltas,
+                );
+            }
+            HookEnding::Exited(status) => {
+                let detail = match status.code() {
+                    Some(code) => format!("exit {code}"),
+                    None => String::from("killed by signal"),
+                };
+                // The screen voice already spoke — its channels
+                // streamed live. Warn and continue: the banish
+                // completes regardless.
+                meta.write_banner(&format!("post-cleanup #{number} failed ({detail})"));
+                tracing::warn!(%name, hook = number, "post-cleanup hook failed: {detail}");
                 continue;
             }
         }

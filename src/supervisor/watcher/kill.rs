@@ -170,7 +170,9 @@ async fn join_pump(pump: AttemptPump) {
     }
 }
 
-/// The shared epilogue: `Banished` on the shared watch, then the deps go —
+/// The shared epilogue: the ending's walk (`post_cleanup`, riding
+/// EVERY banish — the comment at the call names its laws), then
+/// `Banished` on the shared watch, then the deps go —
 /// the catalog entry's keep-alive vec drains, and those `Arc` drops fire
 /// each dep's `Drop` → its own `dying` mark → its own watchdog (the prune
 /// cascade, across tasks, no recursion). An intentional death clears the
@@ -180,6 +182,23 @@ async fn join_pump(pump: AttemptPump) {
 /// it — gets a `Pruned` event: it was auto-raised and the cascade is
 /// taking it down.
 fn banish(name: &ProcessName, meta: &Arc<ProcessMetadata>, grimoire: &Arc<Grimoire>) {
+    // THE ENDING'S WALK, UNCONDITIONAL: `post_cleanup` rides EVERY
+    // entry into `Banished` — after the postmortem on a witnessed
+    // kill, ALONE on a quiet corpse-banish — never nested in the
+    // postmortem walk (whose prep and per-hook failures do not
+    // suppress it). The selection is still the ended attempt's HERE
+    // (cleared just below): the walk reads its four layers and its
+    // `post_cleanup` scripts from the body the attempt was born
+    // under. Whatever the walk did — every ending is warn-and-
+    // continue — the banish completes: the attribution, the clear,
+    // and the release ride after it.
+    let daemon_env: std::collections::BTreeMap<String, String> = std::env::vars().collect();
+    crate::supervisor::hooks::run_post_cleanup(
+        name,
+        meta,
+        meta.attempts.load(std::sync::atomic::Ordering::Relaxed),
+        &daemon_env,
+    );
     // Attribution BEFORE the release: the vec still names every edge this
     // node kept alive.
     let deps = std::mem::take(&mut *meta.deps.lock());

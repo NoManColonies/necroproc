@@ -12,6 +12,7 @@ use crate::entity::State;
 use super::build::bequest_deltas;
 use super::build::parse_bequest;
 
+mod bookends;
 mod build;
 mod run;
 
@@ -54,6 +55,8 @@ fn instruction() -> ProcessInstruction {
         snapshot_file: None,
         pre_spawn: Vec::new(),
         postmortem: Vec::new(),
+        before_init: Vec::new(),
+        post_cleanup: Vec::new(),
         check: None,
         watchs: crate::entity::WatchLayers::default(),
     }

@@ -174,6 +174,34 @@ pub(crate) fn extend_with_herald(config: &Path, socket: &Path) {
     .expect("extend the config with the herald");
 }
 
+/// The dir's config, extended with the book-end testbed: one process,
+/// `bookend`, whose body echoes its own verse and sleeps, with a
+/// `before_init` gate and a `post_cleanup` sweep. EVERY needle is
+/// runtime-assembled (`born-o''ne`, `swept-clea''n`, `body-o''ne`):
+/// the separators echo the expanded argv WITH quotes, so only the
+/// STREAM can match the plain words — the count laws depend on it.
+/// `server.*` preserved — the harness lesson.
+pub(crate) fn extend_with_bookend(config: &Path, socket: &Path) {
+    std::fs::write(
+        config,
+        format!(
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\n\
+             processes:\n\
+             \x20 - name: bookend\n\
+             \x20   cmd: /bin/sh\n\
+             \x20   args: [-c, \"echo body-o''ne; sleep 60\"]\n\
+             \x20   before_init:\n\
+             \x20     - cmd: /bin/sh\n\
+             \x20       args: [-c, \"echo born-o''ne\"]\n\
+             \x20   post_cleanup:\n\
+             \x20     - cmd: /bin/sh\n\
+             \x20       args: [-c, \"echo swept-clea''n\"]\n",
+            socket.display()
+        ),
+    )
+    .expect("extend the config with the bookend");
+}
+
 /// The grove: twenty-six independent sleepers, `t01`..`t26` — the
 /// bare window's wheel testbed. Twenty-six root rows overflow the
 /// 24-row pty's body (23 rows above the footer), so the first rows

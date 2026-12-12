@@ -150,6 +150,30 @@ pub fn raise(
         .fail();
     }
 
+    // THE BIRTH GATE: the `before_init` walk — the body's init speech,
+    // BEFORE the pre-spawn stage (the birth's first words on the
+    // glass). The trigger is [`before_init_speaks`]: a birth always;
+    // an apply/preset-swap only when the incoming body's array differs
+    // from the birth capture's; every other voice never. Either way
+    // the capture rewrites to the incoming array — every raise is a
+    // new birth, and the capture is what the NEXT gate compares
+    // against. A refusal here crashes the whole birth
+    // (`BeforeInitFailed`); the `Dying` abort stays `Abandoned` —
+    // exactly the pre-spawn walk's two error faces, one stage earlier.
+    let birth = meta.birth_before_init.lock().clone();
+    let speaks = before_init_speaks(reason, &instruction.before_init, &birth);
+    *meta.birth_before_init.lock() = instruction.before_init.clone();
+    if speaks {
+        super::hooks::run_before_init(
+            name,
+            meta,
+            instruction,
+            &plan,
+            attempt,
+            &std::env::vars().collect(),
+        )?;
+    }
+
     // THE PRE-SPAWN WALK: the process's hook
     // liturgy runs before EVERY raise — bare summon, restart, revive,
     // preset-swap root respawn — and its banners land BEFORE this
@@ -312,6 +336,31 @@ pub fn raise(
         pump,
         pid,
     })
+}
+
+/// The birth gate's predicate, pure over the reason and the two
+/// arrays — the unit pins' subject and the raise's one decision. The
+/// trigger is EXACTLY: `Spawn`/`Respawn` (the two births — a pin's
+/// first raise and a banished node's re-summon) always speak;
+/// `ConfigApply`/`PresetSwap` (the body-swap voices) speak only when
+/// the incoming body's `before_init` differs from the birth capture's
+/// (an unchanged body re-rises silent — the process re-runs its life
+/// without re-speaking its init); every other voice — a manual
+/// restart, a revive, a deps-retry, a file-change — NEVER speaks it,
+/// whatever the arrays say.
+fn before_init_speaks(
+    reason: RaiseReason,
+    incoming: &[crate::entity::LifecycleHook],
+    birth: &[crate::entity::LifecycleHook],
+) -> bool {
+    match reason {
+        RaiseReason::Spawn | RaiseReason::Respawn => true,
+        RaiseReason::ConfigApply | RaiseReason::PresetSwap => incoming != birth,
+        RaiseReason::ManualRestart
+        | RaiseReason::Revive
+        | RaiseReason::DepsRetry
+        | RaiseReason::FileChange => false,
+    }
 }
 
 /// The per-attempt spawn plan: every launcher field expanded and every

@@ -8,6 +8,7 @@ mod check;
 
 pub use body::EnvLayers;
 pub use body::HookScript;
+pub use body::LifecycleHook;
 pub use body::ProcessInstruction;
 pub use body::StdoutPipe;
 pub use body::WatchLayers;
@@ -248,6 +249,14 @@ pub enum CrashReason {
     /// raise crashed before the command ever exec'd. The corpse is
     /// revivable: a revive re-walks the hooks.
     PreSpawnFailed,
+    /// A `before_init` hook failed — the BIRTH GATE refused the raise
+    /// before the pre-spawn stage ever ran. The wire word is pinned
+    /// hyphenated (`before-init-failed`): the hook separators say
+    /// `before-init`, and the corpse's cause speaks the same compound
+    /// on every surface — the one-vocabulary law. The corpse is
+    /// revivable: a revive re-runs the birth gate.
+    #[serde(rename = "before-init-failed")]
+    BeforeInitFailed,
     /// The child exited on its own — any exit, no auto-respawn.
     Exited(Option<i32>),
 }
@@ -263,6 +272,7 @@ impl CrashReason {
             Self::SpawnFailed => String::from("spawn failed"),
             Self::HealthcheckFailed => String::from("healthcheck-failed"),
             Self::PreSpawnFailed => String::from("pre-spawn failed"),
+            Self::BeforeInitFailed => String::from("before-init-failed"),
             Self::Exited(Some(code)) => format!("exited (code {code})"),
             Self::Exited(None) => String::from("killed by signal"),
         }

@@ -1,8 +1,8 @@
 # The example grimoire, aimed at OUR OWN test spirit (`poltergeist`)
 # so every process actually spawns on a dev box — no postgres/node required.
 #
-#   cargo build                               # the spirit must exist
-#   cargo run -- daemon --config examples/necroproc.yaml
+#   just cargo build                                          # the spirit must exist
+#   just cargo run -- daemon --config examples/necroproc.yaml
 #
 # (The daemon boots this file — validates it, layers `NECROPROC_*`
 # env vars over `[server]`, binds the socket, answers `GET /health`,

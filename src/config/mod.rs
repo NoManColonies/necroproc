@@ -558,6 +558,27 @@ pub struct Process {
     /// preset-owned field speaks.
     #[serde(default)]
     pub postmortem: Vec<crate::entity::HookScript>,
+    /// Hook scripts run in order before this process's FIRST speech of
+    /// a body — the birth gate (`Spawn`/`Respawn` always; an apply or
+    /// preset-swap restart only when the array changed). A failure
+    /// crashes the birth (`before-init-failed`). THE IMPLICIT-DEFAULT
+    /// SHORTHAND: without explicit `presets` these are the implicit
+    /// default preset's hooks; beside explicit `presets` the field is
+    /// the same shorthand conflict every preset-owned field speaks.
+    /// Plain scripts only — a stdout voice here refuses the config
+    /// (the book-end hooks have no next process and no bequest).
+    #[serde(default)]
+    pub before_init: Vec<crate::entity::LifecycleHook>,
+    /// Hook scripts run in order at this process's every banish (the
+    /// ending's walk — unpin, stop, prune, the sync's removal face).
+    /// Failure is warn-and-continue: the banish completes regardless.
+    /// THE IMPLICIT-DEFAULT SHORTHAND: without explicit `presets`
+    /// these are the implicit default preset's hooks; beside explicit
+    /// `presets` the field is the same shorthand conflict every
+    /// preset-owned field speaks. Plain scripts only — a stdout voice
+    /// here refuses the config.
+    #[serde(default)]
+    pub post_cleanup: Vec<crate::entity::LifecycleHook>,
     /// Named spawn variants. Without any, the process's own launcher fields form the
     /// implicit `default` preset.
     #[serde(default)]
@@ -650,6 +671,24 @@ pub struct Preset {
     /// the liturgy.
     #[serde(default)]
     pub postmortem: Vec<crate::entity::HookScript>,
+    /// THIS preset's `before_init` hooks — the birth gate: the body's
+    /// init speech inside the raise, before the `pre_spawn` stage, on
+    /// the birth voices (a `Spawn`/`Respawn` always; an apply or
+    /// preset-swap restart only when this array differs from the
+    /// birth capture's). A failure crashes the whole birth
+    /// (`before-init-failed`). Plain scripts only — the screen voice
+    /// is a book-end hook's only voice, and a stdout key here refuses
+    /// the config (nothing follows a book-end to pipe to).
+    #[serde(default)]
+    pub before_init: Vec<crate::entity::LifecycleHook>,
+    /// THIS preset's `post_cleanup` hooks — the ending's walk, riding
+    /// every banish of this preset's attempts (after the postmortem
+    /// on a witnessed kill, alone on a quiet corpse-banish; the sync's
+    /// in-place restart never reaches it). Failure is warn-and-
+    /// continue: the banish completes regardless. Plain scripts only —
+    /// a stdout key here refuses the config.
+    #[serde(default)]
+    pub post_cleanup: Vec<crate::entity::LifecycleHook>,
 }
 
 #[cfg(test)]

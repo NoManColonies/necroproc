@@ -26,7 +26,6 @@ use super::Watch;
 use super::build::bequest_deltas;
 use super::build::parse_bequest;
 
-use crate::entity::HookScript;
 use crate::entity::ProcessInstruction;
 use crate::entity::ProcessMetadata;
 use crate::entity::State;
@@ -63,7 +62,7 @@ pub(super) fn settle_ok_hook(
     facts: &HookFacts,
     meta: &Arc<ProcessMetadata>,
     label: &str,
-    hook: &HookScript,
+    voice: StdoutPipe,
     run: &HookRun,
     built: &BuiltHook,
     deltas: &mut BTreeMap<String, String>,
@@ -73,7 +72,7 @@ pub(super) fn settle_ok_hook(
         unreachable!("settle_ok_hook runs only on a successful exit");
     };
     let name = facts.name;
-    let tail = match hook.stdout_piped_to {
+    let tail = match voice {
         StdoutPipe::EnvBequest => {
             let text = String::from_utf8_lossy(&run.stdout);
             let (pairs, junk) = parse_bequest(&text);

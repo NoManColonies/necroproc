@@ -58,6 +58,8 @@ pub(super) fn normalize_process(
             ("check", process.check.is_some()),
             ("pre_spawn", !process.pre_spawn.is_empty()),
             ("postmortem", !process.postmortem.is_empty()),
+            ("before_init", !process.before_init.is_empty()),
+            ("post_cleanup", !process.post_cleanup.is_empty()),
         ] {
             if present {
                 return ShorthandConflictSnafu {
@@ -139,9 +141,12 @@ fn expand_presets(process: &Process) -> Vec<Preset> {
             check: process.check.clone(),
             // The hook shorthands ride the same route as the check:
             // the process-level lists ARE the implicit default
-            // preset's liturgies.
+            // preset's liturgies — the raised pair beside the two
+            // book-ends.
             pre_spawn: process.pre_spawn.clone(),
             postmortem: process.postmortem.clone(),
+            before_init: process.before_init.clone(),
+            post_cleanup: process.post_cleanup.clone(),
             // The watchs shorthand follows the env layers' law: the
             // process-level list stays PROCESS-level (the instruction's
             // `WatchLayers.process` slot alone) — copying it into the
@@ -200,6 +205,11 @@ fn build_instruction(
     for hook in preset.pre_spawn.iter().chain(&preset.postmortem) {
         resolve_env_file(hook.env_file.as_deref(), config_dir, home)?;
     }
+    // The book-end walks obey the same load-time check: their env
+    // files anchor identically, and a typo'd path fails the boot.
+    for hook in preset.before_init.iter().chain(&preset.post_cleanup) {
+        resolve_env_file(hook.env_file.as_deref(), config_dir, home)?;
+    }
     // THE PIPING WALK BOUND: `stdout_piped_to: stdin` is pre-spawn
     // only — a postmortem hook has no next process to feed (nothing
     // follows a dead child), so the config refuses at load, the hook
@@ -255,9 +265,12 @@ fn build_instruction(
             .as_deref()
             .map(|path| resolve_path(path, config_dir, home)),
         // THIS preset's hook scripts, carried AS WRITTEN — a preset
-        // swap swaps the liturgy (the check's own law).
+        // swap swaps the liturgy (the check's own law). The book-end
+        // walks ride beside the raised pair.
         pre_spawn: preset.pre_spawn.clone(),
         postmortem: preset.postmortem.clone(),
+        before_init: preset.before_init.clone(),
+        post_cleanup: preset.post_cleanup.clone(),
         check: preset.check.clone(),
     })
 }

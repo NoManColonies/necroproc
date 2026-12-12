@@ -44,6 +44,8 @@ fn metadata() -> Arc<ProcessMetadata> {
             snapshot_file: None,
             pre_spawn: Vec::new(),
             postmortem: Vec::new(),
+            before_init: Vec::new(),
+            post_cleanup: Vec::new(),
             check: None,
         },
     );

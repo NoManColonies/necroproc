@@ -209,6 +209,68 @@ impl<'de> Deserialize<'de> for HookScript {
     }
 }
 
+/// One BOOK-END hook script: the shared option set — `cmd`, `args`,
+/// `cwd`, `env_file`, `env`, `timeout` — WITHOUT the stdout voices.
+/// The unit of the two lifecycle book-end liturgies, the preset's
+/// `before_init` walk (the birth gate, before the process's first
+/// raise of a body) and its `post_cleanup` walk (the ending's walk,
+/// riding every banish). PLAIN SCRIPTS ONLY, by ruling: a book-end
+/// hook's stdout has no next process to pipe to and no walk to
+/// bequeath to — the screen voice is its only voice — so the struct
+/// carries no `stdout_piped_to` at all, and `deny_unknown_fields`
+/// makes a stray stdout key (new or deprecated alias) a parse error
+/// naming the key. Everything else — the expansion law, the env
+/// layering, the process-group discipline, the timeout group-kill —
+/// is the main hook's own law ([`HookScript`]), shared verbatim.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct LifecycleHook {
+    /// Program to execute — no shell involved (a hook needing shell
+    /// context invokes it itself: `{cmd: "zsh", args: ["-c", "…"]}` —
+    /// the daemon never wraps and never sources). Inline `$VAR` /
+    /// `${VAR}` references expand at run time against the hook's
+    /// layered env; `$$` escapes a literal `$`; an undefined variable
+    /// fails the walk with the variable named.
+    pub cmd: String,
+    /// Arguments passed to the program; every element expands the same
+    /// inline `$VAR` / `${VAR}` references (`$$` escapes).
+    #[serde(default)]
+    pub args: Vec<String>,
+    /// Working directory for this hook; relative paths resolve against
+    /// the config file's directory. Absent: the hook runs in the
+    /// process's own resolved cwd.
+    pub cwd: Option<PathBuf>,
+    /// KEY=VALUE env file layered beneath this hook's `env` map —
+    /// file then map, map wins (the main command's own convention).
+    /// Relative paths resolve against the config file's directory;
+    /// the path's inline `$VAR` / `${VAR}` references expand before
+    /// the file's contents load. Shapes THIS hook's execution only.
+    pub env_file: Option<PathBuf>,
+    /// Hardcoded env vars for this hook — its highest-precedence layer,
+    /// values expanding SEQUENTIALLY in declaration order (shell-style).
+    /// Shapes this hook's execution only; the process's and presets'
+    /// env layers are never touched by it.
+    #[serde(default)]
+    #[schemars(schema_with = "crate::config::schema_env_map")]
+    pub env: EnvMap,
+    /// Bound on the hook's run — bare seconds (`5`) or humanized
+    /// (`"2m"`, `"500ms"`). The deadline lands, the hook's whole
+    /// process GROUP is killed (a daemonized pipe-holder dies with it)
+    /// and the walk treats it as the hook's FAILURE: a before-init
+    /// timeout crashes the birth (`before-init-failed`); a
+    /// post-cleanup timeout warns and the banish continues. Absent:
+    /// the hook is unbounded — a birth's walk can still be aborted by
+    /// the `Dying` state (the kill's escape hatch), a cleanup's walk
+    /// never (nothing moves a banish).
+    #[serde(
+        default,
+        deserialize_with = "crate::entity::duration::deserialize_opt",
+        serialize_with = "crate::entity::duration::serialize_opt"
+    )]
+    #[schemars(schema_with = "crate::entity::duration::schema_opt")]
+    pub timeout: Option<Duration>,
+}
+
 /// The RAW watchs layers an instruction carries — file paths AS
 /// WRITTEN in the config (relative and `$VAR` forms intact), resolved
 /// by the file watcher (`crate::supervisor::file_watch`), never by the
@@ -299,4 +361,36 @@ pub struct ProcessInstruction {
     /// outside the forest. A preset swap swaps the liturgy.
     #[serde(default)]
     pub postmortem: Vec<HookScript>,
+    /// THIS preset's `before_init` hook scripts — THE BIRTH GATE. The
+    /// walk runs inside the raise, after the plan build and before the
+    /// `pre_spawn` stage, on exactly the birth voices: `Spawn` (the
+    /// `Idle → Summoning` pin) and `Respawn` (the `Banished →
+    /// Summoning` re-summon) always; `ConfigApply` and `PresetSwap`
+    /// only when the incoming body's array DIFFERS from the birth
+    /// capture's (a `PartialEq` compare — the capture lives on the
+    /// metadata, written at every raise, never under a live attempt's
+    /// feet), so an unchanged body re-rises silent. A restart, a
+    /// revive, a deps-retry, a file-change NEVER speak it. The env is
+    /// the pre-spawn agg (daemon ⊕ the plan's four layers) plus
+    /// `NECROPROC_PROCESS` and `NECROPROC_ATTEMPT` — no death reason;
+    /// a failure crashes the whole birth (`before-init-failed`, the
+    /// summon's Err outcome like `pre_spawn_failed`), the `Dying`
+    /// abort stays `Abandoned`.
+    #[serde(default)]
+    pub before_init: Vec<LifecycleHook>,
+    /// THIS preset's `post_cleanup` hook scripts — THE ENDING'S WALK.
+    /// It rides the `banish()` site UNCONDITIONALLY — not nested in the
+    /// postmortem walk — so it speaks on every entry into `Banished`:
+    /// after the postmortem on a witnessed unpin-kill, ALONE on a quiet
+    /// corpse-banish; covering unpin, stop, the prune cascade, and the
+    /// config sync's REMOVAL face (an apply that drops a process
+    /// banishes it — the walk speaks; the sync's in-place restart never
+    /// reaches here). Never on crashes (a corpse holds, no banish) and
+    /// never during restarts (the kill leg skips `banish()`). The env
+    /// is the postmortem law — daemon ⊕ the ended attempt's four
+    /// layers, read BEFORE the selection clear; `NECROPROC_ATTEMPT`
+    /// names the ended attempt, no death reason. Failure is
+    /// warn-and-continue: the banish completes regardless.
+    #[serde(default)]
+    pub post_cleanup: Vec<LifecycleHook>,
 }
