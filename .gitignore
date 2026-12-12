@@ -2,3 +2,4 @@
 /examples/dumps
 /.battery
 /.nvim.lua
+.DS_Store
