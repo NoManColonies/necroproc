@@ -14,6 +14,35 @@ use super::ProcessName;
 use super::check::Check;
 use crate::config::EnvMap;
 
+/// Where a hook's captured stdout goes. The hook's stderr is always
+/// the debugging channel — this names the stdout's fate alone.
+#[derive(
+    Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema,
+)]
+#[serde(rename_all = "snake_case")]
+pub enum StdoutPipe {
+    /// The screen (the default): both channels echo between the
+    /// hook's separators and nothing is parsed — today's plain
+    /// script, byte-for-byte.
+    #[default]
+    Screen,
+    /// The next process's stdin: the hook's captured stdout pipes to
+    /// the NEXT pre-spawn hook — or, when the hook is the walk's
+    /// last, to the MAIN COMMAND (injected through the tty line
+    /// discipline, as if typed). A successful piping hook's stdout is
+    /// CONSUMED, not echoed; a failed hook echoes both channels
+    /// regardless (failures are self-debugging, and the raise crashes
+    /// before any next process could read). PRE-SPAWN ONLY: a
+    /// postmortem hook with `stdin` refuses the config at load —
+    /// nothing follows a dead child.
+    Stdin,
+    /// The env bequest: the hook's stdout is consumed as protocol
+    /// (env lines: plain `KEY=VALUE` or `export KEY=VALUE`), diffed
+    /// against the env the hook was sent, and only the DELTAS
+    /// bequeathed to the walk.
+    EnvBequest,
+}
+
 /// The RAW env layers an instruction carries — file paths stay
 /// unresolved-on-purpose (config vocabulary, `$VAR` left for spawn
 /// time) so every spawn attempt re-reads them fresh AND re-expands
@@ -53,7 +82,7 @@ pub struct EnvLayers {
 /// (inline `$VAR` references expand at run time, `$$` escapes;
 /// relative paths anchor against the config dir), carried AS WRITTEN
 /// on the instruction.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct HookScript {
     /// Program to execute — no shell involved (a hook needing shell
@@ -99,17 +128,85 @@ pub struct HookScript {
     )]
     #[schemars(schema_with = "crate::entity::duration::schema_opt")]
     pub timeout: Option<Duration>,
-    /// Opt-in env capture: the hook's STDOUT is the env bequest —
-    /// consumed as protocol (env lines: plain `KEY=VALUE` or
-    /// `export KEY=VALUE`), diffed against the env the hook was sent,
-    /// and only the DELTAS bequeathed to the walk (later hooks see
-    /// them; the main command runs on the daemon env ⊕ accumulated
-    /// deltas, displacing the process/preset env layers). The hook's
-    /// stderr stays the debugging channel. Default false: a plain
-    /// script — BOTH channels echo between its separators and nothing
-    /// is parsed.
+    /// Where this hook's captured STDOUT goes — `screen` (the
+    /// default), `stdin` (piped to the next process's stdin), or
+    /// `env_bequest` (parsed as the env protocol). The hook's stderr
+    /// stays the debugging channel in every voice. THE DEPRECATED
+    /// ALIAS: the old `stdout_as_env_bequest: true` key still reads —
+    /// exactly as `stdout_piped_to: env_bequest` — but the old key
+    /// beside the new one refuses the config (the new key subsumes
+    /// it); write the new key.
     #[serde(default)]
-    pub stdout_as_env_bequest: bool,
+    pub stdout_piped_to: StdoutPipe,
+}
+
+/// The hook script's raw YAML face: every key optional-flagged so the
+/// deprecated alias's PRESENCE is observable (`Option<bool>`
+/// distinguishes absent from `false` — the co-existence law needs
+/// both), then translated through [`HookScript`]'s manual
+/// [`Deserialize`]. Wire-compatible: the mirror's fields are exactly
+/// today's vocabulary, old peers still speak.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct HookScriptRaw {
+    cmd: String,
+    #[serde(default)]
+    args: Vec<String>,
+    cwd: Option<PathBuf>,
+    env_file: Option<PathBuf>,
+    #[serde(default)]
+    env: EnvMap,
+    #[serde(default, deserialize_with = "crate::entity::duration::deserialize_opt")]
+    timeout: Option<Duration>,
+    #[serde(default)]
+    stdout_piped_to: Option<StdoutPipe>,
+    #[serde(default)]
+    stdout_as_env_bequest: Option<bool>,
+}
+
+impl<'de> Deserialize<'de> for HookScript {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let raw = HookScriptRaw::deserialize(deserializer)?;
+        let stdout_piped_to = match (raw.stdout_piped_to, raw.stdout_as_env_bequest) {
+            // CO-EXISTENCE REFUSES: the old key (EITHER value) beside
+            // the new one is one key written twice — the new key
+            // subsumes the old, so only it may stand.
+            (Some(_), Some(_)) => {
+                return Err(serde::de::Error::custom(
+                    "`stdout_as_env_bequest` and `stdout_piped_to` are the same \
+                     setting — write only `stdout_piped_to`",
+                ));
+            }
+            (Some(pipe), None) => pipe,
+            // THE ALIAS: the old key reads, translated exactly, and
+            // the load warns — deprecated in posture only.
+            (None, Some(flag)) => {
+                tracing::warn!(
+                    "`stdout_as_env_bequest` is deprecated — write \
+                     `stdout_piped_to: {}`",
+                    if flag { "env_bequest" } else { "screen" }
+                );
+                if flag {
+                    StdoutPipe::EnvBequest
+                } else {
+                    StdoutPipe::Screen
+                }
+            }
+            (None, None) => StdoutPipe::Screen,
+        };
+        Ok(HookScript {
+            cmd: raw.cmd,
+            args: raw.args,
+            cwd: raw.cwd,
+            env_file: raw.env_file,
+            env: raw.env,
+            timeout: raw.timeout,
+            stdout_piped_to,
+        })
+    }
 }
 
 /// The RAW watchs layers an instruction carries — file paths AS

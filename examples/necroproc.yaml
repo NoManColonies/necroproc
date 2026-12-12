@@ -82,7 +82,7 @@ processes:
           - "-c"
           - "export TEST_VAR=$OTHER_VAR; export"
         env: { OTHER_VAR: 'some_value' }
-        stdout_as_env_bequest: true
+        stdout_piped_to: env_bequest
     categories: [database]
     check:
       port:
@@ -156,6 +156,9 @@ processes:
           - cmd: echo
             args:
               - "Hello world!"
+            stdout_piped_to: stdin
+          - cmd: cat
+            stdout_piped_to: screen
 
   # The consumer: it pins a dependency, not a server variant. `api2` needs
   # an http server on :8080 and does not care whether `api` came up as the

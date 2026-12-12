@@ -7,8 +7,8 @@
 //! the managed command's CARE with plain pipes: no
 //! PTY (the pty/session/pump machinery mirrors children's screens;
 //! hooks have none until this runner feeds their captured output to
-//! the separators), stdin dead (the no-input guarantee extends to
-//! hooks), stdout + stderr piped.
+//! the separators), stdin dead unless a predecessor pipes to it (the
+//! chain law, below), stdout + stderr piped.
 //!
 //! Every hook runs in its OWN process group (`setsid`, the house
 //! discipline — pgid == pid): `.output()`-style waits block on EOF, so
@@ -18,19 +18,30 @@
 //! `timeout` uses. `timeout` and `Dying` race harmlessly — whichever
 //! lands first group-kills.
 //!
-//! THE ENV CONTRACT: a hook with `stdout_as_env_bequest`
-//! declares its stdout is the env bequest — consumed as protocol (env
+//! THE STDOUT VOICES (`stdout_piped_to`): `screen` — the default —
+//! is a plain script, BOTH channels echoing between the separators
+//! and nothing parsed; `env_bequest` consumes stdout as protocol (env
 //! lines: plain `KEY=VALUE` or `export KEY=VALUE` forms), diffed
 //! against the env the hook was actually SENT, and only the DELTAS
-//! bequeathed. Deltas accumulate across the walk (hook N sees hook
-//! N−1's deltas in its env); the main command then runs on the FULL
-//! spawn-time env ⊕ the accumulated deltas — the deltas OVERLAY the
-//! expanded, agg'ed env maps, never displacing them (the config's env
-//! layers always stand beneath the hooks' contributions; empty deltas
-//! leave the base rule untouched — base ⊕ {} is the base rule). Junk
-//! lines warn and are skipped, the lines that parse apply. A hook
-//! WITHOUT the flag is a plain script — BOTH channels echo between its
-//! separators and nothing is parsed.
+//! bequeathed; `stdin` pipes the captured stdout into the NEXT
+//! process's stdin — the next pre-spawn hook, or the main command
+//! when the hook is the walk's last (injected through the tty line
+//! discipline, as if typed). Deltas accumulate across the walk (hook
+//! N sees hook N−1's deltas in its env); the main command then runs
+//! on the FULL spawn-time env ⊕ the accumulated deltas — the deltas
+//! OVERLAY the expanded, agg'ed env maps, never displacing them (the
+//! config's env layers always stand beneath the hooks' contributions;
+//! empty deltas leave the base rule untouched — base ⊕ {} is the base
+//! rule). Junk bequest lines warn and are skipped, the lines that
+//! parse apply. THE CHAIN LAWS: a hook's stdin stays dead unless the
+//! previous hook pipes to it (the feed rides its own thread — the
+//! drains never block on it; an unread pipe dies EPIPE with the
+//! hook); a successful `stdin` hook's stdout is CONSUMED, not echoed
+//! (the ok separator's tail says so) while stderr keeps its echo; a
+//! failed hook echoes both channels regardless — failures are
+//! self-debugging, and the raise crashes before any next process
+//! could read. `stdin` is PRE-SPAWN ONLY: a postmortem hook with it
+//! refuses at config load (nothing follows a dead child).
 //!
 //! The hook's own run goes through the SAME env expansion process as
 //! any other instruction: the full spawn agg (daemon ⊕ the walk's
@@ -69,6 +80,7 @@ use crate::entity::DeathReason;
 use crate::entity::ProcessInstruction;
 use crate::entity::ProcessMetadata;
 use crate::entity::ProcessName;
+use crate::entity::StdoutPipe;
 use crate::entity::duration::humanize;
 use crate::error::spawn::AbandonedSnafu;
 use crate::error::spawn::PreSpawnSnafu;
@@ -134,14 +146,21 @@ enum Watch {
     Detached,
 }
 
-/// THE PRE-SPAWN WALK: every hook in order, its deltas accumulating.
+/// The pre-spawn walk's yield: the accumulated bequest deltas, plus
+/// the LAST hook's stdout when it piped (`stdout_piped_to: stdin` at
+/// the walk's end) — the main command's stdin bytes.
+pub(super) type PreSpawnYield = (BTreeMap<String, String>, Option<Vec<u8>>);
+
+/// THE PRE-SPAWN WALK: every hook in order, its deltas accumulating,
+/// its stdout — when it pipes — carried to the NEXT hook's stdin (or,
+/// past the last hook, returned for the main command's injection).
 /// Any hook failure (non-zero exit, the script refusing to spawn, its
 /// timeout) crashes the WHOLE raise — `Err(PreSpawn)`, the raise lands
 /// as `Crashed(PreSpawnFailed)` and revives re-walk the liturgy. The
 /// `Dying` abort (the state leaving `Rising` mid-walk) returns
 /// `Err(Abandoned)` — the killer owns the ending, nothing here speaks
-/// a crash over it. No hooks → an empty delta set, zero work: the
-/// caller keeps yesterday's env rule byte-for-byte.
+/// a crash over it. No hooks → an empty delta set, no bytes, zero
+/// work: the caller keeps yesterday's env rule byte-for-byte.
 pub(super) fn run_pre_spawn(
     name: &ProcessName,
     meta: &Arc<ProcessMetadata>,
@@ -149,10 +168,10 @@ pub(super) fn run_pre_spawn(
     plan: &SpawnPlan,
     attempt: u32,
     daemon_env: &BTreeMap<String, String>,
-) -> Result<BTreeMap<String, String>, SpawnError> {
+) -> Result<PreSpawnYield, SpawnError> {
     let hooks = &instruction.pre_spawn;
     if hooks.is_empty() {
-        return Ok(BTreeMap::new());
+        return Ok((BTreeMap::new(), None));
     }
 
     // The hook base: THE FULL SPAWN-TIME AGG — daemon ⊕ the plan's four
@@ -181,6 +200,10 @@ pub(super) fn run_pre_spawn(
         death_reason: None,
     };
     let mut deltas: BTreeMap<String, String> = BTreeMap::new();
+    // THE CHAIN: the previous hook's stdout when it pipes — hook N's
+    // feed is hook N−1's capture; past the last hook the carry is the
+    // return, headed for the main command's injection.
+    let mut carried: Option<Vec<u8>> = None;
     for (index, hook) in hooks.iter().enumerate() {
         let number = index + 1;
         let built = match build_hook(
@@ -207,7 +230,7 @@ pub(super) fn run_pre_spawn(
         // speaks between them.
         meta.write_banner(&format!("pre-spawn #{number}: {}", argv_line(&built)));
 
-        let run = run_one_hook(meta, &built, hook.timeout, Watch::Rising);
+        let run = run_one_hook(meta, &built, hook.timeout, Watch::Rising, carried.take());
         match run.ending {
             HookEnding::Abandoned => {
                 meta.write_banner(&format!("pre-spawn #{number} aborted"));
@@ -236,6 +259,13 @@ pub(super) fn run_pre_spawn(
                     &built,
                     &mut deltas,
                 );
+                // A piping hook's stdout is the next process's stdin —
+                // the walk carries it; every other voice leaves nothing
+                // to carry (echoed or eaten).
+                carried = match hook.stdout_piped_to {
+                    StdoutPipe::Stdin => Some(run.stdout),
+                    StdoutPipe::Screen | StdoutPipe::EnvBequest => None,
+                };
             }
             HookEnding::Exited(status) => {
                 let detail = match status.code() {
@@ -243,7 +273,8 @@ pub(super) fn run_pre_spawn(
                     None => String::from("killed by signal"),
                 };
                 // A failed hook's channels echo either way — failures
-                // are self-debugging.
+                // are self-debugging, and the raise crashes before any
+                // next process could have read the pipe.
                 meta.write_output(&run.stdout);
                 meta.write_output(&run.stderr);
                 meta.write_banner(&format!("pre-spawn #{number} failed ({detail})"));
@@ -256,7 +287,7 @@ pub(super) fn run_pre_spawn(
             }
         }
     }
-    Ok(deltas)
+    Ok((deltas, carried))
 }
 
 /// THE POSTMORTEM WALK: the dead attempt's `postmortem`
@@ -278,10 +309,12 @@ pub(super) fn run_pre_spawn(
 /// The hook base is the FULL agg law rebuilt for a dead attempt: the
 /// daemon env ⊕ the dead attempt's own four layers (the selection is
 /// still the dead attempt's at every walk site — `banish` clears it
-/// after). The bequest flag keeps its channel semantics (flagged
-/// stdout is protocol, never echoed) but bequeaths nothing beyond the
+/// after). The `env_bequest` voice keeps its channel semantics
+/// (protocol stdout, never echoed) but bequeaths nothing beyond the
 /// walk: the deltas feed later hooks' field expansion and die with the
-/// walk — the child is dead, there is no env left to deliver.
+/// walk — the child is dead, there is no env left to deliver. The
+/// `stdin` voice cannot appear here (the config refuses it at load —
+/// nothing follows a dead child).
 pub(super) fn run_postmortem(
     name: &ProcessName,
     meta: &Arc<ProcessMetadata>,
@@ -344,7 +377,9 @@ pub(super) fn run_postmortem(
         // The start separator — the daemon signs the edges, the hook
         // speaks between them.
         meta.write_banner(&format!("postmortem #{number}: {}", argv_line(&built)));
-        let run = run_one_hook(meta, &built, hook.timeout, Watch::Detached);
+        // No feed: the walk has no predecessor to carry from (and a
+        // postmortem hook piping onward refuses at config load).
+        let run = run_one_hook(meta, &built, hook.timeout, Watch::Detached, None);
         match run.ending {
             // Unreachable under `Detached` — nothing watches the state
             // mid-walk. A warned skip anyway: never a crash over a
@@ -387,7 +422,6 @@ pub(super) fn run_postmortem(
         }
     }
 }
-
 /// The start separator's command words: the EXPANDED argv — the screen
 /// speaks what is about to exec.
 fn argv_line(built: &BuiltHook) -> String {

@@ -200,6 +200,20 @@ fn build_instruction(
     for hook in preset.pre_spawn.iter().chain(&preset.postmortem) {
         resolve_env_file(hook.env_file.as_deref(), config_dir, home)?;
     }
+    // THE PIPING WALK BOUND: `stdout_piped_to: stdin` is pre-spawn
+    // only — a postmortem hook has no next process to feed (nothing
+    // follows a dead child), so the config refuses at load, the hook
+    // named.
+    for (index, hook) in preset.postmortem.iter().enumerate() {
+        if matches!(hook.stdout_piped_to, crate::entity::StdoutPipe::Stdin) {
+            return crate::error::config::StdinPostmortemSnafu {
+                process: ProcessName::new(process.name.clone()),
+                index: index + 1,
+                cmd: hook.cmd.clone(),
+            }
+            .fail();
+        }
+    }
 
     Ok(ProcessInstruction {
         process: ProcessName::new(process.name.clone()),

@@ -211,6 +211,7 @@ mod tests {
                 pid: AtomicU32::new(own_pid),
                 spawned_at_ms: AtomicU64::new(0),
                 master: parking_lot::Mutex::new(None),
+                writer: parking_lot::Mutex::new(None),
                 kill_tx: tokio::sync::mpsc::unbounded_channel().0,
                 state_lock: parking_lot::Mutex::new(()),
                 probe: parking_lot::Mutex::new(None),

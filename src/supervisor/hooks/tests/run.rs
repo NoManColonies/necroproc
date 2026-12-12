@@ -1,5 +1,7 @@
 use super::*;
 
+use crate::entity::StdoutPipe;
+
 // ---- the postmortem walk's DRIVER law ----
 // Same runner, different failure posture: warn-and-continue, the
 // state untouched, the death reason in the hook's env, no state
@@ -189,7 +191,7 @@ fn deltas_accumulate_across_the_walk_and_hook_n_sees_hook_n_minus_1() {
     instruction.pre_spawn = vec![
         {
             let mut h = make_hook("/bin/sh", &["-c", "echo NECRO10_D1=one"]);
-            h.stdout_as_env_bequest = true;
+            h.stdout_piped_to = StdoutPipe::EnvBequest;
             h
         },
         // Hook 2 expands its arg against the agg WITH hook 1's
@@ -202,14 +204,14 @@ fn deltas_accumulate_across_the_walk_and_hook_n_sees_hook_n_minus_1() {
                     "echo NECRO10_D1=two; echo NECRO10_CHAIN=$NECRO10_D1/plus",
                 ],
             );
-            h.stdout_as_env_bequest = true;
+            h.stdout_piped_to = StdoutPipe::EnvBequest;
             h
         },
     ];
     let meta = bare_meta();
     meta.state.send_replace(State::Rising);
     let plan = plan_with(&[], None);
-    let deltas = run_pre_spawn(
+    let (deltas, piped) = run_pre_spawn(
         &ProcessName::new("hooked"),
         &meta,
         &instruction,
@@ -229,6 +231,7 @@ fn deltas_accumulate_across_the_walk_and_hook_n_sees_hook_n_minus_1() {
         "hook 2 ran on hook 1's bequeathed delta — its shell saw \
              NECRO10_D1=one, and so did its field expansion"
     );
+    assert!(piped.is_none(), "protocol voices leave nothing to carry");
 }
 
 #[test]
@@ -382,7 +385,7 @@ fn no_hooks_is_zero_work_and_no_separators() {
     let meta = bare_meta();
     meta.state.send_replace(State::Rising);
     let plan = plan_with(&[], None);
-    let deltas = run_pre_spawn(
+    let (deltas, piped) = run_pre_spawn(
         &ProcessName::new("hooked"),
         &meta,
         &instruction,
@@ -392,8 +395,103 @@ fn no_hooks_is_zero_work_and_no_separators() {
     )
     .expect("zero hooks, zero walk");
     assert!(deltas.is_empty());
+    assert!(piped.is_none(), "no hooks, nothing to carry");
     assert!(
         !meta.screen.lock().screen().contents().contains("pre-spawn"),
         "no separators without hooks"
+    );
+}
+
+// ---- the stdin chain ----
+
+/// THE CHAIN: hook 1 echoes a token and pipes (`stdout_piped_to:
+/// stdin`), hook 2 `cat`s its stdin into its stdout — the token
+/// arrives between hook 2's separators. The pipe fed from its own
+/// thread, EOF at the bytes' end.
+#[test]
+fn a_piping_hook_feeds_the_next_hook_s_stdin() {
+    let mut instruction = instruction();
+    instruction.pre_spawn = vec![
+        {
+            // The token is ASSEMBLED at runtime — the start separator
+            // echoes the argv, and the needle must be able to prove
+            // the token traveled through the pipe.
+            let mut h = make_hook("/bin/sh", &["-c", "echo NECRO10_VIA_''STDIN"]);
+            h.stdout_piped_to = StdoutPipe::Stdin;
+            h
+        },
+        make_hook("/bin/cat", &[]),
+    ];
+    let meta = bare_meta();
+    meta.state.send_replace(State::Rising);
+    let plan = plan_with(&[], None);
+    let (deltas, piped) = run_pre_spawn(
+        &ProcessName::new("hooked"),
+        &meta,
+        &instruction,
+        &plan,
+        1,
+        &daemon(&[]),
+    )
+    .expect("the chain completes");
+    let screen = meta.screen.lock().screen().contents();
+    assert!(
+        screen.contains("NECRO10_VIA_STDIN"),
+        "the token rode hook 1's stdout into hook 2's stdin and out: {screen}"
+    );
+    assert!(
+        screen.contains("pre-spawn #1 ok (exit 0, piped to stdin)"),
+        "the ok separator names the pipe: {screen}"
+    );
+    assert!(
+        deltas.is_empty() && piped.is_none(),
+        "the chain ends at a screen-voice hook: nothing carried"
+    );
+}
+
+/// THE CONSUMED VOICE: a piping hook's stdout is the NEXT process's
+/// stdin — never echoed (the ok separator's tail says so); stderr
+/// keeps its debugging echo.
+#[test]
+fn a_piping_hook_s_stdout_is_consumed_not_echoed() {
+    let mut instruction = instruction();
+    let mut piping = make_hook(
+        "/bin/sh",
+        // The token is ASSEMBLED at runtime (shell concatenation) —
+        // the start separator echoes the EXPANDED argv, and the
+        // needle must be able to prove the stdout stayed silent.
+        &["-c", "echo NECRO10_SEC''RET; echo a-debug-line >&2"],
+    );
+    piping.stdout_piped_to = StdoutPipe::Stdin;
+    instruction.pre_spawn = vec![piping];
+    let meta = bare_meta();
+    meta.state.send_replace(State::Rising);
+    let plan = plan_with(&[], None);
+    let (_, piped) = run_pre_spawn(
+        &ProcessName::new("hooked"),
+        &meta,
+        &instruction,
+        &plan,
+        1,
+        &daemon(&[]),
+    )
+    .expect("the walk completes");
+    let screen = meta.screen.lock().screen().contents();
+    assert!(
+        !screen.contains("NECRO10_SECRET"),
+        "the piped stdout never echoes: {screen}"
+    );
+    assert!(
+        screen.contains("a-debug-line"),
+        "stderr stays the debugging channel: {screen}"
+    );
+    assert!(
+        screen.contains("pre-spawn #1 ok (exit 0, piped to stdin)"),
+        "the tail says where the stdout went: {screen}"
+    );
+    assert_eq!(
+        piped.map(|bytes| String::from_utf8_lossy(&bytes).into_owned()),
+        Some(String::from("NECRO10_SECRET\n")),
+        "the last hook's stdout comes back for the main command"
     );
 }

@@ -548,9 +548,13 @@
           ]
         },
         "stdout_as_env_bequest": {
-          "description": "Opt-in env capture: the hook's STDOUT is the env bequest —\nconsumed as protocol (env lines: plain `KEY=VALUE` or\n`export KEY=VALUE`), diffed against the env the hook was sent,\nand only the DELTAS bequeathed to the walk (later hooks see\nthem; the main command runs on the daemon env ⊕ accumulated\ndeltas, displacing the process/preset env layers). The hook's\nstderr stays the debugging channel. Default false: a plain\nscript — BOTH channels echo between its separators and nothing\nis parsed.",
-          "type": "boolean",
-          "default": false
+          "description": "Deprecated alias: reads exactly as `stdout_piped_to: env_bequest` (false as `screen`). Write the new key — the old key beside it refuses the config.",
+          "deprecated": true
+        },
+        "stdout_piped_to": {
+          "description": "Where this hook's captured STDOUT goes — `screen` (the\ndefault), `stdin` (piped to the next process's stdin), or\n`env_bequest` (parsed as the env protocol). The hook's stderr\nstays the debugging channel in every voice. THE DEPRECATED\nALIAS: the old `stdout_as_env_bequest: true` key still reads —\nexactly as `stdout_piped_to: env_bequest` — but the old key\nbeside the new one refuses the config (the new key subsumes\nit); write the new key.",
+          "$ref": "#/$defs/StdoutPipe",
+          "default": "screen"
         },
         "timeout": {
           "description": "Bound on the hook's run — bare seconds (`5`) or humanized\n(`\"2m\"`, `\"500ms\"`). The deadline lands, the hook's whole\nprocess GROUP is killed (a daemonized pipe-holder dies with it)\nand the walk treats it as the hook's FAILURE: pre-spawn crashes\nthe raise as `pre_spawn_failed`; postmortem warns and continues.\nAbsent: the hook is unbounded — for pre-spawn, the kill of a\ndying process is the manual escape hatch (a postmortem walk is\nnever aborted mid-hook; its `timeout` is the only bound).",
@@ -1514,7 +1518,7 @@
           }
         },
         "pre_spawn": {
-          "description": "THIS preset's hook scripts, run in order before EVERY raise of this\npreset (summon, restart, revive, preset-swap respawn — the walk re-runs\neach time). Ad-hoc: hooks live outside the forest — no pinning, no deps,\nnever summary rows. Each hook execs exactly its `{cmd, args}` (expand +\nanchor rules as everywhere), on the process's screen between the daemon's\nstamped separators; a hook with `stdout_as_env_bequest` has its stdout\nparsed as env lines and only the deltas bequeathed to the walk (they\noverlay the expanded, agg'ed env maps). Any hook failure crashes the\nwhole raise (`pre_spawn_failed`). A preset swap swaps the liturgy.",
+          "description": "THIS preset's hook scripts, run in order before EVERY raise of this\npreset (summon, restart, revive, preset-swap respawn — the walk re-runs\neach time). Ad-hoc: hooks live outside the forest — no pinning, no deps,\nnever summary rows. Each hook execs exactly its `{cmd, args}` (expand +\nanchor rules as everywhere), on the process's screen between the daemon's\nstamped separators; a hook with `stdout_piped_to: env_bequest` has its\nstdout parsed as env lines and only the deltas bequeathed to the walk\n(they overlay the expanded, agg'ed env maps; the old\n`stdout_as_env_bequest: true` key still reads as the alias). Any hook\nfailure crashes the whole raise (`pre_spawn_failed`). A preset swap\nswaps the liturgy.",
           "type": "array",
           "default": [],
           "items": {
@@ -1648,7 +1652,7 @@
           }
         },
         "pre_spawn": {
-          "description": "Hook scripts run in order before EVERY raise of this process (summon, restart,\nrevive, preset-swap respawn — the walk re-runs each time). Ad-hoc: hooks live\noutside the forest — no pinning, no deps, never summary rows. Each hook execs\nexactly its `{cmd, args}` (expand + anchor rules as everywhere), on the process's\nscreen between the daemon's stamped separators; a hook with\n`stdout_as_env_bequest` has its stdout parsed as env lines and only the deltas\nbequeathed to the walk. Any hook failure crashes the whole raise\n(`pre_spawn_failed`). THE IMPLICIT-DEFAULT SHORTHAND: without\nexplicit `presets` these are the implicit default preset's\nhooks; beside explicit `presets` the field is the same\nshorthand conflict every preset-owned field speaks.",
+          "description": "Hook scripts run in order before EVERY raise of this process (summon, restart,\nrevive, preset-swap respawn — the walk re-runs each time). Ad-hoc: hooks live\noutside the forest — no pinning, no deps, never summary rows. Each hook execs\nexactly its `{cmd, args}` (expand + anchor rules as everywhere), on the process's\nscreen between the daemon's stamped separators; a hook with\n`stdout_piped_to: env_bequest` has its stdout parsed as env lines and only the\ndeltas bequeathed to the walk (the old `stdout_as_env_bequest: true` key still\nreads as the alias). Any hook failure crashes the whole raise\n(`pre_spawn_failed`). THE IMPLICIT-DEFAULT SHORTHAND: without\nexplicit `presets` these are the implicit default preset's\nhooks; beside explicit `presets` the field is the same\nshorthand conflict every preset-owned field speaks.",
           "type": "array",
           "default": [],
           "items": {
@@ -1919,6 +1923,26 @@
           ]
         }
       }
+    },
+    "StdoutPipe": {
+      "description": "Where a hook's captured stdout goes. The hook's stderr is always\nthe debugging channel — this names the stdout's fate alone.",
+      "oneOf": [
+        {
+          "description": "The screen (the default): both channels echo between the\nhook's separators and nothing is parsed — today's plain\nscript, byte-for-byte.",
+          "type": "string",
+          "const": "screen"
+        },
+        {
+          "description": "The next process's stdin: the hook's captured stdout pipes to\nthe NEXT pre-spawn hook — or, when the hook is the walk's\nlast, to the MAIN COMMAND (injected through the tty line\ndiscipline, as if typed). A successful piping hook's stdout is\nCONSUMED, not echoed; a failed hook echoes both channels\nregardless (failures are self-debugging, and the raise crashes\nbefore any next process could read). PRE-SPAWN ONLY: a\npostmortem hook with `stdin` refuses the config at load —\nnothing follows a dead child.",
+          "type": "string",
+          "const": "stdin"
+        },
+        {
+          "description": "The env bequest: the hook's stdout is consumed as protocol\n(env lines: plain `KEY=VALUE` or `export KEY=VALUE`), diffed\nagainst the env the hook was sent, and only the DELTAS\nbequeathed to the walk.",
+          "type": "string",
+          "const": "env_bequest"
+        }
+      ]
     },
     "Ui": {
       "description": "Client presentation preferences (the `[ui]` section).",

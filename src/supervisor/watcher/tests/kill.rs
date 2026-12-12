@@ -127,6 +127,7 @@ async fn a_pruned_sole_held_dep_is_attributed_on_the_hub() {
             pid: std::sync::atomic::AtomicU32::new(0),
             spawned_at_ms: std::sync::atomic::AtomicU64::new(0),
             master: parking_lot::Mutex::new(None),
+            writer: parking_lot::Mutex::new(None),
             kill_tx: tokio::sync::mpsc::unbounded_channel().0,
             state_lock: parking_lot::Mutex::new(()),
             probe: parking_lot::Mutex::new(None),

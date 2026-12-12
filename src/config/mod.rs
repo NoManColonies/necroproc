@@ -278,6 +278,27 @@ pub fn schema_json() -> String {
             anchor_refs(&mut value, name);
             defs.insert(name.to_string(), value);
         }
+
+        // THE DEPRECATED ALIAS, DOCUMENTED: `stdout_as_env_bequest`
+        // still reads (translated to `stdout_piped_to`), so the schema
+        // must still list it — deprecated-in-favor, the description
+        // pointing at the new key — or every editor flags an honest
+        // old key as unknown.
+        if let Some(hook) = defs
+            .get_mut("HookScript")
+            .and_then(|hook| hook.as_object_mut())
+            && let Some(props) = hook
+                .get_mut("properties")
+                .and_then(|props| props.as_object_mut())
+        {
+            props.insert(
+                String::from("stdout_as_env_bequest"),
+                serde_json::json!({
+                    "deprecated": true,
+                    "description": "Deprecated alias: reads exactly as `stdout_piped_to: env_bequest` (false as `screen`). Write the new key — the old key beside it refuses the config.",
+                }),
+            );
+        }
     }
     let mut json =
         serde_json::to_string_pretty(&root).expect("JSON Schema serialization cannot fail");
@@ -509,8 +530,9 @@ pub struct Process {
     /// outside the forest — no pinning, no deps, never summary rows. Each hook execs
     /// exactly its `{cmd, args}` (expand + anchor rules as everywhere), on the process's
     /// screen between the daemon's stamped separators; a hook with
-    /// `stdout_as_env_bequest` has its stdout parsed as env lines and only the deltas
-    /// bequeathed to the walk. Any hook failure crashes the whole raise
+    /// `stdout_piped_to: env_bequest` has its stdout parsed as env lines and only the
+    /// deltas bequeathed to the walk (the old `stdout_as_env_bequest: true` key still
+    /// reads as the alias). Any hook failure crashes the whole raise
     /// (`pre_spawn_failed`). THE IMPLICIT-DEFAULT SHORTHAND: without
     /// explicit `presets` these are the implicit default preset's
     /// hooks; beside explicit `presets` the field is the same
@@ -603,10 +625,12 @@ pub struct Preset {
     /// each time). Ad-hoc: hooks live outside the forest — no pinning, no deps,
     /// never summary rows. Each hook execs exactly its `{cmd, args}` (expand +
     /// anchor rules as everywhere), on the process's screen between the daemon's
-    /// stamped separators; a hook with `stdout_as_env_bequest` has its stdout
-    /// parsed as env lines and only the deltas bequeathed to the walk (they
-    /// overlay the expanded, agg'ed env maps). Any hook failure crashes the
-    /// whole raise (`pre_spawn_failed`). A preset swap swaps the liturgy.
+    /// stamped separators; a hook with `stdout_piped_to: env_bequest` has its
+    /// stdout parsed as env lines and only the deltas bequeathed to the walk
+    /// (they overlay the expanded, agg'ed env maps; the old
+    /// `stdout_as_env_bequest: true` key still reads as the alias). Any hook
+    /// failure crashes the whole raise (`pre_spawn_failed`). A preset swap
+    /// swaps the liturgy.
     #[serde(default)]
     pub pre_spawn: Vec<crate::entity::HookScript>,
     /// THIS preset's postmortem hook scripts, run in order after every

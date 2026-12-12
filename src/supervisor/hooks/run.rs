@@ -5,6 +5,7 @@
 //! group-kill ladder.
 
 use std::collections::BTreeMap;
+use std::io::Write as _;
 use std::os::unix::process::CommandExt;
 use std::path::PathBuf;
 use std::process::Command;
@@ -28,6 +29,7 @@ use crate::entity::HookScript;
 use crate::entity::ProcessInstruction;
 use crate::entity::ProcessMetadata;
 use crate::entity::State;
+use crate::entity::StdoutPipe;
 use crate::error::spawn::SpawnError;
 use crate::util::signal::signal_group;
 
@@ -47,12 +49,13 @@ const POLL: Duration = Duration::from_millis(25);
 const KILL_GRACE: Duration = Duration::from_secs(1);
 
 /// A SURVIVING hook's bookkeeping — the one ok-arm both walks share
-/// (the flag changes nothing about EXECUTION, only what happens to the
-/// captured stdout after): a bequest flag consumes stdout as protocol
-/// (parsed, diffed against what was sent, the deltas accumulated into
-/// the walk) while stderr stays the debugging channel; a plain script
+/// (the voice changes only what happens to the captured stdout): an
+/// `env_bequest` voice consumes stdout as protocol (parsed, diffed
+/// against what was sent, the deltas accumulated into the walk); a
+/// `stdin` voice CONSUMES stdout (the next process eats it) while
+/// stderr still echoes — the debugging channel; a `screen` voice
 /// echoes BOTH channels; the ok separator speaks the walk's voice,
-/// the hook's number, the exit, and the delta tail.
+/// the hook's number, the exit, and the voice's tail.
 pub(super) fn settle_ok_hook(
     facts: &HookFacts,
     meta: &Arc<ProcessMetadata>,
@@ -67,26 +70,35 @@ pub(super) fn settle_ok_hook(
         unreachable!("settle_ok_hook runs only on a successful exit");
     };
     let name = facts.name;
-    let tail = if hook.stdout_as_env_bequest {
-        let text = String::from_utf8_lossy(&run.stdout);
-        let (pairs, junk) = parse_bequest(&text);
-        for line in &junk {
-            tracing::warn!(
-                %name,
-                hook = label,
-                "{label} stdout line is not KEY=VALUE — skipped: {line}"
-            );
+    let tail = match hook.stdout_piped_to {
+        StdoutPipe::EnvBequest => {
+            let text = String::from_utf8_lossy(&run.stdout);
+            let (pairs, junk) = parse_bequest(&text);
+            for line in &junk {
+                tracing::warn!(
+                    %name,
+                    hook = label,
+                    "{label} stdout line is not KEY=VALUE — skipped: {line}"
+                );
+            }
+            let fresh = bequest_deltas(pairs, &built.env);
+            for (key, value) in &fresh {
+                deltas.insert(key.clone(), value.clone());
+            }
+            let count = fresh.len();
+            format!(", +{count} env deltas")
         }
-        let fresh = bequest_deltas(pairs, &built.env);
-        for (key, value) in &fresh {
-            deltas.insert(key.clone(), value.clone());
+        StdoutPipe::Stdin => {
+            // The stdout is the next process's stdin — consumed, never
+            // echoed; stderr keeps its debugging echo.
+            meta.write_output(&run.stderr);
+            String::from(", piped to stdin")
         }
-        let count = fresh.len();
-        format!(", +{count} env deltas")
-    } else {
-        meta.write_output(&run.stdout);
-        meta.write_output(&run.stderr);
-        String::new()
+        StdoutPipe::Screen => {
+            meta.write_output(&run.stdout);
+            meta.write_output(&run.stderr);
+            String::new()
+        }
     };
     let code = status
         .code()
@@ -133,17 +145,23 @@ pub(super) fn postmortem_prep(
 }
 
 /// Execute one hook: own process group (setsid — pgid == pid, the
-/// house discipline), stdin dead, both channels piped; the wait loop
-/// polls the child's exit, the `timeout` deadline, and the state
-/// watch (`Rising` or the walk is being torn down). The captured
-/// channels drain on their own threads — a chatty hook must never
-/// fill a pipe and deadlock the wait. After a group-kill the group is
-/// gone, so EOF lands and the joins are bounded.
+/// house discipline), stdin dead UNLESS a feed arrives (the previous
+/// hook piped — then stdin is a pipe, filled by its own thread), both
+/// channels piped; the wait loop polls the child's exit, the
+/// `timeout` deadline, and the state watch (`Rising` or the walk is
+/// being torn down). The captured channels drain on their own threads
+/// — a chatty hook must never fill a pipe and deadlock the wait. The
+/// feed is a third detached thread for the same reason: the drains
+/// never block on the feed, and a hook that exits without reading it
+/// kills the pipe (EPIPE) with itself — the feed thread eats the
+/// error and dies quietly. After a group-kill the group is gone, so
+/// EOF lands and the joins are bounded.
 pub(super) fn run_one_hook(
     meta: &Arc<ProcessMetadata>,
     built: &BuiltHook,
     timeout: Option<Duration>,
     watch: Watch,
+    feed: Option<Vec<u8>>,
 ) -> HookRun {
     let mut command = Command::new(&built.cmd);
     command.args(&built.args);
@@ -154,7 +172,13 @@ pub(super) fn run_one_hook(
     if let Some(dir) = &built.cwd {
         command.current_dir(dir);
     }
-    command.stdin(Stdio::null());
+    // THE CHAIN: the previous hook's stdout feeds this hook's
+    // stdin through a pipe — EOF when the feed's bytes end.
+    if feed.is_some() {
+        command.stdin(Stdio::piped());
+    } else {
+        command.stdin(Stdio::null());
+    }
     command.stdout(Stdio::piped());
     command.stderr(Stdio::piped());
     // SAFETY: `pre_exec` runs the closure in the forked child before
@@ -219,6 +243,18 @@ pub(super) fn run_one_hook(
     let stderr_reader = child.stderr.take().expect("stderr was piped");
     let out = drain_channel(stdout_reader);
     let err = drain_channel(stderr_reader);
+    // THE FEED: the carried bytes into the hook's stdin, written by a
+    // detached thread at the pipe's own backpressure; the handle's
+    // drop at thread end is the hook's EOF. A hook that never reads
+    // leaves the pipe full — the group-kill closes the pipe, the
+    // feed's write errors, the thread ends.
+    if let Some(pipe) = child.stdin.take() {
+        let bytes = feed.expect("a piped stdin implies a feed");
+        std::thread::spawn(move || {
+            let mut pipe = pipe;
+            let _ = pipe.write_all(&bytes);
+        });
+    }
     let drained = |d: &Drain| d.done.load(Ordering::Acquire);
     fn join_drain(mut drain: Drain) -> Vec<u8> {
         if let Some(handle) = drain.handle.take() {

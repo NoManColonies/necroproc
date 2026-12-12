@@ -641,3 +641,125 @@ fn an_empty_registry_boots_and_empty_memberships_resolve() {
 
     std::fs::remove_dir_all(&dir).ok();
 }
+
+// ---- the stdout pipe's config-load law ----
+// `stdout_piped_to` names where a hook's captured stdout goes; the
+// deprecated alias reads; co-existence refuses; the postmortem `stdin`
+// voice refuses at normalize.
+
+fn pre_spawn_voice(path: &std::path::Path) -> crate::entity::StdoutPipe {
+    let loaded = load(path).expect("composes");
+    let process = loaded.config.processes.first().expect("one process");
+    let hook = process.pre_spawn.first().expect("one hook");
+    hook.stdout_piped_to
+}
+
+/// THE DEFAULT: a hook that names no pipe speaks `screen` — today's
+/// plain script, byte-for-byte.
+#[test]
+fn a_hook_without_a_pipe_reads_screen() {
+    let dir = temp_dir("pipe-default");
+    let root = dir.join("root.yaml");
+    write(
+        &root,
+        "processes:\n  - name: piped\n    cmd: /bin/true\n    pre_spawn:\n      - cmd: /bin/sh\n        args: [-c, \"echo hi\"]\n",
+    );
+    assert_eq!(
+        pre_spawn_voice(&root),
+        crate::entity::StdoutPipe::Screen,
+        "the default voice is the screen"
+    );
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+/// THE ALIAS: the old key reads exactly as the new voice — either
+/// value, translated.
+#[test]
+fn the_deprecated_alias_reads_as_the_new_voices() {
+    let dir = temp_dir("pipe-alias");
+    let root = dir.join("root.yaml");
+    write(
+        &root,
+        "processes:\n  - name: piped\n    cmd: /bin/true\n    pre_spawn:\n      - cmd: /bin/sh\n        args: [-c, \"echo NECRO_A=1\"]\n        stdout_as_env_bequest: true\n",
+    );
+    assert_eq!(
+        pre_spawn_voice(&root),
+        crate::entity::StdoutPipe::EnvBequest,
+        "the old true reads as env_bequest"
+    );
+
+    // The false: today's plain script, through the alias.
+    write(
+        &root,
+        "processes:\n  - name: piped\n    cmd: /bin/true\n    pre_spawn:\n      - cmd: /bin/sh\n        args: [-c, \"echo hi\"]\n        stdout_as_env_bequest: false\n",
+    );
+    assert_eq!(
+        pre_spawn_voice(&root),
+        crate::entity::StdoutPipe::Screen,
+        "the old false reads as screen"
+    );
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+/// CO-EXISTENCE REFUSES: the old key (either value) beside the new
+/// one is one setting written twice — the load refuses, naming the
+/// collision.
+#[test]
+fn the_old_key_beside_the_new_refuses_the_config() {
+    let dir = temp_dir("pipe-clash");
+    let root = dir.join("root.yaml");
+    write(
+        &root,
+        "processes:\n  - name: piped\n    cmd: /bin/true\n    pre_spawn:\n      - cmd: /bin/sh\n        args: [-c, \"echo X=1\"]\n        stdout_piped_to: screen\n        stdout_as_env_bequest: true\n",
+    );
+    let err = load(&root).expect_err("the co-existence refuses");
+    let message = err.to_string();
+    assert!(
+        message.contains("stdout_piped_to") && message.contains("stdout_as_env_bequest"),
+        "the refusal names both keys: {message}"
+    );
+
+    // The old key's false beside the new refuses just the same.
+    write(
+        &root,
+        "processes:\n  - name: piped\n    cmd: /bin/true\n    pre_spawn:\n      - cmd: /bin/sh\n        args: [-c, \"echo X=1\"]\n        stdout_piped_to: env_bequest\n        stdout_as_env_bequest: false\n",
+    );
+    assert!(
+        load(&root).is_err(),
+        "either old value refuses beside the new"
+    );
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+/// THE PIPING WALK BOUND: a postmortem hook with `stdin` refuses at
+/// normalize — nothing follows a dead child. Pre-spawn keeps every
+/// voice.
+#[test]
+fn a_postmortem_stdin_pipe_refuses_the_config() {
+    let dir = temp_dir("pipe-postmortem");
+    let root = dir.join("root.yaml");
+    write(
+        &root,
+        "processes:\n  - name: piped\n    cmd: /bin/true\n    postmortem:\n      - cmd: /bin/sh\n        args: [-c, \"echo X=1\"]\n        stdout_piped_to: stdin\n",
+    );
+    let home = crate::util::paths::home_dir();
+    let err = match load(&root) {
+        Ok(loaded) => normalize(loaded, &home).expect_err("the postmortem stdin refuses"),
+        Err(err) => err,
+    };
+    let message = err.to_string();
+    assert!(
+        message.contains("postmortem hook #1") && message.contains("stdin"),
+        "the refusal names the walk, the hook, the voice: {message}"
+    );
+
+    // The same voice on a PRE-SPAWN hook loads fine (the walk bound is
+    // the walk's, not the voice's).
+    write(
+        &root,
+        "processes:\n  - name: piped\n    cmd: /bin/true\n    pre_spawn:\n      - cmd: /bin/sh\n        args: [-c, \"echo X=1\"]\n        stdout_piped_to: stdin\n",
+    );
+    let loaded = load(&root).expect("pre-spawn stdin composes");
+    normalize(loaded, &home).expect("pre-spawn stdin normalizes");
+    std::fs::remove_dir_all(&dir).ok();
+}

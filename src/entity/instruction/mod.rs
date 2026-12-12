@@ -9,6 +9,7 @@ mod check;
 pub use body::EnvLayers;
 pub use body::HookScript;
 pub use body::ProcessInstruction;
+pub use body::StdoutPipe;
 pub use body::WatchLayers;
 pub use check::Check;
 pub use check::DEFAULT_CHECK_TIMEOUT;

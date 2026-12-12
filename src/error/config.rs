@@ -111,6 +111,21 @@ pub enum ConfigError {
         backtrace: snafu::Backtrace,
     },
 
+    /// A postmortem hook declares `stdout_piped_to: stdin` — nothing
+    /// follows a dead child, so there is no next stdin to pipe to.
+    /// Piping is PRE-SPAWN ONLY; the refusal names the hook.
+    #[snafu(display(
+        "process `{process}`: postmortem hook #{index} `{cmd}` declares \
+         `stdout_piped_to: stdin` — nothing follows a dead child; \
+         piping is pre-spawn only"
+    ))]
+    StdinPostmortem {
+        process: ProcessName,
+        index: usize,
+        cmd: String,
+        backtrace: snafu::Backtrace,
+    },
+
     /// An `includes:` path contains `$` — includes are literal paths;
     /// no env expansion.
     #[snafu(display(

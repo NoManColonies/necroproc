@@ -658,3 +658,51 @@ fn a_crash_walks_the_postmortem_liturgy_and_the_reason_reaches_the_hook() {
     drop(daemon);
     std::fs::remove_dir_all(&dir).expect("clean the temp dir");
 }
+
+/// THE STDIN INJECTION: a pre-spawn hook that pipes — when it is the
+/// walk's last, its stdout rides the MAIN COMMAND's pty as if typed:
+/// raise takes the master writer for the attempt's whole life and a
+/// detached thread feeds the bytes through the tty line discipline.
+/// The discipline's own ECHO makes the bytes screen-visible — the
+/// hazard IS the pin. The token is assembled at runtime, so the
+/// needle can only be the injection's echo, never the separator's
+/// argv (and the piping hook's stdout is consumed, never echoed).
+#[test]
+fn a_piping_walk_injects_its_stdout_into_the_main_command() {
+    let dir = temp_e2e_dir("necro89-e2e-inject-");
+    let socket = dir.join("daemon.sock");
+    let config = dir.join("necroproc.yaml");
+    std::fs::write(
+        &config,
+        format!(
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: fed\n    cmd: /bin/sh\n    args: [-c, \"head -c 12 >/dev/null; echo ready; sleep 30\"]\n    pre_spawn:\n      - cmd: /bin/sh\n        args: [-c, \"echo necro89-$(printf %s inj)ected\"]\n        stdout_piped_to: stdin\n",
+            socket.display()
+        ),
+    )
+    .expect("write the temp config");
+
+    let mut command = spawn_daemon(&config, &[]);
+    let mut daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket));
+    let _ = post_json(&socket, "/pin", r#"{"names":["fed"]}"#);
+    wait_for_process(&socket, "fed", |p| p["state"] == "alive");
+
+    // The bytes landed: the line discipline echoed the injection onto
+    // the glass exactly as if typed; head ate twelve of them (to
+    // /dev/null — the proof is the echo, not a reprint), the shell
+    // moved on to `ready`.
+    let dump = wait_for_dump(&socket, "fed", "ready");
+    assert!(
+        dump.contains("necro89-injected"),
+        "the injected bytes echo onto the glass as if typed: {dump}"
+    );
+    assert!(
+        dump.contains("pre-spawn #1 ok (exit 0, piped to stdin)"),
+        "the hook's stdout was consumed, the tail says so: {dump}"
+    );
+
+    let _ = post_json(&socket, "/shutdown", "");
+    let _ = daemon.exited();
+    drop(daemon);
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}
