@@ -149,3 +149,39 @@ fn margin_zero_is_the_old_law_bit_for_bit() {
     // sidebar's seat, and the choosers all keep.
     assert_eq!(EDGE_MARGIN, 2, "the optimistic margin is 2");
 }
+
+/// THE FITS-WHOLE GUARD: a catalog that fits the window NEVER
+/// scrolls — the clamp parks the offset at 0 and the guard keeps the
+/// margin from dragging past it (the last option always sits within
+/// the margin of the bottom edge; without the guard the bottom drag
+/// shoved rows off the top of a glass that never needed to scroll).
+/// The over-budget neighbor keeps item 82's margin-below over-scroll
+/// — the survivor pinned beside the guard.
+#[test]
+fn a_fitting_glass_never_scrolls_and_the_over_budget_neighbor_still_overscrolls() {
+    // THE FITS-EXACT RUNG: the window exactly the catalog — the
+    // walk's own numbers (len 10, budget 10, cursor last). The
+    // settled TWICE proves the fixed point: 0, the first option
+    // standing.
+    let mut scroll = 0;
+    settle_view(&mut scroll, 10, 10, Some(9));
+    assert_eq!(scroll, 0, "the fits-exact glass never scrolls");
+    settle_view(&mut scroll, 10, 10, Some(9));
+    assert_eq!(scroll, 0, "the parked top is the fixed point");
+
+    // THE TIGHT RUNG: one row of air to spare — still whole, still 0.
+    let mut scroll = 0;
+    settle_view(&mut scroll, 10, 9, Some(8));
+    assert_eq!(scroll, 0, "the tight glass never scrolls");
+    settle_view(&mut scroll, 10, 9, Some(8));
+    assert_eq!(scroll, 0, "and holds");
+
+    // THE KEPT LAW: one row OVER the budget — the margin-below
+    // over-scroll survives (the seat parks 2 above the bottom edge,
+    // blanks where the catalog ends; item 82's accepted consequence).
+    let mut scroll = 0;
+    settle_view(&mut scroll, 10, 11, Some(10));
+    assert_eq!(scroll, 3, "the over-budget neighbor still over-scrolls");
+    settle_view(&mut scroll, 10, 11, Some(10));
+    assert_eq!(scroll, 3, "the over-scroll seat is the fixed point");
+}

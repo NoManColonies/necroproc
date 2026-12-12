@@ -232,3 +232,31 @@ pub(crate) fn write_mixed_config(
     .expect("write the mixed config");
     config
 }
+
+/// The dir's config, extended with the settle walk's testbed: one
+/// process, `scale`, with SIX presets — the six modes, distinct words
+/// with no needle inside another — so the picker's content-hugging
+/// glass (rows + 2) rides the settle law's fits-exact rung: a fitting
+/// dropdown whose last option once shoved the top off the glass.
+/// `server.*` preserved — the harness lesson.
+pub(crate) fn extend_with_scale(config: &Path, socket: &Path) {
+    let mut presets = String::new();
+    for mode in [
+        "ionian", "dorian", "phrygian", "lydian", "aeolian", "locrian",
+    ] {
+        presets.push_str(&format!(
+            "\x20     - name: {mode}\n\x20       cmd: /bin/sleep\n\x20       args: [30]\n"
+        ));
+    }
+    std::fs::write(
+        config,
+        format!(
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\n\
+             processes:\n\
+             \x20 - name: scale\n\
+             \x20   presets:\n{presets}",
+            socket.display()
+        ),
+    )
+    .expect("extend the config with the scale");
+}

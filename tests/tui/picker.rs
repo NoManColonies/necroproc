@@ -771,3 +771,74 @@ fn the_hover_beside_the_glass_never_lights_the_picker() {
     drop(_daemon);
     std::fs::remove_dir_all(&dir).expect("clean the temp dir");
 }
+
+/// THE FITTING DROPDOWN: the picker's content-hugging glass
+/// (rows + 2) makes every fitting catalog a fits-exact rung of the
+/// settle law — and the last option ALWAYS sits within the margin of
+/// the bottom edge, so the walk to it once shoved two rows off the
+/// top of a glass that never needed to scroll. THE PIN: six presets,
+/// the cursor walked to the last — every option still stands, the
+/// FIRST on top, the whole catalog unscrolled.
+#[test]
+fn the_fitting_picker_walks_its_last_option_and_the_first_still_stands() {
+    let dir = temp_dir("picker-fits");
+    let socket = dir.join("daemon.sock");
+    let config = write_config(&dir, &socket);
+    extend_with_scale(&config, &socket);
+    let mut command = spawn_daemon(&config, &[]);
+    let daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket), "the daemon boots for the window");
+
+    let Window {
+        mut child,
+        captured,
+        master,
+        reader_thread,
+    } = spawn_tui(&dir, &["--process", "scale"], &[]);
+    wait_until(&captured, &["scale · idle"]);
+
+    let mut writer = master.take_writer().expect("take the pty writer");
+
+    // The picker opens on the unselected scale: the cursor on the
+    // SORTED-first preset (aeolian — the rows sort, config order
+    // be damned), the glass hugging all six rows.
+    writer.write_all(b" ").expect("type space into the window");
+    wait_until(&captured, &["presets · scale", "> aeolian"]);
+
+    // THE WALK to the last option — five Downs, the cursor riding the
+    // gutter's `>` — and the FIX's FACE: the first option still
+    // stands (the old drag shoved ionian and dorian off the top,
+    // blanks below). The whole catalog unscrolled, the cursor on the
+    // last row.
+    for _ in 0..5 {
+        writer.write_all(b"\x1b[B").expect("arrow down the picker");
+    }
+    wait_until(&captured, &["> phrygian"]);
+    let screen = screen_text(&captured);
+    for row in [
+        "  aeolian",
+        "  dorian",
+        "  ionian",
+        "  locrian",
+        "  lydian",
+        "> phrygian",
+    ] {
+        assert!(
+            screen.contains(row),
+            "the fitting glass keeps every option standing: {screen:?}"
+        );
+    }
+
+    // The farewell rides the picker's OWN key first — the modal owns
+    // the keys, `q` answers only after the toggle closes it.
+    writer.write_all(b" ").expect("space closes the picker");
+    wait_until_gone(&captured, "presets · scale");
+    writer.write_all(b"q").expect("type q into the window");
+    wait_for_exit(&mut child, &captured);
+    reader_thread
+        .join()
+        .expect("the reader thread survives the run");
+
+    drop(daemon);
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}
