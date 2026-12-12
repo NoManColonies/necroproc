@@ -15,6 +15,8 @@ use ratatui::widgets::Paragraph;
 use ratatui::widgets::Widget;
 use unicode_width::UnicodeWidthStr;
 
+use crate::tui::theme;
+
 /// The bottom rule with the scroll needle hugging the right edge —
 /// `↑ N` once the view is scrolled, bare body otherwise (a top-of-
 /// half owes no needle) — and the owning half's hint legs hugging
@@ -72,7 +74,10 @@ pub(super) fn render_bottom_rule(
 /// word sits exactly at column 4 (the horde summary's own indent).
 /// The dashboard's halves carry
 /// the focus in the TITLE (bold where the other half recedes dim),
-/// and the info slot may carry FACTS beside the title — the table
+/// and the hover in the same slot — CYAN ([`theme::WORKING`], the
+/// pointer resting on the rule row), HOVER WINS where the voices
+/// coincide (cyan bold). The info slot may carry FACTS beside the
+/// title — the table
 /// half's daemon-wide link — joined by the three-cell ` · `; the
 /// TAIL slot (the tree's one rule is its only bearer — the table
 /// passes `None`) carries the scroll needle hugging the right cap.
@@ -91,13 +96,15 @@ pub(in crate::tui) fn top_rule(
     facts: Option<Span<'static>>,
     tail: Option<Span<'static>>,
     focused: bool,
+    hovered: bool,
     width: u16,
 ) -> Line<'static> {
     let dim = Style::new().add_modifier(Modifier::DIM);
-    let title_style = if focused {
-        Style::new().add_modifier(Modifier::BOLD)
-    } else {
-        dim
+    let title_style = match (hovered, focused) {
+        (true, true) => Style::new().fg(theme::WORKING).add_modifier(Modifier::BOLD),
+        (true, false) => Style::new().fg(theme::WORKING),
+        (false, true) => Style::new().add_modifier(Modifier::BOLD),
+        (false, false) => dim,
     };
     // THE INFO SLOT: the title, then — facts days — the three-cell
     // join and the facts themselves.

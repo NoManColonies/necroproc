@@ -297,6 +297,34 @@ pub(crate) fn screen_text_at(captured: &Arc<Mutex<Vec<u8>>>, rows: u16, cols: u1
     parser.screen().contents()
 }
 
+/// The cell's foreground color at an explicit geometry — the style
+/// probes (the hover's cyan, the bold) read the same full replay the
+/// text decodes run: vt100's grid keeps what ratatui's diff painted,
+/// basic cyan arriving as index 6. Zero-based cell, the parser's own
+/// axis.
+pub(crate) fn fg_at(
+    captured: &Arc<Mutex<Vec<u8>>>,
+    rows: u16,
+    cols: u16,
+    row: u16,
+    col: u16,
+) -> vt100::Color {
+    let guard = captured
+        .lock()
+        .expect("the capture lock cannot be poisoned");
+    let mut parser = vt100::Parser::new(
+        rows.try_into().expect("the probe rows fit"),
+        cols.try_into().expect("the probe cols fit"),
+        0,
+    );
+    parser.process(&guard[..]);
+    parser
+        .screen()
+        .cell(row, col)
+        .expect("the probed cell sits inside the grid")
+        .fgcolor()
+}
+
 /// The geometry-aware needle poll: [`wait_until`] at an explicit decode
 /// geometry — the companion of [`screen_text_at`].
 pub(crate) fn wait_screen_at(captured: &Arc<Mutex<Vec<u8>>>, rows: u16, cols: u16, needle: &str) {

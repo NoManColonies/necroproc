@@ -210,7 +210,7 @@ fn the_hit_test_maps_the_rows_and_the_chrome_is_chrome() {
 fn the_rule_is_the_word_at_its_seat_between_air() {
     use super::super::sidebar::sidebar_rule;
 
-    let focused = sidebar_rule(true, 18);
+    let focused = sidebar_rule(true, false, 18);
     assert_eq!(
         focused.to_string(),
         "    categories    ",
@@ -229,7 +229,7 @@ fn the_rule_is_the_word_at_its_seat_between_air() {
         "the focused face speaks"
     );
 
-    let unfocused = sidebar_rule(false, 18);
+    let unfocused = sidebar_rule(false, false, 18);
     assert_eq!(unfocused.to_string(), "    categories    ");
     assert!(
         unfocused.spans[1]
@@ -239,11 +239,36 @@ fn the_rule_is_the_word_at_its_seat_between_air() {
         "the dim face beside the focus"
     );
 
-    let wide = sidebar_rule(true, 28);
+    let wide = sidebar_rule(true, false, 28);
     assert_eq!(
         wide.to_string(),
         "    categories              ",
         "the trailing air fills the width"
+    );
+
+    // THE HOVER VOICE: the pointer resting on the rule row speaks the
+    // working cyan in the word's own style — over the dim, and CYAN
+    // BOLD over the focus (the ladder top_rule speaks, the column's
+    // face kept whole: air, the word, air).
+    let hovered = sidebar_rule(false, true, 18);
+    assert_eq!(hovered.to_string(), "    categories    ");
+    assert_eq!(
+        hovered.spans[1].style.fg,
+        Some(crate::tui::theme::WORKING),
+        "the hover speaks the working cyan"
+    );
+    let both = sidebar_rule(true, true, 18);
+    assert_eq!(
+        both.spans[1].style.fg,
+        Some(crate::tui::theme::WORKING),
+        "the hover wins the color over the focus"
+    );
+    assert!(
+        both.spans[1]
+            .style
+            .add_modifier
+            .contains(ratatui::style::Modifier::BOLD),
+        "and keeps the focus's bold — cyan bold"
     );
 }
 

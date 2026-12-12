@@ -2,10 +2,16 @@
 //! arithmetic — the rules and the header spent around the glass, the
 //! scroll window's conversion, the below-last-row clamp — BOTH AXES
 //! gating (the row against the glass's y band, the column against
-//! its x extent — the three-column face and the bare body alike).
-//! Pure geometry, no terminal.
+//! its x extent — the three-column face and the bare body alike);
+//! and the title chrome's own hit-test — row 0 of a recorded half's
+//! area, the zero rects routing nowhere, the collapsed split strip's
+//! two rules answering by their x extents. Pure geometry, no
+//! terminal.
 
 use super::super::table_hit;
+use super::super::title_hit;
+
+use crate::tui::driver::Half;
 
 /// THE TABLE'S HIT-TEST: the rule and the header spent above the
 /// glass, the scroll window converting the clicked strip to a
@@ -142,4 +148,100 @@ fn the_table_hit_test_maps_the_click_to_the_catalog() {
         height: 2,
     };
     assert_eq!(table_hit(stub, 0, 5, 5, 12, false), None);
+}
+
+/// THE TITLE CHROME'S HIT-TEST: row 0 of a recorded half's area is
+/// that half's — both axes gating — and the zero rects route nowhere
+/// (below the sidebar's gate, before the first frame). The collapsed
+/// face's split strip answers by the x extents (the categories rule
+/// under the column's width, the tree rule under the rest), and a
+/// body row never reads as its half's title.
+#[test]
+fn the_title_hit_test_names_the_half_under_the_rule_row() {
+    let tree = ratatui::layout::Rect {
+        x: 0,
+        y: 2,
+        width: 80,
+        height: 19,
+    };
+    let table = ratatui::layout::Rect {
+        x: 0,
+        y: 21,
+        width: 80,
+        height: 20,
+    };
+    let sidebar = ratatui::layout::Rect::default();
+
+    // THE HEADS: each half's own row 0 answers, by its x extent.
+    assert_eq!(title_hit(tree, table, sidebar, 5, 2), Some(Half::Tree));
+    assert_eq!(title_hit(tree, table, sidebar, 79, 2), Some(Half::Tree));
+    assert_eq!(title_hit(tree, table, sidebar, 5, 21), Some(Half::Table));
+
+    // BOTH AXES GATE: one row down is the body (the row arms' law),
+    // past the width is nothing.
+    assert_eq!(
+        title_hit(tree, table, sidebar, 5, 3),
+        None,
+        "the body's first row is no title"
+    );
+    assert_eq!(title_hit(tree, table, sidebar, 80, 2), None);
+    assert_eq!(title_hit(tree, table, sidebar, 5, 22), None);
+
+    // THE ZERO RECTS ROUTE NOWHERE: the sidebar below its gate, the
+    // whole face before the first frame.
+    assert_eq!(
+        title_hit(tree, table, sidebar, 5, 0),
+        None,
+        "the zeroed sidebar is not a title"
+    );
+    assert_eq!(
+        title_hit(
+            ratatui::layout::Rect::default(),
+            ratatui::layout::Rect::default(),
+            ratatui::layout::Rect::default(),
+            5,
+            0
+        ),
+        None,
+        "no frame, no titles"
+    );
+
+    // THE COLLAPSED SPLIT STRIP: sidebar (0..19) and tree (19..130)
+    // share row 0 — the x extents split them, the table's strip
+    // answers at ITS row 0 below.
+    let sidebar = ratatui::layout::Rect {
+        x: 0,
+        y: 0,
+        width: 19,
+        height: 1,
+    };
+    let tree = ratatui::layout::Rect {
+        x: 19,
+        y: 0,
+        width: 111,
+        height: 1,
+    };
+    let table = ratatui::layout::Rect {
+        x: 0,
+        y: 1,
+        width: 130,
+        height: 18,
+    };
+    assert_eq!(
+        title_hit(tree, table, sidebar, 18, 0),
+        Some(Half::Categories),
+        "the categories rule's last cell — the seam cell rides its rect"
+    );
+    assert_eq!(
+        title_hit(tree, table, sidebar, 19, 0),
+        Some(Half::Tree),
+        "the tree rule opens at the seam"
+    );
+    assert_eq!(title_hit(tree, table, sidebar, 129, 0), Some(Half::Tree));
+    assert_eq!(
+        title_hit(tree, table, sidebar, 5, 1),
+        Some(Half::Table),
+        "the table's strip is its own row 0"
+    );
+    assert_eq!(title_hit(tree, table, sidebar, 5, 2), None);
 }

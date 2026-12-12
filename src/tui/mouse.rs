@@ -133,6 +133,18 @@ pub(super) fn handle_mouse(
                 } else {
                     None
                 };
+            // THE TITLES' HOVER: the rule row the pointer rests on —
+            // the render arms the half's cyan (hover wins over focus,
+            // cyan bold where they coincide). Pure sight, as ever: it
+            // seats nothing, dispatches nothing; the motion's own arm
+            // clears it the moment the pointer leaves the chrome.
+            dashboard_driver.title_hover = super::dashboard::title_hit(
+                dashboard_driver.tree_area,
+                dashboard_driver.table_area,
+                dashboard_driver.sidebar_area,
+                mouse.column,
+                mouse.row,
+            );
         }
         // THE HINTS' HOVER: after the row checks — a cell is row or
         // hint, never both (a row's match clears the hover whole).
@@ -231,6 +243,29 @@ pub(super) fn handle_mouse(
                 return Flow::Continue;
             }
         }
+    }
+    // THE TITLES' CLICKS: a LEFT press on a recorded half's RULE row
+    // (row 0 of its area — full halves and the collapsed face's
+    // one-row strips alike) focuses that half. THE RAISE GESTURE: on
+    // the collapsed face the strip click hands the room to the half
+    // under the pointer — the raise the Tab cycle walks, aimed by the
+    // mouse. Titles are chrome inert everywhere else (no seat, no
+    // verb); the arm sits BEFORE the row arms (a rule row belongs to
+    // no glass), after the tab strip, and a modal owns the clicks as
+    // it owns the keys.
+    if let MouseEventKind::Down(crossterm::event::MouseButton::Left) = mouse.kind
+        && state.modal.is_none()
+        && state.active == Tab::Dashboard
+        && let Some(half) = super::dashboard::title_hit(
+            dashboard_driver.tree_area,
+            dashboard_driver.table_area,
+            dashboard_driver.sidebar_area,
+            mouse.column,
+            mouse.row,
+        )
+    {
+        dashboard_driver.focus = half;
+        return Flow::Continue;
     }
     // THE SIDEBAR'S SEAT: a left press inside the column's body seats
     // the row — THE SEAT IS THE FILTER, the filter follows at once —

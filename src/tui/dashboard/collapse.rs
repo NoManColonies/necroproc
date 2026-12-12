@@ -194,6 +194,7 @@ pub(super) fn render(
             buf,
             sidebar_rect,
             driver.focus == Half::Categories,
+            driver.title_hover == Some(Half::Categories),
             &rows,
             driver.seat,
             &mut driver.sidebar_scroll,
@@ -204,6 +205,7 @@ pub(super) fn render(
         buf,
         tree_rect,
         driver.focus == Half::Tree,
+        driver.title_hover == Some(Half::Tree),
         &tree,
         &mut driver.tree_scroll,
         false,
@@ -222,6 +224,7 @@ pub(super) fn render(
             rule_facts,
             None,
             driver.focus == Half::Table,
+            driver.title_hover == Some(Half::Table),
             table_rect.width,
         ),
         header,
@@ -241,6 +244,7 @@ pub(super) fn render(
     if let Some(sidebar_rect) = sidebar_rect.filter(|rect| rect.height < 3) {
         Paragraph::new(sidebar::sidebar_rule(
             driver.focus == Half::Categories,
+            driver.title_hover == Some(Half::Categories),
             sidebar_rect.width,
         ))
         .render(
@@ -257,6 +261,7 @@ pub(super) fn render(
             None,
             None,
             driver.focus == Half::Tree,
+            driver.title_hover == Some(Half::Tree),
             tree_rect.width,
         ))
         .render(
@@ -273,6 +278,7 @@ pub(super) fn render(
             None,
             None,
             driver.focus == Half::Table,
+            driver.title_hover == Some(Half::Table),
             table_rect.width,
         ))
         .render(

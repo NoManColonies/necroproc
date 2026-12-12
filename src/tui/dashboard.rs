@@ -533,6 +533,7 @@ pub(super) fn render(
                 buf,
                 rect,
                 driver.focus == Half::Categories,
+                driver.title_hover == Some(Half::Categories),
                 &rows,
                 driver.seat,
                 &mut driver.sidebar_scroll,
@@ -542,6 +543,7 @@ pub(super) fn render(
                 buf,
                 driver.tree_area,
                 driver.focus == Half::Tree,
+                driver.title_hover == Some(Half::Tree),
                 &tree,
                 &mut driver.tree_scroll,
                 wide,
@@ -554,6 +556,7 @@ pub(super) fn render(
                 buf,
                 driver.tree_area,
                 driver.focus == Half::Tree,
+                driver.title_hover == Some(Half::Tree),
                 &tree,
                 &mut driver.tree_scroll,
                 false,
@@ -599,6 +602,7 @@ pub(super) fn render(
             rule_facts,
             None,
             driver.focus == Half::Table,
+            driver.title_hover == Some(Half::Table),
             table_area.width,
         ),
         header,
@@ -646,6 +650,7 @@ fn render_tree_half(
     buf: &mut Buffer,
     area: Rect,
     focused: bool,
+    hovered: bool,
     rows: &[Line<'static>],
     scroll: &mut usize,
     footer: bool,
@@ -686,8 +691,10 @@ fn render_tree_half(
         let legs = tree_hints(focused, rows.len() > body.height as usize, hint.modal_up);
         render_bottom_rule(buf, area, legs, *scroll, hint);
     }
-    Paragraph::new(top_rule("tree", facts, needle, focused, area.width))
-        .render(Rect { height: 1, ..area }, buf);
+    Paragraph::new(top_rule(
+        "tree", facts, needle, focused, hovered, area.width,
+    ))
+    .render(Rect { height: 1, ..area }, buf);
 }
 
 /// The tree half's footer legs — the scroll pair only: `↑/↓ scroll`
@@ -908,6 +915,48 @@ pub(super) fn table_hit(
         return None;
     }
     Some(((row - first) as usize).saturating_add(scroll).min(last))
+}
+
+/// THE TITLE CHROME'S HIT-TEST: which half's RULE row a click (or the
+/// pointer's rest) landed on. Row 0 of a recorded half's area — the
+/// rule the renderer paints there (full halves and the collapsed
+/// face's one-row strips alike: the strip IS its half's row 0), both
+/// axes gating (the row against the area's head, the column against
+/// its extent). THE ZERO RECTS ROUTE NOWHERE: below the sidebar's
+/// width gate the column's rect is zeroed by the render's gate, and
+/// before the first dashboard frame every rect is — a click on a
+/// face the dashboard never recorded is a click on nothing. The
+/// areas are disjoint by construction (the sidebar's seam cell splits
+/// it from the tree in every face that has both), so the halves'
+/// order below is only a reading order, never a priority fight.
+/// Pure, so the geometry is unit-tested without a terminal. THE BARE
+/// WINDOWS paint no rules — their bodies record row 0 as a body (or
+/// header) row, and the mark this test arms renders nothing there;
+/// the focus it arms plays no part in the bare keys.
+pub(super) fn title_hit(
+    tree: Rect,
+    table: Rect,
+    sidebar: Rect,
+    column: u16,
+    row: u16,
+) -> Option<Half> {
+    let on_head = |rect: Rect| {
+        rect.height > 0
+            && rect.width > 0
+            && row == rect.y
+            && column >= rect.x
+            && column < rect.x.saturating_add(rect.width)
+    };
+    if on_head(tree) {
+        return Some(Half::Tree);
+    }
+    if on_head(table) {
+        return Some(Half::Table);
+    }
+    if on_head(sidebar) {
+        return Some(Half::Categories);
+    }
+    None
 }
 
 #[cfg(test)]

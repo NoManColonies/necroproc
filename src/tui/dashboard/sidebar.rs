@@ -180,13 +180,19 @@ pub(in crate::tui) fn sidebar_hints(
 /// words ride) and AIR either side — the chrome the shared grammar
 /// paints (`─══ ` and the `══─`/`═` run) retired to whitespace of
 /// the same width, the row landing pure: air, the word, air. The
-/// grammar's VOICE keeps: bold under the focus, dim beside it.
+/// grammar's VOICE keeps: bold under the focus, dim beside it — and
+/// the pointer's CYAN in the same slot ([`crate::tui::theme`]'s
+/// working color, [`top_rule`]'s own ladder), hover winning where it
+/// coincides with the focus (cyan bold).
 /// Pure, unit-tested.
-pub(in crate::tui) fn sidebar_rule(focused: bool, width: u16) -> Line<'static> {
-    let title_style = if focused {
-        Style::new().add_modifier(Modifier::BOLD)
-    } else {
-        Style::new().add_modifier(Modifier::DIM)
+pub(in crate::tui) fn sidebar_rule(focused: bool, hovered: bool, width: u16) -> Line<'static> {
+    let title_style = match (hovered, focused) {
+        (true, true) => Style::new()
+            .fg(crate::tui::theme::WORKING)
+            .add_modifier(Modifier::BOLD),
+        (true, false) => Style::new().fg(crate::tui::theme::WORKING),
+        (false, true) => Style::new().add_modifier(Modifier::BOLD),
+        (false, false) => Style::new().add_modifier(Modifier::DIM),
     };
     let mut spans = vec![Span::raw(String::from("    "))];
     spans.push(Span::styled(String::from("categories"), title_style));
@@ -214,10 +220,12 @@ pub(in crate::tui) fn sidebar_rule(focused: bool, width: u16) -> Line<'static> {
 /// row, the seat always on the glass; the float row is chrome (the
 /// hit-test excludes it), its targets recorded at the render (the
 /// strip_hits law).
+#[allow(clippy::too_many_arguments)]
 pub(in crate::tui) fn render_sidebar_half(
     buf: &mut Buffer,
     area: Rect,
     focused: bool,
+    hovered: bool,
     rows: &[Line<'static>],
     seat: usize,
     scroll: &mut usize,
@@ -249,7 +257,8 @@ pub(in crate::tui) fn render_sidebar_half(
     buf.set_style(area, Style::new().bg(theme::PANEL));
     let view: Vec<Line<'static>> = rows.iter().skip(*scroll).take(budget).cloned().collect();
     Paragraph::new(view).render(body, buf);
-    Paragraph::new(sidebar_rule(focused, area.width)).render(Rect { height: 1, ..area }, buf);
+    Paragraph::new(sidebar_rule(focused, hovered, area.width))
+        .render(Rect { height: 1, ..area }, buf);
     // THE FLOAT: the gated legs, composed on the column's last row —
     // the words alone on the panel floor, the hover's bold riding the
     // template — and their clickable targets recorded against the

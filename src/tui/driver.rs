@@ -286,6 +286,13 @@ pub(super) struct DashboardDriver {
     /// voice — the seated row's yellow `>` rides where the hover
     /// doesn't.
     pub(super) sidebar_hover: Option<usize>,
+    /// The title chrome's mouse-hover half — the rule row the pointer
+    /// rests on (the `Moved` arm's [`dashboard::title_hit`] write,
+    /// dashboard tab only). Pure sight: the cyan title is its whole
+    /// voice — it seats nothing, dispatches nothing; the click is the
+    /// focus's own arm. HOVER WINS over focus: cyan where they
+    /// differ, cyan bold where they coincide.
+    pub(super) title_hover: Option<Half>,
     /// Which half owns Up/Down. The constructor seats the TABLE: the
     /// catalog is the work surface — Enter's menu, `space` presets,
     /// and the `p`/`r` verbs answer there — while the tree is the
@@ -339,6 +346,7 @@ impl DashboardDriver {
             table_selected: None,
             hover: None,
             sidebar_hover: None,
+            title_hover: None,
             focus: Half::Table,
             tree_area: Rect::default(),
             table_area: Rect::default(),

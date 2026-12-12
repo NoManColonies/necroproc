@@ -115,7 +115,7 @@ fn the_tree_top_rule_carries_the_scroll_needle_as_its_tail() {
     // Wide: the body takes what remains of the ten chrome cells
     // (`tree` spends four, the needle three); the word rides bare —
     // the grammar's `══ ` before it and ` ` after it the whole air.
-    let line = top_rule("tree", None, needle(2), false, 80);
+    let line = top_rule("tree", None, needle(2), false, false, 80);
     assert_eq!(
         glyphs(line),
         format!("─══ tree {} ↑ 2 ══─", "═".repeat(80 - 10 - 4 - 3)),
@@ -124,12 +124,12 @@ fn the_tree_top_rule_carries_the_scroll_needle_as_its_tail() {
 
     // The body's floor is nothing: exactly the slot's fit, the two
     // airs merge around the vanished body.
-    let line = top_rule("tree", None, needle(2), false, 17);
+    let line = top_rule("tree", None, needle(2), false, false, 17);
     assert_eq!(glyphs(line), "─══ tree  ↑ 2 ══─");
 
     // Below the tail's fit: the tail retires whole — today's rule
     // runs on (six chrome cells, the body back to its own floor).
-    let line = top_rule("tree", None, needle(2), false, 16);
+    let line = top_rule("tree", None, needle(2), false, false, 16);
     assert_eq!(
         glyphs(line),
         format!("─══ tree {}─", "═".repeat(16 - 6 - 4)),
@@ -138,12 +138,12 @@ fn the_tree_top_rule_carries_the_scroll_needle_as_its_tail() {
 
     // And the mid-zone law stands under the tail too: below the
     // rule's minimum the title retires, the row runs bare.
-    let line = top_rule("tree", None, needle(2), false, 11);
+    let line = top_rule("tree", None, needle(2), false, false, 11);
     assert_eq!(glyphs(line), format!("─{}─", "═".repeat(9)));
 
     // The table passes None — its rule wears today's grammar at any
     // width, the needle's home the bottom rule.
-    let line = top_rule("processes", None, None, false, 80);
+    let line = top_rule("processes", None, None, false, false, 80);
     assert_eq!(
         glyphs(line),
         format!("─══ processes {}─", "═".repeat(80 - 6 - 9))
@@ -182,7 +182,7 @@ fn the_tree_rule_names_the_filter_beside_the_needle() {
 
     // Seated, no needle (the footer face): the mark after the title —
     // `tree` spends four, ` · web` seven more, the body the rest.
-    let line = top_rule("tree", facts(), None, false, 80);
+    let line = top_rule("tree", facts(), None, false, false, 80);
     assert_eq!(
         glyphs(line.clone()),
         format!("─══ tree · web {}─", "═".repeat(80 - 6 - 10)),
@@ -196,7 +196,7 @@ fn the_tree_rule_names_the_filter_beside_the_needle() {
     );
 
     // Bare over `<no filter>`: the title-alone face.
-    let line = top_rule("tree", None, None, false, 80);
+    let line = top_rule("tree", None, None, false, false, 80);
     assert_eq!(
         glyphs(line),
         format!("─══ tree {}─", "═".repeat(80 - 6 - 4))
@@ -204,7 +204,7 @@ fn the_tree_rule_names_the_filter_beside_the_needle() {
 
     // Stacked days: the facts AND the needle — the ten-cell tail
     // accounting around info + tail.
-    let line = top_rule("tree", facts(), needle(2), false, 80);
+    let line = top_rule("tree", facts(), needle(2), false, false, 80);
     assert_eq!(
         glyphs(line),
         format!("─══ tree · web {} ↑ 2 ══─", "═".repeat(80 - 10 - 10 - 3)),
@@ -212,13 +212,13 @@ fn the_tree_rule_names_the_filter_beside_the_needle() {
     );
 
     // The fit's edge: the body floor is nothing at exactly the fit.
-    let line = top_rule("tree", facts(), None, false, 18);
+    let line = top_rule("tree", facts(), None, false, false, 18);
     assert_eq!(glyphs(line), "─══ tree · web ══─");
 
     // Below the fit the cascade retires title-and-facts whole — the
     // row runs bare between the caps (the table's mark obeys the
     // same law).
-    let line = top_rule("tree", facts(), None, false, 17);
+    let line = top_rule("tree", facts(), None, false, false, 17);
     assert_eq!(glyphs(line), format!("─{}─", "═".repeat(15)));
 }
 
@@ -565,5 +565,51 @@ fn the_space_leg_hides_below_two_presets() {
         words(&hints),
         "↑/↓ select · enter menu · p pin · r restart",
         "the space leg vacates, the rest keep their order"
+    );
+}
+
+/// THE TITLE'S HOVER VOICE: the pointer resting on a rule row arms
+/// the title CYAN — the working color, over the dim receding and the
+/// focus's bold alike — and HOVER WINS where the voices coincide
+/// (cyan bold). The grammar keeps its shape whole (the title span
+/// alone restyles); no hover and no focus is the dim rule the
+/// narrow-cascade tests pin.
+#[test]
+fn the_title_hover_speaks_cyan_and_wins_over_the_focus() {
+    let title = |focused: bool, hovered: bool| -> ratatui::style::Style {
+        top_rule("tree", None, None, focused, hovered, 80).spans[2].style
+    };
+
+    // THE LADDER: dim resting → bold focused → cyan hovered → cyan
+    // bold when the pointer rests on the FOCUSED half's rule.
+    let resting = title(false, false);
+    assert!(
+        !resting.add_modifier.contains(Modifier::BOLD) && resting.fg.is_none(),
+        "the resting title stays dim and colorless"
+    );
+    let focused = title(true, false);
+    assert!(
+        focused.add_modifier.contains(Modifier::BOLD) && focused.fg.is_none(),
+        "the focus's bold keeps its colorless voice"
+    );
+    let hovered = title(false, true);
+    assert_eq!(
+        hovered.fg,
+        Some(crate::tui::theme::WORKING),
+        "the hover speaks the working cyan"
+    );
+    assert!(
+        !hovered.add_modifier.contains(Modifier::BOLD),
+        "hover alone does not borrow the focus's bold"
+    );
+    let both = title(true, true);
+    assert_eq!(
+        both.fg,
+        Some(crate::tui::theme::WORKING),
+        "the hover wins the color"
+    );
+    assert!(
+        both.add_modifier.contains(Modifier::BOLD),
+        "and keeps the focus's bold — cyan bold"
     );
 }
