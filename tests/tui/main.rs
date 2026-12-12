@@ -24,6 +24,7 @@ mod dialog;
 mod guards;
 mod helpers;
 mod hints;
+mod hooks;
 mod logging;
 mod monitor;
 mod operations;

@@ -624,10 +624,14 @@ fn a_crash_walks_the_postmortem_liturgy_and_the_reason_reaches_the_hook() {
     wait_for_dump(&socket, "mortal", "alive-verse");
 
     // The crash, then the walk — the reason rides the second hook's
-    // env, past the first hook's failure. The wait anchors on the
-    // UNQUOTED echo: the separator itself carries the expanded argv
-    // (with quotes), so only the echo row proves the hook ran.
-    let dump = wait_for_dump(&socket, "mortal", "requiem=exited (code 3)");
+    // env, past the first hook's failure. THE WAIT ANCHORS ON THE
+    // SETTLE: the screen voice's line now STREAMS during the hook —
+    // the ok separator provably follows it (the drains join before
+    // the settle speaks), so waiting there puts every assert on
+    // solid ground. The unquoted-echo law still rules the requiem
+    // assert: the separator itself carries the expanded argv (with
+    // quotes), so only the streamed row proves the hook spoke.
+    let dump = wait_for_dump(&socket, "mortal", "postmortem #2 ok");
     assert!(
         dump.contains("crashed #1 (exited (code 3))"),
         "the death banner speaks the crash: {dump}"

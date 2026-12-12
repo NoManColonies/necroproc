@@ -148,6 +148,32 @@ pub(crate) fn extend_with_forest(config: &Path, socket: &Path) {
     .expect("extend the config with the forest");
 }
 
+/// The herald: a pre-spawn hook that heralds its speech, then hangs
+/// past its own one-second timeout — the raise crashes
+/// `pre_spawn_failed`. The heralded line is on the glass WHILE the
+/// walk still runs (the screen voice's live stream), before the
+/// timeout banner can exist. The token is ASSEMBLED at runtime — the
+/// start separator echoes the argv, and the needle must be able to
+/// prove the STREAM spoke, not the separator.
+pub(crate) fn extend_with_herald(config: &Path, socket: &Path) {
+    std::fs::write(
+        config,
+        format!(
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\n\
+             processes:\n\
+             \x20 - name: herald\n\
+             \x20   cmd: /bin/sh\n\
+             \x20   args: [-c, \"sleep 60\"]\n\
+             \x20   pre_spawn:\n\
+             \x20     - cmd: /bin/sh\n\
+             \x20       args: [-c, \"echo hooked-li''ve && sleep 5\"]\n\
+             \x20       timeout: 1\n",
+            socket.display()
+        ),
+    )
+    .expect("extend the config with the herald");
+}
+
 /// The grove: twenty-six independent sleepers, `t01`..`t26` — the
 /// bare window's wheel testbed. Twenty-six root rows overflow the
 /// 24-row pty's body (23 rows above the footer), so the first rows

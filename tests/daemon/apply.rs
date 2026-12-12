@@ -259,11 +259,14 @@ fn the_birth_law_survives_an_apply() {
 
     // The kill arm: unpin walks the ladder, the death banner, THEN
     // the requiem — the BIRTH one (the selection was never touched).
-    // The wait anchors on the UNQUOTED echo row: the separator carries
-    // the expanded argv WITH quotes, so only the echo row proves the
-    // hook ran.
+    // THE WAIT ANCHORS ON THE SETTLE: the screen voice's line now
+    // STREAMS during the hook, and the ok separator provably follows
+    // it — waiting there makes the ok assert honest rather than a
+    // race. The unquoted-echo law still rules the requiem assert:
+    // the separator carries the expanded argv WITH quotes, so only
+    // the streamed row proves the hook spoke.
     let _ = post_json(&socket, "/unpin", r#"{"names":["mortal"]}"#);
-    let dump = wait_for_dump(&socket, "mortal", "requiem=birth");
+    let dump = wait_for_dump(&socket, "mortal", "postmortem #1 ok");
     assert!(
         dump.contains("postmortem #1 ok"),
         "the birth requiem walked: {dump}"

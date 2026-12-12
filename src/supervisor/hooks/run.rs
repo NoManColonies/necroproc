@@ -1,8 +1,9 @@
 //! The hooks' execution mechanics: the ok-arm bookkeeping both walks
 //! share, the postmortem walk's env prep, and one hook's run — its
 //! own process group (`setsid`), the poll loop (the child's exit, the
-//! `timeout` deadline, the state watch), the channel drains, and the
-//! group-kill ladder.
+//! `timeout` deadline, the state watch), the channel drains (the
+//! screen voice's drains TEE — the capture continues beside a live
+//! line-by-line stream), and the group-kill ladder.
 
 use std::collections::BTreeMap;
 use std::io::Write as _;
@@ -54,8 +55,10 @@ const KILL_GRACE: Duration = Duration::from_secs(1);
 /// against what was sent, the deltas accumulated into the walk); a
 /// `stdin` voice CONSUMES stdout (the next process eats it) while
 /// stderr still echoes — the debugging channel; a `screen` voice
-/// echoes BOTH channels; the ok separator speaks the walk's voice,
-/// the hook's number, the exit, and the voice's tail.
+/// already SPOKE — both channels streamed line-by-line as they
+/// arrived, so the settle adds nothing (re-dumping would double
+/// them); the ok separator speaks the walk's voice, the hook's
+/// number, the exit, and the voice's tail.
 pub(super) fn settle_ok_hook(
     facts: &HookFacts,
     meta: &Arc<ProcessMetadata>,
@@ -95,8 +98,10 @@ pub(super) fn settle_ok_hook(
             String::from(", piped to stdin")
         }
         StdoutPipe::Screen => {
-            meta.write_output(&run.stdout);
-            meta.write_output(&run.stderr);
+            // THE STREAMING WORLD: both channels spoke AS THEY
+            // ARRIVED (the drain's tee) — the bytes are already on
+            // the glass and riding the fanout; re-dumping the
+            // capture would double them.
             String::new()
         }
     };
@@ -150,18 +155,30 @@ pub(super) fn postmortem_prep(
 /// channels piped; the wait loop polls the child's exit, the
 /// `timeout` deadline, and the state watch (`Rising` or the walk is
 /// being torn down). The captured channels drain on their own threads
-/// — a chatty hook must never fill a pipe and deadlock the wait. The
-/// feed is a third detached thread for the same reason: the drains
-/// never block on the feed, and a hook that exits without reading it
-/// kills the pipe (EPIPE) with itself — the feed thread eats the
-/// error and dies quietly. After a group-kill the group is gone, so
-/// EOF lands and the joins are bounded.
+/// — a chatty hook must never fill a pipe and deadlock the wait.
+/// THE SCREEN VOICE's drains TEE: the capture continues unchanged
+/// beside a live stream — each read chunk is line-assembled (emit on
+/// `\n`, hold the tail) and every complete line speaks through
+/// `write_output` AS IT ARRIVES, straight from the drain thread (the
+/// screen lock arbitrates against the sibling drain — chunk-arrival
+/// order between the channels, per-channel order preserved, exactly
+/// what a terminal's merged stream is); the flush at EOF feeds the
+/// held tail (the trailing-ensure lands the partial last line). The
+/// consumed voices (`env_bequest`, `stdin`) never stream — their
+/// stdout is protocol (or the next process's stdin), settled after
+/// the run. The feed is a third detached thread for the same reason:
+/// the drains never block on the feed, and a hook that exits without
+/// reading it kills the pipe (EPIPE) with itself — the feed thread
+/// eats the error and dies quietly. After a group-kill the group is
+/// gone, so EOF lands and the joins are bounded — every streamed byte
+/// is on the glass BEFORE the walk's ending separator speaks.
 pub(super) fn run_one_hook(
     meta: &Arc<ProcessMetadata>,
     built: &BuiltHook,
     timeout: Option<Duration>,
     watch: Watch,
     feed: Option<Vec<u8>>,
+    voice: StdoutPipe,
 ) -> HookRun {
     let mut command = Command::new(&built.cmd);
     command.args(&built.args);
@@ -201,6 +218,14 @@ pub(super) fn run_one_hook(
         Err(err) => {
             // The script itself failed to spawn (cmd not found, the
             // cwd vanished): the hook's failure, the raise's crash.
+            // THE SCREEN VOICE's channels stream — no drains ever
+            // ran, so the error text speaks itself here (between the
+            // separators, before the walk's failure banner); the
+            // consumed voices keep the failure echo after the
+            // ending, exactly as always.
+            if matches!(voice, StdoutPipe::Screen) {
+                meta.write_output(err.to_string().as_bytes());
+            }
             return HookRun {
                 ending: HookEnding::Exited(spawn_failure_status(&err)),
                 stdout: Vec::new(),
@@ -212,13 +237,18 @@ pub(super) fn run_one_hook(
 
     // The drains: one thread per channel, each into its own buffer,
     // each flagging done. Reading starts immediately — no pipe can
-    // fill while the wait loop polls.
+    // fill while the wait loop polls. THE SCREEN VOICE hands each
+    // drain the metadata: the tee speaks complete lines as they
+    // arrive; the consumed voices drain into their buffers alone.
     struct Drain {
         buffer: Arc<std::sync::Mutex<Vec<u8>>>,
         done: Arc<AtomicBool>,
         handle: Option<std::thread::JoinHandle<()>>,
     }
-    fn drain_channel(reader: impl std::io::Read + Send + 'static) -> Drain {
+    fn drain_channel(
+        reader: impl std::io::Read + Send + 'static,
+        meta: Option<Arc<ProcessMetadata>>,
+    ) -> Drain {
         let buffer = Arc::new(std::sync::Mutex::new(Vec::new()));
         let done = Arc::new(AtomicBool::new(false));
         let (buf, flag) = (Arc::clone(&buffer), Arc::clone(&done));
@@ -227,8 +257,37 @@ pub(super) fn run_one_hook(
             let mut slot = buf
                 .lock()
                 .expect("the drain buffer is never poisoned mid-write");
-            // The guard derefs to the Vec — the Write target.
-            let _ = std::io::copy(&mut reader, &mut *slot);
+            match meta {
+                // THE TEE: every chunk lands in the capture AND its
+                // complete lines speak as they arrive — emit on
+                // `\n`, hold the tail; the flush at EOF feeds the
+                // held tail (the trailing-ensure covers the partial
+                // last line). Per-call emissions are line-complete,
+                // so `write_output`'s ONLCR translation is exact.
+                Some(meta) => {
+                    let mut chunk = [0u8; 8192];
+                    let mut tail: Vec<u8> = Vec::new();
+                    loop {
+                        match reader.read(&mut chunk) {
+                            Ok(0) | Err(_) => break,
+                            Ok(n) => {
+                                slot.extend_from_slice(&chunk[..n]);
+                                tail.extend_from_slice(&chunk[..n]);
+                                while let Some(pos) = tail.iter().position(|&b| b == b'\n') {
+                                    let line: Vec<u8> = tail.drain(..=pos).collect();
+                                    meta.write_output(&line);
+                                }
+                            }
+                        }
+                    }
+                    if !tail.is_empty() {
+                        meta.write_output(&tail);
+                    }
+                }
+                None => {
+                    let _ = std::io::copy(&mut reader, &mut *slot);
+                }
+            }
             drop(slot);
             flag.store(true, Ordering::Release);
         });
@@ -241,8 +300,9 @@ pub(super) fn run_one_hook(
 
     let stdout_reader = child.stdout.take().expect("stdout was piped");
     let stderr_reader = child.stderr.take().expect("stderr was piped");
-    let out = drain_channel(stdout_reader);
-    let err = drain_channel(stderr_reader);
+    let tee = matches!(voice, StdoutPipe::Screen).then(|| Arc::clone(meta));
+    let out = drain_channel(stdout_reader, tee.clone());
+    let err = drain_channel(stderr_reader, tee);
     // THE FEED: the carried bytes into the hook's stdin, written by a
     // detached thread at the pipe's own backpressure; the handle's
     // drop at thread end is the hook's EOF. A hook that never reads

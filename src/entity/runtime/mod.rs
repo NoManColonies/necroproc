@@ -459,17 +459,24 @@ impl ProcessMetadata {
         )
     }
 
-    /// The hook walk's echo: a hook's own captured bytes (its stderr —
-    /// and its stdout too when the hook is unflagged) land on the
-    /// screen and the fanout RAW, between the daemon's stamped
+    /// The hook walk's voice on the glass: a hook's own bytes land on
+    /// the screen and the fanout RAW, between the daemon's stamped
     /// separators — the hook speaks in its own voice, the daemon only
-    /// signs the edges. The hook's pipes are PLAIN pipes — no tty
-    /// driver — so its line feeds stay bare, and a bare LF on a vt100
-    /// moves down KEEPING THE COLUMN: the next separator would start
-    /// mid-row and wrap mangled. This echo does the tty driver's
-    /// ONLCR work itself: every bare `\n` becomes `\r\n`, every line
-    /// commits to column 0, and a trailing line ending is ensured so a
-    /// final partial line still lands. Same feed path as
+    /// signs the edges. TWO CALLERS: the walk's settles (a consumed
+    /// voice's stderr echo, a failed consumed-voice hook's channels)
+    /// hand over whole captures; the screen voice's DRAINS call it
+    /// per line, straight from their threads, AS THE LINES ARRIVE —
+    /// the screen lock arbitrates the concurrent drains, and the
+    /// streamed speech rides `output_tx` per line so the SSE
+    /// subscribers and the dashboard pane see it during the hook.
+    /// The hook's pipes are PLAIN pipes — no tty
+    /// driver — so hook line feeds stay bare, and a bare LF on a
+    /// vt100 moves down KEEPING THE COLUMN: the next separator would
+    /// start mid-row and wrap mangled. This voice does the tty
+    /// driver's ONLCR work itself: every bare `\n` becomes `\r\n`,
+    /// every line commits to column 0, and a trailing line ending is
+    /// ensured so a final partial line still lands (the drain's EOF
+    /// flush relies on exactly that). Same feed path as
     /// [`Self::write_banner`]: screen + broadcast under one lock
     /// hold, zero protocol change.
     pub fn write_output(&self, bytes: &[u8]) {

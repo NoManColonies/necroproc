@@ -159,6 +159,11 @@ processes:
             stdout_piped_to: stdin
           - cmd: cat
             stdout_piped_to: screen
+            # Test streamed output via sh looping over a directory
+          - cmd: sh
+            args:
+              - -c
+              - "for i in examples/*; do sleep 1 && echo \"Examples include...: $$i\"; done"
 
   # The consumer: it pins a dependency, not a server variant. `api2` needs
   # an http server on :8080 and does not care whether `api` came up as the

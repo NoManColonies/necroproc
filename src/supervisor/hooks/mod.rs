@@ -6,9 +6,11 @@
 //! retire). A preset swap swaps both liturgies. The execution shape is
 //! the managed command's CARE with plain pipes: no
 //! PTY (the pty/session/pump machinery mirrors children's screens;
-//! hooks have none until this runner feeds their captured output to
-//! the separators), stdin dead unless a predecessor pipes to it (the
-//! chain law, below), stdout + stderr piped.
+//! hooks have none — this runner feeds their speech to the separators
+//! itself: the screen voice STREAMS its lines to the glass as they
+//! arrive, the consumed voices settle their capture after the run),
+//! stdin dead unless a predecessor pipes to it (the chain law,
+//! below), stdout + stderr piped.
 //!
 //! Every hook runs in its OWN process group (`setsid`, the house
 //! discipline — pgid == pid): `.output()`-style waits block on EOF, so
@@ -19,8 +21,11 @@
 //! lands first group-kills.
 //!
 //! THE STDOUT VOICES (`stdout_piped_to`): `screen` — the default —
-//! is a plain script, BOTH channels echoing between the separators
-//! and nothing parsed; `env_bequest` consumes stdout as protocol (env
+//! is a plain script, BOTH channels STREAMING between the separators
+//! line-by-line as they arrive (a tee: the capture continues beside
+//! the stream, so a timed-out hook's spoken prefix STANDS, and the
+//! ok/failure settles never re-dump what already spoke) and nothing
+//! parsed; `env_bequest` consumes stdout as protocol (env
 //! lines: plain `KEY=VALUE` or `export KEY=VALUE` forms), diffed
 //! against the env the hook was actually SENT, and only the DELTAS
 //! bequeathed; `stdin` pipes the captured stdout into the NEXT
@@ -38,9 +43,11 @@
 //! drains never block on it; an unread pipe dies EPIPE with the
 //! hook); a successful `stdin` hook's stdout is CONSUMED, not echoed
 //! (the ok separator's tail says so) while stderr keeps its echo; a
-//! failed hook echoes both channels regardless — failures are
-//! self-debugging, and the raise crashes before any next process
-//! could read. `stdin` is PRE-SPAWN ONLY: a postmortem hook with it
+//! failed CONSUMED-voice hook echoes both channels after the ending
+//! — failures are self-debugging, and the raise crashes before any
+//! next process could read — while a failed `screen`-voice hook
+//! needs no echo at all (its channels streamed live as they
+//! arrived). `stdin` is PRE-SPAWN ONLY: a postmortem hook with it
 //! refuses at config load (nothing follows a dead child).
 //!
 //! The hook's own run goes through the SAME env expansion process as
@@ -230,7 +237,14 @@ pub(super) fn run_pre_spawn(
         // speaks between them.
         meta.write_banner(&format!("pre-spawn #{number}: {}", argv_line(&built)));
 
-        let run = run_one_hook(meta, &built, hook.timeout, Watch::Rising, carried.take());
+        let run = run_one_hook(
+            meta,
+            &built,
+            hook.timeout,
+            Watch::Rising,
+            carried.take(),
+            hook.stdout_piped_to,
+        );
         match run.ending {
             HookEnding::Abandoned => {
                 meta.write_banner(&format!("pre-spawn #{number} aborted"));
@@ -274,9 +288,14 @@ pub(super) fn run_pre_spawn(
                 };
                 // A failed hook's channels echo either way — failures
                 // are self-debugging, and the raise crashes before any
-                // next process could have read the pipe.
-                meta.write_output(&run.stdout);
-                meta.write_output(&run.stderr);
+                // next process could have read the pipe. THE SCREEN
+                // VOICE already spoke — its channels streamed live;
+                // re-dumping would double them. The consumed voices
+                // keep the failure echo (they never streamed).
+                if !matches!(hook.stdout_piped_to, StdoutPipe::Screen) {
+                    meta.write_output(&run.stdout);
+                    meta.write_output(&run.stderr);
+                }
                 meta.write_banner(&format!("pre-spawn #{number} failed ({detail})"));
                 return Err(PreSpawnSnafu {
                     index: number,
@@ -379,7 +398,14 @@ pub(super) fn run_postmortem(
         meta.write_banner(&format!("postmortem #{number}: {}", argv_line(&built)));
         // No feed: the walk has no predecessor to carry from (and a
         // postmortem hook piping onward refuses at config load).
-        let run = run_one_hook(meta, &built, hook.timeout, Watch::Detached, None);
+        let run = run_one_hook(
+            meta,
+            &built,
+            hook.timeout,
+            Watch::Detached,
+            None,
+            hook.stdout_piped_to,
+        );
         match run.ending {
             // Unreachable under `Detached` — nothing watches the state
             // mid-walk. A warned skip anyway: never a crash over a
@@ -412,9 +438,13 @@ pub(super) fn run_postmortem(
                     None => String::from("killed by signal"),
                 };
                 // A failed hook's channels echo either way — failures
-                // are self-debugging.
-                meta.write_output(&run.stdout);
-                meta.write_output(&run.stderr);
+                // are self-debugging. THE SCREEN VOICE already spoke —
+                // its channels streamed live; re-dumping would double
+                // them. The consumed voices keep the failure echo.
+                if !matches!(hook.stdout_piped_to, StdoutPipe::Screen) {
+                    meta.write_output(&run.stdout);
+                    meta.write_output(&run.stderr);
+                }
                 meta.write_banner(&format!("postmortem #{number} failed ({detail})"));
                 tracing::warn!(%name, hook = number, "postmortem hook failed: {detail}");
                 continue;

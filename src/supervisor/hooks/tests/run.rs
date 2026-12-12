@@ -1,5 +1,8 @@
 use super::*;
 
+use std::sync::atomic::AtomicBool;
+use std::sync::atomic::Ordering;
+
 use crate::entity::StdoutPipe;
 
 // ---- the postmortem walk's DRIVER law ----
@@ -493,5 +496,323 @@ fn a_piping_hook_s_stdout_is_consumed_not_echoed() {
         piped.map(|bytes| String::from_utf8_lossy(&bytes).into_owned()),
         Some(String::from("NECRO10_SECRET\n")),
         "the last hook's stdout comes back for the main command"
+    );
+}
+
+// ---- the screen voice's live stream (the drain tee) ----
+
+/// THE TIMED-OUT PREFIX STANDS: a screen-voice hook speaks and then
+/// hangs — its timeout lands, the group dies, and the lines it spoke
+/// are ON the glass when `run_pre_spawn` returns. The capture-then-
+/// dump world dropped them with the `TimedOut` arm; the stream keeps
+/// what was said.
+#[test]
+fn a_timed_out_hook_leaves_its_spoken_prefix_standing() {
+    let mut instruction = instruction();
+    let mut hook = make_hook(
+        "/bin/sh",
+        // The needle is ASSEMBLED at runtime — the start separator
+        // echoes the argv, and the pin must prove the STREAM spoke.
+        &["-c", "echo NECRO91_PRE''FIX; sleep 30"],
+    );
+    hook.timeout = Some(Duration::from_millis(400));
+    instruction.pre_spawn = vec![hook];
+    let meta = bare_meta();
+    meta.state.send_replace(State::Rising);
+    let plan = plan_with(&[], None);
+    let err = run_pre_spawn(
+        &ProcessName::new("hooked"),
+        &meta,
+        &instruction,
+        &plan,
+        1,
+        &daemon(&[]),
+    )
+    .expect_err("the timed-out hook crashes the walk");
+    match err {
+        SpawnError::PreSpawn { detail, .. } => {
+            assert!(
+                detail.contains("timeout after 400ms"),
+                "the timeout is named: {detail}"
+            );
+        }
+        other => panic!("the timeout is a PreSpawn failure: {other:?}"),
+    }
+    let screen = meta.screen.lock().screen().contents();
+    assert!(
+        screen.contains("NECRO91_PREFIX"),
+        "the prefix the hook spoke stands after the timeout: {screen}"
+    );
+    assert!(
+        screen.contains("pre-spawn #1 failed (timeout after 400ms)"),
+        "the end separator names the timeout: {screen}"
+    );
+}
+
+/// THE MID-RUN LIVENESS: the screen voice speaks WHILE the walk still
+/// runs — the line is on the glass (and riding the fanout) before the
+/// hook exits, let alone before the settle speaks its separator.
+#[test]
+fn the_screen_voice_speaks_while_the_hook_still_runs() {
+    let mut instruction = instruction();
+    instruction.pre_spawn = vec![make_hook(
+        "/bin/sh",
+        &["-c", "echo NECRO91_LI''VE; sleep 2"],
+    )];
+    let meta = bare_meta();
+    meta.state.send_replace(State::Rising);
+    let done = Arc::new(AtomicBool::new(false));
+    let walk_meta = Arc::clone(&meta);
+    let flag = Arc::clone(&done);
+    let name = ProcessName::new("hooked");
+    let walk = std::thread::spawn(move || {
+        let run = run_pre_spawn(
+            &name,
+            &walk_meta,
+            &instruction,
+            &plan_with(&[], None),
+            1,
+            &daemon(&[]),
+        );
+        flag.store(true, Ordering::Release);
+        run.expect("the walk completes");
+    });
+    // The line arrives while the hook is still sleeping — the walk
+    // unfinished, the ok separator unspoken.
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        assert!(
+            !done.load(Ordering::Acquire),
+            "the walk returned before the line was caught — the stream \
+             arrived too late to be live"
+        );
+        if meta
+            .screen
+            .lock()
+            .screen()
+            .contents()
+            .contains("NECRO91_LIVE")
+        {
+            break;
+        }
+        assert!(Instant::now() < deadline, "the line never streamed mid-run");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let screen = meta.screen.lock().screen().contents();
+    assert!(
+        !screen.contains("pre-spawn #1 ok"),
+        "caught mid-run — the settle has not spoken: {screen}"
+    );
+    walk.join().expect("the walk thread");
+    let screen = meta.screen.lock().screen().contents();
+    assert!(
+        screen.contains("pre-spawn #1 ok (exit 0)"),
+        "the ok separator lands after the streamed speech: {screen}"
+    );
+}
+
+/// THE LINE ASSEMBLY: chunks are not lines — a hook that speaks half
+/// a line, pauses (the chunk boundary), then finishes it, lands ONE
+/// whole row. A naive per-chunk echo would tear it (the trailing-
+/// ensure would commit `ab` as its own row).
+#[test]
+fn the_streaming_lines_assemble_so_a_split_line_lands_whole() {
+    let mut instruction = instruction();
+    instruction.pre_spawn = vec![make_hook(
+        "/bin/sh",
+        &["-c", "printf 'ab'; sleep 1; printf 'c\\n'"],
+    )];
+    let meta = bare_meta();
+    meta.state.send_replace(State::Rising);
+    let plan = plan_with(&[], None);
+    run_pre_spawn(
+        &ProcessName::new("hooked"),
+        &meta,
+        &instruction,
+        &plan,
+        1,
+        &daemon(&[]),
+    )
+    .expect("the walk completes");
+    let screen = meta.screen.lock().screen().contents();
+    let whole = screen.lines().filter(|l| l.contains("abc")).count();
+    assert_eq!(
+        whole, 1,
+        "the split line assembled into one whole row: {screen:?}"
+    );
+    let torn = screen
+        .lines()
+        .any(|l| l.trim_end() == "ab" || l.trim_end() == "c");
+    assert!(!torn, "no torn rows — chunks are not lines: {screen:?}");
+}
+
+/// THE NO-DOUBLE LAW: a successful screen-voice hook's channels
+/// streamed live — the settle adds nothing. Both channels appear on
+/// the glass exactly once.
+#[test]
+fn the_ok_screen_voice_does_not_speak_twice() {
+    let mut instruction = instruction();
+    instruction.pre_spawn = vec![make_hook(
+        "/bin/sh",
+        // Both needles ASSEMBLED at runtime — the separator echoes
+        // the argv, and the counts must be the STREAM's alone.
+        &["-c", "echo NECRO91_ON''CE; echo d''up-err >&2"],
+    )];
+    let meta = bare_meta();
+    meta.state.send_replace(State::Rising);
+    let plan = plan_with(&[], None);
+    run_pre_spawn(
+        &ProcessName::new("hooked"),
+        &meta,
+        &instruction,
+        &plan,
+        1,
+        &daemon(&[]),
+    )
+    .expect("the walk completes");
+    let screen = meta.screen.lock().screen().contents();
+    assert_eq!(
+        screen.matches("NECRO91_ONCE").count(),
+        1,
+        "the streamed stdout speaks once — no settle re-dump: {screen}"
+    );
+    assert_eq!(
+        screen.matches("dup-err").count(),
+        1,
+        "the streamed stderr speaks once: {screen}"
+    );
+    assert!(
+        screen.contains("pre-spawn #1 ok (exit 0)"),
+        "the ok separator rides after the streamed speech: {screen}"
+    );
+}
+
+/// THE CONTROL PIN, bequest: the consumed voices NEVER stream — the
+/// protocol stdout stays off the glass while the hook runs, and the
+/// settle parses the capture byte-for-byte as always.
+#[test]
+fn the_bequest_voice_never_streams_its_protocol() {
+    let mut instruction = instruction();
+    let mut hook = make_hook("/bin/sh", &["-c", "echo NECRO91_PRO''TO=one; sleep 1"]);
+    hook.stdout_piped_to = StdoutPipe::EnvBequest;
+    instruction.pre_spawn = vec![hook];
+    let meta = bare_meta();
+    meta.state.send_replace(State::Rising);
+    let done = Arc::new(AtomicBool::new(false));
+    let walk_meta = Arc::clone(&meta);
+    let flag = Arc::clone(&done);
+    let name = ProcessName::new("hooked");
+    let walk = std::thread::spawn(move || {
+        let run = run_pre_spawn(
+            &name,
+            &walk_meta,
+            &instruction,
+            &plan_with(&[], None),
+            1,
+            &daemon(&[]),
+        );
+        flag.store(true, Ordering::Release);
+        run.expect("the walk completes")
+    });
+    // The hook is provably mid-run: its separator spoke and the walk
+    // has not returned. The protocol bytes are NOT on the glass.
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while !meta
+        .screen
+        .lock()
+        .screen()
+        .contents()
+        .contains("pre-spawn #1: /bin/sh")
+    {
+        assert!(Instant::now() < deadline, "the hook never started");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    std::thread::sleep(Duration::from_millis(300));
+    assert!(
+        !done.load(Ordering::Acquire),
+        "the hook still runs — the observation is mid-run"
+    );
+    let screen = meta.screen.lock().screen().contents();
+    assert!(
+        !screen.contains("NECRO91_PROTO=one"),
+        "the protocol stdout never streams: {screen}"
+    );
+    let deltas = walk.join().expect("the walk thread").0;
+    assert_eq!(
+        deltas.get("NECRO91_PROTO").map(String::as_str),
+        Some("one"),
+        "the settle parses the capture byte-for-byte, as always"
+    );
+}
+
+/// THE CONTROL PIN, stdin: the piping hook's stdout stays off the
+/// glass while it runs; the NEXT hook (a screen voice) is what puts
+/// the carried token there — exactly once.
+#[test]
+fn the_stdin_voice_keeps_its_capture_through_the_chain() {
+    let mut instruction = instruction();
+    instruction.pre_spawn = vec![
+        {
+            let mut h = make_hook("/bin/sh", &["-c", "echo NECRO91_CA''RRIED; sleep 1"]);
+            h.stdout_piped_to = StdoutPipe::Stdin;
+            h
+        },
+        make_hook("/bin/cat", &[]),
+    ];
+    let meta = bare_meta();
+    meta.state.send_replace(State::Rising);
+    let done = Arc::new(AtomicBool::new(false));
+    let walk_meta = Arc::clone(&meta);
+    let flag = Arc::clone(&done);
+    let name = ProcessName::new("hooked");
+    let walk = std::thread::spawn(move || {
+        let run = run_pre_spawn(
+            &name,
+            &walk_meta,
+            &instruction,
+            &plan_with(&[], None),
+            1,
+            &daemon(&[]),
+        );
+        flag.store(true, Ordering::Release);
+        run.expect("the chain completes")
+    });
+    // Hook 1 provably mid-run: its separator spoke, the walk lives.
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while !meta
+        .screen
+        .lock()
+        .screen()
+        .contents()
+        .contains("pre-spawn #1: /bin/sh")
+    {
+        assert!(Instant::now() < deadline, "the hook never started");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    std::thread::sleep(Duration::from_millis(300));
+    assert!(
+        !done.load(Ordering::Acquire),
+        "hook 1 still runs — the observation is mid-run"
+    );
+    let screen = meta.screen.lock().screen().contents();
+    assert!(
+        !screen.contains("NECRO91_CARRIED"),
+        "the piping hook's stdout never streams: {screen}"
+    );
+    let (deltas, piped) = walk.join().expect("the walk thread");
+    let screen = meta.screen.lock().screen().contents();
+    assert_eq!(
+        screen.matches("NECRO91_CARRIED").count(),
+        1,
+        "the token arrives once — via hook 2's (screen-voice) stdout: \
+         {screen}"
+    );
+    assert!(
+        screen.contains("pre-spawn #1 ok (exit 0, piped to stdin)"),
+        "the pipe tail rides: {screen}"
+    );
+    assert!(
+        deltas.is_empty() && piped.is_none(),
+        "the chain ends at a screen-voice hook: nothing carried out"
     );
 }
