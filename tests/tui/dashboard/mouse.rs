@@ -33,14 +33,14 @@ fn the_mouse_seats_the_cursor_and_the_right_button_opens_the_menu() {
         captured,
         master,
         reader_thread,
-    } = spawn_tui(&dir, &[], &[]);
-    wait_until(&captured, &["[1] dashboard · [2] monitor: api"]);
+    } = spawn_tui_at(&dir, 42, 80, &[], &[]);
+    wait_tall(&captured, &["[1] dashboard · [2] monitor: api"]);
     // The TABLE'S TRUTH before the rows are read for their seats: the
     // strip is chrome — it renders in the first frame, the table's
     // rows only with the first snapshot. Reading the seats before the
     // rows exist is a race under load; waiting on the rendered truth
     // is not.
-    wait_until(&captured, &["memory", "postgres", "crasher", "api"]);
+    wait_tall(&captured, &["memory", "postgres", "crasher", "api"]);
 
     let mut writer = master.take_writer().expect("take the pty writer");
 
@@ -56,7 +56,7 @@ fn the_mouse_seats_the_cursor_and_the_right_button_opens_the_menu() {
     // seat's proof.
     click_at(&mut writer, 8, postgres_row);
     std::thread::sleep(Duration::from_millis(300));
-    let screen = screen_text(&captured);
+    let screen = tall_screen(&captured);
     assert!(
         !screen.contains("╓ postgres "),
         "the left button never opens the glass: {screen:?}"
@@ -64,7 +64,7 @@ fn the_mouse_seats_the_cursor_and_the_right_button_opens_the_menu() {
     writer
         .write_all(b"\r")
         .expect("Enter opens the seated row's glass");
-    wait_until(
+    wait_tall(
         &captured,
         &["╓ postgres ", "1 view output", "2 unpin", "4 restart"],
     );
@@ -73,7 +73,7 @@ fn the_mouse_seats_the_cursor_and_the_right_button_opens_the_menu() {
     // title's line is the seated row's own strip (the header + 1 +
     // the strip 4, scroll 0; read fresh so the tree's settle can't
     // stale the arithmetic).
-    let lines: Vec<String> = screen_text(&captured).lines().map(String::from).collect();
+    let lines: Vec<String> = tall_screen(&captured).lines().map(String::from).collect();
     let title_line = lines
         .iter()
         .position(|line| line.contains("╓ postgres "))
@@ -92,7 +92,7 @@ fn the_mouse_seats_the_cursor_and_the_right_button_opens_the_menu() {
     // the menu holds.
     click_at(&mut writer, 40, postgres_row);
     std::thread::sleep(Duration::from_millis(300));
-    let held = screen_text(&captured);
+    let held = tall_screen(&captured);
     assert!(
         held.contains("╓ postgres "),
         "the glass's chrome is inert: {held:?}"
@@ -104,11 +104,11 @@ fn the_mouse_seats_the_cursor_and_the_right_button_opens_the_menu() {
     // choice; the wire concludes; the dialog's title absent after
     // the conclusion proves it never rose.
     click_at(&mut writer, 40, postgres_row + 4);
-    wait_until_gone(&captured, "╓ postgres ");
+    wait_tall_gone(&captured, "╓ postgres ");
     wait_process(&socket, "postgres", |row| {
         row["state"] == "alive" && row["restarts"] == 1
     });
-    let settled_screen = screen_text(&captured);
+    let settled_screen = tall_screen(&captured);
     assert!(
         !settled_screen.contains("restart · postgres"),
         "the clicked verb walked quietly — no dialog ever rose: {settled_screen:?}"
@@ -118,8 +118,8 @@ fn the_mouse_seats_the_cursor_and_the_right_button_opens_the_menu() {
     // the clicked row, zero keys, the corpse's quartet with the
     // batch rite last, seated AT the clicked strip.
     right_click_at(&mut writer, 8, crasher_row);
-    wait_until(&captured, &["╓ crasher ", "5 revive"]);
-    let lines: Vec<String> = screen_text(&captured).lines().map(String::from).collect();
+    wait_tall(&captured, &["╓ crasher ", "5 revive"]);
+    let lines: Vec<String> = tall_screen(&captured).lines().map(String::from).collect();
     let title_line = lines
         .iter()
         .position(|line| line.contains("╓ crasher "))
@@ -140,9 +140,9 @@ fn the_mouse_seats_the_cursor_and_the_right_button_opens_the_menu() {
     // the glass — is Esc's mouse twin: the menu closes and the click
     // is CONSUMED (no second glass rose on api).
     right_click_at(&mut writer, 8, api_row);
-    wait_until_gone(&captured, "╓ crasher ");
+    wait_tall_gone(&captured, "╓ crasher ");
     std::thread::sleep(Duration::from_millis(300));
-    let after = screen_text(&captured);
+    let after = tall_screen(&captured);
     assert!(
         !after.contains("╓ "),
         "the dismiss consumed the click: {after:?}"
@@ -154,7 +154,7 @@ fn the_mouse_seats_the_cursor_and_the_right_button_opens_the_menu() {
     // Enter follows the cursor, not the focus).
     click_at(&mut writer, 20, 5);
     std::thread::sleep(Duration::from_millis(300));
-    let after_tree = screen_text(&captured);
+    let after_tree = tall_screen(&captured);
     assert!(
         !after_tree.contains("╓ "),
         "the tree click opens nothing: {after_tree:?}"
@@ -162,12 +162,12 @@ fn the_mouse_seats_the_cursor_and_the_right_button_opens_the_menu() {
     writer
         .write_all(b"\r")
         .expect("Enter on the table's still-held seat");
-    wait_until(&captured, &["╓ crasher "]);
+    wait_tall(&captured, &["╓ crasher "]);
 
     // The farewell: Esc first — the modal owns the keys, and `q`
     // under a live glass is swallowed.
     writer.write_all(b"\x1b").expect("Esc closes the glass");
-    wait_until_gone(&captured, "╓ crasher ");
+    wait_tall_gone(&captured, "╓ crasher ");
     writer.write_all(b"q").expect("type q into the window");
     wait_for_exit(&mut child, &captured);
     reader_thread
@@ -206,14 +206,14 @@ fn the_motion_marks_its_row_at_both_ends_and_clears_off_the_rows() {
         captured,
         master,
         reader_thread,
-    } = spawn_tui(&dir, &[], &[]);
-    wait_until(&captured, &["[1] dashboard · [2] monitor: api"]);
+    } = spawn_tui_at(&dir, 42, 80, &[], &[]);
+    wait_tall(&captured, &["[1] dashboard · [2] monitor: api"]);
     // The TABLE'S TRUTH before the rows are read for their seats: the
     // strip is chrome — it renders in the first frame, the table's
     // rows only with the first snapshot. Reading the seats before the
     // rows exist is a race under load; waiting on the rendered truth
     // is not.
-    wait_until(&captured, &["memory", "postgres", "crasher", "api"]);
+    wait_tall(&captured, &["memory", "postgres", "crasher", "api"]);
 
     let mut writer = master.take_writer().expect("take the pty writer");
     let postgres_row = table_row_of(&captured, "postgres");
@@ -223,8 +223,8 @@ fn the_motion_marks_its_row_at_both_ends_and_clears_off_the_rows() {
     // hover-end's `<`. Text-only proof (the colors live in the
     // buffer; the unit pins own them).
     move_at(&mut writer, 40, postgres_row);
-    wait_until(&captured, &[">*postgres"]);
-    let screen = screen_text(&captured);
+    wait_tall(&captured, &[">*postgres"]);
+    let screen = tall_screen(&captured);
     let lines: Vec<&str> = screen.lines().collect();
     let row = lines
         .iter()
@@ -241,7 +241,7 @@ fn the_motion_marks_its_row_at_both_ends_and_clears_off_the_rows() {
     move_at(&mut writer, 40, 5);
     let start = std::time::Instant::now();
     loop {
-        let cleared = screen_text(&captured);
+        let cleared = tall_screen(&captured);
         let lines: Vec<&str> = cleared.lines().collect();
         let none_marked = lines.iter().all(|line| !line.starts_with('>'));
         if none_marked {
@@ -259,7 +259,7 @@ fn the_motion_marks_its_row_at_both_ends_and_clears_off_the_rows() {
     // was ever walked, Enter answers nothing — the proof is the
     // absence of any glass through the whole walk).
     assert!(
-        !screen_text(&captured).contains("╓ "),
+        !tall_screen(&captured).contains("╓ "),
         "the hover seats nothing: {screen:?}"
     );
 
@@ -294,8 +294,8 @@ fn the_hint_legs_answer_the_mouse() {
         captured,
         master,
         reader_thread,
-    } = spawn_tui(&dir, &[], &[]);
-    wait_until(&captured, &["[1] dashboard"]);
+    } = spawn_tui_at(&dir, 42, 80, &[], &[]);
+    wait_tall(&captured, &["[1] dashboard"]);
 
     let mut writer = master.take_writer().expect("take the pty writer");
 
@@ -305,8 +305,8 @@ fn the_hint_legs_answer_the_mouse() {
     // glyph single-width, so counting CHARS to the needle counts
     // cells (a byte `find` would drift wide past the new grouped
     // leg's multibyte arrows).
-    let footer_row = screen_text(&captured).lines().count() as u16;
-    let footer = screen_text(&captured)
+    let footer_row = tall_screen(&captured).lines().count() as u16;
+    let footer = tall_screen(&captured)
         .lines()
         .last()
         .expect("the footer row")
@@ -318,13 +318,13 @@ fn the_hint_legs_answer_the_mouse() {
     // rise it, and the footer under it tells the diary's truth (the
     // lone toggle leg).
     click_at(&mut writer, logs_col, footer_row);
-    wait_until(&captured, &[" logging ", "esc close"]);
+    wait_tall(&captured, &[" logging ", "esc close"]);
 
     // THE CORNER'S DISPATCH CLOSES IT: `esc close` right-aligned in
     // the glass's bottom border — a click on its cells fires Esc
     // through the same dispatch (the glass is under the click, so
     // the outside-dismissal never sees it).
-    let screen = screen_text(&captured);
+    let screen = tall_screen(&captured);
     let corner_row = screen
         .lines()
         .position(|line| line.contains("esc close"))
@@ -337,7 +337,7 @@ fn the_hint_legs_answer_the_mouse() {
         .expect("the corner's column") as u16
         + 1;
     click_at(&mut writer, corner_col, corner_row);
-    wait_until_gone(&captured, " logging ");
+    wait_tall_gone(&captured, " logging ");
 
     // THE FOCUS LEG'S ARROW CLICKS ITS OWN KEY: the grouped
     // `tab/←/→ focus` leg splits per key — the `→` cell fires the
@@ -346,15 +346,15 @@ fn the_hint_legs_answer_the_mouse() {
     // retiring whole (a hint only where the verb can work — the
     // flip's own needle, pinned at the landing below; the footer
     // keeps its one line; the slashes between the keys stay inert).
-    wait_until(&captured, &["↑/↓ select"]);
-    let footer = screen_text(&captured)
+    wait_tall(&captured, &["↑/↓ select"]);
+    let footer = tall_screen(&captured)
         .lines()
         .last()
         .expect("the footer row")
         .to_owned();
     let arrow_col = footer.chars().take_while(|&ch| ch != '→').count() as u16 + 1;
     click_at(&mut writer, arrow_col, footer_row);
-    wait_until_gone(&captured, "↑/↓ select");
+    wait_tall_gone(&captured, "↑/↓ select");
 
     // The farewell: `q` quits, the reader joins, the daemon drops.
     writer.write_all(b"q").expect("type q into the window");

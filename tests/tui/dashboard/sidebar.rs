@@ -24,7 +24,7 @@ fn wide_row_of(
     cols: u16,
     needle: &str,
 ) -> u16 {
-    let lines: Vec<String> = screen_text_at(captured, 24, cols)
+    let lines: Vec<String> = screen_text_at(captured, 42, cols)
         .lines()
         .map(String::from)
         .collect();
@@ -56,7 +56,7 @@ fn sidebar_line(
     cols: u16,
     needle: &str,
 ) -> Option<String> {
-    screen_text_at(captured, 24, cols)
+    screen_text_at(captured, 42, cols)
         .lines()
         .find(|line| line.contains(needle))
         .map(|line| {
@@ -83,9 +83,9 @@ fn wait_sidebar_line(
         }
         assert!(
             start.elapsed() < Duration::from_secs(10),
-            "the {needle:?} row never read {expected:?} at 24×{cols} — \
+            "the {needle:?} row never read {expected:?} at 42×{cols} — \
              screen so far: {:?}",
-            screen_text_at(captured, 24, cols),
+            screen_text_at(captured, 42, cols),
         );
         std::thread::sleep(Duration::from_millis(20));
     }
@@ -99,7 +99,7 @@ fn wait_sidebar_line(
 fn wait_absent(captured: &std::sync::Arc<std::sync::Mutex<Vec<u8>>>, cols: u16, needle: &str) {
     let start = Instant::now();
     loop {
-        let screen = screen_text_at(captured, 24, cols);
+        let screen = screen_text_at(captured, 42, cols);
         let lines: Vec<&str> = screen.lines().collect();
         let tree_start = lines.iter().position(|line| line.contains(" tree "));
         let header = lines.iter().position(|line| line.contains("memory"));
@@ -112,7 +112,7 @@ fn wait_absent(captured: &std::sync::Arc<std::sync::Mutex<Vec<u8>>>, cols: u16, 
         }
         assert!(
             start.elapsed() < Duration::from_secs(10),
-            "the screen still carries {needle:?} at 24×{cols} — screen \
+            "the screen still carries {needle:?} at 42×{cols} — screen \
              so far: {screen:?}"
         );
         std::thread::sleep(Duration::from_millis(20));
@@ -146,12 +146,12 @@ fn the_sidebar_seats_the_filter_and_the_halves_narrow() {
         captured,
         master,
         reader_thread,
-    } = spawn_tui_at(&dir, 24, 130, &[], &[]);
+    } = spawn_tui_at(&dir, 42, 130, &[], &[]);
     let cols = 130;
 
     // THE COLUMN: its rule, the default seat, the registry's rows.
     wait_sidebar_line(&captured, cols, "<no filter>", "> <no filter>");
-    let screen = screen_text_at(&captured, 24, cols);
+    let screen = screen_text_at(&captured, 42, cols);
     assert!(
         screen.contains(" categories ")
             && screen.contains("data · 2")
@@ -179,10 +179,10 @@ fn the_sidebar_seats_the_filter_and_the_halves_narrow() {
     // name the category (the tree's the table's mark verbatim).
     seat_category(&mut writer, &captured, cols, "web · 2");
     wait_sidebar_line(&captured, cols, "web · 2", "> web · 2");
-    wait_screen_at(&captured, 24, cols, "processes · web");
-    wait_screen_at(&captured, 24, cols, "tree · web");
+    wait_screen_at(&captured, 42, cols, "processes · web");
+    wait_screen_at(&captured, 42, cols, "tree · web");
     wait_absent(&captured, cols, "alpha");
-    let screen = screen_text_at(&captured, 24, cols);
+    let screen = screen_text_at(&captured, 42, cols);
     assert!(
         screen.contains("● beta *") && screen.contains("● solo *"),
         "the tree roots only the selected: {screen:?}"
@@ -213,7 +213,7 @@ fn the_sidebar_seats_the_filter_and_the_halves_narrow() {
     // returns, the rule runs bare again.
     seat_category(&mut writer, &captured, cols, "<no filter>");
     wait_sidebar_line(&captured, cols, "<no filter>", "> <no filter>");
-    wait_screen_at(&captured, 24, cols, "● alpha *");
+    wait_screen_at(&captured, 42, cols, "● alpha *");
 
     writer.write_all(b"q").expect("type q into the window");
     wait_for_exit(&mut child, &captured);
@@ -249,31 +249,33 @@ fn the_shrink_resets_the_filter_and_the_regrow_renders_the_default_seat() {
         captured,
         master,
         reader_thread,
-    } = spawn_tui_at(&dir, 24, 130, &[], &[]);
+    } = spawn_tui_at(&dir, 42, 130, &[], &[]);
     wait_sidebar_line(&captured, 130, "<no filter>", "> <no filter>");
     let mut writer = master.take_writer().expect("take the pty writer");
 
     // Seat `data`: alpha and beta selected, solo filtered out — the
     // narrowed rules name the category, both halves.
     seat_category(&mut writer, &captured, 130, "data · 2");
-    wait_screen_at(&captured, 24, 130, "processes · data");
-    wait_screen_at(&captured, 24, 130, "tree · data");
+    wait_screen_at(&captured, 42, 130, "processes · data");
+    wait_screen_at(&captured, 42, 130, "tree · data");
     wait_absent(&captured, 130, "solo");
 
     // THE SHRINK: below the gate the column is gone — and the filter
     // with it: solo's rows return, the narrowed halves' marks
-    // retired.
+    // retired. (The resize keeps the window tall — a 24-row shrink
+    // would cross the collapse gate and the face would have no body
+    // to prove the reset with.)
     master
         .resize(PtySize {
-            rows: 24,
+            rows: 42,
             cols: 80,
             pixel_width: 0,
             pixel_height: 0,
         })
         .expect("shrink the glass");
-    wait_screen_at(&captured, 24, 80, "● solo *");
-    wait_screen_gone_at(&captured, 24, 80, " categories ");
-    let screen = screen_text_at(&captured, 24, 80);
+    wait_screen_at(&captured, 42, 80, "● solo *");
+    wait_screen_gone_at(&captured, 42, 80, " categories ");
+    let screen = screen_text_at(&captured, 42, 80);
     assert!(
         !screen.contains("processes ·") && !screen.contains("tree ·"),
         "the narrowed halves' marks retired with the seat: {screen:?}"
@@ -283,13 +285,13 @@ fn the_shrink_resets_the_filter_and_the_regrow_renders_the_default_seat() {
     // filter>` wears the caret, nothing selected.
     master
         .resize(PtySize {
-            rows: 24,
+            rows: 42,
             cols: 130,
             pixel_width: 0,
             pixel_height: 0,
         })
         .expect("widen the glass");
-    wait_screen_at(&captured, 24, 130, " categories ");
+    wait_screen_at(&captured, 42, 130, " categories ");
     wait_sidebar_line(&captured, 130, "<no filter>", "> <no filter>");
 
     writer.write_all(b"q").expect("type q into the window");
@@ -326,13 +328,13 @@ fn the_apply_refreshes_the_column_and_a_vanished_seat_resets() {
         captured,
         master,
         reader_thread,
-    } = spawn_tui_at(&dir, 24, 130, &[], &[]);
+    } = spawn_tui_at(&dir, 42, 130, &[], &[]);
     wait_sidebar_line(&captured, 130, "<no filter>", "> <no filter>");
     let mut writer = master.take_writer().expect("take the pty writer");
 
     // Seat `web`: alpha filtered out.
     seat_category(&mut writer, &captured, 130, "web · 2");
-    wait_screen_at(&captured, 24, 130, "processes · web");
+    wait_screen_at(&captured, 42, 130, "processes · web");
     wait_absent(&captured, 130, "alpha");
 
     // THE APPLY: the registry re-cuts to `data` alone (solo's
@@ -360,17 +362,17 @@ fn the_apply_refreshes_the_column_and_a_vanished_seat_resets() {
         ),
     )
     .expect("rewrite the config");
-    wait_screen_at(&captured, 24, 130, "config change pending");
+    wait_screen_at(&captured, 42, 130, "config change pending");
     writer.write_all(b"a").expect("type a into the window");
-    wait_screen_gated_at(&captured, 24, 130, "config applied");
+    wait_screen_gated_at(&captured, 42, 130, "config applied");
 
     // THE REFRESH: the column re-rendered from the fresh wire — `web`
     // gone, the seat's category with it, the filter reset to `<no
     // filter>`: alpha's rows return, `data`'s count re-speaks.
-    wait_screen_gone_at(&captured, 24, 130, "web · 2");
+    wait_screen_gone_at(&captured, 42, 130, "web · 2");
     wait_sidebar_line(&captured, 130, "<no filter>", "> <no filter>");
-    wait_screen_at(&captured, 24, 130, "● alpha *");
-    let screen = screen_text_at(&captured, 24, 130);
+    wait_screen_at(&captured, 42, 130, "● alpha *");
+    let screen = screen_text_at(&captured, 42, 130);
     assert!(
         screen.contains("data · 2") && !screen.contains("processes · web"),
         "the fresh registry spoke, the stale mark gone: {screen:?}"
@@ -442,10 +444,10 @@ fn the_quick_verbs_ask_the_glass_and_pin_the_seated_category() {
         captured,
         master,
         reader_thread,
-    } = spawn_tui_at(&dir, 24, 130, &[], &[]);
+    } = spawn_tui_at(&dir, 42, 130, &[], &[]);
     let cols = 130;
     wait_sidebar_line(&captured, cols, "<no filter>", "> <no filter>");
-    let screen = screen_text_at(&captured, 24, cols);
+    let screen = screen_text_at(&captured, 42, cols);
     assert!(
         screen.contains("● alpha *") && !screen.contains("● beta *"),
         "the boot face: the holder pinned, the held bare: {screen:?}"
@@ -456,7 +458,7 @@ fn the_quick_verbs_ask_the_glass_and_pin_the_seated_category() {
     // the float speaks the verbs (they can work now).
     seat_category(&mut writer, &captured, cols, "web · 2");
     wait_sidebar_line(&captured, cols, "web · 2", "> web · 2");
-    wait_screen_at(&captured, 24, cols, "processes · web");
+    wait_screen_at(&captured, 42, cols, "processes · web");
     wait_sidebar_line(&captured, cols, "P unpin", "p pin · P unpin");
 
     // THE PIN'S GLASS: `p` asks the question naming the seated
@@ -464,15 +466,15 @@ fn the_quick_verbs_ask_the_glass_and_pin_the_seated_category() {
     // fires the quiet walk: beta and solo (the members) flip their
     // marks, alpha (no membership) stays bare, no progress dialog.
     writer.write_all(b"p").expect("type p into the window");
-    wait_screen_at(&captured, 24, cols, "pin \"web\"?");
+    wait_screen_at(&captured, 42, cols, "pin \"web\"?");
     writer
         .write_all(b"\x1b[A")
         .expect("walk up to the confirm row");
     writer.write_all(b"\r").expect("Enter fires the pin");
-    wait_screen_at(&captured, 24, cols, "● beta *");
-    wait_screen_at(&captured, 24, cols, "● solo *");
-    wait_screen_gone_at(&captured, 24, cols, "pin \"web\"?");
-    let screen = screen_text_at(&captured, 24, cols);
+    wait_screen_at(&captured, 42, cols, "● beta *");
+    wait_screen_at(&captured, 42, cols, "● solo *");
+    wait_screen_gone_at(&captured, 42, cols, "pin \"web\"?");
+    let screen = screen_text_at(&captured, 42, cols);
     assert!(
         !screen.contains("● alpha *"),
         "the aim is the seated category's members alone: {screen:?}"
@@ -486,23 +488,23 @@ fn the_quick_verbs_ask_the_glass_and_pin_the_seated_category() {
     // releases the category whole — the marks drop, the same
     // glassless quiet.
     writer.write_all(b"P").expect("type P into the window");
-    wait_screen_at(&captured, 24, cols, "unpin \"web\"?");
+    wait_screen_at(&captured, 42, cols, "unpin \"web\"?");
     writer
         .write_all(b"\x1b[A")
         .expect("walk up to the confirm row");
     writer.write_all(b"\r").expect("Enter fires the unpin");
-    wait_screen_gone_at(&captured, 24, cols, "● beta *");
-    wait_screen_gone_at(&captured, 24, cols, "● solo *");
-    wait_screen_gone_at(&captured, 24, cols, "unpin \"web\"?");
+    wait_screen_gone_at(&captured, 42, cols, "● beta *");
+    wait_screen_gone_at(&captured, 42, cols, "● solo *");
+    wait_screen_gone_at(&captured, 42, cols, "unpin \"web\"?");
 
     // THE GATE'S FACE: over `<no filter>` the verbs cannot aim — the
     // float empties, and `p` answers nothing (no glass, no marks).
     seat_category(&mut writer, &captured, cols, "<no filter>");
     wait_sidebar_line(&captured, cols, "<no filter>", "> <no filter>");
-    wait_screen_gone_at(&captured, 24, cols, "P unpin");
+    wait_screen_gone_at(&captured, 42, cols, "P unpin");
     writer.write_all(b"p").expect("type p into the window");
     std::thread::sleep(Duration::from_millis(300));
-    let screen = screen_text_at(&captured, 24, cols);
+    let screen = screen_text_at(&captured, 42, cols);
     assert!(
         !screen.contains("pin \"") && !screen.contains("● beta *"),
         "unmapped over <no filter> — no glass, nothing pinned: {screen:?}"
@@ -548,7 +550,7 @@ fn the_arrows_cycle_the_focus_and_the_footer_arrow_clicks_forward() {
         captured,
         master,
         reader_thread,
-    } = spawn_tui_at(&dir, 24, 130, &[], &[]);
+    } = spawn_tui_at(&dir, 42, 130, &[], &[]);
     let cols = 130;
     wait_sidebar_line(&captured, cols, "<no filter>", "> <no filter>");
     let mut writer = master.take_writer().expect("take the pty writer");
@@ -563,7 +565,7 @@ fn the_arrows_cycle_the_focus_and_the_footer_arrow_clicks_forward() {
     // float empties — the hints are the focused face), walks the
     // table, and comes around home to the column.
     writer.write_all(b"\x1b[C").expect("type Right");
-    wait_screen_gone_at(&captured, 24, cols, "P unpin");
+    wait_screen_gone_at(&captured, 42, cols, "P unpin");
     writer.write_all(b"\x1b[C").expect("type Right");
     writer.write_all(b"\x1b[C").expect("type Right");
     wait_sidebar_line(&captured, cols, "P unpin", "p pin · P unpin");
@@ -573,7 +575,7 @@ fn the_arrows_cycle_the_focus_and_the_footer_arrow_clicks_forward() {
     // Right climbs straight back (the forward's last). Then the
     // full reverse ring: table → tree → column.
     writer.write_all(b"\x1b[D").expect("type Left");
-    wait_screen_gone_at(&captured, 24, cols, "P unpin");
+    wait_screen_gone_at(&captured, 42, cols, "P unpin");
     writer.write_all(b"\x1b[C").expect("type Right");
     wait_sidebar_line(&captured, cols, "P unpin", "p pin · P unpin");
     writer.write_all(b"\x1b[D").expect("type Left");
@@ -584,7 +586,7 @@ fn the_arrows_cycle_the_focus_and_the_footer_arrow_clicks_forward() {
     // THE REVERSE GEAR: shift-tab walks the inverse — out through
     // the table and the tree, and back around to the column.
     writer.write_all(b"\x1b[Z").expect("type BackTab");
-    wait_screen_gone_at(&captured, 24, cols, "P unpin");
+    wait_screen_gone_at(&captured, 42, cols, "P unpin");
     writer.write_all(b"\x1b[Z").expect("type BackTab");
     writer.write_all(b"\x1b[Z").expect("type BackTab");
     wait_sidebar_line(&captured, cols, "P unpin", "p pin · P unpin");
@@ -594,11 +596,11 @@ fn the_arrows_cycle_the_focus_and_the_footer_arrow_clicks_forward() {
     // fires the real dispatch: the synthesized Right cycles the
     // focus off the column, the float empties. (The footer is the
     // screen's last row; the first `→` on it is the focus leg's.)
-    let screen = screen_text_at(&captured, 24, cols);
+    let screen = screen_text_at(&captured, 42, cols);
     let footer = screen.lines().last().expect("the footer row");
     let arrow_col = footer.chars().take_while(|&ch| ch != '→').count() as u16 + 1;
-    click_at(&mut writer, arrow_col, 24);
-    wait_screen_gone_at(&captured, 24, cols, "P unpin");
+    click_at(&mut writer, arrow_col, 42);
+    wait_screen_gone_at(&captured, 42, cols, "P unpin");
 
     writer.write_all(b"q").expect("type q into the window");
     wait_for_exit(&mut child, &captured);

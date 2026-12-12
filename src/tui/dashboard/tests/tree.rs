@@ -588,7 +588,7 @@ fn the_tree_centers_its_block_in_the_half() {
         false,
         &mut hits,
     );
-    let backend = TestBackend::new(80, 20);
+    let backend = TestBackend::new(80, 40);
     let mut terminal = Terminal::new(backend).expect("the test terminal");
     terminal
         .draw(|frame| {
@@ -617,32 +617,32 @@ fn the_tree_centers_its_block_in_the_half() {
     let pad = ((80 - block) / 2) as usize;
     assert!(pad > 0, "the world is narrow enough to need centering");
 
-    // The halves split 10/10: the tree's top rule is row 0, its
-    // body rows 1..9 (eight rows). Two tree rows fit — THE
-    // VERTICAL AIR opens three blank rows under the rule, and the
+    // The halves split 20/20: the tree's top rule is row 0, its
+    // body rows 1..19 (nineteen rows). Two tree rows fit — THE
+    // VERTICAL AIR opens eight blank rows under the rule, and the
     // block floats mid-panel. Every body row carries the SAME pad.
     let screen = screen(&terminal);
     let lead = |line: &str| line.len() - line.trim_start().len();
     assert!(
-        screen[1].trim().is_empty() && screen[2].trim().is_empty() && screen[3].trim().is_empty(),
+        (1..9).all(|row| screen[row].trim().is_empty()),
         "the fitting tree floats: the body opens with the vertical air: {:?}",
         screen[1]
     );
     assert_eq!(
-        lead(&screen[4]),
+        lead(&screen[9]),
         pad,
         "the short row carries the block's pad"
     );
     assert_eq!(
-        lead(&screen[5]),
+        lead(&screen[10]),
         pad,
         "the widest row carries the same pad — one block, one left edge"
     );
-    // And the table keeps its own left edge: its header (row 11,
-    // under its top rule at row 10) starts at column 0 — the two
+    // And the table keeps its own left edge: its header (row 21,
+    // under its top rule at row 20) starts at column 0 — the two
     // leading cells the headerless mark columns spend (gutter, pin).
     assert_eq!(
-        lead(&screen[11]),
+        lead(&screen[21]),
         2,
         "the table is not centered — the lead is the blank mark cells alone"
     );

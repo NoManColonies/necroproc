@@ -30,6 +30,7 @@ use super::tree::tree_rows;
 use crate::wire::ProcessStats;
 use crate::wire::StatsFrame;
 
+mod collapse;
 mod columns;
 mod filter;
 mod hit;
@@ -299,7 +300,7 @@ fn the_render_clamps_the_scroll_and_reports_the_halves() {
         false,
         &mut hits,
     );
-    let backend = TestBackend::new(80, 20);
+    let backend = TestBackend::new(80, 40);
     let mut terminal = Terminal::new(backend).expect("the test terminal");
     terminal
         .draw(|frame| {
@@ -316,9 +317,9 @@ fn the_render_clamps_the_scroll_and_reports_the_halves() {
         })
         .expect("the draw");
 
-    // 20 rows: strip+horde are the window's chrome above this
-    // area — here the halves split 10/10; the tree's single row
-    // cannot scroll, the table's 2 cannot either.
+    // 40 rows: the halves split 20/20; the tree's body holds the
+    // single root with room to spare, the table's the same — no
+    // window can strand, both scrolls settle at 0.
     assert_eq!(driver.tree_scroll, 0);
     assert_eq!(driver.table_scroll, 0);
     assert!(driver.tree_area.height > 0, "the halves report back");
@@ -450,7 +451,7 @@ fn the_table_rows_alternate_the_two_shades_over_the_base() {
         false,
         &mut hits,
     );
-    let backend = TestBackend::new(100, 20);
+    let backend = TestBackend::new(100, 40);
     let mut terminal = Terminal::new(backend).expect("the test terminal");
     terminal
         .draw(|frame| {
@@ -467,30 +468,30 @@ fn the_table_rows_alternate_the_two_shades_over_the_base() {
         })
         .expect("the draw");
 
-    // The halves split 10/10: the table's top rule is row 10, its
-    // header row 11, the three data rows 12..15 — the catalog fits,
+    // The halves split 20/20: the table's top rule is row 20, its
+    // header row 21, the three data rows 22..25 — the catalog fits,
     // no rows scroll in.
     let buffer = terminal.backend().buffer();
     let bg = |x: u16, y: u16| buffer[(x, y)].bg;
-    assert_eq!(bg(0, 11), theme::PANEL, "the header rides the floor");
+    assert_eq!(bg(0, 21), theme::PANEL, "the header rides the floor");
     assert_eq!(
-        bg(0, 12),
+        bg(0, 22),
         theme::PANEL_STRIPE,
         "the first row is the stripe"
     );
-    assert_eq!(bg(0, 13), theme::PANEL, "the second row rides the floor");
+    assert_eq!(bg(0, 23), theme::PANEL, "the second row rides the floor");
     assert_eq!(
-        bg(0, 14),
+        bg(0, 24),
         theme::PANEL_STRIPE,
         "the third row is the stripe again"
     );
     assert_eq!(
-        bg(0, 16),
+        bg(0, 26),
         theme::PANEL,
         "the below-last-row glass is the floor"
     );
     assert_eq!(
-        bg(12, 12),
+        bg(12, 22),
         theme::PANEL_STRIPE,
         "the gap cell rides the row's stripe — the widget paints the \
          row's style across its whole strip, gaps included, so the \
@@ -526,7 +527,7 @@ fn the_table_rules_targets_sit_on_the_cells_the_hint_paints() {
         false,
         &mut hits,
     );
-    let backend = TestBackend::new(80, 20);
+    let backend = TestBackend::new(80, 40);
     let mut terminal = Terminal::new(backend).expect("the test terminal");
     terminal
         .draw(|frame| {
@@ -547,7 +548,7 @@ fn the_table_rules_targets_sit_on_the_cells_the_hint_paints() {
     // The bottom rule is the frame's last row; the targets read back
     // against the very cells the rule painted.
     let buffer = terminal.backend().buffer();
-    let rule_row = 19;
+    let rule_row = 39;
     let cell = |x: u16| buffer[(x, rule_row)].symbol().to_string();
 
     let table_hits: Vec<(u16, u16, String)> = hits
@@ -623,7 +624,7 @@ fn the_selected_row_keeps_its_stripe_and_the_clamp_keeps_it_honest() {
         false,
         &mut hits,
     );
-    let backend = TestBackend::new(100, 20);
+    let backend = TestBackend::new(100, 40);
     let mut terminal = Terminal::new(backend).expect("the test terminal");
     terminal
         .draw(|frame| {
@@ -640,25 +641,25 @@ fn the_selected_row_keeps_its_stripe_and_the_clamp_keeps_it_honest() {
         })
         .expect("the draw");
 
-    // The table's rows sit at 12..15: row 0 keeps its stripe whole —
+    // The table's rows sit at 22..25: row 0 keeps its stripe whole —
     // the selection speaks the GUTTER's yellow `>` now, nothing
     // lits — and the others keep theirs.
     let buffer = terminal.backend().buffer();
     let bg = |x: u16, y: u16| buffer[(x, y)].bg;
     assert_eq!(
-        bg(0, 12),
+        bg(0, 22),
         theme::PANEL_STRIPE,
         "row 0 keeps its stripe — no inverted bar"
     );
-    assert_eq!(bg(0, 13), theme::PANEL, "row 1 keeps its stripe");
+    assert_eq!(bg(0, 23), theme::PANEL, "row 1 keeps its stripe");
     assert_eq!(
-        bg(12, 12),
+        bg(12, 22),
         theme::PANEL_STRIPE,
         "the gap rides the row's own stripe — the marks, not a band"
     );
     // The gutter cell: the yellow `>` leads the selected row (the
     // columns at 100: gutter at 0, the body at x 4..).
-    let gutter = &buffer[(0, 12)];
+    let gutter = &buffer[(0, 22)];
     assert_eq!(gutter.symbol(), ">", "the selection's caret leads");
     assert_eq!(
         gutter.style().fg,
@@ -666,7 +667,7 @@ fn the_selected_row_keeps_its_stripe_and_the_clamp_keeps_it_honest() {
         "the caret speaks yellow"
     );
     assert_eq!(
-        buffer[(4, 12)].symbol(),
+        buffer[(4, 22)].symbol(),
         "p",
         "the name column opens right after the marks' air"
     );
@@ -739,7 +740,7 @@ fn the_hover_marks_its_row_at_both_ends_and_wins_the_gutter() {
         false,
         &mut hits,
     );
-    let backend = TestBackend::new(100, 20);
+    let backend = TestBackend::new(100, 40);
     let mut terminal = Terminal::new(backend).expect("the test terminal");
     let draw = |driver: &mut DashboardDriver,
                 world: &[ProcessSummary],
@@ -763,16 +764,16 @@ fn the_hover_marks_its_row_at_both_ends_and_wins_the_gutter() {
     draw(&mut driver, &world, &mut terminal, &mut sink);
     let buffer = terminal.backend().buffer();
 
-    // Row 1 (y 13): cyan at both ends. The columns at 100: the
+    // Row 1 (y 23): cyan at both ends. The columns at 100: the
     // gutter at x 0, the hover-end at x 99.
-    let gutter = &buffer[(0, 13)];
+    let gutter = &buffer[(0, 23)];
     assert_eq!(gutter.symbol(), ">", "the hover's caret leads");
     assert_eq!(
         gutter.style().fg,
         Some(theme::WORKING),
         "the hover speaks cyan"
     );
-    let end = &buffer[(99, 13)];
+    let end = &buffer[(99, 23)];
     assert_eq!(end.symbol(), "<", "the hover's tail closes");
     assert_eq!(
         end.style().fg,
@@ -780,16 +781,16 @@ fn the_hover_marks_its_row_at_both_ends_and_wins_the_gutter() {
         "the tail speaks cyan too"
     );
 
-    // Row 0 (y 12): selected but NOT hovered — the selection's
+    // Row 0 (y 22): selected but NOT hovered — the selection's
     // yellow stands, the tail stays blank.
-    let gutter = &buffer[(0, 12)];
+    let gutter = &buffer[(0, 22)];
     assert_eq!(
         gutter.style().fg,
         Some(theme::CARET),
         "the unhovered selection keeps yellow"
     );
     assert_eq!(
-        buffer[(99, 12)].symbol(),
+        buffer[(99, 22)].symbol(),
         " ",
         "no tail where the hover isn't"
     );
@@ -800,7 +801,7 @@ fn the_hover_marks_its_row_at_both_ends_and_wins_the_gutter() {
     draw(&mut driver, &world, &mut terminal, &mut sink);
     let buffer = terminal.backend().buffer();
     assert_eq!(
-        buffer[(0, 12)].style().fg,
+        buffer[(0, 22)].style().fg,
         Some(theme::WORKING),
         "hover wins the gutter when they coincide"
     );
@@ -822,13 +823,13 @@ fn the_hover_marks_its_row_at_both_ends_and_wins_the_gutter() {
 /// top.
 #[test]
 fn the_selection_drags_the_view() {
-    let world: [ProcessSummary; 12] = std::array::from_fn(|index| {
+    let world: [ProcessSummary; 20] = std::array::from_fn(|index| {
         let mut summary = summary(&format!("p{index:02}"), State::Alive);
         summary.pid = Some(index as u32 + 1);
         summary
     });
     let mut driver = DashboardDriver::new(Box::pin(tokio_stream::pending()), &world, 0, Vec::new());
-    driver.table_selected = Some(9);
+    driver.table_selected = Some(18);
 
     let mut hits = Vec::new();
     let mut sink = crate::tui::hint::HintSink::new(
@@ -837,7 +838,7 @@ fn the_selection_drags_the_view() {
         false,
         &mut hits,
     );
-    let backend = TestBackend::new(100, 20);
+    let backend = TestBackend::new(100, 40);
     let mut terminal = Terminal::new(backend).expect("the test terminal");
     terminal
         .draw(|frame| {
@@ -854,12 +855,12 @@ fn the_selection_drags_the_view() {
         })
         .expect("the draw");
 
-    // The halves split 10/10: the table's body (area − rule) is 9
-    // tall, the header spends one — 7 data rows seat in the window.
-    // A cursor at row 9 cannot sit in a window parked at 0: the
-    // minimal drag is 9 + 1 − 7 = 3, the cursor on the window's
+    // The halves split 20/20: the table's body (area − rule) is 18
+    // tall, the header spends one — 17 data rows seat in the window.
+    // A cursor at row 18 cannot sit in a window parked at 0: the
+    // minimal drag is 18 + 1 − 17 = 2, the cursor on the window's
     // last row.
-    assert_eq!(driver.table_scroll, 3, "the minimal drag seats the cursor");
+    assert_eq!(driver.table_scroll, 2, "the minimal drag seats the cursor");
 
     // A cursor above the window drags back to the top.
     driver.table_selected = Some(1);

@@ -18,7 +18,7 @@ use super::super::top_rule;
 /// needle hugs that same far cap.
 #[test]
 fn the_rules_reach_the_far_cap() {
-    let world: [ProcessSummary; 10] = std::array::from_fn(|index| {
+    let world: [ProcessSummary; 20] = std::array::from_fn(|index| {
         let mut summary = summary(&format!("p{index:02}"), State::Alive);
         summary.pid = Some(index as u32 + 1);
         summary
@@ -42,7 +42,7 @@ fn the_rules_reach_the_far_cap() {
         false,
         &mut hits,
     );
-    let backend = TestBackend::new(80, 20);
+    let backend = TestBackend::new(80, 40);
     let mut terminal = Terminal::new(backend).expect("the test terminal");
     terminal
         .draw(|frame| {
@@ -60,10 +60,10 @@ fn the_rules_reach_the_far_cap() {
         .expect("the draw");
     let screen = screen(&terminal);
 
-    // Ten roots in a nine-row body: the clamp settles the offset at
-    // 1, and the top rule grows the needle — the tree's ONE rule now
-    // (the bottom border retired; the body grew the freed row), the
-    // needle hugging its right cap.
+    // Twenty roots in a nineteen-row body: the clamp settles the
+    // offset at 1, and the top rule grows the needle — the tree's ONE
+    // rule now (the bottom border retired; the body grew the freed
+    // row), the needle hugging its right cap.
     assert_eq!(driver.tree_scroll, 1, "the clamp held");
     assert!(
         screen[0].ends_with(" ↑ 1 ══─"),
@@ -76,15 +76,15 @@ fn the_rules_reach_the_far_cap() {
         screen[9]
     );
     assert_eq!(
-        screen[10],
+        screen[20],
         format!("─══ processes {}─", "═".repeat(80 - 6 - 9)),
         "the table's rule reads title-alone, the body reaching the far cap: {:?}",
-        screen[10]
+        screen[20]
     );
     assert!(
-        screen[19].ends_with(" ↑ 3 ══─"),
+        screen[39].ends_with(" ↑ 3 ══─"),
         "the table's needle keeps its bottom-rule home: {:?}",
-        screen[19]
+        screen[39]
     );
 }
 
@@ -244,7 +244,7 @@ fn the_table_rule_reads_title_alone() {
         false,
         &mut hits,
     );
-    let backend = TestBackend::new(80, 20);
+    let backend = TestBackend::new(80, 40);
     let mut terminal = Terminal::new(backend).expect("the test terminal");
     terminal
         .draw(|frame| {
@@ -274,10 +274,10 @@ fn the_table_rule_reads_title_alone() {
         resting[0]
     );
     assert_eq!(
-        resting[10],
+        resting[20],
         format!("─══ processes {}─", "═".repeat(80 - 6 - 9)),
         "the resting horde's rule is the bare title, edge to edge: {:?}",
-        resting[10]
+        resting[20]
     );
 
     // One runner — the same bare title, the same line.
@@ -299,10 +299,10 @@ fn the_table_rule_reads_title_alone() {
         .expect("the draw");
     let running = screen(&terminal);
     assert_eq!(
-        running[10],
+        running[20],
         format!("─══ processes {}─", "═".repeat(80 - 6 - 9)),
         "the running horde's rule is the same bare title: {:?}",
-        running[10]
+        running[20]
     );
 }
 
@@ -337,7 +337,7 @@ fn the_tree_rule_names_the_filter_as_the_table_does() {
         false,
         &mut hits,
     );
-    let backend = TestBackend::new(130, 20);
+    let backend = TestBackend::new(130, 40);
     let mut terminal = Terminal::new(backend).expect("the test terminal");
     terminal
         .draw(|frame| {
@@ -369,9 +369,9 @@ fn the_tree_rule_names_the_filter_as_the_table_does() {
     assert_eq!(mark.style().fg, Some(theme::CARET), "the caret's yellow");
     let seated = screen(&terminal);
     assert!(
-        seated[10].contains("processes · web"),
+        seated[20].contains("processes · web"),
         "the table's mark beside the tree's: {:?}",
-        seated[10]
+        seated[20]
     );
 
     // THE BARE FACE: over `<no filter>` both run title-alone.
@@ -399,10 +399,10 @@ fn the_tree_rule_names_the_filter_as_the_table_does() {
         .expect("the draw");
     let bare = screen(&terminal);
     assert!(
-        !bare[0].contains("· web") && !bare[10].contains("processes ·"),
+        !bare[0].contains("· web") && !bare[20].contains("processes ·"),
         "the bare titles over `<no filter>`: {:?} / {:?}",
         bare[0],
-        bare[10]
+        bare[20]
     );
     assert!(
         bare[0].contains(" tree "),

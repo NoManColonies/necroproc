@@ -40,11 +40,73 @@ fn halves(screen: &str) -> (Vec<&str>, Vec<&str>) {
     )
 }
 
+/// THE TALL WINDOW'S DECODE: the churned 42-row fixtures replay the
+/// capture at their own geometry — the fixed 24×80 decode would run a
+/// tall frame's rows past 24 through the parser's scroll and garble
+/// every row pin. The tall family is these four; the collapsed-face
+/// fixture (a 24-row window) rides the default decode.
+fn tall_screen(captured: &std::sync::Arc<std::sync::Mutex<Vec<u8>>>) -> String {
+    screen_text_at(captured, 42, 80)
+}
+
+/// The needle poll at the tall geometry — [`wait_until`]'s own law.
+fn wait_tall(captured: &std::sync::Arc<std::sync::Mutex<Vec<u8>>>, needles: &[&str]) {
+    let start = Instant::now();
+    loop {
+        let screen = tall_screen(captured);
+        if needles.iter().all(|needle| screen.contains(needle)) {
+            return;
+        }
+        assert!(
+            start.elapsed() < Duration::from_secs(20),
+            "the window never rendered {needles:?} — screen so far: {screen:?}"
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+/// The retirement poll at the tall geometry — [`wait_until_gone`]'s
+/// own law.
+fn wait_tall_gone(captured: &std::sync::Arc<std::sync::Mutex<Vec<u8>>>, needle: &str) {
+    let start = Instant::now();
+    loop {
+        let screen = tall_screen(captured);
+        if !screen.contains(needle) {
+            return;
+        }
+        assert!(
+            start.elapsed() < Duration::from_secs(20),
+            "{needle:?} never left the screen: {screen:?}"
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+/// The footer poll at the tall geometry — [`wait_footer`]'s own law.
+fn wait_tall_footer(captured: &std::sync::Arc<std::sync::Mutex<Vec<u8>>>, needle: &str) {
+    let start = Instant::now();
+    loop {
+        let footer = tall_screen(captured)
+            .lines()
+            .last()
+            .unwrap_or_default()
+            .to_owned();
+        if footer.contains(needle) {
+            return;
+        }
+        assert!(
+            start.elapsed() < Duration::from_secs(20),
+            "the footer never surfaced {needle:?} — last row so far: {footer:?}"
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
 /// Poll the decode until `check` holds for the split screen.
 fn wait_halves(captured: &std::sync::Arc<std::sync::Mutex<Vec<u8>>>) -> (Vec<String>, Vec<String>) {
     let start = Instant::now();
     loop {
-        let screen = screen_text(captured);
+        let screen = tall_screen(captured);
         let (tree, table) = halves(&screen);
         let tree: Vec<String> = tree.into_iter().map(String::from).collect();
         let table: Vec<String> = table.into_iter().map(String::from).collect();
@@ -74,7 +136,7 @@ fn wheel_at(writer: &mut impl std::io::Write, col: u16, row: u16, up: bool) {
 /// that does. The tree names the processes too; the search starts
 /// below the header.
 fn table_row_of(captured: &std::sync::Arc<std::sync::Mutex<Vec<u8>>>, needle: &str) -> u16 {
-    let lines: Vec<String> = screen_text(captured).lines().map(String::from).collect();
+    let lines: Vec<String> = tall_screen(captured).lines().map(String::from).collect();
     let header = lines
         .iter()
         .position(|line| line.contains("memory"))
@@ -129,11 +191,11 @@ fn the_no_flag_landing_is_the_dashboard() {
         captured,
         master,
         reader_thread,
-    } = spawn_tui(&dir, &[], &[]);
+    } = spawn_tui_at(&dir, 42, 80, &[], &[]);
 
     // THE STRIP IS THE LANDING'S PROOF: the dashboard tab lit, the
     // aimed monitor named beside it.
-    wait_until(&captured, &["[1] dashboard · [2] monitor: api"]);
+    wait_tall(&captured, &["[1] dashboard · [2] monitor: api"]);
 
     let start = Instant::now();
     let (tree, table) = loop {
@@ -258,12 +320,12 @@ fn the_no_flag_landing_is_the_dashboard() {
     }
 
     // THE FOOTER: the read-only screen speaks its own set.
-    wait_footer(&captured, "q quit · tab/←/→ focus");
+    wait_tall_footer(&captured, "q quit · tab/←/→ focus");
 
     // THE CORNERS: the logo leads the strip, the version trails the
     // footer — the build's own fact, read here so a bump never rots
     // the pin.
-    let screen = screen_text(&captured);
+    let screen = tall_screen(&captured);
     let rows: Vec<&str> = screen.lines().collect();
     assert!(
         rows.first().unwrap_or(&"").starts_with(" NECROPROC "),
@@ -285,6 +347,103 @@ fn the_no_flag_landing_is_the_dashboard() {
         .expect("take the pty writer")
         .write_all(b"q")
         .expect("type q into the window");
+    wait_for_exit(&mut child, &captured);
+    reader_thread
+        .join()
+        .expect("the reader thread survives the run");
+
+    drop(_daemon);
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}
+
+/// THE SHORT WINDOW COLLAPSES: under the roof ([`collapse`]'s 40
+/// terminal rows, the chrome counted back in) the dashboard is ONE
+/// live half over the other's title strip — and focus keeps its
+/// panel's interior at any height: the boot's table raised, Tab
+/// raising the tree in its place. A resize never strands the work;
+/// the panel under the cursor stays whole.
+#[test]
+fn the_short_window_lands_collapsed() {
+    let dir = temp_dir("dashboard-collapse");
+    let socket = dir.join("daemon.sock");
+    let config = write_mixed_config(&dir, &socket);
+    let mut command = spawn_daemon(&config, &[]);
+    let _daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket), "the daemon boots for the window");
+
+    // The world settles before the window: the livers up, the
+    // crasher dead on schedule — the body the face withholds would
+    // have had rows to speak.
+    post_json(&socket, "/pin", r#"{"names":["api","postgres","crasher"]}"#);
+    for name in ["api", "postgres"] {
+        wait_process(&socket, name, |row| row["state"] == "alive");
+    }
+    wait_process(&socket, "crasher", |row| {
+        row["state"].is_object() && !row["state"]["crashed"].is_null()
+    });
+
+    let Window {
+        mut child,
+        captured,
+        master,
+        reader_thread,
+    } = spawn_tui(&dir, &[], &[]);
+    wait_screen_at(&captured, 24, 80, "[1] dashboard · [2] monitor: api");
+
+    // THE FACE: at 24 rows the dashboard is ONE live half over the
+    // other's title strip — the boot's table focus keeps the room:
+    // the tree's strip rule at row 2, the table's rule at row 3, its
+    // header at row 4 and the catalog beneath, the nav leg on the
+    // half's bottom rule. The strip renders no body of its own.
+    let start = Instant::now();
+    loop {
+        let screen = screen_text_at(&captured, 24, 80);
+        let lines: Vec<&str> = screen.lines().collect();
+        let raised = lines.len() == 24
+            && lines[2].contains(" tree ")
+            && lines[3].contains(" processes ")
+            && lines[4].contains("name")
+            && (5..22).any(|row| lines[row].contains("api"))
+            && lines[22].contains("↑/↓ select");
+        if raised {
+            break;
+        }
+        assert!(
+            start.elapsed() < Duration::from_secs(10),
+            "the short window never collapsed to the raised face: {screen:?}"
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
+
+    // THE RAISE FOLLOWS THE FOCUS: Tab hands the arrows to the tree —
+    // the tree's body renders (the living story beneath its rule),
+    // the table retires to its strip rule-only, the nav leg gone with
+    // its body. The interior a resize withheld was the FOCUS's to
+    // keep back.
+    let mut writer = master.take_writer().expect("take the pty writer");
+    writer.write_all(b"\t").expect("Tab raises the tree");
+    let start = Instant::now();
+    loop {
+        let screen = screen_text_at(&captured, 24, 80);
+        let lines: Vec<&str> = screen.lines().collect();
+        let raised = lines.len() == 24
+            && lines[2].contains(" tree ")
+            && (3..22).any(|row| lines[row].contains("● api"))
+            && !lines.iter().any(|line| line.contains("preset state"))
+            && lines[22].contains(" processes ")
+            && !lines[22].contains("↑/↓");
+        if raised {
+            break;
+        }
+        assert!(
+            start.elapsed() < Duration::from_secs(10),
+            "the flip never raised the tree's body: {screen:?}"
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
+
+    // The farewell.
+    writer.write_all(b"q").expect("type q into the window");
     wait_for_exit(&mut child, &captured);
     reader_thread
         .join()
@@ -322,8 +481,8 @@ fn the_pinned_dependency_roots_beside_its_parent() {
         captured,
         master,
         reader_thread,
-    } = spawn_tui(&dir, &[], &[]);
-    wait_until(&captured, &["[1] dashboard"]);
+    } = spawn_tui_at(&dir, 42, 80, &[], &[]);
+    wait_tall(&captured, &["[1] dashboard"]);
 
     // THE TREE SPEAKS THE FOREST: api's row, postgres's shallow row
     // (one nest deeper), and postgres's own root row at api's own
@@ -399,7 +558,7 @@ fn write_overflow_config(dir: &std::path::Path, socket: &std::path::Path) -> std
         "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n",
         socket.display()
     );
-    for index in 1..=14 {
+    for index in 1..=30 {
         let name = format!("p{index:02}");
         yaml.push_str(&format!(
             "  - name: {name}\n    presets:\n      - name: default\n        cmd: /bin/sleep\n        args: [60]\n      - name: pool\n        cmd: /bin/sleep\n        args: [75]\n"
@@ -423,9 +582,10 @@ fn each_half_scrolls_alone_while_the_other_holds() {
     let _daemon = Daemon::spawn(&mut command);
     assert!(wait_for_socket(&socket), "the daemon boots for the window");
 
-    // All fourteen alive: the tree holds fourteen rows, the table
-    // fourteen under its header — both past any half's glass.
-    let names: Vec<String> = (1..=14).map(|index| format!("p{index:02}")).collect();
+    // All thirty alive: the tree holds thirty rows, the table thirty
+    // under its header — both past any half's glass at the 42-row
+    // window (the tree's body 18, the table's window 17).
+    let names: Vec<String> = (1..=30).map(|index| format!("p{index:02}")).collect();
     let pinned: Vec<String> = names.iter().map(|name| format!("\"{name}\"")).collect();
     post_json(
         &socket,
@@ -441,8 +601,8 @@ fn each_half_scrolls_alone_while_the_other_holds() {
         captured,
         master,
         reader_thread,
-    } = spawn_tui(&dir, &[], &[]);
-    wait_until(&captured, &["[1] dashboard"]);
+    } = spawn_tui_at(&dir, 42, 80, &[], &[]);
+    wait_tall(&captured, &["[1] dashboard"]);
 
     let mut writer = master.take_writer().expect("take the pty writer");
 
@@ -473,7 +633,7 @@ fn each_half_scrolls_alone_while_the_other_holds() {
 
     // THE WHEEL OVER THE TABLE: the table turns (its needle grows,
     // its first data row becomes p04), the tree holds its three.
-    wheel_at(&mut writer, 40, 17, false);
+    wheel_at(&mut writer, 40, 30, false);
     let start = Instant::now();
     loop {
         let (tree, table) = wait_halves(&captured);
@@ -556,7 +716,7 @@ fn the_tabs_round_trip_and_keep_each_side() {
     let _daemon = Daemon::spawn(&mut command);
     assert!(wait_for_socket(&socket), "the daemon boots for the window");
 
-    let names: Vec<String> = (1..=14).map(|index| format!("p{index:02}")).collect();
+    let names: Vec<String> = (1..=30).map(|index| format!("p{index:02}")).collect();
     let pinned: Vec<String> = names.iter().map(|name| format!("\"{name}\"")).collect();
     post_json(
         &socket,
@@ -572,8 +732,8 @@ fn the_tabs_round_trip_and_keep_each_side() {
         captured,
         master,
         reader_thread,
-    } = spawn_tui(&dir, &[], &[]);
-    wait_until(&captured, &["[1] dashboard"]);
+    } = spawn_tui_at(&dir, 42, 80, &[], &[]);
+    wait_tall(&captured, &["[1] dashboard"]);
 
     let mut writer = master.take_writer().expect("take the pty writer");
 
@@ -599,7 +759,7 @@ fn the_tabs_round_trip_and_keep_each_side() {
     // the only truth the polls read.
     writer.write_all(b"2").expect("type 2 into the window");
     wait_slide_landed();
-    wait_until(
+    wait_tall(
         &captured,
         &["[2] monitor: p01", "p01 * · alive", "tab procs"],
     );
@@ -610,7 +770,7 @@ fn the_tabs_round_trip_and_keep_each_side() {
     // it (the state persisted in the driver across the trip).
     click_at(&mut writer, 16, 1);
     wait_slide_landed();
-    wait_until(&captured, &["[1] dashboard", "tab/←/→ focus"]);
+    wait_tall(&captured, &["[1] dashboard", "tab/←/→ focus"]);
     let start = Instant::now();
     loop {
         let (tree, _table) = wait_halves(&captured);
@@ -629,7 +789,7 @@ fn the_tabs_round_trip_and_keep_each_side() {
     // re-raising anything (the parser was warm all along).
     writer.write_all(b"2").expect("type 2 into the window");
     wait_slide_landed();
-    wait_until(&captured, &["[2] monitor: p01", "tab procs"]);
+    wait_tall(&captured, &["[2] monitor: p01", "tab procs"]);
 
     // The farewell.
     writer.write_all(b"q").expect("type q into the window");
@@ -689,10 +849,10 @@ fn the_tree_rows_throb_while_a_daemon_side_walk_holds_the_stage() {
         captured,
         master,
         reader_thread,
-    } = spawn_tui(&dir, &[], &[]);
+    } = spawn_tui_at(&dir, 42, 80, &[], &[]);
 
     // The alive disk on the tree: the settled world's resting face.
-    wait_until(&captured, &["[1] dashboard", "● app"]);
+    wait_tall(&captured, &["[1] dashboard", "● app"]);
 
     // THE EDIT: the watched file changes under the run — the daemon
     // restarts the app in place, no key pressed anywhere. The row
@@ -701,14 +861,14 @@ fn the_tree_rows_throb_while_a_daemon_side_walk_holds_the_stage() {
     // cannot know which beat it catches; the catch itself is the
     // proof — a stuck resting `○` would time out here).
     std::fs::write(&app_conf, "setting=two\n").expect("rewrite the app config");
-    wait_until(&captured, &["◉ app"]);
+    wait_tall(&captured, &["◉ app"]);
 
     // THE CYCLE COMPLETES: the walk concludes (the wire's own truth —
     // restarts moved by one), and the row returns to the disk.
     wait_process(&socket, "app", |row| {
         row["state"] == "alive" && row["restarts"] == 1
     });
-    wait_until(&captured, &["● app"]);
+    wait_tall(&captured, &["● app"]);
 
     // The farewell.
     master

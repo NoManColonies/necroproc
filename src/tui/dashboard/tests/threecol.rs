@@ -203,21 +203,21 @@ fn the_odd_width_gives_the_tree_the_floor_half() {
 #[test]
 fn the_mid_and_narrow_glasses_keep_the_stacked_faces() {
     let mut driver = fresh_driver();
-    draw_at(&mut driver, 179, 20, 1);
+    draw_at(&mut driver, 179, 40, 1);
 
     assert_eq!(
         driver.sidebar_area,
-        Rect::new(0, 0, 19, 10),
+        Rect::new(0, 0, 19, 20),
         "the sidebar rides the tree half's height grown by the retired seam's cell"
     );
     assert_eq!(
         driver.tree_area,
-        Rect::new(19, 0, 160, 10),
+        Rect::new(19, 0, 160, 20),
         "the tree recedes by the column and its seam"
     );
     assert_eq!(
         driver.table_area,
-        Rect::new(0, 10, 179, 10),
+        Rect::new(0, 20, 179, 20),
         "the table the full width below"
     );
 
@@ -226,15 +226,15 @@ fn the_mid_and_narrow_glasses_keep_the_stacked_faces() {
     // mid draw, the render the one site that clears them).
     driver.seat = 2;
     driver.focus = Half::Categories;
-    draw_at(&mut driver, 119, 20, 1);
+    draw_at(&mut driver, 119, 40, 1);
 
     assert_eq!(driver.sidebar_area, Rect::default(), "the column zeroed");
     assert_eq!(driver.seat, 0, "the seat reset");
     assert_eq!(driver.focus, Half::Tree, "the focus fell home");
-    assert_eq!(driver.tree_area.height, 10, "the stack keeps the split");
+    assert_eq!(driver.tree_area.height, 20, "the stack keeps the split");
     assert_eq!(
         driver.table_area,
-        Rect::new(0, 10, 119, 10),
+        Rect::new(0, 20, 119, 20),
         "the table the full width below the tree"
     );
 }
@@ -299,13 +299,13 @@ fn the_wide_trees_footer_carries_the_needle_and_the_scroll_pair() {
     // width, not the wide face's.)
     let mut driver = fresh_driver();
     driver.tree_scroll = 3;
-    let screen = screen_of(&draw_at(&mut driver, 179, 20, 30));
+    let screen = screen_of(&draw_at(&mut driver, 179, 40, 30));
     let rule = cells(&screen[0], 19, 179);
     assert!(
         rule.contains("↑ 3"),
         "the stacked needle rides the tail slot: {rule:?}"
     );
-    let last_body = cells(&screen[8], 19, 179);
+    let last_body = cells(&screen[18], 19, 179);
     assert!(
         !last_body.contains("══"),
         "the stacked half grows no footer: {last_body:?}"

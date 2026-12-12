@@ -107,6 +107,7 @@ use crate::entity::State;
 use crate::wire::ProcessSummary;
 use crate::wire::StatsFrame;
 
+use super::CHROME_ROWS;
 use super::driver::DashboardDriver;
 use super::driver::Half;
 use super::driver::Tab;
@@ -114,6 +115,7 @@ use super::driver::settle_table_view;
 use super::progress;
 use super::theme;
 
+mod collapse;
 mod rows;
 mod rules;
 mod sidebar;
@@ -378,6 +380,22 @@ pub(super) fn render(
     driver: &mut DashboardDriver,
     hint: &mut crate::tui::hint::HintSink,
 ) {
+    // THE WIDE FACE'S GATE: width alone decides the columns' face —
+    // past 180 the panels lay out side by side (the arithmetic in
+    // the sidebar's gate below), under it the stacked law stands.
+    let wide = area.width >= THREE_COL_MIN_COLS;
+
+    // THE COLLAPSED FACE'S GATE: height under the roof (the chrome
+    // counted back in — [`collapse`] compares TERMINAL rows) and not
+    // wide: the whole face hands to the collapse render — ONE live
+    // half over the other's title strip, focus keeping its panel's
+    // interior at any height. [`collapse`] keeps every law this
+    // render keeps — the sidebar's gate, the clamp, the recorded
+    // areas — so the routing never learns the face changed.
+    if !wide && area.height + CHROME_ROWS < collapse::COLLAPSE_MAX_ROWS {
+        return collapse::render(buf, area, summaries, stats, glyphs, driver, hint);
+    }
+
     let tree_height = area.height / 2;
     let stacked_tree_area = Rect {
         height: tree_height,
@@ -388,11 +406,6 @@ pub(super) fn render(
         height: area.height - tree_height,
         ..area
     };
-
-    // THE WIDE FACE'S GATE: width alone decides the columns' face —
-    // past 180 the panels lay out side by side (the arithmetic in
-    // the sidebar's gate below), under it the stacked law stands.
-    let wide = area.width >= THREE_COL_MIN_COLS;
 
     // THE SIDEBAR'S GATE: width alone decides the column — its rows,
     // its width (the widest row, floored at the rule's own minimum,

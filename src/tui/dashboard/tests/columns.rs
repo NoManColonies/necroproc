@@ -109,7 +109,7 @@ fn draw_dashboard(world: &[ProcessSummary], scroll: usize) -> (DashboardDriver, 
         false,
         &mut hits,
     );
-    let mut terminal = Terminal::new(TestBackend::new(110, 24)).expect("the test terminal");
+    let mut terminal = Terminal::new(TestBackend::new(110, 40)).expect("the test terminal");
     terminal
         .draw(|frame| {
             let area = frame.area();
@@ -156,9 +156,9 @@ fn state_x(width: u16, widest_name: u16, widest_preset: u16) -> u16 {
 #[test]
 fn the_columns_scope_the_catalog_not_the_viewport() {
     let catalog = |long: bool| -> Vec<ProcessSummary> {
-        (0..14)
+        (0..24)
             .map(|index| {
-                let name = if long && index == 12 {
+                let name = if long && index == 20 {
                     String::from("the-longest-named-process")
                 } else {
                     format!("proc-{index:02}")
@@ -194,7 +194,8 @@ fn the_columns_scope_the_catalog_not_the_viewport() {
     );
 
     // THE LONG CATALOG, BELOW THE FOLD: the widest name sits at row
-    // 12 — invisible at offset 0 — yet the columns already lifted:
+    // 20 — invisible at offset 0 (the 40-row window seats 17 under
+    // the header) — yet the columns already lifted:
     // one air, the name 28, the header pushed right.
     let (driver_long, long) = draw_dashboard(&catalog(true), 0);
     let expected_long = preset_x(110, 25, 1);
