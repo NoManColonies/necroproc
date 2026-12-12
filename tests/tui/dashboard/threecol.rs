@@ -197,15 +197,15 @@ fn the_three_columns_route_the_pointer_column_by_column() {
 
     // THE WHEEL OVER THE TREE: one notch — the tree turns (the
     // footer grows the needle, its first row becomes p04), the table
-    // holds. THE FOOTER: the wide tree's bottom rule carries the
-    // needle's slot and the scroll pair (the tree holds the default
-    // focus), the top rule running title-alone.
+    // holds. (The tree no longer holds the boot focus — the flip
+    // seats the table — so its rule speaks the needle alone; the
+    // scroll pair rides the focus, the hint's own law.)
     wheel_at(&mut writer, 60, 6, false);
     wait_columns(
         &captured,
         |_sidebar, tree, table| {
             tree[12].contains("↑ 3")
-                && tree[12].contains("↑/↓ scroll")
+                && !tree[12].contains("↑/↓ scroll")
                 && !tree[2].contains("↑ 3")
                 && first_row(tree).contains("p04")
                 && first_row(table).contains("p04")

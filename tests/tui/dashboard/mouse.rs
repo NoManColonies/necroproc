@@ -278,9 +278,8 @@ fn the_motion_marks_its_row_at_both_ends_and_clears_off_the_rows() {
 /// the diary's corner `esc close` closes it (the click rides inside
 /// the glass, so the dismissal never sees it — the corner's own
 /// work), and the grouped `tab/←/→ focus` leg's `→` cell fires its
-/// OWN key (the footer's `enter menu` joining the moment the table
-/// half owns the arrows). The columns derive from the needles the
-/// screen itself speaks.
+/// OWN key (the boot's table half handing the arrows off). The
+/// columns derive from the needles the screen itself speaks.
 #[test]
 fn the_hint_legs_answer_the_mouse() {
     let dir = temp_dir("dashboard-hints");
@@ -342,10 +341,12 @@ fn the_hint_legs_answer_the_mouse() {
 
     // THE FOCUS LEG'S ARROW CLICKS ITS OWN KEY: the grouped
     // `tab/←/→ focus` leg splits per key — the `→` cell fires the
-    // synthesized Right, the table half takes the arrows, and its
-    // own rule speaks `↑/↓ select` (the hint only where the verb can
-    // work — the flip's own needle; the footer keeps its one line;
-    // the slashes between the keys stay inert).
+    // synthesized Right and the focus answers: the boot's table
+    // hands the arrows to the tree, the table's `↑/↓ select` leg
+    // retiring whole (a hint only where the verb can work — the
+    // flip's own needle, pinned at the landing below; the footer
+    // keeps its one line; the slashes between the keys stay inert).
+    wait_until(&captured, &["↑/↓ select"]);
     let footer = screen_text(&captured)
         .lines()
         .last()
@@ -353,7 +354,7 @@ fn the_hint_legs_answer_the_mouse() {
         .to_owned();
     let arrow_col = footer.chars().take_while(|&ch| ch != '→').count() as u16 + 1;
     click_at(&mut writer, arrow_col, footer_row);
-    wait_until(&captured, &["↑/↓ select"]);
+    wait_until_gone(&captured, "↑/↓ select");
 
     // The farewell: `q` quits, the reader joins, the daemon drops.
     writer.write_all(b"q").expect("type q into the window");

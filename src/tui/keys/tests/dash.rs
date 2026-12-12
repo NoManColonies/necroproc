@@ -8,8 +8,10 @@ use super::*;
 
 /// THE DASHBOARD'S OWN KEYS: Tab toggles the halves' focus (the
 /// dropdown is monitor-scoped — no modal rises here); on the table
-/// half Up/Down walk the selection cursor, on the tree half they
-/// stay the scroll — and the other half holds throughout.
+/// half Up/Down walk the selection cursor (the first press lights
+/// row 0), on the tree half they stay the scroll — and the other
+/// half holds throughout. The boot's TABLE focus is the walk's
+/// starting half.
 #[test]
 fn the_dashboard_tab_toggles_focus_and_the_arrows_follow_the_half() {
     let (mut monitor, mut state, tee, mut monitor_driver, mut dashboard_driver) = world();
@@ -18,20 +20,8 @@ fn the_dashboard_tab_toggles_focus_and_the_arrows_follow_the_half() {
     // sidebar's width gate never holds here).
     state.cols = 80;
 
-    // Tab toggles focus — the dropdown never rises.
-    handle_key(
-        key(KeyCode::Tab),
-        &mut state,
-        &mut monitor,
-        &mut monitor_driver,
-        &mut dashboard_driver,
-        &tee,
-    );
-    assert!(state.modal.is_none(), "the dropdown is monitor-scoped");
-    assert_eq!(dashboard_driver.focus, Half::Table);
-
-    // Down WALKS the focused (table) half's cursor now — the view
-    // follows at the render; the tree holds.
+    // The BOOT half owns the arrows already: Down lights row 0 —
+    // the first-press law — and the tree holds.
     handle_key(
         key(KeyCode::Down),
         &mut state,
@@ -44,8 +34,7 @@ fn the_dashboard_tab_toggles_focus_and_the_arrows_follow_the_half() {
     assert_eq!(dashboard_driver.table_scroll, 0);
     assert_eq!(dashboard_driver.tree_scroll, 0);
 
-    // Tab back to the tree; Down now scrolls the tree — and the
-    // selection holds its row.
+    // Tab toggles focus — the dropdown never rises.
     handle_key(
         key(KeyCode::Tab),
         &mut state,
@@ -54,7 +43,10 @@ fn the_dashboard_tab_toggles_focus_and_the_arrows_follow_the_half() {
         &mut dashboard_driver,
         &tee,
     );
+    assert!(state.modal.is_none(), "the dropdown is monitor-scoped");
     assert_eq!(dashboard_driver.focus, Half::Tree);
+
+    // Down now scrolls the tree — and the selection holds its row.
     handle_key(
         key(KeyCode::Down),
         &mut state,
@@ -92,8 +84,8 @@ fn the_dashboard_tab_toggles_focus_and_the_arrows_follow_the_half() {
 /// freezes (the pane verbs stay monitor-scoped; the footer
 /// advertises none of it). `p` and `r` ANSWER the table half's
 /// seated row now (the row quick verbs — their own pins below);
-/// with the gates closed — no cursor seated, the tree half focused —
-/// they hold still here too.
+/// with the gates closed — no cursor seated (the boot's table focus
+/// has nothing to act on) — they hold still here too.
 #[test]
 fn the_monitor_verbs_hold_still_on_the_dashboard() {
     let (mut monitor, mut state, tee, mut monitor_driver, mut dashboard_driver) = world();
@@ -251,7 +243,9 @@ fn enter_menu_needs_the_table_half() {
     state.active = Tab::Dashboard;
     dashboard_driver.table_selected = Some(0);
 
-    // Tree focus (the dashboard's landing): the key is dead.
+    // Tree focus (SET here: the boot seats the table now — the tree
+    // is one Tab away, not the landing): the key is dead.
+    dashboard_driver.focus = Half::Tree;
     assert!(matches!(
         handle_key(
             key(KeyCode::Enter),
@@ -544,9 +538,9 @@ fn the_row_quick_verbs_seat_the_confirm_glass() {
 }
 
 /// THE THREE-STOP CYCLE: where the sidebar renders (cols past the
-/// width gate), Tab cycles Tree → Table → Categories → Tree; below
-/// the gate it degrades to today's two-stop toggle — the cycle never
-/// lands on the invisible column.
+/// width gate), Tab cycles Table → Categories → Tree → Table — the
+/// boot's half is the walk's home; below the gate it degrades to the
+/// two-stop toggle — the cycle never lands on the invisible column.
 #[test]
 fn the_tab_cycles_three_stops_where_the_sidebar_renders() {
     let (mut monitor, mut state, tee, mut monitor_driver, mut dashboard_driver) = world();
@@ -556,17 +550,9 @@ fn the_tab_cycles_three_stops_where_the_sidebar_renders() {
         members: vec![ProcessName::new("api")],
     }];
 
-    // PAST THE GATE: the full cycle, wrapping back to the tree.
+    // PAST THE GATE: the full cycle, wrapping home to the boot's
+    // table.
     state.cols = super::super::super::dashboard::SIDEBAR_MIN_COLS;
-    handle_key(
-        key(KeyCode::Tab),
-        &mut state,
-        &mut monitor,
-        &mut monitor_driver,
-        &mut dashboard_driver,
-        &tee,
-    );
-    assert_eq!(dashboard_driver.focus, Half::Table);
     handle_key(
         key(KeyCode::Tab),
         &mut state,
@@ -584,7 +570,16 @@ fn the_tab_cycles_three_stops_where_the_sidebar_renders() {
         &mut dashboard_driver,
         &tee,
     );
-    assert_eq!(dashboard_driver.focus, Half::Tree, "the cycle wraps home");
+    assert_eq!(dashboard_driver.focus, Half::Tree);
+    handle_key(
+        key(KeyCode::Tab),
+        &mut state,
+        &mut monitor,
+        &mut monitor_driver,
+        &mut dashboard_driver,
+        &tee,
+    );
+    assert_eq!(dashboard_driver.focus, Half::Table, "the cycle wraps home");
 
     // BELOW THE GATE: Table's Tab falls back to the tree — the
     // two-stop toggle as it always was.
@@ -618,8 +613,10 @@ fn the_arrows_ride_opposite_gears_and_backtab_reverses() {
     }];
     state.cols = super::super::super::dashboard::SIDEBAR_MIN_COLS;
 
-    // THE FORWARD GEAR: from the tree, Tab and Right walk the same
-    // stops, wrapping home.
+    // THE FORWARD GEAR: anchored at the tree (one Tab off the boot's
+    // table — the walk is relative from here), Tab and Right walk
+    // the same stops, wrapping home.
+    dashboard_driver.focus = Half::Tree;
     for (code, expected, note) in [
         (KeyCode::Tab, Half::Table, "Tab walks to the table"),
         (

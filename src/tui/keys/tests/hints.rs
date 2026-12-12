@@ -197,7 +197,7 @@ fn the_tab_leg_flips_the_focus() {
     );
     assert_eq!(
         dashboard_driver.focus,
-        Half::Table,
+        Half::Tree,
         "the leg spoke `tab` and the focus answered"
     );
 }

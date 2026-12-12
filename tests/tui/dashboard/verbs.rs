@@ -41,16 +41,13 @@ fn the_selection_opens_the_menu_and_view_output_opens_the_pane() {
 
     let mut writer = master.take_writer().expect("take the pty writer");
 
-    // THE CORPSE'S GLASS: Tab hands the arrows to the table — the
-    // table's own rule speaks `↑/↓ select` the moment it owns them
-    // (the footer keeps ONE line on both halves now; the halves'
-    // differences live at the rule) — then three Downs walk the
-    // cursor to crasher (name-sorted: api, banisher, crasher),
+    // THE CORPSE'S GLASS: the BOOT owns the table's arrows — the
+    // flip's own needle, the table's rule speaking `↑/↓ select` from
+    // the landing (the footer keeps ONE line on both halves; the
+    // halves' differences live at the rule) — then three Downs walk
+    // the cursor to crasher (name-sorted: api, banisher, crasher),
     // Enter opens the state's verdict — the quintet with the batch
     // rite last.
-    writer
-        .write_all(b"\t")
-        .expect("Tab hands the arrows to the table");
     wait_until(&captured, &["↑/↓ select"]);
     writer
         .write_all(b"\x1b[B\x1b[B\x1b[B")
@@ -150,19 +147,16 @@ fn the_dashboard_fires_the_batch_holds_still_and_hints_the_selection() {
     wait_screen_at(&captured, 24, 100, "[1] dashboard · [2] monitor: api");
 
     // THE CENSUS CHROME: the horde's crashed bucket, the footer's
-    // batch leg — and the table's rule BARE (the tree owns the
-    // arrows; a selection hint here would lie). The window rides
-    // WIDE (100 cols): the hint leg claims the budget first now, so
-    // the batch leg needs the room to hold its cells beside it —
-    // at 80 the leg yields (the scarcest cells go to the hint), the
-    // census bucket alone speaking the corpses.
+    // batch leg — and the table's rule SPEAKING `↑/↓ select` from
+    // the landing (the boot's table owns the arrows — the flip's
+    // needle: the hint speaks where the verb can work). The window
+    // rides WIDE (100 cols): the hint leg claims the budget first
+    // now, so the batch leg needs the room to hold its cells beside
+    // it — at 80 the leg yields (the scarcest cells go to the hint),
+    // the census bucket alone speaking the corpses.
     wait_screen_at(&captured, 24, 100, "◉ 1 crashed");
     wait_footer(&captured, "R revive");
-    let screen = screen_text_at(&captured, 24, 100);
-    assert!(
-        !screen.contains("↑/↓ select"),
-        "the unfocused table hints nothing: {screen:?}"
-    );
+    wait_screen_at(&captured, 24, 100, "↑/↓ select");
 
     let mut writer = master.take_writer().expect("take the pty writer");
 
@@ -177,9 +171,12 @@ fn the_dashboard_fires_the_batch_holds_still_and_hints_the_selection() {
         "z holds still on the dashboard — no freeze rose: {screen:?}"
     );
 
-    // TAB: the table owns the arrows — the hint appears on the
-    // table's bottom rule, and the walk answers.
+    // TAB: the tree takes the arrows — the table's select hint
+    // retires whole (the hint never lies: no verb, no leg); TAB
+    // again and the arrows come home.
     writer.write_all(b"\t").expect("Tab hands the arrows over");
+    wait_screen_gone_at(&captured, 24, 100, "↑/↓ select");
+    writer.write_all(b"\t").expect("Tab takes the arrows back");
     wait_screen_at(&captured, 24, 100, "↑/↓ select");
     writer
         .write_all(b"\x1b[B")
@@ -301,10 +298,9 @@ fn the_table_rows_quick_verbs_pin_and_restart_in_place() {
 
     let mut writer = master.take_writer().expect("take the pty writer");
 
-    // TAB + WALK: the table owns the arrows, one Down seats api's
-    // row — the PINNED liver's rule speaks the release behind the
-    // nav set.
-    writer.write_all(b"\t").expect("Tab hands the arrows over");
+    // WALK: the BOOT owns the table's arrows (the flip), one Down
+    // seats api's row — the PINNED liver's rule speaks the release
+    // behind the nav set.
     wait_until(&captured, &["↑/↓ select"]);
     writer.write_all(b"\x1b[B").expect("Down seats api's row");
     wait_until(
@@ -428,11 +424,11 @@ fn the_seated_row_space_opens_the_presets_chooser_and_the_swap_walks_quiet() {
 
     let mut writer = master.take_writer().expect("take the pty writer");
 
-    // TAB + WALK: five Downs seat postgres (name-sorted row 4) — the
+    // WALK: the BOOT owns the table's arrows (the flip), five Downs
+    // seat postgres (name-sorted row 4) — the
     // rule speaks the chooser's leg ahead of the row verbs (the
     // monitor rule's own face), the pin release beside it (the world
     // pre-pinned the row).
-    writer.write_all(b"\t").expect("Tab hands the arrows over");
     wait_until(&captured, &["↑/↓ select"]);
     writer
         .write_all(b"\x1b[B\x1b[B\x1b[B\x1b[B\x1b[B")
@@ -527,12 +523,9 @@ fn the_verb_menu_dims_a_footer_cell_and_esc_brightens_it() {
     // page's own speech — the needle below is the field's alone.
     let rest = captured.lock().expect("the capture").len();
 
-    // THE MENU RISES: Tab hands the arrows to the table (the cursor
-    // born dark), Down lights it on api (row 0 — one press, the row
+    // THE MENU RISES: the BOOT owns the table's arrows (the flip),
+    // Down lights the cursor on api (row 0 — one press, the row
     // stays), Enter opens the row's verb menu.
-    writer
-        .write_all(b"\t")
-        .expect("Tab hands the arrows to the table");
     wait_until(&captured, &["↑/↓ select"]);
     writer.write_all(b"\x1b[B").expect("Down lights the cursor");
     writer.write_all(b"\r").expect("Enter opens the menu");

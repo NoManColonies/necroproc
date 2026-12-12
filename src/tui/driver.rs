@@ -286,7 +286,13 @@ pub(super) struct DashboardDriver {
     /// voice — the seated row's yellow `>` rides where the hover
     /// doesn't.
     pub(super) sidebar_hover: Option<usize>,
-    /// Which half owns Up/Down.
+    /// Which half owns Up/Down. The constructor seats the TABLE: the
+    /// catalog is the work surface — Enter's menu, `space` presets,
+    /// and the `p`/`r` verbs answer there — while the tree is the
+    /// read-only story; a boot lands with the cursor where the work
+    /// is. The fall-home stays Tree regardless (the filter-visibility
+    /// law, not a default statement), and the Tab cycle walks from
+    /// wherever focus stands.
     pub(super) focus: Half,
     /// The halves' screen geometry, written back at render — the
     /// wheel's under-cursor routing reads it. Zero until the first
@@ -333,7 +339,7 @@ impl DashboardDriver {
             table_selected: None,
             hover: None,
             sidebar_hover: None,
-            focus: Half::Tree,
+            focus: Half::Table,
             tree_area: Rect::default(),
             table_area: Rect::default(),
             sidebar_area: Rect::default(),

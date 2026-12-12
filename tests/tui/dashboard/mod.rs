@@ -500,11 +500,15 @@ fn each_half_scrolls_alone_while_the_other_holds() {
     }
 
     // THE FOCUSED HALF: the arrows belong to the FOCUS — and the
-    // dashboard's focus starts on the tree, whose scroll is still
-    // the arrows' law. One Down steps the tree (p04 → p05) while
-    // the table holds its header-and-p01 window: the other half's
-    // law is untouched (the table's arrows are the selection's now —
-    // its own E2E's business).
+    // dashboard's focus starts on the TABLE (the flip); Tab hands
+    // them to the tree, whose scroll is the arrows' law. One Down
+    // steps the tree (p04 → p05) while the table holds its
+    // header-and-p01 window: the other half's law is untouched (the
+    // table's arrows are the selection's now — its own E2E's
+    // business).
+    writer
+        .write_all(b"\t")
+        .expect("Tab hands the arrows to the tree");
     writer
         .write_all(b"\x1b[B")
         .expect("type Down into the window");
