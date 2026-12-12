@@ -150,6 +150,16 @@ pub(super) struct Session {
 }
 
 impl Session {
+    /// The note's fade re-arm: the ONE re-derivation of the stored
+    /// deadline — every note-speaker calls this right after speaking
+    /// (the footer's printable width is the walk's bound; nowhere
+    /// else fires it, so unrelated wakeups never restart the
+    /// carousel's cadence).
+    pub(super) fn rearm_note(&mut self) {
+        self.advance_at = self.note.as_ref().and_then(|walk| {
+            walk.next_wake(super::view::footer_printable(self.cols).saturating_sub(2) as usize)
+        });
+    }
     /// The registry's in-flight count — the summary line's background
     /// throbber's whole truth: present exactly while it counts, gone
     /// the moment it reads zero.

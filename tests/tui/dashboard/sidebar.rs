@@ -362,7 +362,7 @@ fn the_apply_refreshes_the_column_and_a_vanished_seat_resets() {
     .expect("rewrite the config");
     wait_screen_at(&captured, 24, 130, "config change pending");
     writer.write_all(b"a").expect("type a into the window");
-    wait_screen_at(&captured, 24, 130, "config applied");
+    wait_screen_gated_at(&captured, 24, 130, "config applied");
 
     // THE REFRESH: the column re-rendered from the fresh wire — `web`
     // gone, the seat's category with it, the filter reset to `<no

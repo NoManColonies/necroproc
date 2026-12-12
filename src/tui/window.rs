@@ -58,6 +58,7 @@ use super::progress;
 use super::progress::Dialog;
 use super::session::Session;
 use super::throb_deadline;
+use super::view::applied_receipt;
 use super::view::draw;
 
 /// The window proper: one terminal, one select loop. Kept separate from
@@ -138,9 +139,7 @@ pub(super) async fn window(
     if let Some(prose) = monitor.config_pending_prose.take() {
         tracing::info!(target: LOG_TARGET, "{prose}");
         state.note = Some(Note::new(prose, tokio::time::Instant::now()));
-        state.advance_at = state.note.as_ref().and_then(|walk| {
-            walk.next_wake(super::view::footer_printable(state.cols).saturating_sub(2) as usize)
-        });
+        state.rearm_note();
         state.config_gate = true;
     }
 
@@ -323,9 +322,7 @@ pub(super) async fn window(
                         // world (the post lives beside the boot,
                         // [`post_resize_seat`]).
                         post_resize_seat(&client, &state, &monitor, found_rows, found_cols);
-                        state.advance_at = state.note.as_ref().and_then(|walk| {
-                            walk.next_wake(super::view::footer_printable(state.cols).saturating_sub(2) as usize)
-                        });
+                        state.rearm_note();
                     }
                     _ => {}
                 }
@@ -343,11 +340,7 @@ pub(super) async fn window(
                         tokio::time::Instant::now(),
                     );
                 }
-                state.advance_at = state.note.as_ref().and_then(|walk| {
-                    walk.next_wake(
-                        super::view::footer_printable(state.cols).saturating_sub(2) as usize,
-                    )
-                });
+                state.rearm_note();
             }
             // THE SLIDE'S STEP: one pager tick per arm. The completion
             // lands the ARRIVAL — the incoming driver re-syncs from the
@@ -424,20 +417,29 @@ pub(super) async fn window(
                             reason,
                             tokio::time::Instant::now(),
                         ));
-                        state.advance_at = state.note.as_ref().and_then(|walk| {
-                            walk.next_wake(super::view::footer_printable(state.cols).saturating_sub(2) as usize)
-                        });
+                        state.rearm_note();
                     }
                     Ok(Settled::ConfigApplied(reply)) => {
                         // The acknowledge landed: the gate lifts, the
-                        // note goes home — the pending is consumed,
-                        // nothing left to choose. The diff itself is
-                        // the ConfigApplied event's business (this
-                        // window is subscribed too — the refresh
-                        // happens there, once, for every window).
+                        // receipt speaks — THIS voice renders the same
+                        // prose the ConfigApplied event's arm renders
+                        // ([`applied_receipt`]; the reply carries the
+                        // same diff). The pair arrives in no fixed
+                        // order, so the note never depends on which
+                        // landed last — a `None` here would erase the
+                        // event's toast whenever the reply followed it
+                        // (the wipe race: a screen poll can miss a
+                        // toast that lives only between the two
+                        // arrivals). The refresh itself stays the
+                        // event's business (this window is subscribed
+                        // too — it happens there, once, for every
+                        // window).
                         state.config_gate = false;
-                        state.note = None;
-                        state.advance_at = None;
+                        state.note = Some(Note::new(
+                            applied_receipt(&reply.diff),
+                            tokio::time::Instant::now(),
+                        ));
+                        state.rearm_note();
                         tracing::info!(
                             target: LOG_TARGET,
                             "config applied (digest {}) — {} released, {} restarted, {} added",
@@ -449,12 +451,17 @@ pub(super) async fn window(
                     }
                     Ok(Settled::ConfigDiscarded(_)) => {
                         // The acknowledge landed: the gate lifts, the
-                        // note goes home. The daemon keeps the old
-                        // config; the file on disk stays as the user
-                        // wrote it.
+                        // prose speaks — the SAME words the
+                        // ConfigDiscarded event's arm speaks, for the
+                        // same no-fixed-order law (the wipe race's
+                        // twin). The daemon keeps the old config; the
+                        // file on disk stays as the user wrote it.
                         state.config_gate = false;
-                        state.note = None;
-                        state.advance_at = None;
+                        state.note = Some(Note::new(
+                            String::from("config discarded — the daemon keeps the old config"),
+                            tokio::time::Instant::now(),
+                        ));
+                        state.rearm_note();
                         tracing::info!(
                             target: LOG_TARGET,
                             "config discarded — the daemon keeps the old config"
@@ -476,9 +483,7 @@ pub(super) async fn window(
                                 String::from("config ok — nothing pending"),
                                 tokio::time::Instant::now(),
                             ));
-                            state.advance_at = state.note.as_ref().and_then(|walk| {
-                                walk.next_wake(super::view::footer_printable(state.cols).saturating_sub(2) as usize)
-                            });
+                            state.rearm_note();
                             state.config_gate = false;
                         }
                     }
@@ -494,9 +499,7 @@ pub(super) async fn window(
                             err.to_string(),
                             tokio::time::Instant::now(),
                         ));
-                        state.advance_at = state.note.as_ref().and_then(|walk| {
-                            walk.next_wake(super::view::footer_printable(state.cols).saturating_sub(2) as usize)
-                        });
+                        state.rearm_note();
                         if monitor.config_pending_none().await {
                             state.config_gate = false;
                         }
@@ -523,9 +526,7 @@ pub(super) async fn window(
                                     String::from("no categories declared"),
                                     tokio::time::Instant::now(),
                                 ));
-                                state.advance_at = state.note.as_ref().and_then(|walk| {
-                                    walk.next_wake(super::view::footer_printable(state.cols).saturating_sub(2) as usize)
-                                });
+                                state.rearm_note();
                             }
                         }
                     }
@@ -565,9 +566,7 @@ pub(super) async fn window(
                             err.to_string(),
                             tokio::time::Instant::now(),
                         ));
-                        state.advance_at = state.note.as_ref().and_then(|walk| {
-                            walk.next_wake(super::view::footer_printable(state.cols).saturating_sub(2) as usize)
-                        });
+                        state.rearm_note();
                     }
                 }
                 state.control = Box::pin(std::future::pending());
@@ -638,9 +637,7 @@ pub(super) async fn window(
                                     prose,
                                     tokio::time::Instant::now(),
                                 ));
-                                state.advance_at = state.note.as_ref().and_then(|walk| {
-                                    walk.next_wake(super::view::footer_printable(state.cols).saturating_sub(2) as usize)
-                                });
+                                state.rearm_note();
                                 // THE GATE CLOSES: the world waits for
                                 // `a` or `d` — every other keybind
                                 // swallowed until the acknowledge.
@@ -654,20 +651,7 @@ pub(super) async fn window(
                             // released. No re-bootstrap; the kept
                             // subscriptions ride.
                             Ok(crate::wire::LifecycleEvent::ConfigApplied { diff }) => {
-                                let facts: Vec<String> = [
-                                    (diff.released.len(), "released"),
-                                    (diff.restarted.len(), "restarted"),
-                                    (diff.added.len(), "added"),
-                                ]
-                                .iter()
-                                .filter(|(count, _)| *count > 0)
-                                .map(|(count, what)| format!("{count} {what}"))
-                                .collect();
-                                let prose = if facts.is_empty() {
-                                    String::from("config applied — nothing changed")
-                                } else {
-                                    format!("config applied — {}", facts.join(", "))
-                                };
+                                let prose = applied_receipt(&diff);
                                 tracing::info!(target: LOG_TARGET, "{prose}");
                                 monitor.refresh_world(&diff).await;
                                 // THE APPLY REFRESHES THE WIRE: the
@@ -704,9 +688,7 @@ pub(super) async fn window(
                                 state.config_gate = false;
                                 state.note =
                                     Some(Note::new(prose, tokio::time::Instant::now()));
-                                state.advance_at = state.note.as_ref().and_then(|walk| {
-                                    walk.next_wake(super::view::footer_printable(state.cols).saturating_sub(2) as usize)
-                                });
+                                state.rearm_note();
                             }
                             // THE RIVAL'S DISCARD: the pending is gone —
                             // the gate lifts, the note retires (nothing
@@ -722,9 +704,7 @@ pub(super) async fn window(
                                     String::from("config discarded — the daemon keeps the old config"),
                                     tokio::time::Instant::now(),
                                 ));
-                                state.advance_at = state.note.as_ref().and_then(|walk| {
-                                    walk.next_wake(super::view::footer_printable(state.cols).saturating_sub(2) as usize)
-                                });
+                                state.rearm_note();
                             }
                             // The seat's handovers re-arm through the
                             // shared ritual (hold_resize_seat parks on

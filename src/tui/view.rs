@@ -40,6 +40,30 @@ pub(crate) fn footer_printable(cols: u16) -> u16 {
     cols.saturating_sub(theme::version_block().width() as u16)
 }
 
+/// The applied receipt's prose — ONE text for both acknowledgment
+/// voices. The apply's reply and the daemon's `ConfigApplied` event
+/// arrive over two transports in NO fixed order, and the note is
+/// latest-wins: only both voices speaking the same words keeps the
+/// acknowledgment standing no matter which lands last (the wipe race —
+/// the sidebar-apply suite flake's root; the daemon speaks the same
+/// diff in both).
+pub(crate) fn applied_receipt(diff: &crate::wire::ConfigDiff) -> String {
+    let facts: Vec<String> = [
+        (diff.released.len(), "released"),
+        (diff.restarted.len(), "restarted"),
+        (diff.added.len(), "added"),
+    ]
+    .iter()
+    .filter(|(count, _)| *count > 0)
+    .map(|(count, what)| format!("{count} {what}"))
+    .collect();
+    if facts.is_empty() {
+        String::from("config applied — nothing changed")
+    } else {
+        format!("config applied — {}", facts.join(", "))
+    }
+}
+
 /// The window's fixed chrome, in rows: the tab strip takes the
 /// topmost row (both screens' landing labels), the horde summary the
 /// next (the world at a glance), the monitor pane spends a row on

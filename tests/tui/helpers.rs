@@ -26,6 +26,14 @@ use crate::common::*;
 /// 10s; the diagnosis lives in the plan's re-baseline record.
 const WAIT_BUDGET: Duration = Duration::from_secs(20);
 
+/// The gate-bound budget: the apply's and the discard's acknowledgment
+/// rides the server's release gate — the product's own
+/// [`necroproc::supervisor::GATE_TIMEOUT`] is that walk's documented
+/// worst case, so the FAILURE-path deadline HERE must dominate it (a
+/// budget under the gate turns a legitimate slow gate into a flake).
+const GATED_BUDGET: Duration =
+    Duration::from_secs(necroproc::supervisor::GATE_TIMEOUT.as_secs() + 5);
+
 // THE CONFIG WRITERS' HOME: the suites' YAML fixtures live beside the
 // window helpers as one family (the file law's split); the glob keeps
 // every consumer's import untouched.
@@ -306,6 +314,30 @@ pub(crate) fn wait_screen_at(captured: &Arc<Mutex<Vec<u8>>>, rows: u16, cols: u1
     }
 }
 
+/// The gate-bound geometry poll: [`wait_screen_at`] at the
+/// [`GATED_BUDGET`] — the acknowledgment waits (the apply's, the
+/// discard's) sit behind the server's release gate, whose documented
+/// worst case the default budget cannot dominate.
+pub(crate) fn wait_screen_gated_at(
+    captured: &Arc<Mutex<Vec<u8>>>,
+    rows: u16,
+    cols: u16,
+    needle: &str,
+) {
+    let start = Instant::now();
+    loop {
+        let screen = screen_text_at(captured, rows, cols);
+        if screen.contains(needle) {
+            return;
+        }
+        assert!(
+            start.elapsed() < GATED_BUDGET,
+            "the window never rendered {needle:?} at {rows}×{cols} — screen so far: {screen:?}"
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
 /// The geometry-aware negative poll: the needle must LEAVE the decode.
 pub(crate) fn wait_screen_gone_at(
     captured: &Arc<Mutex<Vec<u8>>>,
@@ -363,6 +395,23 @@ pub(crate) fn wait_until(captured: &Arc<Mutex<Vec<u8>>>, needles: &[&str]) {
         }
         assert!(
             start.elapsed() < WAIT_BUDGET,
+            "the window never rendered {needles:?} — screen so far: {screen:?}"
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+/// The gate-bound [`wait_until`]: the acknowledgment needles at the
+/// default decode, the same [`GATED_BUDGET`] law.
+pub(crate) fn wait_until_gated(captured: &Arc<Mutex<Vec<u8>>>, needles: &[&str]) {
+    let start = Instant::now();
+    loop {
+        let screen = screen_text(captured);
+        if needles.iter().all(|needle| screen.contains(needle)) {
+            return;
+        }
+        assert!(
+            start.elapsed() < GATED_BUDGET,
             "the window never rendered {needles:?} — screen so far: {screen:?}"
         );
         std::thread::sleep(Duration::from_millis(20));

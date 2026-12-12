@@ -78,7 +78,7 @@ fn the_config_note_gates_the_keyboard_until_the_acknowledge() {
 
     // The diary answers again — and it carries the apply's receipt.
     writer.write_all(b"L").expect("type L into the window");
-    wait_until(&captured, &["logging (capacity", "config applied"]);
+    wait_until_gated(&captured, &["logging (capacity", "config applied"]);
 
     writer.write_all(b"L").expect("type L to close the diary");
 
@@ -129,7 +129,7 @@ fn a_rival_apply_lifts_the_gate_and_retires_the_stale_note() {
 
     // The stale note retires — the receipt speaks in its place.
     wait_until_gone(&captured, "config change pending");
-    wait_until(&captured, &["config applied"]);
+    wait_until_gated(&captured, &["config applied"]);
 
     // THE GATE LIFTED: the diary answers again.
     let mut writer = master.take_writer().expect("take the pty writer");
@@ -182,7 +182,7 @@ fn a_rival_discard_lifts_the_gate_and_retires_the_stale_note() {
 
     // The stale note retires — the prose speaks in its place.
     wait_until_gone(&captured, "config change pending");
-    wait_until(&captured, &["config discarded"]);
+    wait_until_gated(&captured, &["config discarded"]);
 
     // THE GATE LIFTED: the diary answers again.
     let mut writer = master.take_writer().expect("take the pty writer");
