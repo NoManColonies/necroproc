@@ -121,9 +121,10 @@ pub struct Monitor {
     /// a retirement leaves it at rest, the next appearance rolling
     /// a fresh one.
     pub horde_face: &'static crate::cli::glyphs::Spinner,
-    /// The swap's dissolve — the panel's one animation: the chosen
-    /// process changing dissolves the old body away over a fixed
-    /// hundred milliseconds (the rules stay put). See [`swap`].
+    /// The swap's sweep — the panel's one animation: the chosen
+    /// process changing sweeps the old body away, rows converting top
+    /// → bottom, colors washing out to the pane floor and the new
+    /// body's in (the rules stay put). See [`swap`].
     pub(crate) swap: swap::SwapState,
     /// The chosen parser lives here too — every parser stays warm
     /// (the fan-out), only one renders.
@@ -327,7 +328,7 @@ impl Monitor {
             self.aim.send_replace(self.chosen.clone());
             // The release's re-aim swaps the pane too — unless the
             // first of the list IS the released name (the body never
-            // visibly changed; the dissolve has nothing to eat).
+            // visibly changed; the sweep has nothing to wash).
             if self.chosen.is_some() && self.chosen != former {
                 self.swap.arm();
             }
@@ -377,7 +378,7 @@ impl Monitor {
             // The aim moves with the pane: the seat conversation
             // re-claims under the new name (the claim task watches).
             self.aim.send_replace(self.chosen.clone());
-            // A REAL swap arms the dissolve — a visible body leaving
+            // A REAL swap arms the sweep — a visible body leaving
             // for another. The boot aim (no former) and a same-name
             // no-op stay instant: nothing visibly changed.
             if former.is_some() && former.as_ref() != Some(name) {
@@ -389,7 +390,7 @@ impl Monitor {
     /// The arrows' walk: the chosen pane rides to the neighbor — the
     /// same [`Monitor::switch_to`] the dropdown's Enter path rides,
     /// so the same-name guard, the aim re-claim, and the swap
-    /// dissolve come free; the strip's label follows. A one-process
+    /// sweep come free; the strip's label follows. A one-process
     /// (or empty) catalog is a no-op.
     pub(crate) fn cycle(&mut self, forward: bool) {
         if let Some(neighbor) = cycle_neighbor(&self.summaries, self.chosen.as_ref(), forward) {

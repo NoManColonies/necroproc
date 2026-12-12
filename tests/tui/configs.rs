@@ -260,3 +260,29 @@ pub(crate) fn extend_with_scale(config: &Path, socket: &Path) {
     )
     .expect("extend the config with the scale");
 }
+
+/// The dir's config, extended with the stacking sweep's testbed:
+/// three processes — `ash`, `birch`, `cedar`, the catalog's world
+/// order — each chanting three of its own lines and sleeping. Three
+/// bodies so two rapid swaps have somewhere to go; per-process words
+/// so the newest body is provable whole and the elders provable
+/// gone. `server.*` preserved — the harness lesson.
+pub(crate) fn extend_with_trio(config: &Path, socket: &Path) {
+    let mut processes = String::new();
+    for name in ["ash", "birch", "cedar"] {
+        processes.push_str(&format!(
+            " - name: {name}\n   presets:\n     - name: default\n       \
+             cmd: /bin/sh\n       args: [-c, \"echo {name}-one; echo \
+             {name}-two; echo {name}-three; sleep 30\"]\n"
+        ));
+    }
+    std::fs::write(
+        config,
+        format!(
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\n\
+             processes:\n{processes}",
+            socket.display()
+        ),
+    )
+    .expect("extend the config with the trio");
+}

@@ -169,7 +169,7 @@ fn the_wheel_scrolls_the_pane_back_through_the_history() {
 /// THE ARROWS CYCLE THE MONITOR: `Left`/`Right` walk the chosen pane
 /// through the catalog's world order — WRAPPING both ends — and the
 /// switch rides the dropdown's own `switch_to` path, so the pane
-/// re-points (the old body dissolves) and the strip's label follows.
+/// re-points (the old body sweeps) and the strip's label follows.
 /// The banner needles prove each seat: two processes, both pinned
 /// alive from OUTSIDE the window, each pane speaking its own ready
 /// line and nothing of its neighbor's. The footer stays quiet about
@@ -232,7 +232,7 @@ fn the_arrows_cycle_the_chosen_pane_through_the_catalog() {
     let mut writer = master.take_writer().expect("take the pty writer");
 
     // RIGHT — the neighbor: postgres's strip label, its banner riding
-    // the warm parser, and api's body DISSOLVED (a switch is a
+    // the warm parser, and api's body SWEPT (a switch is a
     // re-render from another parser, not a re-subscribe).
     writer
         .write_all(b"\x1b[C")
@@ -407,5 +407,104 @@ fn the_arrows_scroll_the_pane_one_row_per_press() {
         .join()
         .expect("the reader thread survives the run");
     drop(daemon);
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}
+
+/// THE STACKING SWEEP: two swaps land within one flight — `Right`,
+/// a beat of frames, then `Right` again — and the second swap STACKS
+/// a layer instead of killing the first: both fronts run at once
+/// (the new one from the top row, the elder still traveling below
+/// it), the glass converging to the newest body row by row. The
+/// proof: cedar's whole body stands past both layers' totals, and
+/// nothing of ash's or birch's remains — no artifact of the pile.
+#[test]
+fn the_double_swap_stacks_the_flight_and_lands_the_newest_body() {
+    let dir = temp_dir("stack");
+    let socket = dir.join("daemon.sock");
+    let config = write_config(&dir, &socket);
+    extend_with_trio(&config, &socket);
+    let mut command = spawn_daemon(&config, &[]);
+    let _daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket), "the daemon boots for the window");
+
+    // All three pinned alive from OUTSIDE the window: each parser
+    // warm with its own three lines — the swaps re-point between
+    // warm panes, the sweep washing whole bodies.
+    for name in ["ash", "birch", "cedar"] {
+        let pin = std::process::Command::new(env!("CARGO_BIN_EXE_necroproc"))
+            .args(["pin", name])
+            .current_dir(&dir)
+            .env_clear()
+            .env("HOME", &dir)
+            .env("PATH", "/usr/bin:/bin")
+            .output()
+            .expect("run the pin verb");
+        assert!(
+            pin.status.success(),
+            "the pin verb succeeds: {}",
+            String::from_utf8_lossy(&pin.stderr)
+        );
+    }
+
+    let Window {
+        mut child,
+        captured,
+        master,
+        reader_thread,
+    } = spawn_tui(&dir, &["--process", "ash"], &[]);
+    wait_until(
+        &captured,
+        &["ash * · alive", "ash-one", "ash-two", "ash-three"],
+    );
+
+    let mut writer = master.take_writer().expect("take the pty writer");
+
+    // RIGHT — ash → birch: the first sweep's front starts down the
+    // body. A beat of frames lets the flight BE one (several 8ms
+    // beats — the swap armed, the sweep flying) before the second
+    // swap lands inside it.
+    writer
+        .write_all(b"\x1b[C")
+        .expect("type right into the window");
+    wait_until(&captured, &["birch * · alive"]);
+    std::thread::sleep(Duration::from_millis(30));
+
+    // RIGHT again — birch → cedar INSIDE the flight: the stack.
+    writer
+        .write_all(b"\x1b[C")
+        .expect("type right into the window again");
+    wait_until(&captured, &["cedar * · alive"]);
+
+    // CONVERGENCE: past both layers' totals the newest body stands
+    // whole — every cedar line, the strip's label with it. The
+    // polls swallow the ~150ms of stacked wash.
+    wait_until(&captured, &["cedar-one", "cedar-two", "cedar-three"]);
+
+    // NO ARTIFACTS: neither elder's body survives the pile — not
+    // ash's (the seed) and not birch's (the transient band the
+    // elder's front spoke below the newest). Each line gone, then
+    // the whole-screen negative: no ash or birch word anywhere.
+    wait_until_gone(&captured, "ash-two");
+    wait_until_gone(&captured, "birch-two");
+    let screen = screen_text(&captured);
+    for word in [
+        "ash-one",
+        "ash-two",
+        "ash-three",
+        "birch-one",
+        "birch-two",
+        "birch-three",
+    ] {
+        assert!(
+            !screen.contains(word),
+            "the pile left no {word} artifact: {screen:?}"
+        );
+    }
+
+    writer.write_all(b"q").expect("type q into the window");
+    wait_for_exit(&mut child, &captured);
+    reader_thread
+        .join()
+        .expect("the reader thread survives the run");
     std::fs::remove_dir_all(&dir).expect("clean the temp dir");
 }

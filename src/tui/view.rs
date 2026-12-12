@@ -547,9 +547,9 @@ pub(super) fn draw<B: Backend>(
     ));
 
     // THE SWAP'S STASH: the body's cells as this paint left them —
-    // the next arm's dissolve freezes exactly what the operator sees.
-    // Only the monitor paints a panel; the dashboard's halves are no
-    // one's frozen body.
+    // the next arm's canvas seed (mid-flight paints skip inside the
+    // gate — the canvas is the continuity). Only the monitor paints
+    // a panel; the dashboard's halves are no one's seed.
     if state.active == Tab::Monitor {
         let [_, _, content_area, _] = page_layout(completed.area);
         monitor
@@ -560,7 +560,7 @@ pub(super) fn draw<B: Backend>(
 }
 
 /// One page's paint: the monitor's composed rules around the pane
-/// (the swap's dissolve riding the body), or the dashboard's two
+/// (the swap's sweep riding the body), or the dashboard's two
 /// halves. Split from [`draw`] so the pager paints BOTH pages whole
 /// per mid-flight frame (the camera composes the glass) and the
 /// settled glass paints one — the page's internal laws never see the
@@ -582,8 +582,8 @@ fn render_page(
 ) {
     match tab {
         Tab::Monitor => {
-            // The arm becomes the flight (if one stands) before
-            // anything renders — the dissolve overlays the fresh
+            // The arm becomes the sweep (if one stands) before
+            // anything renders — the canvas overlays the fresh
             // body this very frame.
             monitor.swap.begin();
             // The monitor pane: composed rules — the live-state
@@ -666,14 +666,15 @@ fn render_page(
                 );
                 record_pane_hints(&mut pane_hint, hint_legs.as_deref(), area, 0);
             }
-            // THE SWAP'S FLIGHT: the frozen body stamped over
-            // the fresh render, one real-time notch eaten — the
-            // frame dt (not the draw count) drives it, so a
-            // redraw burst never fast-forwards the dissolve. A
+            // THE SWAP'S FLIGHT: the canvas stamped over the
+            // fresh render, one real-time notch of the wash eaten —
+            // the frame dt (not the draw count) drives it, so a
+            // redraw burst never fast-forwards the sweep. A
             // resize mid-flight abandons (the frozen rect no
             // longer names the body — the fresh body stands);
             // a finished flight concludes and owes the heal
-            // beat that paints this fresh body next pass.
+            // beat that lays this fresh body's live deltas next
+            // pass.
             let dt = monitor.swap.frame_dt();
             let stale = monitor
                 .swap
@@ -765,7 +766,7 @@ fn page_layout(area: Rect) -> [Rect; 4] {
 }
 
 /// The panel's body: the content minus its two rule rows — the top
-/// and bottom borders stay put while the pane dissolves.
+/// and bottom borders stay put while the pane sweeps.
 fn panel_body(content: Rect) -> Rect {
     Rect {
         x: content.x,

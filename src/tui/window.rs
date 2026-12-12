@@ -311,8 +311,8 @@ pub(super) async fn window(
                     // truth (window minus chrome) fire-and-forget.
                     Some(Event::Resize(found_cols, found_rows)) => {
                         state.cols = found_cols;
-                        // The geometry moved — the swap's frozen body
-                        // no longer names the panel; the dissolve drops
+                        // The geometry moved — the swap's canvas
+                        // no longer names the panel; the sweep drops
                         // whole (the fresh body stands at the next
                         // paint).
                         monitor.swap.reset();
@@ -884,7 +884,7 @@ pub(super) async fn window(
                         _ => throb_deadline(&monitor.summaries, state.background()),
                     };
                 }
-                // The swap dissolve's frame beat: the deadline's
+                // The swap sweep's frame beat: the deadline's
                 // arithmetic lives at the post-draw site (below) — the
                 // arm itself only quiets the frozen world, where no
                 // frames run and a standing deadline would fire hot on
@@ -944,7 +944,7 @@ pub(super) async fn window(
             .context(tui::IoSnafu {
                 action: "draw the panes",
             })?;
-            // THE SWAP'S BEAT: the dissolve's stored deadline, armed
+            // THE SWAP'S BEAT: the sweep's stored deadline, armed
             // after each draw — one beat per frame while the flight
             // runs, the one heal beat past its end, silence after.
             // NOWHERE else derives it (the frozen wake disarms — the

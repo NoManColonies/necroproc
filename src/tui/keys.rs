@@ -623,7 +623,7 @@ pub(super) fn handle_key(
                     // the first, Left the last; a one-process catalog
                     // is a no-op). The switch rides `switch_to` — the
                     // dropdown's own path — so the aim re-claims and
-                    // the swap dissolves; the strip's label follows.
+                    // the swap sweeps; the strip's label follows.
                     crossterm::event::KeyCode::Right => {
                         monitor.cycle(true);
                         Flow::Continue
@@ -930,8 +930,8 @@ pub(super) fn switch_tab(state: &mut Session, monitor: &mut Monitor, to: Tab) ->
     state.active = to;
     // The flip drops the swap whole: the panel was not visibly
     // swapping anymore — an armed swap (the menu's `view output`
-    // aims AND flips) goes instant, a mid-flight dissolve dies, and
-    // a monitor-era stash cannot freeze itself into a later arrival.
+    // aims AND flips) goes instant, a mid-flight sweep dies, and
+    // a monitor-era stash cannot seed a later arrival's canvas.
     monitor.swap.reset();
     Flow::Continue
 }

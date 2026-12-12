@@ -171,7 +171,7 @@ fn an_empty_catalog_aims_at_nothing_honestly() {
     assert_eq!(pick_chosen(None, &[]).expect("no flag, no error"), None);
 }
 
-/// THE SWAP'S ARM: only a real swap arms the dissolve — the pane
+/// THE SWAP'S ARM: only a real swap arms the sweep — the pane
 /// visibly leaving one process for another. A same-name pick (the
 /// glass re-answered with the same truth) and an unknown name (the
 /// modal answered from an older snapshot) stay instant; the arm
@@ -185,14 +185,14 @@ fn the_switch_arms_only_a_real_swap() {
     monitor.attach_parser(&ProcessName::new("api"));
     monitor.attach_parser(&ProcessName::new("web"));
 
-    // The same name: the body never changes — no dissolve.
+    // The same name: the body never changes — no sweep.
     monitor.switch_to(&ProcessName::new("api"));
     assert!(
         !monitor.swap.armed_stands(),
         "a same-name pick stays instant"
     );
 
-    // A real swap: the arm stands, the next paint dissolves.
+    // A real swap: the arm stands, the next paint sweeps.
     monitor.switch_to(&ProcessName::new("web"));
     assert!(monitor.swap.armed_stands(), "a real swap arms");
 

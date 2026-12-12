@@ -34,7 +34,7 @@
 //! carousel (the bare footer carries hints, not notes — a refused
 //! verb speaks the RING ONLY), no config gate (a pending change
 //! speaks its prose to the ring; another window acknowledges it), no
-//! swap dissolve, no freeze, no pages. THE KEYS are the widget's own
+//! swap sweep, no freeze, no pages. THE KEYS are the widget's own
 //! table ([`handle_key`]): `q`/ctrl-c quit, the arrows their kind's
 //! verb (scroll or select), `enter` the tabular menu, `D` the
 //! diary, `R` the revive, `a`/`d` the config verbs (dispatching on
@@ -340,7 +340,7 @@ pub(super) async fn bare_window(
                     // A resize moves the glass: the session's width
                     // follows. Nothing else answers it — the bare
                     // window holds no seat (no geometry to post), no
-                    // swap (nothing to dissolve), no note (nothing to
+                    // swap (nothing to sweep), no note (nothing to
                     // re-derive). The redraw rides the loop's tail,
                     // with every other event.
                     Some(Event::Resize(found_cols, _)) => {
