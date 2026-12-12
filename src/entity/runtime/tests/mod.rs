@@ -6,6 +6,8 @@ use super::OutputChunk;
 use super::ProcessHandle;
 use super::ProcessMetadata;
 use super::WatchEvent;
+use super::is_iso8601_utc_shape;
+use super::is_resize_banner_tail;
 use crate::entity::instruction::CrashReason;
 use crate::entity::instruction::EnvLayers;
 use crate::entity::instruction::PresetName;
@@ -20,6 +22,7 @@ use std::sync::atomic::AtomicU32;
 use std::sync::atomic::AtomicU64;
 use std::time::Duration;
 
+mod resize;
 mod watch;
 
 /// A real PTY master for the `master` field — a cheap, real effect (no

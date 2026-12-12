@@ -492,13 +492,128 @@ impl ProcessMetadata {
 
     /// The seat's geometry moving: THIS screen resizes and speaks
     /// the boundary. The resize lands first (vt100 re-wraps the old
-    /// grid's history), then the separator writes on the NEW grid — the
-    /// first line of the new epoch, `resized to R×C` in the boot line's
-    /// own rows×cols order. Every edge the operator sees gets the same
-    /// dim grammar: spawn, death, resize — and (via the continuous
-    /// watch, the one mid-attempt voice) `degraded`/`recovered`.
+    /// grid's history), then the separator writes on the NEW grid —
+    /// the first line of the new epoch, `resized to R×C` in the boot
+    /// line's own rows×cols order. Every edge the operator sees gets
+    /// the same dim grammar: spawn, death, resize — and (via the
+    /// continuous watch, the one mid-attempt voice)
+    /// `degraded`/`recovered`.
+    ///
+    /// THE FLOOD'S END: a held resize seat (a terminal-edge drag)
+    /// used to append one banner per CHANGED geometry — consecutive
+    /// banners stacking, each differing only by timestamp and
+    /// numbers. Now the tail speaks first: the screen's last
+    /// non-blank row is walked bottom-up
+    /// ([`resize_tail_row`]) and tested against the FULL
+    /// daemon-signed grammar ([`is_resize_banner_tail`]) — a match,
+    /// and the fresh banner OVERWRITES that row in place (absolute
+    /// CUP + erase-line + the line, fed exactly as an append would
+    /// be, so attach and the TUI see identical bytes; the absolute
+    /// position assumes no cursor state — it lands on the banner row
+    /// whether or not the line's trailing newline scrolled the
+    /// screen); no match, and today's append. The live screen never
+    /// shows more than one consecutive resize banner; banners already
+    /// rolled into scrollback stay (history honest); real child
+    /// output between resizes fails the grammar and both banners
+    /// stay.
+    ///
+    /// THE ONE-HOLD LAW: the geometry move, the tail test, the
+    /// overwrite decision, the write, and the fanout share this ONE
+    /// `screen` guard. [`Self::write_banner`] and
+    /// [`Self::write_output`] serialize on the same mutex, so a child
+    /// write lands before or after the boundary line — never inside
+    /// the decision. (A check-then-overwrite split across two holds
+    /// could read a stale tail and erase a child's line: silent
+    /// output loss, worse than the flood ever was.)
+    ///
+    /// THE DOCUMENTED EDGE: a pane narrower than the banner (~50
+    /// cols) wraps it, and the tail row is the wrap tail — it
+    /// honestly fails the grammar and the banner appends. The
+    /// flood's narrow-pane remnant is accepted: a wrap-aware
+    /// reconstruction is a bigger machine than the ask.
     pub fn resize_screen(&self, rows: std::num::NonZeroU16, cols: std::num::NonZeroU16) {
-        self.screen.lock().set_size(rows, cols);
-        self.write_banner(&format!("resized to {}×{}", rows, cols));
+        let mut screen = self.screen.lock();
+        screen.set_size(rows, cols);
+        let overwrite = resize_tail_row(&screen).filter(|(_, text)| is_resize_banner_tail(text));
+        let line = self.banner_line(&format!("resized to {}×{}", rows, cols));
+        let feed = match overwrite {
+            Some((row, _)) => format!("\x1b[{};1H\x1b[2K{line}", row + 1).into_bytes(),
+            None => line.into_bytes(),
+        };
+        screen.process(&feed);
+        let _ = self.output_tx.send(crate::entity::OutputChunk::from(feed));
     }
+}
+
+/// THE RESIZE TAIL'S GRAMMAR — the full daemon-signed shape, tested
+/// against a grid row's bare symbols (the dim wraps are consumed on
+/// the way in; the cells never see them): `─── <iso> · [<preset>] ·
+/// resized to R×C ───`, split into three segments on the ` · `
+/// separator and anchored both ends. The stamp is the exact
+/// [`crate::util::time::iso8601_utc`] shape (`YYYY-MM-DDTHH:MM:SSZ`,
+/// [`is_iso8601_utc_shape`]); the preset any bracketed body (it
+/// varies with the selection); the geometry ASCII digits around the
+/// multiplication sign U+00D7 — never ASCII `x`. The sibling banners
+/// share the frame but not the token — `pre-spawn #…`, `… ok (exit
+/// …)`, `degraded`, `recovered`, the death lines all reject, as does
+/// any trailing text past the closing bars. Only the full
+/// daemon-signed shape matches, per the spec's own law.
+fn is_resize_banner_tail(text: &str) -> bool {
+    let mut segments = text.splitn(3, " · ");
+    let Some(iso) = segments.next().and_then(|head| head.strip_prefix("─── ")) else {
+        return false;
+    };
+    let Some(preset) = segments.next().and_then(|p| p.strip_prefix('[')) else {
+        return false;
+    };
+    let Some(preset) = preset.strip_suffix(']') else {
+        return false;
+    };
+    let Some(geometry) = segments
+        .next()
+        .and_then(|tail| tail.strip_suffix(" ───"))
+        .and_then(|tail| tail.strip_prefix("resized to "))
+    else {
+        return false;
+    };
+    let Some((rows, cols)) = geometry.split_once('×') else {
+        return false;
+    };
+    is_iso8601_utc_shape(iso)
+        && !preset.is_empty()
+        && !rows.is_empty()
+        && !cols.is_empty()
+        && rows.bytes().all(|byte| byte.is_ascii_digit())
+        && cols.bytes().all(|byte| byte.is_ascii_digit())
+}
+
+/// `YYYY-MM-DDTHH:MM:SSZ` — the exact [`crate::util::time::iso8601_utc`]
+/// output shape: 20 bytes, digits in the digit slots, the separators
+/// exactly where the pattern puts them.
+fn is_iso8601_utc_shape(text: &str) -> bool {
+    let bytes = text.as_bytes();
+    bytes.len() == 20
+        && bytes.iter().enumerate().all(|(slot, &byte)| match slot {
+            4 | 7 => byte == b'-',
+            10 => byte == b'T',
+            13 | 16 => byte == b':',
+            19 => byte == b'Z',
+            _ => byte.is_ascii_digit(),
+        })
+}
+
+/// THE TAIL ROW: the visible grid's last non-blank row, walked
+/// bottom-up, with its bare symbols — the overwrite target. `None`
+/// when every row is blank (a fresh grid has nothing to overwrite).
+/// Trailing blanks never reach the symbols (vt100 writes only cells
+/// with contents), so the grammar's anchored close holds.
+fn resize_tail_row(parser: &vt100::Parser) -> Option<(u16, String)> {
+    let screen = parser.screen();
+    let (_, cols) = screen.size();
+    let lines: Vec<String> = screen.rows(0, cols.get()).collect();
+    let index = lines.iter().rposition(|line| !line.is_empty())?;
+    Some((
+        u16::try_from(index).expect("a visible row index fits u16"),
+        lines[index].clone(),
+    ))
 }
