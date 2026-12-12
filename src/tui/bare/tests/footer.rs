@@ -436,3 +436,29 @@ fn the_space_leg_hides_below_two_presets() {
         "the space leg vacates, the rest keep their order"
     );
 }
+
+/// THE VIM MOTIONS STAY OFF THE BARE LEGS: `h`/`j`/`k`/`l` are
+/// silent aliases — the bare windows' key cells never speak them
+/// (the tree's scroll and the table's walk ride the arrows alone in
+/// the row's vocabulary; the vim keys answer the same arms without
+/// a word). The scan rides both builders' whole sets.
+#[test]
+fn the_bare_legs_never_speak_the_vim_keys() {
+    let mut alive = summary("api", State::Alive);
+    alive.pinned = true;
+    for legs in [
+        tree_legs(0),
+        tree_legs(1),
+        tabular_legs(2, None, 0),
+        tabular_legs(2, Some(&alive), 1),
+        tabular_legs(0, Some(&alive), 0),
+    ] {
+        for (key, action) in legs {
+            assert!(
+                !matches!(key, "h" | "j" | "k" | "l"),
+                "the bare legs never advertise the vim keys: {key} \
+                 {action}"
+            );
+        }
+    }
+}

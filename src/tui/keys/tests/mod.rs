@@ -111,6 +111,16 @@ fn cursor_of(state: &Session) -> Option<String> {
     }
 }
 
+/// The test's seat: the row the glass rides (the band is the raise's
+/// own arithmetic — the key-path tests pin the row alone; the raise
+/// pins assert the band against the driver's area).
+fn seat(row: u16) -> crate::tui::modal::Anchor {
+    crate::tui::modal::Anchor {
+        row,
+        band: ratatui::layout::Rect::default(),
+    }
+}
+
 /// THE CONFIRM'S FIRING GESTURE, as the operator makes it: the walk
 /// up off the born-on-cancel cursor plus the Enter. Returns the flow
 /// the dispatch built (the glass closes behind every choice).
@@ -897,6 +907,7 @@ fn the_dialog_p_p_dispatch_and_close_and_enter_is_inert() {
 }
 
 mod catalog;
+mod choosers;
 mod confirm;
 mod dash;
 mod hints;

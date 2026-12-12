@@ -40,8 +40,10 @@ pub(super) fn dashboard_key(
         // THE CYCLE, TWO PAIRS: Tab and Right ride the forward
         // sequence; Left and shift-tab ride the reverse — the arrows
         // opposite each other exactly as the tab pair is (one
-        // gesture per direction, two keys per gear).
-        KeyCode::Tab | KeyCode::Right => {
+        // gesture per direction, two keys per gear). `l`/`h` ride
+        // the same gears as silent aliases — never advertised (the
+        // absence pins hold that line).
+        KeyCode::Tab | KeyCode::Right | KeyCode::Char('l') => {
             // THE FORWARD GEAR: Tree → Table → Categories → Tree
             // where the sidebar renders (the width gate's truth, the
             // session's cols); below the gate the two-stop toggle —
@@ -51,7 +53,7 @@ pub(super) fn dashboard_key(
             dashboard_driver.focus = cycle_forward(state, dashboard_driver.focus);
             Flow::Continue
         }
-        KeyCode::Left | KeyCode::BackTab => {
+        KeyCode::Left | KeyCode::BackTab | KeyCode::Char('h') => {
             // THE REVERSE GEAR: Categories → Table → Tree where the
             // sidebar renders; below the gate the two-stop toggle,
             // whose inverse is itself. A focus the shrink stranded
@@ -60,7 +62,10 @@ pub(super) fn dashboard_key(
             dashboard_driver.focus = cycle_reverse(state, dashboard_driver.focus);
             Flow::Continue
         }
-        KeyCode::Up => {
+        // THE WALK, `k`/`j` its silent aliases — the same arms, the
+        // focused half's own step (the table's seat, the column's
+        // seat, the tree's scroll).
+        KeyCode::Up | KeyCode::Char('k') => {
             match dashboard_driver.focus {
                 Half::Table => {
                     let visible = visible_catalog(monitor, dashboard_driver);
@@ -71,7 +76,7 @@ pub(super) fn dashboard_key(
             }
             Flow::Continue
         }
-        KeyCode::Down => {
+        KeyCode::Down | KeyCode::Char('j') => {
             match dashboard_driver.focus {
                 Half::Table => {
                     let visible = visible_catalog(monitor, dashboard_driver);

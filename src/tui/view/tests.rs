@@ -378,3 +378,39 @@ fn the_dashboard_footer_speaks_its_set() {
         "at 45 the hint holds, the goodbye yields, the batch yields"
     );
 }
+
+/// THE VIM MOTIONS STAY OFF THE LEGS: `h`/`j`/`k`/`l` are silent
+/// aliases — no footer leg, on either page, at any width the row
+/// holds, records a target for them (an accidental advertisement
+/// would hand the mouse a click that betrays the silence). The scan
+/// rides both builders' hits across the working widths and the
+/// census's both faces.
+#[test]
+fn the_vim_motions_stay_off_every_footer_leg() {
+    for crashed in [0usize, 1] {
+        for width in [40u16, 61, 80, 97] {
+            let (_, hits) = footer(crashed, width);
+            for (_, hit) in &hits {
+                assert!(
+                    !matches!(
+                        hit.key,
+                        crossterm::event::KeyCode::Char('h' | 'j' | 'k' | 'l')
+                    ),
+                    "the monitor footer never advertises the vim keys: \
+                     {hit:?} at width {width}"
+                );
+            }
+            let (_, hits) = dash_footer(crashed, width);
+            for (_, hit) in &hits {
+                assert!(
+                    !matches!(
+                        hit.key,
+                        crossterm::event::KeyCode::Char('h' | 'j' | 'k' | 'l')
+                    ),
+                    "the dashboard footer never advertises the vim keys: \
+                     {hit:?} at width {width}"
+                );
+            }
+        }
+    }
+}

@@ -11,16 +11,6 @@ use crate::entity::PresetName;
 /// cursor (WRAPPING — the ends hand to each other), Enter opens the
 /// row's verb menu (the title is the row's name), Esc closes, and
 /// Enter with no selection is unmapped.
-/// The test's seat: the row the glass rides (the band is the raise's
-/// own arithmetic — the key-path tests pin the row alone; the two
-/// raise pins below assert the band against the driver's area).
-fn seat(row: u16) -> crate::tui::modal::Anchor {
-    crate::tui::modal::Anchor {
-        row,
-        band: ratatui::layout::Rect::default(),
-    }
-}
-
 #[test]
 fn the_dashboard_walks_its_selection_and_opens_the_menu() {
     let (mut monitor, mut state, tee, mut monitor_driver, mut dashboard_driver) = world();
@@ -329,98 +319,6 @@ fn the_menu_dispatches_the_rows_verbs() {
         ),
         "the monitor's restart keeps the loud walk behind its confirm"
     );
-}
-
-/// THE MENU OWNS ITS KEYS: j/k ride the same cursor the arrows do —
-/// but only under the menu (the dropdown's cursor ignores them, and
-/// `1`/`2` stay the tab digits everywhere else).
-#[test]
-fn the_menu_owns_jk_and_the_digits() {
-    let (mut monitor, mut state, tee, mut monitor_driver, mut dashboard_driver) = world();
-
-    // The dropdown ignores j/k: the cursor stays put.
-    state.modal = Kind::processes(&monitor.summaries, monitor.chosen.as_ref());
-    handle_key(
-        key(KeyCode::Char('j')),
-        &mut state,
-        &mut monitor,
-        &mut monitor_driver,
-        &mut dashboard_driver,
-        &tee,
-    );
-    assert_eq!(
-        cursor_of(&state).as_deref(),
-        Some("api"),
-        "the dropdown's cursor never moved"
-    );
-
-    // The menu: j walks down, k walks back up.
-    state.modal = Some(Kind::menu(&monitor.summaries[0], seat(0)));
-    handle_key(
-        key(KeyCode::Char('j')),
-        &mut state,
-        &mut monitor,
-        &mut monitor_driver,
-        &mut dashboard_driver,
-        &tee,
-    );
-    let Kind::Menu { cursor, .. } = state.modal.as_ref().expect("the menu") else {
-        panic!("the menu is up");
-    };
-    assert_eq!(*cursor, 1, "j walked to the second row");
-    handle_key(
-        key(KeyCode::Char('k')),
-        &mut state,
-        &mut monitor,
-        &mut monitor_driver,
-        &mut dashboard_driver,
-        &tee,
-    );
-    let Kind::Menu { cursor, .. } = state.modal.as_ref().expect("the menu") else {
-        panic!("the menu is up");
-    };
-    assert_eq!(*cursor, 0, "k walked back to the first row");
-
-    // A verb key stays swallowed under the menu (the modal law):
-    // `q` never quits, `r` never restarts, Tab never toggles focus.
-    assert!(matches!(
-        handle_key(
-            key(KeyCode::Char('q')),
-            &mut state,
-            &mut monitor,
-            &mut monitor_driver,
-            &mut dashboard_driver,
-            &tee
-        ),
-        Flow::Continue
-    ));
-    assert!(matches!(
-        handle_key(
-            key(KeyCode::Char('r')),
-            &mut state,
-            &mut monitor,
-            &mut monitor_driver,
-            &mut dashboard_driver,
-            &tee
-        ),
-        Flow::Continue
-    ));
-    state.active = Tab::Dashboard;
-    dashboard_driver.focus = Half::Tree;
-    handle_key(
-        key(KeyCode::Tab),
-        &mut state,
-        &mut monitor,
-        &mut monitor_driver,
-        &mut dashboard_driver,
-        &tee,
-    );
-    assert_eq!(
-        dashboard_driver.focus,
-        Half::Tree,
-        "Tab is swallowed under the menu"
-    );
-    assert!(state.modal.is_some(), "the menu stayed up");
 }
 
 /// THE MOUSE'S HALF: a left click inside the catalog's glass seats

@@ -817,3 +817,31 @@ fn the_pane_scroll_legs_speak_the_history_they_name() {
     assert!(process_hints(None, false, 12, 3).is_none());
     assert!(process_hints(Some(&api), true, 12, 3).is_none());
 }
+
+/// THE VIM MOTIONS STAY OFF THE PANE'S LEGS: `h`/`j`/`k`/`l` are
+/// silent aliases — the rule never advertises them (no leg, no
+/// corner hint, no catalog row). The scan rides the builder's whole
+/// state matrix, so an accidental advertisement fails here before a
+/// frame ever paints it.
+#[test]
+fn the_pane_legs_never_speak_the_vim_keys() {
+    let mut api = summary("api", State::Alive);
+    api.presets = vec![PresetName::new("default"), PresetName::new("pool")];
+    api.pinned = true;
+    let idle = summary("db", State::Idle);
+    let corpse = summary("web", State::Crashed(CrashReason::Exited(None)));
+    for subject in [&api, &idle, &corpse] {
+        for scroll_len in [0usize, 7] {
+            for scrollback in [0usize, 2] {
+                let legs = process_hints(Some(subject), false, scroll_len, scrollback)
+                    .expect("an aimed pane speaks");
+                for (key, action) in legs {
+                    assert!(
+                        !matches!(key, "h" | "j" | "k" | "l"),
+                        "the vim keys stay off the rule: {key} {action}"
+                    );
+                }
+            }
+        }
+    }
+}

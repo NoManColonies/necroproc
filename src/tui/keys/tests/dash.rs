@@ -77,6 +77,31 @@ fn the_dashboard_tab_toggles_focus_and_the_arrows_follow_the_half() {
         &tee,
     );
     assert_eq!(dashboard_driver.tree_scroll, 0, "the top saturates");
+
+    // THE VIM ALIASES ride the same arms: j scrolls the tree (the
+    // focused half's step), k steps back — silent, the legs
+    // unadvertising them.
+    handle_key(
+        key(KeyCode::Char('j')),
+        &mut state,
+        &mut monitor,
+        &mut monitor_driver,
+        &mut dashboard_driver,
+        &tee,
+    );
+    assert_eq!(dashboard_driver.tree_scroll, 1, "j scrolls exactly as Down");
+    handle_key(
+        key(KeyCode::Char('k')),
+        &mut state,
+        &mut monitor,
+        &mut monitor_driver,
+        &mut dashboard_driver,
+        &tee,
+    );
+    assert_eq!(
+        dashboard_driver.tree_scroll, 0,
+        "k steps back exactly as Up"
+    );
 }
 
 /// THE MONITOR'S VERBS HOLD STILL ON THE DASHBOARD: the monitor's
@@ -624,8 +649,12 @@ fn the_arrows_ride_opposite_gears_and_backtab_reverses() {
             Half::Categories,
             "Right walks to the column",
         ),
-        (KeyCode::Right, Half::Tree, "Right wraps home"),
-        (KeyCode::Tab, Half::Table, "Tab rides again"),
+        (
+            KeyCode::Char('l'),
+            Half::Tree,
+            "l rides the forward gear, wrapping home",
+        ),
+        (KeyCode::Right, Half::Table, "Right rides again"),
         (KeyCode::Tab, Half::Categories, "Tab reaches the column"),
     ] {
         handle_key(
@@ -644,7 +673,11 @@ fn the_arrows_ride_opposite_gears_and_backtab_reverses() {
     for (code, expected, note) in [
         (KeyCode::BackTab, Half::Table, "BackTab steps back"),
         (KeyCode::Left, Half::Tree, "Left steps back too"),
-        (KeyCode::BackTab, Half::Categories, "BackTab wraps the ring"),
+        (
+            KeyCode::Char('h'),
+            Half::Categories,
+            "h rides the reverse gear, wrapping the ring",
+        ),
         (KeyCode::Left, Half::Table, "Left rides the inverse again"),
     ] {
         handle_key(

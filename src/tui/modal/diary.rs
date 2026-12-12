@@ -32,6 +32,13 @@ pub(in crate::tui) struct Diary {
 }
 
 impl Diary {
+    /// The seat's rows above the live edge — the dispatch tests'
+    /// read (the fields stay modal-internal).
+    #[cfg(test)]
+    pub(in crate::tui) fn offset(&self) -> usize {
+        self.offset
+    }
+
     /// Reconcile the scroll seat against the ring's CURRENT truth at
     /// the render width — THE END-ANCHOR PIN. The lines that landed
     /// since the last render add rows BELOW the detached window, so

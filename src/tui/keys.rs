@@ -236,15 +236,21 @@ pub(super) fn handle_key(
                 kind.down(&monitor.summaries);
                 Flow::Continue
             }
-            // The verb menu's vim walk: j/k ride the same cursor the
-            // arrows do — but only THERE. The digit keys stay global
-            // chrome (the tab digits) under every other modal; the
-            // menu alone reuses both vocabularies for its own rows.
-            crossterm::event::KeyCode::Char('j') if kind.is_menu() => {
+            // THE CHOOSERS' VIM WALK: j/k ride the same cursor the
+            // arrows do, across the whole chooser family — the
+            // dropdown, the picker, the menu, the category dialog,
+            // the confirm glass (`kind.up`/`down`'s own boundary;
+            // the cursorless faces — the diary, the progress dialog,
+            // the operation summary, the keybind catalog — swallow
+            // them). The digit keys stay the tab digits under every
+            // chooser but the menu, whose digit-jump stays. Silent
+            // aliases: no leg, no corner hint, no catalog row names
+            // them.
+            crossterm::event::KeyCode::Char('j') => {
                 kind.down(&monitor.summaries);
                 Flow::Continue
             }
-            crossterm::event::KeyCode::Char('k') if kind.is_menu() => {
+            crossterm::event::KeyCode::Char('k') => {
                 kind.up(&monitor.summaries);
                 Flow::Continue
             }
@@ -630,6 +636,30 @@ pub(super) fn handle_key(
                     }
                     crossterm::event::KeyCode::Char('G') => {
                         monitor.tail_chosen();
+                        Flow::Continue
+                    }
+                    // THE VIM MOTIONS: silent aliases, never advertised
+                    // (no leg, no corner hint, no catalog row names
+                    // them — the absence pins hold that line): `h`/`l`
+                    // the cycle's reverse and forward gears exactly as
+                    // Left/Right, `j`/`k` the pane's walk exactly as
+                    // Down/Up. THE SAME ARMS — every law above (the
+                    // vt100 clamps, the catalog-less no-ops) inherited
+                    // whole.
+                    crossterm::event::KeyCode::Char('h') => {
+                        monitor.cycle(false);
+                        Flow::Continue
+                    }
+                    crossterm::event::KeyCode::Char('l') => {
+                        monitor.cycle(true);
+                        Flow::Continue
+                    }
+                    crossterm::event::KeyCode::Char('j') => {
+                        monitor.scroll_chosen(-1);
+                        Flow::Continue
+                    }
+                    crossterm::event::KeyCode::Char('k') => {
+                        monitor.scroll_chosen(1);
                         Flow::Continue
                     }
                     _ => Flow::Continue,
