@@ -455,6 +455,114 @@ fn the_pane_rules_targets_sit_on_the_cells_the_hint_paints() {
     assert_eq!(pin, "p pin", "the whole leg under its target");
 }
 
+/// THE SCROLL LEGS' TARGETS: a pane holding history records the
+/// arrows' GROUP split — one cell each, the slash inert — and, once
+/// the seat walks away from the tail, the `G tail` leg whole; at the
+/// tail the snap records nothing (the key would do nothing there).
+/// The rect arithmetic rides the same legs the rule paints.
+#[test]
+fn the_scroll_legs_record_the_arrows_split_and_the_tail_snap() {
+    fn summary() -> crate::wire::ProcessSummary {
+        crate::wire::ProcessSummary {
+            name: crate::entity::ProcessName::new("api"),
+            state: crate::entity::State::Alive,
+            health: crate::entity::Health::None,
+            geometry: crate::wire::ScreenGeometry {
+                rows: 24,
+                cols: 80,
+                scrollback: 1000,
+            },
+            pid: Some(7),
+            uptime_ms: Some(1_000),
+            restarts: 0,
+            last_death: None,
+            pinned: false,
+            active_preset: None,
+            default_pin_preset: crate::entity::PresetName::new("default"),
+            default_dep_preset: crate::entity::PresetName::new("default"),
+            presets: vec![
+                crate::entity::PresetName::new("default"),
+                crate::entity::PresetName::new("pool"),
+            ],
+            depends_on: Vec::new(),
+            cwd: None,
+        }
+    }
+
+    let mut monitor = Monitor::fixture(
+        vec![summary()],
+        Some(crate::entity::ProcessName::new("api")),
+    );
+    // A pane with a history: thirty verses spill rows above the
+    // fixture's 24-row screen — the arrows' gate opens.
+    monitor.attach_parser(&crate::entity::ProcessName::new("api"));
+    {
+        let parser = monitor.chosen_screen().expect("the pane exists");
+        let mut guard = parser.lock();
+        let verses: Vec<String> = (1..=30).map(|i| format!("verse {i}")).collect();
+        guard.process(verses.join("\r\n").as_bytes());
+    }
+
+    let mut dashboard = DashboardDriver::new(Box::pin(tokio_stream::pending()), &[], 0, Vec::new());
+    let mut session = Session::new(
+        std::sync::Arc::new(parking_lot::Mutex::new(None)),
+        Tab::Monitor,
+    );
+
+    // Wide enough for every leg: the verbs, the arrows' split, and
+    // (once scrolled) the snap — 80 cells against a 61-cell budget.
+    let mut terminal = Terminal::new(TestBackend::new(80, 12)).expect("the test terminal");
+    draw(&mut terminal, &mut monitor, &mut dashboard, &mut session).expect("the draw");
+
+    let named = |session: &Session| -> Vec<(u16, u16, String)> {
+        session
+            .hint_hits
+            .iter()
+            .filter(|(_, hit)| hit.surface == crate::tui::hint::HintSurface::PaneRule)
+            .map(|(rect, hit)| {
+                (
+                    rect.x,
+                    rect.width,
+                    match hit.key {
+                        crossterm::event::KeyCode::Char(ch) => format!("'{ch}'"),
+                        other => format!("{other:?}"),
+                    },
+                )
+            })
+            .collect()
+    };
+
+    // At the tail: the arrows split, the snap silent.
+    assert_eq!(
+        named(&session),
+        vec![
+            (4, 13, "' '".to_owned()),
+            (20, 5, "'p'".to_owned()),
+            (28, 9, "'r'".to_owned()),
+            (40, 1, "Up".to_owned()),
+            (42, 1, "Down".to_owned()),
+        ],
+        "the arrows' group splits per key, the slash inert"
+    );
+    // The painted cells under the split: `↑` and `↓` their own
+    // targets, the `/` between them inert.
+    let buffer = terminal.backend().buffer();
+    let cell = |x: u16, y: u16| buffer[(x, y)].symbol().to_string();
+    assert_eq!(cell(40, 10), "↑", "the Up target opens on its glyph");
+    assert_eq!(cell(41, 10), "/", "the slash between the glyphs is inert");
+    assert_eq!(cell(42, 10), "↓", "the Down target opens on its glyph");
+
+    // Scrolled away: the snap joins — one whole-leg target.
+    monitor.scroll_chosen(2);
+    draw(&mut terminal, &mut monitor, &mut dashboard, &mut session).expect("the redraw");
+    let pane = named(&session);
+    assert_eq!(
+        pane.last(),
+        Some(&(53, 6, "'G'".to_owned())),
+        "the tail snap records whole: {pane:?}"
+    );
+}
+
 /// THE FOOTER'S TRUTH UNDER A MODAL, pinned per kind through the
 /// real `draw`: a modal owns the keyboard, so the row advertises
 /// only what still answers — the toggleable kinds keep their own

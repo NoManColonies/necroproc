@@ -113,7 +113,13 @@ pub(super) fn for_page(tab: Tab) -> Vec<Section> {
             ),
             (
                 "Output",
-                &[("space", "presets"), ("p", "pin/unpin"), ("r", "restart")],
+                &[
+                    ("space", "presets"),
+                    ("p", "pin/unpin"),
+                    ("r", "restart"),
+                    ("↑/↓", "scroll"),
+                    ("G", "tail"),
+                ],
             ),
         ]),
     }

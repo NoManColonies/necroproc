@@ -114,6 +114,8 @@ fn the_monitor_catalog_speaks_its_surfaces_byte_for_byte() {
                 "space presets",
                 "p     pin/unpin",
                 "r     restart",
+                "↑/↓   scroll",
+                "G     tail",
             ],
         ],
         "the monitor's listing is the law"

@@ -903,6 +903,7 @@ mod hints;
 mod hover;
 mod menu;
 mod operations;
+mod pane;
 mod shutdown;
 mod sidebar;
 mod version;

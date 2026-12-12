@@ -654,6 +654,18 @@ impl Monitor {
         }
     }
 
+    /// Snap the chosen pane's view back to the live tail (scrollback
+    /// 0) — `G`'s engine, the keyboard's one-step walk home beside
+    /// [`Monitor::scroll_chosen`]'s row-per-press steps and the
+    /// wheel's notches. One parser lock, the same one the scroll
+    /// rides; a catalog-less monitor has nothing to snap (and the
+    /// leg never speaks there — at the tail the key is a no-op).
+    pub fn tail_chosen(&self) {
+        if let Some(parser) = self.chosen_screen() {
+            parser.lock().screen_mut().set_scrollback(0);
+        }
+    }
+
     /// The freeze page: the chosen process's pane,
     /// windowed by the same anchor law the renderer uses
     /// ([`super::term::window_start`]), framed and hinted.

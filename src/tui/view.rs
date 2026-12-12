@@ -250,7 +250,10 @@ fn dashboard_footer_line(
 /// paints the pane fresh. The wheel scrolls the pane through the
 /// child's history — or, while the diary is up, the diary itself
 /// (the seat's law) — the bottom rule naming the position (`live
-/// tail` / `history ↑ N`); on the dashboard the wheel scrolls the
+/// tail` / `history ↑ N`); the keyboard rides the same pane — Up/Down
+/// one row per press, `G` the live tail's snap (the legs advertise
+/// both, gated to the history that can work) — and on the dashboard
+/// the wheel scrolls the
 /// half under the cursor and Up/Down the focused half. `q` quits,
 /// `?` opens the keybind catalog (the active page's listing — the
 /// documentation face), `z` freezes, Tab toggles the process dropdown (monitor) or the
@@ -605,10 +608,6 @@ fn render_page(
                 hits,
             );
             let hint_hover = pane_hint.hovered();
-            let hint_legs = process_hints(monitor.chosen_summary(), modal_up);
-            let hints = hint_legs
-                .as_ref()
-                .map(|legs| crate::tui::hint::compose(legs, hint_hover));
             let body = panel_body(area);
             // THE PANEL'S FLOOR: the body recessed one shade below
             // the page — the distinction the wash serves. The pane
@@ -621,8 +620,21 @@ fn render_page(
                 let guard = parser.lock();
                 // The scroll state reads under THIS lock — the ruling:
                 // the bottom rule names exactly the window the body
-                // renders, one consistent snapshot.
-                let scrollback = guard.screen().scrollback();
+                // renders, one consistent snapshot. The legs' scroll
+                // gates ride the SAME snapshot: the history's depth is
+                // the arrows' truth, the seat's offset `G tail`'s —
+                // the legs and the scroll word one pane's one moment.
+                let screen = guard.screen();
+                let scrollback = screen.scrollback();
+                let hint_legs = process_hints(
+                    monitor.chosen_summary(),
+                    modal_up,
+                    screen.scrollback_len(),
+                    scrollback,
+                );
+                let hints = hint_legs
+                    .as_ref()
+                    .map(|legs| crate::tui::hint::compose(legs, hint_hover));
                 let bottom = bottom_border(hints.as_deref(), scrollback, area.width);
                 let pane = PaneScreen::new(guard.screen(), body.height, body.width);
                 PseudoTerminal::new(&pane).render(body, buf);
@@ -636,6 +648,13 @@ fn render_page(
                 );
                 record_pane_hints(&mut pane_hint, hint_legs.as_deref(), area, scrollback);
             } else {
+                // No screen behind the pane yet: no history to name —
+                // the scroll legs die at the zero depth (the verbs keep
+                // their row; the pane has chosen or not either way).
+                let hint_legs = process_hints(monitor.chosen_summary(), modal_up, 0, 0);
+                let hints = hint_legs
+                    .as_ref()
+                    .map(|legs| crate::tui::hint::compose(legs, hint_hover));
                 let bottom = bottom_border(hints.as_deref(), 0, area.width);
                 Paragraph::new(bottom).render(
                     Rect {

@@ -310,11 +310,16 @@ fn rule_dual(left: Option<&[Span<'static>]>, right: &[Span<'static>], width: u16
 /// legs — the rule runs bare to its scroll word. The legs speak
 /// [`crate::tui::hint`]'s template: key white, action dim — the
 /// compose happens at the draw, where the hover's bold and the
-/// targets' recording live. Pure — the unit tests own every state's
-/// set and the modal's hold.
+/// targets' recording live. The SCROLL legs ride the parser's own
+/// truth, passed in from the draw's lock: `↑/↓ scroll` where the
+/// history holds a row to climb into, `G tail` while the seat is
+/// away from the live edge. Pure — the unit tests own every state's
+/// set, the modal's hold, and the scroll gates.
 pub(crate) fn process_hints(
     summary: Option<&ProcessSummary>,
     modal_up: bool,
+    scroll_len: usize,
+    scrollback: usize,
 ) -> Option<Vec<(&'static str, &'static str)>> {
     if modal_up {
         return None;
@@ -330,6 +335,18 @@ pub(crate) fn process_hints(
         State::Alive | State::Degraded(_) | State::Crashed(_) | State::DepsFailed
     ) {
         legs.push(("r", "restart"));
+    }
+    // THE PANE'S OWN KEYS, the keybind-table law's gates: the arrows
+    // speak where the history can work — a row scrolled off the top
+    // exists to climb into (the depth read rides the same
+    // parser-locked draw as the rule's scroll word, one snapshot) —
+    // and `G tail` only while the pane sits away from the tail, where
+    // the key would do nothing. No hint for a verb that cannot work.
+    if scroll_len > 0 {
+        legs.push(("↑/↓", "scroll"));
+    }
+    if scrollback > 0 {
+        legs.push(("G", "tail"));
     }
     (!legs.is_empty()).then_some(legs)
 }

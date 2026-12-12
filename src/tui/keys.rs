@@ -609,6 +609,29 @@ pub(super) fn handle_key(
                         monitor.cycle(false);
                         Flow::Continue
                     }
+                    // THE PANE'S KEYBOARD SCROLL: Up climbs into the
+                    // history ONE row per press (the house's step — the
+                    // wheel keeps its three-row tick), Down walks back
+                    // toward the present, and `G` — the capital
+                    // convention; lowercase `g` stays the category fetch
+                    // above — snaps the live tail home in one step. The
+                    // vt100 clamps both ends itself (0 and the history's
+                    // depth); a catalog-less pane has nothing to move.
+                    // HINT CLICKS RIDE FREE: the legs' synthesized
+                    // Up/Down/`G` land on these arms, every law above
+                    // inherited.
+                    crossterm::event::KeyCode::Up => {
+                        monitor.scroll_chosen(1);
+                        Flow::Continue
+                    }
+                    crossterm::event::KeyCode::Down => {
+                        monitor.scroll_chosen(-1);
+                        Flow::Continue
+                    }
+                    crossterm::event::KeyCode::Char('G') => {
+                        monitor.tail_chosen();
+                        Flow::Continue
+                    }
                     _ => Flow::Continue,
                 },
                 // THE DASHBOARD: navigation plus the verb menu — the
