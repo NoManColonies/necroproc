@@ -1,5 +1,56 @@
 # Changelog
 
+## 0.3.0 — 2026-12-13
+
+The second tagged release — a craft release. The lifecycle hooks
+arrive whole, the config learns to warn about its own past, and the
+TUI's hands sharpen: vim motion, the mouse, optimistic scroll. The
+wire only grows — the schema's two guard tests rode every landing,
+so the committed `necroproc.schema.json` already speaks every frame
+this release adds.
+
+### Lifecycle hooks
+
+- Deprecated `stdout_as_env_bequest` in favor of `stdout_piped_to`
+- New field inside `pre_spawn` and `before_init` hooks: `stdout_piped_to`.
+  `stdout_piped_to` take either `screen` (the default value), `env_bequest`
+  (equivalent to previously `stdout_as_env_bequest: true`), or `stdin` (
+  pipe this hook output as stdin for the next one)
+- New `before_init` hook that only run when process is started up from 
+  `idle` or `banished` (also run when preset swapped). Unlike `pre_spawn`,
+  `before_init` doesn't run during restart and revive from `crashed`
+- New `post_cleanup` hook that only run when process is `banished` (also
+  run when process is preset swapped). Unlike `postmortem`, `post_cleanup`
+  doesn't run during restart and `crashed`
+- New `failure_mode` field inside `postmortem` and `post_cleanup` hooks
+  that tell hook what to do when it failed. The field take either `ignored`
+  (default value. ignore failed hook and continue to next one) or `abort`
+  (abort the next hook startup when this one failed. is isolated per scope,
+  aborted `postmortem` hook won't abort `post_cleanup` hook)
+
+### Config
+
+- Daemon startup will now warn against a deprecated config options
+- `config verify` verb will also split out warning against a deprecated config option
+
+### The TUI
+
+- New vim motion on both `dashboard` and `monitor` page. `shift + h` and `shift + l`
+  can be used to navigate between dashboard and monitor page
+- Vim motion also work with process table / category sidebar / monitor output
+  as a navigation method. Also work inside selector dialogs
+- Debug logging dialog keybinding moved from `shift + l` to `shift + d`
+- Improved hint dialog keybinding descriptions
+- New responsive layout when terminal width is less than `180` and height is less than
+  `40`
+- Dashboard page widgets now react to mouse activity. Also support cycling focus with
+  arrow keys and vim motions
+- Improved scrolling behavior with optimistic look-ahead scrolling
+- Warning inside monitor page when current session failed to acquire resize seat
+- Resize banner inside output screen now collapse into each others to avoid flooding 
+  the screen
+- New composable process switching effect inside monitor page
+
 ## 0.2.0 — 2026-12-10
 
 The first tagged release. There is no earlier release to break: 0.1.0
