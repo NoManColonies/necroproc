@@ -75,6 +75,7 @@ mod note;
 mod operations;
 mod pager;
 mod progress;
+mod search;
 mod session;
 mod splash;
 mod term;

@@ -115,7 +115,7 @@ fn the_tree_top_rule_carries_the_scroll_needle_as_its_tail() {
     // Wide: the body takes what remains of the ten chrome cells
     // (`tree` spends four, the needle three); the word rides bare —
     // the grammar's `══ ` before it and ` ` after it the whole air.
-    let line = top_rule("tree", None, needle(2), false, false, 80);
+    let line = top_rule("tree", None, None, needle(2), false, false, 80);
     assert_eq!(
         glyphs(line),
         format!("─══ tree {} ↑ 2 ══─", "═".repeat(80 - 10 - 4 - 3)),
@@ -124,12 +124,12 @@ fn the_tree_top_rule_carries_the_scroll_needle_as_its_tail() {
 
     // The body's floor is nothing: exactly the slot's fit, the two
     // airs merge around the vanished body.
-    let line = top_rule("tree", None, needle(2), false, false, 17);
+    let line = top_rule("tree", None, None, needle(2), false, false, 17);
     assert_eq!(glyphs(line), "─══ tree  ↑ 2 ══─");
 
     // Below the tail's fit: the tail retires whole — today's rule
     // runs on (six chrome cells, the body back to its own floor).
-    let line = top_rule("tree", None, needle(2), false, false, 16);
+    let line = top_rule("tree", None, None, needle(2), false, false, 16);
     assert_eq!(
         glyphs(line),
         format!("─══ tree {}─", "═".repeat(16 - 6 - 4)),
@@ -138,12 +138,12 @@ fn the_tree_top_rule_carries_the_scroll_needle_as_its_tail() {
 
     // And the mid-zone law stands under the tail too: below the
     // rule's minimum the title retires, the row runs bare.
-    let line = top_rule("tree", None, needle(2), false, false, 11);
+    let line = top_rule("tree", None, None, needle(2), false, false, 11);
     assert_eq!(glyphs(line), format!("─{}─", "═".repeat(9)));
 
     // The table passes None — its rule wears today's grammar at any
     // width, the needle's home the bottom rule.
-    let line = top_rule("processes", None, None, false, false, 80);
+    let line = top_rule("processes", None, None, None, false, false, 80);
     assert_eq!(
         glyphs(line),
         format!("─══ processes {}─", "═".repeat(80 - 6 - 9))
@@ -182,7 +182,7 @@ fn the_tree_rule_names_the_filter_beside_the_needle() {
 
     // Seated, no needle (the footer face): the mark after the title —
     // `tree` spends four, ` · web` seven more, the body the rest.
-    let line = top_rule("tree", facts(), None, false, false, 80);
+    let line = top_rule("tree", facts(), None, None, false, false, 80);
     assert_eq!(
         glyphs(line.clone()),
         format!("─══ tree · web {}─", "═".repeat(80 - 6 - 10)),
@@ -196,7 +196,7 @@ fn the_tree_rule_names_the_filter_beside_the_needle() {
     );
 
     // Bare over `<no filter>`: the title-alone face.
-    let line = top_rule("tree", None, None, false, false, 80);
+    let line = top_rule("tree", None, None, None, false, false, 80);
     assert_eq!(
         glyphs(line),
         format!("─══ tree {}─", "═".repeat(80 - 6 - 4))
@@ -204,7 +204,7 @@ fn the_tree_rule_names_the_filter_beside_the_needle() {
 
     // Stacked days: the facts AND the needle — the ten-cell tail
     // accounting around info + tail.
-    let line = top_rule("tree", facts(), needle(2), false, false, 80);
+    let line = top_rule("tree", facts(), None, needle(2), false, false, 80);
     assert_eq!(
         glyphs(line),
         format!("─══ tree · web {} ↑ 2 ══─", "═".repeat(80 - 10 - 10 - 3)),
@@ -212,13 +212,13 @@ fn the_tree_rule_names_the_filter_beside_the_needle() {
     );
 
     // The fit's edge: the body floor is nothing at exactly the fit.
-    let line = top_rule("tree", facts(), None, false, false, 18);
+    let line = top_rule("tree", facts(), None, None, false, false, 18);
     assert_eq!(glyphs(line), "─══ tree · web ══─");
 
     // Below the fit the cascade retires title-and-facts whole — the
     // row runs bare between the caps (the table's mark obeys the
     // same law).
-    let line = top_rule("tree", facts(), None, false, false, 17);
+    let line = top_rule("tree", facts(), None, None, false, false, 17);
     assert_eq!(glyphs(line), format!("─{}─", "═".repeat(15)));
 }
 
@@ -432,27 +432,29 @@ fn the_table_hint_gates_each_leg_on_its_own_verb() {
     let alive = Some(&alive);
     // Unfocused, cursorless, or an empty catalog: the slot spends
     // nothing.
-    assert!(table_hints(Half::Tree, 1, None, false).is_none());
-    assert!(table_hints(Half::Table, 0, None, false).is_none());
+    assert!(table_hints(Half::Tree, 1, None, false, false).is_none());
+    assert!(table_hints(Half::Table, 0, None, false, false).is_none());
 
-    // Focused over a living catalog, no cursor yet: the walk alone.
-    let hints = table_hints(Half::Table, 1, None, false).expect("the focused table speaks");
-    assert_eq!(words(&hints), "↑/↓ select");
+    // Focused over a living catalog, no cursor yet: the walk alone —
+    // and the search's open leg riding beside it (the verb always
+    // works, it opens the mode).
+    let hints = table_hints(Half::Table, 1, None, false, false).expect("the focused table speaks");
+    assert_eq!(words(&hints), "↑/↓ select · / search");
 
     // A cursor WITHOUT the focus: nothing — Enter is the table
     // half's key, so the tree half's menu hint would lie (the row
     // verbs ride the same gate — the seated row's keys, not the
     // tree's).
-    assert!(table_hints(Half::Tree, 1, alive, false).is_none());
+    assert!(table_hints(Half::Tree, 1, alive, false, false).is_none());
 
     // Both gates open: the legs in order, the row verbs behind the
     // nav set — the pin leg speaking the bit's direction (the
     // at-rest pinless shape summons), the restart leg uniform over
     // the daemon's gate.
-    let hints = table_hints(Half::Table, 1, alive, false).expect("both legs speak");
+    let hints = table_hints(Half::Table, 1, alive, false, false).expect("both legs speak");
     assert_eq!(
         words(&hints),
-        "↑/↓ select · enter menu · space presets · p pin · r restart"
+        "↑/↓ select · / search · enter menu · space presets · p pin · r restart"
     );
 
     // THE ROW'S STATES: the pin bit flips the toggle leg's word;
@@ -462,44 +464,56 @@ fn the_table_hint_gates_each_leg_on_its_own_verb() {
     // motion the watchdog's own work (the pane rule's set, whole).
     let mut pinned = summary("web", State::Alive);
     pinned.pinned = true;
-    let hints = table_hints(Half::Table, 1, Some(&pinned), false).expect("the pinned row");
+    let hints = table_hints(Half::Table, 1, Some(&pinned), false, false).expect("the pinned row");
     assert_eq!(
         words(&hints),
-        "↑/↓ select · enter menu · space presets · p unpin · r restart"
+        "↑/↓ select · / search · enter menu · space presets · p unpin · r restart"
     );
     for state in &[
         State::Degraded(crate::entity::DegradedReason::Check),
         State::Crashed(CrashReason::SpawnFailed),
     ] {
         let row = summary("corpse", state.clone());
-        let hints = table_hints(Half::Table, 1, Some(&row), false).expect("the gated row");
+        let hints = table_hints(Half::Table, 1, Some(&row), false, false).expect("the gated row");
         assert_eq!(
             words(&hints),
-            "↑/↓ select · enter menu · space presets · p pin · r restart",
+            "↑/↓ select · / search · enter menu · space presets · p pin · r restart",
             "{state:?} keeps the uniform restart leg"
         );
     }
     let failed = summary("held", State::DepsFailed);
-    let hints = table_hints(Half::Table, 1, Some(&failed), false).expect("the held row");
+    let hints = table_hints(Half::Table, 1, Some(&failed), false, false).expect("the held row");
     assert_eq!(
         words(&hints),
-        "↑/↓ select · enter menu · space presets · p pin · r restart"
+        "↑/↓ select · / search · enter menu · space presets · p pin · r restart"
     );
     for state in &[State::Idle, State::Banished, State::Summoning, State::Dying] {
         let row = summary("rest", state.clone());
-        let hints = table_hints(Half::Table, 1, Some(&row), false).expect("the seated row");
+        let hints = table_hints(Half::Table, 1, Some(&row), false, false).expect("the seated row");
         assert_eq!(
             words(&hints),
-            "↑/↓ select · enter menu · space presets · p pin",
+            "↑/↓ select · / search · enter menu · space presets · p pin",
             "{state:?} hides the restart leg"
         );
     }
 
+    // THE MODE'S OWN FACE: while the search mode owns the half, the
+    // standing legs hide whole — the two verbs alone, in that order
+    // (the needle keeps its slot; the state gates yield to the mode).
+    let hints = table_hints(Half::Table, 1, alive, true, false).expect("the mode owns the slot");
+    assert_eq!(
+        words(&hints),
+        "esc cancel · enter submit",
+        "the mode's two verbs, the standing legs hidden whole"
+    );
+    let hints = table_hints(Half::Tree, 1, None, true, false).expect("the mode outranks the gates");
+    assert_eq!(words(&hints), "esc cancel · enter submit");
+
     // A MODAL UP: the slot hides whole — every leg gone whatever
     // its own gates say (the arrows and Enter answer the modal).
-    assert!(table_hints(Half::Table, 1, alive, true).is_none());
-    assert!(table_hints(Half::Table, 1, None, true).is_none());
-    assert!(table_hints(Half::Tree, 1, None, true).is_none());
+    assert!(table_hints(Half::Table, 1, alive, false, true).is_none());
+    assert!(table_hints(Half::Table, 1, None, false, true).is_none());
+    assert!(table_hints(Half::Tree, 1, None, false, true).is_none());
 }
 
 /// THE HINT SLOT'S GEOMETRY: both slots' chrome (cap, `══` pair,
@@ -560,10 +574,10 @@ fn the_space_leg_hides_below_two_presets() {
     };
     let mut one = summary("api", State::Alive);
     one.presets = vec![PresetName::new("default")];
-    let hints = table_hints(Half::Table, 1, Some(&one), false).expect("the nav legs stand");
+    let hints = table_hints(Half::Table, 1, Some(&one), false, false).expect("the nav legs stand");
     assert_eq!(
         words(&hints),
-        "↑/↓ select · enter menu · p pin · r restart",
+        "↑/↓ select · / search · enter menu · p pin · r restart",
         "the space leg vacates, the rest keep their order"
     );
 }
@@ -577,7 +591,7 @@ fn the_space_leg_hides_below_two_presets() {
 #[test]
 fn the_title_hover_speaks_cyan_and_wins_over_the_focus() {
     let title = |focused: bool, hovered: bool| -> ratatui::style::Style {
-        top_rule("tree", None, None, focused, hovered, 80).spans[2].style
+        top_rule("tree", None, None, None, focused, hovered, 80).spans[2].style
     };
 
     // THE LADDER: dim resting → bold focused → cyan hovered → cyan
@@ -612,4 +626,94 @@ fn the_title_hover_speaks_cyan_and_wins_over_the_focus() {
         both.add_modifier.contains(Modifier::BOLD),
         "and keeps the focus's bold — cyan bold"
     );
+}
+
+/// THE SEARCH SPAN'S COMPOSER: the rule's info slot voice — the
+/// input invisible while idle, WARN yellow with the caret riding
+/// while EDITING, CARET (the category facts' family) when SUBMITTED,
+/// no caret. The caret glyph follows the glyph theme (`|` ascii,
+/// `▏` nerd).
+#[test]
+fn the_search_span_speaks_the_mode_voices() {
+    use crate::cli::glyphs::Glyphs;
+    use crate::tui::search::Search;
+    use crate::tui::theme;
+
+    let mut search = Search::new();
+    assert!(
+        super::super::rules::search_span(&search, &Glyphs::ASCII).is_none(),
+        "idle: the input is invisible"
+    );
+
+    // Editing: WARN, the caret riding the tail.
+    search.open();
+    let span = super::super::rules::search_span(&search, &Glyphs::ASCII)
+        .expect("editing: the input speaks");
+    assert_eq!(
+        span.content.as_ref(),
+        "/|",
+        "the bare input — the caret rides the empty query"
+    );
+    assert_eq!(span.style.fg, Some(theme::WARN), "the attention voice");
+    search.push('a');
+    search.push('p');
+    let span = super::super::rules::search_span(&search, &Glyphs::ASCII)
+        .expect("editing: the input speaks");
+    assert_eq!(
+        span.content.as_ref(),
+        "/ap|",
+        "the query and the ascii caret"
+    );
+    let nerd = super::super::rules::search_span(&search, &Glyphs::NERD)
+        .expect("editing: the input speaks");
+    assert_eq!(&nerd.content, "/ap▏", "the nerd caret");
+
+    // Submitted: CARET, no caret glyph — a standing filter fact.
+    search.submit();
+    let span = super::super::rules::search_span(&search, &Glyphs::ASCII)
+        .expect("submitted: the filter fact speaks");
+    assert_eq!(span.content.as_ref(), "/ap");
+    assert_eq!(span.style.fg, Some(theme::CARET), "the facts family");
+
+    // The rule itself: the span rides after the facts.
+    let line = top_rule("processes", None, Some(span), None, false, false, 80);
+    let joined: String = line
+        .spans
+        .iter()
+        .map(|span| span.content.as_ref())
+        .collect();
+    assert!(
+        joined.contains("processes · /ap"),
+        "the search rides the info slot behind the title: {joined}"
+    );
+}
+
+/// THE NEEDLE KEEPS ITS SLOT THROUGH THE MODE: the mode's legs
+/// replace the hints in the bottom rule's left slot, the scroll
+/// needle hugging the right cap beside them — it is position, not a
+/// keybind.
+#[test]
+fn the_needle_keeps_its_slot_through_the_mode_legs() {
+    let needle = |count: usize| {
+        Span::styled(
+            format!("↑ {count}"),
+            Style::new().add_modifier(Modifier::DIM),
+        )
+    };
+    let legs = vec![("esc", "cancel"), ("enter", "submit")];
+    let line = bottom_rule(
+        Some(&crate::tui::hint::compose(&legs, None)),
+        Some(needle(3)),
+        80,
+    );
+    let joined: String = line
+        .spans
+        .iter()
+        .map(|span| span.content.as_ref())
+        .collect();
+    assert!(
+        joined.contains("esc cancel · enter submit"),
+        "the mode's two verbs alone: {joined}"
+    );
+    assert!(joined.contains("↑ 3"), "the needle kept its slot: {joined}");
 }

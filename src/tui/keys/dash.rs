@@ -224,18 +224,42 @@ pub(super) fn dashboard_key(
             }
             Flow::Continue
         }
+        // THE STANDING SEARCH'S UNDO: esc over a submitted query
+        // clears it (the rows grow back — the view resets to the
+        // top); esc over nothing stays the old unmapped key. The
+        // mode's own escs never reach here — the capture owns the
+        // keys while editing ([`super::search`]).
+        KeyCode::Esc => {
+            if matches!(
+                dashboard_driver.table_search.esc(),
+                crate::tui::search::Esc::Cleared
+            ) {
+                dashboard_driver.table_selected = Some(0);
+                dashboard_driver.table_scroll = 0;
+            }
+            Flow::Continue
+        }
         _ => Flow::Continue,
     }
 }
 
-/// The table's VISIBLE catalog under the seated filter — the walk,
-/// the hit-test, the menu, and the quick verbs' shared index space
+/// The table's VISIBLE catalog under the seated filter AND the
+/// search's query — the walk, the hit-test, the menu, and the quick
+/// verbs' shared index space
 /// ([`super::super::dashboard::filtered_catalog`]'s derivation over
-/// the driver's own filter). The seat's one read; hidden rows are
-/// unaddressable.
-fn visible_catalog<'a>(monitor: &'a Monitor, driver: &DashboardDriver) -> Vec<&'a ProcessSummary> {
+/// the driver's own filter and [`Search`]). The seat's one read;
+/// hidden rows are unaddressable. Keys-siblings share it (the
+/// search capture's arrows walk the same set).
+pub(super) fn visible_catalog<'a>(
+    monitor: &'a Monitor,
+    driver: &DashboardDriver,
+) -> Vec<&'a ProcessSummary> {
     let filter = driver.filter_set();
-    super::super::dashboard::filtered_catalog(&monitor.summaries, filter.as_ref())
+    super::super::dashboard::filtered_catalog(
+        &monitor.summaries,
+        filter.as_ref(),
+        &driver.table_search,
+    )
 }
 
 /// The focus cycle's forward step — Tab and the horizontal arrows'

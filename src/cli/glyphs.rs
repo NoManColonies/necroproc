@@ -219,6 +219,10 @@ pub struct Glyphs {
     /// The pin marker — the status tree's pinned roots and the per-name
     /// prefix of `pin`/`unpin` (the word carries the direction).
     pub pin: &'static str,
+    /// The search input's caret — the editing position riding the
+    /// composed titles and the table rule's search span. Single-width
+    /// in both columns (the glyphs law: no emoji, no double-cells).
+    pub caret: &'static str,
     /// The throbber faces — the spinner templates this column offers
     /// the roll (see [`Spinner`]). The ASCII column offers the single
     /// plain cycle with the plain terminal pair; the Nerd column
@@ -232,7 +236,8 @@ impl Glyphs {
     /// renders wide on a real Nerd Font, the first absorbing the cell
     /// overflow, the second the breathing room.
     pub const NERD: Glyphs = Glyphs {
-        pin: "\u{f08d} ", // fa-thumbtack
+        pin: "\u{f08d} ",  // fa-thumbtack
+        caret: "\u{258f}", // ▏ — the left one-eighth block, the nerd caret
         spinners: &[&CIRCLE, &BATTERY, &CLOCK_OUTLINE],
     };
 
@@ -240,6 +245,7 @@ impl Glyphs {
     /// trailing blank, the icon separator.
     pub const ASCII: Glyphs = Glyphs {
         pin: "* ",
+        caret: "|", // the plain pipe, the ascii caret
         spinners: &[&Spinner {
             glyphs: throb::CYCLE,
             colors: &[PENDING],

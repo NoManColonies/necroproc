@@ -13,11 +13,19 @@ use crate::wire::ProcessSummary;
 impl Kind {
     /// What Enter would act on at the cursor. The dropdown's cursor IS
     /// the payload — the name itself, stable whatever the live list is
-    /// doing; `None` only past the end of an empty modal, which cannot
-    /// open.
-    pub(in crate::tui) fn selected(&self) -> Option<Payload> {
+    /// doing; `None` past the end of an empty modal (which cannot
+    /// open) AND over a filtered-EMPTY set (the search matched
+    /// nothing — the name payload must not dispatch a hidden
+    /// process; Enter stays inert until the query grows the set
+    /// back).
+    pub(in crate::tui) fn selected(&self, summaries: &[ProcessSummary]) -> Option<Payload> {
         match self {
-            Self::Processes { cursor, .. } => Some(Payload::Process(cursor.clone())),
+            Self::Processes { cursor, search, .. } => {
+                let any = summaries
+                    .iter()
+                    .any(|summary| search.matches(summary.name.as_str()));
+                any.then(|| Payload::Process(cursor.clone()))
+            }
             Self::Presets {
                 payloads, cursor, ..
             }
@@ -127,37 +135,90 @@ impl Kind {
         matches!(self, Self::Menu { .. })
     }
 
-    /// The cursor's position in the LIVE list: the cursor name's
-    /// place in the synced summaries, falling back to the first row
-    /// if the name is somehow absent (a ghost never happens —
-    /// the catalog is config-defined and stable).
+    /// The cursor's position in the LIVE list — narrowed by the
+    /// search's query when it filters (the PAINTED index: the rows
+    /// the glass shows). The cursor name's place in the searched set,
+    /// falling back to the first row if the name is somehow absent (a
+    /// ghost never happens — the catalog is config-defined and
+    /// stable; the render's reseat keeps the name inside the set).
     pub(super) fn processes_cursor_index(&self, summaries: &[ProcessSummary]) -> usize {
-        let Self::Processes { cursor, .. } = self else {
+        let Self::Processes { cursor, search, .. } = self else {
             return 0;
         };
-        summaries
+        searched(summaries, search)
             .iter()
             .position(|summary| &summary.name == cursor)
             .unwrap_or(0)
     }
 
+    /// THE RENDER'S RESEAT: the capture reseats at every value
+    /// change; the render is the one site that always runs, so it
+    /// keeps the invariant against a live catalog shift too — a
+    /// filtered cursor whose row the fresh truth hides re-seats onto
+    /// the first visible row. Over the empty set nothing seats (the
+    /// cursor keeps its name; `selected` answers None). The unfiltered
+    /// mode never moves the cursor — the dropdown's own law.
+    pub(in crate::tui) fn reseat_search(&mut self, summaries: &[ProcessSummary]) {
+        let Self::Processes { cursor, search, .. } = self else {
+            return;
+        };
+        if !search.filtering() {
+            return;
+        }
+        let searched = searched(summaries, search);
+        if searched.is_empty() || searched.iter().any(|summary| &summary.name == cursor) {
+            return;
+        }
+        if let Some(summary) = searched.first() {
+            *cursor = summary.name.clone();
+        }
+    }
+
+    /// The dropdown's search-mode bit — the capture's gate ([`super::super::search`]):
+    /// the glass owns the keys while the mode edits.
+    pub(in crate::tui) fn search_editing(&self) -> bool {
+        matches!(self, Self::Processes { search, .. } if search.editing())
+    }
+
+    /// The dropdown's standing-search bit — a submitted, non-empty
+    /// query while the mode is off: the state whose esc is the clear
+    /// (the dialog ladder's first step).
+    pub(in crate::tui) fn search_standing(&self) -> bool {
+        matches!(self, Self::Processes { search, .. } if search.standing())
+    }
+
+    /// The dropdown's query — the tests' read ([`Self::modal_glass_slot`]'s
+    /// own shape: the tests' pre-render stand-in).
+    #[cfg(test)]
+    pub(in crate::tui) fn search_query(&self) -> &str {
+        match self {
+            Self::Processes { search, .. } => search.query(),
+            _ => "",
+        }
+    }
+
     /// One row toward the top, wrapping past the first to the last.
-    /// The dropdown walks the LIVE list (the summaries the loop keeps
-    /// synced — the same truth the rows render from), the name cursor
-    /// re-anchoring on whatever row the step lands on; the picker
-    /// wraps over its own snapshot's length. Empty modals never open,
-    /// so the modulo is safe; the guard keeps it honest anyway.
+    /// The dropdown walks the searched set (the LIVE list narrowed by
+    /// the query — the same truth the rows render from), the name
+    /// cursor re-anchoring on whatever row the step lands on; the
+    /// picker wraps over its own snapshot's length. Empty modals never
+    /// open; a filtered-empty set walks nothing (the cursor is
+    /// unseated, the arrows inert).
     pub(in crate::tui) fn up(&mut self, summaries: &[ProcessSummary]) {
-        // The index resolves BEFORE the arm takes its mutable borrow
-        // of the cursor field.
+        // The searched set resolves BEFORE the arm takes its mutable
+        // borrow of the variant's fields.
+        let searched = match self {
+            Self::Processes { search, .. } => searched(summaries, search),
+            _ => Vec::new(),
+        };
         let index = self.processes_cursor_index(summaries);
         match self {
             Self::Processes { cursor, .. } => {
-                let len = summaries.len();
+                let len = searched.len();
                 if len == 0 {
                     return;
                 }
-                if let Some(summary) = summaries.get((index + len - 1) % len) {
+                if let Some(summary) = searched.get((index + len - 1) % len) {
                     *cursor = summary.name.clone();
                 }
             }
@@ -194,16 +255,22 @@ impl Kind {
         }
     }
 
-    /// One row toward the bottom, wrapping past the last to the first.
+    /// One row toward the bottom, wrapping past the last to the
+    /// first. The dropdown walks the searched set (the query's own
+    /// length).
     pub(in crate::tui) fn down(&mut self, summaries: &[ProcessSummary]) {
+        let searched = match self {
+            Self::Processes { search, .. } => searched(summaries, search),
+            _ => Vec::new(),
+        };
         let index = self.processes_cursor_index(summaries);
         match self {
             Self::Processes { cursor, .. } => {
-                let len = summaries.len();
+                let len = searched.len();
                 if len == 0 {
                     return;
                 }
-                if let Some(summary) = summaries.get((index + 1) % len) {
+                if let Some(summary) = searched.get((index + 1) % len) {
                     *cursor = summary.name.clone();
                 }
             }
@@ -329,8 +396,19 @@ impl Kind {
         }
         let (len, cursor) = match self {
             // The dropdown's cursor is name-anchored: the index
-            // derives from the live catalog, the walk's own truth.
-            Self::Processes { .. } => (summaries.len(), self.processes_cursor_index(summaries)),
+            // derives from the SEARCHED set (the painted rows' own
+            // truth — a filtered glass maps a click to the painted
+            // index), the walk's own space.
+            Self::Processes { search, cursor, .. } => {
+                let searched = searched(summaries, search);
+                (
+                    searched.len(),
+                    searched
+                        .iter()
+                        .position(|summary| &summary.name == cursor)
+                        .unwrap_or(0),
+                )
+            }
             Self::Presets {
                 payloads, cursor, ..
             }
@@ -364,12 +442,14 @@ impl Kind {
 
     /// The cursor's seat at a clicked row — the pre-dispatch half of
     /// the row-click gesture (the dispatch itself is Enter's path).
-    /// The dropdown seats by NAME (its cursor is name-anchored, the
-    /// state-flip law); the picker and the menu seat by index.
+    /// The dropdown seats by NAME through the SEARCHED set (the
+    /// painted rows' own index space; its cursor is name-anchored,
+    /// the state-flip law); the picker and the menu seat by index.
     pub(in crate::tui) fn seat_row(&mut self, index: usize, summaries: &[ProcessSummary]) {
         match self {
-            Self::Processes { cursor, .. } => {
-                if let Some(summary) = summaries.get(index) {
+            Self::Processes { cursor, search, .. } => {
+                let searched = searched(summaries, search);
+                if let Some(summary) = searched.get(index) {
                     *cursor = summary.name.clone();
                 }
             }
@@ -456,4 +536,18 @@ impl Kind {
             diary.offset = 0;
         }
     }
+}
+
+/// The searched set: the live summaries the query keeps, in catalog
+/// order — the dropdown's one index space under the filter (the rows,
+/// the walk, the hit-test, Enter's dispatch all read it). Module-local
+/// — the impl's methods share it.
+fn searched<'a>(
+    summaries: &'a [ProcessSummary],
+    search: &crate::tui::search::Search,
+) -> Vec<&'a ProcessSummary> {
+    summaries
+        .iter()
+        .filter(|summary| search.matches(summary.name.as_str()))
+        .collect()
 }

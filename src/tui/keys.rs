@@ -112,6 +112,16 @@ pub(super) fn handle_key(
     // tick.
     state.note = None;
     state.advance_at = None;
+    // THE SEARCH MODE'S CAPTURE: the mode owns the keyboard before
+    // the modal match and the global arms — the config gate's own
+    // shape, seated below it (the gate outranks the mode) and above
+    // them (a typed `q` never quits, a typed `p` never pins, the
+    // dropdown's Tab waits for the mode to end). `None` falls
+    // through: the ordinary dispatch — whose catalog reads are all
+    // filtered — takes the key.
+    if let Some(flow) = search::capture(key, state, monitor, dashboard_driver) {
+        return flow;
+    }
     match state.modal.as_mut() {
         // A modal up: it owns every keypress
         // but the ctrl-c above. Esc closes;
@@ -799,7 +809,7 @@ pub(super) fn dispatch_modal(
             },
         };
     }
-    match kind.selected() {
+    match kind.selected(&monitor.summaries) {
         Some(Payload::Process(name)) => {
             monitor.switch_to(&name);
             Flow::Continue
@@ -959,6 +969,7 @@ pub(super) fn arrive(
 mod tests;
 
 mod dash;
+mod search;
 
 /// One scroll step, saturating: down (positive) never wraps past the
 /// last row's neighborhood — the render is the final clamp; up stops

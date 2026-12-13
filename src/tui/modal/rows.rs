@@ -23,16 +23,19 @@ use crate::wire::ProcessSummary;
 /// is a compact chooser whose only state signal is this glyph. The
 /// pin glyph rides when pinned, blue like the status tree's pin role,
 /// its own trailing blank serving as the separator (the palette's
-/// spacing law); the active preset trails dim. Pure, so the words
+/// spacing law); the active preset trails dim. Takes the SEARCHED
+/// set by reference — the query's rows ([`crate::tui::search`]'s own
+/// narrowing; the catalog's order kept). Pure, so the words
 /// stay unit-tested.
 pub(super) fn process_rows(
-    summaries: &[ProcessSummary],
+    summaries: &[&ProcessSummary],
     glyphs: &Glyphs,
     throb: usize,
 ) -> Vec<Line<'static>> {
     summaries
         .iter()
         .map(|summary| {
+            let summary: &ProcessSummary = summary;
             let mut spans = vec![
                 Span::styled(
                     crate::cli::glyphs::animated_glyph(&summary.state, throb).to_string(),

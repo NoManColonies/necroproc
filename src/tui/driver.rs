@@ -48,6 +48,7 @@ use crate::wire::StatsFrame;
 use super::LOG_TARGET;
 use super::modal::Kind;
 use super::monitor::beat_deadline;
+use super::search::Search;
 use super::session::Session;
 
 /// Which landing screen is up. The no-flag landing is the dashboard;
@@ -274,6 +275,11 @@ pub(super) struct DashboardDriver {
     /// summaries, clamped at render; `None` until the first walk and
     /// on an empty catalog).
     pub(super) table_selected: Option<usize>,
+    /// THE TABLE'S SEARCH: the `/` mode's shared state — query,
+    /// editing bit, the commit boundary ([`Search`]). The filter
+    /// persists across focus moves and tab round-trips (the driver's
+    /// persistence law); only the esc ladder clears it.
+    pub(in crate::tui) table_search: Search,
     /// The table half's mouse-hover seat — the row the pointer rests
     /// on (the `Moved` arm's `table_hit` write; clamped at render by
     /// the same law as the cursor). Pure sight: it seats nothing,
@@ -344,6 +350,7 @@ impl DashboardDriver {
             categories,
             seat: 0,
             table_selected: None,
+            table_search: Search::new(),
             hover: None,
             sidebar_hover: None,
             title_hover: None,

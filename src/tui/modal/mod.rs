@@ -189,10 +189,16 @@ pub(super) enum Kind {
     /// The dropdown: LIVE, name-anchored, rows rendered fresh — the
     /// in-flight rows throbbing on `tick` (the modal's own beat
     /// counter, advanced by the window's throb pulse while the
-    /// chooser is up and the horde holds the stage).
+    /// chooser is up and the horde holds the stage). The search rides
+    /// the snapshot law — the shared [`Search`] (query, editing bit,
+    /// the commit boundary) dies with the glass.
     Processes {
         title: String,
         cursor: ProcessName,
+        /// The searchable dropdown: `/` opens the mode over the
+        /// glass, the query filters the rows live, the esc ladder
+        /// rides the commit boundary ([`Search`]).
+        search: crate::tui::search::Search,
         tick: usize,
         /// The mouse's hover seat — the `Moved` pick's row ([`Self::set_hover`]),
         /// sight only: it never seats the cursor, never dispatches.
@@ -333,6 +339,7 @@ impl Kind {
                     .unwrap_or_else(|| "none".into()),
             ),
             cursor,
+            search: crate::tui::search::Search::new(),
             tick: 0,
             hover: None,
             glass: None,
@@ -532,23 +539,43 @@ impl Kind {
         hint_hover: Option<(crate::tui::hint::HintSurface, usize)>,
         hits: &mut Vec<(Rect, crate::tui::hint::HintHit)>,
     ) {
-        // The dropdown's cursor index resolves before the match's
-        // mutable borrow (the picker carries its own index and the
-        // diary no cursor, so this is a no-op for them).
+        // THE RENDER'S RESEAT first (the one site that always runs —
+        // the cursor kept inside the searched set against a live
+        // catalog shift), then the searched index for the paint.
+        self.reseat_search(summaries);
         let index = self.processes_cursor_index(summaries);
         match self {
             Self::Processes {
                 title,
+                search,
                 tick,
                 hover,
                 glass,
                 ..
             } => {
-                // The LIVE rows — rebuilt every frame through the same
-                // vocabulary the summary strip speaks (unchanged
-                // pixels, now fresh) — the in-flight rows throbbing on
-                // the modal's own tick.
-                let rows = process_rows(summaries, face.glyphs, *tick);
+                // The LIVE rows — narrowed by the query (the searched
+                // set, catalog order kept) — rebuilt every frame
+                // through the same vocabulary the summary strip speaks
+                // (unchanged pixels, now fresh) — the in-flight rows
+                // throbbing on the modal's own tick.
+                let searched: Vec<&ProcessSummary> = summaries
+                    .iter()
+                    .filter(|summary| search.matches(summary.name.as_str()))
+                    .collect();
+                let rows = process_rows(&searched, face.glyphs, *tick);
+                // THE COMPOSED TITLE: the query rides the title (the
+                // glass grows with the input — `list_size`'s floor is
+                // the title's own), the caret riding while it edits.
+                let composed = render::composed_title(title, search, face.glyphs);
+                // THE LEGS' MODE FACE: while the mode edits, the
+                // standing keybinds hide whole — the corner speaks the
+                // mode's two verbs only; the idle legs return the
+                // moment the mode ends.
+                let legs = if search.editing() {
+                    glass::search_legs()
+                } else {
+                    glass::chooser_legs()
+                };
                 let mut hint = crate::tui::hint::HintSink::new(
                     crate::tui::hint::HintSurface::ChooserHint,
                     hint_hover,
@@ -556,14 +583,7 @@ impl Kind {
                     hits,
                 );
                 *glass = Some(Self::render_list(
-                    frame,
-                    area,
-                    title,
-                    &rows,
-                    index,
-                    *hover,
-                    &mut hint,
-                    &glass::chooser_legs(),
+                    frame, area, composed, &rows, index, *hover, &mut hint, &legs,
                 ));
             }
             Self::Presets {
@@ -588,7 +608,7 @@ impl Kind {
                     Some(seat) => Self::render_seated_list(
                         frame,
                         area,
-                        title,
+                        Line::from(title.clone()),
                         rows,
                         *cursor,
                         *hover,
@@ -599,7 +619,7 @@ impl Kind {
                     None => Self::render_list(
                         frame,
                         area,
-                        title,
+                        Line::from(title.clone()),
                         rows,
                         *cursor,
                         *hover,
@@ -627,7 +647,7 @@ impl Kind {
                 *glass = Some(Self::render_list(
                     frame,
                     area,
-                    " categories ",
+                    Line::from(" categories "),
                     rows,
                     *cursor,
                     *hover,
@@ -658,7 +678,7 @@ impl Kind {
                 *glass = Some(Self::render_seated_list(
                     frame,
                     area,
-                    title,
+                    Line::from(title.clone()),
                     rows,
                     *cursor,
                     *hover,
@@ -695,7 +715,7 @@ impl Kind {
                 *glass = Some(Self::render_list(
                     frame,
                     area,
-                    title,
+                    Line::from(title.clone()),
                     &rows,
                     *cursor,
                     *hover,

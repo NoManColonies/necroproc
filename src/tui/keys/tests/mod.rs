@@ -968,6 +968,7 @@ mod hover;
 mod menu;
 mod operations;
 mod pane;
+mod search;
 mod shutdown;
 mod sidebar;
 mod tabs;

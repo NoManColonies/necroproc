@@ -569,6 +569,9 @@ pub(super) fn render(
     let rule_facts = driver
         .seated_category()
         .map(|name| Span::styled(name.to_string(), Style::new().fg(theme::CARET)));
+    // THE SEARCH'S SPAN: the input riding the table rule's info slot
+    // after the facts — the mode's own face ([`rules::search_span`]).
+    let search_span = rules::search_span(&driver.table_search, glyphs);
     match column {
         Some((rect, rows)) => {
             // THE SURVIVING SEAM: the tree│table divide in the three
@@ -636,7 +639,7 @@ pub(super) fn render(
     // render — motion holds the truth between frames, the render
     // holds it against a view that moved under it. BOTH ADDRESS THE
     // FILTERED catalog: hidden rows are unaddressable.
-    let visible = filtered_catalog(summaries, filter.as_ref());
+    let visible = filtered_catalog(summaries, filter.as_ref(), &driver.table_search);
     driver.table_selected = match driver.table_selected {
         Some(selected) if !visible.is_empty() => Some(selected.min(visible.len() - 1)),
         _ => None,
@@ -662,6 +665,7 @@ pub(super) fn render(
         top_rule(
             "processes",
             rule_facts,
+            search_span,
             None,
             driver.focus == Half::Table,
             driver.title_hover == Some(Half::Table),
@@ -732,7 +736,13 @@ fn render_table_half(
     // modal's truth law: a modal owning the keys hides the hints
     // whole. The legs ride to the rule's render, where the compose
     // (the hover's bold) and the targets' recording live.
-    let hints = table_hints(driver.focus, catalog, selected_summary, hint.modal_up);
+    let hints = table_hints(
+        driver.focus,
+        catalog,
+        selected_summary,
+        driver.table_search.editing(),
+        hint.modal_up,
+    );
     render_bottom_rule(buf, area, hints, *scroll, hint);
 }
 
@@ -750,7 +760,13 @@ fn render_table_half(
 /// restart gate (the at-rest states hide the leg — the label uniform
 /// per the rule-slot law, the MENU rows keeping their per-state
 /// faces). NO ROW-SCOPED `R revive` — the batch rite keeps its global
-/// advertisement alone. A MODAL UP hides the slot whole (the keys
+/// advertisement alone. `/ search` rides the nav set (focus == Table —
+/// the verb always works, it opens the mode). THE MODE'S OWN FACE:
+/// while the search mode owns the half, the standing legs hide whole
+/// and the rule speaks the mode's two verbs only —
+/// `esc cancel · enter submit`, in that order (the needle keeps its
+/// slot — it is position, not a keybind). A MODAL UP hides the slot
+/// whole (the keys
 /// the legs name answer the modal). The legs speak
 /// [`crate::tui::hint`]'s template — the compose at the rule's
 /// render (the hover's bold, the targets). Pure.
@@ -758,14 +774,19 @@ fn table_hints(
     focus: Half,
     catalog: usize,
     selected: Option<&ProcessSummary>,
+    search_editing: bool,
     modal_up: bool,
 ) -> Option<Vec<(&'static str, &'static str)>> {
     if modal_up {
         return None;
     }
+    if search_editing {
+        return Some(vec![("esc", "cancel"), ("enter", "submit")]);
+    }
     let mut legs: Vec<(&'static str, &'static str)> = Vec::new();
     if focus == Half::Table && catalog > 0 {
         legs.push(("↑/↓", "select"));
+        legs.push(("/", "search"));
     }
     if focus == Half::Table && selected.is_some() {
         legs.push(("enter", "menu"));

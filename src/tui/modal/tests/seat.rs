@@ -342,14 +342,14 @@ fn the_menu_digits_jump_and_overrange_ignores() {
 
     kind.jump(4);
     assert_eq!(
-        kind.selected(),
+        kind.selected(&[]),
         Some(Payload::Menu(crate::tui::modal::MenuVerb::Restart)),
         "4 jumps past the presets row"
     );
 
     kind.jump(9);
     assert_eq!(
-        kind.selected(),
+        kind.selected(&[]),
         Some(Payload::Menu(crate::tui::modal::MenuVerb::Restart)),
         "past the last row is a no-op"
     );
@@ -358,12 +358,12 @@ fn the_menu_digits_jump_and_overrange_ignores() {
     // law, shared with the picker).
     kind.down(&[]);
     assert_eq!(
-        kind.selected(),
+        kind.selected(&[]),
         Some(Payload::Menu(crate::tui::modal::MenuVerb::Revive)),
     );
     kind.down(&[]);
     assert_eq!(
-        kind.selected(),
+        kind.selected(&[]),
         Some(Payload::Menu(crate::tui::modal::MenuVerb::View)),
         "the wrap returns to the top",
     );
@@ -373,7 +373,7 @@ fn the_menu_digits_jump_and_overrange_ignores() {
     let mut dropdown = Kind::processes(&alive, Some(&ProcessName::new("api"))).expect("opens");
     dropdown.jump(2);
     assert_eq!(
-        dropdown.selected(),
+        dropdown.selected(&alive),
         Some(Payload::Process(ProcessName::new("api"))),
         "the dropdown's cursor never moved"
     );

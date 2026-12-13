@@ -32,6 +32,7 @@ use crate::tui::driver::Half;
 use crate::wire::ProcessSummary;
 use crate::wire::StatsFrame;
 
+use super::rules::search_span;
 use super::rules::top_rule;
 use super::sidebar::SIDEBAR_MIN_COLS;
 use super::sidebar::filtered_catalog;
@@ -101,7 +102,7 @@ pub(super) fn render(
     // row, and an empty view has no cursor at all. Both address the
     // FILTERED catalog.
     let filter = driver.filter_set();
-    let visible = filtered_catalog(summaries, filter.as_ref());
+    let visible = filtered_catalog(summaries, filter.as_ref(), &driver.table_search);
     driver.table_selected = match driver.table_selected {
         Some(selected) if !visible.is_empty() => Some(selected.min(visible.len() - 1)),
         _ => None,
@@ -112,10 +113,12 @@ pub(super) fn render(
     };
 
     // THE MARK: the seated category's name in the selection's yellow
-    // — the stacked face's own facts slot, both bearers.
+    // — the stacked face's own facts slot, both bearers — and the
+    // search's input riding after it (the mode's own face).
     let rule_facts = driver
         .seated_category()
         .map(|name| Span::styled(name.to_string(), Style::new().fg(theme::CARET)));
+    let search_span = search_span(&driver.table_search, glyphs);
 
     // THE ARITHMETIC (explicit, no solver): the stack's order keeps —
     // the tree half top, the table below — focus taking the room
@@ -222,6 +225,10 @@ pub(super) fn render(
         top_rule(
             "processes",
             rule_facts,
+            // The span rides both faces' rules (the gates are mutually
+            // exclusive — the strip paints only where the half's own
+            // gate tripped) — the clone is the move law's price.
+            search_span.clone(),
             None,
             driver.focus == Half::Table,
             driver.title_hover == Some(Half::Table),
@@ -260,6 +267,7 @@ pub(super) fn render(
             "tree",
             None,
             None,
+            None,
             driver.focus == Half::Tree,
             driver.title_hover == Some(Half::Tree),
             tree_rect.width,
@@ -276,6 +284,7 @@ pub(super) fn render(
         Paragraph::new(top_rule(
             "processes",
             None,
+            search_span.clone(),
             None,
             driver.focus == Half::Table,
             driver.title_hover == Some(Half::Table),

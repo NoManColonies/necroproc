@@ -576,14 +576,15 @@ fn the_table_rules_targets_sit_on_the_cells_the_hint_paints() {
         vec![
             (4, 1, "up".to_owned()),
             (6, 1, "down".to_owned()),
-            (17, 10, "enter".to_owned()),
-            (30, 13, "Char(' ')".to_owned()),
-            (46, 5, "Char('p')".to_owned()),
-            (54, 9, "Char('r')".to_owned()),
+            (17, 8, "Char('/')".to_owned()),
+            (28, 10, "enter".to_owned()),
+            (41, 13, "Char(' ')".to_owned()),
+            (57, 5, "Char('p')".to_owned()),
+            (65, 9, "Char('r')".to_owned()),
         ],
         "the slots' own map: the group split around the slash, the \
-         single legs whole — the chrome is four cells (`─══ `), not \
-         three"
+         search's leg seated behind the nav pair, the single legs \
+         whole — the chrome is four cells (`─══ `), not three"
     );
     // THE CELLS SPEAK: the glyphs under the group's targets, the
     // slash between them inert, the whole legs under their own
@@ -593,16 +594,18 @@ fn the_table_rules_targets_sit_on_the_cells_the_hint_paints() {
     assert_eq!(cell(5), "/", "the slash joins the glyphs — no target");
     assert_eq!(cell(6), "↓", "the down glyph under its target");
     assert_eq!(cell(7), " ", "the label's air is nobody's target");
-    let leg: String = (0..10).map(|offset| cell(17 + offset)).collect();
+    let search_leg: String = (0..8).map(|offset| cell(17 + offset)).collect();
+    assert_eq!(search_leg, "/ search", "the search's leg under its target");
+    let leg: String = (0..10).map(|offset| cell(28 + offset)).collect();
     assert_eq!(leg, "enter menu", "the whole leg under its target");
-    let presets: String = (0..13).map(|offset| cell(30 + offset)).collect();
+    let presets: String = (0..13).map(|offset| cell(41 + offset)).collect();
     assert_eq!(
         presets, "space presets",
         "the chooser's leg under its target"
     );
-    let pin: String = (0..5).map(|offset| cell(46 + offset)).collect();
+    let pin: String = (0..5).map(|offset| cell(57 + offset)).collect();
     assert_eq!(pin, "p pin", "the row verb's leg under its target");
-    let restart: String = (0..9).map(|offset| cell(54 + offset)).collect();
+    let restart: String = (0..9).map(|offset| cell(65 + offset)).collect();
     assert_eq!(restart, "r restart", "the gate's leg under its target");
 }
 

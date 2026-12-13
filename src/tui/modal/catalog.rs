@@ -96,6 +96,7 @@ pub(super) fn for_page(tab: Tab) -> Vec<Section> {
                 "Table",
                 &[
                     ("↑/↓", "Select process"),
+                    ("/", "Search for process"),
                     ("enter", "Open context menu"),
                     ("p", "Pin/unpin the selected process"),
                     ("r", "Restart the selected process"),

@@ -32,6 +32,7 @@ mod pane;
 mod picker;
 mod probe_bytes;
 mod ritual;
+mod search;
 mod seats;
 mod shutdown;
 mod splash;

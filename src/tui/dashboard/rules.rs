@@ -15,6 +15,8 @@ use ratatui::widgets::Paragraph;
 use ratatui::widgets::Widget;
 use unicode_width::UnicodeWidthStr;
 
+use crate::cli::glyphs::Glyphs;
+use crate::tui::search::Search;
 use crate::tui::theme;
 
 /// The bottom rule with the scroll needle hugging the right edge —
@@ -79,6 +81,9 @@ pub(super) fn render_bottom_rule(
 /// coincide (cyan bold). The info slot may carry FACTS beside the
 /// title — the table
 /// half's daemon-wide link — joined by the three-cell ` · `; the
+/// SEARCH slot rides after the facts (the searchable catalog's input
+/// — `/que▏`, WARN while editing, CARET when submitted — the same
+/// three-cell join); the
 /// TAIL slot (the tree's one rule is its only bearer — the table
 /// passes `None`) carries the scroll needle hugging the right cap.
 /// The accounting: cap, `══`, air, info, air, body, [air, tail, air,
@@ -90,10 +95,13 @@ pub(super) fn render_bottom_rule(
 /// nothing before the tail retires whole (rather cramps than lies,
 /// the bottom rule's own law) — and the mid-zone law stands under
 /// both: below the rule's minimum the title retires and the body
-/// runs bare between the caps, the tail gone with it.
+/// runs bare between the caps, the tail gone with it — the search
+/// slot retiring whole with the info (the input going invisible at
+/// tiny widths is the rule's own law).
 pub(in crate::tui) fn top_rule(
     title: &'static str,
     facts: Option<Span<'static>>,
+    search: Option<Span<'static>>,
     tail: Option<Span<'static>>,
     focused: bool,
     hovered: bool,
@@ -107,9 +115,11 @@ pub(in crate::tui) fn top_rule(
         (false, false) => dim,
     };
     // THE INFO SLOT: the title, then — facts days — the three-cell
-    // join and the facts themselves.
-    let info_cells =
-        title.width() as u16 + facts.as_ref().map_or(0, |span| span.width() as u16 + 3);
+    // join and the facts themselves, then — search days — the input's
+    // own three-cell join.
+    let info_cells = title.width() as u16
+        + facts.as_ref().map_or(0, |span| span.width() as u16 + 3)
+        + search.as_ref().map_or(0, |span| span.width() as u16 + 3);
     let tail_cells = tail.as_ref().map_or(0, |span| span.width() as u16);
     let mut spans = vec![Span::styled("─", dim)];
     // THE TAIL'S RULE: ten cells of chrome around info + tail; the
@@ -126,6 +136,10 @@ pub(in crate::tui) fn top_rule(
         if let Some(facts) = facts {
             spans.push(Span::styled(" · ", dim));
             spans.push(facts);
+        }
+        if let Some(search) = search {
+            spans.push(Span::styled(" · ", dim));
+            spans.push(search);
         }
         spans.push(Span::styled(" ", dim));
         spans.push(body);
@@ -150,10 +164,37 @@ pub(in crate::tui) fn top_rule(
         spans.push(Span::styled(" · ", dim));
         spans.push(facts);
     }
+    if let Some(search) = search {
+        spans.push(Span::styled(" · ", dim));
+        spans.push(search);
+    }
     spans.push(Span::styled(" ", dim));
     spans.push(body);
     spans.push(Span::styled("─", dim));
     Line::from(spans)
+}
+
+/// THE SEARCH SPAN'S COMPOSER: the input as the rule's info slot
+/// speaks it — `/query` styled WARN while EDITING (the attention
+/// voice) with the caret glyph riding the tail (the input's own
+/// position), CARET when SUBMITTED (the category facts' family — a
+/// second filter fact, no caret: the query is a standing fact then,
+/// not a live input). Nothing when the query is empty and the mode
+/// off — an idle search is invisible. Pure.
+pub(super) fn search_span(search: &Search, glyphs: &Glyphs) -> Option<Span<'static>> {
+    if search.editing() {
+        return Some(Span::styled(
+            format!("/{}{}", search.query(), glyphs.caret),
+            Style::new().fg(theme::WARN),
+        ));
+    }
+    if search.filtering() {
+        return Some(Span::styled(
+            format!("/{}", search.query()),
+            Style::new().fg(theme::CARET),
+        ));
+    }
+    None
 }
 
 /// THE NET RULE'S GATE: whether the horde holds something running —

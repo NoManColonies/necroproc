@@ -68,6 +68,7 @@ fn the_dashboard_catalog_speaks_its_surfaces_byte_for_byte() {
             vec![
                 "Table",
                 "↑/↓     Select process",
+                "/       Search for process",
                 "enter   Open context menu",
                 "p       Pin/unpin the selected process",
                 "r       Restart the selected process",

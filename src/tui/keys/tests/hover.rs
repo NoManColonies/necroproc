@@ -127,7 +127,7 @@ fn the_hover_across_a_menu_dispatches_nothing() {
     let payload_before = state
         .modal
         .as_ref()
-        .and_then(Kind::selected)
+        .and_then(|kind| kind.selected(&monitor.summaries))
         .expect("the menu stands");
     for row in [6, 7, 8, 7] {
         handle_mouse(
@@ -142,7 +142,10 @@ fn the_hover_across_a_menu_dispatches_nothing() {
     assert_eq!(hover_of(&state), Some(1), "the last motion held");
     assert!(state.modal.is_some(), "the menu stands under the hover");
     assert_eq!(
-        state.modal.as_ref().and_then(Kind::selected),
+        state
+            .modal
+            .as_ref()
+            .and_then(|kind| kind.selected(&monitor.summaries)),
         Some(payload_before),
         "no verb fired, no selection moved"
     );

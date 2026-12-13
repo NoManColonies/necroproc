@@ -21,6 +21,7 @@ use crate::wire::ProcessSummary;
 mod catalog;
 mod diary;
 mod field;
+mod render;
 mod rows;
 mod seat;
 
@@ -692,7 +693,7 @@ fn the_dropdown_opens_on_the_chosen_process() {
     };
     assert_eq!(cursor.as_str(), "web");
     assert_eq!(
-        kind.selected(),
+        kind.selected(&summaries),
         Some(Payload::Process(ProcessName::new("web")))
     );
     assert_eq!(title, " processes · web ");
@@ -710,7 +711,7 @@ fn the_picker_opens_on_the_active_preset() {
     };
     assert_eq!(*cursor, 1);
     assert_eq!(
-        kind.selected(),
+        kind.selected(&[]),
         Some(Payload::Preset(PresetName::new("hum")))
     );
 }
@@ -771,7 +772,7 @@ fn the_log_modal_is_a_kind_without_a_cursor() {
     assert!(kind.is_logs());
     assert!(!kind.is_processes());
     assert!(!kind.is_presets());
-    assert!(kind.selected().is_none());
+    assert!(kind.selected(&[]).is_none());
     // The carousel arms must no-op, not panic, on a cursorless kind.
     let mut kind = kind;
     kind.up(&[]);
@@ -830,7 +831,7 @@ fn a_state_flip_moves_the_icon_and_never_the_cursor() {
         "no stale alive glyph survives the resync: {after:?}"
     );
     assert_eq!(
-        kind.selected(),
+        kind.selected(&crashed),
         Some(Payload::Process(ProcessName::new("api"))),
         "the cursor is the NAME — the selection never moved"
     );
@@ -878,7 +879,7 @@ fn the_menu_opens_on_the_rows_verdict() {
         "the payloads are index-aligned with the rows"
     );
     assert_eq!(
-        kind.selected(),
+        kind.selected(&[]),
         Some(Payload::Menu(crate::tui::modal::MenuVerb::View)),
         "Enter at open would fire the first row"
     );

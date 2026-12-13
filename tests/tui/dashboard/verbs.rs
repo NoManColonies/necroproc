@@ -188,7 +188,7 @@ fn the_dashboard_fires_the_batch_holds_still_and_hints_the_selection() {
     // `r` the uniform restart).
     wait_tall(
         &captured,
-        &["↑/↓ select · enter menu · space presets · p unpin · r restart"],
+        &["↑/↓ select · / search · enter menu · space presets · p unpin · r restart"],
     );
 
     // THE MODAL'S TRUTH REACHES THE PANEL: `L` raises the diary over
@@ -211,7 +211,7 @@ fn the_dashboard_fires_the_batch_holds_still_and_hints_the_selection() {
     wait_screen_gone_at(&captured, 42, 100, " logging (capacity ");
     wait_tall(
         &captured,
-        &["↑/↓ select · enter menu · space presets · p unpin · r restart"],
+        &["↑/↓ select · / search · enter menu · space presets · p unpin · r restart"],
     );
 
     // TAB BACK: BOTH hints leave — the tree owns the arrows and its
@@ -300,12 +300,14 @@ fn the_table_rows_quick_verbs_pin_and_restart_in_place() {
 
     // WALK: the BOOT owns the table's arrows (the flip), one Down
     // seats api's row — the PINNED liver's rule speaks the release
-    // behind the nav set.
+    // behind the nav set. AT 80 COLS the slot truncates (the rule's
+    // own law — the cut rides the budget, `r restart`'s tail first):
+    // the needle speaks the fitting truth.
     wait_tall(&captured, &["↑/↓ select"]);
     writer.write_all(b"\x1b[B").expect("Down seats api's row");
     wait_tall(
         &captured,
-        &["↑/↓ select · enter menu · space presets · p unpin · r restart"],
+        &["↑/↓ select · / search · enter menu · space presets · p unpin · r resta"],
     );
 
     // THE AT-REST SHAPE: three Downs seat the idler — the pin leg
@@ -316,7 +318,7 @@ fn the_table_rows_quick_verbs_pin_and_restart_in_place() {
         .expect("three Downs walk to the idler");
     wait_tall(
         &captured,
-        &["↑/↓ select · enter menu · space presets · p pin ═══════════════════════════─"],
+        &["↑/↓ select · / search · enter menu · space presets · p pin ════════════════─"],
     );
 
     // `p` ASKS AND SUMMONS: the glass names the row, the walk up plus
@@ -347,7 +349,7 @@ fn the_table_rows_quick_verbs_pin_and_restart_in_place() {
     }
     wait_tall(
         &captured,
-        &["↑/↓ select · enter menu · space presets · p unpin · r restart"],
+        &["↑/↓ select · / search · enter menu · space presets · p unpin · r resta"],
     );
 
     // THE WALK TO THE CORPSE: one Up re-seats crasher — the rule
@@ -359,7 +361,7 @@ fn the_table_rows_quick_verbs_pin_and_restart_in_place() {
         .expect("Up walks back to crasher");
     wait_tall(
         &captured,
-        &["↑/↓ select · enter menu · space presets · p unpin · r restart"],
+        &["↑/↓ select · / search · enter menu · space presets · p unpin · r resta"],
     );
 
     // `r` REVIVES THE CORPSE: the glass asks after the row, Enter
@@ -435,7 +437,7 @@ fn the_seated_row_space_opens_the_presets_chooser_and_the_swap_walks_quiet() {
         .expect("five Downs walk to postgres");
     wait_tall(
         &captured,
-        &["↑/↓ select · enter menu · space presets · p unpin · r restart"],
+        &["↑/↓ select · / search · enter menu · space presets · p unpin · r resta"],
     );
 
     // THE SEAT: the row's own screen line, read before the glass —

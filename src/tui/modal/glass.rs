@@ -12,7 +12,6 @@ use ratatui::style::Modifier;
 use ratatui::style::Style;
 use ratatui::symbols::border;
 use ratatui::text::Line;
-use unicode_width::UnicodeWidthStr;
 
 /// The dialog glass's face — the hybrid border: the SIDES double
 /// (`║`), the TOP and BOTTOM single (`─`), the corners `╓ ╖ ╙ ╜`. No
@@ -127,10 +126,13 @@ pub(crate) fn dim_field(buf: &mut ratatui::buffer::Buffer, glass: Rect) {
 /// borders, clipped to the area. The HOVERED row measures two wider
 /// (its wrap's ` <` tail): a wrap clipped is a wrap half-true, the
 /// hint floor's own law. [`crate::tui::modal::Kind`]'s render paths'
-/// shared geometry.
+/// shared geometry. The title rides a [`Line`] — the dropdown's
+/// composed input speaks styled spans, the floor reading the line's
+/// own width (a zero-rows glass floors on the title — the empty
+/// result's minimum glass).
 pub(super) fn list_size(
     area: Rect,
-    title: &str,
+    title: &Line<'static>,
     rows: &[Line<'static>],
     hover: Option<usize>,
     hint_width: u16,
@@ -160,6 +162,15 @@ pub(super) fn list_size(
 /// alike.
 pub(super) fn chooser_legs() -> Vec<(&'static str, &'static str)> {
     vec![("↑/↓", "select"), ("enter", "select"), ("esc", "close")]
+}
+
+/// The search mode's legs — the corner's face while the mode edits:
+/// the standing keybinds hidden whole, the mode's two verbs alone,
+/// in that order (the searchable catalog's own law; both surfaces —
+/// the dropdown's corner and the table's bottom rule — speak the
+/// same two).
+pub(super) fn search_legs() -> Vec<(&'static str, &'static str)> {
+    vec![("esc", "cancel"), ("enter", "submit")]
 }
 
 /// The category dialog's corner legs — its own verb map, the

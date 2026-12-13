@@ -14,6 +14,8 @@ use super::super::sidebar::sidebar_hit;
 use super::super::sidebar::sidebar_rows;
 use super::super::sidebar::sidebar_width;
 
+use crate::tui::search::Search;
+
 use std::collections::BTreeSet;
 
 use crate::entity::ProcessName;
@@ -274,7 +276,8 @@ fn the_rule_is_the_word_at_its_seat_between_air() {
 }
 
 /// THE FILTER'S CATALOG VIEW: the selected subset in catalog order;
-/// `None` is the whole catalog (the unfiltered law bit-for-bit).
+/// `None` is the whole catalog (the unfiltered law bit-for-bit) —
+/// and an idle search narrows nothing (the composition's neutral).
 #[test]
 fn the_filtered_catalog_is_the_selected_subset_in_order() {
     let mut alpha = summary("alpha", State::Alive);
@@ -287,7 +290,8 @@ fn the_filtered_catalog_is_the_selected_subset_in_order() {
         .iter()
         .map(|name| ProcessName::new(*name))
         .collect();
-    let visible: Vec<String> = filtered_catalog(&world, Some(&members))
+    let idle = Search::new();
+    let visible: Vec<String> = filtered_catalog(&world, Some(&members), &idle)
         .into_iter()
         .map(|row| row.name.to_string())
         .collect();
@@ -297,9 +301,22 @@ fn the_filtered_catalog_is_the_selected_subset_in_order() {
         "the subset in catalog order"
     );
     assert_eq!(
-        filtered_catalog(&world, None).len(),
+        filtered_catalog(&world, None, &idle).len(),
         3,
         "no filter, no loss"
+    );
+    // THE SEARCH'S LEG: the query narrows WITHIN the seated subset —
+    // the composition's own truth.
+    let mut searching = Search::new();
+    searching.set_query("so");
+    let searched: Vec<String> = filtered_catalog(&world, Some(&members), &searching)
+        .into_iter()
+        .map(|row| row.name.to_string())
+        .collect();
+    assert_eq!(
+        searched,
+        vec![String::from("solo")],
+        "search narrows within the seated subset"
     );
 }
 

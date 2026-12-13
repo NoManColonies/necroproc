@@ -442,7 +442,10 @@ pub(in crate::tui) fn render_tree_half(
         render_bottom_rule(buf, area, legs, *scroll, hint);
     }
     Paragraph::new(top_rule(
-        "tree", facts, needle, focused, hovered, area.width,
+        "tree", facts,
+        // The tree's rule carries no search span — the mode is the
+        // TABLE's verb; the tree keeps its facts and needle.
+        None, needle, focused, hovered, area.width,
     ))
     .render(Rect { height: 1, ..area }, buf);
 }

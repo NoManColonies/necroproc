@@ -166,7 +166,7 @@ fn rows_speak_the_horde_letter_glyph_name_pin_preset() {
     alive.active_preset = Some(PresetName::new("production"));
     let idle = summary("web", State::Idle);
     let crashed = summary("corpse", State::Crashed(CrashReason::Exited(Some(1))));
-    let rows = process_rows(&[alive, idle, crashed], &Glyphs::ASCII, 0);
+    let rows = process_rows(&[&alive, &idle, &crashed], &Glyphs::ASCII, 0);
 
     // The static set: `● ` alive, `◌ ` idle, `◉ ` crashed — and `* `
     // pin — each glyph's own trailing blank is the separator. The
@@ -180,8 +180,8 @@ fn rows_speak_the_horde_letter_glyph_name_pin_preset() {
 fn the_pin_rides_under_both_theme_columns_alike() {
     let mut alive = summary("api", State::Alive);
     alive.pinned = true;
-    let ascii = process_rows(&[alive.clone()], &Glyphs::ASCII, 0);
-    let nerd = process_rows(&[alive], &Glyphs::NERD, 0);
+    let ascii = process_rows(&[&alive.clone()], &Glyphs::ASCII, 0);
+    let nerd = process_rows(&[&alive], &Glyphs::NERD, 0);
 
     // The theme moves the PIN alone: the state glyph is the static
     // set's, whatever the column.
@@ -208,7 +208,7 @@ fn the_icon_takes_the_state_style_and_the_pin_its_blue() {
     let mut alive = summary("api", State::Alive);
     alive.pinned = true;
     alive.active_preset = Some(PresetName::new("production"));
-    let rows = process_rows(&[alive], &Glyphs::ASCII, 0);
+    let rows = process_rows(&[&alive], &Glyphs::ASCII, 0);
 
     // The glyph is colored by the strip's state palette (alive
     // speaks green — the modal agrees with the pane above it); the
@@ -235,7 +235,7 @@ fn the_in_flight_rows_throb_and_the_settled_do_not() {
 
     // One pulse in: the in-flight row shows the beat frame while the
     // settled row keeps its disk.
-    let rows = process_rows(&[rising.clone(), alive.clone()], &Glyphs::ASCII, 1);
+    let rows = process_rows(&[&rising.clone(), &alive.clone()], &Glyphs::ASCII, 1);
     assert!(
         name(&rows[0]).starts_with("◉ worker"),
         "the beat frame rides the in-flight row: {:?}",
@@ -249,7 +249,7 @@ fn the_in_flight_rows_throb_and_the_settled_do_not() {
 
     // The next pulse flips the frame back; the settled row still has
     // not moved.
-    let rows = process_rows(&[rising, alive], &Glyphs::ASCII, 2);
+    let rows = process_rows(&[&rising, &alive], &Glyphs::ASCII, 2);
     assert!(
         name(&rows[0]).starts_with("○ worker"),
         "{:?}",

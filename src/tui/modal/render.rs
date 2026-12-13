@@ -31,7 +31,7 @@ impl Kind {
     pub(super) fn render_list(
         frame: &mut Frame,
         area: Rect,
-        title: &str,
+        title: Line<'static>,
         rows: &[Line<'static>],
         cursor: usize,
         hover: Option<usize>,
@@ -39,7 +39,7 @@ impl Kind {
         legs: &[(&'static str, &'static str)],
     ) -> Rect {
         let hint_width = crate::tui::hint::width(&crate::tui::hint::padded(legs, None)) as u16;
-        let (width, height) = glass::list_size(area, title, rows, hover, hint_width);
+        let (width, height) = glass::list_size(area, &title, rows, hover, hint_width);
         let glass = Rect {
             x: area.x + (area.width.saturating_sub(width)) / 2,
             y: area.y + (area.height.saturating_sub(height)) / 2,
@@ -65,7 +65,7 @@ impl Kind {
     pub(super) fn render_seated_list(
         frame: &mut Frame,
         area: Rect,
-        title: &str,
+        title: Line<'static>,
         rows: &[Line<'static>],
         cursor: usize,
         hover: Option<usize>,
@@ -74,7 +74,7 @@ impl Kind {
         legs: &[(&'static str, &'static str)],
     ) -> Rect {
         let hint_width = crate::tui::hint::width(&crate::tui::hint::padded(legs, None)) as u16;
-        let (width, height) = glass::list_size(area, title, rows, hover, hint_width);
+        let (width, height) = glass::list_size(area, &title, rows, hover, hint_width);
         let seated = Rect {
             x: anchor.band.x + (anchor.band.width.saturating_sub(width)) / 2,
             y: anchor
@@ -104,7 +104,7 @@ impl Kind {
     pub(super) fn paint_list(
         frame: &mut Frame,
         glass: Rect,
-        title: &str,
+        title: Line<'static>,
         rows: &[Line<'static>],
         cursor: usize,
         hover: Option<usize>,
@@ -431,4 +431,41 @@ pub(super) fn separator_line(header: &str, indent: usize) -> Line<'static> {
         Span::raw(" ".repeat(indent)),
         Span::styled(format!("── {header} ──"), Style::new().fg(theme::BRAND)),
     ])
+}
+
+/// THE COMPOSED TITLE: the dropdown's base title with the search's
+/// input riding after it — ` processes · api · /w▏` — the diary's own
+/// composition shape. The input speaks WARN while EDITING (the
+/// attention voice) with the caret glyph riding the tail (the
+/// input's position); CARET when SUBMITTED (the category facts'
+/// family — a second filter fact, no caret: the query is a standing
+/// fact then). An idle search composes nothing — the title as it
+/// always was. Pure.
+pub(super) fn composed_title(
+    base: &str,
+    search: &crate::tui::search::Search,
+    glyphs: &crate::cli::glyphs::Glyphs,
+) -> Line<'static> {
+    let mut spans: Vec<Span<'static>> = Vec::new();
+    if !search.filtering() && !search.editing() {
+        spans.push(Span::raw(base.to_owned()));
+        return Line::from(spans);
+    }
+    spans.push(Span::raw(format!("{} · ", base.trim_end())));
+    let color = if search.editing() {
+        theme::WARN
+    } else {
+        theme::CARET
+    };
+    spans.push(Span::styled(
+        format!("/{}", search.query()),
+        Style::new().fg(color),
+    ));
+    if search.editing() {
+        spans.push(Span::styled(
+            glyphs.caret.to_owned(),
+            Style::new().fg(color),
+        ));
+    }
+    Line::from(spans)
 }

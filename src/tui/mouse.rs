@@ -27,14 +27,14 @@ use super::monitor::Monitor;
 use super::session::Session;
 
 /// The dashboard's visible catalog — the walk, the hit-test, the
-/// context menu's shared index space (the seat's filter view, the
-/// keys' own helper's twin).
+/// context menu's shared index space (the seat's filter view and the
+/// search's query, the keys' own helper's twin).
 fn visible_catalog<'a>(
     monitor: &'a Monitor,
     driver: &DashboardDriver,
 ) -> Vec<&'a crate::wire::ProcessSummary> {
     let filter = driver.filter_set();
-    super::dashboard::filtered_catalog(&monitor.summaries, filter.as_ref())
+    super::dashboard::filtered_catalog(&monitor.summaries, filter.as_ref(), &driver.table_search)
 }
 
 pub(super) fn handle_mouse(
@@ -177,6 +177,36 @@ pub(super) fn handle_mouse(
         )
         && !rect_covers(glass, mouse.column, mouse.row)
     {
+        // THE TWIN'S LAW, SHARED WITH THE SEARCH: the dismiss
+        // gesture is Esc's mouse twin — and the dropdown's esc IS the
+        // search ladder now. The fresh cancel exits AND clears, the
+        // re-entered mode's esc exits only, the standing search's
+        // clears — only the bare glass (no mode, no query) dismisses
+        // whole ([`Esc::Unhandled`] is the old esc's answer).
+        if state.modal.as_ref().is_some_and(Kind::is_processes) {
+            let outcome = match state.modal.as_mut() {
+                Some(Kind::Processes { search, .. }) => search.esc(),
+                _ => unreachable!("just matched the processes kind"),
+            };
+            match outcome {
+                crate::tui::search::Esc::Unhandled => state.modal = None,
+                // The exit-only esc: the committed value stands.
+                crate::tui::search::Esc::Exit => {}
+                // A clear — the value changed, the cursor reseats
+                // onto the grown set.
+                crate::tui::search::Esc::Cancelled | crate::tui::search::Esc::Cleared => {
+                    if let Some(Kind::Processes { cursor, search, .. }) = state.modal.as_mut()
+                        && let Some(summary) = monitor
+                            .summaries
+                            .iter()
+                            .find(|summary| search.matches(summary.name.as_str()))
+                    {
+                        *cursor = summary.name.clone();
+                    }
+                }
+            }
+            return Flow::Continue;
+        }
         state.modal = None;
         return Flow::Continue;
     }

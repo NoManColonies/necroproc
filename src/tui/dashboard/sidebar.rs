@@ -28,6 +28,7 @@ use crate::wire::ProcessSummary;
 use super::theme;
 use super::tree::selected;
 use crate::tui::driver::settle_view;
+use crate::tui::search::Search;
 
 /// THE WIDTH GATE: the sidebar renders only past this many cells —
 /// below it the column is absent, the filter is RESET to `<no
@@ -144,15 +145,21 @@ pub(in crate::tui) fn sidebar_hit(
 /// THE FILTER'S CATALOG VIEW: the summaries the seated category
 /// selects, in catalog order — the table's rows, the seat's walk, the
 /// hit-test's index space (`None` selects everything: the unfiltered
-/// catalog, the old law bit-for-bit). The chrome counts stay global —
-/// this is the view, not the world. Pure, unit-tested.
+/// catalog, the old law bit-for-bit) — narrowed further by the
+/// search's query (the ONE derivation: the walk, the hit-test, the
+/// render, and the mouse's routing all read the searched set, no
+/// second index space). The category filter composes: search narrows
+/// WITHIN the seated subset. The chrome counts stay global — this is
+/// the view, not the world. Pure, unit-tested.
 pub(in crate::tui) fn filtered_catalog<'a>(
     summaries: &'a [ProcessSummary],
     filter: Option<&BTreeSet<ProcessName>>,
+    search: &Search,
 ) -> Vec<&'a ProcessSummary> {
     summaries
         .iter()
         .filter(|summary| selected(summary, filter))
+        .filter(|summary| search.matches(summary.name.as_str()))
         .collect()
 }
 /// THE FLOAT'S OWN GATE: the quick verbs' hint legs (`p pin · P
