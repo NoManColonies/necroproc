@@ -193,6 +193,17 @@ read verb: with nothing running, a daemon rises to answer, so a bare
 (sync included). A NAME filters to one process; an unknown name refuses
 (one error line, exit non-zero); an empty catalog prints nothing, exit 0.
 
+`status` draws the forest from one snapshot: every pinned process a root (the
+pin glyph, config order), unpinned strays beside them with the explicit
+`unpinned` word. A process with explicit presets grows bracketed preset rows —
+`[development]` — each carrying its own dependencies beneath, all of them,
+running or not; the row the process is running wears `· selected` (cyan) and
+the row a bare pin would raise wears `· default`. A dependency shared by
+several contexts that holds presets or dependencies of its own draws once,
+top-level behind a dim separator; every other repeat of a name stays the bare
+one-liner (an unknown name carries a dim `unknown process` tail). The header
+line tallies the health digest.
+
 The walk verbs — `pin`, `restart`, `revive` — stream their walk.
 On a terminal the walk draws as a tree on stderr: one throbber per affected
 process (nested when an affected process depends on another), the

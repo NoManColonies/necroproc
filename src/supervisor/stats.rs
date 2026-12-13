@@ -156,6 +156,7 @@ mod tests {
                 HashMap::new(),
                 PresetName::new("default"),
                 PresetName::new("default"),
+                false,
                 NonZeroU16::new(24).expect("nonzero"),
                 NonZeroU16::new(80).expect("nonzero"),
                 1000,

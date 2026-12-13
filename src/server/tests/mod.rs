@@ -44,6 +44,7 @@ fn shared() -> (Arc<Grimoire>, Arc<ProcessMetadata>) {
         presets,
         PresetName::new("default"),
         PresetName::new("default"),
+        false,
         NonZeroU16::new(24).unwrap(),
         NonZeroU16::new(80).unwrap(),
         1000,
@@ -335,7 +336,13 @@ async fn processes_reports_every_configured_process() {
     assert!(!api.pinned, "born unpinned");
     assert_eq!(api.pid, None, "no live attempt yet");
     assert_eq!(api.active_preset, None, "unselected at birth");
-    assert_eq!(api.presets, [PresetName::new("default")]);
+    assert_eq!(
+        api.presets,
+        [crate::wire::PresetSummary {
+            name: PresetName::new("default"),
+            depends_on: Vec::new()
+        }]
+    );
     assert_eq!(
         api.geometry,
         ScreenGeometry {

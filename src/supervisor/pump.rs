@@ -152,6 +152,7 @@ mod tests {
             presets,
             PresetName::new("default"),
             PresetName::new("default"),
+            false,
             std::num::NonZeroU16::new(24).unwrap(),
             std::num::NonZeroU16::new(80).unwrap(),
             1000,

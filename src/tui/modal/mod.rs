@@ -68,6 +68,7 @@ use crate::entity::PresetName;
 use crate::entity::ProcessName;
 use crate::tui::driver::Tab;
 use crate::util::logging::RingTee;
+use crate::wire::PresetSummary;
 use crate::wire::ProcessSummary;
 
 use diary::Diary;
@@ -361,7 +362,7 @@ impl Kind {
     /// one, so `< 2` is the whole law), every raise path no-opping
     /// through its `if let Some` fallthrough.
     pub(super) fn presets(
-        presets: &[PresetName],
+        presets: &[PresetSummary],
         active: Option<&PresetName>,
         chosen: &ProcessName,
         anchor: Option<Anchor>,
@@ -370,14 +371,14 @@ impl Kind {
             return None;
         }
         let cursor = active
-            .and_then(|active| presets.iter().position(|preset| preset == active))
+            .and_then(|active| presets.iter().position(|preset| &preset.name == active))
             .unwrap_or(0);
         Some(Self::Presets {
             title: format!(" presets · {chosen} "),
             name: chosen.clone(),
             payloads: presets
                 .iter()
-                .map(|preset| Payload::Preset(preset.clone()))
+                .map(|preset| Payload::Preset(preset.name.clone()))
                 .collect(),
             rows: preset_rows(presets, active),
             cursor,

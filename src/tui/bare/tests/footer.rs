@@ -420,7 +420,10 @@ fn the_tabular_footer_names_the_select_set() {
 #[test]
 fn the_space_leg_hides_below_two_presets() {
     let mut one = summary("api", State::Alive);
-    one.presets = vec![crate::entity::PresetName::new("default")];
+    one.presets = vec![crate::wire::PresetSummary {
+        name: crate::entity::PresetName::new("default"),
+        depends_on: Vec::new(),
+    }];
     let legs = tabular_legs(2, Some(&one), 1);
     assert_eq!(
         legs,

@@ -44,7 +44,16 @@ fn summary(name: &str, state: State) -> ProcessSummary {
         active_preset: None,
         default_pin_preset: PresetName::new("default"),
         default_dep_preset: PresetName::new("default"),
-        presets: vec![PresetName::new("default"), PresetName::new("pool")],
+        presets: vec![
+            crate::wire::PresetSummary {
+                name: PresetName::new("default"),
+                depends_on: Vec::new(),
+            },
+            crate::wire::PresetSummary {
+                name: PresetName::new("pool"),
+                depends_on: Vec::new(),
+            },
+        ],
         depends_on: Vec::new(),
         cwd: None,
     }
@@ -103,7 +112,16 @@ fn rows_of_in(
 #[test]
 fn the_cursor_is_a_yellow_arrow_and_nothing_inverts() {
     let mut kind = Kind::presets(
-        &[PresetName::new("chant"), PresetName::new("hum")],
+        &[
+            crate::wire::PresetSummary {
+                name: PresetName::new("chant"),
+                depends_on: Vec::new(),
+            },
+            crate::wire::PresetSummary {
+                name: PresetName::new("hum"),
+                depends_on: Vec::new(),
+            },
+        ],
         None,
         &ProcessName::new("choir"),
         None,
@@ -166,9 +184,18 @@ fn the_cursor_is_a_yellow_arrow_and_nothing_inverts() {
 fn the_hovered_row_wraps_in_cyan_and_its_siblings_do_not() {
     let mut kind = Kind::presets(
         &[
-            PresetName::new("chant"),
-            PresetName::new("hum"),
-            PresetName::new("drone"),
+            crate::wire::PresetSummary {
+                name: PresetName::new("chant"),
+                depends_on: Vec::new(),
+            },
+            crate::wire::PresetSummary {
+                name: PresetName::new("hum"),
+                depends_on: Vec::new(),
+            },
+            crate::wire::PresetSummary {
+                name: PresetName::new("drone"),
+                depends_on: Vec::new(),
+            },
         ],
         None,
         &ProcessName::new("choir"),
@@ -257,7 +284,16 @@ fn the_hovered_row_wraps_in_cyan_and_its_siblings_do_not() {
 #[test]
 fn the_hover_takes_the_gutter_on_coincide_and_the_yellow_returns() {
     let mut kind = Kind::presets(
-        &[PresetName::new("chant"), PresetName::new("hum")],
+        &[
+            crate::wire::PresetSummary {
+                name: PresetName::new("chant"),
+                depends_on: Vec::new(),
+            },
+            crate::wire::PresetSummary {
+                name: PresetName::new("hum"),
+                depends_on: Vec::new(),
+            },
+        ],
         None,
         &ProcessName::new("choir"),
         None,
@@ -331,7 +367,16 @@ fn the_hover_takes_the_gutter_on_coincide_and_the_yellow_returns() {
 #[test]
 fn the_chooser_rows_column_gates_the_glasss_x_extent() {
     let mut kind = Kind::presets(
-        &[PresetName::new("chant"), PresetName::new("hum")],
+        &[
+            crate::wire::PresetSummary {
+                name: PresetName::new("chant"),
+                depends_on: Vec::new(),
+            },
+            crate::wire::PresetSummary {
+                name: PresetName::new("hum"),
+                depends_on: Vec::new(),
+            },
+        ],
         None,
         &ProcessName::new("choir"),
         None,
@@ -384,8 +429,11 @@ fn the_chooser_rows_column_gates_the_glasss_x_extent() {
 /// here before a long catalog ever bites.
 #[test]
 fn the_scrolled_chooser_maps_the_painted_index() {
-    let presets: Vec<PresetName> = (0..40)
-        .map(|index| PresetName::new(format!("preset-{index:02}")))
+    let presets: Vec<crate::wire::PresetSummary> = (0..40)
+        .map(|index| crate::wire::PresetSummary {
+            name: PresetName::new(format!("preset-{index:02}")),
+            depends_on: Vec::new(),
+        })
         .collect();
     let mut kind =
         Kind::presets(&presets, None, &ProcessName::new("choir"), None).expect("the catalog opens");
@@ -445,7 +493,16 @@ fn the_scrolled_chooser_maps_the_painted_index() {
 fn the_wrap_never_clips_the_widest_row() {
     let wide = "a-preset-name-long-enough-to-bind-the-glasss-width";
     let mut kind = Kind::presets(
-        &[PresetName::new(wide), PresetName::new("hum")],
+        &[
+            crate::wire::PresetSummary {
+                name: PresetName::new(wide),
+                depends_on: Vec::new(),
+            },
+            crate::wire::PresetSummary {
+                name: PresetName::new("hum"),
+                depends_on: Vec::new(),
+            },
+        ],
         None,
         &ProcessName::new("choir"),
         None,
@@ -493,7 +550,16 @@ fn the_wrap_never_clips_the_widest_row() {
 #[test]
 fn the_choosers_hint_their_keys_at_the_bottom_right() {
     let mut kind = Kind::presets(
-        &[PresetName::new("chant"), PresetName::new("hum")],
+        &[
+            crate::wire::PresetSummary {
+                name: PresetName::new("chant"),
+                depends_on: Vec::new(),
+            },
+            crate::wire::PresetSummary {
+                name: PresetName::new("hum"),
+                depends_on: Vec::new(),
+            },
+        ],
         None,
         &ProcessName::new("choir"),
         None,
@@ -554,7 +620,16 @@ fn the_choosers_hint_their_keys_at_the_bottom_right() {
 #[test]
 fn the_glass_border_dim_while_the_speech_keeps_its_face() {
     let mut kind = Kind::presets(
-        &[PresetName::new("chant"), PresetName::new("hum")],
+        &[
+            crate::wire::PresetSummary {
+                name: PresetName::new("chant"),
+                depends_on: Vec::new(),
+            },
+            crate::wire::PresetSummary {
+                name: PresetName::new("hum"),
+                depends_on: Vec::new(),
+            },
+        ],
         None,
         &ProcessName::new("choir"),
         None,
@@ -671,12 +746,24 @@ fn an_empty_catalog_never_opens() {
 /// least one, so `< 2` is the whole law).
 #[test]
 fn a_chooser_of_one_never_opens() {
-    let one = [PresetName::new("default")];
+    let one = [crate::wire::PresetSummary {
+        name: PresetName::new("default"),
+        depends_on: Vec::new(),
+    }];
     assert!(
         Kind::presets(&one, None, &ProcessName::new("choir"), None).is_none(),
         "one preset, no choice"
     );
-    let two = [PresetName::new("default"), PresetName::new("pool")];
+    let two = [
+        crate::wire::PresetSummary {
+            name: PresetName::new("default"),
+            depends_on: Vec::new(),
+        },
+        crate::wire::PresetSummary {
+            name: PresetName::new("pool"),
+            depends_on: Vec::new(),
+        },
+    ];
     assert!(
         Kind::presets(&two, None, &ProcessName::new("choir"), None).is_some(),
         "two presets, a choice"
@@ -702,7 +789,16 @@ fn the_dropdown_opens_on_the_chosen_process() {
 
 #[test]
 fn the_picker_opens_on_the_active_preset() {
-    let presets = vec![PresetName::new("chant"), PresetName::new("hum")];
+    let presets = vec![
+        crate::wire::PresetSummary {
+            name: PresetName::new("chant"),
+            depends_on: Vec::new(),
+        },
+        crate::wire::PresetSummary {
+            name: PresetName::new("hum"),
+            depends_on: Vec::new(),
+        },
+    ];
     let active = Some(PresetName::new("hum"));
     let kind =
         Kind::presets(&presets, active.as_ref(), &ProcessName::new("choir"), None).expect("opens");

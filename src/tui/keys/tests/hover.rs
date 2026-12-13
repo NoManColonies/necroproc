@@ -56,7 +56,16 @@ fn hover_of(state: &Session) -> Option<usize> {
 fn the_hover_tracks_the_rows_and_clears_off_them() {
     let (mut monitor, mut state, tee, mut monitor_driver, mut dashboard_driver) = world();
     state.modal = Kind::presets(
-        &[PresetName::new("chant"), PresetName::new("hum")],
+        &[
+            crate::wire::PresetSummary {
+                name: PresetName::new("chant"),
+                depends_on: Vec::new(),
+            },
+            crate::wire::PresetSummary {
+                name: PresetName::new("hum"),
+                depends_on: Vec::new(),
+            },
+        ],
         None,
         &ProcessName::new("web"),
         None,

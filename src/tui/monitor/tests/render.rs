@@ -769,7 +769,10 @@ fn scrolling_stays_pinned_while_the_child_prints() {
 #[test]
 fn the_pane_space_leg_hides_below_two_presets() {
     let mut one = summary("api", State::Alive);
-    one.presets = vec![PresetName::new("default")];
+    one.presets = vec![crate::wire::PresetSummary {
+        name: PresetName::new("default"),
+        depends_on: Vec::new(),
+    }];
     assert_eq!(
         leg_words(&process_hints(Some(&one), false, 0, 0).unwrap()),
         "p pin · r restart",
@@ -826,7 +829,16 @@ fn the_pane_scroll_legs_speak_the_history_they_name() {
 #[test]
 fn the_pane_legs_never_speak_the_vim_keys() {
     let mut api = summary("api", State::Alive);
-    api.presets = vec![PresetName::new("default"), PresetName::new("pool")];
+    api.presets = vec![
+        crate::wire::PresetSummary {
+            name: PresetName::new("default"),
+            depends_on: Vec::new(),
+        },
+        crate::wire::PresetSummary {
+            name: PresetName::new("pool"),
+            depends_on: Vec::new(),
+        },
+    ];
     api.pinned = true;
     let idle = summary("db", State::Idle);
     let corpse = summary("web", State::Crashed(CrashReason::Exited(None)));

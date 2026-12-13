@@ -117,12 +117,20 @@ impl LastDeath {
 /// instruction) is deliberately NOT part of this view.
 pub struct ConfigView {
     /// The preset catalog — same shape as [`Config`] declared it, one
-    /// entry per configured preset (TUI dropdown, preset swap).
+    /// entry per configured preset (TUI dropdown, preset swap). For an
+    /// implicit-default process this holds the one synthesized
+    /// shorthand preset.
     pub presets: HashMap<PresetName, ProcessInstruction>,
     /// Post-resolution: explicit or first-in-list.
     pub default_pin_preset: PresetName,
     /// Preset used when the process is raised as a dependency.
     pub default_dep_preset: PresetName,
+    /// Whether this process IS an implicit-default process (the
+    /// launcher shorthand — no presets declared). The read surface's
+    /// explicitness fact: an implicit-default process serves an EMPTY
+    /// preset catalog (its facts speak at top level; the synthesized
+    /// `default` is not a choice).
+    pub implicit_default: bool,
 }
 
 impl ConfigView {
@@ -286,6 +294,7 @@ impl ProcessMetadata {
         presets: HashMap<PresetName, ProcessInstruction>,
         default_pin_preset: PresetName,
         default_dep_preset: PresetName,
+        implicit_default: bool,
         rows: std::num::NonZeroU16,
         cols: std::num::NonZeroU16,
         scrollback: usize,
@@ -297,6 +306,7 @@ impl ProcessMetadata {
                 presets,
                 default_pin_preset,
                 default_dep_preset,
+                implicit_default,
             }),
             screen: Arc::new(Mutex::new(vt100::Parser::new(rows, cols, scrollback))),
             geometry: watch::channel(ScreenGeometry {
@@ -364,6 +374,27 @@ impl ProcessMetadata {
         names
     }
 
+    /// The view's EXPLICIT presets as summaries — name + edges per
+    /// preset, sorted (the snapshot's preset rows). An implicit-default
+    /// process serves an empty vec: the synthesized shorthand preset is
+    /// not a choice, its facts speak at top level.
+    pub fn preset_summaries(&self) -> Vec<crate::wire::PresetSummary> {
+        let view = self.config_view.read();
+        if view.implicit_default {
+            return Vec::new();
+        }
+        let mut summaries: Vec<crate::wire::PresetSummary> = view
+            .presets
+            .iter()
+            .map(|(name, instruction)| crate::wire::PresetSummary {
+                name: name.clone(),
+                depends_on: instruction.depends_on.clone(),
+            })
+            .collect();
+        summaries.sort_by(|a, b| a.name.as_str().cmp(b.name.as_str()));
+        summaries
+    }
+
     /// The PROCESS-level snapshot destination — every preset's
     /// instruction carries the same path; the first sorted preset
     /// answers.
@@ -403,6 +434,7 @@ impl ProcessMetadata {
         fresh_presets: &BTreeMap<PresetName, ProcessInstruction>,
         default_pin_preset: &PresetName,
         default_dep_preset: &PresetName,
+        implicit_default: bool,
     ) {
         let mut view = self.config_view.write();
         view.presets = fresh_presets
@@ -411,6 +443,7 @@ impl ProcessMetadata {
             .collect();
         view.default_pin_preset = default_pin_preset.clone();
         view.default_dep_preset = default_dep_preset.clone();
+        view.implicit_default = implicit_default;
         // THE WATCHER'S TICK: the view's bodies changed —
         // the resolved env_file paths may have moved with them (an env
         // map is an expansion input). The bump is unconditional: the

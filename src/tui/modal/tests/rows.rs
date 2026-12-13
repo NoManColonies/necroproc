@@ -12,7 +12,7 @@ use crate::tui::modal::rows::process_rows;
 /// words, not variants. The catalog rides in: the standing matrix
 /// speaks a TWO-preset catalog (the gate's satisfied side); the
 /// one-preset reduction has its own pin.
-fn labels(state: State, pinned: bool, presets: &[PresetName]) -> Vec<&'static str> {
+fn labels(state: State, pinned: bool, presets: &[crate::wire::PresetSummary]) -> Vec<&'static str> {
     menu_items(&state, pinned, presets)
         .into_iter()
         .map(|(_, label)| label)
@@ -20,8 +20,17 @@ fn labels(state: State, pinned: bool, presets: &[PresetName]) -> Vec<&'static st
 }
 
 /// Two presets — the gate's satisfied side (`default` and one more).
-fn two_presets() -> Vec<PresetName> {
-    vec![PresetName::new("default"), PresetName::new("pool")]
+fn two_presets() -> Vec<crate::wire::PresetSummary> {
+    vec![
+        crate::wire::PresetSummary {
+            name: PresetName::new("default"),
+            depends_on: Vec::new(),
+        },
+        crate::wire::PresetSummary {
+            name: PresetName::new("pool"),
+            depends_on: Vec::new(),
+        },
+    ]
 }
 
 #[test]
@@ -96,7 +105,10 @@ fn the_menu_offers_the_states_verdict() {
 /// (the same law the menu's re-raise no-ops behind).
 #[test]
 fn the_menu_hides_the_presets_row_below_two_presets() {
-    let one = [PresetName::new("default")];
+    let one = [crate::wire::PresetSummary {
+        name: PresetName::new("default"),
+        depends_on: Vec::new(),
+    }];
     assert_eq!(
         labels(State::Alive, false, &one),
         vec!["view output", "pin", "restart"],
@@ -260,7 +272,16 @@ fn the_in_flight_rows_throb_and_the_settled_do_not() {
 
 #[test]
 fn a_preset_catalog_marks_only_the_active_row() {
-    let presets = vec![PresetName::new("chant"), PresetName::new("hum")];
+    let presets = vec![
+        crate::wire::PresetSummary {
+            name: PresetName::new("chant"),
+            depends_on: Vec::new(),
+        },
+        crate::wire::PresetSummary {
+            name: PresetName::new("hum"),
+            depends_on: Vec::new(),
+        },
+    ];
     let rows = preset_rows(&presets, Some(&PresetName::new("hum")));
 
     assert_eq!(name(&rows[0]), "chant");
@@ -269,7 +290,10 @@ fn a_preset_catalog_marks_only_the_active_row() {
 
 #[test]
 fn no_active_preset_marks_nothing() {
-    let presets = vec![PresetName::new("chant")];
+    let presets = vec![crate::wire::PresetSummary {
+        name: PresetName::new("chant"),
+        depends_on: Vec::new(),
+    }];
     let rows = preset_rows(&presets, None);
 
     assert_eq!(name(&rows[0]), "chant");

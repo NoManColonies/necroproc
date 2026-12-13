@@ -292,7 +292,10 @@ fn proc(name: &str, state: State, deps: &[&str]) -> ProcessSummary {
         active_preset: None,
         default_pin_preset: crate::entity::PresetName::new("default"),
         default_dep_preset: crate::entity::PresetName::new("default"),
-        presets: vec![crate::entity::PresetName::new("default")],
+        presets: vec![crate::wire::PresetSummary {
+            name: crate::entity::PresetName::new("default"),
+            depends_on: Vec::new(),
+        }],
         depends_on: deps
             .iter()
             .map(|dep| crate::entity::ProcessName::new(*dep))

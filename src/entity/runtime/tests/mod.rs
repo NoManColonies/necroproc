@@ -112,6 +112,7 @@ fn sample_metadata() -> ProcessMetadata {
         presets,
         PresetName::new("prod"),
         PresetName::new("prod"),
+        false,
         rows,
         cols,
         scrollback,
@@ -156,6 +157,7 @@ fn view_metadata(presets: Vec<(&str, &str)>, pin: &str, dep: &str) -> ProcessMet
         map,
         PresetName::new(pin),
         PresetName::new(dep),
+        false,
         std::num::NonZeroU16::new(24).unwrap(),
         std::num::NonZeroU16::new(80).unwrap(),
         1000,
@@ -278,6 +280,7 @@ fn resize_screen_resizes_and_speaks_the_boundary() {
         HashMap::new(),
         PresetName::new("default"),
         PresetName::new("default"),
+        false,
         std::num::NonZeroU16::new(24).unwrap(),
         std::num::NonZeroU16::new(80).unwrap(),
         100,
@@ -340,6 +343,7 @@ fn the_sync_replaces_the_view_wholesale() {
         .collect(),
         &PresetName::new("debug"),
         &PresetName::new("debug"),
+        false,
     );
 
     let names = meta.preset_names();
@@ -402,6 +406,7 @@ fn fresh_instruction_speaks_the_view_and_the_selection_stays_birth() {
         .collect(),
         &PresetName::new("default"),
         &PresetName::new("default"),
+        false,
     );
 
     let fresh = meta.fresh_instruction(&birth);

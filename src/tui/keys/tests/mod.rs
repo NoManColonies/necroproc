@@ -62,8 +62,14 @@ fn summary(name: &str, state: State) -> ProcessSummary {
         default_pin_preset: crate::entity::PresetName::new("default"),
         default_dep_preset: crate::entity::PresetName::new("default"),
         presets: vec![
-            crate::entity::PresetName::new("default"),
-            crate::entity::PresetName::new("pool"),
+            crate::wire::PresetSummary {
+                name: crate::entity::PresetName::new("default"),
+                depends_on: Vec::new(),
+            },
+            crate::wire::PresetSummary {
+                name: crate::entity::PresetName::new("pool"),
+                depends_on: Vec::new(),
+            },
         ],
         depends_on: Vec::new(),
         cwd: None,
@@ -243,8 +249,14 @@ fn the_toggles_close_only_their_own_modal() {
     let picker = || {
         Kind::presets(
             &[
-                crate::entity::PresetName::new("chant"),
-                crate::entity::PresetName::new("bridge"),
+                crate::wire::PresetSummary {
+                    name: crate::entity::PresetName::new("chant"),
+                    depends_on: Vec::new(),
+                },
+                crate::wire::PresetSummary {
+                    name: crate::entity::PresetName::new("bridge"),
+                    depends_on: Vec::new(),
+                },
             ],
             None,
             &ProcessName::new("api"),

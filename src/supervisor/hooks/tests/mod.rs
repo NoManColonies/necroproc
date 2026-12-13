@@ -30,6 +30,7 @@ fn bare_meta() -> Arc<ProcessMetadata> {
         presets,
         PresetName::new("default"),
         PresetName::new("default"),
+        false,
         std::num::NonZeroU16::new(24).expect("24 rows"),
         std::num::NonZeroU16::new(80).expect("80 cols"),
         1000,

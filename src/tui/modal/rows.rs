@@ -13,6 +13,7 @@ use crate::entity::State;
 use crate::tui::modal::MenuVerb;
 use crate::tui::monitor::state_style;
 use crate::tui::theme;
+use crate::wire::PresetSummary;
 use crate::wire::ProcessSummary;
 
 /// The dropdown's rows — the horde table's own vocabulary: the state
@@ -70,19 +71,19 @@ pub(super) fn process_rows(
 /// carrying a dim `· active` marker — the one Enter would idempotently
 /// re-pin, and the one a different choice would swap away from. Pure.
 pub(super) fn preset_rows(
-    presets: &[PresetName],
+    presets: &[PresetSummary],
     active: Option<&PresetName>,
 ) -> Vec<Line<'static>> {
     presets
         .iter()
         .map(|preset| {
-            if Some(preset) == active {
+            if Some(&preset.name) == active {
                 Line::from(vec![
-                    Span::raw(preset.to_string()),
+                    Span::raw(preset.name.to_string()),
                     Span::styled(" · active", Style::new().add_modifier(Modifier::DIM)),
                 ])
             } else {
-                Line::raw(preset.to_string())
+                Line::raw(preset.name.to_string())
             }
         })
         .collect()
@@ -127,7 +128,7 @@ pub(super) fn categories_rows(categories: &[crate::wire::CategorySummary]) -> Ve
 pub(super) fn menu_items(
     state: &State,
     pinned: bool,
-    presets: &[PresetName],
+    presets: &[PresetSummary],
 ) -> Vec<(MenuVerb, &'static str)> {
     if state.is_in_flight() {
         // A walk in motion owns the process — the menu's per-state

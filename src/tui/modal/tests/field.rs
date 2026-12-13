@@ -81,7 +81,16 @@ fn the_field_dims_beside_the_glass_and_the_inside_is_untouched() {
     let mut terminal = Terminal::new(TestBackend::new(60, 12)).expect("the test terminal");
     let before = page_frame(&mut terminal);
     let mut kind = Kind::presets(
-        &[PresetName::new("chant"), PresetName::new("hum")],
+        &[
+            crate::wire::PresetSummary {
+                name: PresetName::new("chant"),
+                depends_on: Vec::new(),
+            },
+            crate::wire::PresetSummary {
+                name: PresetName::new("hum"),
+                depends_on: Vec::new(),
+            },
+        ],
         None,
         &ProcessName::new("choir"),
         None,
@@ -126,7 +135,16 @@ fn the_field_dims_beside_the_glass_and_the_inside_is_untouched() {
 fn the_decorations_ride_through_the_dim() {
     let mut terminal = Terminal::new(TestBackend::new(60, 12)).expect("the test terminal");
     let mut kind = Kind::presets(
-        &[PresetName::new("chant"), PresetName::new("hum")],
+        &[
+            crate::wire::PresetSummary {
+                name: PresetName::new("chant"),
+                depends_on: Vec::new(),
+            },
+            crate::wire::PresetSummary {
+                name: PresetName::new("hum"),
+                depends_on: Vec::new(),
+            },
+        ],
         None,
         &ProcessName::new("choir"),
         None,
@@ -158,7 +176,16 @@ fn the_symbols_stand_beneath_the_dim() {
     let mut terminal = Terminal::new(TestBackend::new(60, 12)).expect("the test terminal");
     let before = page_frame(&mut terminal);
     let mut kind = Kind::presets(
-        &[PresetName::new("chant"), PresetName::new("hum")],
+        &[
+            crate::wire::PresetSummary {
+                name: PresetName::new("chant"),
+                depends_on: Vec::new(),
+            },
+            crate::wire::PresetSummary {
+                name: PresetName::new("hum"),
+                depends_on: Vec::new(),
+            },
+        ],
         None,
         &ProcessName::new("choir"),
         None,
@@ -228,7 +255,16 @@ fn the_close_brightens_the_field_again() {
     };
     let cases: Vec<Kind> = vec![
         Kind::presets(
-            &[PresetName::new("chant"), PresetName::new("hum")],
+            &[
+                crate::wire::PresetSummary {
+                    name: PresetName::new("chant"),
+                    depends_on: Vec::new(),
+                },
+                crate::wire::PresetSummary {
+                    name: PresetName::new("hum"),
+                    depends_on: Vec::new(),
+                },
+            ],
             None,
             &ProcessName::new("choir"),
             None,

@@ -377,6 +377,7 @@ impl Grimoire {
                         &node.presets,
                         &node.default_pin_preset,
                         &node.default_dep_preset,
+                        node.implicit_default,
                     );
                     // THE DIFF'S FACTS ARE DECIDED HERE — and the fact
                     // IS the command: the set the classifier names
@@ -411,6 +412,7 @@ impl Grimoire {
                 node.presets.clone().into_iter().collect(),
                 node.default_pin_preset.clone(),
                 node.default_dep_preset.clone(),
+                node.implicit_default,
                 std::num::NonZeroU16::new(self.boot_geometry.rows)
                     .expect("the boot geometry's rows are non-zero"),
                 std::num::NonZeroU16::new(self.boot_geometry.cols)

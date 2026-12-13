@@ -743,7 +743,16 @@ fn the_choosers_rows_answer_the_click() {
     // THE PICKER: two presets — a press on the second fires the pin
     // (the control future the dialog-bearing Enter path produces).
     state.modal = Kind::presets(
-        &[PresetName::new("chant"), PresetName::new("hum")],
+        &[
+            crate::wire::PresetSummary {
+                name: PresetName::new("chant"),
+                depends_on: Vec::new(),
+            },
+            crate::wire::PresetSummary {
+                name: PresetName::new("hum"),
+                depends_on: Vec::new(),
+            },
+        ],
         None,
         &ProcessName::new("web"),
         None,

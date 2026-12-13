@@ -232,6 +232,7 @@ impl Grimoire {
                     node.presets.clone().into_iter().collect(),
                     node.default_pin_preset.clone(),
                     node.default_dep_preset.clone(),
+                    node.implicit_default,
                     server.rows,
                     server.cols,
                     usize::try_from(server.scrollback)

@@ -151,7 +151,10 @@ fn the_read_surface_reports_the_grimoire_over_the_socket() {
         "the birth hold is on the wire: {body}"
     );
     assert!(
-        body.contains("\"presets\":[\"debug\",\"production\"]"),
+        body.contains(
+            "\"presets\":[{\"name\":\"debug\",\"depends_on\":[]},\
+             {\"name\":\"production\",\"depends_on\":[\"postgres\"]}]"
+        ),
         "{body}"
     );
 

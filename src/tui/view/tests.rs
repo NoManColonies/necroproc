@@ -46,6 +46,7 @@ fn dash_footer(
 use ratatui::style::Modifier;
 
 mod draw;
+mod draw_pager;
 
 use super::dashboard_footer_line;
 use super::footer_line;

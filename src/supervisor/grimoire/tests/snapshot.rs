@@ -38,6 +38,7 @@ fn snapshot_grimoire(snapshot: Option<PathBuf>) -> (Grimoire, Arc<ProcessMetadat
         presets,
         PresetName::new("default"),
         PresetName::new("default"),
+        false,
         NonZeroU16::new(24).unwrap(),
         NonZeroU16::new(80).unwrap(),
         1000,

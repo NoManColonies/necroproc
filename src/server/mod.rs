@@ -288,7 +288,7 @@ async fn processes(State(grimoire): State<Shared>) -> Json<ProcessesSnapshot> {
                 active_preset: selection.map(|instruction| instruction.preset),
                 default_pin_preset,
                 default_dep_preset,
-                presets: meta.preset_names(),
+                presets: meta.preset_summaries(),
                 depends_on,
                 cwd,
             }

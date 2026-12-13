@@ -82,11 +82,16 @@ pub struct ProcessSummary {
     pub default_pin_preset: PresetName,
     /// The preset a dependency-role spawn would select.
     pub default_dep_preset: PresetName,
-    /// Every declared preset — the TUI picker's catalog.
-    pub presets: Vec<PresetName>,
+    /// The EXPLICIT presets, name + edges per preset — the TUI picker's
+    /// catalog and the status tree's preset rows. An implicit-default
+    /// process (the launcher shorthand) serves an empty vec: its facts
+    /// speak at top level, there is no catalog to choose from.
+    pub presets: Vec<PresetSummary>,
     /// The dependency edges that matter right now: the selected
     /// instruction's if selected, else the default-pin preset's (what a
-    /// pin would gate on).
+    /// pin would gate on). Redundant with [`ProcessSummary::presets`]
+    /// when explicit presets exist (it names one of their lists) — the
+    /// vocabulary an implicit-default process speaks alone.
     pub depends_on: Vec<ProcessName>,
     /// The working directory that matters right now, under the same rule
     /// as [`ProcessSummary::depends_on`]: the selected instruction's if
@@ -101,6 +106,14 @@ pub struct ProcessSummary {
     /// from it (mixed geometries are representable; the boot default
     /// alone no longer describes the world).
     pub geometry: ScreenGeometry,
+}
+
+/// One explicit preset, as the read surface reports it: the name and
+/// the dependency edges a raise on THIS preset would gate on.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct PresetSummary {
+    pub name: PresetName,
+    pub depends_on: Vec<ProcessName>,
 }
 
 /// An API error: non-2xx status + this body. `rpc` decodes it;

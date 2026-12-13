@@ -40,7 +40,10 @@ fn summary(name: &str, state: State, uptime_ms: Option<u64>) -> ProcessSummary {
         active_preset: None,
         default_pin_preset: crate::entity::PresetName::new("default"),
         default_dep_preset: crate::entity::PresetName::new("default"),
-        presets: vec![crate::entity::PresetName::new("default")],
+        presets: vec![crate::wire::PresetSummary {
+            name: crate::entity::PresetName::new("default"),
+            depends_on: Vec::new(),
+        }],
         depends_on: Vec::new(),
         cwd: None,
     }

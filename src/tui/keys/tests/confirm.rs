@@ -281,7 +281,10 @@ fn the_row_verbs_dispatch_quiet_on_the_dashboard() {
 #[test]
 fn the_space_inerts_below_two_presets_on_both_windows() {
     let (mut monitor, mut state, tee, mut monitor_driver, mut dashboard_driver) = world();
-    monitor.summaries[0].presets = vec![crate::entity::PresetName::new("default")];
+    monitor.summaries[0].presets = vec![crate::wire::PresetSummary {
+        name: crate::entity::PresetName::new("default"),
+        depends_on: Vec::new(),
+    }];
 
     // THE DASHBOARD'S SEATED ROW: the gate answers before the glass.
     state.active = Tab::Dashboard;
@@ -327,8 +330,14 @@ fn the_presets_swap_dispatches_by_the_choosers_own_name_and_tab() {
     let (mut monitor, mut state, tee, mut monitor_driver, mut dashboard_driver) = world();
     monitor.summaries[0].state = State::Alive;
     monitor.summaries[0].presets = vec![
-        crate::entity::PresetName::new("default"),
-        crate::entity::PresetName::new("pool"),
+        crate::wire::PresetSummary {
+            name: crate::entity::PresetName::new("default"),
+            depends_on: Vec::new(),
+        },
+        crate::wire::PresetSummary {
+            name: crate::entity::PresetName::new("pool"),
+            depends_on: Vec::new(),
+        },
     ];
 
     // THE DASHBOARD'S ROW: `space` raises the chooser SEATED — bound

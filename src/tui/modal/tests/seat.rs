@@ -113,7 +113,16 @@ fn the_seated_glass_centers_in_the_anchors_band() {
 /// monitor's face, unchanged). Same glass, two seats.
 #[test]
 fn the_presets_chooser_seats_on_its_row_or_centers_for_the_pane() {
-    let choir = vec![PresetName::new("chant"), PresetName::new("hum")];
+    let choir = vec![
+        crate::wire::PresetSummary {
+            name: PresetName::new("chant"),
+            depends_on: Vec::new(),
+        },
+        crate::wire::PresetSummary {
+            name: PresetName::new("hum"),
+            depends_on: Vec::new(),
+        },
+    ];
     let mut terminal = Terminal::new(TestBackend::new(80, 24)).expect("the test terminal");
 
     // SEATED: the top on the anchor; the x centered in the band (the
@@ -288,7 +297,16 @@ fn the_choosers_ride_their_glass_back() {
 
     // THE PICKER.
     let Some(mut kind) = Kind::presets(
-        &[PresetName::new("chant"), PresetName::new("hum")],
+        &[
+            crate::wire::PresetSummary {
+                name: PresetName::new("chant"),
+                depends_on: Vec::new(),
+            },
+            crate::wire::PresetSummary {
+                name: PresetName::new("hum"),
+                depends_on: Vec::new(),
+            },
+        ],
         None,
         &ProcessName::new("choir"),
         None,

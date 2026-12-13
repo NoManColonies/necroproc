@@ -91,6 +91,9 @@ pub struct Styles {
     pub fact: Style,
     /// Preset names.
     pub preset: Style,
+    /// The running preset's `· selected` marker (cyan — the live
+    /// selection's own color, distinct from the dim `· default` fact).
+    pub selected: Style,
     /// Tree glyphs and annotations.
     pub tree: Style,
     /// The stderr error prefix.
@@ -117,6 +120,7 @@ impl Styles {
         transit: Style::new(),
         fact: Style::new(),
         preset: Style::new(),
+        selected: Style::new(),
         tree: Style::new(),
         error: Style::new(),
         header_count: Style::new(),
@@ -135,6 +139,7 @@ impl Styles {
         transit: Style::new().fg_color(Some(Color::Ansi(AnsiColor::Yellow))),
         fact: Style::new().dimmed(),
         preset: Style::new().italic(),
+        selected: Style::new().fg_color(Some(Color::Ansi(AnsiColor::Cyan))),
         tree: Style::new().dimmed(),
         error: Style::new()
             .bold()

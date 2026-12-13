@@ -311,7 +311,10 @@ mod tests {
             active_preset: None,
             default_pin_preset: PresetName::new("default"),
             default_dep_preset: PresetName::new("default"),
-            presets: vec![PresetName::new("default")],
+            presets: vec![crate::wire::PresetSummary {
+                name: PresetName::new("default"),
+                depends_on: Vec::new(),
+            }],
             depends_on: Vec::new(),
             cwd: None,
         }

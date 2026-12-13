@@ -546,7 +546,10 @@ fn the_tabular_space_seats_the_presets_chooser_on_the_row() {
     // chooser never opens, the key inerts (the gate's hidden face;
     // the satisfied side rode the arms above).
     state.modal = None;
-    monitor.summaries[0].presets = vec![crate::entity::PresetName::new("default")];
+    monitor.summaries[0].presets = vec![crate::wire::PresetSummary {
+        name: crate::entity::PresetName::new("default"),
+        depends_on: Vec::new(),
+    }];
     handle_key(
         key(KeyCode::Char(' ')),
         BareKind::Table,

@@ -32,26 +32,34 @@ fn status_renders_the_forest_tree() {
     assert!(output.status.success(), "{:?}", output.status);
     let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
     // The one-line header carries the health digest: two running, one
-    // idle stray.
+    // idle (nested under the debug row — never claimed).
     assert!(
         stdout.contains("3 processes — 2 healthy · 1 not running"),
         "{stdout}"
     );
-    // The pinned root, its preset, and the nested dep — postgres drawn
-    // exactly once (inside the tree, never as a stray root).
+    // The pinned root, its preset rows in payload order (name-sorted:
+    // debug first), and each row's own deps nested — postgres under
+    // the selected production row, exactly once.
     assert!(stdout.contains("\u{f08d} ● api · alive"), "{stdout}");
-    assert!(stdout.contains("· [production]"), "{stdout}");
-    assert!(stdout.contains("└─ ● postgres · alive"), "{stdout}");
-    assert_eq!(stdout.matches("postgres").count(), 1, "{stdout}");
-    // The unpinned stray — IDLE under the lazy law — with the explicit
-    // word and what a pin would choose; the unselected preset is
-    // invisible (the server owns the catalog).
     assert!(
-        stdout.contains("redis · idle") && stdout.contains("· unpinned · pin would use [default]"),
+        stdout.contains("[production] · selected · default"),
         "{stdout}"
     );
-    assert!(stdout.contains("pin would use [default]"), "{stdout}");
-    assert!(!stdout.contains("debug"), "{stdout}");
+    assert!(stdout.contains("[debug]"), "{stdout}");
+    assert!(stdout.contains("   └─ ● postgres · alive"), "{stdout}");
+    assert!(stdout.contains("│  └─ ◌ redis · idle"), "{stdout}");
+    assert_eq!(stdout.matches("postgres").count(), 1, "{stdout}");
+    // The retired tails: api's own row carries no `[active-preset]` —
+    // the preset rows carry it (and `pin would use […]` is gone: the
+    // `· default` marker answers it). postgres keeps its own
+    // implicit-default tail — the nested dep's row speaks its preset.
+    assert!(!stdout.contains("pin would use"), "{stdout}");
+    let api_row = stdout
+        .lines()
+        .find(|line| line.contains("api · alive"))
+        .expect("the api row");
+    assert!(!api_row.contains("· ["), "{api_row}");
+    assert!(stdout.contains("· [default]"), "{stdout}");
 }
 
 /// The pin-less half of the digest: strays are full roots — a pin-less forest
@@ -90,15 +98,17 @@ fn status_expands_a_pin_less_forest() {
     // Both idle: the digest names the class.
     assert!(stdout.contains("2 processes — 2 not running"), "{stdout}");
     // The stray root, idle and unpinned, with its explicit word (the
-    // would-be preset sits between the state and the word)…
+    // would-be tail is retired — the `· default` marker on the preset
+    // row answers it)…
     assert!(
         stdout.contains("api · idle") && stdout.contains("unpinned"),
         "{stdout}"
     );
-    assert!(stdout.contains("pin would use [production]"), "{stdout}");
-    // …and the would-be closure nested beneath it as a real subtree —
-    // postgres drawn exactly once, never re-rooted.
-    assert!(stdout.contains("└─ ◌ postgres · idle"), "{stdout}");
+    assert!(stdout.contains("└─ [production] · default"), "{stdout}");
+    assert!(!stdout.contains("pin would use"), "{stdout}");
+    // …and the would-be closure nested beneath the preset row as a
+    // real subtree — postgres drawn exactly once, never re-rooted.
+    assert!(stdout.contains("   └─ ◌ postgres · idle"), "{stdout}");
     assert_eq!(stdout.matches("postgres").count(), 1, "{stdout}");
 }
 
