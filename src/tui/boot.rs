@@ -100,3 +100,31 @@ pub(super) fn post_resize_seat(
         }
     });
 }
+
+/// THE WINDOW'S GEOMETRY MOVED — the resize arm's whole body, the
+/// one site that absorbs a SIGWINCH: the session's width updates
+/// first (the gates' arithmetic reads it), the swap's canvas stops
+/// naming the panel (the sweep drops whole; the fresh body stands at
+/// the next paint), the holder posts its AIMED process's truth (the
+/// seat conversation names its process; the resize still lands on
+/// the whole world — [`post_resize_seat`]), and BOTH carousels
+/// re-derive their stored wakes at the fresh truth — a static note
+/// can start walking on a shrink, a walker go static on a grow (the
+/// gate is the geometry's, and the strip's window moved with the
+/// row).
+pub(super) fn window_resized(
+    client: &Client,
+    state: &mut Session,
+    monitor: &mut Monitor,
+    rows: u16,
+    cols: u16,
+) {
+    state.cols = cols;
+    monitor.swap.reset();
+    post_resize_seat(client, state, monitor, rows, cols);
+    state.rearm_note();
+    state.rearm_strip_note(super::dashboard::strip_note_window(
+        state.cols,
+        monitor.chosen.as_ref(),
+    ));
+}

@@ -388,6 +388,7 @@ fn the_wheel_routes_to_the_half_under_the_cursor_and_the_strip_clicks() {
     let labels = dashboard::strip(
         Tab::Dashboard,
         Some(&ProcessName::new("api")),
+        None,
         ratatui::layout::Rect {
             x: 0,
             y: 0,

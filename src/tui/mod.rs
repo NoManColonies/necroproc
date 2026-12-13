@@ -163,17 +163,34 @@ pub(super) const LOG_TARGET: &str = "necroproc::tui";
 /// re-claims at once, and tail simply follows without the seat. No
 /// terminal, no claim; no aimed process, no claim — the seat
 /// exists for a process's window.
+///
+/// THE REFUSED FACT: `refused` — when the caller keeps one — is the
+/// contest's voice: `Some(name)` lands on it the moment a claim is
+/// REFUSED (the held park's entry — the refused lap's aim), `None`
+/// clears at each lap's top (an aim move or a freed re-arm never
+/// leaves a stale name standing) and again on the grant — beside the
+/// token cell's write, so the fact and the token are mutually
+/// exclusive: the warning can NEVER stand while the seat is ours.
+/// The TUI window holds the receiving end (the strip's warning
+/// tenant); the CLI `tail` passes `None` — no strip, no change.
 pub(crate) async fn hold_resize_seat(
     client: Client,
     aim: watch::Receiver<Option<ProcessName>>,
     chrome_rows: u16,
     seat_token: Option<SeatToken>,
+    refused: Option<tokio::sync::watch::Sender<Option<ProcessName>>>,
 ) {
     if crate::util::term::terminal_size().is_none() {
         return;
     }
     let mut aim = aim;
     loop {
+        // The lap's top clears the contest: whatever the last lap
+        // spoke — a refused name or nothing — the fresh lap speaks
+        // fresh (the warning never outlives its own lap).
+        if let Some(cell) = &refused {
+            cell.send_replace(None);
+        }
         // The lap's aim: no aimed process, no seat. Wait for one (the
         // monitor publishes every switch); the sender dying means the
         // window is ending — the ritual quiets.
@@ -187,7 +204,10 @@ pub(crate) async fn hold_resize_seat(
             .sse(&format!("/sse/resize-seat?process={name}"))
             .await
         else {
-            // Held: park on the lifecycle hub until THAT process's
+            // Held: the contest is a FACT — the refused lap's aim
+            // lands on the channel (the strip's warning rises in the
+            // window that holds one) — then park on the lifecycle
+            // hub until THAT process's
             // holder lets go — the freed event NAMING our process
             // re-arms the claim instantly (another process's freed is
             // no concern of ours — the seats are per-process) — or
@@ -195,6 +215,9 @@ pub(crate) async fn hold_resize_seat(
             // at once. The events stream ends with the daemon's
             // goodbye; that ends the ritual too (a dark daemon quiets
             // the seat).
+            if let Some(cell) = &refused {
+                cell.send_replace(Some(name.clone()));
+            }
             let Ok(mut events) = client.sse("/sse/events").await else {
                 return;
             };
@@ -239,6 +262,12 @@ pub(crate) async fn hold_resize_seat(
         tracing::info!("the resize seat is ours");
         if let Some(cell) = &seat_token {
             *cell.lock() = Some(grant.token.clone());
+        }
+        // The fact clears WITH the token: the seat is ours, the
+        // contest's warning has no business standing (the two states
+        // are mutually exclusive at the cell).
+        if let Some(cell) = &refused {
+            cell.send_replace(None);
         }
         // The takeover reconciliation: the holder's window speaks at
         // once, under the aimed process's name. `terminal_size()` reads
@@ -378,11 +407,17 @@ pub async fn run(
     let mut monitor = monitor;
     let mut terminal = terminal;
     let outcome = loop {
+        // The resize seat's contest channel: the ritual speaks the
+        // refused lap's aim into it, the session's strip speaks the
+        // warning (a fresh pair per lap — the ritual and the window
+        // of a lap share one conversation).
+        let (strip_note_tx, strip_note_rx) = tokio::sync::watch::channel(None);
         tokio::spawn(hold_resize_seat(
             client.clone(),
             monitor.aim(),
             CHROME_ROWS,
             Some(Arc::clone(&seat_token)),
+            Some(strip_note_tx),
         ));
         let ending = window(
             &tee,
@@ -392,6 +427,7 @@ pub async fn run(
             client.clone(),
             seat_token.clone(),
             process.is_some(),
+            strip_note_rx,
         )
         .await;
         match ending {

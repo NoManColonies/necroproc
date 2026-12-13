@@ -118,6 +118,20 @@ pub(crate) fn spawn_tui(dir: &Path, extra_args: &[&str], env_overrides: &[(&str,
     spawn_tui_at(dir, 24, 80, extra_args, env_overrides)
 }
 
+/// Spawn `necroproc tail` — the follower — on the same ritual (the
+/// pty pair, the scrubbed env, the capture thread): the tail's
+/// resize-seat claim needs a terminal ("no terminal, no claim"), so
+/// the holder rides its own pty even though nobody reads its glass.
+pub(crate) fn spawn_tail(
+    dir: &Path,
+    extra_args: &[&str],
+    env_overrides: &[(&str, &str)],
+) -> Window {
+    let mut args = vec!["tail"];
+    args.extend_from_slice(extra_args);
+    spawn_window_at(dir, 24, 80, &args, env_overrides)
+}
+
 /// THE SLIDE'S BOUND: the screen switch is a bounded flick (the
 /// render loop's flight duration, mirrored here) — every E2E waits
 /// it out after a switch gesture (the keys, a label click, the

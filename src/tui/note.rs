@@ -154,6 +154,18 @@ impl Note {
     }
 }
 
+/// THE TENANTS' WAKE: the loop arms the EARLIER of the two stored
+/// deadlines — the footer note's and the strip note's (one machine,
+/// two tenants) — and the advance arm fires for whichever is due.
+/// Both `None`: nothing owes a wake — the ADVANCE GATE hands the loop
+/// back to the ordinary idle tick (the footer's law, now shared).
+pub(super) fn next_carousel_wake(
+    footer: Option<tokio::time::Instant>,
+    strip: Option<tokio::time::Instant>,
+) -> Option<tokio::time::Instant> {
+    footer.into_iter().chain(strip).min()
+}
+
 #[cfg(test)]
 mod tests {
     use std::time::Duration;
@@ -334,10 +346,42 @@ mod tests {
     /// walk is 150ms per char — brisk enough to read as walking. The
     /// ruling, pinned against drift: the rest of the suite reads the
     /// SYMBOLS (breath == HOLD, steps counted, not timed), so these
-    /// two values move only here.
+    /// two values move only here. Both tenants share the consts — the
+    /// footer's refusal note and the strip's resize-lock warning are
+    /// one machine.
     #[test]
     fn the_carousels_cadence_is_breath_3s_walk_150ms() {
         assert_eq!(CAROUSEL_HOLD, Duration::from_secs(3), "the breath");
         assert_eq!(CAROUSEL_STEP, Duration::from_millis(150), "the walk");
+    }
+
+    /// THE TENANTS' WAKE, PINNED: the loop arms the EARLIER of the
+    /// two stored deadlines — either tenant alone arms its own, both
+    /// arm the sooner, and both `None` arm nothing (the ADVANCE
+    /// GATE's shared face).
+    #[test]
+    fn the_tenants_wake_is_the_earlier_of_the_two() {
+        let early = tokio::time::Instant::now();
+        let late = early + Duration::from_secs(5);
+        assert_eq!(
+            super::next_carousel_wake(Some(late), None),
+            Some(late),
+            "one tenant alone: its own deadline arms"
+        );
+        assert_eq!(
+            super::next_carousel_wake(None, Some(late)),
+            Some(late),
+            "the strip alone: its own deadline arms"
+        );
+        assert_eq!(
+            super::next_carousel_wake(Some(late), Some(early)),
+            Some(early),
+            "both standing: the EARLIER arms"
+        );
+        assert_eq!(
+            super::next_carousel_wake(None, None),
+            None,
+            "neither owing: the loop keeps the idle tick"
+        );
     }
 }

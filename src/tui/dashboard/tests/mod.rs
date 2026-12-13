@@ -2,10 +2,13 @@
 //! the tree's nesting and centering, the category filter's seat (its
 //! own tests file), the table's widget face (the
 //! exact strings are the E2Es' needles' law), the breathing columns,
-//! the rules' far-cap arithmetic, and the strip's click rects — the
+//! the rules' far-cap arithmetic, the strip's click rects, and the
+//! strip's warning tenant (its own tests file) — the
 //! whole model without a terminal.
 
 use super::*;
+
+mod strip;
 
 use ratatui::Terminal;
 use ratatui::backend::TestBackend;
@@ -250,7 +253,7 @@ fn the_strip_highlights_the_active_tab_and_names_its_clicks() {
         width: 80,
         height: 1,
     };
-    let (spans, hits) = super::strip(Tab::Dashboard, Some(&ProcessName::new("api")), area);
+    let (spans, hits) = super::strip(Tab::Dashboard, Some(&ProcessName::new("api")), None, area);
     let text: Vec<String> = spans.iter().map(|span| span.to_string()).collect();
     assert_eq!(
         text.join(""),

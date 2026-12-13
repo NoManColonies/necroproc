@@ -708,6 +708,9 @@ pub async fn tail(name: String, history: bool, config: Option<&Path>) -> Result<
         aim_rx,
         0,
         Some(Arc::clone(&seat_token)),
+        // No refused-fact channel: the follower has no strip to
+        // speak the contest on — the fact's voice is the window's.
+        None,
     ));
 
     let route = format!("/sse/output/{name}");

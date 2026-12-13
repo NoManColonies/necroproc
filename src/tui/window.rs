@@ -33,7 +33,7 @@ use crate::wire::CategoriesResponse;
 use super::LOG_TARGET;
 use super::SeatToken;
 use super::boot::boot_arms;
-use super::boot::post_resize_seat;
+use super::boot::window_resized;
 use super::dashboard_beat_deadline;
 use super::driver::DashboardDriver;
 use super::driver::DashboardWake;
@@ -53,6 +53,7 @@ use super::monitor::Monitor;
 use super::monitor::Settled;
 use super::monitor::beat_deadline;
 use super::note::Note;
+use super::note::next_carousel_wake;
 use super::operations::FeedWake;
 use super::progress;
 use super::progress::Dialog;
@@ -73,6 +74,9 @@ use super::view::draw;
 /// ring wake, beat and throb; the dashboard's stats stream and beat):
 /// the drivers swap by the active tab, and a hidden page's tick
 /// computation is never invoked — its futures are not even built.
+/// (The arm count is the loop's honesty — every trigger IS a
+/// distinct arm — hence the allowance.)
+#[allow(clippy::too_many_arguments)]
 pub(super) async fn window(
     tee: &RingTee,
     redraw: tokio::sync::watch::Receiver<u64>,
@@ -81,6 +85,7 @@ pub(super) async fn window(
     client: Client,
     seat_token: SeatToken,
     aimed: bool,
+    strip_note_rx: tokio::sync::watch::Receiver<Option<crate::entity::ProcessName>>,
 ) -> Result<Ending, tui::Error> {
     // THE GLASS ARRIVES FROM THE BOOT STAGE: the same terminal the
     // splash painted — its diff memory holds the splash's last frame,
@@ -114,6 +119,10 @@ pub(super) async fn window(
     // same arithmetic at first light.
     let landing = if aimed { Tab::Monitor } else { Tab::Dashboard };
     let mut state = Session::new(seat_token, landing);
+    // THE STRIP'S LIVE CHANNEL: the shared ritual's refused-fact
+    // receiver swaps in over the constructor's dead stand-in — the
+    // full window is the one Session whose contest has a speaker.
+    state.strip_note_rx = strip_note_rx;
     let mut monitor_driver = MonitorDriver::new(redraw, &monitor.summaries, state.background());
     let mut dashboard_driver =
         DashboardDriver::new(stats, &monitor.summaries, state.background(), categories);
@@ -158,13 +167,18 @@ pub(super) async fn window(
     // THE GOODBYE: set only by the shutdown settle — the line `run`
     // prints on the ordinary terminal after the shell restores (the
     // CLI's own finish line, the exact wording). `None` is every
-    // other ending.
+    // other ending. THE STRIP'S FACT GATE beside it: the ritual
+    // retiring drops the fact sender — the watch errs forever — the
+    // arm disarms, the note retiring with its voice.
+    let mut strip_fact_live = true;
     let outcome = 'window: loop {
-        // The carousel's wake: the same stored-deadline
-        // discipline; `None` — note-free or a static-width note — is
-        // a future that never completes, the ADVANCE GATE handing the
-        // loop back to the ordinary idle tick.
-        let advance_at = state.advance_at;
+        // THE STRIP'S FACT: the shared ritual's refusal channel.
+        let strip_fact = state.strip_note_rx.changed();
+        // THE CAROUSELS' WAKE: the EARLIER of the two stored
+        // deadlines arms one future — one machine, two tenants
+        // ([`note::next_carousel_wake`]); `None` for both is the
+        // ADVANCE GATE handing the loop back to the idle tick.
+        let advance_at = next_carousel_wake(state.advance_at, state.strip_note_at);
         let advance = async move {
             match advance_at {
                 Some(at) => tokio::time::sleep_until(at).await,
@@ -301,47 +315,52 @@ pub(super) async fn window(
                             }
                         }
                     }
-                    // A resize moves the gate's printable space: a
-                    // static note can start walking on a shrink, a
-                    // walker go static on a grow — re-derive the
-                    // stored deadline from the fresh truth. The redraw
-                    // rides below, with every other event. And the
-                    // window's own geometry drives the
-                    // daemon's: the holder's seat posts the child-sized
-                    // truth (window minus chrome) fire-and-forget.
+                    // A resize moves the gate's printable space — the
+                    // arm's whole body is the boot module's
+                    // ([`window_resized`]); the redraw rides below.
                     Some(Event::Resize(found_cols, found_rows)) => {
-                        state.cols = found_cols;
-                        // The geometry moved — the swap's canvas
-                        // no longer names the panel; the sweep drops
-                        // whole (the fresh body stands at the next
-                        // paint).
-                        monitor.swap.reset();
-                        // The holder speaks under its AIMED process's
-                        // name — the seat conversation names its
-                        // process; the resize still lands on the whole
-                        // world (the post lives beside the boot,
-                        // [`post_resize_seat`]).
-                        post_resize_seat(&client, &state, &monitor, found_rows, found_cols);
-                        state.rearm_note();
+                        window_resized(
+                            &client,
+                            &mut state,
+                            &mut monitor,
+                            found_rows,
+                            found_cols,
+                        );
                     }
                     _ => {}
                 }
             }
-            // The carousel's step: one char per
+            // THE CAROUSELS' STEP: one char per
             // [`CAROUSEL_STEP`] while a WIDE note walks; the holds'
-            // boundaries — head and tail, the walk's two breaths —
-            // fire the walk's start and the restart. The stored
-            // deadline is re-derived HERE — nowhere else fires this
-            // arm, so unrelated wakeups never restart the cadence.
+            // boundaries fire the walk's start and the restart. The
+            // stored deadline is re-derived HERE — nowhere else fires
+            // this arm, so unrelated wakeups never restart the
+            // cadence. Whichever tenant was due advanced; the other's
+            // countdown stands ([`Session::advance_carousels`]).
             _ = advance => {
-                if let Some(walk) = &mut state.note {
-                    walk.advance(
-                        super::view::footer_printable(state.cols).saturating_sub(2) as usize,
-                        tokio::time::Instant::now(),
-                    );
-                }
-                state.rearm_note();
+                let strip_window = super::dashboard::strip_note_window(
+                    state.cols,
+                    monitor.chosen.as_ref(),
+                );
+                state.advance_carousels(tokio::time::Instant::now(), strip_window);
             }
+            // THE STRIP'S FACT: the refusal fact moved — an arrival
+            // builds the warning fresh (LATEST-WINS), a clear drops
+            // the note whole ([`Session::strip_fact`]; the machine is
+            // tab-blind, the display gate the strip builder's own).
+            outcome = strip_fact, if strip_fact_live => match outcome {
+                Ok(_) => {
+                    let fact = state.strip_note_rx.borrow_and_update().clone();
+                    let window =
+                        super::dashboard::strip_note_window(state.cols, monitor.chosen.as_ref());
+                    state.strip_fact(fact, window, tokio::time::Instant::now());
+                }
+                Err(_) => {
+                    state.strip_note = None;
+                    state.strip_note_at = None;
+                    strip_fact_live = false;
+                }
+            },
             // THE SLIDE'S STEP: one pager tick per arm. The completion
             // lands the ARRIVAL — the incoming driver re-syncs from the
             // current summaries (the activation rule), the pager

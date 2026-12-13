@@ -253,3 +253,98 @@ fn the_holder_window_drives_the_children_and_the_survivor_takes_over() {
     drop(daemon);
     std::fs::remove_dir_all(&dir).expect("clean the temp dir");
 }
+
+/// THE CONTESTED SEAT SPEAKS ON THE STRIP, the resize-lock warning
+/// end to end: the CLI `tail` claims hermit's seat FIRST (the same
+/// ritual, its aim fixed, under its own pty — no terminal, no
+/// claim), the TUI aims hermit at boot and is REFUSED — the fact
+/// lands, and the strip's warning walks (the head breath's opening,
+/// then a mid-sentence fragment proving the walk at the strip's own
+/// cadence); `1` to the dashboard hides the tail whole (the page
+/// gate's visible face) while the machine keeps breathing behind the
+/// scenes; `2` back shows the walk where it stands; the holder's
+/// exit frees the seat — the parked ritual re-claims and GRANTS, the
+/// fact clears, the note drops WHOLE (no walk-out), the label
+/// returns plain. Automatic, no user action, no dismissal.
+#[test]
+fn the_contested_seat_speaks_its_warning_and_frees_clean() {
+    let dir = temp_dir("resize-strip-warning");
+    let socket = dir.join("daemon.sock");
+    let config = write_config(&dir, &socket);
+    let poltergeist = env!("CARGO_BIN_EXE_poltergeist");
+    std::fs::write(
+        &config,
+        format!(
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\n\
+             processes:\n  - name: hermit\n    cmd: {poltergeist}\n    args: [--stdout-text, hermit-verse, --stdout-every, 2000]\n",
+            socket.display()
+        ),
+    )
+    .expect("write the config");
+    let mut command = spawn_daemon(&config, &[]);
+    let daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket), "the daemon boots");
+
+    // THE HOLDER: the CLI tail under its own pty. Its claim landing
+    // is proven by the raw probe's refusal — the seat is held before
+    // the window exists.
+    let tail = spawn_tail(&dir, &["hermit"], &[]);
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let mut status = String::new();
+    while Instant::now() < deadline {
+        let (attempt, _) = get(&socket, "/sse/resize-seat?process=hermit");
+        status = attempt;
+        if status.contains("409") {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    assert!(
+        status.contains("409"),
+        "the tail holds hermit's seat before the window: {status}"
+    );
+
+    // THE CONTESTED WINDOW: hermit aimed at boot — the claim refused,
+    // the fact lands, the strip's warning rises with the labels.
+    let Window {
+        mut child,
+        captured,
+        master,
+        reader_thread,
+    } = spawn_tui_at(&dir, 42, 100, &["--process", "hermit"], &[]);
+    wait_screen_at(&captured, 42, 100, "[2] monitor: hermit");
+    wait_screen_at(&captured, 42, 100, "Warning: Other session is holding");
+
+    // THE WALK: the head breath sits its 3s, then one char per step —
+    // a mid-sentence fragment proves the chunk is MOVING, not parked.
+    wait_screen_at(&captured, 42, 100, "mangled");
+
+    // THE PAGE GATE, VISIBLE: `1` to the dashboard — the warning
+    // hides whole (the labels plain); the machine is tab-blind, the
+    // walk breathing behind the scenes.
+    let mut writer = master.take_writer().expect("take the pty writer");
+    writer.write_all(b"1").expect("type 1 into the window");
+    wait_screen_gone_at(&captured, 42, 100, "Warning: Other session is holding");
+    wait_screen_at(&captured, 42, 100, "[2] monitor: hermit");
+
+    // BACK: the walk where it stands — the note survived the
+    // round-trip (a dropped note would never speak again).
+    writer.write_all(b"2").expect("type 2 into the window");
+    wait_screen_at(&captured, 42, 100, "mangled");
+
+    // THE DISAPPEARANCE LAW: the holder exits — freed fires, the
+    // parked ritual re-claims and GRANTS, the fact clears, the note
+    // drops whole — the warning gone, the label plain, nobody
+    // touching a key.
+    drop(tail);
+    wait_screen_gone_at(&captured, 42, 100, "Warning");
+    wait_screen_at(&captured, 42, 100, "[2] monitor: hermit");
+
+    writer.write_all(b"q").expect("type q into the window");
+    wait_for_exit(&mut child, &captured);
+    reader_thread
+        .join()
+        .expect("the reader thread survives the run");
+    drop(daemon);
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}

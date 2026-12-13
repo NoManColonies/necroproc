@@ -46,10 +46,14 @@ use std::collections::BTreeSet;
 use std::collections::HashMap;
 use std::collections::HashSet;
 
+use ratatui::buffer::Buffer;
+use ratatui::layout::Rect;
 use ratatui::style::Modifier;
 use ratatui::style::Style;
 use ratatui::text::Line;
 use ratatui::text::Span;
+use ratatui::widgets::Paragraph;
+use ratatui::widgets::Widget;
 
 use crate::cli::glyphs::Glyphs;
 use crate::entity::ProcessName;
@@ -57,6 +61,8 @@ use crate::entity::State;
 use crate::wire::ProcessSummary;
 
 use super::progress;
+use super::rules::render_bottom_rule;
+use super::rules::top_rule;
 
 /// THE MEMBERSHIP: the walk's world, a named law with two faces.
 /// [`Membership::Living`] is the dashboard's — the tree is the
@@ -350,4 +356,167 @@ fn separator(width: usize) -> Line<'static> {
         "─".repeat(width),
         Style::new().add_modifier(Modifier::DIM),
     ))
+}
+
+// THE TREE'S HALF AND ITS BODY, moved beside the walk they render:
+// the dashboard's render orchestrates; these are the tree face's
+// own painter and hints ([`render_tree_half`], [`render_tree_body`])
+// — re-exported at [`super`] for the render site, the collapse face,
+// and the bare window's tree.
+
+/// The tree's half: its ONE rule — the top (the bottom border
+/// retired; the body grew the freed row) — then the body rows. THE
+/// NEEDLE'S HOME: the scroll needle rides the rule grammar's tail
+/// slot, built AFTER the clamp (the settled scroll is the only truth
+/// the needle may speak — a stale count over a fit view would be a
+/// lie) — the TOP rule's tail in the stacked face; the three-columns
+/// face spends the half's last row on the BOTTOM rule ([`rules`]'s
+/// own two slots), the needle moving down with it — the `↑/↓ scroll`
+/// pair speaking where the verbs can work (the focus and the
+/// overflow; [`tree_hints`]). THE FILTER'S MARK: the seated category
+/// rides the rule's facts slot in BOTH faces — the table's mark
+/// verbatim (the caret's yellow after the title, the grammar's own
+/// narrow cascade retiring it at tight widths), bare `tree` over
+/// `<no filter>` — threaded in as a param from the render site,
+/// beside the table's own build. THE CENTERING:
+/// the whole tree block centers in the half, both ways. Horizontal —
+/// the pad measured against the widest row of ALL rows (not the
+/// visible window, so scrolling never shifts the block sideways),
+/// and every row carries the same pad, so the nesting's left edge
+/// stays a left edge. Vertical — when the tree FITS the body, blank
+/// rows open the view (half the slack, floored) and the block floats
+/// mid-panel; the moment it overflows, the air retires and the
+/// scroll owns the glass. The offset clamps against the real
+/// content; an overflowed budget is worth nothing (the half never
+/// renders).
+///
+/// The body is [`render_tree_body`]'s — the rule row spends this
+/// half's first row and the body render takes the rest, the clamp
+/// settling before the needle reads the scroll it names. Under the
+/// sidebar the half's rect is the tree's own — right of the column,
+/// the rule and the body receding with it.
+#[allow(clippy::too_many_arguments)]
+pub(in crate::tui) fn render_tree_half(
+    buf: &mut Buffer,
+    area: Rect,
+    focused: bool,
+    hovered: bool,
+    rows: &[Line<'static>],
+    scroll: &mut usize,
+    footer: bool,
+    facts: Option<Span<'static>>,
+    hint: &mut crate::tui::hint::HintSink,
+) {
+    if area.height < 2 || area.width == 0 {
+        *scroll = 0;
+        return;
+    }
+    // THE BODY, first — the clamp inside settles the scroll the
+    // needle below reads (the settled scroll is the only truth the
+    // needle may speak). THE FOOTER'S ROW: the three-columns face
+    // spends the half's last row on the bottom rule, the body's
+    // budget one row smaller for it.
+    let body = Rect {
+        y: area.y + 1,
+        height: area.height - if footer { 2 } else { 1 },
+        ..area
+    };
+    render_tree_body(buf, body, rows, scroll);
+    // THE NEEDLE'S SLOT: `↑ N` hugging the right cap once the view
+    // is scrolled (a top-of-half owes no needle) — the top rule's
+    // tail in the stacked face (beside the facts); in the footer face
+    // the needle moves DOWN with the rule (the table half's own law),
+    // the top rule keeping the title and the facts.
+    let needle = if footer {
+        None
+    } else if *scroll > 0 {
+        Some(Span::styled(
+            format!("↑ {scroll}"),
+            Style::new().add_modifier(Modifier::DIM),
+        ))
+    } else {
+        None
+    };
+    if footer {
+        let legs = tree_hints(focused, rows.len() > body.height as usize, hint.modal_up);
+        render_bottom_rule(buf, area, legs, *scroll, hint);
+    }
+    Paragraph::new(top_rule(
+        "tree", facts, needle, focused, hovered, area.width,
+    ))
+    .render(Rect { height: 1, ..area }, buf);
+}
+
+/// The tree half's footer legs — the scroll pair only: `↑/↓ scroll`
+/// rides the tree OWNING the arrows (the focus) and the tree
+/// OVERFLOWING its glass (a fit tree has nothing to walk — the
+/// keybind-table law: a hint only where the verb can work). A MODAL
+/// up hides the slot whole (the keys the leg names answer the
+/// modal). Pure.
+fn tree_hints(
+    focused: bool,
+    overflow: bool,
+    modal_up: bool,
+) -> Option<Vec<(&'static str, &'static str)>> {
+    if modal_up || !focused || !overflow {
+        return None;
+    }
+    Some(vec![("↑/↓", "scroll")])
+}
+
+/// The tree's BODY, split from the half so the bare window can draw
+/// the widget alone: the clamp, then the centered block over
+/// whatever area the caller hands — NO rule, no needle, no focus
+/// face. THE CENTERING: horizontal — the pad measured against the
+/// widest row of ALL rows (not the visible window, so scrolling
+/// never shifts the block sideways), every row carrying the same
+/// pad, so the nesting's left edge stays a left edge; vertical —
+/// when the tree FITS the area, blank rows open the view (half the
+/// slack, floored) and the block floats mid-glass; the moment it
+/// overflows, the air retires and the scroll owns the glass. The
+/// offset clamps against the real content — the render is the one
+/// site that always runs. The full dashboard's half is this render
+/// plus its rule row; the bare window is this render plus its
+/// footer — one body, two frames.
+pub(in crate::tui) fn render_tree_body(
+    buf: &mut Buffer,
+    area: Rect,
+    rows: &[Line<'static>],
+    scroll: &mut usize,
+) {
+    if area.height == 0 || area.width == 0 {
+        *scroll = 0;
+        return;
+    }
+    // THE CLAMP: the offset settles at the render — the one site that
+    // always runs — so a shrink or a shortened catalog can never leave
+    // the view stranded past the last row.
+    let budget = area.height as usize;
+    let max = rows.len().saturating_sub(budget);
+    *scroll = (*scroll).min(max);
+    let block_width = rows.iter().map(|row| row.width()).max().unwrap_or(0) as u16;
+    let pad = area.width.saturating_sub(block_width) / 2;
+    // THE VERTICAL AIR: half the slack, and only when the whole tree
+    // fits — an overflowing tree has no slack to spend.
+    let air = budget.saturating_sub(rows.len()) / 2;
+    let mut view: Vec<Line<'static>> = vec![Line::from(String::new()); air];
+    view.extend(
+        rows.iter()
+            .skip(*scroll)
+            .take(budget)
+            .map(|row| centered(row, pad)),
+    );
+    Paragraph::new(view).render(area, buf);
+}
+
+/// One row with the block's centering pad: leading air, then the row
+/// whole (its spans untouched — the pad is raw space before them).
+fn centered(row: &Line<'static>, pad: u16) -> Line<'static> {
+    if pad == 0 {
+        return row.clone();
+    }
+    let mut spans = Vec::with_capacity(row.spans.len() + 1);
+    spans.push(Span::raw(" ".repeat(pad as usize)));
+    spans.extend(row.spans.iter().cloned());
+    Line::from(spans)
 }

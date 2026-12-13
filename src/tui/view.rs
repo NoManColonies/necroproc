@@ -296,9 +296,16 @@ pub(super) fn draw<B: Backend>(
         // THE TAB STRIP: both screens' topmost row — the labels,
         // the active one bold; the click rects land in the
         // session (the geometry settles inside the render, the
-        // one site that always runs).
-        let (strip_spans, strip_hits) =
-            dashboard::strip(state.active, monitor.chosen.as_ref(), strip_area);
+        // one site that always runs). The strip's warning tenant
+        // rides the same row — the resize-lock contest's walked
+        // chunk, page-gated inside the builder (the monitor tab
+        // only).
+        let (strip_spans, strip_hits) = dashboard::strip(
+            state.active,
+            monitor.chosen.as_ref(),
+            state.strip_note.as_ref(),
+            strip_area,
+        );
         state.strip_hits = strip_hits;
         frame.render_widget(
             Paragraph::new(Line::from(truncate_spans(&strip_spans, strip_area.width))),

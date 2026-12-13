@@ -12,6 +12,7 @@ use std::pin::Pin;
 use crossterm::terminal::size;
 use ratatui::layout::Rect;
 
+use crate::entity::ProcessName;
 use crate::error::client::ClientError;
 use crate::wire::OperationView;
 
@@ -147,6 +148,26 @@ pub(super) struct Session {
     // unrelated wakeups never restart the cadence). `None` is the
     // quiet glass.
     pub(super) pager_at: Option<tokio::time::Instant>,
+    // THE STRIP'S CONTEST CHANNEL: the shared resize-seat ritual's
+    // refused fact (the refused lap's aimed process, `None` when the
+    // seat is ours or unclaimed) — the loop's watch arm turns each
+    // move into the strip note's truth below. The ritual is the
+    // speaker; the session only listens.
+    pub(super) strip_note_rx: tokio::sync::watch::Receiver<Option<ProcessName>>,
+    // THE STRIP'S WARNING NOTE: the resize-lock warning as a carousel
+    // tenant — [`Note`] REUSED directly (one machine, two tenants:
+    // the footer's refusal and the strip's contest), the refused
+    // fact arriving fresh (LATEST-WINS) and the fact clearing
+    // dropping the note WHOLE (no walk-out — the disappearance law:
+    // the warning lives exactly as long as the lock is somebody
+    // else's).
+    pub(super) strip_note: Option<Note>,
+    // The strip tenant's stored wake: the same absolute-instant
+    // discipline as the footer's [`Session::advance_at`] — the loop
+    // arms the EARLIER of the two and advances whichever is due.
+    // `None` is the ADVANCE GATE: note-free or a static-width note
+    // owes no wake.
+    pub(super) strip_note_at: Option<tokio::time::Instant>,
 }
 
 impl Session {
@@ -160,6 +181,58 @@ impl Session {
             walk.next_wake(super::view::footer_printable(self.cols).saturating_sub(2) as usize)
         });
     }
+    /// The strip tenant's fade re-arm: the footer's twin — the ONE
+    /// re-derivation of the strip note's stored deadline, at its own
+    /// mutation moments (the fact's arrival/clear, an advance step, a
+    /// resize). The window is the caller's arithmetic (the strip's
+    /// free cells — row width past the logo, the labels, and their
+    /// separators); the session knows no geometry beyond the width.
+    pub(super) fn rearm_strip_note(&mut self, window: usize) {
+        self.strip_note_at = self
+            .strip_note
+            .as_ref()
+            .and_then(|walk| walk.next_wake(window));
+    }
+    /// THE STRIP'S FACT, LANDED: the watch arm's whole law in one
+    /// method. An arrival builds the warning fresh — LATEST-WINS, the
+    /// footer's own assignment shape (`strip_note =
+    /// Some(Note::new(..))` — a fresh walk from the head breath); a
+    /// clear drops the note WHOLE — no walk-out, the label simply
+    /// returns next frame (the disappearance law: the warning lives
+    /// exactly as long as the lock is somebody else's). Either way
+    /// the stored wake re-derives: the arrival's breath, the clear's
+    /// silence.
+    pub(super) fn strip_fact(
+        &mut self,
+        fact: Option<ProcessName>,
+        window: usize,
+        now: tokio::time::Instant,
+    ) {
+        self.strip_note = fact.map(|name| Note::new(super::dashboard::strip_warning(&name), now));
+        self.rearm_strip_note(window);
+    }
+    /// BOTH CAROUSELS' STEP at a fired wake: whichever tenant's stored
+    /// deadline is DUE advances (both → both), the other's countdown
+    /// untouched — unrelated firings never restart a stored deadline
+    /// (the discipline both tenants obey) — and each re-derives its
+    /// own wake at its own mutation.
+    pub(super) fn advance_carousels(&mut self, now: tokio::time::Instant, strip_window: usize) {
+        if self.advance_at.is_some_and(|at| at <= now) {
+            if let Some(walk) = &mut self.note {
+                walk.advance(
+                    super::view::footer_printable(self.cols).saturating_sub(2) as usize,
+                    now,
+                );
+            }
+            self.rearm_note();
+        }
+        if self.strip_note_at.is_some_and(|at| at <= now) {
+            if let Some(walk) = &mut self.strip_note {
+                walk.advance(strip_window, now);
+            }
+            self.rearm_strip_note(strip_window);
+        }
+    }
     /// The registry's in-flight count — the summary line's background
     /// throbber's whole truth: present exactly while it counts, gone
     /// the moment it reads zero.
@@ -172,8 +245,14 @@ impl Session {
     /// (80 when the size read fails), and everything else at its idle
     /// value — no modal, no note, no verb in flight, unfrozen. The
     /// screens' beat deadlines are the drivers' business (each derives
-    /// fresh at its construction and its activation).
+    /// fresh at its construction and its activation). THE STRIP'S
+    /// CHANNEL arrives DEAD — no speaker (a bare stand-in for every
+    /// constructor but the full window's; the receiver errs at once);
+    /// the full window swaps in the shared ritual's live receiver
+    /// right after ([`super::window`]).
     pub(super) fn new(seat_token: SeatToken, landing: Tab) -> Self {
+        let (strip_note_tx, strip_note_rx) = tokio::sync::watch::channel(None);
+        drop(strip_note_tx);
         Self {
             active: landing,
             operations: Vec::new(),
@@ -192,6 +271,147 @@ impl Session {
             restarting: false,
             pager: None,
             pager_at: None,
+            strip_note_rx,
+            strip_note: None,
+            strip_note_at: None,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+    use std::time::Duration;
+
+    use parking_lot::Mutex;
+
+    use super::Session;
+    use super::Tab;
+    use crate::entity::ProcessName;
+    use crate::tui::dashboard::strip_warning;
+    use crate::tui::note::Note;
+    use crate::tui::view::footer_printable;
+
+    fn a_session() -> Session {
+        Session::new(Arc::new(Mutex::new(None)), Tab::Monitor)
+    }
+
+    fn prose() -> String {
+        strip_warning(&ProcessName::new("hermit"))
+    }
+
+    /// THE STRIP'S FACT, the session-level law: an arrival builds the
+    /// warning fresh — LATEST-WINS, a mid-walk tenant replaced by a
+    /// new head breath (the footer's own assignment shape); a clear
+    /// drops the note WHOLE and the stored wake dies with it (the
+    /// clear owes no wake — the disappearance law).
+    #[test]
+    fn the_strip_fact_builds_fresh_and_clears_whole() {
+        let mut session = a_session();
+        let window = 40;
+        let now = tokio::time::Instant::now();
+
+        // The arrival, over a standing mid-walk tenant: the chunk
+        // reads from the sentence's head again, and the stored wake
+        // is the BREATH — a fresh walker's opening (a stepped tenant
+        // would owe a 150ms step instead).
+        session.strip_note = Some(Note::new(prose(), now));
+        session.rearm_strip_note(window);
+        session
+            .strip_note
+            .as_mut()
+            .expect("the tenant stands")
+            .advance(window, now);
+        session
+            .strip_note
+            .as_mut()
+            .expect("the tenant stands")
+            .advance(window, now);
+        session.strip_fact(Some(ProcessName::new("hermit")), window, now);
+        let walk = session.strip_note.as_ref().expect("the arrival rebuilds");
+        assert_eq!(
+            walk.visible(window),
+            prose().chars().take(window).collect::<String>(),
+            "the fresh walk reads from the head"
+        );
+        assert!(
+            session.strip_note_at.expect("the wake stands") > now + Duration::from_secs(2),
+            "the fresh walker's first wake is its opening breath"
+        );
+
+        // THE CLEAR: the note drops whole — and no wake stands (the
+        // ADVANCE GATE's face: nothing owes the loop a tick).
+        session.strip_fact(None, window, now);
+        assert!(session.strip_note.is_none(), "no walk-out — dropped whole");
+        assert_eq!(session.strip_note_at, None, "the clear owes no wake");
+    }
+
+    /// THE TWO-TENANT STEP: `advance_carousels` advances whichever
+    /// stored deadline is DUE — either tenant alone, and both
+    /// together — and never steals a step for the tenant whose
+    /// deadline stands (unrelated firings never move a countdown).
+    #[test]
+    fn the_step_advances_whichever_tenant_is_due() {
+        let now = tokio::time::Instant::now();
+        let past = now - Duration::from_secs(1);
+        let future = now + Duration::from_secs(30);
+        let footer_window = footer_printable(80) as usize - 2;
+        let walker = "abcdefgh".repeat(30);
+
+        // The footer due alone: its seat moves, the strip's stands.
+        let mut session = a_session();
+        session.note = Some(Note::new(walker.clone(), now));
+        session.strip_note = Some(Note::new(prose(), now));
+        session.advance_at = Some(past);
+        session.strip_note_at = Some(future);
+        let strip_before = session
+            .strip_note
+            .as_ref()
+            .expect("strip tenant")
+            .visible(40);
+        session.advance_carousels(now, 40);
+        let footer_after = session
+            .note
+            .as_ref()
+            .expect("footer")
+            .visible(footer_window);
+        assert_ne!(footer_after, walker, "the due footer walked");
+        assert_eq!(
+            session
+                .strip_note
+                .as_ref()
+                .expect("strip tenant")
+                .visible(40),
+            strip_before,
+            "the standing deadline stole no step"
+        );
+
+        // The strip due alone: its breath spent — the stored wake is
+        // a STEP now, not a breath (the walk began).
+        let mut session = a_session();
+        session.strip_note = Some(Note::new(prose(), now));
+        session.strip_note_at = Some(past);
+        session.advance_carousels(now, 40);
+        assert!(
+            session.strip_note_at.expect("the wake stands") < now + Duration::from_secs(1),
+            "the step's wake — a breath would stand seconds away"
+        );
+
+        // BOTH due: both advance in one firing, each re-deriving its
+        // own stored wake.
+        let mut session = a_session();
+        session.note = Some(Note::new(walker, now));
+        session.strip_note = Some(Note::new(prose(), now));
+        session.advance_at = Some(past);
+        session.strip_note_at = Some(past);
+        session.advance_carousels(now, 40);
+        assert!(
+            session.advance_at.is_some() && session.strip_note_at.is_some(),
+            "both tenants re-derived their stored wakes"
+        );
+        assert!(
+            session.strip_note_at.expect("the strip's wake") < now + Duration::from_secs(1),
+            "the strip's breath spent too"
+        );
     }
 }
