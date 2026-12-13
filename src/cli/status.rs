@@ -44,6 +44,17 @@
 //!   rows answers it). A stray that another walk already drew (or a
 //!   promoted name) does not re-root; `status` itself stays exit-0
 //!   whatever the digest says.
+//! - THE FOCUSED VIEW (`status [NAME]`): a NAME renders the chosen
+//!   process's closure alone — the chosen is the view's single root, a
+//!   full block (the preset rows or the direct deps), everything
+//!   unreachable from it omitted. The snapshot is still fetched whole
+//!   (the walk needs the full graph); the header digest stays,
+//!   whole-catalog. A pinned process nested inside keeps its pin
+//!   glyph on its row (the fact marker rides the row wherever it
+//!   lands) but never re-roots; there is no strays walk and no `·
+//!   unpinned` word; promotion reads only the closure's rendering
+//!   contexts, its blocks still behind the dim separator after the
+//!   tree; an unknown NAME refuses with the daemon's own words.
 
 use std::collections::HashMap;
 use std::collections::HashSet;
@@ -53,6 +64,8 @@ use crate::cli::style::Styles;
 use crate::cli::style::styled;
 use crate::entity::ProcessName;
 use crate::entity::State;
+use crate::error::cli::Error;
+use crate::error::cli::VerdictSnafu;
 use crate::wire::PresetSummary;
 use crate::wire::ProcessSummary;
 use crate::wire::ProcessesSnapshot;
@@ -69,15 +82,8 @@ pub fn render(snapshot: &ProcessesSnapshot, glyphs: &Glyphs, styles: &Styles) ->
     if processes.is_empty() {
         return String::from("No processes configured.\n");
     }
-    let count = processes.len();
     let mut out = String::new();
-    styled(&mut out, styles.header_count, &count.to_string());
-    out.push_str(&format!(
-        " process{} — ",
-        if count == 1 { "" } else { "es" }
-    ));
-    health_digest(&mut out, processes, styles);
-    out.push_str("\n\n");
+    write_header(&mut out, processes, styles);
 
     let index: Index<'_> = processes.iter().map(|p| (&p.name, p)).collect();
     // THE PRE-PASS: the reference counts and the promoted set, decided
@@ -192,6 +198,145 @@ pub fn render(snapshot: &ProcessesSnapshot, glyphs: &Glyphs, styles: &Styles) ->
     out
 }
 
+/// THE FOCUSED VIEW: `status [NAME]` — the chosen process's closure
+/// alone. The header stays whole-catalog (the digest speaks the whole
+/// horde; a scoped digest is a non-goal); the body is the chosen's
+/// tree as the view's single root, a full block per the laws above
+/// (the preset rows or the direct deps), everything unreachable from
+/// it omitted. The snapshot is fetched whole — the walk needs the
+/// full graph; the omission is a render choice, never a smaller
+/// fetch. Laws that compose unchanged: the preset rows with their
+/// markers; stop-at-name; promotion — the ref counts read ONLY the
+/// closure's rendering contexts (an out-of-closure process's dep
+/// lists never vote: the outsiders draw nowhere, their votes are
+/// noise), the promoted blocks stand behind the dim separator AFTER
+/// the chosen's tree; the unknown-process tail. A pinned process
+/// nested in the closure keeps its pin glyph on its row (the fact
+/// marker rides the row wherever it lands) but never re-roots and
+/// never promotes — the view is single-rooted by the chosen, so there
+/// is no strays walk and no `· unpinned` word anywhere. An unknown
+/// NAME refuses with the daemon's own words (`no such process: …`),
+/// the error riding to `main`'s themed line.
+pub fn render_focused(
+    snapshot: &ProcessesSnapshot,
+    name: &str,
+    glyphs: &Glyphs,
+    styles: &Styles,
+) -> Result<String, Error> {
+    let processes = &snapshot.processes;
+    let Some(chosen) = processes.iter().find(|p| p.name.as_str() == name) else {
+        return Err(VerdictSnafu {
+            message: format!("no such process: {name}"),
+        }
+        .build());
+    };
+    let index: Index<'_> = processes.iter().map(|p| (&p.name, p)).collect();
+    // THE CLOSURE: everything reachable from the chosen through the
+    // RENDERING edges — an implicit-default `depends_on`, every
+    // explicit preset row's list (the lists the tree draws; an
+    // explicit-preset process's own top-level `depends_on` draws
+    // nowhere, so it joins nothing). A visited set decides it before
+    // any drawing — a cycle terminates here as anywhere.
+    let mut closure: HashSet<&ProcessName> = HashSet::new();
+    let mut queue: Vec<&ProcessSummary> = vec![chosen];
+    while let Some(owner) = queue.pop() {
+        if !closure.insert(&owner.name) {
+            continue;
+        }
+        for list in rendering_lists(owner) {
+            for dep in list {
+                if let Some(child) = index.get(dep) {
+                    queue.push(child);
+                }
+            }
+        }
+    }
+    // THE PRE-PASS, closure-scoped: the same ref counting the whole
+    // forest does, over the closure's members only.
+    let mut refs: HashMap<&ProcessName, usize> = HashMap::new();
+    for member in processes.iter().filter(|p| closure.contains(&p.name)) {
+        for list in rendering_lists(member) {
+            for dep in list {
+                *refs.entry(dep).or_insert(0) += 1;
+            }
+        }
+    }
+    // THE PROMOTED SET, closure-scoped: today's shape (unpinned,
+    // content-ful, named twice or more) minus the two roots that are
+    // not roots here — never the chosen (the view is single-rooted),
+    // never a pinned process (it renders in place, the glyph riding
+    // its row; pre-drawing it would flatten its closure into
+    // one-liners and silence the very fact marker the law keeps).
+    let promoted: HashSet<&ProcessName> = processes
+        .iter()
+        .filter(|p| {
+            closure.contains(&p.name)
+                && p.name != chosen.name
+                && !p.pinned
+                && refs.get(&p.name).copied().unwrap_or(0) >= 2
+                && (!p.presets.is_empty() || !p.depends_on.is_empty())
+        })
+        .map(|p| &p.name)
+        .collect();
+    let mut walk = Walk {
+        index,
+        drawn: promoted.clone(),
+        promoted: &promoted,
+    };
+    let mut out = String::new();
+    write_header(&mut out, processes, styles);
+    // THE SINGLE ROOT: the chosen's block, the stray face never (no
+    // `· unpinned` word — there is no stray walk here).
+    draw_block(&mut out, chosen, false, glyphs, styles, &mut walk);
+    // THE PROMOTED BLOCKS: the closure's shared content-ful owners,
+    // snapshot order, behind the dim separator — after the chosen's
+    // tree, where each renders once.
+    let blocks: Vec<&ProcessSummary> = processes
+        .iter()
+        .filter(|p| promoted.contains(&p.name))
+        .collect();
+    if !blocks.is_empty() {
+        styled(&mut out, styles.tree, "─");
+        out.push('\n');
+        for process in blocks {
+            draw_block(&mut out, process, false, glyphs, styles, &mut walk);
+        }
+    }
+    Ok(out)
+}
+
+/// The dep lists a walk DRAWS beneath one process: an implicit-default
+/// `depends_on` alone, or every explicit preset row's list (the
+/// process's own top-level list draws nowhere beside explicit preset
+/// rows — it joins closures and ref counts nowhere either). The one
+/// definition of a "rendering context", shared by the focused walk's
+/// closure and its ref counts.
+fn rendering_lists(process: &ProcessSummary) -> Vec<&[ProcessName]> {
+    if process.presets.is_empty() {
+        return vec![&process.depends_on];
+    }
+    process
+        .presets
+        .iter()
+        .map(|preset| &preset.depends_on[..])
+        .collect()
+}
+
+/// THE HEADER, one line over the WHOLE catalog — the count and the
+/// health digest — then the blank line. Shared by the whole-forest
+/// view and the focused one (the digest speaks the whole horde either
+/// way).
+fn write_header(out: &mut String, processes: &[ProcessSummary], styles: &Styles) {
+    let count = processes.len();
+    styled(out, styles.header_count, &count.to_string());
+    out.push_str(&format!(
+        " process{} — ",
+        if count == 1 { "" } else { "es" }
+    ));
+    health_digest(out, processes, styles);
+    out.push_str("\n\n");
+}
+
 /// One walk's furniture: the snapshot index, the drawn set (the
 /// one-instantiation guard — a name drawn at its first occurrence,
 /// every later row the bare one-liner), and the promoted set (names
@@ -229,7 +374,7 @@ fn draw_block<'a>(
     }
     out.push('\n');
     walk.drawn.insert(&process.name);
-    draw_children(out, process, walk, &mut Vec::new(), styles);
+    draw_children(out, process, glyphs, walk, &mut Vec::new(), styles);
 }
 
 /// The health digest: the five classes tallied over `State`, the
@@ -286,6 +431,7 @@ fn health_digest(out: &mut String, processes: &[ProcessSummary], styles: &Styles
 fn draw_deps<'a>(
     out: &mut String,
     deps: &'a [ProcessName],
+    glyphs: &Glyphs,
     walk: &mut Walk<'a>,
     prefixes: &mut Vec<bool>,
     styles: &Styles,
@@ -304,11 +450,19 @@ fn draw_deps<'a>(
         out.push(' ');
         match walk.index.get(dep) {
             Some(dep_process) if !walk.drawn.contains(dep) && !walk.promoted.contains(dep) => {
+                // The pin glyph rides the row wherever it lands (the
+                // fact marker, the focused view's nested-pin law). In
+                // the whole-forest view this arm is unreachable for a
+                // pinned dep — every pin pre-seeds the drawn set — so
+                // the bare face's bytes never change.
+                if dep_process.pinned {
+                    styled(out, styles.pin, glyphs.pin);
+                }
                 describe(out, dep_process, styles, true);
                 out.push('\n');
                 walk.drawn.insert(dep);
                 prefixes.push(is_last);
-                draw_children(out, dep_process, walk, prefixes, styles);
+                draw_children(out, dep_process, glyphs, walk, prefixes, styles);
                 prefixes.pop();
             }
             Some(dep_process) => {
@@ -332,12 +486,13 @@ fn draw_deps<'a>(
 fn draw_children<'a>(
     out: &mut String,
     process: &'a ProcessSummary,
+    glyphs: &Glyphs,
     walk: &mut Walk<'a>,
     prefixes: &mut Vec<bool>,
     styles: &Styles,
 ) {
     if process.presets.is_empty() {
-        draw_deps(out, &process.depends_on, walk, prefixes, styles);
+        draw_deps(out, &process.depends_on, glyphs, walk, prefixes, styles);
         return;
     }
     let presets: &[PresetSummary] = &process.presets;
@@ -367,7 +522,7 @@ fn draw_children<'a>(
         }
         out.push('\n');
         prefixes.push(is_last);
-        draw_deps(out, &preset.depends_on, walk, prefixes, styles);
+        draw_deps(out, &preset.depends_on, glyphs, walk, prefixes, styles);
         prefixes.pop();
     }
 }

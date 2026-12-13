@@ -188,15 +188,23 @@ fn version_warning_prose(
     ))
 }
 
-/// `status` — fetch the snapshot, render the forest tree, print it.
-/// The styled table renders the roles in; the anstream stdout decides
+/// `status [NAME]` — fetch the snapshot, render the forest tree (the
+/// whole forest, or one NAME's closure alone), print it. The styled
+/// table renders the roles in; the anstream stdout decides
 /// whether the codes ship (a TTY keeps them, a pipe strips them — the
 /// goldens and greps all see plain bytes).
-pub async fn status(glyphs: &'static Glyphs, config: Option<&Path>) -> Result<(), Error> {
+pub async fn status(
+    name: Option<String>,
+    glyphs: &'static Glyphs,
+    config: Option<&Path>,
+) -> Result<(), Error> {
     let client = connect(config).await?;
     warn_version_mismatch(&client, config, "status");
     let snapshot: ProcessesSnapshot = client.get_json("/processes").await?;
-    let tree = status::render(&snapshot, glyphs, &Styles::STYLED);
+    let tree = match name.as_deref() {
+        None => status::render(&snapshot, glyphs, &Styles::STYLED),
+        Some(name) => status::render_focused(&snapshot, name, glyphs, &Styles::STYLED)?,
+    };
     let mut out = anstream::stdout();
     emit(&mut out, tree.as_bytes())
 }

@@ -14,6 +14,7 @@ use super::humanize_pair;
 use super::humanize_uptime;
 use super::next_uptime_step_ms;
 use super::render;
+use super::render_focused;
 use super::state_text;
 
 use crate::cli::glyphs::Glyphs;
@@ -621,6 +622,235 @@ fn the_redundant_top_level_does_not_count_as_a_context() {
          \u{f08d} ● api · alive\n\
          └─ [production] · selected · default\n\
          \x20  └─ ◌ postgres · idle\n"
+    );
+}
+
+/// THE FOCUSED VIEW (item 101), byte-pinned: the chosen process's
+/// closure alone — the single root, the preset rows with their
+/// markers, both presets' deps nested — while the omitted side stays
+/// silent (the stray AND the pinned outsider: no re-root, no row) and
+/// the header digest still speaks the whole catalog.
+#[test]
+fn the_focused_tree_renders_the_chosen_closure_alone() {
+    let mut api = summary("api", State::Alive);
+    api.active_preset = Some(PresetName::new("production"));
+    api.default_pin_preset = PresetName::new("production");
+    api.presets = vec![
+        preset("production", &["postgres"]),
+        preset("debug", &["redis"]),
+    ];
+
+    let mut postgres = summary("postgres", State::Alive);
+    postgres.pid = Some(99);
+    let redis = summary("redis", State::Idle);
+    let mailer = summary("mailer", State::Idle);
+    let mut warden = summary("warden", State::Alive);
+    warden.pinned = true;
+
+    let tree = render_focused(
+        &snapshot(vec![api, postgres, redis, mailer, warden]),
+        "api",
+        &Glyphs::NERD,
+        &Styles::PLAIN,
+    )
+    .expect("the chosen answers");
+    assert_eq!(
+        tree,
+        "5 processes — 3 healthy · 2 not running\n\
+         \n\
+         ● api · alive\n\
+         ├─ [production] · selected · default\n\
+         │  └─ ● postgres · alive · pid 99\n\
+         └─ [debug]\n\
+         \x20  └─ ◌ redis · idle\n"
+    );
+    assert!(
+        !tree.contains("mailer"),
+        "the outsider stray is omitted: {tree}"
+    );
+    assert!(
+        !tree.contains("warden"),
+        "the pinned outsider never re-roots: {tree}"
+    );
+    assert!(
+        !tree.contains("unpinned"),
+        "the single root speaks no stray word: {tree}"
+    );
+}
+
+/// THE PIN GLYPH RIDES THE ROW: a pinned process nested inside the
+/// chosen's closure renders its FULL block at the first occurrence —
+/// glyph on the row, closure beneath — never flattened (not
+/// pre-drawn), never re-rooted, and never promoted away. The pinned
+/// process OUTSIDE the closure is not even a row.
+#[test]
+fn a_pinned_dep_inside_the_closure_keeps_its_glyph_and_never_re_roots() {
+    let mut api = summary("api", State::Alive);
+    api.depends_on = vec![ProcessName::new("db"), ProcessName::new("cache")];
+    let mut db = summary("db", State::Alive);
+    db.pinned = true;
+    db.depends_on = vec![ProcessName::new("wal")];
+    let wal = summary("wal", State::Alive);
+    let cache = summary("cache", State::Idle);
+    let mut outsider = summary("outsider", State::Alive);
+    outsider.pinned = true;
+
+    let tree = render_focused(
+        &snapshot(vec![api, db, wal, cache, outsider]),
+        "api",
+        &Glyphs::NERD,
+        &Styles::PLAIN,
+    )
+    .expect("the chosen answers");
+    assert_eq!(
+        tree,
+        "5 processes — 4 healthy · 1 not running\n\
+         \n\
+         ● api · alive\n\
+         ├─ \u{f08d} ● db · alive\n\
+         │  └─ ● wal · alive\n\
+         └─ ◌ cache · idle\n"
+    );
+    assert_eq!(tree.matches("db").count(), 1, "one instantiation: {tree}");
+    assert_eq!(
+        tree.matches('\u{f08d}').count(),
+        1,
+        "the glyph rides the nested row alone: {tree}"
+    );
+    assert!(!tree.contains("outsider"), "{tree}");
+}
+
+/// THE OMITTED SIDE IS SILENT, THE DIGEST STAYS WHOLE: pinned roots,
+/// crashed strays, and would-be-promoted owners all stand outside the
+/// chosen's closure — none renders, no separator rises — while the
+/// header still tallies every one of them.
+#[test]
+fn the_omitted_side_is_silent_while_the_digest_stays_whole() {
+    let mut lone = summary("lone", State::Idle);
+    lone.depends_on = vec![ProcessName::new("dep")];
+    let dep = summary("dep", State::Idle);
+    let mut pinroot = summary("pinroot", State::Alive);
+    pinroot.pinned = true;
+    let corpse = summary(
+        "corpse",
+        State::Crashed(crate::entity::CrashReason::Exited(Some(7))),
+    );
+    let mut shared = summary("shared", State::Idle);
+    shared.depends_on = vec![ProcessName::new("inner")];
+    let inner = summary("inner", State::Idle);
+
+    let tree = render_focused(
+        &snapshot(vec![lone, dep, pinroot, corpse, shared, inner]),
+        "lone",
+        &Glyphs::NERD,
+        &Styles::PLAIN,
+    )
+    .expect("the chosen answers");
+    assert_eq!(
+        tree,
+        "6 processes — 1 healthy · 1 down · 4 not running\n\
+         \n\
+         ◌ lone · idle\n\
+         └─ ◌ dep · idle\n"
+    );
+    for outsider in ["pinroot", "corpse", "shared", "inner"] {
+        assert!(!tree.contains(outsider), "{outsider} is omitted: {tree}");
+    }
+    assert!(
+        !tree.lines().any(|line| line == "─"),
+        "no promoted block, no separator: {tree}"
+    );
+}
+
+/// PROMOTION COMPOSES, SCOPED: inside the closure the old law holds
+/// whole (a dep named by two closure contexts rises behind the
+/// separator) — while the outsiders' votes stay noise (the same dep
+/// named thrice globally but once within the closure renders FULLY in
+/// place, no separator, the namers omitted).
+#[test]
+fn promotion_counts_only_the_closures_contexts() {
+    // Part A — the closure's own two contexts promote gamma.
+    let mut alpha = summary("alpha", State::Alive);
+    alpha.depends_on = vec![ProcessName::new("gamma"), ProcessName::new("delta")];
+    let mut delta = summary("delta", State::Alive);
+    delta.depends_on = vec![ProcessName::new("gamma")];
+    let mut gamma = summary("gamma", State::Alive);
+    gamma.depends_on = vec![ProcessName::new("epsilon")];
+    let epsilon = summary("epsilon", State::Idle);
+
+    let tree = render_focused(
+        &snapshot(vec![alpha, delta, gamma, epsilon]),
+        "alpha",
+        &Glyphs::NERD,
+        &Styles::PLAIN,
+    )
+    .expect("the chosen answers");
+    assert_eq!(
+        tree,
+        "4 processes — 3 healthy · 1 not running\n\
+         \n\
+         ● alpha · alive\n\
+         ├─ ● gamma · alive\n\
+         └─ ● delta · alive\n\
+         \x20  └─ ● gamma · alive\n\
+         ─\n\
+         ● gamma · alive\n\
+         └─ ◌ epsilon · idle\n"
+    );
+
+    // Part B — the same closure edge alone: gamma renders in place;
+    // beta and zeta's global votes never promote it, and they draw
+    // nowhere themselves.
+    let mut alpha = summary("alpha", State::Alive);
+    alpha.depends_on = vec![ProcessName::new("gamma")];
+    let mut gamma = summary("gamma", State::Alive);
+    gamma.depends_on = vec![ProcessName::new("epsilon")];
+    let epsilon = summary("epsilon", State::Idle);
+    let mut beta = summary("beta", State::Idle);
+    beta.depends_on = vec![ProcessName::new("gamma")];
+    let mut zeta = summary("zeta", State::Idle);
+    zeta.depends_on = vec![ProcessName::new("gamma")];
+
+    let tree = render_focused(
+        &snapshot(vec![alpha, gamma, epsilon, beta, zeta]),
+        "alpha",
+        &Glyphs::NERD,
+        &Styles::PLAIN,
+    )
+    .expect("the chosen answers");
+    assert_eq!(
+        tree,
+        "5 processes — 2 healthy · 3 not running\n\
+         \n\
+         ● alpha · alive\n\
+         └─ ● gamma · alive\n\
+         \x20  └─ ◌ epsilon · idle\n"
+    );
+    assert_eq!(tree.matches("gamma").count(), 1, "{tree}");
+    for outsider in ["beta", "zeta"] {
+        assert!(!tree.contains(outsider), "{outsider} is omitted: {tree}");
+    }
+}
+
+/// THE REFUSAL: an unknown name is the daemon's own words, riding to
+/// `main`'s themed error line — over any catalog, the empty one
+/// included.
+#[test]
+fn an_unknown_name_refuses() {
+    let alone = snapshot(vec![summary("lone", State::Idle)]);
+    let verdict = render_focused(&alone, "ghost", &Glyphs::NERD, &Styles::PLAIN);
+    let err = verdict.expect_err("the unknown name refuses");
+    assert!(
+        err.to_string().contains("no such process: ghost"),
+        "the daemon's own words: {err}"
+    );
+
+    let empty = snapshot(Vec::new());
+    let verdict = render_focused(&empty, "ghost", &Glyphs::NERD, &Styles::PLAIN);
+    assert!(
+        verdict.is_err(),
+        "the empty catalog refuses a name too: {:?}",
+        verdict
     );
 }
 

@@ -202,7 +202,9 @@ the row a bare pin would raise wears `· default`. A dependency shared by
 several contexts that holds presets or dependencies of its own draws once,
 top-level behind a dim separator; every other repeat of a name stays the bare
 one-liner (an unknown name carries a dim `unknown process` tail). The header
-line tallies the health digest.
+line tallies the health digest. A NAME focuses the view: the chosen process's
+closure alone — the single root, the omitted side silent — while the header
+still tallies the whole catalog; an unknown name refuses.
 
 The walk verbs — `pin`, `restart`, `revive` — stream their walk.
 On a terminal the walk draws as a tree on stderr: one throbber per affected

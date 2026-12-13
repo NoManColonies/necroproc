@@ -86,8 +86,13 @@ enum Command {
     },
     /// Revive every crashed process in one batch (each rite its own walk)
     Revive,
-    /// Print the dependency forest (pin tree + states)
-    Status,
+    /// Print the dependency forest (pin tree + states) — the whole
+    /// forest, or one NAME's closure alone
+    Status {
+        /// Show only this process's closure (an unknown name refuses)
+        #[arg(value_name = "NAME")]
+        name: Option<String>,
+    },
     /// Print the configured processes' Markdown description — the whole
     /// catalog, or one NAME. Daemon-backed: a cold daemon rises to
     /// answer, so a bare describe works with nothing running
@@ -245,9 +250,9 @@ fn main() -> ExitCode {
             let glyphs = glyphs::resolve_theme(nerd_font, config);
             client_verb(cli::revive(glyphs, config))
         }
-        Some(Command::Status) => {
+        Some(Command::Status { name }) => {
             let glyphs = glyphs::resolve_theme(nerd_font, config);
-            client_verb(cli::status(glyphs, config))
+            client_verb(cli::status(name, glyphs, config))
         }
         // No theme resolves here: the markdown prints plain — the
         // styled voice stays for the error line (main's own).

@@ -112,6 +112,87 @@ fn status_expands_a_pin_less_forest() {
     assert_eq!(stdout.matches("postgres").count(), 1, "{stdout}");
 }
 
+/// THE FOCUSED VERB (item 101), end-to-end: `status NAME` renders the
+/// chosen process's closure alone — the single root, the preset rows,
+/// both presets' deps nested once, the outsider stray silent — while
+/// the header digest still counts the whole catalog, and an unknown
+/// name refuses with the daemon's own words. Bare `status` on the
+/// same snapshot keeps its stray roots (the byte-for-byte law).
+#[test]
+fn status_focuses_one_closure_and_refuses_the_unknown() {
+    let dir = temp_e2e_dir("necroproc-e2e-cli-focus-");
+    // The CLI never reads the config: it probes the home-anchored
+    // default socket, so the daemon must bind exactly there.
+    let socket = dir.join(".necroproc").join("daemon.sock");
+    std::fs::create_dir_all(socket.parent().expect("parent exists")).expect("create runtime dir");
+    // The forest config plus one outsider: mailer shares nothing with
+    // api — the omitted side the focused face must keep silent.
+    let poltergeist = env!("CARGO_BIN_EXE_poltergeist");
+    let config = dir.join("necroproc.yaml");
+    std::fs::write(
+        &config,
+        format!(
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: postgres\n    cmd: {poltergeist}\n    args: [--stdout-text, wal-flush, --stdout-every, 200]\n  - name: redis\n    cmd: {poltergeist}\n    args: [--stdout-text, cache-warm, --stdout-every, 200]\n  - name: mailer\n    cmd: {poltergeist}\n    args: [--stdout-text, mail-drop, --stdout-every, 200]\n  - name: api\n    presets:\n      - name: production\n        cmd: {poltergeist}\n        args: [--stdout-text, server-up, --stdout-every, 200]\n        depends_on: [postgres]\n      - name: debug\n        cmd: {poltergeist}\n        args: [--stdout-text, debug-verse, --stdout-every, 200]\n        depends_on: [redis]\n",
+            socket.display()
+        ),
+    )
+    .expect("write the temp config");
+
+    let mut command = spawn_daemon(&config, &[]);
+    let _daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket));
+
+    // Pin the api root: the walk raises api and postgres (the
+    // production closure); redis and mailer stay IDLE strays.
+    post_json(&socket, "/pin", r#"{"names":["api"]}"#);
+    wait_for_process(&socket, "api", |p| p["state"] == "alive");
+    wait_for_process(&socket, "postgres", |p| p["state"] == "alive");
+
+    // The focused face: api's closure alone — the preset rows in
+    // payload order (name-sorted: debug first), redis nested beneath
+    // debug, postgres beneath the selected production row, mailer
+    // nowhere, no stray roots, no `· unpinned` word — and the digest
+    // still whole-catalog.
+    let output = run_cli(&dir, &["status", "--nerd-font", "api"]);
+    assert!(output.status.success(), "{:?}", output.status);
+    let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
+    assert!(
+        stdout.contains("4 processes — 2 healthy · 2 not running"),
+        "{stdout}"
+    );
+    assert!(stdout.contains("● api · alive"), "{stdout}");
+    assert!(stdout.contains("│  └─ ◌ redis · idle"), "{stdout}");
+    assert!(
+        stdout.contains("[production] · selected · default"),
+        "{stdout}"
+    );
+    assert!(stdout.contains("   └─ ● postgres · alive"), "{stdout}");
+    assert!(
+        !stdout.contains("mailer"),
+        "the outsider is omitted: {stdout}"
+    );
+    assert!(
+        !stdout.contains("unpinned"),
+        "the single root speaks no stray word: {stdout}"
+    );
+    assert_eq!(stdout.matches("postgres").count(), 1, "{stdout}");
+    assert_eq!(stdout.matches("redis").count(), 1, "{stdout}");
+
+    // An unknown name refuses: exit failure, the daemon's own words
+    // (a piped stderr strips the codes).
+    let output = run_cli(&dir, &["status", "ghost"]);
+    assert_eq!(output.status.code(), Some(1), "the unknown refuses");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("no such process: ghost"), "{stderr}");
+
+    // Bare `status` on the same snapshot keeps the stray roots whole —
+    // mailer stands as a root, unpinned.
+    let output = run_cli(&dir, &["status"]);
+    assert!(output.status.success(), "{:?}", output.status);
+    let bare = String::from_utf8_lossy(&output.stdout).into_owned();
+    assert!(bare.contains("mailer · idle · unpinned"), "{bare}");
+}
+
 /// The glyph theme layers, black-box: config's `ui.glyphs`, the
 /// `NECROPROC_GLYPHS` env var, and the `--nerd-font` flag stack per the
 /// crate's chain — flag > env > YAML > ascii, the same law as the
