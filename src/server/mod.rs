@@ -62,6 +62,7 @@ use config::config_discard;
 use config::config_pending;
 use config::config_rescan;
 use lifecycle::categories;
+use lifecycle::describe;
 use lifecycle::pin;
 use lifecycle::restart;
 use lifecycle::revive;
@@ -196,6 +197,7 @@ pub fn router(state: ApiState) -> Router {
     Router::new()
         .route("/health", get(health))
         .route("/categories", get(categories))
+        .route("/describe", get(describe))
         .route("/processes", get(processes))
         .route("/screen", get(screen))
         .route("/processes/{name}/output", get(output))

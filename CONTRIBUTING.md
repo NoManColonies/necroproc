@@ -131,14 +131,19 @@ plus the split key:
   logging window's line budget).
 - `processes` — the forest. Each process: `name` (required), `cmd`, `cwd`,
   `args`, `env`, `env_file`, `watchs`, `stop_timeout`, `depends_on`, `categories`, `check`,
-  `snapshot_file`, and
+  `snapshot_file`, `summary`, `description`, and
   `presets` — named spawn variants (`args`/`cmd`/`cwd`/`env`/`env_file`/
-  `watchs`/`depends_on`/`check`/`pre_spawn`/`postmortem`) selectable at pin time. Durations (`stop_timeout`,
+  `watchs`/`depends_on`/`check`/`summary`/`description`/`pre_spawn`/`postmortem`) selectable at pin time. Durations (`stop_timeout`,
   every check's `timeout`) speak one vocabulary: bare numbers are
   seconds, humanized strings (`"500ms"`, `"2m"`) the same words.
   `default_pin_preset` / `default_dep_preset` name which preset a pin
   picks versus which a dependency-role spawn picks; with no explicit
-  presets the process has one implicit `default` preset. Every
+  presets the process has one implicit `default` preset. The prose
+  pair `summary`/`description` is the describe surface's voice — the
+  config author's words, riding verbatim (`necroproc describe` speaks
+  them back): process-level they ARE the implicit `default` preset's
+  prose; beside explicit `presets` they refuse (the same shorthand
+  law as `cmd`), each preset carrying its own. Every
   `env_file` path a process declares — process-level and across its
   presets — is WATCHED (resolved to its expanded form, never a literal
   `$VAR`): a settled edit to a file feeding the selected preset of a

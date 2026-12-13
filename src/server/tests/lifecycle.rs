@@ -1,5 +1,8 @@
 use super::*;
+use crate::config::ResolvedConfig;
+use crate::config::ResolvedProcess;
 use crate::error::forest::PinSwarmSnafu;
+use crate::server::lifecycle::describe_of;
 use crate::server::lifecycle::run_pin;
 use crate::server::lifecycle::settle_walk;
 use crate::server::sse::failure_node;
@@ -152,5 +155,244 @@ async fn the_swarm_rides_to_end_and_collects_in_armed_order() {
         failure_node(&err).map(|node| node.as_str().to_owned()),
         Some("ghost".to_owned()),
         "the failure frame's node is the refused root"
+    );
+}
+
+/// THE DESCRIBE RESOLUTION (the pure face — the endpoint is its JSON
+/// cast). A resolved world from spec lines: each `(name, implicit,
+/// pin_default, presets)` entry lands in the map keyed by its
+/// instruction's own process name (the helper stamps it), so the pins
+/// read like the catalog they build.
+fn described(
+    entries: Vec<(&str, bool, &str, Vec<ProcessInstruction>)>,
+    categories: Vec<crate::entity::CategoryName>,
+) -> crate::wire::DescribeResponse {
+    let processes = entries
+        .into_iter()
+        .map(|(name, implicit, pin_default, presets)| {
+            let presets = presets
+                .into_iter()
+                .map(|mut instruction| {
+                    instruction.process = ProcessName::new(name);
+                    (instruction.preset.clone(), instruction)
+                })
+                .collect::<std::collections::BTreeMap<_, _>>();
+            let node = ResolvedProcess {
+                default_pin_preset: PresetName::new(pin_default),
+                default_dep_preset: PresetName::new(pin_default),
+                implicit_default: implicit,
+                categories: categories.clone(),
+                presets,
+            };
+            (ProcessName::new(name), node)
+        })
+        .collect::<std::collections::BTreeMap<_, _>>();
+    describe_of(&ResolvedConfig {
+        server: None,
+        categories,
+        processes,
+    })
+}
+
+/// The implicit-default process speaks EVERYTHING at the top: prose,
+/// categories, the AS-WRITTEN launch line, the edges — and its wire
+/// `presets` vec stays empty (the facts spoke at top level; no
+/// duplicate `## default`).
+#[test]
+fn the_implicit_default_process_speaks_everything_at_the_top() {
+    let mut shorthand = instruction("api", "default");
+    shorthand.summary = Some("Short summary.".to_owned());
+    shorthand.description = Some("Longer description.".to_owned());
+    shorthand.cmd = "cargo".to_owned();
+    shorthand.args = vec!["run".to_owned(), "--bin".to_owned(), "api".to_owned()];
+    shorthand.depends_on = vec![ProcessName::new("postgres"), ProcessName::new("redis")];
+
+    let response = described(
+        vec![("api", true, "default", vec![shorthand])],
+        vec![crate::entity::CategoryName::new("backend")],
+    );
+    let [process] = response.processes.as_slice() else {
+        panic!("one process, one description");
+    };
+    assert_eq!(process.name.as_str(), "api");
+    assert_eq!(process.summary.as_deref(), Some("Short summary."));
+    assert_eq!(process.description.as_deref(), Some("Longer description."));
+    assert_eq!(process.categories.len(), 1);
+    assert_eq!(
+        process.command.as_deref(),
+        Some("cargo run --bin api"),
+        "the launch line joins AS WRITTEN"
+    );
+    assert_eq!(
+        process
+            .depends_on
+            .iter()
+            .map(|n| n.as_str())
+            .collect::<Vec<_>>(),
+        vec!["postgres", "redis"],
+        "the edges ride at the top"
+    );
+    assert!(
+        process.presets.is_empty(),
+        "an implicit-default process serves an empty presets vec"
+    );
+}
+
+/// The top-level prose falls back to the DEFAULT-PIN preset's — the
+/// variant a bare pin raises — deliberately duplicating its `##`
+/// section: the top answers "what is this process", the sections list
+/// the variants. Command/edges stay top-absent: multi-preset processes
+/// speak per-preset.
+#[test]
+fn the_top_prose_falls_back_to_the_default_pin_preset() {
+    let mut dev = instruction("api", "development");
+    dev.summary = Some("The dev variant.".to_owned());
+    let mut staging = instruction("api", "staging");
+    staging.summary = Some("The staging variant.".to_owned());
+    staging.description = Some("What staging runs like.".to_owned());
+    staging.depends_on = vec![ProcessName::new("postgres")];
+
+    let response = described(
+        vec![("api", false, "staging", vec![dev, staging])],
+        Vec::new(),
+    );
+    let [process] = response.processes.as_slice() else {
+        panic!("one process, one description");
+    };
+    assert_eq!(
+        process.summary.as_deref(),
+        Some("The staging variant."),
+        "the fallback speaks the default-pin preset's prose"
+    );
+    assert_eq!(
+        process.description.as_deref(),
+        Some("What staging runs like."),
+        "the fallback speaks the default-pin preset's prose"
+    );
+    assert!(
+        process.command.is_none(),
+        "a multi-preset process has no top-level command"
+    );
+    assert!(
+        process.depends_on.is_empty(),
+        "a multi-preset process has no top-level edges"
+    );
+    let staging_section = process
+        .presets
+        .iter()
+        .find(|section| section.name.as_str() == "staging")
+        .expect("the default-pin preset keeps its section");
+    assert_eq!(
+        staging_section.summary.as_deref(),
+        Some("The staging variant."),
+        "THE DUPLICATE, by design: the section repeats the fallback"
+    );
+    assert_eq!(staging_section.command.as_str(), "/usr/bin/true");
+    assert_eq!(
+        staging_section
+            .depends_on
+            .iter()
+            .map(|n| n.as_str())
+            .collect::<Vec<_>>(),
+        vec!["postgres"],
+        "the section's own edges"
+    );
+}
+
+/// The bare-top absence: a default-pin preset declaring NEITHER field
+/// leaves the top prose absent — no invented filler, the honest mirror.
+#[test]
+fn a_bare_default_pin_leaves_the_top_prose_absent() {
+    let mut dev = instruction("api", "development");
+    dev.summary = Some("The dev variant.".to_owned());
+    let bare = instruction("api", "staging");
+
+    let response = described(vec![("api", false, "staging", vec![dev, bare])], Vec::new());
+    let [process] = response.processes.as_slice() else {
+        panic!("one process, one description");
+    };
+    assert!(
+        process.summary.is_none() && process.description.is_none(),
+        "the bare default-pin preset leaves the top absent"
+    );
+    assert_eq!(process.presets.len(), 2, "both explicit presets speak");
+}
+
+/// THE FOOL'S TRAP on the wire: an explicit preset NAMED `default`
+/// keeps its `##` section — the implicit-default shortcut (empty
+/// presets vec, top-level command) never fires for it.
+#[test]
+fn an_explicit_preset_named_default_keeps_its_section() {
+    let mut explicit = instruction("api", "default");
+    explicit.summary = Some("Explicitly named default.".to_owned());
+    explicit.cmd = "node".to_owned();
+    explicit.args = vec!["server.js".to_owned()];
+
+    let response = described(vec![("api", false, "default", vec![explicit])], Vec::new());
+    let [process] = response.processes.as_slice() else {
+        panic!("one process, one description");
+    };
+    assert!(
+        process.command.is_none(),
+        "the name never buys the top-level command — only the declaration"
+    );
+    let [section] = process.presets.as_slice() else {
+        panic!("the explicit preset keeps its section");
+    };
+    assert_eq!(section.name.as_str(), "default");
+    assert_eq!(
+        section.summary.as_deref(),
+        Some("Explicitly named default.")
+    );
+    assert_eq!(section.command.as_str(), "node server.js");
+}
+
+/// THE AS-WRITTEN LAW on the launch line: inline `$VAR` references
+/// ride intact, and an argless command is the bare cmd (no trailing
+/// space).
+#[test]
+fn the_command_line_joins_as_written() {
+    let mut with_args = instruction("api", "default");
+    with_args.cmd = "cargo".to_owned();
+    with_args.args = vec!["run".to_owned(), "--bin".to_owned(), "$BIN".to_owned()];
+    let mut bare = instruction("idle", "default");
+    bare.cmd = "top".to_owned();
+
+    let response = described(vec![("api", true, "default", vec![with_args])], Vec::new());
+    assert_eq!(
+        response.processes[0].command.as_deref(),
+        Some("cargo run --bin $BIN"),
+        "the variable rides verbatim — the expansion happens at spawn"
+    );
+
+    let response = described(vec![("idle", true, "default", vec![bare])], Vec::new());
+    assert_eq!(
+        response.processes[0].command.as_deref(),
+        Some("top"),
+        "no args, no trailing space"
+    );
+}
+
+/// The catalog walks in the resolved map's own order (name-sorted) —
+/// insertion order never decides the payload — and an empty catalog
+/// describes nothing.
+#[test]
+fn the_payload_walks_the_catalogs_name_order_and_the_empty_catalog_speaks_nothing() {
+    let web = instruction("web", "default");
+    let api = instruction("api", "default");
+    let response = described(
+        vec![
+            ("web", true, "default", vec![web]),
+            ("api", true, "default", vec![api]),
+        ],
+        Vec::new(),
+    );
+    let names: Vec<_> = response.processes.iter().map(|p| p.name.as_str()).collect();
+    assert_eq!(names, vec!["api", "web"], "the name-sorted walk");
+
+    let response = described(Vec::new(), Vec::new());
+    assert!(
+        response.processes.is_empty(),
+        "an empty catalog describes nothing"
     );
 }

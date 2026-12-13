@@ -121,6 +121,54 @@ fn parses_the_shape_from_the_plan() {
     assert_eq!(debug.check, None, "the implicit default: alive is ready");
 }
 
+/// The prose fields parse on both routes — preset-level beside
+/// explicit presets, process-level on the shorthand route — and ride
+/// VERBATIM (markdown intact, no escaping, no trimming).
+#[test]
+fn the_prose_fields_parse_on_both_routes() {
+    let yaml = r#"
+processes:
+  - name: api
+    presets:
+      - name: staging
+        cmd: kubectl
+        summary: The **staging** variant.
+        description: First line.
+          Second line.
+  - name: redis
+    cmd: redis-server
+    summary: Short summary of the process.
+    description: Longer description.
+"#;
+    let config: Config = yaml_serde::from_str(yaml).expect("the prose fields parse");
+    let [api, redis] = config.processes.as_slice() else {
+        panic!("expected exactly two processes");
+    };
+    let [staging] = api.presets.as_slice() else {
+        panic!("expected exactly one preset");
+    };
+    assert_eq!(
+        staging.summary.as_deref(),
+        Some("The **staging** variant."),
+        "the preset's summary lands verbatim (markdown intact)"
+    );
+    assert_eq!(
+        staging.description.as_deref(),
+        Some("First line. Second line."),
+        "the preset's description folds the YAML flow — verbatim words"
+    );
+    assert_eq!(
+        redis.summary.as_deref(),
+        Some("Short summary of the process."),
+        "the shorthand route lands the process-level pair"
+    );
+    assert_eq!(
+        redis.description.as_deref(),
+        Some("Longer description."),
+        "the shorthand route lands the process-level pair"
+    );
+}
+
 #[test]
 fn a_humanized_stop_timeout_parses_and_emits_humanized() {
     // The vocabulary's BOTH forms on one field: the humanized

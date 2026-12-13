@@ -256,6 +256,8 @@ mod tests {
         ProcessInstruction {
             process: ProcessName::new(process),
             preset: PresetName::new(preset),
+            summary: None,
+            description: None,
             cmd: "/usr/bin/true".to_string(),
             args: Vec::new(),
             cwd: None,

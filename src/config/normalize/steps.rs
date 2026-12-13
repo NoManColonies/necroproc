@@ -50,6 +50,8 @@ pub(super) fn normalize_process(
     // layers are exempt — they sit in `EnvLayers` alongside every preset.
     if !process.presets.is_empty() {
         for (field, present) in [
+            ("summary", process.summary.is_some()),
+            ("description", process.description.is_some()),
             ("cmd", process.cmd.is_some()),
             ("args", !process.args.is_empty()),
             ("cwd", process.cwd.is_some()),
@@ -105,6 +107,9 @@ pub(super) fn normalize_process(
     Ok(ResolvedProcess {
         default_pin_preset,
         default_dep_preset,
+        // THE GATE'S OWN TRUTH: the absence of explicit presets — never
+        // the preset name (an explicit preset named `default` is legal).
+        implicit_default: process.presets.is_empty(),
         categories: process
             .categories
             .iter()
@@ -121,6 +126,11 @@ fn expand_presets(process: &Process) -> Vec<Preset> {
     if process.presets.is_empty() {
         vec![Preset {
             name: IMPLICIT_PRESET.to_string(),
+            // The prose shorthand rides with the launcher shorthand:
+            // the process-level pair IS the implicit default preset's
+            // prose (the describe surface's top-level voice).
+            summary: process.summary.clone(),
+            description: process.description.clone(),
             cmd: process
                 .cmd
                 .clone()
@@ -228,6 +238,11 @@ fn build_instruction(
     Ok(ProcessInstruction {
         process: ProcessName::new(process.name.clone()),
         preset: PresetName::new(preset.name.clone()),
+        // THE PROSE, AS WRITTEN — the config author's words ride
+        // verbatim (no escaping, no validation): the describe surface
+        // speaks them back.
+        summary: preset.summary.clone(),
+        description: preset.description.clone(),
         cmd: preset.cmd.clone(),
         args: preset.args.clone(),
         cwd: preset.cwd.clone(),

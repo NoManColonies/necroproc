@@ -448,6 +448,174 @@ fn the_check_lands_on_the_instruction_by_every_route() {
     );
 }
 
+/// The prose fields inherit the SAME placement law: the process-level
+/// pair is the implicit default preset's prose (the shorthand route);
+/// explicit presets carry their own; a process-level field beside
+/// explicit presets is the conflict, the field named.
+#[test]
+fn the_prose_fields_land_by_every_route() {
+    // The shorthand route: the process-level pair IS the implicit
+    // default preset's prose.
+    let config = Config {
+        processes: vec![Process {
+            name: "api".to_string(),
+            cmd: Some("node".to_string()),
+            summary: Some("Short summary of the process.".to_string()),
+            description: Some("Longer description.".to_string()),
+            ..Process::default()
+        }],
+        ..Config::default()
+    };
+    let resolved = normalize_of(config).expect("valid shorthand");
+    let node = &resolved.processes[&ProcessName::new("api")];
+    let values: Vec<_> = node.presets.values().collect();
+    let [instruction] = values.as_slice() else {
+        panic!("shorthand yields exactly one preset");
+    };
+    assert_eq!(
+        instruction.summary.as_deref(),
+        Some("Short summary of the process."),
+        "the shorthand carries the summary into the implicit default preset"
+    );
+    assert_eq!(
+        instruction.description.as_deref(),
+        Some("Longer description."),
+        "the shorthand carries the description into the implicit default preset"
+    );
+
+    // The explicit-preset route: each preset owns its prose.
+    let config = Config {
+        processes: vec![Process {
+            name: "api".to_string(),
+            presets: vec![
+                Preset {
+                    name: "development".to_string(),
+                    cmd: "node".to_string(),
+                    summary: Some("The dev variant.".to_string()),
+                    ..Preset::default()
+                },
+                Preset {
+                    name: "staging".to_string(),
+                    cmd: "kubectl".to_string(),
+                    description: Some("The staging variant.".to_string()),
+                    ..Preset::default()
+                },
+            ],
+            ..Process::default()
+        }],
+        ..Config::default()
+    };
+    let resolved = normalize_of(config).expect("valid presets");
+    let node = &resolved.processes[&ProcessName::new("api")];
+    assert_eq!(
+        node.presets[&PresetName::new("development")]
+            .summary
+            .as_deref(),
+        Some("The dev variant."),
+        "the preset's own summary"
+    );
+    assert!(
+        node.presets[&PresetName::new("development")]
+            .description
+            .is_none(),
+        "an unset field stays absent"
+    );
+    assert_eq!(
+        node.presets[&PresetName::new("staging")]
+            .description
+            .as_deref(),
+        Some("The staging variant."),
+        "the preset's own description"
+    );
+}
+
+/// Each prose field names itself in the shorthand refusal — the same
+/// law `cmd`/`depends_on` speak.
+#[test]
+fn the_prose_shorthand_conflicts_name_the_field() {
+    for (expected, build) in [
+        (
+            "summary",
+            (|p: &mut Process| p.summary = Some("prose".to_string())) as fn(&mut Process),
+        ),
+        (
+            "description",
+            (|p: &mut Process| p.description = Some("prose".to_string())) as fn(&mut Process),
+        ),
+    ] {
+        let mut process = shorthand("api", "node");
+        build(&mut process);
+        process.presets = vec![preset("production", "node")];
+        let config = Config {
+            processes: vec![process],
+            ..Config::default()
+        };
+        let err = normalize_of(config).expect_err("the shorthand conflict fires");
+        assert!(
+            matches!(err, crate::error::config::ConfigError::ShorthandConflict { ref field, .. } if field == &expected),
+            "{expected} is a preset-owned field: {err:?}"
+        );
+        assert!(
+            err.to_string().contains(expected),
+            "{expected} named: {err}"
+        );
+    }
+}
+
+/// THE GATE'S OWN TRUTH: `implicit_default` follows the DECLARATION —
+/// the absence of explicit presets — never the preset name. An
+/// explicit preset named `default` is a legal declaration and must not
+/// fool the gate.
+#[test]
+fn implicit_default_follows_the_declaration_not_the_name() {
+    // The shorthand route: one implicit preset, the gate stands.
+    let config = Config {
+        processes: vec![shorthand("redis", "redis-server")],
+        ..Config::default()
+    };
+    let resolved = normalize_of(config).expect("valid shorthand");
+    assert!(
+        resolved.processes[&ProcessName::new("redis")].implicit_default,
+        "the shorthand process IS implicit-default"
+    );
+
+    // Explicit presets (none named `default`): the gate is down.
+    let config = Config {
+        processes: vec![Process {
+            name: "api".to_string(),
+            presets: vec![preset("production", "node")],
+            ..Process::default()
+        }],
+        ..Config::default()
+    };
+    let resolved = normalize_of(config).expect("valid presets");
+    assert!(
+        !resolved.processes[&ProcessName::new("api")].implicit_default,
+        "explicit presets bring the gate down"
+    );
+
+    // THE FOOL'S TRAP: an explicit preset NAMED `default` is still an
+    // explicit declaration — the gate stays down.
+    let config = Config {
+        processes: vec![Process {
+            name: "api".to_string(),
+            presets: vec![preset("default", "node")],
+            ..Process::default()
+        }],
+        ..Config::default()
+    };
+    let resolved = normalize_of(config).expect("an explicit default-named preset is legal");
+    let node = &resolved.processes[&ProcessName::new("api")];
+    assert!(
+        !node.implicit_default,
+        "the name never fools the gate — only the declaration decides"
+    );
+    assert!(
+        node.presets.contains_key(&PresetName::new("default")),
+        "the explicit preset keeps its seat in the catalog"
+    );
+}
+
 #[test]
 fn an_unset_stop_timeout_takes_the_default() {
     let config = Config {

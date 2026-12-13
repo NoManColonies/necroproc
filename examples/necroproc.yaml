@@ -38,6 +38,7 @@ processes:
   # Steady dependency: streams forever, never dies — pin `api` and watch it
   # auto-raise this through the gate.
   - name: postgres
+    summary: PostgreSQL database
     cmd: ./target/debug/poltergeist
     cwd: ..
     args: [--stdout-text, "wal flush ok", --stdout-every, "2000"]
@@ -58,6 +59,7 @@ processes:
   # file, REDIS_ARGS hardcoded wins); `--read-stdin` must hit instant EOF
   # (/dev/null wiring).
   - name: redis
+    summary: Redis cache layer
     cmd: ./target/debug/poltergeist
     cwd: ..
     args:
@@ -108,6 +110,9 @@ processes:
     categories: [service]
     presets:
       - name: development
+        summary: Development preset
+        description: |
+          Run API service locally via ...
         cmd: ./target/debug/poltergeist
         cwd: ..
         args:
@@ -145,6 +150,9 @@ processes:
           - cmd: echo
             args: [Preparing dev server...]
       - name: staging
+        summary: Port forwarded API service
+        description: |
+          Port forwarded version of API service via ...
         cmd: ./target/debug/poltergeist
         cwd: ..
         args:
@@ -184,6 +192,9 @@ processes:
   # `api` is unpinned and watch it auto-raise `api` in its dependency role
   # (`staging`, via `default_dep_preset` above).
   - name: api2
+    summary: A gateway for API service
+    description: |
+      This gateway serve as a reverse proxy for API service via ...
     cmd: ./target/debug/poltergeist
     cwd: ..
     args:
@@ -209,6 +220,7 @@ processes:
 
   # Share the same dependency as api2 to test out the tree-render
   - name: api3
+    summary: Another API service
     cmd: ./target/debug/poltergeist
     cwd: ..
     args:

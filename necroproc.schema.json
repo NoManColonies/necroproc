@@ -474,6 +474,124 @@
         "error"
       ]
     },
+    "DescribeResponse": {
+      "title": "DescribeResponse",
+      "description": "`GET /describe` — the catalog's self-description: every configured\nprocess with its prose, its categories, and its launch facts, in\nthe resolved map's own order (name-sorted). One route serves all —\nthe describe verb filters client-side; there is no per-name route.",
+      "type": "object",
+      "properties": {
+        "processes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/DescribeResponse/$defs/ProcessDescription"
+          }
+        }
+      },
+      "required": [
+        "processes"
+      ],
+      "$defs": {
+        "CategoryName": {
+          "description": "A category's name in a config file's registry — the grouping\nvocabulary (bulk actions select by it). Per-file declared, merged\nin walk order; a label, not an identity.",
+          "type": "string"
+        },
+        "PresetDescription": {
+          "description": "One explicit preset's description — the variant's own facts. The\nlaunch line is the same AS-WRITTEN cast (a preset always has its\n`cmd`).",
+          "type": "object",
+          "properties": {
+            "command": {
+              "type": "string"
+            },
+            "depends_on": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/DescribeResponse/$defs/ProcessName"
+              }
+            },
+            "description": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "name": {
+              "$ref": "#/$defs/DescribeResponse/$defs/PresetName"
+            },
+            "summary": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "name",
+            "command",
+            "depends_on"
+          ]
+        },
+        "PresetName": {
+          "description": "A preset's name within one process.",
+          "type": "string"
+        },
+        "ProcessDescription": {
+          "description": "One configured process's description. The top-level prose is the\nIMPLICIT default preset's when the process is one (no explicit\n`presets` — its shorthand spoke), else the DEFAULT-PIN preset's\n(the variant a bare pin raises): `summary`/`description` appear\nwhenever data exists, a fallback deliberately duplicating its `##`\nsection. Top-level `command`/`depends_on` ride ONLY for an\nimplicit-default process — a multi-preset process speaks per-preset\nbelow.",
+          "type": "object",
+          "properties": {
+            "categories": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/DescribeResponse/$defs/CategoryName"
+              }
+            },
+            "command": {
+              "description": "The launch line AS WRITTEN — `cmd + \" \" + args.join(\" \")`,\ninline `$VAR` references intact (the expansion happens at spawn\ntime; the config's vocabulary, not the resolved strings).",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "depends_on": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/DescribeResponse/$defs/ProcessName"
+              }
+            },
+            "description": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "name": {
+              "$ref": "#/$defs/DescribeResponse/$defs/ProcessName"
+            },
+            "presets": {
+              "description": "The EXPLICIT presets only — an implicit-default process serves\nan empty vec (its facts spoke at top level; no duplicate\n`## default`).",
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/DescribeResponse/$defs/PresetDescription"
+              }
+            },
+            "summary": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "name",
+            "categories",
+            "depends_on",
+            "presets"
+          ]
+        },
+        "ProcessName": {
+          "description": "A process's unique identity, as declared in `necroproc.yaml`. serde\nserializes the newtype transparently as its inner string (wire).",
+          "type": "string"
+        }
+      }
+    },
     "DiscardConfigResponse": {
       "title": "DiscardConfigResponse",
       "description": "`POST /config/discard` success — the pending change was thrown\naway (the FILE ON DISK STAYS AS THE USER WROTE IT; the daemon\nsimply keeps respecting the old config). Empty by design: nothing\nto report.",
@@ -1584,6 +1702,13 @@
             "type": "string"
           }
         },
+        "description": {
+          "description": "THIS preset's longer description — the describe surface's\nparagraph for this variant. Prose rides verbatim, the summary's\nown law.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "env": {
           "description": "Hardcoded env vars — highest precedence of all env layers, and\nthe last to join the expansion env: this preset's own launcher\nfields resolve against them, and the map's own values expand\nSEQUENTIALLY in declaration order (a later value may reference\nan earlier one — shell-style).",
           "type": "object",
@@ -1644,6 +1769,13 @@
           ],
           "default": null
         },
+        "summary": {
+          "description": "THIS preset's one-line summary — the describe surface's short\nanswer for this variant. Prose rides verbatim: the config\nauthor's words, no escaping, no length law. Absent: the variant\nspeaks through its launcher alone.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "watchs": {
           "description": "THIS preset's watchs paths — they join the process-level\n`watchs` while THIS preset holds the selection (a preset swap\nre-targets the watcher; an unselected preset's list watches\nnothing). Same law as the process-level field: env-resolvable\npaths (this preset's own env feeds the expansion — its layers\nsit beneath the preset fields), config-dir anchoring, the\n`file-change` voice on a settled change, and a field edit is a\nconfig sync, never a restart.",
           "type": "array",
@@ -1658,6 +1790,52 @@
         "name",
         "cmd"
       ]
+    },
+    "PresetDescription": {
+      "title": "PresetDescription",
+      "description": "One explicit preset's description — the variant's own facts. The\nlaunch line is the same AS-WRITTEN cast (a preset always has its\n`cmd`).",
+      "type": "object",
+      "properties": {
+        "command": {
+          "type": "string"
+        },
+        "depends_on": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PresetDescription/$defs/ProcessName"
+          }
+        },
+        "description": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "name": {
+          "$ref": "#/$defs/PresetDescription/$defs/PresetName"
+        },
+        "summary": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "name",
+        "command",
+        "depends_on"
+      ],
+      "$defs": {
+        "PresetName": {
+          "description": "A preset's name within one process.",
+          "type": "string"
+        },
+        "ProcessName": {
+          "description": "A process's unique identity, as declared in `necroproc.yaml`. serde\nserializes the newtype transparently as its inner string (wire).",
+          "type": "string"
+        }
+      }
     },
     "Process": {
       "description": "One process definition. Launcher fields directly on the process (`cmd`,\n`args`, `env`, …) are the implicit `default` preset shorthand; without any\nexplicit `presets`, they are its only spawn variant.",
@@ -1734,6 +1912,13 @@
             "type": "string"
           }
         },
+        "description": {
+          "description": "The process's longer description — the describe surface's\nparagraph. Prose rides verbatim, the summary's own law. THE\nIMPLICIT-DEFAULT SHORTHAND: without explicit `presets` this IS\nthe implicit `default` preset's description; beside explicit\n`presets` the field is the same shorthand conflict every\npreset-owned field speaks.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "env": {
           "description": "Hardcoded env vars — highest process-level precedence; they join\nthe expansion env before the preset layers load, expanding\nSEQUENTIALLY in declaration order (a later value may reference\nan earlier one — shell-style). Part of the implicit\n`default` preset.",
           "type": "object",
@@ -1809,6 +1994,13 @@
           ],
           "default": null
         },
+        "summary": {
+          "description": "The process's one-line summary — the describe surface's short\nanswer to \"what is this?\". Prose rides verbatim: the config\nauthor's words, no escaping, no length law. THE IMPLICIT-DEFAULT\nSHORTHAND: without explicit `presets` this IS the implicit\n`default` preset's summary; beside explicit `presets` the field\nis the same shorthand conflict every preset-owned field speaks.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "watchs": {
           "description": "File paths whose settled changes RESTART this process's running\nattempt in place — the dev loop's declaration (\"watch my app's\nconfig; the app restarts when it changes\"). The effective set is\nTHIS list ⊕ the SELECTED preset's `watchs`; an unselected\npreset's list watches nothing. Paths are env-resolvable (inline\n`$VAR` / `${VAR}` references expand against the daemon env and\nthe process's own env layers at watch time) and relative paths\nanchor against the config file's directory. Changes ride the\n`file-change` voice — no death banner, no `last_death` record.\nWatching is robustness, not liveness: a missing path never\nfails the boot or a spawn — the watcher watches what exists\n(each path's parent directory too, so a file created later\njoins the watch). Editing this field is a CONFIG SYNC:\nno restart; the watcher re-targets onto the fresh set.\nPart of the implicit `default` preset.",
           "type": "array",
@@ -1822,6 +2014,109 @@
       "required": [
         "name"
       ]
+    },
+    "ProcessDescription": {
+      "title": "ProcessDescription",
+      "description": "One configured process's description. The top-level prose is the\nIMPLICIT default preset's when the process is one (no explicit\n`presets` — its shorthand spoke), else the DEFAULT-PIN preset's\n(the variant a bare pin raises): `summary`/`description` appear\nwhenever data exists, a fallback deliberately duplicating its `##`\nsection. Top-level `command`/`depends_on` ride ONLY for an\nimplicit-default process — a multi-preset process speaks per-preset\nbelow.",
+      "type": "object",
+      "properties": {
+        "categories": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ProcessDescription/$defs/CategoryName"
+          }
+        },
+        "command": {
+          "description": "The launch line AS WRITTEN — `cmd + \" \" + args.join(\" \")`,\ninline `$VAR` references intact (the expansion happens at spawn\ntime; the config's vocabulary, not the resolved strings).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "depends_on": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ProcessDescription/$defs/ProcessName"
+          }
+        },
+        "description": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "name": {
+          "$ref": "#/$defs/ProcessDescription/$defs/ProcessName"
+        },
+        "presets": {
+          "description": "The EXPLICIT presets only — an implicit-default process serves\nan empty vec (its facts spoke at top level; no duplicate\n`## default`).",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ProcessDescription/$defs/PresetDescription"
+          }
+        },
+        "summary": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "name",
+        "categories",
+        "depends_on",
+        "presets"
+      ],
+      "$defs": {
+        "CategoryName": {
+          "description": "A category's name in a config file's registry — the grouping\nvocabulary (bulk actions select by it). Per-file declared, merged\nin walk order; a label, not an identity.",
+          "type": "string"
+        },
+        "PresetDescription": {
+          "description": "One explicit preset's description — the variant's own facts. The\nlaunch line is the same AS-WRITTEN cast (a preset always has its\n`cmd`).",
+          "type": "object",
+          "properties": {
+            "command": {
+              "type": "string"
+            },
+            "depends_on": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/ProcessDescription/$defs/ProcessName"
+              }
+            },
+            "description": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "name": {
+              "$ref": "#/$defs/ProcessDescription/$defs/PresetName"
+            },
+            "summary": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "name",
+            "command",
+            "depends_on"
+          ]
+        },
+        "PresetName": {
+          "description": "A preset's name within one process.",
+          "type": "string"
+        },
+        "ProcessName": {
+          "description": "A process's unique identity, as declared in `necroproc.yaml`. serde\nserializes the newtype transparently as its inner string (wire).",
+          "type": "string"
+        }
+      }
     },
     "ProcessStats": {
       "title": "ProcessStats",

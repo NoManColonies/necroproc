@@ -183,6 +183,52 @@ pub struct CategorySummary {
     pub members: Vec<ProcessName>,
 }
 
+/// `GET /describe` — the catalog's self-description: every configured
+/// process with its prose, its categories, and its launch facts, in
+/// the resolved map's own order (name-sorted). One route serves all —
+/// the describe verb filters client-side; there is no per-name route.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, schemars::JsonSchema)]
+pub struct DescribeResponse {
+    pub processes: Vec<ProcessDescription>,
+}
+
+/// One configured process's description. The top-level prose is the
+/// IMPLICIT default preset's when the process is one (no explicit
+/// `presets` — its shorthand spoke), else the DEFAULT-PIN preset's
+/// (the variant a bare pin raises): `summary`/`description` appear
+/// whenever data exists, a fallback deliberately duplicating its `##`
+/// section. Top-level `command`/`depends_on` ride ONLY for an
+/// implicit-default process — a multi-preset process speaks per-preset
+/// below.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, schemars::JsonSchema)]
+pub struct ProcessDescription {
+    pub name: ProcessName,
+    pub summary: Option<String>,
+    pub description: Option<String>,
+    pub categories: Vec<CategoryName>,
+    /// The launch line AS WRITTEN — `cmd + " " + args.join(" ")`,
+    /// inline `$VAR` references intact (the expansion happens at spawn
+    /// time; the config's vocabulary, not the resolved strings).
+    pub command: Option<String>,
+    pub depends_on: Vec<ProcessName>,
+    /// The EXPLICIT presets only — an implicit-default process serves
+    /// an empty vec (its facts spoke at top level; no duplicate
+    /// `## default`).
+    pub presets: Vec<PresetDescription>,
+}
+
+/// One explicit preset's description — the variant's own facts. The
+/// launch line is the same AS-WRITTEN cast (a preset always has its
+/// `cmd`).
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, schemars::JsonSchema)]
+pub struct PresetDescription {
+    pub name: PresetName,
+    pub summary: Option<String>,
+    pub description: Option<String>,
+    pub command: String,
+    pub depends_on: Vec<ProcessName>,
+}
+
 /// `POST /processes/{name}/restart` success — the attempt number that
 /// just started (the summary's `restarts` + 1).
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, schemars::JsonSchema)]

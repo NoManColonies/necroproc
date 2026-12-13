@@ -22,9 +22,12 @@ use crate::supervisor::GATE_TIMEOUT;
 use crate::supervisor::Grimoire;
 use crate::wire::CategoriesResponse;
 use crate::wire::CategorySummary;
+use crate::wire::DescribeResponse;
 use crate::wire::PinOutcome;
 use crate::wire::PinRequest;
 use crate::wire::PinResponse;
+use crate::wire::PresetDescription;
+use crate::wire::ProcessDescription;
 use crate::wire::RestartResponse;
 use crate::wire::ReviveResponse;
 use crate::wire::ShutdownResponse;
@@ -216,6 +219,78 @@ pub(super) async fn categories(State(config): State<ConfigShared>) -> Json<Categ
         })
         .collect();
     Json(CategoriesResponse { categories })
+}
+
+/// The describe resolution: one [`ProcessDescription`] per process, in
+/// the resolved map's own order (name-sorted), the serving laws
+/// applied — see the wire type. Pure so the pins drive it directly;
+/// the endpoint is its thin JSON face. `pub(crate)`: the same law as
+/// `run_pin` — the unit tests reach past the endpoint.
+pub(crate) fn describe_of(config: &crate::config::ResolvedConfig) -> DescribeResponse {
+    let processes = config
+        .processes
+        .iter()
+        .map(|(name, node)| {
+            // THE PROSE SEAT: the default-pin instruction carries it —
+            // the implicit default's own facts when the process is one
+            // (the shorthand route), else the preset a bare pin raises
+            // (the fallback that deliberately duplicates its `##`
+            // section). Absent only when that preset declares neither.
+            let pin_default = &node.presets[&node.default_pin_preset];
+            ProcessDescription {
+                name: name.clone(),
+                summary: pin_default.summary.clone(),
+                description: pin_default.description.clone(),
+                categories: node.categories.clone(),
+                // THE LAUNCH FACTS are `implicit_default`-only: a
+                // multi-preset process speaks per-preset below.
+                command: node
+                    .implicit_default
+                    .then(|| command_line(&pin_default.cmd, &pin_default.args)),
+                depends_on: if node.implicit_default {
+                    pin_default.depends_on.clone()
+                } else {
+                    Vec::new()
+                },
+                // THE EXPLICIT PRESETS only — an implicit-default
+                // process serves an empty vec (its facts spoke at top
+                // level; no duplicate `## default`).
+                presets: if node.implicit_default {
+                    Vec::new()
+                } else {
+                    node.presets
+                        .values()
+                        .map(|preset| PresetDescription {
+                            name: preset.preset.clone(),
+                            summary: preset.summary.clone(),
+                            description: preset.description.clone(),
+                            command: command_line(&preset.cmd, &preset.args),
+                            depends_on: preset.depends_on.clone(),
+                        })
+                        .collect()
+                },
+            }
+        })
+        .collect();
+    DescribeResponse { processes }
+}
+
+/// The launch line AS WRITTEN: `cmd + " " + args.join(" ")`, inline
+/// `$VAR` references intact; no args yields the bare command (no
+/// trailing space).
+fn command_line(cmd: &str, args: &[String]) -> String {
+    if args.is_empty() {
+        cmd.to_owned()
+    } else {
+        format!("{cmd} {}", args.join(" "))
+    }
+}
+
+/// `GET /describe` — the catalog's self-description (the describe
+/// verb's payload). A pure read of the CURRENT `ResolvedConfig`: sync
+/// included, nothing running required.
+pub(super) async fn describe(State(config): State<ConfigShared>) -> Json<DescribeResponse> {
+    Json(describe_of(&config.current()))
 }
 
 /// `POST /pin` — THE preset-selection verb: pin each named process

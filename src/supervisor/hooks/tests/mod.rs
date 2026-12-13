@@ -43,6 +43,8 @@ fn instruction() -> ProcessInstruction {
     ProcessInstruction {
         process: ProcessName::new("hooked"),
         preset: PresetName::new("default"),
+        summary: None,
+        description: None,
         cmd: String::from("/usr/bin/true"),
         args: Vec::new(),
         cwd: None,

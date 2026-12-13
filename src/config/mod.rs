@@ -145,6 +145,7 @@ pub fn schema_json() -> String {
     use crate::wire::CategorySummary;
     use crate::wire::ConfigDiff;
     use crate::wire::ConfigPendingKind;
+    use crate::wire::DescribeResponse;
     use crate::wire::DiscardConfigResponse;
     use crate::wire::HealthFrame;
     use crate::wire::OperationEvent;
@@ -154,6 +155,8 @@ pub fn schema_json() -> String {
     use crate::wire::PendingConfigResponse;
     use crate::wire::PinOutcome;
     use crate::wire::PinResponse;
+    use crate::wire::PresetDescription;
+    use crate::wire::ProcessDescription;
     use crate::wire::ProcessStats;
     use crate::wire::RestartResponse;
     use crate::wire::ReviveResponse;
@@ -219,6 +222,21 @@ pub fn schema_json() -> String {
             (
                 "CategorySummary",
                 serde_json::to_value(schema_for!(CategorySummary))
+                    .expect("schema serialization cannot fail"),
+            ),
+            (
+                "DescribeResponse",
+                serde_json::to_value(schema_for!(DescribeResponse))
+                    .expect("schema serialization cannot fail"),
+            ),
+            (
+                "ProcessDescription",
+                serde_json::to_value(schema_for!(ProcessDescription))
+                    .expect("schema serialization cannot fail"),
+            ),
+            (
+                "PresetDescription",
+                serde_json::to_value(schema_for!(PresetDescription))
                     .expect("schema serialization cannot fail"),
             ),
             (
@@ -445,6 +463,20 @@ pub struct Server {
 pub struct Process {
     /// Unique process identity — clients pin, tail, and dump by it.
     pub name: String,
+    /// The process's one-line summary — the describe surface's short
+    /// answer to "what is this?". Prose rides verbatim: the config
+    /// author's words, no escaping, no length law. THE IMPLICIT-DEFAULT
+    /// SHORTHAND: without explicit `presets` this IS the implicit
+    /// `default` preset's summary; beside explicit `presets` the field
+    /// is the same shorthand conflict every preset-owned field speaks.
+    pub summary: Option<String>,
+    /// The process's longer description — the describe surface's
+    /// paragraph. Prose rides verbatim, the summary's own law. THE
+    /// IMPLICIT-DEFAULT SHORTHAND: without explicit `presets` this IS
+    /// the implicit `default` preset's description; beside explicit
+    /// `presets` the field is the same shorthand conflict every
+    /// preset-owned field speaks.
+    pub description: Option<String>,
     /// Program to execute (no shell involved). Inline `$VAR` /
     /// `${VAR}` references expand at spawn time against the layered
     /// env — the daemon's env, then each env layer (files, then
@@ -592,6 +624,15 @@ pub struct Process {
 pub struct Preset {
     /// Preset name — selectable via `necroproc pin --preset` and the `default_*_preset` keys.
     pub name: String,
+    /// THIS preset's one-line summary — the describe surface's short
+    /// answer for this variant. Prose rides verbatim: the config
+    /// author's words, no escaping, no length law. Absent: the variant
+    /// speaks through its launcher alone.
+    pub summary: Option<String>,
+    /// THIS preset's longer description — the describe surface's
+    /// paragraph for this variant. Prose rides verbatim, the summary's
+    /// own law.
+    pub description: Option<String>,
     /// Program to execute (no shell involved). Inline `$VAR` /
     /// `${VAR}` references expand at spawn time against the layered
     /// env — the daemon's env, then each env layer (files, then

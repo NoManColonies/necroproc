@@ -67,6 +67,15 @@ pub struct ResolvedProcess {
     pub default_pin_preset: PresetName,
     /// Preset used when this process is spawned as a dependency.
     pub default_dep_preset: PresetName,
+    /// Whether this process IS an implicit-default process: declared
+    /// with no explicit `presets`, so the launcher shorthand formed the
+    /// synthesized `default` preset. The describe surface's gate —
+    /// its top-level facts speak the implicit preset's own, and its
+    /// wire `presets` vec stays empty (the facts already spoke at top
+    /// level). The PRESET NAME never decides this: an explicit preset
+    /// named `default` is a legal declaration and must not fool the
+    /// gate — only the absence of explicit presets does.
+    pub implicit_default: bool,
     /// The categories this process belongs to, declaration order —
     /// each verified against the process's OWN file's registry (the
     /// usage law). Metadata only.

@@ -359,6 +359,14 @@ pub struct ProcessInstruction {
     pub process: ProcessName,
     /// The preset this instruction was built from.
     pub preset: PresetName,
+    /// THIS preset's one-line summary — the describe surface's short
+    /// answer, carried AS WRITTEN (the config author's prose: no
+    /// escaping, no validation). The shorthand route: the process-level
+    /// field rides the implicit default preset's instruction.
+    pub summary: Option<String>,
+    /// THIS preset's longer description — the describe surface's
+    /// paragraph, carried AS WRITTEN (the summary's own law).
+    pub description: Option<String>,
     /// Program to execute — AS WRITTEN in the config (inline `$VAR`
     /// references intact); expanded at spawn time, just before the
     /// exec. The wire (status/summary) speaks this raw form — the

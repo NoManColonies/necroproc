@@ -7,6 +7,9 @@ processes:
   # Dies on its own after 10s with code 1 → `Crashed(Exited(Some(1)))`; the
   # first Crashed corpse to practice `restart` on.
   - name: crasher
+    summary: The sick looking process
+    description: |
+      This process is used to demonstrate a process that crash after a few second
     cmd: ./target/debug/poltergeist
     cwd: ../..
     args:
@@ -25,6 +28,7 @@ processes:
   # Reports SIGTERM receipts but ignores them — only SIGKILL completes the
   # kill, making the SIGTERM → grace → SIGKILL ladder visible in `dump`.
   - name: haunted
+    summary: A process that doesn't response to SIGTERM
     cmd: ./target/debug/poltergeist
     cwd: ../..
     args:
@@ -38,6 +42,9 @@ processes:
   # Exits CLEANLY (code 0) after 15s — in v1 any exit is `Crashed`, so this
   # shows the difference between `Exited(Some(0))` and a signal-style death.
   - name: leaver
+    summary: A short-lived process
+    description: |
+      This process will exit with exit code 0 after a few second
     cmd: ./target/debug/poltergeist
     cwd: ../..
     args:
@@ -52,6 +59,7 @@ processes:
 
   # Goes to `deps-failed` after its dependency die mid-way
   - name: bad-dependency
+    summary: A process that depend on dep that die mid-way
     cmd: ./target/debug/poltergeist
     cwd: ../..
     args:

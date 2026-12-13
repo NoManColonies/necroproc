@@ -78,6 +78,8 @@ fn instruction(cmd: &str) -> ProcessInstruction {
     ProcessInstruction {
         process: ProcessName::new(NAME),
         preset: PresetName::new("default"),
+        summary: None,
+        description: None,
         cmd: cmd.to_string(),
         args: Vec::new(),
         cwd: None,

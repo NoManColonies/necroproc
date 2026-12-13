@@ -232,10 +232,15 @@ processes:
     cmd: npm run dev
     cwd: ./web
     env_file: ./web.env
+    summary: The frontend dev server.
+    description: Vite on 5173 — the describe verb speaks this prose back.
 ```
 
 Pin it, restart it, swap it — the daemon holds the process's seat for
-its whole life.
+its whole life. The prose fields (`summary`, `description`) are the
+process's own words: they ride verbatim into `necroproc describe`. On
+the shorthand route they ARE the implicit default preset's prose;
+beside explicit presets each preset carries its own.
 
 ### The dependency stack
 
@@ -281,6 +286,7 @@ processes:
         cmd: kubectl
         args: [port-forward, svc/api, "8079:80"]
         env: { PORT: "8079" }
+        summary: The tunnelled staging variant.
 ```
 
 Both lives bind the same port, so a consumer never cares which is up.

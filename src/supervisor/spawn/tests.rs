@@ -27,6 +27,8 @@ fn instruction(cmd: &str, args: &[&str]) -> ProcessInstruction {
     ProcessInstruction {
         process: ProcessName::new(NAME),
         preset: PresetName::new("default"),
+        summary: None,
+        description: None,
         cmd: cmd.to_string(),
         args: args.iter().map(|arg| arg.to_string()).collect(),
         cwd: None,
