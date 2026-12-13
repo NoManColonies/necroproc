@@ -256,7 +256,9 @@ fn dashboard_footer_line(
 /// the wheel scrolls the
 /// half under the cursor and Up/Down the focused half. `q` quits,
 /// `?` opens the keybind catalog (the active page's listing — the
-/// documentation face), `z` freezes, Tab toggles the process dropdown (monitor) or the
+/// documentation face) and closes it again — the toggle, the footer
+/// keeping the leg (`? hint`) while the glass owns the keys — `z`
+/// freezes, Tab toggles the process dropdown (monitor) or the
 /// half focus (dashboard), `1`/`2` and a label click switch tabs,
 /// `space` the preset picker, `p` pins and unpins (the state-adaptive
 /// verb), `r` restarts, `g` the category dialog (monitor only — the

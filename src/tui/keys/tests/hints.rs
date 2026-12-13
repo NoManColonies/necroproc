@@ -501,3 +501,54 @@ fn the_targets_live_between_frames_until_the_render_clears_them() {
     );
     assert!(matches!(flow, Flow::Quit));
 }
+
+/// THE HINTS' OWN TOGGLE LEG: the keybind glass joins the toggle-leg
+/// family — the footer leg under it speaks `? hint` (the closing key
+/// it already answers), and clicking that leg closes the glass
+/// through the real dispatch, the toggle law every toggleable modal
+/// obeys.
+#[test]
+fn the_hints_toggle_leg_closes_its_glass() {
+    let (mut monitor, mut state, tee, mut monitor_driver, mut dashboard_driver) = world();
+    state.modal = Some(Kind::hints(Tab::Dashboard));
+    if let Some(glass) = state.modal.as_mut().and_then(Kind::modal_glass_slot) {
+        *glass = Some(Rect {
+            x: 4,
+            y: 1,
+            width: 72,
+            height: 21,
+        });
+    }
+    state.hint_hits.push((
+        Rect {
+            x: 1,
+            y: 23,
+            width: 7,
+            height: 1,
+        },
+        HintHit {
+            surface: HintSurface::ModalFooter,
+            leg: 0,
+            key: KeyCode::Char('?'),
+        },
+    ));
+    // THE LEG'S WORDS: the kind itself answers with the toggle's own
+    // leg — the footer's row under the glass reads exactly it.
+    assert_eq!(
+        state.modal.as_ref().and_then(|kind| kind.toggle_leg()),
+        Some(("?", "hint")),
+        "the hints kind keeps its own closing key's leg"
+    );
+    handle_mouse(
+        click(3, 23),
+        &mut state,
+        &mut monitor,
+        &mut monitor_driver,
+        &mut dashboard_driver,
+        &tee,
+    );
+    assert!(
+        state.modal.is_none(),
+        "the `? hint` leg spoke and the glass answered"
+    );
+}

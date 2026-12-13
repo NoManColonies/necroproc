@@ -2,8 +2,9 @@
 //! and its action, grouped by surface, one listing per full window
 //! page. THE LISTING IS THE LAW: the catalog deliberately does NOT
 //! derive from the live hint machinery — the canonical list is
-//! unconditional (`R revive` always, `p pin/unpin` the slash-joined
-//! form), the footers keep their state gates and yield order. The
+//! unconditional (each surface's verbs speak whole sentences, in the
+//! user's settled words), the footers keep their state gates and
+//! yield order. The
 //! rows speak the hint template's own face ([`crate::tui::hint::leg`]
 //! unhovered) — the key white, the action dim — and the page shares
 //! ONE key column: every key left-aligned in the column the page's
@@ -71,28 +72,34 @@ pub(super) fn for_page(tab: Tab) -> Vec<Section> {
             (
                 "Dashboard",
                 &[
-                    ("q", "quit"),
-                    ("tab/←/→", "focus"),
-                    ("R", "revive"),
-                    ("D", "debug"),
-                    ("s", "shutdown"),
-                    ("c", "rescan"),
-                    ("?", "hint"),
+                    ("q", "Quit application (leave daemon continue running)"),
+                    ("tab/←/→", "Cycle through panels"),
+                    ("H", "Previous tab"),
+                    ("L", "Next tab"),
+                    ("R", "Revive crashed processes"),
+                    ("D", "Open client debug logs"),
+                    ("s", "Shutdown daemon"),
+                    ("c", "Rescan config files for changes"),
+                    ("?", "Open this dialog"),
                 ],
             ),
             (
                 "Categories",
-                &[("↑/↓", "select"), ("p", "pin"), ("P", "unpin")],
+                &[
+                    ("↑/↓", "Select category"),
+                    ("p", "Pin processes under this category"),
+                    ("P", "Unpin processes under this category"),
+                ],
             ),
-            ("Tree", &[("↑/↓", "scroll")]),
+            ("Tree", &[("↑/↓", "Scroll the viewport")]),
             (
                 "Table",
                 &[
-                    ("↑/↓", "select"),
-                    ("enter", "menu"),
-                    ("p", "pin/unpin"),
-                    ("r", "restart"),
-                    ("space", "presets"),
+                    ("↑/↓", "Select process"),
+                    ("enter", "Open context menu"),
+                    ("p", "Pin/unpin the selected process"),
+                    ("r", "Restart the selected process"),
+                    ("space", "Open preset selector for the selected process"),
                 ],
             ),
         ]),
@@ -100,25 +107,27 @@ pub(super) fn for_page(tab: Tab) -> Vec<Section> {
             (
                 "Monitor",
                 &[
-                    ("q", "quit"),
-                    ("tab", "procs"),
-                    ("R", "revive"),
-                    ("z", "freeze"),
-                    ("D", "debug"),
-                    ("s", "shutdown"),
-                    ("c", "rescan"),
-                    ("g", "category"),
-                    ("?", "hint"),
+                    ("q", "Quit application (leave daemon continue running)"),
+                    ("tab", "Open process selector dialog"),
+                    ("H", "Previous tab"),
+                    ("L", "Next tab"),
+                    ("R", "Revive crashed processes"),
+                    ("z", "Freeze output panel at current scrollback position"),
+                    ("D", "Open client debug logs"),
+                    ("s", "Shutdown daemon"),
+                    ("c", "Rescan config files for changes"),
+                    ("g", "Open category selector dialog"),
+                    ("?", "Open this dialog"),
                 ],
             ),
             (
                 "Output",
                 &[
-                    ("space", "presets"),
-                    ("p", "pin/unpin"),
-                    ("r", "restart"),
-                    ("↑/↓", "scroll"),
-                    ("G", "tail"),
+                    ("space", "Open preset selector dialog for this process"),
+                    ("p", "Pin/unpin this process"),
+                    ("r", "Restart this process"),
+                    ("↑/↓", "Scroll through this process output"),
+                    ("G", "Bring scrollback position back to live tail"),
                 ],
             ),
         ]),

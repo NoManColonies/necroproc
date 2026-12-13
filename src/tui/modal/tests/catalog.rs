@@ -24,10 +24,11 @@ fn words(line: &ratatui::text::Line<'static>) -> String {
 
 /// THE DASHBOARD'S LISTING: the four surfaces and their rows, in
 /// order, byte-for-byte — the words the glass paints, unpinned from
-/// the live hint machinery (the canonical list is unconditional).
-/// The page's ONE key column: the widest key (`tab/←/→`, 7 cells)
-/// opens it, every key left-aligned inside, the actions meeting at
-/// the shared eighth cell.
+/// the live hint machinery (the canonical list is unconditional, the
+/// user's settled sentences). The page's ONE key column: the widest
+/// key (`tab/←/→`, 7 cells) opens it, every key left-aligned inside,
+/// the actions meeting at the shared eighth cell; the H/L rows ride
+/// beside the tab family in the global section.
 #[test]
 fn the_dashboard_catalog_speaks_its_surfaces_byte_for_byte() {
     let kind = Kind::hints(Tab::Dashboard);
@@ -47,28 +48,30 @@ fn the_dashboard_catalog_speaks_its_surfaces_byte_for_byte() {
         vec![
             vec![
                 "Dashboard",
-                "q       quit",
-                "tab/←/→ focus",
-                "R       revive",
-                "D       debug",
-                "s       shutdown",
-                "c       rescan",
-                "?       hint",
+                "q       Quit application (leave daemon continue running)",
+                "tab/←/→ Cycle through panels",
+                "H       Previous tab",
+                "L       Next tab",
+                "R       Revive crashed processes",
+                "D       Open client debug logs",
+                "s       Shutdown daemon",
+                "c       Rescan config files for changes",
+                "?       Open this dialog",
             ],
             vec![
                 "Categories",
-                "↑/↓     select",
-                "p       pin",
-                "P       unpin"
+                "↑/↓     Select category",
+                "p       Pin processes under this category",
+                "P       Unpin processes under this category"
             ],
-            vec!["Tree", "↑/↓     scroll"],
+            vec!["Tree", "↑/↓     Scroll the viewport"],
             vec![
                 "Table",
-                "↑/↓     select",
-                "enter   menu",
-                "p       pin/unpin",
-                "r       restart",
-                "space   presets",
+                "↑/↓     Select process",
+                "enter   Open context menu",
+                "p       Pin/unpin the selected process",
+                "r       Restart the selected process",
+                "space   Open preset selector for the selected process",
             ],
         ],
         "the dashboard's listing is the law"
@@ -79,7 +82,8 @@ fn the_dashboard_catalog_speaks_its_surfaces_byte_for_byte() {
 /// byte-for-byte — the canonical, unconditional words (the footers
 /// keep their state gates; the catalog speaks every keybind whole).
 /// The page's ONE key column: the widest key (`space`, 5 cells)
-/// opens it, the actions meeting at the shared sixth cell.
+/// opens it, the actions meeting at the shared sixth cell; the H/L
+/// rows ride beside the tab row in the global section.
 #[test]
 fn the_monitor_catalog_speaks_its_surfaces_byte_for_byte() {
     let kind = Kind::hints(Tab::Monitor);
@@ -99,23 +103,25 @@ fn the_monitor_catalog_speaks_its_surfaces_byte_for_byte() {
         vec![
             vec![
                 "Monitor",
-                "q     quit",
-                "tab   procs",
-                "R     revive",
-                "z     freeze",
-                "D     debug",
-                "s     shutdown",
-                "c     rescan",
-                "g     category",
-                "?     hint",
+                "q     Quit application (leave daemon continue running)",
+                "tab   Open process selector dialog",
+                "H     Previous tab",
+                "L     Next tab",
+                "R     Revive crashed processes",
+                "z     Freeze output panel at current scrollback position",
+                "D     Open client debug logs",
+                "s     Shutdown daemon",
+                "c     Rescan config files for changes",
+                "g     Open category selector dialog",
+                "?     Open this dialog",
             ],
             vec![
                 "Output",
-                "space presets",
-                "p     pin/unpin",
-                "r     restart",
-                "↑/↓   scroll",
-                "G     tail",
+                "space Open preset selector dialog for this process",
+                "p     Pin/unpin this process",
+                "r     Restart this process",
+                "↑/↓   Scroll through this process output",
+                "G     Bring scrollback position back to live tail",
             ],
         ],
         "the monitor's listing is the law"
@@ -145,7 +151,11 @@ fn the_catalog_rows_speak_the_hints_own_face() {
         "the key keeps its white"
     );
     let action = &row.spans[1];
-    assert_eq!(action.content.as_ref(), " quit", "the action follows");
+    assert_eq!(
+        action.content.as_ref(),
+        " Quit application (leave daemon continue running)",
+        "the action follows"
+    );
     assert!(
         action.style.add_modifier.contains(Modifier::DIM),
         "the action recedes dim"
@@ -197,15 +207,16 @@ fn the_separator_flanks_the_header_at_the_action_column() {
 /// beside the rows.
 #[test]
 fn the_catalogs_glass_takes_a_quarter_of_the_screen() {
-    // 120 cols: the quarter (30) out-measures the content's own
-    // floor (the corner hint's 26) — the wide face wins.
+    // 240 cols: the quarter (60) out-measures the content's own
+    // floor (the widest sentence row's 56) — the wide face wins, the
+    // words breathing wider than their longest row.
     let mut kind = Kind::hints(Tab::Monitor);
-    let terminal = &mut Terminal::new(TestBackend::new(120, 30)).expect("the test terminal");
+    let terminal = &mut Terminal::new(TestBackend::new(240, 30)).expect("the test terminal");
     let _ = field_frame(&mut kind, terminal);
     let glass = *kind.modal_glass().expect("the render seats the glass");
     assert_eq!(
-        glass.width, 30,
-        "the quarter-screen floor: 120 cols → 30 wide"
+        glass.width, 60,
+        "the quarter-screen floor: 240 cols → 60 wide"
     );
 
     // A screen narrower than the words: the content keeps its own
