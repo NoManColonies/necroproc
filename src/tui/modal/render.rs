@@ -37,9 +37,10 @@ impl Kind {
         hover: Option<usize>,
         hint: &mut crate::tui::hint::HintSink,
         legs: &[(&'static str, &'static str)],
+        floor_width: u16,
     ) -> Rect {
         let hint_width = crate::tui::hint::width(&crate::tui::hint::padded(legs, None)) as u16;
-        let (width, height) = glass::list_size(area, &title, rows, hover, hint_width);
+        let (width, height) = glass::list_size(area, &title, rows, hover, hint_width, floor_width);
         let glass = Rect {
             x: area.x + (area.width.saturating_sub(width)) / 2,
             y: area.y + (area.height.saturating_sub(height)) / 2,
@@ -74,7 +75,7 @@ impl Kind {
         legs: &[(&'static str, &'static str)],
     ) -> Rect {
         let hint_width = crate::tui::hint::width(&crate::tui::hint::padded(legs, None)) as u16;
-        let (width, height) = glass::list_size(area, &title, rows, hover, hint_width);
+        let (width, height) = glass::list_size(area, &title, rows, hover, hint_width, 0);
         let seated = Rect {
             x: anchor.band.x + (anchor.band.width.saturating_sub(width)) / 2,
             y: anchor

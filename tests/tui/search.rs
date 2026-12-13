@@ -138,10 +138,12 @@ fn the_table_search_filters_live_and_the_ladder_rolls() {
     assert!(table.contains("idler"), "the rows grew back: {table:?}");
 
     // Enter submits: the caret goes, the filter stands, the idle
-    // legs return (`/ search` among them).
+    // legs return (`/ search` among them) and the standing value
+    // speaks its undo — `esc clear` (the typing zeroed the cursor,
+    // so the rule speaks the search pair whole).
     writer.write_all(b"\r").expect("submit the search");
     wait_tall_gone(&captured, "/id|");
-    wait_tall(&captured, &["· /id", "↑/↓ select"]);
+    wait_tall(&captured, &["· /id", "↑/↓ select · / search · esc clear"]);
 
     // THE LADDER: the outside esc clears the standing search; the
     // empty esc stays the old unmapped key — the window lives.
@@ -218,7 +220,8 @@ fn the_dropdown_search_rides_the_title_and_the_ladder() {
     wait_tall_gone(&captured, "banisher");
 
     // THE EMPTY RESULT: a query matching nothing — the glass at its
-    // minimum (the composed title and the legs, no rows).
+    // minimum (the regular corner's floor: title and mode legs sit
+    // under it, the rows gone).
     writer.write_all(b"zzz").expect("type a dead query");
     wait_tall(&captured, &["processes · api · /postzzz|"]);
 
@@ -230,15 +233,18 @@ fn the_dropdown_search_rides_the_title_and_the_ladder() {
     wait_tall(&captured, &["processes · api · /post|"]);
     writer.write_all(b"\r").expect("submit the search");
     wait_tall_gone(&captured, "/post|");
-    wait_tall(&captured, &["processes · api · /post", "↑/↓ select"]);
+    wait_tall(
+        &captured,
+        &["processes · api · /post", "select · esc clear"],
+    );
 
-    // THE STANDING LADDER: the first esc clears (the glass stays),
-    // the second closes.
+    // THE STANDING LADDER: the first esc clears (the glass stays,
+    // the corner returns to `esc close`), the second closes.
     writer
         .write_all(b"\x1b")
         .expect("esc clears the standing search");
     wait_tall_gone(&captured, "· /post");
-    wait_tall(&captured, &["processes · api"]);
+    wait_tall(&captured, &["processes · api", "select · esc close"]);
     writer.write_all(b"\x1b").expect("esc closes the glass");
     wait_tall_gone(&captured, "processes · api");
 

@@ -741,6 +741,7 @@ fn render_table_half(
         catalog,
         selected_summary,
         driver.table_search.editing(),
+        driver.table_search.standing(),
         hint.modal_up,
     );
     render_bottom_rule(buf, area, hints, *scroll, hint);
@@ -760,8 +761,14 @@ fn render_table_half(
 /// restart gate (the at-rest states hide the leg — the label uniform
 /// per the rule-slot law, the MENU rows keeping their per-state
 /// faces). NO ROW-SCOPED `R revive` — the batch rite keeps its global
-/// advertisement alone. `/ search` rides the nav set (focus == Table —
-/// the verb always works, it opens the mode). THE MODE'S OWN FACE:
+/// advertisement alone. `/ search` rides the FOCUSED TABLE alone —
+/// always, the catalog's size beside the point (the verb works over
+/// the empty set the same as the full — it opens the mode; the walk
+/// leg keeps its own gate, arrows over nothing walk nothing). THE
+/// STANDING VALUE'S UNDO: `esc clear` rides beside the search leg
+/// while a submitted query stands — the next esc's own truth (the
+/// ladder's first step; over nothing esc stays unmapped, so no idle
+/// leg speaks it). THE MODE'S OWN FACE:
 /// while the search mode owns the half, the standing legs hide whole
 /// and the rule speaks the mode's two verbs only —
 /// `esc cancel · enter submit`, in that order (the needle keeps its
@@ -775,6 +782,7 @@ fn table_hints(
     catalog: usize,
     selected: Option<&ProcessSummary>,
     search_editing: bool,
+    search_standing: bool,
     modal_up: bool,
 ) -> Option<Vec<(&'static str, &'static str)>> {
     if modal_up {
@@ -784,9 +792,14 @@ fn table_hints(
         return Some(vec![("esc", "cancel"), ("enter", "submit")]);
     }
     let mut legs: Vec<(&'static str, &'static str)> = Vec::new();
-    if focus == Half::Table && catalog > 0 {
-        legs.push(("↑/↓", "select"));
+    if focus == Half::Table {
+        if catalog > 0 {
+            legs.push(("↑/↓", "select"));
+        }
         legs.push(("/", "search"));
+        if search_standing {
+            legs.push(("esc", "clear"));
+        }
     }
     if focus == Half::Table && selected.is_some() {
         legs.push(("enter", "menu"));

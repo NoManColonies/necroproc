@@ -129,13 +129,19 @@ pub(crate) fn dim_field(buf: &mut ratatui::buffer::Buffer, glass: Rect) {
 /// shared geometry. The title rides a [`Line`] — the dropdown's
 /// composed input speaks styled spans, the floor reading the line's
 /// own width (a zero-rows glass floors on the title — the empty
-/// result's minimum glass).
+/// result's minimum glass). THE FLOOR WIDTH: a second hint measure
+/// the glass must hold EVEN WHEN its corner speaks less — the
+/// searchable dropdown passes its standing corner's width there, so
+/// opening the mode (whose two verbs measure shorter) never collapses
+/// the glass: the layout holds while the mode opens and ends. Zero
+/// where no floor is owed.
 pub(super) fn list_size(
     area: Rect,
     title: &Line<'static>,
     rows: &[Line<'static>],
     hover: Option<usize>,
     hint_width: u16,
+    floor_width: u16,
 ) -> (u16, u16) {
     let rows_width = rows
         .iter()
@@ -151,6 +157,7 @@ pub(super) fn list_size(
         // is the glass's OWN corner's width — the chooser family and
         // the category dialog speak different maps.
         .max(hint_width + 2)
+        .max(floor_width + 2)
         .min(area.width);
     let height = (rows.len() as u16 + 2).min(area.height);
     (width, height)
@@ -162,6 +169,25 @@ pub(super) fn list_size(
 /// alike.
 pub(super) fn chooser_legs() -> Vec<(&'static str, &'static str)> {
     vec![("↑/↓", "select"), ("enter", "select"), ("esc", "close")]
+}
+
+/// The standing search's idle corner — the chooser legs with the esc
+/// leg speaking its next truth: `esc clear` (the ladder's first step
+/// — the close rides the SECOND esc, so `esc close` while a value
+/// stands would advertise a lie). The walk and the dispatch legs
+/// keep their words.
+pub(super) fn chooser_standing_legs() -> Vec<(&'static str, &'static str)> {
+    vec![("↑/↓", "select"), ("enter", "select"), ("esc", "clear")]
+}
+
+/// The chooser family's width floor — the REGULAR corner's padded
+/// measure, the width a searchable glass never shrinks below (the
+/// search mode's two verbs measure shorter: without the floor,
+/// opening the mode would collapse the glass and let the layout
+/// jump; with it, the mode opens inside the standing shape). The
+/// searchable dropdown's own [`list_size`] floor.
+pub(super) fn chooser_floor_width() -> u16 {
+    crate::tui::hint::width(&crate::tui::hint::padded(&chooser_legs(), None)) as u16
 }
 
 /// The search mode's legs — the corner's face while the mode edits:

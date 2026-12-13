@@ -567,15 +567,23 @@ impl Kind {
                 // glass grows with the input — `list_size`'s floor is
                 // the title's own), the caret riding while it edits.
                 let composed = render::composed_title(title, search, face.glyphs);
-                // THE LEGS' MODE FACE: while the mode edits, the
-                // standing keybinds hide whole — the corner speaks the
-                // mode's two verbs only; the idle legs return the
-                // moment the mode ends.
+                // THE LEGS' THREE FACES: while the mode edits, the
+                // standing keybinds hide whole — the corner speaks
+                // the mode's two verbs only; over a SUBMITTED value
+                // the esc leg speaks its next truth (`esc clear` —
+                // the close rides the second esc); the idle legs
+                // return whole once the value is gone.
                 let legs = if search.editing() {
                     glass::search_legs()
+                } else if search.standing() {
+                    glass::chooser_standing_legs()
                 } else {
                     glass::chooser_legs()
                 };
+                // THE WIDTH'S FLOOR: the regular corner's measure —
+                // the mode's shorter legs never collapse the glass
+                // (the layout holds while the mode opens and ends).
+                let floor = glass::chooser_floor_width();
                 let mut hint = crate::tui::hint::HintSink::new(
                     crate::tui::hint::HintSurface::ChooserHint,
                     hint_hover,
@@ -583,7 +591,7 @@ impl Kind {
                     hits,
                 );
                 *glass = Some(Self::render_list(
-                    frame, area, composed, &rows, index, *hover, &mut hint, &legs,
+                    frame, area, composed, &rows, index, *hover, &mut hint, &legs, floor,
                 ));
             }
             Self::Presets {
@@ -625,6 +633,7 @@ impl Kind {
                         *hover,
                         &mut hint,
                         &glass::chooser_legs(),
+                        0,
                     ),
                 });
             }
@@ -653,6 +662,7 @@ impl Kind {
                     *hover,
                     &mut hint,
                     &glass::categories_legs(),
+                    0,
                 ));
             }
             // The verb menu: the chooser's content-fit glass, but
@@ -721,6 +731,7 @@ impl Kind {
                     *hover,
                     &mut hint,
                     &glass::chooser_legs(),
+                    0,
                 ));
             }
             Self::Logs(diary) => {

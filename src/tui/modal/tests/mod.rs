@@ -23,6 +23,7 @@ mod diary;
 mod field;
 mod render;
 mod rows;
+mod search;
 mod seat;
 
 fn summary(name: &str, state: State) -> ProcessSummary {

@@ -430,28 +430,52 @@ fn the_table_hint_gates_each_leg_on_its_own_verb() {
     };
     let alive = summary("api", State::Alive);
     let alive = Some(&alive);
-    // Unfocused, cursorless, or an empty catalog: the slot spends
-    // nothing.
-    assert!(table_hints(Half::Tree, 1, None, false, false).is_none());
-    assert!(table_hints(Half::Table, 0, None, false, false).is_none());
+    // Unfocused or cursorless: the slot spends nothing.
+    assert!(table_hints(Half::Tree, 1, None, false, false, false).is_none());
 
-    // Focused over a living catalog, no cursor yet: the walk alone —
-    // and the search's open leg riding beside it (the verb always
-    // works, it opens the mode).
-    let hints = table_hints(Half::Table, 1, None, false, false).expect("the focused table speaks");
+    // THE EMPTY CATALOG keeps the search leg: the verb works over
+    // nothing the same as over something (it opens the mode; the
+    // empty result is a state, not a dead end) — the walk leg alone
+    // hides (arrows over nothing walk nothing).
+    let hints =
+        table_hints(Half::Table, 0, None, false, false, false).expect("the empty catalog speaks");
+    assert_eq!(words(&hints), "/ search");
+
+    // Focused over a living catalog, no cursor yet: the walk and the
+    // search's open leg (the verb always works, it opens the mode).
+    let hints =
+        table_hints(Half::Table, 1, None, false, false, false).expect("the focused table speaks");
     assert_eq!(words(&hints), "↑/↓ select · / search");
+
+    // THE STANDING VALUE'S UNDO: `esc clear` rides beside the search
+    // leg while a submitted query stands — the next esc's own truth
+    // (the ladder's first step). The nav set keeps its gates: the
+    // cursorless shape speaks the search pair alone, the empty
+    // catalog the pair without the walk.
+    let hints = table_hints(Half::Table, 3, None, false, true, false).expect("the standing value");
+    assert_eq!(words(&hints), "↑/↓ select · / search · esc clear");
+    let hints =
+        table_hints(Half::Table, 0, None, false, true, false).expect("the narrowed-out pair");
+    assert_eq!(words(&hints), "/ search · esc clear");
+    let hints =
+        table_hints(Half::Table, 3, alive, false, true, false).expect("the standing full set");
+    assert_eq!(
+        words(&hints),
+        "↑/↓ select · / search · esc clear · enter menu · space presets · p pin · r restart",
+        "esc clear rides the search leg, the row verbs behind"
+    );
 
     // A cursor WITHOUT the focus: nothing — Enter is the table
     // half's key, so the tree half's menu hint would lie (the row
     // verbs ride the same gate — the seated row's keys, not the
     // tree's).
-    assert!(table_hints(Half::Tree, 1, alive, false, false).is_none());
+    assert!(table_hints(Half::Tree, 1, alive, false, false, false).is_none());
 
     // Both gates open: the legs in order, the row verbs behind the
     // nav set — the pin leg speaking the bit's direction (the
     // at-rest pinless shape summons), the restart leg uniform over
     // the daemon's gate.
-    let hints = table_hints(Half::Table, 1, alive, false, false).expect("both legs speak");
+    let hints = table_hints(Half::Table, 1, alive, false, false, false).expect("both legs speak");
     assert_eq!(
         words(&hints),
         "↑/↓ select · / search · enter menu · space presets · p pin · r restart"
@@ -464,7 +488,8 @@ fn the_table_hint_gates_each_leg_on_its_own_verb() {
     // motion the watchdog's own work (the pane rule's set, whole).
     let mut pinned = summary("web", State::Alive);
     pinned.pinned = true;
-    let hints = table_hints(Half::Table, 1, Some(&pinned), false, false).expect("the pinned row");
+    let hints =
+        table_hints(Half::Table, 1, Some(&pinned), false, false, false).expect("the pinned row");
     assert_eq!(
         words(&hints),
         "↑/↓ select · / search · enter menu · space presets · p unpin · r restart"
@@ -474,7 +499,8 @@ fn the_table_hint_gates_each_leg_on_its_own_verb() {
         State::Crashed(CrashReason::SpawnFailed),
     ] {
         let row = summary("corpse", state.clone());
-        let hints = table_hints(Half::Table, 1, Some(&row), false, false).expect("the gated row");
+        let hints =
+            table_hints(Half::Table, 1, Some(&row), false, false, false).expect("the gated row");
         assert_eq!(
             words(&hints),
             "↑/↓ select · / search · enter menu · space presets · p pin · r restart",
@@ -482,14 +508,16 @@ fn the_table_hint_gates_each_leg_on_its_own_verb() {
         );
     }
     let failed = summary("held", State::DepsFailed);
-    let hints = table_hints(Half::Table, 1, Some(&failed), false, false).expect("the held row");
+    let hints =
+        table_hints(Half::Table, 1, Some(&failed), false, false, false).expect("the held row");
     assert_eq!(
         words(&hints),
         "↑/↓ select · / search · enter menu · space presets · p pin · r restart"
     );
     for state in &[State::Idle, State::Banished, State::Summoning, State::Dying] {
         let row = summary("rest", state.clone());
-        let hints = table_hints(Half::Table, 1, Some(&row), false, false).expect("the seated row");
+        let hints =
+            table_hints(Half::Table, 1, Some(&row), false, false, false).expect("the seated row");
         assert_eq!(
             words(&hints),
             "↑/↓ select · / search · enter menu · space presets · p pin",
@@ -500,20 +528,22 @@ fn the_table_hint_gates_each_leg_on_its_own_verb() {
     // THE MODE'S OWN FACE: while the search mode owns the half, the
     // standing legs hide whole — the two verbs alone, in that order
     // (the needle keeps its slot; the state gates yield to the mode).
-    let hints = table_hints(Half::Table, 1, alive, true, false).expect("the mode owns the slot");
+    let hints =
+        table_hints(Half::Table, 1, alive, true, false, false).expect("the mode owns the slot");
     assert_eq!(
         words(&hints),
         "esc cancel · enter submit",
         "the mode's two verbs, the standing legs hidden whole"
     );
-    let hints = table_hints(Half::Tree, 1, None, true, false).expect("the mode outranks the gates");
+    let hints =
+        table_hints(Half::Tree, 1, None, true, false, false).expect("the mode outranks the gates");
     assert_eq!(words(&hints), "esc cancel · enter submit");
 
     // A MODAL UP: the slot hides whole — every leg gone whatever
     // its own gates say (the arrows and Enter answer the modal).
-    assert!(table_hints(Half::Table, 1, alive, false, true).is_none());
-    assert!(table_hints(Half::Table, 1, None, false, true).is_none());
-    assert!(table_hints(Half::Tree, 1, None, false, true).is_none());
+    assert!(table_hints(Half::Table, 1, alive, false, false, true).is_none());
+    assert!(table_hints(Half::Table, 1, None, false, false, true).is_none());
+    assert!(table_hints(Half::Tree, 1, None, false, false, true).is_none());
 }
 
 /// THE HINT SLOT'S GEOMETRY: both slots' chrome (cap, `══` pair,
@@ -574,7 +604,8 @@ fn the_space_leg_hides_below_two_presets() {
     };
     let mut one = summary("api", State::Alive);
     one.presets = vec![PresetName::new("default")];
-    let hints = table_hints(Half::Table, 1, Some(&one), false, false).expect("the nav legs stand");
+    let hints =
+        table_hints(Half::Table, 1, Some(&one), false, false, false).expect("the nav legs stand");
     assert_eq!(
         words(&hints),
         "↑/↓ select · / search · enter menu · p pin · r restart",
