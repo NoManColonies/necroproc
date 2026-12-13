@@ -135,6 +135,8 @@ just dev                                                            # Start devc
 just cargo run -- --config examples/necroproc.yaml pin api          # start `api` and auto-raises its dependency closure
 just cargo run -- --config examples/necroproc.yaml pin --categories service  # pin by category — each resolves to its members
 just cargo run -- --config examples/necroproc.yaml status           # the dependency tree: pins, states, presets
+just cargo run -- --config examples/necroproc.yaml describe         # every process's Markdown description (the agent's discovery verb)
+just cargo run -- --config examples/necroproc.yaml describe api     # one process's description alone
 just cargo run -- --config examples/necroproc.yaml                  # the terminal UI
 just cargo run -- --config examples/necroproc.yaml tree             # the standalone tree-view — the dependency tree alone
 just cargo run -- --config examples/necroproc.yaml tabular          # the standalone table — the full catalog with its stat columns
@@ -176,6 +178,17 @@ prints the applied digest and the diff's classes (`released`/`restarted`/
 `added`); `config rescan` re-runs the daemon's config scan on demand — the
 rescue when the last pending change was discarded by accident (the same
 pending, the same digest, appliable again).
+
+`describe [NAME]` is the discovery verb, built for agents: it prints the
+configured processes as Markdown on stdout — a `# name` block per process
+with `Summary`, `Description`, `Categories`, the backticked `Command`, and
+`Dependencies` bullets, and a `## preset` section per explicit preset.
+Absent fields and empty lists skip their bullets; the prose rides verbatim
+(the config author speaks markdown already). It is daemon-backed like every
+read verb: with nothing running, a daemon rises to answer, so a bare
+`describe` works on a cold box and still speaks the config's CURRENT truth
+(sync included). A NAME filters to one process; an unknown name refuses
+(one error line, exit non-zero); an empty catalog prints nothing, exit 0.
 
 The walk verbs — `pin`, `restart`, `revive` — stream their walk.
 On a terminal the walk draws as a tree on stderr: one throbber per affected

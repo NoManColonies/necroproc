@@ -2,6 +2,7 @@
 //! layering, the styled chrome, tail and dump, the verbs' walks.
 
 use std::time::Duration;
+use std::time::Instant;
 
 use crate::common::*;
 use crate::helpers::*;
@@ -587,5 +588,153 @@ fn the_pin_takes_categories_refuses_the_mix_and_speaks_the_dropped_preset() {
     let _ = post_json(&socket, "/shutdown", "");
     let _ = daemon.exited();
     drop(daemon);
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}
+
+/// The describe verb end-to-end: the REAL CLI against the REAL daemon,
+/// the markdown face byte-exact. The config carries every shape at
+/// once — the default-pin fallback (the top speaks staging's prose and
+/// its `##` repeats it), a sparse sibling section, the shorthand's own
+/// facts — and the name filter plus the unknown-name refusal ride the
+/// same daemon.
+#[test]
+fn describe_speaks_the_catalogs_markdown() {
+    let dir = temp_e2e_dir("necroproc-e2e-describe-");
+    // The CLI never reads the config: it probes the home-anchored
+    // default socket, so the daemon must bind exactly there.
+    let socket = dir.join(".necroproc").join("daemon.sock");
+    std::fs::create_dir_all(socket.parent().expect("parent exists")).expect("create runtime dir");
+    let poltergeist = env!("CARGO_BIN_EXE_poltergeist");
+    let config = dir.join("necroproc.yaml");
+    std::fs::write(
+        &config,
+        format!(
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\ncategories: [backend, data]\n\nprocesses:\n  - name: api\n    categories: [backend]\n    default_pin_preset: staging\n    presets:\n      - name: staging\n        cmd: cargo\n        args: [run, --bin, api, --release]\n        summary: The staging variant.\n        description: What staging runs like.\n        depends_on: [postgres]\n      - name: dev\n        cmd: cargo\n        args: [run, --bin, api]\n  - name: postgres\n    cmd: {poltergeist}\n    args: [--stdout-text, wal-flush, --stdout-every, 200]\n    categories: [data]\n    summary: The wal keeper.\n    description: The dependency every stack grows from.\n",
+            socket.display()
+        ),
+    )
+    .expect("write the temp config");
+
+    let mut command = spawn_daemon(&config, &[]);
+    let daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket));
+
+    // Describe-all: the whole catalog, byte-exact — the top prose falls
+    // back to the default-pin preset (staging) and duplicates its
+    // section by design; the sections walk name-sorted (dev first);
+    // the shorthand speaks its own facts with the launch line as
+    // written; the empty lists skip their bullets.
+    let output = run_cli(&dir, &["describe"]);
+    assert!(output.status.success(), "{:?}", output.status);
+    let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
+    let expected = format!(
+        "# api\n\n\
+         - **Summary:** The staging variant.\n\
+         - **Description:** What staging runs like.\n\
+         - **Categories:** backend\n\n\
+         ## dev\n\n\
+         - **Command:** `cargo run --bin api`\n\n\
+         ## staging\n\n\
+         - **Summary:** The staging variant.\n\
+         - **Description:** What staging runs like.\n\
+         - **Command:** `cargo run --bin api --release`\n\
+         - **Dependencies:** postgres\n\n\
+         # postgres\n\n\
+         - **Summary:** The wal keeper.\n\
+         - **Description:** The dependency every stack grows from.\n\
+         - **Categories:** data\n\
+         - **Command:** `{poltergeist} --stdout-text wal-flush --stdout-every 200`\n"
+    );
+    assert_eq!(stdout, expected, "the whole catalog, byte-exact");
+
+    // A named pick: one block alone, byte-exact.
+    let output = run_cli(&dir, &["describe", "postgres"]);
+    assert!(output.status.success(), "{:?}", output.status);
+    let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
+    let expected = format!(
+        "# postgres\n\n\
+         - **Summary:** The wal keeper.\n\
+         - **Description:** The dependency every stack grows from.\n\
+         - **Categories:** data\n\
+         - **Command:** `{poltergeist} --stdout-text wal-flush --stdout-every 200`\n"
+    );
+    assert_eq!(stdout, expected, "the named block alone");
+
+    // An unknown name refuses: exit failure, the error line (a piped
+    // stderr strips the codes — the words alone).
+    let output = run_cli(&dir, &["describe", "ghost"]);
+    assert_eq!(output.status.code(), Some(1), "the unknown refuses");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("no such process: ghost"), "{stderr}");
+
+    // The guard's Drop speaks the graceful SIGINT (children pruned,
+    // socket unlinked) — the raw shutdown POST is the suite's
+    // post_json, a set_read_timeout path this macOS host refuses.
+    drop(daemon);
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}
+
+/// THE DAEMON-BACKED RULING, end-to-end: describe with NO daemon
+/// running — the connect law summons one, the verb speaks its catalog,
+/// and the raised daemon is laid to rest through its published pid
+/// file (the status twin of this pin lives in the summon suite; this
+/// file holds describe's — the suite's line law keeps them apart).
+#[test]
+fn describe_summons_the_daemon_when_none_answers() {
+    let dir = temp_e2e_dir("necroproc-e2e-dsummon-");
+    // The XDG fallback config is where a summoned server looks when no
+    // flags and no ./necroproc.yaml exist — the CLIENT never reads it;
+    // it exists purely so the raised daemon has a grimoire.
+    let config_dir = dir.join(".config").join("necroproc");
+    std::fs::create_dir_all(&config_dir).expect("create the xdg config dir");
+    // The socket the config names must be the one the client probes —
+    // the home-anchored default, both sides agreeing without a flag.
+    let socket = dir.join(".necroproc").join("daemon.sock");
+    std::fs::write(
+        config_dir.join("necroproc.yaml"),
+        format!(
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: api\n    cmd: top\n    summary: The idle sentinel.\n",
+            socket.display()
+        ),
+    )
+    .expect("write the xdg config");
+
+    // No daemon: the verb must summon one, connect, and speak the
+    // grimoire's markdown — the whole chain from a single read command.
+    let output = run_cli(&dir, &["describe"]);
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert_eq!(
+        stdout, "# api\n\n- **Summary:** The idle sentinel.\n- **Command:** `top`\n",
+        "the summoned daemon's catalog, byte-exact"
+    );
+
+    // The raised daemon is its own group leader; the CLI that summoned
+    // it is long gone. Its published corpses tell the cleanup story:
+    // pid file → SIGINT → socket unlinked.
+    let pid_path = dir.join(".necroproc").join("daemon.pid");
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while Instant::now() < deadline && !pid_path.exists() {
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let pid: u32 = std::fs::read_to_string(&pid_path)
+        .expect("the pid file exists")
+        .trim()
+        .parse()
+        .expect("the pid file holds a pid");
+    assert!(
+        socket.exists(),
+        "the daemon bound before publishing the pid"
+    );
+    necroproc::util::signal::signal_group(pid, libc::SIGINT);
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while Instant::now() < deadline && socket.exists() {
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    assert!(!socket.exists(), "the summoned daemon unlinked its socket");
     std::fs::remove_dir_all(&dir).expect("clean the temp dir");
 }

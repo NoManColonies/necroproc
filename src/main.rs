@@ -88,6 +88,14 @@ enum Command {
     Revive,
     /// Print the dependency forest (pin tree + states)
     Status,
+    /// Print the configured processes' Markdown description — the whole
+    /// catalog, or one NAME. Daemon-backed: a cold daemon rises to
+    /// answer, so a bare describe works with nothing running
+    Describe {
+        /// Describe only this process (an unknown name refuses)
+        #[arg(value_name = "NAME")]
+        name: Option<String>,
+    },
     /// Follow a process's live PTY output (docker-logs-follow style)
     Tail {
         /// Process to follow
@@ -241,6 +249,9 @@ fn main() -> ExitCode {
             let glyphs = glyphs::resolve_theme(nerd_font, config);
             client_verb(cli::status(glyphs, config))
         }
+        // No theme resolves here: the markdown prints plain — the
+        // styled voice stays for the error line (main's own).
+        Some(Command::Describe { name }) => client_verb(cli::describe::describe(name, config)),
         Some(Command::Tail { name, history }) => client_verb(cli::tail(name, history, config)),
         Some(Command::Dump { name, history }) => client_verb(cli::dump(name, history, config)),
         Some(Command::Attach { name }) => client_verb(cli::attach(name, config)),

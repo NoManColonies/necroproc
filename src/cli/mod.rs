@@ -1,6 +1,6 @@
 //! Client verbs: connect (auto-summoning on first use), the
-//! read-only surface — `status`, `tail [--history]`,
-//! `dump`, `attach` — the control verbs — `pin`, `unpin`,
+//! read-only surface — `status`, `describe [NAME]`, `tail
+//! [--history]`, `dump`, `attach` — the control verbs — `pin`, `unpin`,
 //! `restart`, `shutdown` — and the config family — `config
 //! verify/apply/discard/rescan`, the daemon-bound four sharing the
 //! does-nothing posture (a one-probe connection, no summon: nothing
@@ -34,6 +34,7 @@
 //! speak to the child; attach's viewer handles its LOCAL keys (wheel
 //! scroll, ctrl-c/q quit), everything else stays input-free.
 
+pub mod describe;
 pub mod glyphs;
 pub mod progress;
 pub mod status;
