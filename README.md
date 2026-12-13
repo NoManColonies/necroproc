@@ -42,6 +42,32 @@ No more terminal-tab archaeology or a hand-rolled bootstrap script: one
 daemon holds the whole horde, and every window you open sees the same
 truth.
 
+## Getting started
+
+This project use Rust 1.100.1 pinned via `rust-toolchain.toml` (rustup should
+fetch this automatically)
+
+> `just` command can be installed from [https://github.com/casey/just]
+
+```sh
+# Install on host machine - `necroproc` command become available
+just install
+```
+
+Or an installation without `just`
+
+```sh
+RUSTFLAGS="-C target-cpu=native" cargo +stable install --path .
+```
+
+First run: seed the config. `necroproc` reads it from `--config` when
+given, else `NECROPROC_CONFIG` when set, else `./necroproc.yaml`, else
+`~/.config/necroproc/necroproc.yaml` — and a missing slot kills the
+daemon's boot, so a verb against a virgin machine refuses fast with the
+slot named and the seed taught: `processes: []` alone is a valid
+grimoire, and `examples/necroproc.yaml` plus the JSON Schema
+(`necroproc schema`) are the worked examples.
+
 ## How it works
 
 A **daemon** owns your processes — it summons each one into its own
@@ -66,7 +92,7 @@ truth.
                    pty1 pty2 pty3 …   the children (any command)
 ```
 
-## See it
+## In action
 
 Every clip records the repo's own example grimoire — the processes are all
 `poltergeist`, so the demos run on a plain dev box (`just record` re-renders
@@ -96,63 +122,35 @@ and the monitor page catches the state flip — degraded, then recovered.
 
 ![the healthcheck](docs/assets/demo-healthcheck.webp)
 
-## Build
+## Demo
 
-Rust 1.100.1, pinned by `rust-toolchain.toml` (rustup fetches it on first
-use) — and every cargo invocation rides the dev container: the rig is the
-Dev Containers standard (`.devcontainer/devcontainer.json`), driven by the
-`devcontainer` CLI (node rides nvm; the committed `.nvmrc` pins the
-version). `just cargo …` is the door — `devcontainer exec` auto-starts the
-rig when it is down. One crate, two binaries:
+Trying it out without installing anything with (`just cargo run -- …`; 
+the examples below show all the verbs):
+
+> This require [Devcontainer CLI](https://github.com/devcontainers/cli)
 
 ```sh
-just dev                     # bring the rig up
-just cargo build --release   # necroproc + poltergeist, in the rig
-just install                 # both binaries onto your PATH (the one host-native cargo face)
+just dev                                                            # Start devcontainer
+
+just cargo run -- --config examples/necroproc.yaml pin api          # start `api` and auto-raises its dependency closure
+just cargo run -- --config examples/necroproc.yaml pin --categories service  # pin by category — each resolves to its members
+just cargo run -- --config examples/necroproc.yaml status           # the dependency tree: pins, states, presets
+just cargo run -- --config examples/necroproc.yaml                  # the terminal UI
+just cargo run -- --config examples/necroproc.yaml tree             # the standalone tree-view — the dependency tree alone
+just cargo run -- --config examples/necroproc.yaml tabular          # the standalone table — the full catalog with its stat columns
+just cargo run -- --config examples/necroproc.yaml tail api         # follow a child's live PTY output
+just cargo run -- --config examples/necroproc.yaml dump api         # current screen, ANSI-colored (--history adds the scrollback)
+just cargo run -- --config examples/necroproc.yaml attach api       # the child's screen, fullscreen — the wheel scrolls back, q quits
+just cargo run -- --config examples/necroproc.yaml revive           # revive every crashed process and hold in one pass
+just cargo run -- --config examples/necroproc.yaml unpin api        # release the pin (kill process only when nothing holds it)
+just cargo run -- --config examples/necroproc.yaml config verify    # is the edited config valid? is anything pending?
+just cargo run -- --config examples/necroproc.yaml config apply     # accept the pending changes
+just cargo run -- --config examples/necroproc.yaml config discard   # throw the pending change away (file untouched)
+just cargo run -- --config examples/necroproc.yaml config rescan    # re-scan for config change — rescue a discarded pending
+just cargo run -- --config examples/necroproc.yaml shutdown         # release every pin, let children exit, and stop daemon
 ```
 
-`poltergeist` is the controllable test spirit — a process that streams,
-crashes, ignores SIGTERM, or reports its winsize on demand. The repo's
-example config spawns nothing but poltergeists, so everything is exercisable
-on a plain dev box.
-
-First run: seed the config. `necroproc` reads it from `--config` when
-given, else `NECROPROC_CONFIG` when set, else `./necroproc.yaml`, else
-`~/.config/necroproc/necroproc.yaml` — and a missing slot kills the
-daemon's boot, so a verb against a virgin machine refuses fast with the
-slot named and the seed taught: `processes: []` alone is a valid
-grimoire, and `examples/necroproc.yaml` plus the JSON Schema
-(`necroproc schema`) are the worked examples.
-
-## Run
-
-The door rides every command (`just cargo run -- …`; the examples below
-show the verbs):
-
-```sh
-# terminal 1 — the daemon (foreground; tracing to the terminal)
-just cargo run -- daemon --config examples/necroproc.yaml
-
-# terminal 2 — raise the horde
-just cargo run -- pin api          # pins `api` and auto-raises its dependency closure
-just cargo run -- pin --categories data,web  # pin by category — each resolves to its members
-just cargo run -- status           # the dependency forest: pins, states, presets
-just cargo run --                 # the terminal UI — bare necroproc IS the TUI
-just cargo run -- tree             # the tree, bare — the dependency forest alone, its own footer
-just cargo run -- tabular          # the table, bare — the full catalog with its stat columns, its own footer
-just cargo run -- tail api         # follow a child's live PTY output
-just cargo run -- dump api         # current screen, ANSI-colored (--history adds the scrollback)
-just cargo run -- attach api       # the child's screen, fullscreen — the wheel scrolls back, q quits
-just cargo run -- revive           # kick every failed corpse and hold in one pass
-just cargo run -- unpin api        # release the pin (dies only when nothing holds it)
-just cargo run -- config verify    # is the edited config valid? is anything pending?
-cargo run -- config apply     # accept the pending change — the diff runs
-cargo run -- config discard   # throw the pending change away (file untouched)
-cargo run -- config rescan    # re-scan on demand — rescue a discarded pending
-cargo run -- shutdown         # release every pin, let children exit, exit
-```
-
-The category aim: `pin --categories data,web` (comma-delimited) resolves
+The category aim: `pin --categories service,database` (comma-delimited) resolves
 each category against the daemon's respected config — every process whose
 `categories` membership carries it — and pins the members in one swarm (the
 reply and the progress stream name the RESOLVED set). `unpin --categories`
