@@ -276,10 +276,17 @@ impl Walker {
         }
 
         // The DECLARED edges, recorded before the recursion — a dedup
-        // skip or a cycle never hides a declaration.
+        // skip or a cycle never hides a declaration. The targets speak
+        // the CANONICAL vocabulary — the same stroke the visit below
+        // speaks — so a `..`-written include (`../shared/x.yaml`) and a
+        // symlinked dir land on the very identity the file is visited
+        // (and mapped) under; a lexical `..` here would miss every
+        // membership the visibility law asks of it.
         let mut targets = BTreeSet::new();
         for include in &config.includes {
-            targets.insert(anchor_include(include, &canonical, home)?);
+            targets.insert(canonical_or_absolute(&anchor_include(
+                include, &canonical, home,
+            )?));
         }
         self.declared.insert(canonical.clone(), targets.clone());
 

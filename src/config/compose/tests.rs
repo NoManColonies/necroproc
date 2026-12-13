@@ -291,6 +291,73 @@ fn the_visibility_laws_arms() {
     std::fs::remove_dir_all(&dir).ok();
 }
 
+/// THE DOT-DOT ARM: an include written through a parent step
+/// (`../shared/x.yaml`) records its edge in the canonical vocabulary —
+/// the same stroke the visit itself speaks — so the reached file's
+/// declarations are VISIBLE (a legal edge composes) and the closure
+/// walks THROUGH it (its own includes' processes visible too), while a
+/// dep in a `..`-reached file that is NOT included still refuses. (The
+/// live-config bug: the recorded edge kept its literal `..` while the
+/// files map spoke canonical — membership missed and a legal edge was
+/// refused as invisible.)
+#[test]
+fn a_dot_dot_include_sees_its_declarations() {
+    let dir = temp_dir("dotdot");
+    write(
+        &dir.join("luminous/a.yaml"),
+        "includes: [../shared/db.yaml]\nprocesses:\n  - name: a-proc\n    cmd: /bin/true\n    depends_on: [db-proc, extra-proc]\n",
+    );
+    write(
+        &dir.join("shared/db.yaml"),
+        "includes: [extra.yaml]\nprocesses:\n  - name: db-proc\n    cmd: /bin/true\n",
+    );
+    write(
+        &dir.join("shared/extra.yaml"),
+        "processes:\n  - name: extra-proc\n    cmd: /bin/true\n",
+    );
+    write(
+        &dir.join("shared/stray.yaml"),
+        "processes:\n  - name: stray-proc\n    cmd: /bin/true\n",
+    );
+    let root = dir.join("root.yaml");
+    // The ROOT carries stray.yaml too — the dep must EXIST in the
+    // catalog (check_dependencies bites first) while a.yaml still
+    // cannot see it; otherwise the refusal is existence's, not the
+    // visibility law's.
+    write(
+        &root,
+        "includes: [luminous/a.yaml, shared/stray.yaml]\nprocesses:\n  - name: root-proc\n    cmd: /bin/true\n",
+    );
+
+    // DIRECT and THROUGH-the-closure: both edges a-proc names are
+    // declared in files its `..`-written include reaches.
+    let home = crate::util::paths::home_dir();
+    let loaded = load(&root).expect("composes");
+    normalize(loaded, &home)
+        .expect("a `..`-written include's declarations are visible, near and nested");
+
+    // STILL BITES: a dep in a `..`-reached file a does NOT include.
+    write(
+        &dir.join("luminous/a.yaml"),
+        "includes: [../shared/db.yaml]\nprocesses:\n  - name: a-proc\n    cmd: /bin/true\n    depends_on: [stray-proc]\n",
+    );
+    let loaded = load(&root).expect("composes");
+    let err = normalize(loaded, &home).expect_err("the stray `..`-reached dep refuses");
+    match &err {
+        ConfigError::HiddenDependency { edge, .. } => {
+            assert_eq!(edge.dep.as_str(), "stray-proc");
+            assert!(
+                edge.dep_file.ends_with("stray.yaml"),
+                "the dependency's file: {:?}",
+                edge.dep_file
+            );
+        }
+        other => panic!("the visibility verdict: {other:?}"),
+    }
+
+    std::fs::remove_dir_all(&dir).ok();
+}
+
 /// THE `$` REFUSAL: includes are literal paths — no env expansion.
 #[test]
 fn a_var_include_refuses() {
