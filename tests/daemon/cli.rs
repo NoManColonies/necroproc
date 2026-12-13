@@ -623,7 +623,9 @@ fn describe_speaks_the_catalogs_markdown() {
     // back to the default-pin preset (staging) and duplicates its
     // section by design; the sections walk name-sorted (dev first);
     // the shorthand speaks its own facts with the launch line as
-    // written; the empty lists skip their bullets.
+    // written; the empty lists skip their bullets; the control pair
+    // rides every block, the Presets bullet the explicit-preset one,
+    // each section its own `--preset` pin.
     let output = run_cli(&dir, &["describe"]);
     assert!(output.status.success(), "{:?}", output.status);
     let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
@@ -631,19 +633,26 @@ fn describe_speaks_the_catalogs_markdown() {
         "# api\n\n\
          - **Summary:** The staging variant.\n\
          - **Description:** What staging runs like.\n\
-         - **Categories:** backend\n\n\
+         - **Categories:** backend\n\
+         - **Pin:** `necroproc pin api`\n\
+         - **Unpin:** `necroproc unpin api`\n\
+         - **Presets:** dev, staging\n\n\
          ## dev\n\n\
-         - **Command:** `cargo run --bin api`\n\n\
+         - **Command:** `cargo run --bin api`\n\
+         - **Pin:** `necroproc pin api --preset dev`\n\n\
          ## staging\n\n\
          - **Summary:** The staging variant.\n\
          - **Description:** What staging runs like.\n\
          - **Command:** `cargo run --bin api --release`\n\
-         - **Dependencies:** postgres\n\n\
+         - **Dependencies:** postgres\n\
+         - **Pin:** `necroproc pin api --preset staging`\n\n\
          # postgres\n\n\
          - **Summary:** The wal keeper.\n\
          - **Description:** The dependency every stack grows from.\n\
          - **Categories:** data\n\
-         - **Command:** `{poltergeist} --stdout-text wal-flush --stdout-every 200`\n"
+         - **Command:** `{poltergeist} --stdout-text wal-flush --stdout-every 200`\n\
+         - **Pin:** `necroproc pin postgres`\n\
+         - **Unpin:** `necroproc unpin postgres`\n"
     );
     assert_eq!(stdout, expected, "the whole catalog, byte-exact");
 
@@ -656,7 +665,9 @@ fn describe_speaks_the_catalogs_markdown() {
          - **Summary:** The wal keeper.\n\
          - **Description:** The dependency every stack grows from.\n\
          - **Categories:** data\n\
-         - **Command:** `{poltergeist} --stdout-text wal-flush --stdout-every 200`\n"
+         - **Command:** `{poltergeist} --stdout-text wal-flush --stdout-every 200`\n\
+         - **Pin:** `necroproc pin postgres`\n\
+         - **Unpin:** `necroproc unpin postgres`\n"
     );
     assert_eq!(stdout, expected, "the named block alone");
 
@@ -709,7 +720,12 @@ fn describe_summons_the_daemon_when_none_answers() {
     );
     let stdout = String::from_utf8_lossy(&output.stdout);
     assert_eq!(
-        stdout, "# api\n\n- **Summary:** The idle sentinel.\n- **Command:** `top`\n",
+        stdout,
+        "# api\n\n\
+         - **Summary:** The idle sentinel.\n\
+         - **Command:** `top`\n\
+         - **Pin:** `necroproc pin api`\n\
+         - **Unpin:** `necroproc unpin api`\n",
         "the summoned daemon's catalog, byte-exact"
     );
 

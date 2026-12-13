@@ -182,9 +182,12 @@ pending, the same digest, appliable again).
 `describe [NAME]` is the discovery verb, built for agents: it prints the
 configured processes as Markdown on stdout — a `# name` block per process
 with `Summary`, `Description`, `Categories`, the backticked `Command`, and
-`Dependencies` bullets, and a `## preset` section per explicit preset.
-Absent fields and empty lists skip their bullets; the prose rides verbatim
-(the config author speaks markdown already). It is daemon-backed like every
+`Dependencies` bullets, the backticked `Pin`/`Unpin` commands that raise
+and lower the process, a flat `Presets` bullet when explicit presets
+exist, and a `## preset` section per explicit preset carrying its own
+`--preset` pin command. Absent fields and empty lists skip their bullets;
+the prose rides verbatim (the config author speaks markdown already). It
+is daemon-backed like every
 read verb: with nothing running, a daemon rises to answer, so a bare
 `describe` works on a cold box and still speaks the config's CURRENT truth
 (sync included). A NAME filters to one process; an unknown name refuses

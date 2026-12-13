@@ -8,11 +8,14 @@
 //! The markdown prints PLAIN (agent-parseable text: no theme, no
 //! glyphs — the styled voice stays for the error line only). The face:
 //! a `# name` block per process with labeled bullets (`Summary`,
-//! `Description`, `Categories`, the backticked `Command`, `Dependencies`),
-//! a `## preset` section beneath per explicit preset. Absent fields and
-//! empty lists skip their bullets; values ride VERBATIM (the config
-//! author speaks markdown already — no escaping); the payload's own
-//! order is preserved; an empty catalog prints nothing, exit 0.
+//! `Description`, `Categories`, the backticked `Command`, `Dependencies`,
+//! the backticked control pair `Pin`/`Unpin` — how the process is raised
+//! and lowered — and `Presets`, flat, when explicit presets exist), a
+//! `## preset` section beneath per explicit preset, each carrying its
+//! own `--preset` pin form. Absent fields and empty lists skip their
+//! bullets; values ride VERBATIM (the config author speaks markdown
+//! already — no escaping); the payload's own order is preserved; an
+//! empty catalog prints nothing, exit 0.
 
 use std::io::stdout;
 use std::path::Path;
@@ -76,9 +79,10 @@ fn render<'a>(processes: impl IntoIterator<Item = &'a ProcessDescription>) -> St
 
 /// One process's block: the header, then its body — the bullets
 /// (Summary, Description, Categories, Command, Dependencies — absent
-/// ones skipped) and a `## preset` section per explicit preset. A
-/// bullet-less block is the bare header; the walk's separator (one
-/// blank line) never doubles.
+/// ones skipped), the control pair (Pin/Unpin — EVERY process speaks
+/// them), `Presets` when explicit presets exist, and a `## preset`
+/// section per explicit preset. The control pair keeps every block's
+/// body non-empty; the walk's separator (one blank line) never doubles.
 fn render_process(out: &mut String, process: &ProcessDescription) {
     out.push_str("# ");
     out.push_str(process.name.as_str());
@@ -92,15 +96,23 @@ fn render_process(out: &mut String, process: &ProcessDescription) {
         process.categories.iter().map(CategoryName::as_str),
     );
     if let Some(command) = process.command.as_deref() {
-        command_bullet(&mut body, command);
+        code_bullet(&mut body, "Command", command);
     }
     names_bullet(
         &mut body,
         "Dependencies",
         process.depends_on.iter().map(ProcessName::as_str),
     );
+    control_bullets(&mut body, process.name.as_str());
+    if !process.presets.is_empty() {
+        names_bullet(
+            &mut body,
+            "Presets",
+            process.presets.iter().map(|preset| preset.name.as_str()),
+        );
+    }
     for preset in &process.presets {
-        render_preset(&mut body, preset);
+        render_preset(&mut body, process.name.as_str(), preset);
     }
     if !body.is_empty() {
         out.push('\n');
@@ -109,8 +121,10 @@ fn render_process(out: &mut String, process: &ProcessDescription) {
 }
 
 /// One preset's section: the header, then its bullets — a preset
-/// always has its launch line, so the body never runs empty.
-fn render_preset(out: &mut String, preset: &PresetDescription) {
+/// always has its launch line, so the body never runs empty. The tail
+/// bullet is the section's own `--preset` pin form (the verb's
+/// selection flag; the process's bare `Pin` bullet never carries it).
+fn render_preset(out: &mut String, process: &str, preset: &PresetDescription) {
     if !out.is_empty() {
         out.push('\n');
     }
@@ -120,16 +134,31 @@ fn render_preset(out: &mut String, preset: &PresetDescription) {
     let mut body = String::new();
     prose_bullet(&mut body, "Summary", preset.summary.as_deref());
     prose_bullet(&mut body, "Description", preset.description.as_deref());
-    command_bullet(&mut body, &preset.command);
+    code_bullet(&mut body, "Command", &preset.command);
     names_bullet(
         &mut body,
         "Dependencies",
         preset.depends_on.iter().map(ProcessName::as_str),
     );
+    code_bullet(
+        &mut body,
+        "Pin",
+        &format!("necroproc pin {process} --preset {}", preset.name.as_str()),
+    );
     if !body.is_empty() {
         out.push('\n');
         out.push_str(&body);
     }
+}
+
+/// The control pair — how the process is raised and lowered, backticked
+/// as one spawnable line each. The bare `pin <name>` is always valid
+/// (every process has a resolvable default-pin preset — explicit or
+/// first-in-list); `unpin <name>` takes no preset at all, so it rides
+/// process-level only, never inside a `##` section.
+fn control_bullets(out: &mut String, process: &str) {
+    code_bullet(out, "Pin", &format!("necroproc pin {process}"));
+    code_bullet(out, "Unpin", &format!("necroproc unpin {process}"));
 }
 
 /// A prose bullet — VERBATIM: no trimming, no escaping.
@@ -143,11 +172,14 @@ fn prose_bullet(out: &mut String, label: &str, value: Option<&str>) {
     }
 }
 
-/// The launch line's bullet, backticked — code, by the markdown's own
-/// law, so an agent reads it as ONE spawnable line.
-fn command_bullet(out: &mut String, command: &str) {
-    out.push_str("- **Command:** `");
-    out.push_str(command);
+/// A backticked bullet — code, by the markdown's own law, so an agent
+/// reads it as ONE spawnable line. The launch line (`Command`) and the
+/// control pair (`Pin`, `Unpin`) speak through it.
+fn code_bullet(out: &mut String, label: &str, value: &str) {
+    out.push_str("- **");
+    out.push_str(label);
+    out.push_str(":** `");
+    out.push_str(value);
     out.push_str("`\n");
 }
 
@@ -201,7 +233,9 @@ mod tests {
     }
 
     /// THE FULL IMPLICIT-DEFAULT FACE: every bullet speaks, in the
-    /// bullet order, the launch line backticked, the lists joined.
+    /// bullet order, the launch line backticked, the lists joined —
+    /// and the control pair speaks the bare forms (an implicit-default
+    /// process has no explicit presets: no Presets bullet, no sections).
     #[test]
     fn the_full_implicit_default_face() {
         let mut process = described("api");
@@ -220,14 +254,19 @@ mod tests {
              - **Description:** Longer description.\n\
              - **Categories:** backend, api\n\
              - **Command:** `cargo run --bin api -- --port 8080`\n\
-             - **Dependencies:** postgres, redis\n"
+             - **Dependencies:** postgres, redis\n\
+             - **Pin:** `necroproc pin api`\n\
+             - **Unpin:** `necroproc unpin api`\n"
         );
     }
 
     /// THE MULTI-PRESET FACE — the byte-pinned contract: the top speaks
     /// the default-pin preset's prose (deliberately duplicating its
     /// `##` section), the top command stays absent, a sparse section
-    /// skips its absent bullets, the payload's order rules.
+    /// skips its absent bullets, the payload's order rules — and the
+    /// control surface rides: the flat `Presets` bullet (payload order,
+    /// comma-joined), the bare pair at the process level, each section
+    /// carrying its own `--preset` pin at its tail.
     #[test]
     fn the_multi_preset_face() {
         let mut process = described("api");
@@ -248,21 +287,27 @@ mod tests {
              \n\
              - **Summary:** The staging variant.\n\
              - **Categories:** backend\n\
+             - **Pin:** `necroproc pin api`\n\
+             - **Unpin:** `necroproc unpin api`\n\
+             - **Presets:** dev, staging\n\
              \n\
              ## dev\n\
              \n\
              - **Command:** `cargo run --bin api`\n\
+             - **Pin:** `necroproc pin api --preset dev`\n\
              \n\
              ## staging\n\
              \n\
              - **Summary:** The staging variant.\n\
              - **Command:** `cargo run --bin api --release`\n\
-             - **Dependencies:** postgres\n"
+             - **Dependencies:** postgres\n\
+             - **Pin:** `necroproc pin api --preset staging`\n"
         );
     }
 
     /// THE AS-WRITTEN LAW rides the backtick unharmed: an inline `$VAR`
-    /// is the config author's words, never escaped, never expanded.
+    /// is the config author's words, never escaped, never expanded —
+    /// and the control pair's own backticks never touch it.
     #[test]
     fn the_command_rides_verbatim() {
         let mut process = described("api");
@@ -270,19 +315,33 @@ mod tests {
         let rendered = render(&[process]);
         assert_eq!(
             rendered,
-            "# api\n\n- **Command:** `cargo run --bin $BIN -- --port $PORT`\n"
+            "# api\n\n\
+             - **Command:** `cargo run --bin $BIN -- --port $PORT`\n\
+             - **Pin:** `necroproc pin api`\n\
+             - **Unpin:** `necroproc unpin api`\n"
         );
     }
 
     /// Describe-all walks the payload's own order, blocks blank-line
-    /// separated; the empty catalog renders nothing at all.
+    /// separated — even the sparsest process speaks its control pair
+    /// (no block is a bare header anymore); the empty catalog renders
+    /// nothing at all.
     #[test]
     fn the_walk_keeps_the_payloads_order_and_the_empty_catalog_renders_nothing() {
         let web = described("web");
         let api = described("api");
         let rendered = render([&api, &web]);
         assert_eq!(
-            rendered, "# api\n\n# web\n",
+            rendered,
+            "# api\n\
+             \n\
+             - **Pin:** `necroproc pin api`\n\
+             - **Unpin:** `necroproc unpin api`\n\
+             \n\
+             # web\n\
+             \n\
+             - **Pin:** `necroproc pin web`\n\
+             - **Unpin:** `necroproc unpin web`\n",
             "the payload's order, blank-line separated, one trailing newline"
         );
 
