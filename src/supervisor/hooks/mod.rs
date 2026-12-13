@@ -12,7 +12,10 @@
 //! the postmortem on a witnessed kill, alone on a quiet corpse; and
 //! riding a preset swap as the RETIRING era's ending, between its
 //! kill and the fresh birth, the verb's seat carrying the old body;
-//! failure is warn-and-continue, the banish completes regardless). A
+//! failure is warn-and-continue — or, on a hook configured
+//! `failure_mode: abort`, one walk-abort separator then the HOOK
+//! list stops (the banish itself completes regardless; see
+//! `consult_failure_mode`). A
 //! preset swap swaps all four liturgies — and walks the arc: the old
 //! body's ending, then the new body's init at the raise's gate. The execution shape is
 //! the managed command's CARE with plain pipes: no
@@ -76,13 +79,17 @@
 //! hatch). A postmortem walk fires AFTER the death banner with the
 //! state already landed — nothing a hook does can move it — so no
 //! abort watches the state (a hook's `timeout` is its only bound), and
-//! a failure is warn-and-continue: the lifecycle state is untouched.
-//! Its context vars gain `NECROPROC_DEATH_REASON` — the hook that
-//! fires on a crash knows it is a crash. THE BOOK-ENDS inherit both
+//! a failure is warn-and-continue — unless the failed hook's
+//! `failure_mode` is `abort`, which lands the failure banner, speaks
+//! one walk-abort separator, and stops the HOOK list (the lifecycle
+//! state is untouched either way). Its context vars gain
+//! `NECROPROC_DEATH_REASON` — the hook that fires on a crash knows it
+//! is a crash. THE BOOK-ENDS inherit both
 //! postures by their stage: a `before_init` walk runs mid-raise (the
 //! `Rising` abort watches it; a failure crashes the birth) with no
 //! death reason in its env, and a `post_cleanup` walk runs mid-banish
-//! (detached; a failure warns and the banish completes) with none
+//! (detached; a failure warns and the banish completes — `abort`
+//! stops only the hook list, never the ending) with none
 //! either — the ending's walk needs no verdict, only the last rites.
 //! Both take [`LifecycleHook`]s — plain scripts, the screen voice is
 //! their only voice, so they stream live from birth.
@@ -103,6 +110,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use crate::entity::DeathReason;
+use crate::entity::HookFailureMode;
 use crate::entity::ProcessInstruction;
 use crate::entity::ProcessMetadata;
 use crate::entity::ProcessName;
@@ -352,8 +360,13 @@ pub(super) fn run_pre_spawn(
 /// - The walk fires AFTER the death banner with the state already
 ///   landed — nothing a hook does can move it (the caller owns the
 ///   adjacency; every site passes the banner's own attempt number).
-/// - A failure is warn-and-continue: the walk goes on to the next
-///   hook, the lifecycle state is untouched.
+/// - A failure is warn-and-continue — the walk goes on to the next
+///   hook, the lifecycle state is untouched — unless the failed
+///   hook's `failure_mode` is `abort`: the failure banner lands
+///   (failures stay self-debugging), one `postmortem aborted (#N)`
+///   separator speaks, and the remaining hooks never do. The walk's
+///   caller rides after it regardless — the post_cleanup walk behind
+///   an aborted postmortem runs whole.
 /// - No abort watches the state (`Detached`) — a hook's `timeout` is
 ///   its only bound, so a walk inside the shutdown settle always
 ///   finishes and the snapshots carry its lines.
@@ -454,6 +467,9 @@ pub(super) fn run_postmortem(
                 let detail = format!("timeout after {}", humanize(window));
                 meta.write_banner(&format!("postmortem #{number} failed ({detail})"));
                 tracing::warn!(%name, hook = number, "postmortem hook timed out: {detail}");
+                if consult_failure_mode(name, meta, "postmortem", number, hook.failure_mode) {
+                    break;
+                }
                 continue;
             }
             HookEnding::Exited(status) if status.success() => {
@@ -482,6 +498,9 @@ pub(super) fn run_postmortem(
                 }
                 meta.write_banner(&format!("postmortem #{number} failed ({detail})"));
                 tracing::warn!(%name, hook = number, "postmortem hook failed: {detail}");
+                if consult_failure_mode(name, meta, "postmortem", number, hook.failure_mode) {
+                    break;
+                }
                 continue;
             }
         }
@@ -642,7 +661,12 @@ pub(super) fn run_before_init(
 ///   complete — the selection clear, the `Banished` mark, and the
 ///   deps release ride after this walk whatever it did. A prep
 ///   failure warns one banner and skips the walk; a hook failure
-///   warns and goes on.
+///   warns and goes on — unless the failed hook's `failure_mode` is
+///   `abort`, which lands the failure banner, speaks one
+///   `post-cleanup aborted (#N)` separator, and stops the HOOK LIST
+///   only: the ending itself (the clear, the mark, the release) is
+///   the caller's own work and cannot be blocked by the walk's
+///   abort.
 ///
 /// The banish entry — it reads the ended attempt's instruction off
 /// the selection (which survives every ending until `banish` clears
@@ -753,6 +777,9 @@ fn post_cleanup_walk(
                 let detail = format!("timeout after {}", humanize(window));
                 meta.write_banner(&format!("post-cleanup #{number} failed ({detail})"));
                 tracing::warn!(%name, hook = number, "post-cleanup hook timed out: {detail}");
+                if consult_failure_mode(name, meta, "post-cleanup", number, hook.failure_mode) {
+                    break;
+                }
                 continue;
             }
             HookEnding::Exited(status) if status.success() => {
@@ -777,6 +804,9 @@ fn post_cleanup_walk(
                 // completes regardless.
                 meta.write_banner(&format!("post-cleanup #{number} failed ({detail})"));
                 tracing::warn!(%name, hook = number, "post-cleanup hook failed: {detail}");
+                if consult_failure_mode(name, meta, "post-cleanup", number, hook.failure_mode) {
+                    break;
+                }
                 continue;
             }
         }
@@ -790,4 +820,39 @@ fn argv_line(built: &BuiltHook) -> String {
     } else {
         format!("{} {}", built.cmd, built.args.join(" "))
     }
+}
+
+/// THE FAILURE CONSULT (the two continuing walks' law): a hook's mode
+/// is consulted at THAT HOOK'S OWN failure — the consulting endings
+/// are `Exited(failure)` (non-zero, the 127 spawn-refusal wrapper
+/// included) and `TimedOut`; an ok exit never consults, a build
+/// failure (the hook never ran) never consults, and `Abandoned` is
+/// unreachable in these walks (`Detached`). `ignored` keeps today's
+/// law byte-for-byte — the failure banner has already landed; the
+/// walk continues. `abort` speaks ONE walk-abort separator after the
+/// failure banner and returns `true`: the loop breaks, the remaining
+/// hooks never speak. THE ISOLATION IS STRUCTURAL: each walk's
+/// callers (the death settle, the banish epilogue, the swap drive's
+/// fresh birth) ride AFTER their walk returns, so an aborted walk
+/// cannot block an ending — the post_cleanup walk runs whole behind
+/// an aborted postmortem, and an aborted cleanup stops only the HOOK
+/// list: the selection clear, the `Banished` write, and the deps
+/// release are the caller's own work, unconditionally.
+fn consult_failure_mode(
+    name: &ProcessName,
+    meta: &Arc<ProcessMetadata>,
+    label: &str,
+    number: usize,
+    mode: HookFailureMode,
+) -> bool {
+    if mode != HookFailureMode::Abort {
+        return false;
+    }
+    meta.write_banner(&format!("{label} aborted (#{number})"));
+    tracing::warn!(
+        %name,
+        hook = number,
+        "the walk aborts: the failed hook's `failure_mode` is `abort`"
+    );
+    true
 }

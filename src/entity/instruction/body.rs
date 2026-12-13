@@ -43,6 +43,32 @@ pub enum StdoutPipe {
     EnvBequest,
 }
 
+/// What one hook's failure does to the walk it rides — the shared
+/// vocabulary of BOTH hook structs ([`HookScript`] and
+/// [`LifecycleHook`]), consulted only in the postmortem and
+/// post_cleanup walks (the walks that continue past a failure).
+#[derive(
+    Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema,
+)]
+#[serde(rename_all = "snake_case")]
+pub enum HookFailureMode {
+    /// The failure banner lands and the walk continues to the next
+    /// hook — today's law, byte-for-byte.
+    #[default]
+    Ignored,
+    /// The failure banner lands (failures stay self-debugging), then
+    /// ONE walk-abort separator speaks and the remaining hooks never
+    /// do — their separators never appear. PER WALK: an aborted
+    /// postmortem leaves the post_cleanup walk fully intact; an
+    /// aborted post_cleanup stops only the hook list — the ending
+    /// itself (the selection clear, the `Banished` write, the deps
+    /// release) proceeds unconditionally, the ending cannot be
+    /// blocked by its own cleanup. PER HOOK: the mode is per-hook
+    /// configuration; each failure consults only the FAILED hook's
+    /// mode.
+    Abort,
+}
+
 /// The RAW env layers an instruction carries — file paths stay
 /// unresolved-on-purpose (config vocabulary, `$VAR` left for spawn
 /// time) so every spawn attempt re-reads them fresh AND re-expands
@@ -138,6 +164,19 @@ pub struct HookScript {
     /// it); write the new key.
     #[serde(default)]
     pub stdout_piped_to: StdoutPipe,
+    /// What THIS hook's own failure does to the walk it rides —
+    /// consulted only in the postmortem and post_cleanup walks (the
+    /// walks that continue past a failure). `ignored` (the default)
+    /// is today's law: the failure banner lands and the walk goes on;
+    /// `abort` lands the failure banner (failures stay
+    /// self-debugging), speaks one walk-abort separator
+    /// (`postmortem aborted (#N)`), and the remaining hooks never
+    /// speak. INERT on the pre-spawn walk: its failure law is
+    /// crash-the-raise — nothing continues past it, so there is
+    /// nothing here to govern. An ok exit never consults; a build
+    /// failure (the hook never ran) never consults.
+    #[serde(default)]
+    pub failure_mode: HookFailureMode,
 }
 
 /// The hook script's raw YAML face: every key optional-flagged so the
@@ -162,6 +201,8 @@ struct HookScriptRaw {
     stdout_piped_to: Option<StdoutPipe>,
     #[serde(default)]
     stdout_as_env_bequest: Option<bool>,
+    #[serde(default)]
+    failure_mode: HookFailureMode,
 }
 
 impl<'de> Deserialize<'de> for HookScript {
@@ -205,6 +246,7 @@ impl<'de> Deserialize<'de> for HookScript {
             env: raw.env,
             timeout: raw.timeout,
             stdout_piped_to,
+            failure_mode: raw.failure_mode,
         })
     }
 }
@@ -269,6 +311,20 @@ pub struct LifecycleHook {
     )]
     #[schemars(schema_with = "crate::entity::duration::schema_opt")]
     pub timeout: Option<Duration>,
+    /// What THIS hook's own failure does to the walk it rides —
+    /// consulted only in the postmortem and post_cleanup walks (the
+    /// walks that continue past a failure). `ignored` (the default)
+    /// is today's law: the failure banner lands and the walk goes on;
+    /// `abort` lands the failure banner (failures stay
+    /// self-debugging), speaks one walk-abort separator
+    /// (`post-cleanup aborted (#N)`), and the remaining hooks never
+    /// speak — though the ENDING itself is not blockable by its own
+    /// cleanup: the selection clear, the `Banished` write, and the
+    /// deps release ride after the walk whatever it did. INERT on the
+    /// `before_init` gate: a failure there crashes the birth —
+    /// nothing continues past it, so there is nothing here to govern.
+    #[serde(default)]
+    pub failure_mode: HookFailureMode,
 }
 
 /// The RAW watchs layers an instruction carries — file paths AS

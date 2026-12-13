@@ -4,7 +4,9 @@ use std::collections::HashMap;
 use std::path::Path;
 use std::time::Instant;
 
+use crate::entity::HookFailureMode;
 use crate::entity::HookScript;
+use crate::entity::LifecycleHook;
 use crate::entity::PresetName;
 use crate::entity::ProcessInstruction;
 use crate::entity::State;
@@ -14,6 +16,7 @@ use super::build::parse_bequest;
 
 mod bookends;
 mod build;
+mod failure;
 mod run;
 
 /// A bare metadata for the walk's banner voice + state watch:
@@ -66,6 +69,25 @@ fn make_hook(cmd: &str, args: &[&str]) -> HookScript {
     HookScript {
         cmd: cmd.to_string(),
         args: args.iter().map(|arg| arg.to_string()).collect(),
+        ..HookScript::default()
+    }
+}
+
+/// A metadata whose selection carries the postmortem hooks under
+/// test — the walk reads the dead attempt's instruction from the
+/// selection (the corpse keeps its revive target).
+fn selected_meta(hooks: Vec<HookScript>) -> Arc<ProcessMetadata> {
+    let meta = bare_meta();
+    let mut instruction = instruction();
+    instruction.postmortem = hooks;
+    meta.selection.send_replace(Some(instruction));
+    meta
+}
+
+fn echo_hook(script: &str) -> HookScript {
+    HookScript {
+        cmd: "/bin/sh".to_string(),
+        args: vec![String::from("-c"), script.to_string()],
         ..HookScript::default()
     }
 }

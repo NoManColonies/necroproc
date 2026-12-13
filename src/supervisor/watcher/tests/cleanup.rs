@@ -120,3 +120,63 @@ async fn a_quiet_corpse_banish_walks_post_cleanup_alone() {
     );
     std::fs::remove_dir_all(&dir).expect("clean the temp dir");
 }
+
+/// THE ENDING ITSELF cannot be blocked by its own cleanup: an aborted
+/// `post_cleanup` walk (the hook's `failure_mode: abort`) stops only
+/// the HOOK list — the banish's epilogue (the selection clear, the
+/// `Banished` write, the deps release) rides after it unconditionally.
+#[tokio::test]
+async fn an_aborted_cleanup_walk_cannot_block_the_ending() {
+    let meta = metadata();
+    let dir = std::env::temp_dir().join(format!("necro93-abort-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("the marker dir creates");
+    let marker = dir.join("marker");
+    let path = marker.display().to_string();
+    let mut instruction = instruction("/bin/sleep");
+    instruction.args = vec![String::from("30")];
+    instruction.post_cleanup = vec![
+        LifecycleHook {
+            cmd: "/bin/sh".to_string(),
+            args: vec![String::from("-c"), format!("echo doomed >> {path}; exit 7")],
+            failure_mode: crate::entity::HookFailureMode::Abort,
+            ..Default::default()
+        },
+        LifecycleHook {
+            cmd: "/bin/sh".to_string(),
+            args: vec![String::from("-c"), format!("echo second >> {path}")],
+            ..Default::default()
+        },
+    ];
+    meta.selection.send_replace(Some(instruction));
+    let grimoire = Arc::new(grimoire(Arc::clone(&meta)));
+    let (_keep, tx) = watcher(&grimoire, &meta).await;
+    let (event, _) = adoptable(&meta, "sleep 30");
+    tx.send(event).expect("watchdog alive");
+    tokio::time::sleep(Duration::from_millis(200)).await;
+
+    meta.state.send_replace(State::Alive);
+    meta.state.send_replace(State::Dying);
+    wait_for_async(|| matches!(*meta.state.borrow(), State::Banished)).await;
+
+    // The walk aborted — and the ending completed anyway: the state
+    // is `Banished` (asserted above), the selection is cleared, and
+    // the keep-alive vec drained (the release).
+    let text = screen_text(&meta);
+    assert!(
+        text.contains("post-cleanup aborted (#1)"),
+        "the abort separator spoke on the glass: {text:?}"
+    );
+    assert!(
+        !text.contains("post-cleanup #2:"),
+        "the walk's remaining hook never spoke: {text:?}"
+    );
+    assert!(
+        meta.selection.borrow().is_none(),
+        "the selection clear rode after the aborted walk"
+    );
+    assert!(
+        meta.deps.lock().is_empty(),
+        "the deps release rode after the aborted walk"
+    );
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}

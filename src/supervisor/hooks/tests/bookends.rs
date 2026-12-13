@@ -10,6 +10,7 @@ use super::*;
 // retiring entry reads the SEAT-carried old body instead — by then
 // the selection already names the fresh one.
 
+use crate::entity::HookFailureMode;
 use crate::entity::LifecycleHook;
 
 fn bookend(script: &str) -> LifecycleHook {
@@ -286,5 +287,104 @@ fn the_retiring_cleanup_stays_quiet_on_zero_work() {
     assert!(
         !screen.contains("post-cleanup"),
         "no hooks, no retiring speech: {screen:?}"
+    );
+}
+
+// ---- the failure-mode consult (the post_cleanup face) ----
+// The cleanup walk's `abort` stops ONLY the HOOK list: the walk
+// returns after one `post-cleanup aborted (#N)` separator and the
+// ending itself — the selection clear, the `Banished` write, the
+// deps release — is the caller's own work, beyond any hook's reach.
+// And per WALK: a postmortem abort stops the postmortem's list
+// alone; the cleanup walk behind it runs whole.
+
+fn mode_bookend(script: &str, mode: HookFailureMode) -> LifecycleHook {
+    LifecycleHook {
+        cmd: "/bin/sh".to_string(),
+        args: vec![String::from("-c"), script.to_string()],
+        failure_mode: mode,
+        ..Default::default()
+    }
+}
+
+fn cleanup_instruction(hooks: Vec<LifecycleHook>) -> ProcessInstruction {
+    let mut instruction = instruction();
+    instruction.post_cleanup = hooks;
+    instruction
+}
+
+#[test]
+fn an_abort_mode_cleanup_stops_the_hook_list_only() {
+    let meta = bare_meta();
+    meta.selection.send_replace(Some(cleanup_instruction(vec![
+        mode_bookend("echo doomed; exit 7", HookFailureMode::Abort),
+        bookend("echo survivor"),
+    ])));
+    run_post_cleanup(&ProcessName::new("hooked"), &meta, 1, &daemon(&[]));
+    let screen = meta.screen.lock().screen().contents();
+    assert!(
+        screen.contains("post-cleanup #1 failed (exit 7)"),
+        "the failure banner lands before the consult: {screen}"
+    );
+    assert_eq!(
+        screen.matches("post-cleanup aborted (#1)").count(),
+        1,
+        "ONE walk-abort separator speaks: {screen}"
+    );
+    assert!(
+        !screen.contains("post-cleanup #2:"),
+        "the remaining hook never speaks: {screen}"
+    );
+}
+
+#[test]
+fn an_aborted_postmortem_leaves_the_cleanup_walk_whole() {
+    // PER WALK: the postmortem's abort stops the postmortem's own
+    // hook list; the post_cleanup walk behind it runs ALL its hooks —
+    // the ending's unconditional law survives the abort.
+    let mut instruction = instruction();
+    instruction.postmortem = vec![
+        HookScript {
+            cmd: "/bin/sh".to_string(),
+            args: vec![String::from("-c"), String::from("echo doomed; exit 7")],
+            failure_mode: HookFailureMode::Abort,
+            ..HookScript::default()
+        },
+        HookScript {
+            cmd: "/bin/sh".to_string(),
+            args: vec![String::from("-c"), String::from("echo second")],
+            ..HookScript::default()
+        },
+    ];
+    instruction.post_cleanup = vec![bookend("echo swept-one"), bookend("echo swept-two")];
+    let meta = bare_meta();
+    meta.selection.send_replace(Some(instruction));
+    run_postmortem(
+        &ProcessName::new("hooked"),
+        &meta,
+        1,
+        DeathReason::Unpin,
+        &BTreeMap::new(),
+    );
+    run_post_cleanup(&ProcessName::new("hooked"), &meta, 1, &daemon(&[]));
+    let screen = meta.screen.lock().screen().contents();
+    assert!(
+        screen.contains("postmortem aborted (#1)"),
+        "the postmortem abort spoke: {screen}"
+    );
+    assert!(
+        !screen.contains("postmortem #2:"),
+        "the postmortem's remaining hook never spoke: {screen}"
+    );
+    assert!(
+        screen.contains("post-cleanup #1:")
+            && screen.contains("post-cleanup #1 ok")
+            && screen.contains("post-cleanup #2:")
+            && screen.contains("post-cleanup #2 ok"),
+        "the cleanup walk ran whole — both its hooks: {screen}"
+    );
+    assert!(
+        !screen.contains("post-cleanup aborted"),
+        "the cleanup itself never aborted: {screen}"
     );
 }

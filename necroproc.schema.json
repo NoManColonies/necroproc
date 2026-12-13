@@ -509,6 +509,21 @@
         }
       }
     },
+    "HookFailureMode": {
+      "description": "What one hook's failure does to the walk it rides — the shared\nvocabulary of BOTH hook structs ([`HookScript`] and\n[`LifecycleHook`]), consulted only in the postmortem and\npost_cleanup walks (the walks that continue past a failure).",
+      "oneOf": [
+        {
+          "description": "The failure banner lands and the walk continues to the next\nhook — today's law, byte-for-byte.",
+          "type": "string",
+          "const": "ignored"
+        },
+        {
+          "description": "The failure banner lands (failures stay self-debugging), then\nONE walk-abort separator speaks and the remaining hooks never\ndo — their separators never appear. PER WALK: an aborted\npostmortem leaves the post_cleanup walk fully intact; an\naborted post_cleanup stops only the hook list — the ending\nitself (the selection clear, the `Banished` write, the deps\nrelease) proceeds unconditionally, the ending cannot be\nblocked by its own cleanup. PER HOOK: the mode is per-hook\nconfiguration; each failure consults only the FAILED hook's\nmode.",
+          "type": "string",
+          "const": "abort"
+        }
+      ]
+    },
     "HookScript": {
       "description": "One hook script: a MINI-INSTRUCTION the daemon execs beside the\nprocess's own command — the unit of BOTH liturgies, the preset's\n`pre_spawn` walk (before the command) and its `postmortem` walk\n(after a witnessed death), run on the process's screen between the\ndaemon's stamped separators. Ad-hoc by ruling: hooks live OUTSIDE\nthe forest — no pinning, no deps, never summary rows. The launcher\nfields are config vocabulary exactly like the main command's\n(inline `$VAR` references expand at run time, `$$` escapes;\nrelative paths anchor against the config dir), carried AS WRITTEN\non the instruction.",
       "type": "object",
@@ -546,6 +561,11 @@
             "string",
             "null"
           ]
+        },
+        "failure_mode": {
+          "description": "What THIS hook's own failure does to the walk it rides —\nconsulted only in the postmortem and post_cleanup walks (the\nwalks that continue past a failure). `ignored` (the default)\nis today's law: the failure banner lands and the walk goes on;\n`abort` lands the failure banner (failures stay\nself-debugging), speaks one walk-abort separator\n(`postmortem aborted (#N)`), and the remaining hooks never\nspeak. INERT on the pre-spawn walk: its failure law is\ncrash-the-raise — nothing continues past it, so there is\nnothing here to govern. An ok exit never consults; a build\nfailure (the hook never ran) never consults.",
+          "$ref": "#/$defs/HookFailureMode",
+          "default": "ignored"
         },
         "stdout_as_env_bequest": {
           "description": "Deprecated alias: reads exactly as `stdout_piped_to: env_bequest` (false as `screen`). Write the new key — the old key beside it refuses the config.",
@@ -616,6 +636,11 @@
             "string",
             "null"
           ]
+        },
+        "failure_mode": {
+          "description": "What THIS hook's own failure does to the walk it rides —\nconsulted only in the postmortem and post_cleanup walks (the\nwalks that continue past a failure). `ignored` (the default)\nis today's law: the failure banner lands and the walk goes on;\n`abort` lands the failure banner (failures stay\nself-debugging), speaks one walk-abort separator\n(`post-cleanup aborted (#N)`), and the remaining hooks never\nspeak — though the ENDING itself is not blockable by its own\ncleanup: the selection clear, the `Banished` write, and the\ndeps release ride after the walk whatever it did. INERT on the\n`before_init` gate: a failure there crashes the birth —\nnothing continues past it, so there is nothing here to govern.",
+          "$ref": "#/$defs/HookFailureMode",
+          "default": "ignored"
         },
         "timeout": {
           "description": "Bound on the hook's run — bare seconds (`5`) or humanized\n(`\"2m\"`, `\"500ms\"`). The deadline lands, the hook's whole\nprocess GROUP is killed (a daemonized pipe-holder dies with it)\nand the walk treats it as the hook's FAILURE: a before-init\ntimeout crashes the birth (`before-init-failed`); a\npost-cleanup timeout warns and the banish continues. Absent:\nthe hook is unbounded — a birth's walk can still be aborted by\nthe `Dying` state (the kill's escape hatch), a cleanup's walk\nnever (nothing moves a banish).",

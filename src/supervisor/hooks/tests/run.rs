@@ -10,25 +10,6 @@ use crate::entity::StdoutPipe;
 // state untouched, the death reason in the hook's env, no state
 // watch (a hook's timeout is its only bound).
 
-/// A metadata whose selection carries the postmortem hooks under
-/// test — the walk reads the dead attempt's instruction from the
-/// selection (the corpse keeps its revive target).
-fn selected_meta(hooks: Vec<HookScript>) -> Arc<ProcessMetadata> {
-    let meta = bare_meta();
-    let mut instruction = instruction();
-    instruction.postmortem = hooks;
-    meta.selection.send_replace(Some(instruction));
-    meta
-}
-
-fn echo_hook(script: &str) -> HookScript {
-    HookScript {
-        cmd: "/bin/sh".to_string(),
-        args: vec![String::from("-c"), script.to_string()],
-        ..HookScript::default()
-    }
-}
-
 #[test]
 fn a_failing_postmortem_hook_warns_and_the_walk_continues() {
     let meta = selected_meta(vec![

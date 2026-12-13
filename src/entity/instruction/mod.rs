@@ -7,6 +7,7 @@ mod body;
 mod check;
 
 pub use body::EnvLayers;
+pub use body::HookFailureMode;
 pub use body::HookScript;
 pub use body::LifecycleHook;
 pub use body::ProcessInstruction;

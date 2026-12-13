@@ -170,6 +170,13 @@ processes:
         post_cleanup:
           - cmd: echo
             args: [cleaning up remote proxy...]
+          - cmd: sh
+            args:
+              - -c
+              - exit 1
+            failure_mode: abort
+          - cmd: echo
+            args: [You won't see this]
 
   # The consumer: it pins a dependency, not a server variant. `api2` needs
   # an http server on :8080 and does not care whether `api` came up as the

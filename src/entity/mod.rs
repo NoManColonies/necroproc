@@ -17,6 +17,7 @@ pub use instruction::DEFAULT_STOP_TIMEOUT;
 pub use instruction::DegradedReason;
 pub use instruction::EnvLayers;
 pub use instruction::Health;
+pub use instruction::HookFailureMode;
 pub use instruction::HookScript;
 pub use instruction::LifecycleHook;
 pub use instruction::PresetName;
