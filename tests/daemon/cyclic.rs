@@ -426,3 +426,294 @@ fn hot_added_cyclic_tree_relays_every_state_transition_on_sse_events() {
         "every hot-added cyclic member must emit state=banished on /sse/events; saw {banished_seen:?}"
     );
 }
+
+/// CONFIG APPLY `depends_on` ADD / REMOVE / RE-ADD WITHOUT RESTART:
+/// pinning `a` (`a -> b`), adding idle `c` via `config apply` auto-inits
+/// `c` AND attaches it under `a` in `/processes` and `status` without
+/// restarting `a`; removing `c` banishes `c` and drops it from `a`'s
+/// `depends_on`; re-adding `c` auto-inits `c` AGAIN without restarting `a`.
+#[test]
+fn config_apply_inits_new_dep_and_re_inits_removed_dep_without_restart() {
+    let dir = temp_e2e_dir("necroproc-e2e-apply-dep-");
+    let socket = dir.join(".necroproc").join("daemon.sock");
+    std::fs::create_dir_all(socket.parent().expect("parent exists")).expect("create runtime dir");
+    let poltergeist = env!("CARGO_BIN_EXE_poltergeist");
+    let config = dir.join("necroproc.yaml");
+    let write_cfg = |a_deps: &str| {
+        std::fs::write(
+            &config,
+            format!(
+                "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\n\
+                 processes:\n\
+                 \x20 - name: a\n\
+                 \x20   cmd: {poltergeist}\n\
+                 \x20   args: []\n\
+                 {a_deps}\
+                 \x20 - name: b\n\
+                 \x20   cmd: {poltergeist}\n\
+                 \x20   args: []\n\
+                 \x20 - name: c\n\
+                 \x20   cmd: {poltergeist}\n\
+                 \x20   args: []\n",
+                socket.display()
+            ),
+        )
+        .expect("write config");
+    };
+
+    write_cfg("    depends_on: [b]\n");
+    let mut command = spawn_daemon(&config, &[]);
+    let mut daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket));
+
+    let (head, body) = post_json(&socket, "/pin", r#"{"names":["a"]}"#);
+    assert!(head.starts_with("HTTP/1.1 2"), "{head} {body}");
+    wait_for_process(&socket, "a", |p| p["state"] == "alive");
+    wait_for_process(&socket, "b", |p| p["state"] == "alive");
+    assert_eq!(summary(&processes(&socket), "c")["state"], "idle");
+    let a_pid = summary(&processes(&socket), "a")["pid"].clone();
+
+    // Apply 1: add idle dep `c` to `a` (`depends_on: [b, c]`).
+    write_cfg("    depends_on: [b, c]\n");
+    wait_for_pending(&socket);
+    let (head, body) = post_json(&socket, "/config/apply", "");
+    assert!(head.starts_with("HTTP/1.1 2"), "{head} {body}");
+    assert!(body.contains(r#""restarted":[]"#), "{body}");
+
+    wait_for_process(&socket, "c", |p| p["state"] == "alive");
+    wait_for_process(&socket, "a", |p| {
+        p["depends_on"] == serde_json::json!(["b", "c"])
+    });
+    let snap = processes(&socket);
+    assert_eq!(summary(&snap, "a")["pid"], a_pid, "a never restarted");
+    assert_eq!(summary(&snap, "a")["restarts"], 0);
+    let out = run_cli(&dir, &["status", "a", "--nerd-font"]);
+    assert!(out.status.success(), "{:?}", out.status);
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        stdout.contains("├─ ● b · alive") && stdout.contains("└─ ● c · alive"),
+        "c nests under a immediately: {stdout}"
+    );
+
+    // Apply 2: remove `c` (`depends_on: [b]`).
+    write_cfg("    depends_on: [b]\n");
+    wait_for_pending(&socket);
+    let (head, body) = post_json(&socket, "/config/apply", "");
+    assert!(head.starts_with("HTTP/1.1 2"), "{head} {body}");
+
+    wait_for_process(&socket, "c", |p| p["state"] == "banished");
+    wait_for_process(&socket, "a", |p| {
+        p["depends_on"] == serde_json::json!(["b"])
+    });
+    let out = run_cli(&dir, &["status", "a", "--nerd-font"]);
+    assert!(out.status.success(), "{:?}", out.status);
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        !stdout.contains("● c") && !stdout.contains("○ c"),
+        "removed dep drops from status a: {stdout}"
+    );
+
+    // Apply 3: re-add `c` (`depends_on: [b, c]`) -> must auto-init AGAIN!
+    write_cfg("    depends_on: [b, c]\n");
+    wait_for_pending(&socket);
+    let (head, body) = post_json(&socket, "/config/apply", "");
+    assert!(head.starts_with("HTTP/1.1 2"), "{head} {body}");
+
+    wait_for_process(&socket, "c", |p| p["state"] == "alive");
+    wait_for_process(&socket, "a", |p| {
+        p["depends_on"] == serde_json::json!(["b", "c"])
+    });
+    let snap = processes(&socket);
+    assert_eq!(summary(&snap, "a")["pid"], a_pid, "a still never restarted");
+    assert_eq!(summary(&snap, "a")["restarts"], 0);
+    assert_eq!(summary(&snap, "c")["restarts"], 1, "c rose a second time");
+
+    let _ = post_json(&socket, "/shutdown", "");
+    let _ = daemon.exited();
+    drop(daemon);
+    std::fs::remove_dir_all(&dir).expect("clean temp dir");
+}
+
+/// CONFIG APPLY REMOVING & RE-ADDING CYCLIC DEPS:
+/// 1. `a -> b -> c -> a` pinned at `a`, remove `c -> a` via `config apply`:
+///    `a, b, c` stay alive (same PIDs), `c.depends_on` & `c.cyclic` clear,
+///    and `status a` no longer renders `a` under `c`.
+/// 2. Remove `a -> b` (`a: []`, `b -> c -> a`): `b` and `c` banish,
+///    `a.depends_on` clears, `status a` renders only `a`.
+/// 3. Re-add full cycle (`a -> b`, `c -> a`): `b` and `c` auto-init without
+///    restarting `a`, `status a` renders `a -> b -> c -> a · (deduped)`,
+///    and `unpin a` banishes all three cleanly.
+#[test]
+fn config_apply_drops_removed_cyclic_dep_and_re_adds_cyclic_edge_cleanly() {
+    let dir = temp_e2e_dir("necroproc-e2e-cyc-cfg-");
+    let socket = dir.join(".necroproc").join("daemon.sock");
+    std::fs::create_dir_all(socket.parent().expect("parent exists")).expect("create runtime dir");
+    let poltergeist = env!("CARGO_BIN_EXE_poltergeist");
+    let config = dir.join("necroproc.yaml");
+    let write_cfg = |a_deps: &str, c_deps: &str| {
+        std::fs::write(
+            &config,
+            format!(
+                "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\n\
+                 processes:\n\
+                 \x20 - name: a\n\
+                 \x20   cmd: {poltergeist}\n\
+                 \x20   args: []\n\
+                 {a_deps}\
+                 \x20 - name: b\n\
+                 \x20   cmd: {poltergeist}\n\
+                 \x20   args: []\n\
+                 \x20   depends_on: [c]\n\
+                 \x20 - name: c\n\
+                 \x20   cmd: {poltergeist}\n\
+                 \x20   args: []\n\
+                 {c_deps}",
+                socket.display()
+            ),
+        )
+        .expect("write config");
+    };
+
+    write_cfg("    depends_on: [b]\n", "    depends_on: [a]\n");
+    let mut command = spawn_daemon(&config, &[]);
+    let mut daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket));
+
+    let (head, body) = post_json(&socket, "/pin", r#"{"names":["a"]}"#);
+    assert!(head.starts_with("HTTP/1.1 2"), "{head} {body}");
+    for name in ["a", "b", "c"] {
+        wait_for_process(&socket, name, |p| p["state"] == "alive");
+    }
+    let initial = processes(&socket);
+    let pid_a = summary(&initial, "a")["pid"].clone();
+    let pid_b = summary(&initial, "b")["pid"].clone();
+    let pid_c = summary(&initial, "c")["pid"].clone();
+
+    // Apply 1: drop cyclic back-edge `c -> a`.
+    write_cfg("    depends_on: [b]\n", "");
+    wait_for_pending(&socket);
+    let (head, body) = post_json(&socket, "/config/apply", "");
+    assert!(head.starts_with("HTTP/1.1 2"), "{head} {body}");
+
+    wait_for_process(&socket, "c", |p| p["depends_on"] == serde_json::json!([]));
+    let snap = processes(&socket);
+    assert_eq!(summary(&snap, "a")["pid"], pid_a);
+    assert_eq!(summary(&snap, "b")["pid"], pid_b);
+    assert_eq!(summary(&snap, "c")["pid"], pid_c);
+    assert_eq!(summary(&snap, "c")["cyclic"], serde_json::json!([]));
+    let out = run_cli(&dir, &["status", "a", "--nerd-font"]);
+    assert!(out.status.success(), "{:?}", out.status);
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert_eq!(
+        stdout.matches("● a · alive").count(),
+        1,
+        "dropped cyclic back-edge must not linger under c: {stdout}"
+    );
+
+    // Apply 2: drop `a -> b` (with `b -> c -> a` left unrooted).
+    write_cfg("", "    depends_on: [a]\n");
+    wait_for_pending(&socket);
+    let (head, body) = post_json(&socket, "/config/apply", "");
+    assert!(head.starts_with("HTTP/1.1 2"), "{head} {body}");
+
+    wait_for_process(&socket, "b", |p| p["state"] == "banished");
+    wait_for_process(&socket, "c", |p| p["state"] == "banished");
+    wait_for_process(&socket, "a", |p| p["depends_on"] == serde_json::json!([]));
+    assert_eq!(summary(&processes(&socket), "a")["pid"], pid_a);
+
+    // Apply 3: restore full cycle `a -> b -> c -> a` -> b and c auto-init!
+    write_cfg("    depends_on: [b]\n", "    depends_on: [a]\n");
+    wait_for_pending(&socket);
+    let (head, body) = post_json(&socket, "/config/apply", "");
+    assert!(head.starts_with("HTTP/1.1 2"), "{head} {body}");
+
+    wait_for_process(&socket, "b", |p| p["state"] == "alive");
+    wait_for_process(&socket, "c", |p| p["state"] == "alive");
+    wait_for_process(&socket, "a", |p| {
+        p["depends_on"] == serde_json::json!(["b"]) && p["cyclic"] == serde_json::json!(["b"])
+    });
+    assert_eq!(
+        summary(&processes(&socket), "a")["pid"],
+        pid_a,
+        "a never restarted across all 3 applies"
+    );
+    let out = run_cli(&dir, &["status", "a", "--nerd-font"]);
+    assert!(out.status.success(), "{:?}", out.status);
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        stdout.contains("· (deduped)"),
+        "restored cycle renders (deduped): {stdout}"
+    );
+
+    // Unpinning `a` after hot-reloaded cycle restoration must still banish all 3.
+    let (head, body) = post_json(&socket, "/unpin", r#"{"names":["a"]}"#);
+    assert!(head.starts_with("HTTP/1.1 2"), "{head} {body}");
+    for name in ["a", "b", "c"] {
+        wait_for_process(&socket, name, |p| p["state"] == "banished");
+    }
+
+    let _ = post_json(&socket, "/shutdown", "");
+    let _ = daemon.exited();
+    drop(daemon);
+    std::fs::remove_dir_all(&dir).expect("clean temp dir");
+}
+
+/// CONFIG APPLY + DEPENDENCY WATCH (`dep.rs`): attaching an already-crashed
+/// dep to a running process via `config apply` immediately degrades the parent
+/// (`degraded(dependency)`), and detaching it immediately recovers to `alive`.
+#[test]
+fn config_apply_attaching_and_detaching_a_crashed_dep_degrades_and_recovers_parent() {
+    let dir = temp_e2e_dir("necroproc-e2e-apply-deg-");
+    let socket = dir.join("daemon.sock");
+    let poltergeist = env!("CARGO_BIN_EXE_poltergeist");
+    let config = dir.join("necroproc.yaml");
+    let write_cfg = |a_deps: &str| {
+        std::fs::write(
+            &config,
+            format!(
+                "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\n\
+                 processes:\n\
+                 \x20 - name: a\n\
+                 \x20   cmd: {poltergeist}\n\
+                 \x20   args: []\n\
+                 {a_deps}\
+                 \x20 - name: broken\n\
+                 \x20   cmd: {poltergeist}\n\
+                 \x20   args: [--exit-code, \"1\", --exit-after, \"0\"]\n",
+                socket.display()
+            ),
+        )
+        .expect("write config");
+    };
+
+    write_cfg("");
+    let mut command = spawn_daemon(&config, &[]);
+    let mut daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket));
+
+    let (head, body) = post_json(&socket, "/pin", r#"{"names":["a"]}"#);
+    assert!(head.starts_with("HTTP/1.1 2"), "{head} {body}");
+    wait_for_process(&socket, "a", |p| p["state"] == "alive");
+
+    let _ = post_json(&socket, "/pin", r#"{"names":["broken"]}"#);
+    wait_for_process(&socket, "broken", |p| p["state"].get("crashed").is_some());
+
+    // Apply 1: attach the already-crashed `broken` to `a` -> immediate degrade.
+    write_cfg("    depends_on: [broken]\n");
+    wait_for_pending(&socket);
+    let (head, body) = post_json(&socket, "/config/apply", "");
+    assert!(head.starts_with("HTTP/1.1 2"), "{head} {body}");
+    wait_for_process(&socket, "a", |p| is_degraded(p, "dependency"));
+
+    // Apply 2: detach `broken` from `a` -> immediate recovery to `alive`.
+    write_cfg("");
+    wait_for_pending(&socket);
+    let (head, body) = post_json(&socket, "/config/apply", "");
+    assert!(head.starts_with("HTTP/1.1 2"), "{head} {body}");
+    wait_for_process(&socket, "a", |p| p["state"] == "alive");
+
+    let _ = post_json(&socket, "/shutdown", "");
+    let _ = daemon.exited();
+    drop(daemon);
+    std::fs::remove_dir_all(&dir).expect("clean temp dir");
+}

@@ -17,6 +17,7 @@ mod ownership;
 mod pin;
 mod relay;
 mod restart;
+mod rewire;
 mod snapshot;
 mod summon;
 
@@ -183,17 +184,13 @@ pub struct Grimoire {
     /// plain face installs nothing — its reply is the flip, no stream
     /// follows its detached cascade).
     pub progress: Mutex<HashMap<ProcessName, progress::Emitter>>,
-    /// The birth claims' tokens, by name: a `claim_spawn` caller seats
-    /// ONE strictly before flipping `idle`/`banished` → `summoning`,
-    /// and the waking watchdog consumes it as its license to drive the
-    /// raise. THE DISCRIMINATOR, construct-at-claim edition: a
-    /// `summoning` state with a token seated is a birth/respawn claim
-    /// (the drive raises); one without is an in-place rite's claim —
-    /// an in-place walk seats no birth token — that walk raises
-    /// itself. The emitter-slot law:
-    /// install-then-flip, consume-on-drive, retract-on-lost-race
-    /// (pointer identity — a stranger's token is never removed).
-    pub pending_raises: Mutex<HashMap<ProcessName, Arc<()>>>,
+    /// The birth claims' tokens, by name: every `claim_spawn` caller
+    /// seats its own token strictly before flipping
+    /// `idle`/`banished` → `summoning`, and the waking watchdog consumes
+    /// the slot as its license to drive the raise. Keeping one token per
+    /// active claimant ensures a loser that loses `claim_spawn` retracts
+    /// ONLY its own token and never strips a concurrent winner's license.
+    pub pending_raises: Mutex<HashMap<ProcessName, Vec<Arc<()>>>>,
     /// The `restarting` marks' seated plans ([`RestartPlan`]) — the
     /// same slot law: the verb seats the callside classification's
     /// verdict strictly before the flip, the drive takes it once at
@@ -293,35 +290,31 @@ impl Grimoire {
         self.progress.lock().remove(name)
     }
 
-    /// Seat the birth claim's token — strictly BEFORE the claim's flip
+    /// Seat one birth claim's token — strictly BEFORE the claim's flip
     /// (`claim_spawn`), so the waking drive finds its license in place.
-    /// THE SEAT IS FIRST-COME: a rival birth claim's install never
-    /// overwrites a seated token (the drive may not have consumed it
-    /// yet — an overwrite would leave the map empty and the mark
-    /// unlicensed). The returned token is the caller's OWN for a
-    /// lost-race retraction ([`Grimoire::retract_raise`]); when a
-    /// rival's token was already seated, the returned token is not in
-    /// the map and the retraction is a no-op by pointer identity.
+    /// Every concurrent claimant seats its OWN token so a loser that
+    /// retracts after losing `claim_spawn` never strips the winner's
+    /// license.
     pub fn request_raise(&self, name: &ProcessName) -> Arc<()> {
         let token = Arc::new(());
         self.pending_raises
             .lock()
             .entry(name.clone())
-            .or_insert_with(|| Arc::clone(&token));
+            .or_default()
+            .push(Arc::clone(&token));
         token
     }
 
-    /// Undo an install whose claim lost its race — the walk's OWN token
-    /// is removed (pointer identity: the clone it seated matches, a
-    /// stranger's seat never does). A rival birth claim's license stays
-    /// seated for its own drive.
+    /// Undo an install whose claim lost its race — ONLY the caller's
+    /// OWN token is removed by pointer identity; any concurrent rival's
+    /// token stays seated for its winning drive.
     pub fn retract_raise(&self, name: &ProcessName, token: &Arc<()>) {
         let mut slots = self.pending_raises.lock();
-        if slots
-            .get(name)
-            .is_some_and(|seated| Arc::ptr_eq(seated, token))
-        {
-            slots.remove(name);
+        if let Some(tokens) = slots.get_mut(name) {
+            tokens.retain(|seated| !Arc::ptr_eq(seated, token));
+            if tokens.is_empty() {
+                slots.remove(name);
+            }
         }
     }
 
@@ -329,7 +322,10 @@ impl Grimoire {
     /// once. `false` = a rite's claim (an in-place walk seats no birth
     /// token) — the drive stands down; the walk raises itself.
     pub fn take_raise_request(&self, name: &ProcessName) -> bool {
-        self.pending_raises.lock().remove(name).is_some()
+        self.pending_raises
+            .lock()
+            .remove(name)
+            .is_some_and(|tokens| !tokens.is_empty())
     }
 
     /// Seat the `restarting` mark's plan — strictly BEFORE the flip, so

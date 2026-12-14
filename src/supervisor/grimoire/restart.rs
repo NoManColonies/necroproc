@@ -395,7 +395,7 @@ impl Grimoire {
                         diff.restarted.push(name.clone());
                         self.land_apply_restart(name, meta, &node.presets);
                     } else {
-                        quiet.push((name.clone(), Arc::clone(meta), node.presets.clone()));
+                        quiet.push((name.clone(), Arc::clone(meta)));
                     }
                 }
             }
@@ -458,10 +458,10 @@ impl Grimoire {
         // (the flips above) — nothing spawns for it here; only the
         // quiet family (an edge-only arc move, a continuous turnover,
         // the sync-only silence) keeps a callside task.
-        for (name, meta, presets) in quiet {
+        for (name, meta) in quiet {
             let grimoire = Arc::clone(self);
             tokio::spawn(async move {
-                if let Err(err) = grimoire.walk_quiet(&name, &meta, &presets, gate).await {
+                if let Err(err) = grimoire.walk_quiet(&name, &meta, gate).await {
                     tracing::warn!(name = %name.as_str(), error = %err, "an apply walk failed");
                 }
             });
@@ -596,15 +596,40 @@ impl Grimoire {
         self: &Arc<Self>,
         name: &ProcessName,
         meta: &Arc<ProcessMetadata>,
-        presets: &BTreeMap<PresetName, ProcessInstruction>,
         gate: Duration,
     ) -> Result<(), ForestError> {
+        let mut state_rx = meta.state.subscribe();
+        let deadline = std::time::Instant::now() + super::LANDING_LIMIT;
+        loop {
+            let state = state_rx.borrow_and_update().clone();
+            match state {
+                State::Alive | State::Degraded(_) | State::Crashed(_) | State::DepsFailed => break,
+                State::Idle | State::Banished | State::Dying => return Ok(()),
+                State::Summoning
+                | State::Rising
+                | State::Restarting
+                | State::SwappingPreset(_)
+                | State::RetryingDeps => {
+                    // An in-flight walk may have captured its birth
+                    // instruction before this apply synced `config_view`:
+                    // wait for it to settle, then re-check its landed
+                    // selection against the latest synced view so no
+                    // `depends_on` edit is lost in transit.
+                    if std::time::Instant::now() >= deadline {
+                        return Ok(());
+                    }
+                    if state_rx.changed().await.is_err() {
+                        return Ok(());
+                    }
+                }
+            }
+        }
         let Some(birth) = meta.selection.borrow().clone() else {
             // Unselected: the layers synced; nothing runs — the next
             // summon re-derives.
             return Ok(());
         };
-        let fresh = presets.get(&birth.preset).cloned();
+        let fresh = meta.preset(&birth.preset);
         let next_body = match &fresh {
             Some(fresh) => fresh.clone(),
             None => {
@@ -619,35 +644,33 @@ impl Grimoire {
         // The selected edges still move under the live attempt (no
         // retire — the dependent itself does not restart).
         if next_body.depends_on != birth.depends_on {
-            self.rewire_deps(
-                name,
-                birth.depends_on.clone(),
-                next_body.depends_on.clone(),
-                gate,
-            )
-            .await?;
+            self.rewire_deps(name, &birth.preset, next_body.depends_on.clone(), gate)
+                .await?;
         }
 
         // THE CONTINUOUS TURNOVER: the continuous watch turns over (only when NOT
         // restarting — a restart's fresh raise arms the new evaluator
         // anyway).
-        let old_continuous = birth.check.as_ref().is_some_and(Check::is_continuous);
-        let new_continuous = fresh
-            .as_ref()
-            .and_then(|fresh| fresh.check.as_ref())
-            .is_some_and(Check::is_continuous);
-        let watch_changed = old_continuous != new_continuous
-            || (old_continuous
-                && fresh.as_ref().and_then(|fresh| fresh.check.as_ref()) != birth.check.as_ref());
-        if watch_changed {
-            let handle = self
-                .handle(name)
-                .ok_or_else(|| NotSummonedSnafu { name: name.clone() }.build())?;
-            turn_watch_over(
-                &handle,
-                meta,
-                fresh.as_ref().and_then(|fresh| fresh.check.clone()),
-            );
+        if matches!(*meta.state.borrow(), State::Alive | State::Degraded(_)) {
+            let old_continuous = birth.check.as_ref().is_some_and(Check::is_continuous);
+            let new_continuous = fresh
+                .as_ref()
+                .and_then(|fresh| fresh.check.as_ref())
+                .is_some_and(Check::is_continuous);
+            let watch_changed = old_continuous != new_continuous
+                || (old_continuous
+                    && fresh.as_ref().and_then(|fresh| fresh.check.as_ref())
+                        != birth.check.as_ref());
+            if watch_changed {
+                let handle = self
+                    .handle(name)
+                    .ok_or_else(|| NotSummonedSnafu { name: name.clone() }.build())?;
+                turn_watch_over(
+                    &handle,
+                    meta,
+                    fresh.as_ref().and_then(|fresh| fresh.check.clone()),
+                );
+            }
         }
 
         // ---- the sync-only family: the view speaks, nothing runs ----

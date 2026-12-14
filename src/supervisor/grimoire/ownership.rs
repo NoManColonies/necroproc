@@ -352,4 +352,56 @@ impl Grimoire {
         }
         false
     }
+
+    /// Upstream sources (zero incoming `Direct` edges, unpinned) of an
+    /// unrooted `target` over live `Direct` edges. After
+    /// [`Self::restore_ownership`], the `Direct` subgraph is acyclic (the
+    /// Forest Law), so every unrooted node has at least one unrooted
+    /// ancestor with zero incoming `Direct` edges. Used by `rewire_deps`
+    /// when a detached cycle breaks upstream of the dropped edge so the
+    /// whole orphaned component still receives its `Pruned` + `Dying`
+    /// cascade cleanly.
+    pub(crate) fn unrooted_direct_sources(&self, target: &ProcessName) -> Vec<Arc<ProcessHandle>> {
+        let pin_names: BTreeSet<ProcessName> = self
+            .pins
+            .read()
+            .iter()
+            .map(|pin| pin.name.clone())
+            .collect();
+        let mut incoming: BTreeMap<ProcessName, Vec<ProcessName>> = BTreeMap::new();
+        for (owner, meta) in self.metadata.read().iter() {
+            for edge in meta.deps.lock().iter() {
+                if let Some(child) = edge.direct_handle() {
+                    incoming
+                        .entry(child.name.clone())
+                        .or_default()
+                        .push(owner.clone());
+                }
+            }
+        }
+        let mut visited: BTreeSet<ProcessName> = BTreeSet::from([target.clone()]);
+        let mut queue: Vec<ProcessName> = vec![target.clone()];
+        let mut sources: BTreeSet<ProcessName> = BTreeSet::new();
+        while let Some(node) = queue.pop() {
+            if pin_names.contains(&node) {
+                continue;
+            }
+            match incoming.get(&node) {
+                Some(parents) if !parents.is_empty() => {
+                    for parent in parents {
+                        if visited.insert(parent.clone()) {
+                            queue.push(parent.clone());
+                        }
+                    }
+                }
+                _ => {
+                    sources.insert(node);
+                }
+            }
+        }
+        sources
+            .into_iter()
+            .filter_map(|name| self.handle(&name))
+            .collect()
+    }
 }

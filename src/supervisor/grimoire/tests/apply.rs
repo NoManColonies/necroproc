@@ -178,3 +178,335 @@ processes:
         "live wired edge refreshes is_cyclic after hot-reload creates cycle"
     );
 }
+
+/// REWIRE SELECTION SYNC + BIRTH LAW: a `depends_on`-only `apply_diff`
+/// raises a newly-added dep, updates `meta.selection.depends_on` while
+/// preserving birth-only fields (like `stop_timeout`), drops the dep
+/// when removed, and re-raises it if re-added later — all without
+/// restarting the live parent.
+#[tokio::test]
+async fn rewire_updates_selection_depends_on_and_preserves_birth_fields() {
+    let grimoire = Arc::new(grimoire_from_yaml(
+        "
+processes:
+  - name: root
+    cmd: /bin/sh
+    args: [-c, 'sleep 30']
+    stop_timeout: 2s
+  - name: dep
+    cmd: /bin/sh
+    args: [-c, 'sleep 30']
+",
+    ));
+    grimoire
+        .pin(
+            &ProcessName::new("root"),
+            None,
+            Duration::from_secs(5),
+            None,
+        )
+        .await
+        .expect("pin root");
+    let root_meta = grimoire.metadata(&ProcessName::new("root")).unwrap();
+    let dep_meta = grimoire.metadata(&ProcessName::new("dep")).unwrap();
+    assert_eq!(*root_meta.state.borrow(), State::Alive);
+    assert_eq!(*dep_meta.state.borrow(), State::Idle);
+
+    // Apply 1: add `dep` AND change sync-only `stop_timeout` (2s -> 9s).
+    let added = resolved_from_yaml(
+        "
+processes:
+  - name: root
+    cmd: /bin/sh
+    args: [-c, 'sleep 30']
+    stop_timeout: 9s
+    depends_on: [dep]
+  - name: dep
+    cmd: /bin/sh
+    args: [-c, 'sleep 30']
+",
+    );
+    let diff = grimoire.apply_diff(&added, Duration::from_secs(5));
+    assert!(diff.restarted.is_empty(), "edge-only change never restarts");
+
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while Instant::now() < deadline {
+        if *dep_meta.state.borrow() == State::Alive
+            && root_meta
+                .selection
+                .borrow()
+                .as_ref()
+                .is_some_and(|s| s.depends_on == vec![ProcessName::new("dep")])
+        {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert_eq!(
+        *dep_meta.state.borrow(),
+        State::Alive,
+        "new dep auto-initializes without restarting root"
+    );
+    let sel = root_meta.selection.borrow().clone().expect("selected");
+    assert_eq!(sel.depends_on, vec![ProcessName::new("dep")]);
+    assert_eq!(
+        sel.stop_timeout,
+        Duration::from_secs(2),
+        "birth-only fields stay untouched (birth law)"
+    );
+    assert_eq!(
+        root_meta
+            .attempts
+            .load(std::sync::atomic::Ordering::Relaxed),
+        1,
+        "root never restarted"
+    );
+
+    // Apply 2: remove `dep` -> `dep` banishes AND `root.selection.depends_on` clears.
+    let removed = resolved_from_yaml(
+        "
+processes:
+  - name: root
+    cmd: /bin/sh
+    args: [-c, 'sleep 30']
+    stop_timeout: 9s
+  - name: dep
+    cmd: /bin/sh
+    args: [-c, 'sleep 30']
+",
+    );
+    let _ = grimoire.apply_diff(&removed, Duration::from_secs(5));
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while Instant::now() < deadline {
+        if *dep_meta.state.borrow() == State::Banished
+            && root_meta
+                .selection
+                .borrow()
+                .as_ref()
+                .is_some_and(|s| s.depends_on.is_empty())
+        {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert_eq!(*dep_meta.state.borrow(), State::Banished);
+    assert!(
+        root_meta
+            .selection
+            .borrow()
+            .as_ref()
+            .expect("selected")
+            .depends_on
+            .is_empty()
+    );
+
+    // Apply 3: re-add `dep` -> `dep` auto-initializes AGAIN without restarting root.
+    let _ = grimoire.apply_diff(&added, Duration::from_secs(5));
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while Instant::now() < deadline {
+        if *dep_meta.state.borrow() == State::Alive
+            && root_meta
+                .selection
+                .borrow()
+                .as_ref()
+                .is_some_and(|s| s.depends_on == vec![ProcessName::new("dep")])
+        {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert_eq!(
+        *dep_meta.state.borrow(),
+        State::Alive,
+        "re-added dep auto-initializes on subsequent apply"
+    );
+    assert_eq!(
+        root_meta
+            .attempts
+            .load(std::sync::atomic::Ordering::Relaxed),
+        1,
+        "root still never restarted"
+    );
+
+    grimoire.unpin(&ProcessName::new("root")).await.unwrap();
+}
+
+/// REMOVING A CYCLIC BACK-EDGE VIA APPLY: on `a -> b -> c -> a` pinned at `a`,
+/// dropping `c -> a` clears `c.deps`, clears `c.selection.depends_on`, clears
+/// `c.cyclic()`, and keeps `a`, `b`, and `c` alive untouched.
+#[tokio::test]
+async fn removing_a_cyclic_back_edge_via_apply_updates_selection_and_drops_edge() {
+    let grimoire = Arc::new(grimoire_from_yaml(
+        "
+processes:
+  - name: a
+    cmd: /bin/sh
+    args: [-c, 'sleep 30']
+    depends_on: [b]
+  - name: b
+    cmd: /bin/sh
+    args: [-c, 'sleep 30']
+    depends_on: [c]
+  - name: c
+    cmd: /bin/sh
+    args: [-c, 'sleep 30']
+    depends_on: [a]
+",
+    ));
+    grimoire
+        .pin(&ProcessName::new("a"), None, Duration::from_secs(5), None)
+        .await
+        .expect("pin a");
+    let meta_a = grimoire.metadata(&ProcessName::new("a")).unwrap();
+    let meta_b = grimoire.metadata(&ProcessName::new("b")).unwrap();
+    let meta_c = grimoire.metadata(&ProcessName::new("c")).unwrap();
+    assert_eq!(
+        meta_c.selection.borrow().as_ref().unwrap().depends_on,
+        vec![ProcessName::new("a")]
+    );
+
+    let broken = resolved_from_yaml(
+        "
+processes:
+  - name: a
+    cmd: /bin/sh
+    args: [-c, 'sleep 30']
+    depends_on: [b]
+  - name: b
+    cmd: /bin/sh
+    args: [-c, 'sleep 30']
+    depends_on: [c]
+  - name: c
+    cmd: /bin/sh
+    args: [-c, 'sleep 30']
+",
+    );
+    let _ = grimoire.apply_diff(&broken, Duration::from_secs(5));
+
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while Instant::now() < deadline {
+        if meta_c.deps.lock().is_empty()
+            && meta_c
+                .selection
+                .borrow()
+                .as_ref()
+                .is_some_and(|s| s.depends_on.is_empty())
+        {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert!(meta_c.deps.lock().is_empty(), "c.deps dropped a");
+    assert!(
+        meta_c
+            .selection
+            .borrow()
+            .as_ref()
+            .unwrap()
+            .depends_on
+            .is_empty(),
+        "c.selection.depends_on dropped a"
+    );
+    assert!(meta_c.cyclic().is_empty(), "cyclic mark cleared");
+    assert_eq!(*meta_a.state.borrow(), State::Alive);
+    assert_eq!(*meta_b.state.borrow(), State::Alive);
+    assert_eq!(*meta_c.state.borrow(), State::Alive);
+
+    grimoire.unpin(&ProcessName::new("a")).await.unwrap();
+}
+
+/// DETACHED UNROOTED CYCLE COLLAPSE: when an unrooted pair `{b, c}` has
+/// `c -> b` (`Direct`) and `b -> c` (`Weak`), `unrooted_direct_sources(b)`
+/// walks upstream to `c` so releasing `b` still cascades through `c`.
+#[test]
+fn unrooted_direct_sources_finds_upstream_source_of_detached_cycle() {
+    let grimoire = grimoire_from_yaml(
+        "
+processes:
+  - name: a
+    cmd: /usr/bin/true
+  - name: b
+    cmd: /usr/bin/true
+    depends_on: [c]
+  - name: c
+    cmd: /usr/bin/true
+    depends_on: [b]
+",
+    );
+    let meta_b = grimoire.metadata(&ProcessName::new("b")).unwrap();
+    let meta_c = grimoire.metadata(&ProcessName::new("c")).unwrap();
+    let (tx_b, _rx_b) = tokio::sync::mpsc::unbounded_channel();
+    let (tx_c, _rx_c) = tokio::sync::mpsc::unbounded_channel();
+    let handle_b = Arc::new(crate::entity::ProcessHandle {
+        name: ProcessName::new("b"),
+        state: meta_b.state.clone(),
+        pid: std::sync::atomic::AtomicU32::new(0),
+        spawned_at_ms: std::sync::atomic::AtomicU64::new(0),
+        master: parking_lot::Mutex::new(None),
+        writer: parking_lot::Mutex::new(None),
+        kill_tx: tx_b,
+        state_lock: parking_lot::Mutex::new(()),
+        probe: parking_lot::Mutex::new(None),
+    });
+    let handle_c = Arc::new(crate::entity::ProcessHandle {
+        name: ProcessName::new("c"),
+        state: meta_c.state.clone(),
+        pid: std::sync::atomic::AtomicU32::new(0),
+        spawned_at_ms: std::sync::atomic::AtomicU64::new(0),
+        master: parking_lot::Mutex::new(None),
+        writer: parking_lot::Mutex::new(None),
+        kill_tx: tx_c,
+        state_lock: parking_lot::Mutex::new(()),
+        probe: parking_lot::Mutex::new(None),
+    });
+    grimoire
+        .handles
+        .write()
+        .insert(ProcessName::new("b"), Arc::downgrade(&handle_b));
+    grimoire
+        .handles
+        .write()
+        .insert(ProcessName::new("c"), Arc::downgrade(&handle_c));
+    *meta_c.deps.lock() = vec![crate::entity::DependencyEdge::direct(
+        Arc::clone(&handle_b),
+        true,
+    )];
+    *meta_b.deps.lock() = vec![crate::entity::DependencyEdge::cyclic(&handle_c)];
+
+    let sources: Vec<ProcessName> = grimoire
+        .unrooted_direct_sources(&ProcessName::new("b"))
+        .into_iter()
+        .map(|h| h.name.clone())
+        .collect();
+    assert_eq!(sources, vec![ProcessName::new("c")]);
+}
+
+/// CONCURRENT BIRTH-CLAIM RETRACTION: two racing `request_raise` callers
+/// seat independent tokens; the first caller losing `claim_spawn` and
+/// calling `retract_raise` must never strip the winner's token before
+/// `take_raise_request`.
+#[test]
+fn concurrent_request_raise_retraction_never_strips_a_rivals_token() {
+    let grimoire = grimoire_from_yaml(TWO_PROCESSES);
+    let name = ProcessName::new("postgres");
+
+    let t1 = grimoire.request_raise(&name);
+    let t2 = grimoire.request_raise(&name);
+    // First claimant loses `claim_spawn` and retracts its own token.
+    grimoire.retract_raise(&name, &t1);
+    // Second claimant won — the drive MUST still see a seated license.
+    assert!(
+        grimoire.take_raise_request(&name),
+        "winner's birth token survives rival's retraction"
+    );
+    assert!(
+        !grimoire.take_raise_request(&name),
+        "take_raise_request consumes the slot once"
+    );
+
+    // Retracting the sole claimant clears the slot cleanly.
+    let t3 = grimoire.request_raise(&name);
+    grimoire.retract_raise(&name, &t3);
+    assert!(!grimoire.take_raise_request(&name));
+    drop(t2);
+}
