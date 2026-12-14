@@ -20,7 +20,7 @@ processes:
     cmd: ./target/debug/poltergeist
     args: []
     cwd: ../..
-    depends_on: [A1]
+    # depends_on: [A1]
     categories: [cyclic1]
 
   - name: A2

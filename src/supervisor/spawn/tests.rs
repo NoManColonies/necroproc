@@ -134,6 +134,11 @@ fn a_missing_cwd_is_a_working_dir_error_not_a_silent_home_spawn() {
         "{err:?}"
     );
     assert!(err.to_string().contains("/definitely/not/a/place"), "{err}");
+    let text = meta.screen.lock().screen().contents();
+    assert!(
+        text.contains("spawn #1 (spawn) failed (") && text.contains("/definitely/not/a/place"),
+        "a missing-cwd refusal speaks on screen: {text:?}"
+    );
 }
 
 #[test]
@@ -184,6 +189,11 @@ fn an_unreadable_env_file_fails_the_attempt() {
     assert!(
         matches!(err, crate::error::spawn::SpawnError::EnvFile { .. }),
         "{err:?}"
+    );
+    let text = meta.screen.lock().screen().contents();
+    assert!(
+        text.contains("spawn #1 (spawn) failed (") && text.contains("/definitely/not/an/env/file"),
+        "an unreadable env_file refusal speaks on screen: {text:?}"
     );
 }
 
@@ -379,7 +389,10 @@ fn a_file_s_contents_feed_the_launcher_fields_but_never_its_own_path() {
 }
 
 /// The refusal names the variable, the field, and the pattern as
-/// written — and NOTHING spawned (the plan precedes the separator).
+/// written, speaks the spawn-failed banner on the eager screen (never
+/// leaving a silent blank pane beside `crashed — spawn failed`), and
+/// leaves `last_death` untouched — nothing exec'd (no bare raise
+/// separator).
 #[test]
 fn an_undefined_reference_refuses_the_attempt_with_the_variable_named() {
     let meta = metadata();
@@ -401,10 +414,18 @@ fn an_undefined_reference_refuses_the_attempt_with_the_variable_named() {
         "the variable is named: {message}"
     );
     assert!(message.contains("args"), "the field is named: {message}");
-    // The attempt never lived: no separator, no state move.
+    let text = meta.screen.lock().screen().contents();
     assert!(
-        !meta.screen.lock().screen().contents().contains("spawn #1"),
-        "nothing spoke — the refusal precedes the raise edge"
+        text.contains("spawn #1 (spawn) failed (") && text.contains("NECRO9_ABSENT is not set"),
+        "the refusal speaks its failure banner on screen: {text:?}"
+    );
+    assert!(
+        !text.contains("spawn #1 (spawn) ───"),
+        "nothing exec'd — no bare raise separator spoke: {text:?}"
+    );
+    assert!(
+        meta.last_death.lock().is_none(),
+        "a failed raise leaves LastDeath untouched"
     );
 }
 
@@ -672,4 +693,103 @@ fn an_unchanged_apply_stays_silent_and_a_changed_one_speaks_again() {
     for marker in [birth_marker, changed_marker] {
         std::fs::remove_dir_all(marker.parent().expect("dir")).expect("clean");
     }
+}
+
+/// An exec failure (after the raise separator opened the exec window)
+/// also speaks its `spawn #N (<reason>) failed (<err>)` banner on
+/// screen and keeps `LastDeath` untouched.
+#[test]
+fn an_exec_failure_speaks_the_spawn_failed_banner_on_screen() {
+    let meta = metadata();
+    let instruction = instruction("/definitely/not/an/executable/binary", &[]);
+    let err = match raise(
+        &ProcessName::new(NAME),
+        &meta,
+        &instruction,
+        2,
+        RaiseReason::ManualRestart,
+        None,
+    ) {
+        Err(err) => err,
+        Ok(_) => panic!("missing binary must fail exec"),
+    };
+    assert!(matches!(err, SpawnError::Exec { .. }), "{err:?}");
+    let text = meta.screen.lock().screen().contents();
+    assert!(
+        text.contains("spawn #2 (manual-restart) ───"),
+        "the raise separator opened the exec window: {text:?}"
+    );
+    assert!(
+        text.contains("spawn #2 (manual-restart) failed (could not exec"),
+        "the exec failure speaks its banner on screen: {text:?}"
+    );
+    assert!(
+        meta.last_death.lock().is_none(),
+        "a failed raise leaves LastDeath untouched"
+    );
+}
+
+/// SHELL-FAITHFUL `PWD`: `cwd` expands FIRST against the daemon/layer
+/// env (collapsing `..` lexically), then becomes `PWD` for `cmd`/`args`
+/// — so an included process with `cwd: ../..` and `"$PWD"` in args
+/// expands to the clean effective cwd even when the daemon env carries
+/// no `PWD` at all.
+#[test]
+fn shell_faithful_pwd_tracks_effective_cwd_and_collapses_parent_segments() {
+    let mut included = instruction("/bin/echo", &["--msg", "at \"$PWD\""]);
+    included.config_dir = PathBuf::from("/repo/examples/configs");
+    included.cwd = Some(PathBuf::from("../.."));
+    // Empty daemon env — no `PWD` inherited from a shell.
+    let plan = spawn_plan_with(&included, daemon_env(&[])).expect("the plan builds");
+    assert_eq!(plan.cwd, Some(PathBuf::from("/repo")));
+    assert_eq!(plan.args, ["--msg", "at \"/repo\""]);
+
+    // `cwd` itself still expands against the daemon's `PWD`, then
+    // updates `PWD` to the child's resolved directory for `cmd`/`args`.
+    let mut chained = instruction("$PWD/bin/app", &["--dir=$PWD"]);
+    chained.config_dir = PathBuf::from("/cfg");
+    chained.cwd = Some(PathBuf::from("$PWD/sub/../work"));
+    let plan = spawn_plan_with(&chained, daemon_env(&[("PWD", "/base")])).expect("the plan builds");
+    assert_eq!(plan.cwd, Some(PathBuf::from("/base/work")));
+    assert_eq!(plan.cmd, "/base/work/bin/app");
+    assert_eq!(plan.args, ["--dir=/base/work"]);
+}
+
+/// The live child receives `PWD` equal to its clean effective `cwd`
+/// (shell `cd` parity), and `daemon_env()` always seeds `PWD` when
+/// absent.
+#[test]
+fn a_spawned_child_sees_pwd_matching_its_configured_cwd() {
+    assert!(
+        super::daemon_env()
+            .get("PWD")
+            .is_some_and(|v| !v.is_empty()),
+        "daemon_env always carries a non-empty PWD"
+    );
+
+    let meta = metadata();
+    let root = std::env::temp_dir()
+        .canonicalize()
+        .expect("temp dir exists")
+        .join(format!("necro-pwd-live-{}", std::process::id()));
+    let nested = root.join("examples").join("configs");
+    std::fs::create_dir_all(&nested).expect("create nested dirs");
+
+    let mut inst = instruction("/bin/sh", &["-c", "echo ARG=$1 ENV=$PWD", "--", "$PWD"]);
+    inst.config_dir = nested;
+    inst.cwd = Some(PathBuf::from("../.."));
+    let raised = raise(
+        &ProcessName::new(NAME),
+        &meta,
+        &inst,
+        1,
+        RaiseReason::Spawn,
+        None,
+    )
+    .expect("the attempt rises");
+
+    let expected = format!("ARG={} ENV={}", root.display(), root.display());
+    wait_for(|| meta.screen.lock().screen().contents().contains(&expected));
+    drop(raised);
+    std::fs::remove_dir_all(&root).expect("clean temp dir");
 }

@@ -208,6 +208,9 @@ pub(super) fn spawn_agg_base(
     for (key, value) in &plan.preset_env {
         base.insert(key.clone(), value.clone());
     }
+    if let Some(dir) = plan.cwd.as_deref() {
+        base.insert(String::from("PWD"), dir.to_string_lossy().into_owned());
+    }
     base
 }
 

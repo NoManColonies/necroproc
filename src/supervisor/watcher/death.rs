@@ -81,7 +81,7 @@ pub(super) fn detect_death(
         );
         // The walk after the banner — adjacency pinned, the state
         // already landed `Crashed`.
-        let daemon_env: std::collections::BTreeMap<String, String> = std::env::vars().collect();
+        let daemon_env = crate::supervisor::spawn::daemon_env();
         run_postmortem(
             name,
             meta,

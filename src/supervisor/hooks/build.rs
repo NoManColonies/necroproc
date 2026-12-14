@@ -135,6 +135,21 @@ pub(super) fn build_hook<H: HookFields>(
         env.insert(String::from("NECROPROC_DEATH_REASON"), reason.to_string());
     }
 
+    let cwd = match hook.cwd() {
+        Some(raw) => Some(expand_and_anchor(
+            "cwd",
+            &raw.to_string_lossy(),
+            &agg,
+            config_dir,
+        )?),
+        None => default_cwd.map(Path::to_path_buf),
+    };
+    if let Some(dir) = cwd.as_deref() {
+        let dir = dir.to_string_lossy().into_owned();
+        agg.insert(String::from("PWD"), dir.clone());
+        env.insert(String::from("PWD"), dir);
+    }
+
     Ok(BuiltHook {
         cmd: expand_field("cmd", hook.cmd(), &agg)?,
         args: hook
@@ -143,15 +158,7 @@ pub(super) fn build_hook<H: HookFields>(
             .enumerate()
             .map(|(index, arg)| expand_field(field_of_args(index), arg, &agg))
             .collect::<Result<Vec<_>, _>>()?,
-        cwd: match hook.cwd() {
-            Some(raw) => Some(expand_and_anchor(
-                "cwd",
-                &raw.to_string_lossy(),
-                &agg,
-                config_dir,
-            )?),
-            None => default_cwd.map(Path::to_path_buf),
-        },
+        cwd,
         env,
     })
 }

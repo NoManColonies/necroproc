@@ -140,10 +140,11 @@ pub(super) async fn run(
     };
 
     // The daemon env is the resolution's base — the same base the
-    // spawn path uses. Read once: the DAEMON's env does not change
-    // while it runs (a config apply cannot rewrite it; only a daemon
-    // restart does, and that rebuilds every watcher too).
-    let daemon_env: BTreeMap<String, String> = std::env::vars().collect();
+    // spawn path uses (shell-faithful `PWD` included). Read once: the
+    // DAEMON's env does not change while it runs (a config apply cannot
+    // rewrite it; only a daemon restart does, and that rebuilds every
+    // watcher too).
+    let daemon_env = crate::supervisor::spawn::daemon_env();
     let mut watched = watch_set(&meta, &daemon_env);
     attach(&mut debouncer, &watched);
     // THE SEED: what each watched path reads NOW. Every later event

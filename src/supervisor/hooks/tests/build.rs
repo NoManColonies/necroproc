@@ -192,3 +192,29 @@ fn the_hook_expansion_base_is_the_full_spawn_agg() {
         "the preset file layer stands beneath the hook too"
     );
 }
+
+#[test]
+fn build_hook_updates_pwd_to_the_hook_effective_cwd() {
+    let mut hook = make_hook("/bin/echo", &["$PWD"]);
+    hook.cwd = Some(PathBuf::from("../sibling"));
+    let base = daemon(&[("PWD", "/old")]);
+    let built = build_hook(
+        &HookFacts {
+            name: &ProcessName::new("hooked"),
+            attempt: 1,
+            death_reason: None,
+        },
+        &hook,
+        &base,
+        &BTreeMap::new(),
+        Path::new("/repo/sub"),
+        Some(Path::new("/proc/cwd")),
+    )
+    .expect("the hook builds");
+    assert_eq!(built.cwd.as_deref(), Some(Path::new("/repo/sibling")));
+    assert_eq!(built.args, vec!["/repo/sibling"]);
+    assert_eq!(
+        built.env.get("PWD").map(String::as_str),
+        Some("/repo/sibling")
+    );
+}

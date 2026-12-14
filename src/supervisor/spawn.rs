@@ -27,6 +27,7 @@ use crate::entity::LastDeath;
 use crate::entity::ProcessInstruction;
 use crate::entity::ProcessMetadata;
 use crate::entity::ProcessName;
+use crate::entity::State;
 use crate::error::spawn::EnvFileSnafu;
 use crate::error::spawn::ExecSnafu;
 use crate::error::spawn::MissingVarSnafu;
@@ -131,6 +132,34 @@ pub fn raise(
     reason: RaiseReason,
     progress: Option<&crate::supervisor::progress::Emitter>,
 ) -> Result<Raised, SpawnError> {
+    let result = raise_inner(name, meta, instruction, attempt, reason, progress);
+    if let Err(ref err) = result
+        && !matches!(
+            err,
+            SpawnError::PreSpawn { .. }
+                | SpawnError::BeforeInit { .. }
+                | SpawnError::Abandoned { .. }
+        )
+        && !matches!(*meta.state.borrow(), State::Dying | State::Banished)
+    {
+        write_spawn_failed_banner(meta, attempt, reason, err);
+    }
+    result
+}
+
+fn raise_inner(
+    name: &ProcessName,
+    meta: &Arc<ProcessMetadata>,
+    instruction: &ProcessInstruction,
+    attempt: u32,
+    reason: RaiseReason,
+    progress: Option<&crate::supervisor::progress::Emitter>,
+) -> Result<Raised, SpawnError> {
+    // Capture the daemon base env ONCE per attempt (shell-faithful `PWD`
+    // seeded when absent) so the plan, every raise-time hook walk, and the
+    // final child env all read the exact same base snapshot.
+    let base_env = daemon_env();
+
     // THE INLINE EXPANSION — the one
     // moment the config's vocabulary becomes exec vocabulary. Every
     // launcher field's `$VAR`/`${VAR}` references resolve against the
@@ -142,7 +171,7 @@ pub fn raise(
     // directory that appears later works; a typo surfaces as
     // SpawnFailed). portable-pty would silently fall back to $HOME for
     // a missing dir — never acceptable for a supervisor.
-    let plan = spawn_plan(instruction)?;
+    let plan = spawn_plan_with(instruction, base_env.clone())?;
     if let Some(dir) = plan.cwd.as_deref().filter(|dir| !dir.is_dir()) {
         return WorkingDirSnafu {
             path: dir.to_path_buf(),
@@ -166,14 +195,7 @@ pub fn raise(
     let speaks = before_init_speaks(reason, &instruction.before_init, &birth);
     *meta.birth_before_init.lock() = instruction.before_init.clone();
     if speaks {
-        super::hooks::run_before_init(
-            name,
-            meta,
-            instruction,
-            &plan,
-            attempt,
-            &std::env::vars().collect(),
-        )?;
+        super::hooks::run_before_init(name, meta, instruction, &plan, attempt, &base_env)?;
     }
 
     // THE PRE-SPAWN WALK: the process's hook
@@ -189,14 +211,8 @@ pub fn raise(
     if let Some(emitter) = progress {
         emitter.waiting_pre_spawn();
     }
-    let (deltas, stdin_bytes) = super::hooks::run_pre_spawn(
-        name,
-        meta,
-        instruction,
-        &plan,
-        attempt,
-        &std::env::vars().collect(),
-    )?;
+    let (deltas, stdin_bytes) =
+        super::hooks::run_pre_spawn(name, meta, instruction, &plan, attempt, &base_env)?;
 
     // THE DELIVERED ENV: the deltas OVERLAY the
     // expanded, agg'ed env maps — the full spawn-time env ⊕
@@ -206,9 +222,17 @@ pub fn raise(
     // the base rule untouched (base ⊕ {} is the base rule). The
     // launcher fields' EXPANSION above used that same agg — one
     // expansion process for every instruction, hooks included.
-    let mut env = resolve_attempt_env(&plan)?;
+    let mut env = resolve_attempt_env(&plan, &base_env);
     for (key, value) in deltas {
         env.insert(key, value);
+    }
+    // THE CHILD'S `PWD` IS ITS OWN: when a process declares `cwd`, the
+    // child actually runs there — mirror a shell's `cd` so `$PWD` inside
+    // the child matches its real working directory (and matches what
+    // `$PWD` expanded to in `cmd`/`args` above), even if a pre-spawn
+    // hook `cd`'d before exporting env deltas.
+    if let Some(dir) = plan.cwd.as_deref() {
+        env.insert(String::from("PWD"), dir.to_string_lossy().into_owned());
     }
 
     // Clean-room: the layer stack IS the child env — daemon inherited env
@@ -369,6 +393,26 @@ fn before_init_speaks(
     }
 }
 
+/// The daemon's inherited env — the expansion's base layer, read the
+/// same way by every consumer (the spawn plan, the hook walks, the
+/// file watcher). SHELL-FAITHFUL `PWD`: the OS never promises that
+/// variable — a shell exports it, but a daemon raised by a
+/// non-shell parent (`devcontainer exec`, systemd, launchd, cron, a
+/// language runtime's `Command`) inherits none. When absent, it is
+/// seeded from the daemon's real working directory (`current_dir`),
+/// so `$PWD` in a config field always names a real directory and no
+/// launcher environment turns a config's `$PWD` into a
+/// `spawn failed` corpse.
+pub(super) fn daemon_env() -> BTreeMap<String, String> {
+    let mut env: BTreeMap<String, String> = std::env::vars().collect();
+    if !env.contains_key("PWD")
+        && let Ok(dir) = std::env::current_dir()
+    {
+        env.insert(String::from("PWD"), dir.to_string_lossy().into_owned());
+    }
+    env
+}
+
 /// The per-attempt spawn plan: every launcher field expanded and every
 /// path anchored. The instruction keeps the config's vocabulary (the
 /// wire speaks it); THIS is what actually execs. The env files'
@@ -410,17 +454,14 @@ pub(super) struct SpawnPlan {
 /// vars feed the preset layers and the launcher fields, never its own
 /// path). Values are taken as-is — no recursive expansion. Paths anchor
 /// against the instruction's config dir AFTER expansion.
-fn spawn_plan(instruction: &ProcessInstruction) -> Result<SpawnPlan, SpawnError> {
-    spawn_plan_with(instruction, std::env::vars().collect())
-}
-
-/// [`spawn_plan`] over an explicit daemon env — the pure core, unit-
-/// testable without touching the process's own environment.
+/// [`spawn_plan_with`] over an explicit daemon env — the pure core,
+/// unit-testable without touching the process's own environment. The
+/// caller's map is the base layer as given; [`daemon_env`] seeds
+/// `PWD` when absent for live raises.
 fn spawn_plan_with(
     instruction: &ProcessInstruction,
-    daemon_env: BTreeMap<String, String>,
+    mut agg: BTreeMap<String, String>,
 ) -> Result<SpawnPlan, SpawnError> {
-    let mut agg = daemon_env;
     let anchor = |field: &'static str,
                   raw: &str,
                   env: &BTreeMap<String, String>|
@@ -446,6 +487,22 @@ fn spawn_plan_with(
     )?;
     let preset_env = expand_env_map(&instruction.env.preset_env, &mut agg)?;
 
+    // THE ATTEMPT'S `cd`: `cwd` expands FIRST against the agg as loaded
+    // (so `cwd: $PWD/...` resolves against the daemon's directory and
+    // `cwd: $APP_DIR` resolves against the env layers), anchors cleanly
+    // against the config dir, and — when declared — updates `PWD` in
+    // the agg before `cmd`/`args` expand (mirroring a shell's `cd`, so
+    // `$PWD` in `cmd` or `args` speaks the child's effective working
+    // directory).
+    let cwd = instruction
+        .cwd
+        .as_deref()
+        .map(|raw| anchor("cwd", &raw.to_string_lossy(), &agg))
+        .transpose()?;
+    if let Some(dir) = cwd.as_deref() {
+        agg.insert(String::from("PWD"), dir.to_string_lossy().into_owned());
+    }
+
     // The launcher fields expand LAST — against the child's own env.
     Ok(SpawnPlan {
         cmd: expand_field("cmd", &instruction.cmd, &agg)?,
@@ -455,11 +512,7 @@ fn spawn_plan_with(
             .enumerate()
             .map(|(index, arg)| expand_field(field_of_args(index), arg, &agg))
             .collect::<Result<Vec<_>, _>>()?,
-        cwd: instruction
-            .cwd
-            .as_deref()
-            .map(|raw| anchor("cwd", &raw.to_string_lossy(), &agg))
-            .transpose()?,
+        cwd,
         process_file,
         process_env,
         preset_file,
@@ -573,19 +626,21 @@ pub(super) fn expand_field(
 /// The child env, resolved fresh: the SAME parsed file maps the
 /// expansion agg loaded (one read per attempt — the env the fields
 /// expanded against is the env the child receives), merged over the
-/// daemon's current inherited env by [`resolve_env`]'s documented
+/// attempt's captured daemon base env by [`resolve_env`]'s documented
 /// order.
-fn resolve_attempt_env(plan: &SpawnPlan) -> Result<BTreeMap<String, String>, SpawnError> {
-    let daemon_env: BTreeMap<String, String> = std::env::vars().collect();
-    Ok(resolve_env(
+fn resolve_attempt_env(
+    plan: &SpawnPlan,
+    daemon_env: &BTreeMap<String, String>,
+) -> BTreeMap<String, String> {
+    resolve_env(
         &ParsedEnvLayers {
             process_file: plan.process_file.clone(),
             process_env: plan.process_env.clone(),
             preset_file: plan.preset_file.clone(),
             preset_env: plan.preset_env.clone(),
         },
-        &daemon_env,
-    ))
+        daemon_env,
+    )
 }
 
 /// The spawn separator (the RAISE edge): a dimmed boundary line fed
@@ -599,6 +654,25 @@ fn resolve_attempt_env(plan: &SpawnPlan) -> Result<BTreeMap<String, String>, Spa
 /// onto it — the resize edge speaks through the same mouth).
 fn write_separator(meta: &Arc<ProcessMetadata>, attempt: u32, reason: RaiseReason) {
     meta.write_banner(&format!("spawn #{attempt} ({})", reason.as_str()));
+}
+
+/// The spawn-failure banner: spoken on the eager screen for every
+/// non-hook, non-abandoned failure (`MissingVar`, `EnvFile`,
+/// `WorkingDir`, `PtyOpen`, `Exec`, `Writer`), so `dump`/TUI never
+/// shows a silent blank pane beside `crashed — spawn failed`. Hook
+/// failures (`BeforeInit`, `PreSpawn`) speak their own banners and
+/// never reach here; `LastDeath` stays untouched (witnessed deaths
+/// only).
+fn write_spawn_failed_banner(
+    meta: &Arc<ProcessMetadata>,
+    attempt: u32,
+    reason: RaiseReason,
+    err: &SpawnError,
+) {
+    meta.write_banner(&format!(
+        "spawn #{attempt} ({}) failed ({err})",
+        reason.as_str()
+    ));
 }
 
 /// The death banner: the daemon's closing edge for an attempt

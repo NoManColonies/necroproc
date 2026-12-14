@@ -65,7 +65,7 @@ pub(super) async fn drive_kill(
         // The walk after the banner, BEFORE the banish: the selection is
         // still the dead attempt's, and `Banished` — what `at_rest` waits
         // for — only lands once the walk is done. Hooks inside the settle.
-        let daemon_env: std::collections::BTreeMap<String, String> = std::env::vars().collect();
+        let daemon_env = crate::supervisor::spawn::daemon_env();
         run_postmortem(
             name,
             meta,
@@ -192,7 +192,7 @@ fn banish(name: &ProcessName, meta: &Arc<ProcessMetadata>, grimoire: &Arc<Grimoi
     // under. Whatever the walk did — every ending is warn-and-
     // continue — the banish completes: the attribution, the clear,
     // and the release ride after it.
-    let daemon_env: std::collections::BTreeMap<String, String> = std::env::vars().collect();
+    let daemon_env = crate::supervisor::spawn::daemon_env();
     crate::supervisor::hooks::run_post_cleanup(
         name,
         meta,

@@ -145,6 +145,9 @@ pub(super) fn postmortem_prep(
         .as_deref()
         .map(|raw| expand_and_anchor("cwd", &raw.to_string_lossy(), &agg, &instruction.config_dir))
         .transpose()?;
+    if let Some(dir) = cwd.as_deref() {
+        agg.insert(String::from("PWD"), dir.to_string_lossy().into_owned());
+    }
     Ok((agg, cwd))
 }
 

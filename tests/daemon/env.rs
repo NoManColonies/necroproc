@@ -122,6 +122,16 @@ fn a_missing_variable_refuses_the_attempt_and_the_daemon_stays_up() {
         refused["restarts"], 0,
         "a spawn-failed attempt never lived: {refused}"
     );
+    assert!(
+        refused["last_death"].is_null(),
+        "a failed raise leaves last_death untouched: {refused}"
+    );
+    let refused_dump = get(&socket, "/processes/refused/output").1;
+    assert!(
+        refused_dump.contains("spawn #1 (spawn) failed (")
+            && refused_dump.contains("NECRO9_MISSING_VAR is not set"),
+        "the spawn failure speaks its banner on screen: {refused_dump}"
+    );
 
     // THE DAEMON STAYS UP: the healthy neighbor pins and lives.
     let _ = post_json(&socket, "/pin", r#"{"names":["healthy"]}"#);
@@ -653,4 +663,65 @@ fn an_apply_moving_a_resolved_env_file_path_moves_the_watch_with_it() {
     let _ = daemon.exited();
     drop(daemon);
     std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}
+
+/// SHELL-FAITHFUL `PWD` END TO END: boot a daemon with `PWD` REMOVED
+/// from its environment (the `devcontainer exec` / systemd / launchd
+/// launcher shape), load an included config whose process declares
+/// `cwd: ../..` and references `"$PWD"` in its args — the process
+/// spawns cleanly, `$PWD` in args expands to the clean normalized
+/// effective `cwd` (no `..` segments), and the child's own `PWD` env
+/// var matches.
+#[test]
+fn pwd_expands_to_effective_cwd_even_when_daemon_env_lacks_pwd() {
+    let dir = temp_e2e_dir("necroproc-e2e-pwd-")
+        .canonicalize()
+        .expect("canonicalize temp dir");
+    let nested = dir.join("examples").join("configs");
+    std::fs::create_dir_all(&nested).expect("create nested config dir");
+    let socket = dir.join("daemon.sock");
+    let poltergeist = env!("CARGO_BIN_EXE_poltergeist");
+    let root_config = dir.join("examples").join("necroproc.yaml");
+    let sub_config = nested.join("example.yaml");
+    std::fs::write(
+        &root_config,
+        format!(
+            "includes:\n  - ./configs/example.yaml\n\nserver:\n  socket: {}\n  rows: 24\n  cols: 120\n  scrollback: 1000\n",
+            socket.display()
+        ),
+    )
+    .expect("write root config");
+    std::fs::write(
+        &sub_config,
+        format!(
+            "processes:\n  - name: crasher\n    cmd: {poltergeist}\n    cwd: ../..\n    args:\n      - --print-env\n      - --stdout-text\n      - 'feeling faint; I need help at \"$PWD\"'\n      - --stdout-every\n      - \"200\"\n"
+        ),
+    )
+    .expect("write included config");
+
+    let mut command = spawn_daemon(&root_config, &[]);
+    command.env_remove("PWD");
+    let mut daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket));
+
+    let (head, body) = post_json(&socket, "/pin", r#"{"names":["crasher"]}"#);
+    assert!(head.starts_with("HTTP/1.1 2"), "pin landed: {head} {body}");
+    wait_for_process(&socket, "crasher", |p| p["state"] == "alive");
+
+    let expected_arg = format!("feeling faint; I need help at \"{}\"", dir.display());
+    let expected_env = format!("PWD={}", dir.display());
+    let dump = wait_for_dump(&socket, "crasher", &expected_arg);
+    assert!(
+        dump.contains(&expected_env),
+        "child env carries truthful PWD matching effective cwd: {dump}"
+    );
+    assert!(
+        !dump.contains(".."),
+        "normalized PWD contains no parent-dir segments: {dump}"
+    );
+
+    let _ = post_json(&socket, "/shutdown", "");
+    let _ = daemon.exited();
+    drop(daemon);
+    std::fs::remove_dir_all(&dir).expect("clean temp dir");
 }

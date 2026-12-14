@@ -360,8 +360,7 @@ async fn drive(
                         // The walk: after the banner, after the state has
                         // landed — nothing a hook does can move the verdict.
                         {
-                            let daemon_env: std::collections::BTreeMap<String, String> =
-                                std::env::vars().collect();
+                            let daemon_env = crate::supervisor::spawn::daemon_env();
                             run_postmortem(
                                 &name,
                                 &meta,

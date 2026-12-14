@@ -318,17 +318,46 @@ fn resolve_env_file(
     Ok(Some(raw))
 }
 
-/// Tilde-expand, then anchor relative paths against the config dir.
-/// Already-absolute paths pass through untouched. `.` components are
-/// dropped so an anchored `./common.env` reads `/cfg/common.env`.
+/// Tilde-expand, anchor relative paths against the config dir, and
+/// lexically normalize `.` and `..` components so anchored paths stay
+/// clean (`/repo/examples/configs/../..` → `/repo`, `./common.env` →
+/// `/cfg/common.env`). Pure lexical work (no filesystem access — works
+/// for paths that do not exist yet).
 /// `pub(crate)`: the `[server]` env-layer resolution (`server_env`) anchors
 /// socket paths with the same convention.
 pub(crate) fn resolve_path(path: &Path, config_dir: &Path, home: &Path) -> PathBuf {
     let expanded = expand_tilde(path, home);
     if expanded.is_absolute() {
-        return expanded;
+        return normalize_lexical(&expanded);
     }
-    config_dir.join(expanded).components().collect()
+    normalize_lexical(&config_dir.join(expanded))
+}
+
+/// Lexically collapse `.` and `..` components without touching disk:
+/// normal components pop on `..`, `..` at `/` stays at `/` (POSIX),
+/// leading `..` on a relative path is preserved, and a non-empty path
+/// that collapses to empty returns `.`.
+fn normalize_lexical(path: &Path) -> PathBuf {
+    use std::path::Component;
+
+    let mut out: Vec<Component<'_>> = Vec::new();
+    for component in path.components() {
+        match component {
+            Component::CurDir => {}
+            Component::ParentDir => match out.last() {
+                Some(Component::Normal(_)) => {
+                    out.pop();
+                }
+                Some(Component::RootDir | Component::Prefix(_)) => {}
+                _ => out.push(component),
+            },
+            other => out.push(other),
+        }
+    }
+    if out.is_empty() && !path.as_os_str().is_empty() {
+        return PathBuf::from(".");
+    }
+    out.into_iter().collect()
 }
 
 /// Expand a leading `~` / `~/…` against the given home dir; `~user` is left

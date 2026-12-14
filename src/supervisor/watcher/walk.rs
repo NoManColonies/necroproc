@@ -491,7 +491,7 @@ pub(super) async fn drive_restart(
     // here all the same: the era ends at the swap, wherever its
     // attempt stood.
     if let Some(retiring) = plan.retiring.as_ref() {
-        let daemon_env: std::collections::BTreeMap<String, String> = std::env::vars().collect();
+        let daemon_env = crate::supervisor::spawn::daemon_env();
         crate::supervisor::hooks::run_retiring_cleanup(
             name,
             meta,

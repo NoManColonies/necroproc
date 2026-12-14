@@ -932,3 +932,40 @@ fn the_whole_grimoire_normalizes_end_to_end() {
         Some("6666")
     );
 }
+
+#[test]
+fn resolve_path_collapses_parent_and_current_segments_lexically() {
+    let home = Path::new("/home/tester");
+    assert_eq!(
+        super::resolve_path(
+            Path::new("../.."),
+            Path::new("/repo/examples/configs"),
+            home
+        ),
+        Path::new("/repo")
+    );
+    assert_eq!(
+        super::resolve_path(Path::new("./apps/./api/../web"), Path::new("/cfg"), home),
+        Path::new("/cfg/apps/web")
+    );
+    assert_eq!(
+        super::resolve_path(Path::new("/a/b/../c"), Path::new("/cfg"), home),
+        Path::new("/a/c")
+    );
+    assert_eq!(
+        super::resolve_path(Path::new("/../.."), Path::new("/cfg"), home),
+        Path::new("/")
+    );
+    assert_eq!(
+        super::resolve_path(Path::new("~/work/../api"), Path::new("/cfg"), home),
+        Path::new("/home/tester/api")
+    );
+    assert_eq!(
+        super::resolve_path(Path::new("../rel"), Path::new(""), home),
+        Path::new("../rel")
+    );
+    assert_eq!(
+        super::resolve_path(Path::new("."), Path::new(""), home),
+        Path::new(".")
+    );
+}
