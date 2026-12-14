@@ -315,6 +315,73 @@ impl Kind {
         }
     }
 
+    /// The wheel's clamped walk — [`Self::up`]/[`Self::down`]'s twin
+    /// with the wrap traded for a wall: `steps` rows in one notch
+    /// (positive toward the bottom, negative toward the top, the
+    /// wheel's sign already flipped at the arm), stopping at the
+    /// first and last row, never wrapping (the keyboard's carousel
+    /// stays the keyboard's). The dropdown walks its SEARCHED set
+    /// (the cursor re-anchoring by name) — in search mode too, the
+    /// arrows' own route (they walk the cursor while the mode edits,
+    /// so does the wheel); the picker, the menu and the category
+    /// dialog walk their snapshots, the category dialog's walk
+    /// SEATING ONLY (like its arrows — its verbs are its own keys).
+    /// THE CONFIRM GLASS IS IMMUNE: its notch is swallowed and
+    /// inert — the cursor moves by keyboard and click alone, a
+    /// stray notch never budging the seat off `cancel`. The walk
+    /// clears the walking chooser's hover (the rows moved under the
+    /// pointer; the next motion re-seats it). The scrollable bodies
+    /// never arrive — the wheel arm answers them first.
+    pub(in crate::tui) fn walk(&mut self, steps: isize, summaries: &[ProcessSummary]) {
+        // The searched set resolves BEFORE the arm takes its mutable
+        // borrow of the variant's fields (up/down's own discipline).
+        let searched = match self {
+            Self::Processes { search, .. } => searched(summaries, search),
+            _ => Vec::new(),
+        };
+        let index = self.processes_cursor_index(summaries);
+        match self {
+            Self::Processes { cursor, .. } => {
+                let len = searched.len();
+                if len == 0 {
+                    return;
+                }
+                let walked = (index as isize + steps).clamp(0, len as isize - 1) as usize;
+                if let Some(summary) = searched.get(walked) {
+                    *cursor = summary.name.clone();
+                }
+            }
+            Self::Presets {
+                payloads, cursor, ..
+            }
+            | Self::Menu {
+                payloads, cursor, ..
+            } => {
+                let len = payloads.len();
+                if len == 0 {
+                    return;
+                }
+                *cursor = (*cursor as isize + steps).clamp(0, len as isize - 1) as usize;
+            }
+            Self::Categories {
+                payloads, cursor, ..
+            } => {
+                let len = payloads.len();
+                if len == 0 {
+                    return;
+                }
+                *cursor = (*cursor as isize + steps).clamp(0, len as isize - 1) as usize;
+            }
+            // THE CONFIRM'S IMMUNITY: swallowed whole — the cursor
+            // and its hover hold whatever the notch did.
+            Self::Confirm { .. } => return,
+            // The scrollable bodies never arrive (the wheel arm
+            // answers them first); the arm stays total regardless.
+            Self::Logs(_) | Self::Progress(_) | Self::Operations(_) | Self::Hints { .. } => {}
+        }
+        self.set_hover(None);
+    }
+
     /// The menu's number shortcut: digit `n` (1-based) JUMPS the
     /// cursor to that row — Enter still dispatches (the number is a
     /// navigation shortcut, not a trigger). Past the last row: a

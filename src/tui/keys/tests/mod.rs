@@ -991,3 +991,4 @@ mod shutdown;
 mod sidebar;
 mod tabs;
 mod version;
+mod wheel;

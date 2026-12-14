@@ -668,3 +668,120 @@ fn the_title_hover_marks_the_rule_cyan() {
     drop(_daemon);
     std::fs::remove_dir_all(&dir).expect("clean the temp dir");
 }
+
+/// THE SEATED HALF TAKES THE WHEEL — AND THE FOCUS RIDES: with api's
+/// row seated and the tree holding the arrows (its title click), a
+/// wheel notch over the table walks the SELECTION — api → idler,
+/// three rows down the name-sorted catalog — and CARRIES THE FOCUS
+/// back to the table: the nav leg returns (it retired with the
+/// tree's click), and Enter answers the walked row (idler's own
+/// glass — the row verbs are focus-gated; a walk followed by a dead
+/// Enter would be a lie).
+#[test]
+fn the_seated_half_takes_the_wheel_and_the_focus_rides() {
+    let dir = temp_dir("dashboard-seated-wheel");
+    let socket = dir.join("daemon.sock");
+    let config = write_mixed_config(&dir, &socket);
+    let mut command = spawn_daemon(&config, &[]);
+    let _daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket), "the daemon boots for the window");
+
+    // The world settles before the window: the two livers up, the
+    // crasher dead on schedule.
+    post_json(&socket, "/pin", r#"{"names":["api","postgres","crasher"]}"#);
+    for name in ["api", "postgres"] {
+        wait_process(&socket, name, |row| row["state"] == "alive");
+    }
+    wait_process(&socket, "crasher", |row| {
+        row["state"].is_object() && !row["state"]["crashed"].is_null()
+    });
+
+    let Window {
+        mut child,
+        captured,
+        master,
+        reader_thread,
+    } = spawn_tui_at(&dir, 42, 80, &[], &[]);
+    wait_tall(&captured, &["[1] dashboard", "postgres", "memory"]);
+
+    let mut writer = master.take_writer().expect("take the pty writer");
+
+    // THE TABLE'S GUTTER, read below the header (the tree names the
+    // processes too; the search starts below the header's rule).
+    let gutter_on = |captured: &std::sync::Arc<std::sync::Mutex<Vec<u8>>>, name: &str| -> bool {
+        let lines: Vec<String> = tall_screen(captured).lines().map(String::from).collect();
+        let header = lines
+            .iter()
+            .position(|line| line.contains("memory"))
+            .expect("the table header rules the bottom half");
+        lines[header + 1..]
+            .iter()
+            .find(|line| line.contains(name))
+            .is_some_and(|line| line.starts_with('>'))
+    };
+
+    // THE SEAT: a left click on api's row — the gutter lights, the
+    // nav leg speaking (the boot's focus is the table's).
+    let api_row = table_row_of(&captured, "api");
+    click_at(&mut writer, 8, api_row);
+    let start = Instant::now();
+    loop {
+        if gutter_on(&captured, "api") {
+            break;
+        }
+        assert!(
+            start.elapsed() < Duration::from_secs(10),
+            "the click never seated api: {:?}",
+            tall_screen(&captured)
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
+
+    // THE TREE TAKES THE ARROWS: its title click — the table's nav
+    // leg retires, the SEAT persisting (the title is chrome: it
+    // moves the focus, nothing else).
+    click_at(&mut writer, 6, 3);
+    wait_tall_gone(&captured, "↑/↓ select");
+    assert!(
+        gutter_on(&captured, "api"),
+        "the seat held through the focus move"
+    );
+
+    // THE WHEEL WALKS: one notch down over the table — the selection
+    // walks api → idler (three rows down the sorted catalog) — and
+    // the FOCUS RIDES: the nav leg returns.
+    wheel_at(&mut writer, 40, api_row, false);
+    wait_tall(&captured, &["↑/↓ select"]);
+    let start = Instant::now();
+    loop {
+        if gutter_on(&captured, "idler") {
+            break;
+        }
+        assert!(
+            start.elapsed() < Duration::from_secs(10),
+            "the wheel never walked the seat to idler: {:?}",
+            tall_screen(&captured)
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
+
+    // ENTER ANSWERS THE WALKED ROW: idler's own glass — the walk's
+    // seat is the dispatch's referent.
+    writer
+        .write_all(b"\r")
+        .expect("Enter opens the walked row's glass");
+    wait_tall(&captured, &["╓ idler ", "2 pin"]);
+
+    // The farewell: Esc first — the modal owns the keys, and `q`
+    // under a live glass is swallowed.
+    writer.write_all(b"\x1b").expect("Esc closes the glass");
+    wait_tall_gone(&captured, "╓ idler ");
+    writer.write_all(b"q").expect("type q into the window");
+    wait_for_exit(&mut child, &captured);
+    reader_thread
+        .join()
+        .expect("the reader thread survives the run");
+
+    drop(_daemon);
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}

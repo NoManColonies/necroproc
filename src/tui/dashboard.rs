@@ -82,7 +82,9 @@
 //!
 //! Each half scrolls independently when its content overflows: the
 //! wheel scrolls the half under the cursor (the geometry written
-//! back at render — the one site that always runs), Up/Down scroll
+//! back at render — the one site that always runs) — over a seated
+//! table row it walks the selection instead, the free look standing
+//! unseated — Up/Down scroll
 //! the FOCUSED half, and the focused half's border speaks (its title
 //! bold where the other recedes dim).
 

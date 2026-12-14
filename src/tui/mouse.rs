@@ -58,17 +58,25 @@ pub(super) fn handle_mouse(
                     kind.scroll_down(lines.unsigned_abs());
                 }
             }
+            // THE CHOOSERS: a modal owns the mouse as it owns the keys
+            // — a notch walks the open chooser's cursor wherever the
+            // pointer sits (three rows, clamped at the ends, never
+            // wrapping; the hover cleared by the walk; the window
+            // following at the render by the settle law). The confirm
+            // glass is IMMUNE: its notch swallowed and inert — the
+            // cursor moves by keyboard and click alone.
+            Some(kind) => kind.walk(-lines, &monitor.summaries),
             // The monitor's pane: the wheel is its scrollback seat.
             _ if state.active == Tab::Monitor => monitor.scroll_chosen(lines),
             // The dashboard's halves: the surface UNDER THE CURSOR —
-            // focus plays no part (the wheel is a pointing gesture).
-            // The wheel's sign flips here: the surfaces are
-            // top-anchored views, so wheel-up (positive, toward
-            // older/first rows) STEPS THE OFFSET DOWN — the pane's own
-            // seat scrolls from the bottom and keeps the raw sign. The
-            // sidebar's rect routes first (it lives inside the tree
-            // half's former area); its rect is zero below the width
-            // gate, routing nowhere.
+            // focus plays no part in the routing (the wheel is a
+            // pointing gesture). The wheel's sign flips here: the
+            // surfaces are top-anchored views, so wheel-up (positive,
+            // toward older/first rows) STEPS THE OFFSET DOWN — the
+            // pane's own seat scrolls from the bottom and keeps the
+            // raw sign. The sidebar's rect routes first (it lives
+            // inside the tree half's former area); its rect is zero
+            // below the width gate, routing nowhere.
             _ => {
                 let over_sidebar =
                     rect_covers(&dashboard_driver.sidebar_area, mouse.column, mouse.row);
@@ -81,8 +89,25 @@ pub(super) fn handle_mouse(
                     dashboard_driver.tree_scroll =
                         keys::step_scroll(dashboard_driver.tree_scroll, -lines);
                 } else if over_table {
-                    dashboard_driver.table_scroll =
-                        keys::step_scroll(dashboard_driver.table_scroll, -lines);
+                    // THE SEAT OWNS THE WHEEL: a seated row walks the
+                    // SELECTION — three rows a notch, clamped at the
+                    // ends, never wrapping (the keyboard's ring stays
+                    // the keyboard's); the focus rides the walk (the
+                    // row verbs are focus-gated) and the hover clears
+                    // (the rows moved under the pointer; the next
+                    // motion re-seats it). UNSEATED, the free look
+                    // stands — the offset steps, focus untouched. The
+                    // view follows at the render by the settle law:
+                    // the arm touches no offset.
+                    if dashboard_driver.table_selected.is_some() {
+                        let len = visible_catalog(monitor, dashboard_driver).len();
+                        dashboard_driver.walk_selection(len, -lines);
+                        dashboard_driver.focus = Half::Table;
+                        dashboard_driver.hover = None;
+                    } else {
+                        dashboard_driver.table_scroll =
+                            keys::step_scroll(dashboard_driver.table_scroll, -lines);
+                    }
                 }
             }
         }

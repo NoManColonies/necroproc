@@ -151,8 +151,9 @@ fn the_tabular_opens_bare_and_the_walk_opens_the_menu() {
 
     // THE WHEEL SCROLLS THE TABLE — before any walk seats a cursor
     // (the seat owns the view: a cursor on row 0 would drag the
-    // window home). One notch is three rows — the first rows away,
-    // t04 up top under the header.
+    // window home, and now WALKS under the wheel — the seated law is
+    // its own test below). One notch is three rows — the first rows
+    // away, t04 up top under the header.
     let mut writer = master.take_writer().expect("take the pty writer");
     wheel(&mut writer, 1, false);
     wait_until(&captured, &["t04"]);
@@ -248,6 +249,136 @@ fn the_tabular_opens_bare_and_the_walk_opens_the_menu() {
     // ticks) and the live rows grow their cpu cells — the tabular
     // window is the subscribing bare window; the tree never asked.
     wait_until(&captured, &["%"]);
+
+    // `q` restores the shell: the window exits, the reader thread
+    // survives to the end.
+    writer.write_all(b"q").expect("type q into the window");
+    wait_for_exit(&mut child, &captured);
+    reader_thread
+        .join()
+        .expect("the reader thread survives the run");
+    drop(daemon);
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}
+
+/// THE SEATED TABLE TAKES THE WHEEL: one ↓ lights row 0, and from
+/// the seat the wheel walks the SELECTION — three rows a notch, the
+/// view following at the settle law, the catalog's end a wall (a
+/// notch past it inert, the walk climbing back up) — while the
+/// unseated free-look pins in
+/// `the_tabular_opens_bare_and_the_walk_opens_the_menu` stand as
+/// they are.
+#[test]
+fn the_seated_table_takes_the_wheel_to_the_catalogs_end() {
+    let dir = temp_dir("bare-seated-wheel");
+    let socket = dir.join("daemon.sock");
+    let config = write_config(&dir, &socket);
+    extend_with_grove(&config, &socket);
+    let mut command = spawn_daemon(&config, &[]);
+    let daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket), "the daemon boots for the window");
+    let grove: Vec<String> = (1..=26).map(|index| format!("t{index:02}")).collect();
+    let names: Vec<&str> = grove.iter().map(String::as_str).collect();
+    pin_alive_all(&dir, &socket, &names);
+
+    let Window {
+        mut child,
+        captured,
+        master,
+        reader_thread,
+    } = spawn_tabular(&dir, &[], &[]);
+
+    // THE BARE GLASS: the header's words and the catalog's first row.
+    wait_until(
+        &captured,
+        &["t01", "preset", "─══ q quit · ↑/↓ select · D debug ══"],
+    );
+
+    let mut writer = master.take_writer().expect("take the pty writer");
+    let gutter_on = |captured: &Arc<Mutex<Vec<u8>>>, name: &str| -> bool {
+        screen_text(captured)
+            .lines()
+            .find(|line| line.contains(name))
+            .is_some_and(|line| line.starts_with('>'))
+    };
+
+    // ONE ↓ LIGHTS ROW 0: the gutter `>` leads t01's row, the row
+    // verbs behind it (the grove summoned PINNED: the release leg).
+    writer.write_all(b"\x1b[B").expect("arrow down");
+    wait_until(
+        &captured,
+        &["─══ q quit · ↑/↓ select · enter menu · space presets · p unpin · r restart ════─"],
+    );
+    let start = Instant::now();
+    loop {
+        if gutter_on(&captured, "t01") {
+            break;
+        }
+        assert!(
+            start.elapsed() < Duration::from_secs(10),
+            "the gutter never lit t01's row: {:?}",
+            screen_text(&captured)
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
+
+    // THE WALK TO THE END: one notch walks the `>` three rows (t04,
+    // the view parked — t01 still the head), then nine more clamp on
+    // t26 with the view following (t01 scrolled away), and a notch
+    // past the end is INERT — the seat holds, the window holds,
+    // nothing wrapped.
+    wheel(&mut writer, 1, false);
+    let start = Instant::now();
+    loop {
+        if gutter_on(&captured, "t04") {
+            break;
+        }
+        assert!(
+            start.elapsed() < Duration::from_secs(10),
+            "the wheel never walked the seat to t04: {:?}",
+            screen_text(&captured)
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert!(
+        screen_text(&captured).contains("t01"),
+        "the view parked while the cursor stayed near the top"
+    );
+    wheel(&mut writer, 9, false);
+    let start = Instant::now();
+    loop {
+        let screen = screen_text(&captured);
+        if gutter_on(&captured, "t26") && !screen.contains("t01") {
+            break;
+        }
+        assert!(
+            start.elapsed() < Duration::from_secs(10),
+            "the wheel never walked the seat to the end: {screen:?}"
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    wheel(&mut writer, 1, false);
+    std::thread::sleep(Duration::from_millis(300));
+    let screen = screen_text(&captured);
+    assert!(
+        gutter_on(&captured, "t26") && !screen.contains("> t01"),
+        "the wall notch moved the seat: {screen:?}"
+    );
+
+    // THE WALK BACK UP: one notch climbs three — t26 → t23.
+    wheel(&mut writer, 1, true);
+    let start = Instant::now();
+    loop {
+        if gutter_on(&captured, "t23") {
+            break;
+        }
+        assert!(
+            start.elapsed() < Duration::from_secs(10),
+            "the wheel never climbed back to t23: {:?}",
+            screen_text(&captured)
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
 
     // `q` restores the shell: the window exits, the reader thread
     // survives to the end.

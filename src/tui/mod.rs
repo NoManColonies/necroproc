@@ -31,7 +31,9 @@
 //! so a failed vision never strands the shell. Mouse capture rides with
 //! it: the wheel is the pane's
 //! scrollback control on the monitor and the half-under-the-cursor's
-//! on the dashboard — the diary's while its glass is up — so
+//! on the dashboard (a seated table row's walk — the selection — an
+//! open chooser's cursor — the confirm glass immune) — the diary's
+//! while its glass is up — so
 //! the terminal's own wheel-scroll is taken over for the window's life
 //! and handed back on every exit. The loop is a
 //! tokio select with NO constant tick — deferred rendering: an

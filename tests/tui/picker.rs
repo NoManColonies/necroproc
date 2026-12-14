@@ -842,3 +842,89 @@ fn the_fitting_picker_walks_its_last_option_and_the_first_still_stands() {
     drop(daemon);
     std::fs::remove_dir_all(&dir).expect("clean the temp dir");
 }
+
+/// THE DROPDOWN TAKES THE WHEEL: Tab raises it over the grove's
+/// twenty-six rows (a capped glass scrolling the overflow), and a
+/// notch walks the `>` three rows — the glass's window following at
+/// the settle law once the cursor nears its bottom edge, the last
+/// row a wall (a notch past it inert), and the walk climbing back
+/// up. The keyboard's carousel stays the keyboard's: no notch ever
+/// wraps.
+#[test]
+fn the_dropdown_takes_the_wheel_over_the_overflowing_grove() {
+    let dir = temp_dir("dropdown-wheel");
+    let socket = dir.join("daemon.sock");
+    let config = write_config(&dir, &socket);
+    extend_with_grove(&config, &socket);
+    let mut command = spawn_daemon(&config, &[]);
+    let daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket), "the daemon boots for the window");
+
+    // THE CURSOR ROW'S NEEDLE: the gutter `>`, the idle glyph (the
+    // grove never summoned — U+25CC), the name.
+    let cursor_row = |name: &str| format!("> \u{25cc} {name}");
+
+    // The landing walks to the monitor (`2`), Tab raises the
+    // dropdown, the cursor born on the catalog's first row (the
+    // monitor's own anchor — t01 rides the strip, so the scroll
+    // proofs below read t02's absence instead).
+    let Window {
+        mut child,
+        captured,
+        master,
+        reader_thread,
+    } = spawn_tui(&dir, &[], &[]);
+    wait_until(&captured, &["[1] dashboard"]);
+
+    let mut writer = master.take_writer().expect("take the pty writer");
+    writer
+        .write_all(b"2")
+        .expect("digit 2 walks to the monitor");
+    wait_until(&captured, &["[2] monitor"]);
+    writer.write_all(b"\t").expect("Tab raises the dropdown");
+    wait_until(&captured, &[" processes · ", &cursor_row("t01")]);
+
+    // ONE NOTCH, THREE ROWS: the `>` walks t01 → t04, the glass's
+    // window still parked on the head (the cursor far from the
+    // bottom edge — nothing to follow yet).
+    wheel(&mut writer, 1, false);
+    wait_until(&captured, &[&cursor_row("t04")]);
+
+    // THE WINDOW FOLLOWS: six notches total walk to t19 and the
+    // settle law drags the glass — t04 leads, t02 scrolled away.
+    wheel(&mut writer, 5, false);
+    wait_until(&captured, &[&cursor_row("t19"), "t04"]);
+    wait_until_gone(&captured, "t02");
+
+    // THE LAST ROW IS A WALL: three more notches clamp on t26, and
+    // one past it is INERT — the cursor holds, the window holds
+    // (t11 still the head), and nothing wrapped to the first row.
+    wheel(&mut writer, 3, false);
+    wait_until(&captured, &[&cursor_row("t26")]);
+    wheel(&mut writer, 1, false);
+    std::thread::sleep(Duration::from_millis(300));
+    let screen = screen_text(&captured);
+    assert!(
+        screen.contains(&cursor_row("t26"))
+            && screen.contains("t11")
+            && !screen.contains(&cursor_row("t01")),
+        "the wall notch moved the glass: {screen:?}"
+    );
+
+    // THE WALK BACK UP: one notch climbs three — t26 → t23.
+    wheel(&mut writer, 1, true);
+    wait_until(&captured, &[&cursor_row("t23")]);
+
+    // The farewell rides the dropdown's OWN key first — the modal
+    // owns the keys, `q` answers only after the toggle closes it.
+    writer.write_all(b"\t").expect("Tab closes the dropdown");
+    wait_until_gone(&captured, " processes ");
+    writer.write_all(b"q").expect("type q into the window");
+    wait_for_exit(&mut child, &captured);
+    reader_thread
+        .join()
+        .expect("the reader thread survives the run");
+
+    drop(daemon);
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}

@@ -63,8 +63,11 @@ pub(super) enum Tab {
 /// cycles with the dashboard's own Tab — Tree → Table → Categories →
 /// Tree where the sidebar renders (the width gate's truth; below it
 /// the cycle degrades to today's two-stop Tree ⇄ Table, the
-/// Categories stop being an invisible column); the wheel ignores it —
-/// the wheel always scrolls the surface under the cursor.
+/// Categories stop being an invisible column); the wheel's ROUTING
+/// ignores it — the surface under the cursor answers — but the
+/// table's SEATED wheel walk carries it, exactly as a click's seat
+/// does (the row verbs are focus-gated; a wheel walk followed by a
+/// dead Enter would be a lie).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Half {
     Tree,
@@ -390,6 +393,24 @@ impl DashboardDriver {
             return;
         };
         self.table_selected = Some((selected as isize + step).rem_euclid(len as isize) as usize);
+    }
+
+    /// The table's seated wheel walk — [`Self::move_selection`]'s
+    /// twin with the ring traded for a wall: `step` rows in one
+    /// notch, CLAMPED at the first and last row, never wrapping (the
+    /// keyboard's carousel stays the keyboard's), and SEATED ONLY —
+    /// an unseated half is the free look's domain (the caller routes
+    /// that before arriving; the arm answers a no-op). The view
+    /// follows at the render by the settle law: the walk touches no
+    /// offset.
+    pub(super) fn walk_selection(&mut self, len: usize, step: isize) {
+        let Some(selected) = self.table_selected else {
+            return;
+        };
+        if len == 0 {
+            return;
+        }
+        self.table_selected = Some((selected as isize + step).clamp(0, len as isize - 1) as usize);
     }
 
     /// THE SIDEBAR'S SEAT WALK: the house's wrapping ring over the
