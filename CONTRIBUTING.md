@@ -98,7 +98,8 @@ rendering.
 
 Re-record ritual: edit the tape → `just record` (vhs renders every
 tape to WebM, ffmpeg cuts the frames, `img2webp` packs the lossless
-WebP into `docs/assets/`, the WebM never lands, and every tape's
+WebP into `docs/assets/` — the logo tape alone lands a single PNG
+still, the splash static — the WebM never lands, and every tape's
 private daemon takes the pid-file SIGINT so a recording never strands
 one) → commit the assets beside the tape. One tape alone: `vhs
 tapes/demo-dashboard.tape`, the convert step by hand, and the same
@@ -389,19 +390,18 @@ env-file shapes.
 
 Every session opens on the **splash** — the window's first paint, on
 the glass while the daemon connection runs underneath it. The title
-stands in big bold ASCII art (a slant sculpt of `/` and `_`) in a
-fit-content thick bold border card hugging the banner, floating
-centered on
-the screen, its clustered purple gradient rotating clockwise around
-the card — a dark climb, the bright head dragging a few cells, a
-glide back down, tiled whole around the ring (each repeat dilated by
-the perimeter's surplus, so the wrap lands shade on shade) — for the
-splash's stay, the whole screen behind it washed in a dark
-purple-grey. Two rows below the card, centered, the boot line
-throbs on the crate's shared beat — `Making local development
-awesome again...` — and
-two rows above the card, centered, the subtitle names the beast:
-`The terminal process manager`. The
+stands in the user's own block-glyph sculpt — `necro☠proc`, eight
+rows, no border of any kind, floating centered and bold on the
+screen, each word shaded through its own fixed grainy ramp (light
+purple falling to slate for `necro`, aged bone for the skull, grey
+for `proc`: one shade a row, the lighter grain floating up the band,
+the darker sinking down it, the speckle frozen), the whole screen
+behind it washed in a dark purple-grey. The splash is static but for
+the boot line: one row of air below the word, centered, it throbs on
+the crate's shared beat — `Making local development awesome
+again...` — and
+one row of air above the word, centered, the subtitle names the
+beast: `The terminal process manager`. The
 page the session boots
 to replaces it
 as soon as the dwell has passed and the snapshot has landed — the
@@ -424,7 +424,7 @@ a second swap while one flies supersedes it, never queues.
 Every surface wears the **theme**: one palette home (`tui/theme.rs`)
 speaks in roles — nothing outside the module names a raw color. The
 whole page washes in the splash's backdrop (the dark purple-grey the
-boot card floated on), and every section that renders its own floor
+bare boot word stands on), and every section that renders its own floor
 recesses one shade darker onto the panel's tint — the monitor's
 output pane, the dashboard's two halves (rows striped a breath
 lighter, the cursor row lit above them), the floating dialog glasses

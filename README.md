@@ -1,4 +1,4 @@
-![the necroproc logo — the boot splash, looping](docs/assets/logo.webp)
+![the necroproc logo — the boot splash](docs/assets/logo.png)
 
 # necroproc
 
@@ -97,8 +97,8 @@ truth.
 Every clip records the repo's own example grimoire — the processes are all
 `poltergeist`, so the demos run on a plain dev box (`just record` re-renders
 them from the tapes in `tapes/`: vhs to WebM, ffmpeg to frames, `img2webp`
-packing the lossless WebP — the logo up top trimmed to its looping window;
-every boot and goodbye elsewhere stays off-camera).
+packing the lossless WebP — the logo up top one settled still, the word
+static; every boot and goodbye elsewhere stays off-camera).
 
 The dashboard, stacked: pinning `api` raises its whole dependency closure,
 and pinning `bad-dependency` — whose own dependency dies ten seconds in —

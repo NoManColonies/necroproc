@@ -764,10 +764,14 @@ pub(crate) fn open_log_modal(writer: &mut dyn std::io::Write, captured: &Arc<Mut
     wait_until(captured, &[" logging (capacity "]);
 }
 
-/// A distinctive sculpt row — the splash banner's fourth line,
-/// box-free and unique to the splash (the pages' chrome is
-/// box-drawing glyphs and prose; nothing else paints `/_/ /_/\___`).
-pub(crate) const BANNER_ROW: &str = "_/ /_/\\___";
+/// The splash's single-cell needle — the skull's left tooth
+/// (U+259D). ONE cell on purpose: the grain gives every inked cell
+/// its own true-color shade, so SGR codes stand between any two
+/// neighbor cells in the raw pty stream and no two-cell needle
+/// survives there. The glyph is unique to the splash in the whole
+/// product — no glyph table or chrome carries it, and the logo wears
+/// it exactly once (the art law pins the count).
+pub(crate) const BANNER_ROW: &str = "\u{259d}";
 
 /// A temp home for the run — no config file inside, deliberately. THE
 /// DIR GUARD rides the return: the dir cleans through the unwind, the

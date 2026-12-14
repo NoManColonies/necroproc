@@ -10,8 +10,8 @@
 //! taste.
 //!
 //! THE SURFACES: the whole page washes in [`PAGE`] — the splash's
-//! backdrop, re-homed, the dark purple-grey the boot card floated on
-//! — and every section that renders its own floor recesses onto
+//! backdrop, re-homed, the dark purple-grey the bare boot word
+//! stands on — and every section that renders its own floor recesses onto
 //! [`PANEL`], one shade darker, so the page reads as a field and the
 //! panels as objects on it: the monitor's output pane, the
 //! dashboard's two halves (the rows striped by [`PANEL_STRIPE`], the
@@ -41,9 +41,10 @@ pub(crate) const PANEL: Color = Color::Rgb(0x21, 0x22, 0x2c);
 /// stripe the dashboard's rows alternate (odd rows ride the floor).
 pub(crate) const PANEL_STRIPE: Color = Color::Rgb(0x26, 0x28, 0x37);
 
-/// The splash's purple ramp, bright falling to dark — one const, the
-/// gradient's whole vocabulary. The head is the near-white purple
-/// the art itself wears; the third step is Dracula's purple.
+/// The purple ramp, bright falling to dark — one const, the chrome's
+/// gradient vocabulary (the boot logo shades through its own three
+/// ramps below, not this one). The third step is Dracula's purple —
+/// the brand voice.
 pub(crate) const RAMP: [Color; 6] = [
     Color::Rgb(0xf5, 0xed, 0xff),
     Color::Rgb(0xd9, 0xb8, 0xff),
@@ -52,6 +53,60 @@ pub(crate) const RAMP: [Color; 6] = [
     Color::Rgb(0x6a, 0x3f, 0xc0),
     Color::Rgb(0x47, 0x2a, 0x85),
 ];
+
+/// THE LOGO RAMPS — the boot splash's three words, each shading
+/// through its own fixed ramp between two endpoint consts. The grain
+/// draws every ramp's two extreme shades; the rows own the middle
+/// steps. The Role Law holds: the endpoints live here, and the splash
+/// names these shade roles, never a raw color.
+const NECRO_LIGHT: Color = RAMP[1];
+/// The slate deep end — the reference's deepest ink, kin to
+/// [`DIM_TEXT`].
+const NECRO_DEEP: Color = Color::Rgb(0x4b, 0x5a, 0x8c);
+/// The bone highlight — Dracula's white warmed a tenth toward its
+/// orange.
+const SKULL_LIGHT: Color = Color::Rgb(0xf9, 0xf2, 0xe5);
+/// The aged bone — warm tan dirt.
+const SKULL_DEEP: Color = Color::Rgb(0xa3, 0x92, 0x6f);
+/// The `proc` grey, the light end.
+const PROC_LIGHT: Color = Color::Rgb(0xc8, 0xcb, 0xd4);
+/// The `proc` grey, the deep end.
+const PROC_DEEP: Color = Color::Rgb(0x56, 0x5b, 0x6b);
+
+/// One ramp step: shade `k` of `n` between the ends `a` and `b`, per
+/// channel `(2·(a·(n-1-k) + b·k) + (n-1)) / (2·(n-1))` — integer,
+/// round-half-up, no floats anywhere near the palette.
+fn lerp(a: Color, b: Color, n: usize, k: usize) -> Color {
+    let (Color::Rgb(ar, ag, ab), Color::Rgb(br, bg, bb)) = (a, b) else {
+        unreachable!("the logo ramps are rgb consts");
+    };
+    let d = n - 1;
+    let mix = |x: u8, y: u8| {
+        let num = 2 * (u16::from(x) * (d - k) as u16 + u16::from(y) * k as u16) + d as u16;
+        (num / (2 * d) as u16) as u8
+    };
+    Color::Rgb(mix(ar, br), mix(ag, bg), mix(ab, bb))
+}
+
+/// The `necro` word's shade at `level` — seven levels, `0` the light
+/// end and `6` the deep: rows 1–5 own levels `1..=5`, the two
+/// extremes the grain's alone.
+pub(crate) fn necro_shade(level: usize) -> Color {
+    lerp(NECRO_LIGHT, NECRO_DEEP, 7, level)
+}
+
+/// The skull's shade at `level` — six levels, `0` the light end and
+/// `5` the deep: rows 1–4 own `1..=4`, the extremes the grain's.
+pub(crate) fn skull_shade(level: usize) -> Color {
+    lerp(SKULL_LIGHT, SKULL_DEEP, 6, level)
+}
+
+/// The `proc` word's shade at `level` — eight levels, `0` the light
+/// end and `7` the deep: rows 0–5 own `1..=6` (the `p` descender's
+/// rows clamp to the band's last), the extremes the grain's.
+pub(crate) fn proc_shade(level: usize) -> Color {
+    lerp(PROC_LIGHT, PROC_DEEP, 8, level)
+}
 
 /// The alive green — the state glyph and word, the horde's alive
 /// bucket: a process that runs and answers.
@@ -193,7 +248,7 @@ mod tests {
 
     /// THE RAMP FALLS: six steps, each strictly darker than the last
     /// — the gradient's whole vocabulary is a descent, the head the
-    /// brightest purple the art wears.
+    /// brightest purple the chrome wears.
     #[test]
     fn the_ramp_falls_bright_to_dark() {
         assert_eq!(RAMP.len(), 6, "one const, six steps");
@@ -202,6 +257,64 @@ mod tests {
                 weight(pair[0]) > weight(pair[1]),
                 "each step darker: {pair:?}"
             );
+        }
+    }
+
+    /// THE LOGO RAMPS' SHADES: twenty-one exact colors, pinned —
+    /// seven for `necro`, six for the skull, eight for `proc` — each
+    /// ramp falling strictly darker step to step, the ends the consts
+    /// they claim.
+    #[test]
+    fn the_logo_ramps_carry_their_exact_shades_and_each_falls() {
+        use super::necro_shade;
+        use super::proc_shade;
+        use super::skull_shade;
+
+        use ratatui::style::Color;
+
+        let necro = [
+            Color::Rgb(0xd9, 0xb8, 0xff),
+            Color::Rgb(0xc1, 0xa8, 0xec),
+            Color::Rgb(0xaa, 0x99, 0xd9),
+            Color::Rgb(0x92, 0x89, 0xc6),
+            Color::Rgb(0x7a, 0x79, 0xb2),
+            Color::Rgb(0x63, 0x6a, 0x9f),
+            Color::Rgb(0x4b, 0x5a, 0x8c),
+        ];
+        let skull = [
+            Color::Rgb(0xf9, 0xf2, 0xe5),
+            Color::Rgb(0xe8, 0xdf, 0xcd),
+            Color::Rgb(0xd7, 0xcc, 0xb6),
+            Color::Rgb(0xc5, 0xb8, 0x9e),
+            Color::Rgb(0xb4, 0xa5, 0x87),
+            Color::Rgb(0xa3, 0x92, 0x6f),
+        ];
+        let proc = [
+            Color::Rgb(0xc8, 0xcb, 0xd4),
+            Color::Rgb(0xb8, 0xbb, 0xc5),
+            Color::Rgb(0xa7, 0xab, 0xb6),
+            Color::Rgb(0x97, 0x9b, 0xa7),
+            Color::Rgb(0x87, 0x8b, 0x98),
+            Color::Rgb(0x77, 0x7b, 0x89),
+            Color::Rgb(0x66, 0x6b, 0x7a),
+            Color::Rgb(0x56, 0x5b, 0x6b),
+        ];
+        for (k, want) in necro.iter().enumerate() {
+            assert_eq!(necro_shade(k), *want, "necro shade {k}");
+        }
+        for (k, want) in skull.iter().enumerate() {
+            assert_eq!(skull_shade(k), *want, "skull shade {k}");
+        }
+        for (k, want) in proc.iter().enumerate() {
+            assert_eq!(proc_shade(k), *want, "proc shade {k}");
+        }
+        for ramp in [&necro[..], &skull[..], &proc[..]] {
+            for pair in ramp.windows(2) {
+                assert!(
+                    weight(pair[0]) > weight(pair[1]),
+                    "each step darker: {pair:?}"
+                );
+            }
         }
     }
 }

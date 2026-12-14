@@ -73,8 +73,8 @@ crossterm = { version = "0.29", default-features = false, features = ["event-str
 # backend onto the crossterm version the tree already carries — one copy,
 # so raw mode and the event state are shared, never duplicated.
 ratatui = { version = "0.30", features = ["crossterm_0_29"] }
-# The splash's rotating purple gradient and (from item eight) the page
-# transitions: effects and animation over the SAME ratatui-core buffer
+# The page transitions (from item eight) and the monitor's swap
+# dissolve: effects and animation over the SAME ratatui-core buffer
 # the tree already carries — no second renderer, no second crossterm.
 tachyonfx = "0.25"
 # The logging pane's wrap amendment: soft-wrap long lines instead of

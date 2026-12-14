@@ -53,12 +53,12 @@ poltergeist *args:
     exec devcontainer exec $remote_env --workspace-folder "$PWD" cargo run --bin poltergeist -- {{args}}
 
 # Record the demo tapes: vhs renders every tape to WebM (25fps), and
-# img2webp packs the lossless WebP the README embeds. The logo clip
-# trims to 200 frames — two of the sweep's 100-frame periods (the
-# card's perimeter / 3 cells a beat / 100ms a frame at the tape's
-# 25fps) — so the loop seam lands shade on shade; the clip is the
-# splash alone (the README's opening logo): the boot typing and the
-# dismissal are hidden in the tape. After the takes, every tape's
+# img2webp packs the lossless WebP the README embeds. The logo tape
+# is the exception: the splash is static (the grain frozen), so its
+# WebM is cut to ONE settled frame — docs/assets/logo.png, a beat in
+# — while the four demo tapes keep the loop pipeline; the clip is
+# the splash alone (the README's opening logo): the boot typing and
+# the dismissal are hidden in the tape. After the takes, every tape's
 # private daemon gets the pid-file SIGINT (a graceful shutdown proven
 # to land even where the verb's reply lies), so a recording never
 # strands a daemon. The WebM intermediates never land.
@@ -79,8 +79,15 @@ record:
     tmp=$(mktemp -d)
     for f in docs/assets/*.webm; do
         [ -e "$f" ] || continue
-        ffmpeg -y -loglevel error -i "$f" "$tmp/clip-%04d.png"
-        img2webp -lossless -d 40 -loop 0 -o "${f%.webm}.webp" "$tmp"/clip-*.png
+        if [ "${f##*/}" = "logo.webm" ]; then
+            # The splash is static: one settled frame is the whole
+            # logo, cut a beat in (the first frames ride the boot).
+            ffmpeg -y -loglevel error -ss 1.2 -i "$f" -frames:v 1 \
+                docs/assets/logo.png
+        else
+            ffmpeg -y -loglevel error -i "$f" "$tmp/clip-%04d.png"
+            img2webp -lossless -d 40 -loop 0 -o "${f%.webm}.webp" "$tmp"/clip-*.png
+        fi
         rm "$f"
     done
     rm -rf "$tmp"

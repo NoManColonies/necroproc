@@ -21,8 +21,8 @@ use ratatui::text::Line;
 /// rides [`ratatui::widgets::Block::border_set`] with it — the
 /// choosers ([`super::render`]'s `paint_list`: Confirm, Processes,
 /// Presets, Menu), the diary overlay (`render_diary`), and the
-/// progress walk dialog ([`crate::tui::progress`]). The splash's
-/// frame stays `Thick` — the splash is not a dialog.
+/// progress walk dialog ([`crate::tui::progress`]). The splash wears
+/// no frame at all — the splash is not a dialog.
 pub(crate) const DIALOG_BORDER: border::Set<'static> = border::Set {
     top_left: "╓",
     top_right: "╖",
@@ -38,7 +38,7 @@ pub(crate) const DIALOG_BORDER: border::Set<'static> = border::Set {
 /// speaking quiet like the page's other chrome (the rules' faces,
 /// the hint legs' actions), so the speech riding the glass and the
 /// rows inside keep the eye. [`dim_border`] lays it after the
-/// render; the splash's `Thick` frame stays bright — the splash is
+/// render; the splash's bare word stays bright — the splash is
 /// not a dialog.
 pub(crate) const DIALOG_BORDER_STYLE: Style = Style::new().add_modifier(Modifier::DIM);
 

@@ -1,10 +1,11 @@
 # The opening logo — the README's first paint, not a demo: ONLY the
 # splash, the boot typing and the ending hidden, the visible window
-# the card on its dark field, the ring's glow looping (the recipe
-# trims the WebM to a whole number of sweep periods). The dwell rides
+# the bare word on its dark field (the word is static — the grain
+# frozen — so `just record` cuts the WebM to ONE settled frame). The
+# dwell rides
 # NECROPROC_SPLASH_DWELL long enough to outlast the recording, so the
 # dismissal lands hidden too. ASCII glyphs so the boot line's throbber
-# spins in the mono font. Frame sized up for air around the card; the
+# spins in the mono font. Frame sized up for air around the word; the
 # output padding is zero. The ending Ctrl+C's the TUI and shuts the
 # daemon down from the shell, hidden — the keys queue behind the
 # splash (it polls no events; the dwell outlasts the recording), so
@@ -18,7 +19,7 @@ Require necroproc
 Set Shell "bash"
 Set FontSize 24
 Set Columns 62
-Set Rows 13
+Set Rows 14
 Set Padding 0
 Set Framerate 60
 

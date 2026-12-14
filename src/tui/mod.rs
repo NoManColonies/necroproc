@@ -1,7 +1,7 @@
 //! The TUI scrying glass (ratatui + tui-term). Landed: the
 //! logging window (`L` summons the ring as a near-full live overlay),
 //! the boot splash (the window's FIRST PAINT — the two-stage boot:
-//! the splash animates while the daemon connection and the monitor's
+//! the splash holds while the daemon connection and the monitor's
 //! raise run underneath it, dismissing on dwell AND snapshot, never
 //! masking a failure — the shell is restored before the error reads),
 //! the daemon connection (the connect story
@@ -325,7 +325,7 @@ pub(crate) async fn hold_resize_seat(
 /// first paint — then connect to the daemon on the connect story's
 /// terms UNDERNEATH it (the boot stage: discovery, retry/backoff,
 /// auto-summon and the monitor's raise all run while the splash
-/// animates), install the ring tee's redraw watcher before the raise,
+/// holds), install the ring tee's redraw watcher before the raise,
 /// run the event loop until `q` or ctrl-c, and restore the shell no
 /// matter how the vision ends. The order is load-bearing: the ring
 /// installs FIRST (everything this process does from here is the
@@ -361,7 +361,7 @@ pub async fn run(
     // tick that no longer exists.
     let redraw = tee.redraw();
 
-    // THE BOOT STAGE: the splash animates while the world raises
+    // THE BOOT STAGE: the splash holds while the world raises
     // underneath it. The stage's LAW: first paint instantly, dismiss
     // on dwell AND snapshot, yield at once on a failure — never
     // masking a dead daemon. The terminal is the session's: raised

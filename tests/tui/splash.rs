@@ -51,6 +51,16 @@ fn the_splash_is_the_first_paint_and_yields_to_the_world() {
                 !screen.contains("q quit"),
                 "the splash leads — no page chrome may share the first paint: {screen:?}"
             );
+            // THE TRUE COLOR REACHES THE GLASS: the skull's left
+            // tooth — the needle's own cell, art column 24, row 4 of
+            // the word, on screen at (37, 12) — wears its exact grain
+            // shade. The ramp's integer arithmetic survived the whole
+            // encode: widget to diff to SGR to this parser.
+            assert_eq!(
+                fg_at(&captured, 24, 80, 12, 37),
+                vt100::Color::Rgb(0xb4, 0xa5, 0x87),
+                "the tooth's aged-bone grain shade"
+            );
             break;
         }
         assert!(

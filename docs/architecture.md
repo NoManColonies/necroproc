@@ -160,33 +160,30 @@ util · entity → error → config + schema + wire → supervisor → server �
 - `tui/` — the ratatui scrying glass, one responsibility per file: `mod.rs` is
   the thin face (the tour, the `run`/`run_tree`/`run_tabular` entries — the two-stage
   boot: the
-  alternate screen rises first, the splash animates while the connect
+  alternate screen rises first, the splash holds while the connect
   and the monitor's raise run underneath, and a failed ritual yields
   the splash and restores the shell before the error reads — the
   resize-seat ritual),
-  `splash.rs` the boot stage (the first paint: `necroproc` in big
-  bold ASCII art — a hardcoded const sculpted to the 80-column
-  floor, `/` and `_` carrying the slant — in a fit-content thick
-  bold border card hugging the banner, floating centered, wearing a
-  clustered purple gradient that rotates clockwise around the card
-  for the whole dwell: a dark→bright climb, the bright head dragging
-  a few cells, the climb mirrored gliding back down — a ping-pong
-  tiled whole around the ring (each repeat dilated by the perimeter's
-  surplus over its natural cycles, so the wrap lands shade on shade,
-  no cutoff) — one ramp const blended into
-  a continuous spectrum, a few cells of sweep per beat; the whole
-  screen behind the card washed in one dark purple-grey backdrop
-  const; two rows below the card, centered, the boot line — the
+  `splash.rs` the boot stage (the first paint: `necro☠proc` in the
+  user's own block-glyph sculpt — eight rows, 53 columns, composed
+  once per session from an ASCII token table, no pasted glyphs —
+  standing BARE on the glass, centered, no border of any kind, every
+  inked cell bold; each word shades through its own fixed ramp —
+  light purple falling to slate for `necro`, aged bone for the
+  skull, grey for `proc` — one shade a row and a hand-approved grain
+  over it: four buckets of nine drawn off the row's shade by a hash
+  of the cell's coordinates, the lighter grain floating up the band,
+  the darker sinking down it, the speckle frozen and pinned cell for
+  cell by the tests; the splash is static but for the boot line's
+  throbber; the whole
+  screen behind the word washed in one dark purple-grey backdrop
+  const; one row of air below the word, centered, the boot line — the
   session's own throbber (the crate's rule: the face rolled once per
   walk, one pulse per the shared `throb::STEP` even though the
   splash's frames run faster) beside `Making local development
   awesome again...`, and
-  two rows above the card, centered, the subtitle
-  (`The terminal process manager`); the
-  gradient
-  rides a
-  custom `tachyonfx` effect — the card's geometry never moves, the
-  sweep is the whole show — at the crate's own animation step; THE
+  one row of air above the word, centered, the subtitle
+  (`The terminal process manager`); THE
   LAW: the splash delays nothing — dismissing only when the dwell
   has elapsed AND the snapshot landed, a dead daemon yielding it at
   once),
@@ -447,9 +444,9 @@ util · entity → error → config + schema + wire → supervisor → server �
   render entry dimming for all seven kinds and all three faces, the
   throb underneath still beating dimmed, the dim the visual half of
   the outside-click law (everything dimmed answers the click that
-  closes); one const and one walk each, every dialog riding both,
-  the splash's bright `Thick` frame the exception (the splash is not
-  a dialog)),
+  closes); one const and one walk each, every dialog riding both
+  (the splash stands frameless — not a dialog, and retired before
+  any can rise)),
   `rows.rs` the
   row builders — the verb menu's state-aware verdict and the
   modals' click-served glasses included; every chooser glass naming
