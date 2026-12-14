@@ -116,6 +116,21 @@ fn the_keybind_catalog_opens_speaks_and_toggles_closed() {
         &captured,
         &["Quit application (leave daemon continue running)"],
     );
+    // Silent vim aliases `j`/`k` ride the same scroll seat.
+    writer
+        .write_all(b"jjjjj")
+        .expect("scroll down with j to catalog tail");
+    wait_tall(
+        &captured,
+        &["Open preset selector for the selected process"],
+    );
+    writer
+        .write_all(b"kkkkk")
+        .expect("scroll back up with k to catalog top");
+    wait_tall(
+        &captured,
+        &["Quit application (leave daemon continue running)"],
+    );
 
     // THE FOOTER'S TRUTH UNDER THE GLASS: the catalog is toggleable —
     // the row speaks the toggle's own leg alone.

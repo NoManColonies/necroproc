@@ -121,10 +121,9 @@ fn enter_no_ops_on_the_summary() {
     );
 }
 
-/// ARROWS AND MOUSE WHEEL SCROLL BOTH `Operations` AND `Progress`:
-/// Down / ScrollDown advance `scroll`, Up / ScrollUp step back toward
-/// 0 (floored at 0), while `j`/`k` stay swallowed on cursorless
-/// scrollable bodies.
+/// ARROWS, `j`/`k`, AND MOUSE WHEEL SCROLL BOTH `Operations` AND
+/// `Progress`: Down / `j` / ScrollDown advance `scroll`, Up / `k` /
+/// ScrollUp step back toward 0 (floored at 0).
 #[test]
 fn arrows_and_wheel_scroll_operations_and_progress_dialogs() {
     use crossterm::event::KeyModifiers;
@@ -142,21 +141,13 @@ fn arrows_and_wheel_scroll_operations_and_progress_dialogs() {
         modifiers: KeyModifiers::NONE,
     };
 
-    // OPERATIONS: arrows + wheel + j/k swallow.
+    // OPERATIONS: arrows + j/k + wheel.
     let (mut monitor, mut state, tee, mut monitor_driver, mut dashboard_driver) = world();
     state.operations = vec![view(1)];
     state.modal = Some(Kind::Operations(
         super::super::super::operations::Summary::seed(&state.operations, monitor.glyphs),
     ));
 
-    let _ = handle_key(
-        key(KeyCode::Down),
-        &mut state,
-        &mut monitor,
-        &mut monitor_driver,
-        &mut dashboard_driver,
-        &tee,
-    );
     let _ = handle_key(
         key(KeyCode::Down),
         &mut state,
@@ -173,6 +164,11 @@ fn arrows_and_wheel_scroll_operations_and_progress_dialogs() {
         &mut dashboard_driver,
         &tee,
     );
+    let Some(Kind::Operations(summary)) = state.modal.as_ref() else {
+        panic!("operations modal up");
+    };
+    assert_eq!(summary.scroll, 2, "Down and j each advance by 1");
+
     let _ = handle_key(
         key(KeyCode::Char('k')),
         &mut state,
@@ -184,20 +180,7 @@ fn arrows_and_wheel_scroll_operations_and_progress_dialogs() {
     let Some(Kind::Operations(summary)) = state.modal.as_ref() else {
         panic!("operations modal up");
     };
-    assert_eq!(summary.scroll, 2, "Down advanced twice; j/k swallowed");
-
-    let _ = handle_key(
-        key(KeyCode::Up),
-        &mut state,
-        &mut monitor,
-        &mut monitor_driver,
-        &mut dashboard_driver,
-        &tee,
-    );
-    let Some(Kind::Operations(summary)) = state.modal.as_ref() else {
-        panic!("operations modal up");
-    };
-    assert_eq!(summary.scroll, 1, "Up stepped back once");
+    assert_eq!(summary.scroll, 1, "k stepped back once");
 
     let _ = super::handle_mouse(
         wheel(false),
@@ -220,12 +203,20 @@ fn arrows_and_wheel_scroll_operations_and_progress_dialogs() {
         &mut dashboard_driver,
         &tee,
     );
+    let _ = handle_key(
+        key(KeyCode::Up),
+        &mut state,
+        &mut monitor,
+        &mut monitor_driver,
+        &mut dashboard_driver,
+        &tee,
+    );
     let Some(Kind::Operations(summary)) = state.modal.as_ref() else {
         panic!("operations modal up");
     };
-    assert_eq!(summary.scroll, 1, "wheel up returned by 3");
+    assert_eq!(summary.scroll, 0, "wheel up + Up returned to 0");
 
-    // PROGRESS: arrows + wheel + j/k swallow.
+    // PROGRESS: arrows + j/k + wheel.
     state.modal = Some(Kind::Progress(super::super::super::progress::Dialog::new(
         super::super::super::progress::ProgressSeed {
             verb: String::from("pin"),
@@ -254,7 +245,20 @@ fn arrows_and_wheel_scroll_operations_and_progress_dialogs() {
     let Some(Kind::Progress(dialog)) = state.modal.as_ref() else {
         panic!("progress modal up");
     };
-    assert_eq!(dialog.scroll, 1, "Down advanced once; j swallowed");
+    assert_eq!(dialog.scroll, 2, "Down and j each advance progress by 1");
+
+    let _ = handle_key(
+        key(KeyCode::Char('k')),
+        &mut state,
+        &mut monitor,
+        &mut monitor_driver,
+        &mut dashboard_driver,
+        &tee,
+    );
+    let Some(Kind::Progress(dialog)) = state.modal.as_ref() else {
+        panic!("progress modal up");
+    };
+    assert_eq!(dialog.scroll, 1, "k stepped progress back by 1");
 
     let _ = super::handle_mouse(
         wheel(false),

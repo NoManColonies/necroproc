@@ -125,11 +125,18 @@ impl Kind {
         matches!(self, Self::Hints { .. })
     }
 
+    /// Whether this modal is a top-anchored scrollable body (`Hints`,
+    /// `Progress`, `Operations`) — arrows, mouse wheel, and silent
+    /// `j`/`k` aliases step its scroll seat.
+    pub(in crate::tui) fn is_scrollable_body(&self) -> bool {
+        self.is_hints() || self.is_progress() || self.is_operations()
+    }
+
     /// Whether this modal scrolls a body with arrows and mouse wheel
-    /// (no chooser cursor): the debug log diary, the keybind catalog,
-    /// the verb progress dialog, and the operation summary.
+    /// (no chooser cursor): the debug log diary plus the top-anchored
+    /// scrollable bodies (`Hints`, `Progress`, `Operations`).
     pub(in crate::tui) fn is_scrollable(&self) -> bool {
-        self.is_logs() || self.is_hints() || self.is_progress() || self.is_operations()
+        self.is_logs() || self.is_scrollable_body()
     }
 
     /// The verb menu's own test: j/k and the number jumps answer only

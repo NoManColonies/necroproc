@@ -214,6 +214,24 @@ fn the_arrows_scroll_the_seat_and_enter_stays_inert_and_esc_closes() {
         &tee,
     );
     assert_eq!(scroll_of(&state), 0, "Up returns to the top, floored at 0");
+    let _ = handle_key(
+        key(KeyCode::Char('j')),
+        &mut state,
+        &mut monitor,
+        &mut monitor_driver,
+        &mut dashboard_driver,
+        &tee,
+    );
+    assert_eq!(scroll_of(&state), 1, "j advances into the body");
+    let _ = handle_key(
+        key(KeyCode::Char('k')),
+        &mut state,
+        &mut monitor,
+        &mut monitor_driver,
+        &mut dashboard_driver,
+        &tee,
+    );
+    assert_eq!(scroll_of(&state), 0, "k returns to the top, floored at 0");
 
     let flow = handle_key(
         key(KeyCode::Enter),

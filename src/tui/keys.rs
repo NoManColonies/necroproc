@@ -231,22 +231,28 @@ pub(super) fn handle_key(
                 kind.down(&monitor.summaries);
                 Flow::Continue
             }
-            // THE CHOOSERS' VIM WALK: j/k ride the same cursor the
-            // arrows do, across the whole chooser family — the
-            // dropdown, the picker, the menu, the category dialog,
-            // the confirm glass (`kind.up`/`down`'s own boundary;
-            // the cursorless faces — the diary, the progress dialog,
-            // the operation summary, the keybind catalog — swallow
-            // them). The digit keys stay the tab digits under every
-            // chooser but the menu, whose digit-jump stays. Silent
-            // aliases: no leg, no corner hint, no catalog row names
-            // them.
+            // THE VIM WALK: `j`/`k` ride the same step as Down/Up —
+            // scrolling the top-anchored scrollable dialogs (`Hints`,
+            // `Progress`, `Operations`) and walking the cursor across
+            // the five choosers (`Processes`, `Presets`, `Categories`,
+            // `Menu`, `Confirm`), while the diary keeps arrows-only.
+            // The digit keys stay the tab digits under every chooser
+            // but the menu, whose digit-jump stays. Silent aliases: no
+            // leg, no corner hint, no catalog row names them.
             crossterm::event::KeyCode::Char('j') => {
-                kind.down(&monitor.summaries);
+                if kind.is_scrollable_body() {
+                    kind.scroll_down(1);
+                } else {
+                    kind.down(&monitor.summaries);
+                }
                 Flow::Continue
             }
             crossterm::event::KeyCode::Char('k') => {
-                kind.up(&monitor.summaries);
+                if kind.is_scrollable_body() {
+                    kind.scroll_up(1);
+                } else {
+                    kind.up(&monitor.summaries);
+                }
                 Flow::Continue
             }
             crossterm::event::KeyCode::Char(digit @ '1'..='9') if kind.is_menu() => {
