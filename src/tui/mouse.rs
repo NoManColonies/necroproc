@@ -47,10 +47,11 @@ pub(super) fn handle_mouse(
 ) -> Flow {
     if let Some(lines) = wheel_delta(mouse.kind) {
         match state.modal.as_mut() {
-            // The diary and the keybind catalog: the wheel is their
-            // scroll seat (unadvertised surplus — the corner speaks
-            // the arrows alone).
-            Some(kind) if kind.is_logs() || kind.is_hints() => {
+            // The scrollable bodies (diary, keybind catalog, progress
+            // dialog, operation summary): the wheel rides their scroll
+            // seat (unadvertised surplus — the corner speaks the arrows
+            // alone).
+            Some(kind) if kind.is_scrollable() => {
                 if lines > 0 {
                     kind.scroll_up(lines as usize);
                 } else {

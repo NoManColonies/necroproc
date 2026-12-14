@@ -120,36 +120,44 @@ pub(crate) fn dim_field(buf: &mut ratatui::buffer::Buffer, glass: Rect) {
     }
 }
 
-/// The choosers' content-fit size: whichever is wider — the rows
-/// (highlight gutter + borders) or the title (which draws inside the
-/// top border and clips otherwise) — tall by the rows' count plus
-/// borders, clipped to the area. The HOVERED row measures two wider
+/// The capped dialog height: 20 cells (18 inner content rows plus the
+/// two border rails). Subject dialogs shrink naturally to fit shorter
+/// content and cap at `min(DIALOG_MAX_HEIGHT, area.height)` when
+/// taller, scrolling inside the capped glass. Exempt: the seated
+/// context menu (`Kind::Menu`), the dashboard's seated preset chooser
+/// (`Kind::Presets` with an anchor), and the debug log diary
+/// (`Kind::Logs`, ~90% of the terminal).
+pub(crate) const DIALOG_MAX_HEIGHT: u16 = 20;
+
+/// The capped dialog height for `rows` content rows inside `area`:
+/// `(rows + 2).min(DIALOG_MAX_HEIGHT).min(area.height)`.
+pub(crate) fn dialog_height(rows: usize, area: Rect) -> u16 {
+    (rows.saturating_add(2).min(u16::MAX as usize) as u16)
+        .min(DIALOG_MAX_HEIGHT)
+        .min(area.height)
+}
+
+/// The choosers' content-fit width: whichever is wider — the rows
+/// (highlight gutter + borders), the title (which draws inside the
+/// top border and clips otherwise), the corner hint, or the standing
+/// floor — clipped to `area.width`. The HOVERED row measures two wider
 /// (its wrap's ` <` tail): a wrap clipped is a wrap half-true, the
-/// hint floor's own law. [`crate::tui::modal::Kind`]'s render paths'
-/// shared geometry. The title rides a [`Line`] — the dropdown's
-/// composed input speaks styled spans, the floor reading the line's
-/// own width (a zero-rows glass floors on the title — the empty
-/// result's minimum glass). THE FLOOR WIDTH: a second hint measure
-/// the glass must hold EVEN WHEN its corner speaks less — the
-/// searchable dropdown passes its standing corner's width there, so
-/// opening the mode (whose two verbs measure shorter) never collapses
-/// the glass: the layout holds while the mode opens and ends. Zero
-/// where no floor is owed.
-pub(super) fn list_size(
+/// hint floor's own law.
+fn list_width(
     area: Rect,
     title: &Line<'static>,
     rows: &[Line<'static>],
     hover: Option<usize>,
     hint_width: u16,
     floor_width: u16,
-) -> (u16, u16) {
+) -> u16 {
     let rows_width = rows
         .iter()
         .enumerate()
         .map(|(index, row)| row.width() as u16 + if hover == Some(index) { 2 } else { 0 })
         .max()
         .unwrap_or(0);
-    let width = (rows_width + 4)
+    (rows_width + 4)
         .max(title.width() as u16 + 2)
         // The hint holds the floor: a glass narrower than its own
         // affordance would clip the words into a lie (the walk
@@ -158,8 +166,40 @@ pub(super) fn list_size(
         // the category dialog speak different maps.
         .max(hint_width + 2)
         .max(floor_width + 2)
-        .min(area.width);
-    let height = (rows.len() as u16 + 2).min(area.height);
+        .min(area.width)
+}
+
+/// The centered choosers' size: content-fit width ([`list_width`])
+/// paired with the capped height ([`dialog_height`] — at most 20 cells
+/// or `area.height`). Shared by `Processes`, centered `Presets`,
+/// `Categories`, and `Confirm`.
+pub(super) fn list_size(
+    area: Rect,
+    title: &Line<'static>,
+    rows: &[Line<'static>],
+    hover: Option<usize>,
+    hint_width: u16,
+    floor_width: u16,
+) -> (u16, u16) {
+    let width = list_width(area, title, rows, hover, hint_width, floor_width);
+    let height = dialog_height(rows.len(), area);
+    (width, height)
+}
+
+/// The seated choosers' size: content-fit width ([`list_width`]) and
+/// UN-CAPPED content-fit height (clipped only by `area.height`).
+/// Exempt from [`DIALOG_MAX_HEIGHT`] — used by the dashboard's seated
+/// context menu (`Kind::Menu`) and row-seated preset dialog
+/// (`Kind::Presets` with an anchor).
+pub(super) fn seated_list_size(
+    area: Rect,
+    title: &Line<'static>,
+    rows: &[Line<'static>],
+    hover: Option<usize>,
+    hint_width: u16,
+) -> (u16, u16) {
+    let width = list_width(area, title, rows, hover, hint_width, 0);
+    let height = (rows.len().saturating_add(2).min(u16::MAX as usize) as u16).min(area.height);
     (width, height)
 }
 
@@ -212,11 +252,11 @@ pub(super) fn diary_legs() -> Vec<(&'static str, &'static str)> {
     vec![("↑/↓", "scroll"), ("esc", "close")]
 }
 
-/// The keybind catalog's corner legs: `esc close` always — the
-/// `↑/↓ scroll` joining only while the content overflows the screen
+/// The scrollable body dialogs' corner legs: `esc close` always —
+/// `↑/↓ scroll` joining only while the content overflows the glass
 /// (the chooser dropdown's own law: the hint advertises only what
-/// answers). The wheel and the `?` swallow stay unadvertised.
-pub(super) fn hints_legs(overflowing: bool) -> Vec<(&'static str, &'static str)> {
+/// answers). Shared by `Hints`, `Progress`, and `Operations`.
+pub(crate) fn scroll_legs(overflowing: bool) -> Vec<(&'static str, &'static str)> {
     if overflowing {
         vec![("↑/↓", "scroll"), ("esc", "close")]
     } else {

@@ -104,27 +104,32 @@ impl Kind {
         }
     }
 
-    /// The progress dialog's own test: cursorless and seatless like
-    /// the diary — Enter no-ops on it (it is not a chooser) — but it
-    /// has no toggle key and no scroll seat either; only Esc closes
-    /// it.
+    /// The progress dialog's own test: cursorless — Enter no-ops on it
+    /// (it is not a chooser), no toggle key, arrows and wheel work its
+    /// scroll seat when overflowing, Esc closes it.
     pub(in crate::tui) fn is_progress(&self) -> bool {
         matches!(self, Self::Progress(_))
     }
 
-    /// The operation summary's own test: cursorless and seatless like
-    /// the progress dialog — Enter no-ops on it — and no toggle key;
-    /// only Esc closes it.
+    /// The operation summary's own test: cursorless — Enter no-ops on
+    /// it, no toggle key, arrows and wheel work its scroll seat when
+    /// overflowing, Esc closes it.
     pub(in crate::tui) fn is_operations(&self) -> bool {
         matches!(self, Self::Operations(_))
     }
 
-    /// The keybind catalog's own test: cursorless and seatless — Enter
-    /// no-ops on it (the rows are documentation, not choices), no
-    /// toggle key (`?` under a glass is swallowed — a modal owns the
-    /// keys), and the arrows work its scroll seat, not a cursor.
+    /// The keybind catalog's own test: cursorless — Enter no-ops on it
+    /// (the rows are documentation, not choices), `?` toggles it, and
+    /// the arrows and wheel work its scroll seat, not a cursor.
     pub(in crate::tui) fn is_hints(&self) -> bool {
         matches!(self, Self::Hints { .. })
+    }
+
+    /// Whether this modal scrolls a body with arrows and mouse wheel
+    /// (no chooser cursor): the debug log diary, the keybind catalog,
+    /// the verb progress dialog, and the operation summary.
+    pub(in crate::tui) fn is_scrollable(&self) -> bool {
+        self.is_logs() || self.is_hints() || self.is_progress() || self.is_operations()
     }
 
     /// The verb menu's own test: j/k and the number jumps answer only
@@ -483,25 +488,32 @@ impl Kind {
         }
     }
 
-    /// The scroll seat: `rows` wrapped rows toward the body's top.
-    /// The diary detaches from its moving tail (the settle pins the
-    /// window at every render); the keybind catalog climbs its STATIC
-    /// body (the render's clamp holds the deepest window on the
-    /// tail). Both seats ride the same two verbs.
+    /// Scroll the viewport UP by `rows` lines: the bottom-anchored
+    /// diary climbs into older lines (`offset += rows`); the
+    /// top-anchored bodies (keybind catalog, progress dialog,
+    /// operation summary) step back toward their first row
+    /// (`scroll -= rows`, floored at 0).
     pub(in crate::tui) fn scroll_up(&mut self, rows: usize) {
         match self {
             Self::Logs(diary) => diary.offset += rows,
-            Self::Hints { scroll, .. } => *scroll = scroll.saturating_add(rows),
+            Self::Hints { scroll, .. } => *scroll = scroll.saturating_sub(rows),
+            Self::Progress(dialog) => dialog.scroll = dialog.scroll.saturating_sub(rows),
+            Self::Operations(summary) => summary.scroll = summary.scroll.saturating_sub(rows),
             _ => {}
         }
     }
 
-    /// Toward the live edge — the diary's tail, the catalog's first
-    /// rows. The zero floor clamps both.
+    /// Scroll the viewport DOWN by `rows` lines: the bottom-anchored
+    /// diary returns toward the live tail (`offset -= rows`, floored
+    /// at 0); the top-anchored bodies (keybind catalog, progress
+    /// dialog, operation summary) step toward later rows
+    /// (`scroll += rows`, clamped at render to the deepest window).
     pub(in crate::tui) fn scroll_down(&mut self, rows: usize) {
         match self {
             Self::Logs(diary) => diary.offset = diary.offset.saturating_sub(rows),
-            Self::Hints { scroll, .. } => *scroll = scroll.saturating_sub(rows),
+            Self::Hints { scroll, .. } => *scroll = scroll.saturating_add(rows),
+            Self::Progress(dialog) => dialog.scroll = dialog.scroll.saturating_add(rows),
+            Self::Operations(summary) => summary.scroll = summary.scroll.saturating_add(rows),
             _ => {}
         }
     }

@@ -307,19 +307,49 @@ fn proc(name: &str, state: State, deps: &[&str]) -> ProcessSummary {
 
 /// The summary painted whole onto a test glass — the screen text
 /// row by row, the pins' reading.
-fn paint(summary: &mut Summary, summaries: &[ProcessSummary], tick: usize) -> Vec<String> {
-    let mut terminal = Terminal::new(TestBackend::new(80, 24)).expect("the test terminal");
+fn paint_at(
+    summary: &mut Summary,
+    summaries: &[ProcessSummary],
+    tick: usize,
+    width: u16,
+    height: u16,
+) -> (
+    Vec<String>,
+    Vec<(ratatui::layout::Rect, crate::tui::hint::HintHit)>,
+) {
+    let mut terminal = Terminal::new(TestBackend::new(width, height)).expect("the test terminal");
+    let mut hits = Vec::new();
     let frame = terminal
-        .draw(|frame| summary.render(frame, frame.area(), summaries, &Glyphs::ASCII, tick))
+        .draw(|frame| {
+            let mut sink = crate::tui::hint::HintSink::new(
+                crate::tui::hint::HintSurface::OperationsHint,
+                None,
+                true,
+                &mut hits,
+            );
+            summary.render(
+                frame,
+                frame.area(),
+                summaries,
+                &Glyphs::ASCII,
+                tick,
+                &mut sink,
+            );
+        })
         .expect("the summary paints");
     let screen = frame.buffer;
-    (0..24usize)
+    let lines = (0..height as usize)
         .map(|y| {
-            (0..80usize)
+            (0..width as usize)
                 .map(|x| screen[(x as u16, y as u16)].symbol())
                 .collect::<String>()
         })
-        .collect()
+        .collect();
+    (lines, hits)
+}
+
+fn paint(summary: &mut Summary, summaries: &[ProcessSummary], tick: usize) -> Vec<String> {
+    paint_at(summary, summaries, tick, 80, 24).0
 }
 
 /// THE SEED: one live section per entry — the id, the verb word
@@ -560,4 +590,91 @@ fn append_grows_the_glass_with_a_fresh_live_section() {
     assert_eq!(summary.sections.len(), 2);
     assert_eq!(summary.sections[1].id, 2);
     assert!(summary.sections[1].is_live(), "the arrival is live");
+}
+
+/// THE CAPPED GLASS AND SCROLL SEAT: a multi-section summary taller
+/// than 18 inner rows caps at 20 cells on a tall screen (and clamps
+/// to `area.height` on a short one), advertises `↑/↓ scroll · esc
+/// close` with clickable targets, windows the sections by `scroll`,
+/// and clamps over-scrolling to the tail.
+#[test]
+fn the_operations_summary_caps_at_twenty_and_scrolls_when_overflowing() {
+    let names: Vec<String> = (0..10).map(|i| format!("op-{i:02}")).collect();
+    let world: Vec<ProcessSummary> = names.iter().map(|n| proc(n, State::Rising, &[])).collect();
+    let entries: Vec<OperationView> = names
+        .iter()
+        .enumerate()
+        .map(|(i, n)| entry(i as u64 + 1, "restart", &[n.as_str()]))
+        .collect();
+    // 10 sections * 2 lines (heading + row) + 9 separators = 29 rows.
+    let mut summary = Summary::seed(&entries, &Glyphs::ASCII);
+    let (screen_0, hits) = paint_at(&mut summary, &world, 0, 80, 40);
+    assert_eq!(
+        summary.glass.expect("glass recorded").height,
+        crate::tui::modal::DIALOG_MAX_HEIGHT,
+        "29 rows cap at 20 cells on a 40-row screen"
+    );
+    assert!(
+        screen_0.iter().any(|r| r.contains(" restart · op-00 ")),
+        "first section visible at scroll 0"
+    );
+    assert!(
+        screen_0.iter().all(|r| !r.contains(" restart · op-09 ")),
+        "last section lies below the 18-row viewport"
+    );
+    assert!(
+        screen_0
+            .iter()
+            .any(|r| r.trim_end().ends_with("↑/↓ scroll · esc close ╜")),
+        "overflowing summary advertises scroll + close: {screen_0:?}"
+    );
+    assert_eq!(
+        hits.iter().map(|(_, h)| h.key).collect::<Vec<_>>(),
+        vec![
+            crossterm::event::KeyCode::Up,
+            crossterm::event::KeyCode::Down,
+            crossterm::event::KeyCode::Esc,
+        ],
+        "overflowing summary records Up/Down/Esc targets"
+    );
+
+    // Over-scroll clamps to 29 - 18 = 11, showing the last section.
+    summary.scroll = 999;
+    let (screen_tail, _) = paint_at(&mut summary, &world, 0, 80, 40);
+    assert_eq!(summary.scroll, 11, "scroll clamps to rows - view");
+    assert!(
+        screen_tail.iter().any(|r| r.contains(" restart · op-09 ")),
+        "last section visible at tail"
+    );
+    assert!(
+        screen_tail.iter().all(|r| !r.contains(" restart · op-00 ")),
+        "top section scrolled off"
+    );
+
+    // Short screen (10 rows): clamps to area.height.
+    summary.scroll = 0;
+    let _ = paint_at(&mut summary, &world, 0, 80, 10);
+    assert_eq!(
+        summary.glass.expect("glass").height,
+        10,
+        "clamps to area.height when shorter than 20"
+    );
+
+    // Non-overflowing summary (1 section = 2 rows → height 4): esc close alone.
+    let mut small = Summary::seed(&entries[..1], &Glyphs::ASCII);
+    let (small_screen, small_hits) = paint_at(&mut small, &world, 0, 80, 40);
+    assert_eq!(
+        small.glass.expect("glass").height,
+        4,
+        "short summary hugs content"
+    );
+    assert!(
+        small_screen.iter().all(|r| !r.contains("↑/↓ scroll")),
+        "non-overflowing summary hides scroll hint"
+    );
+    assert_eq!(
+        small_hits.iter().map(|(_, h)| h.key).collect::<Vec<_>>(),
+        vec![crossterm::event::KeyCode::Esc],
+        "non-overflowing summary records Esc alone"
+    );
 }

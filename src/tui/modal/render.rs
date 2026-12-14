@@ -75,7 +75,7 @@ impl Kind {
         legs: &[(&'static str, &'static str)],
     ) -> Rect {
         let hint_width = crate::tui::hint::width(&crate::tui::hint::padded(legs, None)) as u16;
-        let (width, height) = glass::list_size(area, &title, rows, hover, hint_width, 0);
+        let (width, height) = glass::seated_list_size(area, &title, rows, hover, hint_width);
         let seated = Rect {
             x: anchor.band.x + (anchor.band.width.saturating_sub(width)) / 2,
             y: anchor
@@ -341,7 +341,7 @@ impl Kind {
         // so the glass fits its affordance whatever the screen's
         // height decides (the hint floor's own law).
         let hint_width =
-            crate::tui::hint::width(&crate::tui::hint::padded(&glass::hints_legs(true), None))
+            crate::tui::hint::width(&crate::tui::hint::padded(&glass::scroll_legs(true), None))
                 as u16;
         let width = rows_width
             .saturating_add(2) // borders — no highlight gutter, no cursor
@@ -366,7 +366,7 @@ impl Kind {
             ));
             body.extend(section.rows.iter().cloned());
         }
-        let height = (body.len() as u16 + 2).min(area.height);
+        let height = glass::dialog_height(body.len(), area);
         let glass = Rect {
             x: area.x + (area.width.saturating_sub(width)) / 2,
             y: area.y + (area.height.saturating_sub(height)) / 2,
@@ -387,7 +387,7 @@ impl Kind {
             .buffer_mut()
             .set_style(glass, Style::new().bg(theme::PANEL));
         let hint_hover = hint.hovered();
-        let legs = glass::hints_legs(overflowing);
+        let legs = glass::scroll_legs(overflowing);
         let corner = Line::from(crate::tui::hint::padded(&legs, hint_hover)).right_aligned();
         let window: Vec<Line<'static>> = body.iter().skip(*scroll).take(view).cloned().collect();
         let pane = Paragraph::new(window).block(

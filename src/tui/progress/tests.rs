@@ -19,7 +19,22 @@ use crate::cli::glyphs::Glyphs;
 use crate::entity::PresetName;
 use crate::entity::ProcessName;
 use crate::entity::State;
+use crate::tui::hint::HintHit;
+use crate::tui::hint::HintSink;
+use crate::tui::hint::HintSurface;
 use crate::wire::ProcessSummary;
+
+fn render_dialog(
+    dialog: &mut Dialog,
+    frame: &mut ratatui::Frame,
+    summaries: &[ProcessSummary],
+    glyphs: &Glyphs,
+) -> Vec<(ratatui::layout::Rect, HintHit)> {
+    let mut hits = Vec::new();
+    let mut sink = HintSink::new(HintSurface::ProgressHint, None, true, &mut hits);
+    dialog.render(frame, frame.area(), summaries, glyphs, &mut sink);
+    hits
+}
 
 fn summary(name: &str, state: State) -> ProcessSummary {
     ProcessSummary {
@@ -236,7 +251,9 @@ fn the_rows_throb_with_the_title_and_rest_at_the_conclusion() {
     // rows 4..7: the title riding row 4, the body row 5.
     let row_of = |dialog: &mut Dialog, terminal: &mut Terminal<TestBackend>| {
         let frame = terminal
-            .draw(|frame| dialog.render(frame, frame.area(), &summaries, &Glyphs::ASCII))
+            .draw(|frame| {
+                let _ = render_dialog(dialog, frame, &summaries, &Glyphs::ASCII);
+            })
             .expect("the dialog renders");
         (0..frame.buffer.area.width)
             .map(|x| frame.buffer[(x, 5)].symbol())
@@ -283,7 +300,9 @@ fn the_title_names_the_operation_and_the_verdict_wears_the_terminal() {
     // rows 4..8, the title riding row 4.
     let title_row = |dialog: &mut Dialog, terminal: &mut Terminal<TestBackend>| {
         let frame = terminal
-            .draw(|frame| dialog.render(frame, frame.area(), &summaries, &Glyphs::ASCII))
+            .draw(|frame| {
+                let _ = render_dialog(dialog, frame, &summaries, &Glyphs::ASCII);
+            })
             .expect("the dialog renders");
         (0..frame.buffer.area.width)
             .map(|x| frame.buffer[(x, 4)].symbol())
@@ -339,7 +358,9 @@ fn the_themed_title_colors_the_glyph() {
     let mut terminal = Terminal::new(TestBackend::new(60, 12)).expect("the test terminal");
     let summaries = vec![summary("api", State::Idle)];
     let frame = terminal
-        .draw(|frame| dialog.render(frame, frame.area(), &summaries, &Glyphs::NERD))
+        .draw(|frame| {
+            let _ = render_dialog(&mut dialog, frame, &summaries, &Glyphs::NERD);
+        })
         .expect("the dialog renders");
     // The title rides row 4 (two body rows + borders, centered in
     // 12) — find the glyph's cell among it.
@@ -388,7 +409,9 @@ fn the_rows_track_the_hub_before_and_after_the_conclusion() {
     // Live: api idle, the row says so.
     let idle = vec![summary("api", State::Idle)];
     terminal
-        .draw(|frame| dialog.render(frame, frame.area(), &idle, &Glyphs::ASCII))
+        .draw(|frame| {
+            let _ = render_dialog(&mut dialog, frame, &idle, &Glyphs::ASCII);
+        })
         .expect("the live dialog renders");
     let live = screen(&terminal);
     assert!(
@@ -407,7 +430,9 @@ fn the_rows_track_the_hub_before_and_after_the_conclusion() {
         .expect("the pump fires the watch");
     let risen = vec![alive];
     terminal
-        .draw(|frame| dialog.render(frame, frame.area(), &risen, &Glyphs::ASCII))
+        .draw(|frame| {
+            let _ = render_dialog(&mut dialog, frame, &risen, &Glyphs::ASCII);
+        })
         .expect("the risen dialog renders");
     let risen_screen = screen(&terminal);
     assert!(
@@ -423,7 +448,9 @@ fn the_rows_track_the_hub_before_and_after_the_conclusion() {
         State::Crashed(crate::entity::CrashReason::Exited(Some(1))),
     )];
     terminal
-        .draw(|frame| dialog.render(frame, frame.area(), &corpse, &Glyphs::ASCII))
+        .draw(|frame| {
+            let _ = render_dialog(&mut dialog, frame, &corpse, &Glyphs::ASCII);
+        })
         .expect("the corpse dialog renders");
     let corpse_row = screen(&terminal);
     assert!(
@@ -463,7 +490,9 @@ fn the_glass_is_content_fit_and_centered() {
     let mut terminal = Terminal::new(TestBackend::new(40, 8)).expect("the test terminal");
     let summaries = vec![summary("api", State::Idle)];
     let frame = terminal
-        .draw(|frame| dialog.render(frame, frame.area(), &summaries, &Glyphs::ASCII))
+        .draw(|frame| {
+            let _ = render_dialog(&mut dialog, frame, &summaries, &Glyphs::ASCII);
+        })
         .expect("the dialog renders");
     let screen = frame.buffer;
 
@@ -493,7 +522,9 @@ fn the_bottom_border_hints_esc_close() {
 
     let hint_row = |dialog: &mut Dialog, terminal: &mut Terminal<TestBackend>| {
         terminal
-            .draw(|frame| dialog.render(frame, frame.area(), &summaries, &Glyphs::ASCII))
+            .draw(|frame| {
+                let _ = render_dialog(dialog, frame, &summaries, &Glyphs::ASCII);
+            })
             .expect("the dialog renders");
         let screen = screen(terminal);
         let y = screen
@@ -580,5 +611,127 @@ fn the_row_facts_speak_the_bracket_template() {
     assert!(
         !text.contains("preset"),
         "the prefix dialect is gone from the row: {text:?}"
+    );
+}
+
+/// THE CAPPED GLASS AND SCROLL SEAT: a tall walk caps at 20 cells
+/// (18 inner rows) on a tall screen and clamps to `area.height` on a
+/// short one; overflowing advertises `↑/↓ scroll · esc close` (with
+/// clickable Up/Down/Esc hint targets), windows the rows by `scroll`,
+/// and clamps over-scrolling to the tail.
+#[test]
+fn the_progress_dialog_caps_at_twenty_and_scrolls_when_overflowing() {
+    let names: Vec<String> = (0..25).map(|i| format!("svc-{i:02}")).collect();
+    let root_refs: Vec<&str> = names.iter().map(String::as_str).collect();
+    let summaries: Vec<ProcessSummary> = names.iter().map(|n| summary(n, State::Alive)).collect();
+
+    let (dialog_seed, _sender) = seed("pin", &root_refs);
+    let mut dialog = Dialog::new(dialog_seed, &Glyphs::ASCII);
+
+    // Tall screen (40 rows): caps at 20 cells (18 inner rows),
+    // overflowing advertises scroll + close and records Up/Down/Esc.
+    let mut terminal = Terminal::new(TestBackend::new(80, 40)).expect("the test terminal");
+    let mut hits = Vec::new();
+    terminal
+        .draw(|frame| {
+            hits = render_dialog(&mut dialog, frame, &summaries, &Glyphs::ASCII);
+        })
+        .expect("render");
+    let glass = dialog.glass.expect("glass recorded");
+    assert_eq!(
+        glass.height,
+        crate::tui::modal::DIALOG_MAX_HEIGHT,
+        "25 rows cap at 20 cells on a 40-row screen"
+    );
+    let rows_0 = screen(&terminal);
+    let body_0 = &rows_0[(glass.y as usize + 1)..(glass.y + glass.height - 1) as usize];
+    assert_eq!(body_0.len(), 18, "20-cell glass holds 18 inner rows");
+    assert!(
+        body_0.iter().any(|r| r.contains("svc-00")),
+        "top row visible at scroll 0"
+    );
+    assert!(
+        body_0.iter().any(|r| r.contains("svc-17")),
+        "18th row visible at scroll 0"
+    );
+    assert!(
+        body_0.iter().all(|r| !r.contains("svc-18")),
+        "19th row lies below the capped viewport"
+    );
+    assert!(
+        rows_0[(glass.y + glass.height - 1) as usize]
+            .trim_end()
+            .ends_with("↑/↓ scroll · esc close ╜"),
+        "overflowing corner advertises scroll + close: {rows_0:?}"
+    );
+    let keys: Vec<crossterm::event::KeyCode> = hits.iter().map(|(_, h)| h.key).collect();
+    assert_eq!(
+        keys,
+        vec![
+            crossterm::event::KeyCode::Up,
+            crossterm::event::KeyCode::Down,
+            crossterm::event::KeyCode::Esc,
+        ],
+        "overflowing progress corner records Up/Down/Esc targets"
+    );
+
+    // Over-scroll clamps to the tail (25 - 18 = 7), revealing svc-24
+    // and hiding svc-00..svc-06 in the body.
+    dialog.scroll = 999;
+    terminal
+        .draw(|frame| {
+            let _ = render_dialog(&mut dialog, frame, &summaries, &Glyphs::ASCII);
+        })
+        .expect("render clamped");
+    assert_eq!(dialog.scroll, 7, "scroll clamps to rows - view");
+    let rows_tail = screen(&terminal);
+    let body_tail = &rows_tail[(glass.y as usize + 1)..(glass.y + glass.height - 1) as usize];
+    assert!(
+        body_tail.iter().any(|r| r.contains("svc-07")),
+        "first visible tail row"
+    );
+    assert!(
+        body_tail.iter().any(|r| r.contains("svc-24")),
+        "last row visible at tail"
+    );
+    assert!(
+        body_tail.iter().all(|r| !r.contains("svc-06")),
+        "scrolled-past rows hidden from the body"
+    );
+
+    // Short screen (10 rows): clamps to area.height (8 inner rows).
+    let mut short = Terminal::new(TestBackend::new(80, 10)).expect("short terminal");
+    dialog.scroll = 0;
+    short
+        .draw(|frame| {
+            let _ = render_dialog(&mut dialog, frame, &summaries, &Glyphs::ASCII);
+        })
+        .expect("render short");
+    assert_eq!(
+        dialog.glass.expect("glass").height,
+        10,
+        "clamps to area.height when shorter than 20"
+    );
+
+    // Fitting walk (18 rows = 20 cells): no overflow, esc close alone.
+    let fit_names: Vec<&str> = root_refs[..18].to_vec();
+    let (fit_seed, _sender) = seed("pin", &fit_names);
+    let mut fit_dialog = Dialog::new(fit_seed, &Glyphs::ASCII);
+    let mut fit_hits = Vec::new();
+    terminal
+        .draw(|frame| {
+            fit_hits = render_dialog(&mut fit_dialog, frame, &summaries, &Glyphs::ASCII);
+        })
+        .expect("render exact fit");
+    assert_eq!(fit_dialog.glass.expect("glass").height, 20);
+    let rows_fit = screen(&terminal);
+    assert!(
+        rows_fit.iter().all(|r| !r.contains("↑/↓ scroll")),
+        "exact 18-row fit does not advertise scroll"
+    );
+    assert_eq!(
+        fit_hits.iter().map(|(_, h)| h.key).collect::<Vec<_>>(),
+        vec![crossterm::event::KeyCode::Esc],
+        "non-overflowing progress records Esc alone"
     );
 }

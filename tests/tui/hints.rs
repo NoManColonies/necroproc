@@ -89,8 +89,32 @@ fn the_keybind_catalog_opens_speaks_and_toggles_closed() {
             "Quit application (leave daemon continue running)",
             "Previous tab",
             "Next tab",
-            "esc close",
+            "↑/↓ scroll · esc close",
         ],
+    );
+
+    // THE CAPPED GLASS SCROLLS ON DOWN/UP: Dashboard's 23-row catalog
+    // caps at 20 cells (18 inner rows), so the bottom rows sit below
+    // the fold until Down scrolls them into view, and Up brings the
+    // top back.
+    let before_scroll = tall_screen(&captured);
+    assert!(
+        !before_scroll.contains("Open preset selector for the selected process"),
+        "bottom catalog row starts below the 20-cell cap: {before_scroll:?}"
+    );
+    writer
+        .write_all(b"\x1b[B\x1b[B\x1b[B\x1b[B\x1b[B")
+        .expect("scroll down to catalog tail");
+    wait_tall(
+        &captured,
+        &["Open preset selector for the selected process"],
+    );
+    writer
+        .write_all(b"\x1b[A\x1b[A\x1b[A\x1b[A\x1b[A")
+        .expect("scroll back up to catalog top");
+    wait_tall(
+        &captured,
+        &["Quit application (leave daemon continue running)"],
     );
 
     // THE FOOTER'S TRUTH UNDER THE GLASS: the catalog is toggleable —

@@ -198,29 +198,14 @@ pub(super) fn handle_key(
                 state.modal = None;
                 Flow::Continue
             }
-            // The diary's scroll seat: the
-            // arrows walk it a row at a time, a
-            // page rides a glassful, `G`/End
-            // release the seat back to the live
-            // tail — and Enter stays cursorless
-            // (the diary is not a chooser).
-            crossterm::event::KeyCode::Up if kind.is_logs() => {
+            // The scrollable bodies (diary, keybind catalog, progress
+            // dialog, operation summary): arrows step the scroll seat
+            // one row at a time — no cursor to walk.
+            crossterm::event::KeyCode::Up if kind.is_scrollable() => {
                 kind.scroll_up(1);
                 Flow::Continue
             }
-            crossterm::event::KeyCode::Down if kind.is_logs() => {
-                kind.scroll_down(1);
-                Flow::Continue
-            }
-            // The keybind catalog's scroll seat: the arrows climb the
-            // static body a row at a time (the render's clamp holds
-            // the window on the body's tail) — the arrows never walk
-            // a cursor here, the catalog has none.
-            crossterm::event::KeyCode::Up if kind.is_hints() => {
-                kind.scroll_up(1);
-                Flow::Continue
-            }
-            crossterm::event::KeyCode::Down if kind.is_hints() => {
+            crossterm::event::KeyCode::Down if kind.is_scrollable() => {
                 kind.scroll_down(1);
                 Flow::Continue
             }
@@ -280,13 +265,7 @@ pub(super) fn handle_key(
             // whole map: `p`, `P`, `esc` —
             // Enter would close the glass
             // behind a no-op).
-            crossterm::event::KeyCode::Enter
-                if !kind.is_logs()
-                    && !kind.is_progress()
-                    && !kind.is_operations()
-                    && !kind.is_categories()
-                    && !kind.is_hints() =>
-            {
+            crossterm::event::KeyCode::Enter if !kind.is_scrollable() && !kind.is_categories() => {
                 // THE DISPATCH: the modal is taken — the helper owns
                 // it (every choice closes the glass behind it; the
                 // mouse's row-click shares the exact path).

@@ -39,7 +39,9 @@ use crate::wire::WalkProgress;
 
 use super::LOG_TARGET;
 use super::modal::DIALOG_BORDER;
+use super::modal::dialog_height;
 use super::modal::dim_border;
+use super::modal::scroll_legs;
 use super::progress;
 use super::theme;
 
@@ -314,6 +316,9 @@ pub(super) struct Summary {
     /// frame (the live law), the separators sized to the glass's
     /// inner width.
     rows: Vec<Line<'static>>,
+    /// The scroll seat — body rows above the capped glass's window;
+    /// clamped at the render, the one site that always runs.
+    pub(super) scroll: usize,
     /// The painted glass, ridden back at the render — the outside-
     /// click dismiss's "outside" (the global law: every modal
     /// answers a press off its glass with Esc's mouse twin).
@@ -332,6 +337,7 @@ impl Summary {
                 .map(|entry| Section::from_entry(entry, glyphs))
                 .collect(),
             rows: Vec::new(),
+            scroll: 0,
             glass: None,
         }
     }
@@ -369,6 +375,7 @@ impl Summary {
         summaries: &[ProcessSummary],
         glyphs: &Glyphs,
         tick: usize,
+        hint: &mut crate::tui::hint::HintSink,
     ) {
         // The sections' bodies: heading + tree rows per operation —
         // the thin adapter per section (the machinery law: the
@@ -393,6 +400,14 @@ impl Summary {
                 lines
             })
             .collect();
+        let total_rows =
+            groups.iter().map(Vec::len).sum::<usize>() + groups.len().saturating_sub(1);
+        let height = dialog_height(total_rows, area);
+        let view = height.saturating_sub(2) as usize;
+        let overflowing = total_rows > view;
+        let legs = scroll_legs(overflowing);
+        let hint_width = crate::tui::hint::width(&crate::tui::hint::padded(&legs, None)) as u16;
+        let corner = Line::from(crate::tui::hint::padded(&legs, hint.hovered())).right_aligned();
         let lines_width = groups
             .iter()
             .flat_map(|group| group.iter())
@@ -400,11 +415,10 @@ impl Summary {
             .max()
             .unwrap_or(0) as u16;
         let title = Line::from(" operations ");
-        let hint = progress::esc_hint();
         let width = lines_width
             .saturating_add(2) // borders — no highlight gutter, no cursor
             .max(title.width() as u16 + 2)
-            .max(hint.width() as u16 + 2)
+            .max(hint_width + 2)
             .min(area.width);
         // THE SEPARATOR: the rule fill's own vocabulary — `═` filling
         // the glass's inner width, the chrome dim — between every
@@ -425,7 +439,10 @@ impl Summary {
                 lines
             })
             .collect();
-        let height = (self.rows.len() as u16 + 2).min(area.height);
+        // The seat's clamp: the deepest window holds the body's tail —
+        // over-scrolling past it costs nothing, the window simply rests
+        // on the last rows.
+        self.scroll = self.scroll.min(self.rows.len().saturating_sub(view));
         let glass = Rect {
             x: area.x + (area.width.saturating_sub(width)) / 2,
             y: area.y + (area.height.saturating_sub(height)) / 2,
@@ -440,21 +457,36 @@ impl Summary {
         frame
             .buffer_mut()
             .set_style(glass, Style::new().bg(theme::PANEL));
-        let pane = Paragraph::new(self.rows.to_vec()).block(
+        let window: Vec<Line<'static>> = self
+            .rows
+            .iter()
+            .skip(self.scroll)
+            .take(view)
+            .cloned()
+            .collect();
+        let pane = Paragraph::new(window).block(
             Block::default()
                 .borders(Borders::ALL)
                 .border_set(DIALOG_BORDER)
                 .title(title)
-                // The close hint: the bottom border's right corner,
-                // the template's own face — the glass's one constant
-                // affordance.
-                .title_bottom(hint),
+                // The keys' hint: the bottom border's right corner,
+                // the template's own face — `esc close` always,
+                // `↑/↓ scroll` joining while the sections overflow the
+                // capped glass.
+                .title_bottom(corner),
         );
         frame.render_widget(pane, glass);
         // The frame's recede: the glass's own post-render dim — the
-        // border glyphs quiet, the headings' prose and the close
+        // border glyphs quiet, the headings' prose and the corner
         // hint's faces untouched.
         dim_border(frame.buffer_mut(), glass);
+        hint.row(
+            &legs,
+            glass.x + glass.width.saturating_sub(1 + hint_width),
+            glass.y + glass.height.saturating_sub(1),
+            hint_width,
+            true,
+        );
     }
 }
 

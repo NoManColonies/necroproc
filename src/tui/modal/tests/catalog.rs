@@ -254,3 +254,89 @@ fn the_catalog_opens_on_the_active_pages_listing() {
         "the dashboard page opens on its own listing"
     );
 }
+
+/// THE CAPPED HEIGHT LAW ON HINTS: Dashboard's 23-row catalog caps at
+/// 20 cells (18 inner rows) on a 40-row screen, advertises `↑/↓
+/// scroll · esc close`, and scrolling down reveals the bottom rows;
+/// Monitor's 18-row catalog fits exact (20 cells, no overflow) on 40
+/// rows and clamps + scrolls on a shorter 12-row screen.
+#[test]
+fn the_catalog_caps_at_twenty_and_scrolls_when_overflowing() {
+    let mut terminal = Terminal::new(TestBackend::new(100, 40)).expect("tall terminal");
+
+    // Dashboard catalog: 23 body rows → capped at 20 (18 inner rows),
+    // overflowing → `↑/↓ scroll · esc close`.
+    let mut dash = Kind::hints(Tab::Dashboard);
+    let buf0 = field_frame(&mut dash, &mut terminal);
+    let glass = *dash.modal_glass().expect("glass recorded");
+    assert_eq!(
+        glass.height,
+        crate::tui::modal::DIALOG_MAX_HEIGHT,
+        "23-row dashboard catalog caps at 20"
+    );
+    let bottom_0: String = (0..buf0.area.width)
+        .map(|x| buf0[(x, glass.y + glass.height - 1)].symbol())
+        .collect();
+    assert!(
+        bottom_0.contains("↑/↓ scroll · esc close"),
+        "overflowing dashboard catalog advertises scroll: {bottom_0:?}"
+    );
+    let text_0: String = (0..buf0.area.height)
+        .map(|y| {
+            (0..buf0.area.width)
+                .map(|x| buf0[(x, y)].symbol())
+                .collect::<String>()
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert!(
+        !text_0.contains("Open preset selector for the selected process"),
+        "bottom row hidden at scroll 0"
+    );
+
+    // Scroll down to tail: bottom row becomes visible, over-scroll clamps to 23 - 18 = 5.
+    dash.scroll_down(999);
+    let buf_tail = field_frame(&mut dash, &mut terminal);
+    let Kind::Hints { scroll, .. } = &dash else {
+        panic!("hints");
+    };
+    assert_eq!(*scroll, 5, "scroll clamps to 23 - 18");
+    let text_tail: String = (0..buf_tail.area.height)
+        .map(|y| {
+            (0..buf_tail.area.width)
+                .map(|x| buf_tail[(x, y)].symbol())
+                .collect::<String>()
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert!(
+        text_tail.contains("Open preset selector for the selected process"),
+        "scrolling down reveals the bottom row"
+    );
+
+    // Monitor catalog: 18 body rows → fits 20 cells without overflow.
+    let mut mon = Kind::hints(Tab::Monitor);
+    let buf_mon = field_frame(&mut mon, &mut terminal);
+    let glass = *mon.modal_glass().expect("glass recorded");
+    assert_eq!(glass.height, 20, "18 body rows + 2 borders = 20");
+    let bottom_mon: String = (0..buf_mon.area.width)
+        .map(|x| buf_mon[(x, glass.y + glass.height - 1)].symbol())
+        .collect();
+    assert!(
+        bottom_mon.contains("esc close") && !bottom_mon.contains("↑/↓ scroll"),
+        "exact-fit monitor catalog omits scroll hint: {bottom_mon:?}"
+    );
+
+    // Monitor catalog on short 12-row screen: clamps to 12 and overflows.
+    let mut short = Terminal::new(TestBackend::new(100, 12)).expect("short terminal");
+    let buf_short = field_frame(&mut mon, &mut short);
+    let glass = *mon.modal_glass().expect("glass recorded");
+    assert_eq!(glass.height, 12, "clamps to area.height when < 20");
+    let bottom_short: String = (0..buf_short.area.width)
+        .map(|x| buf_short[(x, glass.y + glass.height - 1)].symbol())
+        .collect();
+    assert!(
+        bottom_short.contains("↑/↓ scroll · esc close"),
+        "short-screen monitor catalog advertises scroll: {bottom_short:?}"
+    );
+}

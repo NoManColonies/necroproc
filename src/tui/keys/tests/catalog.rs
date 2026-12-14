@@ -197,15 +197,6 @@ fn the_arrows_scroll_the_seat_and_enter_stays_inert_and_esc_closes() {
     );
     assert_eq!(scroll_of(&state), 0, "the seat opens at the body's top");
     let _ = handle_key(
-        key(KeyCode::Up),
-        &mut state,
-        &mut monitor,
-        &mut monitor_driver,
-        &mut dashboard_driver,
-        &tee,
-    );
-    assert_eq!(scroll_of(&state), 1, "the arrows climb the body");
-    let _ = handle_key(
         key(KeyCode::Down),
         &mut state,
         &mut monitor,
@@ -213,7 +204,16 @@ fn the_arrows_scroll_the_seat_and_enter_stays_inert_and_esc_closes() {
         &mut dashboard_driver,
         &tee,
     );
-    assert_eq!(scroll_of(&state), 0, "the zero floor clamps the seat");
+    assert_eq!(scroll_of(&state), 1, "Down advances into the body");
+    let _ = handle_key(
+        key(KeyCode::Up),
+        &mut state,
+        &mut monitor,
+        &mut monitor_driver,
+        &mut dashboard_driver,
+        &tee,
+    );
+    assert_eq!(scroll_of(&state), 0, "Up returns to the top, floored at 0");
 
     let flow = handle_key(
         key(KeyCode::Enter),
@@ -291,16 +291,8 @@ fn the_mouse_dismisses_off_the_glass_and_leaves_the_rows_inert() {
     assert!(state.modal.is_some(), "the row click is inert");
     assert_eq!(scroll_of(&state), 0, "the click seated nothing");
 
-    // The wheel: the same scroll seat the arrows work.
-    let _ = handle_mouse(
-        wheel(30, 4, true),
-        &mut state,
-        &mut monitor,
-        &mut monitor_driver,
-        &mut dashboard_driver,
-        &tee,
-    );
-    assert_eq!(scroll_of(&state), 3, "the wheel climbs the body");
+    // The wheel: the same scroll seat the arrows work (wheel down
+    // advances into the body, wheel up returns to the top).
     let _ = handle_mouse(
         wheel(30, 4, false),
         &mut state,
@@ -309,7 +301,16 @@ fn the_mouse_dismisses_off_the_glass_and_leaves_the_rows_inert() {
         &mut dashboard_driver,
         &tee,
     );
-    assert_eq!(scroll_of(&state), 0, "the wheel returns the seat");
+    assert_eq!(scroll_of(&state), 3, "wheel down advances the seat");
+    let _ = handle_mouse(
+        wheel(30, 4, true),
+        &mut state,
+        &mut monitor,
+        &mut monitor_driver,
+        &mut dashboard_driver,
+        &tee,
+    );
+    assert_eq!(scroll_of(&state), 0, "wheel up returns the seat");
 }
 
 /// THE CORNER'S OWN CLICK: a press on the recorded `esc close` leg

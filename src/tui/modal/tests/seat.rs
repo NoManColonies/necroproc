@@ -396,3 +396,107 @@ fn the_menu_digits_jump_and_overrange_ignores() {
         "the dropdown's cursor never moved"
     );
 }
+
+/// THE CAPPED HEIGHT LAW AND ITS EXEMPTIONS: centered choosers
+/// (`Processes`, monitor-centered `Presets`, `Categories`) cap at
+/// `min(20, area.height)` while shrinking to fit shorter lists;
+/// row-seated dashboard `Presets` (`anchor: Some(_)`) and the debug
+/// log diary (`Logs`, ~90%) stay EXEMPT from the 20-cell cap.
+#[test]
+fn centered_dialogs_cap_at_twenty_while_seated_presets_and_logs_stay_exempt() {
+    let tall = &mut Terminal::new(TestBackend::new(80, 40)).expect("tall terminal");
+    let short = &mut Terminal::new(TestBackend::new(80, 12)).expect("short terminal");
+
+    // 25 processes: centered Processes caps at 20 on 40-row screen,
+    // clamps to 12 on 12-row screen.
+    let procs: Vec<ProcessSummary> = (0..25)
+        .map(|i| summary(&format!("svc-{i:02}"), State::Idle))
+        .collect();
+    let mut dropdown = Kind::processes(&procs, Some(&procs[0].name)).expect("opens");
+    let _ = rows_of_in(&mut dropdown, &procs, tall);
+    assert_eq!(
+        dropdown.modal_glass().expect("glass").height,
+        crate::tui::modal::DIALOG_MAX_HEIGHT,
+        "25-row dropdown caps at 20 on 40-row terminal"
+    );
+    let _ = rows_of_in(&mut dropdown, &procs, short);
+    assert_eq!(
+        dropdown.modal_glass().expect("glass").height,
+        12,
+        "25-row dropdown clamps to area.height (12) on short terminal"
+    );
+
+    // 25 presets: centered Presets (monitor) caps at 20; anchored
+    // Presets (dashboard row-seated) stays EXEMPT (25 + 2 = 27).
+    let presets: Vec<crate::wire::PresetSummary> = (0..25)
+        .map(|i| crate::wire::PresetSummary {
+            name: PresetName::new(format!("p-{i:02}")),
+            depends_on: Vec::new(),
+        })
+        .collect();
+    let mut centered_presets =
+        Kind::presets(&presets, None, &ProcessName::new("choir"), None).expect("opens");
+    let _ = rows_of(&mut centered_presets, tall);
+    assert_eq!(
+        centered_presets.modal_glass().expect("glass").height,
+        crate::tui::modal::DIALOG_MAX_HEIGHT,
+        "monitor-centered presets caps at 20"
+    );
+
+    let mut seated_presets = Kind::presets(
+        &presets,
+        None,
+        &ProcessName::new("choir"),
+        Some(crate::tui::modal::Anchor {
+            row: 2,
+            band: ratatui::layout::Rect::new(0, 0, 80, 40),
+        }),
+    )
+    .expect("opens");
+    let _ = rows_of(&mut seated_presets, tall);
+    assert_eq!(
+        seated_presets.modal_glass().expect("glass").height,
+        27,
+        "dashboard row-seated presets stays exempt from 20-cell cap"
+    );
+
+    // 25 categories: caps at 20 on 40-row terminal.
+    let cats: Vec<crate::wire::CategorySummary> = (0..25)
+        .map(|i| crate::wire::CategorySummary {
+            name: crate::entity::CategoryName::new(format!("cat-{i:02}")),
+            members: vec![ProcessName::new("api")],
+        })
+        .collect();
+    let mut categories = Kind::categories(&cats).expect("opens");
+    let _ = rows_of(&mut categories, tall);
+    assert_eq!(
+        categories.modal_glass().expect("glass").height,
+        crate::tui::modal::DIALOG_MAX_HEIGHT,
+        "25-row categories caps at 20"
+    );
+
+    // Seated menu stays exempt (hugs content via render_seated_list).
+    let corpse = summary("api", State::Crashed(CrashReason::Exited(Some(1))));
+    let mut menu = Kind::menu(
+        &corpse,
+        crate::tui::modal::Anchor {
+            row: 5,
+            band: ratatui::layout::Rect::new(0, 0, 80, 40),
+        },
+    );
+    let _ = rows_of(&mut menu, tall);
+    assert_eq!(
+        menu.modal_glass().expect("glass").height,
+        7,
+        "seated menu hugs its 5 rows + 2 borders"
+    );
+
+    // Logs diary: ~90% of terminal height (40 * 9 / 10 = 36), EXEMPT.
+    let mut logs = Kind::logs(crate::util::logging::RingTee::new(64));
+    let _ = rows_of(&mut logs, tall);
+    assert_eq!(
+        logs.modal_glass().expect("glass").height,
+        36,
+        "logs diary stays exempt at ~90% height"
+    );
+}

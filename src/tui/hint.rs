@@ -53,6 +53,12 @@ pub(crate) enum HintSurface {
     /// The keybind catalog's right corner — the close always, the
     /// scroll only while the content overflows.
     HintsHint,
+    /// The verb progress dialog's right corner — the close always, the
+    /// scroll only while the rows overflow the capped glass.
+    ProgressHint,
+    /// The operation summary dialog's right corner — the close always,
+    /// the scroll only while the sections overflow the capped glass.
+    OperationsHint,
     /// The bare windows' own footer (`necroproc tree`,
     /// `necroproc tabular`) — the rules' grammar's `─══ … ══─` row's
     /// legs.

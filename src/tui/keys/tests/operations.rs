@@ -120,3 +120,173 @@ fn enter_no_ops_on_the_summary() {
         "the glass stays; Enter dispatched nothing"
     );
 }
+
+/// ARROWS AND MOUSE WHEEL SCROLL BOTH `Operations` AND `Progress`:
+/// Down / ScrollDown advance `scroll`, Up / ScrollUp step back toward
+/// 0 (floored at 0), while `j`/`k` stay swallowed on cursorless
+/// scrollable bodies.
+#[test]
+fn arrows_and_wheel_scroll_operations_and_progress_dialogs() {
+    use crossterm::event::KeyModifiers;
+    use crossterm::event::MouseEvent;
+    use crossterm::event::MouseEventKind;
+
+    let wheel = |up: bool| MouseEvent {
+        kind: if up {
+            MouseEventKind::ScrollUp
+        } else {
+            MouseEventKind::ScrollDown
+        },
+        column: 20,
+        row: 10,
+        modifiers: KeyModifiers::NONE,
+    };
+
+    // OPERATIONS: arrows + wheel + j/k swallow.
+    let (mut monitor, mut state, tee, mut monitor_driver, mut dashboard_driver) = world();
+    state.operations = vec![view(1)];
+    state.modal = Some(Kind::Operations(
+        super::super::super::operations::Summary::seed(&state.operations, monitor.glyphs),
+    ));
+
+    let _ = handle_key(
+        key(KeyCode::Down),
+        &mut state,
+        &mut monitor,
+        &mut monitor_driver,
+        &mut dashboard_driver,
+        &tee,
+    );
+    let _ = handle_key(
+        key(KeyCode::Down),
+        &mut state,
+        &mut monitor,
+        &mut monitor_driver,
+        &mut dashboard_driver,
+        &tee,
+    );
+    let _ = handle_key(
+        key(KeyCode::Char('j')),
+        &mut state,
+        &mut monitor,
+        &mut monitor_driver,
+        &mut dashboard_driver,
+        &tee,
+    );
+    let _ = handle_key(
+        key(KeyCode::Char('k')),
+        &mut state,
+        &mut monitor,
+        &mut monitor_driver,
+        &mut dashboard_driver,
+        &tee,
+    );
+    let Some(Kind::Operations(summary)) = state.modal.as_ref() else {
+        panic!("operations modal up");
+    };
+    assert_eq!(summary.scroll, 2, "Down advanced twice; j/k swallowed");
+
+    let _ = handle_key(
+        key(KeyCode::Up),
+        &mut state,
+        &mut monitor,
+        &mut monitor_driver,
+        &mut dashboard_driver,
+        &tee,
+    );
+    let Some(Kind::Operations(summary)) = state.modal.as_ref() else {
+        panic!("operations modal up");
+    };
+    assert_eq!(summary.scroll, 1, "Up stepped back once");
+
+    let _ = super::handle_mouse(
+        wheel(false),
+        &mut state,
+        &mut monitor,
+        &mut monitor_driver,
+        &mut dashboard_driver,
+        &tee,
+    );
+    let Some(Kind::Operations(summary)) = state.modal.as_ref() else {
+        panic!("operations modal up");
+    };
+    assert_eq!(summary.scroll, 4, "wheel down advanced by 3");
+
+    let _ = super::handle_mouse(
+        wheel(true),
+        &mut state,
+        &mut monitor,
+        &mut monitor_driver,
+        &mut dashboard_driver,
+        &tee,
+    );
+    let Some(Kind::Operations(summary)) = state.modal.as_ref() else {
+        panic!("operations modal up");
+    };
+    assert_eq!(summary.scroll, 1, "wheel up returned by 3");
+
+    // PROGRESS: arrows + wheel + j/k swallow.
+    state.modal = Some(Kind::Progress(super::super::super::progress::Dialog::new(
+        super::super::super::progress::ProgressSeed {
+            verb: String::from("pin"),
+            roots: vec![crate::entity::ProcessName::new("api")],
+            concluded: tokio::sync::watch::channel(None).1,
+        },
+        &crate::cli::glyphs::Glyphs::ASCII,
+    )));
+
+    let _ = handle_key(
+        key(KeyCode::Down),
+        &mut state,
+        &mut monitor,
+        &mut monitor_driver,
+        &mut dashboard_driver,
+        &tee,
+    );
+    let _ = handle_key(
+        key(KeyCode::Char('j')),
+        &mut state,
+        &mut monitor,
+        &mut monitor_driver,
+        &mut dashboard_driver,
+        &tee,
+    );
+    let Some(Kind::Progress(dialog)) = state.modal.as_ref() else {
+        panic!("progress modal up");
+    };
+    assert_eq!(dialog.scroll, 1, "Down advanced once; j swallowed");
+
+    let _ = super::handle_mouse(
+        wheel(false),
+        &mut state,
+        &mut monitor,
+        &mut monitor_driver,
+        &mut dashboard_driver,
+        &tee,
+    );
+    let Some(Kind::Progress(dialog)) = state.modal.as_ref() else {
+        panic!("progress modal up");
+    };
+    assert_eq!(dialog.scroll, 4, "wheel down advanced progress by 3");
+
+    let _ = super::handle_mouse(
+        wheel(true),
+        &mut state,
+        &mut monitor,
+        &mut monitor_driver,
+        &mut dashboard_driver,
+        &tee,
+    );
+    let _ = handle_key(
+        key(KeyCode::Up),
+        &mut state,
+        &mut monitor,
+        &mut monitor_driver,
+        &mut dashboard_driver,
+        &tee,
+    );
+    let Some(Kind::Progress(dialog)) = state.modal.as_ref() else {
+        panic!("progress modal up");
+    };
+    assert_eq!(dialog.scroll, 0, "wheel up + Up returned to 0");
+}

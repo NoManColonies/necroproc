@@ -52,7 +52,9 @@ use ratatui::widgets::Clear;
 use ratatui::widgets::Paragraph;
 
 use crate::tui::modal::DIALOG_BORDER;
+use crate::tui::modal::dialog_height;
 use crate::tui::modal::dim_border;
+use crate::tui::modal::scroll_legs;
 use tokio::sync::watch;
 
 use super::monitor::state_style;
@@ -71,14 +73,6 @@ use crate::wire::ProcessSummary;
 /// cadence for every throbber in the crate — the tree rows' pulse
 /// rides the same constant.
 pub(super) const THROB_STEP: Duration = crate::cli::throb::STEP;
-
-/// The close hint riding the bottom border's right corner — the
-/// dialog's one key, spoken where the hand rests, in the hint
-/// template's own spans (the key white, the action dim). Constant:
-/// Esc closes and aborts nothing, live walk or concluded one.
-pub(super) fn esc_hint() -> Line<'static> {
-    Line::from(crate::tui::hint::padded(&[("esc", "close")], None)).right_aligned()
-}
 
 /// The streamed walk's dialog seed, carried out of the control future
 /// on the detach beat: the verb (the title's word), the
@@ -110,6 +104,9 @@ pub(super) struct Dialog {
     /// the identity, uncolored).
     face: &'static Spinner,
     tick: usize,
+    /// The scroll seat — body rows above the capped glass's window;
+    /// clamped at the render, the one site that always runs.
+    pub(super) scroll: usize,
     /// The painted glass, ridden back at the render — the outside-
     /// click dismiss's "outside" (the global law: every modal
     /// answers a press off its glass with Esc's mouse twin).
@@ -130,6 +127,7 @@ impl Dialog {
             rows: Vec::new(),
             face: throb::roll(glyphs.spinners),
             tick: 0,
+            scroll: 0,
             glass: None,
         }
     }
@@ -179,6 +177,7 @@ impl Dialog {
         area: Rect,
         summaries: &[ProcessSummary],
         glyphs: &Glyphs,
+        hint: &mut crate::tui::hint::HintSink,
     ) {
         self.rows = rows(
             summaries,
@@ -194,14 +193,22 @@ impl Dialog {
             },
         );
         let title = self.title();
-        let hint = esc_hint();
+        let height = dialog_height(self.rows.len(), area);
+        let view = height.saturating_sub(2) as usize;
+        let overflowing = self.rows.len() > view;
+        // The seat's clamp: the deepest window holds the body's tail —
+        // over-scrolling past it costs nothing, the window simply rests
+        // on the last rows.
+        self.scroll = self.scroll.min(self.rows.len().saturating_sub(view));
+        let legs = scroll_legs(overflowing);
+        let hint_width = crate::tui::hint::width(&crate::tui::hint::padded(&legs, None)) as u16;
+        let corner = Line::from(crate::tui::hint::padded(&legs, hint.hovered())).right_aligned();
         let rows_width = self.rows.iter().map(|row| row.width()).max().unwrap_or(0) as u16;
         let width = rows_width
             .saturating_add(2) // borders — no highlight gutter, no cursor
             .max(title.width() as u16 + 2)
-            .max(hint.width() as u16 + 2)
+            .max(hint_width + 2)
             .min(area.width);
-        let height = (self.rows.len() as u16 + 2).min(area.height);
         let glass = Rect {
             x: area.x + (area.width.saturating_sub(width)) / 2,
             y: area.y + (area.height.saturating_sub(height)) / 2,
@@ -216,21 +223,36 @@ impl Dialog {
         frame
             .buffer_mut()
             .set_style(glass, Style::new().bg(theme::PANEL));
-        let pane = Paragraph::new(self.rows.to_vec()).block(
+        let window: Vec<Line<'static>> = self
+            .rows
+            .iter()
+            .skip(self.scroll)
+            .take(view)
+            .cloned()
+            .collect();
+        let pane = Paragraph::new(window).block(
             Block::default()
                 .borders(Borders::ALL)
                 .border_set(DIALOG_BORDER)
                 .title(title)
-                // The close hint: the bottom border's right corner,
-                // the template's own face — the glass's one constant
-                // affordance.
-                .title_bottom(hint),
+                // The keys' hint: the bottom border's right corner,
+                // the template's own face — `esc close` always,
+                // `↑/↓ scroll` joining while the rows overflow the
+                // capped glass.
+                .title_bottom(corner),
         );
         frame.render_widget(pane, glass);
         // The frame's recede: the glass's own post-render dim — the
-        // border glyphs quiet, the title's prose and the close hint's
+        // border glyphs quiet, the title's prose and the corner hint's
         // faces untouched.
         dim_border(frame.buffer_mut(), glass);
+        hint.row(
+            &legs,
+            glass.x + glass.width.saturating_sub(1 + hint_width),
+            glass.y + glass.height.saturating_sub(1),
+            hint_width,
+            true,
+        );
     }
 
     /// The border title: the verb and the operation's targets, the

@@ -53,7 +53,11 @@ mod rows;
 mod state;
 
 pub(crate) use glass::DIALOG_BORDER;
+#[cfg(test)]
+pub(crate) use glass::DIALOG_MAX_HEIGHT;
+pub(crate) use glass::dialog_height;
 pub(crate) use glass::dim_border;
+pub(crate) use glass::scroll_legs;
 
 use ratatui::Frame;
 use ratatui::layout::Rect;
@@ -748,16 +752,30 @@ impl Kind {
             }
             // The progress dialog paints itself — its rows read the
             // synced summaries (live throughout, conclusion included),
-            // its title carries the throbber while the walk runs. Its
-            // `esc close` stays the one sight-only hint — the walk's
-            // paint keeps its exactly-once law.
-            Self::Progress(dialog) => dialog.render(frame, area, summaries, face.glyphs),
+            // its title carries the throbber while the walk runs, and
+            // its body scrolls when the capped glass overflows.
+            Self::Progress(dialog) => {
+                let mut hint = crate::tui::hint::HintSink::new(
+                    crate::tui::hint::HintSurface::ProgressHint,
+                    hint_hover,
+                    true,
+                    hits,
+                );
+                dialog.render(frame, area, summaries, face.glyphs, &mut hint);
+            }
             // The operation summary paints itself — one section per
             // registry entry, the rows reading the synced summaries
             // (live throughout), the live sections' glyphs turning by
-            // the world tick the drawer passes.
+            // the world tick the drawer passes, scrolling when the
+            // capped glass overflows.
             Self::Operations(summary) => {
-                summary.render(frame, area, summaries, face.glyphs, face.throb)
+                let mut hint = crate::tui::hint::HintSink::new(
+                    crate::tui::hint::HintSurface::OperationsHint,
+                    hint_hover,
+                    true,
+                    hits,
+                );
+                summary.render(frame, area, summaries, face.glyphs, face.throb, &mut hint);
             }
             // The keybind catalog paints its static body — the
             // sections' rows between the flanked-header separators
