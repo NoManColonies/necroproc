@@ -99,7 +99,8 @@ rendering.
 Re-record ritual: edit the tape → `just record` (vhs renders every
 tape to WebM, ffmpeg cuts the frames, `img2webp` packs the lossless
 WebP into `docs/assets/` — the logo tape alone lands a single PNG
-still, the splash static — the WebM never lands, and every tape's
+still, the word in it possibly mid-tear: the band is part of the
+look — the WebM never lands, and every tape's
 private daemon takes the pid-file SIGINT so a recording never strands
 one) → commit the assets beside the tape. One tape alone: `vhs
 tapes/demo-dashboard.tape`, the convert step by hand, and the same
@@ -396,8 +397,14 @@ screen, each word shaded through its own fixed grainy ramp (light
 purple falling to slate for `necro`, aged bone for the skull, grey
 for `proc`: one shade a row, the lighter grain floating up the band,
 the darker sinking down it, the speckle frozen), the whole screen
-behind it washed in a dark purple-grey. The splash is static but for
-the boot line: one row of air below the word, centered, it throbs on
+behind it washed in a dark purple-grey. The splash is still but for
+the boot line and the word's own TV de-sync: on a fixed schedule —
+a pure function of the frame tick, no randomness, every boot
+playing the same tears — a band of one or two adjacent rows slips
+one cell left or right and wears plain, magenta, cyan, or negative
+for one frame, the word standing whole again between tears; the
+dwell is three seconds, so the opening act (seven tears, all four
+filters) plays inside it. One row of air below the word, centered, it throbs on
 the crate's shared beat — `Making local development awesome
 again...` — and
 one row of air above the word, centered, the subtitle names the

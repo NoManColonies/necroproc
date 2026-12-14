@@ -59,9 +59,12 @@ fn the_selection_opens_the_menu_and_view_output_opens_the_pane() {
     // non-toggleable, so the footer blanks whole — nothing it names
     // answers while the menu owns the keys (the in-panel hints hide
     // by the same law — the menu glass covers the rule, and the
-    // needles below watch only the last row).
+    // needles below watch only the last row). The read rides the
+    // window's TRUE geometry (42×80): the plain decoder replays the
+    // tall stream on a 24-row grid, and its last line is a
+    // mid-screen row that only sometimes reads blank.
     let under = tall_screen(&captured);
-    let footer = footer_text(&captured);
+    let footer = footer_text_at(&captured, 42, 80);
     assert_eq!(footer, "", "the verb menu blanks the footer: {under:?}");
 
     // ESC CLOSES: the glass leaves, the cursor keeps its row.

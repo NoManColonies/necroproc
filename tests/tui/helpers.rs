@@ -180,8 +180,10 @@ pub(crate) fn spawn_tabular(
 }
 
 /// The pty ritual all the windows share: the pty pair, the scrubbed
-/// env, the capture thread — the args ride as given, so the TUI E2Es
-/// prove the bare command by construction.
+/// env (the splash's dwell zeroed — the suites are not about the
+/// splash; the tests that are name `NECROPROC_SPLASH_DWELL` in
+/// their overrides), the capture thread — the args ride as given,
+/// so the TUI E2Es prove the bare command by construction.
 fn spawn_window_at(
     dir: &Path,
     rows: u16,
@@ -242,6 +244,7 @@ fn spawn_window_at(
     command.env("HOME", dir);
     command.env("PATH", "/usr/bin:/bin");
     command.env("TMPDIR", dir);
+    command.env("NECROPROC_SPLASH_DWELL", "0");
     for (key, value) in env_overrides {
         command.env(key, value);
     }

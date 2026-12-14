@@ -174,8 +174,17 @@ util · entity → error → config + schema + wire → supervisor → server �
   over it: four buckets of nine drawn off the row's shade by a hash
   of the cell's coordinates, the lighter grain floating up the band,
   the darker sinking down it, the speckle frozen and pinned cell for
-  cell by the tests; the splash is static but for the boot line's
-  throbber; the whole
+  cell by the tests; the splash is still but for the boot line's
+  throbber and the word's own TV de-sync — a pure schedule of the
+  frame tick (no RNG, no state: every boot plays the same tears)
+  slips a band of one or two adjacent rows one cell left or right
+  for one 100ms frame, the band wearing plain, magenta, cyan, or
+  negative — Dracula's pink and cyan tinting the cells' own shades,
+  the negative reading the word's ramp upside down — the word
+  standing whole again between tears: the first tear guaranteed
+  500ms in, a quarter of the ticks after that, the dwell three
+  seconds so the opening act (seven tears, all four filters) plays
+  inside it; the whole
   screen behind the word washed in one dark purple-grey backdrop
   const; one row of air below the word, centered, the boot line — the
   session's own throbber (the crate's rule: the face rolled once per

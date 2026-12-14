@@ -54,14 +54,16 @@ poltergeist *args:
 
 # Record the demo tapes: vhs renders every tape to WebM (25fps), and
 # img2webp packs the lossless WebP the README embeds. The logo tape
-# is the exception: the splash is static (the grain frozen), so its
-# WebM is cut to ONE settled frame — docs/assets/logo.png, a beat in
-# — while the four demo tapes keep the loop pipeline; the clip is
-# the splash alone (the README's opening logo): the boot typing and
-# the dismissal are hidden in the tape. After the takes, every tape's
-# private daemon gets the pid-file SIGINT (a graceful shutdown proven
-# to land even where the verb's reply lies), so a recording never
-# strands a daemon. The WebM intermediates never land.
+# is the exception: the splash is the whole clip, so its WebM is cut
+# to ONE settled frame — docs/assets/logo.png, a beat in (the word
+# now tears on its schedule, so the automatic still can land on a
+# torn frame — the band is part of the look) — while the four demo
+# tapes keep the loop pipeline; the clip is the splash alone (the
+# README's opening logo): the boot typing and the dismissal are
+# hidden in the tape. After the takes, every tape's private daemon
+# gets the pid-file SIGINT (a graceful shutdown proven to land even
+# where the verb's reply lies), so a recording never strands a
+# daemon. The WebM intermediates never land.
 record:
     #!/bin/sh
     set -e
@@ -80,8 +82,11 @@ record:
     for f in docs/assets/*.webm; do
         [ -e "$f" ] || continue
         if [ "${f##*/}" = "logo.webm" ]; then
-            # The splash is static: one settled frame is the whole
-            # logo, cut a beat in (the first frames ride the boot).
+            # The splash's word is the still's whole subject: one
+            # settled frame is the logo, cut a beat in (the first
+            # frames ride the boot) — though the word now tears on
+            # its schedule, so the still can land mid-tear, the band
+            # part of the look.
             ffmpeg -y -loglevel error -ss 1.2 -i "$f" -frames:v 1 \
                 docs/assets/logo.png
         else

@@ -216,6 +216,11 @@ CLI uses. The hard-won rules:
   lands after the client's; don't let a probe mask the behavior under test
   (a resize-geometry bug once survived a TUI E2E this way and was caught by
   the `tail` E2E, which has no resize arm to mask it).
+- **The harness zeroes the splash's dwell.** Every spawned window boots
+  through the splash (its showcase holds 3 s by default), and the suites
+  are not about the splash — `spawn_window_at` sets
+  `NECROPROC_SPLASH_DWELL=0` before the overrides land, and the tests that
+  ARE about the splash name their dwell in `env_overrides`.
 
 ## Debugging idioms
 

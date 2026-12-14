@@ -108,6 +108,23 @@ pub(crate) fn proc_shade(level: usize) -> Color {
     lerp(PROC_LIGHT, PROC_DEEP, 8, level)
 }
 
+/// The de-sync's magenta — Dracula's pink: the TV de-sync's magenta
+/// filter tints the band's shades `9/16` toward it
+/// ([`tint_toward`]), the tear's warm voice.
+pub(crate) const DESYNC_MAGENTA: Color = Color::Rgb(0xff, 0x79, 0xc6);
+
+/// The de-sync's cyan — Dracula's cyan: the tear's cold voice, the
+/// tint's other const ([`tint_toward`]).
+pub(crate) const DESYNC_CYAN: Color = Color::Rgb(0x8b, 0xe9, 0xfd);
+
+/// The de-sync's tint: the shade `9/16` toward the tint — the
+/// ramps' own integer lerp (seventeen levels, step nine:
+/// round-half-up per channel, `(2·(a·7 + b·9) + 16) / 32`), so the
+/// mix speaks the same arithmetic the ramps do and never a float.
+pub(crate) fn tint_toward(shade: Color, tint: Color) -> Color {
+    lerp(shade, tint, 17, 9)
+}
+
 /// The alive green — the state glyph and word, the horde's alive
 /// bucket: a process that runs and answers.
 pub(crate) const ALIVE: Color = Color::Green;
@@ -314,6 +331,99 @@ mod tests {
                     weight(pair[0]) > weight(pair[1]),
                     "each step darker: {pair:?}"
                 );
+            }
+        }
+    }
+
+    /// THE DE-SYNC TINTS: forty-two exact colors, pinned — the 21
+    /// shades each through the magenta and the cyan tint (the
+    /// lerp's `9/16`, literal by literal) — all 42 distinct, and
+    /// none among the 21 shades: the tinted band never masquerades
+    /// as the still.
+    #[test]
+    fn the_desync_tints_carry_their_exact_shades_and_all_differ() {
+        use super::DESYNC_CYAN;
+        use super::DESYNC_MAGENTA;
+        use super::necro_shade;
+        use super::proc_shade;
+        use super::skull_shade;
+        use super::tint_toward;
+
+        use ratatui::style::Color;
+
+        let magenta = [
+            // necro
+            Color::Rgb(0xee, 0x95, 0xdf),
+            Color::Rgb(0xe4, 0x8e, 0xd7),
+            Color::Rgb(0xda, 0x87, 0xce),
+            Color::Rgb(0xcf, 0x80, 0xc6),
+            Color::Rgb(0xc5, 0x79, 0xbd),
+            Color::Rgb(0xbb, 0x72, 0xb5),
+            Color::Rgb(0xb0, 0x6b, 0xad),
+            // skull
+            Color::Rgb(0xfc, 0xae, 0xd4),
+            Color::Rgb(0xf5, 0xa6, 0xc9),
+            Color::Rgb(0xee, 0x9d, 0xbf),
+            Color::Rgb(0xe6, 0x95, 0xb5),
+            Color::Rgb(0xde, 0x8c, 0xaa),
+            Color::Rgb(0xd7, 0x84, 0xa0),
+            // proc
+            Color::Rgb(0xe7, 0x9d, 0xcc),
+            Color::Rgb(0xe0, 0x96, 0xc6),
+            Color::Rgb(0xd9, 0x8f, 0xbf),
+            Color::Rgb(0xd2, 0x88, 0xb8),
+            Color::Rgb(0xcb, 0x81, 0xb2),
+            Color::Rgb(0xc4, 0x7a, 0xab),
+            Color::Rgb(0xbc, 0x73, 0xa5),
+            Color::Rgb(0xb5, 0x6c, 0x9e),
+        ];
+        let cyan = [
+            // necro
+            Color::Rgb(0xad, 0xd4, 0xfe),
+            Color::Rgb(0xa3, 0xcd, 0xf6),
+            Color::Rgb(0x99, 0xc6, 0xed),
+            Color::Rgb(0x8e, 0xbf, 0xe5),
+            Color::Rgb(0x84, 0xb8, 0xdc),
+            Color::Rgb(0x7a, 0xb1, 0xd4),
+            Color::Rgb(0x6f, 0xaa, 0xcc),
+            // skull
+            Color::Rgb(0xbb, 0xed, 0xf3),
+            Color::Rgb(0xb4, 0xe5, 0xe8),
+            Color::Rgb(0xac, 0xdc, 0xde),
+            Color::Rgb(0xa4, 0xd4, 0xd3),
+            Color::Rgb(0x9d, 0xcb, 0xc9),
+            Color::Rgb(0x96, 0xc3, 0xbf),
+            // proc
+            Color::Rgb(0xa6, 0xdc, 0xeb),
+            Color::Rgb(0x9f, 0xd5, 0xe5),
+            Color::Rgb(0x97, 0xce, 0xde),
+            Color::Rgb(0x90, 0xc7, 0xd7),
+            Color::Rgb(0x89, 0xc0, 0xd1),
+            Color::Rgb(0x82, 0xb9, 0xca),
+            Color::Rgb(0x7b, 0xb2, 0xc4),
+            Color::Rgb(0x74, 0xab, 0xbd),
+        ];
+        let shades: Vec<Color> = (0..7)
+            .map(necro_shade)
+            .chain((0..6).map(skull_shade))
+            .chain((0..8).map(proc_shade))
+            .collect();
+        let mut tinted = Vec::with_capacity(42);
+        for (k, shade) in shades.iter().copied().enumerate() {
+            let m = tint_toward(shade, DESYNC_MAGENTA);
+            assert_eq!(m, magenta[k], "the magenta tint of shade {k}");
+            let c = tint_toward(shade, DESYNC_CYAN);
+            assert_eq!(c, cyan[k], "the cyan tint of shade {k}");
+            tinted.push(m);
+            tinted.push(c);
+        }
+        for (i, tint) in tinted.iter().enumerate() {
+            assert!(
+                !shades.contains(tint),
+                "tint {i} is one of the 21 shades: {tint:?}"
+            );
+            for (j, other) in tinted.iter().enumerate() {
+                assert!(i == j || tint != other, "tints {i} and {j} collide");
             }
         }
     }
