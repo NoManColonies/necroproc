@@ -708,3 +708,76 @@ fn a_pinned_shared_owner_never_promotes_in_the_unfiltered_tree() {
         "no promotion, no separator: {text:?}"
     );
 }
+
+/// CYCLIC BACK-EDGE IN THE DASHBOARD TREE: `a ↔ b` pinned at `a` —
+/// `a` roots, `b` nests full beneath it, and `b`'s cyclic return edge
+/// into already-walked `a` wears the dim `· (deduped)` tail.
+#[test]
+fn a_cyclic_back_edge_speaks_deduped_in_the_dashboard_tree() {
+    let mut a = summary("a", State::Alive);
+    a.pinned = true;
+    a.depends_on = vec![ProcessName::new("b")];
+    a.cyclic = vec![ProcessName::new("b")];
+    let mut b = summary("b", State::Alive);
+    b.depends_on = vec![ProcessName::new("a")];
+    b.cyclic = vec![ProcessName::new("a")];
+    let world = [a, b];
+
+    let lines = tree_rows(
+        &world,
+        &crate::cli::glyphs::Glyphs::ASCII,
+        0,
+        None,
+        Membership::Living,
+    );
+    let text: Vec<String> = lines.iter().map(|line| line.to_string()).collect();
+    assert_eq!(
+        text,
+        vec![
+            String::from("● a * · alive"),
+            String::from("  ● b · alive"),
+            String::from("    ● a * · alive · (deduped)"),
+        ],
+        "cyclic back-edge speaks (deduped) and stops: {text:?}"
+    );
+    let last_span = lines[2].spans.last().expect("tail span");
+    assert_eq!(last_span.content.as_ref(), " · (deduped)");
+    assert!(
+        last_span.style.add_modifier.contains(Modifier::DIM),
+        "deduped tail is dim"
+    );
+}
+
+/// UNPINNED PURE CYCLE (e.g. dialogs under `Membership::All`):
+/// `member_roots` seeds the name-first node so the cycle still renders
+/// cleanly with `· (deduped)` on its return edge.
+#[test]
+fn an_unpinned_pure_cycle_renders_with_deduped() {
+    let mut a = summary("a", State::Idle);
+    a.depends_on = vec![ProcessName::new("b")];
+    a.cyclic = vec![ProcessName::new("b")];
+    let mut b = summary("b", State::Idle);
+    b.depends_on = vec![ProcessName::new("a")];
+    b.cyclic = vec![ProcessName::new("a")];
+    let world = [a, b];
+
+    let text: Vec<String> = tree_rows(
+        &world,
+        &crate::cli::glyphs::Glyphs::ASCII,
+        0,
+        None,
+        Membership::All,
+    )
+    .iter()
+    .map(|line| line.to_string())
+    .collect();
+    assert_eq!(
+        text,
+        vec![
+            String::from("◌ a · idle"),
+            String::from("  ◌ b · idle"),
+            String::from("    ◌ a · idle · (deduped)"),
+        ],
+        "unpinned cycle seeds deterministically and dedupes back-edge: {text:?}"
+    );
+}

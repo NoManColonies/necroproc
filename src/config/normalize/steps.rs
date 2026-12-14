@@ -5,7 +5,9 @@
 //! rest of the config shares.
 
 use std::collections::BTreeMap;
+use std::collections::BTreeSet;
 use std::collections::HashMap;
+use std::collections::HashSet;
 use std::path::Path;
 use std::path::PathBuf;
 
@@ -23,7 +25,6 @@ use crate::entity::PresetName;
 use crate::entity::ProcessInstruction;
 use crate::entity::ProcessName;
 use crate::error::config::ConfigError;
-use crate::error::config::CycleSnafu;
 use crate::error::config::EnvFileSnafu;
 use crate::error::config::ForeignCategorySnafu;
 use crate::error::config::HiddenDependencySnafu;
@@ -453,69 +454,79 @@ pub(super) fn check_categories(
     Ok(())
 }
 
-/// Cycle sanity pass over the default-resolution graph: DFS with
-/// three-color marking; the first back-edge reports the full chain
-/// (`A → B → C → A`). Deterministic — processes iterate in name order.
-pub(super) fn check_cycles(
+/// THE UNION-GRAPH CYCLIC MARK (daemon-side, one truth): for each
+/// process `P`, a dep `D` of `P` is cyclic iff `D` transitively reaches
+/// `P` through the UNION of all `depends_on` edges (top-level shorthand
+/// and every explicit preset's `depends_on`). Every cycle member marks its
+/// in-cycle dep (`A→B→C→A`: A marks B, B marks C, C marks A); a self-dep
+/// `A→A` marks itself; unknown deps (absent from the graph keys) are
+/// never cyclic. Returned per process in deterministic sorted order.
+pub(crate) fn cyclic_marks(
     processes: &BTreeMap<ProcessName, ResolvedProcess>,
-) -> Result<(), ConfigError> {
-    #[derive(Clone, Copy, PartialEq)]
-    enum Mark {
-        Unvisited,
-        InProgress,
-        Done,
-    }
-
-    fn visit<'a>(
-        name: &'a ProcessName,
-        processes: &'a BTreeMap<ProcessName, ResolvedProcess>,
-        marks: &mut HashMap<&'a ProcessName, Mark>,
-        stack: &mut Vec<&'a ProcessName>,
-    ) -> Result<(), ConfigError> {
-        match marks.get(name).copied().unwrap_or(Mark::Unvisited) {
-            Mark::Done => return Ok(()),
-            Mark::InProgress => {
-                let start = stack
-                    .iter()
-                    .position(|on_stack| *on_stack == name)
-                    .expect("an in-progress node is always on the current stack");
-                let mut chain: Vec<ProcessName> = stack[start..]
-                    .iter()
-                    .map(|on_stack| (*on_stack).clone())
-                    .collect();
-                chain.push(name.clone());
-                return CycleSnafu { chain }.fail();
-            }
-            Mark::Unvisited => {}
-        }
-
-        marks.insert(name, Mark::InProgress);
-        stack.push(name);
-        let node = &processes[name];
-        for dep in default_edges(node) {
-            visit(dep, processes, marks, stack)?;
-        }
-        stack.pop();
-        marks.insert(name, Mark::Done);
-        Ok(())
-    }
-
-    let mut marks: HashMap<&ProcessName, Mark> = processes
-        .keys()
-        .map(|name| (name, Mark::Unvisited))
+) -> HashMap<ProcessName, Vec<ProcessName>> {
+    let edges: BTreeMap<ProcessName, BTreeSet<ProcessName>> = processes
+        .iter()
+        .map(|(name, node)| {
+            let union: BTreeSet<ProcessName> = node
+                .presets
+                .values()
+                .flat_map(|instruction| instruction.depends_on.iter().cloned())
+                .collect();
+            (name.clone(), union)
+        })
         .collect();
-    let mut stack = Vec::new();
-    for name in processes.keys() {
-        visit(name, processes, &mut marks, &mut stack)?;
-    }
-    Ok(())
+    cyclic_marks_from_edges(&edges)
 }
 
-/// A process's edges for the sanity graph: the union of its default pin
-/// preset's and default dep preset's `depends_on` — both roles a node can
-/// take at pin time (the exact per-closure check is the forest's).
-fn default_edges(node: &ResolvedProcess) -> impl Iterator<Item = &ProcessName> {
-    let pin = &node.presets[&node.default_pin_preset];
-    let dep = &node.presets[&node.default_dep_preset];
-    pin.depends_on.iter().chain(dep.depends_on.iter())
+/// Pure graph core behind [`cyclic_marks`]: given each known process's
+/// union dep set, returns for every process the sorted list of deps `D`
+/// that transitively reach that process (self-dep `P→P` included;
+/// unknown deps not in `edges` never mark).
+pub(crate) fn cyclic_marks_from_edges(
+    edges: &BTreeMap<ProcessName, BTreeSet<ProcessName>>,
+) -> HashMap<ProcessName, Vec<ProcessName>> {
+    let mut marks = HashMap::with_capacity(edges.len());
+    for (owner, deps) in edges {
+        let mut cyclic = Vec::new();
+        for dep in deps {
+            // Unknown deps are never cyclic (config validation refuses
+            // them anyway; the pure helper stays total on partial maps).
+            if !edges.contains_key(dep) {
+                continue;
+            }
+            if dep == owner || reaches(edges, dep, owner) {
+                cyclic.push(dep.clone());
+            }
+        }
+        marks.insert(owner.clone(), cyclic);
+    }
+    marks
+}
+
+/// Whether `target` is reachable from `start` over one or more directed
+/// edges in `edges`.
+fn reaches(
+    edges: &BTreeMap<ProcessName, BTreeSet<ProcessName>>,
+    start: &ProcessName,
+    target: &ProcessName,
+) -> bool {
+    let mut visited: HashSet<&ProcessName> = HashSet::new();
+    let mut stack: Vec<&ProcessName> = vec![start];
+    while let Some(node) = stack.pop() {
+        if !visited.insert(node) {
+            continue;
+        }
+        let Some(neighbors) = edges.get(node) else {
+            continue;
+        };
+        for next in neighbors {
+            if next == target {
+                return true;
+            }
+            if edges.contains_key(next) && !visited.contains(next) {
+                stack.push(next);
+            }
+        }
+    }
+    false
 }

@@ -3,11 +3,14 @@ use std::collections::VecDeque;
 use std::sync::Arc;
 use std::time::Duration;
 
+use super::Acquired;
 use super::Grimoire;
 use super::LANDING_LIMIT;
 use super::PinnedRoot;
 use super::RestartPlan;
+use super::register_edge;
 use super::restart::bodies_differ;
+use crate::entity::DependencyEdge;
 use crate::entity::ProcessHandle;
 use crate::entity::ProcessInstruction;
 use crate::entity::ProcessName;
@@ -238,12 +241,13 @@ impl Grimoire {
         // (its own unpin, the shutdown release) removes the entry
         // with the kill itself.
         let live_handle = self.handle(name);
+        let had_live_handle = live_handle.is_some();
         {
             let mut pins = self.pins.write();
             match pins.iter_mut().find(|pin| &pin.name == name) {
                 Some(entry) => {
                     entry.preset = resolved.clone();
-                    if let Some(handle) = live_handle.clone() {
+                    if let Some(handle) = live_handle {
                         entry.handle = Some(handle);
                     }
                 }
@@ -258,6 +262,11 @@ impl Grimoire {
             name: name.clone(),
             preset: resolved.clone(),
         });
+        // Eager recompute after pinning (e.g. a second pin over a live
+        // cycle demotes the redundant cyclic edge into the new pin root).
+        if had_live_handle {
+            self.restore_ownership();
+        }
 
         // Populate every closure selection watch NOW, while all nodes are
         // still Idle — clients see what each node WILL run. `touched`
@@ -545,6 +554,7 @@ impl Grimoire {
                 {
                     entry.handle = Some(root);
                 }
+                self.restore_ownership();
                 Ok(resolved)
             }
             Err(err) => {
@@ -578,50 +588,63 @@ impl Grimoire {
     pub async fn unpin(&self, name: &ProcessName) -> Result<(), ForestError> {
         self.metadata(name)
             .ok_or_else(|| ForestUnknownSnafu { name: name.clone() }.build())?;
-        {
+        // Keep `released` alive across `restore_ownership()` so a handle
+        // whose pin is releasing can be promoted onto a surviving pin's
+        // cyclic edge BEFORE its pin Arc drops (preventing spurious Drop).
+        let released = {
             let mut pins = self.pins.write();
             let index = pins
                 .iter()
                 .position(|pin| &pin.name == name)
                 .ok_or_else(|| NotPinnedSnafu { name: name.clone() }.build())?;
-            let _released = pins.remove(index);
+            let released = pins.remove(index);
             let _ = self
                 .events
                 .send(LifecycleEvent::Unpinned { name: name.clone() });
-        }
+            released
+        };
+        self.restore_ownership();
+        drop(released);
 
         // THE UNPIN LATCH, structurally: another holder (a pinned
-        // dependent's keep-alive vec) means this release stops nothing —
-        // the node stays alive, merely unpinned. Sole-held, the flip is
-        // the whole kill command: the watchdog walks the ladder and
-        // lands `Banished`; the released Arc (dropped at scope end)
-        // re-speaks the mark idempotently — nothing else.
-        if let Some(meta) = self.metadata(name)
-            && self.solely_held(name, name)
-        {
-            meta.state.send_if_modified(|state| {
-                if matches!(state, State::Dying | State::Banished) {
-                    false
-                } else {
-                    *state = State::Dying;
-                    true
-                }
-            });
-            // THE AWAIT: the reply lands at rest — the ladder walked,
-            // the child reaped, the cascade's first drops fired.
-            let mut rx = meta.state.subscribe();
-            let deadline = std::time::Instant::now() + LANDING_LIMIT;
-            loop {
-                let current = rx.borrow_and_update().clone();
-                if matches!(current, State::Banished) {
-                    break;
-                }
-                if std::time::Instant::now() >= deadline {
-                    tracing::warn!(name = %name.as_str(), "the unpin's banish never landed in time");
-                    break;
-                }
-                if rx.changed().await.is_err() {
-                    break;
+        // dependent's direct keep-alive edge) means this release stops
+        // nothing — the node stays alive, merely unpinned. Sole-held, the
+        // flip is the whole kill command; if a pinless cycle broke
+        // upstream during restore, the cascade still lands `Banished`
+        // here, so await whenever the released root is no longer
+        // pin-rooted.
+        if let Some(meta) = self.metadata(name) {
+            let sole = self.solely_held(name, name);
+            if sole {
+                meta.state.send_if_modified(|state| {
+                    if matches!(state, State::Dying | State::Banished) {
+                        false
+                    } else {
+                        *state = State::Dying;
+                        true
+                    }
+                });
+            }
+            let wait_banish = sole
+                || (!self.is_pin_rooted(name)
+                    && !matches!(*meta.state.borrow(), State::Idle | State::Banished));
+            if wait_banish {
+                // THE AWAIT: the reply lands at rest — the ladder walked,
+                // the child reaped, the cascade's first drops fired.
+                let mut rx = meta.state.subscribe();
+                let deadline = std::time::Instant::now() + LANDING_LIMIT;
+                loop {
+                    let current = rx.borrow_and_update().clone();
+                    if matches!(current, State::Banished) {
+                        break;
+                    }
+                    if std::time::Instant::now() >= deadline {
+                        tracing::warn!(name = %name.as_str(), "the unpin's banish never landed in time");
+                        break;
+                    }
+                    if rx.changed().await.is_err() {
+                        break;
+                    }
                 }
             }
         }
@@ -690,7 +713,11 @@ impl Grimoire {
         root: &ProcessName,
         edges: &[ProcessName],
         gate: Duration,
-    ) -> Result<Vec<Arc<ProcessHandle>>, ForestError> {
+    ) -> Result<Vec<DependencyEdge>, ForestError> {
+        let cyclic_set = self
+            .metadata(root)
+            .map(|meta| meta.cyclic())
+            .unwrap_or_default();
         // THE CLOSURE SECURES IN PARALLEL: every missing dep's raise
         // kicks on its own watchdog AT ONCE (the JoinSet — each
         // construct is the claim's immediate flip, each drive acquires
@@ -708,12 +735,12 @@ impl Grimoire {
                 (dep, secured)
             });
         }
-        let mut landed: Vec<(ProcessName, Arc<ProcessHandle>)> = Vec::new();
+        let mut landed: Vec<(ProcessName, Acquired)> = Vec::new();
         let mut first_err: Option<ForestError> = None;
         while let Some(joined) = kicks.join_next().await {
             let (dep, result) = joined.expect("the securing task never panics");
             match result {
-                Ok(handle) => landed.push((dep, handle)),
+                Ok(acquired) => landed.push((dep, acquired)),
                 Err(err) if first_err.is_none() => first_err = Some(err),
                 Err(_) => {}
             }
@@ -724,11 +751,15 @@ impl Grimoire {
         Ok(edges
             .iter()
             .map(|dep| {
-                landed
+                let (_, acquired) = landed
                     .iter()
                     .find(|(name, _)| name == dep)
-                    .map(|(_, handle)| Arc::clone(handle))
-                    .expect("every edge landed or the walk refused")
+                    .expect("every edge landed or the walk refused");
+                register_edge(
+                    Arc::clone(&acquired.handle),
+                    acquired.constructed,
+                    cyclic_set.contains(dep),
+                )
             })
             .collect())
     }
@@ -757,8 +788,14 @@ impl Grimoire {
             let mut deps = meta.deps.lock();
             std::mem::replace(&mut *deps, new_deps)
         };
-        for dep in &old {
-            if !new_edges.contains(&dep.name) && old_edges.contains(&dep.name) {
+        // Restore ownership while `old` still keeps abandoned handles
+        // alive so surviving cyclic peers can promote before `drop(old)`.
+        self.restore_ownership();
+        for edge in &old {
+            if let Some(dep) = edge.direct_handle()
+                && !new_edges.contains(&dep.name)
+                && old_edges.contains(&dep.name)
+            {
                 self.release_mark(dep, root);
             }
         }
@@ -779,7 +816,18 @@ impl Grimoire {
     /// output channel dies with the metadata, so a follower's stream
     /// ends — the session rules bite.
     pub(super) fn release(&self, name: &ProcessName) {
-        self.pins.write().retain(|pin| &pin.name != name);
+        let mut released = Vec::new();
+        {
+            let mut pins = self.pins.write();
+            let mut idx = 0;
+            while idx < pins.len() {
+                if &pins[idx].name == name {
+                    released.push(pins.remove(idx));
+                } else {
+                    idx += 1;
+                }
+            }
+        }
         if let Some(meta) = self.metadata(name) {
             meta.state.send_if_modified(|state| {
                 if matches!(state, State::Dying | State::Banished) {
@@ -793,6 +841,8 @@ impl Grimoire {
         self.watchdogs.lock().remove(name);
         self.metadata.write().remove(name);
         self.handles.write().remove(name);
+        self.restore_ownership();
+        drop(released);
     }
 
     /// THE EXPLICIT CASCADE: the catalog's birth-ref keeps every handle
@@ -829,9 +879,12 @@ async fn secure_one(
     root: &ProcessName,
     dep: &ProcessName,
     gate: Duration,
-) -> Result<Arc<ProcessHandle>, ForestError> {
+) -> Result<Acquired, ForestError> {
     if let Some(live) = grimoire.handle(dep) {
-        return Ok(live);
+        return Ok(Acquired {
+            handle: live,
+            constructed: false,
+        });
     }
     let dep_meta = grimoire.metadata(dep).ok_or_else(|| {
         MissingDepSnafu {
@@ -885,7 +938,10 @@ async fn secure_one(
             let deadline = std::time::Instant::now() + LANDING_LIMIT;
             loop {
                 if let Some(live) = grimoire.handle(dep) {
-                    break Ok(live);
+                    break Ok(Acquired {
+                        handle: live,
+                        constructed: false,
+                    });
                 }
                 let seen = rx.borrow_and_update().clone();
                 if matches!(seen, State::Banished | State::Idle) {
@@ -911,7 +967,11 @@ async fn secure_one(
             // node is a fact, not a command; the walk
             // that needs it is the command).
             let instruction = dep_meta.default_dep();
-            grimoire.raise_gated(dep, &instruction, gate, None).await
+            let handle = grimoire.raise_gated(dep, &instruction, gate, None).await?;
+            Ok(Acquired {
+                handle,
+                constructed: true,
+            })
         }
         state => ForestGateSnafu {
             name: dep.clone(),

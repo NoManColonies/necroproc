@@ -344,6 +344,7 @@ fn the_sync_replaces_the_view_wholesale() {
         &PresetName::new("debug"),
         &PresetName::new("debug"),
         false,
+        Vec::new(),
     );
 
     let names = meta.preset_names();
@@ -407,6 +408,7 @@ fn fresh_instruction_speaks_the_view_and_the_selection_stays_birth() {
         &PresetName::new("default"),
         &PresetName::new("default"),
         false,
+        Vec::new(),
     );
 
     let fresh = meta.fresh_instruction(&birth);
@@ -438,17 +440,20 @@ fn the_alive_landing_reconsults_the_dep_set() {
     let (dead_tx, _dead_rx) = tokio::sync::watch::channel(State::Crashed(
         crate::entity::instruction::CrashReason::Exited(Some(9)),
     ));
-    meta.deps.lock().push(std::sync::Arc::new(ProcessHandle {
-        name: ProcessName::new("dep"),
-        state: dead_tx,
-        pid: AtomicU32::new(0),
-        spawned_at_ms: AtomicU64::new(0),
-        master: Mutex::new(Some(test_master())),
-        writer: Mutex::new(None),
-        kill_tx,
-        state_lock: Mutex::new(()),
-        probe: Mutex::new(None),
-    }));
+    meta.deps.lock().push(super::DependencyEdge::direct(
+        std::sync::Arc::new(ProcessHandle {
+            name: ProcessName::new("dep"),
+            state: dead_tx,
+            pid: AtomicU32::new(0),
+            spawned_at_ms: AtomicU64::new(0),
+            master: Mutex::new(Some(test_master())),
+            writer: Mutex::new(None),
+            kill_tx,
+            state_lock: Mutex::new(()),
+            probe: Mutex::new(None),
+        }),
+        false,
+    ));
     assert!(super::land_alive(&meta), "the landing writes");
     assert_eq!(
         *meta.state.borrow(),
@@ -484,17 +489,20 @@ fn the_alive_landing_ignores_a_degraded_dep() {
         crate::entity::instruction::DegradedReason::Dependency,
     ));
     let (kill_tx, _kill_rx) = tokio::sync::mpsc::unbounded_channel();
-    meta.deps.lock().push(std::sync::Arc::new(ProcessHandle {
-        name: ProcessName::new("dep"),
-        state: degraded_tx,
-        pid: AtomicU32::new(0),
-        spawned_at_ms: AtomicU64::new(0),
-        master: Mutex::new(Some(test_master())),
-        writer: Mutex::new(None),
-        kill_tx,
-        state_lock: Mutex::new(()),
-        probe: Mutex::new(None),
-    }));
+    meta.deps.lock().push(super::DependencyEdge::direct(
+        std::sync::Arc::new(ProcessHandle {
+            name: ProcessName::new("dep"),
+            state: degraded_tx,
+            pid: AtomicU32::new(0),
+            spawned_at_ms: AtomicU64::new(0),
+            master: Mutex::new(Some(test_master())),
+            writer: Mutex::new(None),
+            kill_tx,
+            state_lock: Mutex::new(()),
+            probe: Mutex::new(None),
+        }),
+        false,
+    ));
     assert!(super::land_alive(&meta));
     assert_eq!(*meta.state.borrow(), State::Alive);
 }

@@ -8,6 +8,7 @@ use std::time::Duration;
 
 use snafu::IntoError;
 
+use super::Acquired;
 use super::Grimoire;
 use super::LANDING_LIMIT;
 use super::Summoned;
@@ -203,22 +204,24 @@ impl Grimoire {
 
     /// THE DEP FLOW, watchdog-side — the registry's second construction
     /// path. Upgrade the weak map: a live instantiation is REUSED as-is
-    /// (never re-claimed); nothing living under the name means CONSTRUCT
-    /// — the full claim in one immediate stroke: seat the watchdog, seat
-    /// the birth token, flip `idle`/`banished` → `summoning`, construct
-    /// the handle. THE CONSTRUCT MARKS THE STATE: a claimed edge never
-    /// shows `idle` — the flip and the construct are one stroke, and the
-    /// dep's own drive raises it and recursively acquires ITS closure.
-    /// `None`: nothing to kick — a corpse or a hold stands (the parent's
-    /// gate judges it terminal), a rival's claim is already in flight
-    /// (the gate waits it out), or the name is not configured (the
-    /// gate's missing path).
-    pub(crate) async fn acquire(
-        self: &Arc<Self>,
-        name: &ProcessName,
-    ) -> Option<Arc<ProcessHandle>> {
+    /// (`constructed: false`, never re-claimed); nothing living under the
+    /// name means CONSTRUCT (`constructed: true`) — the full claim in one
+    /// immediate stroke: seat the watchdog, seat the birth token, flip
+    /// `idle`/`banished` → `summoning`, construct the handle. THE
+    /// CONSTRUCT MARKS THE STATE: a claimed edge never shows `idle` — the
+    /// flip and the construct are one stroke, and the dep's own drive
+    /// raises it and recursively acquires ITS closure. When a rival's
+    /// claim just flipped `Summoning`/`Rising` and is microseconds from
+    /// inserting its handle (`ensure_handle`), wait briefly for that
+    /// handle so cycle closing edges are never dropped in the
+    /// claim→construct gap. `None`: nothing to kick and no handle exists
+    /// (missing from catalog, or a non-kickable state with no handle).
+    pub(crate) async fn acquire(self: &Arc<Self>, name: &ProcessName) -> Option<Acquired> {
         if let Some(live) = self.handle(name) {
-            return Some(live);
+            return Some(Acquired {
+                handle: live,
+                constructed: false,
+            });
         }
         let meta = self.metadata(name)?;
         // THE MID-TEARDOWN HUSK: a kill walk is in flight — the old
@@ -239,18 +242,24 @@ impl Grimoire {
         }
         let birth_state = meta.state.borrow().clone();
         if !matches!(birth_state, State::Idle | State::Banished) {
-            // A corpse or a hold (the gate judges it), or a claim
-            // already in flight (the gate waits it out) — nothing to
-            // kick.
+            // A rival's claim may have just flipped `Summoning`/`Rising`
+            // and be microseconds away from `ensure_handle`: wait briefly
+            // so the caller still gets the handle for edge registration.
+            if matches!(birth_state, State::Summoning | State::Rising) {
+                return self.wait_in_flight_handle(name, &meta).await;
+            }
+            // A corpse or a hold (the gate judges it) without a handle —
+            // nothing to kick.
             return None;
         }
         self.ensure_watchdog(name, Arc::clone(&meta));
         let token = self.request_raise(name);
         if claim_spawn(&meta, name).is_err() {
             // A rival's flip won — its claim owns the raise. OUR token
-            // never consumed theirs; retract ours by identity.
+            // never consumed theirs; retract ours by identity and reuse
+            // the rival's handle once its construct lands.
             self.retract_raise(name, &token);
-            return None;
+            return self.wait_in_flight_handle(name, &meta).await;
         }
         // THE DEP ROLE'S BODY: a dep raised without a walk's plan
         // announces its default-dep body (a walk's populate wins — this
@@ -264,7 +273,37 @@ impl Grimoire {
                 false
             }
         });
-        Some(self.ensure_handle(name, &meta))
+        Some(Acquired {
+            handle: self.ensure_handle(name, &meta),
+            constructed: true,
+        })
+    }
+
+    /// Bounded wait for a rival claim's handle construction (the
+    /// microseconds between `claim_spawn` and `ensure_handle`). Returns
+    /// `Some(Acquired { constructed: false })` as soon as the handle
+    /// appears, or `None` if the state leaves `Summoning`/`Rising` or
+    /// the short settle window expires.
+    async fn wait_in_flight_handle(
+        &self,
+        name: &ProcessName,
+        meta: &ProcessMetadata,
+    ) -> Option<Acquired> {
+        let deadline = std::time::Instant::now() + Duration::from_millis(500);
+        loop {
+            if let Some(live) = self.handle(name) {
+                return Some(Acquired {
+                    handle: live,
+                    constructed: false,
+                });
+            }
+            if !matches!(*meta.state.borrow(), State::Summoning | State::Rising)
+                || std::time::Instant::now() >= deadline
+            {
+                return None;
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
     }
 
     /// THE REGISTRY'S CONSTRUCT-OR-UPGRADE ENTRY — the only handle

@@ -71,6 +71,7 @@ fn summary(name: &str, state: State) -> ProcessSummary {
             },
         ],
         depends_on: Vec::new(),
+        cyclic: Vec::new(),
         cwd: None,
     }
 }

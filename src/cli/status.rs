@@ -27,8 +27,9 @@
 //! - STOP-AT-NAME: a dep renders fully only at its first occurrence;
 //!   every later occurrence is the bare one-liner (glyph, name, state
 //!   facts) with no children and no annotation — the `↪` glyph is
-//!   retired. An unknown process renders its name with a dim
-//!   `· unknown process` tail;
+//!   retired. A cyclic dep (in the owner's `cyclic` mark) that was
+//!   ALREADY RENDERED ABOVE adds a dim `· (deduped)` tail. An unknown
+//!   process renders its name with a dim `· unknown process` tail;
 //! - PROMOTION (the loosened dashboard law): a dep named by TWO OR
 //!   MORE rendering contexts (implicit-default `depends_on` lists and
 //!   preset rows — the lists the tree actually draws) that itself has
@@ -157,6 +158,7 @@ pub fn render(snapshot: &ProcessesSnapshot, glyphs: &Glyphs, styles: &Styles) ->
     let mut walk = Walk {
         index,
         drawn,
+        rendered: HashSet::new(),
         promoted: &promoted,
     };
     for process in processes.iter().filter(|p| p.pinned) {
@@ -281,6 +283,7 @@ pub fn render_focused(
     let mut walk = Walk {
         index,
         drawn: promoted.clone(),
+        rendered: HashSet::new(),
         promoted: &promoted,
     };
     let mut out = String::new();
@@ -338,13 +341,14 @@ fn write_header(out: &mut String, processes: &[ProcessSummary], styles: &Styles)
 }
 
 /// One walk's furniture: the snapshot index, the drawn set (the
-/// one-instantiation guard — a name drawn at its first occurrence,
-/// every later row the bare one-liner), and the promoted set (names
-/// that never expand in place) — shared by every draw, the
-/// recursion's context as one.
+/// one-instantiation guard — pre-seeded with roots/promoted so they
+/// never expand in place), the rendered set (names ACTUALLY emitted
+/// above — gates the cyclic `· (deduped)` tail), and the promoted set
+/// — shared by every draw, the recursion's context as one.
 struct Walk<'a> {
     index: Index<'a>,
     drawn: HashSet<&'a ProcessName>,
+    rendered: HashSet<&'a ProcessName>,
     promoted: &'a HashSet<&'a ProcessName>,
 }
 
@@ -353,7 +357,7 @@ struct Walk<'a> {
 /// preset rows), the pin glyph on a root, the stray's `· unpinned`
 /// word (strays only — a promoted block is unpinned but speaks
 /// nothing), then the children — the preset rows or the direct deps.
-/// Marks the process drawn.
+/// Marks the process drawn and rendered.
 fn draw_block<'a>(
     out: &mut String,
     process: &'a ProcessSummary,
@@ -374,6 +378,7 @@ fn draw_block<'a>(
     }
     out.push('\n');
     walk.drawn.insert(&process.name);
+    walk.rendered.insert(&process.name);
     draw_children(out, process, glyphs, walk, &mut Vec::new(), styles);
 }
 
@@ -430,6 +435,7 @@ fn health_digest(out: &mut String, processes: &[ProcessSummary], styles: &Styles
 /// glyphs.
 fn draw_deps<'a>(
     out: &mut String,
+    owner_cyclic: &[ProcessName],
     deps: &'a [ProcessName],
     glyphs: &Glyphs,
     walk: &mut Walk<'a>,
@@ -461,12 +467,19 @@ fn draw_deps<'a>(
                 describe(out, dep_process, styles, true);
                 out.push('\n');
                 walk.drawn.insert(dep);
+                walk.rendered.insert(dep);
                 prefixes.push(is_last);
                 draw_children(out, dep_process, glyphs, walk, prefixes, styles);
                 prefixes.pop();
             }
             Some(dep_process) => {
                 describe(out, dep_process, styles, true);
+                // Cyclic edge to an ALREADY-RENDERED target speaks the
+                // dim `· (deduped)` tail; non-cyclic repeats and
+                // not-yet-rendered targets keep the bare one-liner.
+                if owner_cyclic.contains(dep) && walk.rendered.contains(dep) {
+                    styled(out, styles.tree, " · (deduped)");
+                }
                 out.push('\n');
             }
             None => {
@@ -492,7 +505,15 @@ fn draw_children<'a>(
     styles: &Styles,
 ) {
     if process.presets.is_empty() {
-        draw_deps(out, &process.depends_on, glyphs, walk, prefixes, styles);
+        draw_deps(
+            out,
+            &process.cyclic,
+            &process.depends_on,
+            glyphs,
+            walk,
+            prefixes,
+            styles,
+        );
         return;
     }
     let presets: &[PresetSummary] = &process.presets;
@@ -522,7 +543,15 @@ fn draw_children<'a>(
         }
         out.push('\n');
         prefixes.push(is_last);
-        draw_deps(out, &preset.depends_on, glyphs, walk, prefixes, styles);
+        draw_deps(
+            out,
+            &process.cyclic,
+            &preset.depends_on,
+            glyphs,
+            walk,
+            prefixes,
+            styles,
+        );
         prefixes.pop();
     }
 }

@@ -101,6 +101,7 @@ fn summary(name: &str, state: State) -> crate::wire::ProcessSummary {
             },
         ],
         depends_on: Vec::new(),
+        cyclic: Vec::new(),
         cwd: None,
     }
 }

@@ -316,6 +316,7 @@ mod tests {
                 depends_on: Vec::new(),
             }],
             depends_on: Vec::new(),
+            cyclic: Vec::new(),
             cwd: None,
         }
     }

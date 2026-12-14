@@ -199,11 +199,16 @@ fn banish(name: &ProcessName, meta: &Arc<ProcessMetadata>, grimoire: &Arc<Grimoi
         meta.attempts.load(std::sync::atomic::Ordering::Relaxed),
         &daemon_env,
     );
-    // Attribution BEFORE the release: the vec still names every edge this
-    // node kept alive.
+    // Attribution BEFORE the release: `deps` still holds the released
+    // strong refs alive while `restore_ownership` migrates any surviving
+    // pin-rooted cyclic peers; only `Direct` edges carry keep-alive
+    // release verdicts.
     let deps = std::mem::take(&mut *meta.deps.lock());
-    for dep in &deps {
-        grimoire.release_mark(dep, name);
+    grimoire.restore_ownership();
+    for edge in &deps {
+        if let Some(dep) = edge.direct_handle() {
+            grimoire.release_mark(dep, name);
+        }
     }
     meta.selection.send_replace(None);
     meta.health.send_replace(crate::entity::Health::None);

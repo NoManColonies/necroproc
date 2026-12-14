@@ -395,5 +395,19 @@ pub(super) fn summary_row(
     Line::from(spans)
 }
 
+/// One row for a cyclic back-edge into a target ALREADY rendered above:
+/// [`summary_row`] plus the dim `· (deduped)` tail.
+pub(super) fn deduped_row(
+    summary: &ProcessSummary,
+    depth: usize,
+    glyphs: &Glyphs,
+    throb: usize,
+) -> Line<'static> {
+    let mut row = summary_row(summary, depth, glyphs, throb);
+    let dim = Style::new().add_modifier(Modifier::DIM);
+    row.spans.push(Span::styled(" · (deduped)", dim));
+    row
+}
+
 #[cfg(test)]
 mod tests;

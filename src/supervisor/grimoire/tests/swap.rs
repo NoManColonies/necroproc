@@ -180,7 +180,7 @@ async fn the_same_preset_swap_mark_is_refused_and_restores_the_prior() {
     let deps = api_meta.deps.lock();
     assert_eq!(
         deps.iter()
-            .map(|held| held.name.as_str())
+            .filter_map(|edge| edge.direct_handle().map(|held| held.name.as_str()))
             .collect::<Vec<_>>(),
         vec!["redis"],
         "the fresh closure's keep-alive wired the named preset's edges"

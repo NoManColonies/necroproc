@@ -3,14 +3,17 @@ use std::time::Instant;
 
 use crate::entity::AttemptPump;
 use crate::entity::CrashReason;
+use crate::entity::DependencyEdge;
 use crate::entity::Health;
 use crate::entity::ProcessHandle;
 use crate::entity::ProcessMetadata;
 use crate::entity::ProcessName;
 use crate::entity::State;
 use crate::supervisor::forest::GATE_TIMEOUT;
+use crate::supervisor::grimoire::Acquired;
 use crate::supervisor::grimoire::Grimoire;
 use crate::supervisor::grimoire::raise_attempt;
+use crate::supervisor::grimoire::register_edge;
 use crate::supervisor::spawn::RaiseReason;
 use crate::util::signal::signal_group;
 
@@ -87,12 +90,15 @@ pub(super) async fn walk_gate(
     deps: &[ProcessName],
     mark: InFlight,
 ) -> GateVerdict {
-    let mut gate_deps = Vec::new();
+    let cyclic_set = meta.cyclic();
+    let mut pending = Vec::new();
     for dep in deps {
         match grimoire.metadata(dep) {
-            Some(dep_meta) => {
-                gate_deps.push((dep_meta.state.subscribe(), dep_meta.health.subscribe()))
-            }
+            Some(dep_meta) => pending.push((
+                dep_meta.state.subscribe(),
+                dep_meta.health.subscribe(),
+                cyclic_set.contains(dep),
+            )),
             None => {
                 tracing::warn!(
                     name = %name.as_str(),
@@ -112,23 +118,31 @@ pub(super) async fn walk_gate(
             tracing::debug!(%name, "the walk was preempted — the kill owns the flow");
             return GateVerdict::Preempted;
         }
-        let mut unsatisfied = false;
-        for (state_rx, health_rx) in &gate_deps {
+        // THE DEADLOCK BREAKER: a cyclic dep reading `Summoning` drops
+        // from pending so mutual raises proceed concurrently; every
+        // other state — and every non-cyclic dep in `Summoning` — keeps
+        // today's wait/terminal rules byte-for-byte.
+        pending.retain(|(state_rx, health_rx, is_cyclic)| {
             let dep_state = state_rx.borrow().clone();
             let healthy = matches!(*health_rx.borrow(), Health::None | Health::Healthy);
             if matches!(dep_state, State::Alive) && healthy {
-                continue;
+                return false;
             }
-            if matches!(
-                dep_state,
+            if *is_cyclic && matches!(dep_state, State::Summoning) {
+                return false;
+            }
+            true
+        });
+        if pending.iter().any(|(state_rx, _, _)| {
+            matches!(
+                *state_rx.borrow(),
                 State::Crashed(_) | State::DepsFailed | State::Dying | State::Banished
-            ) {
-                // Terminal refusal — fail fast, no window burned.
-                return GateVerdict::Refused(GateRefusal::Terminal);
-            }
-            unsatisfied = true;
+            )
+        }) {
+            // Terminal refusal — fail fast, no window burned.
+            return GateVerdict::Refused(GateRefusal::Terminal);
         }
-        if !unsatisfied {
+        if pending.is_empty() {
             return GateVerdict::Opened; // the gate opened — every direct dep is ready
         }
         if Instant::now() >= deadline {
@@ -376,6 +390,7 @@ pub(super) async fn drive_restart(
         .deps
         .lock()
         .iter()
+        .filter_map(|edge| edge.direct_handle())
         .filter(|held| !fresh_set.contains(&held.name))
         .map(Arc::clone)
         .collect();
@@ -389,7 +404,8 @@ pub(super) async fn drive_restart(
     // registry invariant: every strong ref lives in exactly one of
     // {the pins, a live deps vec}). The removed edges' Arcs survive in
     // `retired` until the controlled prune below.
-    let wired: Vec<Arc<ProcessHandle>> = if fresh.depends_on.is_empty() {
+    let cyclic_set = meta.cyclic();
+    let wired: Vec<DependencyEdge> = if fresh.depends_on.is_empty() {
         Vec::new()
     } else {
         let mut kicks = tokio::task::JoinSet::new();
@@ -401,11 +417,11 @@ pub(super) async fn drive_restart(
                 (dep, acquired)
             });
         }
-        let mut landed: Vec<(ProcessName, Arc<ProcessHandle>)> = Vec::new();
+        let mut landed: Vec<(ProcessName, Acquired)> = Vec::new();
         while let Some(joined) = kicks.join_next().await {
             let (dep, acquired) = joined.expect("the acquisition task never panics");
             match acquired {
-                Some(handle) => landed.push((dep, handle)),
+                Some(acquired) => landed.push((dep, acquired)),
                 // Nothing to kick: a corpse or a hold (the gate judges
                 // it), a claim in flight (the gate waits it out). A
                 // name the catalog never held is the gate-builder's
@@ -424,11 +440,18 @@ pub(super) async fn drive_restart(
                 landed
                     .iter()
                     .find(|(landed_name, _)| landed_name == dep)
-                    .map(|(_, handle)| Arc::clone(handle))
+                    .map(|(_, acquired)| {
+                        register_edge(
+                            Arc::clone(&acquired.handle),
+                            acquired.constructed,
+                            cyclic_set.contains(dep),
+                        )
+                    })
             })
             .collect()
     };
     *meta.deps.lock() = wired;
+    grimoire.restore_ownership();
     // 3. THE KILL-IF-LIVE — the child dies BEFORE the gate (the
     //    previously-pinned stage order). A live attempt takes the
     //    ladder under the birth grace; a corpse takes the quiet pass.
@@ -561,6 +584,7 @@ fn prune_retired(grimoire: &Grimoire, name: &ProcessName, retired: Vec<Arc<Proce
     if retired.is_empty() {
         return;
     }
+    grimoire.restore_ownership();
     for handle in &retired {
         tracing::info!(
             name = %name.as_str(),

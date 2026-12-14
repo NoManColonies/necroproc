@@ -173,6 +173,40 @@ pub(super) fn member_roots<'a>(
         .collect();
     pinned.sort_by(|a, b| a.name.cmp(&b.name));
     roots.extend(pinned);
+    // Unpinned pure cycles: every node in a cycle without an entry edge
+    // or pin has `refs >= 1`, so neither clause above seeds it. Pick the
+    // name-first unreachable selected member until every selected member
+    // is reachable from `roots`. For any DAG this loop runs zero times.
+    let member_map: HashMap<&ProcessName, &ProcessSummary> =
+        members().map(|summary| (&summary.name, summary)).collect();
+    let mut reachable: HashSet<&ProcessName> = HashSet::new();
+    let mut queue: Vec<&ProcessSummary> = roots.clone();
+    loop {
+        while let Some(node) = queue.pop() {
+            if !reachable.insert(&node.name) {
+                continue;
+            }
+            for dep in &node.depends_on {
+                if let Some(child) = member_map.get(dep)
+                    && !reachable.contains(&child.name)
+                {
+                    queue.push(child);
+                }
+            }
+        }
+        let next = member_map
+            .values()
+            .filter(|summary| !reachable.contains(&summary.name))
+            .min_by(|a, b| a.name.cmp(&b.name))
+            .copied();
+        match next {
+            Some(seed) => {
+                roots.push(seed);
+                queue.push(seed);
+            }
+            None => break,
+        }
+    }
     roots
 }
 
@@ -208,7 +242,7 @@ pub(in crate::tui) fn tree_rows(
     };
     let mut lines = Vec::new();
     for root in member_roots(summaries, filter, membership) {
-        walk.visit(&mut lines, &root.name, 0);
+        walk.visit(&mut lines, &root.name, 0, false);
     }
     // THE PROMOTED BLOCK: each shared owner walked once, its block
     // recorded — a walk may promote a further owner (a shared owner
@@ -227,7 +261,7 @@ pub(in crate::tui) fn tree_rows(
         }
         for name in pending {
             let mut block = Vec::new();
-            walk.visit(&mut block, &name, 0);
+            walk.visit(&mut block, &name, 0, false);
             blocks.push((name, block));
         }
     }
@@ -286,7 +320,13 @@ impl<'a> Walk<'a> {
     /// descent claimed; the promoted block's closure must not lose
     /// them), only the further TRAVERSAL stays blocked (the cycle
     /// defense, and a closure already walked whole elsewhere).
-    fn visit(&mut self, lines: &mut Vec<Line<'static>>, name: &ProcessName, depth: usize) {
+    fn visit(
+        &mut self,
+        lines: &mut Vec<Line<'static>>,
+        name: &ProcessName,
+        depth: usize,
+        cyclic_edge: bool,
+    ) {
         let walked = !self.walked.insert(name.clone());
         let Some(summary) = self.summaries.iter().find(|summary| &summary.name == name) else {
             return;
@@ -294,12 +334,12 @@ impl<'a> Walk<'a> {
         if !is_member(&summary.state, self.membership) {
             return;
         }
-        lines.push(progress::summary_row(
-            summary,
-            depth,
-            self.glyphs,
-            self.throb,
-        ));
+        let row = if walked && cyclic_edge {
+            progress::deduped_row(summary, depth, self.glyphs, self.throb)
+        } else {
+            progress::summary_row(summary, depth, self.glyphs, self.throb)
+        };
+        lines.push(row);
         if walked {
             return;
         }
@@ -313,14 +353,15 @@ impl<'a> Walk<'a> {
             if !is_member(&child_summary.state, self.membership) {
                 continue;
             }
+            let is_cyclic = summary.cyclic.contains(&child);
             let shared = self.refs.get(&child).copied().unwrap_or(0) >= 2;
             if (child_summary.pinned && selected(child_summary, self.filter)) || shared {
-                lines.push(progress::summary_row(
-                    child_summary,
-                    depth + 1,
-                    self.glyphs,
-                    self.throb,
-                ));
+                let row = if is_cyclic && self.walked.contains(&child) {
+                    progress::deduped_row(child_summary, depth + 1, self.glyphs, self.throb)
+                } else {
+                    progress::summary_row(child_summary, depth + 1, self.glyphs, self.throb)
+                };
+                lines.push(row);
                 // THE PROMOTION GATE: a SELECTED PIN never rises — a
                 // pinned process is already a tree-root (the roots'
                 // own law), its closure living in its own root row,
@@ -340,7 +381,7 @@ impl<'a> Walk<'a> {
                     self.promoted.insert(child);
                 }
             } else {
-                self.visit(lines, &child, depth + 1);
+                self.visit(lines, &child, depth + 1, is_cyclic);
             }
         }
     }

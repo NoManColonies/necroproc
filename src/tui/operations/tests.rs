@@ -300,6 +300,7 @@ fn proc(name: &str, state: State, deps: &[&str]) -> ProcessSummary {
             .iter()
             .map(|dep| crate::entity::ProcessName::new(*dep))
             .collect(),
+        cyclic: Vec::new(),
         cwd: None,
     }
 }

@@ -13,12 +13,15 @@
 //! (`supervisor/watcher/`): the walks claim states and await the
 //! landings; the watchdog raises, kills, retires, resizes, and reaps.
 
+mod ownership;
 mod pin;
 mod relay;
 mod restart;
 mod snapshot;
 mod summon;
 
+pub(crate) use ownership::Acquired;
+pub(crate) use ownership::register_edge;
 pub use restart::BatchClaims;
 pub(crate) use summon::raise_attempt;
 
@@ -224,21 +227,21 @@ impl Grimoire {
     /// first `status` / dump / TUI pane already includes the previous
     /// life.
     pub fn from_resolved(resolved: &ResolvedConfig, server: &EffectiveServer) -> Self {
+        let mut marks = crate::config::cyclic_marks(&resolved.processes);
         let mut metadata = HashMap::new();
         for (name, node) in &resolved.processes {
-            metadata.insert(
-                name.clone(),
-                Arc::new(ProcessMetadata::new(
-                    node.presets.clone().into_iter().collect(),
-                    node.default_pin_preset.clone(),
-                    node.default_dep_preset.clone(),
-                    node.implicit_default,
-                    server.rows,
-                    server.cols,
-                    usize::try_from(server.scrollback)
-                        .expect("u32 scrollback fits usize on every unix target"),
-                )),
-            );
+            let meta = Arc::new(ProcessMetadata::new(
+                node.presets.clone().into_iter().collect(),
+                node.default_pin_preset.clone(),
+                node.default_dep_preset.clone(),
+                node.implicit_default,
+                server.rows,
+                server.cols,
+                usize::try_from(server.scrollback)
+                    .expect("u32 scrollback fits usize on every unix target"),
+            ));
+            meta.set_cyclic(marks.remove(name).unwrap_or_default());
+            metadata.insert(name.clone(), meta);
         }
         let grimoire = Self {
             metadata: parking_lot::RwLock::new(metadata),
@@ -481,8 +484,15 @@ impl Grimoire {
         if self.is_pinned(dep) {
             return false;
         }
+        // Only strong `Direct` edges keep a handle alive; `Cyclic(Weak)`
+        // edges never count as holds (breaking strong-ref immortality).
         !self.metadata.read().iter().any(|(other, meta)| {
-            other != released_by && meta.deps.lock().iter().any(|held| &held.name == dep)
+            other != released_by
+                && meta
+                    .deps
+                    .lock()
+                    .iter()
+                    .any(|edge| edge.direct_handle().is_some_and(|held| &held.name == dep))
         })
     }
 

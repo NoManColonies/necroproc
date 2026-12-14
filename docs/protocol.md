@@ -157,7 +157,8 @@ configured, the implicit default — `pending`, `healthy`, `failed`),
 `restarts`, `last_death` (the witnessed
 ending, in the banner's vocabulary), `pinned`, `active_preset`,
 `default_pin_preset`, `default_dep_preset`, `presets` (the picker's
-catalog), `depends_on`, `cwd` — the dependency/preset/cwd fields all
+catalog), `depends_on`, `cyclic` (the direct deps participating in a
+cycle in the catalog's union dependency graph), `cwd` — the dependency/preset/cwd fields all
 resolved to "what matters right now": the selected instruction's if a
 preset is selected, else the default-pin preset's. `cwd` speaks the
 CONFIG's vocabulary — as written, inline `$VAR` references and

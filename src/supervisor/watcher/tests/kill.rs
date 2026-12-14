@@ -152,7 +152,10 @@ async fn a_pruned_sole_held_dep_is_attributed_on_the_hub() {
         std::num::NonZeroU16::new(80).unwrap(),
         1000,
     ));
-    *other_meta.deps.lock() = vec![Arc::clone(&shared)];
+    *other_meta.deps.lock() = vec![crate::entity::DependencyEdge::direct(
+        Arc::clone(&shared),
+        false,
+    )];
     grimoire
         .metadata
         .write()
@@ -169,7 +172,10 @@ async fn a_pruned_sole_held_dep_is_attributed_on_the_hub() {
 
     // Wire the keep-alive edges AFTER the settle — materialization
     // is the wiring point, and the birth raise owns it.
-    *meta.deps.lock() = vec![sole, shared];
+    *meta.deps.lock() = vec![
+        crate::entity::DependencyEdge::direct(sole, false),
+        crate::entity::DependencyEdge::direct(shared, false),
+    ];
     meta.state.send_replace(State::Dying);
 
     wait_for_async(|| {

@@ -99,14 +99,6 @@ pub enum ForestError {
         backtrace: snafu::Backtrace,
     },
 
-    /// The resolved closure contains a dependency loop; the chain names
-    /// the full path (`A → B → C → A`).
-    #[snafu(display("dependency cycle: {}", chain.join(" → ")))]
-    Cycle {
-        chain: Vec<String>,
-        backtrace: snafu::Backtrace,
-    },
-
     /// The state whitelist refused the action: the process's state does not
     /// allow it (transient states, or `Crashed` where only `restart` may
     /// act).

@@ -28,6 +28,7 @@ pub use expand::MissingVar;
 pub use expand::expand;
 pub use normalize::ResolvedConfig;
 pub use normalize::ResolvedProcess;
+pub(crate) use normalize::cyclic_marks;
 pub use normalize::normalize;
 pub(crate) use normalize::resolve_path as anchor_path;
 pub use server_env::EffectiveServer;

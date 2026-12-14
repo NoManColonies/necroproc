@@ -1,0 +1,87 @@
+# yaml-language-server: $schema=../../necroproc.schema.json
+categories: [cyclic1, cyclic2, cyclic3]
+
+processes:
+  - name: A1
+    cmd: ./target/debug/poltergeist
+    args: []
+    cwd: ../..
+    depends_on: [B1]
+    categories: [cyclic1]
+
+  - name: B1
+    cmd: ./target/debug/poltergeist
+    args: []
+    cwd: ../..
+    depends_on: [C1]
+    categories: [cyclic1]
+
+  - name: C1
+    cmd: ./target/debug/poltergeist
+    args: []
+    cwd: ../..
+    depends_on: [A1]
+    categories: [cyclic1]
+
+  - name: A2
+    cmd: ./target/debug/poltergeist
+    args: []
+    cwd: ../..
+    depends_on: [B2]
+    categories: [cyclic2]
+
+  - name: B2
+    cmd: ./target/debug/poltergeist
+    args: []
+    cwd: ../..
+    depends_on: [C2, D2]
+    categories: [cyclic2]
+
+  - name: C2
+    cmd: ./target/debug/poltergeist
+    args: []
+    cwd: ../..
+    depends_on: [A2]
+    categories: [cyclic2]
+
+  - name: D2
+    cmd: ./target/debug/poltergeist
+    args: []
+    cwd: ../..
+    depends_on: [A2]
+    categories: [cyclic2]
+
+  - name: A3
+    cmd: ./target/debug/poltergeist
+    args: []
+    cwd: ../..
+    depends_on: [B3]
+    categories: [cyclic3]
+
+  - name: B3
+    cmd: ./target/debug/poltergeist
+    args: []
+    cwd: ../..
+    depends_on: [C3, D3]
+    categories: [cyclic3]
+
+  - name: C3
+    cmd: ./target/debug/poltergeist
+    args: []
+    cwd: ../..
+    depends_on: [A3, E3]
+    categories: [cyclic3]
+
+  - name: D3
+    cmd: ./target/debug/poltergeist
+    args: []
+    cwd: ../..
+    depends_on: [A3]
+    categories: [cyclic3]
+
+  - name: E3
+    cmd: ./target/debug/poltergeist
+    args: []
+    cwd: ../..
+    depends_on: [B3]
+    categories: [cyclic3]

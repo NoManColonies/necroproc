@@ -45,6 +45,7 @@ fn summary(name: &str, state: State, uptime_ms: Option<u64>) -> ProcessSummary {
             depends_on: Vec::new(),
         }],
         depends_on: Vec::new(),
+        cyclic: Vec::new(),
         cwd: None,
     }
 }

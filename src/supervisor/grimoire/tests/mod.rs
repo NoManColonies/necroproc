@@ -27,6 +27,7 @@ use crate::wire::LifecycleEvent;
 mod apply;
 mod at_rest;
 mod catalog;
+mod cyclic;
 mod pin;
 mod restart;
 mod seats;

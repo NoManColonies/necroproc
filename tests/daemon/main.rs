@@ -32,6 +32,7 @@ mod categories;
 mod checks;
 mod cli;
 mod config;
+mod cyclic;
 mod degraded;
 mod env;
 mod helpers;

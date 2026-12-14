@@ -93,6 +93,13 @@ pub struct ProcessSummary {
     /// when explicit presets exist (it names one of their lists) — the
     /// vocabulary an implicit-default process speaks alone.
     pub depends_on: Vec<ProcessName>,
+    /// Direct dependencies of this process that participate in a cycle
+    /// in the catalog's UNION dependency graph (top-level shorthand +
+    /// every preset's `depends_on`), sorted by name. Clients read this
+    /// mark to render `· (deduped)` on already-drawn cyclic back-edges
+    /// without re-deriving cycles client-side.
+    #[serde(default)]
+    pub cyclic: Vec<ProcessName>,
     /// The working directory that matters right now, under the same rule
     /// as [`ProcessSummary::depends_on`]: the selected instruction's if
     /// selected, else the default-pin preset's. The CONFIG's vocabulary —

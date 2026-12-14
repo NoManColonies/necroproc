@@ -20,7 +20,6 @@ use crate::entity::ProcessInstruction;
 use crate::entity::ProcessMetadata;
 use crate::entity::ProcessName;
 use crate::entity::State;
-use crate::error::forest::CycleSnafu;
 use crate::error::forest::ForestError;
 use crate::error::forest::MissingDepSnafu;
 use crate::error::forest::UnknownPresetSnafu;
@@ -51,12 +50,15 @@ pub enum GateBlock {
 /// One dependency a gate waits on: the state is the precondition
 /// (`Alive`), the health the predicate (the dep's readiness check —
 /// [`Health::None`] when the dep declares no check, and that dep
-/// passes on `Alive` alone), and `waiting_for` names the pending
-/// check for the timeout's refusal.
+/// passes on `Alive` alone), `waiting_for` names the pending check
+/// for the timeout's refusal, and `cyclic` carries the catalog's
+/// union-graph cyclic mark (ONLY a cyclic dep reading `Summoning`
+/// skips the gate to break raise deadlocks).
 pub struct GateDep {
     pub waiting_for: String,
     pub state: watch::Receiver<State>,
     pub health: watch::Receiver<Health>,
+    pub cyclic: bool,
 }
 
 /// The selection phase's result: the pin's transitive
@@ -77,8 +79,10 @@ pub struct Plan {
 /// Compute the closure plan. Pure over the catalog — it only reads
 /// selections and presets (no claims, no spawning), so the whole
 /// validation surface unit-tests without a runtime. Validation errors
-/// (unknown name/preset, missing dep, cycles — with the full chain) fire
-/// here, before the spawn phase begins.
+/// (unknown name/preset, missing dep) fire here, before the spawn phase
+/// begins. Cycles are TOLERATED: back-edges still join the closure and
+/// plan (every member spawns and registers its edge); only the DFS
+/// descent stops.
 pub fn plan_closure(
     catalog: &HashMap<ProcessName, Arc<ProcessMetadata>>,
     root: &ProcessName,
@@ -101,7 +105,6 @@ pub fn plan_closure(
     let mut walk = Walk {
         catalog,
         instructions: HashMap::new(),
-        stack: Vec::new(),
         order: Vec::new(),
     };
     walk.visit(root, root_instruction)?;
@@ -114,8 +117,6 @@ pub fn plan_closure(
 struct Walk<'a> {
     catalog: &'a HashMap<ProcessName, Arc<ProcessMetadata>>,
     instructions: HashMap<ProcessName, ProcessInstruction>,
-    /// The DFS path — cycle detection with the chain for the message.
-    stack: Vec<ProcessName>,
     /// Post-order accumulation: deps land before their dependents.
     order: Vec<ProcessName>,
 }
@@ -126,23 +127,13 @@ impl<'a> Walk<'a> {
         node: &ProcessName,
         instruction: ProcessInstruction,
     ) -> Result<(), ForestError> {
-        if self.stack.contains(node) {
-            // Cycle: the chain is the DFS path from the revisited node
-            // through to the revisit — `A → B → C → A`.
-            let mut chain: Vec<String> = self
-                .stack
-                .iter()
-                .skip_while(|seen| *seen != node)
-                .map(|name| name.to_string())
-                .collect();
-            chain.push(node.to_string());
-            return CycleSnafu { chain }.fail();
-        }
+        // Visited guard: absorbs BOTH DAG fan-in AND cyclic back-edges
+        // (including self-deps) — the node already sits in the plan, so
+        // only the descent stops.
         if self.instructions.contains_key(node) {
-            return Ok(()); // shared dep already resolved (DAG fan-in)
+            return Ok(());
         }
 
-        self.stack.push(node.clone());
         self.instructions.insert(node.clone(), instruction.clone());
 
         for dep in &instruction.depends_on {
@@ -163,7 +154,6 @@ impl<'a> Walk<'a> {
             self.visit(dep, dep_instruction)?;
         }
 
-        self.stack.pop();
         self.order.push(node.clone());
         Ok(())
     }
@@ -173,7 +163,10 @@ impl<'a> Walk<'a> {
 /// precondition, the dep's readiness check the predicate — a
 /// check-less dep (`Health::None`) passes on `Alive` alone, byte-for-byte
 /// yesterday's gate; a checked dep passes only once its attempt's
-/// health latched [`Health::Healthy`]. A dep in
+/// health latched [`Health::Healthy`]. A cyclic dep reading
+/// `State::Summoning` is dropped from pending so mutual raises break
+/// deadlocks; every other state — and every non-cyclic dep in
+/// `Summoning` — keeps today's rule untouched. A dep in
 /// `Crashed`/`DepsFailed`/`Dying`/`Banished` can never open the gate on
 /// its own — the
 /// wait ends NOW with [`GateBlock::Never`] instead of burning the window;
@@ -186,11 +179,19 @@ pub async fn await_gates(deps: Vec<GateDep>, timeout: Duration) -> Result<(), Ga
         pending = pending
             .into_iter()
             .filter_map(|mut dep| {
-                let alive = matches!(*dep.state.borrow_and_update(), State::Alive);
+                let state = dep.state.borrow_and_update().clone();
+                let alive = matches!(state, State::Alive);
                 let ready = matches!(
                     *dep.health.borrow_and_update(),
                     Health::None | Health::Healthy
                 );
+                // THE DEADLOCK BREAKER: a cyclic dep reading `Summoning`
+                // drops from pending so the gate proceeds. Every other
+                // state — and any non-cyclic dep in `Summoning` — stays
+                // under today's rule untouched.
+                if dep.cyclic && matches!(state, State::Summoning) {
+                    return None;
+                }
                 // Keep the dep while it has NOT passed: `Alive` is the
                 // precondition, the check the predicate — a check-less
                 // dep (`None`) passes on `Alive` alone.
@@ -376,18 +377,28 @@ mod tests {
     }
 
     #[test]
-    fn a_cycle_fails_with_the_full_chain() {
+    fn a_cycle_plans_every_member_without_error() {
         let cat = catalog(&[("a", &["c"]), ("b", &["a"]), ("c", &["b"])]);
-        let err = match plan_closure(&cat, &ProcessName::new("a"), None) {
-            Err(err) => err,
-            Ok(_) => panic!("a cycle must fail the walk"),
-        };
-        match err {
-            ForestError::Cycle { chain, .. } => {
-                assert_eq!(chain, ["a", "c", "b", "a"], "the full loop: {chain:?}");
-            }
-            other => panic!("expected a cycle, got: {other:?}"),
+        let plan = plan_closure(&cat, &ProcessName::new("a"), None).expect("cycle plans cleanly");
+        assert_eq!(plan.order.len(), 3, "every cycle member joins the plan");
+        for name in ["a", "b", "c"] {
+            let key = ProcessName::new(name);
+            assert!(
+                plan.order.contains(&key),
+                "{name} in order: {:?}",
+                plan.order
+            );
+            assert!(
+                plan.instructions.contains_key(&key),
+                "{name} in instructions"
+            );
         }
+
+        // Self-dep A → A tolerates cleanly too.
+        let self_cat = catalog(&[("solo", &["solo"])]);
+        let self_plan =
+            plan_closure(&self_cat, &ProcessName::new("solo"), None).expect("self-dep plans");
+        assert_eq!(self_plan.order, vec![ProcessName::new("solo")]);
     }
 
     #[test]
@@ -444,6 +455,7 @@ mod tests {
                 waiting_for: format!("dep{n}: waiting for log line 'the magic'"),
                 state: state_rx,
                 health: health_rx,
+                cyclic: false,
             });
         }
         (deps, states, healths)
@@ -562,5 +574,48 @@ mod tests {
             ),
             "{err:?}"
         );
+    }
+
+    #[tokio::test]
+    async fn a_cyclic_dep_in_summoning_skips_the_gate() {
+        let (mut deps, senders, _) = gate_fixture(1, false);
+        deps[0].cyclic = true;
+        senders[0].send_replace(State::Summoning);
+        await_gates(deps, Duration::from_secs(3))
+            .await
+            .expect("cyclic + Summoning drops from pending and opens");
+    }
+
+    #[tokio::test]
+    async fn a_cyclic_dep_in_idle_still_waits() {
+        let (mut deps, _, _) = gate_fixture(1, false);
+        deps[0].cyclic = true;
+        let err = await_gates(deps, Duration::from_millis(80))
+            .await
+            .expect_err("cyclic + Idle must still wait and time out");
+        assert!(matches!(err, super::GateBlock::Timeout { .. }), "{err:?}");
+    }
+
+    #[tokio::test]
+    async fn a_cyclic_dep_that_crashed_still_aborts_with_never() {
+        let (mut deps, senders, _) = gate_fixture(1, false);
+        deps[0].cyclic = true;
+        senders[0].send_replace(State::Crashed(CrashReason::Exited(Some(1))));
+        let started = std::time::Instant::now();
+        let err = await_gates(deps, Duration::from_secs(10))
+            .await
+            .expect_err("cyclic + Crashed must fail fast with Never");
+        assert!(started.elapsed() < Duration::from_secs(1));
+        assert!(matches!(err, super::GateBlock::Never { .. }), "{err:?}");
+    }
+
+    #[tokio::test]
+    async fn a_non_cyclic_dep_in_summoning_still_waits() {
+        let (deps, senders, _) = gate_fixture(1, false);
+        senders[0].send_replace(State::Summoning);
+        let err = await_gates(deps, Duration::from_millis(80))
+            .await
+            .expect_err("non-cyclic + Summoning must still wait it out");
+        assert!(matches!(err, super::GateBlock::Timeout { .. }), "{err:?}");
     }
 }

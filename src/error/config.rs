@@ -194,17 +194,6 @@ pub enum ConfigError {
         backtrace: snafu::Backtrace,
     },
 
-    /// A dependency cycle in the default-resolution graph (the parse-time
-    /// sanity pass); the chain ends with the repeated process.
-    #[snafu(display(
-        "dependency cycle detected: {}",
-        chain.iter().map(ProcessName::as_str).collect::<Vec<_>>().join(" → "),
-    ))]
-    Cycle {
-        chain: Vec<ProcessName>,
-        backtrace: snafu::Backtrace,
-    },
-
     /// An env_file is missing, unreadable, or unparsable — fails fast on
     /// typos at load instead of failing every later spawn attempt.
     #[snafu(display("could not load env file {}: {source}", path.display()))]

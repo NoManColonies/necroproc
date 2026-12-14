@@ -28,6 +28,8 @@ pub use instruction::StdoutPipe;
 pub use instruction::WatchLayers;
 pub use runtime::AttemptPump;
 pub use runtime::DeathReason;
+pub use runtime::DependencyEdge;
+pub use runtime::DependencyEdgeKind;
 pub use runtime::LastDeath;
 pub use runtime::OutputChunk;
 pub use runtime::ProcessHandle;

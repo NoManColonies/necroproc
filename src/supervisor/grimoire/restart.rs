@@ -366,6 +366,7 @@ impl Grimoire {
     /// never across an `.await`.
     pub fn apply_diff(self: &Arc<Self>, fresh: &ResolvedConfig, gate: Duration) -> ConfigDiff {
         let mut diff = ConfigDiff::default();
+        let mut marks = crate::config::cyclic_marks(&fresh.processes);
 
         // ---- the kept processes: views sync, walks classified, the restart set flips ----
         let mut quiet = Vec::new();
@@ -378,6 +379,7 @@ impl Grimoire {
                         &node.default_pin_preset,
                         &node.default_dep_preset,
                         node.implicit_default,
+                        marks.remove(name).unwrap_or_default(),
                     );
                     // THE DIFF'S FACTS ARE DECIDED HERE — and the fact
                     // IS the command: the set the classifier names
@@ -420,6 +422,7 @@ impl Grimoire {
                 usize::try_from(self.boot_geometry.scrollback)
                     .expect("u32 scrollback fits usize on every unix target"),
             ));
+            fresh_meta.set_cyclic(marks.remove(name).unwrap_or_default());
             let raced = self
                 .metadata
                 .write()

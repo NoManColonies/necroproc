@@ -5,21 +5,22 @@
 //! paths anchored absolute, env_files existence-checked at load (fail fast
 //! on typos).
 //!
-//! Cycle rejection: the EXACT check runs over the resolved closure at
-//! pin time (`forest.rs`); here a sanity pass runs over the
-//! default-resolution graph — each process's edges are the union of its
-//! `default_pin_preset` and `default_dep_preset` `depends_on`.
+//! Cyclic dependencies are ALLOWED: unknown targets and visibility still
+//! refuse at load, and the daemon marks in-cycle edges on the union graph
+//! ([`cyclic_marks`]) so gates break deadlocks and ownership stays a forest.
 //!
 //! Structure: pure helpers, values in → values out; the
 //! only disk access is the env_file check, at the [`normalize`] edge.
 
 mod steps;
 
+pub(crate) use steps::cyclic_marks;
+#[cfg(test)]
+use steps::cyclic_marks_from_edges;
 pub(crate) use steps::expand_tilde;
 pub(crate) use steps::resolve_path;
 
 use steps::check_categories;
-use steps::check_cycles;
 use steps::check_dependencies;
 use steps::check_visibility;
 use steps::normalize_process;
@@ -88,8 +89,8 @@ pub struct ResolvedProcess {
 /// Validate + map a parsed config: the composition's unique names are
 /// the composer's guarantee, preset references valid, dependency
 /// targets exist, every edge VISIBLE from its declaring file (the
-/// composition law), cycle sanity over the default-resolution graph.
-/// Every failure names the offending process; cycles name the chain.
+/// composition law). Cyclic dependencies are allowed (marked by the
+/// daemon on the union graph). Every failure names the offending process.
 pub fn normalize(loaded: Loaded, home: &Path) -> Result<ResolvedConfig, ConfigError> {
     let Loaded {
         config,
@@ -116,7 +117,6 @@ pub fn normalize(loaded: Loaded, home: &Path) -> Result<ResolvedConfig, ConfigEr
     check_dependencies(&processes)?;
     check_visibility(&processes, &composition)?;
     check_categories(&config.processes, &composition)?;
-    check_cycles(&processes)?;
 
     Ok(ResolvedConfig {
         server: config.server,

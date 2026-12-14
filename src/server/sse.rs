@@ -125,9 +125,9 @@ pub(super) struct BatchFailure {
 }
 
 /// `ForestError` → the failure frame's node: the process the verdict is
-/// ABOUT (a closure node's fall names that node, dep or not; a cycle
-/// names the chain's first member). `NothingCrashed` carries no node —
-/// the handler refuses it before any stream exists.
+/// ABOUT (a closure node's fall names that node, dep or not).
+/// `NothingCrashed` carries no node — the handler refuses it before any
+/// stream exists.
 pub(super) fn failure_node(err: &ForestError) -> Option<ProcessName> {
     match err {
         ForestError::Unknown { name, .. }
@@ -138,7 +138,6 @@ pub(super) fn failure_node(err: &ForestError) -> Option<ProcessName> {
         | ForestError::NotPinned { name, .. }
         | ForestError::Spawn { name, .. } => Some(name.clone()),
         ForestError::MissingDep { node, .. } => Some(node.clone()),
-        ForestError::Cycle { chain, .. } => chain.first().map(ProcessName::new),
         // The swarm's aggregate names its FIRST refused root — the
         // armed set's order, so the frame's node stays deterministic.
         ForestError::PinSwarm { failures, .. } => failures.first().map(|(name, _)| name.clone()),

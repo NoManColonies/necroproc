@@ -18,6 +18,7 @@ use std::collections::BTreeMap;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::sync::Weak;
 use std::sync::atomic::AtomicU32;
 
 use parking_lot::Mutex;
@@ -33,6 +34,7 @@ use crate::entity::instruction::DegradedReason;
 use crate::entity::instruction::Health;
 use crate::entity::instruction::PresetName;
 use crate::entity::instruction::ProcessInstruction;
+use crate::entity::instruction::ProcessName;
 use crate::entity::instruction::State;
 
 #[cfg(test)]
@@ -131,6 +133,11 @@ pub struct ConfigView {
     /// preset catalog (its facts speak at top level; the synthesized
     /// `default` is not a choice).
     pub implicit_default: bool,
+    /// Direct dependencies of this process that participate in a cycle
+    /// in the catalog's UNION dependency graph (top-level shorthand +
+    /// every preset's `depends_on`), sorted by name. Computed at
+    /// config sync / boot and served verbatim on [`ProcessSummary::cyclic`].
+    pub cyclic: Vec<ProcessName>,
 }
 
 impl ConfigView {
@@ -153,6 +160,78 @@ impl ConfigView {
                 names.first().map(|name| self.presets[name].clone())
             })
             .expect("a config view is never empty (normalize guarantees at least one preset)")
+    }
+}
+
+/// How a dependent holds one dependency handle: a strong `Direct`
+/// keep-alive (the forest's tree edges and every non-cyclic DAG edge)
+/// or a weak `Cyclic` closing edge (breaks the strong reference cycle
+/// so unpinning the last pin collapses the whole component cleanly).
+pub enum DependencyEdgeKind {
+    Direct(Arc<ProcessHandle>),
+    Cyclic(Weak<ProcessHandle>),
+}
+
+impl std::fmt::Debug for DependencyEdgeKind {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Direct(handle) => f.debug_tuple("Direct").field(&handle.name).finish(),
+            Self::Cyclic(weak) => match weak.upgrade() {
+                Some(handle) => f.debug_tuple("Cyclic").field(&handle.name).finish(),
+                None => f.write_str("Cyclic(<dropped>)"),
+            },
+        }
+    }
+}
+
+/// One wired dependency entry in [`ProcessMetadata::deps`]: the handle
+/// link plus whether the catalog's union-graph cyclic mark flags this
+/// edge as in-cycle. `is_cyclic` rides the mark so `solely_held`, the
+/// restore pass, and the prune cascade match without re-deriving.
+#[derive(Debug)]
+pub struct DependencyEdge {
+    pub kind: DependencyEdgeKind,
+    pub is_cyclic: bool,
+}
+
+impl DependencyEdge {
+    /// A strong keep-alive edge (`Direct`), carrying its union-graph
+    /// cyclic mark.
+    pub fn direct(handle: Arc<ProcessHandle>, is_cyclic: bool) -> Self {
+        Self {
+            kind: DependencyEdgeKind::Direct(handle),
+            is_cyclic,
+        }
+    }
+
+    /// A weak cycle-closing edge (`Cyclic(Weak)` — always cyclic-marked).
+    pub fn cyclic(handle: &Arc<ProcessHandle>) -> Self {
+        Self {
+            kind: DependencyEdgeKind::Cyclic(Arc::downgrade(handle)),
+            is_cyclic: true,
+        }
+    }
+
+    /// Whether this edge holds a strong ref (`Direct`).
+    pub fn is_direct(&self) -> bool {
+        matches!(self.kind, DependencyEdgeKind::Direct(_))
+    }
+
+    /// The strong handle ref if `Direct`; `None` for a weak `Cyclic` edge.
+    pub fn direct_handle(&self) -> Option<&Arc<ProcessHandle>> {
+        match &self.kind {
+            DependencyEdgeKind::Direct(handle) => Some(handle),
+            DependencyEdgeKind::Cyclic(_) => None,
+        }
+    }
+
+    /// The live handle if available: clones `Direct`, upgrades `Cyclic`
+    /// (`None` when the weak target has already dropped — dead-dep skip).
+    pub fn handle(&self) -> Option<Arc<ProcessHandle>> {
+        match &self.kind {
+            DependencyEdgeKind::Direct(handle) => Some(Arc::clone(handle)),
+            DependencyEdgeKind::Cyclic(weak) => weak.upgrade(),
+        }
     }
 }
 
@@ -234,20 +313,19 @@ pub struct ProcessMetadata {
     /// incoming body differs from what the last birth spoke. Plain
     /// mutex: one writer (the spawner), brief sync holds.
     pub birth_before_init: Mutex<Vec<crate::entity::LifecycleHook>>,
-    /// Strong refs to DIRECT dependencies — the forest's keep-alive,
-    /// held by the catalog entry rather than the handle: the kill is a
-    /// state mark (`dying`) the process's own watchdog consumes, and a
+    /// Wired dependencies — the forest's keep-alive (`Direct(Arc)`)
+    /// alongside any weak cycle-closing edges (`Cyclic(Weak)`), held by
+    /// the catalog entry rather than the handle: the kill is a state
+    /// mark (`dying`) the process's own watchdog consumes, and a
     /// handle's Drop must not race it with the prune cascade — the
     /// watchdog takes the deps when it lands the death, so the cascade
-    /// fires strictly after the teardown. Mutex because the preset swap
-    /// rewires a LIVE node's edges (a plain `Vec` is unassignable
-    /// through the shared `Arc`); brief sync holds only — populated at
-    /// materialization, replaced only by a swap, drained by the
-    /// watchdog at banishment. THE KEEP-ALIVE LAW: a handle lives
-    /// exactly as long as somebody holds it — a pin, or a dependent's
-    /// entry here. The catalog holds no ref of its own: unheld means
-    /// unpinned and unneeded, and the handle's drop is the ending.
-    pub deps: Mutex<Vec<Arc<ProcessHandle>>>,
+    /// fires strictly after the teardown. Mutex because preset swaps,
+    /// rewires, and the ownership restore pass update edges on a live
+    /// node; brief sync holds only — populated at acquisition, migrated
+    /// by the restore pass, drained by the watchdog at banishment. THE
+    /// KEEP-ALIVE LAW: a handle lives exactly as long as somebody holds
+    /// it strongly — a pin, or a dependent's `Direct` entry here.
+    pub deps: Mutex<Vec<DependencyEdge>>,
 }
 
 /// THE LANDING RULE, shared by every `rising → alive` write: the flip
@@ -259,14 +337,17 @@ pub struct ProcessMetadata {
 /// dead closure. The landing consults the CURRENT wiring (`deps`) —
 /// the trigger set is exactly the dep-watchdog's (`Crashed(_)` |
 /// `DepsFailed`); a dep's mere degradation is not a death and lands
-/// nothing (the structural one-hop law). Returns whether the write
-/// landed (the caller's speak/no-speak discipline).
+/// nothing (the structural one-hop law); a dead weak edge skips.
+/// Returns whether the write landed (the caller's speak/no-speak
+/// discipline).
 pub fn land_alive(meta: &ProcessMetadata) -> bool {
-    let lost = meta.deps.lock().iter().any(|handle| {
-        matches!(
-            *handle.state.borrow(),
-            State::Crashed(_) | State::DepsFailed
-        )
+    let lost = meta.deps.lock().iter().any(|edge| {
+        edge.handle().is_some_and(|handle| {
+            matches!(
+                *handle.state.borrow(),
+                State::Crashed(_) | State::DepsFailed
+            )
+        })
     });
     let landing = if lost {
         State::Degraded(DegradedReason::Dependency)
@@ -307,6 +388,7 @@ impl ProcessMetadata {
                 default_pin_preset,
                 default_dep_preset,
                 implicit_default,
+                cyclic: Vec::new(),
             }),
             screen: Arc::new(Mutex::new(vt100::Parser::new(rows, cols, scrollback))),
             geometry: watch::channel(ScreenGeometry {
@@ -420,6 +502,25 @@ impl ProcessMetadata {
             .unwrap_or_else(|| self.default_pin())
     }
 
+    /// The direct deps of this process that participate in a cycle in
+    /// the catalog's union dependency graph (sorted, served verbatim on
+    /// [`crate::wire::ProcessSummary::cyclic`]).
+    pub fn cyclic(&self) -> Vec<ProcessName> {
+        self.config_view.read().cyclic.clone()
+    }
+
+    /// Whether `dep` is flagged as a cyclic dependency of this process
+    /// in the catalog's union dependency graph.
+    pub fn is_cyclic_dep(&self, dep: &ProcessName) -> bool {
+        self.config_view.read().cyclic.contains(dep)
+    }
+
+    /// Install the catalog's union-graph cyclic marks for this process
+    /// (called at boot and when an added process enters the catalog).
+    pub fn set_cyclic(&self, cyclic: Vec<ProcessName>) {
+        self.config_view.write().cyclic = cyclic;
+    }
+
     /// THE SYNC: a config apply's body swap for one kept
     /// process. The view's presets are REPLACED WHOLESALE by the fresh
     /// config's — presets the new config dropped LEAVE the view, presets
@@ -435,6 +536,7 @@ impl ProcessMetadata {
         default_pin_preset: &PresetName,
         default_dep_preset: &PresetName,
         implicit_default: bool,
+        cyclic: Vec<ProcessName>,
     ) {
         let mut view = self.config_view.write();
         view.presets = fresh_presets
@@ -444,6 +546,7 @@ impl ProcessMetadata {
         view.default_pin_preset = default_pin_preset.clone();
         view.default_dep_preset = default_dep_preset.clone();
         view.implicit_default = implicit_default;
+        view.cyclic = cyclic;
         // THE WATCHER'S TICK: the view's bodies changed —
         // the resolved env_file paths may have moved with them (an env
         // map is an expansion input). The bump is unconditional: the

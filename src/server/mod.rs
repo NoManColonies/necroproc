@@ -290,6 +290,7 @@ async fn processes(State(grimoire): State<Shared>) -> Json<ProcessesSnapshot> {
                 default_dep_preset,
                 presets: meta.preset_summaries(),
                 depends_on,
+                cyclic: meta.cyclic(),
                 cwd,
             }
         })

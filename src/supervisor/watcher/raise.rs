@@ -1,11 +1,13 @@
 use std::sync::Arc;
 
 use crate::entity::AttemptPump;
-use crate::entity::ProcessHandle;
+use crate::entity::DependencyEdge;
 use crate::entity::ProcessMetadata;
 use crate::entity::ProcessName;
 use crate::entity::State;
+use crate::supervisor::grimoire::Acquired;
 use crate::supervisor::grimoire::Grimoire;
+use crate::supervisor::grimoire::register_edge;
 use crate::supervisor::spawn::RaiseReason;
 
 use super::ChildGuard;
@@ -87,7 +89,8 @@ pub(super) async fn drive_raise(
     //    (a stale vec would keep a removed edge's husk alive past its
     //    banish; the registry invariant: every strong ref lives in
     //    exactly one of {the pins, a live deps vec}).
-    let wired: Vec<Arc<ProcessHandle>> = if instruction.depends_on.is_empty() {
+    let cyclic_set = meta.cyclic();
+    let wired: Vec<DependencyEdge> = if instruction.depends_on.is_empty() {
         Vec::new()
     } else {
         if let Some(emitter) = &progress {
@@ -102,7 +105,7 @@ pub(super) async fn drive_raise(
                 (dep, acquired)
             });
         }
-        let mut landed: Vec<(ProcessName, Arc<ProcessHandle>)> = Vec::new();
+        let mut landed: Vec<(ProcessName, Acquired)> = Vec::new();
         while let Some(joined) = kicks.join_next().await {
             let (dep, acquired) = joined.expect("the acquisition task never panics");
             if acquired.is_none() {
@@ -112,8 +115,8 @@ pub(super) async fn drive_raise(
                     "nothing to kick — the gate judges or waits it out"
                 );
             }
-            if let Some(handle) = acquired {
-                landed.push((dep, handle));
+            if let Some(acquired) = acquired {
+                landed.push((dep, acquired));
             }
         }
         instruction
@@ -123,11 +126,18 @@ pub(super) async fn drive_raise(
                 landed
                     .iter()
                     .find(|(landed_name, _)| landed_name == dep)
-                    .map(|(_, handle)| Arc::clone(handle))
+                    .map(|(_, acquired)| {
+                        register_edge(
+                            Arc::clone(&acquired.handle),
+                            acquired.constructed,
+                            cyclic_set.contains(dep),
+                        )
+                    })
             })
             .collect()
     };
     *meta.deps.lock() = wired;
+    grimoire.restore_ownership();
 
     // 1. THE GATE — the shared walk gate; the refusal lands the
     //    initial-raise hold.

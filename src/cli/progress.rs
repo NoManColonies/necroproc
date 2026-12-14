@@ -404,10 +404,15 @@ fn push_line(
     for (position, dep) in deps.iter().enumerate() {
         let is_last = position + 1 == count;
         if seen.contains(dep) {
+            let text = if summary.cyclic.contains(dep) {
+                format!("{dep} · (deduped)")
+            } else {
+                reference(dep, "already drawn")
+            };
             lines.push(PlanLine {
                 bar: false,
                 prefix: tree_prefix(&deeper, Some(is_last)),
-                text: reference(dep, "already drawn"),
+                text,
                 name: dep.clone(),
                 live: false,
             });
@@ -695,6 +700,7 @@ mod tests {
                 depends_on: Vec::new(),
             }],
             depends_on: Vec::new(),
+            cyclic: Vec::new(),
             cwd: None,
         }
     }
@@ -936,5 +942,25 @@ mod tests {
         assert_eq!(verb_ing("pin"), "pinning");
         assert_eq!(verb_ing("restart"), "restarting");
         assert_eq!(verb_ing("batch revive"), "restarting");
+    }
+
+    /// A cyclic return edge already seen above speaks `name · (deduped)`
+    /// (distinct from a non-cyclic repeat's `already drawn`).
+    #[test]
+    fn a_cyclic_back_edge_speaks_deduped() {
+        let mut a = dep("a", &["b"]);
+        a.cyclic = vec![ProcessName::new("b")];
+        let mut b = dep("b", &["a"]);
+        b.cyclic = vec![ProcessName::new("a")];
+        let lines = skeleton(&[a, b], &targets(&["a"]), "pinning", None);
+        assert_eq!(
+            golden(&lines),
+            vec![
+                (true, "".to_owned(), "pinning a".to_owned()),
+                (false, "   └─ ".to_owned(), "b · alive".to_owned()),
+                (false, "      └─ ".to_owned(), "a · (deduped)".to_owned()),
+            ],
+            "cyclic back-edge speaks (deduped): {lines:?}"
+        );
     }
 }

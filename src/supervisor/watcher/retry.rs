@@ -1,10 +1,12 @@
 use std::sync::Arc;
 
-use crate::entity::ProcessHandle;
+use crate::entity::DependencyEdge;
 use crate::entity::ProcessMetadata;
 use crate::entity::ProcessName;
 use crate::entity::State;
+use crate::supervisor::grimoire::Acquired;
 use crate::supervisor::grimoire::Grimoire;
+use crate::supervisor::grimoire::register_edge;
 use crate::supervisor::spawn::RaiseReason;
 
 use super::InFlight;
@@ -132,7 +134,8 @@ pub(super) async fn drive_retry(
     //    corpses' Arcs re-grade through the same acquire) — and the
     //    INSTALL IS UNCONDITIONAL: an empty closure swaps the vec to
     //    empty too, so no stale Arc can husk past its own banish.
-    let wired: Vec<Arc<ProcessHandle>> = if fresh.depends_on.is_empty() {
+    let cyclic_set = meta.cyclic();
+    let wired: Vec<DependencyEdge> = if fresh.depends_on.is_empty() {
         Vec::new()
     } else {
         let mut kicks = tokio::task::JoinSet::new();
@@ -144,7 +147,7 @@ pub(super) async fn drive_retry(
                 (dep, acquired)
             });
         }
-        let mut landed: Vec<(ProcessName, Arc<ProcessHandle>)> = Vec::new();
+        let mut landed: Vec<(ProcessName, Acquired)> = Vec::new();
         while let Some(joined) = kicks.join_next().await {
             let (dep, acquired) = joined.expect("the acquisition task never panics");
             if acquired.is_none() {
@@ -154,8 +157,8 @@ pub(super) async fn drive_retry(
                     "nothing to kick — the gate judges or waits it out"
                 );
             }
-            if let Some(handle) = acquired {
-                landed.push((dep, handle));
+            if let Some(acquired) = acquired {
+                landed.push((dep, acquired));
             }
         }
         fresh
@@ -165,11 +168,18 @@ pub(super) async fn drive_retry(
                 landed
                     .iter()
                     .find(|(landed_name, _)| landed_name == dep)
-                    .map(|(_, handle)| Arc::clone(handle))
+                    .map(|(_, acquired)| {
+                        register_edge(
+                            Arc::clone(&acquired.handle),
+                            acquired.constructed,
+                            cyclic_set.contains(dep),
+                        )
+                    })
             })
             .collect()
     };
     *meta.deps.lock() = wired;
+    grimoire.restore_ownership();
 
     // 3. THE GATE — the shared walk gate (this task sleeps, never
     //    blocks a worker). THE SEAM: the gate wait is the streamed

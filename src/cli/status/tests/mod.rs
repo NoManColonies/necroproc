@@ -17,6 +17,8 @@ use super::render;
 use super::render_focused;
 use super::state_text;
 
+mod cyclic;
+
 use crate::cli::glyphs::Glyphs;
 use crate::cli::style::Styles;
 use crate::entity::DegradedReason;
@@ -50,6 +52,7 @@ fn summary(name: &str, state: State) -> ProcessSummary {
         default_dep_preset: PresetName::new("default"),
         presets: Vec::new(),
         depends_on: Vec::new(),
+        cyclic: Vec::new(),
         cwd: None,
     }
 }

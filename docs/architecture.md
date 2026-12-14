@@ -30,7 +30,8 @@ util · entity → error → config + schema + wire → supervisor → server �
   the name→file map, the visibility edges), normalize into entity
   instructions, env resolution (`${VAR}` in values, env files, dotenvy),
   envy layering of `NECROPROC_*` over `[server]`, validation (dependency
-  targets and their visibility, cycles). `necroproc.schema.json` is
+  targets and their visibility; cyclic dependencies are allowed and
+  marked on the union graph). `necroproc.schema.json` is
   generated from these DTOs.
 - `wire/` — the HTTP DTOs shared by both sides: requests, responses, the
   SSE event names and payloads (`wire::sse`). Sits just above `entity` so

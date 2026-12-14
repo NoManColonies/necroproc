@@ -15,6 +15,7 @@
 # yaml-language-server: $schema=../necroproc.schema.json
 includes:
   - ./configs/example.yaml
+  - ./configs/test-cyclic.yaml
 
 server:
   socket: ~/.necroproc/daemon.sock
