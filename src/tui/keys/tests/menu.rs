@@ -747,10 +747,12 @@ fn the_choosers_rows_answer_the_click() {
             crate::wire::PresetSummary {
                 name: PresetName::new("chant"),
                 depends_on: Vec::new(),
+                deferred: false,
             },
             crate::wire::PresetSummary {
                 name: PresetName::new("hum"),
                 depends_on: Vec::new(),
+                deferred: false,
             },
         ],
         None,

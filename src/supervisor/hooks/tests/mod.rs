@@ -57,6 +57,7 @@ fn instruction() -> ProcessInstruction {
             preset_env: crate::config::EnvMap::default(),
         },
         depends_on: Vec::new(),
+        deferred: false,
         stop_timeout: Duration::from_secs(5),
         snapshot_file: None,
         pre_spawn: Vec::new(),

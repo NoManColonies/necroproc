@@ -24,6 +24,7 @@ fn snapshot_grimoire(snapshot: Option<PathBuf>) -> (Grimoire, Arc<ProcessMetadat
                 preset_env: Default::default(),
             },
             depends_on: Vec::new(),
+            deferred: false,
             stop_timeout: crate::entity::DEFAULT_STOP_TIMEOUT,
             snapshot_file: snapshot,
             pre_spawn: Vec::new(),
@@ -59,6 +60,7 @@ fn snapshot_grimoire(snapshot: Option<PathBuf>) -> (Grimoire, Arc<ProcessMetadat
         progress: parking_lot::Mutex::new(HashMap::new()),
         pending_raises: parking_lot::Mutex::new(HashMap::new()),
         pending_restarts: parking_lot::Mutex::new(HashMap::new()),
+        deferred_shields: parking_lot::Mutex::new(Default::default()),
         stats: tokio::sync::watch::channel(crate::wire::StatsFrame::unsampled()).0,
     };
     (grimoire, meta)

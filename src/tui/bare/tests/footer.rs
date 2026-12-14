@@ -423,6 +423,7 @@ fn the_space_leg_hides_below_two_presets() {
     one.presets = vec![crate::wire::PresetSummary {
         name: crate::entity::PresetName::new("default"),
         depends_on: Vec::new(),
+        deferred: false,
     }];
     let legs = tabular_legs(2, Some(&one), 1);
     assert_eq!(

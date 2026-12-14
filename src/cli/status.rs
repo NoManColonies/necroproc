@@ -369,7 +369,13 @@ fn draw_block<'a>(
     if process.pinned {
         styled(out, styles.pin, glyphs.pin);
     }
-    describe(out, process, styles, process.presets.is_empty());
+    describe(
+        out,
+        process,
+        styles,
+        process.presets.is_empty(),
+        process.presets.is_empty(),
+    );
     if stray {
         // The one dim annotation — the explicit word alone (the
         // `pin would use […]` tail is retired: the preset rows' own
@@ -464,7 +470,13 @@ fn draw_deps<'a>(
                 if dep_process.pinned {
                     styled(out, styles.pin, glyphs.pin);
                 }
-                describe(out, dep_process, styles, true);
+                describe(
+                    out,
+                    dep_process,
+                    styles,
+                    true,
+                    dep_process.presets.is_empty(),
+                );
                 out.push('\n');
                 walk.drawn.insert(dep);
                 walk.rendered.insert(dep);
@@ -473,7 +485,7 @@ fn draw_deps<'a>(
                 prefixes.pop();
             }
             Some(dep_process) => {
-                describe(out, dep_process, styles, true);
+                describe(out, dep_process, styles, true, true);
                 // Cyclic edge to an ALREADY-RENDERED target speaks the
                 // dim `· (deduped)` tail; non-cyclic repeats and
                 // not-yet-rendered targets keep the bare one-liner.
@@ -541,6 +553,10 @@ fn draw_children<'a>(
             out.push_str(" · ");
             styled(out, styles.fact, "default");
         }
+        if preset.deferred {
+            out.push_str(" · ");
+            styled(out, styles.fact, "deferred");
+        }
         out.push('\n');
         prefixes.push(is_last);
         draw_deps(
@@ -566,7 +582,13 @@ fn draw_children<'a>(
 /// `with_active_preset = false` — the tail retires to the preset rows
 /// (`[development] · selected`); every other row (a bare one-liner, an
 /// implicit-default process) keeps it.
-fn describe(out: &mut String, process: &ProcessSummary, styles: &Styles, with_active_preset: bool) {
+fn describe(
+    out: &mut String,
+    process: &ProcessSummary,
+    styles: &Styles,
+    with_active_preset: bool,
+    with_deferred: bool,
+) {
     // The glyph string carries its own trailing blank (the static
     // set's spacing law), so the styled span covers glyph and blank
     // in one write.
@@ -607,6 +629,10 @@ fn describe(out: &mut String, process: &ProcessSummary, styles: &Styles, with_ac
     if let Some(word) = process.health.as_fact() {
         out.push_str(" · ");
         styled(out, styles.fact, word);
+    }
+    if with_deferred && process.deferred {
+        out.push_str(" · ");
+        styled(out, styles.fact, "deferred");
     }
 }
 

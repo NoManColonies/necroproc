@@ -9,6 +9,7 @@ use crate::config::Preset;
 use crate::config::Process;
 use crate::entity::DEFAULT_STOP_TIMEOUT;
 
+mod deferred;
 mod steps;
 
 const CFG_DIR: &str = "/cfg";

@@ -68,6 +68,7 @@ fn shared() -> (Arc<Grimoire>, Arc<ProcessMetadata>) {
         progress: Mutex::new(HashMap::new()),
         pending_raises: Mutex::new(HashMap::new()),
         pending_restarts: Mutex::new(HashMap::new()),
+        deferred_shields: Mutex::new(Default::default()),
         stats: tokio::sync::watch::channel(crate::wire::StatsFrame::unsampled()).0,
     });
     (grimoire, meta)
@@ -91,6 +92,7 @@ fn instruction(process: &str, preset: &str) -> ProcessInstruction {
         },
         watchs: crate::entity::WatchLayers::default(),
         depends_on: Vec::new(),
+        deferred: false,
         stop_timeout: crate::entity::DEFAULT_STOP_TIMEOUT,
         snapshot_file: None,
         pre_spawn: Vec::new(),
@@ -340,7 +342,8 @@ async fn processes_reports_every_configured_process() {
         api.presets,
         [crate::wire::PresetSummary {
             name: PresetName::new("default"),
-            depends_on: Vec::new()
+            depends_on: Vec::new(),
+            deferred: false,
         }]
     );
     assert_eq!(
@@ -510,4 +513,58 @@ async fn the_dump_replays_into_a_fresh_parser_row_aligned() {
         (30, 0),
         "the relative restore lands the cursor where the content says, whatever the height"
     );
+}
+
+#[test]
+fn describe_of_exposes_deferred_on_implicit_default_and_explicit_presets() {
+    let yaml = "
+processes:
+  - name: sidecar
+    cmd: /usr/bin/true
+    deferred: true
+  - name: worker
+    presets:
+      - name: bg
+        cmd: /usr/bin/true
+        deferred: true
+      - name: fg
+        cmd: /usr/bin/true
+";
+    let loaded = crate::config::parse_loaded(yaml, std::path::Path::new("/cfg")).expect("parse");
+    let resolved =
+        crate::config::normalize(loaded, std::path::Path::new("/home/tester")).expect("normalize");
+    let described = super::lifecycle::describe_of(&resolved);
+
+    let sidecar = described
+        .processes
+        .iter()
+        .find(|p| p.name.as_str() == "sidecar")
+        .expect("sidecar present");
+    assert!(
+        sidecar.deferred,
+        "implicit-default deferred surfaces at top level"
+    );
+    assert!(sidecar.presets.is_empty());
+
+    let worker = described
+        .processes
+        .iter()
+        .find(|p| p.name.as_str() == "worker")
+        .expect("worker present");
+    assert!(
+        !worker.deferred,
+        "explicit-preset process speaks deferred per-preset, not at top level"
+    );
+    let bg = worker
+        .presets
+        .iter()
+        .find(|p| p.name.as_str() == "bg")
+        .expect("bg");
+    let fg = worker
+        .presets
+        .iter()
+        .find(|p| p.name.as_str() == "fg")
+        .expect("fg");
+    assert!(bg.deferred);
+    assert!(!fg.deferred);
 }

@@ -103,6 +103,9 @@ fn render_process(out: &mut String, process: &ProcessDescription) {
         "Dependencies",
         process.depends_on.iter().map(ProcessName::as_str),
     );
+    if process.deferred {
+        prose_bullet(&mut body, "Deferred", Some("true"));
+    }
     control_bullets(&mut body, process.name.as_str());
     if !process.presets.is_empty() {
         names_bullet(
@@ -140,6 +143,9 @@ fn render_preset(out: &mut String, process: &str, preset: &PresetDescription) {
         "Dependencies",
         preset.depends_on.iter().map(ProcessName::as_str),
     );
+    if preset.deferred {
+        prose_bullet(&mut body, "Deferred", Some("true"));
+    }
     code_bullet(
         &mut body,
         "Pin",
@@ -217,6 +223,7 @@ mod tests {
             categories: Vec::new(),
             command: None,
             depends_on: Vec::new(),
+            deferred: false,
             presets: Vec::new(),
         }
     }
@@ -229,6 +236,7 @@ mod tests {
             description: None,
             command: command.to_owned(),
             depends_on: Vec::new(),
+            deferred: false,
         }
     }
 
@@ -373,6 +381,50 @@ mod tests {
         assert!(
             err.to_string().contains("no such process: ghost"),
             "the daemon's own words: {err}"
+        );
+    }
+
+    /// DEFERRED BULLETS: `- **Deferred:** true` prints on an
+    /// implicit-default deferred process and on each deferred `## preset`
+    /// section, and is omitted whenever `deferred` is `false`.
+    #[test]
+    fn deferred_bullet_renders_only_when_true_on_process_and_presets() {
+        let mut sidecar = described("sidecar");
+        sidecar.command = Some("node sidecar.js".to_owned());
+        sidecar.deferred = true;
+        assert_eq!(
+            render(&[sidecar]),
+            "# sidecar\n\
+             \n\
+             - **Command:** `node sidecar.js`\n\
+             - **Deferred:** true\n\
+             - **Pin:** `necroproc pin sidecar`\n\
+             - **Unpin:** `necroproc unpin sidecar`\n"
+        );
+
+        let mut worker = described("worker");
+        let mut bg = preset("bg", "node bg.js");
+        bg.deferred = true;
+        let fg = preset("fg", "node fg.js");
+        worker.presets = vec![bg, fg];
+        assert_eq!(
+            render(&[worker]),
+            "# worker\n\
+             \n\
+             - **Pin:** `necroproc pin worker`\n\
+             - **Unpin:** `necroproc unpin worker`\n\
+             - **Presets:** bg, fg\n\
+             \n\
+             ## bg\n\
+             \n\
+             - **Command:** `node bg.js`\n\
+             - **Deferred:** true\n\
+             - **Pin:** `necroproc pin worker --preset bg`\n\
+             \n\
+             ## fg\n\
+             \n\
+             - **Command:** `node fg.js`\n\
+             - **Pin:** `necroproc pin worker --preset fg`\n"
         );
     }
 }

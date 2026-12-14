@@ -56,6 +56,7 @@ fn grimoire(meta: Arc<ProcessMetadata>) -> Grimoire {
         progress: parking_lot::Mutex::new(HashMap::new()),
         pending_raises: parking_lot::Mutex::new(HashMap::new()),
         pending_restarts: parking_lot::Mutex::new(HashMap::new()),
+        deferred_shields: parking_lot::Mutex::new(Default::default()),
         stats: tokio::sync::watch::channel(crate::wire::StatsFrame::unsampled()).0,
     };
     grimoire
@@ -86,6 +87,7 @@ fn instruction(cmd: &str) -> ProcessInstruction {
         config_dir: PathBuf::new(),
         env: env_layers(),
         depends_on: Vec::new(),
+        deferred: false,
         stop_timeout: Duration::from_millis(300),
         snapshot_file: None,
         pre_spawn: Vec::new(),

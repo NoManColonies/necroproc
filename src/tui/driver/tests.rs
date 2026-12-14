@@ -43,9 +43,11 @@ fn summary(name: &str, state: State, uptime_ms: Option<u64>) -> ProcessSummary {
         presets: vec![crate::wire::PresetSummary {
             name: crate::entity::PresetName::new("default"),
             depends_on: Vec::new(),
+            deferred: false,
         }],
         depends_on: Vec::new(),
         cyclic: Vec::new(),
+        deferred: false,
         cwd: None,
     }
 }

@@ -772,6 +772,7 @@ fn the_pane_space_leg_hides_below_two_presets() {
     one.presets = vec![crate::wire::PresetSummary {
         name: PresetName::new("default"),
         depends_on: Vec::new(),
+        deferred: false,
     }];
     assert_eq!(
         leg_words(&process_hints(Some(&one), false, 0, 0).unwrap()),
@@ -833,10 +834,12 @@ fn the_pane_legs_never_speak_the_vim_keys() {
         crate::wire::PresetSummary {
             name: PresetName::new("default"),
             depends_on: Vec::new(),
+            deferred: false,
         },
         crate::wire::PresetSummary {
             name: PresetName::new("pool"),
             depends_on: Vec::new(),
+            deferred: false,
         },
     ];
     api.pinned = true;

@@ -1,5 +1,6 @@
 use std::sync::Arc;
 
+use crate::entity::DeferredWait;
 use crate::entity::DependencyEdge;
 use crate::entity::ProcessMetadata;
 use crate::entity::ProcessName;
@@ -111,7 +112,24 @@ pub(super) async fn drive_retry(
     //    `rising` forever, its dependent's gate with it).
     for dep in &fresh.depends_on {
         if let Some(dep_meta) = grimoire.metadata(dep) {
-            dep_meta.state.send_if_modified(|state| {
+            // If retrying a crashed/held deferred dep, claim our
+            // deferred permit strictly BEFORE flipping it to
+            // `RetryingDeps` so it waits for THIS retry to settle.
+            let should_flip = matches!(
+                *dep_meta.state.borrow(),
+                State::Crashed(_) | State::DepsFailed
+            );
+            let permit = if should_flip && dep_meta.is_deferred() {
+                let gate = dep_meta.deferred_gate();
+                if meta.holds_deferred(dep, &gate) {
+                    None
+                } else {
+                    gate.claim().await
+                }
+            } else {
+                None
+            };
+            let flipped = dep_meta.state.send_if_modified(|state| {
                 if matches!(state, State::Crashed(_) | State::DepsFailed) {
                     *state = State::RetryingDeps;
                     true
@@ -119,6 +137,9 @@ pub(super) async fn drive_retry(
                     false
                 }
             });
+            if flipped && let Some(permit) = permit {
+                meta.hold_deferred(dep.clone(), permit);
+            }
         }
     }
 
@@ -141,9 +162,10 @@ pub(super) async fn drive_retry(
         let mut kicks = tokio::task::JoinSet::new();
         for dep in &fresh.depends_on {
             let grimoire = Arc::clone(grimoire);
+            let caller = name.clone();
             let dep = dep.clone();
             kicks.spawn(async move {
-                let acquired = grimoire.acquire(&dep).await;
+                let acquired = grimoire.acquire(&caller, &dep).await;
                 (dep, acquired)
             });
         }
@@ -181,6 +203,18 @@ pub(super) async fn drive_retry(
     *meta.deps.lock() = wired;
     grimoire.restore_ownership();
 
+    // 2.5. THE DEFERRED GATE — wait until every active dependee resolves
+    //      before retrying this deferred process's own gate and raise.
+    if fresh.deferred
+        && matches!(
+            meta.wait_deferred(|state| InFlight::Retry.holds(state))
+                .await,
+            DeferredWait::Preempted
+        )
+    {
+        return;
+    }
+
     // 3. THE GATE — the shared walk gate (this task sleeps, never
     //    blocks a worker). THE SEAM: the gate wait is the streamed
     //    cascade's `waiting-healthy-deps` — the failed deps' own
@@ -195,6 +229,7 @@ pub(super) async fn drive_retry(
         GateVerdict::Refused(_) => {
             tracing::info!(%name, "the retry's gate refused — back to the hold");
             abort_retry(meta);
+            drop(meta.release_deferred_holds());
             return;
         }
     }

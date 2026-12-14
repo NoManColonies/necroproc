@@ -501,6 +501,11 @@
             "command": {
               "type": "string"
             },
+            "deferred": {
+              "description": "Whether this preset is a deferred dependency (`deferred: true`).",
+              "type": "boolean",
+              "default": false
+            },
             "depends_on": {
               "type": "array",
               "items": {
@@ -549,6 +554,11 @@
                 "string",
                 "null"
               ]
+            },
+            "deferred": {
+              "description": "Whether this process's implicit default preset is a deferred\ndependency (always `false` for explicit multi-preset processes,\nwhich speak per-preset below).",
+              "type": "boolean",
+              "default": false
             },
             "depends_on": {
               "type": "array",
@@ -1694,6 +1704,11 @@
             "null"
           ]
         },
+        "deferred": {
+          "description": "Whether this preset is a DEFERRED dependency: when another process\nlists this process in `depends_on`, the parent does not wait for it\nbefore starting; instead, this preset starts only AFTER every\ndependee currently raising it resolves (regardless of outcome).\nPinned directly, it starts immediately. A process with any preset\ndeclaring `deferred: true` cannot participate in a dependency cycle.",
+          "type": "boolean",
+          "default": false
+        },
         "depends_on": {
           "description": "Process names that must be alive before this preset's spawn; edges change with\npreset choice.",
           "type": "array",
@@ -1799,6 +1814,11 @@
         "command": {
           "type": "string"
         },
+        "deferred": {
+          "description": "Whether this preset is a deferred dependency (`deferred: true`).",
+          "type": "boolean",
+          "default": false
+        },
         "depends_on": {
           "type": "array",
           "items": {
@@ -1901,6 +1921,13 @@
           "description": "Preset used when this process is pinned as a root; unset means the first preset in\ndeclaration order.",
           "type": [
             "string",
+            "null"
+          ]
+        },
+        "deferred": {
+          "description": "Whether this process is a DEFERRED dependency: when another process\nlists it in `depends_on`, the parent does not wait for this process\nbefore starting; instead, this process starts only AFTER every\ndependee currently raising it resolves (regardless of outcome).\nPinned directly, it starts immediately. A process with `deferred:\ntrue` cannot participate in a dependency cycle. THE\nIMPLICIT-DEFAULT SHORTHAND: without explicit `presets` this sets\nthe implicit `default` preset's `deferred` flag; beside explicit\n`presets` the field is the same shorthand conflict every\npreset-owned field speaks.",
+          "type": [
+            "boolean",
             "null"
           ]
         },
@@ -2033,6 +2060,11 @@
             "null"
           ]
         },
+        "deferred": {
+          "description": "Whether this process's implicit default preset is a deferred\ndependency (always `false` for explicit multi-preset processes,\nwhich speak per-preset below).",
+          "type": "boolean",
+          "default": false
+        },
         "depends_on": {
           "type": "array",
           "items": {
@@ -2079,6 +2111,11 @@
           "properties": {
             "command": {
               "type": "string"
+            },
+            "deferred": {
+              "description": "Whether this preset is a deferred dependency (`deferred: true`).",
+              "type": "boolean",
+              "default": false
             },
             "depends_on": {
               "type": "array",

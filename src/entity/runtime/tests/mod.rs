@@ -22,6 +22,7 @@ use std::sync::atomic::AtomicU32;
 use std::sync::atomic::AtomicU64;
 use std::time::Duration;
 
+mod deferred;
 mod resize;
 mod watch;
 
@@ -85,6 +86,7 @@ fn sample_instruction(process: &str, preset: &str) -> ProcessInstruction {
         },
         watchs: crate::entity::WatchLayers::default(),
         depends_on: Vec::new(),
+        deferred: false,
         stop_timeout: crate::entity::DEFAULT_STOP_TIMEOUT,
         snapshot_file: None,
         pre_spawn: Vec::new(),
@@ -138,6 +140,7 @@ fn view_instruction(preset: &str, cmd: &str) -> ProcessInstruction {
         },
         watchs: crate::entity::WatchLayers::default(),
         depends_on: Vec::new(),
+        deferred: false,
         stop_timeout: Duration::from_secs(5),
         snapshot_file: None,
         pre_spawn: Vec::new(),

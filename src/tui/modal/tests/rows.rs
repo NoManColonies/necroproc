@@ -25,10 +25,12 @@ fn two_presets() -> Vec<crate::wire::PresetSummary> {
         crate::wire::PresetSummary {
             name: PresetName::new("default"),
             depends_on: Vec::new(),
+            deferred: false,
         },
         crate::wire::PresetSummary {
             name: PresetName::new("pool"),
             depends_on: Vec::new(),
+            deferred: false,
         },
     ]
 }
@@ -108,6 +110,7 @@ fn the_menu_hides_the_presets_row_below_two_presets() {
     let one = [crate::wire::PresetSummary {
         name: PresetName::new("default"),
         depends_on: Vec::new(),
+        deferred: false,
     }];
     assert_eq!(
         labels(State::Alive, false, &one),
@@ -276,10 +279,12 @@ fn a_preset_catalog_marks_only_the_active_row() {
         crate::wire::PresetSummary {
             name: PresetName::new("chant"),
             depends_on: Vec::new(),
+            deferred: false,
         },
         crate::wire::PresetSummary {
             name: PresetName::new("hum"),
             depends_on: Vec::new(),
+            deferred: false,
         },
     ];
     let rows = preset_rows(&presets, Some(&PresetName::new("hum")));
@@ -293,6 +298,7 @@ fn no_active_preset_marks_nothing() {
     let presets = vec![crate::wire::PresetSummary {
         name: PresetName::new("chant"),
         depends_on: Vec::new(),
+        deferred: false,
     }];
     let rows = preset_rows(&presets, None);
 
@@ -341,4 +347,64 @@ fn the_category_rows_speak_name_and_member_count() {
         Some("data"),
         "the cursor names the first category"
     );
+}
+
+#[test]
+fn process_rows_and_preset_rows_mark_deferred_in_dim() {
+    use ratatui::style::Modifier;
+
+    // Dropdown (`Tab`): pinned/unpinned, with and without active preset.
+    let mut bare = summary("sidecar", State::Summoning);
+    bare.deferred = true;
+    let mut pinned_bare = summary("pin-sidecar", State::Alive);
+    pinned_bare.pinned = true;
+    pinned_bare.deferred = true;
+    let mut pinned_preset = summary("worker", State::Alive);
+    pinned_preset.pinned = true;
+    pinned_preset.active_preset = Some(PresetName::new("bg"));
+    pinned_preset.deferred = true;
+
+    let rows = process_rows(&[&bare, &pinned_bare, &pinned_preset], &Glyphs::ASCII, 0);
+    assert_eq!(name(&rows[0]), "○ sidecar · deferred");
+    assert_eq!(name(&rows[1]), "● pin-sidecar * · deferred");
+    assert_eq!(name(&rows[2]), "● worker * · [bg] · deferred");
+    for row in &rows {
+        let span = row
+            .spans
+            .iter()
+            .find(|s| s.content.as_ref() == "deferred")
+            .expect("deferred span");
+        assert!(span.style.add_modifier.contains(Modifier::DIM));
+    }
+
+    // Preset picker (`space`): active + deferred and inactive + deferred.
+    let presets = vec![
+        crate::wire::PresetSummary {
+            name: PresetName::new("bg"),
+            depends_on: Vec::new(),
+            deferred: true,
+        },
+        crate::wire::PresetSummary {
+            name: PresetName::new("lazy"),
+            depends_on: Vec::new(),
+            deferred: true,
+        },
+        crate::wire::PresetSummary {
+            name: PresetName::new("fg"),
+            depends_on: Vec::new(),
+            deferred: false,
+        },
+    ];
+    let p_rows = preset_rows(&presets, Some(&PresetName::new("bg")));
+    assert_eq!(name(&p_rows[0]), "bg · active · deferred");
+    assert_eq!(name(&p_rows[1]), "lazy · deferred");
+    assert_eq!(name(&p_rows[2]), "fg");
+    for row in &p_rows[..2] {
+        let span = row
+            .spans
+            .iter()
+            .find(|s| s.content.as_ref() == " · deferred")
+            .expect("deferred span");
+        assert!(span.style.add_modifier.contains(Modifier::DIM));
+    }
 }

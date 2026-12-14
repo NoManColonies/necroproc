@@ -533,6 +533,17 @@ pub struct Process {
     /// `default` preset; presets carry their own `depends_on` — edges change with preset choice.
     #[serde(default)]
     pub depends_on: Vec<String>,
+    /// Whether this process is a DEFERRED dependency: when another process
+    /// lists it in `depends_on`, the parent does not wait for this process
+    /// before starting; instead, this process starts only AFTER every
+    /// dependee currently raising it resolves (regardless of outcome).
+    /// Pinned directly, it starts immediately. A process with `deferred:
+    /// true` cannot participate in a dependency cycle. THE
+    /// IMPLICIT-DEFAULT SHORTHAND: without explicit `presets` this sets
+    /// the implicit `default` preset's `deferred` flag; beside explicit
+    /// `presets` the field is the same shorthand conflict every
+    /// preset-owned field speaks.
+    pub deferred: Option<bool>,
     /// The categories THIS process belongs to — labels for grouping
     /// (bulk actions select by them). Each name must be declared in
     /// THIS process's OWN file's `categories` registry — no
@@ -679,6 +690,14 @@ pub struct Preset {
     /// preset choice.
     #[serde(default)]
     pub depends_on: Vec<String>,
+    /// Whether this preset is a DEFERRED dependency: when another process
+    /// lists this process in `depends_on`, the parent does not wait for it
+    /// before starting; instead, this preset starts only AFTER every
+    /// dependee currently raising it resolves (regardless of outcome).
+    /// Pinned directly, it starts immediately. A process with any preset
+    /// declaring `deferred: true` cannot participate in a dependency cycle.
+    #[serde(default)]
+    pub deferred: bool,
     /// Grace window between SIGTERM and SIGKILL — bare seconds (`5`)
     /// or humanized (`"2m"`, `"500ms"`).
     #[serde(

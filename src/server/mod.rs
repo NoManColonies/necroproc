@@ -245,6 +245,7 @@ async fn processes(State(grimoire): State<Shared>) -> Json<ProcessesSnapshot> {
                 None => &fallback,
             };
             let depends_on = relevant.depends_on.clone();
+            let deferred = relevant.deferred;
             let cwd = relevant.cwd.clone();
             // Live-attempt facts, gated on the living states (a
             // crashed attempt's stale pid/uptime are not reported;
@@ -291,6 +292,7 @@ async fn processes(State(grimoire): State<Shared>) -> Json<ProcessesSnapshot> {
                 presets: meta.preset_summaries(),
                 depends_on,
                 cyclic: meta.cyclic(),
+                deferred,
                 cwd,
             }
         })

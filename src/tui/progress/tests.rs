@@ -57,9 +57,11 @@ fn summary(name: &str, state: State) -> ProcessSummary {
         presets: vec![crate::wire::PresetSummary {
             name: PresetName::new("default"),
             depends_on: Vec::new(),
+            deferred: false,
         }],
         depends_on: Vec::new(),
         cyclic: Vec::new(),
+        deferred: false,
         cwd: None,
     }
 }
@@ -733,5 +735,26 @@ fn the_progress_dialog_caps_at_twenty_and_scrolls_when_overflowing() {
         fit_hits.iter().map(|(_, h)| h.key).collect::<Vec<_>>(),
         vec![crossterm::event::KeyCode::Esc],
         "non-overflowing progress records Esc alone"
+    );
+}
+
+#[test]
+fn summary_row_marks_deferred_processes_in_dim() {
+    let mut sidecar = summary("sidecar", State::Alive);
+    sidecar.deferred = true;
+    let line = super::summary_row(&sidecar, 0, &Glyphs::ASCII, 0);
+    let text: String = line.spans.iter().map(|s| s.content.as_ref()).collect();
+    assert_eq!(text, "● sidecar · alive · deferred");
+    let deferred_span = line
+        .spans
+        .iter()
+        .find(|s| s.content.as_ref() == "deferred")
+        .expect("deferred span");
+    assert!(
+        deferred_span
+            .style
+            .add_modifier
+            .contains(ratatui::style::Modifier::DIM),
+        "deferred marker wears DIM"
     );
 }

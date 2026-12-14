@@ -606,6 +606,7 @@ fn the_space_leg_hides_below_two_presets() {
     one.presets = vec![crate::wire::PresetSummary {
         name: PresetName::new("default"),
         depends_on: Vec::new(),
+        deferred: false,
     }];
     let hints =
         table_hints(Half::Table, 1, Some(&one), false, false, false).expect("the nav legs stand");

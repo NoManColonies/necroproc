@@ -334,6 +334,17 @@ impl Grimoire {
             }
         }
 
+        // DEFERRED PRE-CLAIMING: before kicking the root (and after
+        // populating every planned selection so `depends_on` and
+        // `is_deferred()` reflect this walk), pre-claim every
+        // `(dependee, deferred_dep)` edge in the planned closure onto
+        // each eligible dependee's ledger. Idempotent when `run_pin`
+        // already pre-claimed the swarm; RAII guard sweeps any orphaned
+        // holds if this walk fails or aborts before kicking.
+        let preclaim = self
+            .preclaim_deferred(&[(&plan, name, root_swap_pending)])
+            .await;
+
         // Phase TWO — THE ROOT, straight-line. THE CLOSURE IS THE
         // WATCHDOGS' now: the root's drive acquires the edges ALL AT
         // ONCE (the JoinSet; a construct is the claim's immediate flip —
@@ -418,6 +429,10 @@ impl Grimoire {
                         }
                         .fail();
                     }
+                    // The swap mark is live — lift the brief pre-flip
+                    // shield so the watchdog's settled landing releases
+                    // its deferred permits immediately.
+                    preclaim.clear_swap_shield();
                     // THE AWAIT: the mark consumed and the walk's own
                     // transients settled — every stage is bounded, and
                     // the landing (alive, a refusal word, a kill's
@@ -715,6 +730,7 @@ impl Grimoire {
             }
         }
         if let Some(meta) = self.metadata(name) {
+            let was_rested = matches!(*meta.state.borrow(), State::Idle | State::Banished);
             meta.state.send_if_modified(|state| {
                 if matches!(state, State::Dying | State::Banished) {
                     false
@@ -723,11 +739,19 @@ impl Grimoire {
                     true
                 }
             });
+            if was_rested {
+                // No watchdog exists to walk `banish()` on a rested node:
+                // close its gate and drop any pre-claimed holds here.
+                let old_gate = meta.reset_deferred_gate();
+                old_gate.close();
+                drop(meta.release_deferred_holds());
+            }
         }
         self.watchdogs.lock().remove(name);
         self.metadata.write().remove(name);
         self.handles.write().remove(name);
         self.restore_ownership();
+        self.sweep_orphaned_deferred_holds();
         drop(released);
     }
 

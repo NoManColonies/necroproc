@@ -194,6 +194,19 @@ pub enum ConfigError {
         backtrace: snafu::Backtrace,
     },
 
+    /// A process declaring `deferred: true` (on any preset) participates
+    /// in a dependency cycle — deferred dependencies reverse the startup
+    /// order and cannot participate in cycles.
+    #[snafu(display(
+        "process `{process}` has `deferred: true` and participates in a dependency cycle \
+         (via `{cycle_dep}`) — deferred processes cannot be part of a cycle"
+    ))]
+    DeferredCycle {
+        process: ProcessName,
+        cycle_dep: ProcessName,
+        backtrace: snafu::Backtrace,
+    },
+
     /// An env_file is missing, unreadable, or unparsable — fails fast on
     /// typos at load instead of failing every later spawn attempt.
     #[snafu(display("could not load env file {}: {source}", path.display()))]

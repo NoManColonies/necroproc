@@ -60,10 +60,12 @@ fn the_hover_tracks_the_rows_and_clears_off_them() {
             crate::wire::PresetSummary {
                 name: PresetName::new("chant"),
                 depends_on: Vec::new(),
+                deferred: false,
             },
             crate::wire::PresetSummary {
                 name: PresetName::new("hum"),
                 depends_on: Vec::new(),
+                deferred: false,
             },
         ],
         None,

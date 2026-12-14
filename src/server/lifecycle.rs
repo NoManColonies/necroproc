@@ -112,6 +112,62 @@ pub(crate) async fn run_pin(
     armed: Vec<(ProcessName, crate::entity::PresetName)>,
     progress: Option<&crate::supervisor::progress::Emitter>,
 ) -> SwarmOutcome {
+    // DEFERRED SWARM PRE-CLAIMING: when pinning multiple roots concurrently
+    // (`pin A B`), plan every non-idempotent target's closure and pre-claim
+    // all `(dependee, deferred_dep)` edges BEFORE spawning any root task —
+    // guaranteeing that a shared deferred dep `C` holds permits for BOTH
+    // `A` and `B` before either root can resolve and release `C`.
+    let _swarm_preclaim = if armed.len() > 1 {
+        let planned: Vec<(crate::supervisor::forest::Plan, ProcessName, bool)> = {
+            let catalog = grimoire.metadata.read();
+            let pins = grimoire.pins.read();
+            armed
+                .iter()
+                .filter_map(|(name, preset)| {
+                    if pins
+                        .iter()
+                        .find(|pin| &pin.name == name)
+                        .is_some_and(|existing| &existing.preset == preset)
+                    {
+                        return None;
+                    }
+                    let plan =
+                        crate::supervisor::forest::plan_closure(&catalog, name, Some(preset))
+                            .ok()?;
+                    let swap_pending = catalog.get(name).is_some_and(|meta| {
+                        let active = meta
+                            .selection
+                            .borrow()
+                            .as_ref()
+                            .map(|selected| selected.preset.clone());
+                        active.is_some()
+                            && active.as_ref() != Some(preset)
+                            && matches!(
+                                *meta.state.borrow(),
+                                EntityState::Alive
+                                    | EntityState::Degraded(_)
+                                    | EntityState::Crashed(_)
+                                    | EntityState::DepsFailed
+                                    | EntityState::RetryingDeps
+                            )
+                    });
+                    Some((plan, name.clone(), swap_pending))
+                })
+                .collect()
+        };
+        if planned.is_empty() {
+            None
+        } else {
+            let refs: Vec<(&crate::supervisor::forest::Plan, &ProcessName, bool)> = planned
+                .iter()
+                .map(|(plan, root, swap)| (plan, root, *swap))
+                .collect();
+            Some(grimoire.preclaim_deferred(&refs).await)
+        }
+    } else {
+        None
+    };
+
     let mut joins = tokio::task::JoinSet::new();
     for (index, (name, preset)) in armed.into_iter().enumerate() {
         let grimoire = Arc::clone(grimoire);
@@ -252,6 +308,7 @@ pub(crate) fn describe_of(config: &crate::config::ResolvedConfig) -> DescribeRes
                 } else {
                     Vec::new()
                 },
+                deferred: node.implicit_default && pin_default.deferred,
                 // THE EXPLICIT PRESETS only — an implicit-default
                 // process serves an empty vec (its facts spoke at top
                 // level; no duplicate `## default`).
@@ -266,6 +323,7 @@ pub(crate) fn describe_of(config: &crate::config::ResolvedConfig) -> DescribeRes
                             description: preset.description.clone(),
                             command: command_line(&preset.cmd, &preset.args),
                             depends_on: preset.depends_on.clone(),
+                            deferred: preset.deferred,
                         })
                         .collect()
                 },

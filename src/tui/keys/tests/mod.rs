@@ -65,14 +65,17 @@ fn summary(name: &str, state: State) -> ProcessSummary {
             crate::wire::PresetSummary {
                 name: crate::entity::PresetName::new("default"),
                 depends_on: Vec::new(),
+                deferred: false,
             },
             crate::wire::PresetSummary {
                 name: crate::entity::PresetName::new("pool"),
                 depends_on: Vec::new(),
+                deferred: false,
             },
         ],
         depends_on: Vec::new(),
         cyclic: Vec::new(),
+        deferred: false,
         cwd: None,
     }
 }
@@ -253,10 +256,12 @@ fn the_toggles_close_only_their_own_modal() {
                 crate::wire::PresetSummary {
                     name: crate::entity::PresetName::new("chant"),
                     depends_on: Vec::new(),
+                    deferred: false,
                 },
                 crate::wire::PresetSummary {
                     name: crate::entity::PresetName::new("bridge"),
                     depends_on: Vec::new(),
+                    deferred: false,
                 },
             ],
             None,

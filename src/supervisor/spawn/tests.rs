@@ -40,6 +40,7 @@ fn instruction(cmd: &str, args: &[&str]) -> ProcessInstruction {
             preset_env: Default::default(),
         },
         depends_on: Vec::new(),
+        deferred: false,
         stop_timeout: crate::entity::DEFAULT_STOP_TIMEOUT,
         snapshot_file: None,
         pre_spawn: Vec::new(),

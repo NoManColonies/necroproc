@@ -138,6 +138,7 @@ mod tests {
                 config_dir: PathBuf::new(),
                 env: env_layers(),
                 depends_on: Vec::new(),
+                deferred: false,
                 stop_timeout: crate::entity::DEFAULT_STOP_TIMEOUT,
                 snapshot_file: None,
                 pre_spawn: Vec::new(),

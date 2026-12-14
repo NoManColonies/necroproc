@@ -31,7 +31,8 @@ util · entity → error → config + schema + wire → supervisor → server �
   instructions, env resolution (`${VAR}` in values, env files, dotenvy),
   envy layering of `NECROPROC_*` over `[server]`, validation (dependency
   targets and their visibility; cyclic dependencies are allowed and
-  marked on the union graph). `necroproc.schema.json` is
+  marked on the union graph, while cycles containing any `deferred: true`
+  process are refused at normalize time). `necroproc.schema.json` is
   generated from these DTOs.
 - `wire/` — the HTTP DTOs shared by both sides: requests, responses, the
   SSE event names and payloads (`wire::sse`). Sits just above `entity` so
@@ -520,6 +521,10 @@ One `ProcessMetadata` per configured process. It holds:
 - `last_death`: the ending the daemon witnessed, in the banner's own
   vocabulary — the twin record of the death banner (a revive does not erase
   it; the history is the point).
+- `deferred_gate` + `deferred_permits`: per-incarnation `Semaphore` +
+  `Notify` barrier holding a `deferred: true` process until every dependee
+  raising it resolves (reset on `banish()`), plus the dependee's ledger of
+  held permits released on settled outcome or strictly after `banish()`.
 - The banner voice: `write_banner` speaks the dim separator line through
   screen + fan-out under one lock hold — the line's middle token names the
   attempt's preset in brackets (`[development]` — the operator's own
@@ -735,6 +740,12 @@ asking: the first pass opens the gates AND starts the watch — a failing
 probe degrades (`Degraded`, health `failed`, the pid stays put), a
 passing one self-recovers, and a degraded dep simply is not healthy, so
 a pending gate over it keeps waiting and opens when it recovers.
+A preset marked `deferred: true` inverts startup ordering: parents skip it
+in `walk_gate`, `pin` / `run_pin` pre-claim `(dependee, deferred_dep)`
+permits across planned closures before kicking roots, `pin` returns once
+the root settles without waiting on deferred deps, and the deferred
+process waits on its `DeferredGate` (no 30s timeout; preempted on `Dying`)
+alongside its own non-deferred dep gate before raising.
 Unpinning releases — the
 process dies only when nothing else holds it (a dependency role held by
 another pinned process keeps it alive). When a pin ends and its auto-raised

@@ -85,10 +85,12 @@ fn the_field_dims_beside_the_glass_and_the_inside_is_untouched() {
             crate::wire::PresetSummary {
                 name: PresetName::new("chant"),
                 depends_on: Vec::new(),
+                deferred: false,
             },
             crate::wire::PresetSummary {
                 name: PresetName::new("hum"),
                 depends_on: Vec::new(),
+                deferred: false,
             },
         ],
         None,
@@ -139,10 +141,12 @@ fn the_decorations_ride_through_the_dim() {
             crate::wire::PresetSummary {
                 name: PresetName::new("chant"),
                 depends_on: Vec::new(),
+                deferred: false,
             },
             crate::wire::PresetSummary {
                 name: PresetName::new("hum"),
                 depends_on: Vec::new(),
+                deferred: false,
             },
         ],
         None,
@@ -180,10 +184,12 @@ fn the_symbols_stand_beneath_the_dim() {
             crate::wire::PresetSummary {
                 name: PresetName::new("chant"),
                 depends_on: Vec::new(),
+                deferred: false,
             },
             crate::wire::PresetSummary {
                 name: PresetName::new("hum"),
                 depends_on: Vec::new(),
+                deferred: false,
             },
         ],
         None,
@@ -259,10 +265,12 @@ fn the_close_brightens_the_field_again() {
                 crate::wire::PresetSummary {
                     name: PresetName::new("chant"),
                     depends_on: Vec::new(),
+                    deferred: false,
                 },
                 crate::wire::PresetSummary {
                     name: PresetName::new("hum"),
                     depends_on: Vec::new(),
+                    deferred: false,
                 },
             ],
             None,

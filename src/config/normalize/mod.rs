@@ -21,6 +21,7 @@ pub(crate) use steps::expand_tilde;
 pub(crate) use steps::resolve_path;
 
 use steps::check_categories;
+use steps::check_deferred_cycles;
 use steps::check_dependencies;
 use steps::check_visibility;
 use steps::normalize_process;
@@ -117,6 +118,7 @@ pub fn normalize(loaded: Loaded, home: &Path) -> Result<ResolvedConfig, ConfigEr
     check_dependencies(&processes)?;
     check_visibility(&processes, &composition)?;
     check_categories(&config.processes, &composition)?;
+    check_deferred_cycles(&processes)?;
 
     Ok(ResolvedConfig {
         server: config.server,

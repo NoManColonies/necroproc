@@ -18,6 +18,7 @@ use super::render_focused;
 use super::state_text;
 
 mod cyclic;
+mod deferred;
 
 use crate::cli::glyphs::Glyphs;
 use crate::cli::style::Styles;
@@ -53,6 +54,7 @@ fn summary(name: &str, state: State) -> ProcessSummary {
         presets: Vec::new(),
         depends_on: Vec::new(),
         cyclic: Vec::new(),
+        deferred: false,
         cwd: None,
     }
 }
@@ -63,6 +65,7 @@ fn preset(name: &str, deps: &[&str]) -> PresetSummary {
     PresetSummary {
         name: PresetName::new(name),
         depends_on: deps.iter().map(|dep| ProcessName::new(*dep)).collect(),
+        deferred: false,
     }
 }
 
@@ -91,19 +94,19 @@ fn the_row_suffixes_the_health_fact_only_when_it_is_news() {
     api.pid = Some(4211);
     api.health = crate::entity::Health::Pending;
     let mut out = String::new();
-    describe(&mut out, &api, &Styles::PLAIN, true);
+    describe(&mut out, &api, &Styles::PLAIN, true, true);
     assert_eq!(out, "● api · alive · pid 4211 · pending", "{out:?}");
 
     // Healthy is the latch's good news — the row stays clean.
     api.health = crate::entity::Health::Healthy;
     let mut out = String::new();
-    describe(&mut out, &api, &Styles::PLAIN, true);
+    describe(&mut out, &api, &Styles::PLAIN, true, true);
     assert_eq!(out, "● api · alive · pid 4211", "{out:?}");
 
     // No check configured: nothing to say.
     api.health = crate::entity::Health::None;
     let mut out = String::new();
-    describe(&mut out, &api, &Styles::PLAIN, true);
+    describe(&mut out, &api, &Styles::PLAIN, true, true);
     assert_eq!(out, "● api · alive · pid 4211", "{out:?}");
 }
 

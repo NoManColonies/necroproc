@@ -353,6 +353,9 @@ async fn drive(
                         meta.health.send_replace(crate::entity::Health::None);
                         meta.state
                             .send_replace(State::Crashed(CrashReason::HealthcheckFailed));
+                        if !grimoire.is_swap_shielded(&name) {
+                            drop(meta.release_deferred_holds());
+                        }
                         tracing::warn!(
                             %name,
                             "the readiness check never passed — the attempt is a corpse"
@@ -476,6 +479,11 @@ async fn drive(
             // wait — events are rare and the poll resumes.
             _ = tokio::time::sleep(POLL), if child.is_some() => {
                 detect_death(&name, &meta, &mut child, &mut pump);
+                if matches!(*meta.state.borrow(), State::Crashed(_))
+                    && !grimoire.is_swap_shielded(&name)
+                {
+                    drop(meta.release_deferred_holds());
+                }
             }
         }
     }
@@ -549,7 +557,25 @@ async fn consume_marks(
             }
         }
         drive_kill(name, meta, grimoire, child, pump).await;
+        // Release this node's own deferred-dep permits STRICTLY AFTER
+        // `banish()` has flipped any solely-held deferred deps to
+        // `Dying` (preventing mid-raise unpin from spuriously spawning a
+        // solely-held deferred dep) while still unblocking any co-held
+        // deferred dep shared with surviving pins.
+        drop(meta.release_deferred_holds());
+        grimoire.sweep_orphaned_deferred_holds();
         return true; // banished — the task's work is done
+    }
+    // SETTLED OUTCOME: as soon as this node lands Alive, Degraded,
+    // Crashed, or DepsFailed (regardless of outcome), release every
+    // deferred-dep permit it held so deferred deps waiting on it can
+    // start. Guarded against the brief pre-flip swap shield.
+    if matches!(
+        state,
+        State::Alive | State::Degraded(_) | State::Crashed(_) | State::DepsFailed
+    ) && !grimoire.is_swap_shielded(name)
+    {
+        drop(meta.release_deferred_holds());
     }
     if matches!(state, State::Restarting) && *in_flight != Some(InFlight::Restart) {
         *in_flight = Some(InFlight::Restart);

@@ -3,6 +3,7 @@ use std::time::Instant;
 
 use crate::entity::AttemptPump;
 use crate::entity::CrashReason;
+use crate::entity::DeferredWait;
 use crate::entity::DependencyEdge;
 use crate::entity::Health;
 use crate::entity::ProcessHandle;
@@ -94,11 +95,19 @@ pub(super) async fn walk_gate(
     let mut pending = Vec::new();
     for dep in deps {
         match grimoire.metadata(dep) {
-            Some(dep_meta) => pending.push((
-                dep_meta.state.subscribe(),
-                dep_meta.health.subscribe(),
-                cyclic_set.contains(dep),
-            )),
+            Some(dep_meta) => {
+                // DEFERRED DEPENDENCIES: parents never wait on a deferred
+                // dep before starting — the deferred dep waits on the
+                // parent via its own `DeferredGate` instead.
+                if dep_meta.is_deferred() {
+                    continue;
+                }
+                pending.push((
+                    dep_meta.state.subscribe(),
+                    dep_meta.health.subscribe(),
+                    cyclic_set.contains(dep),
+                ));
+            }
             None => {
                 tracing::warn!(
                     name = %name.as_str(),
@@ -411,9 +420,10 @@ pub(super) async fn drive_restart(
         let mut kicks = tokio::task::JoinSet::new();
         for dep in &fresh.depends_on {
             let grimoire = Arc::clone(grimoire);
+            let caller = name.clone();
             let dep = dep.clone();
             kicks.spawn(async move {
-                let acquired = grimoire.acquire(&dep).await;
+                let acquired = grimoire.acquire(&caller, &dep).await;
                 (dep, acquired)
             });
         }
@@ -524,6 +534,19 @@ pub(super) async fn drive_restart(
         emitter.waiting_new_deps();
     }
 
+    // 3.5. THE DEFERRED GATE — if the fresh body is `deferred: true`,
+    //      wait until every active dependee resolves (a restart of a
+    //      crashed deferred dep whose dependees already settled finds
+    //      all permits available in the pool and passes immediately).
+    if fresh.deferred
+        && matches!(
+            meta.wait_deferred(|state| mark.holds(state)).await,
+            DeferredWait::Preempted
+        )
+    {
+        return;
+    }
+
     // 4. THE GATE — the shared walk gate: every direct dep alive +
     //    healthy, the node's own mark re-checked each beat. A refusal
     //    lands the table's row (the seated word replays through the
@@ -534,6 +557,7 @@ pub(super) async fn drive_restart(
         GateVerdict::Refused(_) => {
             drop(landing_guard);
             prune_retired(grimoire, name, retired);
+            drop(meta.release_deferred_holds());
             tracing::warn!(
                 %name,
                 "the walk's gate refused — the prior shape stands per the refusal table"

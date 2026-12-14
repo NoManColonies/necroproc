@@ -210,20 +210,37 @@ impl Grimoire {
     /// `idle`/`banished` → `summoning`, construct the handle. THE
     /// CONSTRUCT MARKS THE STATE: a claimed edge never shows `idle` — the
     /// flip and the construct are one stroke, and the dep's own drive
-    /// raises it and recursively acquires ITS closure. When a rival's
-    /// claim just flipped `Summoning`/`Rising` and is microseconds from
-    /// inserting its handle (`ensure_handle`), wait briefly for that
+    /// raises it and recursively acquires ITS closure. When `name` is a
+    /// deferred dependency still in `Idle | Banished | Summoning` (and
+    /// `caller` does not already hold a pre-claimed permit on its gate),
+    /// a [`crate::entity::DeferredPermit`] is claimed STRICTLY BEFORE
+    /// `claim_spawn` wakes the dep's watchdog and seated on `caller`'s
+    /// metadata ledger so `name` waits until `caller` resolves. When a
+    /// rival's claim just flipped `Summoning`/`Rising` and is microseconds
+    /// from inserting its handle (`ensure_handle`), wait briefly for that
     /// handle so cycle closing edges are never dropped in the
     /// claim→construct gap. `None`: nothing to kick and no handle exists
     /// (missing from catalog, or a non-kickable state with no handle).
-    pub(crate) async fn acquire(self: &Arc<Self>, name: &ProcessName) -> Option<Acquired> {
+    pub(crate) async fn acquire(
+        self: &Arc<Self>,
+        caller: &ProcessName,
+        name: &ProcessName,
+    ) -> Option<Acquired> {
+        let caller_meta = self.metadata(caller);
+        let meta = self.metadata(name)?;
         if let Some(live) = self.handle(name) {
+            if let Some(caller_meta) = caller_meta.as_deref()
+                && let Some(permit) = self
+                    .claim_deferred_if_needed(caller_meta, name, &meta)
+                    .await
+            {
+                caller_meta.hold_deferred(name.clone(), permit);
+            }
             return Some(Acquired {
                 handle: live,
                 constructed: false,
             });
         }
-        let meta = self.metadata(name)?;
         // THE MID-TEARDOWN HUSK: a kill walk is in flight — the old
         // shape's prune, its ladder still walking the grace. THIS
         // walk's selection wants the dep back (a parent initializing a
@@ -246,12 +263,27 @@ impl Grimoire {
             // and be microseconds away from `ensure_handle`: wait briefly
             // so the caller still gets the handle for edge registration.
             if matches!(birth_state, State::Summoning | State::Rising) {
-                return self.wait_in_flight_handle(name, &meta).await;
+                let permit = match caller_meta.as_deref() {
+                    Some(cm) => self.claim_deferred_if_needed(cm, name, &meta).await,
+                    None => None,
+                };
+                let acquired = self.wait_in_flight_handle(name, &meta).await?;
+                if let (Some(cm), Some(permit)) = (caller_meta.as_deref(), permit) {
+                    cm.hold_deferred(name.clone(), permit);
+                }
+                return Some(acquired);
             }
             // A corpse or a hold (the gate judges it) without a handle —
             // nothing to kick.
             return None;
         }
+        // DEFERRED CLAIM: strictly AFTER awaiting any `State::Dying`
+        // husk (so `banish()` has already swapped `deferred_gate`) and
+        // strictly BEFORE `claim_spawn` wakes the dep's watchdog.
+        let permit = match caller_meta.as_deref() {
+            Some(cm) => self.claim_deferred_if_needed(cm, name, &meta).await,
+            None => None,
+        };
         self.ensure_watchdog(name, Arc::clone(&meta));
         let token = self.request_raise(name);
         if claim_spawn(&meta, name).is_err() {
@@ -259,7 +291,11 @@ impl Grimoire {
             // never consumed theirs; retract ours by identity and reuse
             // the rival's handle once its construct lands.
             self.retract_raise(name, &token);
-            return self.wait_in_flight_handle(name, &meta).await;
+            let acquired = self.wait_in_flight_handle(name, &meta).await?;
+            if let (Some(cm), Some(permit)) = (caller_meta.as_deref(), permit) {
+                cm.hold_deferred(name.clone(), permit);
+            }
+            return Some(acquired);
         }
         // THE DEP ROLE'S BODY: a dep raised without a walk's plan
         // announces its default-dep body (a walk's populate wins — this
@@ -273,6 +309,9 @@ impl Grimoire {
                 false
             }
         });
+        if let (Some(cm), Some(permit)) = (caller_meta.as_deref(), permit) {
+            cm.hold_deferred(name.clone(), permit);
+        }
         Some(Acquired {
             handle: self.ensure_handle(name, &meta),
             constructed: true,

@@ -210,6 +210,11 @@ fn banish(name: &ProcessName, meta: &Arc<ProcessMetadata>, grimoire: &Arc<Grimoi
             grimoire.release_mark(dep, name);
         }
     }
+    // Reset this node's own DeferredGate BEFORE writing `State::Banished`
+    // so any future incarnation begins with a fresh barrier and any
+    // waiter on the retiring incarnation wakes preempted.
+    let old_gate = meta.reset_deferred_gate();
+    old_gate.close();
     meta.selection.send_replace(None);
     meta.health.send_replace(crate::entity::Health::None);
     meta.state.send_replace(State::Banished);

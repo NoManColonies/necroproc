@@ -33,6 +33,7 @@ mod checks;
 mod cli;
 mod config;
 mod cyclic;
+mod deferred;
 mod degraded;
 mod env;
 mod helpers;

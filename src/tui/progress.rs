@@ -414,6 +414,10 @@ pub(super) fn summary_row(
         spans.push(Span::raw(" · "));
         spans.push(Span::styled(format!("pid {pid}"), dim));
     }
+    if summary.deferred {
+        spans.push(Span::raw(" · "));
+        spans.push(Span::styled("deferred", dim));
+    }
     Line::from(spans)
 }
 

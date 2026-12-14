@@ -94,14 +94,17 @@ fn summary(name: &str, state: State) -> crate::wire::ProcessSummary {
             crate::wire::PresetSummary {
                 name: PresetName::new("default"),
                 depends_on: Vec::new(),
+                deferred: false,
             },
             crate::wire::PresetSummary {
                 name: PresetName::new("pool"),
                 depends_on: Vec::new(),
+                deferred: false,
             },
         ],
         depends_on: Vec::new(),
         cyclic: Vec::new(),
+        deferred: false,
         cwd: None,
     }
 }

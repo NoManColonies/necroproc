@@ -152,10 +152,10 @@ fn the_read_surface_reports_the_grimoire_over_the_socket() {
     );
     assert!(
         body.contains(
-            "\"presets\":[{\"name\":\"debug\",\"depends_on\":[]},\
-             {\"name\":\"production\",\"depends_on\":[\"postgres\"]}]"
+            "\"presets\":[{\"name\":\"debug\",\"depends_on\":[],\"deferred\":false},\
+             {\"name\":\"production\",\"depends_on\":[\"postgres\"],\"deferred\":false}]"
         ),
-        "{body}"
+        "each preset row carries its deferred flag: {body}"
     );
 
     // The output dump of a HELD process: 200, plain text (the screen

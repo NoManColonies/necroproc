@@ -117,10 +117,12 @@ fn the_presets_chooser_seats_on_its_row_or_centers_for_the_pane() {
         crate::wire::PresetSummary {
             name: PresetName::new("chant"),
             depends_on: Vec::new(),
+            deferred: false,
         },
         crate::wire::PresetSummary {
             name: PresetName::new("hum"),
             depends_on: Vec::new(),
+            deferred: false,
         },
     ];
     let mut terminal = Terminal::new(TestBackend::new(80, 24)).expect("the test terminal");
@@ -301,10 +303,12 @@ fn the_choosers_ride_their_glass_back() {
             crate::wire::PresetSummary {
                 name: PresetName::new("chant"),
                 depends_on: Vec::new(),
+                deferred: false,
             },
             crate::wire::PresetSummary {
                 name: PresetName::new("hum"),
                 depends_on: Vec::new(),
+                deferred: false,
             },
         ],
         None,
@@ -432,6 +436,7 @@ fn centered_dialogs_cap_at_twenty_while_seated_presets_and_logs_stay_exempt() {
         .map(|i| crate::wire::PresetSummary {
             name: PresetName::new(format!("p-{i:02}")),
             depends_on: Vec::new(),
+            deferred: false,
         })
         .collect();
     let mut centered_presets =

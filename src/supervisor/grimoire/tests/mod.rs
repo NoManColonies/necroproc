@@ -28,6 +28,7 @@ mod apply;
 mod at_rest;
 mod catalog;
 mod cyclic;
+mod deferred;
 mod pin;
 mod restart;
 mod seats;

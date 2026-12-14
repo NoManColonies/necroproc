@@ -299,6 +299,14 @@ processes:
 dependent's gate opens only when its dependency is `alive` AND its check
 has passed: up is not ready.
 
+A preset (or implicit-default process) marked `deferred: true` inverts
+that startup order: parents skip it in their dependency gate, `pin`
+returns as soon as the pinned root settles, and the deferred process
+starts only after every dependee currently raising it resolves
+(regardless of outcome) — while keeping normal lifecycle ownership,
+degradation on crash, and auto-recovery on revival. Deferred processes
+cannot participate in dependency cycles.
+
 ### Two environments, one process
 
 ```yaml

@@ -51,6 +51,7 @@ pub(super) fn process_rows(
                     Style::new().fg(theme::PIN),
                 ));
             }
+            let mut has_tail = false;
             if let Some(preset) = &summary.active_preset {
                 // The pin glyph's own trailing blank already separates
                 // it from what follows (the palette's spacing law); the bare
@@ -61,6 +62,19 @@ pub(super) fn process_rows(
                     format!("[{preset}]"),
                     Style::new().add_modifier(Modifier::DIM),
                 ));
+                has_tail = true;
+            }
+            if summary.deferred {
+                let separator = if summary.pinned && !has_tail {
+                    "· "
+                } else {
+                    " · "
+                };
+                spans.push(Span::raw(separator));
+                spans.push(Span::styled(
+                    "deferred",
+                    Style::new().add_modifier(Modifier::DIM),
+                ));
             }
             Line::from(spans)
         })
@@ -69,7 +83,8 @@ pub(super) fn process_rows(
 
 /// The picker's rows: the preset names, the currently active one
 /// carrying a dim `· active` marker — the one Enter would idempotently
-/// re-pin, and the one a different choice would swap away from. Pure.
+/// re-pin, and the one a different choice would swap away from — and a
+/// dim `· deferred` marker when the preset is deferred. Pure.
 pub(super) fn preset_rows(
     presets: &[PresetSummary],
     active: Option<&PresetName>,
@@ -77,14 +92,20 @@ pub(super) fn preset_rows(
     presets
         .iter()
         .map(|preset| {
+            let mut spans = vec![Span::raw(preset.name.to_string())];
             if Some(&preset.name) == active {
-                Line::from(vec![
-                    Span::raw(preset.name.to_string()),
-                    Span::styled(" · active", Style::new().add_modifier(Modifier::DIM)),
-                ])
-            } else {
-                Line::raw(preset.name.to_string())
+                spans.push(Span::styled(
+                    " · active",
+                    Style::new().add_modifier(Modifier::DIM),
+                ));
             }
+            if preset.deferred {
+                spans.push(Span::styled(
+                    " · deferred",
+                    Style::new().add_modifier(Modifier::DIM),
+                ));
+            }
+            Line::from(spans)
         })
         .collect()
 }

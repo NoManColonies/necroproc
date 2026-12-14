@@ -469,6 +469,9 @@ fn row_text(summary: &ProcessSummary) -> String {
     if let Some(pid) = summary.pid {
         text.push_str(&format!(" · pid {pid}"));
     }
+    if summary.deferred {
+        text.push_str(" · deferred");
+    }
     text
 }
 
@@ -698,9 +701,11 @@ mod tests {
             presets: vec![crate::wire::PresetSummary {
                 name: PresetName::new("default"),
                 depends_on: Vec::new(),
+                deferred: false,
             }],
             depends_on: Vec::new(),
             cyclic: Vec::new(),
+            deferred: false,
             cwd: None,
         }
     }

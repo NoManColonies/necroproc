@@ -100,6 +100,10 @@ pub struct ProcessSummary {
     /// without re-deriving cycles client-side.
     #[serde(default)]
     pub cyclic: Vec<ProcessName>,
+    /// Whether the active (or default-pin when unselected) preset is a
+    /// deferred dependency (`deferred: true`).
+    #[serde(default)]
+    pub deferred: bool,
     /// The working directory that matters right now, under the same rule
     /// as [`ProcessSummary::depends_on`]: the selected instruction's if
     /// selected, else the default-pin preset's. The CONFIG's vocabulary —
@@ -115,12 +119,16 @@ pub struct ProcessSummary {
     pub geometry: ScreenGeometry,
 }
 
-/// One explicit preset, as the read surface reports it: the name and
-/// the dependency edges a raise on THIS preset would gate on.
+/// One explicit preset, as the read surface reports it: the name, the
+/// dependency edges a raise on THIS preset would gate on, and whether
+/// this preset is deferred.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct PresetSummary {
     pub name: PresetName,
     pub depends_on: Vec<ProcessName>,
+    /// Whether this preset is a deferred dependency (`deferred: true`).
+    #[serde(default)]
+    pub deferred: bool,
 }
 
 /// An API error: non-2xx status + this body. `rpc` decodes it;
@@ -231,6 +239,11 @@ pub struct ProcessDescription {
     /// time; the config's vocabulary, not the resolved strings).
     pub command: Option<String>,
     pub depends_on: Vec<ProcessName>,
+    /// Whether this process's implicit default preset is a deferred
+    /// dependency (always `false` for explicit multi-preset processes,
+    /// which speak per-preset below).
+    #[serde(default)]
+    pub deferred: bool,
     /// The EXPLICIT presets only — an implicit-default process serves
     /// an empty vec (its facts spoke at top level; no duplicate
     /// `## default`).
@@ -247,6 +260,9 @@ pub struct PresetDescription {
     pub description: Option<String>,
     pub command: String,
     pub depends_on: Vec<ProcessName>,
+    /// Whether this preset is a deferred dependency (`deferred: true`).
+    #[serde(default)]
+    pub deferred: bool,
 }
 
 /// `POST /processes/{name}/restart` success — the attempt number that

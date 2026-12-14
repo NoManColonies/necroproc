@@ -1,6 +1,7 @@
 use std::sync::Arc;
 
 use crate::entity::AttemptPump;
+use crate::entity::DeferredWait;
 use crate::entity::DependencyEdge;
 use crate::entity::ProcessMetadata;
 use crate::entity::ProcessName;
@@ -93,15 +94,21 @@ pub(super) async fn drive_raise(
     let wired: Vec<DependencyEdge> = if instruction.depends_on.is_empty() {
         Vec::new()
     } else {
-        if let Some(emitter) = &progress {
+        let has_blocking_dep = instruction.depends_on.iter().any(|dep| {
+            grimoire
+                .metadata(dep)
+                .is_none_or(|dep_meta| !dep_meta.is_deferred())
+        });
+        if has_blocking_dep && let Some(emitter) = &progress {
             emitter.waiting_healthy_deps();
         }
         let mut kicks = tokio::task::JoinSet::new();
         for dep in &instruction.depends_on {
             let grimoire = Arc::clone(grimoire);
+            let caller = name.clone();
             let dep = dep.clone();
             kicks.spawn(async move {
-                let acquired = grimoire.acquire(&dep).await;
+                let acquired = grimoire.acquire(&caller, &dep).await;
                 (dep, acquired)
             });
         }
@@ -138,6 +145,22 @@ pub(super) async fn drive_raise(
     };
     *meta.deps.lock() = wired;
     grimoire.restore_ownership();
+
+    // 0.5. THE DEFERRED GATE — if THIS preset is `deferred: true`, wait
+    //      until every dependee currently raising it resolves (no 30s
+    //      timeout; preempts on `Dying`). Step 0 already acquired this
+    //      node's own deps (e.g. `D` in `A -> C(deferred) -> D`), so `D`
+    //      starts immediately while `C` waits on both its dependees and
+    //      its own non-deferred dep gate below.
+    if instruction.deferred
+        && matches!(
+            meta.wait_deferred(|state| InFlight::Raise.holds(state))
+                .await,
+            DeferredWait::Preempted
+        )
+    {
+        return;
+    }
 
     // 1. THE GATE — the shared walk gate; the refusal lands the
     //    initial-raise hold.
@@ -227,6 +250,7 @@ async fn land_raise_hold(
         }
     }
     meta.state.send_replace(State::DepsFailed);
+    drop(meta.release_deferred_holds());
     tracing::warn!(
         name = %name.as_str(),
         detail,

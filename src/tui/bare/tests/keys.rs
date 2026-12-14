@@ -549,6 +549,7 @@ fn the_tabular_space_seats_the_presets_chooser_on_the_row() {
     monitor.summaries[0].presets = vec![crate::wire::PresetSummary {
         name: crate::entity::PresetName::new("default"),
         depends_on: Vec::new(),
+        deferred: false,
     }];
     handle_key(
         key(KeyCode::Char(' ')),

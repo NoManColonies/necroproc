@@ -13,6 +13,7 @@
 //! (`supervisor/watcher/`): the walks claim states and await the
 //! landings; the watchdog raises, kills, retires, resizes, and reaps.
 
+mod deferred;
 mod ownership;
 mod pin;
 mod relay;
@@ -21,6 +22,7 @@ mod rewire;
 mod snapshot;
 mod summon;
 
+pub(crate) use deferred::DeferredShield;
 pub(crate) use ownership::Acquired;
 pub(crate) use ownership::register_edge;
 pub use restart::BatchClaims;
@@ -199,6 +201,11 @@ pub struct Grimoire {
     /// the drive lands the refusal table's conservative row rather
     /// than leave the state wedged.
     pub pending_restarts: Mutex<HashMap<ProcessName, Arc<RestartPlan>>>,
+    /// Active `pin` / `run_pin` pre-claim shields: tracks planned
+    /// dependees whose `ProcessMetadata::deferred_permits` were
+    /// pre-claimed before roots kicked, protecting them from premature
+    /// sweep until the `pin` / `run_pin` exits.
+    pub(crate) deferred_shields: Mutex<DeferredShield>,
     /// The telemetry stream's hub — the sampler's latest
     /// [`StatsFrame`], marked per tick, every `/sse/stats` subscriber
     /// fanning out from it (latest-value: a slow reader skips to now).
@@ -254,6 +261,7 @@ impl Grimoire {
             progress: Mutex::new(HashMap::new()),
             pending_raises: Mutex::new(HashMap::new()),
             pending_restarts: Mutex::new(HashMap::new()),
+            deferred_shields: Mutex::new(DeferredShield::default()),
             stats: tokio::sync::watch::channel(crate::wire::StatsFrame::unsampled()).0,
         };
         grimoire.restore_snapshots();

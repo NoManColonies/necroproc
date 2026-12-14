@@ -6,9 +6,14 @@
 //! `supervisor/watcher/`. Structures only — the registry
 //! (`Grimoire`/`PinnedRoot`) is the supervisor's.
 
+mod deferred;
 mod output;
 mod watch;
 
+pub use deferred::DeferredClaim;
+pub use deferred::DeferredGate;
+pub use deferred::DeferredPermit;
+pub use deferred::DeferredWait;
 pub use output::AttemptPump;
 pub use output::OutputChunk;
 pub use watch::ProcessHandle;
@@ -333,6 +338,19 @@ pub struct ProcessMetadata {
     /// hot-add by `apply_diff`; a released-then-re-added name gets a
     /// fresh `ProcessMetadata` and fresh relays).
     pub relayed: AtomicBool,
+    /// Per-incarnation startup barrier for a `deferred: true` process:
+    /// holds its spawn until every dependee raising it resolves. Swapped
+    /// to a fresh `Arc<DeferredGate>` (and the old one closed) right
+    /// before `banish()` writes `State::Banished`.
+    pub deferred_gate: Mutex<Arc<DeferredGate>>,
+    /// THE DEPENDEE'S LEDGER — the [`DeferredPermit`]s this process
+    /// holds for the deferred deps it raises behind (claimed at `pin`
+    /// time or at the drives' Step 0 acquisition), released by its own
+    /// watchdog the moment it settles — `Alive`, `Degraded`, `Crashed`,
+    /// or `DepsFailed`, regardless of outcome — or strictly after its
+    /// banish (a mid-raise unpin must not release a permit while the
+    /// teardown still owns the node).
+    pub deferred_permits: Mutex<Vec<DeferredClaim>>,
 }
 
 /// THE LANDING RULE, shared by every `rising → alive` write: the flip
@@ -413,6 +431,8 @@ impl ProcessMetadata {
             birth_before_init: Mutex::new(Vec::new()),
             deps: Mutex::new(Vec::new()),
             relayed: AtomicBool::new(false),
+            deferred_gate: Mutex::new(Arc::new(DeferredGate::new())),
+            deferred_permits: Mutex::new(Vec::new()),
         }
     }
 
@@ -479,10 +499,53 @@ impl ProcessMetadata {
             .map(|(name, instruction)| crate::wire::PresetSummary {
                 name: name.clone(),
                 depends_on: instruction.depends_on.clone(),
+                deferred: instruction.deferred,
             })
             .collect();
         summaries.sort_by(|a, b| a.name.as_str().cmp(b.name.as_str()));
         summaries
+    }
+
+    /// Whether this process is currently configured as a deferred
+    /// dependency: reads the active selection's `deferred` flag, falling
+    /// back to `default_dep().deferred` while unselected (`false` on a
+    /// bare empty-catalog test fixture).
+    pub fn is_deferred(&self) -> bool {
+        if let Some(instruction) = self.selection.borrow().as_ref() {
+            return instruction.deferred;
+        }
+        let view = self.config_view.read();
+        if view.presets.is_empty() {
+            return false;
+        }
+        view.role_instruction(&view.default_dep_preset).deferred
+    }
+
+    /// Direct dependencies for the active selection, falling back to
+    /// `default_dep().depends_on` while unselected (empty on a bare
+    /// empty-catalog test fixture).
+    pub(crate) fn active_or_dep_depends_on(&self) -> Vec<ProcessName> {
+        if let Some(instruction) = self.selection.borrow().as_ref() {
+            return instruction.depends_on.clone();
+        }
+        let view = self.config_view.read();
+        if view.presets.is_empty() {
+            return Vec::new();
+        }
+        view.role_instruction(&view.default_dep_preset).depends_on
+    }
+
+    /// Snapshot the active incarnation's [`DeferredGate`].
+    pub fn deferred_gate(&self) -> Arc<DeferredGate> {
+        Arc::clone(&self.deferred_gate.lock())
+    }
+
+    /// Swap the [`DeferredGate`] to a fresh incarnation and return the
+    /// retiring gate so the caller can close/notify it right before
+    /// writing `State::Banished`.
+    pub fn reset_deferred_gate(&self) -> Arc<DeferredGate> {
+        let mut slot = self.deferred_gate.lock();
+        std::mem::replace(&mut *slot, Arc::new(DeferredGate::new()))
     }
 
     /// The PROCESS-level snapshot destination — every preset's

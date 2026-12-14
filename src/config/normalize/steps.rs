@@ -25,6 +25,7 @@ use crate::entity::PresetName;
 use crate::entity::ProcessInstruction;
 use crate::entity::ProcessName;
 use crate::error::config::ConfigError;
+use crate::error::config::DeferredCycleSnafu;
 use crate::error::config::EnvFileSnafu;
 use crate::error::config::ForeignCategorySnafu;
 use crate::error::config::HiddenDependencySnafu;
@@ -57,6 +58,7 @@ pub(super) fn normalize_process(
             ("args", !process.args.is_empty()),
             ("cwd", process.cwd.is_some()),
             ("depends_on", !process.depends_on.is_empty()),
+            ("deferred", process.deferred.is_some()),
             ("stop_timeout", process.stop_timeout.is_some()),
             ("check", process.check.is_some()),
             ("pre_spawn", !process.pre_spawn.is_empty()),
@@ -148,6 +150,7 @@ fn expand_presets(process: &Process) -> Vec<Preset> {
             env_file: None,
             env: EnvMap::default(),
             depends_on: process.depends_on.clone(),
+            deferred: process.deferred.unwrap_or(false),
             stop_timeout: process.stop_timeout,
             check: process.check.clone(),
             // The hook shorthands ride the same route as the check:
@@ -268,6 +271,7 @@ fn build_instruction(
             .iter()
             .map(|dep| ProcessName::new(dep.clone()))
             .collect(),
+        deferred: preset.deferred,
         stop_timeout: preset.stop_timeout.unwrap_or(DEFAULT_STOP_TIMEOUT),
         // The PROCESS-level snapshot path, resolved vs the config dir
         // at load — the `cwd`/`env_file` convention — and carried by
@@ -476,6 +480,35 @@ pub(super) fn check_categories(
                     file: file.clone(),
                     home,
                 }),
+            }
+            .fail();
+        }
+    }
+    Ok(())
+}
+
+/// NO CYCLES WITH DEFERRED PROCESSES: if any process `P` declares
+/// `deferred: true` on ANY preset AND participates in a cycle in the
+/// catalog's union dependency graph (`!cyclic_marks[P].is_empty()`),
+/// refuse at normalize time (covering boot, `config verify`, and hot
+/// reload). Acyclic chains of deferred deps and deferred processes
+/// outside a cycle are allowed.
+pub(super) fn check_deferred_cycles(
+    processes: &BTreeMap<ProcessName, ResolvedProcess>,
+) -> Result<(), ConfigError> {
+    let marks = cyclic_marks(processes);
+    for (name, node) in processes {
+        if !node
+            .presets
+            .values()
+            .any(|instruction| instruction.deferred)
+        {
+            continue;
+        }
+        if let Some(cycle_dep) = marks.get(name).and_then(|deps| deps.first()) {
+            return DeferredCycleSnafu {
+                process: name.clone(),
+                cycle_dep: cycle_dep.clone(),
             }
             .fail();
         }

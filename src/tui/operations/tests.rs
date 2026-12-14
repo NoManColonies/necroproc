@@ -295,12 +295,14 @@ fn proc(name: &str, state: State, deps: &[&str]) -> ProcessSummary {
         presets: vec![crate::wire::PresetSummary {
             name: crate::entity::PresetName::new("default"),
             depends_on: Vec::new(),
+            deferred: false,
         }],
         depends_on: deps
             .iter()
             .map(|dep| crate::entity::ProcessName::new(*dep))
             .collect(),
         cyclic: Vec::new(),
+        deferred: false,
         cwd: None,
     }
 }

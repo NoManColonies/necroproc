@@ -273,6 +273,7 @@ mod tests {
                 .iter()
                 .map(|name| ProcessName::new(*name))
                 .collect(),
+            deferred: false,
             stop_timeout: Duration::from_secs(5),
             snapshot_file: None,
             pre_spawn: Vec::new(),

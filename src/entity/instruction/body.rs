@@ -393,8 +393,16 @@ pub struct ProcessInstruction {
     /// never a restart.
     pub watchs: WatchLayers,
     /// Preset-specific dependency graph edges; the gate requires each of
-    /// these `Alive` before the spawn attempt.
+    /// these `Alive` before the spawn attempt (deferred deps are skipped
+    /// in the parent's gate and wait on the parent instead).
     pub depends_on: Vec<ProcessName>,
+    /// Whether this preset is a DEFERRED dependency: parents skip it in
+    /// their dep gate, and this process waits on its [`DeferredGate`]
+    /// until every dependee raising it resolves (regardless of outcome).
+    /// Sync-only on `config apply`: editing `deferred` never restarts an
+    /// already-running process.
+    #[serde(default)]
+    pub deferred: bool,
     /// Grace window between SIGTERM and SIGKILL.
     pub stop_timeout: Duration,
     /// The screen-snapshot destination, ABSOLUTE (resolved vs the
