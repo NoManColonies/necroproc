@@ -1,5 +1,5 @@
 # yaml-language-server: $schema=../../necroproc.schema.json
-categories: [cyclic1, cyclic2, cyclic3]
+categories: [cyclic1, cyclic2, cyclic3, cyclic4]
 
 processes:
   - name: A1
@@ -85,3 +85,31 @@ processes:
     cwd: ../..
     depends_on: [B3]
     categories: [cyclic3]
+
+  - name: A4
+    cmd: ./target/debug/poltergeist
+    args: []
+    cwd: ../..
+    depends_on: [B4]
+    categories: [cyclic4]
+
+  - name: B4
+    cmd: ./target/debug/poltergeist
+    args: []
+    cwd: ../..
+    depends_on: [C4]
+    categories: [cyclic4]
+
+  - name: C4
+    cmd: ./target/debug/poltergeist
+    args: []
+    cwd: ../..
+    depends_on: [D4]
+    categories: [cyclic4]
+
+  - name: D4
+    cmd: ./target/debug/poltergeist
+    args: []
+    cwd: ../..
+    depends_on: [B4]
+    categories: [cyclic4]

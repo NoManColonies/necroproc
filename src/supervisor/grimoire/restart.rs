@@ -435,13 +435,18 @@ impl Grimoire {
                 tracing::warn!(name = %name.as_str(), "an added name raced the catalog — the live entity stays");
                 continue;
             }
+            // Arm the state + selection relays on the hot-added entry so
+            // `/sse/events` hears every transition (Summoning → Rising →
+            // Alive, crashes, unpins, selection moves) identically to
+            // boot-time processes.
+            self.relay_process(name, &fresh_meta);
             // The added process stays IDLE — the config is the
             // catalog's truth, not a command: it rises when a verb
             // claims it (the `pin` verb or a dependent's gate), the
             // same lazy law as every boot-time node. The file watcher
             // is materialization-born: it rises at the added process's
             // first raise, with the supervision family.
-            tracing::info!(name = %name.as_str(), "config apply installed an added process (summoning — its watchdog will raise it)");
+            tracing::info!(name = %name.as_str(), "config apply installed an added process");
             diff.added.push(name.clone());
         }
 
@@ -480,6 +485,7 @@ impl Grimoire {
             self.release(name);
             tracing::info!(name = %name.as_str(), "config apply released a removed process");
         }
+        self.restore_ownership();
         diff.released = removed;
         diff
     }

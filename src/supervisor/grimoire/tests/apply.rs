@@ -73,3 +73,108 @@ processes:
         "no handle: nothing raised it"
     );
 }
+
+/// HOT-ADDED RELAY PARITY: a process installed by `apply_diff` must arm
+/// its state + selection relays onto `grimoire.events` identically to a
+/// boot-time process, and re-invoking `relay_state_changes` must never
+/// double-relay it.
+#[tokio::test]
+async fn an_added_process_relays_state_and_selection_changes() {
+    let grimoire = Arc::new(grimoire_from_yaml(TWO_PROCESSES));
+    grimoire.relay_state_changes();
+    let mut events = grimoire.events.subscribe();
+
+    let fresh = resolved_from_yaml(
+        "
+processes:
+  - name: postgres
+    cmd: /usr/bin/true
+  - name: newcomer
+    cmd: /usr/bin/true
+",
+    );
+    let diff = grimoire.apply_diff(&fresh, Duration::from_secs(1));
+    assert_eq!(diff.added, vec![ProcessName::new("newcomer")]);
+
+    // Idempotence guard: calling relay_state_changes again must not spawn
+    // duplicate relay tasks for either kept or hot-added processes.
+    grimoire.relay_state_changes();
+
+    // Give the freshly-spawned relay tasks one beat to park on `changed()`.
+    tokio::task::yield_now().await;
+    tokio::time::sleep(Duration::from_millis(20)).await;
+
+    let newcomer = grimoire
+        .metadata(&ProcessName::new("newcomer"))
+        .expect("installed");
+    let body = newcomer.default_pin();
+    newcomer.selection.send_replace(Some(body));
+    newcomer.state.send_replace(State::Alive);
+
+    tokio::time::sleep(Duration::from_millis(30)).await;
+
+    let mut state_count = 0usize;
+    let mut selection_count = 0usize;
+    while let Ok(event) = events.try_recv() {
+        match event {
+            LifecycleEvent::State { name, state }
+                if name == ProcessName::new("newcomer") && state == State::Alive =>
+            {
+                state_count += 1;
+            }
+            LifecycleEvent::Selection { name, preset }
+                if name == ProcessName::new("newcomer")
+                    && preset == Some(crate::entity::PresetName::new("default")) =>
+            {
+                selection_count += 1;
+            }
+            _ => {}
+        }
+    }
+    assert_eq!(state_count, 1, "hot-added process relays State once");
+    assert_eq!(
+        selection_count, 1,
+        "hot-added process relays Selection once"
+    );
+}
+
+/// HOT-RELOAD CYCLIC MARK SYNC: an already-wired edge (`a -> b`, originally
+/// acyclic so `is_cyclic == false`) whose target later gains `b -> a` via
+/// `apply_diff` refreshes its `is_cyclic` bit on the live `deps` edge.
+#[tokio::test]
+async fn sync_config_refreshes_cyclic_flag_on_live_edges() {
+    let grimoire = Arc::new(grimoire_from_yaml(
+        "
+processes:
+  - name: a
+    cmd: /usr/bin/true
+    depends_on: [b]
+  - name: b
+    cmd: /usr/bin/true
+",
+    ));
+    let meta_a = grimoire.metadata(&ProcessName::new("a")).unwrap();
+    let meta_b = grimoire.metadata(&ProcessName::new("b")).unwrap();
+    grimoire.ensure_watchdog(&ProcessName::new("b"), Arc::clone(&meta_b));
+    let handle_b = grimoire.ensure_handle(&ProcessName::new("b"), &meta_b);
+    *meta_a.deps.lock() = vec![crate::entity::DependencyEdge::direct(handle_b, false)];
+    assert!(!meta_a.deps.lock()[0].is_cyclic, "starts acyclic");
+
+    let fresh = resolved_from_yaml(
+        "
+processes:
+  - name: a
+    cmd: /usr/bin/true
+    depends_on: [b]
+  - name: b
+    cmd: /usr/bin/true
+    depends_on: [a]
+",
+    );
+    let _ = grimoire.apply_diff(&fresh, Duration::from_secs(1));
+
+    assert!(
+        meta_a.deps.lock()[0].is_cyclic,
+        "live wired edge refreshes is_cyclic after hot-reload creates cycle"
+    );
+}

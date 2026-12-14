@@ -19,6 +19,7 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::Weak;
+use std::sync::atomic::AtomicBool;
 use std::sync::atomic::AtomicU32;
 
 use parking_lot::Mutex;
@@ -326,6 +327,12 @@ pub struct ProcessMetadata {
     /// KEEP-ALIVE LAW: a handle lives exactly as long as somebody holds
     /// it strongly — a pin, or a dependent's `Direct` entry here.
     pub deps: Mutex<Vec<DependencyEdge>>,
+    /// Whether this metadata instance's `state` and `selection` watch
+    /// relay tasks have been spawned onto the lifecycle hub (once per
+    /// catalog entry — armed at boot by `relay_state_changes` or on
+    /// hot-add by `apply_diff`; a released-then-re-added name gets a
+    /// fresh `ProcessMetadata` and fresh relays).
+    pub relayed: AtomicBool,
 }
 
 /// THE LANDING RULE, shared by every `rising → alive` write: the flip
@@ -405,6 +412,7 @@ impl ProcessMetadata {
             health: watch::channel(Health::None).0,
             birth_before_init: Mutex::new(Vec::new()),
             deps: Mutex::new(Vec::new()),
+            relayed: AtomicBool::new(false),
         }
     }
 
@@ -546,7 +554,19 @@ impl ProcessMetadata {
         view.default_pin_preset = default_pin_preset.clone();
         view.default_dep_preset = default_dep_preset.clone();
         view.implicit_default = implicit_default;
-        view.cyclic = cyclic;
+        view.cyclic = cyclic.clone();
+        drop(view);
+        // Refresh the union-graph cyclic mark on any already-wired edges
+        // so an existing live edge that enters or leaves a cycle across a
+        // hot-reload never keeps a stale `is_cyclic` bit under restore.
+        {
+            let mut deps = self.deps.lock();
+            for edge in deps.iter_mut() {
+                if let Some(target) = edge.handle() {
+                    edge.is_cyclic = cyclic.contains(&target.name);
+                }
+            }
+        }
         // THE WATCHER'S TICK: the view's bodies changed —
         // the resolved env_file paths may have moved with them (an env
         // map is an expansion input). The bump is unconditional: the
