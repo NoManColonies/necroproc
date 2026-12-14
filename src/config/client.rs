@@ -87,8 +87,9 @@ fn target_from(
     }
 }
 
-/// The `server.socket`, `ui.glyphs`, and `ui.ring_capacity` fields and
-/// nothing else — the client's entire config readership. Deliberately
+/// The `server.socket`, `ui.glyphs`, `ui.ring_capacity`, and
+/// `ui.skip_intro` fields and nothing else — the client's entire config
+/// readership. Deliberately
 /// NOT `deny_unknown_fields`: a rich, valid config must be peekable
 /// without the client learning its catalog.
 #[derive(Debug, Deserialize)]
@@ -106,6 +107,7 @@ struct ServerPeek {
 struct UiPeek {
     glyphs: Option<GlyphTheme>,
     ring_capacity: Option<usize>,
+    skip_intro: Option<bool>,
 }
 
 fn peek(path: &Path) -> Result<ClientPeek, ConfigError> {
@@ -135,6 +137,13 @@ pub fn read_ui_glyphs(path: &Path) -> Result<Option<GlyphTheme>, ConfigError> {
 /// leniency as the glyphs field above.
 pub fn read_ui_ring_capacity(path: &Path) -> Result<Option<usize>, ConfigError> {
     Ok(peek(path)?.ui.and_then(|ui| ui.ring_capacity))
+}
+
+/// The `ui.skip_intro` field — the boot splash's switch. Same parse
+/// rules, same "peek error is layer absent" leniency as the glyphs
+/// field above.
+pub fn read_ui_skip_intro(path: &Path) -> Result<Option<bool>, ConfigError> {
+    Ok(peek(path)?.ui.and_then(|ui| ui.skip_intro))
 }
 
 #[cfg(test)]
@@ -306,6 +315,34 @@ mod tests {
             super::read_ui_ring_capacity(&path).is_err(),
             "invalid value"
         );
+
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn the_ui_skip_intro_peek_reads_the_splash_switch() {
+        let dir = std::env::temp_dir().join(format!("necroproc-peek-intro-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("create the temp dir");
+        let path = dir.join("necroproc.yaml");
+        std::fs::write(
+            &path,
+            "server:\n  socket: /tmp/peeked.sock\nui:\n  skip_intro: true\n\nprocesses: []\n",
+        )
+        .expect("write the config");
+        assert_eq!(
+            super::read_ui_skip_intro(&path).expect("peek a valid config"),
+            Some(true)
+        );
+
+        // No ui section: the layer is simply absent.
+        std::fs::write(&path, "processes: []\n").expect("write the config");
+        assert_eq!(super::read_ui_skip_intro(&path).expect("peek"), None);
+
+        // A non-boolean value fails the parse — the resolution above
+        // treats it as a layer absent (a cosmetic preference never
+        // fails a window).
+        std::fs::write(&path, "ui:\n  skip_intro: later\n").expect("write the config");
+        assert!(super::read_ui_skip_intro(&path).is_err(), "invalid value");
 
         std::fs::remove_dir_all(&dir).ok();
     }

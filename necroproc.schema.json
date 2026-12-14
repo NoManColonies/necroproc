@@ -2417,6 +2417,13 @@
           ],
           "format": "uint",
           "minimum": 0
+        },
+        "skip_intro": {
+          "description": "Skip the terminal's boot splash — the dashboard's, `tree`'s and\n`tabular`'s alike. Defaults to false. The `--skip-intro` flag\noverrides this.",
+          "type": [
+            "boolean",
+            "null"
+          ]
         }
       },
       "additionalProperties": false

@@ -67,6 +67,7 @@ mod driver;
 mod ending;
 mod freeze;
 mod hint;
+mod intro;
 mod keys;
 mod modal;
 mod monitor;
@@ -88,6 +89,7 @@ mod window;
 mod bare;
 
 pub use self::capacity::resolve_capacity;
+pub use self::intro::resolve_intro;
 pub use self::view::CHROME_ROWS;
 // The attach viewer's shares: the laws the monitor pane and the
 // minimal viewer speak identically — the parser's shaping, the wheel's
@@ -321,8 +323,9 @@ pub(crate) async fn hold_resize_seat(
     }
 }
 
-/// The window: raise the alternate screen FIRST — the splash is the
-/// first paint — then connect to the daemon on the connect story's
+/// The window: raise the alternate screen FIRST — the splash, or the
+/// bare wash when the intro is skipped, is the first paint — then
+/// connect to the daemon on the connect story's
 /// terms UNDERNEATH it (the boot stage: discovery, retry/backoff,
 /// auto-summon and the monitor's raise all run while the splash
 /// holds), install the ring tee's redraw watcher before the raise,
@@ -339,6 +342,7 @@ pub(crate) async fn hold_resize_seat(
 /// always on screen), and the body names the socket it found.
 pub async fn run(
     capacity: usize,
+    intro: bool,
     explicit_config: Option<&Path>,
     process: Option<String>,
     glyphs: &'static Glyphs,
@@ -377,7 +381,7 @@ pub async fn run(
         Terminal::new(CrosstermBackend::new(std::io::stdout())).context(tui::IoSnafu {
             action: "start the renderer",
         })?;
-    let raised = splash::stage(&mut terminal, &mut boot, glyphs).await;
+    let raised = splash::stage(&mut terminal, &mut boot, intro, glyphs).await;
     let (client, monitor) = match raised {
         Ok(pair) => pair,
         Err(err) => {
@@ -441,7 +445,7 @@ pub async fn run(
                     &tee,
                     glyphs,
                 )));
-                let raised = splash::stage(&mut terminal, &mut boot, glyphs).await;
+                let raised = splash::stage(&mut terminal, &mut boot, intro, glyphs).await;
                 match raised {
                     Ok(pair) => {
                         client = pair.0;
@@ -544,7 +548,8 @@ async fn raise_tabular_world(
 }
 
 /// The bare window (`necroproc tree`): [`run`]'s ritual exactly — the
-/// alternate screen first (the splash is the first paint), the reduced
+/// alternate screen first (the splash, or the bare wash when the
+/// intro is skipped, is the first paint), the reduced
 /// raise running underneath it, the shell restored before any error
 /// reads and on every exit — into [`bare::bare_window`]. No resize
 /// seat: the seat exists for an aimed process's window, and a bare
@@ -553,6 +558,7 @@ async fn raise_tabular_world(
 /// needs no telemetry ([`run_tabular`] is the subscribing twin).
 pub async fn run_tree(
     capacity: usize,
+    intro: bool,
     explicit_config: Option<&Path>,
     glyphs: &'static Glyphs,
 ) -> Result<(), tui::Error> {
@@ -577,7 +583,7 @@ pub async fn run_tree(
         Terminal::new(CrosstermBackend::new(std::io::stdout())).context(tui::IoSnafu {
             action: "start the renderer",
         })?;
-    let raised = splash::stage(&mut terminal, &mut boot, glyphs).await;
+    let raised = splash::stage(&mut terminal, &mut boot, intro, glyphs).await;
     let (raised_client, monitor) = match raised {
         Ok(pair) => pair,
         Err(err) => {
@@ -621,7 +627,7 @@ pub async fn run_tree(
             Ok(Ending::Restart(glass)) => {
                 terminal = glass;
                 let mut boot = Some(Box::pin(raise_bare_world(explicit_config, &tee, glyphs)));
-                let raised = splash::stage(&mut terminal, &mut boot, glyphs).await;
+                let raised = splash::stage(&mut terminal, &mut boot, intro, glyphs).await;
                 match raised {
                     Ok((client, raised_monitor)) => {
                         let version = client.daemon_version().map(str::to_owned);
@@ -655,6 +661,7 @@ pub async fn run_tree(
 /// columns' telemetry; the tree never subscribed).
 pub async fn run_tabular(
     capacity: usize,
+    intro: bool,
     explicit_config: Option<&Path>,
     glyphs: &'static Glyphs,
 ) -> Result<(), tui::Error> {
@@ -679,7 +686,7 @@ pub async fn run_tabular(
         Terminal::new(CrosstermBackend::new(std::io::stdout())).context(tui::IoSnafu {
             action: "start the renderer",
         })?;
-    let raised = splash::stage(&mut terminal, &mut boot, glyphs).await;
+    let raised = splash::stage(&mut terminal, &mut boot, intro, glyphs).await;
     let (raised_client, monitor, stats) = match raised {
         Ok(triple) => triple,
         Err(err) => {
@@ -725,7 +732,7 @@ pub async fn run_tabular(
             Ok(Ending::Restart(glass)) => {
                 terminal = glass;
                 let mut boot = Some(Box::pin(raise_tabular_world(explicit_config, &tee, glyphs)));
-                let raised = splash::stage(&mut terminal, &mut boot, glyphs).await;
+                let raised = splash::stage(&mut terminal, &mut boot, intro, glyphs).await;
                 match raised {
                     Ok((client, raised_monitor, raised_stats)) => {
                         let version = client.daemon_version().map(str::to_owned);

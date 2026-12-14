@@ -128,9 +128,10 @@ fn the_window_summons_the_daemon_when_none_answers() {
     std::fs::remove_dir_all(&dir).expect("clean the temp dir");
 }
 
-/// The attach rule, now the splash's: the alternate screen rises
-/// FIRST (the splash is the first paint), the connect runs underneath
-/// it, and a ritual that cannot answer yields the splash at once —
+/// The attach rule: the alternate screen rises FIRST (the bare wash —
+/// the harness skips the intro; the splash's own face is the intro
+/// file's law), the connect runs underneath it, and a ritual that
+/// cannot answer yields at once —
 /// the shell restored, `main`'s styled error line on the ordinary
 /// terminal, a failure exit code. An explicit `--config` at garbage
 /// is the cheapest way to stop discovery (an unparsable config
@@ -168,17 +169,14 @@ fn a_failed_ritual_fails_on_the_ordinary_terminal() {
         .lock()
         .expect("the capture lock cannot be poisoned");
     let raw = String::from_utf8_lossy(&guard);
-    // THE YIELD: the splash rose (the first paint, even on a doomed
-    // run), then the shell came home — the alternate screen LEFT —
-    // and only then did the verdict print. The order is the law: the
-    // splash never masks the failure, the error never hides behind
-    // the glass.
-    let banner = raw
-        .find(BANNER_ROW)
-        .expect("the splash rose before the connect ran");
+    // THE YIELD: the alternate screen rose (the boot stage's canvas —
+    // the bare wash under the harness default), then the shell came
+    // home, and only then did the verdict print. The order is the
+    // law: the stage never masks the failure, the error never hides
+    // behind the glass.
     let enter = raw
         .find("\u{1b}[?1049h")
-        .expect("the alternate screen opened for the splash");
+        .expect("the alternate screen opened for the boot");
     let leave = raw
         .find("\u{1b}[?1049l")
         .expect("the shell was restored before the error");
@@ -186,12 +184,8 @@ fn a_failed_ritual_fails_on_the_ordinary_terminal() {
         .find("could not parse config")
         .expect("the verdict printed");
     assert!(
-        enter < banner,
-        "the splash painted inside the alternate screen"
-    );
-    assert!(
         leave > enter && leave < verdict,
-        "the restore sits between the splash and the verdict: {raw:?}"
+        "the restore sits between the boot and the verdict: {raw:?}"
     );
     std::fs::remove_dir_all(&dir).expect("clean the temp dir");
 }
@@ -235,7 +229,8 @@ fn a_broken_catalog_refuses_the_window_on_the_ordinary_terminal() {
         .lock()
         .expect("the capture lock cannot be poisoned");
     let raw = String::from_utf8_lossy(&guard);
-    // THE YIELD (the attach rule's new face): the splash rose, the
+    // THE YIELD (the attach rule): the boot stage rose (the bare
+    // wash under the harness default), the
     // shell was restored, and the verdict printed after the restore —
     // never behind the glass.
     let leave = raw

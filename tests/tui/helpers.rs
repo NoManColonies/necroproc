@@ -106,14 +106,14 @@ impl Drop for WindowChild {
     }
 }
 
-/// Spawn `necroproc tui` attached to a fresh 24×80 pty, its env scrubbed
-/// like every suite process, with a reader thread collecting the
-/// child's screen bytes until EOF. `extra_args` and `env_overrides` let
-/// a test steer the knob layers (flag > env > config). The slave is
-/// dropped after spawn so the child's exit flows an EOF to the reader —
-/// but a pty master read can answer transiently (an empty buffer, an
-/// interrupt), so those retry with a breath instead of ending the
-/// capture; only a true zero-byte read ends the thread.
+/// Spawn the default window — bare `necroproc` — on a fresh 24×80
+/// pty, its env scrubbed like every suite process, with a reader
+/// thread collecting the child's screen bytes until EOF. `extra_args`
+/// and `env_overrides` let a test steer the knob layers (the flag,
+/// the env, the config); the harness skips the intro
+/// (`--skip-intro` prepended), the intro's own file spawns through
+/// the door. The slave is dropped after spawn so the child's exit flows an EOF
+/// to the reader — transient pty reads retry; a zero-byte read ends it.
 pub(crate) fn spawn_tui(dir: &Path, extra_args: &[&str], env_overrides: &[(&str, &str)]) -> Window {
     spawn_tui_at(dir, 24, 80, extra_args, env_overrides)
 }
@@ -143,7 +143,7 @@ pub(crate) fn wait_slide_landed() {
 /// The dashboard's sidebar needs a WIDE glass: the window spawned at
 /// an explicit geometry (the same ritual, the size the test asks
 /// for). Bare `necroproc` IS the TUI — no verb, the extras are the
-/// root flags.
+/// root flags — the harness prepends `--skip-intro` to them.
 pub(crate) fn spawn_tui_at(
     dir: &Path,
     rows: u16,
@@ -151,7 +151,9 @@ pub(crate) fn spawn_tui_at(
     extra_args: &[&str],
     env_overrides: &[(&str, &str)],
 ) -> Window {
-    spawn_window_at(dir, rows, cols, extra_args, env_overrides)
+    let mut args = vec!["--skip-intro"];
+    args.extend_from_slice(extra_args);
+    spawn_window_at(dir, rows, cols, &args, env_overrides)
 }
 
 /// Spawn `necroproc tree` — the bare window — on the same ritual
@@ -162,7 +164,8 @@ pub(crate) fn spawn_tree(
     extra_args: &[&str],
     env_overrides: &[(&str, &str)],
 ) -> Window {
-    let mut args = vec!["tree"];
+    // The harness skips the intro — the root flag rides before the verb.
+    let mut args = vec!["--skip-intro", "tree"];
     args.extend_from_slice(extra_args);
     spawn_window_at(dir, 24, 80, &args, env_overrides)
 }
@@ -174,17 +177,15 @@ pub(crate) fn spawn_tabular(
     extra_args: &[&str],
     env_overrides: &[(&str, &str)],
 ) -> Window {
-    let mut args = vec!["tabular"];
+    // The harness skips the intro — the root flag rides before the verb.
+    let mut args = vec!["--skip-intro", "tabular"];
     args.extend_from_slice(extra_args);
     spawn_window_at(dir, 24, 80, &args, env_overrides)
 }
 
-/// The pty ritual all the windows share: the pty pair, the scrubbed
-/// env (the splash's dwell zeroed — the suites are not about the
-/// splash; the tests that are name `NECROPROC_SPLASH_DWELL` in
-/// their overrides), the capture thread — the args ride as given,
-/// so the TUI E2Es prove the bare command by construction.
-fn spawn_window_at(
+/// THE INTRO'S DOOR — the windows' shared pty ritual, the args
+/// riding AS GIVEN: the E2Es prove the bare command by construction.
+pub(crate) fn spawn_window_at(
     dir: &Path,
     rows: u16,
     cols: u16,
@@ -244,7 +245,6 @@ fn spawn_window_at(
     command.env("HOME", dir);
     command.env("PATH", "/usr/bin:/bin");
     command.env("TMPDIR", dir);
-    command.env("NECROPROC_SPLASH_DWELL", "0");
     for (key, value) in env_overrides {
         command.env(key, value);
     }

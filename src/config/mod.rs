@@ -93,6 +93,7 @@ pub mod reload;
 pub use client::ClientTarget;
 pub use client::read_ui_glyphs;
 pub use client::read_ui_ring_capacity;
+pub use client::read_ui_skip_intro;
 pub use client::resolve_client_target;
 
 /// The absolute directory a config path resolves against: the
@@ -436,6 +437,10 @@ pub struct Ui {
     /// preference never fails a client) — the `--ring-capacity` flag
     /// wins over both.
     pub ring_capacity: Option<usize>,
+    /// Skip the terminal's boot splash — the dashboard's, `tree`'s and
+    /// `tabular`'s alike. Defaults to false. The `--skip-intro` flag
+    /// overrides this.
+    pub skip_intro: Option<bool>,
 }
 
 /// Flat daemon settings (the `[server]` section).

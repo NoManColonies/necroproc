@@ -216,11 +216,14 @@ CLI uses. The hard-won rules:
   lands after the client's; don't let a probe mask the behavior under test
   (a resize-geometry bug once survived a TUI E2E this way and was caught by
   the `tail` E2E, which has no resize arm to mask it).
-- **The harness zeroes the splash's dwell.** Every spawned window boots
-  through the splash (its showcase holds 3 s by default), and the suites
-  are not about the splash — `spawn_window_at` sets
-  `NECROPROC_SPLASH_DWELL=0` before the overrides land, and the tests that
-  ARE about the splash name their dwell in `env_overrides`.
+- **The harness skips the intro.** Every spawned window boots through
+  the splash otherwise (its showcase holds 3 s by default), and the
+  suites are not about the splash — `spawn_tui_at` prepends
+  `--skip-intro` (the bare `spawn_tree`/`spawn_tabular` carry it
+  before their verb) so the page is the first paint. The intro's own
+  file (`tests/tui/splash.rs`) spawns through the door —
+  `spawn_window_at`, the raw spawn whose args ride as given —
+  unskipped, naming its dwell in `env_overrides`.
 
 ## Debugging idioms
 

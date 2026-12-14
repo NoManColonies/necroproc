@@ -235,7 +235,9 @@ Environment overrides: `NECROPROC_SOCKET`,
 `NECROPROC_GLYPHS`, `NECROPROC_RING_CAPACITY` (client side);
 `NECROPROC_CONFIG` (the config search's middle rung — the flag beats it,
 it beats the file search); `NECROPROC_SPLASH_DWELL` (milliseconds — the
-boot splash's stay, riding over its default; the demo tapes' knob). An
+boot splash's stay, riding over its default; the demo tapes' knob). The
+splash is optional: `--skip-intro`, or `ui.skip_intro: true`, boots
+straight to the page. An
 env file can be seeded beneath the env layer with `--env-file`
 (repeatable).
 

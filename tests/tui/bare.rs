@@ -19,7 +19,8 @@ use crate::helpers::*;
 /// the rules' grammar (`─══ q quit · ↑/↓ scroll · D debug ══─`); the wheel
 /// scrolls the
 /// overflow (the window saturating at the clamp); `q` restores the
-/// shell. The splash dwell waits itself out, as ever.
+/// shell. The intro is skipped (the harness's `--skip-intro`), so the
+/// page is the window's own first paint.
 ///
 /// The grove is summoned FIRST — the tree is the living story, and
 /// the never-summoned render nowhere — one pin invocation for all
@@ -106,8 +107,9 @@ fn the_tree_opens_bare_and_the_wheel_scrolls_it() {
 /// menu, the right-click opening the context menu where it lands,
 /// the left click seating the cursor — and the stats frame joined by
 /// name (the tabular window SUBSCRIBES: a live row grows a `%`).
-/// `q` restores the shell. The splash dwell waits itself out, as
-/// ever. The grove rides again (twenty-six alive rows: the walk has
+/// `q` restores the shell. The intro is skipped (the harness's
+/// `--skip-intro`), so the page is the window's own first paint. The
+/// grove rides again (twenty-six alive rows: the walk has
 /// somewhere to go).
 #[test]
 fn the_tabular_opens_bare_and_the_walk_opens_the_menu() {

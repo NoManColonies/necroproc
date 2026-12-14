@@ -587,7 +587,12 @@ fn the_title_hover_marks_the_rule_cyan() {
         master,
         reader_thread,
     } = spawn_tui_at(&dir, 42, 80, &[], &[]);
-    wait_tall(&captured, &["[1] dashboard", "postgres"]);
+    // THE HEADER IN THE NEEDLES: "memory" rides the wait like the
+    // wheel tests' lists — the page's frame reaches the pty in
+    // chunks, and a needle set that omits the header can pass on a
+    // prefix while the read below still misses it (the splash's dwell
+    // once guaranteed the frame was whole).
+    wait_tall(&captured, &["[1] dashboard", "postgres", "memory"]);
 
     // THE RULE CELLS: the tree's title rides the strip's row 2 (the
     // grammar's seat, column 4); the table's rule one row above its

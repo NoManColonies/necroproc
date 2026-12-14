@@ -130,7 +130,8 @@ plus the split key:
   theme — `●` alive/degraded, `◉` crashed/deps-failed, `○` banished,
   `◌` idle, and the in-flight states throbbing `○`↔`◉` — one static,
   themeless set every surface speaks), `ring_capacity` (the TUI
-  logging window's line budget).
+  logging window's line budget), `skip_intro` (the boot splash's
+  switch — false by default; the `--skip-intro` flag overrides it).
 - `processes` — the forest. Each process: `name` (required), `cmd`, `cwd`,
   `args`, `env`, `env_file`, `watchs`, `stop_timeout`, `depends_on`, `categories`, `check`,
   `snapshot_file`, `summary`, `description`, and
@@ -389,7 +390,10 @@ env-file shapes.
 
 ## The terminal UI
 
-Every session opens on the **splash** — the window's first paint, on
+Every session opens on the **splash** — unless `--skip-intro` (or the
+config's `ui.skip_intro`) skips it, in which case the page is the
+first paint behind a bare wash of the same dark purple-grey. The
+splash is the window's first paint, on
 the glass while the daemon connection runs underneath it. The title
 stands in the user's own block-glyph sculpt — `necro☠proc`, eight
 rows, no border of any kind, floating centered and bold on the

@@ -44,6 +44,10 @@ struct Cli {
     /// fails before any window opens.
     #[arg(long, value_name = "NAME")]
     process: Option<String>,
+    /// Skip the boot splash: the page is the first sight. Wins over
+    /// the config's `ui.skip_intro`
+    #[arg(long)]
+    skip_intro: bool,
     #[command(subcommand)]
     command: Option<Command>,
 }
@@ -219,6 +223,7 @@ fn main() -> ExitCode {
         nerd_font,
         ring_capacity,
         process,
+        skip_intro,
         command,
     } = Cli::parse();
     let config = config.as_deref();
@@ -228,7 +233,12 @@ fn main() -> ExitCode {
         None => {
             let glyphs = glyphs::resolve_theme(nerd_font, config);
             let capacity = necroproc::tui::resolve_capacity(ring_capacity, config);
-            tui_window(necroproc::tui::run(capacity, config, process, glyphs))
+            // The resolution is the SKIP decision (the flag is
+            // `--skip-intro`); the windows speak "play".
+            let intro = !necroproc::tui::resolve_intro(skip_intro, config);
+            tui_window(necroproc::tui::run(
+                capacity, intro, config, process, glyphs,
+            ))
         }
         Some(Command::Pin {
             names,
@@ -319,12 +329,14 @@ fn main() -> ExitCode {
         Some(Command::Tree) => {
             let glyphs = glyphs::resolve_theme(nerd_font, config);
             let capacity = necroproc::tui::resolve_capacity(ring_capacity, config);
-            tui_window(necroproc::tui::run_tree(capacity, config, glyphs))
+            let intro = !necroproc::tui::resolve_intro(skip_intro, config);
+            tui_window(necroproc::tui::run_tree(capacity, intro, config, glyphs))
         }
         Some(Command::Tabular) => {
             let glyphs = glyphs::resolve_theme(nerd_font, config);
             let capacity = necroproc::tui::resolve_capacity(ring_capacity, config);
-            tui_window(necroproc::tui::run_tabular(capacity, config, glyphs))
+            let intro = !necroproc::tui::resolve_intro(skip_intro, config);
+            tui_window(necroproc::tui::run_tabular(capacity, intro, config, glyphs))
         }
     }
 }

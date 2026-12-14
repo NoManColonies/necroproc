@@ -46,6 +46,17 @@
 //! raise's snapshot); a connect failure yields it at once — the
 //! splash never masks a dead daemon, and the entry restores the shell
 //! before the error reaches main's ordinary terminal.
+//!
+//! The stage has TWO FACES ([`stage`]): with the intro on, everything
+//! above; with it skipped (`--skip-intro` / `ui.skip_intro`,
+//! [`crate::tui::intro`]), the first paint is the page wash alone —
+//! the splash minus its word, subtitle and boot line, one draw — and
+//! the boot is awaited with no frame beat, no dwell read, no face
+//! rolled. The wash and not nothing: the alternate screen is the
+//! terminal's own blank on entry, so a light-themed terminal would
+//! flash its background for the boot's length, and the diff memory
+//! would start from a picture the glass never showed. The failure
+//! gate is the same door either way.
 
 use std::future::Future;
 use std::time::Duration;
@@ -595,15 +606,23 @@ impl Splash {
 /// Generic over the backend (the unit tests drive a `TestBackend`
 /// through this very loop) and over the boot's payload (production
 /// raises the world; the tests raise nothing).
+///
+/// The `intro` switch is the stage's two faces: false hands the boot
+/// to [`skipped_stage`] — the bare wash, no beat, no dwell, no face
+/// rolled; true runs the splash whole, everything this module paints.
 pub(super) async fn stage<B, T, F>(
     terminal: &mut Terminal<B>,
     boot: &mut Option<F>,
+    intro: bool,
     glyphs: &'static Glyphs,
 ) -> Result<T, tui::Error>
 where
     B: Backend<Error = std::io::Error>,
     F: Future<Output = Result<T, tui::Error>> + Unpin,
 {
+    if !intro {
+        return skipped_stage(terminal, boot).await;
+    }
     let mut splash = Splash::new(glyphs);
     // The dwell: the constant, or the env knob riding over it.
     let dwell = dwell_from(std::env::var("NECROPROC_SPLASH_DWELL").ok().as_deref());
@@ -657,6 +676,43 @@ where
             }
         }
     }
+}
+
+/// THE SKIPPED STAGE — the intro's second face: the first paint is
+/// the page wash alone (the splash minus its word, subtitle and boot
+/// line), ONE draw, then the boot is awaited with no frame beat, no
+/// dwell read, no face rolled — the truth's landing dismisses at
+/// once. The wash and not nothing: the alternate screen is the
+/// terminal's own blank on entry, so a light-themed terminal would
+/// flash its background for the boot's length, and the diff memory
+/// would start from a picture the glass never showed. The failure
+/// gate is the splash's own: a dead daemon yields at once, the error
+/// riding out the same door, the bare glass on the screen behind it.
+async fn skipped_stage<B, T, F>(
+    terminal: &mut Terminal<B>,
+    boot: &mut Option<F>,
+) -> Result<T, tui::Error>
+where
+    B: Backend<Error = std::io::Error>,
+    F: Future<Output = Result<T, tui::Error>> + Unpin,
+{
+    // THE FIRST PAINT — the bare wash, one draw, before any await.
+    terminal
+        .draw(|frame| {
+            frame.render_widget(Block::default().style(Style::new().bg(PAGE)), frame.area());
+        })
+        .context(tui::IoSnafu {
+            action: "draw the bare wash",
+        })?;
+    // The boot decides: its landing dismisses at once, its failure
+    // rides out. No boot at all (a consumed future) parks forever, as
+    // the splash's own loop would.
+    let raised = match boot.as_mut() {
+        Some(boot) => boot.await,
+        None => std::future::pending::<Result<T, tui::Error>>().await,
+    };
+    *boot = None;
+    raised
 }
 #[cfg(test)]
 mod tests;

@@ -23,6 +23,14 @@ fn the_version_dialog_opens_at_boot_and_cancel_proceeds() {
     let dir = temp_dir("version-dialog");
     let socket = dir.join("fixture.sock");
     spawn_version_fixture(&socket);
+    // THE FIXTURE'S BIND: the listener rises on a detached thread, so
+    // the gate is a successful connect — a window that beat the bind
+    // would find the socket refused, fall into the auto-summon, and
+    // die on the missing config (seen once under full-battery load).
+    assert!(
+        wait_for_socket(&socket),
+        "the version fixture binds for the window"
+    );
 
     let Window {
         mut child,

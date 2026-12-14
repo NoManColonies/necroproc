@@ -195,7 +195,10 @@ util · entity → error → config + schema + wire → supervisor → server �
   (`The terminal process manager`); THE
   LAW: the splash delays nothing — dismissing only when the dwell
   has elapsed AND the snapshot landed, a dead daemon yielding it at
-  once),
+  once — and the stage has TWO FACES: with the intro skipped
+  (`--skip-intro` / `ui.skip_intro`) the first paint is the page
+  wash alone, one draw, the boot awaited with no frame beat, no
+  dwell read, no face rolled, the failure gate the same door),
   `theme.rs` the palette — the one home for every color the
   interface speaks: consumers name ROLES (the page wash, the panel
   floor, the alive green) and the module alone decides what each
@@ -421,7 +424,9 @@ util · entity → error → config + schema + wire → supervisor → server �
   dialog's `esc close` stays the one sight-only hint,
   `session.rs` the window's application state,
   `note.rs` the footer-note carousel, `capacity.rs` the ring-capacity
-  knob, `monitor/` the daemon mirror (`mod.rs` the raise, the parsers,
+  knob, `intro.rs` the intro knob (the flag-over-config resolution of
+  the splash's switch, `resolve_intro` beside `resolve_capacity`),
+  `monitor/` the daemon mirror (`mod.rs` the raise, the parsers,
   and the verbs' READY futures — the shutdown's among them (`POST
   /shutdown`, its reply's arrival the settle); `switch_to` the one
   pane re-point (the dropdown's Enter and the arrows' catalog ring

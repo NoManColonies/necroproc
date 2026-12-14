@@ -12,10 +12,10 @@ use crate::common::*;
 use crate::helpers::*;
 
 /// The strip's current uptime, in seconds — read off the chosen
-/// process's top rule (`up Ns`). The splash's dwell means the
-/// window's first sight is seconds into the process's life, so the
-/// uptime tests anchor on the READ value, never an assumed boot
-/// second.
+/// process's top rule (`up Ns`). The uptime tests anchor on the READ
+/// value, never an assumed boot second (the intro once held the
+/// glass for its dwell; the harness skips it now — the read stays
+/// the anchor regardless).
 fn strip_uptime(captured: &Arc<Mutex<Vec<u8>>>) -> u32 {
     let screen = screen_text(captured);
     for line in screen.lines() {
@@ -71,9 +71,9 @@ fn the_uptime_keeps_ticking_while_the_child_says_nothing() {
         String::from_utf8_lossy(&pin.stderr)
     );
     wait_until(&captured, &["api * · alive"]);
-    // The splash held the glass for its dwell, so the strip's first
-    // sight is already seconds into the uptime — the anchor is READ,
-    // not assumed, and the crossings are pinned relative to it.
+    // The anchor is READ, not assumed (the intro once made the first
+    // sight seconds into the uptime; the read stays the anchor
+    // regardless), and the crossings are pinned relative to it.
     let first = strip_uptime(&captured);
 
     // Boundary crossings, each one a wake → sync → draw round trip
@@ -231,12 +231,13 @@ fn a_process_flag_the_catalog_does_not_hold_fails_before_any_window() {
         .lock()
         .expect("the capture lock cannot be poisoned");
     let raw = String::from_utf8_lossy(&guard);
-    // THE YIELD (the attach rule's new face): the splash rose inside
-    // the alternate screen, the shell was restored, and the verdict
+    // THE YIELD (the attach rule): the boot stage rose inside
+    // the alternate screen (the bare wash — the harness skips the
+    // intro), the shell was restored, and the verdict
     // printed after the restore — never behind the glass.
     let enter = raw
         .find("\u{1b}[?1049h")
-        .expect("the alternate screen opened for the splash");
+        .expect("the alternate screen opened for the boot");
     let leave = raw
         .find("\u{1b}[?1049l")
         .expect("the shell was restored before the error");
@@ -245,7 +246,7 @@ fn a_process_flag_the_catalog_does_not_hold_fails_before_any_window() {
         .expect("the verdict printed");
     assert!(
         enter < leave && leave < verdict,
-        "the splash yielded — splash, restore, verdict, in that order: {raw:?}"
+        "the boot yielded — boot, restore, verdict, in that order: {raw:?}"
     );
     assert!(
         raw.contains("no process named ghost is configured"),
