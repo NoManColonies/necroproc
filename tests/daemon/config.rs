@@ -519,3 +519,138 @@ fn the_daemon_boot_warns_each_deprecation_once() {
     drop(daemon);
     std::fs::remove_dir_all(&dir).expect("clean the temp dir");
 }
+
+/// The cwd-warning fixture: `deprecation_world`'s shape — a bootable
+/// catalog whose instructions speak the ABSENCE. One process without
+/// `cwd` (the implicit default judged on the process), one with two
+/// presets of which a single one declares it (each preset judged on
+/// itself), one with `cwd: ~` written bare (YAML's null — judged),
+/// and the two taught home forms that silence it. The BASE is the
+/// caller's and rides every name: the daemon log is append-shared per
+/// test process, so a countable address needs names no sibling test
+/// boots — two tests sharing the fixture share nothing else.
+fn cwdless_world(tag: &str, base: &str) -> (TempDir, PathBuf, PathBuf) {
+    let dir = temp_e2e_dir(&format!("necro117-{tag}-"));
+    let socket = dir.join("daemon.sock");
+    let config = dir.join("necroproc.yaml");
+    std::fs::write(
+        &config,
+        format!(
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: {base}-lone\n    cmd: /bin/true\n  - name: {base}-shifty\n    presets:\n      - name: {base}-anchored\n        cmd: /bin/true\n        cwd: .\n      - name: {base}-inherited\n        cmd: /bin/true\n  - name: {base}-null\n    cmd: /bin/true\n    cwd: ~\n  - name: {base}-quoted\n    cmd: /bin/true\n    cwd: \"~\"\n  - name: {base}-var\n    cmd: /bin/true\n    cwd: $HOME\n",
+            socket.display()
+        ),
+    )
+    .expect("write the cwdless config");
+    (dir, socket, config)
+}
+
+/// THE BOOT VOICE, THE ABSENCE: every cwd-less instruction warns ONCE
+/// per boot, in the daemon's own narration — the implicit default on
+/// the process, an explicit preset on itself — and a bare `~` is
+/// YAML's null, judged at a real boot. The taught home forms stand
+/// silent. The socket came up: a warning never refuses.
+#[test]
+fn the_daemon_boot_warns_each_cwdless_instruction_once() {
+    let (dir, socket, config) = cwdless_world("boot-cwd", "drifter");
+
+    let mut command = spawn_daemon(&config, &[]);
+    let mut daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket), "a warning never refuses the boot");
+
+    let _ = post_json(&socket, "/shutdown", "");
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while !daemon.exited() {
+        assert!(Instant::now() < deadline, "the daemon never exited");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let mut log = daemon.stderr_log();
+    log.extend_from_slice(&daemon.stdout_log());
+    let log = String::from_utf8_lossy(&log).to_string();
+    // The addresses are countable: no other test boots a `drifter-*`
+    // name, and the log is append-shared per test process — sibling
+    // tests' own sightings never read as ours.
+    assert_eq!(
+        log.matches("process 'drifter-lone': declares no").count(),
+        1,
+        "the implicit default warns once: {log}"
+    );
+    assert_eq!(
+        log.matches("process 'drifter-shifty' preset 'drifter-inherited': declares no")
+            .count(),
+        1,
+        "the cwd-less preset warns once, on itself: {log}"
+    );
+    assert!(
+        !log.contains("preset 'drifter-anchored': declares no"),
+        "the declaring preset stays silent: {log}"
+    );
+    assert_eq!(
+        log.matches("process 'drifter-null': declares no").count(),
+        1,
+        "a bare ~ is YAML's null — judged at a real boot: {log}"
+    );
+    assert!(
+        !log.contains("process 'drifter-quoted': declares no")
+            && !log.contains("process 'drifter-var': declares no"),
+        "the taught home forms are declarations: {log}"
+    );
+    assert!(
+        log.contains("the daemon's own directory") && log.contains("\"~\""),
+        "the warn teaches the anchor and the quoted form: {log}"
+    );
+
+    drop(daemon);
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}
+
+/// THE VERIFY VOICE, THE ABSENCE: one styled line per cwd-less
+/// instruction on BOTH faces — no daemon (the file alone is judged by
+/// the boot pipeline) and with one (the same local lint beside the
+/// pending story) — exit 0, a warning never refuses.
+#[test]
+fn config_verify_renders_the_cwd_warnings_on_both_faces() {
+    let (dir, socket, config) = cwdless_world("verify-cwd", "prover");
+
+    // The NO-DAEMON face: three sightings, three lines, the clean
+    // verdict — exit 0.
+    let output = run_config_verb(&dir, &config, &["verify"]);
+    assert!(output.status.success(), "{:?}", output.status);
+    let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
+    assert_eq!(
+        stdout.matches("declares no `cwd`").count(),
+        3,
+        "one line per cwd-less instruction: {stdout}"
+    );
+    assert!(
+        stdout.contains("process 'prover-lone': declares no"),
+        "the implicit default's line: {stdout}"
+    );
+    assert!(
+        stdout.contains("preset 'prover-inherited': declares no"),
+        "the preset's own line: {stdout}"
+    );
+    assert!(
+        stdout.contains("process 'prover-null': declares no"),
+        "the bare tilde's line: {stdout}"
+    );
+    assert!(stdout.contains("config ok — nothing pending"), "{stdout}");
+
+    // The WITH-DAEMON face: the same lint, the same three lines.
+    let mut command = spawn_daemon(&config, &[]);
+    let mut daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket));
+    let output = run_config_verb(&dir, &config, &["verify"]);
+    assert!(output.status.success(), "{:?}", output.status);
+    let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
+    assert_eq!(
+        stdout.matches("declares no `cwd`").count(),
+        3,
+        "the same three lines beside the daemon: {stdout}"
+    );
+    assert!(stdout.contains("config ok — nothing pending"), "{stdout}");
+
+    let _ = post_json(&socket, "/shutdown", "");
+    let _ = daemon.exited();
+    drop(daemon);
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}

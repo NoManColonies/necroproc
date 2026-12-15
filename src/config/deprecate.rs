@@ -3,6 +3,13 @@
 //!
 //! THE MECHANISM — A REGISTRY, NOT SCATTERED WARNS: one const table of
 //! deprecated key → teaching message; a future deprecation is one row.
+//! THE SECOND SPECIES — THE ABSENCE: the table speaks keys, and the
+//! absence of one is a sighting too — an instruction (a process
+//! without explicit presets, an explicit preset on itself) declaring
+//! no `cwd` warns: the child inherits the daemon's own directory,
+//! wherever necroproc was launched, and every path anchored to the
+//! working directory follows it. A future deprecation is one row; the
+//! absence is one const.
 //! THE COLLECTION — THE VALUE-LINT LAW: each file's text parses to a
 //! [`yaml_serde::Value`] BEFORE the typed parse (the walker rides every
 //! text, includes included), and a recursive walk over the mapping keys
@@ -27,6 +34,20 @@ const TABLE: &[(&str, &str)] = &[(
      env_bequest` instead (the old key's `false` was the default \
      `screen`)",
 )];
+
+/// THE ABSENCE'S WORDS: the message the second species teaches, one
+/// const. The hazard is the launch directory; the declarations are
+/// `.` (this file's own directory) and the two home forms — the
+/// QUOTED tilde (a bare `~` is YAML's null, judged exactly as no
+/// `cwd` at all) and the daemon's own `$HOME`.
+const NO_CWD: &str = "declares no `cwd` — the child inherits the \
+    daemon's own directory, wherever necroproc was launched, and \
+    every path anchored to the working directory follows it (a \
+    relative `watches` directory, a relative env file); declare \
+    `cwd` — `.` is this file's own directory; a process that does \
+    not care where it runs takes \"~\" (quoted — a bare `~` is \
+    YAML's null) or `$HOME`: the home directory, wherever necroproc \
+    is launched";
 
 /// One sighting of a deprecated key: the file it sits in, its address
 /// in the config's vocabulary, and the table row's teaching message.
@@ -65,11 +86,13 @@ pub(crate) fn lint(text: &str, file: &Path) -> Vec<Deprecation> {
 /// The recursive walk over the raw tree, naming each descent in the
 /// config's vocabulary: a `processes:` element contributes `process
 /// '<name>'` (the element's `name` key — `#N` when nameless), a
-/// `pre_spawn:` / `postmortem:` element a numbered hook; every other
-/// level contributes its key. A deprecated key collects at the address
-/// it SITS AT — the leaf is not part of the address, the message names
-/// it — then the walk descends past it (a deprecated key may nest
-/// deprecated ones; the table is flat, the tree is not).
+/// non-empty `presets:` a shaped variant (`preset '<name>'` — `#N`
+/// nameless), a `pre_spawn:` / `postmortem:` element a numbered hook;
+/// every other level contributes its key. A deprecated key collects
+/// at the address it SITS AT — the leaf is not part of the address,
+/// the message names it — then the walk descends past it (a
+/// deprecated key may nest deprecated ones; the table is flat, the
+/// tree is not).
 fn walk(value: &Value, address: &mut Vec<String>, file: &Path, found: &mut Vec<Deprecation>) {
     let Value::Mapping(map) = value else {
         // A bare sequence at this position (an unshaped list): its
@@ -113,7 +136,43 @@ fn walk(value: &Value, address: &mut Vec<String>, file: &Path, found: &mut Vec<D
                         Some(name) => format!("process '{name}'"),
                         None => format!("#{}", index + 1),
                     });
+                    // THE ABSENCE SPECIES: the instructions this
+                    // element shapes are judged on their `cwd` —
+                    // with explicit presets each preset judges on
+                    // ITSELF (the shaped level below lands their
+                    // addresses), without them the process alone
+                    // does. `cwd: .` and every non-empty string
+                    // declare; a bare `~` parses null — judged,
+                    // exactly as an absent key is.
+                    let preset_list = item
+                        .as_mapping()
+                        .and_then(|map| map.get("presets"))
+                        .and_then(Value::as_sequence)
+                        .filter(|presets| !presets.is_empty());
+                    if preset_list.is_none() {
+                        judge(item, address, file, found);
+                    }
                     walk(item, address, file, found);
+                    address.pop();
+                }
+            }
+            ("presets", Value::Sequence(presets)) if !presets.is_empty() => {
+                // THE SHAPED PRESET LEVEL: each variant's address
+                // names it — `preset '<name>'`, `#N` nameless — the
+                // absence's judgement riding the same landing (a
+                // cwd-less preset warns on itself; the address the
+                // env-file family's sightings take too).
+                for (index, preset) in presets.iter().enumerate() {
+                    let named = preset
+                        .as_mapping()
+                        .and_then(|map| map.get("name"))
+                        .and_then(Value::as_str);
+                    address.push(match named {
+                        Some(name) => format!("preset '{name}'"),
+                        None => format!("#{}", index + 1),
+                    });
+                    judge(preset, address, file, found);
+                    walk(preset, address, file, found);
                     address.pop();
                 }
             }
@@ -135,6 +194,29 @@ fn walk(value: &Value, address: &mut Vec<String>, file: &Path, found: &mut Vec<D
                 address.pop();
             }
         }
+    }
+}
+
+/// THE ABSENCE'S JUDGEMENT: a mapping carrying no `cwd` — or carrying
+/// it null (a bare `~` is YAML's null) or empty — is ONE sighting at
+/// its landed address, the const's words. Every non-empty string is a
+/// declaration (`.` first among them; the quoted `"~"` and `$HOME`
+/// the taught home forms); a non-mapping element is never judged.
+fn judge(value: &Value, address: &[String], file: &Path, found: &mut Vec<Deprecation>) {
+    let Some(map) = value.as_mapping() else {
+        return;
+    };
+    let unset = match map.get("cwd") {
+        None | Some(Value::Null) => true,
+        Some(Value::String(text)) => text.is_empty(),
+        Some(_) => false,
+    };
+    if unset {
+        found.push(Deprecation {
+            file: file.to_path_buf(),
+            address: address.join(" "),
+            message: NO_CWD.to_string(),
+        });
     }
 }
 

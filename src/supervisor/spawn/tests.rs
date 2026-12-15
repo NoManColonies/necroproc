@@ -476,12 +476,23 @@ fn paths_anchor_after_expansion() {
     );
 
     // Tilde rides too: `~/…` anchors against the daemon's own home
-    // at spawn time (no disk touch — the anchor is pure).
+    // at spawn time (no disk touch — the anchor is pure). The taught
+    // home forms land where the warning says: the tilde ALONE is the
+    // home directory, and `$HOME` rides the layered env.
     let mut tilde = instruction("/bin/true", &[]);
     tilde.cwd = Some(PathBuf::from("~/somewhere"));
     let plan = spawn_plan_with(&tilde, daemon_env(&[])).expect("the plan builds");
     let expected = crate::util::paths::home_dir().join("somewhere");
     assert_eq!(plan.cwd, Some(expected));
+    let mut bare = instruction("/bin/true", &[]);
+    bare.cwd = Some(PathBuf::from("~"));
+    let plan = spawn_plan_with(&bare, daemon_env(&[])).expect("the plan builds");
+    assert_eq!(plan.cwd, Some(crate::util::paths::home_dir()));
+    let mut var = instruction("/bin/true", &[]);
+    var.cwd = Some(PathBuf::from("$HOME"));
+    let plan =
+        spawn_plan_with(&var, daemon_env(&[("HOME", "/home/tester")])).expect("the plan builds");
+    assert_eq!(plan.cwd, Some(PathBuf::from("/home/tester")));
     std::fs::remove_dir_all(&dir).expect("clean the temp dir");
 }
 

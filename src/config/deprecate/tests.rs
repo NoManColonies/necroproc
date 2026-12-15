@@ -1,5 +1,7 @@
 //! The lint's pins: the address vocabulary, the comment exemption,
-//! the unknown-key silence.
+//! the unknown-key silence — and the absence species: an instruction
+//! declaring no `cwd` warns, each explicit preset on itself, the
+//! taught declarations silent.
 
 use super::lint;
 use std::path::Path;
@@ -12,6 +14,7 @@ fn a_nested_alias_names_its_process_and_hook() {
     let text = "\
 processes:
   - name: api
+    cwd: .
     pre_spawn:
       - cmd: /bin/true
       - cmd: /bin/true
@@ -37,6 +40,7 @@ fn a_sighting_renders_address_message_file() {
         "\
 processes:
   - name: api
+    cwd: .
     pre_spawn:
       - cmd: /bin/true
         stdout_as_env_bequest: true
@@ -63,6 +67,7 @@ fn a_comment_mention_is_never_a_sighting() {
 processes:
   - name: api # nor here: stdout_as_env_bequest
     cmd: /bin/true
+    cwd: .
 ";
     assert!(lint(text, Path::new("/rig/necroproc.yaml")).is_empty());
 }
@@ -80,6 +85,7 @@ server:
 processes:
   - name: api
     cmd: /bin/true
+    cwd: .
     not_a_key_at_all: 7
 ";
     let found = lint(text, Path::new("/rig/necroproc.yaml"));
@@ -92,4 +98,124 @@ fn a_text_that_does_not_parse_lints_to_nothing() {
     // The typed parse owns broken configs; the lint stays out of it.
     let text = "processes: [ this: never : closes";
     assert!(lint(text, Path::new("/rig/necroproc.yaml")).is_empty());
+}
+
+#[test]
+fn a_process_without_cwd_warns_in_its_own_address() {
+    // THE ABSENCE: the implicit default — `name`, `cmd`, no presets —
+    // is one sighting at the process's own address, the words
+    // teaching the declaration (the anchor's hazard, the file's own
+    // directory, the quoted tilde and the daemon's `$HOME`).
+    let text = "\
+processes:
+  - name: api
+    cmd: /bin/true
+";
+    let found = lint(text, Path::new("/rig/necroproc.yaml"));
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert_eq!(found[0].address, "process 'api'");
+    assert!(
+        found[0].message.contains("the daemon's own directory"),
+        "{found:?}"
+    );
+    assert!(found[0].message.contains("\"~\""), "{found:?}");
+    assert!(found[0].message.contains("$HOME"), "{found:?}");
+    // `cwd: .` IS a declaration: the same text, declared, is silent.
+    let declared = "\
+processes:
+  - name: api
+    cmd: /bin/true
+    cwd: .
+";
+    assert!(lint(declared, Path::new("/rig/necroproc.yaml")).is_empty());
+}
+
+#[test]
+fn each_explicit_preset_is_judged_on_its_own_cwd() {
+    // THE SHAPED PRESET LEVEL: with explicit presets the process is
+    // not judged — each variant is, at its own address. The second
+    // preset is the cwd-less one; a NAMELESS variant reads `#N`.
+    let text = "\
+processes:
+  - name: api
+    presets:
+      - name: dev
+        cmd: /bin/true
+        cwd: .
+      - name: prod
+        cmd: /bin/true
+";
+    let found = lint(text, Path::new("/rig/necroproc.yaml"));
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert_eq!(found[0].address, "process 'api' preset 'prod'");
+    let nameless = "\
+processes:
+  - name: api
+    presets:
+      - name: dev
+        cmd: /bin/true
+        cwd: .
+      - cmd: /bin/true
+";
+    let found = lint(nameless, Path::new("/rig/necroproc.yaml"));
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert_eq!(found[0].address, "process 'api' #2");
+}
+
+#[test]
+fn a_null_or_empty_cwd_reads_as_unset() {
+    // THE UNSET WRITINGS: a bare colon, an explicit null and the
+    // empty string are all no declaration — one sighting each.
+    for (line, label) in [
+        ("    cwd:\n", "a bare colon"),
+        ("    cwd: null\n", "an explicit null"),
+        ("    cwd: \"\"\n", "the empty string"),
+    ] {
+        let text = format!("processes:\n  - name: api\n    cmd: /bin/true\n{line}");
+        let found = lint(&text, Path::new("/rig/necroproc.yaml"));
+        assert_eq!(found.len(), 1, "{label}: {found:?}");
+        assert_eq!(found[0].address, "process 'api'", "{label}");
+    }
+}
+
+#[test]
+fn hooks_and_the_other_levels_are_never_judged() {
+    // THE JUDGEMENT'S REACH: hooks default to the process's own cwd
+    // (their `cwd` is their own — never this species), and no other
+    // level of the tree is judged at all. The declaring process keeps
+    // the whole fixture silent.
+    let text = "\
+server:
+  rows: 24
+processes:
+  - name: api
+    cmd: /bin/true
+    cwd: .
+    pre_spawn:
+      - cmd: /bin/true
+    postmortem:
+      - cmd: /bin/true
+";
+    assert!(lint(text, Path::new("/rig/necroproc.yaml")).is_empty());
+}
+
+#[test]
+fn every_taught_form_is_a_declaration_and_a_bare_tilde_is_null() {
+    // THE TAUGHT FORMS, BOTH DIRECTIONS: `.`, the quoted `"~"` and
+    // `$HOME` each silence the advisory — and a bare `~` warns, its
+    // message carrying the quote that fixes it: what the warning
+    // suggests silences it.
+    for line in ["cwd: .", "cwd: \"~\"", "cwd: $HOME"] {
+        let text = format!("processes:\n  - name: api\n    cmd: /bin/true\n    {line}\n");
+        assert!(
+            lint(&text, Path::new("/rig/necroproc.yaml")).is_empty(),
+            "{line} is a declaration"
+        );
+    }
+    let bare = "processes:\n  - name: api\n    cmd: /bin/true\n    cwd: ~\n";
+    let found = lint(bare, Path::new("/rig/necroproc.yaml"));
+    assert_eq!(found.len(), 1, "a bare ~ is YAML's null: {found:?}");
+    assert_eq!(found[0].address, "process 'api'");
+    assert!(found[0].message.contains("\"~\""), "{found:?}");
+    assert!(found[0].message.contains("$HOME"), "{found:?}");
 }

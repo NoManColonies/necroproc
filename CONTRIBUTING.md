@@ -136,7 +136,12 @@ plus the split key:
   `args`, `env`, `env_file`, `watchs`, `stop_timeout`, `depends_on`, `categories`, `check`,
   `snapshot_file`, `summary`, `description`, and
   `presets` — named spawn variants (`args`/`cmd`/`cwd`/`env`/`env_file`/
-  `watchs`/`depends_on`/`check`/`summary`/`description`/`pre_spawn`/`postmortem`) selectable at pin time. Durations (`stop_timeout`,
+  `watchs`/`depends_on`/`check`/`summary`/`description`/`pre_spawn`/`postmortem`) selectable at pin time.
+  A `cwd` (the process's, or a preset's own) may ride the tilde —
+  written QUOTED (`cwd: "~"`; a bare `~` is YAML's null, judged as no
+  `cwd` at all) it expands against the home directory, with `$HOME`
+  its twin reading the layered env — so a process that does not care
+  where it runs still declares a stable anchor. Durations (`stop_timeout`,
   every check's `timeout`) speak one vocabulary: bare numbers are
   seconds, humanized strings (`"500ms"`, `"2m"`) the same words.
   `default_pin_preset` / `default_dep_preset` name which preset a pin
@@ -221,7 +226,10 @@ plus the split key:
   the LAYERED env — the daemon's env, then each env layer (file
   contents, then hardcoded maps; process level before preset level)
   joining as it loads, so a preset's own `env` and `env_file` feed that
-  preset's own fields. A file's path expands before its contents load —
+  preset's own fields. The tilde rides `cwd` too: written QUOTED
+  (`cwd: "~"`; a bare `~` is YAML's null) it expands against the home
+  directory, with `$HOME` its twin expanding like any `$VAR`. A file's
+  path expands before its contents load —
   a file cannot feed its own path — and the file's VALUES expand in
   LINE order against the layers above it (a reference to the same
   layer's `env` map refuses: the map joins after the file). An
@@ -305,6 +313,15 @@ live attempt's own death edge (its kill grace, its postmortem
 requiem) speaks what it was BORN under until it ends. `[server]`
 changes cannot hot-reload (the socket cannot move mid-flight) —
 warned and applied to the stored copy only.
+
+Every composed file passes the deprecation registry's lint at load —
+deprecated keys, and instructions declaring no `cwd` — taught at the
+daemon's boot (one warn per sighting) and by `config verify` on both
+faces, never refusing. The cwd-less teaching names the hazard (the
+child inherits the daemon's own directory, wherever necroproc was
+launched) and suggests the declarations: `.` for a process anchored
+to its config's directory, `"~"` (quoted) or `$HOME` for one that
+does not care where it runs.
 
 A preset's `check` is its readiness test: the spawn gate holds the
 dependents until every dep is `alive` AND its check has passed — up is

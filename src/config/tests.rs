@@ -310,7 +310,7 @@ fn the_boot_pipeline_passes_a_bootable_file_and_judges_the_faults() {
     let good = dir.join("good.yaml");
     std::fs::write(
         &good,
-        "server:\n  rows: 24\n  cols: 80\n\nprocesses:\n  - name: web\n    cmd: /bin/true\n",
+        "server:\n  rows: 24\n  cols: 80\n\nprocesses:\n  - name: web\n    cmd: /bin/true\n    cwd: .\n",
     )
     .expect("write the good config");
     let deprecations = boot_pipeline(&good).expect("a bootable file passes the pipeline");
@@ -364,6 +364,7 @@ fn the_boot_pipeline_returns_its_deprecations_beside_the_pass() {
 processes:
   - name: web
     cmd: /bin/true
+    cwd: .
     pre_spawn:
       - cmd: /bin/true
         stdout_as_env_bequest: true
@@ -423,4 +424,34 @@ fn a_stdout_voice_on_a_bookend_hook_refuses_naming_the_key() {
     // The plain script parses — the shared option set stands.
     let good = "processes:\n  - name: api\n    cmd: /bin/true\n    before_init:\n      - cmd: /bin/true\n        args: [prepare]\n        timeout: 5\n    post_cleanup:\n      - cmd: /bin/true\n";
     yaml_serde::from_str::<Config>(good).expect("a plain book-end hook parses");
+}
+
+/// THE QUOTES ARE THE LAW the lint's teaching stands on: a bare `~`
+/// is YAML's NULL — the typed parse reads no `cwd`, exactly what the
+/// lint judges — while the quoted `"~"` is the tilde STRING and
+/// `$HOME` the variable string, both declarations. The parse and the
+/// lint read one meaning.
+#[test]
+fn a_bare_tilde_cwd_is_null_and_a_quoted_one_is_the_tilde() {
+    let bare = "processes:\n  - name: api\n    cmd: /bin/true\n    cwd: ~\n";
+    let config: Config = yaml_serde::from_str(bare).expect("the bare tilde parses");
+    assert!(
+        config.processes[0].cwd.is_none(),
+        "a bare ~ is null: {:?}",
+        config.processes[0].cwd
+    );
+    let quoted = "processes:\n  - name: api\n    cmd: /bin/true\n    cwd: \"~\"\n";
+    let config: Config = yaml_serde::from_str(quoted).expect("the quoted tilde parses");
+    assert_eq!(
+        config.processes[0].cwd.as_deref(),
+        Some(Path::new("~")),
+        "the quoted tilde is the string"
+    );
+    let var = "processes:\n  - name: api\n    cmd: /bin/true\n    cwd: $HOME\n";
+    let config: Config = yaml_serde::from_str(var).expect("the var parses");
+    assert_eq!(
+        config.processes[0].cwd.as_deref(),
+        Some(Path::new("$HOME")),
+        "the variable rides as written"
+    );
 }
