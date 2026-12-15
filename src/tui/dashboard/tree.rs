@@ -59,6 +59,7 @@ use crate::cli::glyphs::Glyphs;
 use crate::entity::ProcessName;
 use crate::entity::State;
 use crate::wire::ProcessSummary;
+use unicode_width::UnicodeWidthStr;
 
 use super::progress;
 use super::rules::render_bottom_rule;
@@ -210,6 +211,11 @@ pub(super) fn member_roots<'a>(
     roots
 }
 
+/// One row beside its owner — the named walk's unit ([`tree_rows_named`]):
+/// the process the row speaks, `None` for the promoted block's
+/// separator (nobody's line — the ripple never washes it).
+pub(in crate::tui) type NamedRow = (Line<'static>, Option<ProcessName>);
+
 /// The tree rows: THE ROOTS block first (pinned ∪ unreferenced,
 /// name-sorted, each root's MEMBER closure nested by THE WALK), then
 /// — only when the walk promoted a shared owner — a dim `─`
@@ -221,7 +227,10 @@ pub(super) fn member_roots<'a>(
 /// throbbing on `throb` — the driver's beat counter. The
 /// [`Membership`] picks the world: the dashboard seats [`Membership::Living`],
 /// the dialogs ride [`Membership::All`] through the thin adapter —
-/// one law, one place.
+/// one law, one place. Each line rides beside its OWNER — the
+/// process the row speaks (`None` for the promoted block's
+/// separator, nobody's line) — the ripple's wash keyed by owner
+/// ([`super::ripple`]); the dialogs' adapter drops the owners.
 pub(in crate::tui) fn tree_rows(
     summaries: &[ProcessSummary],
     glyphs: &Glyphs,
@@ -229,6 +238,23 @@ pub(in crate::tui) fn tree_rows(
     filter: Option<&BTreeSet<ProcessName>>,
     membership: Membership,
 ) -> Vec<Line<'static>> {
+    tree_rows_named(summaries, glyphs, throb, filter, membership)
+        .into_iter()
+        .map(|(row, _)| row)
+        .collect()
+}
+
+/// The named rows — [`tree_rows`]' own walk, each line beside its
+/// owner. The dashboard's, the collapse face's and the bare draw's
+/// one seat: the wash addresses rows BY OWNER, so a shared child's
+/// every line washes and a separator (nobody's) never does.
+pub(in crate::tui) fn tree_rows_named(
+    summaries: &[ProcessSummary],
+    glyphs: &Glyphs,
+    throb: usize,
+    filter: Option<&BTreeSet<ProcessName>>,
+    membership: Membership,
+) -> Vec<NamedRow> {
     let refs = member_refs(summaries, filter, membership);
     let mut walk = Walk {
         promoted: BTreeSet::new(),
@@ -240,7 +266,7 @@ pub(in crate::tui) fn tree_rows(
         filter,
         membership,
     };
-    let mut lines = Vec::new();
+    let mut lines: Vec<NamedRow> = Vec::new();
     for root in member_roots(summaries, filter, membership) {
         walk.visit(&mut lines, &root.name, 0, false);
     }
@@ -249,7 +275,7 @@ pub(in crate::tui) fn tree_rows(
     // holding another), so the rounds run until the set settles; the
     // shallow law keeps every walk total (a promoted name is never
     // deep-walked under anyone).
-    let mut blocks: Vec<(ProcessName, Vec<Line<'static>>)> = Vec::new();
+    let mut blocks: Vec<(ProcessName, Vec<NamedRow>)> = Vec::new();
     let mut done = BTreeSet::new();
     loop {
         let pending: Vec<ProcessName> = walk.promoted.difference(&done).cloned().collect();
@@ -270,10 +296,10 @@ pub(in crate::tui) fn tree_rows(
         let width = lines
             .iter()
             .chain(blocks.iter().flat_map(|(_, block)| block.iter()))
-            .map(|row| row.width())
+            .map(|(row, _)| row.width())
             .max()
             .unwrap_or(0);
-        lines.push(separator(width));
+        lines.push((separator(width), None));
         for (_, block) in blocks {
             lines.extend(block);
         }
@@ -322,7 +348,7 @@ impl<'a> Walk<'a> {
     /// defense, and a closure already walked whole elsewhere).
     fn visit(
         &mut self,
-        lines: &mut Vec<Line<'static>>,
+        lines: &mut Vec<NamedRow>,
         name: &ProcessName,
         depth: usize,
         cyclic_edge: bool,
@@ -339,7 +365,7 @@ impl<'a> Walk<'a> {
         } else {
             progress::summary_row(summary, depth, self.glyphs, self.throb)
         };
-        lines.push(row);
+        lines.push((row, Some(name.clone())));
         if walked {
             return;
         }
@@ -361,7 +387,7 @@ impl<'a> Walk<'a> {
                 } else {
                     progress::summary_row(child_summary, depth + 1, self.glyphs, self.throb)
                 };
-                lines.push(row);
+                lines.push((row, Some(child.clone())));
                 // THE PROMOTION GATE: a SELECTED PIN never rises — a
                 // pinned process is already a tree-root (the roots'
                 // own law), its closure living in its own root row,
@@ -443,10 +469,13 @@ pub(in crate::tui) fn render_tree_half(
     focused: bool,
     hovered: bool,
     rows: &[Line<'static>],
+    owners: &[Option<ProcessName>],
     scroll: &mut usize,
     footer: bool,
     facts: Option<Span<'static>>,
     hint: &mut crate::tui::hint::HintSink,
+    ripples: &super::ripple::Ripples,
+    now: std::time::Instant,
 ) {
     if area.height < 2 || area.width == 0 {
         *scroll = 0;
@@ -462,7 +491,7 @@ pub(in crate::tui) fn render_tree_half(
         height: area.height - if footer { 2 } else { 1 },
         ..area
     };
-    render_tree_body(buf, body, rows, scroll);
+    render_tree_body(buf, body, rows, owners, scroll, ripples, now);
     // THE NEEDLE'S SLOT: `↑ N` hugging the right cap once the view
     // is scrolled (a top-of-half owes no needle) — the top rule's
     // tail in the stacked face (beside the facts); in the footer face
@@ -521,12 +550,22 @@ fn tree_hints(
 /// offset clamps against the real content — the render is the one
 /// site that always runs. The full dashboard's half is this render
 /// plus its rule row; the bare window is this render plus its
-/// footer — one body, two frames.
+/// footer — one body, two frames. THE RIPPLE'S TAIL: the one site
+/// that always runs ends in the row washes — each visible row's
+/// TEXT strip (the row's first glyph to its last column; the
+/// nesting indent is layout, not text, and stays on the page's wash;
+/// the block's centering pad and the air past the words' end
+/// likewise) tinted by its owner's flying ripples
+/// ([`super::ripple`]).
+#[allow(clippy::too_many_arguments)]
 pub(in crate::tui) fn render_tree_body(
     buf: &mut Buffer,
     area: Rect,
     rows: &[Line<'static>],
+    owners: &[Option<ProcessName>],
     scroll: &mut usize,
+    ripples: &super::ripple::Ripples,
+    now: std::time::Instant,
 ) {
     if area.height == 0 || area.width == 0 {
         *scroll = 0;
@@ -551,6 +590,49 @@ pub(in crate::tui) fn render_tree_body(
             .map(|row| centered(row, pad)),
     );
     Paragraph::new(view).render(area, buf);
+
+    // THE RIPPLE'S TAIL: the visible rows wash — the screen row the
+    // render's own arithmetic (the air's rows above them), the strip
+    // the row's TEXT: from `pad + lead` past the row's width, clipped
+    // to the glass (a row wider than the glass takes the glass's
+    // width — the renderer clips, honest at any width). A separator
+    // (nobody's line) never washes.
+    let first = (*scroll).min(rows.len());
+    let last = rows.len().min(first + budget);
+    for (index, (row, owner)) in rows[first..last]
+        .iter()
+        .zip(owners.iter().skip(first).take(last - first))
+        .enumerate()
+    {
+        let Some(owner) = owner else {
+            continue;
+        };
+        let lead = leading_blanks(row);
+        let text = row.width().saturating_sub(lead as usize) as u16;
+        let left = pad.saturating_add(lead);
+        let width = text.min(area.width.saturating_sub(left));
+        if width == 0 {
+            continue;
+        }
+        let strip = Rect {
+            x: area.x + left,
+            y: area.y + air as u16 + (index + first - *scroll) as u16,
+            width,
+            height: 1,
+        };
+        ripples.wash(buf, strip, owner, now);
+    }
+}
+
+/// A row's leading blank spans' width — the nesting indent, the one
+/// layout the ripple's text extent reads out of the row (the glyph
+/// ends the walk).
+fn leading_blanks(row: &Line<'static>) -> u16 {
+    row.spans
+        .iter()
+        .take_while(|span| span.content.chars().all(|c| c == ' '))
+        .map(|span| span.content.width() as u16)
+        .sum()
 }
 
 /// One row with the block's centering pad: leading air, then the row

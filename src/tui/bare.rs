@@ -55,7 +55,6 @@ use crossterm::event::KeyEvent;
 use crossterm::event::KeyEventKind;
 use crossterm::event::KeyModifiers;
 use futures_core::Stream;
-use ratatui::Frame;
 use ratatui::Terminal;
 use ratatui::backend::Backend;
 use ratatui::backend::CrosstermBackend;
@@ -67,8 +66,6 @@ use ratatui::style::Style;
 use ratatui::text::Line;
 use ratatui::text::Span;
 use ratatui::widgets::Paragraph;
-use ratatui::widgets::Table;
-use ratatui::widgets::TableState;
 use snafu::ResultExt;
 use tokio_stream::StreamExt;
 
@@ -88,7 +85,6 @@ use super::driver::DashboardDriver;
 use super::driver::DashboardWake;
 use super::driver::MonitorDriver;
 use super::driver::Tab;
-use super::driver::settle_table_view;
 use super::ending::Ending;
 use super::keys;
 use super::keys::Flow;
@@ -100,6 +96,8 @@ use super::progress;
 use super::session::Session;
 use super::theme;
 use super::throb_deadline;
+
+mod table;
 
 /// The bare windows' own hint legs — the widget's own table,
 /// advertised, plus the global chrome the full footers speak:
@@ -530,6 +528,10 @@ pub(super) async fn bare_window(
                 // stream's own discipline; the full window's same
                 // arm).
                 DashboardWake::Ended => dashboard_driver.retire(),
+                // The ripple's frame beat: the bare draw derives the
+                // deadline at its tail every pass — the arm holds
+                // nothing (no freeze here to quiet).
+                DashboardWake::Ripple => {}
             }
         }
         draw_bare(
@@ -762,6 +764,13 @@ fn draw_bare<B: Backend>(
         // strip_hits law (the geometry settles at the render, the one
         // site that always runs).
         state.hint_hits.clear();
+        // THE RIPPLE'S SIGHT — the bare paint's own diff at the
+        // draw's head, ONE `now` captured here serving sight, wash
+        // and beat: a changed state births its row's ripple (the
+        // first paint seeding silently), and the flying pile prunes
+        // its spent.
+        let now = std::time::Instant::now();
+        dashboard.ripples.sight(&monitor.summaries, now);
         // THE WASH: the splash's backdrop field, as ever — the chrome
         // speaks fg-only spans over it.
         frame
@@ -772,21 +781,28 @@ fn draw_bare<B: Backend>(
         match kind {
             // THE TREE, bare: the body render over the whole frame
             // minus the footer row — the centering law over whatever
-            // area it gets, the clamp settling at the render.
+            // area it gets, the clamp settling at the render. The
+            // rows ride NAMED beside their owners — the wash keyed
+            // by owner ([`dashboard::ripple`]).
             BareKind::Tree => {
                 dashboard.tree_area = body_area;
-                let tree = dashboard::bare_tree_rows(
+                let (tree, owners): (Vec<_>, Vec<_>) = dashboard::bare_tree_rows_named(
                     &monitor.summaries,
                     monitor.glyphs,
                     dashboard.throb_tick,
                     None,
                     Membership::Living,
-                );
+                )
+                .into_iter()
+                .unzip();
                 dashboard::render_tree_body(
                     frame.buffer_mut(),
                     body_area,
                     &tree,
+                    &owners,
                     &mut dashboard.tree_scroll,
+                    &dashboard.ripples,
+                    now,
                 );
             }
             // THE TABLE, bare: the header + the full catalog over the
@@ -794,12 +810,20 @@ fn draw_bare<B: Backend>(
             // width (the name-floor law holding), the cursor's
             // gutter and the hover's marks riding, the viewport
             // settling at the render (the clamp, then the
-            // ensure-visible seat).
+            // ensure-visible seat), the ripple's tail wash after the
+            // rows.
             BareKind::Table => {
                 dashboard.table_area = body_area;
-                bare_table_body(frame, body_area, monitor, dashboard);
+                table::bare_table_body(frame, body_area, monitor, dashboard, now);
             }
         }
+        // THE RIPPLE'S BEAT, derived at the draw's tail: the earliest
+        // boundary among the flying, `None` once none fly — the beat
+        // spins only while ripples fly.
+        dashboard.ripple_at = dashboard
+            .ripples
+            .next_wake(now)
+            .map(tokio::time::Instant::from_std);
 
         // THE BARE FOOTER: the window's one row of chrome — the
         // wrapped legs, every leg a click target. Under a modal the
@@ -868,73 +892,6 @@ fn draw_bare<B: Backend>(
         }
     })?;
     Ok(())
-}
-
-/// The table's bare body: the header + the full catalog over the
-/// WHOLE body rect — no rules above or below (the footer lives
-/// outside), the columns computed over the body's own width (the
-/// surplus ladder and the name-floor law holding — the dashboard's
-/// ONE [`super::dashboard::columns`] fn, both faces inheriting;
-/// below the name's floor the row overflows and the
-/// renderer clips — honest at any width). The cursor and the hover
-/// clamp against the fresh catalog at the render (the one site that
-/// always runs — a shrunken catalog can never leave either dangling
-/// past the last row), the viewport settles (the clamp, then the
-/// ensure-visible seat — [`super::driver::settle_table_view`]), the
-/// panel's floor paints under everything, and the striped rows land
-/// over it — the selection's yellow gutter and the hover's cyan
-/// marks speaking the chooser law exactly as the full half's do.
-fn bare_table_body(
-    frame: &mut Frame,
-    area: Rect,
-    monitor: &Monitor,
-    dashboard: &mut DashboardDriver,
-) {
-    if area.height == 0 || area.width == 0 {
-        dashboard.table_scroll = 0;
-        return;
-    }
-    // THE RENDER'S CLAMP: the cursor and the hover settle against the
-    // fresh catalog — the full render's own law, the bare window's
-    // one site.
-    dashboard.table_selected = match dashboard.table_selected {
-        Some(selected) if !monitor.summaries.is_empty() => {
-            Some(selected.min(monitor.summaries.len() - 1))
-        }
-        _ => None,
-    };
-    dashboard.hover = match dashboard.hover {
-        Some(hover) if !monitor.summaries.is_empty() => {
-            Some(hover.min(monitor.summaries.len() - 1))
-        }
-        _ => None,
-    };
-    let (widest_name, widest_preset) = dashboard::column_facts(&monitor.summaries);
-    let (air, widths) = dashboard::columns(area.width, widest_name, widest_preset);
-    let header = dashboard::table_header();
-    let catalog: Vec<&ProcessSummary> = monitor.summaries.iter().collect();
-    let rows = dashboard::table_rows(
-        &catalog,
-        &dashboard.latest,
-        monitor.glyphs,
-        dashboard.table_selected,
-        dashboard.hover,
-    );
-    // THE RENDER CLAMPS ONLY; the DATA BUDGET feeds the keys' settle.
-    settle_table_view(&mut dashboard.table_scroll, area.height, rows.len(), None);
-    dashboard.table_budget = (area.height as usize).saturating_sub(1);
-    // THE FLOOR, under everything: the panel's own shade — paint
-    // patches only the bg the rows don't speak (the below-last-row
-    // glass shows the floor, as the half's does).
-    frame
-        .buffer_mut()
-        .set_style(area, Style::new().bg(theme::PANEL));
-    let table = Table::new(rows, widths).header(header).column_spacing(air);
-    frame.render_stateful_widget(
-        table,
-        area,
-        &mut TableState::new().with_offset(dashboard.table_scroll),
-    );
 }
 
 /// The bare footer's row: `─══ <legs> <fill>─` — THE RULES' OWN

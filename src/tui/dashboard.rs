@@ -70,7 +70,12 @@
 //! 234 — and the widget paints a row's strip WHOLE (the gaps
 //! included), so each stripe is one continuous band over the base the
 //! half paints under everything; the header keeps its dim face on the
-//! base, and the glass below the last row rests on it too. THE
+//! base, and the glass below the last row rests on it too. AND A
+//! STATE CHANGE RIPPLES ITS ROW ([`ripple`]): the paint's own sight
+//! diffs the summaries against the last-seen states, and a changed
+//! state sweeps its row from the middle out, tinted toward the new
+//! state — the table's whole stripe, the tree's text only, the ripples
+//! stacking and the newest tent winning where tents share a column. THE
 //! MARKS: the selector's law — the keyboard-selected row speaks the
 //! gutter's yellow `>`, the mouse-hovered row the cyan `>` and the
 //! end's cyan `<` (hover wins when they coincide), no inverted bar
@@ -121,6 +126,7 @@ use super::progress;
 use super::theme;
 
 mod collapse;
+pub(crate) mod ripple;
 mod rows;
 mod rules;
 mod sidebar;
@@ -137,9 +143,11 @@ pub(in crate::tui) use self::tree::Membership;
 pub(in crate::tui) use self::tree::render_tree_body;
 pub(super) use self::tree::render_tree_half;
 pub(in crate::tui) use self::tree::tree_rows;
+pub(in crate::tui) use self::tree::tree_rows_named;
 // The bare window draws the tree body alone — the widget's one truth,
-// re-exported so `super::dashboard::tree_rows` reaches `tui::bare`.
-pub(super) use self::tree::tree_rows as bare_tree_rows;
+// re-exported so `super::dashboard::tree_rows` reaches `tui::bare` —
+// NAMED, the ripple's wash keyed by owner.
+pub(super) use self::tree::tree_rows_named as bare_tree_rows_named;
 
 /// THE WIDE FACE'S GATE: past 180 columns the panels leave the
 /// stack for three columns — sidebar · tree · table, left to right,
@@ -446,6 +454,13 @@ pub(super) fn render(
     driver: &mut DashboardDriver,
     hint: &mut crate::tui::hint::HintSink,
 ) {
+    // THE RIPPLE'S SIGHT — the paint's own diff at the render's head,
+    // ONE `now` captured here serving sight, wash and beat: a changed
+    // state births its row's ripple (the first paint seeding
+    // silently), and the flying pile prunes its spent.
+    let now = std::time::Instant::now();
+    driver.ripples.sight(summaries, now);
+
     // THE WIDE FACE'S GATE: width alone decides the columns' face —
     // past 180 the panels lay out side by side (the arithmetic in
     // the sidebar's gate below), under it the stacked law stands.
@@ -457,9 +472,16 @@ pub(super) fn render(
     // half over the other's title strip, focus keeping its panel's
     // interior at any height. [`collapse`] keeps every law this
     // render keeps — the sidebar's gate, the clamp, the recorded
-    // areas — so the routing never learns the face changed.
+    // areas — so the routing never learns the face changed. The
+    // early return became a call: the ripple's beat derives below
+    // this face too.
     if !wide && area.height + CHROME_ROWS < collapse::COLLAPSE_MAX_ROWS {
-        return collapse::render(buf, area, summaries, stats, glyphs, driver, hint);
+        collapse::render(buf, area, summaries, stats, glyphs, driver, hint, now);
+        driver.ripple_at = driver
+            .ripples
+            .next_wake(now)
+            .map(tokio::time::Instant::from_std);
+        return;
     }
 
     let tree_height = area.height / 2;
@@ -558,13 +580,17 @@ pub(super) fn render(
     // dashboard's membership; the dialogs ride `All` through the
     // thin adapter).
     let filter = driver.filter_set();
-    let tree = tree_rows(
+    // THE NAMED TREE: the rows beside their owners — the wash keyed
+    // by owner ([`ripple`]).
+    let (tree, owners): (Vec<_>, Vec<_>) = tree_rows_named(
         summaries,
         glyphs,
         driver.throb_tick,
         filter.as_ref(),
         Membership::Living,
-    );
+    )
+    .into_iter()
+    .unzip();
     // THE NARROWED HALVES' MARK: the rules name the active category
     // (the selection's yellow — the sidebar caret's own voice) so a
     // narrowed half never masquerades as the world; `<no filter>`
@@ -614,10 +640,13 @@ pub(super) fn render(
                 driver.focus == Half::Tree,
                 driver.title_hover == Some(Half::Tree),
                 &tree,
+                &owners,
                 &mut driver.tree_scroll,
                 wide,
                 rule_facts.clone(),
                 hint,
+                &driver.ripples,
+                now,
             );
         }
         None => {
@@ -627,10 +656,13 @@ pub(super) fn render(
                 driver.focus == Half::Tree,
                 driver.title_hover == Some(Half::Tree),
                 &tree,
+                &owners,
                 &mut driver.tree_scroll,
                 false,
                 rule_facts.clone(),
                 hint,
+                &driver.ripples,
+                now,
             );
         }
     }
@@ -677,11 +709,20 @@ pub(super) fn render(
         ),
         header,
         rows,
+        &visible,
         facts,
         driver.table_selected.and_then(|i| visible.get(i).copied()),
         driver,
         hint,
+        now,
     );
+    // THE RIPPLE'S BEAT, derived at the render's tail: the earliest
+    // boundary among the flying, `None` once none fly — the beat
+    // spins only while ripples fly.
+    driver.ripple_at = driver
+        .ripples
+        .next_wake(now)
+        .map(tokio::time::Instant::from_std);
 }
 
 /// The table's half: its ready-made top rule — the bare title (the
@@ -702,10 +743,12 @@ fn render_table_half(
     rule: Line<'static>,
     header: Row<'static>,
     rows: Vec<Row<'static>>,
+    owners: &[&ProcessSummary],
     facts: (u16, u16),
     selected_summary: Option<&ProcessSummary>,
     driver: &mut DashboardDriver,
     hint: &mut crate::tui::hint::HintSink,
+    now: std::time::Instant,
 ) {
     let scroll = &mut driver.table_scroll;
     if area.height < 3 || area.width == 0 {
@@ -741,6 +784,26 @@ fn render_table_half(
         buf,
         &mut TableState::new().with_offset(*scroll),
     );
+    // THE RIPPLE'S TAIL: the visible rows wash — the screen row the
+    // render's own arithmetic (the header spends the body's first
+    // row), the strip the body's FULL width (a stripe has no centered
+    // text to stop at: the gaps and the air ride the grade like the
+    // facts).
+    let ripples = &driver.ripples;
+    for (index, summary) in owners
+        .iter()
+        .enumerate()
+        .skip(*scroll)
+        .take((body.height as usize).saturating_sub(1))
+    {
+        let strip = Rect {
+            x: body.x,
+            y: body.y + 1 + (index - *scroll) as u16,
+            width: body.width,
+            height: 1,
+        };
+        ripples.wash(buf, strip, &summary.name, now);
+    }
     // The half's own hint legs, read AFTER the clamp (the cursor the
     // rule names is the cursor the body shows) — and under the
     // modal's truth law: a modal owning the keys hides the hints

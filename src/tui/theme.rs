@@ -23,7 +23,11 @@
 //! The accents ride the terminal's ANSI palette by choice: the
 //! interface's fg voices agree with the child pane's own ANSI colors,
 //! so a terminal theme that remaps its sixteen colors moves both
-//! together.
+//! together. The ripple's backdrop twins sit beside them in RGB
+//! ([`ALIVE_BACKDROP`] and kin — the accents' backdrop bodies,
+//! Dracula's own): a backdrop cannot ride a remapped ANSI slot, so
+//! the ripple's tints speak fixed RGB while the fg voices stay the
+//! terminal's own.
 
 use ratatui::style::Color;
 
@@ -125,6 +129,24 @@ pub(crate) fn tint_toward(shade: Color, tint: Color) -> Color {
     lerp(shade, tint, 17, 9)
 }
 
+/// The ripple's mix: shade `permille` of 1001 toward the tint — the
+/// ramps' own integer lerp (round-half-up per channel), so the
+/// ripple's grades speak the same arithmetic the palette speaks and
+/// never a float. `permille` is thousandths, `0..=1000`; the ramp's
+/// own fn stays `u16`-narrow for its seven-step ramps, so this one
+/// speaks the same formula in `u32` (255·1000 outgrows a u16).
+pub(crate) fn mix(base: Color, tint: Color, permille: u16) -> Color {
+    let (Color::Rgb(ar, ag, ab), Color::Rgb(br, bg, bb)) = (base, tint) else {
+        unreachable!("the ripple mixes rgb const pairs");
+    };
+    let k = u32::from(permille);
+    let mix = |x: u8, y: u8| {
+        let num = 2 * (u32::from(x) * (1000 - k) + u32::from(y) * k) + 1000;
+        (num / 2000) as u8
+    };
+    Color::Rgb(mix(ar, br), mix(ag, bg), mix(ab, bb))
+}
+
 /// The alive green — the state glyph and word, the horde's alive
 /// bucket: a process that runs and answers.
 pub(crate) const ALIVE: Color = Color::Green;
@@ -140,6 +162,22 @@ pub(crate) const DEGRADED: Color = Color::Yellow;
 
 /// The crashed red — the corpse's own voice, glyph and word agree.
 pub(crate) const CRASHED: Color = Color::Red;
+
+/// The ripple's backdrop twins — the accents' RGB bodies (Dracula's
+/// own, the theme the page is cut from), the state families a row's
+/// ripple tints toward ([`crate::tui::dashboard::ripple`]): alive
+/// green; the five in-flight states the working cyan (Dracula's own
+/// cyan — the de-sync's const's color, a second seat for a second
+/// law); the degraded run and the deps-failed hold the warning
+/// yellow; the corpse the crashed red. The dim family ripples toward
+/// [`DIM_TEXT`] (a backdrop needs a colour, not a modifier). These
+/// ride RGB by choice's price: a terminal that remaps its sixteen
+/// colors moves the fg voices but not these, so the peak may sit a
+/// hair off the glyph's own accent.
+pub(crate) const ALIVE_BACKDROP: Color = Color::Rgb(0x50, 0xfa, 0x7b);
+pub(crate) const WORKING_BACKDROP: Color = Color::Rgb(0x8b, 0xe9, 0xfd);
+pub(crate) const DEGRADED_BACKDROP: Color = Color::Rgb(0xf1, 0xfa, 0x8c);
+pub(crate) const CRASHED_BACKDROP: Color = Color::Rgb(0xff, 0x55, 0x55);
 
 /// The warning yellow — a log line's WARN severity.
 pub(crate) const WARN: Color = Color::Yellow;

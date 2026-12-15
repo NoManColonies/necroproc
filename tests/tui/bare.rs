@@ -675,3 +675,164 @@ fn the_tabular_space_opens_the_presets_chooser_and_the_swap_walks_quiet() {
     drop(_daemon);
     std::fs::remove_dir_all(&dir).expect("clean the temp dir");
 }
+
+/// THE RIPPLE, BARE: a crash ripples the tree row — the same birth
+/// tint on the transcript (the page's wash 200‰ toward red, on the
+/// row's text at the frame that first shows the word), a rung of the
+/// ladder above it (the bare loop's own arm derives the beat at the
+/// draw's tail), and the text's middle resting again. The file owns
+/// its bg probe — 24×80, the bare body IS the glass
+/// ([`helpers::fg_at`]'s twin; helpers.rs sits at the law).
+#[test]
+fn a_crash_ripples_the_bare_tree() {
+    fn bg_at(
+        captured: &std::sync::Arc<std::sync::Mutex<Vec<u8>>>,
+        row: u16,
+        col: u16,
+    ) -> vt100::Color {
+        let guard = captured
+            .lock()
+            .expect("the capture lock cannot be poisoned");
+        let mut parser = vt100::Parser::new(
+            24.try_into().expect("the probe rows fit"),
+            80.try_into().expect("the probe cols fit"),
+            0,
+        );
+        parser.process(&guard[..]);
+        parser
+            .screen()
+            .cell(row, col)
+            .expect("the probed cell sits inside the grid")
+            .bgcolor()
+    }
+    let transcript = |captured: &std::sync::Arc<std::sync::Mutex<Vec<u8>>>| {
+        let guard = captured
+            .lock()
+            .expect("the capture lock cannot be poisoned");
+        String::from_utf8_lossy(&guard[..]).into_owned()
+    };
+
+    let dir = temp_dir("bare-ripple");
+    let socket = dir.join("daemon.sock");
+    let config = dir.join("necroproc.yaml");
+    extend_with_monk(&config, &socket);
+    let mut command = spawn_daemon(&config, &[]);
+    let _daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket), "the daemon boots for the window");
+
+    // The world settles before the window: monk raised pinned and
+    // alive — the bare window's first sight seeds silently.
+    post_json(&socket, "/pin", r#"{"names":["monk"]}"#);
+    wait_process(&socket, "monk", |row| row["state"] == "alive");
+
+    let Window {
+        mut child,
+        captured,
+        master,
+        reader_thread,
+    } = spawn_tree(&dir, &[], &[]);
+    wait_until(&captured, &["monk"]);
+
+    // THE PID, off the tree row (the digit run after the state's
+    // `pid`).
+    let screen = screen_text(&captured);
+    let row = screen
+        .lines()
+        .find(|line| line.contains("monk"))
+        .expect("monk's tree row");
+    let pid: String = row
+        .split("pid ")
+        .nth(1)
+        .expect("the pid rides the row")
+        .chars()
+        .take_while(|c| c.is_ascii_digit())
+        .collect();
+    assert!(!pid.is_empty(), "a pid to kill: {row:?}");
+
+    // THE DEATH, from outside.
+    std::process::Command::new("kill")
+        .args(["-TERM", &pid])
+        .output()
+        .expect("signal the corpse");
+    wait_until(&captured, &["crashed"]);
+
+    // THE BIRTH, then THE ARM: the birth tint, then a ladder rung
+    // above it — a later frame painted (the bare loop's own arm).
+    let rungs = [
+        "94;53;62",
+        "126;59;66",
+        "148;64;70",
+        "169;68;73",
+        "201;74;77",
+        "212;76;79",
+        "244;83;83",
+        "255;85;85",
+    ];
+    let start = Instant::now();
+    loop {
+        let raw = transcript(&captured);
+        let armed = raw.find("48;2;83;51;60").is_some_and(|birth| {
+            rungs.iter().any(|rung| {
+                raw.find(&format!("48;2;{rung}"))
+                    .is_some_and(|at| at > birth)
+            })
+        });
+        if armed {
+            break;
+        }
+        assert!(
+            start.elapsed() < Duration::from_secs(15),
+            "the bare transcript never spoke the birth and a rung"
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
+
+    // THE REST: the middle of monk's TEXT — the trimmed screen
+    // line's extent — reads the row's first cell's bg again within
+    // two seconds.
+    let start = Instant::now();
+    loop {
+        let screen = screen_text(&captured);
+        let rested = screen
+            .lines()
+            .find(|line| line.contains("monk"))
+            .map(|line| {
+                let first = line
+                    .bytes()
+                    .position(|b| b != b' ')
+                    .expect("the row speaks") as u16;
+                let last = line
+                    .bytes()
+                    .rposition(|b| b != b' ')
+                    .expect("the row speaks") as u16;
+                let mid = (first + last) / 2;
+                let row = screen
+                    .lines()
+                    .position(|l| l == line)
+                    .expect("the row's screen row") as u16;
+                bg_at(&captured, row, mid) == bg_at(&captured, row, 0)
+            });
+        if rested == Some(true) {
+            break;
+        }
+        assert!(
+            start.elapsed() < Duration::from_secs(2),
+            "the bare tree row never rested: {screen:?}"
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
+
+    // The farewell.
+    master
+        .take_writer()
+        .expect("take the pty writer")
+        .write_all(b"q")
+        .expect("type q into the window");
+    wait_for_exit(&mut child, &captured);
+    reader_thread
+        .join()
+        .expect("the reader thread survives the run");
+
+    drop(_daemon);
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}

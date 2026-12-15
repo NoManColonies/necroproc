@@ -287,7 +287,9 @@ util · entity → error → config + schema + wire → supervisor → server �
   speaking the header-only bare law),
   `driver.rs` the screen drivers (the monitor's ring wake, beat,
   throb, and the swap sweep's frame beat; the dashboard's stats
-  stream, beat, and the tree rows' throb
+  stream, beat, the tree rows' throb, and the ripple's frame beat
+  — derived at the dashboard render's tail, one `now` serving
+  sight, wash and beat
   — swapped by the
   active tab, the hidden side's futures never built, its state
   persisting the round-trip), `dashboard.rs` the landing screen's
@@ -300,6 +302,17 @@ util · entity → error → config + schema + wire → supervisor → server �
   reflows the header, `rows.rs` the table's pure row builders (the
   header, the stats join, the marks, the stripes) one fn for every
   caller that speaks the table's vocabulary —,
+  `ripple.rs` a state change ripples its row: the paint's own sight
+  diffs the summaries against the last-seen states (the first paint
+  seeding silently, an arrival rippling on, a released name
+  forgotten), a changed state sweeping its row from the middle out
+  tinted toward the new state — the table's whole stripe, the
+  tree's text only — the sketch's tent the integer law (the swell
+  five frames, the tip falling 50‰ a cell, twenty-four painted
+  frames on the 16ms beat, the stretch mapping the row's half-width
+  to twenty sketch cells), the ripples stacking and the newest
+  tent winning where tents share a column, the wash at the body
+  renders' tails —,
   the
   selector's law: the gutter column leading with the keyboard
   selection's yellow `>`, the mouse hover's cyan `>` and row-end's

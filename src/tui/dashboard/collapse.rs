@@ -47,7 +47,7 @@ use super::render_table_half;
 use super::render_tree_half;
 use super::table_header;
 use super::table_rows;
-use super::tree_rows;
+use super::tree_rows_named;
 
 /// THE COLLAPSE GATE'S ROOF, in TERMINAL rows: the render's area rode
 /// in under the chrome, so the gate adds [`crate::tui::CHROME_ROWS`]
@@ -61,7 +61,10 @@ pub(super) const COLLAPSE_MAX_ROWS: u16 = 40;
 /// (width alone decides the column — the seat's clamp, the shrink
 /// reset, the focus's fall-home), and the render keeps the clamp law
 /// (the one site that always runs): the cursor and the hover settle
-/// against the filtered catalog at every face.
+/// against the filtered catalog at every face. The sight ran at the
+/// caller's head; the ripple's wash rides the halves' renders, ONE
+/// `now` handed in.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn render(
     buf: &mut Buffer,
     area: Rect,
@@ -70,6 +73,7 @@ pub(super) fn render(
     glyphs: &Glyphs,
     driver: &mut DashboardDriver,
     hint: &mut crate::tui::hint::HintSink,
+    now: std::time::Instant,
 ) {
     // THE SIDEBAR'S GATE: the stacked face's arithmetic verbatim —
     // the rows, the seat's clamp, the hover's, the width (the widest
@@ -182,14 +186,17 @@ pub(super) fn render(
     // room paints whole (rule, body, legs, needle), the renderer
     // whose half is the strip trips its own height gate — the scroll
     // zeroes there, nothing paints, and the strip rule below is the
-    // face's own brush.
-    let tree = tree_rows(
+    // face's own brush. The rows ride NAMED beside their owners — the
+    // ripple's wash keyed by owner ([`super::ripple`]).
+    let (tree, tree_owners): (Vec<_>, Vec<_>) = tree_rows_named(
         summaries,
         glyphs,
         driver.throb_tick,
         filter.as_ref(),
         Membership::Living,
-    );
+    )
+    .into_iter()
+    .unzip();
     if let Some(sidebar_rect) = sidebar_rect {
         let rows = sidebar::sidebar_rows(driver.seat, driver.sidebar_hover, &driver.categories);
         let mut sidebar_sink = hint.with_surface(crate::tui::hint::HintSurface::SidebarRule);
@@ -210,10 +217,13 @@ pub(super) fn render(
         driver.focus == Half::Tree,
         driver.title_hover == Some(Half::Tree),
         &tree,
+        &tree_owners,
         &mut driver.tree_scroll,
         false,
         rule_facts.clone(),
         hint,
+        &driver.ripples,
+        now,
     );
 
     let header = table_header();
@@ -236,10 +246,12 @@ pub(super) fn render(
         ),
         header,
         rows,
+        &visible,
         facts,
         driver.table_selected.and_then(|i| visible.get(i).copied()),
         driver,
         hint,
+        now,
     );
 
     // THE STRIP RULES: wherever a renderer's gate held — the strip's

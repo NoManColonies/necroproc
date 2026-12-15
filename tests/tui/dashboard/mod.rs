@@ -13,6 +13,7 @@ use crate::common::*;
 use crate::helpers::*;
 
 mod mouse;
+mod ripple;
 mod sidebar;
 mod threecol;
 mod verbs;

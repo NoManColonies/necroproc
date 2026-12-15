@@ -17,7 +17,15 @@ fn the_body_render_is_rule_free_over_a_full_rect() {
     terminal
         .draw(|frame| {
             let area = frame.area();
-            super::dashboard::render_tree_body(frame.buffer_mut(), area, &rows, &mut scroll);
+            super::dashboard::render_tree_body(
+                frame.buffer_mut(),
+                area,
+                &rows,
+                &[],
+                &mut scroll,
+                &crate::tui::dashboard::ripple::Ripples::new(),
+                std::time::Instant::now(),
+            );
         })
         .expect("the draw");
     assert_eq!(scroll, 0, "the clamp settles against the real content");

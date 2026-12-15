@@ -903,15 +903,15 @@ pub(super) async fn window(
                         _ => throb_deadline(&monitor.summaries, state.background()),
                     };
                 }
-                // The swap sweep's frame beat: the deadline's
-                // arithmetic lives at the post-draw site (below) — the
-                // arm itself only quiets the frozen world, where no
-                // frames run and a standing deadline would fire hot on
-                // a past instant. The unfreeze pass re-arms at its own
-                // post-draw derive.
-                Wake::Monitor(MonitorWake::Swap) => {
+                // The sweep's and the ripple's frame beats: the
+                // deadlines derive at the post-draw site and at the
+                // render's tail — these arms only quiet the frozen
+                // world (no frames run; a standing deadline would
+                // fire hot); the unfreeze re-arms at its own derive.
+                Wake::Monitor(MonitorWake::Swap) | Wake::Dashboard(DashboardWake::Ripple) => {
                     if state.frozen {
                         monitor_driver.swap_at = None;
+                        dashboard_driver.ripple_at = None;
                     }
                 }
                 // — THE DASHBOARD'S —

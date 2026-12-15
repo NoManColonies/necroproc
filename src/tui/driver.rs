@@ -4,8 +4,11 @@
 //! invoked; not skipped, UNPOLLED. The [`MonitorDriver`] carries
 //! exactly the monitor arms that were the loop's own (the ring's
 //! redraw wake, the uptime beat, the progress dialog's throb); the
-//! [`DashboardDriver`] carries the stats stream and the dashboard's
-//! own uptime beat (the table's uptime column). Both follow the
+//! [`DashboardDriver`] carries the stats stream, the dashboard's
+//! own uptime beat (the table's uptime column) and the ripple's
+//! frame beat (derived at the dashboard render's tail, ONE `now`
+//! serving sight, wash and beat — the sweep's post-draw discipline
+//! moved to the render that owns the wash). Both follow the
 //! house deadline discipline — an ABSOLUTE instant stored on the
 //! struct, re-derived only at the mutation moments, copied into the
 //! future at each pass — so wakeups from other arms never restart a
@@ -106,6 +109,10 @@ pub(super) enum DashboardWake {
     /// in-flight (the dialog throb's discipline, transplanted to the
     /// dashboard's own stage).
     Throb,
+    /// The ripple's frame beat — one frame of the flying ripples
+    /// (plus the heal wake past the twenty-fourth frame, the paint
+    /// that returns the rows to their base).
+    Ripple,
     /// The stats stream ended — a dark daemon. The arm retires into
     /// pending and quiets without ending the window (the lifecycle
     /// stream's own retirement discipline).
@@ -255,6 +262,18 @@ pub(super) struct DashboardDriver {
     /// either page advances it once), so the glance above both pages
     /// throbs in step with the tree.
     pub(super) throb_tick: usize,
+    /// THE RIPPLES ([`super::dashboard::ripple`]): the flying pile
+    /// and the last-seen states — a state change ripples its row, the
+    /// sight run at the dashboard render's head, the wash at the body
+    /// renders' tails. Lives on the driver, so the round-trip keeps
+    /// it.
+    pub(super) ripples: super::dashboard::ripple::Ripples,
+    /// The ripple's frame beat: the stored ABSOLUTE deadline,
+    /// derived at the RENDER'S TAIL (the earliest boundary among the
+    /// flying; the frozen world disarms at the wake — no frames run,
+    /// the deadline would fire hot) — the swap deadline's own
+    /// discipline, the dashboard's seat.
+    pub(super) ripple_at: Option<tokio::time::Instant>,
     /// Each half's scroll offset, clamped at render (the scroll math
     /// settles inside the render, the one site that always runs).
     pub(super) tree_scroll: usize,
@@ -353,6 +372,8 @@ impl DashboardDriver {
             beat_at: dashboard_beat_deadline(summaries),
             throb_at: throb_deadline(summaries, background),
             throb_tick: 0,
+            ripples: super::dashboard::ripple::Ripples::new(),
+            ripple_at: None,
             tree_scroll: 0,
             table_scroll: 0,
             table_budget: 0,
@@ -373,13 +394,19 @@ impl DashboardDriver {
     }
 
     /// ACTIVATION — the same fresh-derivation rule as the monitor's,
-    /// with the dashboard's own beat and throb rules. Every other
-    /// field is deliberately untouched: scrolls, focus, the stored
-    /// latest frame, and the throb counter (a phase, not a view
-    /// state) persist the round-trip.
+    /// with the dashboard's own beat and throb rules. The ripple's
+    /// deadline DISARMS here: a standing instant left from before the
+    /// tab switch would fire hot on return (its paint already flew —
+    /// the first render after re-activation derives the boundary
+    /// fresh at its tail). Every other field is deliberately
+    /// untouched: scrolls, focus, the stored latest frame, the throb
+    /// counter (a phase, not a view state), and the ripples — the
+    /// sight's diff basis is the last-seen truth, kept across the
+    /// round-trip so a hidden dashboard's change ripples on return.
     pub(super) fn activate(&mut self, summaries: &[ProcessSummary], background: usize) {
         self.beat_at = dashboard_beat_deadline(summaries);
         self.throb_at = throb_deadline(summaries, background);
+        self.ripple_at = None;
     }
 
     /// The table half's selection cursor, walked by Up/Down: the
@@ -541,10 +568,19 @@ impl DashboardDriver {
             }
             DashboardWake::Throb
         };
+        let ripple_at = self.ripple_at;
+        let ripple = async {
+            match ripple_at {
+                Some(at) => tokio::time::sleep_until(at).await,
+                None => std::future::pending::<()>().await,
+            }
+            DashboardWake::Ripple
+        };
         tokio::select! {
             wake = stats => wake,
             wake = beat => wake,
             wake = throb => wake,
+            wake = ripple => wake,
         }
     }
 }
