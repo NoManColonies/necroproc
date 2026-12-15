@@ -838,7 +838,7 @@ else is swallowed.
 | Key | Action |
 |---|---|
 | `1` / `2` (or a strip click) | dashboard / the aimed monitor (global) |
-| `Tab` on the monitor | process dropdown (toggles; live — rows repaint while it's up) |
+| `Tab` on the monitor | process dropdown (toggles; live — rows repaint while it's up; the query narrows the rows, never the glass — the height holds the live catalog's own) |
 | `←/→` on the monitor | cycle the chosen pane through the catalog — the neighbor in the table-and-dropdown's world order, WRAPPING both ends (nothing chosen: `→` claims the first, `←` the last; a one-process catalog is a no-op); unadvertised on the footer — the surplus key, like the wheel |
 | `Tab` / `→` forward, `←` / `Shift+Tab` reverse — on the dashboard | cycle the focus: Tree → Table → Categories where the category sidebar renders (≥120 cells; below it the two-stop toggle, whose reverse is itself); the tree keeps its scroll, the table its walk, and under the sidebar the arrows move the seat (the filter following; the sidebar owns no Enter) |
 | `space` | preset picker modal (toggles; monitor, on the chosen pane — the centered chooser; also the dashboard's table half and the bare tabular, on the SEATED row — the same chooser bound to the row's name, its glass SEATED on the row's own screen line, and the swap walking quietly where the table is the progress view; the verb menu's `presets` row re-raises it over the same row) — over a catalog of TWO OR MORE presets only: a chooser of one has nothing to choose, the key inerts wherever the seated catalog holds less |

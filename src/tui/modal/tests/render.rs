@@ -38,6 +38,23 @@ fn the_composed_title_speaks_the_mode_voices() {
         .expect("the input span");
     assert_eq!(warn.style.fg, Some(theme::WARN), "the attention voice");
 
+    // THE CARET RIDES INSIDE THE QUERY: walked to the head, the
+    // glyph marks the seat before the 'w' — the tail styled too.
+    search.left();
+    let title = composed_title(base, &search, &Glyphs::ASCII);
+    let joined: String = title
+        .spans
+        .iter()
+        .map(|span| span.content.as_ref())
+        .collect();
+    assert_eq!(joined, " processes · api · /|w");
+    let tail = title
+        .spans
+        .iter()
+        .find(|span| span.content.as_ref() == "w")
+        .expect("the tail span");
+    assert_eq!(tail.style.fg, Some(theme::WARN), "the tail rides the voice");
+
     // Submitted: the caret goes, the fact stays — CARET.
     search.submit();
     let title = composed_title(base, &search, &Glyphs::ASCII);

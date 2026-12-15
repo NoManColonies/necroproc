@@ -202,8 +202,9 @@ pub(super) enum Kind {
         title: String,
         cursor: ProcessName,
         /// The searchable dropdown: `/` opens the mode over the
-        /// glass, the query filters the rows live, the esc ladder
-        /// rides the commit boundary ([`Search`]).
+        /// glass, the query filters the rows live — never the glass's
+        /// height (the floor is the live catalog's own count) — and
+        /// the esc ladder rides the commit boundary ([`Search`]).
         search: crate::tui::search::Search,
         tick: usize,
         /// The STORED WINDOW — the glass's scrolled head, the wheel's
@@ -611,6 +612,19 @@ impl Kind {
                 // the mode's shorter legs never collapse the glass
                 // (the layout holds while the mode opens and ends).
                 let floor = glass::chooser_floor_width();
+                // THE HEIGHT'S FLOOR: the LIVE catalog's own count —
+                // the query narrows the ROWS alone, never the glass
+                // (the room the dropped rows leave stays inside,
+                // bare). Unconditional: with an empty query the
+                // searched set IS the catalog and the floor is a
+                // no-op — the height never reads the query.
+                let floor_rows = summaries.len();
+                // THE HOVER'S CLAMP: a hover left stale by a
+                // narrowing query seats nothing past the searched set
+                // (the render clamps it; the next motion re-seats).
+                if hover.is_some_and(|index| index >= rows.len()) {
+                    *hover = None;
+                }
                 let mut hint = crate::tui::hint::HintSink::new(
                     crate::tui::hint::HintSurface::ChooserHint,
                     hint_hover,
@@ -619,6 +633,7 @@ impl Kind {
                 );
                 *glass = Some(Self::render_list(
                     frame, area, composed, &rows, index, window, *hover, &mut hint, &legs, floor,
+                    floor_rows,
                 ));
             }
             Self::Presets {
@@ -664,6 +679,7 @@ impl Kind {
                         &mut hint,
                         &glass::chooser_legs(),
                         0,
+                        0,
                     ),
                 });
             }
@@ -694,6 +710,7 @@ impl Kind {
                     *hover,
                     &mut hint,
                     &glass::categories_legs(),
+                    0,
                     0,
                 ));
             }
@@ -766,6 +783,7 @@ impl Kind {
                     *hover,
                     &mut hint,
                     &glass::chooser_legs(),
+                    0,
                     0,
                 ));
             }

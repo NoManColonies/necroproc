@@ -5,9 +5,11 @@
 //!
 //! - the dropdown ([`Kind::Processes`], the `Tab` glass) — `/` opens
 //!   the mode whenever the glass is up; while editing, printables and
-//!   Backspace edit (the cursor re-seating onto the first filtered
-//!   row — the reset rides the VALUE), the arrows walk the FILTERED
-//!   set, enter submits, esc follows the commit-boundary ladder, and
+//!   Backspace edit at the caret (the cursor re-seating onto the
+//!   first filtered row on a VALUE change — the reset rides the
+//!   value), the ARROWS belong to the input — Left/Right walk the
+//!   caret, Up/Down swallowed (the selection waits for the mode to
+//!   end), enter submits, esc follows the commit-boundary ladder, and
 //!   everything else is swallowed (`q` types, Tab waits); with the
 //!   mode off, a standing search keeps esc for the clear (the dialog
 //!   ladder: clear, then close);
@@ -17,7 +19,7 @@
 //!   and the scroll.
 //!
 //! Everything the mode does not own falls through (`None`): the
-//! arrows and the walk outside the mode ride the ordinary dispatch —
+//! arrows and the walk OUTSIDE the mode ride the ordinary dispatch —
 //! whose catalog reads are all filtered ([`super::dash`]'s and the
 //! modal state's own) — so a standing search narrows every consumer
 //! with no second index space.
@@ -35,7 +37,6 @@ use crate::tui::session::Session;
 use crate::wire::ProcessSummary;
 
 use super::Flow;
-use super::dash::visible_catalog;
 
 /// The capture: `Some(flow)` when the mode (or one of its opens)
 /// took the key, `None` when the key falls through to the ordinary
@@ -60,7 +61,7 @@ pub(super) fn capture(
     // THE TABLE: the dashboard's table half owns the keys while the
     // mode is on it.
     if state.active == Tab::Dashboard && dashboard_driver.table_search.editing() {
-        return table_capture(key, monitor, dashboard_driver);
+        return table_capture(key, dashboard_driver);
     }
     // THE TABLE'S OPEN: `/`, focus-gated like every table verb (the
     // tree half's `/` stays unmapped; the monitor page's too).
@@ -104,15 +105,24 @@ fn dropdown_capture(kind: &mut Kind, key: KeyEvent, monitor: &Monitor) -> Option
                 }
                 return Some(Flow::Continue);
             }
-            // The arrows walk the FILTERED set — the filter-aware
-            // walk (the name cursor re-anchored within it, the wrap
-            // laws running over the filtered length).
-            crossterm::event::KeyCode::Up => {
-                kind.up(&monitor.summaries);
+            // THE INPUT'S OWN ARROWS: Left/Right walk the caret —
+            // never a value change, no reseat, no settle. Up/Down are
+            // SWALLOWED (the selection waits for the mode to end —
+            // the filtered walk is the standing keys' own, the
+            // ordinary dispatch's filter-aware walk over the set).
+            crossterm::event::KeyCode::Left => {
+                if let Kind::Processes { search, .. } = kind {
+                    search.left();
+                }
                 return Some(Flow::Continue);
             }
-            crossterm::event::KeyCode::Down => {
-                kind.down(&monitor.summaries);
+            crossterm::event::KeyCode::Right => {
+                if let Kind::Processes { search, .. } = kind {
+                    search.right();
+                }
+                return Some(Flow::Continue);
+            }
+            crossterm::event::KeyCode::Up | crossterm::event::KeyCode::Down => {
                 return Some(Flow::Continue);
             }
             // The submit: the mode ends, the filter stands.
@@ -172,11 +182,12 @@ fn dropdown_capture(kind: &mut Kind, key: KeyEvent, monitor: &Monitor) -> Option
 /// editing — printables type (the reset zeroing the selection and the
 /// scroll), the arrows walk the filtered catalog, enter submits, esc
 /// follows the commit-boundary ladder, everything else is swallowed.
-fn table_capture(
-    key: KeyEvent,
-    monitor: &Monitor,
-    dashboard_driver: &mut DashboardDriver,
-) -> Option<Flow> {
+/// The table's capture: the mode owns the dashboard's keyboard while
+/// editing — printables type at the caret (the reset zeroing the
+/// selection and the scroll), the input's own arrows (Left/Right the
+/// caret, Up/Down swallowed), enter submits, esc follows the
+/// commit-boundary ladder, everything else is swallowed.
+fn table_capture(key: KeyEvent, dashboard_driver: &mut DashboardDriver) -> Option<Flow> {
     match key.code {
         crossterm::event::KeyCode::Char(c) => {
             dashboard_driver.table_search.push(c);
@@ -189,16 +200,20 @@ fn table_capture(
             }
             Some(Flow::Continue)
         }
-        crossterm::event::KeyCode::Up => {
-            let len = visible_catalog(monitor, dashboard_driver).len();
-            dashboard_driver.move_selection(len, -1);
+        // THE INPUT'S OWN ARROWS: Left/Right walk the caret (never a
+        // value change, no reset); Up/Down are SWALLOWED — the
+        // selection waits for the mode to end (the filtered walk is
+        // the standing keys' own, the ordinary dispatch's walk over
+        // the narrowed catalog).
+        crossterm::event::KeyCode::Left => {
+            dashboard_driver.table_search.left();
             Some(Flow::Continue)
         }
-        crossterm::event::KeyCode::Down => {
-            let len = visible_catalog(monitor, dashboard_driver).len();
-            dashboard_driver.move_selection(len, 1);
+        crossterm::event::KeyCode::Right => {
+            dashboard_driver.table_search.right();
             Some(Flow::Continue)
         }
+        crossterm::event::KeyCode::Up | crossterm::event::KeyCode::Down => Some(Flow::Continue),
         crossterm::event::KeyCode::Enter => {
             dashboard_driver.table_search.submit();
             Some(Flow::Continue)

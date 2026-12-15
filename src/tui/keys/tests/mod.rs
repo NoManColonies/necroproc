@@ -987,6 +987,7 @@ mod menu;
 mod operations;
 mod pane;
 mod search;
+mod search_dropdown;
 mod shutdown;
 mod sidebar;
 mod tabs;

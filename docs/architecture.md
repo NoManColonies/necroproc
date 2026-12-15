@@ -491,7 +491,12 @@ util · entity → error → config + schema + wire → supervisor → server �
   a modal — the keys it names answer the modal),
   `modal/` the modal kinds (`diary.rs` the scroll seat, `glass.rs`
   the chooser glasses' shared geometry (the content-fit size and the
-  keys' hint — the diary's own two-key hint rides the same corner)
+  keys' hint — the diary's own two-key hint rides the same corner;
+  the searchable dropdown's TWO FLOORS — the width's, the regular
+  corner's measure the search mode's shorter legs never collapse,
+  and the height's, the live catalog's own count a standing query
+  never shrinks: the mode opens and the query narrows inside the
+  standing shape)
   and the dialog glass's face — the hybrid border, doubled sides
   `║` over single rails `─`, the corners `╓ ╖ ╙ ╜` no `BorderType`
   preset speaks, speaking DIM: a post-render walk over the glass's

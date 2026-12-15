@@ -176,15 +176,20 @@ pub(in crate::tui) fn top_rule(
 
 /// THE SEARCH SPAN'S COMPOSER: the input as the rule's info slot
 /// speaks it — `/query` styled WARN while EDITING (the attention
-/// voice) with the caret glyph riding the tail (the input's own
-/// position), CARET when SUBMITTED (the category facts' family — a
-/// second filter fact, no caret: the query is a standing fact then,
-/// not a live input). Nothing when the query is empty and the mode
-/// off — an idle search is invisible. Pure.
+/// voice) with the caret glyph riding INSIDE the query at the caret's
+/// own position (`/po|st` — the arrow keys walk it), CARET when
+/// SUBMITTED (the category facts' family — a second filter fact, no
+/// caret: the query is a standing fact then, not a live input).
+/// Nothing when the query is empty and the mode off — an idle search
+/// is invisible. Pure.
 pub(super) fn search_span(search: &Search, glyphs: &Glyphs) -> Option<Span<'static>> {
     if search.editing() {
+        let query = search.query();
+        let caret = search.caret();
+        let head: String = query.chars().take(caret).collect();
+        let tail: String = query.chars().skip(caret).collect();
         return Some(Span::styled(
-            format!("/{}{}", search.query(), glyphs.caret),
+            format!("/{head}{}{tail}", glyphs.caret),
             Style::new().fg(theme::WARN),
         ));
     }

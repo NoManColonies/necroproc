@@ -1,11 +1,16 @@
 //! The searchable dropdown's render pins: the corner's THREE faces
-//! (idle, the standing value's clear, the mode's two verbs) and the
+//! (idle, the standing value's clear, the mode's two verbs), the
 //! width floor — the glass never shrinking below its regular
 //! corner's measure, whatever the mode does to the legs and the
-//! title (the layout holds while the mode opens and ends).
+//! title (the layout holds while the mode opens and ends) — and the
+//! HEIGHT floor: the query narrows the ROWS alone, never the glass
+//! (the height is the live catalog's own, the room the dropped rows
+//! leave stays inside, bare; the stale hover the floor would seat
+//! is clamped at the render).
 
 use ratatui::Terminal;
 use ratatui::backend::TestBackend;
+use ratatui::prelude::Rect;
 
 use super::Kind;
 use super::ProcessName;
@@ -189,4 +194,375 @@ fn the_search_mode_never_collapses_the_dropdown() {
         idle,
         "the clear returns to the same glass"
     );
+}
+
+/// The render that returns the painted frame's own buffer — the
+/// cell-level reads' one truth (the draw's `frame.buffer`; the
+/// terminal's `current_buffer_mut()` after the draw is the RESET
+/// back buffer, the swap's stale twin).
+fn painted_of(
+    kind: &mut Kind,
+    summaries: &[crate::wire::ProcessSummary],
+    terminal: &mut Terminal<TestBackend>,
+) -> ratatui::prelude::Buffer {
+    let frame = terminal
+        .draw(|frame| {
+            kind.render(
+                frame,
+                frame.area(),
+                summaries,
+                &crate::tui::progress::Face {
+                    glyphs: &Glyphs::ASCII,
+                    throb: 0,
+                },
+                None,
+                &mut Vec::new(),
+            )
+        })
+        .expect("the modal renders");
+    frame.buffer.clone()
+}
+
+/// The render that returns the recorded glass — the height's and the
+/// y's one truth (the painted read's own seat, [`painted_of`]).
+fn glass_of(
+    kind: &mut Kind,
+    summaries: &[crate::wire::ProcessSummary],
+    terminal: &mut Terminal<TestBackend>,
+) -> Rect {
+    let _ = painted_of(kind, summaries, terminal);
+    match kind {
+        Kind::Processes { glass, .. } => glass.expect("the render records the glass"),
+        _ => panic!("the dropdown is the Processes kind"),
+    }
+}
+
+/// The search's ladder walked in one breath — the mode opened, the
+/// query typed, the value submitted (the standing value the esc
+/// ladder then clears).
+fn type_and_submit(kind: &mut Kind, query: &str) {
+    if let Kind::Processes { search, .. } = kind {
+        search.open();
+        for c in query.chars() {
+            search.push(c);
+        }
+        search.submit();
+    }
+}
+
+/// THE QUERY NEVER SHRINKS THE DROPDOWN: the glass's height is the
+/// LIVE catalog's own — five processes on 80×24 stand 7 high at y 8
+/// at idle, at the open, under `a` (three rows — today's law gave
+/// 5), under `post` (one row — today 3), submitted, and cleared.
+/// The query narrows the rows alone; the room the dropped rows
+/// leave stays inside the glass.
+#[test]
+fn the_query_never_shrinks_the_dropdown() {
+    let summaries = vec![
+        summary("api", State::Idle),
+        summary("postgres", State::Idle),
+        summary("idler", State::Idle),
+        summary("banisher", State::Idle),
+        summary("mailer", State::Idle),
+    ];
+    let mut kind = Kind::processes(&summaries, None).expect("opens");
+    let mut terminal = Terminal::new(TestBackend::new(80, 24)).expect("the test terminal");
+
+    let idle = glass_of(&mut kind, &summaries, &mut terminal);
+    assert_eq!(idle.height, 7, "five rows stand 7 high");
+    assert_eq!(idle.y, 8, "the centered glass at y 8");
+
+    // The MODE OPENS: nothing narrows.
+    if let Kind::Processes { search, .. } = &mut kind {
+        search.open();
+    }
+    let open = glass_of(&mut kind, &summaries, &mut terminal);
+    assert_eq!(open.height, 7, "the open holds the catalog's height");
+    assert_eq!(open.y, 8, "the top rail holds its row");
+
+    // UNDER `a` (three rows): the floor holds 7 — today 5.
+    if let Kind::Processes { search, .. } = &mut kind {
+        search.push('a');
+    }
+    let under_a = glass_of(&mut kind, &summaries, &mut terminal);
+    assert_eq!(under_a.height, 7, "three rows hold 7 — today 5");
+    assert_eq!(under_a.y, 8, "the top rail holds its row");
+
+    // UNDER `post` (one row): the floor holds 7 — today 3.
+    for c in "ost".chars() {
+        if let Kind::Processes { search, .. } = &mut kind {
+            search.push(c);
+        }
+    }
+    let under_post = glass_of(&mut kind, &summaries, &mut terminal);
+    assert_eq!(under_post.height, 7, "one row holds 7 — today 3");
+    assert_eq!(under_post.y, 8, "the top rail holds its row");
+
+    // SUBMITTED: the caret goes, the floor stands.
+    if let Kind::Processes { search, .. } = &mut kind {
+        search.submit();
+    }
+    let submitted = glass_of(&mut kind, &summaries, &mut terminal);
+    assert_eq!(submitted.height, 7, "the standing value holds 7");
+    assert_eq!(submitted.y, 8, "the top rail holds its row");
+
+    // CLEARED: the full catalog back — the same glass it never left.
+    // The value STANDS (mode off): the dialog ladder's first esc IS
+    // the clear.
+    if let Kind::Processes { search, .. } = &mut kind {
+        let cleared = matches!(search.esc(), crate::tui::search::Esc::Cleared);
+        assert!(cleared, "the standing value's esc clears");
+    }
+    let cleared = glass_of(&mut kind, &summaries, &mut terminal);
+    assert_eq!(cleared.height, 7, "the clear returns to 7");
+    assert_eq!(cleared.y, 8, "the clear returns to y 8");
+}
+
+/// THE EMPTY RESULT HOLDS THE GLASS AND BLANKS THE BODY: a query
+/// matching nothing keeps the catalog's 7-high glass at y 8, its
+/// five inner rows bare to the rail (every cell the blank on the
+/// panel's floor — no placeholder, no empty-state word), the title
+/// and the mode's corner riding their rails; `selected()` is `None`
+/// and `up`/`down` leave the cursor.
+#[test]
+fn the_empty_result_holds_the_glass_and_blanks_the_body() {
+    let summaries = vec![
+        summary("api", State::Idle),
+        summary("postgres", State::Idle),
+        summary("idler", State::Idle),
+        summary("banisher", State::Idle),
+        summary("mailer", State::Idle),
+    ];
+    let mut kind = Kind::processes(&summaries, None).expect("opens");
+    let mut terminal = Terminal::new(TestBackend::new(80, 24)).expect("the test terminal");
+
+    type_and_submit(&mut kind, "post");
+    if let Kind::Processes { search, .. } = &mut kind {
+        search.open();
+        for c in "zzz".chars() {
+            search.push(c);
+        }
+    }
+    let glass = glass_of(&mut kind, &summaries, &mut terminal);
+    assert_eq!(glass.height, 7, "the empty result holds 7");
+    assert_eq!(glass.y, 8, "the top rail holds its row");
+
+    // THE FIVE INNER ROWS BARE: read off the real frame (the border
+    // takes the recorded edges — the inner rows are the glass minus
+    // its two rails and two walls).
+    let frame = painted_of(&mut kind, &summaries, &mut terminal);
+    for y in glass.y + 1..glass.y + glass.height - 1 {
+        for x in glass.x + 1..glass.x + glass.width - 1 {
+            let cell = &frame[(x, y)];
+            assert_eq!(cell.symbol(), " ", "the bare body at {x},{y}");
+            assert_eq!(cell.fg, ratatui::style::Color::Reset, "no tint at {x},{y}");
+            assert_eq!(
+                cell.bg,
+                crate::tui::theme::PANEL,
+                "the panel's floor at {x},{y}"
+            );
+        }
+    }
+
+    // THE TITLE AND THE MODE'S CORNER ride their rails.
+    let top: String = (glass.x..glass.x + glass.width)
+        .map(|x| frame[(x, glass.y)].symbol())
+        .collect();
+    assert!(
+        top.contains("postzzz"),
+        "the title wears the query: {top:?}"
+    );
+    let bottom: String = (glass.x..glass.x + glass.width)
+        .map(|x| frame[(x, glass.y + glass.height - 1)].symbol())
+        .collect();
+    assert!(
+        bottom.contains("esc cancel · enter submit"),
+        "the mode's corner rides the bottom rail: {bottom:?}"
+    );
+
+    // THE INERT CHOICE: nothing selected, the keys move nothing.
+    if let Kind::Processes { cursor, .. } = &kind {
+        let before = cursor.clone();
+        kind.up(&summaries);
+        kind.down(&summaries);
+        if let Kind::Processes { cursor, .. } = &kind {
+            assert_eq!(*cursor, before, "up/down leave the cursor");
+        }
+    }
+    assert!(
+        kind.selected(&summaries).is_none(),
+        "the empty set selects nothing"
+    );
+}
+
+/// THE HELD ROWS ARE INERT TO THE MOUSE: under `post` (one row,
+/// four held beneath) a click through the REAL rendered glass seats
+/// the survivor on its row and nothing else — the second and the
+/// last inner rows answer `None`; over `postzzz` even the first
+/// inner row is `None`.
+#[test]
+fn the_held_rows_are_inert_to_the_mouse() {
+    let summaries = vec![
+        summary("api", State::Idle),
+        summary("postgres", State::Idle),
+        summary("idler", State::Idle),
+        summary("banisher", State::Idle),
+        summary("mailer", State::Idle),
+    ];
+    let mut kind = Kind::processes(&summaries, None).expect("opens");
+    let mut terminal = Terminal::new(TestBackend::new(80, 24)).expect("the test terminal");
+
+    type_and_submit(&mut kind, "post");
+    let glass = glass_of(&mut kind, &summaries, &mut terminal);
+    assert_eq!(glass.height, 7, "the held glass at the catalog's height");
+    let column = glass.x + 10;
+
+    // The FIRST inner row is the survivor.
+    assert_eq!(
+        kind.chooser_row(column, glass.y + 1, &summaries),
+        Some(0),
+        "the survivor seats on its row"
+    );
+    // The SECOND and the LAST inner rows are held bare — not rows.
+    assert_eq!(
+        kind.chooser_row(column, glass.y + 2, &summaries),
+        None,
+        "the first held row is inert"
+    );
+    assert_eq!(
+        kind.chooser_row(column, glass.y + glass.height - 2, &summaries),
+        None,
+        "the last held row is inert"
+    );
+
+    // OVER `postzzz`: even the first inner row is `None`.
+    if let Kind::Processes { search, .. } = &mut kind {
+        search.open();
+        for c in "zzz".chars() {
+            search.push(c);
+        }
+        search.submit();
+    }
+    let empty = glass_of(&mut kind, &summaries, &mut terminal);
+    assert_eq!(empty.height, 7, "the empty result holds the glass");
+    assert_eq!(
+        kind.chooser_row(column, empty.y + 1, &summaries),
+        None,
+        "the empty result's body is inert whole"
+    );
+}
+
+/// THE FLOOR RIDES THE CAP AND THE SCREEN: 25 processes (`a00`…
+/// `a09`, `b00`…`b14`) — on 80×40 the cap holds 20 at idle and 20
+/// under `a` (ten rows; today 12); on 80×12 the screen clamps 12 at
+/// idle and 12 under `a09` (one row; today 3).
+#[test]
+fn the_floor_rides_the_cap_and_the_screen() {
+    let mut summaries = Vec::new();
+    for index in 0..10 {
+        summaries.push(summary(&format!("a{index:02}"), State::Idle));
+    }
+    for index in 0..15 {
+        summaries.push(summary(&format!("b{index:02}"), State::Idle));
+    }
+    let mut kind = Kind::processes(&summaries, None).expect("opens");
+    let mut tall = Terminal::new(TestBackend::new(80, 40)).expect("the test terminal");
+
+    let idle = glass_of(&mut kind, &summaries, &mut tall);
+    assert_eq!(idle.height, 20, "25 rows ride the cap: 20");
+    assert_eq!(idle.y, 10, "the centered glass at y 10");
+
+    type_and_submit(&mut kind, "a");
+    let under_a = glass_of(&mut kind, &summaries, &mut tall);
+    assert_eq!(under_a.height, 20, "ten rows hold 20 — today 12");
+    assert_eq!(under_a.y, 10, "the top rail holds its row");
+
+    // THE CLEAR, then the short screen: the screen clamp rides the
+    // floor exactly as it rides real rows. The value STANDS (mode
+    // off): the first esc IS the clear.
+    if let Kind::Processes { search, .. } = &mut kind {
+        let cleared = matches!(search.esc(), crate::tui::search::Esc::Cleared);
+        assert!(cleared, "the standing value's esc clears");
+    }
+    let mut short = Terminal::new(TestBackend::new(80, 12)).expect("the test terminal");
+    let clamped = glass_of(&mut kind, &summaries, &mut short);
+    assert_eq!(clamped.height, 12, "the screen holds the idle glass");
+    assert_eq!(clamped.y, 0, "the glass fills the short screen");
+
+    type_and_submit(&mut kind, "a09");
+    let one_row = glass_of(&mut kind, &summaries, &mut short);
+    assert_eq!(one_row.height, 12, "one row holds 12 — today 3");
+    assert_eq!(one_row.y, 0, "the top rail holds its row");
+}
+
+/// THE FLOOR IS THE LIVE CATALOG'S, NOT A SNAPSHOT: three summaries
+/// under a standing `api` paint 5; the SAME kind rendered over eight
+/// paints 10 — the query unchanged. (A snapshot taken at the open
+/// would hold 5; today's no-floor law would paint 3.)
+#[test]
+fn the_floor_is_the_live_catalogs_not_a_snapshot() {
+    let three = vec![
+        summary("api", State::Idle),
+        summary("postgres", State::Idle),
+        summary("idler", State::Idle),
+    ];
+    let mut kind = Kind::processes(&three, None).expect("opens");
+    let mut terminal = Terminal::new(TestBackend::new(80, 24)).expect("the test terminal");
+
+    type_and_submit(&mut kind, "api");
+    let small = glass_of(&mut kind, &three, &mut terminal);
+    assert_eq!(small.height, 5, "three summaries hold 5");
+
+    // THE LIVE CATALOG: eight summaries, the same kind, the query
+    // unchanged — the floor grows with the catalog.
+    let mut eight = three.clone();
+    eight.extend([
+        summary("worker", State::Idle),
+        summary("mailer", State::Idle),
+        summary("miner", State::Idle),
+        summary("packer", State::Idle),
+        summary("render", State::Idle),
+    ]);
+    let big = glass_of(&mut kind, &eight, &mut terminal);
+    assert_eq!(big.height, 10, "eight summaries hold 10");
+    if let Kind::Processes { search, .. } = &kind {
+        assert_eq!(search.query(), "api", "the query unchanged");
+    }
+}
+
+/// A STALE HOVER NEVER LANDS ON A HELD ROW: the hover seeded over
+/// the five, the query narrowed to `post` — after the render the
+/// variant's hover reads `None` and the held rows' gutters carry no
+/// cyan mark (the below-the-rows glass is not a row).
+#[test]
+fn a_stale_hover_never_lands_on_a_held_row() {
+    let summaries = vec![
+        summary("api", State::Idle),
+        summary("postgres", State::Idle),
+        summary("idler", State::Idle),
+        summary("banisher", State::Idle),
+        summary("mailer", State::Idle),
+    ];
+    let mut kind = Kind::processes(&summaries, None).expect("opens");
+    let mut terminal = Terminal::new(TestBackend::new(80, 24)).expect("the test terminal");
+    kind.set_hover(Some(4));
+
+    type_and_submit(&mut kind, "post");
+    let glass = glass_of(&mut kind, &summaries, &mut terminal);
+    assert_eq!(glass.height, 7, "the held glass at the catalog's height");
+
+    // THE CLAMP: the variant's hover reads None after the render.
+    if let Kind::Processes { hover, .. } = &kind {
+        assert_eq!(*hover, None, "the stale hover clamped away");
+    }
+
+    // THE HELD GUTTERS BARE: no cyan mark on the four held rows —
+    // the one survivor paints its own cursor (the yellow `>`, not
+    // the hover's), the held rows carry nothing.
+    let frame = painted_of(&mut kind, &summaries, &mut terminal);
+    for y in glass.y + 2..glass.y + glass.height - 1 {
+        let gutter = &frame[(glass.x + 1, y)];
+        assert_ne!(gutter.fg, crate::tui::theme::WORKING, "no cyan at {y}");
+        assert_ne!(gutter.symbol(), ">", "no mark at {y}");
+    }
 }

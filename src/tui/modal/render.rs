@@ -39,9 +39,18 @@ impl Kind {
         hint: &mut crate::tui::hint::HintSink,
         legs: &[(&'static str, &'static str)],
         floor_width: u16,
+        floor_rows: usize,
     ) -> Rect {
         let hint_width = crate::tui::hint::width(&crate::tui::hint::padded(legs, None)) as u16;
-        let (width, height) = glass::list_size(area, &title, rows, hover, hint_width, floor_width);
+        let (width, height) = glass::list_size(
+            area,
+            &title,
+            rows,
+            hover,
+            hint_width,
+            floor_width,
+            floor_rows,
+        );
         let glass = Rect {
             x: area.x + (area.width.saturating_sub(width)) / 2,
             y: area.y + (area.height.saturating_sub(height)) / 2,
@@ -469,11 +478,11 @@ pub(super) fn separator_line(header: &str, indent: usize) -> Line<'static> {
 /// THE COMPOSED TITLE: the dropdown's base title with the search's
 /// input riding after it — ` processes · api · /w▏` — the diary's own
 /// composition shape. The input speaks WARN while EDITING (the
-/// attention voice) with the caret glyph riding the tail (the
-/// input's position); CARET when SUBMITTED (the category facts'
-/// family — a second filter fact, no caret: the query is a standing
-/// fact then). An idle search composes nothing — the title as it
-/// always was. Pure.
+/// attention voice) with the caret glyph riding INSIDE the query at
+/// the caret's own position (`/po|st` — the arrow keys walk it); CARET
+/// when SUBMITTED (the category facts' family — a second filter fact,
+/// no caret: the query is a standing fact then). An idle search
+/// composes nothing — the title as it always was. Pure.
 pub(super) fn composed_title(
     base: &str,
     search: &crate::tui::search::Search,
@@ -490,13 +499,22 @@ pub(super) fn composed_title(
     } else {
         theme::CARET
     };
-    spans.push(Span::styled(
-        format!("/{}", search.query()),
-        Style::new().fg(color),
-    ));
     if search.editing() {
+        // The caret rides INSIDE the query: the head speaks, the
+        // glyph marks the seat, the tail follows — all one voice.
+        let query = search.query();
+        let caret = search.caret();
+        let head: String = query.chars().take(caret).collect();
+        let tail: String = query.chars().skip(caret).collect();
+        spans.push(Span::styled(format!("/{head}"), Style::new().fg(color)));
         spans.push(Span::styled(
             glyphs.caret.to_owned(),
+            Style::new().fg(color),
+        ));
+        spans.push(Span::styled(tail, Style::new().fg(color)));
+    } else {
+        spans.push(Span::styled(
+            format!("/{}", search.query()),
             Style::new().fg(color),
         ));
     }

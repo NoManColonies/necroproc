@@ -172,7 +172,12 @@ fn list_width(
 /// The centered choosers' size: content-fit width ([`list_width`])
 /// paired with the capped height ([`dialog_height`] — at most 20 cells
 /// or `area.height`). Shared by `Processes`, centered `Presets`,
-/// `Categories`, and `Confirm`.
+/// `Categories`, and `Confirm`. THE TWO FLOORS: `floor_width` — the
+/// search mode's shorter corner never collapses the glass's width —
+/// and `floor_rows` — the searchable dropdown's query never shrinks
+/// its glass's height (the searched rows ride under it bare; the
+/// callers without a search pass 0). Both floors ride `dialog_height`'s
+/// cap and screen clamp exactly as real rows do.
 pub(super) fn list_size(
     area: Rect,
     title: &Line<'static>,
@@ -180,9 +185,10 @@ pub(super) fn list_size(
     hover: Option<usize>,
     hint_width: u16,
     floor_width: u16,
+    floor_rows: usize,
 ) -> (u16, u16) {
     let width = list_width(area, title, rows, hover, hint_width, floor_width);
-    let height = dialog_height(rows.len(), area);
+    let height = dialog_height(rows.len().max(floor_rows), area);
     (width, height)
 }
 
@@ -225,7 +231,8 @@ pub(super) fn chooser_standing_legs() -> Vec<(&'static str, &'static str)> {
 /// search mode's two verbs measure shorter: without the floor,
 /// opening the mode would collapse the glass and let the layout
 /// jump; with it, the mode opens inside the standing shape). The
-/// searchable dropdown's own [`list_size`] floor.
+/// searchable dropdown's own [`list_size`] floor — the width's twin
+/// is `floor_rows`, the height the standing query never shrinks.
 pub(super) fn chooser_floor_width() -> u16 {
     crate::tui::hint::width(&crate::tui::hint::padded(&chooser_legs(), None)) as u16
 }

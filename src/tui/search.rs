@@ -1,29 +1,33 @@
 //! The searchable catalog's shared state — the hand-rolled input (no
 //! text-input widget ships with ratatui; a `tui-input` dep would be a
-//! deliberate bump for twenty lines), the mode's ladder transitions,
+//! deliberate bump for thirty lines), the mode's ladder transitions,
 //! and the fuzzy matcher: the case-insensitive subsequence. Pure — no
 //! render, no wire. The two surfaces (the dashboard's table half and
 //! the process dropdown's glass) each own one of these and speak the
 //! same grammar through it:
 //!
 //! `/` opens the mode; every printable char types (the mode owns the
-//! keyboard — `q` types, never quits); only the arrows walk the
-//! filtered rows. `enter` submits — the COMMIT BOUNDARY: the mode
-//! ends, the filter stands. `esc` in the mode follows that boundary:
-//! over a value not yet submitted (the fresh typing) the cancel exits
-//! AND clears; over a submitted standing search (the mode
-//! re-entered) the esc exits ONLY, the committed value staying.
-//! Outside the mode, esc over a standing search clears it; with the
-//! search empty, esc is whatever the surface's old esc was (the
-//! caller's business — [`Esc::Unhandled`] hands the key back).
+//! keyboard — `q` types, never quits); the ARROWS belong to the INPUT
+//! while the mode edits — Left/Right move the caret through the typed
+//! text (typing inserts at it, Backspace eats before it), Up/Down are
+//! swallowed (a one-line input has no vertical walk; the selection
+//! waits for the mode to end — the filtered walk is the standing
+//! keys' own). `enter` submits — the COMMIT BOUNDARY: the mode ends,
+//! the filter stands. `esc` in the mode follows that boundary: over a
+//! value not yet submitted (the fresh typing) the cancel exits AND
+//! clears; over a submitted standing search (the mode re-entered) the
+//! esc exits ONLY, the committed value staying. Outside the mode, esc
+//! over a standing search clears it; with the search empty, esc is
+//! whatever the surface's old esc was (the caller's business —
+//! [`Esc::Unhandled`] hands the key back).
 //!
 //! The reset rides the VALUE, not the gesture: the caller resets its
-//! view whenever the query actually changed — an append, a Backspace
-//! that popped, and every clear ([`Esc::Cancelled`] /
+//! view whenever the query actually changed — an insert, a Backspace
+//! that ate, and every clear ([`Esc::Cancelled`] /
 //! [`Esc::Cleared`]); the value-intact gestures (the no-op open, the
-//! submit, the exit-only esc) never reset. [`Search`] reports exactly
-//! that: the transitions that change the value are the ones whose
-//! callers owe the reset.
+//! submit, the exit-only esc, the caret's own left/right) never
+//! reset. [`Search`] reports exactly that: the transitions that
+//! change the value are the ones whose callers owe the reset.
 
 /// What one `esc` asks of the surface, per the ladder. The caller
 /// performs: `Exit`/`Unhandled` change no value (no view reset);
@@ -57,6 +61,12 @@ pub(in crate::tui) struct Search {
     /// The query — the filter's own text. Empty matches everything
     /// (the unfiltered law).
     query: String,
+    /// The caret — the char INDEX into the query the next keystroke
+    /// speaks at (a char count, never a byte offset: the queries are
+    /// typed chars, so index == boundary always). Left/Right walk it,
+    /// typing inserts before it, Backspace eats before it. Invariant:
+    /// `caret <= query.chars().count()`.
+    caret: usize,
     /// The mode's bit: the surface owns the keyboard while this
     /// stands.
     editing: bool,
@@ -71,6 +81,7 @@ impl Search {
     pub(in crate::tui) fn new() -> Self {
         Self {
             query: String::new(),
+            caret: 0,
             editing: false,
             committed: false,
         }
@@ -99,45 +110,80 @@ impl Search {
         &self.query
     }
 
+    /// The caret's char index — the render faces' input (the caret
+    /// glyph rides INSIDE the query at this position).
+    pub(in crate::tui) fn caret(&self) -> usize {
+        self.caret
+    }
+
     /// The tests' query seat — the pure unit tests' way to stand a
     /// query without walking the whole ladder
     /// ([`crate::tui::modal::Kind::modal_glass_slot`]'s own shape).
     #[cfg(test)]
     pub(in crate::tui) fn set_query(&mut self, query: &str) {
         self.query = query.to_owned();
+        self.caret = query.chars().count();
     }
 
     /// `/`: the mode opens. Over a standing value this is the
     /// RE-ENTRY — the committed bit inherited, so the mode's first
-    /// esc will exit without clearing. No value change (the no-op
-    /// open never resets the view).
+    /// esc will exit without clearing. The caret parks at the END
+    /// (the natural continuation of the value — typing appends until
+    /// an arrow says otherwise). No value change (the no-op open
+    /// never resets the view).
     pub(in crate::tui) fn open(&mut self) {
         self.committed = !self.query.is_empty();
+        self.caret = self.query.chars().count();
         self.editing = true;
     }
 
-    /// A printable char into the query. Always a value change — the
-    /// caller resets its view.
+    /// A printable char INSERTED AT THE CARET (before the char under
+    /// it — `po|st` taking `s` reads `post`), the caret stepping past
+    /// its own insert. Always a value change — the caller resets its
+    /// view.
     pub(in crate::tui) fn push(&mut self, c: char) {
         if !self.editing {
             return;
         }
-        self.query.push(c);
+        let head = self.query.chars().take(self.caret).collect::<String>();
+        let tail = self.query.chars().skip(self.caret).collect::<String>();
+        self.query = format!("{head}{c}{tail}");
+        self.caret += 1;
         self.committed = false;
     }
 
-    /// Backspace: pops the tail. `true` when a char actually came
-    /// off — a value change, the caller resets its view; `false` on
-    /// an already-empty query (nothing changed, no reset).
+    /// Backspace: eats the char BEFORE the caret. `true` when a char
+    /// actually came off — a value change, the caller resets its
+    /// view; `false` on an already-empty query or a caret at the
+    /// head (nothing changed, no reset).
     pub(in crate::tui) fn backspace(&mut self) -> bool {
-        if !self.editing {
+        if !self.editing || self.caret == 0 {
             return false;
         }
-        let popped = self.query.pop().is_some();
-        if popped {
-            self.committed = false;
+        let head = self.query.chars().take(self.caret - 1).collect::<String>();
+        let tail = self.query.chars().skip(self.caret).collect::<String>();
+        self.query = format!("{head}{tail}");
+        self.caret -= 1;
+        self.committed = false;
+        true
+    }
+
+    /// LEFT: the caret steps back one char (bounded at the head).
+    /// Never a value change — the caller owes no reset. Inert
+    /// outside the mode.
+    pub(in crate::tui) fn left(&mut self) {
+        if self.editing {
+            self.caret = self.caret.saturating_sub(1);
         }
-        popped
+    }
+
+    /// RIGHT: the caret steps forward one char (bounded at the tail).
+    /// Never a value change — the caller owes no reset. Inert
+    /// outside the mode.
+    pub(in crate::tui) fn right(&mut self) {
+        if self.editing {
+            self.caret = (self.caret + 1).min(self.query.chars().count());
+        }
     }
 
     /// `enter`: the COMMIT BOUNDARY — the mode ends, the filter
@@ -163,6 +209,7 @@ impl Search {
             // The fresh cancel: nothing was committed, the typing
             // goes whole.
             self.query.clear();
+            self.caret = 0;
             self.committed = false;
             return Esc::Cancelled;
         }
@@ -170,6 +217,7 @@ impl Search {
             // The standing search's undo — the submitted value's
             // clear. A value change: the rows grow back.
             self.query.clear();
+            self.caret = 0;
             self.committed = false;
             return Esc::Cleared;
         }
@@ -219,6 +267,102 @@ mod tests {
         assert!(search.matches("api"));
         assert!(search.matches("Web-Tier"));
         assert!(!search.filtering(), "empty never filters");
+    }
+
+    /// THE CARET RIDES THE ARROWS: Left/Right walk it (bounded at
+    /// both ends), typing INSERTS at it, Backspace eats before it —
+    /// `pst` walked to `p|st` taking `o` reads `post`.
+    #[test]
+    fn the_caret_rides_the_arrows_and_the_keystrokes() {
+        let mut search = Search::new();
+        search.open();
+        for c in "pst".chars() {
+            search.push(c);
+        }
+        assert_eq!(search.query(), "pst");
+        assert_eq!(search.caret(), 3, "the caret parked at the tail");
+
+        // LEFT ×2: the caret steps back over 's' onto the head gap.
+        search.left();
+        search.left();
+        assert_eq!(search.caret(), 1);
+        search.left();
+        search.left();
+        assert_eq!(search.caret(), 0, "the head bounds");
+
+        // The INSERT at the head: `o` before `p` reads "opst".
+        search.push('o');
+        assert_eq!(search.query(), "opst");
+        assert_eq!(search.caret(), 1, "the caret stepped past its insert");
+
+        // Backspace EATS BEFORE THE CARET: the 'o' goes.
+        assert!(search.backspace());
+        assert_eq!(search.query(), "pst");
+        assert_eq!(search.caret(), 0);
+
+        // RIGHT walks forward, bounded at the tail.
+        search.right();
+        search.right();
+        assert_eq!(search.caret(), 2);
+        search.right();
+        search.right();
+        search.right();
+        assert_eq!(search.caret(), 3, "the tail bounds");
+
+        // Backspace at the tail pops the 't'; at the HEAD it eats
+        // nothing.
+        assert!(search.backspace());
+        assert_eq!(search.query(), "ps");
+        search.left();
+        search.left();
+        assert!(!search.backspace(), "the head eats nothing");
+        assert_eq!(search.query(), "ps", "nothing came off");
+        assert_eq!(search.caret(), 0);
+    }
+
+    /// THE CARET RESPECTS THE MODE: the open parks it at the END (the
+    /// natural continuation), the clear zeroes it whole, the
+    /// outside-the-mode arrows are inert.
+    #[test]
+    fn the_caret_respects_the_mode_and_the_clear() {
+        let mut search = Search::new();
+        search.set_query("api");
+
+        // The open parks at the end; typing appends.
+        search.open();
+        assert_eq!(search.caret(), 3, "the open parks at the tail");
+        search.push('x');
+        assert_eq!(search.query(), "apix", "the tail append");
+        search.submit();
+
+        // The RE-ENTRY parks at the end of the standing value.
+        search.open();
+        assert_eq!(search.caret(), 4, "the re-entry parks at the tail");
+
+        // The exit-only esc keeps the value (and its parked caret);
+        // the standing CLEAR zeroes the caret whole.
+        assert!(matches!(search.esc(), Esc::Exit));
+        assert!(matches!(search.esc(), Esc::Cleared));
+        assert_eq!(search.query(), "");
+        assert_eq!(search.caret(), 0, "the clear zeroes the caret");
+
+        // The FRESH CANCEL zeroes too.
+        search.open();
+        search.push('w');
+        assert!(matches!(search.esc(), Esc::Cancelled));
+        assert_eq!(search.caret(), 0, "the cancel zeroes the caret");
+
+        // The arrows OUTSIDE the mode are inert.
+        search.right();
+        search.left();
+        assert_eq!(search.caret(), 0, "the mode-off arrows never move");
+
+        // The caret at the HEAD: the insert speaks first, the mode's
+        // re-entry over an empty query parks at 0.
+        search.open();
+        assert_eq!(search.caret(), 0, "the empty query's park is the head");
+        search.push('a');
+        assert_eq!(search.query(), "a", "the head insert");
     }
 
     #[test]
