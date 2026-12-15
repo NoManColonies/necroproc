@@ -283,6 +283,11 @@ pub(super) fn draw<B: Backend>(
         // one site that always runs). Every hint site below records
         // through its sink.
         state.hint_hits.clear();
+        // THE SEARCH CARET'S CLAIM beside them: the rule slot's own
+        // cell cleared whole each frame (the dashboard's renders
+        // re-set it while the mode edits; a retired span leaves None
+        // behind).
+        dashboard.search_caret = None;
 
         // THE PAGE'S WASH: the whole frame first painted the splash's
         // backdrop — the field every layer stands on. The chrome
@@ -539,6 +544,20 @@ pub(super) fn draw<B: Backend>(
                 hover,
                 hint_hits,
             );
+        }
+
+        // THE REAL CURSOR: the search mode's caret claimed at the
+        // frame's tail — ratatui hides the cursor every frame that
+        // claims none, so the terminal's own caret rides ONLY while
+        // a mode edits. The glass's title wins over the rule slot
+        // (it floats over the rule); the shape is armed blinking-bar
+        // at the boots, the restore handing the default back.
+        let caret = modal
+            .as_ref()
+            .and_then(|kind| kind.search_caret_cell(area.width))
+            .or(dashboard.search_caret);
+        if let Some((x, y)) = caret {
+            frame.set_cursor_position(ratatui::layout::Position::new(x, y));
         }
     })?;
 

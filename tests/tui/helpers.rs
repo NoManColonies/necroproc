@@ -18,20 +18,37 @@ use std::time::Duration;
 use std::time::Instant;
 
 use crate::common::*;
+pub(crate) use crate::screen::cursor_at;
+pub(crate) use crate::screen::cursor_hidden_at;
+pub(crate) use crate::screen::fg_at;
+pub(crate) use crate::screen::footer_text;
+pub(crate) use crate::screen::footer_text_at;
+pub(crate) use crate::screen::line_row_of;
+pub(crate) use crate::screen::screen_text;
+pub(crate) use crate::screen::screen_text_at;
+pub(crate) use crate::screen::screen_text_before_exit;
+pub(crate) use crate::screen::wait_footer;
+pub(crate) use crate::screen::wait_line;
+pub(crate) use crate::screen::wait_screen_at;
+pub(crate) use crate::screen::wait_screen_gated_at;
+pub(crate) use crate::screen::wait_screen_gone_at;
+pub(crate) use crate::screen::wait_until;
+pub(crate) use crate::screen::wait_until_gated;
+pub(crate) use crate::screen::wait_until_gone;
 
 /// The wait budget: the FAILURE path's deadline, never the success
 /// path's cost — every gate returns the instant its needle lands, so
 /// a fast machine never feels this number. The dev container's seat
 /// (a VM pty's slower echo-render cadence) doubled it from the host's
 /// 10s; the diagnosis lives in the plan's re-baseline record.
-const WAIT_BUDGET: Duration = Duration::from_secs(20);
+pub(crate) const WAIT_BUDGET: Duration = Duration::from_secs(20);
 
 /// The gate-bound budget: the apply's and the discard's acknowledgment
 /// rides the server's release gate — the product's own
 /// [`necroproc::supervisor::GATE_TIMEOUT`] is that walk's documented
 /// worst case, so the FAILURE-path deadline HERE must dominate it (a
 /// budget under the gate turns a legitimate slow gate into a flake).
-const GATED_BUDGET: Duration =
+pub(crate) const GATED_BUDGET: Duration =
     Duration::from_secs(necroproc::supervisor::GATE_TIMEOUT.as_secs() + 5);
 
 // THE CONFIG WRITERS' HOME: the suites' YAML fixtures live beside the
@@ -280,282 +297,6 @@ pub(crate) fn spawn_window_at(
         captured,
         master: pair.master,
         reader_thread,
-    }
-}
-
-/// The screen as the terminal would show it: the raw capture decoded
-/// through the same vt100 parser the monitor will use, ALL of it.
-/// ratatui's diff emits cursor jumps between words, so prose assertions
-/// must read the rendered cells, never the byte stream. There used to
-/// be a cut before the closing `?1049l` here, back when that byte run
-/// only ever meant `q` — the freeze (17) makes the alternate screen a
-/// switchable state (`c` out, any key back), so the decode shows
-/// whatever screen is CURRENT: the panes, the page, the panes again.
-/// A window that actually exited paints the empty main screen, and the
-/// only decode after an exit is a panic about a window that would not.
-pub(crate) fn screen_text(captured: &Arc<Mutex<Vec<u8>>>) -> String {
-    screen_text_at(captured, 24, 80)
-}
-
-/// The decode at an EXPLICIT geometry — the resize test's need: a
-/// test that resized its master pty must decode at the NEW size, or a
-/// 100-col frame replays onto an 80-cell grid as garbage. Same parser,
-/// same full-replay discipline, the grid the window actually stands on.
-pub(crate) fn screen_text_at(captured: &Arc<Mutex<Vec<u8>>>, rows: u16, cols: u16) -> String {
-    let guard = captured
-        .lock()
-        .expect("the capture lock cannot be poisoned");
-    let mut parser = vt100::Parser::new(
-        rows.try_into().expect("the probe rows fit"),
-        cols.try_into().expect("the probe cols fit"),
-        0,
-    );
-    parser.process(&guard[..]);
-    parser.screen().contents()
-}
-
-/// The cell's foreground color at an explicit geometry — the style
-/// probes (the hover's cyan, the bold) read the same full replay the
-/// text decodes run: vt100's grid keeps what ratatui's diff painted,
-/// basic cyan arriving as index 6. Zero-based cell, the parser's own
-/// axis.
-pub(crate) fn fg_at(
-    captured: &Arc<Mutex<Vec<u8>>>,
-    rows: u16,
-    cols: u16,
-    row: u16,
-    col: u16,
-) -> vt100::Color {
-    let guard = captured
-        .lock()
-        .expect("the capture lock cannot be poisoned");
-    let mut parser = vt100::Parser::new(
-        rows.try_into().expect("the probe rows fit"),
-        cols.try_into().expect("the probe cols fit"),
-        0,
-    );
-    parser.process(&guard[..]);
-    parser
-        .screen()
-        .cell(row, col)
-        .expect("the probed cell sits inside the grid")
-        .fgcolor()
-}
-
-/// The geometry-aware needle poll: [`wait_until`] at an explicit decode
-/// geometry — the companion of [`screen_text_at`].
-pub(crate) fn wait_screen_at(captured: &Arc<Mutex<Vec<u8>>>, rows: u16, cols: u16, needle: &str) {
-    let start = Instant::now();
-    loop {
-        let screen = screen_text_at(captured, rows, cols);
-        if screen.contains(needle) {
-            return;
-        }
-        assert!(
-            start.elapsed() < WAIT_BUDGET,
-            "the window never rendered {needle:?} at {rows}×{cols} — screen so far: {screen:?}"
-        );
-        std::thread::sleep(Duration::from_millis(20));
-    }
-}
-
-/// The gate-bound geometry poll: [`wait_screen_at`] at the
-/// [`GATED_BUDGET`] — the acknowledgment waits (the apply's, the
-/// discard's) sit behind the server's release gate, whose documented
-/// worst case the default budget cannot dominate.
-pub(crate) fn wait_screen_gated_at(
-    captured: &Arc<Mutex<Vec<u8>>>,
-    rows: u16,
-    cols: u16,
-    needle: &str,
-) {
-    let start = Instant::now();
-    loop {
-        let screen = screen_text_at(captured, rows, cols);
-        if screen.contains(needle) {
-            return;
-        }
-        assert!(
-            start.elapsed() < GATED_BUDGET,
-            "the window never rendered {needle:?} at {rows}×{cols} — screen so far: {screen:?}"
-        );
-        std::thread::sleep(Duration::from_millis(20));
-    }
-}
-
-/// The geometry-aware negative poll: the needle must LEAVE the decode.
-pub(crate) fn wait_screen_gone_at(
-    captured: &Arc<Mutex<Vec<u8>>>,
-    rows: u16,
-    cols: u16,
-    needle: &str,
-) {
-    let start = Instant::now();
-    loop {
-        let screen = screen_text_at(captured, rows, cols);
-        if !screen.contains(needle) {
-            return;
-        }
-        assert!(
-            start.elapsed() < WAIT_BUDGET,
-            "the screen still carries {needle:?} at {rows}×{cols} — screen so far: {screen:?}"
-        );
-        std::thread::sleep(Duration::from_millis(20));
-    }
-}
-
-/// The LAST ALTERNATE-SCREEN FRAME, for decodes that run after the
-/// window has exited (`q` restore and all): the capture cut before the
-/// final `?1049l` — the restore only ever means the exit, so cutting it
-/// leaves the pane the operator last saw instead of the shell's empty
-/// main screen. Mid-run decodes (the freeze page lives here now) must use
-/// [`screen_text`], the current screen.
-pub(crate) fn screen_text_before_exit(captured: &Arc<Mutex<Vec<u8>>>) -> String {
-    let guard = captured
-        .lock()
-        .expect("the capture lock cannot be poisoned");
-    const ALT_EXIT: &[u8] = b"\x1b[?1049l";
-    let end = guard
-        .windows(ALT_EXIT.len())
-        .rposition(|window| window == ALT_EXIT)
-        .unwrap_or(guard.len());
-    let mut parser = vt100::Parser::new(
-        24.try_into().expect("the probe rows fit"),
-        80.try_into().expect("the probe cols fit"),
-        0,
-    );
-    parser.process(&guard[..end]);
-    parser.screen().contents()
-}
-
-/// Block until the rendered screen contains every needle, then some —
-/// the frame-after-frame poll is how a human eyeballs the pane, only
-/// machine-paced.
-pub(crate) fn wait_until(captured: &Arc<Mutex<Vec<u8>>>, needles: &[&str]) {
-    let start = Instant::now();
-    loop {
-        let screen = screen_text(captured);
-        if needles.iter().all(|needle| screen.contains(needle)) {
-            return;
-        }
-        assert!(
-            start.elapsed() < WAIT_BUDGET,
-            "the window never rendered {needles:?} — screen so far: {screen:?}"
-        );
-        std::thread::sleep(Duration::from_millis(20));
-    }
-}
-
-/// The gate-bound [`wait_until`]: the acknowledgment needles at the
-/// default decode, the same [`GATED_BUDGET`] law.
-pub(crate) fn wait_until_gated(captured: &Arc<Mutex<Vec<u8>>>, needles: &[&str]) {
-    let start = Instant::now();
-    loop {
-        let screen = screen_text(captured);
-        if needles.iter().all(|needle| screen.contains(needle)) {
-            return;
-        }
-        assert!(
-            start.elapsed() < GATED_BUDGET,
-            "the window never rendered {needles:?} — screen so far: {screen:?}"
-        );
-        std::thread::sleep(Duration::from_millis(20));
-    }
-}
-
-/// The negative poll: block until the rendered screen has STOPPED
-/// carrying a needle — the overflow gate (the diary may not
-/// detach until it holds more rows than the glass shows, because with
-/// fewer rows than the glass there is nothing to scroll), and the
-/// wheel's title-marker release.
-pub(crate) fn wait_until_gone(captured: &Arc<Mutex<Vec<u8>>>, needle: &str) {
-    let start = Instant::now();
-    loop {
-        let screen = screen_text(captured);
-        if !screen.contains(needle) {
-            return;
-        }
-        assert!(
-            start.elapsed() < WAIT_BUDGET,
-            "the screen still carries {needle:?} — screen so far: {screen:?}"
-        );
-        std::thread::sleep(Duration::from_millis(20));
-    }
-}
-
-/// The footer row's own text: the last screen line with the version
-/// corner's cells carved off the tail — the corner is identity
-/// chrome; the row's truth is its legs. The corner's text rides the
-/// build's own version, read here so a bump never rots a pin.
-pub(crate) fn footer_text(captured: &Arc<Mutex<Vec<u8>>>) -> String {
-    let row = screen_text(captured)
-        .lines()
-        .last()
-        .unwrap_or_default()
-        .trim()
-        .to_owned();
-    row.strip_suffix(&format!("v{}", env!("CARGO_PKG_VERSION")))
-        .unwrap_or(&row)
-        .trim()
-        .to_owned()
-}
-
-/// The geometry-aware footer row: [`footer_text`] at an explicit
-/// decode geometry — the companion of [`screen_text_at`].
-pub(crate) fn footer_text_at(captured: &Arc<Mutex<Vec<u8>>>, rows: u16, cols: u16) -> String {
-    let row = screen_text_at(captured, rows, cols)
-        .lines()
-        .last()
-        .unwrap_or_default()
-        .trim()
-        .to_owned();
-    row.strip_suffix(&format!("v{}", env!("CARGO_PKG_VERSION")))
-        .unwrap_or(&row)
-        .trim()
-        .to_owned()
-}
-
-/// The footer-row poll: the carousel walks a WIDE note, so a
-/// fragment is only ever up at SOME phase — the TEST-DETERMINISM LAW
-/// says never an exact scroll offset. Poll the decode's LAST row (the
-/// footer's; the ring's permanent copy stays behind `D`) until the
-/// fragment surfaces, or starve at the usual budget. The needle must
-/// be chosen phase-robust: visible across a run of steps, not one
-/// instant of the walk.
-pub(crate) fn wait_footer(captured: &Arc<Mutex<Vec<u8>>>, needle: &str) {
-    let start = Instant::now();
-    loop {
-        let footer = screen_text(captured)
-            .lines()
-            .last()
-            .unwrap_or_default()
-            .to_owned();
-        if footer.contains(needle) {
-            return;
-        }
-        assert!(
-            start.elapsed() < WAIT_BUDGET,
-            "the footer never surfaced {needle:?} — last row so far: {footer:?}"
-        );
-        std::thread::sleep(Duration::from_millis(20));
-    }
-}
-
-/// Poll the decode until some line carries `needle`, returning that
-/// line — the progress dialog title's reader (whether the throbber
-/// glyph still rides it is the caller's assertion).
-pub(crate) fn wait_line(captured: &Arc<Mutex<Vec<u8>>>, needle: &str) -> String {
-    let start = Instant::now();
-    loop {
-        let screen = screen_text(captured);
-        if let Some(line) = screen.lines().find(|line| line.contains(needle)) {
-            return line.to_owned();
-        }
-        assert!(
-            start.elapsed() < Duration::from_secs(8),
-            "the needle never surfaced: {needle:?} — screen so far: {screen:?}"
-        );
-        std::thread::sleep(Duration::from_millis(20));
     }
 }
 
@@ -864,21 +605,6 @@ pub(crate) fn right_click_at(writer: &mut impl std::io::Write, col: u16, row: u1
 pub(crate) fn move_at(writer: &mut impl std::io::Write, col: u16, row: u16) {
     write!(writer, "\x1b[<35;{col};{row}M").expect("move into the window");
     writer.flush().expect("flush the move");
-}
-
-/// The screen row (1-based, the SGR mouse's coordinates) of the
-/// FIRST line containing `needle` — a floating glass's title, whose
-/// rows sit at fixed offsets below it.
-pub(crate) fn line_row_of(
-    captured: &std::sync::Arc<std::sync::Mutex<Vec<u8>>>,
-    needle: &str,
-) -> u16 {
-    let lines: Vec<String> = screen_text(captured).lines().map(String::from).collect();
-    let hit = lines
-        .iter()
-        .position(|line| line.contains(needle))
-        .expect("the needle on screen");
-    (hit as u16) + 1
 }
 
 /// A raw POST over the socket — the config verbs' acknowledge in the

@@ -118,11 +118,18 @@ pub(super) fn render(
 
     // THE MARK: the seated category's name in the selection's yellow
     // — the stacked face's own facts slot, both bearers — and the
-    // search's input riding after it (the mode's own face).
+    // search's input riding after it (the mode's own face), its
+    // window under the rule's own budget (the rect spans the face's
+    // whole width).
     let rule_facts = driver
         .seated_category()
         .map(|name| Span::styled(name.to_string(), Style::new().fg(theme::CARET)));
-    let search_span = search_span(&driver.table_search, glyphs);
+    let facts_cells = rule_facts
+        .as_ref()
+        .map_or(0, |span| 3 + span.width() as u16);
+    let search_budget =
+        super::rules::query_budget(area.width, "processes".len() as u16, facts_cells);
+    let search_span = search_span(&driver.table_search, search_budget);
 
     // THE ARITHMETIC (explicit, no solver): the stack's order keeps —
     // the tree half top, the table below — focus taking the room
@@ -180,6 +187,17 @@ pub(super) fn render(
         ..area
     };
     driver.table_area = table_rect;
+    // THE REAL CURSOR'S CLAIM: the rule slot's own cell — the strip
+    // fallback paints the same rect, so one claim serves both paths
+    // (the view clears it each frame and claims it at the tail).
+    if let Some(offset) = super::rules::search_caret_cell(
+        &driver.table_search,
+        table_rect.width,
+        "processes".len() as u16,
+        facts_cells,
+    ) {
+        driver.search_caret = Some((table_rect.x + offset, table_rect.y));
+    }
 
     // THE HALVES' RENDERS — the same calls the stacked face makes,
     // the collapsed heights riding: the renderer whose half holds the

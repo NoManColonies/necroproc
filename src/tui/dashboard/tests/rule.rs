@@ -9,6 +9,7 @@ use super::*;
 use ratatui::text::Line;
 
 use super::super::rules::bottom_rule;
+use super::super::table::table_hints;
 use super::super::top_rule;
 
 /// THE RULES REACH THE FAR CAP: the composed grammar spends six
@@ -664,51 +665,70 @@ fn the_title_hover_speaks_cyan_and_wins_over_the_focus() {
 }
 
 /// THE SEARCH SPAN'S COMPOSER: the rule's info slot voice — the
-/// input invisible while idle, WARN yellow with the caret riding
-/// while EDITING, CARET (the category facts' family) when SUBMITTED,
-/// no caret. The caret glyph follows the glyph theme (`|` ascii,
-/// `▏` nerd).
+/// input invisible while idle, WARN yellow over the query's window
+/// while EDITING (no painted glyph — the terminal's own caret rides
+/// at [`search_caret_cell`]'s cell), CARET (the category facts'
+/// family) when SUBMITTED.
 #[test]
 fn the_search_span_speaks_the_mode_voices() {
-    use crate::cli::glyphs::Glyphs;
     use crate::tui::search::Search;
     use crate::tui::theme;
 
     let mut search = Search::new();
     assert!(
-        super::super::rules::search_span(&search, &Glyphs::ASCII).is_none(),
+        super::super::rules::search_span(&search, 20).is_none(),
         "idle: the input is invisible"
     );
 
-    // Editing: WARN, the caret riding the tail.
+    // Editing: WARN, the window whole under the budget — the paint
+    // carries no glyph.
     search.open();
-    let span = super::super::rules::search_span(&search, &Glyphs::ASCII)
-        .expect("editing: the input speaks");
+    let span = super::super::rules::search_span(&search, 20).expect("editing: the input speaks");
     assert_eq!(
         span.content.as_ref(),
-        "/|",
-        "the bare input — the caret rides the empty query"
+        "/",
+        "the bare input — the cursor is the seat, nothing painted"
     );
     assert_eq!(span.style.fg, Some(theme::WARN), "the attention voice");
     search.push('a');
-    search.push('p');
-    let span = super::super::rules::search_span(&search, &Glyphs::ASCII)
-        .expect("editing: the input speaks");
-    assert_eq!(
-        span.content.as_ref(),
-        "/ap|",
-        "the query and the ascii caret"
-    );
-    let nerd = super::super::rules::search_span(&search, &Glyphs::NERD)
-        .expect("editing: the input speaks");
-    assert_eq!(&nerd.content, "/ap▏", "the nerd caret");
+    search.push('b');
+    let span = super::super::rules::search_span(&search, 20).expect("editing: the input speaks");
+    assert_eq!(span.content.as_ref(), "/ab", "the query whole");
 
-    // Submitted: CARET, no caret glyph — a standing filter fact.
+    // THE CARET'S OFFSET IN THE RULE: the chrome measured to the
+    // seat — the cap and the pair and the air (4), the title (9),
+    // the join (3), the slash (1), the tail caret after "ab".
+    let offset = super::super::rules::search_caret_cell(&search, 80, "processes".len() as u16, 0)
+        .expect("editing: the seat");
+    assert_eq!(offset, 4 + 9 + 3 + 1 + 2, "the seat after the 'b'");
+    assert_eq!(
+        super::super::rules::search_span(
+            &search,
+            super::super::rules::query_budget(80, "processes".len() as u16, 0)
+        )
+        .expect("the paint"),
+        span,
+        "the claim's own budget paints the same span"
+    );
+
+    // A rule that cannot fit the windowed span retires the claim —
+    // [`top_rule`]'s gate runs the rule bare, the cursor belongs to
+    // no one.
+    assert!(
+        super::super::rules::search_caret_cell(&search, 20, "processes".len() as u16, 0).is_none(),
+        "the bare rule claims none"
+    );
+
+    // Submitted: CARET, no seat — a standing filter fact.
     search.submit();
-    let span = super::super::rules::search_span(&search, &Glyphs::ASCII)
-        .expect("submitted: the filter fact speaks");
-    assert_eq!(span.content.as_ref(), "/ap");
+    let span =
+        super::super::rules::search_span(&search, 20).expect("submitted: the filter fact speaks");
+    assert_eq!(span.content.as_ref(), "/ab");
     assert_eq!(span.style.fg, Some(theme::CARET), "the facts family");
+    assert!(
+        super::super::rules::search_caret_cell(&search, 80, "processes".len() as u16, 0).is_none(),
+        "the standing fact claims no cursor"
+    );
 
     // The rule itself: the span rides after the facts.
     let line = top_rule("processes", None, Some(span), None, false, false, 80);
@@ -718,8 +738,91 @@ fn the_search_span_speaks_the_mode_voices() {
         .map(|span| span.content.as_ref())
         .collect();
     assert!(
-        joined.contains("processes · /ap"),
+        joined.contains("processes · /ab"),
         "the search rides the info slot behind the title: {joined}"
+    );
+}
+
+/// THE RENDER RECORDS THE CLAIM: while the table's mode edits, the
+/// render writes the absolute cell the terminal's cursor parks at —
+/// the rule slot's own (the view clears the field each frame and
+/// claims it at the tail; a mode off leaves None behind).
+#[test]
+fn the_render_records_the_caret_claim_while_the_mode_edits() {
+    let world: [ProcessSummary; 5] = std::array::from_fn(|index| {
+        let mut summary = summary(&format!("p{index}"), State::Alive);
+        summary.pid = Some(index as u32 + 1);
+        summary
+    });
+    let mut driver = DashboardDriver::new(Box::pin(tokio_stream::pending()), &world, 0, Vec::new());
+    let stats = StatsFrame {
+        sampled_at_ms: 1,
+        processes: Vec::new(),
+    };
+
+    // The mode on, nothing typed: the claim — the rule slot's seat
+    // (the chrome's four, the title's nine, the join's three, the
+    // slash) on the rule's own row.
+    driver.table_search.open();
+    let mut hits = Vec::new();
+    let mut sink = crate::tui::hint::HintSink::new(
+        crate::tui::hint::HintSurface::TableRule,
+        None,
+        false,
+        &mut hits,
+    );
+    let backend = TestBackend::new(80, 40);
+    let mut terminal = Terminal::new(backend).expect("the test terminal");
+    terminal
+        .draw(|frame| {
+            let area = frame.area();
+            render(
+                frame.buffer_mut(),
+                area,
+                &world,
+                &stats,
+                &crate::cli::glyphs::Glyphs::ASCII,
+                &mut driver,
+                &mut sink,
+            )
+        })
+        .expect("the draw");
+    let claim = driver.search_caret.expect("editing records the claim");
+    assert_eq!(claim.1, driver.table_area.y, "the rule's row");
+    assert_eq!(
+        claim.0,
+        driver.table_area.x + 4 + 9 + 3 + 1,
+        "the seat after the slash"
+    );
+
+    // The mode off: the render leaves the cleared field alone (the
+    // standing fact claims no cursor).
+    driver.table_search.submit();
+    driver.search_caret = None;
+    let mut hits = Vec::new();
+    let mut sink = crate::tui::hint::HintSink::new(
+        crate::tui::hint::HintSurface::TableRule,
+        None,
+        false,
+        &mut hits,
+    );
+    terminal
+        .draw(|frame| {
+            let area = frame.area();
+            render(
+                frame.buffer_mut(),
+                area,
+                &world,
+                &stats,
+                &crate::cli::glyphs::Glyphs::ASCII,
+                &mut driver,
+                &mut sink,
+            )
+        })
+        .expect("the draw");
+    assert!(
+        driver.search_caret.is_none(),
+        "the standing fact claims no cursor"
     );
 }
 

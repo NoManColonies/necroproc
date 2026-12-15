@@ -68,6 +68,35 @@ fn fresh(world: &[ProcessSummary]) -> DashboardDriver {
     DashboardDriver::new(Box::pin(tokio_stream::pending()), world, 0, Vec::new())
 }
 
+/// THE COLLAPSED FACE RECORDS THE CLAIM: while the table's mode
+/// edits, the collapsed render writes the absolute cell the
+/// terminal's cursor parks at — the table rule's own row (the strip
+/// fallback paints the same rect; the view clears the field each
+/// frame and claims it at the tail).
+#[test]
+fn the_collapse_records_the_caret_claim_while_the_mode_edits() {
+    let world = world_of(3);
+    let mut driver = fresh(&world);
+    driver.table_search.open();
+    draw_collapsed(&mut driver, 80, 12, &world);
+    let claim = driver.search_caret.expect("editing records the claim");
+    assert_eq!(claim.1, driver.table_area.y, "the table rule's row");
+    assert_eq!(
+        claim.0,
+        driver.table_area.x + 4 + 9 + 3 + 1,
+        "the seat after the slash (the chrome, the title, the join)"
+    );
+
+    // The mode off: the render leaves the cleared field alone.
+    driver.table_search.submit();
+    driver.search_caret = None;
+    draw_collapsed(&mut driver, 80, 12, &world);
+    assert!(
+        driver.search_caret.is_none(),
+        "the standing fact claims no cursor"
+    );
+}
+
 /// THE RAISE LAW: a 19-row glass (a 24-row terminal's body) is ONE
 /// live half over the other's title strip — the boot's table focus
 /// takes the room (rule bold at the half's head, the header, the

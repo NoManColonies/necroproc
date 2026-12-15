@@ -318,6 +318,15 @@ pub(super) struct DashboardDriver {
     /// summaries, clamped at render; `None` until the first walk and
     /// on an empty catalog).
     pub(super) table_selected: Option<usize>,
+    /// THE SEARCH CARET'S CLAIM — the rule slot's own: the absolute
+    /// cell where the table's search mode parks the terminal's
+    /// cursor while it edits ([`rules::search_caret_cell`]'s answer,
+    /// the site that owns the rule recording it). Cleared by the
+    /// view each frame (the hint_hits law — the geometry settles at
+    /// the render, the one site that always runs), claimed by the
+    /// view at the frame's tail; ratatui hides the cursor every
+    /// frame that claims none.
+    pub(in crate::tui) search_caret: Option<(u16, u16)>,
     /// THE TABLE'S SEARCH: the `/` mode's shared state — query,
     /// editing bit, the commit boundary ([`Search`]). The filter
     /// persists across focus moves and tab round-trips (the driver's
@@ -398,6 +407,7 @@ impl DashboardDriver {
             categories,
             seat: 0,
             table_selected: None,
+            search_caret: None,
             table_search: Search::new(),
             hover: None,
             sidebar_hover: None,

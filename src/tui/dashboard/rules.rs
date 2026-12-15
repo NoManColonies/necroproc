@@ -15,7 +15,6 @@ use ratatui::widgets::Paragraph;
 use ratatui::widgets::Widget;
 use unicode_width::UnicodeWidthStr;
 
-use crate::cli::glyphs::Glyphs;
 use crate::tui::search::Search;
 use crate::tui::theme;
 
@@ -174,22 +173,31 @@ pub(in crate::tui) fn top_rule(
     Line::from(spans)
 }
 
+/// THE RULE'S QUERY BUDGET: the cells the rule can spend on the
+/// windowed query — [`top_rule`]'s own fit chrome counted back (the
+/// cap, the pair, the airs and the body's floor: eight cells; the
+/// title; the facts' join and width; the search's own join and
+/// slash). [`search_span`] and [`search_caret_cell`] read this one
+/// fn — the span's paint and the caret's claim never drift. Pure.
+pub(super) fn query_budget(rule_width: u16, title_width: u16, facts_cells: u16) -> u16 {
+    rule_width.saturating_sub(title_width + facts_cells + 12)
+}
+
 /// THE SEARCH SPAN'S COMPOSER: the input as the rule's info slot
 /// speaks it — `/query` styled WARN while EDITING (the attention
-/// voice) with the caret glyph riding INSIDE the query at the caret's
-/// own position (`/po|st` — the arrow keys walk it), CARET when
-/// SUBMITTED (the category facts' family — a second filter fact, no
-/// caret: the query is a standing fact then, not a live input).
-/// Nothing when the query is empty and the mode off — an idle search
-/// is invisible. Pure.
-pub(super) fn search_span(search: &Search, glyphs: &Glyphs) -> Option<Span<'static>> {
+/// voice), the query's visible window under the budget (the
+/// tail-window law; the trimmed head wearing `…`) — and the seat
+/// INSIDE it is not painted: THE REAL CURSOR, the terminal's own
+/// caret, rides there while the mode edits, claimed at the frame's
+/// tail ([`search_caret_cell`]), CARET when SUBMITTED (the category
+/// facts' family — a second filter fact, no cursor: the query is a
+/// standing fact then, not a live input). Nothing when the query is
+/// empty and the mode off — an idle search is invisible. Pure.
+pub(super) fn search_span(search: &Search, budget: u16) -> Option<Span<'static>> {
     if search.editing() {
-        let query = search.query();
-        let caret = search.caret();
-        let head: String = query.chars().take(caret).collect();
-        let tail: String = query.chars().skip(caret).collect();
+        let window = crate::tui::search::query_window(search.query(), search.caret(), budget);
         return Some(Span::styled(
-            format!("/{head}{}{tail}", glyphs.caret),
+            format!("/{}", window.text),
             Style::new().fg(theme::WARN),
         ));
     }
@@ -200,6 +208,36 @@ pub(super) fn search_span(search: &Search, glyphs: &Glyphs) -> Option<Span<'stat
         ));
     }
     None
+}
+
+/// THE CARET'S OFFSET IN THE RULE: the column from the rule's own
+/// origin where the terminal's cursor lands while the mode edits —
+/// the painted prefix measured to the caret's boundary
+/// ([`query_window`]). None while the mode is off, or where even
+/// the windowed span cannot fit ([`top_rule`]'s gate retires the
+/// info whole and runs the rule bare — the cursor belongs to no one
+/// then). Pure — paired with the composer, the pins hold the pair
+/// together.
+pub(super) fn search_caret_cell(
+    search: &Search,
+    rule_width: u16,
+    title_width: u16,
+    facts_cells: u16,
+) -> Option<u16> {
+    use unicode_width::UnicodeWidthStr;
+    if !search.editing() {
+        return None;
+    }
+    let budget = query_budget(rule_width, title_width, facts_cells);
+    let window = crate::tui::search::query_window(search.query(), search.caret(), budget);
+    // [`top_rule`]'s own gate, spoken here: the span survives only
+    // when the rule fits its info whole (the bare branch paints
+    // nothing to claim).
+    let info = title_width + facts_cells + 3 + 1 + window.text.width() as u16;
+    if rule_width < info + 8 {
+        return None;
+    }
+    Some(1 + 3 + title_width + facts_cells + 3 + 1 + window.caret_cell)
 }
 
 /// THE NET RULE'S GATE: whether the horde holds something running —

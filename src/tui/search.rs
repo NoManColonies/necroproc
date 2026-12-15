@@ -110,8 +110,9 @@ impl Search {
         &self.query
     }
 
-    /// The caret's char index — the render faces' input (the caret
-    /// glyph rides INSIDE the query at this position).
+    /// The caret's char index — the render faces' input (the caret CELL
+    /// is computed from it at the render — the terminal's own cursor
+    /// rides there; [`query_window`] sizes the visible query).
     pub(in crate::tui) fn caret(&self) -> usize {
         self.caret
     }
@@ -255,10 +256,153 @@ fn is_match(query: &str, name: &str) -> bool {
     false
 }
 
+/// One edit's visible query — [`query_window`]'s answer. The window
+/// law keeps the caret's cell visible under any query length: the
+/// composer paints this text and the terminal's own cursor lands at
+/// [`QueryWindow::caret_cell`] inside it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(in crate::tui) struct QueryWindow {
+    /// The visible text — the query whole when it fits the budget,
+    /// else the window containing the caret (a head-trimmed tail
+    /// window, the trimmed head marked [`QueryWindow::head_trimmed`]).
+    pub(in crate::tui) text: String,
+    /// The caret's CELL offset inside `text` — where the terminal's
+    /// own cursor lands (between `text`'s chars per the caret's char
+    /// index: after the whole window when the caret parked at the
+    /// query's tail).
+    pub(in crate::tui) caret_cell: u16,
+    /// Whether the head was cut to fit (`…` marks it in the composer).
+    pub(in crate::tui) head_trimmed: bool,
+}
+
+/// THE WINDOW LAW (the real cursor's own): the query's visible window
+/// under a cell budget. A query that fits paints whole — the caret
+/// cell its prefix's width. An overflowing query paints a window that
+/// ALWAYS contains the caret: the greedy walks the head forward (the
+/// window hugging the query's tail) until the caret's own boundary
+/// would be crossed, then walks the tail back — the maximal fitting
+/// window that still holds the caret, tail-anchored. The trimmed head
+/// reserves one cell for the `…` marker (a second pass under the
+/// shorter budget — the marker only ever pushes the window further
+/// tail-ward). Degenerates stay honest: a budget that cannot even
+/// hold the caret's own char keeps that char (the glass clips it —
+/// the claim clamps nowhere). Pure — the composers and the caret
+/// cells both read it, the pins own the arithmetic.
+pub(in crate::tui) fn query_window(query: &str, caret: usize, budget: u16) -> QueryWindow {
+    use unicode_width::UnicodeWidthStr;
+
+    const ELLIPSIS: &str = "\u{2026}"; // … — the trimmed head's marker
+    let chars: Vec<char> = query.chars().collect();
+    let width_between = |from: usize, to: usize| -> u16 {
+        chars[from..to]
+            .iter()
+            .map(|c| c.to_string().width() as u16)
+            .sum()
+    };
+
+    // The whole query fits: the window IS the query.
+    if width_between(0, chars.len()) <= budget {
+        return QueryWindow {
+            text: query.to_owned(),
+            caret_cell: width_between(0, caret),
+            head_trimmed: false,
+        };
+    }
+    // The greedy: the head walks forward while it can (never past the
+    // caret), then the tail walks back (never past the caret's own
+    // char) — the maximal fitting window containing the caret.
+    let greedy = |budget: u16| -> (usize, usize) {
+        let (mut from, mut to) = (0, chars.len());
+        while to > from && width_between(from, to) > budget {
+            if from < caret {
+                from += 1;
+            } else if to > caret + 1 {
+                to -= 1;
+            } else {
+                break; // the caret's own char overflows alone — it stays
+            }
+        }
+        (from, to)
+    };
+
+    // First pass under the whole budget: an untrimmed answer is done
+    // (the text may still be tail-clipped — the caret at the head
+    // walks the tail back, the head intact).
+    let (from, to) = greedy(budget);
+    if from == 0 {
+        return QueryWindow {
+            text: chars[..to].iter().collect(),
+            caret_cell: width_between(0, caret),
+            head_trimmed: false,
+        };
+    }
+
+    // The head trimmed: the `…` marker spends its cell — a second
+    // pass under the shorter budget (its window can only sit further
+    // tail-ward, the trim staying true).
+    let marker = ELLIPSIS.width() as u16;
+    let (from, to) = greedy(budget.saturating_sub(marker));
+    QueryWindow {
+        text: format!("{ELLIPSIS}{}", chars[from..to].iter().collect::<String>()),
+        caret_cell: marker + width_between(from, caret),
+        head_trimmed: true,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::Esc;
     use super::Search;
+    use super::query_window;
+
+    /// THE WINDOW LAW'S PINS: a fitting query paints whole (the caret
+    /// cell its prefix's width); an overflowing query paints the
+    /// tail-anchored window containing the caret, the trimmed head
+    /// marked — and the degenerates stay honest (the caret's own
+    /// char kept, the marker spending its cell, a tail-clip at the
+    /// head's caret unmarked).
+    #[test]
+    fn the_window_law_fits_trims_and_keeps_the_caret() {
+        // Fits: the query whole, the caret cell the prefix's width.
+        let window = query_window("post", 4, 10);
+        assert_eq!(window.text, "post");
+        assert_eq!(window.caret_cell, 4);
+        assert!(!window.head_trimmed);
+
+        // Overflows, caret at the tail: the maximal tail window that
+        // fits, the caret at its end, the head marked.
+        let window = query_window("abcdefghij", 10, 5);
+        assert_eq!(window.text, "\u{2026}ghij");
+        assert_eq!(window.caret_cell, 5, "the marker plus the tail's four");
+        assert!(window.head_trimmed);
+
+        // Overflows, caret mid: the window holds the caret's seat and
+        // everything after it that fits — the caret right after the
+        // marker when the tail alone spends the budget.
+        let window = query_window("abcdefghij", 3, 5);
+        assert_eq!(window.text, "\u{2026}defg");
+        assert_eq!(window.caret_cell, 1, "the caret before 'd'");
+        assert!(window.head_trimmed);
+
+        // Overflows, caret at the head: the tail walks back — the
+        // maximal head that fits, no marker (the head is intact).
+        let window = query_window("abcdefghij", 0, 5);
+        assert_eq!(window.text, "abcde");
+        assert_eq!(window.caret_cell, 0);
+        assert!(!window.head_trimmed);
+
+        // Degenerate: the caret's own char alone overflows the
+        // budget — the char stays (the tail's guard), the glass
+        // clips (the claim clamps nowhere). A budget that holds the
+        // wide char fits the marker before it.
+        let window = query_window("\u{5b57}a", 0, 1);
+        assert_eq!(window.text, "\u{5b57}");
+        assert_eq!(window.caret_cell, 0);
+        let window = query_window("\u{5b57}a", 2, 2);
+        assert_eq!(window.text, "\u{2026}a");
+        assert_eq!(window.caret_cell, 2, "the marker plus the wide char");
+        assert!(window.head_trimmed);
+    }
 
     #[test]
     fn the_empty_query_matches_everything() {

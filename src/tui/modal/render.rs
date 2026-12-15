@@ -476,17 +476,21 @@ pub(super) fn separator_line(header: &str, indent: usize) -> Line<'static> {
 }
 
 /// THE COMPOSED TITLE: the dropdown's base title with the search's
-/// input riding after it — ` processes · api · /w▏` — the diary's own
+/// input riding after it — ` processes · api · /w` — the diary's own
 /// composition shape. The input speaks WARN while EDITING (the
-/// attention voice) with the caret glyph riding INSIDE the query at
-/// the caret's own position (`/po|st` — the arrow keys walk it); CARET
-/// when SUBMITTED (the category facts' family — a second filter fact,
-/// no caret: the query is a standing fact then). An idle search
-/// composes nothing — the title as it always was. Pure.
+/// attention voice), the query's visible window under the budget
+/// (the tail-window law; the trimmed head wearing `…`) — and the
+/// seat INSIDE it is not painted: THE REAL CURSOR, the terminal's
+/// own caret, rides there while the mode edits, claimed at the
+/// frame's tail ([`composed_caret_cell`]; the window is
+/// [`crate::tui::search::query_window`]'s law), CARET when SUBMITTED
+/// (the category facts' family — a second filter fact, no cursor:
+/// the query is a standing fact then). An idle search composes
+/// nothing — the title as it always was. Pure.
 pub(super) fn composed_title(
     base: &str,
     search: &crate::tui::search::Search,
-    glyphs: &crate::cli::glyphs::Glyphs,
+    budget: u16,
 ) -> Line<'static> {
     let mut spans: Vec<Span<'static>> = Vec::new();
     if !search.filtering() && !search.editing() {
@@ -500,18 +504,14 @@ pub(super) fn composed_title(
         theme::CARET
     };
     if search.editing() {
-        // The caret rides INSIDE the query: the head speaks, the
-        // glyph marks the seat, the tail follows — all one voice.
-        let query = search.query();
-        let caret = search.caret();
-        let head: String = query.chars().take(caret).collect();
-        let tail: String = query.chars().skip(caret).collect();
-        spans.push(Span::styled(format!("/{head}"), Style::new().fg(color)));
+        // THE REAL CURSOR'S WINDOW: the query's visible slice under
+        // the budget — the caret's seat is the terminal's own, not a
+        // painted glyph (the cursor claimed at the frame's tail).
+        let window = crate::tui::search::query_window(search.query(), search.caret(), budget);
         spans.push(Span::styled(
-            glyphs.caret.to_owned(),
+            format!("/{}", window.text),
             Style::new().fg(color),
         ));
-        spans.push(Span::styled(tail, Style::new().fg(color)));
     } else {
         spans.push(Span::styled(
             format!("/{}", search.query()),
@@ -519,4 +519,35 @@ pub(super) fn composed_title(
         ));
     }
     Line::from(spans)
+}
+
+/// THE WINDOW'S BUDGET, both glass speakers share: the screen's own —
+/// the glass fits its title ([`glass::list_width`]'s title floor),
+/// clamped at the screen; sizing the window to the screen parks the
+/// glass at the clamp while the mode edits instead of chasing the
+/// query. The composed prefix and the glass's two borders counted
+/// back. The paint and the caret's claim both read this one fn — the
+/// claim always matches the paint. Pure.
+pub(super) fn window_budget(screen_width: u16, base: &str) -> u16 {
+    use unicode_width::UnicodeWidthStr;
+    screen_width.saturating_sub(base.trim_end().width() as u16 + 4 + 2)
+}
+
+/// THE CARET'S CELL: the column offset from the title's own origin
+/// (the glass's inner edge) to where the terminal's cursor lands —
+/// the same composition [`composed_title`] speaks, measured to the
+/// caret's boundary ([`query_window`]). None while the mode is off —
+/// the cursor belongs to no one then. Pure — paired with the
+/// composer, the pins hold the pair together.
+pub(super) fn composed_caret_cell(
+    base: &str,
+    search: &crate::tui::search::Search,
+    budget: u16,
+) -> Option<u16> {
+    use unicode_width::UnicodeWidthStr;
+    if !search.editing() {
+        return None;
+    }
+    let window = crate::tui::search::query_window(search.query(), search.caret(), budget);
+    Some(base.trim_end().width() as u16 + 3 + 1 + window.caret_cell)
 }

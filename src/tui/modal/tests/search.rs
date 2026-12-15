@@ -566,3 +566,42 @@ fn a_stale_hover_never_lands_on_a_held_row() {
         assert_ne!(gutter.symbol(), ">", "no mark at {y}");
     }
 }
+
+/// THE CARET'S CLAIM: while the mode edits the kind answers where
+/// the terminal's cursor lands — the title's row, the composed
+/// prefix measured to the seat off the glass's inner edge, the same
+/// screen width the paint's budget speaks. The mode off claims
+/// none. The head-caret's cell sits ON the char it precedes (the
+/// rendered buffer's own cell read).
+#[test]
+fn the_caret_cell_claims_the_seat_while_the_mode_edits() {
+    let summaries = vec![summary("api", State::Idle), summary("web", State::Idle)];
+    let mut kind = Kind::processes(&summaries, Some(&ProcessName::new("api"))).expect("opens");
+    let mut terminal = Terminal::new(TestBackend::new(80, 24)).expect("the test terminal");
+
+    // The mode off: no seat.
+    assert!(kind.search_caret_cell(80).is_none(), "the idle claims none");
+
+    // The mode on: the glass renders, the claim lands on the title's
+    // row — the composed prefix (the trimmed base's sixteen, the
+    // join's three, the slash) off the inner edge.
+    if let Kind::Processes { search, .. } = &mut kind {
+        search.open();
+    }
+    let glass = glass_of(&mut kind, &summaries, &mut terminal);
+    let cell = kind.search_caret_cell(80).expect("editing claims the seat");
+    assert_eq!(cell.1, glass.y, "the title's row");
+    assert_eq!(cell.0, glass.x + 1 + 16 + 4, "the bare seat");
+
+    // Typed, the seat walks; walked to the head, the cell sits ON
+    // the char it precedes — the rendered buffer's own read.
+    if let Kind::Processes { search, .. } = &mut kind {
+        search.push('a');
+        search.left();
+    }
+    let _ = glass_of(&mut kind, &summaries, &mut terminal);
+    let cell = kind.search_caret_cell(80).expect("the seat");
+    let frame = painted_of(&mut kind, &summaries, &mut terminal);
+    let seated = &frame[(cell.0, cell.1)];
+    assert_eq!(seated.symbol(), "a", "the cell the caret sits before");
+}

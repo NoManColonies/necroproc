@@ -557,6 +557,31 @@ impl Kind {
     /// both clamps) runs inside the render, the one site that always
     /// runs, so every frame seats the window on the ring's current
     /// truth.
+    /// THE CARET'S CLAIM: the glass's own — where the terminal's
+    /// cursor lands while the search mode edits: the title's row
+    /// (the top rail), the composed prefix measured to the caret's
+    /// boundary ([`render::composed_caret_cell`]) off the inner
+    /// edge. The budget [`render::window_budget`] shares with the
+    /// paint, the same screen width the caller's frame speaks — the
+    /// claim always matches the painted window. None while the mode
+    /// is off, no glass stands, or another kind is up (the cursor
+    /// belongs to no one then). Pure.
+    pub(in crate::tui) fn search_caret_cell(&self, screen_width: u16) -> Option<(u16, u16)> {
+        let Self::Processes {
+            title,
+            search,
+            glass,
+            ..
+        } = self
+        else {
+            return None;
+        };
+        let glass = glass.as_ref()?;
+        let budget = render::window_budget(screen_width, title);
+        let column = render::composed_caret_cell(title, search, budget)?;
+        Some((glass.x + 1 + column, glass.y))
+    }
+
     pub(super) fn render(
         &mut self,
         frame: &mut Frame,
@@ -593,8 +618,11 @@ impl Kind {
                 let rows = process_rows(&searched, face.glyphs, *tick);
                 // THE COMPOSED TITLE: the query rides the title (the
                 // glass grows with the input — `list_size`'s floor is
-                // the title's own), the caret riding while it edits.
-                let composed = render::composed_title(title, search, face.glyphs);
+                // the title's own), the mode's window under the
+                // screen's own budget — the terminal's cursor riding
+                // INSIDE it while the mode edits.
+                let budget = render::window_budget(area.width, title);
+                let composed = render::composed_title(title, search, budget);
                 // THE LEGS' THREE FACES: while the mode edits, the
                 // standing keybinds hide whole — the corner speaks
                 // the mode's two verbs only; over a SUBMITTED value

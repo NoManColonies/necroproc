@@ -1,6 +1,6 @@
 //! The searchable catalog's E2Es — the table's live filter, the
-//! caret riding the rule, the dropdown's composed title and its
-//! ladder, the dropdown's height floor under a query, and the
+//! real cursor riding the rule, the dropdown's composed title and
+//! its ladder, the dropdown's height floor under a query, and the
 //! `q`-types-never-quits law at the glass — split beside the rest
 //! of the window E2Es (the house tests-file pattern; the file law).
 
@@ -45,6 +45,57 @@ fn wait_tall_gone(captured: &std::sync::Arc<std::sync::Mutex<Vec<u8>>>, needle: 
         assert!(
             start.elapsed() < Duration::from_secs(20),
             "{needle:?} never left the screen: {screen:?}"
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+/// THE REAL CARET'S POLL at the tall geometry: the needle text on
+/// screen AND the terminal's own cursor parked `offset` cells into
+/// it — the painted text carries no glyph any more, the cursor IS
+/// the caret (the app claims the cell at the frame's tail; ratatui
+/// hides it every frame that claims none). The needle's first line
+/// and the offset name the cell; the poll waits for both (a
+/// mid-frame decode retries).
+fn wait_tall_caret(
+    captured: &std::sync::Arc<std::sync::Mutex<Vec<u8>>>,
+    needle: &str,
+    offset: u16,
+) {
+    let start = Instant::now();
+    loop {
+        let lines: Vec<String> = tall_screen(captured).lines().map(String::from).collect();
+        let hit = lines.iter().position(|line| line.contains(needle));
+        if let Some(hit) = hit {
+            let seat = lines[hit]
+                .char_indices()
+                .position(|(i, _)| lines[hit][i..].starts_with(needle))
+                .expect("the needle's char seat");
+            if cursor_at(captured, 42, 80) == Some((hit as u16, seat as u16 + offset)) {
+                return;
+            }
+        }
+        assert!(
+            start.elapsed() < Duration::from_secs(20),
+            "the caret never landed in {needle:?} at +{offset} — screen: {:?}",
+            tall_screen(captured)
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+/// The caret's retirement poll — the mode ended, the frame hid the
+/// cursor ([`cursor_hidden_at`]'s own law).
+fn wait_cursor_hidden(captured: &std::sync::Arc<std::sync::Mutex<Vec<u8>>>) {
+    let start = Instant::now();
+    loop {
+        if cursor_hidden_at(captured, 42, 80) {
+            return;
+        }
+        assert!(
+            start.elapsed() < Duration::from_secs(20),
+            "the cursor never hid after the mode ended — screen: {:?}",
+            tall_screen(captured)
         );
         std::thread::sleep(Duration::from_millis(20));
     }
@@ -102,11 +153,12 @@ fn the_table_search_filters_live_and_the_ladder_rolls() {
     // and the bottom rule speaks the mode's two verbs — the idle
     // legs hidden whole.
     writer.write_all(b"/").expect("open the mode");
-    wait_tall(&captured, &["· /|", "esc cancel · enter submit"]);
+    wait_tall(&captured, &["· /", "esc cancel · enter submit"]);
+    wait_tall_caret(&captured, "· /", 3);
 
     // `id` filters live: only idler in the table region.
     writer.write_all(b"id").expect("type the query");
-    wait_tall(&captured, &["· /id|"]);
+    wait_tall_caret(&captured, "· /id", 5);
     let table = table_region(&tall_screen(&captured));
     assert!(
         table.contains("idler"),
@@ -120,7 +172,7 @@ fn the_table_search_filters_live_and_the_ladder_rolls() {
     // `q` types — the query "idq" matches nothing and the body goes
     // bare (the header stands), the window very much alive.
     writer.write_all(b"q").expect("type q into the mode");
-    wait_tall(&captured, &["· /idq|"]);
+    wait_tall_caret(&captured, "· /idq", 6);
     let table = table_region(&tall_screen(&captured));
     assert!(
         !table.contains("idler"),
@@ -133,16 +185,17 @@ fn the_table_search_filters_live_and_the_ladder_rolls() {
 
     // Backspace pops the `q`: the rows grow back.
     writer.write_all(b"\x7f").expect("backspace");
-    wait_tall(&captured, &["· /id|"]);
+    wait_tall_caret(&captured, "· /id", 5);
     let table = table_region(&tall_screen(&captured));
     assert!(table.contains("idler"), "the rows grew back: {table:?}");
 
     // THE INPUT'S OWN ARROWS: Left walks the caret INTO the query
-    // (the glyph rides inside it) and the next char inserts there.
+    // (the paint holds — the cursor is the caret) and the next char
+    // inserts there.
     writer.write_all(b"\x1b[D").expect("left arrow");
-    wait_tall(&captured, &["· /i|d"]);
+    wait_tall_caret(&captured, "· /id", 4);
     writer.write_all(b"k").expect("insert at the caret");
-    wait_tall(&captured, &["· /ik|d"]);
+    wait_tall_caret(&captured, "· /ikd", 5);
     let table = table_region(&tall_screen(&captured));
     assert!(
         !table.contains("idler"),
@@ -151,16 +204,16 @@ fn the_table_search_filters_live_and_the_ladder_rolls() {
 
     // Backspace eats BEFORE the caret: the 'k' goes, "id" stands.
     writer.write_all(b"\x7f").expect("backspace");
-    wait_tall(&captured, &["· /i|d"]);
+    wait_tall_caret(&captured, "· /id", 4);
     writer.write_all(b"\x1b[C").expect("right arrow");
-    wait_tall(&captured, &["· /id|"]);
+    wait_tall_caret(&captured, "· /id", 5);
 
     // Enter submits: the caret goes, the filter stands, the idle
     // legs return (`/ search` among them) and the standing value
     // speaks its undo — `esc clear` (the typing zeroed the cursor,
     // so the rule speaks the search pair whole).
     writer.write_all(b"\r").expect("submit the search");
-    wait_tall_gone(&captured, "/id|");
+    wait_cursor_hidden(&captured);
     wait_tall(&captured, &["· /id", "↑/↓ select · / search · esc clear"]);
 
     // THE LADDER: the outside esc clears the standing search; the
@@ -229,28 +282,29 @@ fn the_dropdown_search_rides_the_title_and_the_ladder() {
     writer.write_all(b"/").expect("open the mode");
     wait_tall(
         &captured,
-        &["processes · api · /|", "esc cancel · enter submit"],
+        &["processes · api · /", "esc cancel · enter submit"],
     );
+    wait_tall_caret(&captured, "api · /", 7);
 
     // `post` filters the rows live: the glass keeps only postgres.
     writer.write_all(b"post").expect("type the query");
-    wait_tall(&captured, &["processes · api · /post|"]);
+    wait_tall_caret(&captured, "api · /post", 11);
     wait_tall_gone(&captured, "banisher");
 
     // THE EMPTY RESULT: a query matching nothing — the glass holds
     // the catalog's own height (the height floor: title and mode
     // legs sit under it, the rows gone bare).
     writer.write_all(b"zzz").expect("type a dead query");
-    wait_tall(&captured, &["processes · api · /postzzz|"]);
+    wait_tall_caret(&captured, "api · /postzzz", 14);
 
     // Backspace ×3 → "post"; Enter submits — the caret goes, the
     // idle legs return, the glass stays.
     writer
         .write_all(b"\x7f\x7f\x7f")
         .expect("backspace three times");
-    wait_tall(&captured, &["processes · api · /post|"]);
+    wait_tall_caret(&captured, "api · /post", 11);
     writer.write_all(b"\r").expect("submit the search");
-    wait_tall_gone(&captured, "/post|");
+    wait_cursor_hidden(&captured);
     wait_tall(
         &captured,
         &["processes · api · /post", "select · esc clear"],
@@ -272,10 +326,11 @@ fn the_dropdown_search_rides_the_title_and_the_ladder() {
     writer.write_all(b"\t").expect("the glass rises again");
     wait_tall(&captured, &["processes · api"]);
     writer.write_all(b"/").expect("open the mode");
-    wait_tall(&captured, &["processes · api · /|"]);
+    wait_tall_caret(&captured, "api · /", 7);
     writer.write_all(b"api").expect("type the query");
-    wait_tall(&captured, &["processes · api · /api|"]);
+    wait_tall_caret(&captured, "api · /api", 10);
     writer.write_all(b"\x1b").expect("the fresh cancel");
+    wait_cursor_hidden(&captured);
     wait_tall_gone(&captured, "· /api");
     wait_tall(&captured, &["↑/↓ select"]);
     writer.write_all(b"\x1b").expect("esc closes the glass");
@@ -403,7 +458,7 @@ fn the_dropdown_holds_its_height_under_a_query() {
     // under it trim empty — the room the dropped rows leave stays
     // inside the glass.
     writer.write_all(b"post").expect("type the query");
-    wait_tall(&captured, &["· /post|"]);
+    wait_tall_caret(&captured, "api · /post", 11);
     let lines: Vec<String> = tall_screen(&captured).lines().map(String::from).collect();
     assert!(
         span_of_line(&lines[(title_row + 1) as usize - 1], span)
@@ -428,7 +483,7 @@ fn the_dropdown_holds_its_height_under_a_query() {
     // `zzz` APPENDED: the query matches nothing — all five spans
     // bare, the glass exactly where it stood.
     writer.write_all(b"zzz").expect("type a dead query");
-    wait_tall(&captured, &["· /postzzz|"]);
+    wait_tall_caret(&captured, "api · /postzzz", 14);
     let lines: Vec<String> = tall_screen(&captured).lines().map(String::from).collect();
     for offset in 1..=5 {
         assert!(
@@ -450,6 +505,7 @@ fn the_dropdown_holds_its_height_under_a_query() {
         .write_all(b"\x7f\x7f\x7f")
         .expect("backspace three times");
     writer.write_all(b"\r").expect("submit the search");
+    wait_cursor_hidden(&captured);
     wait_tall(&captured, &["· /post", "select · esc clear"]);
     assert_eq!(
         tall_line_row_of(&captured, "select · esc clear"),
@@ -503,7 +559,8 @@ fn the_dropdown_holds_its_height_under_a_query() {
 /// end (banisher seated mode-off, one Down in the mode, then the two
 /// Enters, still fires banisher — today's walk would have taken
 /// crasher) — and Left/Right walk the caret through the typed text,
-/// the glyph riding INSIDE the query, the next char inserting there.
+/// the cursor riding INSIDE the query (the paint holds), the next
+/// char inserting there.
 #[test]
 fn the_arrows_edit_the_search_input() {
     let dir = temp_dir("search-arrows");
@@ -538,7 +595,7 @@ fn the_arrows_edit_the_search_input() {
     wait_tall(&captured, &["processes · api"]);
     writer.write_all(b"\x1b[B").expect("seat postgres");
     writer.write_all(b"/").expect("open the mode");
-    wait_tall(&captured, &["· /|"]);
+    wait_tall_caret(&captured, "api · /", 7);
 
     // THE SWALLOW: one Down while the mode edits moves nothing —
     // the submit, then the fire, lands on the SEATED choice
@@ -557,17 +614,18 @@ fn the_arrows_edit_the_search_input() {
     writer.write_all(b"\t").expect("the glass rises again");
     wait_tall(&captured, &["processes · banisher"]);
     writer.write_all(b"/").expect("open the mode");
-    wait_tall(&captured, &["· /|"]);
+    wait_tall_caret(&captured, "banisher · /", 12);
     writer.write_all(b"pst").expect("type the query");
-    wait_tall(&captured, &["· /pst|"]);
+    wait_tall_caret(&captured, "banisher · /pst", 15);
     writer.write_all(b"\x1b[D\x1b[D").expect("left arrows");
-    wait_tall(&captured, &["· /p|st"]);
+    wait_tall_caret(&captured, "banisher · /pst", 13);
     writer.write_all(b"o").expect("insert at the caret");
-    wait_tall(&captured, &["· /po|st"]);
+    wait_tall_caret(&captured, "banisher · /post", 14);
     wait_tall(&captured, &["postgres"]);
 
     // The submit, then the fire: postgres monitored, the glass gone.
     writer.write_all(b"\r").expect("submit the query");
+    wait_cursor_hidden(&captured);
     wait_tall(&captured, &["· /post", "select · esc clear"]);
     writer.write_all(b"\r").expect("fire the standing choice");
     wait_tall(&captured, &["[2] monitor: postgres"]);

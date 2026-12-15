@@ -356,7 +356,12 @@ pub async fn run(
     enable_raw_mode().context(tui::IoSnafu {
         action: "enter raw mode",
     })?;
-    execute!(std::io::stdout(), EnterAlternateScreen).context(tui::IoSnafu {
+    execute!(
+        std::io::stdout(),
+        EnterAlternateScreen,
+        crossterm::cursor::SetCursorStyle::BlinkingBar
+    )
+    .context(tui::IoSnafu {
         action: "enter the alternate screen",
     })?;
     execute!(std::io::stdout(), EnableMouseCapture).context(tui::IoSnafu {
@@ -571,7 +576,12 @@ pub async fn run_tree(
     enable_raw_mode().context(tui::IoSnafu {
         action: "enter raw mode",
     })?;
-    execute!(std::io::stdout(), EnterAlternateScreen).context(tui::IoSnafu {
+    execute!(
+        std::io::stdout(),
+        EnterAlternateScreen,
+        crossterm::cursor::SetCursorStyle::BlinkingBar
+    )
+    .context(tui::IoSnafu {
         action: "enter the alternate screen",
     })?;
     execute!(std::io::stdout(), EnableMouseCapture).context(tui::IoSnafu {
@@ -674,7 +684,12 @@ pub async fn run_tabular(
     enable_raw_mode().context(tui::IoSnafu {
         action: "enter raw mode",
     })?;
-    execute!(std::io::stdout(), EnterAlternateScreen).context(tui::IoSnafu {
+    execute!(
+        std::io::stdout(),
+        EnterAlternateScreen,
+        crossterm::cursor::SetCursorStyle::BlinkingBar
+    )
+    .context(tui::IoSnafu {
         action: "enter the alternate screen",
     })?;
     execute!(std::io::stdout(), EnableMouseCapture).context(tui::IoSnafu {
@@ -766,9 +781,18 @@ pub async fn run_tabular(
 /// a vanished terminal even the restore fails — best effort from here
 /// on. The wheel goes with the screen: the terminal's own scroll-back
 /// resumes where the window took it over. attach shares the one
-/// restore law.
+/// restore law. THE SHAPE rides it too: the boots armed the cursor
+/// blinking-bar (the search mode's real caret — the claim shows it,
+/// ratatui hides it every frame that claims none; the freeze
+/// round-trip leaves the shape armed, the freeze page claiming no
+/// cursor) and the restore hands the default back.
 pub(crate) fn restore_shell() {
-    let _ = execute!(std::io::stdout(), LeaveAlternateScreen, DisableMouseCapture);
+    let _ = execute!(
+        std::io::stdout(),
+        LeaveAlternateScreen,
+        DisableMouseCapture,
+        crossterm::cursor::SetCursorStyle::DefaultUserShape
+    );
     let _ = disable_raw_mode();
     let _ = std::io::Write::flush(&mut std::io::stdout());
 }
