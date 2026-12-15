@@ -109,7 +109,14 @@ util · entity → error → config + schema + wire → supervisor → server �
   SELECTED preset's; a preset swap's selection move re-targets the
   watcher) and re-deriving the set whenever the apply
   syncs the view (the metadata's watch generation tick) or the
-  selection moves. A settled
+  selection moves. A `watchs` path that is a DIRECTORY is watched
+  WHOLE — one recursive kernel request, every file under it at any
+  depth — its digest the whole subtree's fold, a RELATIVE one
+  anchoring against the process's `cwd` (resolved as the spawn
+  resolves it, else the daemon's own directory). The kernel's
+  overflow word — the Rescan notice that carries no path — is
+  answered by looking at the disk: every entry re-read, the first
+  warranting change restarting once. A settled
   change classifies by the restart classification per family — a file feeding the
   selected preset
   of a RUNNING process restarts in place under the `file-change`

@@ -3,6 +3,7 @@
 //! paths.
 
 use std::time::Duration;
+use std::time::Instant;
 
 use crate::common::*;
 use crate::helpers::*;
@@ -448,6 +449,325 @@ fn an_env_change_moving_a_resolved_watchs_path_retargets_through_the_apply() {
 
     let _ = post_json(&socket, "/shutdown", "");
     let _ = daemon.exited();
+    drop(daemon);
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}
+
+// ---- the directory amendment (the tree watched whole) ----
+
+/// THE TREE WATCHED WHOLE (the amendment): a `watchs` entry that is a
+/// directory — relative, anchored against the process's declared
+/// `cwd` — watches EVERY file under it at any depth, at the process
+/// level and on the selected preset alike. A nested edit restarts
+/// ONCE under the `file-change` voice with no death record; a storm
+/// across both layers folds into one restart; a child's coming or
+/// going is a change; the watched FILE beside the config keeps the
+/// config dir; the decoy beside the config — the anchor the amendment
+/// retired — watches nothing; a no-op rewrite restarts nothing.
+#[test]
+fn a_watchs_directory_restarts_on_a_nested_edit() {
+    let dir = temp_e2e_dir("necro115-tree-");
+    let socket = dir.join("daemon.sock");
+    let config = dir.join("necroproc.yaml");
+    // THE TREES, under the cwd: the process-level one nested deep and
+    // holding an empty directory, the preset's nested too.
+    let work = dir.join("work");
+    let proc_d = work.join("proc.d");
+    std::fs::create_dir_all(proc_d.join("deep").join("er")).expect("the deep levels");
+    std::fs::create_dir_all(proc_d.join("empty")).expect("the empty directory");
+    std::fs::create_dir_all(work.join("preset.d").join("deep")).expect("the preset tree");
+    std::fs::write(proc_d.join("a.conf"), "a=one\n").expect("write a");
+    let b_conf = proc_d.join("deep").join("er").join("b.conf");
+    std::fs::write(&b_conf, "b=one\n").expect("write b");
+    let c_conf = work.join("preset.d").join("deep").join("c.conf");
+    std::fs::write(&c_conf, "c=one\n").expect("write c");
+    // THE WATCHED FILE beside the config, and THE DECOY: a directory
+    // of the same name beside the config — the anchor the amendment
+    // retired. Both outside the trees.
+    let outside = dir.join("outside.conf");
+    std::fs::write(&outside, "o=one\n").expect("write outside");
+    let decoy_dir = dir.join("proc.d");
+    std::fs::create_dir_all(&decoy_dir).expect("the decoy directory");
+    let decoy = decoy_dir.join("decoy.conf");
+    std::fs::write(&decoy, "d=one\n").expect("write the decoy");
+    let poltergeist = env!("CARGO_BIN_EXE_poltergeist");
+    std::fs::write(
+        &config,
+        format!(
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: treewatch\n    watchs: [./proc.d, ./outside.conf]\n    presets:\n      - name: only\n        cwd: ./work\n        cmd: {poltergeist}\n        args: [--stdout-text, tree-verse, --stdout-every, \"200\"]\n        watchs: [./preset.d]\n",
+            socket.display()
+        ),
+    )
+    .expect("write the temp config");
+
+    let mut command = spawn_daemon(&config, &[]);
+    let mut daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket));
+    let _ = post_json(&socket, "/pin", r#"{"names":["treewatch"]}"#);
+    wait_for_process(&socket, "treewatch", |p| p["state"] == "alive");
+    wait_for_dump(&socket, "treewatch", "tree-verse");
+
+    // THE NESTED EDIT: a file two levels under the process tree
+    // restarts ONCE, under the voice, with no death record.
+    std::fs::write(&b_conf, "b=two\n").expect("rewrite the nested file");
+    wait_for_process(&socket, "treewatch", |p| {
+        p["state"] == "alive" && p["restarts"] == 1
+    });
+    let dump = wait_for_dump(&socket, "treewatch", "spawn #2 (file-change)");
+    assert!(
+        dump.contains("spawn #2 (file-change)"),
+        "the nested edit speaks the file-change voice: {dump}"
+    );
+    let snapshot = processes(&socket);
+    let row = summary(&snapshot, "treewatch");
+    assert!(
+        row["last_death"].is_null(),
+        "the file-change retire records no death: {row}"
+    );
+
+    // THE PRESET LAYER: the selected preset's tree feeds the same
+    // voice.
+    std::fs::write(&c_conf, "c=two\n").expect("rewrite the preset tree");
+    wait_for_process(&socket, "treewatch", |p| {
+        p["state"] == "alive" && p["restarts"] == 2
+    });
+    let dump = wait_for_dump(&socket, "treewatch", "spawn #3 (file-change)");
+    assert!(
+        dump.contains("spawn #3 (file-change)"),
+        "the preset tree's nested edit restarts: {dump}"
+    );
+
+    // THE DECOY: the same-named directory beside the config — the
+    // anchor the amendment retired — watches nothing.
+    std::fs::write(&decoy, "d=two\n").expect("rewrite the decoy");
+    std::thread::sleep(Duration::from_millis(900));
+    let snapshot = processes(&socket);
+    let row = summary(&snapshot, "treewatch");
+    assert_eq!(
+        row["restarts"], 2,
+        "the decoy beside the config is unwatched: {row}"
+    );
+    let dump = get(&socket, "/processes/treewatch/output?history=true").1;
+    assert!(
+        !dump.contains("spawn #4"),
+        "no restart from the old anchor: {dump}"
+    );
+
+    // THE STORM FOLDS: three files across both trees rewritten
+    // back-to-back land ONE restart.
+    std::fs::write(proc_d.join("a.conf"), "a=two\n").expect("rewrite a");
+    std::fs::write(&b_conf, "b=three\n").expect("rewrite b");
+    std::fs::write(&c_conf, "c=three\n").expect("rewrite c");
+    wait_for_process(&socket, "treewatch", |p| {
+        p["state"] == "alive" && p["restarts"] == 3
+    });
+    let dump = wait_for_dump(&socket, "treewatch", "spawn #4 (file-change)");
+    assert!(
+        dump.contains("spawn #4 (file-change)"),
+        "the storm folded into one restart: {dump}"
+    );
+    std::thread::sleep(Duration::from_millis(900));
+    let snapshot = processes(&socket);
+    let row = summary(&snapshot, "treewatch");
+    assert_eq!(
+        row["restarts"], 3,
+        "still one after the settle window: {row}"
+    );
+
+    // A CHILD APPEARS: a file created under the tree is a change.
+    std::fs::write(proc_d.join("new.conf"), "n=one\n").expect("the child comes");
+    wait_for_process(&socket, "treewatch", |p| {
+        p["state"] == "alive" && p["restarts"] == 4
+    });
+    let dump = wait_for_dump(&socket, "treewatch", "spawn #5 (file-change)");
+    assert!(
+        dump.contains("spawn #5 (file-change)"),
+        "a child's coming restarts: {dump}"
+    );
+
+    // A CHILD LEAVES: a file removed under the tree is a change.
+    std::fs::remove_file(proc_d.join("a.conf")).expect("the child leaves");
+    wait_for_process(&socket, "treewatch", |p| {
+        p["state"] == "alive" && p["restarts"] == 5
+    });
+    let dump = wait_for_dump(&socket, "treewatch", "spawn #6 (file-change)");
+    assert!(
+        dump.contains("spawn #6 (file-change)"),
+        "a child's going restarts: {dump}"
+    );
+
+    // THE FILE KEEPS THE CONFIG DIR: the watched file beside the
+    // config restarts under the same voice — the split stands.
+    std::fs::write(&outside, "o=two\n").expect("rewrite outside");
+    wait_for_process(&socket, "treewatch", |p| {
+        p["state"] == "alive" && p["restarts"] == 6
+    });
+    let dump = wait_for_dump(&socket, "treewatch", "spawn #7 (file-change)");
+    assert!(
+        dump.contains("spawn #7 (file-change)"),
+        "the watched file beside the config keeps the config dir: {dump}"
+    );
+
+    // THE NO-OP: identical bytes move nothing.
+    std::fs::write(&b_conf, "b=three\n").expect("rewrite b with the same bytes");
+    std::thread::sleep(Duration::from_millis(900));
+    let snapshot = processes(&socket);
+    let row = summary(&snapshot, "treewatch");
+    assert_eq!(
+        row["restarts"], 6,
+        "a no-op rewrite restarts nothing: {row}"
+    );
+    let dump = get(&socket, "/processes/treewatch/output?history=true").1;
+    assert!(
+        !dump.contains("spawn #8"),
+        "no restart from identical bytes: {dump}"
+    );
+
+    let _ = post_json(&socket, "/shutdown", "");
+    let _ = daemon.exited();
+    drop(daemon);
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}
+
+/// THE REPLACED TREE IS REWATCHED: the whole directory swapped by a
+/// rename-over — the kernel watch died with the old inode — restarts
+/// ONCE (the tree's digest moved), and the PROOF is the new tree's
+/// own edit restarting after: the watch rides the new inode, where a
+/// dead watch would classify nothing and the wait would time out.
+#[test]
+fn a_replaced_watchs_directory_is_rewatched() {
+    let dir = temp_e2e_dir("necro115-swapdir-");
+    let socket = dir.join("daemon.sock");
+    let config = dir.join("necroproc.yaml");
+    let work = dir.join("work");
+    let conf_d = work.join("conf.d");
+    std::fs::create_dir_all(&conf_d).expect("the tree");
+    std::fs::write(conf_d.join("one.conf"), "one=one\n").expect("write one");
+    // THE PREPARED SUCCESSOR: nested, so the proof's edit reaches
+    // two levels down the new inode.
+    let conf_new = work.join("conf.new");
+    std::fs::create_dir_all(conf_new.join("deep")).expect("the successor");
+    let two_conf = conf_new.join("deep").join("two.conf");
+    std::fs::write(&two_conf, "two=one\n").expect("write two");
+    let poltergeist = env!("CARGO_BIN_EXE_poltergeist");
+    std::fs::write(
+        &config,
+        format!(
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: swaptree\n    cwd: ./work\n    cmd: {poltergeist}\n    args: [--stdout-text, swap-verse, --stdout-every, \"200\"]\n    watchs: [./conf.d]\n",
+            socket.display()
+        ),
+    )
+    .expect("write the temp config");
+
+    let mut command = spawn_daemon(&config, &[]);
+    let mut daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket));
+    let _ = post_json(&socket, "/pin", r#"{"names":["swaptree"]}"#);
+    wait_for_process(&socket, "swaptree", |p| p["state"] == "alive");
+    wait_for_dump(&socket, "swaptree", "swap-verse");
+
+    // THE SWAP: the whole directory renamed aside and the successor
+    // renamed into place — ONE restart, the tree's digest having
+    // moved with the swap.
+    std::fs::rename(&conf_d, work.join("conf.d.old")).expect("rename the old aside");
+    std::fs::rename(&conf_new, &conf_d).expect("rename the new into place");
+    wait_for_process(&socket, "swaptree", |p| {
+        p["state"] == "alive" && p["restarts"] == 1
+    });
+    let dump = wait_for_dump(&socket, "swaptree", "spawn #2 (file-change)");
+    assert!(
+        dump.contains("spawn #2 (file-change)"),
+        "the swap restarts under the voice: {dump}"
+    );
+
+    // THE PROOF: the NEW tree's own nested edit restarts — the watch
+    // rides the new inode. The path is the swapped-IN tree's (the
+    // successor was renamed into place above).
+    let nested = conf_d.join("deep").join("two.conf");
+    std::fs::write(&nested, "two=two\n").expect("rewrite two");
+    wait_for_process(&socket, "swaptree", |p| {
+        p["state"] == "alive" && p["restarts"] == 2
+    });
+    let dump = wait_for_dump(&socket, "swaptree", "spawn #3 (file-change)");
+    assert!(
+        dump.contains("spawn #3 (file-change)"),
+        "the rewatched tree's nested edit restarts: {dump}"
+    );
+
+    let _ = post_json(&socket, "/shutdown", "");
+    let _ = daemon.exited();
+    drop(daemon);
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}
+
+/// THE REFUSAL, NAMED: a relative directory beside the config (none
+/// under the cwd to claim it) is refused at the attach — nothing
+/// watches it, its edits land nothing, and after the shutdown the
+/// daemon's log carries the refusal's words naming the law and the
+/// cwd it anchored against.
+#[test]
+fn a_relative_directory_beside_the_config_is_refused_and_named() {
+    let dir = temp_e2e_dir("necro115-refuse-");
+    let socket = dir.join("daemon.sock");
+    let config = dir.join("necroproc.yaml");
+    let work = dir.join("work");
+    std::fs::create_dir_all(&work).expect("the cwd holds no conf.d");
+    let beside = dir.join("conf.d");
+    std::fs::create_dir_all(&beside).expect("the directory beside the config");
+    let x_conf = beside.join("x.conf");
+    std::fs::write(&x_conf, "x=one\n").expect("write x");
+    let poltergeist = env!("CARGO_BIN_EXE_poltergeist");
+    std::fs::write(
+        &config,
+        format!(
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: refusetree\n    cwd: ./work\n    cmd: {poltergeist}\n    args: [--stdout-text, refuse-verse, --stdout-every, \"200\"]\n    watchs: [./conf.d]\n",
+            socket.display()
+        ),
+    )
+    .expect("write the temp config");
+
+    let mut command = spawn_daemon(&config, &[]);
+    let mut daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket));
+    let _ = post_json(&socket, "/pin", r#"{"names":["refusetree"]}"#);
+    wait_for_process(&socket, "refusetree", |p| p["state"] == "alive");
+    wait_for_dump(&socket, "refusetree", "refuse-verse");
+
+    // NOTHING WATCHES IT: the file beside the config edits to
+    // nothing.
+    std::fs::write(&x_conf, "x=two\n").expect("rewrite x");
+    std::thread::sleep(Duration::from_millis(900));
+    let snapshot = processes(&socket);
+    let row = summary(&snapshot, "refusetree");
+    assert_eq!(
+        row["restarts"], 0,
+        "the refused directory watches nothing: {row}"
+    );
+    let dump = get(&socket, "/processes/refusetree/output?history=true").1;
+    assert!(
+        !dump.contains("file-change"),
+        "no restart from the refused directory: {dump}"
+    );
+
+    // THE WORDS, after the shutdown: the log names the law and the
+    // cwd it anchored against.
+    let _ = post_json(&socket, "/shutdown", "");
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    while !daemon.exited() {
+        assert!(Instant::now() < deadline, "the daemon never exited");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let mut log = daemon.stderr_log();
+    log.extend_from_slice(&daemon.stdout_log());
+    let log = String::from_utf8_lossy(&log).into_owned();
+    assert!(
+        log.contains("a directory beside the config"),
+        "the refusal names the law: {log}"
+    );
+    assert!(
+        log.contains("which holds none"),
+        "the refusal names the empty cwd: {log}"
+    );
     drop(daemon);
     std::fs::remove_dir_all(&dir).expect("clean the temp dir");
 }

@@ -1,0 +1,538 @@
+//! The file watcher's tests: the tree's laws — the digest fold, the
+//! cwd anchor, the batch's naming — over hand-built fixtures and
+//! hand-built batches, NO kernel watcher (the config watcher's tests'
+//! own shape; the E2Es prove the live watch).
+
+use std::collections::BTreeMap;
+use std::path::PathBuf;
+
+use notify_debouncer_full::DebouncedEvent;
+use notify_debouncer_full::notify::Event;
+use notify_debouncer_full::notify::EventKind;
+
+use super::Watched;
+use super::file_kind_directory_on_disk;
+use super::names;
+use super::re_look;
+use super::resolve_watch;
+use super::resolved_layers;
+use super::touched;
+use super::tree_digest;
+use crate::config::EnvMap;
+use crate::entity::PresetName;
+use crate::entity::ProcessInstruction;
+use crate::entity::ProcessName;
+use crate::entity::WatchLayers;
+
+/// A private temp tree, pid-suffixed (the config tests' own pattern),
+/// cleared before the fixture builds it — a prior run's leak never
+/// poisons a law.
+fn temp_tree(name: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("necroproc-watch-{}-{}", name, std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("temp tree");
+    dir
+}
+
+/// A hand-built settled batch naming one path (the config watcher
+/// tests' own shape).
+fn event_at(path: &std::path::Path) -> Vec<DebouncedEvent> {
+    vec![DebouncedEvent {
+        event: Event::new(EventKind::Other).add_path(path.to_path_buf()),
+        time: std::time::Instant::now(),
+    }]
+}
+
+/// A minimal instruction: the config dir, the declared cwd, the raw
+/// watchs of both layers, and the env maps both levels carry.
+fn instruction(
+    config_dir: &std::path::Path,
+    cwd: Option<PathBuf>,
+    process_watchs: &[&str],
+    preset_watchs: &[&str],
+    preset_env: &[(&str, &str)],
+) -> ProcessInstruction {
+    ProcessInstruction {
+        process: ProcessName::new("watchling"),
+        preset: PresetName::new("default"),
+        summary: None,
+        description: None,
+        cmd: "/usr/bin/true".to_string(),
+        args: Vec::new(),
+        cwd,
+        config_dir: config_dir.to_path_buf(),
+        env: crate::entity::EnvLayers {
+            process_env_file: None,
+            process_env: EnvMap::default(),
+            preset_env_file: None,
+            preset_env: preset_env
+                .iter()
+                .map(|(key, value)| (String::from(*key), String::from(*value)))
+                .collect(),
+        },
+        depends_on: Vec::new(),
+        deferred: false,
+        stop_timeout: crate::entity::DEFAULT_STOP_TIMEOUT,
+        snapshot_file: None,
+        pre_spawn: Vec::new(),
+        postmortem: Vec::new(),
+        before_init: Vec::new(),
+        post_cleanup: Vec::new(),
+        check: None,
+        watchs: WatchLayers {
+            process: process_watchs.iter().map(PathBuf::from).collect(),
+            preset: preset_watchs.iter().map(PathBuf::from).collect(),
+        },
+    }
+}
+
+/// THE KIND'S PROBE: an ABSOLUTE directory entry is a tree, an
+/// absolute file is not, and a missing path takes a file's kind (then
+/// watches nothing — the failure posture).
+#[test]
+fn a_directory_entry_is_a_tree_a_file_is_not() {
+    let dir = temp_tree("kind");
+    let tree_root = dir.join("root.d");
+    let file = dir.join("plain.conf");
+    std::fs::create_dir_all(&tree_root).expect("the tree root");
+    std::fs::write(&file, "k=one\n").expect("the file");
+    let mut watched = Vec::new();
+    let cwd = dir.join("nowhere");
+    let empty = BTreeMap::new();
+    resolve_watch(&tree_root, &empty, &dir, &cwd, &mut watched);
+    resolve_watch(&file, &empty, &dir, &cwd, &mut watched);
+    resolve_watch(&dir.join("gone.conf"), &empty, &dir, &cwd, &mut watched);
+    assert_eq!(watched.len(), 3, "every entry resolves: {watched:?}");
+    assert!(
+        watched[0].tree && watched[0].path == tree_root,
+        "the absolute directory is a tree rooted at itself: {watched:?}"
+    );
+    assert!(
+        !watched[1].tree && watched[1].path == file,
+        "the absolute file is file-kind: {watched:?}"
+    );
+    assert!(
+        !watched[2].tree,
+        "a missing path takes a file's kind: {watched:?}"
+    );
+    std::fs::remove_dir_all(&dir).expect("clean the temp tree");
+}
+
+/// THE TREE'S DIGEST MOVES WITH THE SUBTREE: an edit three levels
+/// down moves the number, and restoring the bytes returns it — a pure
+/// function of the content.
+#[test]
+fn the_tree_digest_moves_for_an_edit_three_levels_down_and_returns_with_the_bytes() {
+    let dir = temp_tree("digest-move");
+    let leaf = dir.join("l1").join("l2").join("l3");
+    std::fs::create_dir_all(&leaf).expect("the deep levels");
+    std::fs::write(leaf.join("leaf.conf"), "v=one\n").expect("the leaf");
+    let seed = tree_digest(&dir).expect("the root reads");
+    std::fs::write(leaf.join("leaf.conf"), "v=two\n").expect("the edit");
+    let edited = tree_digest(&dir).expect("the root reads");
+    assert_ne!(
+        seed, edited,
+        "an edit three levels down moves the tree's digest"
+    );
+    std::fs::write(leaf.join("leaf.conf"), "v=one\n").expect("the restore");
+    assert_eq!(
+        tree_digest(&dir),
+        Some(seed),
+        "the restored bytes return the seed's number"
+    );
+    std::fs::remove_dir_all(&dir).expect("clean the temp tree");
+}
+
+/// THE NO-OP LAWS: a rewrite with identical bytes moves nothing, and
+/// an EMPTY directory's coming or going moves nothing (directories
+/// carry no content).
+#[test]
+fn a_no_op_rewrite_and_an_empty_directory_move_nothing() {
+    let dir = temp_tree("digest-noop");
+    std::fs::write(dir.join("a.conf"), "same=bytes\n").expect("the file");
+    let seed = tree_digest(&dir).expect("the root reads");
+    std::fs::write(dir.join("a.conf"), "same=bytes\n").expect("the no-op rewrite");
+    assert_eq!(
+        tree_digest(&dir),
+        Some(seed),
+        "a no-op rewrite moves nothing"
+    );
+    std::fs::create_dir_all(dir.join("empty")).expect("the empty directory");
+    assert_eq!(
+        tree_digest(&dir),
+        Some(seed),
+        "an empty directory's coming moves nothing"
+    );
+    std::fs::remove_dir_all(dir.join("empty")).expect("the empty directory goes");
+    assert_eq!(
+        tree_digest(&dir),
+        Some(seed),
+        "an empty directory's going moves nothing"
+    );
+    std::fs::remove_dir_all(&dir).expect("clean the temp tree");
+}
+
+/// A CHILD'S COMING OR GOING IS A CHANGE: a created file moves the
+/// digest, a deleted file returns it to the seed.
+#[test]
+fn a_file_coming_or_going_moves_the_digest() {
+    let dir = temp_tree("digest-child");
+    std::fs::write(dir.join("a.conf"), "a=one\n").expect("the file");
+    let seed = tree_digest(&dir).expect("the root reads");
+    std::fs::write(dir.join("new.conf"), "new=one\n").expect("the child comes");
+    let grown = tree_digest(&dir).expect("the root reads");
+    assert_ne!(seed, grown, "a file coming moves the digest");
+    std::fs::remove_file(dir.join("new.conf")).expect("the child leaves");
+    assert_eq!(
+        tree_digest(&dir),
+        Some(seed),
+        "a file going returns the digest to the seed"
+    );
+    std::fs::remove_dir_all(&dir).expect("clean the temp tree");
+}
+
+/// THE FOLD'S SHAPE: the same files created in opposite orders digest
+/// EQUAL (sorted by name), and a RENAME of unchanged bytes moves the
+/// number (the path from the root folds in).
+#[test]
+fn the_digest_is_order_free_and_folds_the_path() {
+    let first = temp_tree("digest-order-a");
+    let second = temp_tree("digest-order-b");
+    std::fs::write(first.join("a.conf"), "a=one\n").expect("write a");
+    std::fs::write(first.join("z.conf"), "z=one\n").expect("write z");
+    std::fs::write(second.join("z.conf"), "z=one\n").expect("write z first");
+    std::fs::write(second.join("a.conf"), "a=one\n").expect("write a second");
+    let left = tree_digest(&first).expect("the root reads");
+    let right = tree_digest(&second).expect("the root reads");
+    assert_eq!(
+        left, right,
+        "opposite creation orders digest equal — the fold sorts"
+    );
+    std::fs::rename(first.join("a.conf"), first.join("m.conf")).expect("the rename");
+    let renamed = tree_digest(&first).expect("the root reads");
+    assert_ne!(
+        left, renamed,
+        "a rename of unchanged bytes moves the digest — the path folds in"
+    );
+    std::fs::remove_dir_all(&first).expect("clean the temp tree");
+    std::fs::remove_dir_all(&second).expect("clean the temp tree");
+}
+
+/// THE SYMLINK IS A LEAF: re-pointing the link moves the digest while
+/// the target's own edit does not, and no link is descended (no
+/// cycles). A vanished root — and a root that became a file — read
+/// `None`.
+#[test]
+fn a_symlink_is_a_leaf_and_a_vanished_root_reads_none() {
+    let dir = temp_tree("digest-symlink");
+    // The watched tree and the link's TARGETS live side by side — the
+    // targets sit OUTSIDE the root, so their bytes can only reach the
+    // fold through the link (which never descends).
+    let root = dir.join("tree.d");
+    let target_one = dir.join("real-one");
+    let target_two = dir.join("real-two");
+    std::fs::create_dir_all(&root).expect("the tree root");
+    std::fs::create_dir_all(&target_one).expect("target one");
+    std::fs::create_dir_all(&target_two).expect("target two");
+    std::fs::write(target_one.join("data.conf"), "d=one\n").expect("the data");
+    std::fs::write(target_two.join("data.conf"), "d=two\n").expect("the other data");
+    std::os::unix::fs::symlink(&target_one, root.join("link")).expect("the link");
+    let seed = tree_digest(&root).expect("the root reads");
+    // THE RE-POINT: the link's own target path is its content.
+    std::os::unix::fs::symlink(&target_two, root.join("link-new")).expect("the new link");
+    std::fs::remove_file(root.join("link")).expect("drop the old link");
+    std::fs::rename(root.join("link-new"), root.join("link")).expect("re-point");
+    let repointed = tree_digest(&root).expect("the root reads");
+    assert_ne!(seed, repointed, "a re-pointed link moves the digest");
+    // THE TARGET'S EDIT: the link's bytes never speak for it.
+    std::fs::write(target_two.join("data.conf"), "d=edited\n").expect("edit the target");
+    assert_eq!(
+        tree_digest(&root),
+        Some(repointed),
+        "the target's edit moves nothing — the link is a leaf"
+    );
+    // THE VANISHED ROOT and THE ROOT BECOME A FILE.
+    let gone = tree_digest(&dir.join("nowhere"));
+    assert_eq!(gone, None, "a missing root reads None");
+    std::fs::write(dir.join("flat"), "not a directory\n").expect("a plain file");
+    assert_eq!(
+        tree_digest(&dir.join("flat")),
+        None,
+        "a root that became a file reads None"
+    );
+    std::fs::remove_dir_all(&dir).expect("clean the temp tree");
+}
+
+/// THE NAMING LAW over one settled batch: a tree is named by its root
+/// ITSELF (the ITSELF bit set) and by any path UNDER it (a grandchild,
+/// clear) — never by a prefix sibling, its parent, or an outside
+/// path; a file keeps today's law (its own path, or the rename-over
+/// landing with its name); two paths under two trees name BOTH, each
+/// ONCE.
+#[test]
+fn a_batch_names_a_tree_by_ancestry_a_file_as_today_and_every_entry_once() {
+    let dir = temp_tree("naming");
+    let root = dir.join("tree.d");
+    let deep = root.join("deep").join("er");
+    std::fs::create_dir_all(&deep).expect("the deep levels");
+    std::fs::write(deep.join("b.conf"), "b=one\n").expect("the leaf");
+    let other = dir.join("other.d");
+    std::fs::create_dir_all(&other).expect("the other tree");
+    let plain = dir.join("plain.conf");
+    std::fs::write(&plain, "p=one\n").expect("the plain file");
+    let tree = Watched {
+        path: root.clone(),
+        tree: true,
+    };
+    let second = Watched {
+        path: other.clone(),
+        tree: true,
+    };
+    let file = Watched {
+        path: plain.clone(),
+        tree: false,
+    };
+    let watched = [tree.clone(), second.clone(), file.clone()];
+
+    let mut hits = touched(&event_at(&root), &watched);
+    assert_eq!(hits.len(), 1, "the root names once: {hits:?}");
+    assert!(
+        hits[0].itself && hits[0].entry.path == root,
+        "the root's own event carries the ITSELF bit: {hits:?}"
+    );
+
+    hits = touched(&event_at(&deep.join("b.conf")), &watched);
+    assert_eq!(hits.len(), 1, "the grandchild names once: {hits:?}");
+    assert!(
+        !hits[0].itself && hits[0].entry.path == root,
+        "a path under the root names the tree, clear bit: {hits:?}"
+    );
+
+    assert!(
+        touched(&event_at(&dir.join("tree.dold").join("x.conf")), &watched).is_empty(),
+        "a prefix sibling is component-wise outside the tree"
+    );
+    assert!(
+        touched(&event_at(&dir), &watched).is_empty(),
+        "the root's parent names nothing"
+    );
+    assert!(
+        touched(&event_at(&PathBuf::from("/elsewhere/x.conf")), &watched).is_empty(),
+        "an outside path names nothing"
+    );
+
+    // THE FILE'S OWN LAW, standing: its own path names it; a sibling
+    // with another name does not.
+    hits = touched(&event_at(&plain), &watched);
+    assert_eq!(hits.len(), 1, "the file's own path names it: {hits:?}");
+    assert!(
+        hits[0].itself && hits[0].entry.path == plain,
+        "the file's own event carries the bit: {hits:?}"
+    );
+    let rename_landing = dir.join("tmp.conf");
+    std::fs::write(&rename_landing, "staging\n").expect("stage the rename target");
+    let landing = names(&rename_landing, &file);
+    std::fs::remove_file(&rename_landing).expect("drop the staging file");
+    assert!(!landing, "a sibling with another name never names the file");
+
+    // TWO PATHS UNDER TWO TREES: both named, EACH ONCE.
+    let mut batch = event_at(&root.join("a.conf"));
+    batch.extend(event_at(&other.join("b.conf")));
+    let hits = touched(&batch, &watched);
+    assert_eq!(hits.len(), 2, "two trees, two names, each once: {hits:?}");
+    assert_eq!(hits[0].entry.path, root, "the first tree: {hits:?}");
+    assert_eq!(hits[1].entry.path, other, "the second tree: {hits:?}");
+
+    std::fs::remove_dir_all(&dir).expect("clean the temp tree");
+}
+
+/// THE RESCAN LOOK: a kernel overflow notice is answered by looking
+/// at the disk — a changed file and a changed tree are both named and
+/// both RECORDED, an unchanged third is not named, and a second look
+/// with no further change names nothing.
+#[tokio::test]
+async fn a_rescan_notice_re_looks_the_whole_set() {
+    let dir = temp_tree("rescan");
+    let plain = dir.join("plain.conf");
+    std::fs::write(&plain, "p=one\n").expect("the plain file");
+    let tree_root = dir.join("tree.d");
+    std::fs::create_dir_all(&tree_root).expect("the tree");
+    std::fs::write(tree_root.join("leaf.conf"), "l=one\n").expect("the leaf");
+    let still = dir.join("still.conf");
+    std::fs::write(&still, "s=one\n").expect("the unchanged file");
+    let watched = vec![
+        Watched {
+            path: plain.clone(),
+            tree: false,
+        },
+        Watched {
+            path: tree_root.clone(),
+            tree: true,
+        },
+        Watched {
+            path: still.clone(),
+            tree: false,
+        },
+    ];
+    let mut seen = super::seed(&watched).await;
+
+    std::fs::write(&plain, "p=two\n").expect("edit the plain file");
+    std::fs::write(tree_root.join("leaf.conf"), "l=two\n").expect("edit the leaf");
+    let moved = re_look(&watched, &mut seen).await;
+    let named: Vec<PathBuf> = moved.iter().map(|entry| entry.path.clone()).collect();
+    assert!(
+        named.contains(&plain) && named.contains(&tree_root),
+        "the changed file and the changed tree are both named: {named:?}"
+    );
+    assert!(
+        !named.contains(&still),
+        "the unchanged third is not named: {named:?}"
+    );
+    assert_eq!(
+        seen.get(&plain).copied(),
+        Some(super::digest_of(&plain)),
+        "the file's new digest is recorded"
+    );
+    assert_eq!(
+        seen.get(&tree_root).copied(),
+        Some(tree_digest(&tree_root)),
+        "the tree's new digest is recorded"
+    );
+    let second = re_look(&watched, &mut seen).await;
+    assert!(
+        second.is_empty(),
+        "a second look with no further change names nothing: {second:?}"
+    );
+    std::fs::remove_dir_all(&dir).expect("clean the temp tree");
+}
+
+/// THE ANCHOR (the amendment): a RELATIVE DIRECTORY resolves against
+/// THE SPAWNED PROCESS'S CWD — `..`-free, rooted under the declared
+/// cwd — while a relative FILE keeps the config dir (the field's law
+/// since it landed).
+#[test]
+fn a_relative_directory_anchors_against_the_spawned_cwd_a_file_against_the_config() {
+    let dir = temp_tree("anchor");
+    let work = dir.join("work");
+    let tree_root = work.join("conf.d");
+    std::fs::create_dir_all(&tree_root).expect("the tree under the cwd");
+    std::fs::write(tree_root.join("one.conf"), "o=one\n").expect("the leaf");
+    std::fs::write(dir.join("app.conf"), "a=one\n").expect("the file beside the config");
+    let instruction = instruction(
+        &dir,
+        Some(PathBuf::from("./work")),
+        &["./conf.d"],
+        &["./app.conf"],
+        &[],
+    );
+    let empty = BTreeMap::new();
+    let (env_files, watchs, declared) = resolved_layers(&instruction, &empty, &dir);
+    assert!(env_files.is_empty(), "no env files declared: {env_files:?}");
+    assert_eq!(
+        declared.as_deref(),
+        Some(work.as_path()),
+        "the declared cwd resolves as the spawn plan resolves it: {declared:?}"
+    );
+    assert_eq!(watchs.len(), 2, "both entries resolve: {watchs:?}");
+    assert!(
+        watchs[0].tree && watchs[0].path == tree_root,
+        "the relative directory roots under the cwd, `..`-free: {watchs:?}"
+    );
+    assert!(
+        !watchs[1].tree && watchs[1].path == dir.join("app.conf"),
+        "the relative FILE keeps the config dir: {watchs:?}"
+    );
+    std::fs::remove_dir_all(&dir).expect("clean the temp tree");
+}
+
+/// THE INHERITED BASE: an UNDECLARED cwd is the daemon's own
+/// directory — the base passed in is where the relative directory
+/// roots.
+#[test]
+fn an_undeclared_cwd_is_the_daemons_directory() {
+    let dir = temp_tree("inherited");
+    let base = dir.join("daemon-home");
+    let tree_root = base.join("conf.d");
+    std::fs::create_dir_all(&tree_root).expect("the tree under the base");
+    let instruction = instruction(&dir, None, &["./conf.d"], &[], &[]);
+    let empty = BTreeMap::new();
+    let (_, watchs, declared) = resolved_layers(&instruction, &empty, &base);
+    assert_eq!(
+        declared, None,
+        "an undeclared cwd stays unknown: {declared:?}"
+    );
+    assert_eq!(watchs.len(), 1, "the entry resolves: {watchs:?}");
+    assert!(
+        watchs[0].tree && watchs[0].path == tree_root,
+        "the tree roots under the daemon's own directory: {watchs:?}"
+    );
+    std::fs::remove_dir_all(&dir).expect("clean the temp tree");
+}
+
+/// THE SPAWN'S ORDER: the cwd resolves LAST, against the fully loaded
+/// env — a `$PRESET_DIR` defined by the PRESET's own env map names the
+/// cwd, exactly as the spawn plan would resolve it.
+#[test]
+fn the_cwd_resolves_last_against_the_fully_loaded_env() {
+    let dir = temp_tree("cwd-order");
+    let resolved_dir = dir.join("preset-home");
+    let tree_root = resolved_dir.join("work").join("conf.d");
+    std::fs::create_dir_all(&tree_root).expect("the tree under the resolved cwd");
+    let instruction = instruction(
+        &dir,
+        Some(PathBuf::from("$PRESET_DIR/work")),
+        &["./conf.d"],
+        &[],
+        &[("PRESET_DIR", resolved_dir.to_string_lossy().as_ref())],
+    );
+    let empty = BTreeMap::new();
+    let (_, watchs, declared) = resolved_layers(&instruction, &empty, &dir);
+    assert_eq!(
+        declared.as_deref(),
+        Some(resolved_dir.join("work").as_path()),
+        "the cwd expands against the completed agg, anchored clean: {declared:?}"
+    );
+    assert_eq!(watchs.len(), 1, "the entry resolves: {watchs:?}");
+    assert!(
+        watchs[0].tree && watchs[0].path == tree_root,
+        "the tree roots under the resolved directory: {watchs:?}"
+    );
+    std::fs::remove_dir_all(&dir).expect("clean the temp tree");
+}
+
+/// THE REFUSAL: a relative directory beside the config (none under
+/// the cwd to claim it) resolves FILE-kind there — and the refusal
+/// predicate answers true for it; a real file of the same shape
+/// answers false.
+#[test]
+fn a_directory_beside_the_config_is_refused_at_the_attach() {
+    let dir = temp_tree("refusal");
+    let work = dir.join("work");
+    std::fs::create_dir_all(&work).expect("the cwd holds no conf.d");
+    let beside = dir.join("conf.d");
+    std::fs::create_dir_all(&beside).expect("the directory beside the config");
+    std::fs::write(beside.join("x.conf"), "x=one\n").expect("its content");
+    let instruction = instruction(&dir, Some(PathBuf::from("./work")), &["./conf.d"], &[], &[]);
+    let empty = BTreeMap::new();
+    let (_, watchs, _) = resolved_layers(&instruction, &empty, &dir);
+    assert_eq!(watchs.len(), 1, "the entry resolves: {watchs:?}");
+    assert!(
+        !watchs[0].tree && watchs[0].path == beside,
+        "unclaimed under the cwd, the entry lands beside the config, \
+         file-kind: {watchs:?}"
+    );
+    assert!(
+        file_kind_directory_on_disk(&watchs[0]),
+        "the refusal predicate answers true for the directory"
+    );
+    let real_file = Watched {
+        path: dir.join("app.conf"),
+        tree: false,
+    };
+    std::fs::write(&real_file.path, "a=one\n").expect("a real file");
+    assert!(
+        !file_kind_directory_on_disk(&real_file),
+        "a real file answers false"
+    );
+    std::fs::remove_dir_all(&dir).expect("clean the temp tree");
+}

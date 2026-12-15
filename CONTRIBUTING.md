@@ -156,12 +156,21 @@ plus the split key:
   until the next swap or summon reads it naturally. The `watchs` list
   — process-level ⊕ the SELECTED preset's — joins the same watch (the
   dev loop's declaration: watch the app's own config; an edit restarts
-  the app under the same `file-change` voice). A preset swap
+  the app under the same `file-change` voice). A `watchs` path that is
+  a DIRECTORY is watched whole: every file under it, at any depth,
+  joins the watch, and a change anywhere under it — an edit, a child's
+  coming or going — restarts, while a no-op rewrite and an empty
+  directory restart nothing; nothing is excluded, so a process writing
+  into its own watched tree restart-loops. A relative directory
+  anchors against the process's own `cwd` (resolved as the spawn
+  resolves it; undeclared, the daemon's own directory), a relative
+  file against the config dir. A preset swap
   re-targets the watcher onto the new selection's `watchs`; editing
   the `watchs` field itself is a config sync — no restart, the
   watcher re-targets onto the fresh set. A deleted file
   restarts nothing — the failure surfaces at the next raise, through
-  the spawn-failure family. `snapshot_file`
+  the spawn-failure family (a vanished tree root the same way).
+  `snapshot_file`
   is PROCESS-level — one screen snapshot per process however many
   presets it declares; relative paths resolve against the config dir;
   the screen dumps there at shutdown and RESTORES from it at the next
@@ -249,8 +258,9 @@ plus the split key:
   free silently; a missing include refuses the boot naming includer
   and included. The laws the split obeys: a process's relative paths
   (`cwd`, `env_file`, `watchs`, `snapshot_file`) anchor against its
-  OWN file's dir, so splitting a file never changes a relative path's
-  meaning; every `depends_on` edge may only name a process declared in
+  OWN file's dir (a `watchs` DIRECTORY excepted — it anchors against
+  the process's `cwd`, else the daemon's own), so splitting a file
+  never changes a relative path's meaning; every `depends_on` edge may only name a process declared in
   the edge's own file or in a file that file includes (the refusal
   names both files — the root's closure is everything composed, so
   the law only bites non-root files); a repeated process or preset

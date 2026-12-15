@@ -26,6 +26,33 @@
 //!   process-level ⊕ the selected preset's, an unselected preset's
 //!   list watches nothing, and a preset swap (the selection's move)
 //!   re-targets the watcher onto the new selection's set.
+//! - A DIRECTORY IS A TREE: a `watchs` entry whose resolved path IS a
+//!   directory is watched WHOLE — one recursive kernel request, every
+//!   file under it at any depth, no further syntax — and a change
+//!   ANYWHERE under it is a change to the watched thing: one settled
+//!   batch, one look at the tree, one in-place restart under the same
+//!   `file-change` voice. A child's coming, going or renaming moves
+//!   the tree's digest like any edit. THE ANCHOR: a RELATIVE entry is
+//!   probed under THE PROCESS'S CWD — declared, resolved exactly as
+//!   the spawn plan resolves it (last, against the fully loaded env,
+//!   anchored against the config dir); undeclared, the child inherits,
+//!   so the DAEMON'S own directory is the base. A directory there is
+//!   the tree's root; anything else is a FILE's, and a relative FILE
+//!   keeps the config dir (the field's documented law since it landed
+//!   — moving files to the cwd would silently re-anchor standing
+//!   configs). An ABSOLUTE or `~` entry anchors as today and takes its
+//!   kind from the probe. A relative directory that lands BESIDE THE
+//!   CONFIG (none under the cwd claimed it) is refused at the attach
+//!   with a warn — never a silent dead watch. THE TREE'S DIGEST is the
+//!   file's own law scaled: a fold over the subtree's leaves (paths
+//!   from the root, sorted; symlinks as leaves, their own target path
+//!   the content; empty directories carrying nothing), so a no-op
+//!   rewrite lands nothing and one edit lands one restart. THE ROOT'S
+//!   OWN RENAME-OVER re-issues the recursive watch before the digest —
+//!   the kernel watch died with the old inode. NOTHING IS EXCLUDED,
+//!   and a process WRITING into its own watched tree restart-loops
+//!   (today's file law has the same exposure; a tree widens it) — the
+//!   docs say so.
 //! - THE CLASSIFICATION, VERBATIM, per family: an env_file
 //!   change restarts when the file feeds the running attempt's own
 //!   BIRTH instruction (the files it actually read at raise); a
@@ -35,7 +62,8 @@
 //!   and the fresh declaration watches from now on. Either way the
 //!   voice is the same `file-change` family; a file feeding only
 //!   UNSELECTED presets does nothing — the next swap or summon reads
-//!   it naturally.
+//!   it naturally. A tree classifies by its ROOT (the declared path
+//!   is its root — no new arm).
 //! - THE TEMPO: the fresh attempt re-reads its env files at
 //!   raise (env resolution is spawn-time) and re-execs fresh code for
 //!   the watchs family, so new state flows with no further machinery;
@@ -45,15 +73,26 @@
 //! - ONE EDIT = ONE CLASSIFICATION: editors write through rename-over
 //!   and in pieces — the parent directory is watched alongside each
 //!   file and the debounce settles the storm (the config watcher's
-//!   law, shared window).
+//!   law, shared window). EVERY NAMED ENTRY IS RE-READ per batch —
+//!   each digest recorded, ONE restart when any moved to a `Some` and
+//!   warrants (under two watched trees a storm crossing both must not
+//!   leave the second's seed stale).
 //! - THE CONTENT DIGEST (the config watcher's no-op law, at the
-//!   per-process scale): an event is only a CHANGE when the file's
-//!   digest moved since the watcher last looked. The debouncer's
+//!   per-process scale): an event is only a CHANGE when the entry's
+//!   digest moved since the watcher last looked — for a file its
+//!   content, for a tree the whole subtree's fold. The debouncer's
 //!   first settled batch can carry SETUP-ERA events (the backend's
-//!   since-window replays them, late under load) — a replay names a
-//!   file whose content is exactly what the watcher seeded, so it
+//!   since-window replays them, late under load) — a replay names an
+//!   entry whose content is exactly what the watcher seeded, so it
 //!   classifies nothing, as does a no-op rewrite. One edit = one
 //!   restart, whatever the event storm looks like.
+//! - THE KERNEL'S OVERFLOW WORD: notify's Rescan-flagged notice (the
+//!   backend dropped events under a write storm) arrives as its own
+//!   batch one window later, carrying NO path — `touched` can never
+//!   match it. The config watcher's law, arrived here: the disk is
+//!   looked at. Every watched entry's digest is re-read and recorded;
+//!   the first warranting change restarts, once. An unchanged look
+//!   lands nothing — and a dropped edit to a watched FILE is re-seen.
 //! - THE HANDLE'S LIFE IS THE WATCHER'S LIFE: born at the construct
 //!   (the first raise — beside the child watchdog thread, holding the
 //!   metadata and the registry exactly as it does), retired at
@@ -67,8 +106,10 @@
 //!   it, so the failure surfaces only when it matters, at the
 //!   next raise, through the existing spawn-failure family (an
 //!   `env_file`'s case) or never (a `watchs` path is no input at
-//!   spawn — its absence is just nothing watched). The watcher never
-//!   crashes the daemon over a missing file.
+//!   spawn — its absence is just nothing watched). A vanished tree
+//!   root reads `None` the same way; a missing directory at attach
+//!   warns and watches nothing. The watcher never crashes the daemon
+//!   over a missing file.
 //! - WATCHING IS ROBUSTNESS, NOT LIVENESS: a watcher that cannot
 //!   start warns and the daemon runs on (the config watcher's law).
 
@@ -92,6 +133,7 @@ use crate::entity::ProcessMetadata;
 use crate::supervisor::Grimoire;
 use crate::supervisor::spawn::expand_and_anchor;
 use crate::supervisor::spawn::expand_env_map;
+use crate::supervisor::spawn::expand_field;
 
 /// The debounce window: an edit batch counts as settled after this
 /// much quiet. Editors write in pieces and through rename-over — the
@@ -99,6 +141,28 @@ use crate::supervisor::spawn::expand_env_map;
 /// (one edit = one classification), and rapid successive edits land
 /// ONE restart.
 const DEBOUNCE: Duration = Duration::from_millis(250);
+
+/// One entry of the watched set: its resolved path, and whether that
+/// path is a DIRECTORY'S ROOT — a tree watched whole (every file under
+/// it, at any depth, no further syntax) rather than a single file.
+/// The set's sort, dedup and the re-derive tick's set-moved guard
+/// compare the kind too.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+struct Watched {
+    path: PathBuf,
+    tree: bool,
+}
+
+/// One watched entry a settled batch speaks: the entry, the batch path
+/// that named it, and whether that path was the entry ITSELF (the tree
+/// root's own event — the parent watch hearing the whole directory
+/// swapped by a rename-over).
+#[derive(Debug)]
+struct Named {
+    entry: Watched,
+    named_by: PathBuf,
+    itself: bool,
+}
 
 /// One turn of the task's loop: a settled debouncer batch, or a
 /// re-derive nudge — the view's generation tick (every apply's sync)
@@ -145,15 +209,20 @@ pub(super) async fn run(
     // rewrite it; only a daemon restart does, and that rebuilds every
     // watcher too).
     let daemon_env = crate::supervisor::spawn::daemon_env();
-    let mut watched = watch_set(&meta, &daemon_env);
-    attach(&mut debouncer, &watched);
-    // THE SEED: what each watched path reads NOW. Every later event
-    // compares against this — a digest that has not moved is a replay
-    // or a no-op write, never a change.
-    let mut seen: HashMap<PathBuf, Option<u64>> = watched
-        .iter()
-        .map(|path| (path.clone(), digest_of(path)))
-        .collect();
+    // THE INHERITED BASE: the DAEMON'S own directory — an undeclared
+    // `cwd` is inherited (the child spawns wherever the daemon
+    // stands), so a relative watchs DIRECTORY anchors there. Read
+    // once, beside the daemon env: the daemon never changes directory.
+    // A read failure leaves `.`, the degenerate the watches then warn
+    // about — watching is robustness, the daemon runs on.
+    let base = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
+    let mut watched = watch_set(&meta, &daemon_env, &base);
+    attach(&mut debouncer, &watched, &base);
+    // THE SEED: what each watched entry reads NOW — a file's content
+    // digest, a tree's whole-subtree fold. Every later event compares
+    // against this: a digest that has not moved is a replay or a
+    // no-op write, never a change.
+    let mut seen = seed(&watched).await;
 
     let mut generation = meta.watch_generation.subscribe();
     // The selection watchable — the PRESET-SWAP arm: the effective
@@ -223,52 +292,78 @@ pub(super) async fn run(
                 // set. An unchanged set costs one resolution and
                 // keeps its digests (edits that settled during the
                 // apply stay classifiable).
-                let fresh = watch_set(&meta, &daemon_env);
+                let fresh = watch_set(&meta, &daemon_env, &base);
                 if fresh != watched {
                     detach(&mut debouncer, &watched);
-                    attach(&mut debouncer, &fresh);
+                    attach(&mut debouncer, &fresh, &base);
                     watched = fresh;
-                    seen = watched
-                        .iter()
-                        .map(|path| (path.clone(), digest_of(path)))
-                        .collect();
+                    seen = seed(&watched).await;
                 }
             }
             Tick::Batch(Ok(batch)) => {
-                if let Some(path) = touched(&batch, &watched) {
-                    // THE DIGEST GATE: the event speaks a change only
-                    // when the content moved since the last look. The
-                    // digest records regardless of the classification
-                    // outcome (an unselected feeder's change is SEEN
-                    // even though nothing restarts).
-                    let current = digest_of(&path);
-                    if seen.get(&path).copied() != Some(current) {
-                        seen.insert(path.clone(), current);
-                        if current.is_some() && restart_warranted(&meta, &daemon_env, &path) {
-                            tracing::info!(
-                                process = %name.as_str(),
-                                file = %path.display(),
-                                "a watched file feeding the running \
-                                 selection changed — restarting in place"
-                            );
-                            // DETACHED (the batch rite's law): the
-                            // restart is its own task — aborting this
-                            // watcher mid-walk must never cut a
-                            // retire-and-raise in half, and the claim
-                            // serializes against any rival rite.
-                            let walker = Arc::clone(&grimoire);
-                            let walk_name = name.clone();
-                            tokio::spawn(async move {
-                                if let Err(error) = walker.restart_for_file(&walk_name) {
-                                    tracing::warn!(
-                                        process = %walk_name.as_str(),
-                                        error = %error,
-                                        "the file-change restart refused"
-                                    );
-                                }
-                            });
+                // THE KERNEL'S OVERFLOW WORD: the Rescan-flagged
+                // notice (dropped events under a write storm) arrives
+                // as its own batch one window later, carrying no path
+                // — the touched filter can never match it. The disk is
+                // looked at (the config watcher's law): every watched
+                // entry re-read, its digest recorded, and the FIRST
+                // warranting change restarts, once. An unchanged look
+                // lands nothing — and a dropped edit to a watched file
+                // is re-seen.
+                if batch.iter().any(|event| event.event.need_rescan()) {
+                    let moved = re_look(&watched, &mut seen).await;
+                    if let Some(entry) = moved
+                        .iter()
+                        .find(|entry| restart_warranted(&meta, &daemon_env, &base, &entry.path))
+                    {
+                        restart_in_place(&grimoire, &name, entry, &entry.path).await;
+                    }
+                    continue;
+                }
+                // EVERY NAMED ENTRY IS RE-READ: each digest re-read and
+                // recorded, ONE restart when any moved to a `Some` and
+                // warrants (under two watched trees a storm crossing
+                // both must not leave the second's seed stale — its
+                // next no-op event would restart for a change already
+                // acted on. One edit is still one restart).
+                let named = touched(&batch, &watched);
+                // THE ROOT'S OWN RENAME-OVER: a batch path that IS a
+                // tree's root is the parent watch's event — the whole
+                // directory was swapped under the watch, and the
+                // kernel watch died with the old inode. Re-issue the
+                // recursive request before the digest: the backend
+                // answers a changed root by dropping the old subtree's
+                // watches and walking the new one, so the watch rides
+                // the new inode.
+                for hit in &named {
+                    if hit.itself
+                        && hit.entry.tree
+                        && let Err(error) =
+                            debouncer.watch(&hit.entry.path, RecursiveMode::Recursive)
+                    {
+                        tracing::warn!(
+                            dir = %hit.entry.path.display(),
+                            error = %error,
+                            "the replaced directory could not be \
+                             re-watched; the daemon runs on"
+                        );
+                    }
+                }
+                let mut warranted: Option<Named> = None;
+                for hit in named {
+                    let current = digest_of_watched(&hit.entry).await;
+                    if seen.get(&hit.entry.path).copied() != Some(current) {
+                        seen.insert(hit.entry.path.clone(), current);
+                        if current.is_some()
+                            && warranted.is_none()
+                            && restart_warranted(&meta, &daemon_env, &base, &hit.entry.path)
+                        {
+                            warranted = Some(hit);
                         }
                     }
+                }
+                if let Some(hit) = warranted {
+                    restart_in_place(&grimoire, &name, &hit.entry, &hit.named_by).await;
                 }
             }
             Tick::Batch(Err(errors)) => {
@@ -284,25 +379,221 @@ pub(super) async fn run(
     }
 }
 
+/// THE SEED: what each watched entry reads NOW — a file's content
+/// digest, a tree's whole-subtree fold. Every later event compares
+/// against this: a digest that has not moved is a replay or a no-op
+/// write, never a change.
+async fn seed(watched: &[Watched]) -> HashMap<PathBuf, Option<u64>> {
+    let mut seen = HashMap::with_capacity(watched.len());
+    for entry in watched {
+        seen.insert(entry.path.clone(), digest_of_watched(entry).await);
+    }
+    seen
+}
+
 /// The content digest of one file — `None` when it cannot be read
-/// (absent or unreadable: the failure posture's look).
+/// (absent or unreadable: the failure posture's look). STREAMING: a
+/// fixed buffer, constant memory whatever the file weighs — one
+/// digest for both scopes (the watched file's and the tree leaf's).
 fn digest_of(path: &std::path::Path) -> Option<u64> {
-    let bytes = std::fs::read(path).ok()?;
+    use std::io::Read;
+    let mut file = std::fs::File::open(path).ok()?;
     let mut hasher = DefaultHasher::new();
-    bytes.hash(&mut hasher);
+    let mut buffer = [0u8; 64 * 1024];
+    loop {
+        match file.read(&mut buffer) {
+            Ok(0) => return Some(hasher.finish()),
+            Ok(read) => buffer[..read].hash(&mut hasher),
+            Err(_) => return None,
+        }
+    }
+}
+
+/// THE TREE'S DIGEST — the file's own law, scaled: a pure fold over
+/// the tree's LEAVES. Depth-first, each directory's entries sorted by
+/// file name (one number whatever order the walk meets them); a true
+/// directory is descended; everything else is a leaf and hashes its
+/// path FROM THE ROOT, then its content: a SYMLINK hashes its own
+/// target path (`read_link`) — created, removed or re-pointed it moves
+/// the digest, its target's bytes are never the tree's, and no link is
+/// descended (no cycles); a regular file hashes its content digest
+/// ([`digest_of`], streaming — constant memory whatever a child
+/// weighs). An unreadable SUBDIRECTORY is a leaf marker; the walk goes
+/// on. DIRECTORIES CARRY NO CONTENT — an empty directory's coming or
+/// going moves nothing. `None` only when the ROOT cannot be read as a
+/// directory — gone, or now a file (the failure posture's look, as a
+/// vanished file).
+fn tree_digest(root: &std::path::Path) -> Option<u64> {
+    let entries = std::fs::read_dir(root).ok()?;
+    let mut hasher = DefaultHasher::new();
+    fold_tree(root, entries, &mut hasher);
     Some(hasher.finish())
 }
 
-/// Watch every file and (for rename-over saves) every parent
-/// directory. Failures warn — watching is robustness, not liveness.
+/// One directory's fold: the entries sorted by file name, true
+/// directories descended recursively, leaves hashed as the law says —
+/// the path from the root, then the content (a symlink's target path;
+/// a file's content digest; an unreadable subdirectory a bare marker).
+fn fold_tree(root: &std::path::Path, entries: std::fs::ReadDir, hasher: &mut DefaultHasher) {
+    let mut named: Vec<(PathBuf, std::fs::FileType)> = entries
+        .flatten()
+        .filter_map(|entry| {
+            let kind = entry.file_type().ok()?;
+            Some((entry.path(), kind))
+        })
+        .collect();
+    named.sort_by(|left, right| left.0.file_name().cmp(&right.0.file_name()));
+    for (path, kind) in named {
+        let from_root = path.strip_prefix(root).unwrap_or(path.as_path());
+        if kind.is_dir() {
+            match std::fs::read_dir(&path) {
+                Ok(children) => fold_tree(root, children, hasher),
+                // An unreadable subdirectory: a leaf marker — the walk
+                // goes on, and its becoming readable moves the digest.
+                Err(_) => {
+                    from_root.hash(hasher);
+                    false.hash(hasher);
+                }
+            }
+        } else if kind.is_symlink() {
+            // A symlink is a LEAF: its own target path is the content.
+            // Re-pointing the link moves the digest; the target's bytes
+            // never do; nothing is descended (no cycles).
+            from_root.hash(hasher);
+            std::fs::read_link(&path).map_err(|_| ()).hash(hasher);
+        } else {
+            from_root.hash(hasher);
+            digest_of(&path).hash(hasher);
+        }
+    }
+}
+
+/// One watched entry's digest: a file's inline, a tree's through
+/// `spawn_blocking` — the raise's own idiom, so the walk never parks
+/// the reactor under a heavy tree.
+async fn digest_of_watched(entry: &Watched) -> Option<u64> {
+    if !entry.tree {
+        return digest_of(&entry.path);
+    }
+    let root = entry.path.clone();
+    tokio::task::spawn_blocking(move || tree_digest(&root))
+        .await
+        .unwrap_or(None)
+}
+
+/// THE RESCAN LOOK'S CORE: every watched entry's digest is re-read and
+/// recorded, and the entries whose digest moved to a `Some` are
+/// returned — the caller classifies, the first warranting one
+/// restarting, once. An unchanged look lands nothing.
+async fn re_look(watched: &[Watched], seen: &mut HashMap<PathBuf, Option<u64>>) -> Vec<Watched> {
+    let mut moved = Vec::new();
+    for entry in watched {
+        let current = digest_of_watched(entry).await;
+        if seen.get(&entry.path).copied() != Some(current) {
+            seen.insert(entry.path.clone(), current);
+            if current.is_some() {
+                moved.push(entry.clone());
+            }
+        }
+    }
+    moved
+}
+
+/// The one in-place restart, logged and DETACHED (the batch rite's
+/// law): the restart is its own task — aborting this watcher mid-walk
+/// must never cut a retire-and-raise in half, and the claim
+/// serializes against any rival rite. The log names the path the
+/// batch named and, for a tree, its root.
+async fn restart_in_place(
+    grimoire: &Arc<Grimoire>,
+    name: &crate::entity::ProcessName,
+    entry: &Watched,
+    named_by: &std::path::Path,
+) {
+    if entry.tree {
+        tracing::info!(
+            process = %name.as_str(),
+            changed = %named_by.display(),
+            root = %entry.path.display(),
+            "a watched tree feeding the running selection changed — \
+             restarting in place"
+        );
+    } else {
+        tracing::info!(
+            process = %name.as_str(),
+            file = %named_by.display(),
+            "a watched file feeding the running selection changed — \
+             restarting in place"
+        );
+    }
+    let walker = Arc::clone(grimoire);
+    let walk_name = name.clone();
+    tokio::spawn(async move {
+        if let Err(error) = walker.restart_for_file(&walk_name) {
+            tracing::warn!(
+                process = %walk_name.as_str(),
+                error = %error,
+                "the file-change restart refused"
+            );
+        }
+    });
+}
+
+/// Watch every entry — a FILE beside its parent directory (for
+/// rename-over saves), a TREE as ONE RECURSIVE REQUEST (the backend
+/// takes one kernel watch per directory under the root and adds
+/// watches for directories created later); every path's parent stays
+/// watched either way — the root's parent is what hears the root's
+/// own rename-over. Failures warn — watching is robustness, not
+/// liveness.
 fn attach<W: notify_debouncer_full::notify::Watcher, C: notify_debouncer_full::FileIdCache>(
     debouncer: &mut Debouncer<W, C>,
-    watched: &[PathBuf],
+    watched: &[Watched],
+    base: &std::path::Path,
 ) {
-    for path in watched {
-        if let Err(error) = debouncer.watch(path, RecursiveMode::NonRecursive) {
+    for entry in watched {
+        if file_kind_directory_on_disk(entry) {
+            // THE REFUSAL: a FILE-kind entry whose path is a DIRECTORY
+            // on disk — the relative directory beside the config, none
+            // under the process's cwd to claim it. Today's silent dead
+            // watch, made loud: the law and the cwd are named, and
+            // nothing is watched.
             tracing::warn!(
-                file = %path.display(),
+                file = %entry.path.display(),
+                cwd = %base.display(),
+                "a directory beside the config — a relative directory \
+                 anchors against the process's cwd, which holds none — \
+                 watching nothing; the daemon runs on"
+            );
+            continue;
+        }
+        if entry.tree {
+            if !entry.path.is_dir() {
+                // A missing directory at attach: the failure posture,
+                // as a missing file — the warn names its base (the
+                // cwd it anchored against), and nothing is watched.
+                tracing::warn!(
+                    dir = %entry.path.display(),
+                    base = %base.display(),
+                    "the declared watchs directory is missing (anchored \
+                     against the shown base) — nothing is watched; the \
+                     daemon runs on"
+                );
+                continue;
+            }
+            if let Err(error) = debouncer.watch(&entry.path, RecursiveMode::Recursive) {
+                tracing::warn!(
+                    dir = %entry.path.display(),
+                    error = %error,
+                    "the directory tree could not be watched; the daemon \
+                     runs on"
+                );
+            }
+            continue;
+        }
+        if let Err(error) = debouncer.watch(&entry.path, RecursiveMode::NonRecursive) {
+            tracing::warn!(
+                file = %entry.path.display(),
                 error = %error,
                 "the file itself could not be watched; the daemon runs on"
             );
@@ -320,13 +611,20 @@ fn attach<W: notify_debouncer_full::notify::Watcher, C: notify_debouncer_full::F
     }
 }
 
+/// THE REFUSAL'S PREDICATE: a FILE-kind entry whose path is a
+/// directory on disk — the relative directory beside the config, none
+/// under the process's cwd to claim it. A real file answers false.
+fn file_kind_directory_on_disk(entry: &Watched) -> bool {
+    !entry.tree && entry.path.is_dir()
+}
+
 /// Drop the whole watch set (the rescan's wholesale re-attach).
 fn detach<W: notify_debouncer_full::notify::Watcher, C: notify_debouncer_full::FileIdCache>(
     debouncer: &mut Debouncer<W, C>,
-    watched: &[PathBuf],
+    watched: &[Watched],
 ) {
-    for path in watched {
-        let _ = debouncer.unwatch(path);
+    for entry in watched {
+        let _ = debouncer.unwatch(&entry.path);
     }
     for dir in parent_dirs(watched) {
         let _ = debouncer.unwatch(&dir);
@@ -334,68 +632,89 @@ fn detach<W: notify_debouncer_full::notify::Watcher, C: notify_debouncer_full::F
 }
 
 /// The unique parent directories of a watch set — one watch per dir
-/// however many files share it.
-fn parent_dirs(watched: &[PathBuf]) -> Vec<PathBuf> {
+/// however many files share it. A tree's root rides the same law: its
+/// parent is what hears the root's own rename-over.
+fn parent_dirs(watched: &[Watched]) -> Vec<PathBuf> {
     let mut dirs: Vec<PathBuf> = watched
         .iter()
-        .filter_map(|path| path.parent().map(|dir| dir.to_path_buf()))
+        .filter_map(|entry| entry.path.parent().map(|dir| dir.to_path_buf()))
         .collect();
     dirs.sort();
     dirs.dedup();
     dirs
 }
 
-/// Does this settled batch speak a WATCHED file (not a sibling)?
-/// Both the file's own events and the parent-dir rename events that
-/// name it count; the first watched path touched wins (one edit = one
-/// classification — the debounce has already folded the storm).
-fn touched(
-    batch: &[notify_debouncer_full::DebouncedEvent],
-    watched: &[PathBuf],
-) -> Option<PathBuf> {
+/// Does this settled batch speak a WATCHED entry (not a sibling)? The
+/// first naming path wins per entry — one edit = one classification,
+/// the debounce having already folded the storm.
+fn touched(batch: &[notify_debouncer_full::DebouncedEvent], watched: &[Watched]) -> Vec<Named> {
+    let mut named: Vec<Named> = Vec::new();
     for event in batch {
         for path in &event.paths {
-            if let Some(watched) = watched.iter().find(|watched| names_file(path, watched)) {
-                return Some(watched.clone());
+            for entry in watched {
+                if names(path, entry) && !named.iter().any(|hit| hit.entry.path == entry.path) {
+                    named.push(Named {
+                        entry: entry.clone(),
+                        named_by: path.clone(),
+                        itself: *path == entry.path,
+                    });
+                }
             }
         }
     }
-    None
+    named
 }
 
-/// A batch path names a watched file when it IS the file, or when a
-/// rename-over in the watched parent landed with the file's name
-/// (the editor's atomic replace — the old path may never appear).
-fn names_file(path: &std::path::Path, file: &std::path::Path) -> bool {
-    path == file
-        || (path.file_name().is_some()
-            && path.file_name() == file.file_name()
-            && path.parent() == file.parent())
+/// A batch path names a watched entry: a FILE's law as today — it IS
+/// the file, or a rename-over in the watched parent landed with the
+/// file's name (the editor's atomic replace — the old path may never
+/// appear); a TREE's — the path IS the root, or the root is its
+/// ANCESTOR (`starts_with` is component-wise: `conf.dold/x` is not
+/// under `conf.d`).
+fn names(path: &std::path::Path, entry: &Watched) -> bool {
+    if entry.tree {
+        path.starts_with(&entry.path)
+    } else {
+        path == entry.path
+            || (path.file_name().is_some()
+                && path.file_name() == entry.path.file_name()
+                && path.parent() == entry.path.parent())
+    }
 }
 
-/// Every file the process's view + selection declare watchable, all
+/// Every entry the process's view + selection declare watchable, all
 /// resolved, deduped, sorted. TWO FAMILIES, TWO SCOPING LAWS: the
 /// env_file paths of EVERY preset in the view (the classification
 /// decides at event time which preset a change feeds — a later swap
 /// makes an unselected feeder live), plus the SELECTED watchs set
 /// (process-level ⊕ the selected preset's — an unselected preset's
-/// list watches nothing, and a swap re-targets).
-fn watch_set(meta: &ProcessMetadata, daemon_env: &BTreeMap<String, String>) -> Vec<PathBuf> {
+/// list watches nothing, and a swap re-targets). The env files ride
+/// file-kind by construction; the watchs carry their own kinds.
+fn watch_set(
+    meta: &ProcessMetadata,
+    daemon_env: &BTreeMap<String, String>,
+    base: &std::path::Path,
+) -> Vec<Watched> {
     let view = meta.config_view.read();
-    let mut paths: Vec<PathBuf> = view
+    let mut set: Vec<Watched> = view
         .presets
         .values()
-        .flat_map(|instruction| resolved_layers(instruction, daemon_env).0)
+        .flat_map(|instruction| {
+            resolved_layers(instruction, daemon_env, base)
+                .0
+                .into_iter()
+                .map(|path| Watched { path, tree: false })
+        })
         .collect();
     drop(view);
-    paths.extend(selected_watchs(meta, daemon_env));
-    paths.sort();
-    paths.dedup();
-    paths
+    set.extend(selected_watchs(meta, daemon_env, base));
+    set.sort();
+    set.dedup();
+    set
 }
 
 /// The SELECTED watchs set — process-level ⊕ the selected preset's
-/// paths, resolved from the CURRENT view. The birth law holds the
+/// entries, resolved from the CURRENT view. The birth law holds the
 /// attempt, but the DECLARATION is the view's: a `watchs` field edit
 /// is a config sync (no restart), so the watcher reads the
 /// fresh vocabulary, never the birth snapshot's. The preset name
@@ -404,7 +723,11 @@ fn watch_set(meta: &ProcessMetadata, daemon_env: &BTreeMap<String, String>) -> V
 /// view no longer holds contributes nothing (the apply's own
 /// classification
 /// owns the attempt).
-fn selected_watchs(meta: &ProcessMetadata, daemon_env: &BTreeMap<String, String>) -> Vec<PathBuf> {
+fn selected_watchs(
+    meta: &ProcessMetadata,
+    daemon_env: &BTreeMap<String, String>,
+    base: &std::path::Path,
+) -> Vec<Watched> {
     let Some(selected) = meta.selection.borrow().clone() else {
         return Vec::new(); // unselected: nothing to follow
     };
@@ -417,55 +740,60 @@ fn selected_watchs(meta: &ProcessMetadata, daemon_env: &BTreeMap<String, String>
     let Some(current) = current else {
         return Vec::new(); // the selected preset left the view
     };
-    resolved_layers(&current, daemon_env).1
+    resolved_layers(&current, daemon_env, base).1
 }
 
 /// The ONE layered walk — exactly what an attempt's spawn builds and
-/// reads — yielding the env_file paths it would read (in order) and
-/// the watchs paths resolved at their layer positions: process-level
-/// paths expand against the agg as of the process level (daemon env +
-/// the process layers), preset-level against the completed agg (the
-/// preset's own env feeds its own fields). The spawn path's
-/// sequential law, two consumers. BEST-EFFORT by the failure posture:
-/// a layer whose path expansion fails (an unset variable — the
-/// watcher never watches a literal `$VAR`) or whose file cannot be
-/// read for the NEXT layer's inputs stops the walk; the spawn itself
-/// fails the same way at raise, and the watcher has nothing to watch.
-/// A watchs PATH that fails to expand simply contributes nothing.
+/// reads — yielding the env_file paths it would read (in order), the
+/// watchs entries resolved at their layer positions, and the DECLARED
+/// `cwd` resolved the spawn's own way. The process-level watchs expand
+/// against the agg as of the process level (daemon env + the process
+/// layers), preset-level against the completed agg (the preset's own
+/// env feeds its own fields) — the same agg each saw before, at the
+/// same position. The `cwd` resolves LAST, against the fully loaded
+/// env, anchored against the config dir — exactly what
+/// [`crate::supervisor::spawn`]'s spawn plan does; the watchs expand
+/// AFTER it, so a RELATIVE directory probes under the process's
+/// effective working directory (the declared cwd, else the daemon's
+/// own — an undeclared `cwd` is inherited). BEST-EFFORT by the
+/// failure posture: a layer whose path expansion fails (an unset
+/// variable — the watcher never watches a literal `$VAR`) or whose
+/// file cannot be read for the NEXT layer's inputs stops the walk;
+/// the spawn itself fails the same way at raise, and the watcher has
+/// nothing to watch — what the walk loaded is yielded, the cwd
+/// unknown, and a relative directory contributes nothing. A watchs
+/// PATH that fails to expand simply contributes nothing.
 fn resolved_layers(
     instruction: &ProcessInstruction,
     daemon_env: &BTreeMap<String, String>,
-) -> (Vec<PathBuf>, Vec<PathBuf>) {
+    base: &std::path::Path,
+) -> (Vec<PathBuf>, Vec<Watched>, Option<PathBuf>) {
     let mut agg = daemon_env.clone();
     let mut env_files = Vec::new();
-    let mut watchs = Vec::new();
     if !resolve_file_layer(
         instruction.env.process_env_file.as_deref(),
         &mut agg,
         &instruction.config_dir,
         &mut env_files,
     ) {
-        return (env_files, watchs);
+        return (env_files, Vec::new(), None);
     }
-    // The process map joins before both the preset file's path and
-    // the process-level watchs expand — the same order the spawn agg
-    // walks.
+    // The process map joins before the preset file's path loads —
+    // the same order the spawn agg walks.
     if expand_env_map(&instruction.env.process_env, &mut agg).is_err() {
-        return (env_files, watchs);
+        return (env_files, Vec::new(), None);
     }
-    expand_watchs(
-        &instruction.watchs.process,
-        &agg,
-        &instruction.config_dir,
-        &mut watchs,
-    );
+    // THE PROCESS SNAPSHOT: the agg as of the process level — what the
+    // process-level watchs expand against (the preset layers join
+    // after, never beneath them).
+    let process_agg = agg.clone();
     if !resolve_file_layer(
         instruction.env.preset_env_file.as_deref(),
         &mut agg,
         &instruction.config_dir,
         &mut env_files,
     ) {
-        return (env_files, watchs);
+        return (env_files, Vec::new(), None);
     }
     // The preset map joins last — the highest layer, feeding the
     // preset-level watchs expansion exactly as it feeds the preset's
@@ -473,32 +801,100 @@ fn resolved_layers(
     // before this joins, so a failing map value changes nothing for
     // that family.)
     if expand_env_map(&instruction.env.preset_env, &mut agg).is_err() {
-        return (env_files, watchs);
+        return (env_files, Vec::new(), None);
     }
+    // THE CWD, THE SPAWN'S OWN LAW: declared, it expands against the
+    // fully loaded env and anchors against the config dir — what the
+    // spawn plan does; undeclared, the child inherits, so the
+    // DAEMON'S directory is the effective anchor. Unresolvable: the
+    // spawn fails the same way at raise — unknown here, the declared
+    // staying None.
+    let declared = instruction.cwd.as_deref().and_then(|raw| {
+        expand_and_anchor("cwd", &raw.to_string_lossy(), &agg, &instruction.config_dir).ok()
+    });
+    let effective = declared.clone().unwrap_or_else(|| base.to_path_buf());
+    let mut watchs = Vec::new();
+    expand_watchs(
+        &instruction.watchs.process,
+        &process_agg,
+        &instruction.config_dir,
+        &effective,
+        &mut watchs,
+    );
     expand_watchs(
         &instruction.watchs.preset,
         &agg,
         &instruction.config_dir,
+        &effective,
         &mut watchs,
     );
-    (env_files, watchs)
+    (env_files, watchs, declared)
 }
 
-/// The watchs paths of one layer position: each expands and anchors
-/// (relative against the config dir) against the agg as of ITS
-/// position — the sequential law. BEST-EFFORT per path: an
+/// THE ANCHOR — one `watchs` entry, resolved and KINDED: the raw
+/// expands against its layer's agg (an unresolvable `$VAR`
+/// contributes nothing — the watcher never watches a literal `$VAR`).
+/// An ABSOLUTE or `~` entry anchors against the config dir as today
+/// (`resolve_path`'s lexical law) and takes its kind from the probe
+/// on that path. A RELATIVE entry is probed UNDER THE PROCESS'S CWD
+/// first: a directory there is a TREE rooted at that very path —
+/// anything else is a FILE's, anchored against the config dir as
+/// today with its kind fixed (THE SPLIT: a relative FILE keeps the
+/// config dir, the field's documented law since it landed; the
+/// file-kind directory left beside the config is the attach's
+/// refusal, named).
+fn resolve_watch(
+    raw: &std::path::Path,
+    agg: &BTreeMap<String, String>,
+    config_dir: &std::path::Path,
+    cwd: &std::path::Path,
+    into: &mut Vec<Watched>,
+) {
+    let home = crate::util::paths::home_dir();
+    let Ok(expanded) = expand_field("watchs", &raw.to_string_lossy(), agg) else {
+        return;
+    };
+    let expanded = std::path::Path::new(&expanded);
+    // A leading `~` anchors against the home (the tilde's own law) —
+    // not relative, whatever follows it.
+    let relative = !expanded.is_absolute() && !expanded.to_string_lossy().starts_with('~');
+    if relative {
+        let rooted = crate::config::anchor_path(expanded, cwd, &home);
+        if rooted.is_dir() {
+            into.push(Watched {
+                path: rooted,
+                tree: true,
+            });
+            return;
+        }
+        into.push(Watched {
+            path: crate::config::anchor_path(expanded, config_dir, &home),
+            tree: false,
+        });
+        return;
+    }
+    let path = crate::config::anchor_path(expanded, config_dir, &home);
+    into.push(Watched {
+        tree: path.is_dir(),
+        path,
+    });
+}
+
+/// The watchs entries of one layer position: each expands and anchors
+/// against the agg as of ITS position — the sequential law — the kind
+/// taken by the cwd probe (a relative DIRECTORY under the process's
+/// effective working directory is a tree). BEST-EFFORT per path: an
 /// unresolvable one contributes nothing (the watcher never watches a
 /// literal `$VAR`).
 fn expand_watchs(
     raws: &[PathBuf],
     agg: &BTreeMap<String, String>,
     config_dir: &std::path::Path,
-    into: &mut Vec<PathBuf>,
+    cwd: &std::path::Path,
+    into: &mut Vec<Watched>,
 ) {
     for raw in raws {
-        if let Ok(path) = expand_and_anchor("watchs", &raw.to_string_lossy(), agg, config_dir) {
-            into.push(path);
-        }
+        resolve_watch(raw, agg, config_dir, cwd, into);
     }
 }
 
@@ -535,7 +931,8 @@ fn resolve_file_layer(
     true
 }
 
-/// THE RESTART CLASSIFICATION, VERBATIM, per family, for one observed file. THE ENV-FILE
+/// THE RESTART CLASSIFICATION, VERBATIM, per family, for one observed
+/// path. THE ENV-FILE
 /// FAMILY: the running attempt's own BIRTH instruction names the files
 /// it actually read at raise (env_file is an execution field — a
 /// post-apply selection and view can only disagree while a classified
@@ -544,12 +941,14 @@ fn resolve_file_layer(
 /// declaration — the view's vocabulary, because a field edit
 /// re-targets without a restart and the fresh declaration watches
 /// from now on (the new path's edit restarts; the old path's no
-/// longer does). Callers pass the digest gate first: a vanished or
-/// unreadable file (digest `None`) never reaches here — the failure
-/// posture defers to the next raise.
+/// longer does). A tree's verdict needs no new arm — the declared
+/// path is its root. Callers pass the digest gate first: a vanished
+/// or unreadable entry (digest `None`) never reaches here — the
+/// failure posture defers to the next raise.
 fn restart_warranted(
     meta: &ProcessMetadata,
     daemon_env: &BTreeMap<String, String>,
+    base: &std::path::Path,
     path: &std::path::Path,
 ) -> bool {
     if !matches!(
@@ -563,13 +962,16 @@ fn restart_warranted(
         .selection
         .borrow()
         .clone()
-        .map(|birth| resolved_layers(&birth, daemon_env).0)
+        .map(|birth| resolved_layers(&birth, daemon_env, base).0)
         .unwrap_or_default();
     if env_files.iter().any(|file| file == path) {
         return true;
     }
     // The watchs family: the selected preset's current declaration.
-    selected_watchs(meta, daemon_env)
+    selected_watchs(meta, daemon_env, base)
         .iter()
-        .any(|file| file == path)
+        .any(|entry| entry.path == path)
 }
+
+#[cfg(test)]
+mod tests;
