@@ -221,9 +221,14 @@ util · entity → error → config + schema + wire → supervisor → server �
   truth — the sweep's seed is the glass as the last quiet paint left
   it, every frame's draw paints the real fresh body, and the canvas
   stamps back over it (monotone alpha: a redraw burst cannot
-  fast-forward the wash; the 4ms frame beat is a stored deadline in
-  the driver, re-derived after each draw, one heal beat past the end
-  so the fresh body paints in a world gone quiet); a second swap
+  fast-forward the wash) — behind the newest front the truth is the
+  glass's own: a row whose wash-in is done is RELEASED, the draw's
+  live paint standing and the canvas following it (a delta the child
+  printed mid-flight shows the frame it landed), rows still washing
+  keeping their captured snapshot (the 4ms frame beat is a stored
+  deadline in the driver, re-derived after each draw, one heal beat
+  past the end so the fresh body paints in a world gone quiet); a
+  second swap
   while one flies does NOT kill it — it STACKS a layer (the new
   front starts at the top row immediately, the glass converging to
   the newest body row by row), a tab flip or
