@@ -80,7 +80,7 @@
 //! only, the ripples stacking and the newest tent winning where
 //! tents share a column. AND A ROW THAT LEAVES THE TREE IS
 //! BACKSPACED AWAY ([`leaver`]): the leaving row holds its line
-//! while its text is erased from the right, one cell every 10ms,
+//! while its text is erased from the right, one cell every 5ms,
 //! the line shutting on the last cell — the seated category's
 //! switch exempt (the tree re-roots at once), the dialogs playing
 //! nothing. THE

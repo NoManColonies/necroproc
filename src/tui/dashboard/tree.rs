@@ -46,7 +46,7 @@
 //! process laid to rest, an apply dropping the name, a re-wire
 //! leaving an owner fewer lines — is not dropped; it HOLDS ITS LINE
 //! while its text is backspaced from the right, one cell every
-//! 10ms, the line shutting on the backspace that takes the last
+//! 5ms, the line shutting on the backspace that takes the last
 //! cell. The body render is the sight's one seat (the diff, the
 //! births, the hold) and the strips' one seat (the feeds); the
 //! seated category's CHANGE is silent — the tree re-roots at once,

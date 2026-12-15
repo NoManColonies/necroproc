@@ -581,8 +581,8 @@ sketch cell a frame (the tent falling as it travels, the ripple
 spending itself in ≈385ms), the ripples STACKING and the newest
 tent winning where tents share a column, never a blend. AND A ROW
 THAT LEAVES THE TREE IS BACKSPACED AWAY: the leaving row HOLDS ITS
-LINE while its text is erased from the right, one cell every 10ms
-(the length the row's own — a 21-cell row takes 210ms), the line
+LINE while its text is erased from the right, one cell every 5ms
+(the length the row's own — a 21-cell row takes 105ms), the line
 shutting on the backspace that takes the last cell (the row is
 never shown empty) and the rows below closing up then; the frozen
 text is the row's LAST PAINTED face, the nesting indent never
@@ -784,7 +784,7 @@ it in the rules' own grammar (`─══ q quit · ↑/↓ scroll · L logs
 hint template's, every leg a click target, hover-bold riding, the
 budget yielding legs while the chrome holds the row); a row that
 leaves backspaces away exactly as the dashboard's tree speaks it
-(the same body, the same 10ms cell, the switch silent everywhere). The raise is
+(the same body, the same 5ms cell, the switch silent everywhere). The raise is
 reduced: the snapshot and the lifecycle stream only — no pane
 subscriptions, no stats, no aim — so a bare client coexists with a
 running full TUI like every CLI verb. The keys are the widget's own

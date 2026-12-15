@@ -89,13 +89,13 @@ fn face_of(of: &crate::wire::ProcessSummary) -> String {
     crate::tui::progress::summary_row(of, 0, &Glyphs::ASCII, 0).to_string()
 }
 
-/// THE BACKSPACE'S STEP IS TEN MILLISECONDS AND THE FLIGHT IS THE
+/// THE BACKSPACE'S STEP IS FIVE MILLISECONDS AND THE FLIGHT IS THE
 /// ROW: the constant the user's interval, and the length the text's
-/// own — a 21-cell row takes 210ms, a 40-cell row 400ms — read off
+/// own — a 21-cell row takes 105ms, a 40-cell row 200ms — read off
 /// the ghosts the sight births.
 #[test]
-fn the_backspace_step_is_ten_milliseconds_and_the_flight_is_the_row() {
-    assert_eq!(BACKSPACE_STEP, 10, "the user's interval");
+fn the_backspace_step_is_five_milliseconds_and_the_flight_is_the_row() {
+    assert_eq!(BACKSPACE_STEP, 5, "the user's interval");
     let t0 = Instant::now();
     let mut leavers = Leavers::new();
     let rows = vec![Line::from("x".repeat(21))];
@@ -111,11 +111,11 @@ fn the_backspace_step_is_ten_milliseconds_and_the_flight_is_the_row() {
     assert_eq!(ghost.line.width() - ghost.lead as usize, 21, "21 cells");
     assert_eq!(
         (ghost.line.width() - ghost.lead as usize) as u64 * BACKSPACE_STEP,
-        210,
-        "a 21-cell row takes 210ms"
+        105,
+        "a 21-cell row takes 105ms"
     );
 
-    // A 40-CELL ROW TAKES 400MS — the length the row's own.
+    // A 40-CELL ROW TAKES 200MS — the length the row's own.
     let mut leavers = Leavers::new();
     let rows = vec![Line::from("x".repeat(40))];
     leavers.sight(&rows, &owners, None, t0, &|_| true);
@@ -125,14 +125,14 @@ fn the_backspace_step_is_ten_milliseconds_and_the_flight_is_the_row() {
     let ghost = leavers.flying().last().expect("the ghost flies");
     assert_eq!(
         (ghost.line.width() - ghost.lead as usize) as u64 * BACKSPACE_STEP,
-        400,
-        "a 40-cell row takes 400ms"
+        200,
+        "a 40-cell row takes 200ms"
     );
 }
 
 /// ONE CELL FALLS EACH STEP FROM THE RIGHT: api's real row (21
 /// cells — `@ api · alive · pid 1`) over `Rect(29, 0, 21, 1)`, one
-/// 10ms feed a frame — frame 1 blanks column 49, frame 5 columns
+/// 5ms feed a frame — frame 1 blanks column 49, frame 5 columns
 /// 45–49, frame 20 columns 30–49; the survivors read the text's
 /// prefix with their styles, every blank the air.
 #[test]
@@ -150,7 +150,7 @@ fn one_cell_falls_each_step_from_the_right() {
 
     // FRAME 1: the last cell falls.
     let mut effect = backspace(21);
-    effect.process(FxDuration::from_millis(10), &mut buf, area);
+    effect.process(FxDuration::from_millis(5), &mut buf, area);
     assert_eq!(buf[(49, 0)], air, "column 49 the air");
     for x in 29..49 {
         assert_eq!(buf[(x, 0)], fresh[(x, 0)], "the prefix stands at {x}");
@@ -158,7 +158,7 @@ fn one_cell_falls_each_step_from_the_right() {
 
     // FRAME 5: columns 45–49.
     for _ in 1..5 {
-        effect.process(FxDuration::from_millis(10), &mut buf, area);
+        effect.process(FxDuration::from_millis(5), &mut buf, area);
     }
     for x in 45..=49 {
         assert_eq!(buf[(x, 0)], air, "column {x} the air");
@@ -169,7 +169,7 @@ fn one_cell_falls_each_step_from_the_right() {
 
     // FRAME 20: columns 30–49 — the glyph alone survives.
     for _ in 5..20 {
-        effect.process(FxDuration::from_millis(10), &mut buf, area);
+        effect.process(FxDuration::from_millis(5), &mut buf, area);
     }
     for x in 30..=49 {
         assert_eq!(buf[(x, 0)], air, "column {x} the air");
@@ -177,21 +177,21 @@ fn one_cell_falls_each_step_from_the_right() {
     assert_eq!(buf[(29, 0)], fresh[(29, 0)], "the glyph stands");
 }
 
-/// THE LAST BACKSPACE REMOVES THE ROW: `done()` at 210ms — and a
+/// THE LAST BACKSPACE REMOVES THE ROW: `done()` at 105ms — and a
 /// feed short of it not done — the sight prunes the spent, the held
 /// list is the new rows alone, `next_wake` `None`; the frame before
 /// still held one cell.
 #[test]
 fn the_last_backspace_removes_the_row() {
-    // done() AT 210MS — twenty feeds not done, twenty-one done.
+    // done() AT 105MS — twenty feeds not done, twenty-one done.
     let mut probe = Buffer::empty(Rect::new(0, 0, 21, 1));
     let strip = Rect::new(0, 0, 21, 1);
     let mut effect = backspace(21);
     for _ in 0..20 {
-        effect.process(FxDuration::from_millis(10), &mut probe, strip);
+        effect.process(FxDuration::from_millis(5), &mut probe, strip);
     }
     assert!(!effect.done(), "one cell still standing");
-    effect.process(FxDuration::from_millis(10), &mut probe, strip);
+    effect.process(FxDuration::from_millis(5), &mut probe, strip);
     assert!(effect.done(), "spent at the flight's end");
 
     // THE SIGHT PRUNES IT: the world api and monk, API leaves — the
@@ -232,11 +232,11 @@ fn the_last_backspace_removes_the_row() {
         &owners2,
         &mut scroll,
         &mut leavers,
-        t0 + Duration::from_millis(200),
+        t0 + Duration::from_millis(100),
     );
     assert_eq!(
-        leavers.next_wake(t0 + Duration::from_millis(200)),
-        Some(t0 + Duration::from_millis(210)),
+        leavers.next_wake(t0 + Duration::from_millis(100)),
+        Some(t0 + Duration::from_millis(105)),
         "the last cell's boundary owed"
     );
     // THE FRAME BEFORE: the ghost's row — slot 0, air 4 → row 4 —
@@ -247,7 +247,7 @@ fn the_last_backspace_removes_the_row() {
     }
     assert_eq!(row_text(&one_left, 5, 29, 22), face_of(&monk), "monk below");
 
-    // THE CLOSE: the paint at 210 finds the ghost spent — monk's
+    // THE CLOSE: the paint at 105 finds the ghost spent — monk's
     // fresh line moves up into the held slot, the ghost's line
     // nowhere, the row never shown empty.
     let mut closed = Buffer::empty(area);
@@ -258,7 +258,7 @@ fn the_last_backspace_removes_the_row() {
         &owners2,
         &mut scroll,
         &mut leavers,
-        t0 + Duration::from_millis(210),
+        t0 + Duration::from_millis(105),
     );
     assert_eq!(
         row_text(&closed, 4, 29, 22),
@@ -271,7 +271,7 @@ fn the_last_backspace_removes_the_row() {
         "the ghost's line shut"
     );
     assert_eq!(
-        leavers.next_wake(t0 + Duration::from_millis(210)),
+        leavers.next_wake(t0 + Duration::from_millis(105)),
         None,
         "the arm silent"
     );
@@ -279,29 +279,29 @@ fn the_last_backspace_removes_the_row() {
     assert_eq!(held.len(), 1, "the held list the new rows alone");
 }
 
-/// THE CLOCK IS THE CLOCK'S: one 55ms feed blanks five at once; a
-/// burst of eleven 1ms feeds blanks one.
+/// THE CLOCK IS THE CLOCK'S: one 55ms feed blanks eleven at once; a
+/// burst of six 1ms feeds blanks one.
 #[test]
 fn the_clock_is_the_clocks() {
     let area = Rect::new(0, 0, 21, 1);
     let mut air = Cell::default();
     air.set_bg(theme::PAGE);
-    // ONE 55MS PAINT ERASES FIVE.
+    // ONE 55MS PAINT ERASES ELEVEN.
     let mut buf = Buffer::empty(area);
     Paragraph::new(Line::from("x".repeat(21))).render(area, &mut buf);
     let mut effect = backspace(21);
     effect.process(FxDuration::from_millis(55), &mut buf, area);
-    for x in 16..21 {
-        assert_eq!(buf[(x, 0)], air, "the stalled paint drops five at {x}");
+    for x in 10..21 {
+        assert_eq!(buf[(x, 0)], air, "the stalled paint drops eleven at {x}");
     }
-    for x in 0..16 {
+    for x in 0..10 {
         assert_eq!(buf[(x, 0)].symbol(), "x", "the prefix stands at {x}");
     }
-    // ELEVEN 1MS PAINTS ERASE ONE.
+    // SIX 1MS PAINTS ERASE ONE.
     let mut buf = Buffer::empty(area);
     Paragraph::new(Line::from("x".repeat(21))).render(area, &mut buf);
     let mut effect = backspace(21);
-    for _ in 0..11 {
+    for _ in 0..6 {
         effect.process(FxDuration::from_millis(1), &mut buf, area);
     }
     assert_eq!(buf[(20, 0)], air, "one cell fell");
@@ -311,7 +311,7 @@ fn the_clock_is_the_clocks() {
 }
 
 /// THE NESTING INDENT IS NOT BACKSPACED: the depth-2 row — four
-/// indent cells, twenty-one of text — flies 210ms, not 250ms, its
+/// indent cells, twenty-one of text — flies 105ms, not 125ms, its
 /// indent untouched at every frame, the strip starting at its
 /// glyph.
 #[test]
@@ -342,7 +342,7 @@ fn the_nesting_indent_is_not_backspaced() {
         &mut leavers,
         t0,
     );
-    // THE LEAF LEAVES: its ghost flies 210ms — the text's cells, the
+    // THE LEAF LEAVES: its ghost flies 105ms — the text's cells, the
     // indent never counted. The birth frame first (the ghost whole),
     // then the facts.
     let mut root = summary("root", State::Alive);
@@ -368,8 +368,8 @@ fn the_nesting_indent_is_not_backspaced() {
     assert_eq!(ghost.line.width() - ghost.lead as usize, 21);
     assert_eq!(
         (ghost.line.width() - ghost.lead as usize) as u64 * BACKSPACE_STEP,
-        210,
-        "210ms, not 250ms"
+        105,
+        "105ms, not 125ms"
     );
 
     // THE STRIP STARTS AT THE GLYPH: at +55ms the text's tail is
@@ -401,9 +401,9 @@ fn the_nesting_indent_is_not_backspaced() {
 
 /// THE HOLD KEEPS EVERY LINE IN ITS PLACE: the modelled 80×10 scene
 /// over api, monk, web (pad 29, air 3, rows 3–5) — monk leaves —
-/// the birth frame equals the frame before cell for cell, at +55ms
+/// the birth frame equals the frame before cell for cell, at +25ms
 /// monk's line (row 4) reads the sketch's seventeen cells with
-/// columns 46–50 the air, and at +220ms two rows float, api on row
+/// columns 46–50 the air, and at +110ms two rows float, api on row
 /// 4 and web on row 5, monk nowhere.
 #[test]
 fn the_hold_keeps_every_line_in_its_place() {
@@ -451,7 +451,7 @@ fn the_hold_keeps_every_line_in_its_place() {
         }
     }
 
-    // +55MS: monk's line (row 4) reads the sketch's seventeen cells;
+    // +25MS: monk's line (row 4) reads the sketch's seventeen cells;
     // 46–50 are the air.
     let mut half = Buffer::empty(area);
     paint(
@@ -461,7 +461,7 @@ fn the_hold_keeps_every_line_in_its_place() {
         &owners2,
         &mut scroll,
         &mut leavers,
-        t0 + Duration::from_millis(55),
+        t0 + Duration::from_millis(25),
     );
     let face = face_of(&monk);
     assert_eq!(
@@ -473,7 +473,7 @@ fn the_hold_keeps_every_line_in_its_place() {
         assert_eq!(half[(x, 4)].bg, theme::PAGE, "the air at {x}");
     }
 
-    // +220MS: the close — two rows float, api on 4, web on 5, monk
+    // +110MS: the close — two rows float, api on 4, web on 5, monk
     // nowhere.
     let mut closed = Buffer::empty(area);
     paint(
@@ -483,7 +483,7 @@ fn the_hold_keeps_every_line_in_its_place() {
         &owners2,
         &mut scroll,
         &mut leavers,
-        t0 + Duration::from_millis(220),
+        t0 + Duration::from_millis(110),
     );
     assert_eq!(row_text(&closed, 4, 29, 21), face_of(&api), "api on row 4");
     assert_eq!(row_text(&closed, 5, 29, 21), face_of(&web), "web on row 5");
@@ -676,10 +676,10 @@ fn a_shared_owner_keeps_its_first_line_and_leaves_the_rest() {
 }
 
 /// THE BEAT DERIVES AT THE NEXT BOUNDARY: a 21-cell ghost born at
-/// `t0` answers `t0 + 10ms`, read at `t0 + 55ms` answers `t0 +
-/// 60ms`, and `None` at `t0 + 210ms`; two ghosts apart: the elder's
-/// boundary answers while it lives, then the younger's alone;
-/// `activate()` clears `leaver_at`.
+/// `t0` answers `t0 + 5ms`, read at `t0 + 55ms` answers `t0 +
+/// 60ms`, `t0 + 100ms` answers `t0 + 105ms`, and `None` at `t0 +
+/// 105ms`; two ghosts apart: the elder's boundary answers while it
+/// lives, then the younger's alone; `activate()` clears `leaver_at`.
 #[test]
 fn the_beat_derives_at_the_next_boundary() {
     let t0 = Instant::now();
@@ -692,23 +692,23 @@ fn the_beat_derives_at_the_next_boundary() {
     leavers.hold(&rows, &owners);
     leavers.sight(&empty, &nobody, None, t0, &|_| true);
     leavers.hold(&empty, &nobody);
-    assert_eq!(leavers.next_wake(t0), Some(t0 + Duration::from_millis(10)));
+    assert_eq!(leavers.next_wake(t0), Some(t0 + Duration::from_millis(5)));
     assert_eq!(
         leavers.next_wake(t0 + Duration::from_millis(55)),
         Some(t0 + Duration::from_millis(60))
     );
     assert_eq!(
-        leavers.next_wake(t0 + Duration::from_millis(209)),
-        Some(t0 + Duration::from_millis(210))
+        leavers.next_wake(t0 + Duration::from_millis(100)),
+        Some(t0 + Duration::from_millis(105))
     );
     assert_eq!(
-        leavers.next_wake(t0 + Duration::from_millis(210)),
+        leavers.next_wake(t0 + Duration::from_millis(105)),
         None,
         "the close silences the arm"
     );
 
     // TWO GHOSTS: the elder born t0 (21 cells), the younger at
-    // t0 + 105ms (30 cells) — the elder's boundary answers while it
+    // t0 + 50ms (30 cells) — the elder's boundary answers while it
     // lives, then the younger's alone.
     let mut leavers = Leavers::new();
     let rows_b = vec![Line::from("x".repeat(30))];
@@ -720,7 +720,7 @@ fn the_beat_derives_at_the_next_boundary() {
         &rows_b,
         &owners,
         None,
-        t0 + Duration::from_millis(105),
+        t0 + Duration::from_millis(50),
         &|_| true,
     );
     leavers.hold(&rows_b, &owners);
@@ -728,18 +728,18 @@ fn the_beat_derives_at_the_next_boundary() {
         &empty,
         &nobody,
         None,
-        t0 + Duration::from_millis(105),
+        t0 + Duration::from_millis(50),
         &|_| true,
     );
     leavers.hold(&empty, &nobody);
     assert_eq!(
-        leavers.next_wake(t0 + Duration::from_millis(105)),
-        Some(t0 + Duration::from_millis(110)),
+        leavers.next_wake(t0 + Duration::from_millis(20)),
+        Some(t0 + Duration::from_millis(25)),
         "the elder's boundary answers while it lives"
     );
     assert_eq!(
-        leavers.next_wake(t0 + Duration::from_millis(215)),
-        Some(t0 + Duration::from_millis(225)),
+        leavers.next_wake(t0 + Duration::from_millis(190)),
+        Some(t0 + Duration::from_millis(195)),
         "then the younger's alone"
     );
 

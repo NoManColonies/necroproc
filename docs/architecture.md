@@ -323,7 +323,7 @@ util · entity → error → config + schema + wire → supervisor → server �
   line off the glass leaving silently, the promoted block's
   separator dropping at once), a leaving line birthing a ghost —
   its last painted line frozen, its slot held — whose text is
-  erased from the right one cell every 10ms (the length the row's
+  erased from the right one cell every 5ms (the length the row's
   own, the frame the clock's, the paint that finds the ghost spent
   shutting the line so the row is never shown empty), the seated
   category's switch silent (no leaver born, none still flying

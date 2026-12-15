@@ -1,5 +1,5 @@
 //! The leaver: a tree row that leaves is backspaced away — one cell
-//! every 10ms, its line held to the last. The sight rides the tree
+//! every 5ms, its line held to the last. The sight rides the tree
 //! body's own paint ([`Leavers::sight`], inside the body render — the
 //! one site every tree paint runs through, the stacked render, the
 //! collapse face and the bare draw alike): the fresh named rows diff
@@ -22,10 +22,10 @@
 //! paint erases are `min(cells, elapsed / BACKSPACE_STEP)` from the
 //! ghost's birth — a redraw burst cannot fast-forward it (eleven
 //! 1ms paints erase one cell), a stalled terminal drops the steps it
-//! missed (one 55ms paint erases five), and the paint that finds the
-//! ghost spent shuts the line: the row is never shown empty. THE
-//! LENGTH IS THE CLOCK: a 21-cell row takes 210ms, a 40-cell row
-//! 400ms — `w · 10ms` whole.
+//! missed (one 55ms paint erases eleven), and the paint that finds
+//! the ghost spent shuts the line: the row is never shown empty. THE
+//! LENGTH IS THE CLOCK: a 21-cell row takes 105ms, a 40-cell row
+//! 200ms — `w · 5ms` whole.
 //!
 //! THE STRIP is the ripple's own: the row's TEXT from its first
 //! glyph, the nesting indent left out (layout, not text), the pad
@@ -60,10 +60,10 @@ use super::theme;
 use super::tree::NamedRow;
 use super::tree::leading_blanks;
 
-/// THE BACKSPACE'S STEP — one cell every 10ms, the user's interval
+/// THE BACKSPACE'S STEP — one cell every 5ms, the user's interval
 /// and the item's one clock constant. The flight is the row's text
 /// cells times this, whole.
-pub(crate) const BACKSPACE_STEP: u64 = 10;
+pub(crate) const BACKSPACE_STEP: u64 = 5;
 
 /// One leaving row: its LAST PAINTED line frozen, the slot it holds
 /// (a content index into the last paint's rows — the hold weaves it
@@ -95,7 +95,7 @@ impl Leaver {
     }
 
     /// THE LENGTH IS THE CLOCK: the flight is the strip's cells
-    /// times [`BACKSPACE_STEP`] — 21 cells, 210ms; 40 cells, 400ms.
+    /// times [`BACKSPACE_STEP`] — 21 cells, 105ms; 40 cells, 200ms.
     fn flight(&self) -> Duration {
         Duration::from_millis(self.cells() as u64 * BACKSPACE_STEP)
     }
