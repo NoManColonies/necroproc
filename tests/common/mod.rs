@@ -54,6 +54,11 @@ pub fn spawn_daemon(config_path: &Path, env_overrides: &[(&str, &str)]) -> Comma
         .arg(config_path)
         .arg("--log-format")
         .arg("compact")
+        // THE DAEMON'S OWN DIRECTORY is the fixture's: the literal
+        // spawned cwd is pinned to the config's dir, so the
+        // undeclared-`cwd` anchor (the child inherits — a relative
+        // `watchs` path lands there) is deterministic in tests.
+        .current_dir(&dir)
         .env_clear()
         // The scrubbed env keeps a minimal skeleton — HOME for path
         // resolution, PATH/TMPDIR for any child the daemon may ever raise.

@@ -499,9 +499,9 @@ pub struct Process {
     pub args: Vec<String>,
     /// Working directory for the spawn; relative paths resolve against the config file's
     /// directory. Inline `$VAR` / `${VAR}` references expand at spawn time (the layered
-    /// env) BEFORE the relative-path anchoring. A relative DIRECTORY in `watchs` resolves
-    /// against this directory (undeclared, against the daemon's own). Part of the
-    /// implicit `default` preset.
+    /// env) BEFORE the relative-path anchoring. Every relative path in `watchs` — file or
+    /// directory — resolves against this directory (undeclared, against the daemon's
+    /// own). Part of the implicit `default` preset.
     pub cwd: Option<PathBuf>,
     /// KEY=VALUE env file layered beneath the `env` map. Relative paths resolve against
     /// the config file's directory; the path's own inline `$VAR` / `${VAR}` references
@@ -526,11 +526,10 @@ pub struct Process {
     /// joins the watch, and a change anywhere under it — an edit, a
     /// child's coming or going — restarts, while a no-op rewrite and
     /// an empty directory restart nothing; nothing is excluded, so a
-    /// process writing into its own watched tree restart-loops. A
-    /// relative DIRECTORY anchors against the process's own `cwd`
-    /// (resolved as the spawn resolves it; undeclared, the daemon's
-    /// own directory) — a relative FILE anchors against the config
-    /// file's directory. The effective set is
+    /// process writing into its own watched tree restart-loops. Every
+    /// relative path — file or directory — anchors against the
+    /// process's own `cwd` (resolved as the spawn resolves it;
+    /// undeclared, the daemon's own directory). The effective set is
     /// THIS list ⊕ the SELECTED preset's `watchs`; an unselected
     /// preset's list watches nothing. Paths are env-resolvable (inline
     /// `$VAR` / `${VAR}` references expand against the daemon env and
@@ -675,8 +674,9 @@ pub struct Preset {
     pub args: Vec<String>,
     /// Working directory for the spawn; relative paths resolve against the config file's
     /// directory. Inline `$VAR` / `${VAR}` references expand at spawn time (the layered
-    /// env) BEFORE the relative-path anchoring. A relative DIRECTORY in `watchs` resolves
-    /// against this directory (undeclared, against the daemon's own).
+    /// env) BEFORE the relative-path anchoring. Every relative path in `watchs` — file or
+    /// directory — resolves against this directory (undeclared, against the daemon's
+    /// own).
     pub cwd: Option<PathBuf>,
     /// KEY=VALUE env file layered beneath the `env` map. Relative paths resolve against
     /// the config file's directory; the path's own inline `$VAR` / `${VAR}` references
@@ -698,12 +698,11 @@ pub struct Preset {
     /// re-targets the watcher; an unselected preset's list watches
     /// nothing). Same law as the process-level field: env-resolvable
     /// paths (this preset's own env feeds the expansion — its layers
-    /// sit beneath the preset fields), config-dir anchoring for a
-    /// relative FILE and cwd anchoring for a relative DIRECTORY (a
-    /// directory is watched whole — every file under it, any depth, a
-    /// child's coming or going restarts), the `file-change` voice on a
-    /// settled change, and a field edit is a config sync, never a
-    /// restart.
+    /// sit beneath the preset fields), cwd anchoring for every
+    /// relative path — file or directory (a directory is watched
+    /// whole — every file under it, any depth, a child's coming or
+    /// going restarts), the `file-change` voice on a settled change,
+    /// and a field edit is a config sync, never a restart.
     #[serde(default)]
     pub watchs: Vec<PathBuf>,
     /// Process names that must be alive before this preset's spawn; edges change with

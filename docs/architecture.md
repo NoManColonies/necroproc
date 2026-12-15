@@ -111,9 +111,10 @@ util · entity → error → config + schema + wire → supervisor → server �
   syncs the view (the metadata's watch generation tick) or the
   selection moves. A `watchs` path that is a DIRECTORY is watched
   WHOLE — one recursive kernel request, every file under it at any
-  depth — its digest the whole subtree's fold, a RELATIVE one
-  anchoring against the process's `cwd` (resolved as the spawn
-  resolves it, else the daemon's own directory). The kernel's
+  depth — its digest the whole subtree's fold; every RELATIVE
+  `watchs` entry — file or directory alike — anchors against the
+  process's `cwd` (resolved as the spawn resolves it, else the
+  daemon's own directory). The kernel's
   overflow word — the Rescan notice that carries no path — is
   answered by looking at the disk: every entry re-read, the first
   warranting change restarting once. A settled

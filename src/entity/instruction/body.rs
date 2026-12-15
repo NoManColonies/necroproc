@@ -334,10 +334,10 @@ pub struct LifecycleHook {
 /// is the spawn walk's OWN (one resolution law, two consumers): each
 /// layer position expands against the agg as of its position — the
 /// process-level paths see the daemon env and the process env layers,
-/// the preset-level paths see the preset's too — and a path that IS a
-/// directory is watched whole (every file under it, at any depth), a
-/// relative directory anchoring against the process's cwd (else the
-/// daemon's own).
+/// the preset-level paths see the preset's too — and every relative
+/// path, file or directory alike, anchors against the process's cwd
+/// (else the daemon's own), a path that IS a directory watched whole
+/// (every file under it, at any depth).
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
 pub struct WatchLayers {
     /// Process-level watchs paths — AS WRITTEN (the config's

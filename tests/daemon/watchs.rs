@@ -481,10 +481,11 @@ fn a_watchs_directory_restarts_on_a_nested_edit() {
     std::fs::write(&b_conf, "b=one\n").expect("write b");
     let c_conf = work.join("preset.d").join("deep").join("c.conf");
     std::fs::write(&c_conf, "c=one\n").expect("write c");
-    // THE WATCHED FILE beside the config, and THE DECOY: a directory
-    // of the same name beside the config — the anchor the amendment
-    // retired. Both outside the trees.
-    let outside = dir.join("outside.conf");
+    // THE WATCHED FILE, under the declared cwd — every relative entry
+    // anchors there — and THE DECOY: a directory of the same name
+    // beside the config, which nothing consults. Both outside the
+    // trees.
+    let outside = work.join("outside.conf");
     std::fs::write(&outside, "o=one\n").expect("write outside");
     let decoy_dir = dir.join("proc.d");
     std::fs::create_dir_all(&decoy_dir).expect("the decoy directory");
@@ -596,8 +597,9 @@ fn a_watchs_directory_restarts_on_a_nested_edit() {
         "a child's going restarts: {dump}"
     );
 
-    // THE FILE KEEPS THE CONFIG DIR: the watched file beside the
-    // config restarts under the same voice — the split stands.
+    // THE FILE FOLLOWS THE CWD: the watched FILE — a relative entry —
+    // anchors under the declared cwd like the trees; its edit
+    // restarts under the same voice.
     std::fs::write(&outside, "o=two\n").expect("rewrite outside");
     wait_for_process(&socket, "treewatch", |p| {
         p["state"] == "alive" && p["restarts"] == 6
@@ -605,7 +607,7 @@ fn a_watchs_directory_restarts_on_a_nested_edit() {
     let dump = wait_for_dump(&socket, "treewatch", "spawn #7 (file-change)");
     assert!(
         dump.contains("spawn #7 (file-change)"),
-        "the watched file beside the config keeps the config dir: {dump}"
+        "the watched file anchored under the cwd restarts: {dump}"
     );
 
     // THE NO-OP: identical bytes move nothing.
@@ -700,13 +702,13 @@ fn a_replaced_watchs_directory_is_rewatched() {
     std::fs::remove_dir_all(&dir).expect("clean the temp dir");
 }
 
-/// THE REFUSAL, NAMED: a relative directory beside the config (none
-/// under the cwd to claim it) is refused at the attach — nothing
-/// watches it, its edits land nothing, and after the shutdown the
-/// daemon's log carries the refusal's words naming the law and the
-/// cwd it anchored against.
+/// THE OLD ANCHOR IS DEAD, AND THE CWD PATH IS NAMED: a relative
+/// directory with none under the declared cwd resolves — like every
+/// relative entry — under the CWD; the same-named directory beside
+/// the config watches NOTHING, and after the shutdown the daemon's
+/// log names the CWD-ANCHORED path as the file it could not watch.
 #[test]
-fn a_relative_directory_beside_the_config_is_refused_and_named() {
+fn a_relative_directory_beside_the_config_watches_nothing_the_cwd_path_named() {
     let dir = temp_e2e_dir("necro115-refuse-");
     let socket = dir.join("daemon.sock");
     let config = dir.join("necroproc.yaml");
@@ -741,16 +743,18 @@ fn a_relative_directory_beside_the_config_is_refused_and_named() {
     let row = summary(&snapshot, "refusetree");
     assert_eq!(
         row["restarts"], 0,
-        "the refused directory watches nothing: {row}"
+        "the beside-config directory watches nothing: {row}"
     );
     let dump = get(&socket, "/processes/refusetree/output?history=true").1;
     assert!(
         !dump.contains("file-change"),
-        "no restart from the refused directory: {dump}"
+        "no restart from the beside-config directory: {dump}"
     );
 
-    // THE WORDS, after the shutdown: the log names the law and the
-    // cwd it anchored against.
+    // THE WORDS, after the shutdown: the log names the CWD-ANCHORED
+    // path as the file it could not watch — the anchor moved to the
+    // cwd, the beside-config path never spoken.
+    let anchored = work.join("conf.d");
     let _ = post_json(&socket, "/shutdown", "");
     let deadline = std::time::Instant::now() + Duration::from_secs(5);
     while !daemon.exited() {
@@ -761,12 +765,12 @@ fn a_relative_directory_beside_the_config_is_refused_and_named() {
     log.extend_from_slice(&daemon.stdout_log());
     let log = String::from_utf8_lossy(&log).into_owned();
     assert!(
-        log.contains("a directory beside the config"),
-        "the refusal names the law: {log}"
+        log.contains("could not be watched"),
+        "the log carries the unwatchable-file word: {log}"
     );
     assert!(
-        log.contains("which holds none"),
-        "the refusal names the empty cwd: {log}"
+        log.contains(anchored.display().to_string().as_str()),
+        "the log names the CWD-ANCHORED path: {log}"
     );
     drop(daemon);
     std::fs::remove_dir_all(&dir).expect("clean the temp dir");

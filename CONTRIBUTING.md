@@ -161,10 +161,10 @@ plus the split key:
   joins the watch, and a change anywhere under it — an edit, a child's
   coming or going — restarts, while a no-op rewrite and an empty
   directory restart nothing; nothing is excluded, so a process writing
-  into its own watched tree restart-loops. A relative directory
-  anchors against the process's own `cwd` (resolved as the spawn
-  resolves it; undeclared, the daemon's own directory), a relative
-  file against the config dir. A preset swap
+  into its own watched tree restart-loops. Every relative `watchs`
+  path — file or directory — anchors against the process's own `cwd`
+  (resolved as the spawn resolves it; undeclared, the daemon's own
+  directory). A preset swap
   re-targets the watcher onto the new selection's `watchs`; editing
   the `watchs` field itself is a config sync — no restart, the
   watcher re-targets onto the fresh set. A deleted file
@@ -258,7 +258,7 @@ plus the split key:
   free silently; a missing include refuses the boot naming includer
   and included. The laws the split obeys: a process's relative paths
   (`cwd`, `env_file`, `watchs`, `snapshot_file`) anchor against its
-  OWN file's dir (a `watchs` DIRECTORY excepted — it anchors against
+  OWN file's dir (the `watchs` paths excepted — they anchor against
   the process's `cwd`, else the daemon's own), so splitting a file
   never changes a relative path's meaning; every `depends_on` edge may only name a process declared in
   the edge's own file or in a file that file includes (the refusal

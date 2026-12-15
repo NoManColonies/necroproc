@@ -406,23 +406,24 @@ async fn a_rescan_notice_re_looks_the_whole_set() {
     std::fs::remove_dir_all(&dir).expect("clean the temp tree");
 }
 
-/// THE ANCHOR (the amendment): a RELATIVE DIRECTORY resolves against
-/// THE SPAWNED PROCESS'S CWD — `..`-free, rooted under the declared
-/// cwd — while a relative FILE keeps the config dir (the field's law
-/// since it landed).
+/// THE ANCHOR (the amendment, both kinds): EVERY relative entry —
+/// file and directory alike — anchors against THE SPAWNED PROCESS'S
+/// CWD, `..`-free, rooted under the declared cwd; the config dir is
+/// not consulted for a relative watchs path any more.
 #[test]
-fn a_relative_directory_anchors_against_the_spawned_cwd_a_file_against_the_config() {
+fn every_relative_entry_anchors_against_the_spawned_cwd() {
     let dir = temp_tree("anchor");
     let work = dir.join("work");
     let tree_root = work.join("conf.d");
     std::fs::create_dir_all(&tree_root).expect("the tree under the cwd");
     std::fs::write(tree_root.join("one.conf"), "o=one\n").expect("the leaf");
-    std::fs::write(dir.join("app.conf"), "a=one\n").expect("the file beside the config");
+    std::fs::write(work.join("app.conf"), "a=one\n").expect("the file under the cwd");
+    std::fs::write(dir.join("app.conf"), "a=beside\n").expect("the decoy beside the config");
     let instruction = instruction(
         &dir,
         Some(PathBuf::from("./work")),
-        &["./conf.d"],
-        &["./app.conf"],
+        &["./conf.d", "./app.conf"],
+        &[],
         &[],
     );
     let empty = BTreeMap::new();
@@ -439,8 +440,9 @@ fn a_relative_directory_anchors_against_the_spawned_cwd_a_file_against_the_confi
         "the relative directory roots under the cwd, `..`-free: {watchs:?}"
     );
     assert!(
-        !watchs[1].tree && watchs[1].path == dir.join("app.conf"),
-        "the relative FILE keeps the config dir: {watchs:?}"
+        !watchs[1].tree && watchs[1].path == work.join("app.conf"),
+        "the relative FILE anchors under the cwd too — never beside \
+         the config: {watchs:?}"
     );
     std::fs::remove_dir_all(&dir).expect("clean the temp tree");
 }
@@ -500,12 +502,14 @@ fn the_cwd_resolves_last_against_the_fully_loaded_env() {
     std::fs::remove_dir_all(&dir).expect("clean the temp tree");
 }
 
-/// THE REFUSAL: a relative directory beside the config (none under
-/// the cwd to claim it) resolves FILE-kind there — and the refusal
-/// predicate answers true for it; a real file of the same shape
-/// answers false.
+/// THE CWD ANCHOR HOLDS WHEN THE NAME SITS BESIDE THE CONFIG: a
+/// relative directory with none under the declared cwd resolves —
+/// like every relative entry — under the CWD (missing there,
+/// file-kind), never beside the config; the GUARD answers true only
+/// for a hand-built file-kind entry naming a real directory, never
+/// for a real file.
 #[test]
-fn a_directory_beside_the_config_is_refused_at_the_attach() {
+fn a_relative_entry_anchors_under_the_cwd_even_when_the_name_sits_beside_the_config() {
     let dir = temp_tree("refusal");
     let work = dir.join("work");
     std::fs::create_dir_all(&work).expect("the cwd holds no conf.d");
@@ -517,19 +521,28 @@ fn a_directory_beside_the_config_is_refused_at_the_attach() {
     let (_, watchs, _) = resolved_layers(&instruction, &empty, &dir);
     assert_eq!(watchs.len(), 1, "the entry resolves: {watchs:?}");
     assert!(
-        !watchs[0].tree && watchs[0].path == beside,
-        "unclaimed under the cwd, the entry lands beside the config, \
-         file-kind: {watchs:?}"
+        !watchs[0].tree && watchs[0].path == work.join("conf.d"),
+        "the entry lands under the CWD — missing there, file-kind — \
+         never beside the config: {watchs:?}"
     );
     assert!(
-        file_kind_directory_on_disk(&watchs[0]),
-        "the refusal predicate answers true for the directory"
+        !file_kind_directory_on_disk(&watchs[0]),
+        "a missing path is the failure posture, not the guard's case"
     );
-    let real_file = Watched {
-        path: dir.join("app.conf"),
+    // THE GUARD'S OWN LAW: whatever puts a file's kind on a real
+    // directory is refused; a real file never is.
+    let real_directory = Watched {
+        path: beside.clone(),
         tree: false,
     };
-    std::fs::write(&real_file.path, "a=one\n").expect("a real file");
+    assert!(
+        file_kind_directory_on_disk(&real_directory),
+        "a file-kind on a real directory answers true"
+    );
+    let real_file = Watched {
+        path: beside.join("x.conf"),
+        tree: false,
+    };
     assert!(
         !file_kind_directory_on_disk(&real_file),
         "a real file answers false"

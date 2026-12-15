@@ -32,18 +32,17 @@
 //!   ANYWHERE under it is a change to the watched thing: one settled
 //!   batch, one look at the tree, one in-place restart under the same
 //!   `file-change` voice. A child's coming, going or renaming moves
-//!   the tree's digest like any edit. THE ANCHOR: a RELATIVE entry is
-//!   probed under THE PROCESS'S CWD — declared, resolved exactly as
-//!   the spawn plan resolves it (last, against the fully loaded env,
-//!   anchored against the config dir); undeclared, the child inherits,
-//!   so the DAEMON'S own directory is the base. A directory there is
-//!   the tree's root; anything else is a FILE's, and a relative FILE
-//!   keeps the config dir (the field's documented law since it landed
-//!   — moving files to the cwd would silently re-anchor standing
-//!   configs). An ABSOLUTE or `~` entry anchors as today and takes its
-//!   kind from the probe. A relative directory that lands BESIDE THE
-//!   CONFIG (none under the cwd claimed it) is refused at the attach
-//!   with a warn — never a silent dead watch. THE TREE'S DIGEST is the
+//!   the tree's digest like any edit. THE ANCHOR: every RELATIVE
+//!   entry — file and directory alike — anchors against THE PROCESS'S
+//!   CWD: declared, resolved exactly as the spawn plan resolves it
+//!   (last, against the fully loaded env, anchored against the config
+//!   dir); undeclared, the child inherits, so the DAEMON'S own
+//!   directory is the base. A directory there is the tree's root, a
+//!   file there a watched file — both at that very path. An ABSOLUTE
+//!   or `~` entry anchors against the config dir as today and takes
+//!   its kind from the probe. A file-kind entry that lands on a
+//!   directory on disk is refused at the attach with a warn — never a
+//!   silent dead watch. THE TREE'S DIGEST is the
 //!   file's own law scaled: a fold over the subtree's leaves (paths
 //!   from the root, sorted; symlinks as leaves, their own target path
 //!   the content; empty directories carrying nothing), so a no-op
@@ -553,16 +552,13 @@ fn attach<W: notify_debouncer_full::notify::Watcher, C: notify_debouncer_full::F
 ) {
     for entry in watched {
         if file_kind_directory_on_disk(entry) {
-            // THE REFUSAL: a FILE-kind entry whose path is a DIRECTORY
-            // on disk — the relative directory beside the config, none
-            // under the process's cwd to claim it. Today's silent dead
-            // watch, made loud: the law and the cwd are named, and
-            // nothing is watched.
+            // THE GUARD: a FILE-kind entry naming a DIRECTORY on disk
+            // would watch nothing usable — notify's flat watch sees no
+            // nested edit and the digest gate reads `None` for a
+            // directory. Nothing is watched, and the warn says so.
             tracing::warn!(
                 file = %entry.path.display(),
-                cwd = %base.display(),
-                "a directory beside the config — a relative directory \
-                 anchors against the process's cwd, which holds none — \
+                "a file-kind watchs entry names a directory on disk — \
                  watching nothing; the daemon runs on"
             );
             continue;
@@ -611,9 +607,11 @@ fn attach<W: notify_debouncer_full::notify::Watcher, C: notify_debouncer_full::F
     }
 }
 
-/// THE REFUSAL'S PREDICATE: a FILE-kind entry whose path is a
-/// directory on disk — the relative directory beside the config, none
-/// under the process's cwd to claim it. A real file answers false.
+/// THE GUARD'S PREDICATE: a FILE-kind entry whose path is a directory
+/// on disk. Resolution cannot produce one — the kind is probed on the
+/// very path that lands — so this catches whatever else puts a file's
+/// kind on a directory: a stale re-derive racing a swap, a resolve
+/// and an attach disagreeing. A real file answers false.
 fn file_kind_directory_on_disk(entry: &Watched) -> bool {
     !entry.tree && entry.path.is_dir()
 }
@@ -834,15 +832,14 @@ fn resolved_layers(
 /// THE ANCHOR — one `watchs` entry, resolved and KINDED: the raw
 /// expands against its layer's agg (an unresolvable `$VAR`
 /// contributes nothing — the watcher never watches a literal `$VAR`).
-/// An ABSOLUTE or `~` entry anchors against the config dir as today
-/// (`resolve_path`'s lexical law) and takes its kind from the probe
-/// on that path. A RELATIVE entry is probed UNDER THE PROCESS'S CWD
-/// first: a directory there is a TREE rooted at that very path —
-/// anything else is a FILE's, anchored against the config dir as
-/// today with its kind fixed (THE SPLIT: a relative FILE keeps the
-/// config dir, the field's documented law since it landed; the
-/// file-kind directory left beside the config is the attach's
-/// refusal, named).
+/// EVERY RELATIVE entry — file and directory alike — anchors against
+/// THE PROCESS'S EFFECTIVE CWD (`resolve_path`'s lexical law): a
+/// directory there is a TREE rooted at that very path, a file a
+/// watched file at that very path. An ABSOLUTE or `~` entry anchors
+/// against the config dir as today (absolute paths ignore the base,
+/// the tilde finds the home) and takes its kind from the probe on
+/// that path. A file-kind entry that somehow lands on a directory on
+/// disk is the attach's guard, named.
 fn resolve_watch(
     raw: &std::path::Path,
     agg: &BTreeMap<String, String>,
@@ -859,17 +856,15 @@ fn resolve_watch(
     // not relative, whatever follows it.
     let relative = !expanded.is_absolute() && !expanded.to_string_lossy().starts_with('~');
     if relative {
+        // EVERY RELATIVE ENTRY — file and directory alike — anchors
+        // under the process's effective working directory: a
+        // directory there is a tree rooted at that very path, a file
+        // a watched file at that very path. The config dir is not
+        // consulted for a relative watchs path.
         let rooted = crate::config::anchor_path(expanded, cwd, &home);
-        if rooted.is_dir() {
-            into.push(Watched {
-                path: rooted,
-                tree: true,
-            });
-            return;
-        }
         into.push(Watched {
-            path: crate::config::anchor_path(expanded, config_dir, &home),
-            tree: false,
+            tree: rooted.is_dir(),
+            path: rooted,
         });
         return;
     }
