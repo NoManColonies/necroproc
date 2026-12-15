@@ -6,6 +6,7 @@
 //! without a terminal.
 
 use crate::tui::driver::EDGE_MARGIN;
+use crate::tui::driver::hop_target;
 use crate::tui::driver::settle_view;
 
 /// THE DRAGS: the cursor nearer the top edge than the margin pulls
@@ -217,4 +218,61 @@ fn the_flush_end_parks_the_ceiling_on_the_last_rows() {
     assert_eq!(scroll, 29, "the drag's own rung under the flush park");
     settle_view(&mut scroll, budget, len, Some(36));
     assert_eq!(scroll, 29, "and it holds");
+}
+
+/// THE DRIFT HOP — "the row comes to you": a cursor outside the view
+/// answers its next key with a re-seat onto the nearest in-view row
+/// (the margin's air included); in view, no hop is owed — the key
+/// routes' own gate ([`crate::tui::driver::hop_target`]; the view
+/// never moves, the walk resuming from the visible row). The raw
+/// offset clamps first, the over-scrolled wheel answered with the
+/// truth the next paint will speak.
+#[test]
+fn the_drift_hop_brings_the_row_to_the_viewport() {
+    // ABOVE: cursor 2, window 8 — the hop lands margin-deep from the
+    // window's head.
+    assert_eq!(
+        hop_target(8, 10, 40, 2),
+        Some(10),
+        "the drifted-above cursor hops to the margin-deep top row"
+    );
+    // IN VIEW: no hop owed.
+    assert_eq!(
+        hop_target(8, 10, 40, 12),
+        None,
+        "the in-view cursor owes no hop"
+    );
+    // BELOW: cursor 20, window 0 — the hop lands the margin-high
+    // bottom row.
+    assert_eq!(
+        hop_target(0, 10, 40, 20),
+        Some(7),
+        "the drifted-below cursor hops to the margin-high bottom row"
+    );
+    // THE OVER-SCROLL READ: the raw offset clamps first — the wheel
+    // may have overshot the ceiling between frames.
+    assert_eq!(
+        hop_target(50, 10, 40, 2),
+        Some(32),
+        "the clamped read hops from the legal window"
+    );
+    // THE ZERO BUDGET: no view yet — the honest pre-frame park keeps
+    // the old path (no hop).
+    assert_eq!(
+        hop_target(3, 0, 40, 2),
+        None,
+        "the pre-frame park owes no hop"
+    );
+    // THE EDGES: a fitting catalog never drifts (the window spans
+    // whole) — and budget 1 parks the hop on the window's own row.
+    assert_eq!(
+        hop_target(0, 10, 8, 5),
+        None,
+        "the fitting glass has no outside"
+    );
+    assert_eq!(
+        hop_target(3, 1, 40, 7),
+        Some(3),
+        "budget 1 hops the cursor onto the window's row"
+    );
 }

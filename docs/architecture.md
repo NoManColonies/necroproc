@@ -262,7 +262,9 @@ util · entity → error → config + schema + wire → supervisor → server �
   seated row's quick verbs (the same confirms, the walk quiet — the
   window is a Dashboard face), the wheel
   scrolling the content seated like unseated (the offset steps, the
-  seat/focus/hover untouched — the keys own the cursor), `L` the
+  seat/focus untouched — the keys own the cursor: a wheel-drifted
+  seat hops onto the nearest in-view row on the first arrow, the
+  hover following the wheel's own cell), `L` the
   diary, `R` the
   revive, `a`/`d` the config
   confirms —

@@ -264,11 +264,14 @@ fn the_tabular_opens_bare_and_the_walk_opens_the_menu() {
 /// THE SEATED TABLE WHEELS THE CONTENT, THE KEYS OWN THE SEAT: one
 /// ↓ lights row 0, and the wheel — seated now exactly as unseated
 /// (item 109, one law) — scrolls the CONTENT under a steady seat:
-/// t01's row drifts out of the glass, one ↓ walks the seat and
-/// PARKS THE VIEW BACK ON IT, the wheel to the end clamps at the
-/// ceiling (the last row flush on the glass's floor, further notches
-/// inert), and the rescue from the floor eats the window home.
-/// The unseated free-look pins in
+/// t01's row drifts out of the glass, and one ↓ BRINGS THE ROW TO
+/// THE VIEWPORT — the seat HOPS onto the nearest in-view row (the
+/// margin's air included) while the window stands where the wheel
+/// left it (no rewind to the scroll's origin). The next ↓ walks from
+/// the visible row; the wheel to the end clamps at the ceiling (the
+/// last row flush on the glass's floor, further notches inert), and
+/// the seat — kept in the ceiling's window by its hop — walks the
+/// tail normally. The unseated free-look pins in
 /// `the_tabular_opens_bare_and_the_walk_opens_the_menu` stand as
 /// they are.
 #[test]
@@ -342,18 +345,36 @@ fn the_seated_table_wheels_the_content_and_the_keys_own_the_seat() {
         std::thread::sleep(Duration::from_millis(20));
     }
 
-    // THE KEYS OWN THE SEAT: one ↓ walks t01 → t02 and PARKS THE
-    // VIEW back on it — the window eating home to the floor, t01 in
-    // view again, the gutter on t02.
+    // THE ROW COMES TO THE VIEWPORT: one ↓ HOPS the seat onto the
+    // nearest in-view row (offset 3, the margin's air of two: t06) —
+    // the window HOLDING at t04's head, t01 never returning (the old
+    // rescue rewound the whole window; the hop never does).
     writer.write_all(b"\x1b[B").expect("arrow down");
     let start = Instant::now();
     loop {
-        if gutter_on(&captured, "t02") && screen_text(&captured).contains("t01") {
+        let screen = screen_text(&captured);
+        if gutter_on(&captured, "t06") && !screen.contains("t01") {
             break;
         }
         assert!(
             start.elapsed() < Duration::from_secs(10),
-            "the arrow never parked the view on the walked seat: {:?}",
+            "the arrow never hopped the seat into the viewport: {:?}",
+            screen_text(&captured)
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
+
+    // THE WALK RESUMES: the next ↓ steps from the visible row —
+    // t06 → t07, the window still holding.
+    writer.write_all(b"\x1b[B").expect("arrow down");
+    let start = Instant::now();
+    loop {
+        if gutter_on(&captured, "t07") {
+            break;
+        }
+        assert!(
+            start.elapsed() < Duration::from_secs(10),
+            "the arrow never walked the hopped seat: {:?}",
             screen_text(&captured)
         );
         std::thread::sleep(Duration::from_millis(20));
@@ -377,13 +398,19 @@ fn the_seated_table_wheels_the_content_and_the_keys_own_the_seat() {
     }
 
     // THE FLOOR'S WALLS: two more notches are INERT — the flush park
-    // holds, nothing wraps (the sleep before the assert: a poll can
-    // pass before a notch is consumed).
+    // holds, nothing wraps: the seat's gutter rides the tail view
+    // still on t07 (the hop kept it in the ceiling's window; the old
+    // law's drift-then-rewind is gone) — and the wall notches move
+    // nothing (the sleep before the assert: a poll can pass before a
+    // notch is consumed).
     wheel(&mut writer, 2, false);
     std::thread::sleep(Duration::from_millis(300));
     let floor = screen_text(&captured);
+    let seat_rides = floor
+        .lines()
+        .any(|line| line.starts_with('>') && line.contains("t07"));
     assert!(
-        floor.contains("t26") && !floor.contains("> t02"),
+        floor.contains("t26") && seat_rides,
         "the floor's walls broke: {floor:?}"
     );
     wheel(&mut writer, 1, false);
@@ -395,19 +422,19 @@ fn the_seated_table_wheels_the_content_and_the_keys_own_the_seat() {
         "the wall notch moved the glass: {after:?}"
     );
 
-    // THE RESCUE FROM THE FLOOR: one ↓ walks t02 → t03 and eats the
-    // window home — the gutter on t03, the catalog's head back in
-    // view.
+    // THE CEILING'S WALK: one ↓ steps t07 → t08 — the seat in view
+    // (the hop never stranded it far), the window standing at its
+    // ceiling (t05 the head, t26 the floor).
     writer.write_all(b"\x1b[B").expect("arrow down");
     let start = Instant::now();
     loop {
-        if gutter_on(&captured, "t03") && screen_text(&captured).contains("t01") {
+        let screen = screen_text(&captured);
+        if gutter_on(&captured, "t08") && screen.contains("t05") && screen.contains("t26") {
             break;
         }
         assert!(
             start.elapsed() < Duration::from_secs(10),
-            "the arrow never ate the window home from the floor: {:?}",
-            screen_text(&captured)
+            "the arrow never walked the seat at the ceiling: {screen:?}"
         );
         std::thread::sleep(Duration::from_millis(20));
     }

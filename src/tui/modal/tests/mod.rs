@@ -107,6 +107,86 @@ fn rows_of_in(
         .collect()
 }
 
+/// THE GUTTER STANDS WHILE THE MARK WAITS: the wheel drifting the
+/// cursor out of the glass leaves the selection unspoken — but the
+/// two-cell gutter column STANDS (the spacing pinned always), every
+/// row's text at its own column, and the hover's patched carets
+/// landing in the gutter, never on the words (the operator's catch:
+/// the collapsed column shoved the rows left and the cyan `>` onto
+/// the text).
+#[test]
+fn the_gutter_stands_while_the_mark_waits() {
+    let presets: Vec<crate::wire::PresetSummary> = (0..26)
+        .map(|index| preset_item(format!("t{:02}", index + 1)))
+        .collect();
+    let mut kind =
+        Kind::presets(&presets, None, &ProcessName::new("choir"), None).expect("the catalog opens");
+    kind.set_hover(Some(10)); // t11 — in view after the drift.
+    let mut terminal = Terminal::new(TestBackend::new(60, 24)).expect("the terminal");
+    let first = rows_of(&mut kind, &mut terminal);
+    // The opening glass parks the window on the cursor: the mark on
+    // t01, the text column three cells inside the border (the rail,
+    // then the gutter's two cells).
+    assert!(
+        first.iter().any(|row| row.contains("> t01")),
+        "the opening mark on t01: {first:?}"
+    );
+    let text_at = first
+        .iter()
+        .find(|row| row.contains("t01"))
+        .expect("t01 painted")
+        .find("t01")
+        .expect("the name's column");
+
+    // THE DRIFT: one notch past the ceiling — the window at 8, the
+    // cursor (t01) drifted out of the glass, its mark unspoken; the
+    // hover holds its row (t11 now on the glass).
+    kind.scroll_window(9, &[]);
+    let second = rows_of(&mut kind, &mut terminal);
+    let marked: Vec<&String> = second.iter().filter(|row| row.contains("> t")).collect();
+    assert_eq!(
+        marked.len(),
+        1,
+        "only the hover's row speaks a gutter mark — the drifted cursor's mark waits: {second:?}"
+    );
+    assert!(
+        !second.iter().any(|row| row.contains("t01")),
+        "the drifted cursor's row scrolled away: {second:?}"
+    );
+    // THE GUTTER STANDS: t09's text at the SAME column — the rows
+    // never shifted left.
+    let t09 = second
+        .iter()
+        .find(|row| row.contains("t09"))
+        .expect("t09 painted");
+    assert_eq!(
+        t09.find("t09"),
+        Some(text_at),
+        "the text column held — the gutter never collapsed: {t09:?}"
+    );
+    assert!(!t09.contains("> "), "no mark on the unhovered row: {t09:?}");
+    // THE HOVER'S CARETS IN THE GUTTER: t11's row speaks the patched
+    // `>` head at the gutter's own cell and the ` <` tail — its text
+    // at the very column its siblings keep.
+    let t11 = second
+        .iter()
+        .find(|row| row.contains("t11"))
+        .expect("t11 painted");
+    assert!(
+        t11.contains("> t11"),
+        "the hover's patched head in the gutter: {t11:?}"
+    );
+    assert_eq!(
+        t11.find("t11"),
+        Some(text_at),
+        "the hovered row's text at its own column: {t11:?}"
+    );
+    assert!(
+        t11.contains("t11 <"),
+        "the hover's tail closing t11: {t11:?}"
+    );
+}
+
 /// The cursor's mark (the operator's ruling): a yellow `>` in the
 /// gutter, the rows' own styles untouched — and no cell of the
 /// modal inverts foreground/background.

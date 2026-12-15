@@ -209,14 +209,100 @@ impl Kind {
         }
     }
 
+    /// THE DRIFT HOP — "the row comes to you": a key arriving while
+    /// the cursor sits OUTSIDE the stored view re-seats the cursor
+    /// onto the in-view row nearest its side (the margin's air
+    /// included) and answers `true` — the hop IS the key's work (the
+    /// walk resumes from the visible row on the next key) and the
+    /// VIEW NEVER MOVES (the wheel's free look holds; the old rescue
+    /// rewound the whole scroll to where it began — the operator's
+    /// catch). `false`: the cursor is in view, the glass is unpainted
+    /// yet (the honest pre-frame park keeps the old path), or there
+    /// is nothing to walk — the caller steps and settles as ever.
+    /// The dropdown seats by NAME through the searched set (the
+    /// painted rows' own index space).
+    pub(in crate::tui) fn drift_hop(&mut self, summaries: &[ProcessSummary]) -> bool {
+        let Some(budget) = self
+            .modal_glass()
+            .map(|glass| (glass.height as usize).saturating_sub(2))
+        else {
+            return false;
+        };
+        // The searched set resolves BEFORE the arm takes its mutable
+        // borrow of the variant's fields (up/down's own discipline).
+        let searched = match self {
+            Self::Processes { search, .. } => searched(summaries, search),
+            _ => Vec::new(),
+        };
+        let (index, len, window) = match self {
+            Self::Processes { cursor, window, .. } => (
+                searched
+                    .iter()
+                    .position(|summary| &summary.name == cursor)
+                    .unwrap_or(0),
+                searched.len(),
+                *window,
+            ),
+            Self::Presets {
+                payloads,
+                cursor,
+                window,
+                ..
+            }
+            | Self::Menu {
+                payloads,
+                cursor,
+                window,
+                ..
+            } => (*cursor, payloads.len(), *window),
+            Self::Categories {
+                payloads,
+                cursor,
+                window,
+                ..
+            } => (*cursor, payloads.len(), *window),
+            // The confirm's two rows always fit — no view, no hop.
+            Self::Confirm { .. }
+            | Self::Logs(_)
+            | Self::Progress(_)
+            | Self::Operations(_)
+            | Self::Hints { .. } => return false,
+        };
+        let Some(seeded) = window else {
+            return false;
+        };
+        let Some(target) = crate::tui::driver::hop_target(seeded, budget, len, index) else {
+            return false;
+        };
+        match self {
+            Self::Processes { cursor, .. } => {
+                if let Some(summary) = searched.get(target) {
+                    *cursor = summary.name.clone();
+                }
+            }
+            Self::Presets { cursor, .. }
+            | Self::Menu { cursor, .. }
+            | Self::Categories { cursor, .. } => {
+                *cursor = target;
+            }
+            _ => {}
+        }
+        true
+    }
+
     /// One row toward the top, wrapping past the first to the last.
     /// The dropdown walks the searched set (the LIVE list narrowed by
     /// the query — the same truth the rows render from), the name
     /// cursor re-anchoring on whatever row the step lands on; the
     /// picker wraps over its own snapshot's length. Empty modals never
     /// open; a filtered-empty set walks nothing (the cursor is
-    /// unseated, the arrows inert).
+    /// unseated, the arrows inert). THE DRIFT HOP first: a key
+    /// arriving on a drifted-out cursor brings the ROW to the
+    /// viewport instead of rewinding the scroll.
     pub(in crate::tui) fn up(&mut self, summaries: &[ProcessSummary]) {
+        if self.drift_hop(summaries) {
+            return;
+        }
         // The searched set resolves BEFORE the arm takes its mutable
         // borrow of the variant's fields.
         let searched = match self {
@@ -266,14 +352,17 @@ impl Kind {
             Self::Logs(_) | Self::Progress(_) | Self::Operations(_) | Self::Hints { .. } => {}
         }
         // THE KEYS DRAG THE VIEW: the window parks on the walked
-        // cursor (a wheel-drifted view returns on this first key).
+        // cursor (in view always — the hop answered any drift).
         self.settle_window(summaries);
     }
 
     /// One row toward the bottom, wrapping past the last to the
     /// first. The dropdown walks the searched set (the query's own
-    /// length).
+    /// length). THE DRIFT HOP first, as `up`.
     pub(in crate::tui) fn down(&mut self, summaries: &[ProcessSummary]) {
+        if self.drift_hop(summaries) {
+            return;
+        }
         let searched = match self {
             Self::Processes { search, .. } => searched(summaries, search),
             _ => Vec::new(),
@@ -317,7 +406,7 @@ impl Kind {
             Self::Logs(_) | Self::Progress(_) | Self::Operations(_) | Self::Hints { .. } => {}
         }
         // THE KEYS DRAG THE VIEW: the window parks on the walked
-        // cursor (a wheel-drifted view returns on this first key).
+        // cursor (in view always — the hop answered any drift).
         self.settle_window(summaries);
     }
 
@@ -332,8 +421,10 @@ impl Kind {
     /// in edit mode too (the arrows' own route). The confirm glass
     /// HAS NO WINDOW: its notch swallowed and inert — 108's immunity
     /// stands, the cursor moving by keyboard and click alone. The
-    /// hover is untouched (the rows moved under the pointer; the
-    /// next motion re-seats it — the free look's own law). The
+    /// hover FOLLOWS THE WHEEL: the rows moved under the pointer, so
+    /// the wheel's arm re-hit-tests at the wheel's own cell right
+    /// after this step (the cyan carets track the row now under the
+    /// pointer — the mouse arm's law, not this method's). The
     /// scrollable bodies never arrive — the wheel arm answers them
     /// first.
     pub(in crate::tui) fn scroll_window(&mut self, lines: isize, summaries: &[ProcessSummary]) {
@@ -395,13 +486,16 @@ impl Kind {
     /// THE KEYS DRAG THE VIEW — the settle law at KEY time: the
     /// stored window parks on the moved cursor (clamp + fits-whole
     /// guard + margin drag) against the budget remembered in the
-    /// stored glass. A drifted-out cursor — the wheel scrolled the
-    /// content while the cursor held — returns to view on the first
-    /// key that moves or answers it. An unparked window (no paint
-    /// yet) derives from zero. No glass yet: nothing to settle
-    /// against — the first paint parks instead. The render runs the
-    /// CLAMP ONLY (never this drag: it would fight the wheel every
-    /// frame); the keys are the drag's one seat.
+    /// stored glass. The MOVING keys answer a drifted-out cursor
+    /// with the hop FIRST ([`Self::drift_hop`] — the row comes to
+    /// the viewport, the view holds), so this drag's rescue falls to
+    /// the ANSWERING keys — the anchor verbs settling before their
+    /// dispatch, the search capture parking on a value change. An
+    /// unparked window (no paint yet) derives from zero. No glass
+    /// yet: nothing to settle against — the first paint parks
+    /// instead. The render runs the CLAMP ONLY (never this drag: it
+    /// would fight the wheel every frame); the keys are the drag's
+    /// one seat.
     pub(in crate::tui) fn settle_window(&mut self, summaries: &[ProcessSummary]) {
         use crate::tui::driver::settle_view;
         let Some(budget) = self

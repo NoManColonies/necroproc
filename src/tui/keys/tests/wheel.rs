@@ -121,11 +121,11 @@ fn seed_glass(state: &mut Session) {
 }
 
 /// THE TABLE'S WHEEL IS ONE LAW — SEATED OR NOT, THE OFFSET STEPS
-/// AND NOTHING ELSE MOVES: the cursor, the focus and the hover hold
-/// through a seated notch (the old walk retired), and the unseated
-/// free look answers the same call. The render CLAMPS ONLY: a
-/// drifted offset comes back legal against the catalog but never
-/// dragged to the cursor — the keys' own settle is the drag.
+/// AND ONLY THE HOVER FOLLOWS: the cursor and the focus hold through
+/// a seated notch (the old walk retired), the hover re-hit-testing
+/// at the wheel's own cell (the rows moved under the pointer). The
+/// unseated free look's raw-step pins live in `dash.rs`; this is the
+/// wheel's own file.
 #[test]
 fn the_table_wheels_the_offset_and_nothing_else_moves() {
     let (mut monitor, mut state, tee, mut monitor_driver, mut dashboard_driver) = grove();
@@ -145,14 +145,15 @@ fn the_table_wheels_the_offset_and_nothing_else_moves() {
         height: 5,
     };
     // Seated at row 0, a hover seeded, the focus on the tree, the
-    // offset seeded — none of it moves but the offset.
+    // offset seeded — none of it moves but the offset and the hover's
+    // follow.
     dashboard_driver.table_selected = Some(0);
     dashboard_driver.hover = Some(1);
     dashboard_driver.focus = Half::Tree;
     dashboard_driver.table_scroll = 5;
 
     handle_mouse(
-        wheel(false, 30, 13),
+        wheel(false, 30, 15),
         &mut state,
         &mut monitor,
         &mut monitor_driver,
@@ -170,8 +171,8 @@ fn the_table_wheels_the_offset_and_nothing_else_moves() {
     );
     assert_eq!(
         dashboard_driver.hover,
-        Some(1),
-        "the hover holds — the next motion re-seats it"
+        Some(8),
+        "the hover followed the wheel — row 15's strip now paints index 8"
     );
     assert_eq!(
         dashboard_driver.focus,
@@ -497,14 +498,17 @@ fn the_dropdown_wheels_the_searched_set_standing_or_editing() {
     assert_eq!(cursor_of(&state).as_deref(), Some("p9"));
 }
 
-/// THE KEYS PARK A DRIFTED WINDOW BACK ON THE CURSOR: two notches
-/// scroll the content past the steady cursor (it drifts out of the
-/// glass), and the first Arrow that moves it runs the settle law —
-/// the window parking on the walked row. The un-parked window
-/// derives on the first key too: a deep cursor before any paint
-/// parks the window at its ceiling.
+/// THE DRIFTED ROW COMES TO THE VIEWPORT — THE VIEW HOLDS: two
+/// notches scroll the content past the steady cursor (it drifts out
+/// of the glass), and the first Arrow HOPS THE CURSOR onto the
+/// nearest in-view row (the margin's air included) — the window
+/// standing where the wheel left it (the old rescue rewound the
+/// whole scroll to where it began: the operator's catch). The next
+/// arrow walks from the visible row, the interior settle quiet. The
+/// un-parked window derives on the first key too: a deep cursor
+/// before any paint parks the window at its ceiling.
 #[test]
-fn the_keys_park_a_drifted_window_back_on_the_cursor() {
+fn the_drifted_row_comes_to_the_viewport_and_the_view_holds() {
     let (mut monitor, mut state, tee, mut monitor_driver, mut dashboard_driver) = grove();
     state.modal = Kind::processes(&monitor.summaries, monitor.chosen.as_ref());
     seed_glass(&mut state);
@@ -534,9 +538,9 @@ fn the_keys_park_a_drifted_window_back_on_the_cursor() {
         "the cursor held through the drift"
     );
 
-    // THE RESCUE: one Arrow — the cursor walks to p2 and the window
-    // parks on it (the margin's air asking two above, the floor
-    // eating the overflow).
+    // THE HOP: one Arrow — the cursor comes to the viewport's top
+    // edge (offset 5, the margin's one rung of air at budget 4:
+    // row 6 = p7), the WINDOW HOLDS at the ceiling.
     handle_key(
         key(KeyCode::Down),
         &mut state,
@@ -547,14 +551,36 @@ fn the_keys_park_a_drifted_window_back_on_the_cursor() {
     );
     assert_eq!(
         cursor_of(&state).as_deref(),
-        Some("p2"),
-        "the arrow walked the cursor"
+        Some("p7"),
+        "the arrow hopped the cursor into the viewport"
     );
-    assert_eq!(window_of(&state), 0, "the window parked on the walked row");
+    assert_eq!(
+        window_of(&state),
+        5,
+        "the view held — the scroll never rewound"
+    );
 
-    // THE UNPARKED DERIVE: a fresh glass (no paint yet), the cursor
-    // walked deep before any frame — the settle derives the window
-    // from zero and parks it at the cursor's ceiling.
+    // THE WALK RESUMES: the next arrow steps from the visible row,
+    // the settle quiet (the interior holds the window).
+    handle_key(
+        key(KeyCode::Down),
+        &mut state,
+        &mut monitor,
+        &mut monitor_driver,
+        &mut dashboard_driver,
+        &tee,
+    );
+    assert_eq!(
+        cursor_of(&state).as_deref(),
+        Some("p8"),
+        "the walk resumed from the visible row"
+    );
+    assert_eq!(window_of(&state), 5, "the interior settle left the window");
+
+    // THE HOP FROM BELOW: a fresh glass, the cursor walked deep (the
+    // settles parking the window at the ceiling), then the wheel UP
+    // drifts it out — the cursor below the view — and one Arrow hops
+    // it to the viewport's bottom edge, the view holding at the top.
     state.modal = Kind::processes(&monitor.summaries, monitor.chosen.as_ref());
     seed_glass(&mut state);
     for _ in 0..8 {
@@ -575,14 +601,171 @@ fn the_keys_park_a_drifted_window_back_on_the_cursor() {
     assert_eq!(
         window_of(&state),
         5,
-        "the derived window parked at the ceiling"
+        "the deep walk parked the window at the ceiling"
+    );
+    handle_mouse(
+        wheel(true, 40, 10),
+        &mut state,
+        &mut monitor,
+        &mut monitor_driver,
+        &mut dashboard_driver,
+        &tee,
+    );
+    handle_mouse(
+        wheel(true, 40, 10),
+        &mut state,
+        &mut monitor,
+        &mut monitor_driver,
+        &mut dashboard_driver,
+        &tee,
+    );
+    assert_eq!(window_of(&state), 0, "the wheel drifted the window home");
+    assert_eq!(
+        cursor_of(&state).as_deref(),
+        Some("p9"),
+        "the cursor held through the drift"
+    );
+    handle_key(
+        key(KeyCode::Up),
+        &mut state,
+        &mut monitor,
+        &mut monitor_driver,
+        &mut dashboard_driver,
+        &tee,
+    );
+    assert_eq!(
+        cursor_of(&state).as_deref(),
+        Some("p3"),
+        "the arrow hopped the cursor to the viewport's bottom edge"
+    );
+    assert_eq!(window_of(&state), 0, "the view held through the hop too");
+}
+
+/// THE HOVER FOLLOWS THE WHEEL: a notch moves the rows under the
+/// pointer, and the wheel's arm re-hit-tests at the wheel's own
+/// cell — the cyan carets track whichever row now rests there. A
+/// pointer on the chrome clears the hover, as motion does. Every
+/// surface: the open chooser, the dashboard's table, the sidebar's
+/// column. The cursor never moves by wheel.
+#[test]
+fn the_hover_follows_the_wheel_on_every_surface() {
+    let (mut monitor, mut state, tee, mut monitor_driver, mut dashboard_driver) = grove();
+
+    // THE CHOOSER: the hover seeded on p1's row, one notch with the
+    // pointer on the glass's first body row — the window stepped 3,
+    // so that strip now paints index 3; the hover re-seats onto it.
+    state.modal = Kind::processes(&monitor.summaries, monitor.chosen.as_ref());
+    seed_glass(&mut state);
+    state
+        .modal
+        .as_mut()
+        .expect("the dropdown is up")
+        .set_hover(Some(0));
+    handle_mouse(
+        wheel(false, 30, 6),
+        &mut state,
+        &mut monitor,
+        &mut monitor_driver,
+        &mut dashboard_driver,
+        &tee,
+    );
+    let hover_of = |state: &Session| match state.modal.as_ref() {
+        Some(Kind::Processes { hover, .. }) => *hover,
+        _ => panic!("the dropdown is up"),
+    };
+    assert_eq!(
+        hover_of(&state),
+        Some(3),
+        "the hover followed the wheel to the row under the pointer"
+    );
+    assert_eq!(
+        cursor_of(&state).as_deref(),
+        Some("p1"),
+        "the cursor held through the notch"
+    );
+    // THE CHROME CLEARS: a notch with the pointer on the glass's
+    // title border — no row answers, the hover clears.
+    handle_mouse(
+        wheel(false, 30, 5),
+        &mut state,
+        &mut monitor,
+        &mut monitor_driver,
+        &mut dashboard_driver,
+        &tee,
+    );
+    assert_eq!(
+        hover_of(&state),
+        None,
+        "the pointer on the chrome cleared the hover"
+    );
+    state.modal = None;
+
+    // THE TABLE: the geometry seeded, a hover seeded, a notch with
+    // the pointer on a body row — the offset stepped and the hover
+    // re-seated onto the row now under the pointer.
+    state.active = Tab::Dashboard;
+    dashboard_driver.tree_area = Rect {
+        x: 0,
+        y: 5,
+        width: 80,
+        height: 5,
+    };
+    dashboard_driver.table_area = Rect {
+        x: 0,
+        y: 12,
+        width: 80,
+        height: 5,
+    };
+    dashboard_driver.table_selected = Some(0);
+    dashboard_driver.hover = Some(0);
+    handle_mouse(
+        wheel(false, 30, 15),
+        &mut state,
+        &mut monitor,
+        &mut monitor_driver,
+        &mut dashboard_driver,
+        &tee,
+    );
+    assert_eq!(dashboard_driver.table_scroll, 3, "the notch stepped");
+    assert_eq!(
+        dashboard_driver.hover,
+        Some(4),
+        "the table's hover followed the wheel"
+    );
+
+    // THE SIDEBAR: the column's rect seeded, the pointer on its
+    // first body row — the follow runs there too (the one-row
+    // registry clamping the hit to `<no filter>`).
+    dashboard_driver.sidebar_area = Rect {
+        x: 0,
+        y: 0,
+        width: 20,
+        height: 10,
+    };
+    handle_mouse(
+        wheel(false, 5, 1),
+        &mut state,
+        &mut monitor,
+        &mut monitor_driver,
+        &mut dashboard_driver,
+        &tee,
+    );
+    assert_eq!(
+        dashboard_driver.sidebar_scroll, 3,
+        "the column's wheel stepped"
+    );
+    assert_eq!(
+        dashboard_driver.sidebar_hover,
+        Some(0),
+        "the sidebar's hover followed the wheel"
     );
 }
 
-/// THE CONFIRM GLASS IS IMMUNE: a notch is swallowed and inert — the
-/// cursor born on `cancel` holds through either notch, and the
-/// seeded hover holds with it (the glass has no window; the rows
-/// move by keyboard and click alone).
+/// THE CONFIRM GLASS IS IMMUNE — THE CURSOR, THAT IS: a notch is
+/// swallowed and inert (no window to step), the cursor born on
+/// `cancel` holding through either notch. THE HOVER FOLLOWS, as on
+/// every chooser: the wheel re-hit-tests at its own cell, so the
+/// pointer's row speaks the cyan while it rests there.
 #[test]
 fn the_confirm_holds_cancel_through_either_notch() {
     let (mut monitor, mut state, tee, mut monitor_driver, mut dashboard_driver) = grove();
@@ -590,6 +773,9 @@ fn the_confirm_holds_cancel_through_either_notch() {
         "restart \"p1\"?",
         ConfirmAction::Restart(ProcessName::new("p1")),
     ));
+    // The painted glass (production always has one before a wheel
+    // can arrive) and the pointer resting on the first row.
+    seed_glass(&mut state);
     state
         .modal
         .as_mut()
@@ -606,7 +792,7 @@ fn the_confirm_holds_cancel_through_either_notch() {
     );
 
     handle_mouse(
-        wheel(false, 40, 10),
+        wheel(false, 40, 6),
         &mut state,
         &mut monitor,
         &mut monitor_driver,
@@ -616,10 +802,10 @@ fn the_confirm_holds_cancel_through_either_notch() {
     assert_eq!(
         seat_of(&state),
         (1, Some(0)),
-        "the notch never budged the seat off cancel"
+        "the notch never budged the seat off cancel (the pointer rests on row 0)"
     );
     handle_mouse(
-        wheel(true, 40, 10),
+        wheel(true, 40, 7),
         &mut state,
         &mut monitor,
         &mut monitor_driver,
@@ -628,8 +814,8 @@ fn the_confirm_holds_cancel_through_either_notch() {
     );
     assert_eq!(
         seat_of(&state),
-        (1, Some(0)),
-        "either notch, the same immunity"
+        (1, Some(1)),
+        "either notch, the cursor immune — the hover following the pointer's row"
     );
 }
 

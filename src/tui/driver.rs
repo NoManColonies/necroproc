@@ -387,10 +387,13 @@ impl DashboardDriver {
     /// end (`rem_euclid` over the catalog's length, so a held key
     /// keeps circling) — and THE KEYS DRAG THE VIEW: the settle law
     /// runs here, at key time, parking the window on the walked
-    /// cursor (the wheel moves the content; the keys own the cursor —
-    /// a wheel-drifted view returns on this first key). The first
-    /// press on an untouched half lights row 0; an empty catalog has
-    /// no cursor at all.
+    /// cursor (the wheel moves the content; the keys own the cursor).
+    /// THE DRIFT HOP: a key arriving while the seat sits OUTSIDE the
+    /// remembered view brings the ROW to the viewport — the seat
+    /// re-seats onto the nearest in-view row and the step is done by
+    /// the hop (the view holds; the walk resumes from the visible
+    /// row). The first press on an untouched half lights row 0; an
+    /// empty catalog has no cursor at all.
     pub(super) fn move_selection(&mut self, len: usize, step: isize) {
         if len == 0 {
             self.table_selected = None;
@@ -404,6 +407,12 @@ impl DashboardDriver {
             self.settle_selection(len);
             return;
         };
+        // THE DRIFT HOP before the step: the row comes to the
+        // viewport, the scroll never rewinds.
+        if let Some(target) = hop_target(self.table_scroll, self.table_budget, len, selected) {
+            self.table_selected = Some(target);
+            return;
+        }
         self.table_selected = Some((selected as isize + step).rem_euclid(len as isize) as usize);
         self.settle_selection(len);
     }
@@ -427,11 +436,18 @@ impl DashboardDriver {
     /// DRAG THE VIEW: the settle law parks the column's window on the
     /// walked seat, the budget remembered in `sidebar_area` (the
     /// float row and the rule are chrome — the body's budget is the
-    /// height minus both).
+    /// height minus both). THE DRIFT HOP: a key arriving while the
+    /// seat sits outside the column's view brings the ROW to the
+    /// viewport — the seat re-seats onto the nearest in-view row, the
+    /// view holds.
     pub(super) fn move_seat(&mut self, step: isize) {
         let rows = self.categories.len() + 1;
-        self.seat = (self.seat as isize + step).rem_euclid(rows as isize) as usize;
         let budget = (self.sidebar_area.height as usize).saturating_sub(2);
+        if let Some(target) = hop_target(self.sidebar_scroll, budget, rows, self.seat) {
+            self.seat = target;
+            return;
+        }
+        self.seat = (self.seat as isize + step).rem_euclid(rows as isize) as usize;
         let mut scroll = self.sidebar_scroll;
         settle_view(&mut scroll, budget, rows, Some(self.seat));
         self.sidebar_scroll = scroll;
@@ -715,6 +731,36 @@ pub(super) fn settle_view(scroll: &mut usize, budget: usize, len: usize, cursor:
         // the last row into empty air.
         *scroll = (cursor + margin + 1 - budget).min(len.saturating_sub(budget));
     }
+}
+
+/// THE DRIFT HOP'S TARGET — "the row comes to you" (the operator's
+/// catch on 109's rescue): a key arriving while the cursor sits
+/// OUTSIDE the view re-seats the cursor onto the in-view row nearest
+/// its side — the margin's air included — and the VIEW NEVER MOVES
+/// (the wheel's free look holds; the old rescue rewound the whole
+/// scroll to where it began). `None`: the cursor is in view, or
+/// there is no view yet (budget 0 — the honest pre-frame park) — no
+/// hop owed, the caller steps and settles as ever. The offset reads
+/// through the law's own clamp first, so an over-scrolled window
+/// answers the truth the next paint will speak. Pure.
+pub(super) fn hop_target(scroll: usize, budget: usize, len: usize, cursor: usize) -> Option<usize> {
+    if budget == 0 || len == 0 {
+        return None;
+    }
+    let mut offset = scroll;
+    settle_view(&mut offset, budget, len, None);
+    if cursor >= offset && cursor < offset + budget {
+        return None;
+    }
+    let margin = EDGE_MARGIN.min((budget - 1) / 2);
+    Some(if cursor < offset {
+        (offset + margin).min(offset + budget - 1).min(len - 1)
+    } else {
+        (offset + budget - 1)
+            .saturating_sub(margin)
+            .max(offset)
+            .min(len - 1)
+    })
 }
 
 #[cfg(test)]

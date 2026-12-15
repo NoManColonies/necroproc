@@ -167,13 +167,18 @@ impl Kind {
             }
         };
         let mut state = ListState::default();
-        // THE CURSOR'S GUTTER ONLY WHEN IN VIEW: ratatui's own list
-        // render drags the offset to make a selected row visible —
-        // an ensure-visible of its own, exactly what the law retired
-        // from the paint. In view, the selection passes (the
-        // adjustment a no-op); drifted out, the selection stays
-        // unspoken — the gutter waits for the keys' rescue, the
-        // window standing where the wheel and the keys left it.
+        // THE CURSOR'S MARK ONLY WHEN IN VIEW — THE GUTTER ALWAYS:
+        // ratatui's own list render drags the offset to make a
+        // selected row visible — an ensure-visible of its own, exactly
+        // what the law retired from the paint. In view, the selection
+        // passes (the adjustment a no-op); drifted out, the mark stays
+        // unspoken — the yellow `>` waits for the keys' rescue, the
+        // window standing where the wheel and the keys left it. The
+        // SPACING PINNED ALWAYS: ratatui's default drops the whole
+        // two-cell gutter with the selection — the rows would shift
+        // left and the hover's patched carets would land on the text
+        // (the operator's catch). The column stands blank instead;
+        // only the mark waits.
         if cursor >= offset && cursor < offset + budget {
             state = state.with_selected(Some(cursor)).with_offset(offset);
         } else {
@@ -201,7 +206,9 @@ impl Kind {
             // in the gutter — the rows' own styles stand untouched, no
             // inverted bar. The symbol is a styled Line, so the color
             // rides the prefix alone; the space beside it stays bare
-            // alignment.
+            // alignment. The gutter's spacing is PINNED (the column
+            // never collapses — the mark alone waits out of view).
+            .highlight_spacing(ratatui::widgets::HighlightSpacing::Always)
             .highlight_symbol(Line::from(vec![
                 Span::styled(">", Style::new().fg(theme::CARET)),
                 Span::raw(" "),

@@ -65,8 +65,17 @@ pub(super) fn handle_mouse(
             // clamped at both ends, wherever the pointer sits. The
             // confirm glass is IMMUNE: no window, its notch swallowed
             // and inert — the cursor moves by keyboard and click
-            // alone.
-            Some(kind) => kind.scroll_window(-lines, &monitor.summaries),
+            // alone. THE HOVER FOLLOWS THE WHEEL: the rows moved
+            // under the pointer, so the arm re-hit-tests at the
+            // wheel's own cell — the cyan carets track whichever row
+            // now rests there (the Moved arm's law, riding the
+            // scroll; off the rows the hover clears, as motion
+            // clears it).
+            Some(kind) => {
+                kind.scroll_window(-lines, &monitor.summaries);
+                let row = kind.chooser_row(mouse.column, mouse.row, &monitor.summaries);
+                kind.set_hover(row);
+            }
             // The monitor's pane: the wheel is its scrollback seat.
             _ if state.active == Tab::Monitor => monitor.scroll_chosen(lines),
             // The dashboard's halves: the surface UNDER THE CURSOR —
@@ -86,6 +95,17 @@ pub(super) fn handle_mouse(
                 if over_sidebar {
                     dashboard_driver.sidebar_scroll =
                         keys::step_scroll(dashboard_driver.sidebar_scroll, -lines);
+                    // THE HOVER FOLLOWS THE WHEEL: the column's rows
+                    // moved under the pointer — the same hit-test the
+                    // motion rides, re-run at the wheel's own cell
+                    // (the rule and the float rows clear it, as
+                    // motion does).
+                    dashboard_driver.sidebar_hover = super::dashboard::sidebar_hit(
+                        dashboard_driver.sidebar_area,
+                        dashboard_driver.sidebar_scroll,
+                        dashboard_driver.categories.len() + 1,
+                        mouse.row,
+                    );
                 } else if over_tree {
                     dashboard_driver.tree_scroll =
                         keys::step_scroll(dashboard_driver.tree_scroll, -lines);
@@ -96,9 +116,22 @@ pub(super) fn handle_mouse(
                     // follows the KEYS, never the wheel: a drifted-out
                     // cursor returns on the first key that moves or
                     // answers it (the settle law at key time; the
-                    // render clamps only).
+                    // render clamps only). THE HOVER FOLLOWS THE
+                    // WHEEL: the rows moved under the pointer — the
+                    // table's hit-test re-run at the wheel's own cell
+                    // (the header and the rules clear it, as motion
+                    // does).
                     dashboard_driver.table_scroll =
                         keys::step_scroll(dashboard_driver.table_scroll, -lines);
+                    let visible = visible_catalog(monitor, dashboard_driver);
+                    dashboard_driver.hover = super::dashboard::table_hit(
+                        dashboard_driver.table_area,
+                        dashboard_driver.table_scroll,
+                        visible.len(),
+                        mouse.column,
+                        mouse.row,
+                        dashboard_driver.table_bare,
+                    );
                 }
             }
         }

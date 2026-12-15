@@ -846,12 +846,16 @@ fn the_fitting_picker_walks_its_last_option_and_the_first_still_stands() {
 /// THE DROPDOWN WHEELS THE CONTENT, THE KEYS OWN THE CURSOR: Tab
 /// raises it over the grove's twenty-six rows (a capped glass
 /// scrolling the overflow), and a notch scrolls the STORED window —
-/// three rows, the `>` holding (it drifts OUT of the glass), the
-/// first Arrow walking the cursor and PARKING THE WINDOW BACK ON
-/// IT. The wheel to the end clamps at the ceiling — the last row
-/// flush on the glass's floor, further notches inert — and the
-/// rescue from the floor eats the window home. The keyboard's
-/// carousel stays the keyboard's: no notch ever wraps the cursor.
+/// three rows, the `>` holding (it drifts OUT of the glass). The
+/// first Arrow BRINGS THE ROW TO THE VIEWPORT: the cursor HOPS onto
+/// the nearest in-view row (the margin's air included) and the
+/// window stands where the wheel left it — no rewind to the scroll's
+/// origin (the operator's catch on the old rescue). The next arrows
+/// walk from the visible row. The wheel to the end clamps at the
+/// ceiling — the last row flush on the glass's floor, further
+/// notches inert — and the rescue from the floor hops the cursor
+/// into the tail the same way. The keyboard's carousel stays the
+/// keyboard's: no notch ever wraps the cursor.
 #[test]
 fn the_dropdown_wheels_the_content_and_the_keys_own_the_cursor() {
     let dir = temp_dir("dropdown-wheel");
@@ -893,22 +897,28 @@ fn the_dropdown_wheels_the_content_and_the_keys_own_the_cursor() {
     wait_until_gone(&captured, &cursor_row("t01"));
     wait_until(&captured, &["t04"]);
 
-    // THE KEYS OWN THE CURSOR: one Arrow walks t01 → t02 and PARKS
-    // THE WINDOW back on it — the glass's head eating home to the
-    // floor, t01 in view again, the gutter on t02.
+    // THE ROW COMES TO THE VIEWPORT: one Arrow HOPS the cursor onto
+    // the nearest in-view row (offset 3, the margin's air of two:
+    // t06) — the glass HOLDING at t04's head, t01 never returning
+    // (the old rescue rewound the whole window; the hop never does).
     writer.write_all(b"\x1b[B").expect("arrow down");
     let start = Instant::now();
     loop {
         let screen = screen_text(&captured);
-        if screen.contains(&cursor_row("t02")) && screen.contains("t01") {
+        if screen.contains(&cursor_row("t06")) && !screen.contains(&cursor_row("t01")) {
             break;
         }
         assert!(
             start.elapsed() < Duration::from_secs(10),
-            "the arrow never parked the window on the walked cursor: {screen:?}"
+            "the arrow never hopped the cursor into the viewport: {screen:?}"
         );
         std::thread::sleep(Duration::from_millis(20));
     }
+
+    // THE WALK RESUMES: the next arrow steps from the visible row —
+    // t06 → t07, the window still holding.
+    writer.write_all(b"\x1b[B").expect("arrow down");
+    wait_until(&captured, &[&cursor_row("t07")]);
 
     // THE CEILING: ten notches to the end — the window clamps at
     // `len − budget`, the LAST ROW flush on the glass's floor, the
@@ -934,7 +944,7 @@ fn the_dropdown_wheels_the_content_and_the_keys_own_the_cursor() {
     std::thread::sleep(Duration::from_millis(300));
     let floor = screen_text(&captured);
     assert!(
-        floor.contains("t26") && !floor.contains(&cursor_row("t02")),
+        floor.contains("t26") && !floor.contains(&cursor_row("t07")),
         "the floor's walls broke: {floor:?}"
     );
     wheel(&mut writer, 1, false);
@@ -946,19 +956,20 @@ fn the_dropdown_wheels_the_content_and_the_keys_own_the_cursor() {
         "the wall notch moved the glass: {after:?}"
     );
 
-    // THE RESCUE FROM THE FLOOR: one Arrow walks t02 → t03 and eats
-    // the window home — the gutter on t03, the catalog's head back
-    // in view.
+    // THE RESCUE FROM THE FLOOR: one Arrow HOPS the drifted cursor
+    // into the tail — the nearest in-view row (the ceiling's offset
+    // of 8, the margin's air: t11), the window HOLDING (the catalog's
+    // tail keeps its floor; the head never returns).
     writer.write_all(b"\x1b[B").expect("arrow down");
     let start = Instant::now();
     loop {
         let screen = screen_text(&captured);
-        if screen.contains(&cursor_row("t03")) && screen.contains("t01") {
+        if screen.contains(&cursor_row("t11")) && screen.contains("t26") {
             break;
         }
         assert!(
             start.elapsed() < Duration::from_secs(10),
-            "the arrow never ate the window home from the floor: {screen:?}"
+            "the arrow never hopped the cursor out of the floor: {screen:?}"
         );
         std::thread::sleep(Duration::from_millis(20));
     }
