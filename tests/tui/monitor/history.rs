@@ -460,7 +460,7 @@ fn the_double_swap_stacks_the_flight_and_lands_the_newest_body() {
     let mut writer = master.take_writer().expect("take the pty writer");
 
     // RIGHT — ash → birch: the first sweep's front starts down the
-    // body. A beat of frames lets the flight BE one (several 8ms
+    // body. A beat of frames lets the flight BE one (several 4ms
     // beats — the swap armed, the sweep flying) before the second
     // swap lands inside it.
     writer

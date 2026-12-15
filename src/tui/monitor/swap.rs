@@ -52,13 +52,17 @@ pub(crate) const ROW_IN: Duration = Duration::from_millis(6);
 pub(crate) const STAGGER: Duration = Duration::from_millis(6);
 
 /// The frame beat while a sweep runs — the stored-deadline
-/// discipline's step (`next_wake` arms it; the driver fires it). Fine
-/// enough that each row's 6ms legs sample true mid-color frames; the
-/// frame dt is clamped to twice it, so a world that stalled
-/// mid-flight (the freeze page, a tab away) resumes with a gentle
-/// jump, never a century's alpha. The beat only spins while a flight
+/// discipline's step (`next_wake` arms it; the driver fires it). Twice
+/// as fine as the 0.3 original: each row's 6ms legs sample about
+/// three true mid-color frames a flight (the front's step per frame
+/// halved — the sweep no shorter, SAMPLED twice as fine); the frame
+/// dt is clamped to twice it, so a world that stalled mid-flight (the
+/// freeze page, a tab away) resumes with a gentle jump, never a
+/// century's alpha. No spiral on a slow terminal: the deadline is
+/// re-derived AFTER each draw, so a draw slower than the beat yields
+/// fewer frames, never a hot wake. The beat only spins while a flight
 /// runs — a quiet world parks on `None`.
-pub(crate) const FRAME_STEP: Duration = Duration::from_millis(8);
+pub(crate) const FRAME_STEP: Duration = Duration::from_millis(4);
 
 /// The monitor's swap state: the arm (a swap just happened, the next
 /// paint sweeps it), the in-flight sweep, the seed snapshot (the
@@ -575,7 +579,7 @@ mod tests {
             "the stagger overlaps: {} < {row_cycle}",
             STAGGER.as_millis()
         );
-        assert_eq!(FRAME_STEP, Duration::from_millis(8));
+        assert_eq!(FRAME_STEP, Duration::from_millis(4));
         assert!(
             FRAME_STEP.as_millis() < ROW_OUT.as_millis() * 2,
             "the beat samples a 6ms leg mid-color"

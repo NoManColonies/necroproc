@@ -652,3 +652,79 @@ fn the_freeze_answers_the_hint_click() {
     drop(daemon);
     std::fs::remove_dir_all(&dir).expect("clean the temp dir");
 }
+
+/// THE MARK IS NEVER DRAWN: the child's cursor rests on the empty row
+/// under its last line — and the pane paints NOTHING there. No gray
+/// block on the resting row, no REVERSED riding any body row; the
+/// child's own cursor is swallowed whole (the pane is read-only to
+/// it — a mark would name a place nobody can type). The decode reads
+/// the block (`\u{2588}` — the mark is that code point's only source
+/// on the monitor page); the pin flips with the law.
+#[test]
+fn the_pane_shows_no_cursor_mark() {
+    let dir = temp_dir("nocursor");
+    let socket = dir.join("daemon.sock");
+    let config = write_config(&dir, &socket);
+    extend_with_monk(&config, &socket);
+    let mut command = spawn_daemon(&config, &[]);
+    let daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket), "the daemon boots for the window");
+
+    // THE PIN raises monk BEFORE the window: the pane opens on the
+    // live tail of a running chant.
+    let pin = std::process::Command::new(env!("CARGO_BIN_EXE_necroproc"))
+        .args(["pin", "monk"])
+        .current_dir(&dir)
+        .env_clear()
+        .env("HOME", &dir)
+        .env("PATH", "/usr/bin:/bin")
+        .output()
+        .expect("run the pin verb");
+    assert!(
+        pin.status.success(),
+        "the pin verb succeeds: {}",
+        String::from_utf8_lossy(&pin.stderr)
+    );
+    wait_process(&socket, "monk", |row| row["state"] == "alive");
+
+    let Window {
+        mut child,
+        captured,
+        master,
+        reader_thread,
+    } = spawn_tui(&dir, &["--process", "monk"], &[]);
+
+    // The chant runs to its end (`verse 39`, the child sleeping
+    // after) and sleeps out: the cursor rests on the empty row under
+    // the last verse — the mark's seat.
+    wait_until(&captured, &["monk * · alive", "verse 39", "q quit"]);
+    std::thread::sleep(Duration::from_millis(800));
+
+    // The decode: the nineteen body rows (screen rows 3..=21 — the
+    // tab strip, the horde panel and the two rules eat the rest)
+    // carry no block, and the pane's bottom row — screen row 21, the
+    // resting row — trims EMPTY.
+    let screen = screen_text(&captured);
+    let rows: Vec<&str> = screen.lines().collect();
+    assert_eq!(rows.len(), 24, "the decode is the full screen");
+    for row in rows.iter().take(22).skip(3) {
+        assert!(
+            !row.contains('\u{2588}'),
+            "no cursor mark rides the body: {row:?}"
+        );
+    }
+    assert!(
+        rows[21].trim().is_empty(),
+        "the resting row paints nothing: {:?}",
+        rows[21]
+    );
+
+    let mut writer = master.take_writer().expect("take the pty writer");
+    writer.write_all(b"q").expect("type q into the window");
+    wait_for_exit(&mut child, &captured);
+    reader_thread
+        .join()
+        .expect("the reader thread survives the run");
+    drop(daemon);
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}

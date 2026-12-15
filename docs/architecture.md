@@ -210,16 +210,23 @@ util · entity → error → config + schema + wire → supervisor → server �
   darker onto the panel's floor, the stripes re-cut to the same
   family; the child-output converters (`glass_color`, the vt100
   decode) are the one exception — translation, not taste,
-  `monitor/swap.rs` the swap dissolve — the pages' ONE animation: the
-  chosen process changing dissolves the panel's body away over a
-  fixed 100ms const (`tachyonfx`'s `dissolve_to`, fixed-seed rng so
-  the blank order — and every pin — is the session's own), the rules
-  untouched; the frozen body is the glass's truth, stashed after
-  every monitor paint, re-stamped and eaten by real elapsed time per
-  frame (a redraw burst cannot fast-forward it; the 20ms frame beat
-  is a stored deadline in the driver, one heal beat past the end so
-  the fresh body paints in a world gone quiet); a second swap while
-  one flies supersedes from the glass's current truth, a tab flip or
+  `monitor/swap.rs` the swap sweep — the pages' ONE animation: the
+  chosen process changing sweeps the panel's body to the new
+  process's screen — rows converting top → bottom, each row's colors
+  washing OUT to the backdrop and the fresh row's colors washing IN
+  from it (6ms a leg, the stagger starting the next row's wash as
+  the previous fades in — a 19-row body flies ≈120ms, tachyonfx's
+  lerps over the same buffer, fixed-seed rng so every pin is the
+  session's own), the rules untouched; the CANVAS is the one body
+  truth — the sweep's seed is the glass as the last quiet paint left
+  it, every frame's draw paints the real fresh body, and the canvas
+  stamps back over it (monotone alpha: a redraw burst cannot
+  fast-forward the wash; the 4ms frame beat is a stored deadline in
+  the driver, re-derived after each draw, one heal beat past the end
+  so the fresh body paints in a world gone quiet); a second swap
+  while one flies does NOT kill it — it STACKS a layer (the new
+  front starts at the top row immediately, the glass converging to
+  the newest body row by row), a tab flip or
   a resize drops the state whole, and a swap with nothing visibly
   changing (same name, unknown name, the boot aim, the menu's
   arrival) goes instant,
@@ -252,7 +259,7 @@ util · entity → error → config + schema + wire → supervisor → server �
   full window's bones (the redraw watcher, the tick, the lifecycle
   sync, the throb beat, the control verbs' settles) while the
   chrome-only arms drop — no note carousel, no config gate, no swap
-  dissolve, no freeze, no pages, a refusal speaking the RING ONLY —
+  sweep, no freeze, no pages, a refusal speaking the RING ONLY —
   and the widget's own key table (`q`/ctrl-c quit, the arrows their
   kind's verb — the tree scrolls, the table walks the selection with
   19's wrap —, `enter` the tabular row's verb menu, `space` the
@@ -274,7 +281,7 @@ util · entity → error → config + schema + wire → supervisor → server �
   hover, the click's seat, the context menu — the body's geometry
   speaking the header-only bare law),
   `driver.rs` the screen drivers (the monitor's ring wake, beat,
-  throb, and the swap dissolve's frame beat; the dashboard's stats
+  throb, and the swap sweep's frame beat; the dashboard's stats
   stream, beat, and the tree rows' throb
   — swapped by the
   active tab, the hidden side's futures never built, its state
@@ -436,7 +443,7 @@ util · entity → error → config + schema + wire → supervisor → server �
   /shutdown`, its reply's arrival the settle); `switch_to` the one
   pane re-point (the dropdown's Enter and the arrows' catalog ring
   cycle ride it alike — the same-name guard, the aim re-claim, the
-  swap dissolve), `stream.rs` the control verbs' stream
+  swap sweep), `stream.rs` the control verbs' stream
   pump — the futures detach at `validated`, the tail task speaks the
   stages into the ring and fires the dialog's conclusion watch;
   `render.rs` the rules, spans, scroll, and strip — the strip

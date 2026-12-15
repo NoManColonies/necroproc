@@ -21,8 +21,13 @@
 //! `Screen::cell` speaks already-scrolled coordinates — so the window
 //! math is untouched; only the cursor needs care, because
 //! `Screen::cursor_position` is the LIVE row and knows nothing of the
-//! offset: its window coordinate is the live row RAISED by the offset,
-//! hidden once that lands outside the pane.
+//! offset: its window coordinate is the live row RAISED by the offset.
+//! The MAPPING stays — the anchor reads it, the window riding the
+//! child's cursor row on the live tail — but the MARK is never drawn:
+//! [`PaneScreen::hide_cursor`] answers `true`, one seat every renderer
+//! of a [`PaneScreen`] obeys (the monitor pane and `attach` alike — a
+//! read-only viewer marks a place nobody can type), and the child's
+//! own DECTCEM is swallowed with it.
 //!
 //! Mechanically the window is a per-frame grid of cell REFERENCES —
 //! [`PaneScreen`] resolves pane coordinates to child-screen cells once,
@@ -57,7 +62,6 @@ pub struct PaneScreen<'a> {
     width: u16,
     /// The child's cursor mapped into window coordinates.
     cursor: (u16, u16),
-    hide_cursor: bool,
 }
 
 impl<'a> PaneScreen<'a> {
@@ -83,11 +87,9 @@ impl<'a> PaneScreen<'a> {
         // answers the LIVE row, so the cursor's window position is the
         // live row raised by however many history rows sit above the
         // window top (`scrollback()`). Live (`scrollback() == 0`) this
-        // is today's mapping unchanged; scrolled past the pane it hides.
+        // is today's mapping unchanged; the position feeds the anchor
+        // — the MARK itself is never drawn (`hide_cursor` below).
         let raised = u32::from(cursor_row) + u32::try_from(screen.scrollback()).unwrap_or(u32::MAX);
-        let window_end = u32::from(offset) + u32::from(height);
-        let hide_cursor =
-            !(u32::from(offset)..window_end).contains(&raised) || screen.hide_cursor();
         let cursor_row_in_pane = raised.saturating_sub(u32::from(offset));
         Self {
             cells,
@@ -97,7 +99,6 @@ impl<'a> PaneScreen<'a> {
                 u16::try_from(cursor_row_in_pane).unwrap_or(u16::MAX),
                 cursor_col,
             ),
-            hide_cursor,
         }
     }
 }
@@ -113,7 +114,14 @@ impl<'a> ScreenTrait for PaneScreen<'a> {
     }
 
     fn hide_cursor(&self) -> bool {
-        self.hide_cursor
+        // THE MARK IS NEVER DRAWN: one answer, every renderer of a
+        // `PaneScreen` obeys — the monitor pane and `attach` alike.
+        // The pane is read-only to the child (no stdin forwarding), so
+        // a cursor there would mark a place nobody can type; the
+        // child's own DECTCEM is swallowed with it. The POSITION is
+        // still mapped above — the anchor's input — only the mark
+        // goes.
+        true
     }
 
     fn cursor_position(&self) -> (u16, u16) {
@@ -358,17 +366,68 @@ mod tests {
         let pane = PaneScreen::new(parser.screen(), 3, 20);
         let (row, _) = pane.cursor_position();
         assert_eq!(row, 2, "the cursor rides the window's last row");
-        assert!(!pane.hide_cursor(), "the cursor is inside the window");
+        assert!(
+            pane.hide_cursor(),
+            "the mark is never drawn, whatever the window holds"
+        );
     }
 
     #[test]
-    fn the_childs_own_cursor_hiding_passes_through() {
-        // DECTCEM (`?25l`) is the child's choice about its cursor; the
-        // window never overrides it back to visible.
+    fn the_mark_is_never_shown_whatever_the_child_decided() {
+        // DECTCEM (`?25l`) is the child's choice about its cursor — and
+        // the pane answers `true` either way: one seat, before the
+        // child speaks and after.
+        let parser = screen(&["hello"]);
+        let pane = PaneScreen::new(parser.screen(), 4, 20);
+        assert!(pane.hide_cursor(), "the pane hides the mark from the start");
         let mut parser = screen(&["hello"]);
         parser.process(b"\x1b[?25l");
         let pane = PaneScreen::new(parser.screen(), 4, 20);
-        assert!(pane.hide_cursor(), "the child hid its cursor");
+        assert!(pane.hide_cursor(), "the child's own hiding changes nothing");
+    }
+
+    /// THE WIDGET LEVEL: the trait's answer is one thing, the painted
+    /// buffer the visible fact. A `PaneScreen` through tui-term's
+    /// `PseudoTerminal` onto a `TestBackend`: the cursor resting on
+    /// the empty row under the child's last line paints a space with
+    /// no modifier (the gray block gone), and the cursor pulled onto
+    /// text paints the text with no REVERSED.
+    #[test]
+    fn the_widget_paints_no_cursor_mark() {
+        use ratatui::Terminal;
+        use ratatui::backend::TestBackend;
+        use ratatui::style::Modifier;
+        use tui_term::widget::PseudoTerminal;
+
+        // The resting row: `hello`, newline, the cursor on the empty
+        // row under it.
+        let mut resting = screen(&["hello"]);
+        resting.process(b"\r\n");
+        let pane = PaneScreen::new(resting.screen(), 4, 20);
+        let mut terminal = Terminal::new(TestBackend::new(20, 4)).expect("the test terminal");
+        terminal
+            .draw(|frame| frame.render_widget(PseudoTerminal::new(&pane), frame.area()))
+            .expect("the draw");
+        let buffer = terminal.backend().buffer();
+        let cell = &buffer[(0, 1)];
+        assert_eq!(cell.symbol(), " ", "the resting row paints empty");
+        assert_eq!(cell.modifier, Modifier::empty(), "no mark rides it");
+
+        // Over text: the cursor pulled back onto `hello`'s letters.
+        let mut over_text = screen(&["hello"]);
+        over_text.process(b"\r\x1b[2C");
+        let pane = PaneScreen::new(over_text.screen(), 4, 20);
+        let mut terminal = Terminal::new(TestBackend::new(20, 4)).expect("the test terminal");
+        terminal
+            .draw(|frame| frame.render_widget(PseudoTerminal::new(&pane), frame.area()))
+            .expect("the draw");
+        let buffer = terminal.backend().buffer();
+        let cell = &buffer[(2, 0)];
+        assert_eq!(cell.symbol(), "l", "the text paints");
+        assert!(
+            !cell.modifier.contains(Modifier::REVERSED),
+            "no cursor mark rides the text"
+        );
     }
 
     /// THE PANE'S FLOOR: a default-styled child cell lands its
@@ -455,10 +514,14 @@ mod tests {
         parser.screen_mut().set_scrollback(2);
         let pane = PaneScreen::new(parser.screen(), 4, 20);
         assert!(pane.hide_cursor(), "the cursor is below the scrolled pane");
-        // And live again, the same pane rides the cursor as always.
+        // And live again, the same pane rides the cursor as always —
+        // the mark staying hidden with it.
         parser.screen_mut().set_scrollback(0);
         let pane = PaneScreen::new(parser.screen(), 4, 20);
-        assert!(!pane.hide_cursor(), "back at the bottom, the cursor shows");
+        assert!(
+            pane.hide_cursor(),
+            "back at the bottom, the mark still never shows"
+        );
     }
 
     #[test]
@@ -474,7 +537,10 @@ mod tests {
         ]);
         parser.screen_mut().set_scrollback(2);
         let pane = PaneScreen::new(parser.screen(), 10, 20);
-        assert!(!pane.hide_cursor(), "the pane spans the whole window");
+        assert!(
+            pane.hide_cursor(),
+            "the pane spans the whole window, the mark never drawn"
+        );
         let (row, _) = pane.cursor_position();
         assert_eq!(row, 7, "the cursor sits on `eight`'s window row");
     }
