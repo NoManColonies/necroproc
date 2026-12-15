@@ -180,7 +180,8 @@ pub(super) enum Kind {
     /// question, two rows — `confirm` / `cancel` — the cursor BORN ON
     /// CANCEL (the safe default: one Enter closes, firing takes the
     /// walk plus the Enter). The chooser's own face and mouse ride
-    /// along (the walk, the row click, the hover); the dispatch maps
+    /// along (the row click, the hover — the wheel swallowed, no
+    /// window to scroll); the dispatch maps
     /// the action to its wire work ([`ConfirmAction`]). The component
     /// is the reusable shape — future bare-keybind confirms join as
     /// new actions.
@@ -205,6 +206,13 @@ pub(super) enum Kind {
         /// rides the commit boundary ([`Search`]).
         search: crate::tui::search::Search,
         tick: usize,
+        /// The STORED WINDOW — the glass's scrolled head, the wheel's
+        /// and the keys' truth (item 109: the wheel moves the
+        /// content, the keys own the cursor). `None` = not yet
+        /// parked: the FIRST paint derives it from the cursor and
+        /// stores it; afterwards the paint runs the clamp only, the
+        /// keys drag it (the settle law), the wheel steps it.
+        window: Option<usize>,
         /// The mouse's hover seat — the `Moved` pick's row ([`Self::set_hover`]),
         /// sight only: it never seats the cursor, never dispatches.
         hover: Option<usize>,
@@ -228,6 +236,9 @@ pub(super) enum Kind {
         payloads: Vec<Payload>,
         rows: Vec<Line<'static>>,
         cursor: usize,
+        /// The STORED WINDOW — the wheel's and the keys' truth (the
+        /// dropdown's field owns the law's words).
+        window: Option<usize>,
         /// The mouse's hover seat — sight only, the cursor's own law
         /// untouched ([`Self::set_hover`]).
         hover: Option<usize>,
@@ -248,6 +259,9 @@ pub(super) enum Kind {
         payloads: Vec<crate::entity::CategoryName>,
         rows: Vec<Line<'static>>,
         cursor: usize,
+        /// The STORED WINDOW — the wheel's and the keys' truth (the
+        /// dropdown's field owns the law's words).
+        window: Option<usize>,
         /// The mouse's hover seat — sight only, the cursor's own law
         /// untouched ([`Self::set_hover`]).
         hover: Option<usize>,
@@ -272,6 +286,9 @@ pub(super) enum Kind {
         payloads: Vec<Payload>,
         rows: Vec<Line<'static>>,
         cursor: usize,
+        /// The STORED WINDOW — the wheel's and the keys' truth (the
+        /// dropdown's field owns the law's words).
+        window: Option<usize>,
         /// The mouse's hover seat — sight only, the cursor's own law
         /// untouched ([`Self::set_hover`]).
         hover: Option<usize>,
@@ -346,6 +363,7 @@ impl Kind {
             cursor,
             search: crate::tui::search::Search::new(),
             tick: 0,
+            window: None,
             hover: None,
             glass: None,
         })
@@ -386,6 +404,7 @@ impl Kind {
                 .collect(),
             rows: preset_rows(presets, active),
             cursor,
+            window: None,
             hover: None,
             anchor,
             glass: None,
@@ -409,6 +428,7 @@ impl Kind {
                 .collect(),
             rows: categories_rows(categories),
             cursor: 0,
+            window: None,
             hover: None,
             glass: None,
         })
@@ -430,6 +450,7 @@ impl Kind {
             payloads: items.iter().map(|(verb, _)| Payload::Menu(*verb)).collect(),
             rows: menu_rows(&items),
             cursor: 0,
+            window: None,
             hover: None,
             anchor,
             glass: None,
@@ -554,6 +575,7 @@ impl Kind {
                 title,
                 search,
                 tick,
+                window,
                 hover,
                 glass,
                 ..
@@ -596,13 +618,14 @@ impl Kind {
                     hits,
                 );
                 *glass = Some(Self::render_list(
-                    frame, area, composed, &rows, index, *hover, &mut hint, &legs, floor,
+                    frame, area, composed, &rows, index, window, *hover, &mut hint, &legs, floor,
                 ));
             }
             Self::Presets {
                 title,
                 rows,
                 cursor,
+                window,
                 hover,
                 anchor,
                 glass,
@@ -624,6 +647,7 @@ impl Kind {
                         Line::from(title.clone()),
                         rows,
                         *cursor,
+                        window,
                         *hover,
                         &mut hint,
                         seat,
@@ -635,6 +659,7 @@ impl Kind {
                         Line::from(title.clone()),
                         rows,
                         *cursor,
+                        window,
                         *hover,
                         &mut hint,
                         &glass::chooser_legs(),
@@ -648,6 +673,7 @@ impl Kind {
             Self::Categories {
                 rows,
                 cursor,
+                window,
                 hover,
                 glass,
                 ..
@@ -664,6 +690,7 @@ impl Kind {
                     Line::from(" categories "),
                     rows,
                     *cursor,
+                    window,
                     *hover,
                     &mut hint,
                     &glass::categories_legs(),
@@ -679,6 +706,7 @@ impl Kind {
                 title,
                 rows,
                 cursor,
+                window,
                 hover,
                 anchor,
                 glass,
@@ -696,6 +724,7 @@ impl Kind {
                     Line::from(title.clone()),
                     rows,
                     *cursor,
+                    window,
                     *hover,
                     &mut hint,
                     *anchor,
@@ -733,6 +762,7 @@ impl Kind {
                     Line::from(title.clone()),
                     &rows,
                     *cursor,
+                    &mut None,
                     *hover,
                     &mut hint,
                     &glass::chooser_legs(),

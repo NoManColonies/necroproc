@@ -423,9 +423,11 @@ fn the_float_speaks_the_verbs_only_where_they_can_work() {
 /// THE SEAT'S CHURN through the SHARED SETTLE LAW: a five-row body
 /// over a twelve-row registry — the seat walking one row at a time
 /// past the margin's seat drags the window one row at a time (the
-/// seat parking two rows above the float), the last row's park
-/// spending blank body below the registry's end, and the walk home
-/// eating back to the floor. The column's own render, no terminal.
+/// keys drag the view — `move_seat`'s own settle — and the render
+/// clamps only), the last row's park CLAMPED TO THE CEILING (the
+/// flush park — the last row on the float's shoulder, no blank body
+/// below the registry's end), and the walk home eating back to the
+/// floor. The column's own render, no terminal.
 #[test]
 fn the_seat_churn_drags_the_window_and_parks_margin_high() {
     use ratatui::buffer::Buffer;
@@ -447,7 +449,13 @@ fn the_seat_churn_drags_the_window_and_parks_margin_high() {
         &mut hits,
     );
 
+    // THE KEY-TIME LAW, then the paint: the seat's settle runs
+    // against the body's budget (the height minus the rule and the
+    // float — `move_seat`'s own arithmetic), the render clamping
+    // only after.
+    let budget = (area.height - 2) as usize;
     let mut churn = |seat: usize, scroll: &mut usize| {
+        crate::tui::driver::settle_view(scroll, budget, rows.len(), Some(seat));
         let mut buf = Buffer::empty(area);
         render_sidebar_half(&mut buf, area, true, false, &rows, seat, scroll, &mut sink);
         buf
@@ -479,11 +487,12 @@ fn the_seat_churn_drags_the_window_and_parks_margin_high() {
         );
     }
 
-    // THE LAST ROW'S PARK: the window rides past the registry's end
-    // — the seat two above the float, BLANK body below the last row
-    // (the optimism's own air, nowhere to fill it from).
+    // THE LAST ROW'S PARK — THE CEILING: the window clamps at
+    // `len − budget` (7, not the old 9), the seat on the float's
+    // shoulder at body row 4 and the registry's last rows filling
+    // the body flush — no blank air below the end.
     churn(11, &mut scroll);
-    assert_eq!(scroll, 9, "the last seat parks the window at the end");
+    assert_eq!(scroll, 7, "the last seat parks the window at the ceiling");
     let buf = churn(11, &mut scroll);
     let body_row = |index: u16| {
         (0..area.width)
@@ -491,19 +500,18 @@ fn the_seat_churn_drags_the_window_and_parks_margin_high() {
             .collect::<String>()
     };
     assert!(
-        body_row(2).contains("row 11"),
-        "the seat two above the float: {:?}",
-        body_row(2)
+        body_row(4).contains("row 11"),
+        "the seat on the float's shoulder: {:?}",
+        body_row(4)
     );
-    assert_eq!(
-        body_row(3).trim(),
-        String::new(),
-        "the registry's end spends blank body"
+    assert!(
+        body_row(3).contains("row 10"),
+        "the row above the seat: {:?}",
+        body_row(3)
     );
-    assert_eq!(
-        body_row(4).trim(),
-        String::new(),
-        "and one more row of the same air"
+    assert!(
+        body_row(0).trim().ends_with("row 07"),
+        "the window's head at the ceiling"
     );
 
     // THE WALK HOME: the top drag eats the whole window back to the

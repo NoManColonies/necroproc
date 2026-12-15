@@ -261,8 +261,9 @@ util · entity → error → config + schema + wire → supervisor → server �
   name, SEATED on the row), `p`/`r` the
   seated row's quick verbs (the same confirms, the walk quiet — the
   window is a Dashboard face), the wheel
-  walking the seated selection (three rows a notch, the ends walls,
-  the focus riding; the free look unseated), `L` the diary, `R` the
+  scrolling the content seated like unseated (the offset steps, the
+  seat/focus/hover untouched — the keys own the cursor), `L` the
+  diary, `R` the
   revive, `a`/`d` the config
   confirms —
   everything else swallowed; a modal up rides the shared remap
@@ -875,11 +876,11 @@ claim).
   every raise path no-ops through its fallthrough —
   and the verb menu's `presets` row (pushed only where the row's
   catalog holds two or more — the menu never advertises what cannot
-  work) re-raising it over the same row) — the wheel walking the
-  open chooser's cursor wherever the pointer sits (three rows a
-  notch, the ends walls, the hover cleared; the dropdown riding its
-  searched set in search mode too; the confirm glass immune — its
-  notch swallowed and inert),
+  work) re-raising it over the same row) — the wheel scrolling the
+  open chooser's STORED WINDOW wherever the pointer sits (three rows
+  a notch, clamped at both ends by the glass's own budget, the
+  cursor holding — the keys own it; the confirm glass immune, no
+  window to scroll),
   and the tracing diary (a
   bounded ring, wrapped rows, wheel and key scrolling, freeze); the footer
   speaks only the verbs that can currently work, and refused verbs answer

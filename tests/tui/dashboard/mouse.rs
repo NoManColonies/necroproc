@@ -669,16 +669,16 @@ fn the_title_hover_marks_the_rule_cyan() {
     std::fs::remove_dir_all(&dir).expect("clean the temp dir");
 }
 
-/// THE SEATED HALF TAKES THE WHEEL — AND THE FOCUS RIDES: with api's
-/// row seated and the tree holding the arrows (its title click), a
-/// wheel notch over the table walks the SELECTION — api → idler,
-/// three rows down the name-sorted catalog — and CARRIES THE FOCUS
-/// back to the table: the nav leg returns (it retired with the
-/// tree's click), and Enter answers the walked row (idler's own
-/// glass — the row verbs are focus-gated; a walk followed by a dead
-/// Enter would be a lie).
+/// THE SEATED HALF WHEELS THE CONTENT — NOTHING ELSE MOVES: with
+/// api's row seated and the tree holding the arrows (its title
+/// click), a wheel notch over the table is the FREE LOOK (item 109,
+/// one law seated or not): the seat holds api, the view holds (the
+/// five-row catalog fits whole), the nav leg STAYS retired — and
+/// Enter under the tree's focus stays dead (108's inversion: the
+/// wheel no longer walks, so nothing for it to answer). The keys
+/// own the cursor: a click re-seats, and the arrows walk the seat.
 #[test]
-fn the_seated_half_takes_the_wheel_and_the_focus_rides() {
+fn the_seated_half_wheels_the_content_and_the_keys_own_the_seat() {
     let dir = temp_dir("dashboard-seated-wheel");
     let socket = dir.join("daemon.sock");
     let config = write_mixed_config(&dir, &socket);
@@ -747,35 +747,53 @@ fn the_seated_half_takes_the_wheel_and_the_focus_rides() {
         "the seat held through the focus move"
     );
 
-    // THE WHEEL WALKS: one notch down over the table — the selection
-    // walks api → idler (three rows down the sorted catalog) — and
-    // the FOCUS RIDES: the nav leg returns.
+    // THE WHEEL IS THE FREE LOOK — SEATED TOO: one notch down over
+    // the table moves NOTHING but the offset, and the offset has
+    // nowhere to go (the catalog fits the half whole): the seat
+    // holds api (the old walk would have lit idler), the view
+    // holds, and the nav leg STAYS retired. The sleep before the
+    // assert: a poll can pass before a notch is consumed.
     wheel_at(&mut writer, 40, api_row, false);
+    std::thread::sleep(Duration::from_millis(300));
+    let screen = tall_screen(&captured);
+    assert!(
+        gutter_on(&captured, "api"),
+        "the wheel moved the seat — the walk is retired: {screen:?}"
+    );
+    assert!(
+        !screen.contains("↑/↓ select"),
+        "the wheel carried the focus — the free look leaves it: {screen:?}"
+    );
+    writer
+        .write_all(b"\r")
+        .expect("Enter under the tree's focus");
+    std::thread::sleep(Duration::from_millis(300));
+    let screen = tall_screen(&captured);
+    assert!(
+        !screen.contains("╓ api ") && gutter_on(&captured, "api"),
+        "Enter answered under a retired nav leg: {screen:?}"
+    );
+
+    // THE KEYS OWN THE CURSOR: a click re-seats and CARRIES THE
+    // FOCUS (the nav leg returns), and the arrows walk the seat —
+    // api → banisher, one row down the sorted catalog.
+    click_at(&mut writer, 8, api_row);
     wait_tall(&captured, &["↑/↓ select"]);
+    writer.write_all(b"\x1b[B").expect("arrow down");
     let start = Instant::now();
     loop {
-        if gutter_on(&captured, "idler") {
+        if gutter_on(&captured, "banisher") {
             break;
         }
         assert!(
             start.elapsed() < Duration::from_secs(10),
-            "the wheel never walked the seat to idler: {:?}",
+            "the arrow never walked the seat to banisher: {:?}",
             tall_screen(&captured)
         );
         std::thread::sleep(Duration::from_millis(20));
     }
 
-    // ENTER ANSWERS THE WALKED ROW: idler's own glass — the walk's
-    // seat is the dispatch's referent.
-    writer
-        .write_all(b"\r")
-        .expect("Enter opens the walked row's glass");
-    wait_tall(&captured, &["╓ idler ", "2 pin"]);
-
-    // The farewell: Esc first — the modal owns the keys, and `q`
-    // under a live glass is swallowed.
-    writer.write_all(b"\x1b").expect("Esc closes the glass");
-    wait_tall_gone(&captured, "╓ idler ");
+    // The farewell: `q` (no glass rose to swallow it).
     writer.write_all(b"q").expect("type q into the window");
     wait_for_exit(&mut child, &captured);
     reader_thread

@@ -34,6 +34,7 @@ impl Kind {
         title: Line<'static>,
         rows: &[Line<'static>],
         cursor: usize,
+        window: &mut Option<usize>,
         hover: Option<usize>,
         hint: &mut crate::tui::hint::HintSink,
         legs: &[(&'static str, &'static str)],
@@ -47,7 +48,7 @@ impl Kind {
             width,
             height,
         };
-        Self::paint_list(frame, glass, title, rows, cursor, hover, hint, legs);
+        Self::paint_list(frame, glass, title, rows, cursor, window, hover, hint, legs);
         glass
     }
 
@@ -69,6 +70,7 @@ impl Kind {
         title: Line<'static>,
         rows: &[Line<'static>],
         cursor: usize,
+        window: &mut Option<usize>,
         hover: Option<usize>,
         hint: &mut crate::tui::hint::HintSink,
         anchor: super::Anchor,
@@ -85,7 +87,9 @@ impl Kind {
             width,
             height,
         };
-        Self::paint_list(frame, seated, title, rows, cursor, hover, hint, legs);
+        Self::paint_list(
+            frame, seated, title, rows, cursor, window, hover, hint, legs,
+        );
         seated
     }
 
@@ -108,6 +112,7 @@ impl Kind {
         title: Line<'static>,
         rows: &[Line<'static>],
         cursor: usize,
+        window: &mut Option<usize>,
         hover: Option<usize>,
         hint: &mut crate::tui::hint::HintSink,
         legs: &[(&'static str, &'static str)],
@@ -135,25 +140,45 @@ impl Kind {
                 }
             })
             .collect();
-        // THE WINDOW'S SEED: the SHARED SETTLE LAW's answer — the
-        // chooser's window derives from the cursor alone, fresh each
-        // render (no scroll state lives in the variant), so the law
-        // runs from zero and the bottom edge's margin does the only
-        // dragging a fresh window can do. ratatui won't fight a
-        // window that already holds the cursor — and the hit-test
-        // ([`Kind::chooser_row`]) re-derives this SAME arithmetic,
-        // paint and hit-test speaking one truth (a scrolled glass
-        // maps a click to the PAINTED index).
-        let mut offset = 0usize;
-        settle_view(
-            &mut offset,
-            (glass.height as usize).saturating_sub(2),
-            rows.len(),
-            Some(cursor),
-        );
-        let mut state = ListState::default()
-            .with_selected(Some(cursor))
-            .with_offset(offset);
+        // THE WINDOW: the STORED window is the truth — the wheel's
+        // steps and the keys' settles live there (item 109: the wheel
+        // moves the content, the keys own the cursor). The FIRST
+        // paint parks it on the cursor (the fresh-from-zero derive —
+        // the opening glass seats the cursor it opened on); every
+        // paint after runs the CLAMP ONLY and writes the clamped
+        // value back — never the drag, which would fight the wheel
+        // every frame. The hit-test ([`Kind::chooser_row`]) reads the
+        // SAME stored window through the same clamp — paint and
+        // hit-test speaking one truth (a scrolled glass maps a click
+        // to the PAINTED index).
+        let budget = (glass.height as usize).saturating_sub(2);
+        let offset = match *window {
+            Some(seeded) => {
+                let mut clamped = seeded;
+                settle_view(&mut clamped, budget, rows.len(), None);
+                *window = Some(clamped);
+                clamped
+            }
+            None => {
+                let mut parked = 0usize;
+                settle_view(&mut parked, budget, rows.len(), Some(cursor));
+                *window = Some(parked);
+                parked
+            }
+        };
+        let mut state = ListState::default();
+        // THE CURSOR'S GUTTER ONLY WHEN IN VIEW: ratatui's own list
+        // render drags the offset to make a selected row visible —
+        // an ensure-visible of its own, exactly what the law retired
+        // from the paint. In view, the selection passes (the
+        // adjustment a no-op); drifted out, the selection stays
+        // unspoken — the gutter waits for the keys' rescue, the
+        // window standing where the wheel and the keys left it.
+        if cursor >= offset && cursor < offset + budget {
+            state = state.with_selected(Some(cursor)).with_offset(offset);
+        } else {
+            state = state.with_offset(offset);
+        }
         let hint_hover = hint.hovered();
         let corner = Line::from(crate::tui::hint::padded(legs, hint_hover)).right_aligned();
         let list = List::new(painted)

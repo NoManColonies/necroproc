@@ -843,15 +843,17 @@ fn the_fitting_picker_walks_its_last_option_and_the_first_still_stands() {
     std::fs::remove_dir_all(&dir).expect("clean the temp dir");
 }
 
-/// THE DROPDOWN TAKES THE WHEEL: Tab raises it over the grove's
-/// twenty-six rows (a capped glass scrolling the overflow), and a
-/// notch walks the `>` three rows — the glass's window following at
-/// the settle law once the cursor nears its bottom edge, the last
-/// row a wall (a notch past it inert), and the walk climbing back
-/// up. The keyboard's carousel stays the keyboard's: no notch ever
-/// wraps.
+/// THE DROPDOWN WHEELS THE CONTENT, THE KEYS OWN THE CURSOR: Tab
+/// raises it over the grove's twenty-six rows (a capped glass
+/// scrolling the overflow), and a notch scrolls the STORED window —
+/// three rows, the `>` holding (it drifts OUT of the glass), the
+/// first Arrow walking the cursor and PARKING THE WINDOW BACK ON
+/// IT. The wheel to the end clamps at the ceiling — the last row
+/// flush on the glass's floor, further notches inert — and the
+/// rescue from the floor eats the window home. The keyboard's
+/// carousel stays the keyboard's: no notch ever wraps the cursor.
 #[test]
-fn the_dropdown_takes_the_wheel_over_the_overflowing_grove() {
+fn the_dropdown_wheels_the_content_and_the_keys_own_the_cursor() {
     let dir = temp_dir("dropdown-wheel");
     let socket = dir.join("daemon.sock");
     let config = write_config(&dir, &socket);
@@ -884,36 +886,82 @@ fn the_dropdown_takes_the_wheel_over_the_overflowing_grove() {
     writer.write_all(b"\t").expect("Tab raises the dropdown");
     wait_until(&captured, &[" processes · ", &cursor_row("t01")]);
 
-    // ONE NOTCH, THREE ROWS: the `>` walks t01 → t04, the glass's
-    // window still parked on the head (the cursor far from the
-    // bottom edge — nothing to follow yet).
+    // THE WHEEL MOVES THE CONTENT: one notch scrolls the glass —
+    // t04 to the head, the `>` and t01's whole row scrolled away
+    // (the cursor held; the glass moved under it).
     wheel(&mut writer, 1, false);
-    wait_until(&captured, &[&cursor_row("t04")]);
+    wait_until_gone(&captured, &cursor_row("t01"));
+    wait_until(&captured, &["t04"]);
 
-    // THE WINDOW FOLLOWS: six notches total walk to t19 and the
-    // settle law drags the glass — t04 leads, t02 scrolled away.
-    wheel(&mut writer, 5, false);
-    wait_until(&captured, &[&cursor_row("t19"), "t04"]);
-    wait_until_gone(&captured, "t02");
+    // THE KEYS OWN THE CURSOR: one Arrow walks t01 → t02 and PARKS
+    // THE WINDOW back on it — the glass's head eating home to the
+    // floor, t01 in view again, the gutter on t02.
+    writer.write_all(b"\x1b[B").expect("arrow down");
+    let start = Instant::now();
+    loop {
+        let screen = screen_text(&captured);
+        if screen.contains(&cursor_row("t02")) && screen.contains("t01") {
+            break;
+        }
+        assert!(
+            start.elapsed() < Duration::from_secs(10),
+            "the arrow never parked the window on the walked cursor: {screen:?}"
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
 
-    // THE LAST ROW IS A WALL: three more notches clamp on t26, and
-    // one past it is INERT — the cursor holds, the window holds
-    // (t11 still the head), and nothing wrapped to the first row.
-    wheel(&mut writer, 3, false);
-    wait_until(&captured, &[&cursor_row("t26")]);
+    // THE CEILING: ten notches to the end — the window clamps at
+    // `len − budget`, the LAST ROW flush on the glass's floor, the
+    // drifted cursor holding (no gutter anywhere near the tail).
+    wheel(&mut writer, 10, false);
+    let start = Instant::now();
+    loop {
+        if screen_text(&captured).contains("t26") {
+            break;
+        }
+        assert!(
+            start.elapsed() < Duration::from_secs(10),
+            "the wheel never reached the catalog's end: {:?}",
+            screen_text(&captured)
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
+
+    // THE FLOOR'S WALLS: two more notches are INERT — the flush park
+    // holds, nothing wraps (the sleep before the assert: a poll can
+    // pass before a notch is consumed).
+    wheel(&mut writer, 2, false);
+    std::thread::sleep(Duration::from_millis(300));
+    let floor = screen_text(&captured);
+    assert!(
+        floor.contains("t26") && !floor.contains(&cursor_row("t02")),
+        "the floor's walls broke: {floor:?}"
+    );
     wheel(&mut writer, 1, false);
     std::thread::sleep(Duration::from_millis(300));
-    let screen = screen_text(&captured);
-    assert!(
-        screen.contains(&cursor_row("t26"))
-            && screen.contains("t11")
-            && !screen.contains(&cursor_row("t01")),
-        "the wall notch moved the glass: {screen:?}"
+    let after = screen_text(&captured);
+    assert_eq!(
+        floor.lines().filter(|line| line.contains("t2")).count(),
+        after.lines().filter(|line| line.contains("t2")).count(),
+        "the wall notch moved the glass: {after:?}"
     );
 
-    // THE WALK BACK UP: one notch climbs three — t26 → t23.
-    wheel(&mut writer, 1, true);
-    wait_until(&captured, &[&cursor_row("t23")]);
+    // THE RESCUE FROM THE FLOOR: one Arrow walks t02 → t03 and eats
+    // the window home — the gutter on t03, the catalog's head back
+    // in view.
+    writer.write_all(b"\x1b[B").expect("arrow down");
+    let start = Instant::now();
+    loop {
+        let screen = screen_text(&captured);
+        if screen.contains(&cursor_row("t03")) && screen.contains("t01") {
+            break;
+        }
+        assert!(
+            start.elapsed() < Duration::from_secs(10),
+            "the arrow never ate the window home from the floor: {screen:?}"
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
 
     // The farewell rides the dropdown's OWN key first — the modal
     // owns the keys, `q` answers only after the toggle closes it.

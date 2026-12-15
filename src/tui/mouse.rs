@@ -59,13 +59,14 @@ pub(super) fn handle_mouse(
                 }
             }
             // THE CHOOSERS: a modal owns the mouse as it owns the keys
-            // — a notch walks the open chooser's cursor wherever the
-            // pointer sits (three rows, clamped at the ends, never
-            // wrapping; the hover cleared by the walk; the window
-            // following at the render by the settle law). The confirm
-            // glass is IMMUNE: its notch swallowed and inert — the
-            // cursor moves by keyboard and click alone.
-            Some(kind) => kind.walk(-lines, &monitor.summaries),
+            // — a notch steps the open chooser's STORED WINDOW (the
+            // content scrolls under a steady cursor — item 109: the
+            // wheel moves the content, the keys own it), three rows,
+            // clamped at both ends, wherever the pointer sits. The
+            // confirm glass is IMMUNE: no window, its notch swallowed
+            // and inert — the cursor moves by keyboard and click
+            // alone.
+            Some(kind) => kind.scroll_window(-lines, &monitor.summaries),
             // The monitor's pane: the wheel is its scrollback seat.
             _ if state.active == Tab::Monitor => monitor.scroll_chosen(lines),
             // The dashboard's halves: the surface UNDER THE CURSOR —
@@ -89,25 +90,15 @@ pub(super) fn handle_mouse(
                     dashboard_driver.tree_scroll =
                         keys::step_scroll(dashboard_driver.tree_scroll, -lines);
                 } else if over_table {
-                    // THE SEAT OWNS THE WHEEL: a seated row walks the
-                    // SELECTION — three rows a notch, clamped at the
-                    // ends, never wrapping (the keyboard's ring stays
-                    // the keyboard's); the focus rides the walk (the
-                    // row verbs are focus-gated) and the hover clears
-                    // (the rows moved under the pointer; the next
-                    // motion re-seats it). UNSEATED, the free look
-                    // stands — the offset steps, focus untouched. The
-                    // view follows at the render by the settle law:
-                    // the arm touches no offset.
-                    if dashboard_driver.table_selected.is_some() {
-                        let len = visible_catalog(monitor, dashboard_driver).len();
-                        dashboard_driver.walk_selection(len, -lines);
-                        dashboard_driver.focus = Half::Table;
-                        dashboard_driver.hover = None;
-                    } else {
-                        dashboard_driver.table_scroll =
-                            keys::step_scroll(dashboard_driver.table_scroll, -lines);
-                    }
+                    // THE WHEEL MOVES THE CONTENT — SEATED OR NOT, one
+                    // law (item 109): the offset steps, the cursor,
+                    // the focus and the hover untouched. The view
+                    // follows the KEYS, never the wheel: a drifted-out
+                    // cursor returns on the first key that moves or
+                    // answers it (the settle law at key time; the
+                    // render clamps only).
+                    dashboard_driver.table_scroll =
+                        keys::step_scroll(dashboard_driver.table_scroll, -lines);
                 }
             }
         }

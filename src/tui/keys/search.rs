@@ -87,6 +87,9 @@ fn dropdown_capture(kind: &mut Kind, key: KeyEvent, monitor: &Monitor) -> Option
                 if let Kind::Processes { search, cursor, .. } = kind {
                     search.push(c);
                     reseat(cursor, search, &monitor.summaries);
+                    // A VALUE CHANGE re-parks the window: the settle
+                    // rides the reseat (the keys own the cursor).
+                    kind.settle_window(&monitor.summaries);
                 }
                 return Some(Flow::Continue);
             }
@@ -95,6 +98,9 @@ fn dropdown_capture(kind: &mut Kind, key: KeyEvent, monitor: &Monitor) -> Option
                     && search.backspace()
                 {
                     reseat(cursor, search, &monitor.summaries);
+                    // A VALUE CHANGE re-parks the window: the settle
+                    // rides the reseat.
+                    kind.settle_window(&monitor.summaries);
                 }
                 return Some(Flow::Continue);
             }
@@ -125,6 +131,9 @@ fn dropdown_capture(kind: &mut Kind, key: KeyEvent, monitor: &Monitor) -> Option
                     let cleared = matches!(search.esc(), Esc::Cancelled);
                     if cleared {
                         reseat(cursor, search, &monitor.summaries);
+                        // THE CLEAR re-parks the window: the settle
+                        // rides the reseat.
+                        kind.settle_window(&monitor.summaries);
                     }
                 }
                 return Some(Flow::Continue);
@@ -142,6 +151,9 @@ fn dropdown_capture(kind: &mut Kind, key: KeyEvent, monitor: &Monitor) -> Option
             let cleared = matches!(search.esc(), Esc::Cleared);
             if cleared {
                 reseat(cursor, search, &monitor.summaries);
+                // THE CLEAR re-parks the window: the settle rides the
+                // reseat.
+                kind.settle_window(&monitor.summaries);
             }
         }
         return Some(Flow::Continue);

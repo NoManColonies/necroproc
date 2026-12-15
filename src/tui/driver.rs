@@ -64,10 +64,10 @@ pub(super) enum Tab {
 /// Tree where the sidebar renders (the width gate's truth; below it
 /// the cycle degrades to today's two-stop Tree ⇄ Table, the
 /// Categories stop being an invisible column); the wheel's ROUTING
-/// ignores it — the surface under the cursor answers — but the
-/// table's SEATED wheel walk carries it, exactly as a click's seat
-/// does (the row verbs are focus-gated; a wheel walk followed by a
-/// dead Enter would be a lie).
+/// ignores it — the surface under the cursor answers — and the wheel
+/// carries NO focus either (item 109: the wheel moves the content,
+/// the keys own the cursor; only a click's seat and the keys move
+/// the focus).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Half {
     Tree,
@@ -259,6 +259,12 @@ pub(super) struct DashboardDriver {
     /// settles inside the render, the one site that always runs).
     pub(super) tree_scroll: usize,
     pub(super) table_scroll: usize,
+    /// The table's REMEMBERED data budget — the render sites' own
+    /// arithmetic (the full half's rule and header spent, the bare
+    /// tabular's header alone), written back each frame for the
+    /// KEYS' key-time settle ([`Self::settle_selection`]; the diary's
+    /// `view` precedent). The wheel and the render never read it.
+    pub(super) table_budget: usize,
     /// The sidebar's own scroll offset, clamped at render — the seat's
     /// ensure-visible drag lives there too. The wheel scrolls it like
     /// any surface under the cursor.
@@ -349,6 +355,7 @@ impl DashboardDriver {
             throb_tick: 0,
             tree_scroll: 0,
             table_scroll: 0,
+            table_budget: 0,
             sidebar_scroll: 0,
             categories,
             seat: 0,
@@ -378,48 +385,56 @@ impl DashboardDriver {
     /// The table half's selection cursor, walked by Up/Down: the
     /// ring WRAPS — a step past either edge lands on the opposite
     /// end (`rem_euclid` over the catalog's length, so a held key
-    /// keeps circling) — and the view follows at the render (the
-    /// ensure-visible seat). The first press on an untouched half
-    /// lights row 0; an empty catalog has no cursor at all.
+    /// keeps circling) — and THE KEYS DRAG THE VIEW: the settle law
+    /// runs here, at key time, parking the window on the walked
+    /// cursor (the wheel moves the content; the keys own the cursor —
+    /// a wheel-drifted view returns on this first key). The first
+    /// press on an untouched half lights row 0; an empty catalog has
+    /// no cursor at all.
     pub(super) fn move_selection(&mut self, len: usize, step: isize) {
         if len == 0 {
             self.table_selected = None;
+            self.settle_selection(len);
             return;
         }
         // The first press LIGHTS row 0 — the step applies only once a
         // cursor exists to move.
         let Some(selected) = self.table_selected else {
             self.table_selected = Some(0);
+            self.settle_selection(len);
             return;
         };
         self.table_selected = Some((selected as isize + step).rem_euclid(len as isize) as usize);
+        self.settle_selection(len);
     }
 
-    /// The table's seated wheel walk — [`Self::move_selection`]'s
-    /// twin with the ring traded for a wall: `step` rows in one
-    /// notch, CLAMPED at the first and last row, never wrapping (the
-    /// keyboard's carousel stays the keyboard's), and SEATED ONLY —
-    /// an unseated half is the free look's domain (the caller routes
-    /// that before arriving; the arm answers a no-op). The view
-    /// follows at the render by the settle law: the walk touches no
-    /// offset.
-    pub(super) fn walk_selection(&mut self, len: usize, step: isize) {
-        let Some(selected) = self.table_selected else {
-            return;
-        };
-        if len == 0 {
-            return;
-        }
-        self.table_selected = Some((selected as isize + step).clamp(0, len as isize - 1) as usize);
+    /// THE KEYS' VIEW SETTLE — the shared law at key time, the drag's
+    /// one seat on the table (the render clamps only: a drag there
+    /// would fight the wheel every frame). The budget is the
+    /// REMEMBERED data height — written by the render sites each
+    /// frame (the diary's `view` precedent; a no-render-yet zero
+    /// parks the offset at the top — the honest pre-frame park).
+    pub(super) fn settle_selection(&mut self, len: usize) {
+        let mut scroll = self.table_scroll;
+        settle_view(&mut scroll, self.table_budget, len, self.table_selected);
+        self.table_scroll = scroll;
     }
 
     /// THE SIDEBAR'S SEAT WALK: the house's wrapping ring over the
     /// column's rows — `<no filter>` included — a step past either
     /// end landing on the opposite row, a held key keeps circling.
-    /// The filter follows the seat (the seat IS the filter).
+    /// The filter follows the seat (the seat IS the filter). THE KEYS
+    /// DRAG THE VIEW: the settle law parks the column's window on the
+    /// walked seat, the budget remembered in `sidebar_area` (the
+    /// float row and the rule are chrome — the body's budget is the
+    /// height minus both).
     pub(super) fn move_seat(&mut self, step: isize) {
         let rows = self.categories.len() + 1;
         self.seat = (self.seat as isize + step).rem_euclid(rows as isize) as usize;
+        let budget = (self.sidebar_area.height as usize).saturating_sub(2);
+        let mut scroll = self.sidebar_scroll;
+        settle_view(&mut scroll, budget, rows, Some(self.seat));
+        self.sidebar_scroll = scroll;
     }
 
     /// The seated category — `None` at `<no filter>` (seat 0) or past
@@ -606,16 +621,16 @@ pub(super) fn rearm_throb(
     }
 }
 
-/// The table view's viewport arithmetic — the clamp and the
-/// selection's seat in one pass, the render-side twin of
-/// [`DashboardDriver::move_selection`]'s walk, shared by the full
-/// half (`dashboard::render_table_half`) and the bare tabular body
-/// (`super::bare`): the offset settles against the catalog (a shrink
-/// or a shortened catalog can never leave the view stranded past the
-/// last row — the render is the one site that always runs), then the
-/// cursor drags the window just enough to bring its row back (the
-/// ensure-visible law; the clamp still caps the top, so the seat
-/// never over-slides). The widget's header spends the first row of
+/// The table view's viewport arithmetic — the clamp (and, with a
+/// cursor, the settle law whole), shared by the full half
+/// (`dashboard::render_table_half`) and the bare tabular body
+/// (`super::bare`). THE RENDER PASSES NO CURSOR (item 109): it runs
+/// the CLAMP ONLY — a shrink or a shortened catalog can never leave
+/// the view stranded past the last row (the render is the one site
+/// that always runs) — while the cursor's drag lives at key time
+/// ([`DashboardDriver::settle_selection`]; a drag here would fight
+/// the wheel every frame). The key sites pass `Some(cursor)` and
+/// speak the whole law. The widget's header spends the first row of
 /// the given height — the data budget is the rest. A zero budget (a
 /// one-row glass) parks the offset at the top.
 pub(super) fn settle_table_view(
@@ -634,33 +649,43 @@ pub(super) fn settle_table_view(
 
 /// The cursor's air at the window's edges: the OPTIMISTIC MARGIN —
 /// the seated row keeps this many rows of company below (and asks
-/// this many above) instead of riding the bare edge.
+/// this many above) instead of riding the bare edge. The margin
+/// lives MID-LIST: at the ends the drag's answer clamps to the
+/// ceiling `len − budget` (as the floor clamps at 0), so the last
+/// rows park flush on the edge — no empty air beyond the catalog.
 pub(super) const EDGE_MARGIN: usize = 2;
 
 /// THE SHARED SETTLE LAW — the one viewport arithmetic every seated
 /// window speaks: [`settle_table_view`]'s clamp, then the cursor's
-/// drag with a margin. The clamp stands first (a shrink can never
-/// strand the view past the last row), then THE FITS-WHOLE GUARD: a
-/// catalog that fits the window never scrolls — the clamp has
-/// already parked the offset at 0, and the margin is moot (the last
-/// option always sits within the margin of the bottom edge; without
-/// the guard the drag would shove rows off the top of a glass that
-/// never needed to scroll). Then the margin drag: the
-/// cursor nearer the top edge than the margin pulls the window down
-/// to its seat (floor 0), the cursor within the margin of the bottom
-/// edge pushes the window up until the seat parks `margin` rows above
-/// it — rows scrolling underneath, blanks where the catalog ends.
-/// THE GUARD: the margin lives only while the fixed point does —
-/// `budget ≥ 2·margin + 1` (a dragged seat must quiet both edges, or
-/// the top and bottom drags fight across frames) — so the working
-/// margin is [`EDGE_MARGIN`] capped at `(budget − 1) / 2`: full air
-/// from budget 5, and tiny glasses degrade toward the edge-tight law
-/// one rung at a time, never flip-flopping. A zero margin IS the old
-/// ensure-visible law bit-for-bit. A zero budget (a one-row glass)
-/// parks the offset at the top. Callers own the budget's arithmetic
-/// (each face's own chrome); the window the law returns speaks one
-/// truth for the table half, the bare tabular, the sidebar's seat,
-/// and the choosers' paint and hit-test alike.
+/// drag with a margin. THE RENDER CLAMPS ONLY (item 109: the wheel
+/// moves the content, the keys own the cursor — callers pass
+/// `None` for the cursor and the law answers the clamp alone, so a
+/// shrink can never strand the view past the last row); the KEY
+/// sites pass the cursor and speak the law whole. Then THE
+/// FITS-WHOLE GUARD: a catalog that fits the window never scrolls —
+/// the clamp has already parked the offset at 0, and the margin is
+/// moot (the last option always sits within the margin of the
+/// bottom edge; without the guard the drag would shove rows off the
+/// top of a glass that never needed to scroll). Then the margin
+/// drag: the cursor nearer the top edge than the margin pulls the
+/// window down to its seat (floor 0), the cursor within the margin
+/// of the bottom edge pushes the window up until the seat parks
+/// `margin` rows above it — THE ANSWER CLAMPED TO THE CEILING
+/// `len − budget`, exactly as the floor clamps at 0, so the ends
+/// are FLUSH: the last rows walk down to the bottom edge instead of
+/// scrolling empty air, the first rows walking up to the top edge
+/// (no empty rows at either end). THE GUARD: the margin lives only
+/// while the fixed point does — `budget ≥ 2·margin + 1` (a dragged
+/// seat must quiet both edges, or the top and bottom drags fight
+/// across frames) — so the working margin is [`EDGE_MARGIN`] capped
+/// at `(budget − 1) / 2`: full air from budget 5, and tiny glasses
+/// degrade toward the edge-tight law one rung at a time, never
+/// flip-flopping. A zero margin IS the old ensure-visible law
+/// bit-for-bit. A zero budget (a one-row glass) parks the offset at
+/// the top. Callers own the budget's arithmetic (each face's own
+/// chrome); the window the law returns speaks one truth for the
+/// table half, the bare tabular, the sidebar's seat, and the
+/// choosers' paint and hit-test alike.
 pub(super) fn settle_view(scroll: &mut usize, budget: usize, len: usize, cursor: Option<usize>) {
     if budget == 0 {
         *scroll = 0;
@@ -684,7 +709,11 @@ pub(super) fn settle_view(scroll: &mut usize, budget: usize, len: usize, cursor:
     if cursor < *scroll + margin {
         *scroll = cursor.saturating_sub(margin);
     } else if cursor + margin >= *scroll + budget {
-        *scroll = cursor + margin + 1 - budget;
+        // THE CEILING: the drag's answer clamps to the window's
+        // ceiling exactly as the floor clamps at 0 — on the last
+        // rows the cursor walks DOWN to the bottom edge, never past
+        // the last row into empty air.
+        *scroll = (cursor + margin + 1 - budget).min(len.saturating_sub(budget));
     }
 }
 

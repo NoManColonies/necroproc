@@ -885,14 +885,15 @@ fn the_tree_rows_throb_while_a_daemon_side_walk_holds_the_stage() {
     std::fs::remove_dir_all(&dir).expect("clean the temp dir");
 }
 
-/// THE OPTIMISTIC PARK: the table's cursor wrapped to the last row
-/// of the thirty — the SHARED SETTLE LAW drags the window until the
-/// seat parks two rows above the half's bottom rule, rows scrolling
-/// underneath (the window's head fifteen deep), blanks where the
-/// catalog ends. The old law rode the seat ON the rule; the margin's
-/// air is the point.
+/// THE FLUSH PARK: the table's cursor wrapped to the last row
+/// of the thirty — the KEYS drag the window (the settle law at key
+/// time) until the answer clamps at the CEILING (`len − budget`):
+/// the seat parks ON the bottom rule's shoulder, the catalog's last
+/// row the window's floor — no blanks where the catalog ends (the
+/// old law parked the seat two rows above the rule over two rows of
+/// empty air).
 #[test]
-fn the_cursor_parks_two_rows_above_the_rule() {
+fn the_cursor_parks_flush_on_the_bottom_rule() {
     let dir = temp_dir("dashboard-park");
     let socket = dir.join("daemon.sock");
     let config = write_overflow_config(&dir, &socket);
@@ -944,9 +945,11 @@ fn the_cursor_parks_two_rows_above_the_rule() {
     }
 
     // THE WRAP: Up from row 0 wraps to the last row — the law drags
-    // the window to offset 15: the `>` parks at row 37 (two rows
-    // above the bottom rule at 40), p16 the window's new head, rows
-    // 38 and 39 the catalog's end air, the nav leg still on the rule.
+    // the window to the CEILING (30 − 17 = 13; the flush park): the
+    // `>` parks at row 39 (the last data row, ON the bottom rule's
+    // shoulder at 40), p14 the window's new head, rows 38 and 39
+    // NAMING p29 and p30 where the old law asserted empty air, the
+    // nav leg still on the rule.
     writer
         .write_all(b"\x1b[A")
         .expect("type Up into the window");
@@ -955,18 +958,17 @@ fn the_cursor_parks_two_rows_above_the_rule() {
         let lines: Vec<String> = tall_screen(&captured).lines().map(String::from).collect();
         let parked = lines.len() == 42
             && lines[23].starts_with(" *")
-            && lines[23].contains("p16")
-            && lines[37].starts_with(">*")
-            && lines[37].contains("p30")
-            && lines[38].trim().is_empty()
-            && lines[39].trim().is_empty()
+            && lines[23].contains("p14")
+            && lines[38].contains("p29")
+            && lines[39].starts_with(">*")
+            && lines[39].contains("p30")
             && lines[40].contains("↑/↓ select");
         if parked {
             break;
         }
         assert!(
             start.elapsed() < Duration::from_secs(10),
-            "the cursor never parked two above the rule: {:?}",
+            "the cursor never parked flush on the bottom rule: {:?}",
             lines.join("\n")
         );
         std::thread::sleep(Duration::from_millis(20));

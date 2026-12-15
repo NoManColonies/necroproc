@@ -243,15 +243,15 @@ pub(in crate::tui) fn render_sidebar_half(
         *scroll = 0;
         return;
     }
-    // THE CLAMP, then the seat's drag — the SHARED SETTLE LAW (the
-    // table's own, [`crate::tui::driver::settle_view`]): the window
-    // moves just enough to bring the seat back, the seat keeping the
-    // margin's air above the float (rows scrolling underneath, blanks
-    // where the registry ends). The float row spends the rect's last
-    // row — the body's budget is the height minus the rule and the
-    // float, both chrome.
+    // THE CLAMP, then nothing else — the SHARED SETTLE LAW's clamp
+    // arm (the table's own, [`crate::tui::driver::settle_view`]):
+    // the render CLAMPS ONLY (a shrink can never strand the view
+    // past the last row); the seat's drag lives at key time (the
+    // keys own the cursor — a drag here would fight the wheel every
+    // frame). The float row spends the rect's last row — the body's
+    // budget is the height minus the rule and the float, both chrome.
     let budget = (area.height - 2) as usize;
-    settle_view(scroll, budget, rows.len(), Some(seat));
+    settle_view(scroll, budget, rows.len(), None);
     let body = Rect {
         y: area.y + 1,
         height: area.height - 2,

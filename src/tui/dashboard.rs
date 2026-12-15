@@ -82,10 +82,12 @@
 //!
 //! Each half scrolls independently when its content overflows: the
 //! wheel scrolls the half under the cursor (the geometry written
-//! back at render — the one site that always runs) — over a seated
-//! table row it walks the selection instead, the free look standing
-//! unseated — Up/Down scroll
-//! the FOCUSED half, and the focused half's border speaks (its title
+//! back at render — the one site that always runs) — seated like
+//! unseated, one law: the offset steps, the keys own the cursor —
+//! Up/Down scroll
+//! the FOCUSED half (the table's walking its visible selection, the
+//! keys' settle parking the view on the walked row), and the focused
+//! half's border speaks (its title
 //! bold where the other recedes dim).
 
 use ratatui::buffer::Buffer;
@@ -706,7 +708,6 @@ fn render_table_half(
     hint: &mut crate::tui::hint::HintSink,
 ) {
     let scroll = &mut driver.table_scroll;
-    let selected = driver.table_selected;
     if area.height < 3 || area.width == 0 {
         *scroll = 0;
         return;
@@ -718,7 +719,14 @@ fn render_table_half(
         height: area.height - 2,
         ..area
     };
-    settle_table_view(scroll, body.height, rows.len(), selected);
+    // THE RENDER CLAMPS ONLY: the cursor's drag lives at key time
+    // (the keys own the cursor; a drag here would fight the wheel
+    // every frame) — the offset stays where the wheel and the keys
+    // left it, legal against the catalog's length. The DATA BUDGET
+    // is remembered here for the keys' settle (the header spends the
+    // body's first row).
+    settle_table_view(scroll, body.height, rows.len(), None);
+    driver.table_budget = (body.height as usize).saturating_sub(1);
     // THE FLOOR, under everything: the panel's own shade — paint
     // patches only the bg the rows don't speak — the stripes land
     // over one floor.

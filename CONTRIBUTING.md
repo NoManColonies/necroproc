@@ -635,14 +635,16 @@ laws included); the
 glass's chrome is not a row. And **motion** is the hover's whole
 story: the row under the cursor wraps `> row <` in the working cyan —
 sight only, seating no cursor, dispatching nothing — and clears the
-moment the cursor leaves the rows. And the **wheel** walks the open
-chooser's cursor — three rows a notch, clamped at both ends, never
-wrapping (the keyboard's carousel stays the keyboard's), wherever the
-pointer sits (a modal owns the mouse as it owns the keys), the hover
-clearing with the walk; the dropdown's walk rides its searched set,
-in search mode too (the arrows' own route), and the confirm glass is
-immune — its notch swallowed and inert, the seat never budged off
-`cancel`. And the close is a **global rule**: a
+moment the cursor leaves the rows. And the **wheel** moves the open
+chooser's CONTENT — the glass's stored window stepping three rows a
+notch under a steady cursor (the keys own the cursor; a drifted-out
+choice returns to view on the first arrow), clamped at both ends by
+the glass's own budget, wherever the pointer sits (a modal owns the
+mouse as it owns the keys); the dropdown's window rides its searched
+set, in search mode too (the arrows' own route), and the confirm
+glass is immune — no window to scroll, its notch swallowed and
+inert, the seat never budged off `cancel`. And the close is a
+**global rule**: a
 press outside ANY modal's glass — chooser, diary, progress dialog —
 dismisses it, the click consumed (Esc's mouse twin; the walk dialog
 closes aborting nothing). The dim is the rule's visual half: while a
@@ -727,13 +729,13 @@ own two (`↑/↓ scroll · esc close` — the wheel and the `L` toggle stay
 unadvertised, the footer already speaks the toggle).
 
 Each dashboard half scrolls independently: the wheel scrolls the
-surface under the cursor (the sidebar's rect routed first) — over a
-SEATED table row it walks the selection instead, three rows a notch,
-clamped at the ends, never wrapping, the focus riding the walk
-exactly as a click's seat does (the free look stands unseated), the
-view following at the settle law — `↑/↓`
+surface under the cursor (the sidebar's rect routed first) — SEATED
+OR NOT, one law: the offset steps, the cursor, the focus and the
+hover untouched (the keys own the cursor; a wheel-drifted seat
+returns to view on the first key that moves or answers it) — `↑/↓`
 scroll the focused tree half (the table half's `↑/↓` walk its visible
-selection instead, the view following; the sidebar's `↑/↓` walk the
+selection instead, the keys' settle parking the view on the walked
+row; the sidebar's `↑/↓` walk the
 seat, the filter following), and the dashboard's own cycle — `Tab`
 and `→` ride the forward sequence (Tree → Table → Categories where
 the sidebar renders, the two-stop toggle below its width gate), `←`
@@ -789,8 +791,9 @@ raises, bound to the row's name, its glass SEATED on the row — and
 `p`/`r` the seated row's
 quick verbs — the same confirms the dashboard raises, the walk QUIET
 (the bare window is a Dashboard face; no dialog rises over the
-table) — the wheel walks the seated selection (three rows a notch,
-the ends walls, the focus riding; the free look unseated), and the
+table) — the wheel scrolls the content seated like unseated (one
+law: the offset steps, the seat, the focus and the hover untouched —
+the keys own the cursor), and the
 table's full reactive mouse set rides — the hover's cyan marks, a
 left click seating the cursor, a right-click opening the context
 menu where it lands. `q`/`Ctrl-c` quit; `L`/`R` ride as in the tree,
@@ -820,7 +823,7 @@ else is swallowed.
 | `Enter` on the dashboard | open the selected row's verb menu — `view output` / pin / the presets row (where the catalog holds a choice) / restart, exactly what the state allows — the TABLE half's key (the tree half's Enter is unmapped; the tree is click-inert) |
 | `z` | freeze the live pane to inspect its history (any key re-enters; monitor — the dashboard holds no freeze, the key answers nothing there) |
 | `?` | the keybind catalog — the active page's every keybind and its action, grouped by surface, one read-only glass a quarter of the screen wide (the keys left-aligned in the page's one key column — its width the page's widest key — the actions and the flanked `── header ──` separators meeting at its shared edge, the separator the theme's primary voice; `esc close` always; `↑/↓ scroll` joins the corner only while the content overflows the screen; the wheel scrolls it too; a row click is inert — the rows are words, not verbs; the footer blanks under it). The listing is the canonical, unconditional face — `R revive` always, `p pin/unpin` the slash-joined form — where the footers keep their state gates and yield order (`? hint` claims FIRST in both page footers' budget: a constrained row drops every other leg ahead of it). Both full-window pages speak the key — and the key toggles its own glass (`?` again closes it, every other key staying swallowed under it); the bare windows stay unmapped-and-unhinted; any other modal and the config gate swallow it |
-| wheel | scroll the chosen pane's history (monitor), or the half under the cursor (dashboard) — over a SEATED table row the walk is the selection's instead (three rows a notch, the ends walls, the focus riding; the free look unseated); an open chooser's glass takes it whole (its cursor walks three a notch, the ends walls, the hover cleared — the confirm glass immune) |
+| wheel | scroll the chosen pane's history (monitor), or the surface under the cursor (dashboard — seated or not, one law: the offset steps, the seat/focus/hover untouched, the keys own the cursor); an open chooser's glass takes it whole (its stored window steps three a notch, clamped at both ends, the cursor holding — the confirm glass immune, no window to scroll) |
 | left click / right click on a dashboard row | seat the cursor on the clicked row / seat it and open its verb menu (the tree is click-inert) |
 | click on a chooser's row | that row's choice — the dropdown's pane switch, the picker's pin, the menu's verb; the category dialog is the one seating-only chooser (its verbs are its own keys — the click seats the cursor, the glass stays) |
 | mouse motion over a chooser's row | the wrap's sight — the hovered row wraps `> row <` in the working cyan, seating nothing, dispatching nothing; off the rows it clears |

@@ -387,11 +387,12 @@ fn the_chooser_rows_column_gates_the_glasss_x_extent() {
 }
 
 /// THE SCROLLED GLASS'S ONE ARITHMETIC: paint and hit-test speak the
-/// SHARED SETTLE LAW — on a glass capped short of the catalog, a
-/// click maps to the PAINTED index (the law's window re-derived from
-/// the cursor), never the raw geometry. Without the re-derivation a
-/// scrolled click seats the wrong row — the latent mis-seat, killed
-/// here before a long catalog ever bites.
+/// STORED WINDOW — the walk settles it (the keys drag the view; the
+/// answer clamped to the ceiling — the flush park), the hit-test
+/// reading the same truth, so a click maps to the PAINTED index,
+/// never the raw geometry. Without the shared window a scrolled
+/// click seats the wrong row — the latent mis-seat, killed here
+/// before a long catalog ever bites.
 #[test]
 fn the_scrolled_chooser_maps_the_painted_index() {
     let presets: Vec<crate::wire::PresetSummary> = (0..40)
@@ -415,34 +416,30 @@ fn the_scrolled_chooser_maps_the_painted_index() {
         height: 24,
     });
 
-    // THE WALK to the last row — the picker's own wrap walk.
+    // THE WALK to the last row — the picker's own wrap walk. The
+    // settle parks at the CEILING (40 − 22 = 18, not the old 20).
     for _ in 0..39 {
         kind.down(&[]);
     }
 
-    // THE WINDOW: the law parks the seat two rows above the bottom
-    // border — offset 20. The FIRST body row is preset 20 (the raw
+    // THE WINDOW: the law parks the last row ON the bottom border —
+    // offset 18, flush. The FIRST body row is preset 18 (the raw
     // geometry would have said 0: the mis-seat itself); the cursor's
-    // own row preset 39; the margin's air past the catalog's end and
-    // the borders answer nothing.
+    // own row preset 39 on the border's shoulder; the borders answer
+    // nothing.
     assert_eq!(
         kind.chooser_row(30, 6, &[]),
-        Some(20),
+        Some(18),
         "the first painted row is the window's own head"
     );
-    for index in 21..=39 {
-        let row = 6 + (index - 20) as u16;
+    for index in 19..=39 {
+        let row = 6 + (index - 18) as u16;
         assert_eq!(kind.chooser_row(30, row, &[]), Some(index), "row {row}");
     }
     assert_eq!(
-        kind.chooser_row(30, 26, &[]),
-        None,
-        "the blank air below the catalog's end"
-    );
-    assert_eq!(
         kind.chooser_row(30, 27, &[]),
-        None,
-        "the last row of the same air"
+        Some(39),
+        "the last row flush on the border's shoulder"
     );
     assert_eq!(
         kind.chooser_row(30, 28, &[]),

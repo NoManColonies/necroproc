@@ -493,9 +493,10 @@ fn the_keyboard_menu_seats_at_the_selected_row() {
         width: 80,
         height: 12,
     };
-    // The window parked one row deep: the cursor on the second row
-    // rides the strip the scroll spent — the anchor is the strip the
-    // row actually paints on.
+    // The window parked one row deep on a cursor riding the margin —
+    // ENTER'S SETTLE PARKS FIRST (the keys answer the cursor): the
+    // drag eats the scroll to the floor, and the anchor reads the
+    // strip the row actually paints on.
     dashboard_driver.table_scroll = 1;
     dashboard_driver.table_selected = Some(1);
     handle_key(
@@ -509,7 +510,10 @@ fn the_keyboard_menu_seats_at_the_selected_row() {
     let Some(Kind::Menu { anchor, glass, .. }) = state.modal.as_ref() else {
         panic!("Enter opens the menu");
     };
-    assert_eq!(anchor.row, 14, "the rule and header spent, the scroll too");
+    assert_eq!(
+        anchor.row, 15,
+        "the settle first, then the rule and header spent"
+    );
     assert_eq!(
         anchor.band, dashboard_driver.table_area,
         "the band rides the pane"
@@ -633,6 +637,7 @@ fn the_outside_click_dismisses_every_modal() {
         payloads: Vec::new(),
         rows: Vec::new(),
         cursor: 0,
+        window: None,
         hover: None,
         anchor: None,
         glass: Some(ratatui::layout::Rect {

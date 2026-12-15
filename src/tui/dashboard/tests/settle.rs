@@ -52,7 +52,9 @@ fn the_margin_drags_both_ways_and_the_interior_is_quiet() {
 
 /// THE WRAP: the cursor jumping window to window in ONE settle —
 /// the `k` from the seat wraps to the last row — and back. The law
-/// is not incremental: any jump settles whole.
+/// is not incremental: any jump settles whole. THE END IS FLUSH:
+/// the wrap's park clamps to the ceiling `len − budget` — the last
+/// row sits on the window's bottom edge, no blank air below it.
 #[test]
 fn the_wrap_jumps_settle_whole() {
     let budget = 17;
@@ -60,12 +62,13 @@ fn the_wrap_jumps_settle_whole() {
 
     // The walked-down window (the pty walk's own numbers): the
     // cursor wrapped from row 0 to the last row — the window jumps
-    // to park the seat margin-high.
+    // to park the seat, the CEILING eating the margin's over-park
+    // (the old law said 15, two empty rows under the cursor).
     let mut scroll = 0;
     settle_view(&mut scroll, budget, len, Some(29));
-    assert_eq!(scroll, 15, "the wrap lands the seat two above the edge");
+    assert_eq!(scroll, 13, "the wrap parks the last row on the bottom edge");
     settle_view(&mut scroll, budget, len, Some(29));
-    assert_eq!(scroll, 15, "stable across the frames");
+    assert_eq!(scroll, 13, "stable across the frames");
 
     // And the wrap back: the top drag eats to the floor.
     settle_view(&mut scroll, budget, len, Some(0));
@@ -155,10 +158,11 @@ fn margin_zero_is_the_old_law_bit_for_bit() {
 /// margin from dragging past it (the last option always sits within
 /// the margin of the bottom edge; without the guard the bottom drag
 /// shoved rows off the top of a glass that never needed to scroll).
-/// The over-budget neighbor keeps item 82's margin-below over-scroll
-/// — the survivor pinned beside the guard.
+/// The over-budget neighbor parks FLUSH (item 109: the ceiling
+/// clamps the drag's answer — the last row on the bottom edge, no
+/// blank air below it).
 #[test]
-fn a_fitting_glass_never_scrolls_and_the_over_budget_neighbor_still_overscrolls() {
+fn a_fitting_glass_never_scrolls_and_the_over_budget_neighbor_parks_flush() {
     // THE FITS-EXACT RUNG: the window exactly the catalog — the
     // walk's own numbers (len 10, budget 10, cursor last). The
     // settled TWICE proves the fixed point: 0, the first option
@@ -176,12 +180,41 @@ fn a_fitting_glass_never_scrolls_and_the_over_budget_neighbor_still_overscrolls(
     settle_view(&mut scroll, 10, 9, Some(8));
     assert_eq!(scroll, 0, "and holds");
 
-    // THE KEPT LAW: one row OVER the budget — the margin-below
-    // over-scroll survives (the seat parks 2 above the bottom edge,
-    // blanks where the catalog ends; item 82's accepted consequence).
+    // THE FLUSH NEIGHBOR: one row OVER the budget — the drag's
+    // answer clamps to the ceiling (the last row on the bottom
+    // edge; the old margin-below over-scroll is retired).
     let mut scroll = 0;
     settle_view(&mut scroll, 10, 11, Some(10));
-    assert_eq!(scroll, 3, "the over-budget neighbor still over-scrolls");
+    assert_eq!(scroll, 1, "the over-budget neighbor parks flush");
     settle_view(&mut scroll, 10, 11, Some(10));
-    assert_eq!(scroll, 3, "the over-scroll seat is the fixed point");
+    assert_eq!(scroll, 1, "the flush park is the fixed point");
+}
+
+/// THE FLUSH END ON A LONG LIST: the last three rows all park the
+/// window at the SAME ceiling — the cursor walking DOWN the bottom
+/// edge instead of scrolling empty air — and one row above the
+/// margin's reach still costs one row of window. Each park settled
+/// twice (the fixed point).
+#[test]
+fn the_flush_end_parks_the_ceiling_on_the_last_rows() {
+    let budget = 10;
+    let len = 40;
+
+    // The last three rows: one answer — the ceiling, 30. The cursor
+    // walks the bottom edge.
+    for cursor in [39, 38, 37] {
+        let mut scroll = 0;
+        settle_view(&mut scroll, budget, len, Some(cursor));
+        assert_eq!(scroll, 30, "cursor {cursor} parks the ceiling");
+        settle_view(&mut scroll, budget, len, Some(cursor));
+        assert_eq!(scroll, 30, "cursor {cursor} holds the fixed point");
+    }
+
+    // One row above the flush rung: the drag costs its own row of
+    // window — 29, the seat margin-high over row 37.
+    let mut scroll = 0;
+    settle_view(&mut scroll, budget, len, Some(36));
+    assert_eq!(scroll, 29, "the drag's own rung under the flush park");
+    settle_view(&mut scroll, budget, len, Some(36));
+    assert_eq!(scroll, 29, "and it holds");
 }

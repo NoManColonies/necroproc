@@ -149,10 +149,10 @@ fn the_tabular_opens_bare_and_the_walk_opens_the_menu() {
         "no horde census on the bare glass: {screen:?}"
     );
 
-    // THE WHEEL SCROLLS THE TABLE — before any walk seats a cursor
-    // (the seat owns the view: a cursor on row 0 would drag the
-    // window home, and now WALKS under the wheel — the seated law is
-    // its own test below). One notch is three rows — the first rows
+    // THE WHEEL SCROLLS THE TABLE — before any key seats a cursor
+    // (the free look; the seated wheel answers the SAME law below —
+    // item 109: one law, seated or not, the keys own the cursor).
+    // One notch is three rows — the first rows
     // away, t04 up top under the header.
     let mut writer = master.take_writer().expect("take the pty writer");
     wheel(&mut writer, 1, false);
@@ -261,15 +261,18 @@ fn the_tabular_opens_bare_and_the_walk_opens_the_menu() {
     std::fs::remove_dir_all(&dir).expect("clean the temp dir");
 }
 
-/// THE SEATED TABLE TAKES THE WHEEL: one ↓ lights row 0, and from
-/// the seat the wheel walks the SELECTION — three rows a notch, the
-/// view following at the settle law, the catalog's end a wall (a
-/// notch past it inert, the walk climbing back up) — while the
-/// unseated free-look pins in
+/// THE SEATED TABLE WHEELS THE CONTENT, THE KEYS OWN THE SEAT: one
+/// ↓ lights row 0, and the wheel — seated now exactly as unseated
+/// (item 109, one law) — scrolls the CONTENT under a steady seat:
+/// t01's row drifts out of the glass, one ↓ walks the seat and
+/// PARKS THE VIEW BACK ON IT, the wheel to the end clamps at the
+/// ceiling (the last row flush on the glass's floor, further notches
+/// inert), and the rescue from the floor eats the window home.
+/// The unseated free-look pins in
 /// `the_tabular_opens_bare_and_the_walk_opens_the_menu` stand as
 /// they are.
 #[test]
-fn the_seated_table_takes_the_wheel_to_the_catalogs_end() {
+fn the_seated_table_wheels_the_content_and_the_keys_own_the_seat() {
     let dir = temp_dir("bare-seated-wheel");
     let socket = dir.join("daemon.sock");
     let config = write_config(&dir, &socket);
@@ -322,59 +325,88 @@ fn the_seated_table_takes_the_wheel_to_the_catalogs_end() {
         std::thread::sleep(Duration::from_millis(20));
     }
 
-    // THE WALK TO THE END: one notch walks the `>` three rows (t04,
-    // the view parked — t01 still the head), then nine more clamp on
-    // t26 with the view following (t01 scrolled away), and a notch
-    // past the end is INERT — the seat holds, the window holds,
-    // nothing wrapped.
+    // THE WHEEL MOVES THE CONTENT: one notch scrolls t04 to the head
+    // — the SEAT HOLDS (t01's row itself scrolled away, gutter and
+    // all: the wheel never walked the cursor).
     wheel(&mut writer, 1, false);
     let start = Instant::now();
     loop {
-        if gutter_on(&captured, "t04") {
+        let screen = screen_text(&captured);
+        if screen.contains("t04") && !screen.contains("t01") {
             break;
         }
         assert!(
             start.elapsed() < Duration::from_secs(10),
-            "the wheel never walked the seat to t04: {:?}",
+            "the wheel never scrolled the content: {screen:?}"
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
+
+    // THE KEYS OWN THE SEAT: one ↓ walks t01 → t02 and PARKS THE
+    // VIEW back on it — the window eating home to the floor, t01 in
+    // view again, the gutter on t02.
+    writer.write_all(b"\x1b[B").expect("arrow down");
+    let start = Instant::now();
+    loop {
+        if gutter_on(&captured, "t02") && screen_text(&captured).contains("t01") {
+            break;
+        }
+        assert!(
+            start.elapsed() < Duration::from_secs(10),
+            "the arrow never parked the view on the walked seat: {:?}",
             screen_text(&captured)
         );
         std::thread::sleep(Duration::from_millis(20));
     }
-    assert!(
-        screen_text(&captured).contains("t01"),
-        "the view parked while the cursor stayed near the top"
-    );
-    wheel(&mut writer, 9, false);
+
+    // THE CEILING: ten notches to the end — the window clamps at
+    // `len − budget`, the LAST ROW flush on the glass's floor, the
+    // drifted seat holding (no gutter anywhere near the tail).
+    wheel(&mut writer, 10, false);
     let start = Instant::now();
     loop {
-        let screen = screen_text(&captured);
-        if gutter_on(&captured, "t26") && !screen.contains("t01") {
+        if screen_text(&captured).contains("t26") {
             break;
         }
         assert!(
             start.elapsed() < Duration::from_secs(10),
-            "the wheel never walked the seat to the end: {screen:?}"
+            "the wheel never reached the catalog's end: {:?}",
+            screen_text(&captured)
         );
         std::thread::sleep(Duration::from_millis(20));
     }
+
+    // THE FLOOR'S WALLS: two more notches are INERT — the flush park
+    // holds, nothing wraps (the sleep before the assert: a poll can
+    // pass before a notch is consumed).
+    wheel(&mut writer, 2, false);
+    std::thread::sleep(Duration::from_millis(300));
+    let floor = screen_text(&captured);
+    assert!(
+        floor.contains("t26") && !floor.contains("> t02"),
+        "the floor's walls broke: {floor:?}"
+    );
     wheel(&mut writer, 1, false);
     std::thread::sleep(Duration::from_millis(300));
-    let screen = screen_text(&captured);
-    assert!(
-        gutter_on(&captured, "t26") && !screen.contains("> t01"),
-        "the wall notch moved the seat: {screen:?}"
+    let after = screen_text(&captured);
+    assert_eq!(
+        floor.lines().filter(|line| line.contains("t2")).count(),
+        after.lines().filter(|line| line.contains("t2")).count(),
+        "the wall notch moved the glass: {after:?}"
     );
 
-    // THE WALK BACK UP: one notch climbs three — t26 → t23.
-    wheel(&mut writer, 1, true);
+    // THE RESCUE FROM THE FLOOR: one ↓ walks t02 → t03 and eats the
+    // window home — the gutter on t03, the catalog's head back in
+    // view.
+    writer.write_all(b"\x1b[B").expect("arrow down");
     let start = Instant::now();
     loop {
-        if gutter_on(&captured, "t23") {
+        if gutter_on(&captured, "t03") && screen_text(&captured).contains("t01") {
             break;
         }
         assert!(
             start.elapsed() < Duration::from_secs(10),
-            "the wheel never climbed back to t23: {:?}",
+            "the arrow never ate the window home from the floor: {:?}",
             screen_text(&captured)
         );
         std::thread::sleep(Duration::from_millis(20));

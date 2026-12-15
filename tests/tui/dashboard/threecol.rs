@@ -234,11 +234,11 @@ fn the_three_columns_route_the_pointer_column_by_column() {
     // THE WHEEL OVER THE SIDEBAR: the one-row column cannot scroll,
     // and the notch must bleed NOWHERE — after a settle window both
     // panes hold their exact state. The table's exact state is the
-    // SHARED SETTLE LAW's own seat: the click seated p05, and the
-    // settle dragged the window to the margin's top seat (scroll 2,
-    // head p03, the needle's needle) — a click within the margin
-    // shifts the view ≤2 rows, the plan's accepted consequence. The
-    // notch itself moved neither pane.
+    // CLICK'S OWN SEAT (item 109: the mouse never drags the view to
+    // the cursor — the keys do): the click seated p05 where it
+    // painted, the window holding the tree-wheel's scroll 3 (head
+    // p04) — no margin shift, the old law's drag retired. The notch
+    // itself moved neither pane.
     wheel_at(&mut writer, 6, 6, false);
     std::thread::sleep(Duration::from_millis(400));
     let (_sidebar, tree, table) = columns_of(&captured);
@@ -247,8 +247,8 @@ fn the_three_columns_route_the_pointer_column_by_column() {
         "the sidebar's notch bled into the tree: {tree:?}"
     );
     assert!(
-        table.iter().any(|line| line.contains("↑ 2"))
-            && first_row(&table).contains("p03")
+        table.iter().any(|line| line.contains("↑ 3"))
+            && first_row(&table).contains("p04")
             && table
                 .iter()
                 .skip(3)

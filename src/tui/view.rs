@@ -254,8 +254,8 @@ fn dashboard_footer_line(
 /// one row per press, `G` the live tail's snap (the legs advertise
 /// both, gated to the history that can work) — and on the dashboard
 /// the wheel scrolls the
-/// half under the cursor (a seated table row's walk — the selection
-/// — instead) and Up/Down the focused half. `q` quits,
+/// half under the cursor (seated like unseated — the offset steps,
+/// the keys own the cursor) and Up/Down the focused half. `q` quits,
 /// `?` opens the keybind catalog (the active page's listing — the
 /// documentation face) and closes it again — the toggle, the footer
 /// keeping the leg (`? hint`) while the glass owns the keys — `z`

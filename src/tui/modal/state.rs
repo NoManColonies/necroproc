@@ -265,6 +265,9 @@ impl Kind {
             // arrows work its scroll seat, a separate route).
             Self::Logs(_) | Self::Progress(_) | Self::Operations(_) | Self::Hints { .. } => {}
         }
+        // THE KEYS DRAG THE VIEW: the window parks on the walked
+        // cursor (a wheel-drifted view returns on this first key).
+        self.settle_window(summaries);
     }
 
     /// One row toward the bottom, wrapping past the last to the
@@ -313,73 +316,149 @@ impl Kind {
             }
             Self::Logs(_) | Self::Progress(_) | Self::Operations(_) | Self::Hints { .. } => {}
         }
+        // THE KEYS DRAG THE VIEW: the window parks on the walked
+        // cursor (a wheel-drifted view returns on this first key).
+        self.settle_window(summaries);
     }
 
-    /// The wheel's clamped walk — [`Self::up`]/[`Self::down`]'s twin
-    /// with the wrap traded for a wall: `steps` rows in one notch
-    /// (positive toward the bottom, negative toward the top, the
-    /// wheel's sign already flipped at the arm), stopping at the
-    /// first and last row, never wrapping (the keyboard's carousel
-    /// stays the keyboard's). The dropdown walks its SEARCHED set
-    /// (the cursor re-anchoring by name) — in search mode too, the
-    /// arrows' own route (they walk the cursor while the mode edits,
-    /// so does the wheel); the picker, the menu and the category
-    /// dialog walk their snapshots, the category dialog's walk
-    /// SEATING ONLY (like its arrows — its verbs are its own keys).
-    /// THE CONFIRM GLASS IS IMMUNE: its notch is swallowed and
-    /// inert — the cursor moves by keyboard and click alone, a
-    /// stray notch never budging the seat off `cancel`. The walk
-    /// clears the walking chooser's hover (the rows moved under the
-    /// pointer; the next motion re-seats it). The scrollable bodies
-    /// never arrive — the wheel arm answers them first.
-    pub(in crate::tui) fn walk(&mut self, steps: isize, summaries: &[ProcessSummary]) {
+    /// THE WHEEL MOVES THE CONTENT: `lines` rows into the STORED
+    /// window — never the cursor (the keys own it; the old wheel
+    /// walk is retired). The step clamps at both ends — 0 and the
+    /// ceiling `len − budget`, the budget read off the STORED glass
+    /// (the paint's own arithmetic; no glass yet parks at 0) — so a
+    /// notch past the end is never a lie about what the next paint
+    /// shows, and over-scrolling never winds a dead wheel-up. The
+    /// dropdown's window is an index window over its SEARCHED set —
+    /// in edit mode too (the arrows' own route). The confirm glass
+    /// HAS NO WINDOW: its notch swallowed and inert — 108's immunity
+    /// stands, the cursor moving by keyboard and click alone. The
+    /// hover is untouched (the rows moved under the pointer; the
+    /// next motion re-seats it — the free look's own law). The
+    /// scrollable bodies never arrive — the wheel arm answers them
+    /// first.
+    pub(in crate::tui) fn scroll_window(&mut self, lines: isize, summaries: &[ProcessSummary]) {
+        let budget = self
+            .modal_glass()
+            .map(|glass| (glass.height as usize).saturating_sub(2))
+            .unwrap_or(0);
         // The searched set resolves BEFORE the arm takes its mutable
         // borrow of the variant's fields (up/down's own discipline).
         let searched = match self {
             Self::Processes { search, .. } => searched(summaries, search),
             _ => Vec::new(),
         };
-        let index = self.processes_cursor_index(summaries);
         match self {
-            Self::Processes { cursor, .. } => {
+            Self::Processes { window, .. } => {
                 let len = searched.len();
                 if len == 0 {
                     return;
                 }
-                let walked = (index as isize + steps).clamp(0, len as isize - 1) as usize;
-                if let Some(summary) = searched.get(walked) {
-                    *cursor = summary.name.clone();
-                }
+                let ceiling = len.saturating_sub(budget);
+                let seeded = window.unwrap_or(0);
+                *window = Some((seeded as isize + lines).clamp(0, ceiling as isize) as usize);
             }
             Self::Presets {
-                payloads, cursor, ..
+                payloads, window, ..
             }
             | Self::Menu {
-                payloads, cursor, ..
+                payloads, window, ..
             } => {
                 let len = payloads.len();
                 if len == 0 {
                     return;
                 }
-                *cursor = (*cursor as isize + steps).clamp(0, len as isize - 1) as usize;
+                let ceiling = len.saturating_sub(budget);
+                let seeded = window.unwrap_or(0);
+                *window = Some((seeded as isize + lines).clamp(0, ceiling as isize) as usize);
             }
             Self::Categories {
-                payloads, cursor, ..
+                payloads, window, ..
             } => {
                 let len = payloads.len();
                 if len == 0 {
                     return;
                 }
-                *cursor = (*cursor as isize + steps).clamp(0, len as isize - 1) as usize;
+                let ceiling = len.saturating_sub(budget);
+                let seeded = window.unwrap_or(0);
+                *window = Some((seeded as isize + lines).clamp(0, ceiling as isize) as usize);
             }
-            // THE CONFIRM'S IMMUNITY: swallowed whole — the cursor
-            // and its hover hold whatever the notch did.
-            Self::Confirm { .. } => return,
+            // THE CONFIRM'S IMMUNITY: no window, the notch swallowed
+            // whole — the cursor and its hover hold whatever the
+            // notch did.
+            Self::Confirm { .. } => {}
             // The scrollable bodies never arrive (the wheel arm
             // answers them first); the arm stays total regardless.
             Self::Logs(_) | Self::Progress(_) | Self::Operations(_) | Self::Hints { .. } => {}
         }
-        self.set_hover(None);
+    }
+
+    /// THE KEYS DRAG THE VIEW — the settle law at KEY time: the
+    /// stored window parks on the moved cursor (clamp + fits-whole
+    /// guard + margin drag) against the budget remembered in the
+    /// stored glass. A drifted-out cursor — the wheel scrolled the
+    /// content while the cursor held — returns to view on the first
+    /// key that moves or answers it. An unparked window (no paint
+    /// yet) derives from zero. No glass yet: nothing to settle
+    /// against — the first paint parks instead. The render runs the
+    /// CLAMP ONLY (never this drag: it would fight the wheel every
+    /// frame); the keys are the drag's one seat.
+    pub(in crate::tui) fn settle_window(&mut self, summaries: &[ProcessSummary]) {
+        use crate::tui::driver::settle_view;
+        let Some(budget) = self
+            .modal_glass()
+            .map(|glass| (glass.height as usize).saturating_sub(2))
+        else {
+            return;
+        };
+        // The searched set resolves BEFORE the arm takes its mutable
+        // borrow of the variant's fields (up/down's own discipline).
+        let searched = match self {
+            Self::Processes { search, .. } => searched(summaries, search),
+            _ => Vec::new(),
+        };
+        match self {
+            Self::Processes { cursor, window, .. } => {
+                let index = searched
+                    .iter()
+                    .position(|summary| &summary.name == cursor)
+                    .unwrap_or(0);
+                let mut window_slot = window.unwrap_or(0);
+                settle_view(&mut window_slot, budget, searched.len(), Some(index));
+                *window = Some(window_slot);
+            }
+            Self::Presets {
+                payloads,
+                cursor,
+                window,
+                ..
+            }
+            | Self::Menu {
+                payloads,
+                cursor,
+                window,
+                ..
+            } => {
+                let mut window_slot = window.unwrap_or(0);
+                settle_view(&mut window_slot, budget, payloads.len(), Some(*cursor));
+                *window = Some(window_slot);
+            }
+            Self::Categories {
+                payloads,
+                cursor,
+                window,
+                ..
+            } => {
+                let mut window_slot = window.unwrap_or(0);
+                settle_view(&mut window_slot, budget, payloads.len(), Some(*cursor));
+                *window = Some(window_slot);
+            }
+            // The confirm's two rows always fit — no window to drag.
+            Self::Confirm { .. }
+            | Self::Logs(_)
+            | Self::Progress(_)
+            | Self::Operations(_)
+            | Self::Hints { .. } => {}
+        }
     }
 
     /// The menu's number shortcut: digit `n` (1-based) JUMPS the
@@ -399,6 +478,9 @@ impl Kind {
         };
         if index < payloads.len() {
             *cursor = index;
+            // THE KEYS DRAG THE VIEW: the jump is a cursor move —
+            // the window parks on the jumped-to row.
+            self.settle_window(&[]);
         }
     }
 
@@ -451,13 +533,13 @@ impl Kind {
     /// a click there is inert).
     /// The dropdown's row count is the LIVE catalog's (its rows
     /// render fresh every frame); the picker and the menu own theirs.
-    /// THE SCROLLED GLASS: the rows map through the SHARED SETTLE
-    /// LAW's window — the SAME arithmetic [`paint_list`](super::render)
-    /// seeds the paint with (fresh from zero, the cursor the only
-    /// input) — so a click maps to the PAINTED index, never the
-    /// glass's raw geometry. The glass caps at the screen height on
-    /// long catalogs; without the re-derivation a scrolled click
-    /// would seat the wrong row.
+    /// THE SCROLLED GLASS: the rows map through the STORED WINDOW —
+    /// the SAME truth [`paint_list`](super::render) seeded the paint
+    /// with (the wheel's steps and the keys' settles live there;
+    /// the clamp-only read mirrors the paint) — so a click maps to
+    /// the PAINTED index, never the glass's raw geometry. The glass
+    /// caps at the screen height on long catalogs; without the
+    /// re-derivation a scrolled click would seat the wrong row.
     pub(in crate::tui) fn chooser_row(
         &self,
         column: u16,
@@ -473,12 +555,17 @@ impl Kind {
         if column < glass.x || column >= glass.x.saturating_add(glass.width) {
             return None;
         }
-        let (len, cursor) = match self {
+        let (len, cursor, window) = match self {
             // The dropdown's cursor is name-anchored: the index
             // derives from the SEARCHED set (the painted rows' own
             // truth — a filtered glass maps a click to the painted
             // index), the walk's own space.
-            Self::Processes { search, cursor, .. } => {
+            Self::Processes {
+                search,
+                cursor,
+                window,
+                ..
+            } => {
                 let searched = searched(summaries, search);
                 (
                     searched.len(),
@@ -486,32 +573,60 @@ impl Kind {
                         .iter()
                         .position(|summary| &summary.name == cursor)
                         .unwrap_or(0),
+                    window,
                 )
             }
             Self::Presets {
-                payloads, cursor, ..
+                payloads,
+                cursor,
+                window,
+                ..
             }
             | Self::Menu {
-                payloads, cursor, ..
-            } => (payloads.len(), *cursor),
+                payloads,
+                cursor,
+                window,
+                ..
+            } => (payloads.len(), *cursor, window),
             Self::Categories {
-                payloads, cursor, ..
-            } => (payloads.len(), *cursor),
+                payloads,
+                cursor,
+                window,
+                ..
+            } => (payloads.len(), *cursor, window),
             // The confirm's two rows: the choice's whole surface.
-            Self::Confirm { cursor, .. } => (2, *cursor),
+            Self::Confirm { cursor, .. } => (2, *cursor, &None),
             // The catalog's rows are words, not verbs: no row answers
             // a click — the glass is click-inert but its corner.
             Self::Logs(_) | Self::Progress(_) | Self::Operations(_) | Self::Hints { .. } => {
                 return None;
             }
         };
-        let mut offset = 0usize;
-        crate::tui::driver::settle_view(
-            &mut offset,
-            (glass.height as usize).saturating_sub(2),
-            len,
-            Some(cursor),
-        );
+        let offset = match window {
+            Some(seeded) => {
+                let mut clamped = *seeded;
+                crate::tui::driver::settle_view(
+                    &mut clamped,
+                    (glass.height as usize).saturating_sub(2),
+                    len,
+                    None,
+                );
+                clamped
+            }
+            // No paint yet (the paint always runs first — the
+            // defensive arm derives what the paint would have
+            // parked, without storing it: `&self`).
+            None => {
+                let mut parked = 0usize;
+                crate::tui::driver::settle_view(
+                    &mut parked,
+                    (glass.height as usize).saturating_sub(2),
+                    len,
+                    Some(cursor),
+                );
+                parked
+            }
+        };
         let index = offset + (row - first) as usize;
         if index >= len {
             return None;
@@ -544,6 +659,10 @@ impl Kind {
             }
             Self::Logs(_) | Self::Progress(_) | Self::Operations(_) | Self::Hints { .. } => {}
         }
+        // NO SETTLE HERE: the click's seat is the mouse's — the mouse
+        // never drags the view to the cursor (the wheel moves the
+        // content, the keys own it — a click lands on a PAINTED row,
+        // in view by construction; only the keys' settle parks).
     }
 
     /// The hover's seat — the mouse's `Moved` pick ([`Self::chooser_row`]'s

@@ -100,6 +100,10 @@ pub(super) fn dashboard_key(
                     .get(selected)
                     .copied()
             {
+                // THE KEYS ANSWER THE CURSOR: the settle first — the
+                // drifted-out seat parks back into view, so the
+                // anchor's strip arithmetic reads a painted row.
+                dashboard_driver.settle_selection(visible_catalog(monitor, dashboard_driver).len());
                 // The glass SEATS at the selected row — the same
                 // strip arithmetic the hit-test reads forward (rule +
                 // header above the glass, the scroll window between
@@ -131,6 +135,10 @@ pub(super) fn dashboard_key(
                     .get(selected)
                     .copied()
             {
+                // THE KEYS ANSWER THE CURSOR: the settle first — the
+                // drifted-out seat parks back into view, so the
+                // anchor's strip arithmetic reads a painted row.
+                dashboard_driver.settle_selection(visible_catalog(monitor, dashboard_driver).len());
                 let strip = selected.saturating_sub(dashboard_driver.table_scroll) as u16;
                 let anchor = super::super::modal::Anchor {
                     row: dashboard_driver.table_area.y + 2 + strip,

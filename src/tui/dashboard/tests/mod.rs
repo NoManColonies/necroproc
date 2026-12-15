@@ -837,9 +837,11 @@ fn the_hover_marks_its_row_at_both_ends_and_wins_the_gutter() {
     assert_eq!(driver.hover, None, "no rows, no hover");
 }
 
-/// THE SEAT: the cursor drags the view — a step below the visible
-/// window scrolls just enough to bring the row back (not to the
-/// bottom — the minimal drag), a step above snaps the window to the
+/// THE SEAT: the cursor drags the view — THE KEYS drag it (the
+/// settle law runs at key time, [`DashboardDriver::settle_selection`];
+/// the render clamps only): a step below the visible window scrolls
+/// just enough to bring the row back (the answer clamped to the
+/// ceiling — the flush park), a step above snaps the window to the
 /// top.
 #[test]
 fn the_selection_drags_the_view() {
@@ -878,27 +880,19 @@ fn the_selection_drags_the_view() {
     // The halves split 20/20: the table's body (area − rule) is 18
     // tall, the header spends one — 17 data rows seat in the window.
     // A cursor at row 18 cannot sit in a window parked at 0: the
-    // margin drag pushes the window to 18 + 3 − 17 = 4, the cursor
-    // parked TWO rows above the window's bottom edge (the optimistic
-    // park — the old edge-tight law would have said 2).
-    assert_eq!(driver.table_scroll, 4, "the margin drag parks the cursor");
+    // margin drag's answer clamps to the CEILING (20 − 17 = 3) — the
+    // cursor parked on the bottom rule's shoulder, the last row
+    // flush on the window's edge (the old law said 4, two rows of
+    // empty air under the cursor).
+    driver.settle_selection(20);
+    assert_eq!(
+        driver.table_scroll, 3,
+        "the keys' drag parks the cursor flush"
+    );
 
     // A cursor above the window drags back to the top.
     driver.table_selected = Some(1);
-    terminal
-        .draw(|frame| {
-            let area = frame.area();
-            render(
-                frame.buffer_mut(),
-                area,
-                &world,
-                &StatsFrame::unsampled(),
-                &crate::cli::glyphs::Glyphs::ASCII,
-                &mut driver,
-                &mut sink,
-            )
-        })
-        .expect("the draw");
+    driver.settle_selection(20);
     // A cursor above the window drags back to the top — the margin's
     // air asking two rows above the seat, the 0 floor eating the
     // overflow (the old law's minimal snap would have said 1).

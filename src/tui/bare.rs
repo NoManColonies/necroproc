@@ -640,6 +640,8 @@ pub(super) fn handle_key(
             if let Some(selected) = dashboard_driver.table_selected
                 && let Some(summary) = monitor.summaries.get(selected)
             {
+                // THE KEYS ANSWER THE CURSOR: the settle first.
+                dashboard_driver.settle_selection(monitor.summaries.len());
                 let strip = selected.saturating_sub(dashboard_driver.table_scroll) as u16;
                 let anchor = crate::tui::modal::Anchor {
                     row: dashboard_driver.table_area.y + 1 + strip,
@@ -660,6 +662,8 @@ pub(super) fn handle_key(
             if let Some(selected) = dashboard_driver.table_selected
                 && let Some(summary) = monitor.summaries.get(selected)
             {
+                // THE KEYS ANSWER THE CURSOR: the settle first.
+                dashboard_driver.settle_selection(monitor.summaries.len());
                 let strip = selected.saturating_sub(dashboard_driver.table_scroll) as u16;
                 let anchor = crate::tui::modal::Anchor {
                     row: dashboard_driver.table_area.y + 1 + strip,
@@ -916,12 +920,9 @@ fn bare_table_body(
         dashboard.table_selected,
         dashboard.hover,
     );
-    settle_table_view(
-        &mut dashboard.table_scroll,
-        area.height,
-        rows.len(),
-        dashboard.table_selected,
-    );
+    // THE RENDER CLAMPS ONLY; the DATA BUDGET feeds the keys' settle.
+    settle_table_view(&mut dashboard.table_scroll, area.height, rows.len(), None);
+    dashboard.table_budget = (area.height as usize).saturating_sub(1);
     // THE FLOOR, under everything: the panel's own shade — paint
     // patches only the bg the rows don't speak (the below-last-row
     // glass shows the floor, as the half's does).
