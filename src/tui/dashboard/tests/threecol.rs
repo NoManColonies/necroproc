@@ -284,7 +284,12 @@ fn the_wide_trees_footer_carries_the_needle_and_the_scroll_pair() {
     );
 
     // THE FIT TREE: nothing to walk — the pair retires over a glass
-    // the tree fits (and the clamp zeroes the needle with it).
+    // the tree fits (and the clamp zeroes the needle with it). A
+    // FRESH driver: the leaver's own law would hold a SHRUNK world's
+    // slots as flying ghosts (this draw's one-row world leaves the
+    // thirty), and a fresh dashboard seeds silently — the fit tree's
+    // own face.
+    let mut driver = fresh_driver();
     driver.focus = Half::Tree;
     let screen = screen_of(&draw_at(&mut driver, 200, 20, 1));
     let footer = cells(&screen[19], 19, 109);

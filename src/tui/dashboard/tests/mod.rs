@@ -40,6 +40,7 @@ mod collapse;
 mod columns;
 mod filter;
 mod hit;
+mod leaver;
 mod ripple;
 mod rule;
 mod settle;

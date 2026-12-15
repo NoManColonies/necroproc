@@ -12,6 +12,7 @@ use std::time::Instant;
 use crate::common::*;
 use crate::helpers::*;
 
+mod leaver;
 mod mouse;
 mod ripple;
 mod sidebar;

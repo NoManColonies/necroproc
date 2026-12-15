@@ -406,6 +406,8 @@ fn the_wash_tints_only_the_backdrop_of_its_row() {
         &rows,
         &owners,
         &mut scroll,
+        None,
+        &mut super::super::leaver::Leavers::new(),
         &ripples,
         t0 + Duration::from_millis(64),
     );
@@ -500,6 +502,8 @@ fn a_trees_row_is_its_text() {
         &rows,
         &owners,
         &mut scroll,
+        None,
+        &mut super::super::leaver::Leavers::new(),
         &ripples,
         t0 + Duration::from_millis(64),
     );
@@ -708,6 +712,8 @@ fn every_line_of_a_shared_owner_ripples() {
         &rows,
         &owners,
         &mut scroll,
+        None,
+        &mut super::super::leaver::Leavers::new(),
         &ripples,
         t0 + Duration::from_millis(64),
     );

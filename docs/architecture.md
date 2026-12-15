@@ -287,7 +287,8 @@ util · entity → error → config + schema + wire → supervisor → server �
   speaking the header-only bare law),
   `driver.rs` the screen drivers (the monitor's ring wake, beat,
   throb, and the swap sweep's frame beat; the dashboard's stats
-  stream, beat, the tree rows' throb, and the ripple's frame beat
+  stream, beat, the tree rows' throb, and the ripple's and the
+  leaver's frame beats
   — derived at the dashboard render's tail, one `now` serving
   sight, wash and beat
   — swapped by the
@@ -316,6 +317,19 @@ util · entity → error → config + schema + wire → supervisor → server �
   the ripples stacking and the newest
   tent winning where tents share a column, the wash at the body
   renders' tails —,
+  `leaver.rs` a row that leaves the tree is backspaced away: the
+  sight inside the body render diffs the fresh named rows against
+  the last paint's held list (the first paint seeding silently, a
+  line off the glass leaving silently, the promoted block's
+  separator dropping at once), a leaving line birthing a ghost —
+  its last painted line frozen, its slot held — whose text is
+  erased from the right one cell every 10ms (the length the row's
+  own, the frame the clock's, the paint that finds the ghost spent
+  shutting the line so the row is never shown empty), the seated
+  category's switch silent (no leaver born, none still flying
+  surviving it) while a real departure under a seat still
+  backspaces, the hold walking the old slots so the rows below
+  close up only when the last cell goes —,
   the
   selector's law: the gutter column leading with the keyboard
   selection's yellow `>`, the mouse hover's cyan `>` and row-end's

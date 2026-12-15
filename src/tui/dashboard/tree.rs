@@ -41,6 +41,17 @@
 //! against the root row, the closure rides both sides; a selected
 //! pin never promotes, so the unfiltered render spends no block for
 //! one).
+//!
+//! THE LEAVER ([`super::leaver`]): a row that leaves the tree — its
+//! process laid to rest, an apply dropping the name, a re-wire
+//! leaving an owner fewer lines — is not dropped; it HOLDS ITS LINE
+//! while its text is backspaced from the right, one cell every
+//! 10ms, the line shutting on the backspace that takes the last
+//! cell. The body render is the sight's one seat (the diff, the
+//! births, the hold) and the strips' one seat (the feeds); the
+//! seated category's CHANGE is silent — the tree re-roots at once,
+//! no leaver born, none still flying surviving it — while a real
+//! departure under a seated filter is a leave like any other.
 
 use std::collections::BTreeSet;
 use std::collections::HashMap;
@@ -474,6 +485,8 @@ pub(in crate::tui) fn render_tree_half(
     footer: bool,
     facts: Option<Span<'static>>,
     hint: &mut crate::tui::hint::HintSink,
+    filter: Option<&BTreeSet<ProcessName>>,
+    leavers: &mut super::leaver::Leavers,
     ripples: &super::ripple::Ripples,
     now: std::time::Instant,
 ) {
@@ -491,7 +504,9 @@ pub(in crate::tui) fn render_tree_half(
         height: area.height - if footer { 2 } else { 1 },
         ..area
     };
-    render_tree_body(buf, body, rows, owners, scroll, ripples, now);
+    render_tree_body(
+        buf, body, rows, owners, scroll, filter, leavers, ripples, now,
+    );
     // THE NEEDLE'S SLOT: `↑ N` hugging the right cap once the view
     // is scrolled (a top-of-half owes no needle) — the top rule's
     // tail in the stacked face (beside the facts); in the footer face
@@ -556,7 +571,18 @@ fn tree_hints(
 /// nesting indent is layout, not text, and stays on the page's wash;
 /// the block's centering pad and the air past the words' end
 /// likewise) tinted by its owner's flying ripples
-/// ([`super::ripple`]).
+/// ([`super::ripple`]). THE LEAVER'S SEAT ([`super::leaver`]): the
+/// body is also the one site every tree paint runs through, so the
+/// SIGHT runs here, after the early-return gate (a one-row strip
+/// paints no tree and sights nothing) — the fresh named rows diffed
+/// against the last paint's, a leaving line birthing its ghost —
+/// and the render's rows become the HELD LIST (a ghost's slot holds
+/// its ghost, the fresh lines taking the other slots in order), the
+/// standing law running over the held list unchanged; after the
+/// wash each ghost on the glass gets its strip and its backspace
+/// eats the real time since its last feed. The seated filter rides
+/// in beside the rows — the sight's switch basis (a category's
+/// change re-roots at once, no leaver born, none surviving).
 #[allow(clippy::too_many_arguments)]
 pub(in crate::tui) fn render_tree_body(
     buf: &mut Buffer,
@@ -564,6 +590,8 @@ pub(in crate::tui) fn render_tree_body(
     rows: &[Line<'static>],
     owners: &[Option<ProcessName>],
     scroll: &mut usize,
+    filter: Option<&BTreeSet<ProcessName>>,
+    leavers: &mut super::leaver::Leavers,
     ripples: &super::ripple::Ripples,
     now: std::time::Instant,
 ) {
@@ -571,6 +599,20 @@ pub(in crate::tui) fn render_tree_body(
         *scroll = 0;
         return;
     }
+    // THE LEAVER'S SIGHT: the paint's own diff at the body's head —
+    // the spent pruned, the leaving lines ghosted (the scroll's
+    // window the birth's law; off the glass a line leaves silently).
+    let budget = area.height as usize;
+    let window = *scroll;
+    let visible = |slot: usize| slot >= window && slot < window + budget;
+    leavers.sight(rows, owners, filter, now, &visible);
+    // THE HOLD: the render's rows become the held list — the ghosts
+    // standing at their slots, the fresh lines taking the rest in
+    // order — and every law below runs over the held list unchanged.
+    let held = leavers.hold(rows, owners);
+    let (rows, owners): (Vec<Line<'static>>, Vec<Option<ProcessName>>) = held.into_iter().unzip();
+    let rows = &rows;
+    let owners = &owners;
     // THE CLAMP: the offset settles at the render — the one site that
     // always runs — so a shrink or a shortened catalog can never leave
     // the view stranded past the last row.
@@ -624,12 +666,18 @@ pub(in crate::tui) fn render_tree_body(
         };
         ripples.wash(buf, strip, owner, now, super::ripple::Origin::Left);
     }
+
+    // THE LEAVER'S TAIL: each ghost on the glass gets its strip and
+    // feeds — the backspace eating the real time since its last
+    // paint, the erased tail falling away from the right.
+    leavers.feed(buf, area, pad, air as u16, *scroll, now);
 }
 
 /// A row's leading blank spans' width — the nesting indent, the one
 /// layout the ripple's text extent reads out of the row (the glyph
-/// ends the walk).
-fn leading_blanks(row: &Line<'static>) -> u16 {
+/// ends the walk); the leaver's strip starts past it too (the
+/// indent is never backspaced).
+pub(super) fn leading_blanks(row: &Line<'static>) -> u16 {
     row.spans
         .iter()
         .take_while(|span| span.content.chars().all(|c| c == ' '))

@@ -222,6 +222,8 @@ pub(super) fn render(
         false,
         rule_facts.clone(),
         hint,
+        filter.as_ref(),
+        &mut driver.leavers,
         &driver.ripples,
         now,
     );

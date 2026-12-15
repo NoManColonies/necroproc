@@ -23,6 +23,8 @@ fn the_body_render_is_rule_free_over_a_full_rect() {
                 &rows,
                 &[],
                 &mut scroll,
+                None,
+                &mut super::dashboard::leaver::Leavers::new(),
                 &crate::tui::dashboard::ripple::Ripples::new(),
                 std::time::Instant::now(),
             );

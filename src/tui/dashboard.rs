@@ -78,7 +78,12 @@
 //! text's LEFT edge (one front travelling rightward, the intensity
 //! falling as it goes) — the table's whole stripe, the tree's text
 //! only, the ripples stacking and the newest tent winning where
-//! tents share a column. THE
+//! tents share a column. AND A ROW THAT LEAVES THE TREE IS
+//! BACKSPACED AWAY ([`leaver`]): the leaving row holds its line
+//! while its text is erased from the right, one cell every 10ms,
+//! the line shutting on the last cell — the seated category's
+//! switch exempt (the tree re-roots at once), the dialogs playing
+//! nothing. THE
 //! MARKS: the selector's law — the keyboard-selected row speaks the
 //! gutter's yellow `>`, the mouse-hovered row the cyan `>` and the
 //! end's cyan `<` (hover wins when they coincide), no inverted bar
@@ -129,6 +134,7 @@ use super::progress;
 use super::theme;
 
 mod collapse;
+pub(crate) mod leaver;
 pub(crate) mod ripple;
 mod rows;
 mod rules;
@@ -484,6 +490,10 @@ pub(super) fn render(
             .ripples
             .next_wake(now)
             .map(tokio::time::Instant::from_std);
+        driver.leaver_at = driver
+            .leavers
+            .next_wake(now)
+            .map(tokio::time::Instant::from_std);
         return;
     }
 
@@ -648,6 +658,8 @@ pub(super) fn render(
                 wide,
                 rule_facts.clone(),
                 hint,
+                filter.as_ref(),
+                &mut driver.leavers,
                 &driver.ripples,
                 now,
             );
@@ -664,6 +676,8 @@ pub(super) fn render(
                 false,
                 rule_facts.clone(),
                 hint,
+                filter.as_ref(),
+                &mut driver.leavers,
                 &driver.ripples,
                 now,
             );
@@ -721,9 +735,14 @@ pub(super) fn render(
     );
     // THE RIPPLE'S BEAT, derived at the render's tail: the earliest
     // boundary among the flying, `None` once none fly — the beat
-    // spins only while ripples fly.
+    // spins only while ripples fly. THE LEAVER'S BEAT beside it: the
+    // earliest backspace boundary among the flying ghosts.
     driver.ripple_at = driver
         .ripples
+        .next_wake(now)
+        .map(tokio::time::Instant::from_std);
+    driver.leaver_at = driver
+        .leavers
         .next_wake(now)
         .map(tokio::time::Instant::from_std);
 }

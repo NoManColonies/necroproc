@@ -528,10 +528,10 @@ pub(super) async fn bare_window(
                 // stream's own discipline; the full window's same
                 // arm).
                 DashboardWake::Ended => dashboard_driver.retire(),
-                // The ripple's frame beat: the bare draw derives the
-                // deadline at its tail every pass — the arm holds
-                // nothing (no freeze here to quiet).
-                DashboardWake::Ripple => {}
+                // The ripple's and the leaver's frame beats: the bare
+                // draw derives the deadlines at its tail every pass —
+                // the arms hold nothing (no freeze here to quiet).
+                DashboardWake::Ripple | DashboardWake::Leaver => {}
             }
         }
         draw_bare(
@@ -801,6 +801,8 @@ fn draw_bare<B: Backend>(
                     &tree,
                     &owners,
                     &mut dashboard.tree_scroll,
+                    None,
+                    &mut dashboard.leavers,
                     &dashboard.ripples,
                     now,
                 );
@@ -819,9 +821,14 @@ fn draw_bare<B: Backend>(
         }
         // THE RIPPLE'S BEAT, derived at the draw's tail: the earliest
         // boundary among the flying, `None` once none fly — the beat
-        // spins only while ripples fly.
+        // spins only while ripples fly. THE LEAVER'S BEAT beside it:
+        // the earliest backspace boundary among the flying ghosts.
         dashboard.ripple_at = dashboard
             .ripples
+            .next_wake(now)
+            .map(tokio::time::Instant::from_std);
+        dashboard.leaver_at = dashboard
+            .leavers
             .next_wake(now)
             .map(tokio::time::Instant::from_std);
 

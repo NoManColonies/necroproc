@@ -5,9 +5,10 @@
 //! exactly the monitor arms that were the loop's own (the ring's
 //! redraw wake, the uptime beat, the progress dialog's throb); the
 //! [`DashboardDriver`] carries the stats stream, the dashboard's
-//! own uptime beat (the table's uptime column) and the ripple's
-//! frame beat (derived at the dashboard render's tail, ONE `now`
-//! serving sight, wash and beat — the sweep's post-draw discipline
+//! own uptime beat (the table's uptime column) and the ripple's and
+//! the leaver's frame beats (derived at the dashboard render's
+//! tail, ONE `now` serving sight, wash and beat — the sweep's
+//! post-draw discipline
 //! moved to the render that owns the wash). Both follow the
 //! house deadline discipline — an ABSOLUTE instant stored on the
 //! struct, re-derived only at the mutation moments, copied into the
@@ -113,6 +114,10 @@ pub(super) enum DashboardWake {
     /// (plus the heal wake past the twenty-fourth frame, the paint
     /// that returns the rows to their base).
     Ripple,
+    /// The leaver's frame beat — one backspace boundary among the
+    /// flying ghosts (the wake past a ghost's last cell is its
+    /// close, the paint that shuts the line).
+    Leaver,
     /// The stats stream ended — a dark daemon. The arm retires into
     /// pending and quiets without ending the window (the lifecycle
     /// stream's own retirement discipline).
@@ -274,6 +279,16 @@ pub(super) struct DashboardDriver {
     /// the deadline would fire hot) — the swap deadline's own
     /// discipline, the dashboard's seat.
     pub(super) ripple_at: Option<tokio::time::Instant>,
+    /// THE LEAVERS ([`super::dashboard::leaver`]): the flying ghosts
+    /// and the last paint's named lines — a tree row that leaves is
+    /// backspaced away, the sight run inside the body render, the
+    /// strips fed at the renders' tails. Lives on the driver, so the
+    /// round-trip keeps it.
+    pub(super) leavers: super::dashboard::leaver::Leavers,
+    /// The leaver's frame beat: the ripple deadline's own discipline
+    /// (the stored ABSOLUTE deadline, derived at the render's tail,
+    /// disarmed at the wake).
+    pub(super) leaver_at: Option<tokio::time::Instant>,
     /// Each half's scroll offset, clamped at render (the scroll math
     /// settles inside the render, the one site that always runs).
     pub(super) tree_scroll: usize,
@@ -374,6 +389,8 @@ impl DashboardDriver {
             throb_tick: 0,
             ripples: super::dashboard::ripple::Ripples::new(),
             ripple_at: None,
+            leavers: super::dashboard::leaver::Leavers::new(),
+            leaver_at: None,
             tree_scroll: 0,
             table_scroll: 0,
             table_budget: 0,
@@ -398,15 +415,18 @@ impl DashboardDriver {
     /// deadline DISARMS here: a standing instant left from before the
     /// tab switch would fire hot on return (its paint already flew —
     /// the first render after re-activation derives the boundary
-    /// fresh at its tail). Every other field is deliberately
+    /// fresh at its tail). THE LEAVER'S DEADLINE DISARMS for the
+    /// same reason. Every other field is deliberately
     /// untouched: scrolls, focus, the stored latest frame, the throb
-    /// counter (a phase, not a view state), and the ripples — the
-    /// sight's diff basis is the last-seen truth, kept across the
-    /// round-trip so a hidden dashboard's change ripples on return.
+    /// counter (a phase, not a view state), and the ripples and
+    /// leavers — the sight's diff basis is the last-seen truth, kept
+    /// across the round-trip so a hidden dashboard's change ripples
+    /// (and a ghost that flew mid-hide closes on return, spent).
     pub(super) fn activate(&mut self, summaries: &[ProcessSummary], background: usize) {
         self.beat_at = dashboard_beat_deadline(summaries);
         self.throb_at = throb_deadline(summaries, background);
         self.ripple_at = None;
+        self.leaver_at = None;
     }
 
     /// The table half's selection cursor, walked by Up/Down: the
@@ -576,11 +596,20 @@ impl DashboardDriver {
             }
             DashboardWake::Ripple
         };
+        let leaver_at = self.leaver_at;
+        let leaver = async {
+            match leaver_at {
+                Some(at) => tokio::time::sleep_until(at).await,
+                None => std::future::pending::<()>().await,
+            }
+            DashboardWake::Leaver
+        };
         tokio::select! {
             wake = stats => wake,
             wake = beat => wake,
             wake = throb => wake,
             wake = ripple => wake,
+            wake = leaver => wake,
         }
     }
 }

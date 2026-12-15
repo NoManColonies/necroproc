@@ -579,7 +579,19 @@ centered words, the nesting indent on the wash), the tip rising at
 the origin five frames to the 0.8 peak then the front leaving one
 sketch cell a frame (the tent falling as it travels, the ripple
 spending itself in ≈385ms), the ripples STACKING and the newest
-tent winning where tents share a column, never a blend. The last three columns are
+tent winning where tents share a column, never a blend. AND A ROW
+THAT LEAVES THE TREE IS BACKSPACED AWAY: the leaving row HOLDS ITS
+LINE while its text is erased from the right, one cell every 10ms
+(the length the row's own — a 21-cell row takes 210ms), the line
+shutting on the backspace that takes the last cell (the row is
+never shown empty) and the rows below closing up then; the frozen
+text is the row's LAST PAINTED face, the nesting indent never
+erased, the erasure the clock's own (a redraw burst cannot
+fast-forward it, a stalled terminal drops the steps it missed); a
+seated category's SWITCH is silent — the tree re-roots at once, no
+leaver born, none still flying surviving it — while a real
+departure under a seated filter still backspaces; the bare tree
+plays the same law through the same body. The last three columns are
 joined by name against the daemon's telemetry stream, `—` wherever no
 live child answers, and the table's top rule reads TITLE-ALONE — the
 bare title, the tree rule's exact shape, at any width and over any
@@ -770,7 +782,9 @@ it in the rules' own grammar (`─══ q quit · ↑/↓ scroll · L logs
 ════════─` — `R revive` joining over corpses: the keybind-table law
 — the chrome dim, the legs the
 hint template's, every leg a click target, hover-bold riding, the
-budget yielding legs while the chrome holds the row). The raise is
+budget yielding legs while the chrome holds the row); a row that
+leaves backspaces away exactly as the dashboard's tree speaks it
+(the same body, the same 10ms cell, the switch silent everywhere). The raise is
 reduced: the snapshot and the lifecycle stream only — no pane
 subscriptions, no stats, no aim — so a bare client coexists with a
 running full TUI like every CLI verb. The keys are the widget's own

@@ -837,3 +837,5 @@ fn a_crash_ripples_the_bare_tree() {
     drop(_daemon);
     std::fs::remove_dir_all(&dir).expect("clean the temp dir");
 }
+
+mod leaver;
