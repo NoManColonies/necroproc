@@ -502,12 +502,14 @@ pub(super) async fn drive_restart(
     // attempt stood.
     if let Some(retiring) = plan.retiring.as_ref() {
         let daemon_env = crate::supervisor::spawn::daemon_env();
+        let inherited = std::env::current_dir().ok();
         crate::supervisor::hooks::run_retiring_cleanup(
             name,
             meta,
             retiring,
             meta.attempts.load(std::sync::atomic::Ordering::Relaxed),
             &daemon_env,
+            inherited.as_deref(),
         );
     }
 

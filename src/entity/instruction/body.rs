@@ -124,12 +124,16 @@ pub struct HookScript {
     pub args: Vec<String>,
     /// Working directory for this hook; relative paths resolve against
     /// the config file's directory. Absent: the hook runs in the
-    /// process's own resolved cwd.
+    /// process's own resolved cwd. A RELATIVE `env_file` of this hook
+    /// resolves against the hook's EFFECTIVE cwd — this directory,
+    /// else the process's resolved `cwd`, else the daemon's own.
     pub cwd: Option<PathBuf>,
     /// KEY=VALUE env file layered beneath this hook's `env` map —
     /// file then map, map wins (the main command's own convention).
-    /// Relative paths resolve against the config file's directory;
-    /// the path's inline `$VAR` / `${VAR}` references expand before
+    /// A RELATIVE path resolves against the hook's effective `cwd`
+    /// (its declared one, else the process's resolved `cwd`, else the
+    /// daemon's own directory); an absolute or `~` path resolves as
+    /// written. The path's inline `$VAR` / `${VAR}` references expand before
     /// the file's contents load. Shapes THIS hook's execution only.
     pub env_file: Option<PathBuf>,
     /// Hardcoded env vars for this hook — its highest-precedence layer,
@@ -280,12 +284,16 @@ pub struct LifecycleHook {
     pub args: Vec<String>,
     /// Working directory for this hook; relative paths resolve against
     /// the config file's directory. Absent: the hook runs in the
-    /// process's own resolved cwd.
+    /// process's own resolved cwd. A RELATIVE `env_file` of this hook
+    /// resolves against the hook's EFFECTIVE cwd — this directory,
+    /// else the process's resolved `cwd`, else the daemon's own.
     pub cwd: Option<PathBuf>,
     /// KEY=VALUE env file layered beneath this hook's `env` map —
     /// file then map, map wins (the main command's own convention).
-    /// Relative paths resolve against the config file's directory;
-    /// the path's inline `$VAR` / `${VAR}` references expand before
+    /// A RELATIVE path resolves against the hook's effective `cwd`
+    /// (its declared one, else the process's resolved `cwd`, else the
+    /// daemon's own directory); an absolute or `~` path resolves as
+    /// written. The path's inline `$VAR` / `${VAR}` references expand before
     /// the file's contents load. Shapes THIS hook's execution only.
     pub env_file: Option<PathBuf>,
     /// Hardcoded env vars for this hook — its highest-precedence layer,

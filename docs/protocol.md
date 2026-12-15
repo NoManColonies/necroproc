@@ -462,8 +462,10 @@ Each process's own files are watched too (one watcher per process
 handle — born at its first raise, retired at banishment): every
 `env_file` path the process declares —
 process-level and across its presets — watched at its RESOLVED form
-(the expansion inputs are the spawn path's; a config apply that moves
-a resolved path re-watches the new set), and the same for the
+(a RELATIVE path anchored under the process's `cwd` at the path's own
+layer position, else the daemon's own directory; an absolute or `~`
+path as written — the expansion inputs are the spawn path's; a config
+apply that moves a resolved path re-watches the new set), and the same for the
 `watchs` lists — process-level ⊕ the SELECTED preset's — at both
 config levels (a preset swap re-targets the watcher onto the new
 selection's set; an unselected preset's list watches nothing). The

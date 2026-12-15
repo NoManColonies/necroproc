@@ -1,7 +1,10 @@
 //! The spawner: one call = one attempt. Expands the launcher fields'
 //! inline `$VAR` references (the layered agg — the env layers load in
 //! the child-env merge order, so a field expands against the very env
-//! the child receives; paths then anchor vs the config dir), resolves
+//! the child receives; paths then anchor — a RELATIVE env file against
+//! the process's `cwd` resolved at the path's own layer position,
+//! before the file loads, an absolute one never asking, everything
+//! else against the config dir), resolves
 //! the env layers fresh (files re-read every attempt), builds the
 //! `CommandBuilder` (cwd, clean-room env, TERM default), opens the pty
 //! at the screen's geometry, speaks the daemon banners — the RAISE edge
@@ -157,8 +160,14 @@ fn raise_inner(
 ) -> Result<Raised, SpawnError> {
     // Capture the daemon base env ONCE per attempt (shell-faithful `PWD`
     // seeded when absent) so the plan, every raise-time hook walk, and the
-    // final child env all read the exact same base snapshot.
+    // final child env all read the exact same base snapshot. Beside it,
+    // the daemon's own directory — the INHERITED BASE an undeclared `cwd`
+    // anchors a relative env file against (the real directory, never the
+    // inherited `$PWD`: a shell's stale export lies). A failed read (a
+    // vanished directory) threads `None`: the entry that needed it fails
+    // as `EnvFile` at its seat, never a panic.
     let base_env = daemon_env();
+    let inherited = std::env::current_dir().ok();
 
     // THE INLINE EXPANSION — the one
     // moment the config's vocabulary becomes exec vocabulary. Every
@@ -171,7 +180,7 @@ fn raise_inner(
     // directory that appears later works; a typo surfaces as
     // SpawnFailed). portable-pty would silently fall back to $HOME for
     // a missing dir — never acceptable for a supervisor.
-    let plan = spawn_plan_with(instruction, base_env.clone())?;
+    let plan = spawn_plan_with(instruction, base_env.clone(), inherited.as_deref())?;
     if let Some(dir) = plan.cwd.as_deref().filter(|dir| !dir.is_dir()) {
         return WorkingDirSnafu {
             path: dir.to_path_buf(),
@@ -195,7 +204,15 @@ fn raise_inner(
     let speaks = before_init_speaks(reason, &instruction.before_init, &birth);
     *meta.birth_before_init.lock() = instruction.before_init.clone();
     if speaks {
-        super::hooks::run_before_init(name, meta, instruction, &plan, attempt, &base_env)?;
+        super::hooks::run_before_init(
+            name,
+            meta,
+            instruction,
+            &plan,
+            attempt,
+            &base_env,
+            inherited.as_deref(),
+        )?;
     }
 
     // THE PRE-SPAWN WALK: the process's hook
@@ -211,8 +228,15 @@ fn raise_inner(
     if let Some(emitter) = progress {
         emitter.waiting_pre_spawn();
     }
-    let (deltas, stdin_bytes) =
-        super::hooks::run_pre_spawn(name, meta, instruction, &plan, attempt, &base_env)?;
+    let (deltas, stdin_bytes) = super::hooks::run_pre_spawn(
+        name,
+        meta,
+        instruction,
+        &plan,
+        attempt,
+        &base_env,
+        inherited.as_deref(),
+    )?;
 
     // THE DELIVERED ENV: the deltas OVERLAY the
     // expanded, agg'ed env maps — the full spawn-time env ⊕
@@ -439,12 +463,17 @@ pub(super) struct SpawnPlan {
 ///
 /// 1. the daemon's inherited env (the agg's base)
 /// 2. the process `env_file`: its PATH expands against the agg so far,
-///    then its contents join
+///    then its contents join — a RELATIVE path anchors against the
+///    process's `cwd` resolved at this very position (before the file
+///    loads; a `cwd` naming a variable only a later layer defines
+///    refuses HERE, the variable named), an ABSOLUTE or `~` path never
+///    asking for the `cwd`, an UNDECLARED `cwd` anchoring against the
+///    inherited base (the daemon's own directory)
 /// 3. the process `env` map joins
 /// 4. the preset `env_file`: path first, then contents — against
 ///    everything above, so a preset layer feeds its own preset's
 ///    fields (`$RESPONSE_MSG` in a preset arg resolves from that
-///    preset's own env)
+///    preset's own env); the anchor law is the process file's
 /// 5. the preset `env` map joins — the highest layer
 /// 6. the launcher fields (`cmd`, every `arg`, `cwd`) expand LAST,
 ///    against the fully-loaded env
@@ -453,20 +482,36 @@ pub(super) struct SpawnPlan {
 /// own path; contents join only LATER expansions (a process file's
 /// vars feed the preset layers and the launcher fields, never its own
 /// path). Values are taken as-is — no recursive expansion. Paths anchor
-/// against the instruction's config dir AFTER expansion.
+/// against the instruction's config dir AFTER expansion (a relative
+/// env file against the anchor cwd, per layer 2).
 /// [`spawn_plan_with`] over an explicit daemon env — the pure core,
 /// unit-testable without touching the process's own environment. The
 /// caller's map is the base layer as given; [`daemon_env`] seeds
-/// `PWD` when absent for live raises.
+/// `PWD` when absent for live raises. `inherited` is the daemon's own
+/// directory — the undeclared-`cwd` anchor for the env files.
 fn spawn_plan_with(
     instruction: &ProcessInstruction,
     mut agg: BTreeMap<String, String>,
+    inherited: Option<&Path>,
 ) -> Result<SpawnPlan, SpawnError> {
     let anchor = |field: &'static str,
                   raw: &str,
                   env: &BTreeMap<String, String>|
      -> Result<PathBuf, SpawnError> {
         expand_and_anchor(field, raw, env, &instruction.config_dir)
+    };
+    // The env-file anchor (the cwd's own law, seated): the instruction's
+    // raw `cwd` resolved at each entry's layer position, else the
+    // inherited directory.
+    let env_anchor = |raw: &Path, env: &BTreeMap<String, String>| -> Result<PathBuf, SpawnError> {
+        anchor_env_file(
+            "env file",
+            raw,
+            instruction.cwd.as_deref(),
+            env,
+            &instruction.config_dir,
+            inherited,
+        )
     };
 
     // The env layers load in merge order — path, contents, map, layer
@@ -477,13 +522,13 @@ fn spawn_plan_with(
     let process_file = load_env_layer(
         instruction.env.process_env_file.as_deref(),
         &mut agg,
-        &anchor,
+        &env_anchor,
     )?;
     let process_env = expand_env_map(&instruction.env.process_env, &mut agg)?;
     let preset_file = load_env_layer(
         instruction.env.preset_env_file.as_deref(),
         &mut agg,
-        &anchor,
+        &env_anchor,
     )?;
     let preset_env = expand_env_map(&instruction.env.preset_env, &mut agg)?;
 
@@ -540,12 +585,62 @@ pub(super) fn expand_and_anchor(
     ))
 }
 
-pub(super) type Anchor<'a> =
-    dyn Fn(&'static str, &str, &BTreeMap<String, String>) -> Result<PathBuf, SpawnError> + 'a;
+/// THE ENV-FILE ANCHOR: a relative `env_file` anchors against the
+/// directory the process is spawned in — the declared `cwd`, else the
+/// inherited base. The entry's `$VAR`s expand against the agg at its
+/// layer position first; an ABSOLUTE or `~` result anchors as today
+/// (the config dir law) and NEVER asks for the cwd — `cwd` then
+/// expands last as usual, free to name any layer's variable. A
+/// RELATIVE result resolves the anchor cwd at this very position,
+/// against the same agg the path just expanded against: the raw `cwd`
+/// expanded and anchored here when declared — a cwd that cannot expand
+/// HERE (it names a variable only a later layer defines — the very
+/// file it anchors) fails with the cwd's own `MissingVar` (field
+/// `cwd`, the variable named), the refusal `cwd` itself would raise a
+/// moment later were nothing to define it — else the inherited
+/// directory (the daemon's own; a failed read of it fails the entry as
+/// `EnvFile`, never a panic).
+pub(super) fn anchor_env_file(
+    field: &'static str,
+    raw: &Path,
+    cwd: Option<&Path>,
+    agg: &BTreeMap<String, String>,
+    config_dir: &Path,
+    inherited: Option<&Path>,
+) -> Result<PathBuf, SpawnError> {
+    let expanded = expand_field(field, &raw.to_string_lossy(), agg)?;
+    let expanded = Path::new(&expanded);
+    let home = crate::util::paths::home_dir();
+    // An ABSOLUTE or `~` entry never asks for the cwd — today's law.
+    if expanded.is_absolute() || expanded.to_string_lossy().starts_with('~') {
+        return Ok(crate::config::anchor_path(expanded, config_dir, &home));
+    }
+    // RELATIVE: the anchor cwd — declared, resolved at this position
+    // (the cutoff lives in the expansion); else the inherited base.
+    let dir = match cwd {
+        Some(raw_cwd) => expand_and_anchor("cwd", &raw_cwd.to_string_lossy(), agg, config_dir)?,
+        None => {
+            let Some(dir) = inherited else {
+                return Err(crate::config::EnvFileError::Io(String::from(
+                    "the daemon's working directory could not be read",
+                )))
+                .context(EnvFileSnafu {
+                    path: raw.to_path_buf(),
+                });
+            };
+            dir.to_path_buf()
+        }
+    };
+    Ok(crate::config::anchor_path(expanded, &dir, &home))
+}
+
+pub(super) type EnvFileAnchor<'a> =
+    dyn Fn(&Path, &BTreeMap<String, String>) -> Result<PathBuf, SpawnError> + 'a;
 
 /// One env-FILE layer of the sequential expansion: the raw path
-/// expands against the agg SO FAR and anchors; the file reads + parses
-/// (values RAW, line order — dotenvy's substitution-against-the-daemon-
+/// expands against the agg SO FAR and anchors (a RELATIVE path against
+/// the process's anchor cwd — [`anchor_env_file`]'s law); the file
+/// reads + parses (values RAW, line order — dotenvy's substitution-against-the-daemon-
 /// env with silent empties is gone); then every value expands against
 /// the agg as of its own line, the EXPANDED result joining both the agg
 /// and the returned map. So a file's `$HOME/logs` resolves (the daemon
@@ -557,12 +652,12 @@ pub(super) type Anchor<'a> =
 pub(super) fn load_env_layer(
     raw: Option<&Path>,
     agg: &mut BTreeMap<String, String>,
-    anchor: &Anchor,
+    anchor: &EnvFileAnchor,
 ) -> Result<BTreeMap<String, String>, SpawnError> {
     let Some(raw) = raw else {
         return Ok(BTreeMap::new());
     };
-    let anchored = anchor("env file", &raw.to_string_lossy(), agg)?;
+    let anchored = anchor(raw, agg)?;
     let parsed = read_env_file(&anchored).context(EnvFileSnafu {
         path: anchored.clone(),
     })?;

@@ -105,7 +105,10 @@ util · entity → error → config + schema + wire → supervisor → server �
   thread and self-retiring on `Banished` like the healthcheck
   probes do (every death path lands there; no abort lever exists to
   forget) — watching every `env_file` path the process declares at
-  its RESOLVED form plus its `watchs` lists (process-level ⊕ the
+  its RESOLVED form (a relative path anchored under the process's
+  `cwd` at the path's own layer position, else the daemon's own
+  directory; an absolute or `~` path as written) plus its `watchs`
+  lists (process-level ⊕ the
   SELECTED preset's; a preset swap's selection move re-targets the
   watcher) and re-deriving the set whenever the apply
   syncs the view (the metadata's watch generation tick) or the

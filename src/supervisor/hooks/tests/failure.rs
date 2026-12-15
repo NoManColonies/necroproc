@@ -29,6 +29,7 @@ fn an_abort_mode_failure_stops_the_walk_after_one_separator() {
         1,
         DeathReason::Unpin,
         &BTreeMap::new(),
+        None,
     );
     let screen = meta.screen.lock().screen().contents();
     assert!(
@@ -70,6 +71,7 @@ fn a_mixed_list_continues_past_an_ignored_failure() {
         1,
         DeathReason::Unpin,
         &BTreeMap::new(),
+        None,
     );
     let screen = meta.screen.lock().screen().contents();
     assert!(
@@ -104,6 +106,7 @@ fn a_build_failure_never_consults_even_in_abort_mode() {
         1,
         DeathReason::Unpin,
         &BTreeMap::new(),
+        None,
     );
     let screen = meta.screen.lock().screen().contents();
     assert!(
@@ -134,6 +137,7 @@ fn an_abort_mode_timeout_aborts_the_walk() {
         1,
         DeathReason::Unpin,
         &BTreeMap::new(),
+        None,
     );
     let screen = meta.screen.lock().screen().contents();
     assert!(
@@ -175,8 +179,15 @@ fn the_aborted_postmortem_leaves_the_cleanup_frame_on_the_glass() {
         1,
         DeathReason::Unpin,
         &BTreeMap::new(),
+        None,
     );
-    run_post_cleanup(&ProcessName::new("hooked"), &meta, 1, &BTreeMap::new());
+    run_post_cleanup(
+        &ProcessName::new("hooked"),
+        &meta,
+        1,
+        &BTreeMap::new(),
+        None,
+    );
     let screen = meta.screen.lock().screen().contents();
     assert!(
         screen.contains("NECRO93_STREAMED"),

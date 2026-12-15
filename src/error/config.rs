@@ -12,6 +12,12 @@ use crate::entity::CategoryName;
 use crate::entity::PresetName;
 use crate::entity::ProcessName;
 
+/// The cwd teaching the env-file gate's refusal carries (118): the
+/// anchor was the process's `cwd`, so the words teach the declaration —
+/// `.` keeps the file beside the config.
+pub(crate) const ENV_FILE_CWD_CLAUSE: &str =
+    "a relative env file anchors against the process's `cwd`; `cwd: .` keeps it beside the config";
+
 /// Everything that can go wrong while loading + validating `necroproc.yaml`.
 #[derive(Debug, Snafu)]
 #[snafu(visibility(pub))]
@@ -209,10 +215,21 @@ pub enum ConfigError {
 
     /// An env_file is missing, unreadable, or unparsable — fails fast on
     /// typos at load instead of failing every later spawn attempt.
-    #[snafu(display("could not load env file {}: {source}", path.display()))]
+    /// `cwd_anchored` marks the cwd teaching (118): the anchor was the
+    /// process's `cwd`, so the refusal's words teach the declaration.
+    #[snafu(display(
+        "could not load env file {}: {source}{clause}",
+        path.display(),
+        clause = if *cwd_anchored {
+            format!(" ({ENV_FILE_CWD_CLAUSE})")
+        } else {
+            String::new()
+        }
+    ))]
     EnvFile {
         path: PathBuf,
         source: crate::config::EnvFileError,
+        cwd_anchored: bool,
         backtrace: snafu::Backtrace,
     },
 

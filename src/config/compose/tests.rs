@@ -165,8 +165,10 @@ fn nested_relative_includes_anchor_to_their_own_file() {
 
 /// PER-PROCESS ANCHORING: a process's paths anchor against ITS
 /// declaring file's dir. Two files, same relative `env_file` name —
-/// each process resolves its own. (The env_file existence check at
-/// normalize is the anchor's proof.)
+/// each process carries its own. (The env_file here rides UNDECLARED
+/// — carried raw, unchecked under 118's gate: the daemon's directory
+/// is not a config fact; the `config_dir` asserts below are the
+/// anchor's proof.)
 #[test]
 fn per_process_paths_anchor_to_the_declaring_file() {
     let dir = temp_dir("anchor");
@@ -183,7 +185,8 @@ fn per_process_paths_anchor_to_the_declaring_file() {
     write(&dir.join("sub/vars.env"), "INNER_VAR=1\n");
 
     let home = crate::util::paths::home_dir();
-    let loaded = load(&root).expect("both env files exist beside their own declaring files");
+    let loaded =
+        load(&root).expect("the config composes (the undeclared env_file rides unchecked)");
     let resolved = normalize(loaded, &home).expect("the anchors resolve per file");
 
     // Canonical expectations — the temp dir's symlinked prefix (`/var`

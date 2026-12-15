@@ -153,7 +153,10 @@ plus the split key:
   prose; beside explicit `presets` they refuse (the same shorthand
   law as `cmd`), each preset carrying its own. Every
   `env_file` path a process declares — process-level and across its
-  presets — is WATCHED (resolved to its expanded form, never a literal
+  presets — is WATCHED (resolved to its expanded form — a RELATIVE
+  path anchored under the process's `cwd` at the path's own layer
+  position, else the daemon's own directory; an absolute or `~` path
+  as written — never a literal
   `$VAR`): a settled edit to a file feeding the selected preset of a
   running process restarts it in place (`spawn #N (file-change)`, the
   fresh attempt re-reads the file at raise; rapid edits land one
@@ -189,7 +192,10 @@ plus the split key:
   `{cmd, args}` (a hook needing shell context invokes the shell
   itself — the daemon never wraps, never sources), with its own
   optional `cwd` (absent: the process's resolved cwd), `env`,
-  `env_file` (its layers shape the hook's execution only), and
+  `env_file` (its layers shape the hook's execution only; a RELATIVE
+  path anchors against the hook's EFFECTIVE `cwd` — its declared one,
+  else the process's resolved `cwd`, else the daemon's own directory),
+  and
   `timeout` (bare or humanized; absent: unbounded — the deadline
   group-kills a hung hook and the raise crashes as `pre_spawn_failed`).
   A hook with `stdout_as_env_bequest: true` declares its stdout the
@@ -230,7 +236,13 @@ plus the split key:
   (`cwd: "~"`; a bare `~` is YAML's null) it expands against the home
   directory, with `$HOME` its twin expanding like any `$VAR`. A file's
   path expands before its contents load —
-  a file cannot feed its own path — and the file's VALUES expand in
+  a file cannot feed its own path — and a RELATIVE path anchors
+  against the process's `cwd`, resolved at the path's own layer
+  position (before the file loads): a `cwd` naming a variable only
+  the file (or a later layer) defines refuses the attempt, the
+  variable named; an absolute or `~` path never asks for the `cwd`;
+  an UNDECLARED `cwd` anchors against the daemon's own directory —
+  `cwd: .` keeps the file beside the config. The file's VALUES expand in
   LINE order against the layers above it (a reference to the same
   layer's `env` map refuses: the map joins after the file). An
   undefined variable fails the attempt with the variable named — no
@@ -265,9 +277,12 @@ plus the split key:
   paths, no env expansion). Each file composes ONCE, so cycles break
   free silently; a missing include refuses the boot naming includer
   and included. The laws the split obeys: a process's relative paths
-  (`cwd`, `env_file`, `watchs`, `snapshot_file`) anchor against its
+  (`cwd`, `watchs`, `snapshot_file`) anchor against its
   OWN file's dir (the `watchs` paths excepted — they anchor against
-  the process's `cwd`, else the daemon's own), so splitting a file
+  the process's `cwd`, else the daemon's own; the `env_file` paths
+  excepted too — a relative one follows the `cwd`, itself anchored to
+  the declaring file, an undeclared `cwd` anchoring at the daemon's
+  own directory), so splitting a file
   never changes a relative path's meaning; every `depends_on` edge may only name a process declared in
   the edge's own file or in a file that file includes (the refusal
   names both files — the root's closure is everything composed, so

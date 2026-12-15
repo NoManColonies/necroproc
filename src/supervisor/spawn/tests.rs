@@ -259,7 +259,7 @@ fn the_expansion_env_layers_in_merge_order_and_the_preset_env_feeds_its_own_fiel
     layered.env.preset_env.set("NECRO9_ONLY_PRESET", "preset");
     layered.env.preset_env.set("NECRO9_BOTH", "preset");
     let daemon = daemon_env(&[("NECRO9_BOTH", "daemon"), ("NECRO9_DAEMON", "daemon-own")]);
-    let plan = spawn_plan_with(&layered, daemon).expect("the plan builds");
+    let plan = spawn_plan_with(&layered, daemon, None).expect("the plan builds");
     assert_eq!(plan.cmd, "from-process/preset/preset/daemon-own");
 
     // THE PRESET-ONLY CASE: a variable defined ONLY in the preset
@@ -269,7 +269,7 @@ fn the_expansion_env_layers_in_merge_order_and_the_preset_env_feeds_its_own_fiel
         .env
         .preset_env
         .set("NECRO9_PRESET_ONLY", "preset");
-    let plan = spawn_plan_with(&preset_only, daemon_env(&[])).expect("the plan builds");
+    let plan = spawn_plan_with(&preset_only, daemon_env(&[]), None).expect("the plan builds");
     assert_eq!(plan.cmd, "preset");
 }
 
@@ -283,7 +283,7 @@ fn env_map_values_expand_sequentially_in_declaration_order() {
     let mut chain = instruction("$GHI", &[]);
     chain.env.process_env =
         EnvMap::from([("ABC", "123"), ("DEF", "$ABC/456"), ("GHI", "$DEF/789")]);
-    let plan = spawn_plan_with(&chain, daemon_env(&[])).expect("the plan builds");
+    let plan = spawn_plan_with(&chain, daemon_env(&[]), None).expect("the plan builds");
     assert_eq!(plan.cmd, "123/456/789");
     assert_eq!(
         plan.process_env,
@@ -300,7 +300,7 @@ fn env_map_values_expand_sequentially_in_declaration_order() {
     // no fixpoint.
     let mut forward = instruction("$A", &[]);
     forward.env.process_env = EnvMap::from([("Z", "$A/x"), ("A", "123")]);
-    let err = spawn_plan_with(&forward, daemon_env(&[])).unwrap_err();
+    let err = spawn_plan_with(&forward, daemon_env(&[]), None).unwrap_err();
     match err {
         SpawnError::MissingVar { var, field, .. } => {
             assert_eq!(var, "A");
@@ -329,7 +329,7 @@ fn env_file_values_expand_in_line_order_against_the_agg_so_far() {
     raw.config_dir = dir.clone();
     raw.env.process_env_file = Some(PathBuf::from("app.env"));
     let daemon = daemon_env(&[("NECRO9_HOME", "/home/tester")]);
-    let plan = spawn_plan_with(&raw, daemon).expect("the plan builds");
+    let plan = spawn_plan_with(&raw, daemon, Some(dir.as_path())).expect("the plan builds");
     assert_eq!(
         plan.process_file,
         BTreeMap::from([
@@ -349,7 +349,7 @@ fn env_file_values_expand_in_line_order_against_the_agg_so_far() {
     raw.config_dir = dir.clone();
     raw.env.process_env_file = Some(PathBuf::from("late.env"));
     raw.env.process_env.set("NECRO9_MAP_VAR", "y");
-    let err = spawn_plan_with(&raw, daemon_env(&[])).unwrap_err();
+    let err = spawn_plan_with(&raw, daemon_env(&[]), Some(dir.as_path())).unwrap_err();
     match err {
         SpawnError::MissingVar { var, field, .. } => {
             assert_eq!(var, "NECRO9_MAP_VAR");
@@ -373,7 +373,8 @@ fn a_file_s_contents_feed_the_launcher_fields_but_never_its_own_path() {
     let mut raw = instruction("$NECRO9_FROM_FILE", &[]);
     raw.config_dir = dir.clone();
     raw.env.process_env_file = Some(PathBuf::from("app.env"));
-    let plan = spawn_plan_with(&raw, daemon_env(&[])).expect("the plan builds");
+    let plan =
+        spawn_plan_with(&raw, daemon_env(&[]), Some(dir.as_path())).expect("the plan builds");
     assert_eq!(plan.cmd, "file-loaded");
 
     // The file-only variable still cannot feed its own path: the
@@ -381,7 +382,7 @@ fn a_file_s_contents_feed_the_launcher_fields_but_never_its_own_path() {
     let mut raw = instruction("/bin/true", &[]);
     raw.config_dir = dir.clone();
     raw.env.process_env_file = Some(PathBuf::from("$NECRO9_FROM_FILE/other.env"));
-    let err = spawn_plan_with(&raw, daemon_env(&[])).unwrap_err();
+    let err = spawn_plan_with(&raw, daemon_env(&[]), Some(dir.as_path())).unwrap_err();
     match err {
         SpawnError::MissingVar { var, .. } => assert_eq!(var, "NECRO9_FROM_FILE"),
         other => panic!("the file-only variable refuses its own path: {other:?}"),
@@ -437,31 +438,36 @@ fn every_arg_expands_independently() {
     let mut instruction = instruction("/bin/echo", &["${NECRO9_BRACED}x", "literal", "$N"]);
     instruction.env.process_env.set("NECRO9_BRACED", "braced");
     instruction.env.process_env.set("N", "bare");
-    let plan = spawn_plan_with(&instruction, daemon_env(&[])).expect("the plan builds");
+    let plan = spawn_plan_with(&instruction, daemon_env(&[]), None).expect("the plan builds");
     assert_eq!(plan.args, ["bracedx", "literal", "bare"]);
 }
 
 /// Paths anchor against the config dir AFTER expansion — a variable
 /// may hold a relative path and the config-dir rule still spans it;
-/// an already-absolute result passes through; a STATIC path anchors
-/// exactly as it always did.
+/// an already-absolute result passes through; a RELATIVE env file
+/// anchors under the declared `cwd` (118's law — both entries land
+/// under `sub/rel`).
 #[test]
 fn paths_anchor_after_expansion() {
     let dir = std::env::temp_dir().join(format!("necro9-anchor-{}", std::process::id()));
-    std::fs::create_dir_all(dir.join("sub")).expect("create the temp dir");
-    std::fs::write(dir.join("sub/conf.env"), "PROCESS_FILE=yes\n")
+    std::fs::create_dir_all(dir.join("sub/rel")).expect("create the temp dir");
+    std::fs::write(dir.join("sub/rel/conf.env"), "PROCESS_FILE=yes\n")
         .expect("write the process env file");
-    std::fs::write(dir.join("static.env"), "PRESET_FILE=yes\n").expect("write the preset env file");
+    std::fs::write(dir.join("sub/rel/static.env"), "PRESET_FILE=yes\n")
+        .expect("write the preset env file");
     let mut raw = instruction("/bin/true", &[]);
     raw.config_dir = dir.clone();
     raw.cwd = Some(PathBuf::from("$NECRO9_SUB/rel"));
-    raw.env.process_env_file = Some(PathBuf::from("$NECRO9_SUB/conf.env"));
+    raw.env.process_env_file = Some(PathBuf::from("conf.env"));
     raw.env.preset_env_file = Some(PathBuf::from("static.env"));
 
-    // The path var rides the DAEMON env: an env_file path expands
-    // before its own layer's map joins — the sequential law.
+    // The path var rides the DAEMON env — the CWD's `$NECRO9_SUB`
+    // proves it, expanding at the entry's layer position against the
+    // agg as it stands there. Both env files are RELATIVE: each
+    // anchors under the resolved cwd (`$NECRO9_SUB/rel` →
+    // `<config>/sub/rel`).
     let plan =
-        spawn_plan_with(&raw, daemon_env(&[("NECRO9_SUB", "sub")])).expect("the plan builds");
+        spawn_plan_with(&raw, daemon_env(&[("NECRO9_SUB", "sub")]), None).expect("the plan builds");
     assert_eq!(plan.cwd, Some(dir.join("sub/rel")));
     // The env-file paths resolved to REAL files: their contents
     // landed in the plan (the anchored path is internal — the
@@ -481,18 +487,168 @@ fn paths_anchor_after_expansion() {
     // home directory, and `$HOME` rides the layered env.
     let mut tilde = instruction("/bin/true", &[]);
     tilde.cwd = Some(PathBuf::from("~/somewhere"));
-    let plan = spawn_plan_with(&tilde, daemon_env(&[])).expect("the plan builds");
+    let plan = spawn_plan_with(&tilde, daemon_env(&[]), None).expect("the plan builds");
     let expected = crate::util::paths::home_dir().join("somewhere");
     assert_eq!(plan.cwd, Some(expected));
     let mut bare = instruction("/bin/true", &[]);
     bare.cwd = Some(PathBuf::from("~"));
-    let plan = spawn_plan_with(&bare, daemon_env(&[])).expect("the plan builds");
+    let plan = spawn_plan_with(&bare, daemon_env(&[]), None).expect("the plan builds");
     assert_eq!(plan.cwd, Some(crate::util::paths::home_dir()));
     let mut var = instruction("/bin/true", &[]);
     var.cwd = Some(PathBuf::from("$HOME"));
-    let plan =
-        spawn_plan_with(&var, daemon_env(&[("HOME", "/home/tester")])).expect("the plan builds");
+    let plan = spawn_plan_with(&var, daemon_env(&[("HOME", "/home/tester")]), None)
+        .expect("the plan builds");
     assert_eq!(plan.cwd, Some(PathBuf::from("/home/tester")));
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}
+
+/// THE RELATIVE ENV FILE'S ANCHOR: it resolves against the directory
+/// the process is spawned in — its declared `cwd` (here `./app`), a
+/// decoy beside the config unheard.
+#[test]
+fn a_relative_env_file_anchors_against_the_declared_cwd() {
+    let dir = std::env::temp_dir().join(format!("necro118-declared-{}", std::process::id()));
+    std::fs::create_dir_all(dir.join("app")).expect("create the app dir");
+    std::fs::write(dir.join("app/app.env"), "FROM_APP=the-app-one\n")
+        .expect("write the anchored env file");
+    std::fs::write(dir.join("decoy.env"), "FROM_APP=the-decoy\n")
+        .expect("write the decoy beside the config");
+    let mut raw = instruction("/bin/true", &[]);
+    raw.config_dir = dir.clone();
+    raw.cwd = Some(PathBuf::from("./app"));
+    raw.env.process_env_file = Some(PathBuf::from("./app.env"));
+    let plan = spawn_plan_with(&raw, daemon_env(&[]), None).expect("the plan builds");
+    assert_eq!(
+        plan.process_file.get("FROM_APP").map(String::as_str),
+        Some("the-app-one"),
+        "the file under the declared cwd loaded — the decoy unheard"
+    );
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}
+
+/// THE INHERITED BASE: an undeclared `cwd` anchors a relative env
+/// file against the base handed in — the daemon's own directory at a
+/// live raise — never the config dir. A base that cannot be had (the
+/// daemon's directory vanished) fails the entry as `EnvFile`, never a
+/// panic.
+#[test]
+fn an_undeclared_cwd_anchors_a_relative_env_file_against_the_inherited_base() {
+    let config_dir =
+        std::env::temp_dir().join(format!("necro118-inherit-cfg-{}", std::process::id()));
+    let base = std::env::temp_dir().join(format!("necro118-inherit-base-{}", std::process::id()));
+    std::fs::create_dir_all(&config_dir).expect("create the config dir");
+    std::fs::create_dir_all(&base).expect("create the inherited base");
+    std::fs::write(base.join("side.env"), "FROM_SIDE=the-base-one\n")
+        .expect("write the env file under the base");
+    let mut raw = instruction("/bin/true", &[]);
+    raw.config_dir = config_dir.clone(); // the file is NOT here
+    raw.env.process_env_file = Some(PathBuf::from("./side.env"));
+    let plan = spawn_plan_with(&raw, daemon_env(&[]), Some(&base)).expect("the plan builds");
+    assert_eq!(
+        plan.process_file.get("FROM_SIDE").map(String::as_str),
+        Some("the-base-one"),
+        "the base passed in anchored the relative file"
+    );
+    let err = spawn_plan_with(&raw, daemon_env(&[]), None).unwrap_err();
+    assert!(matches!(err, SpawnError::EnvFile { .. }), "{err:?}");
+    assert!(
+        err.to_string().contains("working directory"),
+        "the vanished base is named: {err}"
+    );
+    std::fs::remove_dir_all(&config_dir).expect("clean");
+    std::fs::remove_dir_all(&base).expect("clean");
+}
+
+/// THE LAZY LAW: an ABSOLUTE env file never asks for the cwd — `cwd`
+/// then expands LAST as today, free to name a variable the absolute
+/// file itself defines. (120's eager walk inverts this pin; 118
+/// lands it as written.)
+#[test]
+fn an_absolute_env_file_never_asks_for_the_cwd() {
+    let dir = std::env::temp_dir().join(format!("necro118-abs-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    let feeder = dir.join("feeder.env");
+    std::fs::write(
+        &feeder,
+        format!("APP_DIR={}\n", dir.join("work-root").display()),
+    )
+    .expect("write the absolute feeder");
+    let mut raw = instruction("/bin/true", &[]);
+    raw.config_dir = dir.clone();
+    raw.cwd = Some(PathBuf::from("$APP_DIR/work"));
+    raw.env.process_env_file = Some(feeder); // ABSOLUTE — never asks
+    let plan = spawn_plan_with(&raw, daemon_env(&[]), None).expect("the plan builds");
+    assert_eq!(
+        plan.cwd,
+        Some(dir.join("work-root/work")),
+        "the cwd expanded LAST, fed by the absolute file"
+    );
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}
+
+/// THE CUTOFF: the same shape with a RELATIVE file — the cwd cannot
+/// expand at the file's layer position (it names a variable only the
+/// file itself defines), and the refusal is the cwd's own:
+/// `MissingVar { field: "cwd", var: APP_DIR }` — what `cwd` would
+/// raise a moment later were nothing to define it.
+#[test]
+fn a_relative_env_file_under_a_cwd_its_own_layer_feeds_refuses_named() {
+    let dir = std::env::temp_dir().join(format!("necro118-cutoff-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    std::fs::write(
+        dir.join("app.env"),
+        format!("APP_DIR={}\n", dir.join("fed").display()),
+    )
+    .expect("write the relative feeder");
+    let mut raw = instruction("/bin/true", &[]);
+    raw.config_dir = dir.clone();
+    raw.cwd = Some(PathBuf::from("$APP_DIR/work"));
+    raw.env.process_env_file = Some(PathBuf::from("./app.env")); // relative
+    let err = spawn_plan_with(&raw, daemon_env(&[]), None).unwrap_err();
+    match err {
+        SpawnError::MissingVar { field, var, .. } => {
+            assert_eq!(field, "cwd");
+            assert_eq!(var, "APP_DIR");
+        }
+        other => panic!("the cutoff refuses named: {other:?}"),
+    }
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}
+
+/// THE PRESET LEVEL SEES THE PROCESS LAYERS: the preset's relative
+/// env_file entry sits after the process file in the walk, so its
+/// anchor cwd (`$FROM_FILE/x`) resolves from the process file's own
+/// variable — the preset's file lands under that directory.
+#[test]
+fn a_preset_level_relative_env_file_sees_the_process_layers() {
+    let dir = std::env::temp_dir().join(format!("necro118-preset-{}", std::process::id()));
+    std::fs::create_dir_all(dir.join("from-process/x")).expect("create the anchored dir");
+    std::fs::write(
+        dir.join("feeder.env"),
+        format!("FROM_FILE={}\n", dir.join("from-process").display()),
+    )
+    .expect("write the absolute process feeder");
+    std::fs::write(
+        dir.join("from-process/x/preset.env"),
+        "FROM_PRESET=landed\n",
+    )
+    .expect("write the anchored preset file");
+    let mut raw = instruction("/bin/true", &[]);
+    raw.config_dir = dir.clone();
+    raw.cwd = Some(PathBuf::from("$FROM_FILE/x"));
+    raw.env.process_env_file = Some(dir.join("feeder.env")); // absolute
+    raw.env.preset_env_file = Some(PathBuf::from("./preset.env")); // relative
+    let plan = spawn_plan_with(&raw, daemon_env(&[]), None).expect("the plan builds");
+    assert_eq!(
+        plan.preset_file.get("FROM_PRESET").map(String::as_str),
+        Some("landed"),
+        "the preset's entry anchored under the cwd the process file fed"
+    );
+    assert_eq!(
+        plan.cwd,
+        Some(dir.join("from-process/x")),
+        "the cwd's own step lands the same directory"
+    );
     std::fs::remove_dir_all(&dir).expect("clean the temp dir");
 }
 
@@ -752,7 +908,7 @@ fn shell_faithful_pwd_tracks_effective_cwd_and_collapses_parent_segments() {
     included.config_dir = PathBuf::from("/repo/examples/configs");
     included.cwd = Some(PathBuf::from("../.."));
     // Empty daemon env — no `PWD` inherited from a shell.
-    let plan = spawn_plan_with(&included, daemon_env(&[])).expect("the plan builds");
+    let plan = spawn_plan_with(&included, daemon_env(&[]), None).expect("the plan builds");
     assert_eq!(plan.cwd, Some(PathBuf::from("/repo")));
     assert_eq!(plan.args, ["--msg", "at \"/repo\""]);
 
@@ -761,7 +917,8 @@ fn shell_faithful_pwd_tracks_effective_cwd_and_collapses_parent_segments() {
     let mut chained = instruction("$PWD/bin/app", &["--dir=$PWD"]);
     chained.config_dir = PathBuf::from("/cfg");
     chained.cwd = Some(PathBuf::from("$PWD/sub/../work"));
-    let plan = spawn_plan_with(&chained, daemon_env(&[("PWD", "/base")])).expect("the plan builds");
+    let plan =
+        spawn_plan_with(&chained, daemon_env(&[("PWD", "/base")]), None).expect("the plan builds");
     assert_eq!(plan.cwd, Some(PathBuf::from("/base/work")));
     assert_eq!(plan.cmd, "/base/work/bin/app");
     assert_eq!(plan.args, ["--dir=/base/work"]);

@@ -2,7 +2,11 @@
 //! SAME expansion process as any other instruction — the layered agg
 //! (the spawn-time base ⊕ the deltas so far ⊕ the hook's own file and
 //! map, the daemon's context vars topmost), the bequest parser, and
-//! the deltas against what was actually sent.
+//! the deltas against what was actually sent. The hook's own env file
+//! anchors against the HOOK'S EFFECTIVE CWD — its declared `cwd`
+//! (resolved at that moment, against the agg after the deltas), else
+//! the process's resolved cwd, else the daemon's directory: where the
+//! hook runs.
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -16,6 +20,7 @@ use crate::error::spawn::SpawnError;
 use super::BuiltHook;
 use super::HookFacts;
 
+use crate::supervisor::spawn::anchor_env_file;
 use crate::supervisor::spawn::expand_and_anchor;
 use crate::supervisor::spawn::expand_env_map;
 use crate::supervisor::spawn::expand_field;
@@ -85,11 +90,15 @@ impl HookFields for LifecycleHook {
 /// agg the main command's launcher fields expanded against), the
 /// deltas so far join (hook N sees hook N−1's deltas), then the
 /// hook's own file (path first — a file cannot feed its own path) and
-/// map (values sequential) load BY THE MAIN COMMAND'S OWN LAW; the
-/// launcher fields expand last against the fully-loaded agg. The
-/// context vars join topmost — in the agg (so a hook field may
-/// reference them like any daemon-env var) and in the delivered env —
-/// the daemon's facts outrank every layer.
+/// map (values sequential) load BY THE MAIN COMMAND'S OWN LAW — the
+/// file anchored against the hook's effective cwd, its declared `cwd`
+/// resolved at that moment (against the agg after the deltas), else
+/// `default_cwd` (the process's resolved cwd), else `inherited` (the
+/// daemon's directory): where the hook runs; the launcher fields
+/// expand last against the fully-loaded agg. The context vars join
+/// topmost — in the agg (so a hook field may reference them like any
+/// daemon-env var) and in the delivered env — the daemon's facts
+/// outrank every layer.
 pub(super) fn build_hook<H: HookFields>(
     facts: &HookFacts,
     hook: &H,
@@ -97,6 +106,7 @@ pub(super) fn build_hook<H: HookFields>(
     deltas: &BTreeMap<String, String>,
     config_dir: &Path,
     default_cwd: Option<&Path>,
+    inherited: Option<&Path>,
 ) -> Result<BuiltHook, SpawnError> {
     let HookFacts {
         name,
@@ -108,8 +118,12 @@ pub(super) fn build_hook<H: HookFields>(
     for (key, value) in deltas {
         agg.insert(key.clone(), value.clone());
     }
-    let hook_file = load_env_layer(hook.env_file(), &mut agg, &|field, raw, env| {
-        expand_and_anchor(field, raw, env, config_dir)
+    // The anchor's cwd chain — the hook's declared `cwd` rides raw
+    // (resolved lazily, at the file's position); the fallbacks fold
+    // into the inherited base.
+    let anchor_base = default_cwd.or(inherited);
+    let hook_file = load_env_layer(hook.env_file(), &mut agg, &|raw, env| {
+        anchor_env_file("env file", raw, hook.cwd(), env, config_dir, anchor_base)
     })?;
     let hook_env = expand_env_map(hook.env(), &mut agg)?;
 

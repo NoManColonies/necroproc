@@ -85,6 +85,7 @@ fn the_hook_env_layers_under_the_base_rule_map_wins() {
         &deltas,
         &dir,
         Some(Path::new("/proc/cwd")),
+        None,
     )
     .expect("the hook builds");
 
@@ -133,6 +134,7 @@ fn the_hook_env_layers_under_the_base_rule_map_wins() {
         &deltas,
         &dir,
         Some(Path::new("/proc/cwd")),
+        None,
     )
     .expect("the hook builds");
     assert_eq!(
@@ -175,6 +177,7 @@ fn the_hook_expansion_base_is_the_full_spawn_agg() {
         &BTreeMap::new(),
         &std::env::temp_dir(),
         None,
+        None,
     )
     .expect("the hook builds");
     assert_eq!(
@@ -209,6 +212,7 @@ fn build_hook_updates_pwd_to_the_hook_effective_cwd() {
         &BTreeMap::new(),
         Path::new("/repo/sub"),
         Some(Path::new("/proc/cwd")),
+        None,
     )
     .expect("the hook builds");
     assert_eq!(built.cwd.as_deref(), Some(Path::new("/repo/sibling")));

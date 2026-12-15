@@ -501,15 +501,23 @@ pub struct Process {
     /// directory. Inline `$VAR` / `${VAR}` references expand at spawn time (the layered
     /// env) BEFORE the relative-path anchoring. Every relative path in `watchs` — file or
     /// directory — resolves against this directory (undeclared, against the daemon's
-    /// own). Part of the implicit `default` preset.
-    pub cwd: Option<PathBuf>,
-    /// KEY=VALUE env file layered beneath the `env` map. Relative paths resolve against
-    /// the config file's directory; the path's own inline `$VAR` / `${VAR}` references
-    /// expand BEFORE the file's contents load — a file cannot feed its own path. The
-    /// file's VALUES expand too, in LINE order against the layers above it (the same
-    /// layer's `env` map joins after, so a file value referencing a map entry refuses —
-    /// named, never silently empty). Re-read fresh at every spawn attempt. Part of the
+    /// own). A RELATIVE `env_file` resolves against this directory too: the anchor
+    /// resolves BEFORE the file loads, so a `cwd` naming a variable only the file (or a
+    /// later layer) defines refuses the attempt, the variable named — an absolute
+    /// `env_file` never asks for the `cwd`. A `~` here expands against the home
+    /// directory, written QUOTED (`cwd: "~"` — a bare `~` is YAML's null). Part of the
     /// implicit `default` preset.
+    pub cwd: Option<PathBuf>,
+    /// KEY=VALUE env file layered beneath the `env` map. A RELATIVE path resolves against
+    /// the process's `cwd` (undeclared, against the daemon's own directory); an absolute
+    /// or `~` path resolves as written. The path's own inline `$VAR` / `${VAR}` references
+    /// expand BEFORE the file's contents load — a file cannot feed its own path — and the
+    /// anchor resolves at that same moment: a relative file needs the `cwd` resolved
+    /// there, so a variable the file itself defines refuses (named). The file's VALUES
+    /// expand too, in LINE order against the layers above it (the same layer's `env` map
+    /// joins after, so a file value referencing a map entry refuses — named, never
+    /// silently empty). Re-read fresh at every spawn attempt. Part of the implicit
+    /// `default` preset.
     pub env_file: Option<PathBuf>,
     /// Hardcoded env vars — highest process-level precedence; they join
     /// the expansion env before the preset layers load, expanding
@@ -676,14 +684,21 @@ pub struct Preset {
     /// directory. Inline `$VAR` / `${VAR}` references expand at spawn time (the layered
     /// env) BEFORE the relative-path anchoring. Every relative path in `watchs` — file or
     /// directory — resolves against this directory (undeclared, against the daemon's
-    /// own).
+    /// own). A RELATIVE `env_file` resolves against this directory too: the anchor
+    /// resolves BEFORE the file loads, so a `cwd` naming a variable only the file (or a
+    /// later layer) defines refuses the attempt, the variable named — an absolute
+    /// `env_file` never asks for the `cwd`. A `~` here expands against the home
+    /// directory, written QUOTED (`cwd: "~"` — a bare `~` is YAML's null).
     pub cwd: Option<PathBuf>,
-    /// KEY=VALUE env file layered beneath the `env` map. Relative paths resolve against
-    /// the config file's directory; the path's own inline `$VAR` / `${VAR}` references
-    /// expand BEFORE the file's contents load — a file cannot feed its own path. The
-    /// file's VALUES expand too, in LINE order against the layers above it (the same
-    /// layer's `env` map joins after, so a file value referencing a map entry refuses —
-    /// named, never silently empty). Re-read fresh at every spawn attempt.
+    /// KEY=VALUE env file layered beneath the `env` map. A RELATIVE path resolves against
+    /// THIS preset's `cwd` (undeclared, against the daemon's own directory); an absolute
+    /// or `~` path resolves as written. The path's own inline `$VAR` / `${VAR}` references
+    /// expand BEFORE the file's contents load — a file cannot feed its own path — and the
+    /// anchor resolves at that same moment: a relative file needs the `cwd` resolved
+    /// there, so a variable the file itself defines refuses (named). The file's VALUES
+    /// expand too, in LINE order against the layers above it (the same layer's `env` map
+    /// joins after, so a file value referencing a map entry refuses — named, never
+    /// silently empty). Re-read fresh at every spawn attempt.
     pub env_file: Option<PathBuf>,
     /// Hardcoded env vars — highest precedence of all env layers, and
     /// the last to join the expansion env: this preset's own launcher

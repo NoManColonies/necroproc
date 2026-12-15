@@ -77,6 +77,82 @@ fn an_expanded_cwd_and_env_file_land_in_the_child() {
     std::fs::remove_dir_all(&dir).expect("clean the temp dir");
 }
 
+/// THE RELATIVE ENV FILE'S ANCHOR, end to end: `env_file: ./.env`
+/// under `cwd: ./work` resolves against the process's own directory —
+/// the file at `work/.env` loads, a DECOY beside the config unheard —
+/// and the watcher watches the RESOLVED path: the work file's edit
+/// restarts once under the `file-change` voice, the decoy's edit
+/// nothing.
+#[test]
+fn a_relative_env_file_resolves_under_the_declared_cwd() {
+    let dir = temp_e2e_dir("necro118-anchor-");
+    std::fs::create_dir_all(dir.join("work")).expect("create the declared cwd");
+    std::fs::write(dir.join("work/.env"), "VERSE=the-work-verse\n")
+        .expect("write the anchored env file");
+    std::fs::write(dir.join(".env"), "VERSE=the-decoy-verse\n")
+        .expect("write the decoy beside the config");
+    let socket = dir.join("daemon.sock");
+    let poltergeist = env!("CARGO_BIN_EXE_poltergeist");
+    let config = dir.join("necroproc.yaml");
+    std::fs::write(
+        &config,
+        format!(
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: cwdanchored\n    cmd: {poltergeist}\n    args: [--stdout-text, \"$VERSE\", --stdout-every, \"200\"]\n    cwd: ./work\n    env_file: ./.env\n",
+            socket.display()
+        ),
+    )
+    .expect("write the temp config");
+
+    let mut command = spawn_daemon(&config, &[]);
+    let mut daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket));
+    let _ = post_json(&socket, "/pin", r#"{"names":["cwdanchored"]}"#);
+    wait_for_process(&socket, "cwdanchored", |p| p["state"] == "alive");
+
+    // THE ANCHOR: the dump reads the WORK file's verse — the decoy
+    // beside the config was never consulted.
+    let dump = wait_for_dump(&socket, "cwdanchored", "the-work-verse");
+    assert!(
+        !dump.contains("the-decoy-verse"),
+        "the decoy beside the config is unheard: {dump}"
+    );
+
+    // THE WATCHER AGREES: the resolved path's edit restarts ONCE under
+    // the file-change voice, and the fresh raise re-reads (the new
+    // verse flows).
+    std::fs::write(dir.join("work/.env"), "VERSE=the-work-verse-two\n")
+        .expect("rewrite the anchored env file");
+    wait_for_process(&socket, "cwdanchored", |p| {
+        p["state"] == "alive" && p["restarts"] == 1
+    });
+    let dump = wait_for_dump(&socket, "cwdanchored", "the-work-verse-two");
+    assert!(
+        dump.contains("spawn #2 (file-change)"),
+        "the resolved path's edit speaks the file-change voice: {dump}"
+    );
+
+    // THE DECOY IS UNWATCHED: an edit beside the config does nothing.
+    std::fs::write(dir.join(".env"), "VERSE=the-decoy-verse-two\n").expect("rewrite the decoy");
+    std::thread::sleep(Duration::from_millis(900));
+    let snapshot = processes(&socket);
+    let row = summary(&snapshot, "cwdanchored");
+    assert_eq!(
+        row["restarts"], 1,
+        "the decoy's edit restarts nothing: {row}"
+    );
+    assert_eq!(row["state"], "alive");
+    let dump = get(&socket, "/processes/cwdanchored/output").1;
+    assert!(
+        !dump.contains("the-decoy-verse-two"),
+        "no decoy verse flowed: {dump}"
+    );
+
+    let _ = post_json(&socket, "/shutdown", "");
+    let _ = daemon.exited();
+    drop(daemon);
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}
+
 /// THE FAIL-FAST REFUSAL, end to end: an undefined `$VAR` in a launcher
 /// field refuses THE ATTEMPT with the variable named — and the refusal
 /// SPEAKS ON THE WIRE (the pin's error body names it, the daemon's log
@@ -188,7 +264,7 @@ fn a_preset_env_feeds_its_own_instruction() {
     std::fs::write(
         &config,
         format!(
-            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: development\n    presets:\n      - name: dev\n        cmd: {poltergeist}\n        args:\n          - --stdout-text\n          - \"$PRESET_RESPONSE :: $PRESET_FROM_FILE :: $PRESET_SHARED :: $PRESET_GHI\"\n          - --stdout-every\n          - \"200\"\n        env_file: ./dev.env\n        env:\n          PRESET_RESPONSE: \"GET /v1/wraiths 200\"\n          PRESET_SHARED: from-preset-map\n          PRESET_ABC: \"123\"\n          PRESET_DEF: \"$PRESET_ABC/456\"\n          PRESET_GHI: \"$PRESET_DEF/789\"\n",
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: development\n    presets:\n      - name: dev\n        cmd: {poltergeist}\n        args:\n          - --stdout-text\n          - \"$PRESET_RESPONSE :: $PRESET_FROM_FILE :: $PRESET_SHARED :: $PRESET_GHI\"\n          - --stdout-every\n          - \"200\"\n        cwd: .\n        env_file: ./dev.env\n        env:\n          PRESET_RESPONSE: \"GET /v1/wraiths 200\"\n          PRESET_SHARED: from-preset-map\n          PRESET_ABC: \"123\"\n          PRESET_DEF: \"$PRESET_ABC/456\"\n          PRESET_GHI: \"$PRESET_DEF/789\"\n",
             socket.display()
         ),
     )
@@ -233,7 +309,7 @@ fn an_env_file_edit_restarts_the_running_selection_under_the_file_change_voice()
     std::fs::write(
         &config,
         format!(
-            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: feeder\n    cmd: {poltergeist}\n    args: [--stdout-text, \"$VERSE\", --stdout-every, \"200\"]\n    env_file: ./feeder.env\n",
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: feeder\n    cmd: {poltergeist}\n    args: [--stdout-text, \"$VERSE\", --stdout-every, \"200\"]\n    cwd: .\n    env_file: ./feeder.env\n",
             socket.display()
         ),
     )
@@ -295,7 +371,7 @@ fn an_unselected_preset_env_file_edit_does_nothing_until_a_swap() {
     std::fs::write(
         &config,
         format!(
-            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: split\n    default_pin_preset: prod\n    presets:\n      - name: prod\n        cmd: {poltergeist}\n        args: [--stdout-text, \"$VERSE\", --stdout-every, \"200\"]\n        env_file: ./prod.env\n      - name: staging\n        cmd: {poltergeist}\n        args: [--stdout-text, \"$VERSE\", --stdout-every, \"200\"]\n        env_file: ./staging.env\n",
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: split\n    default_pin_preset: prod\n    presets:\n      - name: prod\n        cmd: {poltergeist}\n        args: [--stdout-text, \"$VERSE\", --stdout-every, \"200\"]\n        cwd: .\n        env_file: ./prod.env\n      - name: staging\n        cmd: {poltergeist}\n        args: [--stdout-text, \"$VERSE\", --stdout-every, \"200\"]\n        cwd: .\n        env_file: ./staging.env\n",
             socket.display()
         ),
     )
@@ -361,7 +437,7 @@ fn a_file_change_restart_kills_under_the_birth_grace() {
     std::fs::write(
         &config,
         format!(
-            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: immortal\n    cmd: /bin/sh\n    args: [-c, \"trap '' TERM; echo verse-$EDITION; sleep 60\"]\n    env_file: ./tempo.env\n    stop_timeout: \"1s\"\n",
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: immortal\n    cmd: /bin/sh\n    args: [-c, \"trap '' TERM; echo verse-$EDITION; sleep 60\"]\n    cwd: .\n    env_file: ./tempo.env\n    stop_timeout: \"1s\"\n",
             socket.display()
         ),
     )
@@ -449,7 +525,7 @@ fn rapid_env_file_edits_land_one_restart() {
     std::fs::write(
         &config,
         format!(
-            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: storm\n    cmd: {poltergeist}\n    args: [--stdout-text, \"$VERSE\", --stdout-every, \"200\"]\n    env_file: ./storm.env\n",
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: storm\n    cmd: {poltergeist}\n    args: [--stdout-text, \"$VERSE\", --stdout-every, \"200\"]\n    cwd: .\n    env_file: ./storm.env\n",
             socket.display()
         ),
     )
@@ -498,7 +574,7 @@ fn a_deleted_env_file_surfaces_only_at_the_next_raise() {
     std::fs::write(
         &config,
         format!(
-            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: fragile\n    cmd: {poltergeist}\n    args: [--stdout-text, \"$VERSE\", --stdout-every, \"200\"]\n    env_file: ./gone.env\n",
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: fragile\n    cmd: {poltergeist}\n    args: [--stdout-text, \"$VERSE\", --stdout-every, \"200\"]\n    cwd: .\n    env_file: ./gone.env\n",
             socket.display()
         ),
     )

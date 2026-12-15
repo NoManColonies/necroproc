@@ -209,20 +209,42 @@ fn build_instruction(
     config_dir: &Path,
     home: &Path,
 ) -> Result<ProcessInstruction, ConfigError> {
-    let process_env_file = resolve_env_file(process.env_file.as_deref(), config_dir, home)?;
-    let preset_env_file = resolve_env_file(preset.env_file.as_deref(), config_dir, home)?;
+    let process_env_file = resolve_env_file(
+        process.env_file.as_deref(),
+        preset.cwd.as_deref(),
+        config_dir,
+        home,
+    )?;
+    let preset_env_file = resolve_env_file(
+        preset.env_file.as_deref(),
+        preset.cwd.as_deref(),
+        config_dir,
+        home,
+    )?;
     // The hooks' env_file paths follow the same law: a path with no
-    // inline `$VAR` reference is existence-checked HERE (a typo fails
-    // the boot), while a `$VAR`-bearing path is re-expanded + re-read
+    // inline `$VAR` reference is existence-checked HERE under the
+    // hook's own effective cwd — its declared one, else the
+    // instruction's — when that cwd is `$`-free, while a `$VAR`-bearing
+    // path (or an undeclared cwd) rides unchecked, re-expanded + re-read
     // fresh at every walk. Either way the RAW form rides the
     // instruction — the spawn path owns the expansion.
     for hook in preset.pre_spawn.iter().chain(&preset.postmortem) {
-        resolve_env_file(hook.env_file.as_deref(), config_dir, home)?;
+        resolve_env_file(
+            hook.env_file.as_deref(),
+            hook.cwd.as_deref().or(preset.cwd.as_deref()),
+            config_dir,
+            home,
+        )?;
     }
     // The book-end walks obey the same load-time check: their env
     // files anchor identically, and a typo'd path fails the boot.
     for hook in preset.before_init.iter().chain(&preset.post_cleanup) {
-        resolve_env_file(hook.env_file.as_deref(), config_dir, home)?;
+        resolve_env_file(
+            hook.env_file.as_deref(),
+            hook.cwd.as_deref().or(preset.cwd.as_deref()),
+            config_dir,
+            home,
+        )?;
     }
     // THE PIPING WALK BOUND: `stdout_piped_to: stdin` is pre-spawn
     // only — a postmortem hook has no next process to feed (nothing
@@ -297,14 +319,23 @@ fn build_instruction(
 
 /// env_file paths are carried RAW (the spawn path re-expands and
 /// re-reads them fresh every attempt) — but a path with no inline
-/// `$VAR` reference is still existence-checked HERE, anchored: a typo
-/// fails the daemon start, not every later spawn attempt. A
-/// `$VAR`-bearing path cannot be checked at load (the variable may
-/// legitimately be unset for THIS boot) — its failures land at spawn
-/// time, in the attempt: a missing variable named, or the existing
-/// unreadable-env-file attempt failure.
+/// `$VAR` reference is still existence-checked HERE under the
+/// instruction's `cwd` when that cwd is itself declared and `$`-free
+/// (pure config knowledge: `resolve_path` — a quoted `"~"` is one,
+/// tilde-expanded against the home): a typo fails the daemon start,
+/// not every later spawn attempt. A `$VAR`-bearing path cannot be
+/// checked at load (the variable may legitimately be unset for THIS
+/// boot), and neither can an entry under an UNDECLARED cwd — the
+/// daemon's directory is not a config fact (`config verify` runs in
+/// the client's directory; the daemon boots in its own). Both ride
+/// through unchecked; their failures land at spawn time, in the
+/// attempt: a missing variable named, or the existing
+/// unreadable-env-file attempt failure. The refusal under a declared
+/// cwd carries the anchor teaching — the words 117's warning stands
+/// beside.
 fn resolve_env_file(
     path: Option<&Path>,
+    cwd: Option<&Path>,
     config_dir: &Path,
     home: &Path,
 ) -> Result<Option<PathBuf>, ConfigError> {
@@ -312,12 +343,21 @@ fn resolve_env_file(
         return Ok(None);
     };
     let raw = path.to_path_buf();
+    // Uncheckable at load: the path names a variable, or the anchor cwd
+    // is absent (or itself `$VAR`-bearing) — carried raw and unchecked.
+    let anchor = cwd
+        .filter(|cwd| !cwd.to_string_lossy().contains('$'))
+        .map(|cwd| resolve_path(cwd, config_dir, home));
+    let Some(anchor) = anchor else {
+        return Ok(Some(raw));
+    };
     if path.to_string_lossy().contains('$') {
         return Ok(Some(raw));
     }
-    let absolute = resolve_path(path, config_dir, home);
+    let absolute = resolve_path(path, &anchor, home);
     env::read_env_file(&absolute).context(EnvFileSnafu {
         path: absolute.clone(),
+        cwd_anchored: true,
     })?;
     Ok(Some(raw))
 }

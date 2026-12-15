@@ -23,6 +23,7 @@ fn a_failing_postmortem_hook_warns_and_the_walk_continues() {
         1,
         DeathReason::Crashed(crate::entity::CrashReason::Exited(Some(7))),
         &BTreeMap::new(),
+        None,
     );
     let screen = meta.screen.lock().screen().contents();
     assert!(
@@ -59,6 +60,7 @@ fn the_death_reason_reaches_the_hook_env() {
         3,
         DeathReason::Crashed(crate::entity::CrashReason::Exited(Some(7))),
         &BTreeMap::new(),
+        None,
     );
     let screen = meta.screen.lock().screen().contents();
     assert!(
@@ -80,6 +82,7 @@ fn the_unpin_reason_reads_as_the_banner_names_it() {
         2,
         DeathReason::Unpin,
         &BTreeMap::new(),
+        None,
     );
     let screen = meta.screen.lock().screen().contents();
     assert!(
@@ -103,6 +106,7 @@ fn a_postmortem_hook_is_stdin_dead() {
         1,
         DeathReason::Unpin,
         &BTreeMap::new(),
+        None,
     );
     let screen = meta.screen.lock().screen().contents();
     assert!(
@@ -120,6 +124,7 @@ fn no_postmortem_hooks_is_zero_work_and_no_separators() {
         1,
         DeathReason::Unpin,
         &BTreeMap::new(),
+        None,
     );
     assert!(
         !meta
@@ -150,6 +155,7 @@ fn a_postmortem_hook_past_its_timeout_warns_and_the_walk_goes_on() {
         1,
         DeathReason::Unpin,
         &BTreeMap::new(),
+        None,
     );
     let elapsed = started.elapsed();
     assert!(
@@ -202,6 +208,7 @@ fn deltas_accumulate_across_the_walk_and_hook_n_sees_hook_n_minus_1() {
         &plan,
         1,
         &daemon(&[]),
+        None,
     )
     .expect("the walk completes");
     assert_eq!(
@@ -235,6 +242,7 @@ fn a_hook_past_its_timeout_is_group_killed_and_the_walk_treats_it_as_failure() {
         &plan,
         1,
         &daemon(&[]),
+        None,
     )
     .expect_err("the timed-out hook crashes the walk");
     let elapsed = started.elapsed();
@@ -281,6 +289,7 @@ fn the_dying_abort_group_kills_and_yields_no_crash() {
         &plan,
         1,
         &daemon(&[]),
+        None,
     )
     .expect_err("the abort ends the walk");
     match err {
@@ -344,6 +353,7 @@ fn a_failing_hook_crashes_the_walk_with_the_exit_named() {
         &plan,
         1,
         &daemon(&[]),
+        None,
     )
     .expect_err("exit 7 crashes the walk");
     match err {
@@ -376,6 +386,7 @@ fn no_hooks_is_zero_work_and_no_separators() {
         &plan,
         1,
         &daemon(&[]),
+        None,
     )
     .expect("zero hooks, zero walk");
     assert!(deltas.is_empty());
@@ -416,6 +427,7 @@ fn a_piping_hook_feeds_the_next_hook_s_stdin() {
         &plan,
         1,
         &daemon(&[]),
+        None,
     )
     .expect("the chain completes");
     let screen = meta.screen.lock().screen().contents();
@@ -458,6 +470,7 @@ fn a_piping_hook_s_stdout_is_consumed_not_echoed() {
         &plan,
         1,
         &daemon(&[]),
+        None,
     )
     .expect("the walk completes");
     let screen = meta.screen.lock().screen().contents();
@@ -508,6 +521,7 @@ fn a_timed_out_hook_leaves_its_spoken_prefix_standing() {
         &plan,
         1,
         &daemon(&[]),
+        None,
     )
     .expect_err("the timed-out hook crashes the walk");
     match err {
@@ -554,6 +568,7 @@ fn the_screen_voice_speaks_while_the_hook_still_runs() {
             &plan_with(&[], None),
             1,
             &daemon(&[]),
+            None,
         );
         flag.store(true, Ordering::Release);
         run.expect("the walk completes");
@@ -613,6 +628,7 @@ fn the_streaming_lines_assemble_so_a_split_line_lands_whole() {
         &plan,
         1,
         &daemon(&[]),
+        None,
     )
     .expect("the walk completes");
     let screen = meta.screen.lock().screen().contents();
@@ -649,6 +665,7 @@ fn the_ok_screen_voice_does_not_speak_twice() {
         &plan,
         1,
         &daemon(&[]),
+        None,
     )
     .expect("the walk completes");
     let screen = meta.screen.lock().screen().contents();
@@ -691,6 +708,7 @@ fn the_bequest_voice_never_streams_its_protocol() {
             &plan_with(&[], None),
             1,
             &daemon(&[]),
+            None,
         );
         flag.store(true, Ordering::Release);
         run.expect("the walk completes")
@@ -754,6 +772,7 @@ fn the_stdin_voice_keeps_its_capture_through_the_chain() {
             &plan_with(&[], None),
             1,
             &daemon(&[]),
+            None,
         );
         flag.store(true, Ordering::Release);
         run.expect("the chain completes")

@@ -202,7 +202,10 @@ pub fn plan_env_seed_with(
     // with silent empties is gone — the seed is explicit config and
     // fails fast like everything else.)
     for path in files {
-        let map = read_env_file(path).context(EnvFileSnafu { path: path.clone() })?;
+        let map = read_env_file(path).context(EnvFileSnafu {
+            path: path.clone(),
+            cwd_anchored: false,
+        })?;
         for (key, raw) in map.iter() {
             let value = expand(raw, boot_env).map_err(|missing| {
                 SeedVarSnafu {

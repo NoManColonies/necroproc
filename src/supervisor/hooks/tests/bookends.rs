@@ -51,6 +51,7 @@ fn the_birth_gate_speaks_its_context_and_its_settle() {
         &plan_with(&[("GATE_LAYER", "yes")], None),
         7,
         &daemon(&[]),
+        None,
     )
     .expect("the gate passes");
     let screen = meta.screen.lock().screen().contents();
@@ -87,6 +88,7 @@ fn a_failing_gate_hook_is_the_birth_crash_shape() {
         &plan_with(&[], None),
         1,
         &daemon(&[]),
+        None,
     )
     .expect_err("the gate refuses the birth");
     match err {
@@ -123,6 +125,7 @@ fn a_gate_timeout_group_kills_and_crashes_the_birth() {
         &plan_with(&[], None),
         1,
         &daemon(&[]),
+        None,
     )
     .expect_err("the deadline crashes the birth");
     match err {
@@ -149,6 +152,7 @@ fn an_empty_gate_array_costs_zero_work() {
         &plan_with(&[], None),
         1,
         &daemon(&[]),
+        None,
     )
     .expect("no hooks, no work");
     let screen = meta.screen.lock().screen().contents();
@@ -174,7 +178,7 @@ fn the_cleanup_walk_reads_the_selection_layers_and_warns_on_failure() {
     ];
     let meta = bare_meta();
     meta.selection.send_replace(Some(selected));
-    run_post_cleanup(&ProcessName::new("hooked"), &meta, 4, &daemon(&[]));
+    run_post_cleanup(&ProcessName::new("hooked"), &meta, 4, &daemon(&[]), None);
     let screen = meta.screen.lock().screen().contents();
     assert!(
         screen.contains("post-cleanup #1 failed (exit 7)"),
@@ -208,7 +212,7 @@ fn a_cleanup_prep_failure_warns_one_banner_and_skips() {
     selected.post_cleanup = vec![bookend("echo never")];
     let meta = bare_meta();
     meta.selection.send_replace(Some(selected));
-    run_post_cleanup(&ProcessName::new("hooked"), &meta, 1, &daemon(&[]));
+    run_post_cleanup(&ProcessName::new("hooked"), &meta, 1, &daemon(&[]), None);
     let screen = meta.screen.lock().screen().contents();
     assert!(
         screen.contains("post-cleanup failed ("),
@@ -225,7 +229,7 @@ fn a_cleanup_without_a_selection_is_quiet() {
     // An unselected corpse-banish: nothing to read, nothing to run —
     // the banish completes in silence.
     let meta = bare_meta();
-    run_post_cleanup(&ProcessName::new("hooked"), &meta, 1, &daemon(&[]));
+    run_post_cleanup(&ProcessName::new("hooked"), &meta, 1, &daemon(&[]), None);
     let screen = meta.screen.lock().screen().contents();
     assert!(
         !screen.contains("post-cleanup"),
@@ -253,6 +257,7 @@ fn the_retiring_cleanup_walks_the_retiring_bodys_layers_not_the_selections() {
         &retiring,
         3,
         &daemon(&[]),
+        None,
     );
     let screen = meta.screen.lock().screen().contents();
     assert!(
@@ -282,6 +287,7 @@ fn the_retiring_cleanup_stays_quiet_on_zero_work() {
         &retiring,
         1,
         &daemon(&[]),
+        None,
     );
     let screen = meta.screen.lock().screen().contents();
     assert!(
@@ -320,7 +326,7 @@ fn an_abort_mode_cleanup_stops_the_hook_list_only() {
         mode_bookend("echo doomed; exit 7", HookFailureMode::Abort),
         bookend("echo survivor"),
     ])));
-    run_post_cleanup(&ProcessName::new("hooked"), &meta, 1, &daemon(&[]));
+    run_post_cleanup(&ProcessName::new("hooked"), &meta, 1, &daemon(&[]), None);
     let screen = meta.screen.lock().screen().contents();
     assert!(
         screen.contains("post-cleanup #1 failed (exit 7)"),
@@ -365,8 +371,9 @@ fn an_aborted_postmortem_leaves_the_cleanup_walk_whole() {
         1,
         DeathReason::Unpin,
         &BTreeMap::new(),
+        None,
     );
-    run_post_cleanup(&ProcessName::new("hooked"), &meta, 1, &daemon(&[]));
+    run_post_cleanup(&ProcessName::new("hooked"), &meta, 1, &daemon(&[]), None);
     let screen = meta.screen.lock().screen().contents();
     assert!(
         screen.contains("postmortem aborted (#1)"),

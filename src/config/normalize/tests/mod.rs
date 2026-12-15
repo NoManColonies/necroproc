@@ -10,6 +10,7 @@ use crate::config::Process;
 use crate::entity::DEFAULT_STOP_TIMEOUT;
 
 mod deferred;
+mod env_files;
 mod steps;
 
 const CFG_DIR: &str = "/cfg";
@@ -792,90 +793,6 @@ fn launcher_paths_are_carried_raw_the_anchor_is_spawn_time() {
         Some(PathBuf::from("/usr/share")),
         "absolute form carried as written"
     );
-}
-
-#[test]
-fn env_files_are_carried_raw_and_static_paths_are_still_checked_at_load() {
-    // The one IO-tolerated unit test family: the env_file check is
-    // real disk at the normalize edge, no seams.
-    let dir = std::env::temp_dir().join(format!("necroproc-normalize-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("create the fake config dir");
-    std::fs::write(dir.join("common.env"), "SHARED=1\n").expect("write the env file");
-
-    let config = Config {
-        processes: vec![Process {
-            name: "redis".to_string(),
-            cmd: Some("redis-server".to_string()),
-            env_file: Some(PathBuf::from("./common.env")),
-            ..Process::default()
-        }],
-        ..Config::default()
-    };
-    let resolved = normalize(
-        Loaded {
-            config,
-            dir: dir.clone(),
-            composition: crate::config::compose::Composition::default(),
-            deprecations: Vec::new(),
-        },
-        Path::new(HOME),
-    )
-    .expect("common.env exists");
-    let instruction =
-        &resolved.processes[&ProcessName::new("redis")].presets[&PresetName::new("default")];
-    assert_eq!(
-        instruction.env.process_env_file.as_deref(),
-        Some(Path::new("./common.env")),
-        "carried RAW — the spawn path anchors it fresh every attempt"
-    );
-
-    // A `$VAR`-bearing path cannot be checked at load (the variable
-    // may legitimately be unset for THIS boot) — normalize passes
-    // it through unchecked; its failures land at spawn time, in
-    // the attempt.
-    let mut late = shorthand("worker", "worker");
-    late.env_file = Some(PathBuf::from("$NECRO9_CONF/late.env"));
-    let config = Config {
-        processes: vec![late],
-        ..Config::default()
-    };
-    let resolved = normalize(
-        Loaded {
-            config,
-            dir: dir.clone(),
-            composition: crate::config::compose::Composition::default(),
-            deprecations: Vec::new(),
-        },
-        Path::new(HOME),
-    )
-    .expect("a $VAR-bearing path skips the load check");
-    let instruction =
-        &resolved.processes[&ProcessName::new("worker")].presets[&PresetName::new("default")];
-    assert_eq!(
-        instruction.env.process_env_file.as_deref(),
-        Some(Path::new("$NECRO9_CONF/late.env")),
-        "the raw $VAR form rides to spawn time"
-    );
-
-    let mut missing = shorthand("api", "node");
-    missing.env_file = Some(PathBuf::from("./ghosts.env"));
-    let config = Config {
-        processes: vec![missing],
-        ..Config::default()
-    };
-    let err = normalize(
-        Loaded {
-            config,
-            dir: dir.clone(),
-            composition: crate::config::compose::Composition::default(),
-            deprecations: Vec::new(),
-        },
-        Path::new(HOME),
-    )
-    .expect_err("ghosts.env does not exist");
-    assert!(matches!(err, ConfigError::EnvFile { .. }), "{err:?}");
-
-    std::fs::remove_dir_all(&dir).ok();
 }
 
 #[test]

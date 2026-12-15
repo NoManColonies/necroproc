@@ -151,8 +151,11 @@ fn a_hook_runs_where_it_is_told_with_its_own_layers() {
     // macOS /var → /private/var: the hook's `pwd` speaks the canonical
     // form — canonicalize up front so the receipt compares honestly.
     let dir = dir.canonicalize().expect("canonicalize the temp dir");
-    std::fs::write(dir.join("hook.env"), "NECRO10_FROM_FILE=file-value\n")
-        .expect("write the hook env file");
+    // The hook's env file lives under the HOOK's effective cwd (118):
+    // the hook declares `cwd: $NECRO10_BASE/sub`, so `./hook.env`
+    // resolves there — the daemon's directory is never consulted.
+    std::fs::write(dir.join("sub/hook.env"), "NECRO10_FROM_FILE=file-value\n")
+        .expect("write the hook env file under the hook's cwd");
     let socket = dir.join("daemon.sock");
     let poltergeist = env!("CARGO_BIN_EXE_poltergeist");
     let config = dir.join("necroproc.yaml");

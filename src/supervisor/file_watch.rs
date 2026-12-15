@@ -10,7 +10,12 @@
 //! - RESOLVED PATHS, RE-RESOLVED: env_file and watchs paths are
 //!   env-resolvable, so the watcher watches the EXPANDED
 //!   paths — never a literal `$VAR` (an unresolvable one simply
-//!   contributes nothing). A config apply that changes the expansion
+//!   contributes nothing). The env_file's resolution is the spawn's
+//!   own anchor: a RELATIVE path against the instruction's `cwd`
+//!   resolved at the file's layer position (else the daemon's own
+//!   directory), an ABSOLUTE or `~` path never asking for the cwd —
+//!   so a process-level file resolves under each preset's cwd, and
+//!   every resolution is watched. A config apply that changes the expansion
 //!   inputs can move a resolved path: the apply's classification
 //!   already restarts the attempt for the env's own change, and the
 //!   view's generation tick
@@ -770,6 +775,8 @@ fn resolved_layers(
     let mut env_files = Vec::new();
     if !resolve_file_layer(
         instruction.env.process_env_file.as_deref(),
+        instruction.cwd.as_deref(),
+        base,
         &mut agg,
         &instruction.config_dir,
         &mut env_files,
@@ -787,6 +794,8 @@ fn resolved_layers(
     let process_agg = agg.clone();
     if !resolve_file_layer(
         instruction.env.preset_env_file.as_deref(),
+        instruction.cwd.as_deref(),
+        base,
         &mut agg,
         &instruction.config_dir,
         &mut env_files,
@@ -894,12 +903,20 @@ fn expand_watchs(
 }
 
 /// One env-FILE layer for WATCH purposes: the path expands and
-/// anchors (collected into `files` even when the read then fails —
-/// the path is still the path), the contents join the agg for the
+/// anchors — the spawn's own seat (`anchor_env_file`): a RELATIVE
+/// path against the instruction's `cwd`
+/// resolved at the file's layer position, else `base` (the daemon's
+/// own, 115's construct-time read); an ABSOLUTE or `~` path never asks
+/// for the cwd — the same resolution the raise builds, so a layer that
+/// would fail there stops the walk here
+/// (collected into `files` even when the read then fails —
+/// the path is still the path), the contents joining the agg for the
 /// later layers. FALSE stops the walk (the later layers would resolve
 /// differently at spawn too — which fails there).
 fn resolve_file_layer(
     raw: Option<&std::path::Path>,
+    cwd: Option<&std::path::Path>,
+    base: &std::path::Path,
     agg: &mut BTreeMap<String, String>,
     config_dir: &std::path::Path,
     files: &mut Vec<PathBuf>,
@@ -907,7 +924,14 @@ fn resolve_file_layer(
     let Some(raw) = raw else {
         return true;
     };
-    let Ok(path) = expand_and_anchor("env file", &raw.to_string_lossy(), agg, config_dir) else {
+    let Ok(path) = crate::supervisor::spawn::anchor_env_file(
+        "env file",
+        raw,
+        cwd,
+        agg,
+        config_dir,
+        Some(base),
+    ) else {
         return false;
     };
     files.push(path.clone());

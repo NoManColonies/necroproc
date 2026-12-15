@@ -82,12 +82,14 @@ pub(super) fn detect_death(
         // The walk after the banner — adjacency pinned, the state
         // already landed `Crashed`.
         let daemon_env = crate::supervisor::spawn::daemon_env();
+        let inherited = std::env::current_dir().ok();
         run_postmortem(
             name,
             meta,
             meta.attempts.load(std::sync::atomic::Ordering::Relaxed),
             DeathReason::Crashed(reason),
             &daemon_env,
+            inherited.as_deref(),
         );
     }
 }

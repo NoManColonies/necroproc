@@ -669,7 +669,7 @@
           "type": "string"
         },
         "cwd": {
-          "description": "Working directory for this hook; relative paths resolve against\nthe config file's directory. Absent: the hook runs in the\nprocess's own resolved cwd.",
+          "description": "Working directory for this hook; relative paths resolve against\nthe config file's directory. Absent: the hook runs in the\nprocess's own resolved cwd. A RELATIVE `env_file` of this hook\nresolves against the hook's EFFECTIVE cwd — this directory,\nelse the process's resolved `cwd`, else the daemon's own.",
           "type": [
             "string",
             "null"
@@ -684,7 +684,7 @@
           "default": {}
         },
         "env_file": {
-          "description": "KEY=VALUE env file layered beneath this hook's `env` map —\nfile then map, map wins (the main command's own convention).\nRelative paths resolve against the config file's directory;\nthe path's inline `$VAR` / `${VAR}` references expand before\nthe file's contents load. Shapes THIS hook's execution only.",
+          "description": "KEY=VALUE env file layered beneath this hook's `env` map —\nfile then map, map wins (the main command's own convention).\nA RELATIVE path resolves against the hook's effective `cwd`\n(its declared one, else the process's resolved `cwd`, else the\ndaemon's own directory); an absolute or `~` path resolves as\nwritten. The path's inline `$VAR` / `${VAR}` references expand before\nthe file's contents load. Shapes THIS hook's execution only.",
           "type": [
             "string",
             "null"
@@ -744,7 +744,7 @@
           "type": "string"
         },
         "cwd": {
-          "description": "Working directory for this hook; relative paths resolve against\nthe config file's directory. Absent: the hook runs in the\nprocess's own resolved cwd.",
+          "description": "Working directory for this hook; relative paths resolve against\nthe config file's directory. Absent: the hook runs in the\nprocess's own resolved cwd. A RELATIVE `env_file` of this hook\nresolves against the hook's EFFECTIVE cwd — this directory,\nelse the process's resolved `cwd`, else the daemon's own.",
           "type": [
             "string",
             "null"
@@ -759,7 +759,7 @@
           "default": {}
         },
         "env_file": {
-          "description": "KEY=VALUE env file layered beneath this hook's `env` map —\nfile then map, map wins (the main command's own convention).\nRelative paths resolve against the config file's directory;\nthe path's inline `$VAR` / `${VAR}` references expand before\nthe file's contents load. Shapes THIS hook's execution only.",
+          "description": "KEY=VALUE env file layered beneath this hook's `env` map —\nfile then map, map wins (the main command's own convention).\nA RELATIVE path resolves against the hook's effective `cwd`\n(its declared one, else the process's resolved `cwd`, else the\ndaemon's own directory); an absolute or `~` path resolves as\nwritten. The path's inline `$VAR` / `${VAR}` references expand before\nthe file's contents load. Shapes THIS hook's execution only.",
           "type": [
             "string",
             "null"
@@ -1698,7 +1698,7 @@
           "type": "string"
         },
         "cwd": {
-          "description": "Working directory for the spawn; relative paths resolve against the config file's\ndirectory. Inline `$VAR` / `${VAR}` references expand at spawn time (the layered\nenv) BEFORE the relative-path anchoring. Every relative path in `watchs` — file or\ndirectory — resolves against this directory (undeclared, against the daemon's\nown).",
+          "description": "Working directory for the spawn; relative paths resolve against the config file's\ndirectory. Inline `$VAR` / `${VAR}` references expand at spawn time (the layered\nenv) BEFORE the relative-path anchoring. Every relative path in `watchs` — file or\ndirectory — resolves against this directory (undeclared, against the daemon's\nown). A RELATIVE `env_file` resolves against this directory too: the anchor\nresolves BEFORE the file loads, so a `cwd` naming a variable only the file (or a\nlater layer) defines refuses the attempt, the variable named — an absolute\n`env_file` never asks for the `cwd`. A `~` here expands against the home\ndirectory, written QUOTED (`cwd: \"~\"` — a bare `~` is YAML's null).",
           "type": [
             "string",
             "null"
@@ -1733,7 +1733,7 @@
           "default": {}
         },
         "env_file": {
-          "description": "KEY=VALUE env file layered beneath the `env` map. Relative paths resolve against\nthe config file's directory; the path's own inline `$VAR` / `${VAR}` references\nexpand BEFORE the file's contents load — a file cannot feed its own path. The\nfile's VALUES expand too, in LINE order against the layers above it (the same\nlayer's `env` map joins after, so a file value referencing a map entry refuses —\nnamed, never silently empty). Re-read fresh at every spawn attempt.",
+          "description": "KEY=VALUE env file layered beneath the `env` map. A RELATIVE path resolves against\nTHIS preset's `cwd` (undeclared, against the daemon's own directory); an absolute\nor `~` path resolves as written. The path's own inline `$VAR` / `${VAR}` references\nexpand BEFORE the file's contents load — a file cannot feed its own path — and the\nanchor resolves at that same moment: a relative file needs the `cwd` resolved\nthere, so a variable the file itself defines refuses (named). The file's VALUES\nexpand too, in LINE order against the layers above it (the same layer's `env` map\njoins after, so a file value referencing a map entry refuses — named, never\nsilently empty). Re-read fresh at every spawn attempt.",
           "type": [
             "string",
             "null"
@@ -1904,7 +1904,7 @@
           ]
         },
         "cwd": {
-          "description": "Working directory for the spawn; relative paths resolve against the config file's\ndirectory. Inline `$VAR` / `${VAR}` references expand at spawn time (the layered\nenv) BEFORE the relative-path anchoring. Every relative path in `watchs` — file or\ndirectory — resolves against this directory (undeclared, against the daemon's\nown). Part of the implicit `default` preset.",
+          "description": "Working directory for the spawn; relative paths resolve against the config file's\ndirectory. Inline `$VAR` / `${VAR}` references expand at spawn time (the layered\nenv) BEFORE the relative-path anchoring. Every relative path in `watchs` — file or\ndirectory — resolves against this directory (undeclared, against the daemon's\nown). A RELATIVE `env_file` resolves against this directory too: the anchor\nresolves BEFORE the file loads, so a `cwd` naming a variable only the file (or a\nlater layer) defines refuses the attempt, the variable named — an absolute\n`env_file` never asks for the `cwd`. A `~` here expands against the home\ndirectory, written QUOTED (`cwd: \"~\"` — a bare `~` is YAML's null). Part of the\nimplicit `default` preset.",
           "type": [
             "string",
             "null"
@@ -1955,7 +1955,7 @@
           "default": {}
         },
         "env_file": {
-          "description": "KEY=VALUE env file layered beneath the `env` map. Relative paths resolve against\nthe config file's directory; the path's own inline `$VAR` / `${VAR}` references\nexpand BEFORE the file's contents load — a file cannot feed its own path. The\nfile's VALUES expand too, in LINE order against the layers above it (the same\nlayer's `env` map joins after, so a file value referencing a map entry refuses —\nnamed, never silently empty). Re-read fresh at every spawn attempt. Part of the\nimplicit `default` preset.",
+          "description": "KEY=VALUE env file layered beneath the `env` map. A RELATIVE path resolves against\nthe process's `cwd` (undeclared, against the daemon's own directory); an absolute\nor `~` path resolves as written. The path's own inline `$VAR` / `${VAR}` references\nexpand BEFORE the file's contents load — a file cannot feed its own path — and the\nanchor resolves at that same moment: a relative file needs the `cwd` resolved\nthere, so a variable the file itself defines refuses (named). The file's VALUES\nexpand too, in LINE order against the layers above it (the same layer's `env` map\njoins after, so a file value referencing a map entry refuses — named, never\nsilently empty). Re-read fresh at every spawn attempt. Part of the implicit\n`default` preset.",
           "type": [
             "string",
             "null"
