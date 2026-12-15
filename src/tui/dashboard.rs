@@ -73,9 +73,12 @@
 //! base, and the glass below the last row rests on it too. AND A
 //! STATE CHANGE RIPPLES ITS ROW ([`ripple`]): the paint's own sight
 //! diffs the summaries against the last-seen states, and a changed
-//! state sweeps its row from the middle out, tinted toward the new
-//! state — the table's whole stripe, the tree's text only, the ripples
-//! stacking and the newest tent winning where tents share a column. THE
+//! state ripples its row tinted toward the new state — the table's
+//! from the MIDDLE out (the ring both ways), the tree's from its
+//! text's LEFT edge (one front travelling rightward, the intensity
+//! falling as it goes) — the table's whole stripe, the tree's text
+//! only, the ripples stacking and the newest tent winning where
+//! tents share a column. THE
 //! MARKS: the selector's law — the keyboard-selected row speaks the
 //! gutter's yellow `>`, the mouse-hovered row the cyan `>` and the
 //! end's cyan `<` (hover wins when they coincide), no inverted bar
@@ -788,7 +791,7 @@ fn render_table_half(
     // render's own arithmetic (the header spends the body's first
     // row), the strip the body's FULL width (a stripe has no centered
     // text to stop at: the gaps and the air ride the grade like the
-    // facts).
+    // facts). THE ORIGIN the MIDDLE: the ring travels both ways.
     let ripples = &driver.ripples;
     for (index, summary) in owners
         .iter()
@@ -802,7 +805,7 @@ fn render_table_half(
             width: body.width,
             height: 1,
         };
-        ripples.wash(buf, strip, &summary.name, now);
+        ripples.wash(buf, strip, &summary.name, now, ripple::Origin::Centre);
     }
     // The half's own hint legs, read AFTER the clamp (the cursor the
     // rule names is the cursor the body shows) — and under the

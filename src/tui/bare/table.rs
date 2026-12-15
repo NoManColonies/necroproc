@@ -89,7 +89,8 @@ pub(super) fn bare_table_body(
     );
     // THE RIPPLE'S TAIL: the wash rides the same viewport the rows
     // spoke — the owner read straight off the catalog, the strip the
-    // body's full width.
+    // body's full width. THE ORIGIN the MIDDLE: the ring travels
+    // both ways.
     let ripples = &dashboard.ripples;
     for (index, summary) in catalog
         .iter()
@@ -103,6 +104,12 @@ pub(super) fn bare_table_body(
             width: area.width,
             height: 1,
         };
-        ripples.wash(frame.buffer_mut(), strip, &summary.name, now);
+        ripples.wash(
+            frame.buffer_mut(),
+            strip,
+            &summary.name,
+            now,
+            dashboard::ripple::Origin::Centre,
+        );
     }
 }

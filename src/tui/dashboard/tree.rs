@@ -596,7 +596,9 @@ pub(in crate::tui) fn render_tree_body(
     // the row's TEXT: from `pad + lead` past the row's width, clipped
     // to the glass (a row wider than the glass takes the glass's
     // width — the renderer clips, honest at any width). A separator
-    // (nobody's line) never washes.
+    // (nobody's line) never washes. THE ORIGIN the text's LEFT edge:
+    // the ripple is born there and travels rightward, the intensity
+    // falling as it goes.
     let first = (*scroll).min(rows.len());
     let last = rows.len().min(first + budget);
     for (index, (row, owner)) in rows[first..last]
@@ -620,7 +622,7 @@ pub(in crate::tui) fn render_tree_body(
             width,
             height: 1,
         };
-        ripples.wash(buf, strip, owner, now);
+        ripples.wash(buf, strip, owner, now, super::ripple::Origin::Left);
     }
 }
 

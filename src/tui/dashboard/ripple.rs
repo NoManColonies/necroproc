@@ -1,37 +1,41 @@
-//! The ripple: a state change sweeps its row from the middle out,
-//! tinted toward the new state — the tree's rows and the table's, the
-//! bare windows' too (they draw the same widgets). The sight rides
-//! the dashboard's own paint ([`Ripples::sight`] at the render's
-//! head): every summary diffs against the last-seen state, by name,
-//! and a changed state births that row's ripple toward the NEW
-//! state's tint — the first paint seeding silently (a state that
-//! changed before the dashboard was ever shown is no change), an
-//! arrival rippling on, a released name forgotten.
+//! The ripple: a state change ripples its row, tinted toward the
+//! new state — the tree's rows and the table's, the bare windows'
+//! too (they draw the same widgets). The sight rides the dashboard's
+//! own paint ([`Ripples::sight`] at the render's head): every
+//! summary diffs against the last-seen state, by name, and a changed
+//! state births that row's ripple toward the NEW state's tint — the
+//! first paint seeding silently (a state that changed before the
+//! dashboard was ever shown is no change), an arrival rippling on, a
+//! released name forgotten.
 //!
-//! THE SKETCH IS THE LAW (the user's, read by model): the tip stands
-//! at the row's centre and rises 200‰ a frame for five frames; then
-//! two fronts leave the centre one sketch cell a frame, their tip
-//! falling 50‰ a cell, each front a TENT of 200‰ a cell — so a
-//! column's strength is `tip − 200·|d − k|`‰, `d` its distance from
-//! the centre, and the ring travels outward BOTH ways, the centre
-//! dimming behind the passing front (empty from the ninth frame).
-//! THE STRETCH (the user's ruling): the row's half-width IS twenty
-//! sketch cells, so the ripple spans the row's own extent — the
-//! TABLE's whole stripe, the TREE's text only (the centered words,
-//! their nesting indent left on the wash) — and lasts the same on
-//! every terminal. THE ARITHMETIC is integer throughout (the ramps'
-//! own law): permille strengths, [`theme::mix`]'s lerp, the frame
-//! the CLOCK's (`n` = elapsed over [`FRAME_STEP`], floored — a
-//! redraw burst cannot fast-forward it, a slow terminal drops
-//! frames). Twenty-four painted frames (≈385ms), spent at the
-//! twenty-fifth.
+//! THE SKETCH IS THE LAW (the user's, read by model; the peak the
+//! user's 0.8 ruling, the tree's origin the user's amendment): the
+//! tip stands at the row's ORIGIN and rises 160‰ a frame for five
+//! frames (160 → 800); then the front leaves the origin one sketch
+//! cell a frame, its tip falling 40‰ a cell, a TENT of 200‰ a cell —
+//! so a column's strength is `tip − 200·|d − k|`‰, `d` its distance
+//! from the origin, and the table's ring travels outward BOTH ways
+//! from the middle ([`Origin::Centre`]) while the tree's ONE front
+//! travels rightward from the row's left edge, the intensity falling
+//! as it goes ([`Origin::Left`]), the origin dimming behind the
+//! passing front (empty from the ninth frame). THE STRETCH (the
+//! user's ruling): the mapped span IS twenty sketch cells — the
+//! table's half-width, the tree's text extent measured from its left
+//! edge — so the ripple spans the row's own extent — the TABLE's
+//! whole stripe, the TREE's text only (the centered words, their
+//! nesting indent left on the wash) — and lasts the same on every
+//! terminal. THE ARITHMETIC is integer throughout (the ramps' own
+//! law): permille strengths, [`theme::mix`]'s lerp, the frame the
+//! CLOCK's (`n` = elapsed over [`FRAME_STEP`], floored — a redraw
+//! burst cannot fast-forward it, a slow terminal drops frames).
+//! Twenty-four painted frames (≈385ms), spent at the twenty-fifth.
 //!
 //! THE RIPPLES STACK (the monitor swap's own law, a layer a swap):
 //! every change births its own ripple and all fly at once, the pile
 //! self-bounding (each paint prunes the spent) — and where their
 //! tents share a column the NEWEST ripple's tint and strength show,
 //! never a blend, never the stronger's: a newborn's small foot
-//! punches through an elder's bright tent at the centre, so
+//! punches through an elder's bright tent at the origin, so
 //! `idle → summoning → alive` reads as cyan rings travelling out
 //! under a green bloom.
 
@@ -50,6 +54,10 @@ use crate::wire::ProcessSummary;
 
 use super::theme;
 
+/// The peak strength — 800‰, the user's 0.8: the swell's summit and
+/// the tent's cap. The mix never reaches the pure tint.
+const PEAK: i32 = 800;
+
 /// The ripple's frame beat — ≈60Hz, between the sweep's 4ms and the
 /// throb's 120ms. The sketch carries no clock; this is the flagged
 /// default. Twenty-four frames ≈ 385ms.
@@ -59,17 +67,36 @@ const FRAME_STEP: Duration = Duration::from_millis(16);
 /// twenty-fifth (its tip has fallen to zero reaching the edge).
 const FRAMES: u32 = 24;
 
-/// The swell's length: the tip holds the centre five frames,
-/// rising 200‰ a frame (200 → 1000), before the travel starts.
+/// The swell's length: the tip holds the origin five frames, rising
+/// [`SWELL_RISE`] a frame (160 → 800), before the travel starts.
 const SWELL_FRAMES: u32 = 5;
+
+/// The swell's rise — the [`PEAK`] spent evenly over the swell's
+/// five frames, 160‰ a frame.
+const SWELL_RISE: i32 = 160;
 
 /// The tent's slope — 200‰ per sketch cell, each front's shoulders.
 const SLOPE: i32 = 200;
 
-/// The tip's fall — 50‰ per sketch cell of travel; 50‰ at the
-/// nineteenth cell, zero at the twentieth: the front dies reaching
-/// the edge.
-const FALL: i32 = 50;
+/// The tip's fall — 40‰ per sketch cell of travel, the [`PEAK`]
+/// spent evenly over the twenty cells; 40‰ at the nineteenth cell,
+/// zero at the twentieth: the front dies reaching the edge.
+const FALL: i32 = 40;
+
+/// The ripple's origin — the table's rows ripple from the MIDDLE
+/// out, the ring travelling both ways ([`Origin::Centre`]); the
+/// tree's rows ripple from the row's LEFT edge, one front travelling
+/// rightward with the intensity falling as it goes ([`Origin::Left`],
+/// the user's amendment). The bare windows' tree renders through the
+/// same body, so the origin rides one seat.
+pub(crate) enum Origin {
+    /// The strip's middle: `d100` measures over the half-width, the
+    /// tent riding both ways.
+    Centre,
+    /// The strip's left edge: `d100` measures over the whole width,
+    /// the one front travelling rightward.
+    Left,
+}
 
 /// One row's flying ripple: the row's owner, the tint the NEW state
 /// speaks, and the birth instant (frame 0 of the sight's own `now`).
@@ -151,8 +178,20 @@ impl Ripples {
     /// truth — the wash sits at the body render's tail, after the
     /// stripes and the words have landed — and a non-RGB backdrop
     /// reads as the page's wash. ONLY the bg moves: the fg, the
-    /// marks, the stripes' order untouched.
-    pub(crate) fn wash(&self, buf: &mut Buffer, strip: Rect, owner: &ProcessName, now: Instant) {
+    /// marks, the stripes' order untouched. THE ORIGIN picks the
+    /// mapping: [`Origin::Centre`] measures `d100` from the strip's
+    /// middle over its half-width — the table's whole stripe, the
+    /// ring both ways; [`Origin::Left`] measures from the strip's
+    /// left edge over its whole width — the tree's text, the one
+    /// front travelling rightward.
+    pub(crate) fn wash(
+        &self,
+        buf: &mut Buffer,
+        strip: Rect,
+        owner: &ProcessName,
+        now: Instant,
+        origin: Origin,
+    ) {
         // The row's own ripples, newest to oldest, each with its
         // frame's (front, tip).
         let flying: Vec<(i32, i32, Color)> = self
@@ -168,14 +207,21 @@ impl Ripples {
         if flying.is_empty() || strip.width == 0 {
             return;
         }
-        // THE STRETCH: the row's half-width is twenty sketch cells —
+        // THE STRETCH: the mapped span is twenty sketch cells —
         // `d100` is the column's distance in hundredths of a cell,
         // floored, and the tent rides it. A 41-column strip maps one
-        // column a cell — the sketch itself.
-        let half = i32::from(strip.width / 2).max(1);
-        let cx = i32::from(strip.x) + i32::from(strip.width / 2);
+        // column a cell — the sketch itself. The centre maps the
+        // half-width (the tent both ways); the left edge maps the
+        // whole width (the one front's rightward travel).
+        let (from, span) = match origin {
+            Origin::Centre => (
+                i32::from(strip.x) + i32::from(strip.width / 2),
+                i32::from(strip.width / 2).max(1),
+            ),
+            Origin::Left => (i32::from(strip.x), i32::from(strip.width)),
+        };
         for x in strip.x..strip.x + strip.width {
-            let d100 = (i32::from(x) - cx).abs() * 2000 / half;
+            let d100 = (i32::from(x) - from).abs() * 2000 / span;
             for (k, tip, tint) in &flying {
                 let permille = strength(*tip, *k, d100);
                 if permille > 0 {
@@ -251,10 +297,10 @@ pub(crate) fn tint(state: &State) -> Color {
 }
 
 /// THE SKETCH'S LAW, one frame: `n` the frames since birth answers
-/// `(k, tip)` — the front's sketch cells from the centre and the
+/// `(k, tip)` — the front's sketch cells from the origin and the
 /// tip's strength in permille. THE SWELL (frames 0–4): the front at
-/// the centre, the tip rising 200‰ a frame (200 → 1000). THE TRAVEL
-/// (frame 5 on): `k = n − 4`, the tip falling 50‰ a cell — 50‰ at
+/// the origin, the tip rising 160‰ a frame (160 → 800). THE TRAVEL
+/// (frame 5 on): `k = n − 4`, the tip falling 40‰ a cell — 40‰ at
 /// the nineteenth, and `None` from the twenty-fifth frame: spent,
 /// the front dead at the edge.
 pub(crate) fn phase(n: u32) -> Option<(i32, i32)> {
@@ -263,21 +309,21 @@ pub(crate) fn phase(n: u32) -> Option<(i32, i32)> {
     }
     let n = i32::try_from(n).ok()?;
     Some(if n < i32::try_from(SWELL_FRAMES).unwrap_or(5) {
-        (0, SLOPE * (n + 1))
+        (0, SWELL_RISE * (n + 1))
     } else {
         let k = n - (i32::try_from(SWELL_FRAMES).unwrap_or(5) - 1);
-        (k, 1000 - FALL * k)
+        (k, PEAK - FALL * k)
     })
 }
 
-/// One column's strength in permille — the tent: `tip − 200·
-/// |d − k|` with `d100` the column's distance from the centre in
+/// One column's strength in permille — the tent: `tip − SLOPE·
+/// |d − k|` with `d100` the column's distance from the origin in
 /// hundredths of a cell and `100·k` the front's — 2‰ a hundredth,
-/// the 200‰-a-cell slope — floored at zero and capped at 1000. The
-/// tent rides BOTH sides of the centre — the front's peak stands at
-/// `k` cells out on each side, the centre dimming behind the
-/// passing ring.
+/// the 200‰-a-cell slope — floored at zero and capped at the peak.
+/// The tent stands around the front — both sides of the middle for
+/// the table's rows, the one side for the tree's left-born travel —
+/// the origin dimming behind the passing ring.
 pub(crate) fn strength(tip: i32, k: i32, d100: i32) -> u16 {
-    tip.saturating_sub(2 * (d100 - 100 * k).abs())
-        .clamp(0, 1000) as u16
+    tip.saturating_sub(SLOPE * (d100 - 100 * k).abs() / 100)
+        .clamp(0, PEAK) as u16
 }

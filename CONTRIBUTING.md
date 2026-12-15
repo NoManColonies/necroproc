@@ -569,12 +569,14 @@ between two greys, each stripe one
 continuous band over the darker base — and A STATE CHANGE RIPPLES
 ITS ROW: the dashboard sights its own paint (the first paint seeds
 silently, an arrival ripples on, a released name is forgotten), and
-a changed state sweeps its row from the middle out, tinted toward
-the new state's colour (green alive, cyan the five `*-ing` states,
-yellow degraded and deps-failed, red crashed, the comment grey the
-quiet and dying) — the table's whole stripe, the tree's TEXT only
-(the centered words, the nesting indent on the wash), the tip
-rising at the centre five frames then two fronts leaving it one
+a changed state ripples its row tinted toward the new state's
+colour (green alive, cyan the five `*-ing` states, yellow degraded
+and deps-failed, red crashed, the comment grey the quiet and dying)
+— the table's whole stripe rippling from the MIDDLE out (the ring
+both ways), the tree's TEXT only from its LEFT edge (one front
+travelling rightward, the intensity falling as it goes; the
+centered words, the nesting indent on the wash), the tip rising at
+the origin five frames to the 0.8 peak then the front leaving one
 sketch cell a frame (the tent falling as it travels, the ripple
 spending itself in ≈385ms), the ripples STACKING and the newest
 tent winning where tents share a column, never a blend. The last three columns are

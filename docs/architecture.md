@@ -305,12 +305,15 @@ util · entity → error → config + schema + wire → supervisor → server �
   `ripple.rs` a state change ripples its row: the paint's own sight
   diffs the summaries against the last-seen states (the first paint
   seeding silently, an arrival rippling on, a released name
-  forgotten), a changed state sweeping its row from the middle out
-  tinted toward the new state — the table's whole stripe, the
-  tree's text only — the sketch's tent the integer law (the swell
-  five frames, the tip falling 50‰ a cell, twenty-four painted
-  frames on the 16ms beat, the stretch mapping the row's half-width
-  to twenty sketch cells), the ripples stacking and the newest
+  forgotten), a changed state rippling its row tinted toward the
+  new state — the table's whole stripe from the middle out (the
+  ring both ways), the tree's text only from its left edge (one
+  front travelling rightward, the intensity falling as it goes) —
+  the sketch's tent the integer law (the swell five frames to the
+  800‰ peak, the tip falling 40‰ a cell, twenty-four painted
+  frames on the 16ms beat, the stretch mapping the table's
+  half-width and the tree's text extent to twenty sketch cells),
+  the ripples stacking and the newest
   tent winning where tents share a column, the wash at the body
   renders' tails —,
   the

@@ -677,12 +677,13 @@ fn the_tabular_space_opens_the_presets_chooser_and_the_swap_walks_quiet() {
 }
 
 /// THE RIPPLE, BARE: a crash ripples the tree row — the same birth
-/// tint on the transcript (the page's wash 200‰ toward red, on the
-/// row's text at the frame that first shows the word), a rung of the
-/// ladder above it (the bare loop's own arm derives the beat at the
-/// draw's tail), and the text's middle resting again. The file owns
-/// its bg probe — 24×80, the bare body IS the glass
-/// ([`helpers::fg_at`]'s twin; helpers.rs sits at the law).
+/// tint on the transcript (the page's wash 160‰ toward red — the
+/// 0.8 peak's first rung — on the row's text's LEFT edge at the
+/// frame that first shows the word), a rung of the ladder above it
+/// (the bare loop's own arm derives the beat at the draw's tail),
+/// and the text's middle resting again. The file owns its bg probe —
+/// 24×80, the bare body IS the glass ([`helpers::fg_at`]'s twin;
+/// helpers.rs sits at the law).
 #[test]
 fn a_crash_ripples_the_bare_tree() {
     fn bg_at(
@@ -756,22 +757,22 @@ fn a_crash_ripples_the_bare_tree() {
         .expect("signal the corpse");
     wait_until(&captured, &["crashed"]);
 
-    // THE BIRTH, then THE ARM: the birth tint, then a ladder rung
-    // above it — a later frame painted (the bare loop's own arm).
+    // THE BIRTH, then THE ARM: the birth tint (the tree's ripple
+    // born at its text's left edge), then a ladder rung above it — a
+    // later frame painted (the bare loop's own arm).
     let rungs = [
-        "94;53;62",
-        "126;59;66",
-        "148;64;70",
-        "169;68;73",
-        "201;74;77",
+        "109;56;64",
+        "143;63;69",
+        "178;70;74",
         "212;76;79",
-        "244;83;83",
-        "255;85;85",
+        "203;75;78",
+        "195;73;76",
+        "186;71;75",
     ];
     let start = Instant::now();
     loop {
         let raw = transcript(&captured);
-        let armed = raw.find("48;2;83;51;60").is_some_and(|birth| {
+        let armed = raw.find("48;2;74;49;59").is_some_and(|birth| {
             rungs.iter().any(|rung| {
                 raw.find(&format!("48;2;{rung}"))
                     .is_some_and(|at| at > birth)
