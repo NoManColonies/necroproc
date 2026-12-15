@@ -586,8 +586,8 @@ and deps-failed, red crashed, the comment grey the quiet and dying)
 both ways), the tree's TEXT only from its LEFT edge (one front
 travelling rightward, the intensity falling as it goes; the
 centered words, the nesting indent on the wash), the tip rising at
-the origin five frames to the 0.8 peak then the front leaving one
-sketch cell a frame (the tent falling as it travels, the ripple
+the origin five frames to the 0.6 peak then the front leaving one
+sketch cell a frame (the tip falling 25‰ a cell, the ripple
 spending itself in ≈385ms), the ripples STACKING and the newest
 tent winning where tents share a column, never a blend. AND A ROW
 THAT LEAVES THE TREE IS BACKSPACED AWAY: the leaving row HOLDS ITS

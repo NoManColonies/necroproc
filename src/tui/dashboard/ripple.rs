@@ -9,10 +9,10 @@
 //! released name forgotten.
 //!
 //! THE SKETCH IS THE LAW (the user's, read by model; the peak the
-//! user's 0.8 ruling, the tree's origin the user's amendment): the
-//! tip stands at the row's ORIGIN and rises 160‰ a frame for five
-//! frames (160 → 800); then the front leaves the origin one sketch
-//! cell a frame, its tip falling 40‰ a cell, a TENT of 200‰ a cell —
+//! user's 0.6 ruling, the tree's origin the user's amendment): the
+//! tip stands at the row's ORIGIN and rises 120‰ a frame for five
+//! frames (120 → 600); then the front leaves the origin one sketch
+//! cell a frame, its tip falling 25‰ a cell, a TENT of 200‰ a cell —
 //! so a column's strength is `tip − 200·|d − k|`‰, `d` its distance
 //! from the origin, and the table's ring travels outward BOTH ways
 //! from the middle ([`Origin::Centre`]) while the tree's ONE front
@@ -28,7 +28,8 @@
 //! law): permille strengths, [`theme::mix`]'s lerp, the frame the
 //! CLOCK's (`n` = elapsed over [`FRAME_STEP`], floored — a redraw
 //! burst cannot fast-forward it, a slow terminal drops frames).
-//! Twenty-four painted frames (≈385ms), spent at the twenty-fifth.
+//! Twenty-four painted frames (≈385ms), spent at the twenty-fifth;
+//! the tip carries 125‰ into the last, the heal frame clearing it.
 //!
 //! THE RIPPLES STACK (the monitor swap's own law, a layer a swap):
 //! every change births its own ripple and all fly at once, the pile
@@ -54,9 +55,9 @@ use crate::wire::ProcessSummary;
 
 use super::theme;
 
-/// The peak strength — 800‰, the user's 0.8: the swell's summit and
+/// The peak strength — 600‰, the user's 0.6: the swell's summit and
 /// the tent's cap. The mix never reaches the pure tint.
-const PEAK: i32 = 800;
+const PEAK: i32 = 600;
 
 /// The ripple's frame beat — ≈60Hz, between the sweep's 4ms and the
 /// throb's 120ms. The sketch carries no clock; this is the flagged
@@ -64,24 +65,26 @@ const PEAK: i32 = 800;
 const FRAME_STEP: Duration = Duration::from_millis(16);
 
 /// The frames a ripple paints (`n = 0..=23`); spent at the
-/// twenty-fifth (its tip has fallen to zero reaching the edge).
+/// twenty-fifth — the flight ends with the tip still carrying 125‰
+/// on the nineteenth cell, the heal frame clearing it.
 const FRAMES: u32 = 24;
 
 /// The swell's length: the tip holds the origin five frames, rising
-/// [`SWELL_RISE`] a frame (160 → 800), before the travel starts.
+/// [`SWELL_RISE`] a frame (120 → 600), before the travel starts.
 const SWELL_FRAMES: u32 = 5;
 
 /// The swell's rise — the [`PEAK`] spent evenly over the swell's
-/// five frames, 160‰ a frame.
-const SWELL_RISE: i32 = 160;
+/// five frames, 120‰ a frame.
+const SWELL_RISE: i32 = 120;
 
 /// The tent's slope — 200‰ per sketch cell, each front's shoulders.
 const SLOPE: i32 = 200;
 
-/// The tip's fall — 40‰ per sketch cell of travel, the [`PEAK`]
-/// spent evenly over the twenty cells; 40‰ at the nineteenth cell,
-/// zero at the twentieth: the front dies reaching the edge.
-const FALL: i32 = 40;
+/// The tip's fall — 25‰ per sketch cell of travel; the peak no
+/// longer spends itself before the edge: 125‰ still in the tip at
+/// the nineteenth cell, the last painted, and the heal frame clears
+/// it.
+const FALL: i32 = 25;
 
 /// The ripple's origin — the table's rows ripple from the MIDDLE
 /// out, the ring travelling both ways ([`Origin::Centre`]); the
@@ -299,10 +302,10 @@ pub(crate) fn tint(state: &State) -> Color {
 /// THE SKETCH'S LAW, one frame: `n` the frames since birth answers
 /// `(k, tip)` — the front's sketch cells from the origin and the
 /// tip's strength in permille. THE SWELL (frames 0–4): the front at
-/// the origin, the tip rising 160‰ a frame (160 → 800). THE TRAVEL
-/// (frame 5 on): `k = n − 4`, the tip falling 40‰ a cell — 40‰ at
+/// the origin, the tip rising 120‰ a frame (120 → 600). THE TRAVEL
+/// (frame 5 on): `k = n − 4`, the tip falling 25‰ a cell — 125‰ at
 /// the nineteenth, and `None` from the twenty-fifth frame: spent,
-/// the front dead at the edge.
+/// the heal frame clearing what the tip still carries.
 pub(crate) fn phase(n: u32) -> Option<(i32, i32)> {
     if n >= FRAMES {
         return None;

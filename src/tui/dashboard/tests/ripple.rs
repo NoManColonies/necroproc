@@ -43,13 +43,13 @@ fn line(width: u16, n: u32) -> Vec<u16> {
 }
 
 /// THE SKETCH IS THE LAW: frames 0–4 read EXACTLY the swell's
-/// mountains rising 160‰ a frame to the 800 peak, the tent's slope
-/// riding the swell too (the fourth's dropped rung healed — the law
-/// keeps the tent unsnapped); frame 5 the travel's first W — `0
-/// 0.16 0.36 0.56 0.76 0.56 0.76 0.56 0.36 0.16 0`, the origin
-/// dimming behind the passing front; frame 8 the double tent with
-/// the empty centre; frame 23 two cells at 0.04 — columns 1 and 39,
-/// the front dying at the edge.
+/// mountains rising 120‰ a frame to the 600 peak, the tent's slope
+/// riding the swell (its outer rung falling out as the swell
+/// narrows — three rungs at the summit); frame 5 the travel's first
+/// W — `175 375 575 375 575 375 175`, the origin dimming behind the
+/// passing front; frame 8 the double tent with the empty centre;
+/// frame 23 two cells at 0.125 — columns 1 and 39, the tip carrying
+/// its strength into the edge.
 #[test]
 fn the_sketch_is_the_law_on_a_forty_one_column_row() {
     let line41 = |n| line(41, n);
@@ -57,55 +57,52 @@ fn the_sketch_is_the_law_on_a_forty_one_column_row() {
         line41(0),
         {
             let mut v = vec![0u16; 41];
-            v[20] = 160;
+            v[20] = 120;
             v
         },
-        "the swell's first rung: 0.16"
+        "the swell's first rung: 0.12"
     );
     assert_eq!(
         line41(1)[19..22].to_vec(),
-        [120, 320, 120].to_vec(),
-        "the swell's second rung: 0.12 0.32 0.12"
+        [40, 240, 40].to_vec(),
+        "the swell's second rung: 0.04 0.24 0.04"
     );
     assert_eq!(
-        line41(2)[18..23].to_vec(),
+        line41(2)[19..22].to_vec(),
+        [160, 360, 160].to_vec(),
+        "the swell's third rung: 0.16 0.36 0.16"
+    );
+    assert_eq!(
+        line41(3)[18..23].to_vec(),
         [80, 280, 480, 280, 80].to_vec(),
-        "the swell's third rung: 0.08 0.28 0.48 0.28 0.08"
+        "the swell's fourth rung: 0.08 0.28 0.48 0.28 0.08"
     );
     assert_eq!(
-        line41(3)[17..24].to_vec(),
-        [40, 240, 440, 640, 440, 240, 40].to_vec(),
-        "the swell's fourth rung, its dropped rung healed: 0.04 0.24 0.44 0.64 0.44 0.24 0.04"
+        line41(4)[18..23].to_vec(),
+        [200, 400, 600, 400, 200].to_vec(),
+        "the swell's peak: 0.2 0.4 0.6 0.4 0.2 about the 0.6 summit"
     );
+    assert!(line41(4)[..18].iter().all(|s| *s == 0) && line41(4)[23..].iter().all(|s| *s == 0));
     assert_eq!(
-        line41(4)[17..24].to_vec(),
-        [200, 400, 600, 800, 600, 400, 200].to_vec(),
-        "the swell's peak: 0.2 0.4 0.6 0.8 0.6 0.4 0.2 about the 0.8 summit"
+        line41(5)[16..25].to_vec(),
+        [0, 175, 375, 575, 375, 575, 375, 175, 0].to_vec(),
+        "frame 6 reads 0 0.175 0.375 0.575 0.375 0.575 0.375 0.175 0"
     );
-    assert!(line41(4)[..17].iter().all(|s| *s == 0) && line41(4)[24..].iter().all(|s| *s == 0));
+    assert!(line41(5)[..16].iter().all(|s| *s == 0) && line41(5)[25..].iter().all(|s| *s == 0));
     assert_eq!(
-        line41(5)[15..26].to_vec(),
-        [0, 160, 360, 560, 760, 560, 760, 560, 360, 160, 0].to_vec(),
-        "frame 6 reads 0 0.16 0.36 0.56 0.76 0.56 0.76 0.56 0.36 0.16 0"
+        line41(8)[14..27].to_vec(),
+        [100, 300, 500, 300, 100, 0, 0, 0, 100, 300, 500, 300, 100].to_vec(),
+        "frame 9 reads the double tent at the 0.5 tip, the centre empty"
     );
-    assert!(line41(5)[..15].iter().all(|s| *s == 0) && line41(5)[26..].iter().all(|s| *s == 0));
-    assert_eq!(
-        line41(8)[13..28].to_vec(),
-        [
-            40, 240, 440, 640, 440, 240, 40, 0, 40, 240, 440, 640, 440, 240, 40
-        ]
-        .to_vec(),
-        "frame 9 reads the double tent at the 0.64 tip, the centre empty"
-    );
-    assert!(line41(8)[..13].iter().all(|s| *s == 0) && line41(8)[28..].iter().all(|s| *s == 0));
+    assert!(line41(8)[..14].iter().all(|s| *s == 0) && line41(8)[27..].iter().all(|s| *s == 0));
     let late = line41(23);
-    assert_eq!(late[1], 40, "frame 24: column 1 at 0.04");
-    assert_eq!(late[39], 40, "frame 24: column 39 at 0.04");
+    assert_eq!(late[1], 125, "frame 24: column 1 at 0.125");
+    assert_eq!(late[39], 125, "frame 24: column 39 at 0.125");
     assert!(
         late.iter()
             .enumerate()
             .all(|(x, s)| x == 1 || x == 39 || *s == 0),
-        "frame 24 is its two dying cells alone: {late:?}"
+        "frame 24 is its two edge cells alone: {late:?}"
     );
 }
 
@@ -114,7 +111,7 @@ fn the_sketch_is_the_law_on_a_forty_one_column_row() {
 /// and `next_wake` past it is `None` — the beat goes silent.
 #[test]
 fn the_ripple_is_spent_at_the_twenty_fifth_frame() {
-    assert_eq!(ripple::phase(23), Some((19, 40)), "the last painted frame");
+    assert_eq!(ripple::phase(23), Some((19, 125)), "the last painted frame");
     assert_eq!(ripple::phase(24), None, "spent at the twenty-fifth");
 
     let mut ripples = Ripples::new();
@@ -148,41 +145,62 @@ fn the_ripple_is_spent_at_the_twenty_fifth_frame() {
 }
 
 /// THE REACH STRETCHES TO THE ROW'S EDGES: a 101-column strip maps
-/// two columns a sketch cell (`half` 50), so frame 10's front stands
-/// twelve and thirteen cells out (560‰ at columns 37, 38, 62, 63,
-/// the inner shoulder 480 at 39 and 61, the centre and the wake
-/// already empty) and frame 24's tip has fallen between the coarse
-/// columns — nothing left; frame 23's last visible breath is two
-/// single columns at 0.08 (5 and 95), the edge columns zero — the
-/// same flight on every terminal.
+/// two-and-a-half columns a sketch cell (`half` 50), so frame 10's
+/// front stands twelve and thirteen cells out (435‰ at columns 37,
+/// 38, 62, 63, the inner shoulder 355 at 39 and 61, the centre and
+/// the wake already empty); frame 23's last breath is three columns
+/// a side at 0.07 0.15 0.07 (4–6 and 94–96), the edge columns zero —
+/// and frame 24 no longer falls between the coarse columns: four
+/// cells a side still carry the tip (5 85 85 5 at 1–4 and 96–99) —
+/// the same flight on every terminal.
 #[test]
 fn the_reach_stretches_to_the_rows_edges() {
     let wide = line(101, 9);
     for column in [37, 38, 62, 63] {
-        assert_eq!(wide[column], 560, "frame 10's front at column {column}");
+        assert_eq!(wide[column], 435, "frame 10's front at column {column}");
     }
     assert_eq!(wide[50], 0, "the centre empty once the front travels");
-    assert_eq!(wide[39], 480, "the inner shoulder at column 39");
-    assert_eq!(wide[61], 480, "the inner shoulder at column 61");
+    assert_eq!(wide[39], 355, "the inner shoulder at column 39");
+    assert_eq!(wide[61], 355, "the inner shoulder at column 61");
     assert_eq!(wide[30], 0, "the wake empty at column 30");
     assert_eq!(wide[70], 0, "the wake empty at column 70");
 
     let breath = line(101, 22);
-    assert_eq!(breath[5], 80, "frame 23's last breath at column 5");
-    assert_eq!(breath[95], 80, "frame 23's last breath at column 95");
+    assert_eq!(breath[4], 70, "frame 23's breath at column 4");
+    assert_eq!(breath[5], 150, "frame 23's breath at column 5");
+    assert_eq!(breath[6], 70, "frame 23's breath at column 6");
+    assert_eq!(breath[94], 70, "frame 23's breath at column 94");
+    assert_eq!(breath[95], 150, "frame 23's breath at column 95");
+    assert_eq!(breath[96], 70, "frame 23's breath at column 96");
     assert_eq!(breath[0], 0, "the edge column zero");
     assert_eq!(breath[100], 0, "the far edge column zero");
     assert!(
         breath
             .iter()
             .enumerate()
-            .all(|(x, s)| x == 5 || x == 95 || *s == 0),
-        "frame 23 is its two dying cells alone: {breath:?}"
+            .all(|(x, s)| (4..=6).contains(&x) || (94..=96).contains(&x) || *s == 0),
+        "frame 23 is its two three-cell breaths alone: {breath:?}"
     );
-    assert!(
-        line(101, 23).iter().all(|s| *s == 0),
-        "frame 24's tip falls between the coarse columns"
-    );
+    let last = line(101, 23);
+    for (column, want) in [
+        (1usize, 5u16),
+        (2, 85),
+        (3, 85),
+        (4, 5),
+        (96, 5),
+        (97, 85),
+        (98, 85),
+        (99, 5),
+    ] {
+        assert_eq!(
+            last[column], want,
+            "frame 24's carried tip at column {column}"
+        );
+    }
+    assert_eq!(last[0], 0, "the edge column zero");
+    assert_eq!(last[100], 0, "the far edge column zero");
+    assert_eq!(last[5], 0, "inside the breath the wash stands");
+    assert_eq!(last[95], 0, "inside the breath the wash stands");
 }
 
 /// THE SIGHT: the first paint seeds silently (a state that changed
@@ -252,10 +270,10 @@ fn an_arrival_ripples_and_a_released_name_is_forgotten() {
 
 /// THE STACK AND THE NEWEST TENT: two changes 100ms apart — two
 /// ripples fly — and where their tents share a column the YOUNGER
-/// reads: red 320‰ at the centre, red 120‰ beside it, then the
-/// elder's yellow alone (480, 680, 480, 280, 80‰ outward), nothing
-/// blended, the newborn's dim foot punching through the elder's
-/// bright origin.
+/// reads: red 240‰ at the centre, red 40‰ beside it, then the
+/// elder's yellow alone (325, 525, 325, 125‰ outward, the tent dying
+/// at six cells), nothing blended, the newborn's dim foot punching
+/// through the elder's bright origin.
 #[test]
 fn changes_stack_and_the_newest_tent_wins() {
     let mut ripples = Ripples::new();
@@ -272,8 +290,8 @@ fn changes_stack_and_the_newest_tent_wins() {
     assert_eq!(ripples.flying_count(), 2, "every change births its own");
 
     // Read at t0 + 116ms: the elder in frame 7 (its front three
-    // cells out, tip 680), the younger in frame 1 (the swell's
-    // second rung, tip 320).
+    // cells out, tip 525), the younger in frame 1 (the swell's
+    // second rung, tip 240).
     let now = t0 + Duration::from_millis(116);
     let mut buf = Buffer::empty(Rect::new(0, 0, 41, 1));
     buf.set_style(buf.area, Style::new().bg(theme::PAGE));
@@ -289,17 +307,17 @@ fn changes_stack_and_the_newest_tent_wins() {
     let at = |x: u16| buf[(x, 0)].bg;
     assert_eq!(
         at(20),
-        theme::mix(theme::PAGE, red, 320),
+        theme::mix(theme::PAGE, red, 240),
         "the newborn's centre"
     );
     for x in [19u16, 21] {
         assert_eq!(
             at(x),
-            theme::mix(theme::PAGE, red, 120),
+            theme::mix(theme::PAGE, red, 40),
             "the newborn's first ring at {x}"
         );
     }
-    let elder = [480u16, 680, 480, 280, 80];
+    let elder = [325u16, 525, 325, 125];
     for (step, permille) in elder.iter().enumerate() {
         let d = step as u16 + 2;
         for x in [20 - d, 20 + d] {
@@ -309,6 +327,9 @@ fn changes_stack_and_the_newest_tent_wins() {
                 "the elder alone at {x}: {permille}‰"
             );
         }
+    }
+    for x in [14u16, 26] {
+        assert_eq!(at(x), theme::PAGE, "the elder's tent dies at {x}");
     }
     assert_eq!(at(12), theme::PAGE, "beyond both tents the wash stands");
     assert_eq!(at(28), theme::PAGE, "beyond both tents the wash stands");
@@ -350,11 +371,10 @@ fn the_tints_follow_the_state_families() {
 /// THE WASH TINTS ONLY THE BACKDROP OF ITS ROW: the tree body 80
 /// wide over the shared world — api's text twenty-one columns,
 /// centered from column 29, rippling red at frame 4 (the swell's
-/// peak) from its LEFT edge — column 29 the 800‰ peak, 30 at 610‰,
-/// 31 at 420‰, 32 at 230‰, 33 at 40‰, 34 on nothing, the air at 28
-/// and 50 still on the page's wash; the glyph's fg untouched; the
-/// separator (nobody's line) and the rows above and below on the
-/// page's wash.
+/// peak) from its LEFT edge — column 29 the 600‰ peak, 30 at 410‰,
+/// 31 at 220‰, 32 at 30‰, 33 on nothing, the air at 28 and 50 still
+/// on the page's wash; the glyph's fg untouched; the separator
+/// (nobody's line) and the rows above and below on the page's wash.
 #[test]
 fn the_wash_tints_only_the_backdrop_of_its_row() {
     let mut api = summary("api", State::Alive);
@@ -420,15 +440,14 @@ fn the_wash_tints_only_the_backdrop_of_its_row() {
     let at = |x: u16, y: u16| buf[(x, y)].bg;
     assert_eq!(
         at(29, 1),
-        theme::mix(page, red, 800),
-        "the text's left edge, the 0.8 peak"
+        theme::mix(page, red, 600),
+        "the text's left edge, the 0.6 peak"
     );
-    assert_eq!(at(29, 1), Color::Rgb(212, 76, 79), "800‰'s own bytes");
-    assert_eq!(at(30, 1), Color::Rgb(171, 68, 73), "610‰ beside it");
-    assert_eq!(at(31, 1), Color::Rgb(130, 60, 67), "420‰ two out");
-    assert_eq!(at(32, 1), Color::Rgb(89, 52, 61), "230‰ three out");
-    assert_eq!(at(33, 1), Color::Rgb(49, 44, 55), "40‰ at the tent's tail");
-    for x in [34u16, 38, 42, 48, 49] {
+    assert_eq!(at(29, 1), Color::Rgb(169, 68, 73), "600‰'s own bytes");
+    assert_eq!(at(30, 1), Color::Rgb(128, 60, 67), "410‰ beside it");
+    assert_eq!(at(31, 1), Color::Rgb(87, 51, 61), "220‰ two out");
+    assert_eq!(at(32, 1), Color::Rgb(46, 43, 55), "30‰ three out");
+    for x in [33u16, 34, 38, 42, 48, 49] {
         assert_eq!(at(x, 1), page, "beyond the tent nothing at {x}");
     }
     assert_eq!(at(28, 1), page, "the pad's air untouched");
@@ -453,7 +472,7 @@ fn the_wash_tints_only_the_backdrop_of_its_row() {
 
 /// A TREE'S ROW IS ITS TEXT: two rows in one block — the short one
 /// twenty-one columns, the long one forty-one, both from column 19 —
-/// each rippling from its OWN left edge at frame 4 (the 800‰ peak at
+/// each rippling from its OWN left edge at frame 4 (the 600‰ peak at
 /// the text's first column, the tent falling rightward), neither
 /// line tinted anywhere else; and a nested row's ripple begins at
 /// its glyph, its two-cell indent on the page's wash.
@@ -521,25 +540,21 @@ fn a_trees_row_is_its_text() {
         );
     };
     // THE SHORT ROW: twenty-one columns from 19, left edge 19 — the
-    // peak and four falling rungs at 19–23: 0.8 0.61 0.42 0.23 0.04.
-    rung(19, 2, 800);
-    rung(20, 2, 610);
-    rung(21, 2, 420);
-    rung(22, 2, 230);
-    rung(23, 2, 40);
-    for x in [24u16, 28, 32, 38] {
+    // peak and three falling rungs at 19–22: 0.6 0.41 0.22 0.03.
+    rung(19, 2, 600);
+    rung(20, 2, 410);
+    rung(21, 2, 220);
+    rung(22, 2, 30);
+    for x in [23u16, 28, 32, 38] {
         assert_eq!(buf[(x, 2)].bg, page, "the short line untouched at {x}");
     }
     // THE LONG ROW: forty-one columns from 19, left edge 19 — the
-    // peak and eight falling rungs at 19–27 (2000/41 ≈ 48 hundredths
+    // peak and six falling rungs at 19–25 (2000/41 ≈ 48 hundredths
     // a column).
-    for (i, permille) in [800u16, 704, 606, 508, 410, 314, 216, 118, 20]
-        .iter()
-        .enumerate()
-    {
+    for (i, permille) in [600u16, 504, 406, 308, 210, 114, 16].iter().enumerate() {
         rung(19 + i as u16, 3, *permille);
     }
-    for x in [28u16, 34, 44, 59] {
+    for x in [26u16, 34, 44, 59] {
         assert_eq!(buf[(x, 3)].bg, page, "the long line untouched at {x}");
     }
     // THE NESTED ROW: its text eleven columns from column 21 (the
@@ -548,19 +563,19 @@ fn a_trees_row_is_its_text() {
     for x in [19u16, 20] {
         assert_eq!(buf[(x, 4)].bg, page, "the indent on the wash at {x}");
     }
-    rung(21, 4, 800);
-    rung(22, 4, 438);
-    rung(23, 4, 74);
-    for x in [24u16, 28, 31] {
+    rung(21, 4, 600);
+    rung(22, 4, 238);
+    for x in [23u16, 28, 31] {
         assert_eq!(buf[(x, 4)].bg, page, "beyond the nested tent at {x}");
     }
 }
 
 /// THE TABLE WASHES THE SEATED STRIP WHOLE: the body 100 wide, row 1
 /// (the floor's stripe) rippling red at frame 4 — column 50 the
-/// 800‰ peak off the floor, each column outward 80‰ less, the gutter
-/// and the gaps graded like the facts, the hovered row's cyan `>`
-/// still cyan, and the even row's stripe untouched.
+/// 600‰ peak off the floor, each column outward 80‰ less, the tent
+/// dying at columns 42 and 58 (was 40 and 60), the gutter and the
+/// gaps graded like the facts, the hovered row's cyan `>` still
+/// cyan, and the even row's stripe untouched.
 #[test]
 fn the_table_washes_the_seated_strip_whole() {
     let mut api = summary("api", State::Alive);
@@ -622,38 +637,38 @@ fn the_table_washes_the_seated_strip_whole() {
     let at = |x: u16, y: u16| buf[(x, y)].bg;
     assert_eq!(
         at(50, 3),
-        theme::mix(floor, red, 800),
-        "the 0.8 peak off the floor at the middle"
+        theme::mix(floor, red, 600),
+        "the 0.6 peak off the floor at the middle"
     );
-    assert_eq!(at(49, 3), theme::mix(floor, red, 720), "720‰ beside it");
-    assert_eq!(at(48, 3), theme::mix(floor, red, 640), "640‰ two out");
+    assert_eq!(at(49, 3), theme::mix(floor, red, 520), "520‰ beside it");
+    assert_eq!(at(48, 3), theme::mix(floor, red, 440), "440‰ two out");
     assert_eq!(
         at(52, 3),
-        theme::mix(floor, red, 640),
+        theme::mix(floor, red, 440),
         "the grade rides both ways"
     );
     assert_eq!(
         at(44, 3),
-        theme::mix(floor, red, 320),
+        theme::mix(floor, red, 120),
         "the tent's shoulder at 44"
     );
     assert_eq!(
         at(56, 3),
-        theme::mix(floor, red, 320),
+        theme::mix(floor, red, 120),
         "the tent's shoulder at 56"
     );
     assert_eq!(
-        at(41, 3),
-        theme::mix(floor, red, 80),
-        "the tent's edge at 41"
+        at(43, 3),
+        theme::mix(floor, red, 40),
+        "the tent's edge at 43"
     );
     assert_eq!(
-        at(59, 3),
-        theme::mix(floor, red, 80),
-        "the tent's edge at 59"
+        at(57, 3),
+        theme::mix(floor, red, 40),
+        "the tent's edge at 57"
     );
-    assert_eq!(at(40, 3), floor, "the tent dies at column 40");
-    assert_eq!(at(60, 3), floor, "the tent dies at column 60");
+    assert_eq!(at(42, 3), floor, "the tent dies at column 42");
+    assert_eq!(at(58, 3), floor, "the tent dies at column 58");
     assert_eq!(at(0, 3), floor, "the gutter's column zero at the edge");
     assert_eq!(at(99, 3), floor, "the far edge untouched");
     assert_eq!(
@@ -738,12 +753,12 @@ fn every_line_of_a_shared_owner_ripples() {
     for y in &db_rows {
         assert_eq!(
             buf[(31, *y)].bg,
-            theme::mix(page, red, 800),
+            theme::mix(page, red, 600),
             "db's line washes from its own left edge at {y}"
         );
         assert_eq!(
             buf[(32, *y)].bg,
-            theme::mix(page, red, 600),
+            theme::mix(page, red, 400),
             "the first falling rung at {y}"
         );
         assert_eq!(

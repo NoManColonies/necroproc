@@ -677,8 +677,8 @@ fn the_tabular_space_opens_the_presets_chooser_and_the_swap_walks_quiet() {
 }
 
 /// THE RIPPLE, BARE: a crash ripples the tree row — the same birth
-/// tint on the transcript (the page's wash 160‰ toward red — the
-/// 0.8 peak's first rung — on the row's text's LEFT edge at the
+/// tint on the transcript (the page's wash 120‰ toward red — the
+/// 0.6 peak's first rung — on the row's text's LEFT edge at the
 /// frame that first shows the word), a rung of the ladder above it
 /// (the bare loop's own arm derives the beat at the draw's tail),
 /// and the text's middle resting again. The file owns its bg probe —
@@ -761,18 +761,18 @@ fn a_crash_ripples_the_bare_tree() {
     // born at its text's left edge), then a ladder rung above it — a
     // later frame painted (the bare loop's own arm).
     let rungs = [
-        "109;56;64",
+        "92;52;61",
+        "117;57;65",
         "143;63;69",
-        "178;70;74",
-        "212;76;79",
-        "203;75;78",
-        "195;73;76",
-        "186;71;75",
+        "169;68;73",
+        "164;67;72",
+        "158;66;71",
+        "153;65;70",
     ];
     let start = Instant::now();
     loop {
         let raw = transcript(&captured);
-        let armed = raw.find("48;2;74;49;59").is_some_and(|birth| {
+        let armed = raw.find("48;2;66;47;58").is_some_and(|birth| {
             rungs.iter().any(|rung| {
                 raw.find(&format!("48;2;{rung}"))
                     .is_some_and(|at| at > birth)

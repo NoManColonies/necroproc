@@ -54,18 +54,18 @@ fn wait_transcript(captured: &std::sync::Arc<std::sync::Mutex<Vec<u8>>>, needle:
 
 /// Poll until any ladder rung lands AFTER `after` — the arm's own
 /// proof (a later frame painted; without the beat only the birth
-/// would be). The rungs are the 0.8-peak ladder's page→red mixes:
-/// the swell's rungs at the origin cells (320…800‰), the travel's
+/// would be). The rungs are the 0.6-peak ladder's page→red mixes:
+/// the swell's rungs at the origin cells (240…600‰), the travel's
 /// front tips behind them.
 fn wait_rung(captured: &std::sync::Arc<std::sync::Mutex<Vec<u8>>>, after: usize) {
     const RUNGS: [&str; 7] = [
-        "109;56;64",
+        "92;52;61",
+        "117;57;65",
         "143;63;69",
-        "178;70;74",
-        "212;76;79",
-        "203;75;78",
-        "195;73;76",
-        "186;71;75",
+        "169;68;73",
+        "164;67;72",
+        "158;66;71",
+        "153;65;70",
     ];
     let start = Instant::now();
     loop {
@@ -103,8 +103,8 @@ fn extent(line: &str) -> (u16, u16) {
 
 /// THE CRASH RIPPLES BOTH ROWS: the dashboard over a living monk —
 /// its pid read off its tree row, SIGTERM straight from the suite —
-/// the transcript holds the birth tint (the page's wash 160‰ toward
-/// red — the 0.8 peak's first rung — on the tree row's text's LEFT
+/// the transcript holds the birth tint (the page's wash 120‰ toward
+/// red — the 0.6 peak's first rung — on the tree row's text's LEFT
 /// edge at the frame that first shows the word), a ladder rung above
 /// it (a later frame painted), and within two seconds the middle of
 /// monk's tree TEXT and the centre cell of its table row read their
@@ -157,11 +157,11 @@ fn a_crash_ripples_the_tree_row_and_the_table_row() {
         .expect("signal the corpse");
     wait_tall(&captured, &["crashed"]);
 
-    // THE BIRTH: the page's wash 160‰ toward red — the LEFT edge of
+    // THE BIRTH: the page's wash 120‰ toward red — the LEFT edge of
     // monk's tree text at frame 0, the frame that first shows the
     // word showing the ripple (no clock raced; the tree's ripple is
     // born at its text's left edge).
-    let birth = wait_transcript(&captured, "48;2;74;49;59");
+    let birth = wait_transcript(&captured, "48;2;66;47;58");
     // THE ARM: a rung of the page→red ladder above the birth's — a
     // later frame painted.
     wait_rung(&captured, birth);
@@ -229,8 +229,8 @@ fn a_crash_ripples_the_tree_row_and_the_table_row() {
 /// THE SUMMON RIPPLES CYAN THEN GREEN: the mixed world, `idler`
 /// never summoned, the dashboard up over it — the pin verb from the
 /// suite raises it, and the row that just entered the tree births
-/// the GREEN ripple on the transcript (the page's wash 160‰ toward
-/// green — the 0.8 peak's first rung, at the text's left edge); if
+/// the GREEN ripple on the transcript (the page's wash 120‰ toward
+/// green — the 0.6 peak's first rung, at the text's left edge); if
 /// the walk's transit was seen the CYAN birth stands BEFORE it — the
 /// order never inverts — and the text's middle rests again.
 #[test]
@@ -266,13 +266,13 @@ fn a_summon_ripples_cyan_then_green() {
     post_json(&socket, "/pin", r#"{"names":["idler"]}"#);
 
     // THE GREEN BIRTH: the row that just entered the tree, the
-    // page's wash 160‰ toward Dracula's green.
-    let green = wait_transcript(&captured, "48;2;46;75;65");
+    // page's wash 120‰ toward Dracula's green.
+    let green = wait_transcript(&captured, "48;2;45;67;62");
     // THE CYAN BIRTH BEFORE IT — the transit seen or missed (the
     // summoning frames ride between paints), but the order never
     // inverts.
     let raw = transcript(&captured);
-    if let Some(cyan) = raw.find("48;2;56;73;86") {
+    if let Some(cyan) = raw.find("48;2;52;65;78") {
         assert!(cyan < green, "the order never inverts: cyan then green");
     }
 

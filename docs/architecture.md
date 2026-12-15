@@ -319,7 +319,7 @@ util · entity → error → config + schema + wire → supervisor → server �
   ring both ways), the tree's text only from its left edge (one
   front travelling rightward, the intensity falling as it goes) —
   the sketch's tent the integer law (the swell five frames to the
-  800‰ peak, the tip falling 40‰ a cell, twenty-four painted
+  600‰ peak, the tip falling 25‰ a cell, twenty-four painted
   frames on the 16ms beat, the stretch mapping the table's
   half-width and the tree's text extent to twenty sketch cells),
   the ripples stacking and the newest
