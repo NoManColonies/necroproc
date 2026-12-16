@@ -262,7 +262,7 @@ processes:
   - name: web
     cmd: npm run dev
     cwd: ./web
-    env_file: ./web.env
+    env_files: [./web.env]
     summary: The frontend dev server.
     description: Vite on 5173 — the describe verb speaks this prose back.
 ```
@@ -315,7 +315,7 @@ cannot participate in dependency cycles.
 processes:
   - name: api
     default_pin_preset: development
-    env_file: ./api.env            # both lives share the process-level file
+    env_files: [./api.env]         # both lives share the process-level file
     presets:
       - name: development          # the local app, deps and all
         cmd: ./api
@@ -338,12 +338,12 @@ The context switch is a preset swap:
 processes:
   - name: web
     cmd: ./bin/serve
-    env_file: ./web.env      # watched — a settled edit restarts in place
+    env_files: [./web.env]   # watched — a settled edit restarts in place
     watchs:
       - ./etc/nginx.conf     # any declared stream joins the same watch
 ```
 
-Every `env_file` and every `watchs` entry is watched: a settled edit
+Every `env_files` entry and every `watchs` entry is watched: a settled edit
 restarts the process in place (`spawn #N (file-change)`), the fresh
 attempt re-reading the file — same screen, same scrollback, the dev
 loop closing itself.
@@ -368,6 +368,73 @@ probe self-recovers it, no operator action.
 The runnable twin of every shape lives in `examples/necroproc.yaml`,
 aimed at `poltergeist` — the repo's own test spirit — so the whole
 forest runs on a plain box; `examples/*.env` holds the env-file shapes.
+
+### How the environment resolves
+
+Every child runs on a ladder of environment layers, resolved fresh at
+each spawn — nothing cached, so an apply or a hot-reloaded file is
+already in at the next attempt. From the floor up:
+
+**The daemon's environment.** Whatever the daemon's own process
+carries, plus the **server layer** — the `[server]` section's
+`env_files` (a list) and `env` (a map). The layer is daemon-wide:
+every process, preset, and hook builds on it. Its relative file paths
+anchor at the root config's directory (the section is root-only), and
+`$PWD` inside its values reads that same directory. Its values
+overwrite the inherited ones; what it does not name survives. The
+files are watched too: a settled edit hot-reloads the layer in place —
+nothing restarts, nothing pends, the next attempt reads the new bytes.
+A missing required file, or a malformed one, fails the load (boot,
+`config verify`, a pending parse) — never the running daemon.
+
+**The opening.** Before any of a process's own layers load, `PWD` is
+set to the directory of the config file that declared the process (an
+included file counts as its declarer), and `DAEMON_PWD` to the
+daemon's working directory — both overwriting whatever the
+environment carried in. `$PWD` in your fields reads the declaring
+directory until a declared `cwd` rewrites it; `$DAEMON_PWD` always
+names the daemon's.
+
+**The process's own layers.** Two shapes, one ladder:
+
+- *The shorthand* (no `presets`): a declared `cwd` expands first —
+  and rewrites `PWD`, so the layers after it read the child's
+  directory — then the process's `env_files`, then its `env` map. A
+  relative `env_files` entry anchors at the `PWD` of its moment: the
+  declared cwd's directory when there is one, the declaring file's
+  otherwise.
+- *Explicit `presets`*: the process-level `env_files` and `env` open
+  the walk — anchored at the declaring file's directory (the process
+  level has no `cwd` of its own here) — then the preset's `cwd`
+  (which rewrites `PWD` for the rest), then the preset's own
+  `env_files` and `env` map.
+
+Values inside a map expand **sequentially**, in declaration order —
+`DEF: "$ABC/456"` sees `ABC`, and a later entry referencing `DEF`
+gets the expanded value. `cmd` and `args` expand last, against the
+child's finished environment; a declared `cwd` is where the child
+actually runs.
+
+**At load time.** A static entry — no `$VAR` in it — is
+existence-checked when the config loads, at the same place the walk
+will read it: a typo fails the daemon start or `config verify`, not
+every later spawn. A `$VAR`-bearing path rides unchecked (the
+variable may legitimately be unset for this boot); its failure lands
+at spawn, the variable named. An `optional: true` entry excuses a
+missing file; a malformed one fails whatever `optional` says.
+
+**Watched.** Every resolved `env_files` path joins the per-process
+watch beside the `watchs` entries: a settled edit restarts the
+process in place (`spawn #N (file-change)`), the fresh attempt
+re-reading the file — same screen, same scrollback.
+
+**The hooks.** Pre-spawn and postmortem hooks speak the same law — a
+hook's base is the daemon's environment with the process's own layers
+folded in. The walk-by-walk reference, hooks included, lives in
+[`CONTRIBUTING.md`](CONTRIBUTING.md).
+
+`env_file:` still reads — as the deprecated alias for a one-entry
+`env_files:` — but the list is the form to write.
 
 ## The protocol
 
