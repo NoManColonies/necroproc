@@ -704,6 +704,13 @@ fn config_verify_renders_the_cwd_warnings_on_both_faces() {
 fn env_files_beside_presets_pass_config_verify() {
     let (dir, socket, config) = config_verb_world("envfiles-pass");
 
+    // THE FILE THE WALK READS: beside the config — the declaring
+    // file's directory, the anchor the load check shares (it reads
+    // where the walk reads; a missing file fails the verify now,
+    // never the later spawns).
+    std::fs::write(dir.join("shared.env"), "SHARED=1\n")
+        .expect("write the env file beside the config");
+
     let mut command = spawn_daemon(&config, &[]);
     let mut daemon = Daemon::spawn(&mut command);
     assert!(wait_for_socket(&socket));

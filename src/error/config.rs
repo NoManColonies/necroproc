@@ -215,8 +215,10 @@ pub enum ConfigError {
 
     /// An env_file is missing, unreadable, or unparsable — fails fast on
     /// typos at load instead of failing every later spawn attempt.
-    /// `cwd_anchored` marks the cwd teaching (118): the anchor was the
-    /// process's `cwd`, so the refusal's words teach the declaration.
+    /// `cwd_anchored` marks the cwd teaching (118): true — the anchor
+    /// was a cwd, so the refusal's words teach the declaration; false
+    /// — the entry was sought beside the config (the declaring dir),
+    /// the path named teaches alone.
     #[snafu(display(
         "could not load env file {}: {source}{clause}",
         path.display(),

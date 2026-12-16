@@ -216,10 +216,37 @@ fn build_instruction(
     config_dir: &Path,
     home: &Path,
 ) -> Result<ProcessInstruction, ConfigError> {
-    let process_env_files =
-        resolve_env_files(&process.env_files, preset.cwd.as_deref(), config_dir, home)?;
-    let preset_env_files =
-        resolve_env_files(&preset.env_files, preset.cwd.as_deref(), config_dir, home)?;
+    // THE LOAD CHECK'S ANCHOR — WHERE THE WALK WILL READ (122's law,
+    // the user's find): each static entry is checked at the anchor its
+    // own walk gives it. Beside EXPLICIT presets the process list
+    // OPENS the walk (Law 3's head — files before the `cwd` step), so
+    // its anchor is the declaring file's directory (the `PWD` the
+    // second stroke wrote; the list has no `cwd` of its own) — and
+    // that directory is always config knowledge, so every static
+    // entry is checkable. The shorthand's list, the preset's list and
+    // the hooks load UNDER a `cwd` (Law 1's order, the preset's own,
+    // the hook's) — their anchor is that cwd, checked only when it is
+    // itself `$`-free config knowledge.
+    let cwd_anchor = |cwd: Option<&Path>| -> Option<PathBuf> {
+        cwd.filter(|cwd| !cwd.to_string_lossy().contains('$'))
+            .map(|cwd| resolve_path(cwd, config_dir, home))
+    };
+    let process_env_files = if process.presets.is_empty() {
+        resolve_env_files(
+            &process.env_files,
+            cwd_anchor(preset.cwd.as_deref()).as_deref(),
+            true,
+            home,
+        )?
+    } else {
+        resolve_env_files(&process.env_files, Some(config_dir), false, home)?
+    };
+    let preset_env_files = resolve_env_files(
+        &preset.env_files,
+        cwd_anchor(preset.cwd.as_deref()).as_deref(),
+        true,
+        home,
+    )?;
     // The hooks' env_files entries follow the same law: a path with no
     // inline `$VAR` reference is existence-checked HERE under the
     // hook's own effective cwd — its declared one, else the
@@ -230,8 +257,8 @@ fn build_instruction(
     for hook in preset.pre_spawn.iter().chain(&preset.postmortem) {
         resolve_env_files(
             &hook.env_files,
-            hook.cwd.as_deref().or(preset.cwd.as_deref()),
-            config_dir,
+            cwd_anchor(hook.cwd.as_deref().or(preset.cwd.as_deref())).as_deref(),
+            true,
             home,
         )?;
     }
@@ -240,8 +267,8 @@ fn build_instruction(
     for hook in preset.before_init.iter().chain(&preset.post_cleanup) {
         resolve_env_files(
             &hook.env_files,
-            hook.cwd.as_deref().or(preset.cwd.as_deref()),
-            config_dir,
+            cwd_anchor(hook.cwd.as_deref().or(preset.cwd.as_deref())).as_deref(),
+            true,
             home,
         )?;
     }
@@ -323,43 +350,45 @@ fn build_instruction(
 
 /// env_files entries are carried RAW (the spawn path re-expands and
 /// re-reads them fresh every attempt) — but a path with no inline
-/// `$VAR` reference is still existence-checked HERE under the
-/// instruction's `cwd` when that cwd is itself declared and `$`-free
-/// (pure config knowledge: `resolve_path` — a quoted `"~"` is one,
-/// tilde-expanded against the home): a typo fails the daemon start,
-/// not every later spawn attempt. A `$VAR`-bearing path cannot be
-/// checked at load (the variable may legitimately be unset for THIS
-/// boot), and neither can an entry under an UNDECLARED cwd — the
-/// daemon's directory is not a config fact (`config verify` runs in
-/// the client's directory; the daemon boots in its own). Both ride
-/// through unchecked; their failures land at spawn time, in the
-/// attempt: a missing variable named, or the existing
-/// unreadable-env-file attempt failure. The refusal under a declared
-/// cwd carries the anchor teaching — the words 117's warning stands
-/// beside. PER ENTRY, 118's reach: a missing OPTIONAL entry passes
-/// (carried raw, re-judged at the raise — `NotFound` alone is the
-/// excuse); a malformed one fails the load whatever `optional` says.
+/// `$VAR` reference is still existence-checked HERE at the anchor the
+/// caller hands in — WHERE THE ENTRY'S OWN WALK WILL READ IT (the
+/// presets-shape process list: the declaring file's directory, always
+/// config knowledge; the cwd-anchored lists: a declared, `$`-free
+/// `cwd` the caller resolved via `resolve_path` — a quoted `"~"` is
+/// one, tilde-expanded against the home): a typo fails the daemon
+/// start, not every later spawn attempt. A `$VAR`-bearing path cannot
+/// be checked at load (the variable may legitimately be unset for
+/// THIS boot), and neither can a cwd-anchored entry under an
+/// UNDECLARED or `$VAR`-bearing cwd — the daemon's directory is not a
+/// config fact (`config verify` runs in the client's directory; the
+/// daemon boots in its own). Both ride through unchecked; their
+/// failures land at spawn time, in the attempt: a missing variable
+/// named, or the existing unreadable-env-file attempt failure.
+/// `cwd_teaching` keys the refusal's clause — true only where the
+/// anchor truly IS a cwd (118's anchor teaching, 117's warning beside
+/// it), false where the entry was sought beside the config (the
+/// declaring dir — the path named teaches alone). PER ENTRY, 118's
+/// reach: a missing OPTIONAL entry passes (carried raw, re-judged at
+/// the raise — `NotFound` alone is the excuse); a malformed one fails
+/// the load whatever `optional` says.
 fn resolve_env_files(
     entries: &[crate::config::EnvFile],
-    cwd: Option<&Path>,
-    config_dir: &Path,
+    anchor: Option<&Path>,
+    cwd_teaching: bool,
     home: &Path,
 ) -> Result<Vec<crate::config::EnvFile>, ConfigError> {
     for entry in entries {
         let path = entry.path();
-        // Uncheckable at load: the path names a variable, or the anchor
-        // cwd is absent (or itself `$VAR`-bearing) — carried raw and
-        // unchecked.
-        let anchor = cwd
-            .filter(|cwd| !cwd.to_string_lossy().contains('$'))
-            .map(|cwd| resolve_path(cwd, config_dir, home));
+        // Uncheckable at load: no anchor handed in (the cwd-anchored
+        // lists', undeclared or `$VAR`-bearing), or the path names a
+        // variable — carried raw and unchecked.
         let Some(anchor) = anchor else {
             continue;
         };
         if path.to_string_lossy().contains('$') {
             continue;
         }
-        let absolute = resolve_path(path, &anchor, home);
+        let absolute = resolve_path(path, anchor, home);
         match env::read_env_file(&absolute) {
             Ok(_) => {}
             // THE ONE EXCUSE: a missing OPTIONAL entry rides raw, its
@@ -371,7 +400,7 @@ fn resolve_env_files(
             Err(err) => {
                 return Err(err).context(EnvFileSnafu {
                     path: absolute.clone(),
-                    cwd_anchored: true,
+                    cwd_anchored: cwd_teaching,
                 });
             }
         }
@@ -389,7 +418,9 @@ fn resolve_env_files(
 /// there is no `cwd` question), so every static entry is checkable.
 /// A `$VAR`-bearing path rides unchecked (the variable may
 /// legitimately be unset for THIS boot); its failures land at the
-/// walks. A CHECK whose result is discarded, not a cache.
+/// walks. A CHECK whose result is discarded, not a cache. The
+/// refusal's words carry NO cwd clause — the section anchors at no
+/// cwd; the path named beside the root config teaches alone.
 pub(super) fn gate_server_env_files(
     entries: &[crate::config::EnvFile],
     config_dir: &Path,
@@ -413,7 +444,9 @@ pub(super) fn gate_server_env_files(
             Err(err) => {
                 return Err(err).context(EnvFileSnafu {
                     path: absolute.clone(),
-                    cwd_anchored: true,
+                    // The section anchors at the ROOT config's
+                    // directory — no cwd, no cwd teaching.
+                    cwd_anchored: false,
                 });
             }
         }

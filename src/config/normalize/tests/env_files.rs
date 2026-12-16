@@ -318,19 +318,33 @@ fn the_gate_still_refuses_a_missing_required_entry() {
 /// into the list first — 119's) — and the list rides EVERY preset's
 /// instruction (`EnvLayers.process_env_files`), its relative entries
 /// anchored at the walk's second stroke (the declaring file's
-/// directory). The SHORTHAND'S OWN list stands.
+/// directory) — the load check reading them THERE (the file beside
+/// the config, a real temp dir: the check runs at the same anchor the
+/// walk reads). The SHORTHAND'S OWN list stands.
 #[test]
 fn env_files_beside_explicit_presets_pass_at_load() {
+    let dir = std::env::temp_dir().join(format!("necro122-beside-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("create the fake config dir");
+    std::fs::write(dir.join("shared.env"), "SHARED=1\n").expect("write the env file");
+
     // THE LIST, beside presets — the load carries it into every
     // preset's instruction, RAW.
     let mut list = shorthand("split", "node");
     list.cmd = None;
     list.presets = vec![preset("dev", "node-dev"), preset("prod", "node-prod")];
     list.env_files = vec![crate::config::EnvFile::Path(PathBuf::from("./shared.env"))];
-    let resolved = normalize_of(Config {
-        processes: vec![list],
-        ..Config::default()
-    })
+    let resolved = normalize(
+        Loaded {
+            config: Config {
+                processes: vec![list],
+                ..Config::default()
+            },
+            dir: dir.clone(),
+            composition: crate::config::compose::Composition::default(),
+            deprecations: Vec::new(),
+        },
+        Path::new(HOME),
+    )
     .expect("the list beside presets passes (122, rule 4 fallen)");
     let dev = &resolved.processes[&ProcessName::new("split")].presets[&PresetName::new("dev")];
     let prod = &resolved.processes[&ProcessName::new("split")].presets[&PresetName::new("prod")];
@@ -354,8 +368,16 @@ fn env_files_beside_explicit_presets_pass_at_load() {
         1,
         "the alias folded into the list"
     );
-    let resolved =
-        normalize_of(parsed).expect("the alias beside presets passes too — the same list");
+    let resolved = normalize(
+        Loaded {
+            config: parsed,
+            dir: dir.clone(),
+            composition: crate::config::compose::Composition::default(),
+            deprecations: Vec::new(),
+        },
+        Path::new(HOME),
+    )
+    .expect("the alias beside presets passes too — the same list");
     let dev = &resolved.processes[&ProcessName::new("split")].presets[&PresetName::new("dev")];
     assert_eq!(
         dev.env.process_env_files[0].path(),
@@ -366,11 +388,145 @@ fn env_files_beside_explicit_presets_pass_at_load() {
     // THE SHORTHAND'S OWN list stands.
     let mut solo = shorthand("solo", "node");
     solo.env_files = vec![crate::config::EnvFile::Path(PathBuf::from("./shared.env"))];
-    normalize_of(Config {
-        processes: vec![solo],
-        ..Config::default()
-    })
+    normalize(
+        Loaded {
+            config: Config {
+                processes: vec![solo],
+                ..Config::default()
+            },
+            dir: dir.clone(),
+            composition: crate::config::compose::Composition::default(),
+            deprecations: Vec::new(),
+        },
+        Path::new(HOME),
+    )
     .expect("the shorthand's own list stands");
+
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}
+
+/// THE ANCHOR'S OWN LAW — the user's find on 122's tree: the
+/// presets-shape process list is checked WHERE ITS WALK READS IT —
+/// the declaring file's directory, never a preset's `cwd`. The old
+/// check anchored the list at `preset.cwd`: it refused configs whose
+/// spawn would succeed (the file beside the config, under a `cwd: ..`
+/// preset) and passed those whose spawn would fail — validation
+/// diverging from resolution. Arms:
+/// - a preset declaring `cwd: sub`, the file BESIDE the config
+///   (missing under `sub/`) — the load PASSES, the same file the walk
+///   opens the list with;
+/// - the file only under `sub/`, missing beside the config — the load
+///   REFUSES, the config-dir path named and NO cwd clause (this list
+///   anchors at no cwd — the teaching would lie).
+#[test]
+fn process_files_beside_presets_are_checked_where_the_walk_reads_them() {
+    let dir = std::env::temp_dir().join(format!("necro122-anchor-{}", std::process::id()));
+    std::fs::create_dir_all(dir.join("sub")).expect("create the fake config dir");
+    std::fs::write(dir.join("beside.env"), "BESIDE=1\n").expect("write the beside file");
+    std::fs::write(dir.join("sub/under.env"), "UNDER=1\n").expect("write the under file");
+
+    // `dev` declares the cwd; `prod` declares none — the mixed case
+    // walks both anchors and both read the declaring dir.
+    let presets_with_cwd = || -> Vec<Preset> {
+        let mut dev = preset("dev", "node-dev");
+        dev.cwd = Some(PathBuf::from("sub"));
+        vec![dev, preset("prod", "node-prod")]
+    };
+
+    // THE PASS: the file beside the config is the walk's own read —
+    // the preset's `cwd: sub` never moves this list's anchor.
+    let mut list = shorthand("split", "node");
+    list.cmd = None;
+    list.presets = presets_with_cwd();
+    list.env_files = vec![crate::config::EnvFile::Path(PathBuf::from("./beside.env"))];
+    normalize(
+        Loaded {
+            config: Config {
+                processes: vec![list],
+                ..Config::default()
+            },
+            dir: dir.clone(),
+            composition: crate::config::compose::Composition::default(),
+            deprecations: Vec::new(),
+        },
+        Path::new(HOME),
+    )
+    .expect("the file beside the config is where the walk reads — the load passes");
+
+    // THE REFUSAL: the file only under the preset's `cwd` stands
+    // nowhere the walk reads — the config-dir path named, no cwd
+    // clause.
+    let mut list = shorthand("seeker", "node");
+    list.cmd = None;
+    list.presets = presets_with_cwd();
+    list.env_files = vec![crate::config::EnvFile::Path(PathBuf::from("./under.env"))];
+    let err = normalize(
+        Loaded {
+            config: Config {
+                processes: vec![list],
+                ..Config::default()
+            },
+            dir: dir.clone(),
+            composition: crate::config::compose::Composition::default(),
+            deprecations: Vec::new(),
+        },
+        Path::new(HOME),
+    )
+    .expect_err("the file is missing where the walk reads");
+    let words = err.to_string();
+    let anchored = dir.join("under.env").to_string_lossy().to_string();
+    assert!(
+        words.contains(&anchored),
+        "the config-dir path named, not the cwd-anchored one: {words}"
+    );
+    assert!(
+        !words.contains("anchors against the process's `cwd`"),
+        "no cwd teaching — this list anchors at the declaring dir: {words}"
+    );
+
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}
+
+/// THE SILENT PASS, CLOSED (the same find's other face): beside
+/// explicit presets with NO cwd anywhere, the old check had no anchor
+/// and rode on — a missing required file sailed through `config
+/// verify` only to fail every later spawn attempt. The declaring dir
+/// is always config knowledge: the load refuses, the path named, no
+/// cwd clause (nothing anchored at a cwd).
+#[test]
+fn process_files_beside_presets_are_checked_without_a_cwd_too() {
+    let dir = std::env::temp_dir().join(format!("necro122-anchorless-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("create the fake config dir");
+
+    let mut list = shorthand("ghost", "node");
+    list.cmd = None;
+    list.presets = vec![preset("dev", "node-dev"), preset("prod", "node-prod")];
+    list.env_files = vec![crate::config::EnvFile::Path(PathBuf::from("./ghosts.env"))];
+    let err = normalize(
+        Loaded {
+            config: Config {
+                processes: vec![list],
+                ..Config::default()
+            },
+            dir: dir.clone(),
+            composition: crate::config::compose::Composition::default(),
+            deprecations: Vec::new(),
+        },
+        Path::new(HOME),
+    )
+    .expect_err("the declaring dir is known — the missing file fails the load");
+    let words = err.to_string();
+    let anchored = dir.join("ghosts.env").to_string_lossy().to_string();
+    assert!(
+        words.contains(&anchored),
+        "the config-dir path named: {words}"
+    );
+    assert!(
+        !words.contains("anchors against the process's `cwd`"),
+        "no cwd teaching: {words}"
+    );
+
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
 }
 
 /// THE SERVER LAYER'S GATE (122) — a STATIC entry is read at the
