@@ -46,9 +46,12 @@ use crate::entity::instruction::State;
 #[cfg(test)]
 mod tests;
 
-/// tokio broadcast capacity of one process's output fanout: a slow SSE
-/// client hits `RecvError::Lagged`, resyncs from a fresh screen snapshot, and
-/// daemon memory stays bounded.
+/// tokio broadcast capacity of one process's output fanout: a slow
+/// subscriber hits `RecvError::Lagged` on either output route; the ring
+/// pushes what it still holds through the quiet window (the body ends
+/// only at 500 ms of quiet — the client's recovery, a fresh
+/// subscription, lands with the pump idle), and daemon memory stays
+/// bounded.
 const OUTPUT_CAPACITY: usize = 1024;
 
 /// Why an attempt ENDED — the death banner's closing edge.

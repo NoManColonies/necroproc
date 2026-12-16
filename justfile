@@ -37,7 +37,7 @@ cargo *args:
 # user's TUI session runs host-native). Native-CPU codegen, inline so
 # the flag never leaks; both binaries onto your PATH.
 install:
-    RUSTFLAGS="-C target-cpu=native" cargo +stable install --path .
+    RUSTFLAGS="-C target-cpu=native" cargo +stable install --path . --bin necroproc
 
 # Run the repo's internal test spirit — any args ride through. The
 # same env law as the cargo door: the host's NECROPROC_* namespace

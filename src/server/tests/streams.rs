@@ -182,3 +182,141 @@ async fn an_sse_body_ends_itself_when_the_goodbye_fires() {
         .expect("the SSE body ended when the goodbye fired (no graceful-shutdown hang)")
         .expect("read the body's end");
 }
+
+/// THE QUIET WINDOW ON THE OLD ROUTE (124): the SSE face arms the same
+/// window the tape does — one law, two routes. A lagged subscriber's
+/// ring pushes through; only true quiet (a settle push restarting the
+/// clock, then the full span) ends the body — an old client reads that
+/// as a dark daemon (`StreamEnded`), the price chosen over a silently
+/// gapped screen. The clock walks in 1 ms steps (every read carries a
+/// 1 ms timer, so auto-advance never leaps past the window's deadline).
+#[tokio::test(start_paused = true)]
+async fn the_sse_route_ends_a_lagged_subscriber_after_the_quiet_window() {
+    let (grimoire, meta) = shared();
+    let path = spawn_server(grimoire).await;
+
+    // Connection: close — the body's end is the socket's EOF, so the
+    // window's expiry reads as `read_to_end` completing.
+    let mut stream = connect(&path).await;
+    stream
+        .write_all(b"GET /sse/output/api HTTP/1.1\r\nHost: necroproc\r\nConnection: close\r\n\r\n")
+        .await
+        .expect("write the request");
+    read_http_head(&mut stream).await;
+    let snapshot_frame = read_sse_frame_paused(&mut stream, "snapshot").await;
+    assert!(
+        snapshot_frame.contains("event: snapshot"),
+        "first frame is the snapshot: {snapshot_frame}"
+    );
+
+    // THE LAG: 1040 one-byte chunks through a 1024 ring — 16 are
+    // skipped, the window arms, and the ring's 1024 survivors push
+    // through as output events. The payloads ride single bytes so the
+    // wire backlog stays inside the socket buffer (a full buffer would
+    // park the pump on writability, and a paused-time advance never
+    // polls I/O — the drain would starve).
+    for _ in 0..1040 {
+        let _ = meta.output_tx.send(OutputChunk::from(vec![b'x']));
+    }
+
+    // THE SETTLE: the last byte the pump will ever be handed (FIFO —
+    // its arrival IS the drain-proof); the window expires 500 ms from
+    // THIS push. The frames before it tell the lag: EXACTLY 1024
+    // survivors, then the settle — no more, no fewer.
+    tokio::task::yield_now().await;
+    let _ = meta
+        .output_tx
+        .send(OutputChunk::from(b"settler\n".to_vec()));
+
+    let mut survivors = 0usize;
+    let mut settled = false;
+    for _ in 0..1100 {
+        let frame = read_sse_frame_paused(&mut stream, "backlog").await;
+        let bytes = super::sse::decode_output(sse_data(&frame)).expect("the chunk decodes");
+        if String::from_utf8_lossy(bytes.as_slice()).contains("settler") {
+            settled = true;
+            break;
+        }
+        survivors += 1;
+    }
+    assert!(settled, "the settle push landed");
+    assert_eq!(
+        survivors, 1024,
+        "the ring's survivors pushed through ahead of the settle"
+    );
+
+    // Alive at 497: the probe's own timer (2 ms) fires before the
+    // window's (500).
+    tokio::time::sleep(Duration::from_millis(494)).await;
+    alive_probe(&mut stream).await;
+
+    // Ended AT the span: 1 ms reads walk the clock to 500 — the
+    // window's deadline is the earliest timer, it fires, the pump ends
+    // the body, and the read sees the EOF.
+    let mut ended = false;
+    for _ in 0..20 {
+        let mut buf = [0u8; 64];
+        match tokio::time::timeout(Duration::from_millis(1), stream.read(&mut buf)).await {
+            Err(_idle) => continue,
+            Ok(Ok(0)) => {
+                ended = true;
+                break;
+            }
+            // The body's end rides hyper's chunked terminator
+            // (`0\r\n\r\n`, 5 bytes) ahead of the socket's EOF.
+            Ok(Ok(_terminator)) => continue,
+            Ok(Err(err)) => panic!("read error at the expiry: {err}"),
+        }
+    }
+    assert!(ended, "the quiet window never ended the SSE body");
+}
+
+/// THE ALIVE PROBE under paused time: a timer read whose own timer
+/// (2 ms later) fires BEFORE the window's (500 ms) — auto-advance
+/// reaches the probe's timer first, so the `Elapsed` is the liveness
+/// proof; an EOF would be the window firing early (the restart law
+/// broken).
+async fn alive_probe(stream: &mut UnixStream) {
+    let raw = tokio::time::timeout(Duration::from_millis(2), async {
+        let mut buf = [0u8; 64];
+        stream.read(&mut buf).await
+    })
+    .await;
+    match raw {
+        Err(_elapsed) => {} // the probe's own timer: silence, and no EOF
+        // Anything but EOF is life: trailing chunk plumbing rides
+        // behind the last frame.
+        Ok(Ok(0)) => panic!("the body ended before the window's full span"),
+        Ok(Ok(_)) => {}
+        Ok(Err(err)) => panic!("read error: {err}"),
+    }
+}
+
+/// One SSE frame under paused time, with a 1 ms timer: data flows
+/// without advancing the clock, and an idle step (a socket-buffer
+/// boundary — the reader outran the body) advances it ONE millisecond,
+/// giving the pump its turn. The budget forbids the walk from reaching
+/// the window's span.
+async fn read_sse_frame_paused(stream: &mut UnixStream, label: &str) -> String {
+    let mut buf = Vec::new();
+    let mut byte = [0u8; 1];
+    let mut idle_steps = 0u32;
+    loop {
+        match tokio::time::timeout(Duration::from_millis(1), stream.read(&mut byte)).await {
+            Err(_idle) => {
+                idle_steps += 1;
+                assert!(idle_steps <= 300, "no byte within 300 idle steps ({label})");
+            }
+            Ok(n) => {
+                let n = n.expect("stream readable");
+                if n == 0 {
+                    panic!("stream closed before a frame ({label})");
+                }
+                buf.push(byte[0]);
+                if buf.ends_with(b"\n\n") {
+                    return String::from_utf8_lossy(&buf).into_owned();
+                }
+            }
+        }
+    }
+}

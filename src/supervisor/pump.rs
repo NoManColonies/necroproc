@@ -55,8 +55,9 @@ fn pump(mut reader: Box<dyn Read + Send>, meta: Arc<ProcessMetadata>) {
             Ok(n) => {
                 let chunk = &buf[..n];
                 // ONE lock acquisition per chunk: feed + broadcast together
-                // A `Lagged` subscriber is fine to drop —
-                // it resyncs from a fresh snapshot by design.
+                // A `Lagged` subscriber is fine — it rides the quiet
+                // window (the ring pushes through, the body ends at
+                // true quiet) on either output route.
                 let mut screen = meta.screen.lock();
                 screen.process(chunk);
                 let _ = meta.output_tx.send(OutputChunk::from(chunk.to_vec()));

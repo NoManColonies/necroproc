@@ -72,7 +72,10 @@ util · entity → error → config + schema + wire → supervisor → server �
 - `server/` — the axum router over the UDS listener: REST handlers, SSE
   streams (`/sse/output`, `/sse/events`, `/sse/stats`, `/sse/operations`
   — the sampler's latest-value telemetry, the operations registry's
-  feed), the resize seat — and the control verbs' two faces: the plain
+  feed), the output tape beside them (`/stream/{name}/output` — the
+  same bytes as `/sse/output`, raw octet, no base64, one quiet-window
+  lag law over both faces), the resize seat — and the control verbs'
+  two faces: the plain
   POST's JSON reply and, under `Accept: text/event-stream`, the walk's
   progress stream (the walk task owns the emitter, the relay renders the
   frames, the terminal ends the body). The batch rite's streamed face
@@ -892,8 +895,10 @@ Axum on a Unix domain socket (default `~/.necroproc/daemon.sock`;
 `NECROPROC_SOCKET` or config). REST verbs for pin/unpin/restart/status/dump/
 geometry/shutdown; three SSE streams: the lifecycle hub (`/sse/events`),
 per-process output (`/sse/output/{name}`), and the resize seat claim
-(`/sse/resize-seat`). The full surface — endpoints, events, payloads, the
-separator grammar, geometry rules — is [`protocol.md`](protocol.md).
+(`/sse/resize-seat`) — plus the output tape (`/stream/{name}/output`),
+the per-process output as raw octet bytes, one quiet-window lag law
+over both output faces. The full surface — endpoints, events, payloads,
+the separator grammar, geometry rules — is [`protocol.md`](protocol.md).
 
 The **resize seat** is how the world gets its geometry. The daemon is the
 lock: a claim is a held SSE stream (granted → the token arrives as the first

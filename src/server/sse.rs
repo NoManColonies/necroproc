@@ -52,6 +52,7 @@ pub(super) async fn sse_output(
         inner: BroadcastStream::new(rx),
         snapshot: Some(snapshot),
         going_down: WatchStream::new(going_down),
+        window: super::stream::QuietWindow::new(),
     })
     .keep_alive(KeepAlive::default()))
 }
@@ -242,7 +243,10 @@ pub(super) fn subscribe_and_snapshot(
 /// closed sender cannot happen (the channel lives in the metadata, which
 /// outlives every attempt). On the daemon's goodbye it ends ITSELF: a
 /// body that never completes would hold axum's graceful shutdown open
-/// forever, hanging the daemon and every attached client.
+/// forever, hanging the daemon and every attached client. A lagged
+/// subscriber arms THE QUIET WINDOW — the tape route's law governs this
+/// face too: the ring pushes through, every push restarts the 500 ms
+/// clock, and the body ends only at true quiet (never mid-flood).
 pub struct OutputSseStream {
     inner: BroadcastStream<OutputChunk>,
     /// `Some` until the first poll yields it (snapshot-before-subscribe,
@@ -251,6 +255,10 @@ pub struct OutputSseStream {
     /// The goodbye watch: `true` ends the body (clean EOF for the
     /// client — its `StreamEnded` path reports the dark).
     going_down: WatchStream<bool>,
+    /// The lag law, shared with the octet tape ([`super::stream`]):
+    /// armed by a `Lagged`, restarted by every push, expiring only in
+    /// quiet.
+    window: super::stream::QuietWindow,
 }
 
 impl Stream for OutputSseStream {
@@ -265,10 +273,10 @@ impl Stream for OutputSseStream {
                 .data(data))));
         }
         loop {
-            // The goodbye outranks the broadcast: poll it first, so a
-            // shutdown never dribbles trailing frames into a dying
-            // connection — the body ends, the connection completes, and
-            // the daemon's exit is unblocked.
+            // The goodbye outranks the broadcast — and the window: poll
+            // it first, so a shutdown never dribbles trailing frames into
+            // a dying connection — the body ends, the connection
+            // completes, and the daemon's exit is unblocked.
             match Pin::new(&mut this.going_down).poll_next(cx) {
                 Poll::Ready(Some(true)) => return Poll::Ready(None),
                 Poll::Ready(Some(false)) => {} // the watch's initial value
@@ -277,20 +285,36 @@ impl Stream for OutputSseStream {
             }
             match Pin::new(&mut this.inner).poll_next(cx) {
                 Poll::Ready(Some(Ok(chunk))) => {
+                    if this.window.armed() {
+                        this.window.restart();
+                    }
                     let data = sse::encode_output(&chunk);
                     return Poll::Ready(Some(Ok(Event::default()
                         .event(sse::OUTPUT_EVENT)
                         .data(data))));
                 }
-                // Slow client: keep streaming; its resync path is a fresh
-                // snapshot via reconnect — the daemon stays bounded.
+                // Slow client: a lag ARMS the quiet window — the ring
+                // pushes through, and the body ends at 500 ms of true
+                // quiet, never mid-flood. An OLD client reads the ended
+                // body as a dark daemon (its `StreamEnded` path); that
+                // price is chosen over a silently gapped screen — the
+                // law governs both routes.
                 Poll::Ready(Some(Err(BroadcastStreamRecvError::Lagged(missed)))) => {
-                    tracing::warn!(missed, "output subscriber lagged; client should resync");
+                    tracing::warn!(missed, "output subscriber lagged; arming the quiet window");
+                    this.window.arm();
                     continue;
                 }
                 // The channel dies only with the daemon itself.
                 Poll::Ready(None) => return Poll::Ready(None),
-                Poll::Pending => return Poll::Pending,
+                Poll::Pending => {
+                    // Nothing to push: a quiet window may lawfully
+                    // expire here — the body ends, cleanly.
+                    if this.window.armed() && this.window.expired(cx) {
+                        tracing::info!("output quiet window expired; ending the body");
+                        return Poll::Ready(None);
+                    }
+                    return Poll::Pending;
+                }
             }
         }
     }

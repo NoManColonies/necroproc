@@ -292,6 +292,141 @@ pub(crate) fn open_sse(socket: &Path, route: &str) -> (UnixStream, String) {
     (stream, head)
 }
 
+/// Open the octet route (`GET /stream/{name}/output`), consuming the
+/// HTTP head; the body reads through the de-chunking [`OctetReader`].
+pub(crate) fn open_octet(socket: &Path, route: &str) -> (OctetReader, String) {
+    let mut stream = UnixStream::connect(socket).expect("connect for the octet route");
+    stream
+        .write_all(format!("GET {route} HTTP/1.1\r\nHost: necroproc\r\n\r\n").as_bytes())
+        .expect("write the request");
+    stream
+        .set_read_timeout(Some(Duration::from_secs(5)))
+        .expect("set a read timeout");
+    let mut head = Vec::new();
+    let mut byte = [0u8; 1];
+    loop {
+        stream.read_exact(&mut byte).expect("head byte");
+        head.push(byte[0]);
+        if head.ends_with(b"\r\n\r\n") {
+            break;
+        }
+    }
+    let head = String::from_utf8_lossy(&head).into_owned();
+    (OctetReader::new(stream), head)
+}
+
+/// The chunked body's parser state.
+enum ChunkState {
+    /// A chunk-size line is next.
+    Size,
+    /// The named number of payload bytes are next.
+    Payload(usize),
+    /// The payload ended; its `\r\n` is next.
+    PayloadEnd,
+    /// The terminal `0` chunk rode through; only trailer bytes remain.
+    Trailers,
+}
+
+/// THE DE-CHUNKING READER — `open_sse`'s twin for the octet route.
+/// HTTP/1.1 chunked framing is the TRANSPORT's, never the tape's: the
+/// contract (no application framing) is about SSE fields and base64,
+/// and this reader strips the transport's own envelope so a test
+/// compares the RAW bytes the pump broadcast. Each `OutputChunk` is
+/// exactly one HTTP chunk, so needles stay contiguous in the clean
+/// stream.
+pub(crate) struct OctetReader {
+    stream: UnixStream,
+    raw: Vec<u8>,
+    clean: Vec<u8>,
+    state: ChunkState,
+    ended: bool,
+}
+
+impl OctetReader {
+    fn new(stream: UnixStream) -> Self {
+        Self {
+            stream,
+            raw: Vec::new(),
+            clean: Vec::new(),
+            state: ChunkState::Size,
+            ended: false,
+        }
+    }
+
+    /// Fold raw bytes through the chunk parser into `clean`.
+    fn pump(&mut self) {
+        loop {
+            match self.state {
+                ChunkState::Size => {
+                    let Some(pos) = self.raw.windows(2).position(|w| w == b"\r\n") else {
+                        return;
+                    };
+                    let line = String::from_utf8_lossy(&self.raw[..pos]).into_owned();
+                    self.raw.drain(..pos + 2);
+                    let size = usize::from_str_radix(line.trim(), 16).expect("chunk size hex");
+                    self.state = if size == 0 {
+                        self.ended = true;
+                        ChunkState::Trailers
+                    } else {
+                        ChunkState::Payload(size)
+                    };
+                }
+                ChunkState::Payload(left) => {
+                    if self.raw.is_empty() {
+                        return;
+                    }
+                    let take = left.min(self.raw.len());
+                    self.clean.extend_from_slice(&self.raw[..take]);
+                    self.raw.drain(..take);
+                    if take == left {
+                        self.state = ChunkState::PayloadEnd;
+                    } else {
+                        self.state = ChunkState::Payload(left - take);
+                    }
+                }
+                ChunkState::PayloadEnd => {
+                    if self.raw.len() < 2 {
+                        return;
+                    }
+                    assert_eq!(
+                        &self.raw[..2],
+                        b"\r\n",
+                        "the chunk boundary holds: {}",
+                        String::from_utf8_lossy(&self.raw[..8.min(self.raw.len())])
+                    );
+                    self.raw.drain(..2);
+                    self.state = ChunkState::Size;
+                }
+                ChunkState::Trailers => return,
+            }
+        }
+    }
+
+    /// Read until the needle appears in the de-chunked bytes; the
+    /// whole clean stream comes back for further asserts.
+    pub(crate) fn read_until(&mut self, needle: &[u8]) -> &[u8] {
+        self.stream
+            .set_read_timeout(Some(Duration::from_secs(5)))
+            .expect("set a read timeout");
+        loop {
+            if self.clean.windows(needle.len()).any(|w| w == needle) {
+                return &self.clean;
+            }
+            assert!(!self.ended, "the tape ended before {needle:?} arrived");
+            let mut buf = [0u8; 1024];
+            let n = self.stream.read(&mut buf).expect("tape bytes");
+            assert!(n > 0, "the tape EOF'd before {needle:?} arrived");
+            self.raw.extend_from_slice(&buf[..n]);
+            self.pump();
+        }
+    }
+
+    /// The clean bytes so far.
+    pub(crate) fn clean(&self) -> &[u8] {
+        &self.clean
+    }
+}
+
 /// The `data:` payload of a captured SSE frame (the raw stream may carry
 /// HTTP chunk framing around it — search, don't prefix-strip).
 pub(crate) fn sse_data(frame: &str) -> &str {

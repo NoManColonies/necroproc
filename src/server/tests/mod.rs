@@ -32,6 +32,7 @@ use crate::wire::sse;
 mod lifecycle;
 mod operations;
 mod resize;
+mod stream;
 mod streams;
 
 /// One-process grimoire, built directly (the prod path is

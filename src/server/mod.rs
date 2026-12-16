@@ -20,6 +20,7 @@ mod config;
 mod lifecycle;
 mod resize;
 mod sse;
+mod stream;
 
 pub use lifecycle::Repose;
 pub use operations::Operations;
@@ -74,6 +75,7 @@ use sse::sse_events;
 use sse::sse_operations;
 use sse::sse_output;
 use sse::sse_stats;
+use stream::stream_output;
 
 mod operations;
 
@@ -211,6 +213,7 @@ pub fn router(state: ApiState) -> Router {
         .route("/unpin", post(unpin))
         .route("/shutdown", post(shutdown_endpoint))
         .route("/sse/output/{name}", get(sse_output))
+        .route(crate::wire::stream::OUTPUT_ROUTE, get(stream_output))
         .route("/sse/events", get(sse_events))
         .route("/sse/stats", get(sse_stats))
         .route("/sse/operations", get(sse_operations))

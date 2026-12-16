@@ -12,6 +12,7 @@
 //!   (raw PTY bytes base64 into events).
 
 pub mod sse;
+pub mod stream;
 
 use serde::Deserialize;
 use serde::Serialize;

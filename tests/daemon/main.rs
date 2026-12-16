@@ -42,6 +42,7 @@ mod hooks;
 mod includes;
 mod ledger;
 mod operations;
+mod output_stream;
 mod rederive;
 mod retry;
 mod seats;

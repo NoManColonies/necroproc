@@ -226,6 +226,29 @@ impl Client {
         Ok(SseStream::new(route.to_owned(), response.bytes_stream()))
     }
 
+    /// Open an octet-stream route — `sse()`'s twin without the parser:
+    /// the same handshake probe, the same non-2xx drain into an
+    /// [`ApiError`], then the body handed over as a raw byte stream
+    /// (`application/octet-stream`; the daemon de-chunks nothing — the
+    /// bytes are the tape itself). The stream stays open for the
+    /// daemon's lifetime, ending on its goodbye or, after a lag, at the
+    /// quiet window.
+    pub async fn octet(
+        &self,
+        route: &str,
+    ) -> Result<impl futures_core::Stream<Item = reqwest::Result<bytes::Bytes>>, ClientError> {
+        let request = self.http.get(format!("{BASE}{route}"));
+        let response = self.send(route, request, PROBE_TIMEOUT).await?;
+        let status = response.status();
+        if !status.is_success() {
+            let body = response.bytes().await.context(RequestSnafu {
+                route: route.to_owned(),
+            })?;
+            return Err(api_error(route, status, &body));
+        }
+        Ok(response.bytes_stream())
+    }
+
     /// GET a route's body as raw bytes — the read surface's one non-JSON
     /// reply (`GET /processes/{name}/output` is the ANSI dump, `dump`'s
     /// payload). Non-2xx still maps through the [`ApiError`] body; success

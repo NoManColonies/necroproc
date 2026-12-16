@@ -316,9 +316,37 @@ and every live PTY takes the new geometry and a `Resized` lifecycle event
 broadcasts it; when the holder's stream drops, `ResizeSeatFreed` broadcasts
 and the next claimant picks the seat up.
 
+## The output tape
+
+`GET /stream/{name}/output` is the process's output as raw bytes: the
+answer is `200` `application/octet-stream` (chunked), open for the
+daemon's lifetime, and the body IS the tape — no SSE fields, no
+base64, no record header. With `?history=true` the body opens on the
+snapshot render (the same bytes the SSE route base64s, under the same
+no-gaps order) and then carries every live chunk verbatim, in pump
+order; without the query it carries the live chunks alone. A consumer
+that asked for history feeds the body to a vt100 parser; a `tail`
+writes it out. The route exists because the double encoding costs
+CPU on both sides, not because the old one lies. An unknown process
+refuses with the same 404 `ApiError` shape as every read route.
+
+**The quiet window** governs both output routes, one law: a lagged
+subscriber (the 1024-chunk ring overflowed behind it) is never cut
+mid-stream — the ring pushes what it still holds through, every pushed
+payload restarts a 500 ms clock, and only 500 ms of true quiet ends
+the body (cleanly, as the goodbye does; the goodbye outranks it). A
+drop never lands in a flood, and a subscriber that never lags has no
+window. On the SSE face an ended body reads to an old client as a
+dark daemon; the recovery — a fresh subscription, landing with the
+pump idle — is the client's own.
+
 ## SSE streams
 
 ### `GET /sse/output/{name}` — a process's screen
+
+The older face of the output tape, kept for older clients — it speaks
+the same bytes base64-encoded, and the quiet window governs it too
+(see above).
 
 1. `snapshot` — the screen + scrollback rendered (`contents_formatted()`),
    base64-encoded (standard alphabet, newline-free).
