@@ -63,9 +63,15 @@
   // the container trades suite wall-time for determinism. The host
   // keeps its fast parallel suite; the gates' ×3 ritual runs serial
   // in the rig.
+  // ZIG_GLOBAL_CACHE_DIR parks Zig's package cache — the packages
+  // libghostty-vt's build fetches on its first run — on the cargo-home
+  // volume: the container's own home dies with the container, the
+  // named volume does not, so a recreated rig builds from what it
+  // already fetched.
   "containerEnv": {
     "NECROPROC_DAEMON_LOG_DIR": "/tmp/necroproc-daemon-logs",
-    "RUST_TEST_THREADS": "1"
+    "RUST_TEST_THREADS": "1",
+    "ZIG_GLOBAL_CACHE_DIR": "/usr/local/cargo/zig-global-cache"
   },
 
   // Every exec face drops to the non-root user; the container itself

@@ -35,9 +35,14 @@ cargo *args:
 # build is a Linux ELF and the host's own consumers cannot execute it —
 # the recording rig spawns necroproc as a macOS process, and the
 # user's TUI session runs host-native). Native-CPU codegen, inline so
-# the flag never leaks; both binaries onto your PATH.
+# the flag never leaks; both binaries onto your PATH. The engine's C
+# library follows the same law: `LIBGHOSTTY_VT_SYS_CPU=native` beside
+# the flag (the sys crate defaults to Zig's `baseline` — built to run
+# anywhere, slower here). That build wants Zig 0.17.1 on the host's
+# PATH — the one tool the host must carry itself (the official
+# tarball; docs/development.md, Toolchain).
 install:
-    RUSTFLAGS="-C target-cpu=native" cargo +stable install --path . --bin necroproc
+    RUSTFLAGS="-C target-cpu=native" LIBGHOSTTY_VT_SYS_CPU=native cargo +stable install --path . --bin necroproc
 
 # Run the repo's internal test spirit — any args ride through. The
 # same env law as the cargo door: the host's NECROPROC_* namespace

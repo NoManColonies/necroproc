@@ -319,7 +319,7 @@ fn styled_chrome_follows_the_term_conventions() {
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(!stderr.contains('\u{1b}'), "{stderr}");
     assert!(
-        stderr.contains("◉ the daemon refused /sse/output/ghost (404): no such process: ghost"),
+        stderr.contains("◉ the daemon refused /stream/ghost/output (404): no such process: ghost"),
         "the plain line keeps today's exact bytes: {stderr}"
     );
     let output = spawn_cli(
@@ -334,7 +334,7 @@ fn styled_chrome_follows_the_term_conventions() {
     assert!(stderr.contains('\u{1b}'), "{stderr}");
     assert!(
         stderr
-            .contains("\u{1b}[1m\u{1b}[31m◉ the daemon refused /sse/output/ghost (404): no such process: ghost\u{1b}[0m"),
+            .contains("\u{1b}[1m\u{1b}[31m◉ the daemon refused /stream/ghost/output (404): no such process: ghost\u{1b}[0m"),
         "the whole diagnostic — wrapped chain included — rides inside the alarm's span: {stderr}"
     );
 }

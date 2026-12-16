@@ -175,12 +175,10 @@ impl Body {
                                 )))));
                             }
                             Err(source) => {
-                                return Poll::Ready(Some(Err(
-                                    WireSnafu {
-                                        route: route.clone(),
-                                    }
-                                    .into_error(source)
-                                )));
+                                return Poll::Ready(Some(Err(WireSnafu {
+                                    route: route.clone(),
+                                }
+                                .into_error(source))));
                             }
                         },
                         // Unknown names ride for forward compatibility.
@@ -229,7 +227,9 @@ enum Phase {
     Probing(Pin<Box<dyn Future<Output = Result<(), ()>> + Send>>),
     /// Health answered: the reset speaks next, the backoff wait
     /// already running under it.
-    Reset { sleep: Pin<Box<Sleep>> },
+    Reset {
+        sleep: Pin<Box<Sleep>>,
+    },
     Backoff(Pin<Box<Sleep>>),
     /// The resubscribe in flight.
     Opening(Pin<Box<dyn Future<Output = Result<Body, ClientError>> + Send>>),
@@ -427,6 +427,7 @@ mod tests {
     use std::sync::Arc;
     use std::sync::atomic::AtomicUsize;
     use std::sync::atomic::Ordering;
+    use std::time::Duration;
 
     use crate::rpc::Client;
     use crate::rpc::output::Output;
@@ -461,10 +462,12 @@ mod tests {
     }
 
     /// The tape's beats, one per request to `/stream/{name}/output`:
-    /// a list of chunks (the body ends after them), or the body that
-    /// never ends. Beyond the last beat the body ends empty.
+    /// a list of chunks (the body ends after them), a list of chunks
+    /// and then a body that never ends (the live tape's shape), or the
+    /// body that never ends. Beyond the last beat the body ends empty.
     enum Beat {
         Chunks(Vec<&'static [u8]>),
+        ChunksThenPending(Vec<&'static [u8]>),
         Pending,
     }
 
@@ -486,6 +489,7 @@ mod tests {
             .route(
                 "/stream/{name}/output",
                 get(move |_path: axum::extract::Path<String>| async move {
+                    use tokio_stream::StreamExt;
                     let hit = tape.hits.fetch_add(1, Ordering::Relaxed);
                     match tape.beats.get(hit) {
                         Some(Beat::Chunks(chunks)) => {
@@ -495,9 +499,19 @@ mod tests {
                                 .collect();
                             axum::body::Body::from_stream(tokio_stream::iter(chunks))
                         }
-                        Some(Beat::Pending) | None => axum::body::Body::from_stream(
-                            tokio_stream::pending::<Result<Bytes, Infallible>>(),
-                        ),
+                        Some(Beat::ChunksThenPending(chunks)) => {
+                            let chunks: Vec<Result<Bytes, Infallible>> = chunks
+                                .iter()
+                                .map(|chunk| Ok(Bytes::from_static(chunk)))
+                                .collect();
+                            let body = tokio_stream::iter(chunks).chain(tokio_stream::pending());
+                            axum::body::Body::from_stream(body)
+                        }
+                        Some(Beat::Pending) | None => {
+                            axum::body::Body::from_stream(tokio_stream::pending::<
+                                Result<Bytes, Infallible>,
+                            >())
+                        }
                     }
                 }),
             )
@@ -529,23 +543,59 @@ mod tests {
         items
     }
 
+    /// Take exactly `n` items — for the stream that has no end to wait
+    /// for (the live tape's body stays open).
+    async fn take(stream: &mut OutputStream, n: usize) -> Vec<Output> {
+        use tokio_stream::StreamExt;
+        let mut items = Vec::new();
+        while items.len() < n {
+            let item = stream
+                .next()
+                .await
+                .expect("a live body has no end: the item arrives");
+            items.push(item.expect("the stream never lies in these tests"));
+        }
+        items
+    }
+
+    /// A live body stays open: no further item within a short window.
+    async fn nothing_follows(stream: &mut OutputStream) {
+        use tokio_stream::StreamExt;
+        assert!(
+            tokio::time::timeout(Duration::from_millis(300), stream.next())
+                .await
+                .is_err(),
+            "nothing follows a live body"
+        );
+    }
+
     /// THE TAPE, UNTOUCHED: the socket's bytes reach the consumer
     /// exactly as the body served them — invalid UTF-8, an SSE-shaped
     /// `\n\n`, whatever — no decode, no framing hunt, no reset. The
-    /// arbitrary chunking of the transport changes nothing.
+    /// arbitrary chunking of the transport changes nothing. The body
+    /// stays open, as a live tape does: the two chunks are taken, then
+    /// nothing may follow.
     #[tokio::test]
     async fn the_octet_face_hands_the_socket_bytes_untouched() {
         let tape = Arc::new(Tape {
             hits: AtomicUsize::new(0),
-            beats: vec![Beat::Chunks(vec![
+            beats: vec![Beat::ChunksThenPending(vec![
                 b"\x1b[2J\x1b[H",
                 b"\xff\xfe event: output\n\nmore\x7fbytes",
             ])],
         });
-        let socket = serve(tape_router(Arc::clone(&tape), Arc::new(AtomicUsize::new(0)))).await;
+        let socket = serve(tape_router(
+            Arc::clone(&tape),
+            Arc::new(AtomicUsize::new(0)),
+        ))
+        .await;
         let client = client(&socket);
-        let mut stream = client.output_stream("x", true).await.expect("the tape opens");
-        let items = drain(&mut stream).await;
+        let mut stream = client
+            .output_stream("x", true)
+            .await
+            .expect("the tape opens");
+        let items = take(&mut stream, 2).await;
+        nothing_follows(&mut stream).await;
         let fed = items
             .iter()
             .map(|item| match item {
@@ -592,7 +642,9 @@ mod tests {
             .output_stream("x", true)
             .await
             .expect("the old face answers the fallback");
-        let items = drain(&mut stream).await;
+        // The old face's stream stays open too: the two events are
+        // taken, then nothing may follow.
+        let items = take(&mut stream, 2).await;
         assert_eq!(
             items,
             vec![
@@ -601,26 +653,31 @@ mod tests {
             ],
             "the old face's two events, decoded into the same items"
         );
+        nothing_follows(&mut stream).await;
     }
 
     /// THE RECOVERY, LIVE: the body dropped, the daemon answered
     /// `/health`, the reset spoke, and the fresh body's bytes follow —
-    /// the same history flag, the consumer none the wiser.
+    /// the same history flag, the consumer none the wiser. The fresh
+    /// body stays open, as a live tape does, so the stream has no end
+    /// to wait for: the three items are taken, then nothing may follow.
     #[tokio::test]
     async fn a_dropped_body_with_a_live_daemon_resyncs() {
         let tape = Arc::new(Tape {
             hits: AtomicUsize::new(0),
             beats: vec![
                 Beat::Chunks(vec![b"first-126"]),
-                Beat::Chunks(vec![b"second-126"]),
-                Beat::Pending,
+                Beat::ChunksThenPending(vec![b"second-126"]),
             ],
         });
         let health = Arc::new(AtomicUsize::new(0));
         let socket = serve(tape_router(Arc::clone(&tape), Arc::clone(&health))).await;
         let client = client(&socket);
-        let mut stream = client.output_stream("x", true).await.expect("the tape opens");
-        let items = drain(&mut stream).await;
+        let mut stream = client
+            .output_stream("x", true)
+            .await
+            .expect("the tape opens");
+        let items = take(&mut stream, 3).await;
         assert_eq!(
             items,
             vec![
@@ -630,6 +687,9 @@ mod tests {
             ],
             "the drop, the reset, the fresh body"
         );
+        // The live body stays open: no further item, so no second
+        // probe — `health` below counts the drops the stream saw.
+        nothing_follows(&mut stream).await;
         assert_eq!(health.load(Ordering::Relaxed), 1, "one probe per drop");
     }
 
@@ -646,7 +706,10 @@ mod tests {
         // The dark world: the tape route answers once, `/health`
         // never answers clean.
         let router = axum::Router::new()
-            .route("/health", get(|| async { StatusCode::INTERNAL_SERVER_ERROR }))
+            .route(
+                "/health",
+                get(|| async { StatusCode::INTERNAL_SERVER_ERROR }),
+            )
             .route(
                 "/stream/{name}/output",
                 get(move |_p: axum::extract::Path<String>| async move {
@@ -658,15 +721,18 @@ mod tests {
                                 .collect();
                             axum::body::Body::from_stream(tokio_stream::iter(chunks))
                         }
-                        _ => axum::body::Body::from_stream(
-                            tokio_stream::pending::<Result<Bytes, Infallible>>(),
-                        ),
+                        _ => axum::body::Body::from_stream(tokio_stream::pending::<
+                            Result<Bytes, Infallible>,
+                        >()),
                     }
                 }),
             );
         let socket = serve(router).await;
         let client = client(&socket);
-        let mut stream = client.output_stream("x", true).await.expect("the tape opens");
+        let mut stream = client
+            .output_stream("x", true)
+            .await
+            .expect("the tape opens");
         let items = drain(&mut stream).await;
         assert_eq!(
             items,
@@ -687,17 +753,23 @@ mod tests {
         let health = Arc::new(AtomicUsize::new(0));
         let route_hits = Arc::clone(&hits);
         let router = axum::Router::new()
-            .route("/health", get(move || async move {
-                health.fetch_add(1, Ordering::Relaxed);
-                "ok"
-            }))
+            .route(
+                "/health",
+                get(move || async move {
+                    health.fetch_add(1, Ordering::Relaxed);
+                    "ok"
+                }),
+            )
             .route(
                 "/stream/gone/output",
-                get(move |_p: axum::extract::Path<String>| async move {
+                get(move || async move {
                     if route_hits.fetch_add(1, Ordering::Relaxed) == 0 {
-                        return axum::body::Body::from_stream(tokio_stream::iter(vec![
-                            Ok::<Bytes, Infallible>(Bytes::from_static(b"first-126")),
-                        ]))
+                        return axum::body::Body::from_stream(tokio_stream::iter(vec![Ok::<
+                            Bytes,
+                            Infallible,
+                        >(
+                            Bytes::from_static(b"first-126"),
+                        )]))
                         .into_response();
                     }
                     // The daemon's own refusal: the name is gone.
@@ -748,7 +820,10 @@ mod tests {
         let health = Arc::new(AtomicUsize::new(0));
         let socket = serve(tape_router(Arc::clone(&tape), Arc::clone(&health))).await;
         let client = client(&socket);
-        let mut stream = client.output_stream("x", true).await.expect("the tape opens");
+        let mut stream = client
+            .output_stream("x", true)
+            .await
+            .expect("the tape opens");
         let items = drain(&mut stream).await;
         assert_eq!(
             items,

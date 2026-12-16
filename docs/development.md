@@ -7,6 +7,17 @@ and the debugging idioms that the tree has already paid for.
 
 - Rust 1.100.1, pinned in `rust-toolchain.toml` — rustup fetches it on the
   first cargo command.
+- Zig 0.17.1 builds the daemon's terminal engine: `libghostty-vt`'s sys
+  crate, its `vendored` feature on, downloads the engine's release
+  source (sha256-checked) and compiles it with the `zig` on PATH (the
+  first build fetches the engine's packages — network, as cargo's own
+  fetch needs it; the caches ride the rig's volumes). The rig's image
+  carries it — the official aarch64 Linux tarball, its published
+  sha256 checked. The engine's own build check refuses any other Zig
+  minor, so the pin moves with the engine, at a seal. `just install`
+  needs the same Zig on the HOST's PATH: the official tarball for the
+  machine, which links against the current SDKs (the 0.15 line's did
+  not — the reason the engine moved to 1.1.0 here).
 - **Formatting is nightly rustfmt** with `imports_granularity = "Item"`
   (`rustfmt.toml`): run `cargo +nightly fmt` after every change; `cargo
   +nightly fmt --check` must be canonical.
@@ -144,13 +155,21 @@ Housekeeping keeps the dependency tree honest along four laws:
 Direct requirement bumps are deliberate, never housekeeping: a `Cargo.toml`
 version move happens only when the tree wants the new API or the fix.
 The deliberate pins stay deliberate — `tokio 1.54.1`, `vt100 0.18.1` with
-tui-term's `default-features = false` seam, `snafu 0.9.2`,
-`portable-pty 0.9.0` — and the bump-sensitive surfaces each walk their own
-law: a jemalloc bump smoke-runs the release binary (`just install`'s
+tui-term's `default-features = false` seam, `libghostty-vt` at one pinned
+upstream revision (a `[patch.crates-io]` seat in `Cargo.toml`: the
+registry's releases still build an older engine, and the patch leaves
+when a tagged release carries this one), `snafu 0.9.2`,
+`portable-pty 0.9.0` — and the bump-sensitive surfaces each walk their
+own law: a jemalloc bump smoke-runs the release binary (`just install`'s
 build), a tachyonfx bump re-runs the golden renders, a wire-trio bump
 (schema-generating serde/schemars/axum) fires the schema tripwire
-(`cargo test --test schema`), and a vt100 bump re-checks the seam and the
-monitor pane's renders.
+(`cargo test --test schema`), a vt100 bump re-checks the seam and the
+monitor pane's renders, and a libghostty-vt revision move or version
+bump re-runs the engine bench and the daemon battery. A patched
+dependency stands outside the age law by construction — a revision has
+no publish stamp — so its pin is the revision written at the patch seat
+and recorded in the lockfile, and it moves only by an explicit edit of
+that seat, never by a `cargo update`.
 
 ## Testing philosophy
 
@@ -227,20 +246,22 @@ CLI uses. The hard-won rules:
 
 ## The bench target
 
-`tests/bench/` measures the two output routes against each other —
-CPU per byte and where (the old SSE face and the octet face on the
-same daemon, the same day). It carries no product code: one world per
-run (a scratch config, a fresh daemon, one pinned `yes` flooding its
-PTY), the consumers are the product's own in-process paths
-(`Client::sse` + `decode_output` + a vt100 parser on the old face,
-`Client::octet` into the same parser on the new face), and the
-accounting is `getrusage` deltas — `RUSAGE_CHILDREN` across the
-daemon's raise-and-reap, `RUSAGE_SELF` across the consumer's window,
-bytes counted at the parser's mouth. The scenarios: the floor (the
-flood with no subscriber), each route with history into the parser,
-and the new route live-only discarded. The world lock holds ONE
-daemon at a time — the children accounting is a process-global sum,
-and two parallel daemons would poison each other's deltas.
+`tests/bench/` measures two things against their alternatives: the two
+output routes — CPU per byte and where (the old SSE face and the octet
+face on the same daemon, the same day) — and, in `engine.rs`, the two
+terminal engines on the same tapes (the engine bench, below). The
+routes' harness carries no product code: one world per run (a scratch
+config, a fresh daemon, one pinned `yes` flooding its PTY), the
+consumers are the product's own in-process paths (`Client::sse` +
+`decode_output` + a vt100 parser on the old face, `Client::octet` into
+the same parser on the new face), and the accounting is `getrusage`
+deltas — `RUSAGE_CHILDREN` across the daemon's raise-and-reap,
+`RUSAGE_SELF` across the consumer's window, bytes counted at the
+parser's mouth. The scenarios: the floor (the flood with no
+subscriber), each route with history into the parser, and the new
+route live-only discarded. The world lock holds ONE daemon at a time —
+the children accounting is a process-global sum, and two parallel
+daemons would poison each other's deltas.
 
 - **The measuring tests are `#[ignore]`d** — the battery never pays
   for them. Run them deliberately:
@@ -270,6 +291,17 @@ and two parallel daemons would poison each other's deltas.
   process at a time, and give the target's stdout a real sink
   (`--target-stdout /dev/null`): the piping through the capturer
   throttles the flood.
+- **The engine bench** (`tests/bench/engine.rs`) sets the two terminal
+  engines against each other on the same bytes — parse alone, no
+  daemon: four tapes built in memory (the `yes` flood, a build log, a
+  full-screen repaint, a one-line spinner) fed in the pump's 16 KiB
+  chunks to a vt100 parser and a libghostty-vt terminal at the shared
+  geometry, one `RUSAGE_SELF` delta per whole-tape pass after a warm
+  quarter; the same run line prints its table. Only the engines' speeds
+  ride the ignored test — the tapes' shapes, the per-MiB arithmetic and
+  what each engine keeps as history (vt100 the configured lines;
+  libghostty-vt never more, its line limit enforced a page at a time)
+  are un-ignored pins in the battery.
 
 ## Debugging idioms
 

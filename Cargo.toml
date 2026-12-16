@@ -115,6 +115,46 @@ sysinfo = { version = "0.39", default-features = false, features = ["system"] }
 # Test-only: the feature joins the tree for the test profile alone.
 [dev-dependencies]
 tokio = { version = "1.54.1", features = ["test-util"] }
+# The engine bench's second engine (tests/bench/engine.rs): Ghostty's
+# VT emulator as a standalone C library, through its Rust binding (a
+# thin `-sys` crate beneath). The sys crate's `vendored` feature (not a
+# default there) downloads the engine's release source — its sha256
+# checked — and compiles it with Zig 0.17.1 (the rig's image carries
+# it; `just install` wants it on the host's PATH) at the first build:
+# network, as cargo's own fetch needs it. The version is a plain
+# registry requirement on purpose — the patch below decides the
+# source. No Kitty graphics: nothing here renders images. A
+# dev-dependency while the bench is its only seat — the daemon's own
+# screen still parses with vt100.
+libghostty-vt = { version = "0.2", default-features = false, features = ["vendored"] }
+
+# THE PATCH SEAT: the binding is taken from its upstream master at ONE
+# pinned revision. Its released crates still build a pre-1.0 engine on
+# Zig 0.15 — a Zig whose build cannot run on a current macOS (the
+# Dockerfile's note); this revision builds libghostty-vt 1.1.0. The sys
+# crate rides along by path from the same checkout, so one entry
+# patches both, and the lockfile records the revision. THE EXIT IS ONE
+# DELETION: when upstream tags a release that carries this engine,
+# remove this table and pin that version. Until then the requirement
+# above must stay one the revision's own version satisfies — an exact
+# `=0.2.2` would leave the patch unused and silently fall back to the
+# old engine from the registry. The age law cannot see a revision: the
+# lockfile's rev is the whole record, so a bump is an explicit edit
+# here, never a `cargo update`.
+[patch.crates-io]
+libghostty-vt = { git = "https://github.com/Uzaaft/libghostty-rs", rev = "675952476a348431c333f1c9013e18cfe5e0c640" }
+
+# The engine is a release artefact wherever it builds. Its build
+# follows the profile Cargo hands the sys crate's build script —
+# `DEBUG` first, then `OPT_LEVEL` — so the dev profile made it a Zig
+# Debug build, and that engine parses 2 MiB of lines in 467 s where the
+# release one takes 17 ms: every test that feeds it paid minutes. There
+# is no Rust of ours to step into and its own debug checks are not this
+# crate's. BOTH keys matter: `debug = false` is the half the build
+# script reads first; `opt-level` alone changes nothing.
+[profile.dev.package.libghostty-vt-sys]
+opt-level = 3
+debug = false
 
 # The release shape: the level is the default, spelled for the
 # record; one codegen unit for maximum inlining and specialization

@@ -31,6 +31,10 @@ use std::path::PathBuf;
 use std::time::Duration;
 use std::time::Instant;
 
+use crate::COLS;
+use crate::ROWS;
+use crate::SCROLLBACK;
+use crate::cpu_seconds;
 use necroproc::entity::PresetName;
 use necroproc::entity::ProcessName;
 use necroproc::entity::State;
@@ -44,12 +48,6 @@ use necroproc::wire::sse::decode_output;
 use necroproc::wire::stream::output_route;
 use tokio_stream::StreamExt;
 use vt100::Parser;
-
-/// The screen the daemon serves and the consumer parses — one shape,
-/// both halves read it (the config below is the same truth).
-const ROWS: std::num::NonZeroU16 = std::num::NonZeroU16::new(24).expect("rows never zero");
-const COLS: std::num::NonZeroU16 = std::num::NonZeroU16::new(80).expect("cols never zero");
-const SCROLLBACK: usize = 1000;
 
 /// One measuring window per run; three runs per scenario. Long enough
 /// that the raise's boot noise drowns, short enough that four
@@ -219,24 +217,6 @@ async fn pin_and_wait_alive(client: &Client, name: &str) {
             "{name} never came alive in the bench world"
         );
         tokio::time::sleep(Duration::from_millis(50)).await;
-    }
-}
-
-// ---- THE ACCOUNTING ----
-
-/// The accumulated CPU (user + sys, seconds) of one `getrusage`
-/// bucket. `RUSAGE_SELF` brackets a consumer's window;
-/// `RUSAGE_CHILDREN` across a raise-and-reap is that daemon's whole
-/// life. THE FLOOD CHILD DOES NOT FOLD IN: `yes` dies with the group
-/// signal, reparented and reaped by init — the delta reads the
-/// daemon's parse cost, which is the point.
-fn cpu_seconds(which: libc::c_int) -> f64 {
-    unsafe {
-        let mut usage: libc::rusage = std::mem::zeroed();
-        assert_eq!(libc::getrusage(which, &mut usage), 0, "getrusage reads");
-        let user = usage.ru_utime.tv_sec as f64 + usage.ru_utime.tv_usec as f64 / 1_000_000.0;
-        let sys = usage.ru_stime.tv_sec as f64 + usage.ru_stime.tv_usec as f64 / 1_000_000.0;
-        user + sys
     }
 }
 

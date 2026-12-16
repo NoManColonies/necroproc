@@ -16,3 +16,33 @@ RUN groupadd -g 1000 rust && useradd -m -u 1000 -g rust -s /bin/bash rust
 # The toolchain homes are the volumes' seed content: rust-owned at
 # first mount, because the image's own directories are.
 RUN chown -R rust:rust /usr/local/cargo /usr/local/rustup
+
+# Zig 0.17.1 — the build tool of libghostty-vt, the daemon's terminal
+# engine: the `libghostty-vt-sys` crate's build script compiles the
+# engine's release source with the `zig` on PATH, and the engine's own
+# check (`src/build/zig.zig`) demands the same major AND minor — 0.17,
+# patch 0 or later — so any other Zig is refused before a file
+# compiles. (Zig 0.15, the line the binding's released crates still
+# build on, is not an option: its linker cannot match the .tbd files of
+# the Xcode 26.4+ SDKs, and its build cannot run on such a host at
+# all.) The official aarch64-linux tarball, its published sha256
+# checked (ziglang.org/download/index.json); the version and the hash
+# move together, at a seal. Linked into /usr/local/bin — on PATH for
+# every exec face. The tarball is aarch64 alone: a build on any other
+# arch stops here, in words, instead of at an exec-format error three
+# layers down. Zig's package cache rides the cargo-home volume, not the
+# `rust` user's home: the rig's `ZIG_GLOBAL_CACHE_DIR`
+# (devcontainer.json) names the seat — the only way to move it, since
+# 0.17 dropped the flag — so a recreated container builds from the
+# packages it already fetched.
+ARG ZIG_VERSION=0.17.1
+ARG ZIG_SHA256=a1546d5646eb184437918d6635ca6b762a0e889eac09cef720ee7a1ed3fe7795
+RUN uname -m | grep -qx aarch64 \
+        || { echo "the rig's Zig tarball is aarch64-linux: build the image on arm64" >&2; exit 1; } \
+    && curl -fsSL "https://ziglang.org/download/${ZIG_VERSION}/zig-aarch64-linux-${ZIG_VERSION}.tar.xz" \
+        -o /tmp/zig.tar.xz \
+    && echo "${ZIG_SHA256}  /tmp/zig.tar.xz" | sha256sum -c - \
+    && tar -xJf /tmp/zig.tar.xz -C /usr/local \
+    && mv "/usr/local/zig-aarch64-linux-${ZIG_VERSION}" /usr/local/zig \
+    && ln -s /usr/local/zig/zig /usr/local/bin/zig \
+    && rm /tmp/zig.tar.xz

@@ -247,27 +247,33 @@ fn a_client_meeting_a_daemon_without_the_stream_route_falls_back() {
                     axum::routing::get(move |_p: axum::extract::Path<String>| {
                         let hits = std::sync::Arc::clone(&hits);
                         async move {
-                            use tokio_stream::StreamExt;
                             let _ = hits.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                            let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+                            // The frame type is spelled out: the sender
+                            // moves into a spawned thread below, and the
+                            // channel's item type must be whole by then.
+                            type Frame =
+                                Result<axum::response::sse::Event, std::convert::Infallible>;
+                            let (tx, rx) = tokio::sync::mpsc::unbounded_channel::<Frame>();
                             let _ = tx.send(Ok(axum::response::sse::Event::default()
                                 .event("snapshot")
                                 .data(necroproc::wire::sse::encode_snapshot(
                                     "fixture-126-snapshot",
                                 ))));
-                            std::thread::spawn(move || loop {
-                                std::thread::sleep(Duration::from_millis(200));
-                                if tx
-                                    .send(Ok(axum::response::sse::Event::default()
-                                        .event("output")
-                                        .data(necroproc::wire::sse::encode_output(
-                                            &necroproc::entity::OutputChunk::from(
-                                                b"fixture-126-marker\n".to_vec(),
-                                            ),
-                                        ))))
-                                    .is_err()
-                                {
-                                    break;
+                            std::thread::spawn(move || {
+                                loop {
+                                    std::thread::sleep(Duration::from_millis(200));
+                                    if tx
+                                        .send(Ok(axum::response::sse::Event::default()
+                                            .event("output")
+                                            .data(necroproc::wire::sse::encode_output(
+                                                &necroproc::entity::OutputChunk::from(
+                                                    b"fixture-126-marker\n".to_vec(),
+                                                ),
+                                            ))))
+                                        .is_err()
+                                    {
+                                        break;
+                                    }
                                 }
                             });
                             let frames = tokio_stream::wrappers::UnboundedReceiverStream::new(rx);
@@ -314,22 +320,24 @@ fn a_client_meeting_a_daemon_without_the_stream_route_falls_back() {
 
 /// THE STRETCH: a real daemon, a real flood, a real follower wedged
 /// on its own stdout pipe. The lag arms the quiet window; the flood
-/// ends; the follower un-wedges, the window expires, the body ends —
-/// and the recovery speaks: ONE gap line on stderr, the follow
-/// continues, the post-gap markers ride stdout.
+/// ends; the follower un-wedges inside the quiet that follows (every
+/// push after it — the markers — would restart the window); the window
+/// expires, the body ends — and the recovery speaks: ONE gap line on
+/// stderr, the follow continues, the post-gap markers ride stdout.
 #[test]
 fn tail_speaks_the_gap_on_stderr_and_keeps_following() {
     let dir = temp_e2e_dir("necro126-gap-");
     let socket = dir.join("daemon.sock");
     let config = dir.join("necroproc.yaml");
-    // The flood: ~8MB through the PTY — far past the 64KB stdout
-    // pipe and the 1024-chunk ring — then two seconds of quiet (the
-    // window's whole span, several times over), then the post-gap
-    // markers forever.
+    // The flood: 20 MB through the PTY — past the output ring's whole
+    // capacity (1024 chunks of at most 16 KiB) whatever the PTY's read
+    // sizes, so the wedged follower lags for certain — then five
+    // seconds of quiet (the window needs 500 ms of it after the
+    // follower catches up), then the post-gap markers forever.
     std::fs::write(
         &config,
         format!(
-            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: gapflood\n    cwd: ~\n    cmd: /bin/sh\n    args: [\"-c\", \"yes gapflood-marker-126 | head -c 8000000; sleep 2; while true; do echo post-gap-marker-126; sleep 0.2; done\"]\n",
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: gapflood\n    cwd: ~\n    cmd: /bin/sh\n    args: [\"-c\", \"yes gapflood-marker-126 | head -c 20000000; sleep 5; while true; do echo post-gap-marker-126; sleep 0.2; done\"]\n",
             socket.display()
         ),
     )
@@ -342,18 +350,63 @@ fn tail_speaks_the_gap_on_stderr_and_keeps_following() {
     wait_for_process(&socket, "gapflood", |p| p["state"] == "alive");
 
     // The follower, BEFORE the flood's bulk: it subscribes, then its
-    // stdout pipe fills and it wedges — the reader side of the test
-    // stays silent through the whole flood.
-    let mut tail = crate::helpers::spawn_cli(&dir, &["tail", "gapflood", "--history"], &[])
-        .spawn()
-        .expect("spawn tail into the flood");
-    let pipe = crate::helpers::Pipe::take(&mut tail);
+    // stdout pipe fills and it wedges — nothing reads its stdout until
+    // the un-wedging below, so the lag is real. (stderr is drained from
+    // the start: the gap line must be able to land.) The config is
+    // named: the client's search reads `./necroproc.yaml` from ITS cwd
+    // (the package root under cargo), not from this test's temp dir.
+    let config_arg = config.to_str().expect("the temp config path is utf-8");
+    let mut tail = crate::helpers::spawn_cli(
+        &dir,
+        &["tail", "gapflood", "--history", "--config", config_arg],
+        &[],
+    )
+    .spawn()
+    .expect("spawn tail into the flood");
     let stderr = take_stderr(&mut tail);
 
-    // The flood runs, the lag arms, the quiet passes — the recovery
-    // cannot land while the follower is wedged (nobody polls the
-    // body), so the test stays silent, then un-wedges the follower.
-    std::thread::sleep(Duration::from_secs(6));
+    // THE FLOOD'S END, OBSERVED — never a sleep: a healthy second
+    // follower reads the same tape until it has carried past the
+    // ring's capacity and then sees a quiet stretch. That is the
+    // script's sleep beginning, and the moment to un-wedge: the wedged
+    // follower's lag is in the ring, and the quiet ahead is the
+    // window's. (How long the flood takes is the daemon's business —
+    // the engine's speed, the machine's load — and none of it is
+    // timed here.)
+    let probe_socket = socket.clone();
+    std::thread::spawn(move || {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .expect("the probe's runtime");
+        runtime.block_on(async move {
+            use tokio_stream::StreamExt;
+            let client = necroproc::rpc::Client::bind(&probe_socket).expect("bind the probe");
+            let mut tape = client
+                .octet(&necroproc::wire::stream::output_route("gapflood"))
+                .await
+                .expect("the probe opens the tape");
+            let mut carried = 0usize;
+            loop {
+                match tokio::time::timeout(Duration::from_millis(400), tape.next()).await {
+                    Ok(Some(Ok(chunk))) => carried += chunk.len(),
+                    Ok(Some(Err(_))) | Ok(None) => {
+                        panic!("the probe's body ended inside the flood")
+                    }
+                    // A quiet stretch: the flood's end, once the ring
+                    // is surely behind — a slow stretch before that.
+                    Err(_elapsed) => {
+                        if carried > (1024 + 64) * 16 * 1024 {
+                            break;
+                        }
+                    }
+                }
+            }
+        })
+    })
+    .join()
+    .expect("the probe thread");
+    let pipe = crate::helpers::Pipe::take(&mut tail);
 
     // THE GAP, on stderr: one line, and the follow continues.
     crate::helpers::wait_pipe(&stderr, "output stream dropped", 30);

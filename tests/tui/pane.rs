@@ -134,10 +134,11 @@ fn a_dark_daemon_quiets_the_window_without_ending_it() {
     wait_until(
         &captured,
         // The needle law at the diary's 70-column wrap: the api line's
-        // continuation row holds the route tail whole; the events line
-        // splits mid-word (`…/sse/event│s ended…`), so its fragment is
-        // the tail both shares.
-        &["output/api ended", "ended — the daemon shut down"],
+        // continuation row holds the stream's end words whole (the
+        // output stream names its process, not a route, since the octet
+        // face); the events line splits mid-word (`…/sse/event│s
+        // ended…`), so its fragment is the tail both share.
+        &["output stream to api ended", "ended — the daemon shut down"],
     );
 
     // The window survived the dark daemon — the glass comes down, and
